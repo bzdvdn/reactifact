@@ -1,7 +1,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Consume, Context, PipelineRunner, Runtime
+from reactifact import Agent, AgentBinding, Consume, Context, PipelineRunner, Runtime
 from reactifact.recipes import ReflectionLoop
 
 
@@ -60,10 +60,16 @@ class MyLoop(ReflectionLoop[Topic, Draft, Review, Final]):
 
 def make_runtime(ctx: Context) -> Runtime:
     class Flow(Agent):
-        consumes = [Consume(Topic), Consume(Draft), Consume(Review)]
         steps = MyLoop().produces()
 
-    return Runtime(ctx, agents=[Flow()])
+    return Runtime(
+        ctx,
+        agents=[
+            AgentBinding(
+                Flow(), consumes=[Consume(Topic), Consume(Draft), Consume(Review)]
+            )
+        ],
+    )
 
 
 def test_reflection_accepts_after_one_rewrite_round():
@@ -144,8 +150,13 @@ def test_from_funcs_builds_a_pipeline_without_subclassing():
         accept_at=0.8,
         max_rounds=2,
     )
-    agent = loop.agent()
-    assert agent.name == "reflection"
+    bindings = loop.flow_bindings(name="reflection")
+    assert [binding.name for binding in bindings] == [
+        "reflection:draft",
+        "reflection:critic",
+        "reflection:rewrite",
+        "reflection:finalize",
+    ]
     pipeline = loop.pipeline(seed_type=Topic)
     result = PipelineRunner(pipeline).run(Topic(text="heal"))
 

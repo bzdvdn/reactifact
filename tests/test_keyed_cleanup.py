@@ -1,0 +1,67 @@
+"""`KeyedCleanup`: delete scratch artifacts addressed by `ArtifactKey` ids."""
+
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+from pydantic import BaseModel
+from reactifact import Agent, ArtifactKey, Context, Runtime
+from reactifact.contracts import describe_contracts
+from reactifact.recipes.cleanup import KeyedCleanup
+
+
+class Final(BaseModel):
+    query_id: str
+    text: str
+
+
+class Scratch(BaseModel):
+    query_id: str
+    text: str
+
+
+AnswerKey = ArtifactKey(Final, prefix="final", field="query_id")
+ScratchKey = ArtifactKey(Scratch, prefix="scratch", field="query_id")
+
+
+def test_keyed_cleanup_deletes_only_the_terminal_turn():
+    context = Context()
+    context.create(Scratch(query_id="q1", text="scratch q1"), id=ScratchKey("q1"))
+    context.create(Scratch(query_id="q2", text="scratch q2"), id=ScratchKey("q2"))
+    context.create(Final(query_id="q1", text="final q1"), id=AnswerKey("q1"))
+
+    cleanup = KeyedCleanup(AnswerKey, scratch_keys=[ScratchKey])
+    asyncio.run(Runtime(context, steps=[cleanup]).arun())
+
+    assert context.get(ScratchKey("q1")) is None
+    assert context.get(ScratchKey("q2")) is not None
+
+
+def test_keyed_cleanup_supports_singleton_scratch_keys():
+    class Note(BaseModel):
+        text: str
+
+    note_key = ArtifactKey(Note, prefix="note")
+    context = Context()
+    context.create(Final(query_id="q1", text="final"), id=AnswerKey("q1"))
+    context.create(Note(text="scratch"), id="note")
+
+    cleanup = KeyedCleanup(AnswerKey, scratch_keys=[note_key])
+    asyncio.run(Runtime(context, steps=[cleanup]).arun())
+
+    assert context.get("note") is None
+
+
+def test_keyed_cleanup_contract_is_honest():
+    cleanup = KeyedCleanup(AnswerKey, scratch_keys=[ScratchKey])
+    report = describe_contracts([Agent(steps=[cleanup])]).to_dict()
+    step = report["agents"][0]["steps"][0]
+
+    assert step["produces"] == []
+    assert step["deletes"] == ["Scratch"]
+
+
+def test_keyed_cleanup_requires_scratch_keys():
+    with pytest.raises(ValueError, match="scratch key"):
+        KeyedCleanup(AnswerKey, scratch_keys=[])

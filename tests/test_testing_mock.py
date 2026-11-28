@@ -16,7 +16,15 @@ import time
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Agent, Consume, ResourceKey, RuntimeResources, step, tool
+from reactifact import (
+    Agent,
+    AgentBinding,
+    Consume,
+    ResourceKey,
+    RuntimeResources,
+    step,
+    tool,
+)
 from reactifact.providers import LLMProvider, LLMRequest, LLMResponse
 from reactifact.testing import ScenarioError, ScenarioLab
 from reactifact.testing.mock import ResourceFault, ResourceFaultInstaller, _FailingProxy
@@ -263,7 +271,6 @@ async def kubectl(resource: str) -> str:
 
 class K8sAgent(Agent):
     name = "k8s"
-    consumes = [Consume(Problem), Consume(ToolAnswer)]
     steps = [ToolUse(name="k8s", system="Use the kubectl tool.", tools=[kubectl])]
 
 
@@ -291,7 +298,10 @@ def test_fail_resource_llm_triggers_the_honest_fallback():
     reach a decision and answers with its own honest fallback text instead
     of crashing or hanging.
     """
-    lab = ScenarioLab([K8sAgent()], resources=_resources)
+    lab = ScenarioLab(
+        [AgentBinding(K8sAgent(), consumes=[Consume(Problem), Consume(ToolAnswer)])],
+        resources=_resources,
+    )
     lab.fail_resource("llm", ConnectionError("model unreachable"))
 
     result = run(lab.run(Problem(text="check pods")))
@@ -303,7 +313,7 @@ def test_fail_resource_llm_triggers_the_honest_fallback():
 
 def test_fail_resource_llm_recovers_once_times_is_exhausted():
     lab = ScenarioLab(
-        [K8sAgent()],
+        [AgentBinding(K8sAgent(), consumes=[Consume(Problem), Consume(ToolAnswer)])],
         resources=lambda: RuntimeResources(
             llm=ScriptedLLM(['{"type":"answer","text":"pods: all good"}'])
         ),
@@ -318,7 +328,10 @@ def test_fail_resource_llm_recovers_once_times_is_exhausted():
 
 
 def test_fail_resource_is_one_shot_and_restores_the_llm():
-    lab = ScenarioLab([K8sAgent()], resources=_resources)
+    lab = ScenarioLab(
+        [AgentBinding(K8sAgent(), consumes=[Consume(Problem), Consume(ToolAnswer)])],
+        resources=_resources,
+    )
     lab.fail_resource("llm", ConnectionError("model unreachable"))
 
     run(lab.run(Problem(text="check pods")))
@@ -368,7 +381,6 @@ async def use_catalog(call):
 
 class CatalogAgent(Agent):
     name = "catalog"
-    consumes = [Consume(Problem)]
     steps = [use_catalog]
 
 
@@ -376,7 +388,9 @@ def test_fail_resource_by_typed_key_end_to_end():
     resources = RuntimeResources(llm=ScriptedLLM([]))
     resources.register(CATALOG_KEY, FakeResource())
 
-    lab = ScenarioLab([CatalogAgent()], resources=resources)
+    lab = ScenarioLab(
+        [AgentBinding(CatalogAgent(), consumes=[Consume(Problem)])], resources=resources
+    )
     lab.fail_resource(CATALOG_KEY, RuntimeError("catalog down"))
 
     result = run(lab.run(Problem(text="x")))
@@ -388,7 +402,9 @@ def test_fail_resource_by_typed_key_end_to_end():
 
 def test_fail_resource_rejects_an_unregistered_typed_key():
     resources = RuntimeResources()
-    lab = ScenarioLab([CatalogAgent()], resources=resources)
+    lab = ScenarioLab(
+        [AgentBinding(CatalogAgent(), consumes=[Consume(Problem)])], resources=resources
+    )
     lab.fail_resource(CATALOG_KEY, RuntimeError("boom"))
 
     with pytest.raises(ScenarioError, match="no such resource"):
@@ -399,7 +415,9 @@ def test_stub_resource_by_typed_key_returns_value_end_to_end():
     resources = RuntimeResources(llm=ScriptedLLM([]))
     real = FakeResource()
     resources.register(CATALOG_KEY, real)
-    lab = ScenarioLab([CatalogAgent()], resources=resources)
+    lab = ScenarioLab(
+        [AgentBinding(CatalogAgent(), consumes=[Consume(Problem)])], resources=resources
+    )
     lab.stub_resource(CATALOG_KEY, returns="stubbed catalog")
 
     result = run(lab.run(Problem(text="x")))

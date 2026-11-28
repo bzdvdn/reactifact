@@ -7,6 +7,7 @@ import pytest
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    AgentBinding,
     Consume,
     Context,
     Patch,
@@ -58,8 +59,6 @@ class ReplyLLM(LLMProvider):
 
 
 class Greeter(Agent):
-    consumes = [Consume(Question)]
-
     async def run(self, event, context):
         q = context.get(event.artifact_id)
         if q is None:
@@ -83,8 +82,6 @@ class Note(BaseModel):
 
 class Linker(Agent):
     """Writes two artifacts and a provenance edge via the patch."""
-
-    consumes = [Consume(Question)]
 
     async def run(self, event, context):
         return (
@@ -141,7 +138,11 @@ def test_trace_store_roundtrip(tmp_path):
 def test_trace_records_branch_and_parent_from_metadata(tmp_path):
     store = TraceStore(str(tmp_path / "traces.db"))
     ctx = Context(resources=RuntimeResources(llm=ReplyLLM()))
-    runtime = Runtime(ctx, agents=[Greeter()], tracer=Tracer(store=store))
+    runtime = Runtime(
+        ctx,
+        agents=[AgentBinding(Greeter(), consumes=[Consume(Question)])],
+        tracer=Tracer(store=store),
+    )
     ctx.create(Question(text="hi"))
     runtime.run(
         request={"trace_metadata": {"branch": "k8s", "parent_run_id": "root-run"}}
@@ -208,7 +209,11 @@ def test_runtime_records_spans_and_trace(tmp_path):
     store = TraceStore(str(tmp_path / "traces.db"))
     ctx = Context(resources=RuntimeResources(llm=ReplyLLM()))
     tracer = Tracer(store=store)
-    runtime = Runtime(ctx, agents=[Greeter()], tracer=tracer)
+    runtime = Runtime(
+        ctx,
+        agents=[AgentBinding(Greeter(), consumes=[Consume(Question)])],
+        tracer=tracer,
+    )
     ctx.create(Question(text="привет"))
     asyncio.run(runtime.arun())
 
@@ -249,7 +254,9 @@ def test_runtime_records_which_produce_ran(tmp_path):
         async def run(self, call):
             call.effects.create(Answer(text="nope"))
 
-    agent = Agent("writer", consumes=[Consume(Question)], steps=[Emit(), NeverRuns()])
+    agent = AgentBinding(
+        Agent("writer", steps=[Emit(), NeverRuns()]), consumes=[Consume(Question)]
+    )
     store = TraceStore(str(tmp_path / "produce.db"))
     ctx = Context(resources=RuntimeResources(llm=ReplyLLM()))
     runtime = Runtime(ctx, agents=[agent], tracer=Tracer(store=store))
@@ -278,7 +285,7 @@ def test_runtime_records_a_produce_that_raised(tmp_path):
             call.effects.create(Answer(text="partial"))
             raise RuntimeError("boom")
 
-    agent = Agent("writer", consumes=[Consume(Question)], steps=[Boom()])
+    agent = AgentBinding(Agent("writer", steps=[Boom()]), consumes=[Consume(Question)])
     store = TraceStore(str(tmp_path / "boom.db"))
     ctx = Context(resources=RuntimeResources(llm=ReplyLLM()))
     runtime = Runtime(
@@ -305,7 +312,9 @@ def test_span_keeps_a_string_event_artifact_type(tmp_path):
     ctx = Context()
     run_tracer = RunTracer(ctx, Tracer())
     event = Event(EventType.ARTIFACT_CREATED, "Question", "a1")
-    span = run_tracer.record_span(Greeter(), event, [], 1.0)
+    span = run_tracer.record_span(
+        AgentBinding(Greeter(), consumes=[Consume(Question)]), event, [], 1.0
+    )
     assert span is not None
     assert span.event_artifact_type == "Question"
 
@@ -317,8 +326,6 @@ def test_runtime_records_llm_calls(tmp_path):
         text: str
 
     class LlamAgent(Agent):
-        consumes = [Consume(Question)]
-
         async def run(self, event, context):
             body = await structured_llm(
                 context.resources.llm, schema=AnswerBody, user="привет"
@@ -327,7 +334,11 @@ def test_runtime_records_llm_calls(tmp_path):
 
     store = TraceStore(str(tmp_path / "llm.db"))
     ctx = Context(resources=RuntimeResources(llm=ReplyLLM()))
-    runtime = Runtime(ctx, agents=[LlamAgent()], tracer=Tracer(store=store))
+    runtime = Runtime(
+        ctx,
+        agents=[AgentBinding(LlamAgent(), consumes=[Consume(Question)])],
+        tracer=Tracer(store=store),
+    )
     ctx.create(Question(text="hi"))
     asyncio.run(runtime.arun())
 
@@ -379,7 +390,9 @@ def test_runtime_attributes_llm_call_to_its_step(tmp_path):
 
 def test_runtime_without_tracer_still_works():
     ctx = Context(resources=RuntimeResources(llm=ReplyLLM()))
-    runtime = Runtime(ctx, agents=[Greeter()])
+    runtime = Runtime(
+        ctx, agents=[AgentBinding(Greeter(), consumes=[Consume(Question)])]
+    )
     ctx.create(Question(text="привет"))
     asyncio.run(runtime.arun())
     assert ctx.list_artifacts(Answer)
@@ -391,7 +404,7 @@ def test_composite_tracer_fans_out(tmp_path):
     ctx = Context(resources=RuntimeResources(llm=ReplyLLM()))
     runtime = Runtime(
         ctx,
-        agents=[Greeter()],
+        agents=[AgentBinding(Greeter(), consumes=[Consume(Question)])],
         tracer=[Tracer(store=store_a), Tracer(store=store_b)],
     )
     ctx.create(Question(text="привет"))
@@ -421,7 +434,11 @@ def test_failing_sink_does_not_break_the_run():
     """An unreachable sink is skipped; the run and healthy sinks still proceed."""
     ok = CapturingSink()
     ctx = Context(resources=RuntimeResources(llm=ReplyLLM()))
-    runtime = Runtime(ctx, agents=[Greeter()], tracer=Tracer(sinks=[BoomSink(), ok]))
+    runtime = Runtime(
+        ctx,
+        agents=[AgentBinding(Greeter(), consumes=[Consume(Question)])],
+        tracer=Tracer(sinks=[BoomSink(), ok]),
+    )
     ctx.create(Question(text="привет"))
 
     assert asyncio.run(runtime.arun()) >= 1
@@ -444,7 +461,11 @@ class BoomTracer(Tracer):
 
 def test_failing_custom_tracer_does_not_break_the_run():
     ctx = Context(resources=RuntimeResources(llm=ReplyLLM()))
-    runtime = Runtime(ctx, agents=[Greeter()], tracer=BoomTracer())
+    runtime = Runtime(
+        ctx,
+        agents=[AgentBinding(Greeter(), consumes=[Consume(Question)])],
+        tracer=BoomTracer(),
+    )
     ctx.create(Question(text="привет"))
 
     assert asyncio.run(runtime.arun()) >= 1
@@ -455,7 +476,9 @@ def test_composite_tracer_isolates_a_failing_member():
     ok = CapturingSink()
     ctx = Context(resources=RuntimeResources(llm=ReplyLLM()))
     runtime = Runtime(
-        ctx, agents=[Greeter()], tracer=[BoomTracer(), Tracer(sinks=[ok])]
+        ctx,
+        agents=[AgentBinding(Greeter(), consumes=[Consume(Question)])],
+        tracer=[BoomTracer(), Tracer(sinks=[ok])],
     )
     ctx.create(Question(text="привет"))
 
@@ -509,14 +532,19 @@ def test_trace_memoizes_artifact_dump(tmp_path):
     CountingQuestion.dumps = 0
 
     class Greeter2(Agent):
-        consumes = [Consume(CountingQuestion)]
-
         async def run(self, event, context):
             return Patch().create(Answer(text="hi"))
 
     store = TraceStore(str(tmp_path / "memo.db"))
     ctx = Context(resources=RuntimeResources(llm=ReplyLLM()))
-    runtime = Runtime(ctx, agents=[Greeter2(), Greeter2()], tracer=Tracer(store=store))
+    runtime = Runtime(
+        ctx,
+        agents=[
+            AgentBinding(Greeter2(), consumes=[Consume(CountingQuestion)]),
+            AgentBinding(Greeter2(), consumes=[Consume(CountingQuestion)]),
+        ],
+        tracer=Tracer(store=store),
+    )
     ctx.create(CountingQuestion(text="q"))
     CountingQuestion.dumps = 0  # content-addressing hashed it at create time
     asyncio.run(runtime.arun())
@@ -941,7 +969,11 @@ def test_trace_run_page_embeds_provenance_graph(tmp_path):
 def test_runtime_records_provenance_relations(tmp_path):
     store = TraceStore(str(tmp_path / "rels.db"))
     ctx = Context(resources=RuntimeResources())
-    runtime = Runtime(ctx, agents=[Linker()], tracer=Tracer(store=store))
+    runtime = Runtime(
+        ctx,
+        agents=[AgentBinding(Linker(), consumes=[Consume(Question)])],
+        tracer=Tracer(store=store),
+    )
     ctx.create(Question(text="link me"))
     asyncio.run(runtime.arun())
 
@@ -1074,7 +1106,11 @@ def test_runtime_sets_span_start_within_the_run():
         async def export(self, trace: RunTrace) -> None:
             captured.append(trace)
 
-    runtime = Runtime(ctx, agents=[Greeter()], tracer=Tracer(sinks=[Sink()]))
+    runtime = Runtime(
+        ctx,
+        agents=[AgentBinding(Greeter(), consumes=[Consume(Question)])],
+        tracer=Tracer(sinks=[Sink()]),
+    )
     ctx.create(Question(text="hi"))
     asyncio.run(runtime.arun())
 
@@ -1090,8 +1126,6 @@ def test_trace_duration_is_in_milliseconds():
     """`RunTrace.duration_ms` must be ms, not the raw `time.monotonic()` seconds."""
 
     class Sleeper(Agent):
-        consumes = [Consume(Question)]
-
         async def run(self, event, context):
             await asyncio.sleep(0.02)
             return Patch().create(Answer(text="ok"))
@@ -1103,7 +1137,11 @@ def test_trace_duration_is_in_milliseconds():
             captured.append(trace)
 
     ctx = Context(resources=RuntimeResources(llm=ReplyLLM()))
-    runtime = Runtime(ctx, agents=[Sleeper()], tracer=Tracer(sinks=[Sink()]))
+    runtime = Runtime(
+        ctx,
+        agents=[AgentBinding(Sleeper(), consumes=[Consume(Question)])],
+        tracer=Tracer(sinks=[Sink()]),
+    )
     ctx.create(Question(text="hi"))
     asyncio.run(runtime.arun())
 
@@ -1259,7 +1297,9 @@ def test_runtime_records_tool_runs(tmp_path):
             await execute_tool(lookup, {"q": "x"})
             call.effects.create(Answer(text="ok"))
 
-    agent = Agent("tool-user", consumes=[Consume(Question)], steps=[UsesTool()])
+    agent = AgentBinding(
+        Agent("tool-user", steps=[UsesTool()]), consumes=[Consume(Question)]
+    )
     store = TraceStore(str(tmp_path / "tools.db"))
     ctx = Context(resources=RuntimeResources(llm=ReplyLLM()))
     runtime = Runtime(ctx, agents=[agent], tracer=Tracer(store=store))
@@ -1293,7 +1333,9 @@ def test_tool_args_are_opt_in_and_redacted(tmp_path):
             await execute_tool(lookup, {"q": "bob@example.com"})
             call.effects.create(Answer(text="ok"))
 
-    agent = Agent("tool-user", consumes=[Consume(Question)], steps=[UsesTool()])
+    agent = AgentBinding(
+        Agent("tool-user", steps=[UsesTool()]), consumes=[Consume(Question)]
+    )
 
     def _span(resources):
         store = TraceStore(str(tmp_path / f"{id(resources)}.db"))
@@ -1614,7 +1656,11 @@ def test_lifecycle_hook_error_does_not_fail_the_run():
             raise RuntimeError("observer is down")
 
     ctx = Context(resources=RuntimeResources(llm=ReplyLLM()))
-    runtime = Runtime(ctx, agents=[Greeter()], tracer=BoomTracer())
+    runtime = Runtime(
+        ctx,
+        agents=[AgentBinding(Greeter(), consumes=[Consume(Question)])],
+        tracer=BoomTracer(),
+    )
     ctx.create(Question(text="hi"))
 
     assert asyncio.run(runtime.arun()) >= 1
@@ -1655,7 +1701,11 @@ def test_trace_scope_and_metadata_roundtrip(tmp_path):
 def test_runtime_stamps_scope_and_metadata_from_request(tmp_path):
     store = TraceStore(str(tmp_path / "runtime-scope.db"))
     ctx = Context(resources=RuntimeResources(llm=ReplyLLM()))
-    runtime = Runtime(ctx, agents=[Greeter()], tracer=Tracer(store=store))
+    runtime = Runtime(
+        ctx,
+        agents=[AgentBinding(Greeter(), consumes=[Consume(Question)])],
+        tracer=Tracer(store=store),
+    )
     ctx.create(Question(text="hi"))
 
     asyncio.run(
@@ -1678,7 +1728,7 @@ def test_runtime_explicit_trace_scope_wins(tmp_path):
     ctx = Context(resources=RuntimeResources(llm=ReplyLLM()))
     runtime = Runtime(
         ctx,
-        agents=[Greeter()],
+        agents=[AgentBinding(Greeter(), consumes=[Consume(Question)])],
         tracer=Tracer(store=store),
         trace_scope="ws-explicit",
     )

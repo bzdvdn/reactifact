@@ -5,6 +5,7 @@ from __future__ import annotations
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    AgentBinding,
     Consume,
     Context,
     Patch,
@@ -57,7 +58,6 @@ class AdvanceTurn(StatusMachine[Turn]):
 
 class DiagramAgent(Agent):
     name = "diagram"
-    consumes = [Consume(Question)]
     steps = [Echo(), AdvanceTurn()]
 
 
@@ -75,7 +75,7 @@ class StepDiagramAgent(Agent):
 
 
 def test_blueprint_renders_agents_consumes_and_produces():
-    diagram = blueprint([DiagramAgent()])
+    diagram = blueprint([AgentBinding(DiagramAgent(), consumes=[Consume(Question)])])
     assert diagram.startswith("flowchart LR")
     assert "diagram" in diagram
     assert "Consume" in diagram
@@ -102,7 +102,9 @@ def test_blueprint_uses_a_function_step_name_not_the_internal_class():
     async def echo_step(question: Question) -> Answer:
         return Answer(text=question.text)
 
-    diagram = blueprint([Agent("fn", consumes=[Consume(Question)], steps=[echo_step])])
+    diagram = blueprint(
+        [AgentBinding(Agent("fn", steps=[echo_step]), consumes=[Consume(Question)])]
+    )
 
     assert "echo_step" in diagram
     assert "_FunctionStep" not in diagram

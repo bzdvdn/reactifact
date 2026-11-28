@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from reactifact import (
     Artifact,
-    Consume,
     Context,
     Edit,
     Emit,
@@ -26,7 +25,7 @@ from .common import (
 )
 
 
-@agent(name="evidence_builder", consumes=[Consume(TypedDoc)], produces=Evidence)
+@agent(name="evidence_builder", produces=Evidence)
 async def extract_evidence(
     doc_artifact: Artifact[TypedDoc],
     progress: Progress,
@@ -67,7 +66,6 @@ def _similarity(a: str, b: str) -> float:
 
 @agent(
     name="verifier",
-    consumes=[Consume(Evidence)],
     produces=Claim,
     scope="query_id",
 )

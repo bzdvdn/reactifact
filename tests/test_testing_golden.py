@@ -8,6 +8,7 @@ import pytest
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    AgentBinding,
     Consume,
     Context,
     Step,
@@ -100,13 +101,14 @@ class Doubler(Step[Out]):
 
 class DoublerAgent(Agent):
     name = "doubler"
-    consumes = [Consume(Seed)]
     steps = [Doubler()]
 
 
 def test_scenario_result_golden_seeds_then_matches(tmp_path):
     path = tmp_path / "run.golden.json"
-    result = ScenarioLab([DoublerAgent()]).run_sync(Seed(n=21))
+    result = ScenarioLab(
+        [AgentBinding(DoublerAgent(), consumes=[Consume(Seed)])]
+    ).run_sync(Seed(n=21))
 
     seeded = result.assert_golden(path)
 
@@ -116,7 +118,7 @@ def test_scenario_result_golden_seeds_then_matches(tmp_path):
 
 def test_scenario_result_golden_detects_drift(tmp_path):
     path = tmp_path / "run.golden.json"
-    lab = ScenarioLab([DoublerAgent()])
+    lab = ScenarioLab([AgentBinding(DoublerAgent(), consumes=[Consume(Seed)])])
     lab.run_sync(Seed(n=21)).assert_golden(path)
 
     with pytest.raises(AssertionFailure, match="drifted"):
@@ -125,7 +127,9 @@ def test_scenario_result_golden_detects_drift(tmp_path):
 
 def test_scenario_multi_turn_golden(tmp_path):
     path = tmp_path / "convo.golden.json"
-    convo = ScenarioLab([DoublerAgent()]).scenario()
+    convo = ScenarioLab(
+        [AgentBinding(DoublerAgent(), consumes=[Consume(Seed)])]
+    ).scenario()
     convo.turn_sync(Seed(n=1))
     convo.turn_sync(Seed(n=2))
 

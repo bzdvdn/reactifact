@@ -10,6 +10,7 @@ import pytest
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    AgentBinding,
     Consume,
     Context,
     Depends,
@@ -197,7 +198,6 @@ def test_tool_use_passes_resources_to_injected_tools():
         text: str
 
     class Agent_(Agent):
-        consumes = [Consume(Ask), Consume(ToolAnswer)]
         steps = [
             ToolUse(
                 name="ops",
@@ -210,7 +210,14 @@ def test_tool_use_passes_resources_to_injected_tools():
     client = resources.register(PodClient, PodClient())
     ctx = Context(resources=resources)
     ctx.create(Ask(text="check web"))
-    asyncio.run(Runtime(ctx, agents=[Agent_()]).arun())
+    asyncio.run(
+        Runtime(
+            ctx,
+            agents=[
+                AgentBinding(Agent_(), consumes=[Consume(Ask), Consume(ToolAnswer)])
+            ],
+        ).arun()
+    )
 
     answer = ctx.list_artifacts(ToolAnswer)[0].data.text
     assert answer == "web is up"

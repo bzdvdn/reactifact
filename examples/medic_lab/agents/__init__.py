@@ -1,6 +1,6 @@
 """medic-lab agents — thin containers, example-local (§48)."""
 
-from reactifact import Agent, Consume, PendingQuestion, Pipeline
+from reactifact import Agent, AgentBinding, Consume, PendingQuestion, Pipeline
 from reactifact.scheduler import Scheduler, relation_balance_metric, uncertainty_policy
 from reactifact.sources import SourceRef
 
@@ -24,47 +24,63 @@ from ._stages import (
 from ._steer import Deepen, Reporter, Steer
 
 #: LLM-bound producers run at most two at a time (§66).
-GeneratorAgent = Agent(
-    "generator",
+GeneratorAgent = AgentBinding(
+    Agent(
+        "generator",
+        steps=[Generator()],
+        concurrency_limit=2,
+    ),
     consumes=[Consume(Question)],
-    steps=[Generator()],
-    concurrency_limit=2,
 )
 
-InvestigatorAgent = Agent(
-    "investigator",
+InvestigatorAgent = AgentBinding(
+    Agent(
+        "investigator",
+        steps=[Investigator()],
+    ),
     consumes=[Consume.by_field(Hypothesis, "status", "open")],
-    steps=[Investigator()],
 )
 
-ResolverAgent = Agent(
-    "resolver",
+ResolverAgent = AgentBinding(
+    Agent(
+        "resolver",
+        steps=[Resolver()],
+    ),
     consumes=[Consume(SourceRef)],
-    steps=[Resolver()],
 )
 
-EvidenceAgent = Agent(
-    "evidence_extractor",
+EvidenceAgent = AgentBinding(
+    Agent(
+        "evidence_extractor",
+        steps=[ExtractEvidence()],
+        concurrency_limit=2,  # LLM-bound producers (§66)
+    ),
     consumes=[Consume(TypedDoc)],
-    steps=[ExtractEvidence()],
-    concurrency_limit=2,  # LLM-bound producers (§66)
 )
 
-ClaimsAgent = Agent(
-    "claim_builder",
+ClaimsAgent = AgentBinding(
+    Agent(
+        "claim_builder",
+        steps=[ClaimBuilder()],
+    ),
     consumes=[Consume(Evidence)],
-    steps=[ClaimBuilder()],
 )
 
-CrossCheckAgent = Agent(
-    "cross_checker",
+CrossCheckAgent = AgentBinding(
+    Agent(
+        "cross_checker",
+        steps=[CrossChecker()],
+        priority=50,
+    ),
     consumes=[Consume(Claim)],
-    steps=[CrossChecker()],
-    priority=50,
 )
 
-EvaluatorAgent = Agent(
-    "evaluator",
+EvaluatorAgent = AgentBinding(
+    Agent(
+        "evaluator",
+        steps=[evaluate],
+        priority=100,
+    ),
     consumes=[
         Consume(Hypothesis),
         Consume(Evidence),
@@ -72,30 +88,34 @@ EvaluatorAgent = Agent(
         Consume(TypedDoc),
         Consume(SearchDone),
     ],
-    steps=[evaluate],
-    priority=100,
 )
 
-SteerAgent = Agent(
-    "steer",
+SteerAgent = AgentBinding(
+    Agent(
+        "steer",
+        steps=[Steer()],
+        priority=100,
+    ),
     consumes=[Consume(Hypothesis), Consume(Claim), Consume(Evidence)],
-    steps=[Steer()],
-    priority=100,
 )
 
-DeepenAgent = Agent(
-    "deepen",
+DeepenAgent = AgentBinding(
+    Agent(
+        "deepen",
+        steps=[Deepen()],
+        concurrency_limit=2,  # LLM-bound producers (§66)
+    ),
     consumes=[Consume.by_field(PendingQuestion, "answered", True)],
-    steps=[Deepen()],
-    concurrency_limit=2,  # LLM-bound producers (§66)
 )
 
-ReporterAgent = Agent(
-    "reporter",
+ReporterAgent = AgentBinding(
+    Agent(
+        "reporter",
+        steps=[Reporter()],
+        concurrency_limit=2,  # LLM-bound producers (§66)
+        priority=100,
+    ),
     consumes=[Consume(Hypothesis), Consume(PendingQuestion)],
-    steps=[Reporter()],
-    concurrency_limit=2,  # LLM-bound producers (§66)
-    priority=100,
 )
 
 

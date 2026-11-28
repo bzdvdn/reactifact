@@ -22,9 +22,11 @@ built in, local-first, with three core dependencies and no API key.
 
 ## The three things that matter
 
-- **No graph to draw.** `@step(reads=Question) -> Answer` is the route. The
-  runtime derives execution from which artifacts exist — fan-out, joins,
-  retries and loops are state changes, not edges you maintain.
+- **No graph to draw.** `@step(reads=Question) -> Answer` is the route; a
+  `Flow` binds agents to the artifacts that wake them, and `Flow.branch` handles
+  case routing without edges. The runtime derives execution from which
+  artifacts exist — fan-out, joins, retries and loops are state changes, not
+  edges you maintain.
 - **Proof, not logs.** Every derived artifact links to its inputs, every answer
   carries the context hash, and a finished run replays deterministically.
   “Why did it say that?” is a query, not a guess.
@@ -77,13 +79,12 @@ The same typed pipeline runs as a library, CLI, HTTP service, daemon or MCP
 tool. Web and MCP are adapters, not the core.
 
 ```python
-from reactifact import Agent, Pipeline, PipelineRunner, RunConfig
+from reactifact import Agent, Flow, PipelineRunner, RunConfig
 
-pipeline = Pipeline(
-    agents=[Agent("answer", consumes=[Question], steps=[...])],
-    seed_type=Question,
-    answer_type=Answer,
-)
+flow = Flow(seed_type=Question, answer_type=Answer, name="qa")
+flow.bind(Agent("answer", steps=[...]), consumes=[Question])
+pipeline = flow.compile()
+
 runner = PipelineRunner(pipeline, config=RunConfig(traces=True))
 
 runner.run(seed)                           # library
@@ -158,7 +159,7 @@ remain for callers that prefer a free function.
 
 ```python
 from pydantic import BaseModel
-from reactifact import Agent, Pipeline, PipelineRunner, step
+from reactifact import Agent, Flow, PipelineRunner, step
 
 class Question(BaseModel):
     text: str
@@ -170,11 +171,10 @@ class Answer(BaseModel):
 def answer(question: Question) -> Answer:
     return Answer(text=f"you asked: {question.text}")
 
-pipeline = Pipeline(
-    agents=[Agent("answer", consumes=[Question], steps=[answer])],
-    seed_type=Question,
-    answer_type=Answer,
-)
+flow = Flow(seed_type=Question, answer_type=Answer, name="qa")
+flow.bind(Agent("answer", steps=[answer]), consumes=[Question])
+pipeline = flow.compile()
+
 result = PipelineRunner(pipeline).run(
     Question(text="why did cloud spend jump in Q2?")
 )
@@ -184,9 +184,9 @@ print(result.sources(result.latest(Answer)))   # citations, as a query
 print(result.hash)                              # reproducible fingerprint
 ```
 
-`Pipeline` owns the agent structure, seed/answer types and defaults;
-`PipelineRunner` owns resources and execution and builds a fresh `Context` +
-`Runtime` per run. The CLI is the same pipeline:
+`Flow` owns the wiring, `Pipeline` owns the compiled agent structure and
+seed/answer types, and `PipelineRunner` owns resources and execution and builds
+a fresh `Context` + `Runtime` per run. The CLI is the same pipeline:
 
 ```bash
 reactifact run app:pipeline "why did cloud spend jump in Q2?"
@@ -310,8 +310,10 @@ No YAML pipeline, CLI or plugin registry. See
 
 ## In the box
 
-- **Typed contracts** — `@step`, `Consume`, `When`, `Wakes`, `Scope`, joins and
-  correlation; `validate_contracts` catches missing producers before a run.
+- **Typed contracts** — `@step`, `Consume`, `When`, `Scope`, joins and
+  correlation; `Flow.bind`/`AgentBinding` own reactions, `Flow.branch` owns
+  mutually exclusive cases, and `validate_contracts` catches missing producers
+  before a run.
 - **Atomic state** — `Context` with git-like commits, `diff`, `rollback`,
   `branch`, three-way `merge`; artifacts are versioned by content hash.
 - **Provenance** — `Answer —supported_by→ Claim —derived_from→ Evidence —

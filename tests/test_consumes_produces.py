@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Agent, Consume, Context, Patch, Runtime, Step
+from reactifact import Agent, AgentBinding, Consume, Context, Patch, Runtime, Step
 
 
 class Input(BaseModel):
@@ -15,7 +15,6 @@ class Output(BaseModel):
 
 # --- Imperative agent (as before, run is overridden) ---
 class SimpleAgent(Agent):
-    consumes = [Consume(Input)]
     steps = [Step(Output)]
 
     async def run(self, event, context):
@@ -27,7 +26,9 @@ class SimpleAgent(Agent):
 
 def test_auto_triggers_from_consumes():
     ctx = Context()
-    runtime = Runtime(ctx, agents=[SimpleAgent()])
+    runtime = Runtime(
+        ctx, agents=[AgentBinding(SimpleAgent(), consumes=[Consume(Input)])]
+    )
 
     agent = runtime.agents[0]
     assert len(agent.triggers) == 2  # created and updated
@@ -85,11 +86,12 @@ class UndeclaredMultiCreateProduce(Step[Output]):
 
 def test_also_creates_widens_the_agents_allowed_create_types():
     class MultiAgent(Agent):
-        consumes = [Consume(Input)]
         steps = [MultiCreateProduce()]
 
     ctx = Context()
-    runtime = Runtime(ctx, agents=[MultiAgent()])
+    runtime = Runtime(
+        ctx, agents=[AgentBinding(MultiAgent(), consumes=[Consume(Input)])]
+    )
     ctx.create(Input(text="hello"))
     asyncio.run(runtime.arun())
 
@@ -99,11 +101,12 @@ def test_also_creates_widens_the_agents_allowed_create_types():
 
 def test_create_of_an_undeclared_type_is_rejected_even_without_also_creates():
     class UndeclaredMultiAgent(Agent):
-        consumes = [Consume(Input)]
         steps = [UndeclaredMultiCreateProduce()]
 
     ctx = Context()
-    runtime = Runtime(ctx, agents=[UndeclaredMultiAgent()])
+    runtime = Runtime(
+        ctx, agents=[AgentBinding(UndeclaredMultiAgent(), consumes=[Consume(Input)])]
+    )
     ctx.create(Input(text="hello"))
     with pytest.raises(ValueError, match="not declared in produces"):
         asyncio.run(runtime.arun())
@@ -126,7 +129,6 @@ class RecordMixed(Step[Output]):
 
 
 class MixedAgent(Agent):
-    consumes = [Consume(Input), Consume(Passive, wakes=False)]
     steps = [RecordMixed()]
 
 
@@ -136,7 +138,14 @@ def test_consume_wakes_false_feeds_inputs_without_triggering():
     `Agent`'s separate `triggers=` override (still there, but meant for the
     imperative `run()`-override style with no `consumes` at all)."""
     ctx = Context()
-    runtime = Runtime(ctx, agents=[MixedAgent()])
+    runtime = Runtime(
+        ctx,
+        agents=[
+            AgentBinding(
+                MixedAgent(), consumes=[Consume(Input), Consume(Passive, wakes=False)]
+            )
+        ],
+    )
     agent = runtime.agents[0]
 
     assert len(agent.triggers) == 2  # created+updated, from Input only
@@ -177,7 +186,6 @@ class MarkerChildB(MarkerBase):
 
 
 class BaseRecorder(Agent):
-    consumes = [Consume.by_base(MarkerBase)]
     steps = [Step(Output)]
 
     async def run(self, event, context):
@@ -189,7 +197,10 @@ class BaseRecorder(Agent):
 
 def test_consume_by_base_wakes_on_subclasses():
     ctx = Context()
-    runtime = Runtime(ctx, agents=[BaseRecorder()])
+    runtime = Runtime(
+        ctx,
+        agents=[AgentBinding(BaseRecorder(), consumes=[Consume.by_base(MarkerBase)])],
+    )
 
     ctx.create(MarkerChildA(text="a"))
     asyncio.run(runtime.arun())
@@ -213,7 +224,6 @@ def test_exact_consume_does_not_wake_on_subclasses():
 
 def test_consume_by_base_reads_all_subclass_artifacts():
     class Collector(Agent):
-        consumes = [Consume.by_base(MarkerBase)]
         steps = [Step(Output)]
 
         async def run(self, event, context):
@@ -221,7 +231,9 @@ def test_consume_by_base_reads_all_subclass_artifacts():
             return Patch().create(Output(text=texts))
 
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Collector()])
+    runtime = Runtime(
+        ctx, agents=[AgentBinding(Collector(), consumes=[Consume.by_base(MarkerBase)])]
+    )
     ctx.create(MarkerChildA(text="a"))
     ctx.create(MarkerChildB(text="b"))
     asyncio.run(runtime.arun())

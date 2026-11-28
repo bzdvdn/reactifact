@@ -35,7 +35,7 @@ distinguishes chunks of one document and participates in `stable_id()`.
 import asyncio
 from pydantic import BaseModel
 from reactifact import (
-    Context, Effects, Agent, Runtime, RuntimeResources, step,
+    Context, Effects, Agent, AgentBinding, Runtime, RuntimeResources, step,
 )
 from reactifact.recipes import fan_out_sources
 from reactifact.sources import Source, SourceRef
@@ -91,7 +91,7 @@ ctx = Context(
     )
 )
 ctx.create(Question(text="gpu costs"))
-agent = Agent("scout", consumes=[Question], steps=[scout])
+agent = AgentBinding(Agent("scout", steps=[scout]), consumes=[Question])
 asyncio.run(Runtime(ctx, agents=[agent]).arun())
 
 assert ctx.list_artifacts(Note)              # ranked hits became artifacts
@@ -227,7 +227,7 @@ the hooks.
 | --- | --- |
 | `fan_out_sources` / `materialize_doc` | retrieval + provenance (above) |
 | `Router` | classify into a route with a deterministic fallback |
-| `Route` / `RouteCase` | mutually exclusive case agents over one artifact field; pass the `Route` in `agents=[route, ...]` |
+| `Flow.branch` | mutually exclusive case agents over one artifact field: `flow.branch(on=..., key=..., cases={...})` |
 | `PlanExecute` | plan → execute → finish, gating each step on its predecessor |
 | `ReflectionLoop` | draft → critique → rewrite, with the accept threshold |
 | `StatusMachine` | advance an artifact's `status` via a pure `next_status` |

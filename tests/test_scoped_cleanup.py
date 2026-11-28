@@ -7,7 +7,7 @@ import asyncio
 from pydantic import BaseModel
 from reactifact import Agent, Context, Runtime
 from reactifact.contracts import describe_contracts
-from reactifact.recipes.cleanup import ScopedCleanup
+from reactifact.recipes.cleanup import PrefixedEphemeralCleanup, ScopedCleanup
 
 
 class Question(BaseModel):
@@ -55,3 +55,20 @@ def test_scoped_cleanup_requires_scopes():
         assert "scratch type" in str(exc)
     else:  # pragma: no cover
         raise AssertionError("expected ValueError")
+
+
+class _PrefixedCleanup(PrefixedEphemeralCleanup[Final]):
+    artifact_type = Final
+    scratch_prefixes = ("scratch",)
+
+    def correlation_of(self, terminal_artifact_id):
+        if not terminal_artifact_id.startswith("final:"):
+            return None
+        return terminal_artifact_id[len("final:") :]
+
+
+def test_prefixed_cleanup_does_not_claim_to_produce_the_terminal():
+    cleanup = _PrefixedCleanup()
+
+    assert cleanup.produces == ()
+    assert [spec.artifact_type for spec in cleanup.wake_specs() or ()] == [Final]

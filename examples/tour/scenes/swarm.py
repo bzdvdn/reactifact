@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from pydantic import BaseModel
-from reactifact import Agent, Consume, Context, Emit, Step
+from reactifact import Agent, AgentBinding, Consume, Context, Emit, Step
 from reactifact.recipes.swarm import Handoff, swarm
 
 
@@ -44,11 +44,11 @@ async def run_swarm_scene() -> dict[str, Any]:
     result = await swarm(
         Context(),
         agents={
-            "triage": Agent(
-                "triage", consumes=[Consume(Question)], steps=[TriageStep()]
+            "triage": AgentBinding(
+                Agent("triage", steps=[TriageStep()]), consumes=[Consume(Question)]
             ),
-            "billing": Agent(
-                "billing", consumes=[Consume(Handoff)], steps=[BillingStep()]
+            "billing": AgentBinding(
+                Agent("billing", steps=[BillingStep()]), consumes=[Consume(Handoff)]
             ),
         },
         start="triage",

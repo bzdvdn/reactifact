@@ -3,7 +3,7 @@
 Seventeen independent scenes, all runnable offline:
 
 - `state`      — typed artifacts, version history, diff, compaction;
-- `reactive`   — typed inputs, `Latest`, `Wakes`, debounced fan-out;
+- `reactive`   — typed inputs, `Latest`, read-only typed inputs, debounced fan-out;
 - `durable`    — SQLite session, process restart, pending-event resume, replay;
 - `model`      — the only scene that can call an LLM (`--llm`), with an honest
                  deterministic fallback when no provider is configured;

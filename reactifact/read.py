@@ -14,17 +14,14 @@ from .selector import Selector
 class Read(Selector):
     """An artifact input a step needs before it can run.
 
-    `Read` is deliberately not a `Consume`: it never wakes an agent. It only
-    says which artifacts the step needs and on which lifecycle events.
-
-    `wakes` is the wake-derivation flag: when an `Agent` has no explicit
-    `consumes`, waking reads become its wake contracts. It is *not* "is this
-    input optional" — optionality comes from the step signature (`T | None`);
-    a missing non-optional input is a `MissingInputError` regardless of
-    `wakes`. The old `required=` spelling is kept as an alias.
+    `Read` is deliberately not a `Consume`: it describes which artifacts a
+    step needs and on which lifecycle events. Optionality comes from the step
+    signature (`T | None`); a missing non-optional input is a
+    `MissingInputError`. When an explicit `reads=` list narrows the inputs, a
+    typed parameter missing from it is read as a read-only input
+    automatically.
     """
 
-    wakes: bool = True
     #: Set when this `Read` wraps an advanced `Consume` variant
     #: (`IdempotentConsume`, `JoinConsume`, ...). `to_consume()` returns it.
     _consume: Consume | None = None
@@ -35,38 +32,23 @@ class Read(Selector):
         condition: Any | None = None,
         event_types: Any | None = None,
         *,
-        wakes: bool | None = None,
-        required: bool | None = None,
         include_subclasses: bool | None = None,
     ) -> None:
-        if wakes is not None and required is not None:
-            raise TypeError("Read: pass either `wakes=` or `required=`, not both")
         super().__init__(
             artifact_type,
             condition,
             event_types,
             include_subclasses=include_subclasses,
         )
-        self.wakes = (
-            wakes
-            if wakes is not None
-            else (required if required is not None else self.__class__.wakes)
-        )
-
-    @property
-    def required(self) -> bool:
-        """Deprecated alias for `wakes` (it never meant "optional input")."""
-        return self.wakes
 
     def to_consume(self) -> Consume:
-        """Runtime view of this input; `wakes` becomes the consume wake flag."""
+        """Runtime view of this input."""
         if self._consume is not None:
             return self._consume
         return Consume(
             self.artifact_type,
             self.condition,
             self.event_types,
-            wakes=self.wakes,
             include_subclasses=self.include_subclasses,
         )
 
@@ -81,7 +63,6 @@ class Read(Selector):
             consume.artifact_type,
             consume.condition,
             consume.event_types,
-            wakes=consume.wakes,
             include_subclasses=consume.include_subclasses,
         )
         read._consume = consume
@@ -134,7 +115,6 @@ class Read(Selector):
         Deletion has no live artifact to collect: use `event: Event` or
         `trigger: Artifact[Any] | None` in `run()`, never `T`.
         """
-        kwargs.setdefault("wakes", True)
         return cls(
             artifact_type,
             event_types=(EventType.ARTIFACT_DELETED,),

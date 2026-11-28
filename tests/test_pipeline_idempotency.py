@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    AgentBinding,
     Consume,
     Pipeline,
     PipelineRunner,
@@ -45,7 +46,9 @@ def _client(router) -> TestClient:
 
 def _runner() -> PipelineRunner:
     pipeline = Pipeline(
-        agents=[Agent("answer", consumes=[Consume(Question)], steps=[answer])],
+        agents=[
+            AgentBinding(Agent("answer", steps=[answer]), consumes=[Consume(Question)])
+        ],
         seed_type=Question,
         answer_type=Answer,
         name="qa",

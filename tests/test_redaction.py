@@ -3,7 +3,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Consume, Context, Runtime, RuntimeResources, step
+from reactifact import AgentBinding, Consume, Context, Runtime, RuntimeResources, step
 from reactifact.providers import LLMProvider, LLMRequest, LLMResponse
 from reactifact.redaction import NoopRedactor, RegexRedactor
 from reactifact.tracing import RunTrace, Tracer
@@ -62,7 +62,9 @@ def _run_with(redactor) -> tuple[Context, CapturingTracer]:
 
     from reactifact import Agent
 
-    agent = Agent("contact", consumes=[Consume(Question)], steps=[make_contact])
+    agent = AgentBinding(
+        Agent("contact", steps=[make_contact]), consumes=[Consume(Question)]
+    )
     resources = RuntimeResources(
         llm=ScriptedLLM(['{"text":"reply to reply@secret.com"}']),
         redactor=redactor,

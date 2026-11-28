@@ -6,6 +6,7 @@ import logging
 
 from reactifact import (
     Agent,
+    AgentBinding,
     Artifact,
     Consume,
     Context,
@@ -75,8 +76,12 @@ class EvaluateTurn(StatusMachine[ResearchTurn]):
 
 
 #: Deterministic turn overseer: one agent around the status-machine step.
-ProgressEvaluator = Agent(
-    "progress_evaluator",
+ProgressEvaluator = AgentBinding(
+    Agent(
+        "progress_evaluator",
+        steps=[EvaluateTurn()],
+        priority=100,
+    ),
     consumes=[
         Consume(ResearchTurn),
         Consume(SourceRef),
@@ -88,14 +93,11 @@ ProgressEvaluator = Agent(
         Consume(SearchDone),
         Consume(Answer),
     ],
-    steps=[EvaluateTurn()],
-    priority=100,
 )
 
 
 @agent(
     name="answer_builder",
-    consumes=[Consume.by_field(ResearchTurn, "status", "answerable")],
     produces=Answer,
     scope="query_id",
 )

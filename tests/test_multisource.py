@@ -3,6 +3,7 @@ import asyncio
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    AgentBinding,
     Consume,
     Context,
     Patch,
@@ -27,7 +28,6 @@ class TypedDoc(BaseModel):
 class SearchScout(Agent):
     """Fan-out across sources: each source searches in its own way (§8)."""
 
-    consumes = [Consume(Question)]
     steps = []
 
     async def run(self, event, context):
@@ -45,7 +45,6 @@ class SearchScout(Agent):
 class TypedResolver(Agent):
     """Materializes a lazy reference into a typed artifact."""
 
-    consumes = [Consume(SourceRef)]
     steps = []
 
     async def run(self, event, context):
@@ -81,7 +80,13 @@ def build_multisource(tmp_path):
         "cost-docs": FileSystemSource(str(docs_b), source_id="cost-docs"),
     }
     ctx = Context(resources=RuntimeResources(sources=sources))
-    runtime = Runtime(ctx, agents=[SearchScout(), TypedResolver()])
+    runtime = Runtime(
+        ctx,
+        agents=[
+            AgentBinding(SearchScout(), consumes=[Consume(Question)]),
+            AgentBinding(TypedResolver(), consumes=[Consume(SourceRef)]),
+        ],
+    )
     return ctx, runtime
 
 

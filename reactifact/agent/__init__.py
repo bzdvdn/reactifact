@@ -6,6 +6,7 @@
 
 from ..read import Read
 from .agent import Agent, AgentSource
+from .binding import AgentBinding
 from .decorator import agent
 from .step import (
     Drop,
@@ -20,12 +21,12 @@ from .step import (
     Step,
     StepInvocation,
     Unscoped,
-    Wakes,
     When,
 )
 
 __all__ = [
     "Agent",
+    "AgentBinding",
     "AgentSource",
     "Drop",
     "Edit",
@@ -40,7 +41,6 @@ __all__ = [
     "Step",
     "StepInvocation",
     "Unscoped",
-    "Wakes",
     "When",
     "agent",
 ]

@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-import os
 import time
-import warnings
 from abc import ABC
 from collections.abc import Callable, Sequence
 from contextvars import ContextVar, Token
@@ -12,7 +10,6 @@ from typing import Any, Protocol, cast
 
 from ..artifacts import Artifact, ArtifactConflict
 from ..authz import AuthorizationError
-from ..consume import Consume
 from ..context import Context
 from ..decisions import record_decision
 from ..effects import Effects, current_effects
@@ -41,22 +38,10 @@ from .step.resolve import invoke_step
 _produce_runs: ContextVar[list[tuple[str, int, float, datetime]] | None] = ContextVar(
     "reactifact_produce_runs", default=None
 )
-
-
-def _dev_mode() -> bool:
-    """Whether the explicit-`consumes` development warning is enabled.
-
-    Opt in with `REACTIFACT_DEV=1` (or `REACTIFACT_ENV=dev`); production runs
-    stay quiet.
-    """
-    raw = os.getenv("REACTIFACT_DEV")
-    if raw is not None:
-        return raw.strip().lower() in {"1", "true", "yes", "on"}
-    return os.getenv("REACTIFACT_ENV", "").strip().lower() in {
-        "dev",
-        "development",
-        "local",
-    }
+#: Inputs a binding supplies while its inner agent runs a custom `run()`.
+_bound_inputs: ContextVar[dict[int, list[Artifact[Any]]] | None] = ContextVar(
+    "reactifact_bound_inputs", default=None
+)
 
 
 def begin_produce_runs() -> Token[Any]:
@@ -125,7 +110,6 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
     """
 
     name: str = ""
-    consumes: Sequence[Consume] | None = None
     #: The steps this agent runs.
     steps: Sequence[Step[Any]] | None = None
     #: Declarative capability labels (§25), consumed by the adaptive policy.
@@ -176,7 +160,6 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
         priority: int | None = None,
         *,
         steps: Sequence[Step[Any]] | None = None,
-        consumes: Any | None = None,
         wakes: bool | Callable[[Event, Context | None], bool] | None = None,
         retry: RetryPolicy | None = None,
         timeout: float | None = None,
@@ -186,7 +169,6 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
         concurrency_limit: int | None = None,
         capabilities: tuple[str, ...] | None = None,
     ):
-        consumes = Step._normalize_consumes(consumes)
         self.name = name or self.name or self.__class__.__name__
 
         self.priority = (
@@ -226,37 +208,16 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
         if self.steps is not None and not self.steps and type(self).run is Agent.run:
             raise ValueError("Agent requires at least one step")
 
-        if consumes is not None:
-            self.consumes = list(consumes)
-
-        explicit_triggers = triggers is not None or bool(
-            getattr(type(self), "triggers", None)
-        )
         if triggers is not None:
             self.triggers = list(triggers)
         elif self.triggers:
             self.triggers = list(self.triggers)
-        elif self.consumes is not None:
-            self.triggers = self._generate_triggers_from_consumes()
         elif self.steps:
+            # An unbound agent still wakes on its steps' reads. `Flow.bind`
+            # replaces this with the binding's explicit `consumes`.
             self.triggers = self._generate_triggers_from_steps()
         else:
             self.triggers = []
-
-        if (
-            _dev_mode()
-            and self.consumes is None
-            and self.steps
-            and not explicit_triggers
-        ):
-            warnings.warn(
-                f"Agent {self.name!r} declares steps but no consumes; the runtime "
-                "will derive its wake set from step reads. Pass consumes=[...] "
-                "explicitly (or triggers= for the imperative form). Set "
-                "REACTIFACT_DEV=0 to silence this warning.",
-                UserWarning,
-                stacklevel=2,
-            )
 
         self.wakes = (
             wakes if wakes is not None else getattr(self.__class__, "wakes", True)
@@ -296,7 +257,7 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
         self._validate_contracts()
 
     def agents(self) -> list[Agent]:
-        """The agent itself, for `Route`/`Pipeline` expansion."""
+        """The agent itself, for `AgentSource`/`Pipeline` expansion."""
         return [self]
 
     def should_fallback(self, error: BaseException) -> bool:
@@ -322,28 +283,15 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
         )
         await fallback_group.execute(context, event)
 
-    def _generate_triggers_from_consumes(self) -> list[Trigger]:
-        result = []
-        for c in self.consumes or []:
-            result.extend(c.to_triggers())
-        return result
-
     def _generate_triggers_from_steps(self) -> list[Trigger]:
-        """Derive the agent's wake set from its steps' `consumes` contracts."""
+        """Derive the fallback wake set from the steps' read contracts."""
         result: list[Trigger] = []
-        for step in self.steps or []:
+        for step in self.steps or ():
             for consume in step.wake_specs() or ():
                 result.extend(consume.to_triggers())
         return result
 
     def _validate_contracts(self) -> None:
-        if self.consumes is not None:
-            for c in self.consumes:
-                if not isinstance(c, Consume):
-                    raise TypeError(
-                        f"Agent {self.name!r}: consumes must contain Consume "
-                        f"instances, got {type(c)}"
-                    )
         if self.steps is not None:
             for p in self.steps:
                 if not isinstance(p, Step):
@@ -382,35 +330,17 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
         When the agent has no explicit `consumes`, this is the union of its
         steps' own `consumes`.
         """
-        if self.consumes is None and self.steps:
-            inputs: list[Artifact[Any]] = []
-            seen: set[str] = set()
-            for step in self.steps:
-                for artifact in step.collect_inputs(context):
-                    if artifact.id in seen:
-                        continue
-                    seen.add(artifact.id)
-                    inputs.append(artifact)
-            return inputs
-        return self._collect_inputs(context)
-
-    def _collect_inputs(self, context: Context) -> list[Artifact[Any]]:
-        """Collects all artifacts matching consumes and conditions.
-
-        Ranking/truncation, if any, is a `Runtime`-level policy
-        (`context.resources.context_builder`, see `context_builder.py`), not
-        this agent's — applied here so both this and `collect_inputs()`
-        (used by the runtime for provenance) see the identical, already
-        built list.
-        """
-        if not self.consumes:
-            return []
+        bound = _bound_inputs.get()
+        if bound is not None and id(self) in bound:
+            return bound[id(self)]
         inputs: list[Artifact[Any]] = []
-        for c in self.consumes:
-            inputs.extend(c.collect(context))
-        builder = context.resources.context_builder
-        if builder is not None:
-            inputs = builder.build(context, self, inputs)
+        seen: set[str] = set()
+        for step in self.steps or ():
+            for artifact in step.collect_inputs(context):
+                if artifact.id in seen:
+                    continue
+                seen.add(artifact.id)
+                inputs.append(artifact)
         return inputs
 
     async def run(self, event: Event, context: Context) -> Patch | None:
@@ -452,7 +382,21 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
         """
         if not self.steps:
             return None
-        inputs = self._collect_inputs(context)
+        await self._execute_with_inputs(context, event, self.collect_inputs(context))
+
+    async def _execute_with_inputs(
+        self,
+        context: Context,
+        event: Event | None,
+        inputs: list[Artifact[Any]],
+    ) -> None:
+        """Run the produces with an explicit input list.
+
+        `AgentBinding` overrides the binding-level inputs (`consumes`) while
+        still delegating to the original agent's steps.
+        """
+        if not self.steps:
+            return None
         slot = current_effects()
         log = _produce_runs.get()
         for p in self.steps:
@@ -599,9 +543,8 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
 class AgentSource(Protocol):
     """An object that expands into concrete agents.
 
-    `recipes.Route` is the built-in case: `Route.agents()` returns the routed
-    copies of its cases. `agents=` accepts an `Agent` or an `AgentSource`, so a
-    route can be passed directly instead of being spread by hand.
+    An `AgentSource` exposes `.agents()` and returns concrete agents, so a
+    routing object can be passed directly instead of being spread by hand.
     """
 
     def agents(self) -> Sequence[Agent]: ...
@@ -616,8 +559,7 @@ def normalize_units(
 
     `steps=` accepts only `Step` and wraps each in an `Agent` of one, copying
     `priority`/`concurrency_limit`; `agents=` accepts an `Agent` or an
-    `AgentSource` (anything with `.agents()`, e.g. `recipes.Route`), expanded
-    eagerly and in order. Result order is steps, then agents.
+    `AgentSource` (anything with `.agents()`), expanded eagerly and in order. Result order is steps, then agents.
     """
     declared_agents = agents
 
@@ -629,14 +571,14 @@ def normalize_units(
                 continue
             if isinstance(item, Step):
                 raise TypeError(
-                    f"{keyword}= accepts Agent or an agent source like Route, "
+                    f"{keyword}= accepts Agent or an AgentSource, "
                     "not Step; pass raw steps to steps=[...] instead"
                 )
             source = getattr(item, "agents", None)
             if not callable(source):
                 raise TypeError(
-                    f"{keyword}= expects Agent or an object with .agents() "
-                    f"(e.g. Route), got {type(item).__name__}"
+                    f"{keyword}= expects Agent or an object with .agents(), "
+                    f"got {type(item).__name__}"
                 )
             expand = cast("Callable[[], Sequence[Any]]", source)
             produced = list(expand())

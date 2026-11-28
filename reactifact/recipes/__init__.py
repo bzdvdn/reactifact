@@ -13,7 +13,8 @@ keep reappearing across agent codebases and the bundled examples:
   `SeedIdentity` — per-request data (an authenticated user, a tenant id, ...)
   into a turn via a `contextvars.ContextVar` set right before
   `Chat.stream()`/`.invoke()`, written as an ordinary artifact
-  instead of a `resources`-side dict (§24, §42) — see `recipes.identity`;
+  instead of a `resources`-side dict (§24, §42); `SeedRequest` is the same
+  for a typed value carried in `CurrentRequest` — see `recipes.identity`;
 - `fan_out_sources` — query all configured sources, emit ranked, idempotent
   `SourceRef`s tagged with an owner; `as_artifacts=True` returns the planned
   handles (§8, §24, §42) — see `recipes.search`;
@@ -95,7 +96,12 @@ from .approval import (
     InterpretApproval,
     classify_approval,
 )
-from .cleanup import EphemeralCleanup, PrefixedEphemeralCleanup, ScopedCleanup
+from .cleanup import (
+    EphemeralCleanup,
+    KeyedCleanup,
+    PrefixedEphemeralCleanup,
+    ScopedCleanup,
+)
 from .conversation import (
     Conversation,
     ConversationMessage,
@@ -112,7 +118,7 @@ from .conversation import (
     transcript,
     turn_count,
 )
-from .identity import SeedIdentity
+from .identity import SeedIdentity, SeedRequest
 from .inputs import correlation_id_of, find, find_all
 from .map_reduce import (
     MapPlan,
@@ -134,7 +140,6 @@ from .plan_execute import PlanExecute
 from .reflection import ReflectionLoop
 from .resolve import materialize_doc
 from .rollback import changed_fields, downstream_fields, earliest_stage
-from .route import Route, RouteCase
 from .search import fan_out_sources, search_sources, source_ref_id
 from .skills import Skill, load_skills, match_skills
 from .status import StatusMachine, StatusState
@@ -156,7 +161,9 @@ __all__ = [
     "classify_approval",
     # inputs, cleanup, identity
     "SeedIdentity",
+    "SeedRequest",
     "EphemeralCleanup",
+    "KeyedCleanup",
     "PrefixedEphemeralCleanup",
     "ScopedCleanup",
     "correlation_id_of",
@@ -165,8 +172,6 @@ __all__ = [
     # search / resolve
     "fan_out_sources",
     "materialize_doc",
-    "Route",
-    "RouteCase",
     "search_sources",
     "source_ref_id",
     # status / rollback

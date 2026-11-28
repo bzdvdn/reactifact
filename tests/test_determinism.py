@@ -5,6 +5,7 @@ import asyncio
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    AgentBinding,
     Consume,
     Context,
     Runtime,
@@ -41,7 +42,7 @@ async def random_data_produce(call):
 
 
 def _agent(produce_obj) -> object:
-    return Agent("a", consumes=[Consume(Q)], steps=[produce_obj])
+    return AgentBinding(Agent("a", steps=[produce_obj]), consumes=[Consume(Q)])
 
 
 async def _build(agent, resources):

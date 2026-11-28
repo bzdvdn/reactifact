@@ -28,7 +28,7 @@ from pydantic import BaseModel
 
 from ..agent import Drop, Step
 from ..agent.step.annotations import Scope
-from ..artifacts import Artifact, ArtifactType
+from ..artifacts import Artifact, ArtifactKey, ArtifactType
 from ..consume import Consume
 from ..context import Context
 from ..read import Read
@@ -46,13 +46,45 @@ class EphemeralCleanup(Step[TerminalT], Generic[TerminalT]):
     (idempotent — a scratch artifact that was never produced this turn, or
     was already cleaned up, is silently skipped, not an error).
 
-    Never itself creates an artifact — `artifact_type` only satisfies
-    `Step`'s constructor and names what triggers this. `Runtime` only
-    validates declared types against `Create` operations, never `Delete`, so
-    this step needs no extra-create declaration and never widens anything.
+    Never itself creates an artifact: `artifact_type` only names the terminal
+    type that triggers it. `reads=` defaults to `Read.on_create(terminal)`;
+    pass `deletes=`/`scratch_types=`-style declarations when the contract
+    should list the deleted types explicitly.
     """
 
     artifact_type: ArtifactType | None = None
+
+    def __init__(
+        self,
+        *,
+        artifact_type: ArtifactType | None = None,
+        reads: (
+            Read
+            | Consume
+            | ArtifactType
+            | Sequence[Read | Consume | ArtifactType]
+            | None
+        ) = None,
+        deletes: ArtifactType | Sequence[ArtifactType] | None = None,
+        name: str | None = None,
+    ) -> None:
+        terminal = artifact_type or type(self).artifact_type
+        if terminal is None:
+            raise ValueError("EphemeralCleanup needs artifact_type=...")
+        resolved_reads = reads
+        if resolved_reads is None:
+            resolved_reads = getattr(type(self), "reads", None)
+        if resolved_reads is None:
+            resolved_reads = Read.on_create(terminal)
+        super().__init__(
+            produces=(),
+            deletes=deletes
+            if deletes is not None
+            else getattr(type(self), "deletes", None),
+            reads=resolved_reads,
+            name=name,
+        )
+        self.artifact_type = terminal
 
     @abstractmethod
     def correlation_of(self, terminal_artifact_id: str) -> str | None:
@@ -130,6 +162,54 @@ class ScopedCleanup(Step):
         ]
 
 
+class KeyedCleanup(Step):
+    """Cleanup for scratch artifacts addressed by `ArtifactKey` ids.
+
+    `ScopedCleanup` scans by artifact type and scope; this recipe knows the
+    exact stable ids. It reacts to the terminal key's artifact type and, for
+    each scratch key, derives the id from the terminal artifact and drops it
+    if present. Keys should share the terminal's correlation field (usually
+    `query_id`) or be singleton keys:
+
+        AnswerKey = ArtifactKey(Answer, prefix="answer", field="query_id")
+        IntentKey = ArtifactKey(Intent, prefix="intent", field="query_id")
+        cleanup = KeyedCleanup(AnswerKey, scratch_keys=[IntentKey])
+    """
+
+    def __init__(
+        self,
+        terminal_key: ArtifactKey[Any],
+        *,
+        scratch_keys: Sequence[ArtifactKey[Any]],
+        read: Read | Consume | None = None,
+        name: str = "keyed-cleanup",
+    ) -> None:
+        self.terminal_key = terminal_key
+        self.scratch_keys = tuple(scratch_keys)
+        if not self.scratch_keys:
+            raise ValueError("KeyedCleanup needs at least one scratch key")
+        super().__init__(
+            produces=(),
+            deletes=tuple(key.artifact_type for key in self.scratch_keys),
+            reads=read or Read.on_create(terminal_key.artifact_type),
+            name=name,
+        )
+
+    async def run(
+        self, context: Context, trigger: Artifact[Any] | None
+    ) -> list[Drop] | None:
+        if trigger is None:
+            return None
+        drops: list[Drop] = []
+        for key in self.scratch_keys:
+            artifact_id = key.from_artifact(trigger)
+            if artifact_id is None or artifact_id == trigger.id:
+                continue
+            if context.get(artifact_id) is not None:
+                drops.append(Drop(artifact_id))
+        return drops
+
+
 class PrefixedEphemeralCleanup(EphemeralCleanup[TerminalT], Generic[TerminalT]):
     """`EphemeralCleanup` for the common id shape: every scratch artifact's
     id is `f"{prefix}:{correlation_id}"` for some fixed list of prefixes (the
@@ -144,4 +224,9 @@ class PrefixedEphemeralCleanup(EphemeralCleanup[TerminalT], Generic[TerminalT]):
         return [f"{prefix}:{correlation_id}" for prefix in self.scratch_prefixes]
 
 
-__all__ = ["EphemeralCleanup", "PrefixedEphemeralCleanup", "ScopedCleanup"]
+__all__ = [
+    "EphemeralCleanup",
+    "KeyedCleanup",
+    "PrefixedEphemeralCleanup",
+    "ScopedCleanup",
+]

@@ -109,13 +109,14 @@ HITL — это `human.ask(...)` → `PendingQuestion`, ответ через
 (сначала шаги).
 
 ```python
-from reactifact import Agent, Consume
+from reactifact import Agent, Consume, Flow
 
-RepairFlow = Agent(
-    "repair_flow",
+flow = Flow(seed_type=UserMsg, name="repair")
+flow.bind(
+    Agent("repair_flow", steps=[collect, pick, plan, estimate, approval, assistant]),
     consumes=[Consume(UserMsg), Consume(Project)],
-    steps=[collect, pick, plan, estimate, approval, assistant],
 )
+RepairFlow = flow.compile()
 ```
 
 - `steps` — экземпляры шагов. `reads` шага питает его типизированные входы и
@@ -124,9 +125,10 @@ RepairFlow = Agent(
   в том же tuple: `produces = (Primary, Extra)`; старое написание
   `also_creates=` удалено в 0.23, поэтому дополнительные типы указываются
   прямо в `produces`.
-- `Agent.consumes` — контракт пробуждения; `reads` шага сам никогда ничего не
-  будит. Типизированные артефактные параметры, которых нет в явном `reads=`,
-  автоматически добавляются как read-only входы. `Consume(..., wakes=False)`
+- `consumes` binding'а — контракт пробуждения; `reads` шага сам по себе
+  ничего не будит. Голый `Agent` без binding'а просыпается на объединение
+  `reads` своих шагов. Типизированные артефактные параметры, которых нет в
+  явном `reads=`, автоматически добавляются как read-only входы. `Consume(..., wakes=False)`
   оставляет вход без пробуждения; `IdempotentConsume(T, id_of=...)` будит
   только пока производного id нет. `debounce=True` схлопывает несколько
   событий одного поколения в один запуск; `Consume.by_base(Base)` будит и на
@@ -134,7 +136,7 @@ RepairFlow = Agent(
   [patterns](patterns.md).
 - Подкласс `Agent`, переопределяющий `run(event, context)` напрямую, — это
   imperative escape hatch; декларативный код держит контракты на шагах и
-  `consumes`.
+  binding'ах.
 - Runtime будит агентов по событиям, соблюдая бюджет и параллельность.
 
 `Agent.run(event, context) -> Patch | None` остаётся низкоуровневым escape
@@ -178,7 +180,7 @@ pydantic-настройки (`resources.register(Settings, Settings(...))`) мо
 Явный `reads` — это **набор входов** шага; типизированная подпись добавляет
 остальные чтения. Типизированный артефактный параметр, которого нет в
 `reads`, автоматически добавляется как read-only вход
-(`Read(T, wakes=False)`):
+(`Consume(T, wakes=False)`):
 
 ```python
 class PickStage(Step):
@@ -194,9 +196,10 @@ class PickStage(Step):
 
 `project` по-прежнему собирается, валидируется и попадает в provenance — он
 просто никогда не будит шаг сам по себе. Если `reads` не задан, типизированная
-подпись выводит его чтения; отдельный read-only вход там помечается
-`Annotated[T, Wakes(False)]` или `Read(T, wakes=False)`. `Latest[T]` остаётся разовым запросом к контексту,
-а не объявленным входом.
+подпись выводит его чтения. Чтобы сделать один вход read-only, перечислите
+будящие типы в `reads=`; остальные типизированные артефактные параметры станут
+read-only. `Consume(T, wakes=False)` — явный эквивалент. `Latest[T]` остаётся
+разовым запросом к контексту, а не объявленным входом.
 
 `T` инжектит модель данных, а `Artifact[T]` — handle (id, версия, для `Edit`/
 связей). Добавляйте `| None` к любой форме, если вход может отсутствовать:
@@ -220,6 +223,22 @@ def answer(evidence: Evidence) -> Answer:
 Соглашение: **сначала детерминизм** (§67). Право на запуск решают
 `reads`/`When` шага, а не ручное ребро графа; LLM применяется только к
 генеративным задачам и оборачивается схемой + фолбэком.
+
+## 5.0 Проводка над агентами: `Flow`
+
+`Agent`/`Step` содержат работу и типизированные нужды. `Flow` объявляет, кто
+на какой артефакт реагирует, и компилируется в `Pipeline`:
+
+```python
+flow = Flow(seed_type=Question, answer_type=Answer, name="qa")
+flow.bind(classify, consumes=Question)
+flow.bind(answer, consumes=Route)
+pipeline = flow.compile()
+```
+
+Binding — это `Consume` на событие артефакта, а не прямой вызов другого агента.
+`flow.branch(on=TurnIntent, key=..., cases={...})` компилируется в
+`Consume(on, condition=...)`; `Agent` остаются чистыми и переиспользуемыми.
 
 ## 5.1 Условия запуска (guards)
 
@@ -256,8 +275,10 @@ pipeline = StagedPipeline(
 ```
 
 Стратегия — это `Schedule` в `RunConfig.schedule`; её делят `PipelineRunner`,
-`Chat` и `Daemon`. По умолчанию стадия просыпается на артефактах, созданных
-ранее в этом же ходе; `Stage(wake="context")` дополнительно видит долгоживущие
+`Chat` и `Daemon`. Агенты, переданные в `Runtime(agents=...)`, но не названные
+ни в одной стадии, выполняются в финальной стадии `extras` (покрытие — по
+имени агента); сюда попадают Chat-owned memory-агенты. По умолчанию стадия
+просыпается на артефактах, созданных ранее в этом же ходе; `Stage(wake="context")` дополнительно видит долгоживущие
 артефакты контекста, а `Stage(wake="events")` полагается только на pending-события.
 
 ## 6. Провенанс
@@ -317,8 +338,8 @@ Answer ──supported_by──► Claim ──derived_from──► Evidence �
 | Реакция на тип | `Consume(Type)` |
 | Только одно lifecycle-событие | `Consume.on_create(Type)`, `Consume.on_update(Type)`, `Consume.on_delete(Type)`, `Consume.on_stale(Type)` |
 | Условный переход | `Consume.by_status(...)` / `Consume.by_field(...)`, `Annotated[T, When(...)]` |
-| Читать без пробуждения / latest / scoped lookup | типизированный параметр, которого нет в явном `reads` (автоматически), `Annotated[T, Wakes(False)]`, когда `reads` выводится, `Read(..., wakes=False)`, `Latest[T]`, `Scope(...)`, `scope=` у `Step`/`@step` |
-| История между ходами | `Annotated[list[Artifact[T]], Unscoped()]` / `Annotated[Latest[T], Unscoped()]` (добавьте `Wakes(False)` для чтения) |
+| Читать без пробуждения / latest / scoped lookup | типизированный параметр, которого нет в явном `reads` (автоматически), `Consume(..., wakes=False)`, `Latest[T]`, `Scope(...)`, `scope=` у `Step`/`@step` |
+| История между ходами | `Annotated[list[Artifact[T]], Unscoped()]` / `Annotated[Latest[T], Unscoped()]`  |
 | Периодический/join/absent/debounced | `Trigger`, `JoinConsume`, `AbsentConsume`, `debounce=True` |
 
 ### Потоки

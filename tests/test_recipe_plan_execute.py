@@ -1,7 +1,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Consume, Context, PipelineRunner, Runtime
+from reactifact import Agent, AgentBinding, Consume, Context, PipelineRunner, Runtime
 from reactifact.recipes import PlanExecute
 
 
@@ -49,10 +49,17 @@ class Flow(PlanExecute[Goal, PlanStep, StepResult, FinalAnswer]):
 
 def make_runtime(ctx: Context) -> Runtime:
     class FlowAgent(Agent):
-        consumes = [Consume(Goal), Consume(PlanStep), Consume(StepResult)]
         steps = Flow().produces()
 
-    return Runtime(ctx, agents=[FlowAgent()])
+    return Runtime(
+        ctx,
+        agents=[
+            AgentBinding(
+                FlowAgent(),
+                consumes=[Consume(Goal), Consume(PlanStep), Consume(StepResult)],
+            )
+        ],
+    )
 
 
 def test_plan_execute_runs_steps_in_order_and_finishes():
@@ -124,8 +131,12 @@ def test_from_funcs_builds_a_pipeline_without_subclassing():
             + " | ".join(r.data.output for r in results)
         ),
     )
-    agent = flow.agent()
-    assert agent.name == "plan-execute"
+    bindings = flow.flow_bindings(name="plan-execute")
+    assert [binding.name for binding in bindings] == [
+        "plan-execute:planner",
+        "plan-execute:executor",
+        "plan-execute:finisher",
+    ]
     pipeline = flow.pipeline(seed_type=Goal)
     result = PipelineRunner(pipeline).run(Goal(text="hello"))
 

@@ -1,7 +1,7 @@
 """Steps: class-first units of work with typed inputs and effects."""
 
 from ...read import Read
-from .annotations import Latest, Scope, Unscoped, Wakes, When
+from .annotations import Latest, Scope, Unscoped, When
 from .core import Drop, Edit, Emit, Ensure, Relate, Step
 from .core import _scope_matches as _scope_matches
 from .core import _scope_value as _scope_value
@@ -32,7 +32,6 @@ __all__ = [
     "Step",
     "StepInvocation",
     "Unscoped",
-    "Wakes",
     "When",
     "step",
 ]

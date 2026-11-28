@@ -27,7 +27,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from ..agent import Agent, Step
+from ..agent import Agent, AgentBinding, Step
 from ..artifacts import Artifact
 from ..consume import Consume
 from ..context import Context
@@ -179,7 +179,11 @@ def remote_agent(
             and artifact.data.notes.get("a2a_agent") == name
         ),
     )
-    return Agent(name, consumes=[*consumes, resume], steps=[produce])
+    return AgentBinding(
+        Agent(name, steps=[produce]),
+        consumes=[*consumes, resume],
+        name=name,
+    )
 
 
 __all__ = [

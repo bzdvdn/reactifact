@@ -7,6 +7,7 @@ import asyncio
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    AgentBinding,
     Artifact,
     Budget,
     Consume,
@@ -45,8 +46,6 @@ class ChildStep(Step):
 
 
 class ChildAgent(Agent):
-    consumes = [Consume(Question)]
-
     def __init__(self) -> None:
         super().__init__(name="child", steps=[ChildStep()])
 
@@ -58,7 +57,7 @@ class ParentStep(Step):
     async def run(self, context: Context, trigger: Artifact[Question]) -> Final:
         result = await run_subflow(
             context,
-            agents=[ChildAgent()],
+            agents=[AgentBinding(ChildAgent(), consumes=[Consume(Question)])],
             input=trigger,
             output_type=Answer,
             link="supported_by",

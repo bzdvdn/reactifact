@@ -6,6 +6,7 @@ import pytest
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    AgentBinding,
     Consume,
     Step,
     ValidationError,
@@ -97,10 +98,12 @@ def test_read_only_step_input_keeps_an_artifact_alive():
         async def run(self, question: Question, middle: Middle) -> Final:
             return Final(text=f"{question.text}:{middle.text}")
 
-    reader = Agent(
-        "reader",
+    reader = AgentBinding(
+        Agent(
+            "reader",
+            steps=[ReadsMiddle()],
+        ),
         consumes=[Consume(Question)],
-        steps=[ReadsMiddle()],
     )
     report = validate_contracts(
         agents=[_producer(), reader],
@@ -120,10 +123,12 @@ def test_read_only_step_input_still_needs_a_producer():
         async def run(self, question: Question, middle: Middle) -> Final:
             return Final(text=f"{question.text}:{middle.text}")
 
-    reader = Agent(
-        "reader",
+    reader = AgentBinding(
+        Agent(
+            "reader",
+            steps=[ReadsMissing()],
+        ),
         consumes=[Consume(Question)],
-        steps=[ReadsMissing()],
     )
     report = validate_contracts(
         agents=[reader],

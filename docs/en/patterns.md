@@ -33,12 +33,14 @@ class Answerer(Step[Answer]):
 QA = Pipeline(
     name="qa",
     agents=[
-        Agent(
-            "answer",
-            steps=[Answerer()],
+        AgentBinding(
+            Agent(
+                "answer",
+                steps=[Answerer()],
+                retry=RetryPolicy(max_attempts=2),
+                timeout=30,
+            ),
             consumes=[Consume(Question)],
-            retry=RetryPolicy(max_attempts=2),
-            timeout=30,
         ),
     ],
     seed_type=Question,
@@ -50,9 +52,9 @@ result = runner.run(Question(text="hello"))
 ```
 
 - `Agent(steps=[...])` owns the steps and policy; it **is** the scheduling
-  unit. `Route` and `Pipeline` accept it directly.
+  unit. `Pipeline` accepts it directly.
 - `Pipeline(agents=[...])` is declarative structure; each item is an `Agent` or
-  an agent source like `Route`, and `Pipeline.agents` is the expanded list
+  an `AgentSource` object, and `Pipeline.agents` is the expanded list
   `Runtime` receives.
 - `PipelineRunner` + `RunConfig` own resources/budget/tracing and execution.
 - An agent is **not** an execution barrier: it is a named scheduling unit, not
@@ -305,7 +307,7 @@ class Flow(PlanExecute[Goal, PlanStep, StepResult, FinalAnswer]):
     async def finish(self, context, goal, results): ...
 
 
-FlowAgent = Flow().agent("flow_agent")
+FlowPipeline = Flow().pipeline(seed_type=Goal)
 ```
 
 `PlanExecute` runs exactly one step per generation and re-triggers itself from
@@ -326,8 +328,8 @@ puts that back where it belongs — on the class declaration:
 ```python
 from reactifact.consume import AbsentConsume, JoinConsume
 
-ApprovalGate = Agent(
-    "approval_gate",
+ApprovalGate = AgentBinding(
+    Agent("approval_gate", steps=[RecordApproval()]),
     consumes=[
         JoinConsume(
             Report, PendingQuestion,
@@ -335,15 +337,13 @@ ApprovalGate = Agent(
             part_conditions={PendingQuestion: lambda d: d.answered},
         ),
     ],
-    steps=[RecordApproval()],
 )
 
-TicketGate = Agent(
-    "ticket_gate",
+TicketGate = AgentBinding(
+    Agent("ticket_gate", steps=[FileTicket()]),
     consumes=[
         AbsentConsume(Report, absent_type=HelpdeskTicket, key=lambda d: d.thread_id),
     ],
-    steps=[FileTicket()],
 )
 ```
 
@@ -444,7 +444,7 @@ async def run(self, question: Question, history: ConversationHistory) -> ...:
 `history` is collected, validated and recorded as an input, but never wakes the
 step. `Consume(..., wakes=False)` remains for an explicit `reads` list with
 no typed param; when `reads` is derived from the signature,
-`Annotated[T, Wakes(False)]` marks one read-only input. `triggers=` is still the
+a typed input missing from explicit `reads` marks one read-only input. `triggers=` is still the
 right tool for the *imperative* style (an `Agent` subclass overriding
 `run()` directly, with no `reads` at all) — there's no `Consume` there to
 attach a condition to.

@@ -67,7 +67,7 @@ def blueprint(
             agent_label += "<br/>" + " · ".join(step.name for step in steps)
         lines.append(f'        {aid}["{_esc(agent_label)}"]')
 
-        consumes: list[Consume] = list(agent.consumes or ())
+        consumes: list[Consume] = list(getattr(agent, "consumes", None) or ())
         for step in steps:
             consumes.extend(step.wake_specs() or ())
         seen_types: set[str] = set()

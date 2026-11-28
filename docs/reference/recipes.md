@@ -64,11 +64,19 @@ Reusable agent shapes. Recipes are documented by example in [Recipes](../en/reci
 
 ::: reactifact.recipes.SeedIdentity
 
+### `SeedRequest`
+
+::: reactifact.recipes.SeedRequest
+
 ## Cleanup
 
 ### `EphemeralCleanup`
 
 ::: reactifact.recipes.EphemeralCleanup
+
+### `KeyedCleanup`
+
+::: reactifact.recipes.KeyedCleanup
 
 ### `PrefixedEphemeralCleanup`
 
@@ -111,16 +119,6 @@ Reusable agent shapes. Recipes are documented by example in [Recipes](../en/reci
 ### `materialize_doc`
 
 ::: reactifact.recipes.materialize_doc
-
-## Route
-
-### `Route`
-
-::: reactifact.recipes.Route
-
-### `RouteCase`
-
-::: reactifact.recipes.RouteCase
 
 ## Status
 

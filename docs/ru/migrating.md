@@ -57,7 +57,7 @@ graph.add_edge("classify", "answer")
 
 ```python
 from pydantic import BaseModel
-from reactifact import Agent, Artifact, Consume, Emit, step
+from reactifact import Agent, AgentBinding, Artifact, Consume, Emit, step
 
 
 class Question(BaseModel):
@@ -85,8 +85,8 @@ def answer(route: Artifact[Route]) -> Emit:
     return Emit(Reply(text="…"), id=f"reply:{route.id}")
 
 
-classifier = Agent("classifier", steps=[classify], consumes=[Consume(Question)])
-answerer = Agent("answerer", steps=[answer], consumes=[Consume(Route)])
+classifier = AgentBinding(Agent("classifier", steps=[classify]), consumes=[Consume(Question)])
+answerer = AgentBinding(Agent("answerer", steps=[answer]), consumes=[Consume(Route)])
 ```
 
 `Emit` сохраняет явные id; возврат одной модели — короткая форма, когда

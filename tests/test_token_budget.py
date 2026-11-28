@@ -9,6 +9,7 @@ import pytest
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    AgentBinding,
     Budget,
     Consume,
     Context,
@@ -63,7 +64,6 @@ class Chatty(Step[Number]):
 
 class ChattyAgent(Agent):
     name = "chatty"
-    consumes = [Consume(Number)]
     steps = [Chatty()]
 
 
@@ -100,7 +100,6 @@ class Streaming(Step[Number]):
 
 class StreamingAgent(Agent):
     name = "streaming"
-    consumes = [Consume(Number)]
     steps = [Streaming()]
 
 
@@ -125,7 +124,11 @@ def _run(
 def test_max_tokens_stops_and_reports_usage_without_a_tracer():
     llm = UsageLLM(prompt=10, completion=5)  # 15 tokens per call
 
-    runtime = _run(ChattyAgent(), Budget(max_tokens=20), llm)
+    runtime = _run(
+        AgentBinding(ChattyAgent(), consumes=[Consume(Number)]),
+        Budget(max_tokens=20),
+        llm,
+    )
 
     assert runtime.outcome == RunOutcome.BUDGET_TOKENS_EXCEEDED
     assert runtime.last_stats is not None
@@ -140,7 +143,12 @@ def test_max_tokens_stops_and_reports_usage_without_a_tracer():
 def test_max_cost_uses_the_injected_pricer():
     llm = UsageLLM(prompt=10, completion=5)  # 15 tokens -> 0.015 per call
 
-    runtime = _run(ChattyAgent(), Budget(max_cost=0.02), llm, pricer=_price)
+    runtime = _run(
+        AgentBinding(ChattyAgent(), consumes=[Consume(Number)]),
+        Budget(max_cost=0.02),
+        llm,
+        pricer=_price,
+    )
 
     assert runtime.outcome == RunOutcome.BUDGET_COST_EXCEEDED
     assert runtime.last_stats is not None
@@ -151,7 +159,11 @@ def test_max_cost_uses_the_injected_pricer():
 def test_max_cost_without_pricer_is_inert(caplog):
     llm = UsageLLM()
 
-    runtime = _run(ChattyAgent(), Budget(max_cost=0.001, max_runs=2), llm)
+    runtime = _run(
+        AgentBinding(ChattyAgent(), consumes=[Consume(Number)]),
+        Budget(max_cost=0.001, max_runs=2),
+        llm,
+    )
 
     # cost stays 0 (no pricer) -> the run stops on max_runs, not cost
     assert runtime.outcome == RunOutcome.BUDGET_RUNS_EXCEEDED
@@ -163,7 +175,11 @@ def test_max_cost_without_pricer_is_inert(caplog):
 def test_streaming_usage_counts_toward_the_token_budget():
     llm = StreamUsageLLM(prompt=7, completion=3)  # 10 tokens per streamed call
 
-    runtime = _run(StreamingAgent(), Budget(max_tokens=15), llm)
+    runtime = _run(
+        AgentBinding(StreamingAgent(), consumes=[Consume(Number)]),
+        Budget(max_tokens=15),
+        llm,
+    )
 
     assert runtime.outcome == RunOutcome.BUDGET_TOKENS_EXCEEDED
     assert runtime.last_stats is not None
@@ -174,7 +190,11 @@ def test_streaming_usage_counts_toward_the_token_budget():
 def test_llm_wrapper_is_restored_after_the_turn():
     llm = UsageLLM()
     ctx = Context(resources=RuntimeResources(llm=llm))
-    runtime = Runtime(ctx, agents=[ChattyAgent()], budget=Budget(max_tokens=1))
+    runtime = Runtime(
+        ctx,
+        agents=[AgentBinding(ChattyAgent(), consumes=[Consume(Number)])],
+        budget=Budget(max_tokens=1),
+    )
     ctx.create(Number(value=0))
 
     asyncio.run(runtime.arun())
@@ -190,9 +210,15 @@ def test_shared_resources_survive_concurrent_turns():
     shared = RuntimeResources(llm=llm)
     ctx1 = Context(resources=shared)
     ctx2 = Context(resources=shared)
-    rt1 = Runtime(ctx1, agents=[ChattyAgent()], budget=Budget(max_tokens=1))
+    rt1 = Runtime(
+        ctx1,
+        agents=[AgentBinding(ChattyAgent(), consumes=[Consume(Number)])],
+        budget=Budget(max_tokens=1),
+    )
     rt2 = Runtime(
-        ctx2, agents=[ChattyAgent()], budget=Budget(max_tokens=1000, max_runs=2)
+        ctx2,
+        agents=[AgentBinding(ChattyAgent(), consumes=[Consume(Number)])],
+        budget=Budget(max_tokens=1000, max_runs=2),
     )
     ctx1.create(Number(value=0))
     ctx2.create(Number(value=0))
@@ -216,7 +242,10 @@ def test_shared_resources_are_not_wrapped_by_tracing():
     shared = RuntimeResources(llm=llm)
     ctx = Context(resources=shared)
     runtime = Runtime(
-        ctx, agents=[ChattyAgent()], budget=Budget(max_runs=1), tracer=Tracer()
+        ctx,
+        agents=[AgentBinding(ChattyAgent(), consumes=[Consume(Number)])],
+        budget=Budget(max_runs=1),
+        tracer=Tracer(),
     )
     ctx.create(Number(value=0))
 

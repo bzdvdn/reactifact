@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Agent, Artifact, Consume, Context, Runtime
+from reactifact import Agent, AgentBinding, Artifact, Consume, Context, Runtime
 from reactifact.contracts import describe_contracts
 from reactifact.recipes import RollingDigestSummarizer, WindowPruner, WindowSummarizer
 
@@ -68,27 +68,31 @@ async def _own_render_digest(
 
 
 def _flow(*, window: int = 4, every: int = 2) -> Agent:
-    return Agent(
-        "memory",
+    return AgentBinding(
+        Agent(
+            "memory",
+            steps=[
+                WindowSummarizer(
+                    Msg,
+                    Summary,
+                    summarize=_offline_summarize,
+                    build=_build,
+                    window=window,
+                    every=every,
+                ),
+            ],
+        ),
         consumes=[Consume(Msg)],
-        steps=[
-            WindowSummarizer(
-                Msg,
-                Summary,
-                summarize=_offline_summarize,
-                build=_build,
-                window=window,
-                every=every,
-            ),
-        ],
     )
 
 
 def _prune_flow(*, keep: int = 4) -> Agent:
-    return Agent(
-        "prune",
+    return AgentBinding(
+        Agent(
+            "prune",
+            steps=[WindowPruner(Msg, keep=keep)],
+        ),
         consumes=[Consume(Msg)],
-        steps=[WindowPruner(Msg, keep=keep)],
     )
 
 
@@ -162,8 +166,9 @@ def test_pruner_keeps_only_the_window():
 def test_pruner_alone_bounds_messages_without_a_summarizer():
     async def _arun() -> Context:
         ctx = Context()
-        agent = Agent(
-            "prune-only", consumes=[Consume(Msg)], steps=[WindowPruner(Msg, keep=2)]
+        agent = AgentBinding(
+            Agent("prune-only", steps=[WindowPruner(Msg, keep=2)]),
+            consumes=[Consume(Msg)],
         )
         runtime = Runtime(ctx, agents=[agent])
         for i in range(5):
@@ -193,6 +198,18 @@ def test_memory_contracts_show_deletes_not_false_producers():
     digest = by_name["digest"]
     assert digest.produces == ("Digest",)
     assert digest.deletes == ("Msg",)
+
+
+def test_rolling_digest_accepts_an_explicit_read_contract():
+    digest = RollingDigestSummarizer(
+        Msg,
+        Digest,
+        summarize=_offline_digest,
+        build=_build_digest,
+        reads=Consume(Msg),
+    )
+
+    assert [spec.artifact_type for spec in digest.wake_specs() or ()] == [Msg]
 
 
 def test_memory_configuration_is_validated():
@@ -232,19 +249,21 @@ def test_memory_configuration_is_validated():
 
 
 def _digest_flow(*, window: int = 4, trigger: int = 6) -> Agent:
-    return Agent(
-        "digest",
+    return AgentBinding(
+        Agent(
+            "digest",
+            steps=[
+                RollingDigestSummarizer(
+                    Msg,
+                    Digest,
+                    summarize=_offline_digest,
+                    build=_build_digest,
+                    window=window,
+                    trigger=trigger,
+                ),
+            ],
+        ),
         consumes=[Consume(Msg)],
-        steps=[
-            RollingDigestSummarizer(
-                Msg,
-                Digest,
-                summarize=_offline_digest,
-                build=_build_digest,
-                window=window,
-                trigger=trigger,
-            ),
-        ],
     )
 
 
@@ -291,19 +310,21 @@ def test_no_digest_before_trigger_is_reached():
 def test_digest_merges_multiple_message_types_and_calls_own_render():
     async def _arun() -> Context:
         ctx = Context()
-        agent = Agent(
-            "digest-multi",
+        agent = AgentBinding(
+            Agent(
+                "digest-multi",
+                steps=[
+                    RollingDigestSummarizer(
+                        [Question, FinalResponse],
+                        Digest,
+                        summarize=_own_render_digest,
+                        build=_build_digest,
+                        window=4,
+                        trigger=6,
+                    ),
+                ],
+            ),
             consumes=[Consume(Question), Consume(FinalResponse)],
-            steps=[
-                RollingDigestSummarizer(
-                    [Question, FinalResponse],
-                    Digest,
-                    summarize=_own_render_digest,
-                    build=_build_digest,
-                    window=4,
-                    trigger=6,
-                ),
-            ],
         )
         runtime = Runtime(ctx, agents=[agent])
         for i in range(10):
@@ -327,10 +348,12 @@ def test_digest_merges_multiple_message_types_and_calls_own_render():
 def test_pruner_bounds_multiple_message_types():
     async def _arun() -> Context:
         ctx = Context()
-        agent = Agent(
-            "prune-multi",
+        agent = AgentBinding(
+            Agent(
+                "prune-multi",
+                steps=[WindowPruner([Question, FinalResponse], keep=4)],
+            ),
             consumes=[Consume(Question), Consume(FinalResponse)],
-            steps=[WindowPruner([Question, FinalResponse], keep=4)],
         )
         runtime = Runtime(ctx, agents=[agent])
         for i in range(10):
@@ -349,19 +372,21 @@ def test_pruner_bounds_multiple_message_types():
 def test_summarizer_merges_multiple_message_types():
     async def _arun() -> Context:
         ctx = Context()
-        agent = Agent(
-            "summarize-multi",
+        agent = AgentBinding(
+            Agent(
+                "summarize-multi",
+                steps=[
+                    WindowSummarizer(
+                        [Question, FinalResponse],
+                        Summary,
+                        summarize=_offline_summarize,
+                        build=_build,
+                        window=4,
+                        every=2,
+                    )
+                ],
+            ),
             consumes=[Consume(Question), Consume(FinalResponse)],
-            steps=[
-                WindowSummarizer(
-                    [Question, FinalResponse],
-                    Summary,
-                    summarize=_offline_summarize,
-                    build=_build,
-                    window=4,
-                    every=2,
-                )
-            ],
         )
         runtime = Runtime(ctx, agents=[agent])
         for i in range(4):

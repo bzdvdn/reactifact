@@ -3,7 +3,7 @@ import time
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Agent, Budget, Consume, Context, Patch, Runtime
+from reactifact import Agent, AgentBinding, Budget, Consume, Context, Patch, Runtime
 
 
 class Number(BaseModel):
@@ -14,7 +14,6 @@ def test_priority_orders_sequential_runs():
     order: list[str] = []
 
     class Alpha(Agent):
-        consumes = [Consume(Number)]
         priority = -5
 
         async def run(self, event, context):
@@ -22,7 +21,6 @@ def test_priority_orders_sequential_runs():
             return None
 
     class Omega(Agent):
-        consumes = [Consume(Number)]
         priority = 10
 
         async def run(self, event, context):
@@ -30,7 +28,13 @@ def test_priority_orders_sequential_runs():
             return None
 
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Omega(), Alpha()])  # registered out of order
+    runtime = Runtime(
+        ctx,
+        agents=[
+            AgentBinding(Omega(), consumes=[Consume(Number)]),
+            AgentBinding(Alpha(), consumes=[Consume(Number)]),
+        ],
+    )  # registered out of order
     ctx.create(Number(value=1))
     asyncio.run(runtime.arun())
 
@@ -42,7 +46,6 @@ def test_parallel_fanout_runs_concurrently():
     lock = asyncio.Lock()
 
     class Sleepy(Agent):
-        consumes = [Consume(Number)]
         priority = 0
 
         async def run(self, event, context):
@@ -53,7 +56,15 @@ def test_parallel_fanout_runs_concurrently():
             return None
 
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Sleepy(), Sleepy(), Sleepy()], max_concurrency=3)
+    runtime = Runtime(
+        ctx,
+        agents=[
+            AgentBinding(Sleepy(), consumes=[Consume(Number)]),
+            AgentBinding(Sleepy(), consumes=[Consume(Number)]),
+            AgentBinding(Sleepy(), consumes=[Consume(Number)]),
+        ],
+        max_concurrency=3,
+    )
     ctx.create(Number(value=1))
 
     start = time.monotonic()
@@ -69,8 +80,6 @@ def test_parallel_respects_semaphore_cap():
     peak = 0
 
     class Blocked(Agent):
-        consumes = [Consume(Number)]
-
         async def run(self, event, context):
             nonlocal active, peak
             active += 1
@@ -80,7 +89,11 @@ def test_parallel_respects_semaphore_cap():
             return None
 
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Blocked()] * 5, max_concurrency=2)
+    runtime = Runtime(
+        ctx,
+        agents=[AgentBinding(Blocked(), consumes=[Consume(Number)])] * 5,
+        max_concurrency=2,
+    )
     ctx.create(Number(value=1))
 
     asyncio.run(runtime.arun())
@@ -89,7 +102,6 @@ def test_parallel_respects_semaphore_cap():
 
 def test_parallel_snapshot_and_provenance():
     class Double(Agent):
-        consumes = [Consume(Number)]
         priority = 0
 
         async def run(self, event, context):
@@ -98,7 +110,6 @@ def test_parallel_snapshot_and_provenance():
             return Patch().create(Number(value=number.data.value * 2))
 
     class Triple(Agent):
-        consumes = [Consume(Number)]
         priority = 1
 
         async def run(self, event, context):
@@ -108,7 +119,13 @@ def test_parallel_snapshot_and_provenance():
 
     ctx = Context()
     runtime = Runtime(
-        ctx, agents=[Double(), Triple()], max_concurrency=2, budget=Budget(max_runs=2)
+        ctx,
+        agents=[
+            AgentBinding(Double(), consumes=[Consume(Number)]),
+            AgentBinding(Triple(), consumes=[Consume(Number)]),
+        ],
+        max_concurrency=2,
+        budget=Budget(max_runs=2),
     )
     source = ctx.create(Number(value=5))
     asyncio.run(runtime.arun())
@@ -126,14 +143,12 @@ def test_concurrent_arun_on_same_runtime_raises():
     state (budget/outcome) — the second call is rejected instead."""
 
     class Slow(Agent):
-        consumes = [Consume(Number)]
-
         async def run(self, event, context):
             await asyncio.sleep(0.05)
             return None
 
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Slow()])
+    runtime = Runtime(ctx, agents=[AgentBinding(Slow(), consumes=[Consume(Number)])])
     ctx.create(Number(value=1))
 
     async def go() -> None:
@@ -153,21 +168,25 @@ def test_dispatch_waits_for_slow_siblings_before_raising_on_error():
     finished: list[str] = []
 
     class Failing(Agent):
-        consumes = [Consume(Number)]
-
         async def run(self, event, context):
             raise ValueError("boom")
 
     class Slow(Agent):
-        consumes = [Consume(Number)]
-
         async def run(self, event, context):
             await asyncio.sleep(0.05)
             finished.append("slow")
             return None
 
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Failing(), Slow(), Slow()], max_concurrency=3)
+    runtime = Runtime(
+        ctx,
+        agents=[
+            AgentBinding(Failing(), consumes=[Consume(Number)]),
+            AgentBinding(Slow(), consumes=[Consume(Number)]),
+            AgentBinding(Slow(), consumes=[Consume(Number)]),
+        ],
+        max_concurrency=3,
+    )
     ctx.create(Number(value=1))
 
     with pytest.raises(ValueError, match="boom"):
@@ -185,7 +204,6 @@ def test_agent_concurrency_limit_capped():
 
     class Tiered(Agent):
         concurrency_limit = 2
-        consumes = [Consume(Number)]
 
         async def run(self, event, context):
             tracker["active"] += 1
@@ -196,7 +214,7 @@ def test_agent_concurrency_limit_capped():
 
     ctx = Context()
     runtime = Runtime(
-        ctx, agents=[Tiered()] * 6
+        ctx, agents=[AgentBinding(Tiered(), consumes=[Consume(Number)])] * 6
     )  # global cap None — only the tier applies
     for _ in range(6):
         ctx.create(Number(value=_))

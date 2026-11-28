@@ -1,7 +1,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Consume, Context, Runtime, Step, step
+from reactifact import Agent, AgentBinding, Consume, Context, Runtime, Step, step
 
 
 class ResolvedDocuments(BaseModel):
@@ -45,16 +45,23 @@ class DirectFinalize(Step[DraftAnswer]):
 
 
 class FinalAgent(Agent):
-    consumes = [
-        Consume(ResolvedDocuments),
-        Consume.by_field(DecisionReply, "route_action", "final"),
-    ]
     steps = [FinalizeWithDocuments(), DirectFinalize()]
 
 
 def test_each_produce_only_runs_for_its_own_reacts_to_type():
     ctx = Context()
-    runtime = Runtime(ctx, agents=[FinalAgent()])
+    runtime = Runtime(
+        ctx,
+        agents=[
+            AgentBinding(
+                FinalAgent(),
+                consumes=[
+                    Consume(ResolvedDocuments),
+                    Consume.by_field(DecisionReply, "route_action", "final"),
+                ],
+            )
+        ],
+    )
 
     ctx.create(ResolvedDocuments(query_id="q1", text="doc"))
     asyncio.run(runtime.arun())
@@ -66,7 +73,18 @@ def test_each_produce_only_runs_for_its_own_reacts_to_type():
 
 def test_the_other_reacts_to_type_runs_the_other_produce_only():
     ctx = Context()
-    runtime = Runtime(ctx, agents=[FinalAgent()])
+    runtime = Runtime(
+        ctx,
+        agents=[
+            AgentBinding(
+                FinalAgent(),
+                consumes=[
+                    Consume(ResolvedDocuments),
+                    Consume.by_field(DecisionReply, "route_action", "final"),
+                ],
+            )
+        ],
+    )
 
     ctx.create(DecisionReply(query_id="q1", route_action="final", text="reply"))
     asyncio.run(runtime.arun())
@@ -87,13 +105,20 @@ class UnrestrictedRecorder(Step[DraftAnswer]):
 
 
 class UnrestrictedAgent(Agent):
-    consumes = [Consume(ResolvedDocuments), Consume(DecisionReply)]
     steps = [UnrestrictedRecorder()]
 
 
 def test_reacts_to_none_is_unrestricted_by_default():
     ctx = Context()
-    runtime = Runtime(ctx, agents=[UnrestrictedAgent()])
+    runtime = Runtime(
+        ctx,
+        agents=[
+            AgentBinding(
+                UnrestrictedAgent(),
+                consumes=[Consume(ResolvedDocuments), Consume(DecisionReply)],
+            )
+        ],
+    )
 
     ctx.create(ResolvedDocuments(query_id="q1", text="doc"))
     asyncio.run(runtime.arun())
@@ -116,13 +141,20 @@ class SingleTypeReactor(Step[DraftAnswer]):
 
 
 class SingleTypeAgent(Agent):
-    consumes = [Consume(ResolvedDocuments), Consume(DecisionReply)]
     steps = [SingleTypeReactor()]
 
 
 def test_consumes_accepts_a_bare_single_type_at_the_constructor():
     ctx = Context()
-    runtime = Runtime(ctx, agents=[SingleTypeAgent()])
+    runtime = Runtime(
+        ctx,
+        agents=[
+            AgentBinding(
+                SingleTypeAgent(),
+                consumes=[Consume(ResolvedDocuments), Consume(DecisionReply)],
+            )
+        ],
+    )
 
     ctx.create(DecisionReply(query_id="q1", route_action="x", text="reply"))
     asyncio.run(runtime.arun())
@@ -139,13 +171,20 @@ def decorated_reactor(call):
 
 
 class DecoratedAgent(Agent):
-    consumes = [Consume(ResolvedDocuments), Consume(DecisionReply)]
     steps = [decorated_reactor]
 
 
 def test_produce_decorator_accepts_reacts_to():
     ctx = Context()
-    runtime = Runtime(ctx, agents=[DecoratedAgent()])
+    runtime = Runtime(
+        ctx,
+        agents=[
+            AgentBinding(
+                DecoratedAgent(),
+                consumes=[Consume(ResolvedDocuments), Consume(DecisionReply)],
+            )
+        ],
+    )
 
     ctx.create(DecisionReply(query_id="q1", route_action="x", text="reply"))
     asyncio.run(runtime.arun())

@@ -1,6 +1,6 @@
 """Repair assistant agent — a container over the staged Steps (§71)."""
 
-from reactifact import Agent, Consume, Pipeline
+from reactifact import Agent, AgentBinding, Consume, Pipeline
 
 from ..models import Project, UserMsg
 from ._stages import (
@@ -20,17 +20,19 @@ from ._stages import (
 #:
 #: Each stage is its own Step with a deterministic guard; routing follows
 #: `Project.stage` — the runtime builds links from the artifact state.
-RepairFlow = Agent(
-    "repair_flow",
+RepairFlow = AgentBinding(
+    Agent(
+        "repair_flow",
+        steps=[
+            collect_stage,
+            pick_stage,
+            plan_stage,
+            estimate_stage,
+            approval_stage,
+            assistant_stage,
+        ],
+    ),
     consumes=[Consume(UserMsg), Consume(Project)],
-    steps=[
-        collect_stage,
-        pick_stage,
-        plan_stage,
-        estimate_stage,
-        approval_stage,
-        assistant_stage,
-    ],
 )
 
 

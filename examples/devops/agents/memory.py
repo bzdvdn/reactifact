@@ -9,7 +9,7 @@ entry pointing at a report version that never existed.
 
 from __future__ import annotations
 
-from reactifact import Artifact, Consume, Ensure, PendingAction, Scope
+from reactifact import Artifact, Ensure, PendingAction, Scope
 from reactifact.agent import agent
 from reactifact.provenance import DERIVED_FROM
 from reactifact.recipes import MemoryStore
@@ -19,7 +19,6 @@ from ..models import AnsibleReport, GitlabReport, K8sReport, UserMsg
 
 @agent(
     name="memory",
-    consumes=[Consume(K8sReport), Consume(GitlabReport), Consume(AnsibleReport)],
     produces=PendingAction,
     provenance=DERIVED_FROM,
     priority=10,

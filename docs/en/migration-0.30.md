@@ -27,7 +27,7 @@ async def classify(call: StepCall) -> None:
 After — one-function agent:
 
 ```python
-@agent(consumes=[Consume(Question)])
+@agent
 async def classify(question: Question) -> Route:
     return Route(kind="billing" if "invoice" in question.text else "general")
 ```
@@ -40,19 +40,18 @@ async def classify(question: Question) -> Route:
     ...
 
 
-intake = Agent("intake", steps=[classify, reply], consumes=[Consume(Question)])
+intake = AgentBinding(Agent("intake", steps=[classify, reply]), consumes=[Consume(Question)])
 ```
 
-`Agent(steps=...)` derives no wake set in 0.30: pass `consumes=` explicitly.
-With `REACTIFACT_DEV=1` (or `REACTIFACT_ENV=dev`) the constructor warns when it
-is missing, so development catches the omission instead of a silently idle
-agent.
+A raw `Agent(steps=...)` wakes on its steps' reads; for an explicit app-level
+reaction (conditions, `debounce`, a trigger type that is not a step input) bind
+it with `AgentBinding`/`Flow.bind`.
 
 ### Related removals
 
 | Removed | Use |
 | --- | --- |
-| `@step(consumes=...)`, `Step.consumes` | `Agent(consumes=...)` / `@agent(consumes=...)` |
+| `@step(consumes=...)`, `Step.consumes` | `Agent(steps=[...])` + `AgentBinding(..., consumes=...)` / `@agent` + binding |
 | `Step.reacts_to` | `Read.on_create(...)`, `Read.on_update(...)`, `Read.on_stale(...)` |
 | `Step.also_creates` | `produces=(Primary, Extra)` |
 | `OnCreate` / `OnUpdate` / `OnDelete` / `OnStale` | `Consume.on_create` / `on_update` / `on_stale` / `on_delete`, or `Read` with the same classmethods |
@@ -63,7 +62,7 @@ agent.
 | `ContractReport.groups`, `GroupContract` | `ContractReport.agents`, `AgentContract` |
 | `[tool.reactifact] groups` in `pyproject.toml` | `[tool.reactifact] agents` |
 | `StepCall` | `StepInvocation` (same fields and channels) |
-| `Read(T, required=False)` (optional input) | `Read(T, wakes=False)` + `T | None` for an optional parameter |
+| `Read(T, required=False)` (optional input) | `T | None`; for a read-only input, `Consume(T, wakes=False)` in an explicit `reads` |
 | `Agent.produces` | `Agent(steps=...)` / `steps = [...]` |
 | `reactifact.commit.Read` | `CommitRead` |
 | `ProduceRun` | `StepRun` |
@@ -73,10 +72,10 @@ agent.
 | `RuntimeResources(trace_truncate=...)` | `Tracer(limits=TraceLimits(max_data_chars=...))` |
 | `"detail"` in the HTTP error body | `error.message` |
 | `MemoryStore.remember_from` | `remember_artifact` |
-| `ReflectionLoop`/`PlanExecute` `.group()` / `.consumes()` | `.agent()` / `.reads()` |
+| `ReflectionLoop`/`PlanExecute` `.group()` / `.consumes()` | `.flow_bindings()` / `.pipeline()` / `.reads()` |
 | `reactifact.step` module | `reactifact.agent.step` (or the top-level `Step`/`step`) |
 
-`Route.groups()` is now `Route.agents()`, and routed cases accept `Agent`
+`Flow.branch` replaces the old `Route` builder; routed cases accept `Agent`
 objects directly.
 
 ## `Pipeline` is a definition; `PipelineRunner` executes

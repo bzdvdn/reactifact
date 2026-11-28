@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from reactifact import Artifact, Consume, Context, Emit, Progress
+from reactifact import Artifact, Context, Emit, Progress
 from reactifact.agent import agent
 from reactifact.structured import structured_llm
 
@@ -12,7 +12,7 @@ from ..prompts import synthesis_prompt
 TOPN = 3
 
 
-@agent(consumes=[Consume(Review)], produces=Answer)
+@agent(reads=Review, produces=Answer)
 async def evaluate(
     context: Context,
     evidences: list[Artifact[Evidence]],

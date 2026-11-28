@@ -43,9 +43,77 @@ from typing import Any, Generic, TypeVar
 
 from pydantic import BaseModel
 
-from ..agent import Emit, Step
+from ..agent import Emit, Ensure, Step
+from ..agent.step.annotations import Scope
+from ..artifacts import Artifact, ArtifactKey
+from ..read import Read
+from ..request import CurrentRequest
 
 IdentityT = TypeVar("IdentityT", bound=BaseModel)
+
+
+class SeedRequest(Step[IdentityT], Generic[IdentityT]):
+    """Seed an artifact from the current turn's ``CurrentRequest``.
+
+    The common app pattern: the web layer puts a typed value into
+    ``Runtime.arun(request={"user": ...})``, and the turn needs that value as
+    an ordinary artifact with a stable id. ``build(query, request)`` owns the
+    domain mapping; without it, the raw ``request[request_key]`` value is used
+    when it already has ``identity_type``.
+
+    ``id`` accepts a fixed string, an `ArtifactKey` (called with
+    ``query.id``), or a callable receiving the query artifact.
+    """
+
+    def __init__(
+        self,
+        identity_type: type[IdentityT],
+        query_type: type[BaseModel],
+        *,
+        id: str | ArtifactKey[Any] | Callable[[Artifact[Any]], str],
+        build: Callable[[Artifact[Any], CurrentRequest], IdentityT | None]
+        | None = None,
+        request_key: str | None = None,
+        reads: Any | None = None,
+        scope: Scope | str | None = None,
+        name: str = "seed-request",
+    ) -> None:
+        if build is None and request_key is None:
+            raise TypeError("SeedRequest needs build= or request_key=")
+        if build is not None and request_key is not None:
+            raise TypeError("SeedRequest takes build= or request_key=, not both")
+        self._identity_type = identity_type
+        self._build = build
+        self._request_key = request_key
+        self._id = id
+        super().__init__(
+            artifact_type=identity_type,
+            reads=reads if reads is not None else Read.on_create(query_type),
+            scope=scope,
+            name=name,
+        )
+
+    def _id_for(self, query: Artifact[Any]) -> str:
+        if isinstance(self._id, str):
+            return self._id
+        if isinstance(self._id, ArtifactKey):
+            return self._id(query.id)
+        return self._id(query)
+
+    async def run(
+        self, request: CurrentRequest, trigger: Artifact[Any] | None
+    ) -> Ensure | None:
+        query = trigger
+        if query is None:
+            return None
+        if self._build is not None:
+            data = self._build(query, request)
+        else:
+            raw = request.get(self._request_key or "")
+            data = raw if isinstance(raw, self._identity_type) else None
+        if data is None:
+            return None
+        return Ensure(data, id=self._id_for(query))
 
 
 class SeedIdentity(Step[IdentityT], Generic[IdentityT]):
@@ -90,4 +158,4 @@ class SeedIdentity(Step[IdentityT], Generic[IdentityT]):
         return Emit(identity, id=self._identity_id)
 
 
-__all__ = ["SeedIdentity"]
+__all__ = ["SeedIdentity", "SeedRequest"]

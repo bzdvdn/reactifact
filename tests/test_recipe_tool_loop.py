@@ -530,3 +530,83 @@ def test_retries_are_off_by_default():
     llm = ScriptedNativeLLM([_tool_call("1", "flaky", '{"q": "x"}'), _answer("done")])
     asyncio.run(run_tool_loop(_context(llm), system="s", user="u", tools=[flaky]))
     assert attempts["n"] == 1
+
+
+def test_prepared_messages_are_used_verbatim():
+    calls.clear()
+    llm = ScriptedNativeLLM([_answer("from history")])
+    messages = [
+        {"role": "system", "content": "custom system"},
+        {"role": "user", "content": "first"},
+        {"role": "assistant", "content": "previous"},
+        {"role": "user", "content": "now"},
+    ]
+    result = asyncio.run(
+        run_tool_loop(_context(llm), messages=messages, tools=[search])
+    )
+
+    assert result.text == "from history"
+    assert result.messages[: len(messages)] == messages
+    assert calls == []
+
+
+def test_messages_cannot_be_combined_with_system_or_user():
+    llm = ScriptedNativeLLM([_answer("x")])
+    try:
+        asyncio.run(
+            run_tool_loop(
+                _context(llm),
+                messages=[{"role": "user", "content": "u"}],
+                system="s",
+                tools=[search],
+            )
+        )
+    except ValueError as exc:
+        assert "not both" in str(exc)
+    else:  # pragma: no cover
+        raise AssertionError("expected ValueError")
+
+
+def test_on_tool_calls_fires_once_per_round_before_execution():
+    calls.clear()
+    seen: list[list[str]] = []
+
+    def on_tool_calls(tool_calls):
+        assert calls == []  # called before the tools run
+        seen.append([call.name for call in tool_calls])
+
+    llm = ScriptedNativeLLM([_tool_call("1", "search", '{"q": "x"}'), _answer("done")])
+    result = asyncio.run(
+        run_tool_loop(
+            _context(llm),
+            system="s",
+            user="u",
+            tools=[search],
+            on_tool_calls=on_tool_calls,
+        )
+    )
+
+    assert result.text == "done"
+    assert seen == [["search"]]
+    assert calls == [("search", "x")]
+
+
+def test_on_tool_calls_may_be_async():
+    calls.clear()
+    seen: list[list[str]] = []
+
+    async def on_tool_calls(tool_calls):
+        seen.append([call.name for call in tool_calls])
+
+    llm = ScriptedNativeLLM([_tool_call("1", "search", '{"q": "x"}'), _answer("done")])
+    asyncio.run(
+        run_tool_loop(
+            _context(llm),
+            system="s",
+            user="u",
+            tools=[search],
+            on_tool_calls=on_tool_calls,
+        )
+    )
+
+    assert seen == [["search"]]

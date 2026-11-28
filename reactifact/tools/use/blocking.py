@@ -14,7 +14,10 @@ from ...effects import Effects
 from ...structured import structured_llm
 from ..base import Tool, tool_progress
 from .base import (
+    GoalOf,
+    QueryIdOf,
     ToolAnswer,
+    ToolOutputRedactor,
     _FinalAnswer,
     _ToolLoopBase,
     _ToolUseStep,
@@ -84,11 +87,22 @@ class ToolUse(_ToolLoopBase):
         deferred_tool_groups: Sequence[DeferredToolGroup] = (),
         mode: Literal["json", "native", "auto"] = "json",
         max_observation_chars: int | None = None,
+        query_id_of: QueryIdOf | None = None,
+        goal_of: GoalOf | None = None,
+        tool_output_redactor: ToolOutputRedactor | None = None,
+        native_answer_ok: Callable[[str], bool] | None = None,
     ):
         if mode not in ("json", "native", "auto"):
             raise ValueError("ToolUse.mode must be 'json', 'native' or 'auto'")
         super().__init__(
-            system, tools, name=name, temperature=temperature, max_tokens=max_tokens
+            system,
+            tools,
+            name=name,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            query_id_of=query_id_of,
+            goal_of=goal_of,
+            tool_output_redactor=tool_output_redactor,
         )
         if mode != "json" and deferred_tool_groups:
             raise ValueError("DeferredToolGroup is only supported in JSON mode")
@@ -96,6 +110,7 @@ class ToolUse(_ToolLoopBase):
         self.deferred_tool_groups = list(deferred_tool_groups)
         self.mode = mode
         self.max_observation_chars = max_observation_chars
+        self.native_answer_ok = native_answer_ok
 
     async def run(
         self,
@@ -105,20 +120,26 @@ class ToolUse(_ToolLoopBase):
     ) -> Any:
         if trigger is None or isinstance(trigger.data, ToolAnswer):
             return None  # final answer is handled by user produces
-        goal = getattr(trigger.data, "text", "") or ""
+        query_id = self.query_id_of(trigger)
+        goal = self.goal_of(context, trigger, query_id)
         if self.mode == "json":
             text = await self._loop(context, goal)
         else:
             text = await self._native_loop(context, goal)
-            if self.mode == "auto" and not _usable_native_text(text):
+            accepts = self.native_answer_ok or _usable_native_text
+            if self.mode == "auto" and not accepts(text):
                 text = await self._loop(context, goal)
-        effects.create(ToolAnswer(agent=self.name, query_id=trigger.id, text=text))
+        effects.create(ToolAnswer(agent=self.name, query_id=query_id, text=text))
         return None
 
     async def _native_loop(self, context: Context, goal: str) -> str:
         """Provider-native tool calls (OpenAI/DSML) via `run_tool_loop`."""
         from ...recipes.tool_loop import run_tool_loop
         from ...tools.native import parse_tool_calls_with_textual
+
+        def redact_call(ctx: Context, call: Any, text: str) -> str:
+            assert self.tool_output_redactor is not None
+            return self.tool_output_redactor(ctx, call.name, call.args, text)
 
         result = await run_tool_loop(
             context,
@@ -131,6 +152,9 @@ class ToolUse(_ToolLoopBase):
             max_tokens=self.max_tokens,
             max_observation_chars=self.max_observation_chars,
             redact_tool_outputs=True,
+            redact_output=(
+                redact_call if self.tool_output_redactor is not None else None
+            ),
             parse_calls=parse_tool_calls_with_textual,
         )
         return (result.text or "").strip()
@@ -196,8 +220,6 @@ class ToolUse(_ToolLoopBase):
             result = await self._run_tool(
                 available, decision.tool, decision.args, context=context
             )
-            if context.resources.redactor is not None:
-                result = context.resources.redactor.redact(result)
             executed += 1
             history.append(
                 f"tool_call: {decision.tool}({json.dumps(decision.args, ensure_ascii=False)})\n"

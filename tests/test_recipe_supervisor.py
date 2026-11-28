@@ -3,6 +3,7 @@ import asyncio
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    AgentBinding,
     Consume,
     Context,
     PendingQuestion,
@@ -84,9 +85,15 @@ class MyGate(ApprovalGate[SpecialistReport, FinalReply]):
         return FinalReply(text="Rejected: please refine the request and try again.")
 
 
-def test_router_and_gate_expose_ready_agents():
-    router = MyRouter().agent("router-agent")
-    gate = MyGate().agent("gate-agent")
+def test_router_and_gate_compose_as_bindings():
+    router = AgentBinding(
+        Agent("router-agent", steps=[MyRouter().produce()]),
+        consumes=[Consume(Request)],
+    )
+    gate = AgentBinding(
+        Agent("gate-agent", steps=[MyGate().produce()]),
+        consumes=[Consume(SpecialistReport), Consume(PendingQuestion)],
+    )
 
     assert isinstance(router, Agent) and router.name == "router-agent"
     assert [consume.artifact_type for consume in router.consumes or ()] == [Request]
@@ -96,12 +103,6 @@ def test_router_and_gate_expose_ready_agents():
 
 def make_runtime(ctx: Context) -> Runtime:
     class Flow(Agent):
-        consumes = [
-            Consume(Request),
-            Consume(Task),
-            Consume(SpecialistReport),
-            Consume(PendingQuestion),
-        ]
         steps = [
             MyRouter().produce(),
             Specialist(),
@@ -109,7 +110,20 @@ def make_runtime(ctx: Context) -> Runtime:
             Step(PendingQuestion),
         ]
 
-    return Runtime(ctx, agents=[Flow()])
+    return Runtime(
+        ctx,
+        agents=[
+            AgentBinding(
+                Flow(),
+                consumes=[
+                    Consume(Request),
+                    Consume(Task),
+                    Consume(SpecialistReport),
+                    Consume(PendingQuestion),
+                ],
+            )
+        ],
+    )
 
 
 def test_routes_via_llm_hook_then_waits_for_approval():

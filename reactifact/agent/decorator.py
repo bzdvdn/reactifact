@@ -21,7 +21,7 @@ def agent(
     func: None = None,
     *,
     name: str | None = None,
-    consumes: Any | None = None,
+    reads: Any | None = None,
     produces: Any | None = None,
     retry: RetryPolicy | None = None,
     timeout: float | None = None,
@@ -39,7 +39,7 @@ def agent(
     func: Callable[..., Any] | None = None,
     *,
     name: str | None = None,
-    consumes: Any | None = None,
+    reads: Any | None = None,
     produces: Any | None = None,
     retry: RetryPolicy | None = None,
     timeout: float | None = None,
@@ -62,37 +62,27 @@ def agent(
     ```
 
     The function's typed parameters are its reads; the return annotation is its
-    `produces` (or pass `produces=`). Its `consumes` are inferred from the
-    parameters, or set explicitly:
-
-    ```python
-    @agent(consumes=[Consume(Question), Consume(Ticket, debounce=True)])
-    async def triage(question: Question, ticket: Ticket) -> Route: ...
-    ```
+    `produces` (or pass `produces=`). Pass `reads=` when the wake artifact
+    differs from a typed input (that input becomes read-only). The agent wakes
+    on the union of those reads. When the wake contract needs a condition/`debounce` or differs from
+    the reads, bind the agent explicitly with `AgentBinding`/`Flow.bind`.
 
     For several steps, build the agent explicitly:
-    `Agent("answer", consumes=[...], steps=[Scout(), Answerer()])`.
+    `Agent("answer", steps=[Scout(), Answerer()])` plus a binding.
     """
     if func is not None and not callable(func):
         raise TypeError("@agent must wrap a function")
 
     def decorate(fn: Callable[..., Any]) -> Agent:
         function_step = step(
+            reads=reads,
             produces=produces,
-            reads=consumes,
             name=name or fn.__name__,
             scope=scope,
             provenance=provenance,
         )(fn)
-        specs = function_step.wake_specs() or ()
-        if not specs:
-            raise TypeError(
-                f"@agent({fn.__name__!r}) needs at least one consumed artifact: "
-                "annotate a parameter with the artifact type or pass consumes=..."
-            )
         result = Agent(
             name or fn.__name__,
-            consumes=list(specs),
             steps=[function_step],
             retry=retry,
             timeout=timeout,

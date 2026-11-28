@@ -9,6 +9,7 @@ import pytest
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    AgentBinding,
     Consume,
     Context,
     Runtime,
@@ -165,13 +166,11 @@ def test_debug_includes_tool_lifecycle():
 
 def test_run_failure_emits_terminal_event_and_reraises():
     class Boom(Agent):
-        consumes = [Consume(Question)]
-
         async def run(self, event, context):
             raise RuntimeError("boom")
 
     runtime = _runtime(AnnounceStep())
-    runtime.agents = [Boom()]
+    runtime.agents = [AgentBinding(Boom(), consumes=[Consume(Question)])]
 
     events = []
 

@@ -33,7 +33,7 @@ from ...patches import Patch
 from ...policy import RetryPolicy
 from ...provenance import DERIVED_FROM, RelationName
 from ...read import Read
-from .annotations import Latest, Scope, Wakes, When
+from .annotations import Latest, Scope, When
 from .guard import Guard, normalize_guard
 from .invocation import (
     StepInvocation,
@@ -184,9 +184,10 @@ class Step(Generic[TOut]):
     `Create` against the union of `produces` across the group's steps.
 
     `reads` is the step's input set: the runtime calls the step when those
-    artifacts exist and feeds them as typed inputs. `Agent.consumes` decides
-    when the agent wakes; a step never needs its own wake contract. `Consume`
-    conditions and `wakes=False` still refine reads when needed. `call.trigger`
+    artifacts exist and feeds them as typed inputs. A binding's `consumes`
+    decides when the agent wakes; a raw agent derives that wake set from its
+    steps' reads. `Consume` conditions and `wakes=False` still refine reads when
+    needed. `call.trigger`
     is the artifact behind the current event — guaranteed live for
     CREATED/UPDATED/STALE events once `reads` is declared; for a DELETED event
     it is `None` (use `call.event`), which is the event, not a race.
@@ -314,25 +315,15 @@ class Step(Generic[TOut]):
                 continue
             annotation = hints.get(name, param.annotation)
             when = None
-            wakes = None
             if get_origin(annotation) is Annotated:
                 args = get_args(annotation)
                 annotation = args[0]
                 when = next((meta for meta in args[1:] if isinstance(meta, When)), None)
-                wakes = next(
-                    (meta for meta in args[1:] if isinstance(meta, Wakes)), None
-                )
             if get_origin(annotation) is Latest:
                 continue
             types_, _, _ = _annotation_types(annotation)
             for artifact_type in types_:
-                specs.append(
-                    Consume(
-                        artifact_type,
-                        condition=when,
-                        wakes=wakes.value if wakes is not None else None,
-                    )
-                )
+                specs.append(Consume(artifact_type, condition=when))
         return tuple(specs) or None
 
     @staticmethod
@@ -401,7 +392,7 @@ class Step(Generic[TOut]):
         once: bool | None = None,
     ):
         removed_attrs = {
-            "consumes": "Step.reads + Agent(consumes=...)",
+            "consumes": "Step.reads + AgentBinding(consumes=...)",
             "reacts_to": "Read.on_create/on_update/on_stale",
             "also_creates": "produces=(Primary, Extra)",
         }
@@ -503,9 +494,8 @@ class Step(Generic[TOut]):
         """The wake view of `reads` (what a derived agent would wake on).
 
         Step inputs are `Read`s; `Consume` is only the runtime view used to
-        derive triggers when an `Agent` has no explicit `consumes`. A
-        `wakes=False` read is collected as an input but never runs the step on
-        its own.
+        derive triggers when an `Agent` has no explicit binding. A read-only
+        input is collected but never contributes a trigger.
         """
         raw = (
             self.reads
@@ -740,18 +730,13 @@ class Step(Generic[TOut]):
 
 
 def _as_consume(item: Any) -> Consume:
-    """Normalize type/Consume/Annotated[T, When(...), Wakes(...)] into Consume."""
+    """Normalize type/Consume/Annotated[T, When(...)] into Consume."""
     origin = get_origin(item)
     if origin is Annotated:
         args = get_args(item)
         base = args[0]
         when = next((meta for meta in args[1:] if isinstance(meta, When)), None)
-        wakes = next((meta for meta in args[1:] if isinstance(meta, Wakes)), None)
-        return Consume(
-            base,
-            condition=when,
-            wakes=wakes.value if wakes is not None else None,
-        )
+        return Consume(base, condition=when)
     if isinstance(item, Consume):
         return item
     return Consume(item)

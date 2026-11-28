@@ -4,8 +4,8 @@ Two contracts share the same selector fields but answer different questions:
 
 - **`Read`** — what a *step* needs as input (`required`, lifecycle event,
   condition). It never wakes an agent.
-- **`Consume`** — what wakes an *agent* (`Agent.consumes`). It also contributes
-  the agent's inputs.
+- **`Consume`** — what wakes a binding (`AgentBinding`/`Flow`). It also
+  contributes the binding's inputs.
 
 Both accept `artifact_type`, `condition`, `event_types` and
 `include_subclasses`; `Read` adds `required`, `Consume` adds `wakes` and
@@ -17,7 +17,7 @@ list is expected.
 | Form | Meaning |
 | --- | --- |
 | `Read(T)` | required input; a missing artifact is a `MissingInputError` |
-| `Read(T, wakes=False)` | read-only input: never wakes a derived agent on its own |
+| `Consume(T, wakes=False)` | read-only input: never wakes a derived agent on its own |
 | `T | None` (typed param) | optional input; a missing artifact resolves to `None` |
 | `Read.on_create(T)` / `on_update` / `on_stale` | one lifecycle event |
 | `Read.after_delete(T)` | only delete read; take `event: Event`/`trigger`, never `T` |
@@ -111,14 +111,14 @@ step reads history across turns:
 # not-run: illustrative
 from typing import Annotated
 from reactifact import Artifact
-from reactifact.agent import Latest, Unscoped, Wakes
+from reactifact.agent import Latest, Unscoped
 
 async def run(
     question: Question,
     answers: Annotated[list[Artifact[Answer]], Unscoped()],
     digest: Annotated[Latest[Digest], Unscoped()],
     # read history without waking on every Answer:
-    # Annotated[list[Artifact[Answer]], Unscoped(), Wakes(False)]
+    # Annotated[list[Artifact[Answer]], Unscoped()]
 ) -> None: ...
 ```
 
@@ -197,7 +197,7 @@ group; only a *sent* notification blocks it).
 
 Instead of spelling `Read` objects, annotate `run()`/`@step` parameters:
 `Question`, `list[Question]`, `Question | None`, `Artifact[Question]`,
-`Latest[Question]`, `Annotated[T, When(fn)]`, `Annotated[T, Wakes(False)]`,
+`Latest[Question]`, `Annotated[T, When(fn)]`, a typed input missing from explicit `reads`,
 `Annotated[T, Unscoped()]`. With an explicit `reads=`, typed params missing from
 it are added as read-only inputs automatically. Use `Read` objects when the
 event/required/condition semantics are not obvious from the annotation.

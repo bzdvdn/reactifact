@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from reactifact import Consume
 from reactifact.agent import agent
 from reactifact.provenance import SUPPORTED_BY
 
@@ -11,7 +10,6 @@ from ..models import AnsibleReport, ChatReply, GitlabReport, K8sReport
 
 @agent(
     name="render",
-    consumes=[Consume(K8sReport), Consume(GitlabReport), Consume(AnsibleReport)],
     produces=ChatReply,
     scope="query_id",
     provenance=SUPPORTED_BY,

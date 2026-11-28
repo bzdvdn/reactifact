@@ -150,7 +150,7 @@ class BuildAnswer(Step):
 `scope=` keeps artifacts with the same `query_id` together. `Consume(...,
 wakes=False)` is the replacement for reading an input without re-running on
 every update. `Latest[T]` selects the newest value when a step should not see
-the whole history. Use `When(...)` for value conditions and `Wakes(False)` for
+the whole history. Use `When(...)` for value conditions and an explicit read-only input for
 non-waking inputs.
 
 ## 4. Effects

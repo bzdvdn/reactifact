@@ -5,27 +5,30 @@ description: Author reactifact agents deeply — Agent/Step/Read/Consume contrac
 
 # Authoring agents in reactifact
 
-An agent is a bundle of **consumes** (what wakes it) and **steps** (the
-transformations it runs). Each step declares its own `reads`/`produces`
-contract; the agent owns `consumes`. There is no group-level `run()` to
-override in the common case — you declare the contract and implement each
-step's transformation.
+An agent is a bundle of **steps** (the transformations it runs) and policy.
+`Step`s declare their `reads`/`produces`; an `AgentBinding` (or a `Flow`) binds
+an agent to the artifacts that wake it. `Agent` itself is pure: it has no
+`consumes` and no internal wake contract.
 
 ```python
 # not-run: illustrative — answer/Question are defined below
-agent = Agent("answerer", consumes=[Consume(Question)], steps=[answer])
+agent = AgentBinding(
+    Agent("answerer", steps=[answer]),
+    consumes=[Consume(Question)],
+)
 ```
 
 `@agent` is the one-function shortcut; `Agent(...)` is the constructor for
 several steps. Subclassing `Agent` is optional sugar for stateful
-class-oriented code, not the default. Overriding `run()` with no `consumes` is
-the imperative escape hatch, not the ordinary style.
+class-oriented code, not the default. Overriding `run()` is the imperative
+escape hatch, not the ordinary style.
 
 | You need | Use |
 | --- | --- |
 | one transformation with typed inputs | `@step(reads=..., produces=...)` |
-| a one-function agent | `@agent(consumes=...)` |
-| several steps sharing policy or `self` state | `Agent(consumes=..., steps=[...])` |
+| a one-function agent | `@agent` (wakes on its typed inputs) |
+| several steps sharing policy or `self` state | `Agent(steps=[...])` + `AgentBinding(..., consumes=...)` |
+| typed app-level wiring and branches | `Flow(...).bind(...)` / `.branch(...)` |
 | many agents with seed/answer models | `Pipeline(agents=[...])` + `PipelineRunner` |
 | a conversation across turns | `Chat(agents=..., seed_type=..., answer_type=...)` |
 
@@ -34,12 +37,12 @@ the imperative escape hatch, not the ordinary style.
 A `@step` function declares its inputs with `Read` (or with typed parameters,
 which derive them) and returns the output. The same typed parameters work in a
 class step's `run()`: `T`, `Artifact[T]`, `list[T]`, `Latest[T]`, `Context`,
-`Effects`, `Progress`, `CurrentRequest`, `Event`. A `Read` never wakes the
-agent — `Agent.consumes` is the wake contract.
+`Effects`, `Progress`, `CurrentRequest`, `Event`. A `Read` never wakes an
+explicitly bound agent — the binding's `consumes` is the wake contract.
 
 When `reads=` is explicit, typed artifact params missing from it are added as
 **read-only inputs** automatically. `Annotated[T, When(...)]` conditions a
-type; `Annotated[T, Wakes(False)]` marks one read-only input when the agent's
+type; a typed input missing from explicit `reads` marks one read-only input when the agent's
 consumes are derived from the step.
 
 Prefer a returned model, `Emit`/`Ensure`/`Edit`/`Drop`/`Relate`, or
@@ -53,6 +56,7 @@ import asyncio
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    AgentBinding,
     Artifact,
     Consume,
     Context,
@@ -92,10 +96,9 @@ async def answer(
     )
 
 
-qa = Agent(
-    "qa",
+qa = AgentBinding(
+    Agent("qa", steps=[scout, answer]),
     consumes=[Consume(Question), Consume(Evidence)],
-    steps=[scout, answer],
 )
 
 
@@ -111,7 +114,7 @@ assert ctx.related(answer_artifact.id, "supported_by")  # provenance exists
 `question: Question` is not in `answer`'s `reads`; with an explicit `reads=`
 the typed artifact parameter is added as a **read-only input**. It feeds the
 step without waking it, so `answer` fires on `Evidence`, not on the bare
-`Question`. Use `Annotated[Question, Wakes(False)]` when the consume set is
+`Question`. Use a typed input missing from explicit `reads` when the consume set is
 derived and the input must be spelled out as read-only.
 
 ## Scope and cross-turn history
@@ -128,20 +131,20 @@ async def compose(question: Question, doc: Doc) -> Answer:
 
 History is the exception: `Annotated[list[Artifact[Answer]], Unscoped()]` reads
 every Answer in the session, ignoring the step's scope. Use `list[Answer]` for
-data, `list[Artifact[Answer]]` for handles, and add `Wakes(False)` when history
+data, `list[Artifact[Answer]]` for handles, and omit it from explicit `reads=` when history
 is a read rather than a wake reason. `Latest[T]` composes the same way:
 `Annotated[Latest[Digest], Unscoped()]`.
 
-## Step reads vs agent consumes
+## Step reads vs binding consumes
 
-`Read` is a step input; `Consume` is the agent wake contract. Both share
+`Read` is a step input; `Consume` is the binding wake contract. Both share
 `artifact_type`/`condition`/`event_types`/`include_subclasses`; `Read` adds
 `required`, `Consume` adds `wakes`/`debounce`.
 
 | Read form | Meaning |
 | --- | --- |
 | `Read(T)` | required input; a missing artifact is a `MissingInputError` |
-| `Read(T, wakes=False)` | read-only input: never wakes a derived agent on its own |
+| `Consume(T, wakes=False)` | read-only input: never wakes a derived agent on its own |
 | `T | None` (typed param) | optional input; a missing artifact resolves to `None` |
 | `Read.on_create(T)` / `on_update` / `on_stale` | narrow the input to one lifecycle event |
 | `Read.after_delete(T)` | the only delete read; take `event: Event` or `trigger`, never `T` |
@@ -149,12 +152,12 @@ is a read rather than a wake reason. `Latest[T]` composes the same way:
 | `Read.idempotent(T, id_of=...)` | only while the derived target id is absent |
 | `Read.join(A, B, key=...)` | a correlated group of inputs |
 | `Read.correlated(key=..., require=[...], forbid=[...])` | a custom correlated group |
-`wakes` only controls whether an explicit read can feed a *derived* agent
-wake set; it never means "optional". Optional inputs come from the signature
-(`T | None`), and `Read.required` is a deprecated alias for `wakes`.
+`wakes` is not an optionality flag: optional inputs come from the signature
+(`T | None`). Use `Consume(T, wakes=False)` in an explicit `reads` list for a
+read-only input.
 
 
-| Consume form | Wakes when |
+| Consume form | When it wakes |
 | --- | --- |
 | `Consume(T)` | a `T` is created or updated |
 | `Consume(T, wakes=False)` | never wakes; feeds the agent inputs only |
@@ -168,7 +171,7 @@ wake set; it never means "optional". Optional inputs come from the signature
 | `CorrelatedConsume(key=..., require=[...], forbid=[...])` | a full group exists and is unblocked |
 
 Typed-parameter annotations fine-tune either side: `Annotated[T, When(fn)]`
-conditions an input, `Annotated[T, Wakes(False)]` marks a derived read-only
+conditions an input, a typed input missing from explicit `reads` marks a derived read-only
 input, `Annotated[T, Unscoped()]` reads across turns, and
 `Scope(field, owner=Type, key=fn)`/`scope=` correlates inputs.
 
@@ -212,8 +215,12 @@ async def cleanup(context: Context, effects: Effects) -> None:
 `@step(reads=Question, produces=())` is the function form. `deletes=` is
 declarative (contracts show it); the runtime does not gate deletes on it. For
 the common "delete this turn's scratch when the terminal artifact exists",
-reuse `ScopedCleanup` from `reactifact.recipes` instead of hand-writing the
-loop.
+reuse `ScopedCleanup` (by type/scope) or `KeyedCleanup` (by `ArtifactKey`
+ids) from `reactifact.recipes` instead of hand-writing the loop.
+
+For per-request identity, `SeedRequest` (from `reactifact.recipes`) writes a
+`CurrentRequest` value as an artifact; `SeedIdentity` is the `ContextVar`-based
+variant.
 
 Full details, ids and HITL: `references/effects.md`.
 
@@ -282,14 +289,10 @@ Keep a `Step` class or a private `_steps.py` only when one agent genuinely has
 several stages, shared state, or an imperative integration. The public import
 should still be the `Agent`/`@agent`, not the step.
 
-With `REACTIFACT_DEV=1` (or `REACTIFACT_ENV=dev`), constructing
-`Agent(steps=...)` without `consumes` emits a warning: the runtime can derive
-the wake set from step reads, but the agent should state it.
-
-## Agents and structured pipelines
-
-`Agent` is the user-facing scheduling unit. It owns `consumes` (wake); each
-step owns `reads` (input) and `produces`. `Read` is the input descriptor:
+A raw `Agent(steps=...)` wakes on the union of its steps' reads. Once you bind
+it (`AgentBinding`/`Flow`), the binding's explicit `consumes` owns the wake
+contract. Each step owns `reads` (input) and `produces`; `Read` is the input
+descriptor.
 
 ```python
 # not-run: illustrative
@@ -311,7 +314,6 @@ For one function, prefer `@agent`:
 
 ```python
 from pydantic import BaseModel
-from reactifact import Consume
 from reactifact.agent import agent
 
 
@@ -323,18 +325,19 @@ class Answer(BaseModel):
     text: str
 
 
-@agent(consumes=[Consume(Question)])
+@agent
 async def answer(question: Question) -> Answer:
     return Answer(text=question.text.upper())
 ```
 
-`answer` is an `Agent`; mount it in a `Pipeline` or `Runtime`. Use the explicit
-form when the work needs several steps:
+`answer` is an `Agent` that wakes on `Question`; mount it in a `Pipeline` or
+`Runtime`. Use the explicit form when the work needs several steps:
 
 ```python
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    AgentBinding,
     Consume,
     Pipeline,
     PipelineRunner,
@@ -359,12 +362,14 @@ async def answer(question: Question) -> Answer:
 QA = Pipeline(
     name="qa",
     agents=[
-        Agent(
-            "answer",
-            steps=[answer],
+        AgentBinding(
+            Agent(
+                "answer",
+                steps=[answer],
+                retry=RetryPolicy(max_attempts=2),
+                timeout=30,
+            ),
             consumes=[Consume(Question)],
-            retry=RetryPolicy(max_attempts=2),
-            timeout=30,
         ),
     ],
     seed_type=Question,
@@ -375,11 +380,11 @@ result = PipelineRunner(QA).run(Question(text="hello"))
 assert result.context.latest(Answer).data.text == "HELLO"
 ```
 
-- `Agent(consumes=[...], steps=[...])` owns the wake contract and
-  retry/timeout/fallback/priority policy; it **is** the scheduling unit.
-  Spell `consumes` out even though the runtime can derive it from the steps.
-- `Pipeline(agents=[...])` is declarative structure; `agents=` takes `Agent` or an agent source like `Route`,
-  `Pipeline.agents` expands agents and `Route.agents()` for `Runtime`.
+- `AgentBinding(Agent(...), consumes=[...])` owns the wake contract; the inner
+  `Agent` owns steps and retry/timeout/fallback/priority policy.
+- `Pipeline(agents=[...])` is declarative structure; `agents=` takes `Agent` or
+  an `AgentSource` (anything with `.agents()`), and `Pipeline.agents` is the
+  expanded list `Runtime` receives.
 - `PipelineRunner` + `RunConfig` own resources/budget/tracing and run;
   `Chat(pipeline=..., config=RunConfig(...))` reuses both for a conversation.
 - An agent is a named scheduling unit, not an execution barrier: `Runtime` still schedules
@@ -393,7 +398,6 @@ binds it to the instance.
 # not-run: illustrative
 class AnswerAgent(Agent):
     name = "answer"
-    consumes = [Consume(Question)]
 
     def __init__(self, model: str):
         self.model = model
@@ -402,9 +406,12 @@ class AnswerAgent(Agent):
     @step(produces=Answer)
     async def answer(self, question: Question) -> Answer:
         return Answer(text=f"{self.model}: {question.text}")
+
+
+bound = AgentBinding(AnswerAgent("m"), consumes=[Consume(Question)])
 ```
 
-Prefer `Agent(consumes=..., steps=[...])` or `@agent` for simple, stateless
+Prefer `Agent(steps=[...])` + `AgentBinding` or `@agent` for simple, stateless
 agents; use the subclass form when methods need `self` state.
 
 ## Scheduling and ordering
@@ -419,9 +426,9 @@ agents; use the subclass form when methods need `self` state.
   order, and `Agent.priority` orders agents within a generation. Avoid
   relying on intra-generation order; make the dependency an artifact instead.
 - **Mutually exclusive cases**: when one artifact field selects one of several
-  downstream groups, build them with `recipes.Route(on=..., key=..., cases=...)`
-  and pass it directly: `Runtime(agents=[route, ...])`; `validate_contracts`
-  warns about `ambiguous_producer` outside a route.
+  downstream groups, use `Flow.branch(on=..., key=..., cases=...)` and compile
+  the flow; `validate_contracts` suppresses `ambiguous_producer` for distinct
+  cases of one branch.
 - **Idempotency**: agents may re-wake on an update. Use stable ids with
   `create_once`/`upsert` (or return-style `Ensure`/`Emit`), or gate with
   `AbsentConsume`, so a second wake is a no-op rather than a duplicate.
@@ -433,12 +440,14 @@ instead of copying try/except into the step:
 
 ```python
 # not-run: illustrative
-Agent(
-    "answer_builder",
+AgentBinding(
+    Agent(
+        "answer_builder",
+        steps=[BuildAnswer()],
+        fallback=FallbackAnswer("Не удалось собрать ответ."),
+        fallback_on=(ConnectionError, TimeoutError),
+    ),
     consumes=[Consume(Answer)],
-    steps=[BuildAnswer()],
-    fallback=FallbackAnswer("Не удалось собрать ответ."),
-    fallback_on=(ConnectionError, TimeoutError),
 )
 ```
 
@@ -494,7 +503,7 @@ Look for: mutation of `context`/`.data`; a step result read by the caller
 instead of becoming an artifact; a step or agent invoked directly instead of
 through `consumes`; a step and its consumer coupled by a shared global instead
 of an artifact type; an agent that fires once per history artifact (missing
-`wakes=False`); duplicates on re-wake (missing stable id).
+`Consume(wakes=False)`); duplicates on re-wake (missing stable id).
 
 ## Where to look
 

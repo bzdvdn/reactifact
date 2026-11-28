@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from pydantic import BaseModel
-from reactifact import Agent, Consume, Step, validate_contracts
+from reactifact import Agent, AgentBinding, Consume, Step, validate_contracts
 
 
 class Question(BaseModel):
@@ -37,8 +37,12 @@ class Finish(Step):
 
 
 def run_validate_scene() -> dict[str, Any]:
-    producer = Agent("producer", consumes=[Consume(Question)], steps=[MiddleProducer()])
-    finisher = Agent("finisher", consumes=[Consume(Middle)], steps=[Finish()])
+    producer = AgentBinding(
+        Agent("producer", steps=[MiddleProducer()]), consumes=[Consume(Question)]
+    )
+    finisher = AgentBinding(
+        Agent("finisher", steps=[Finish()]), consumes=[Consume(Middle)]
+    )
 
     good = validate_contracts(
         agents=[producer, finisher],

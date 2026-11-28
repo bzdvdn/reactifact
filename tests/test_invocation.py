@@ -9,6 +9,7 @@ import pytest
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    AgentBinding,
     Artifact,
     Chat,
     Consume,
@@ -70,7 +71,9 @@ def test_invocation_is_injected_into_steps_and_results():
             return A(query_id=invocation.id, text=question.text)
 
     pipeline = Pipeline(
-        agents=[Agent("remember", consumes=[Consume(Q)], steps=[Remember()])],
+        agents=[
+            AgentBinding(Agent("remember", steps=[Remember()]), consumes=[Consume(Q)])
+        ],
         seed_type=Q,
         answer_type=A,
     )
@@ -106,10 +109,12 @@ def _assistant() -> tuple[ChatAssistant, SessionStore]:
     assistant = ChatAssistant(
         store=store,
         agents=[
-            Agent(
-                "answerer",
+            AgentBinding(
+                Agent(
+                    "answerer",
+                    steps=[Answerer()],
+                ),
                 consumes=[Consume(Q)],
-                steps=[Answerer()],
             )
         ],
         user_message=Q,
@@ -205,7 +210,9 @@ def test_chat_passes_the_invocation_into_steps():
     store = SessionStore(InMemoryKVBackend())
     assistant = ChatAssistant(
         store=store,
-        agents=[Agent("remember", consumes=[Consume(Q)], steps=[Remember()])],
+        agents=[
+            AgentBinding(Agent("remember", steps=[Remember()]), consumes=[Consume(Q)])
+        ],
         user_message=Q,
         reply=lambda context, msg_id: {
             "reply": context.latest(A).data.text,
@@ -246,7 +253,11 @@ def test_invocation_claims_are_loop_safe():
 def test_chat_rejects_llm_with_a_resources_factory():
     with pytest.raises(TypeError, match="per-turn resources= factory"):
         Chat(
-            agents=[Agent("answerer", consumes=[Consume(Q)], steps=[Answerer()])],
+            agents=[
+                AgentBinding(
+                    Agent("answerer", steps=[Answerer()]), consumes=[Consume(Q)]
+                )
+            ],
             seed_type=Q,
             answer_type=A,
             store=SessionStore(InMemoryKVBackend()),
@@ -258,7 +269,11 @@ def test_chat_rejects_llm_with_a_resources_factory():
 def test_chat_assistant_rejects_llm_with_a_resources_factory():
     with pytest.raises(TypeError, match="per-turn resources= factory"):
         ChatAssistant(
-            agents=[Agent("answerer", consumes=[Consume(Q)], steps=[Answerer()])],
+            agents=[
+                AgentBinding(
+                    Agent("answerer", steps=[Answerer()]), consumes=[Consume(Q)]
+                )
+            ],
             user_message=Q,
             reply=lambda context, msg_id: {"reply": "x"},
             store=SessionStore(InMemoryKVBackend()),
@@ -357,7 +372,9 @@ def test_invocation_is_recorded_on_the_run_trace():
 
     sink = Sink()
     pipeline = Pipeline(
-        agents=[Agent("answerer", consumes=[Consume(Q)], steps=[Answerer()])],
+        agents=[
+            AgentBinding(Agent("answerer", steps=[Answerer()]), consumes=[Consume(Q)])
+        ],
         seed_type=Q,
         answer_type=A,
     )
@@ -399,7 +416,9 @@ def test_trace_store_roundtrips_invocation_fields(tmp_path):
 
     store = TraceStore(str(tmp_path / "traces.db"))
     pipeline = Pipeline(
-        agents=[Agent("answerer", consumes=[Consume(Q)], steps=[Answerer()])],
+        agents=[
+            AgentBinding(Agent("answerer", steps=[Answerer()]), consumes=[Consume(Q)])
+        ],
         seed_type=Q,
         answer_type=A,
     )
@@ -432,7 +451,9 @@ def test_invocation_metrics_count_claims_and_replays():
 
     assistant = ChatAssistant(
         store=store,
-        agents=[Agent("answerer", consumes=[Consume(Q)], steps=[Answerer()])],
+        agents=[
+            AgentBinding(Agent("answerer", steps=[Answerer()]), consumes=[Consume(Q)])
+        ],
         user_message=Q,
         reply=reply,
     )

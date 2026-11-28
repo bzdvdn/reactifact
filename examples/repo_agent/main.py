@@ -87,16 +87,16 @@ class BuildChangeReport(Step):
         return ChangeReport(summary=answer.text, commits=list(COMMITS))
 
 
-RepoAgent = HITLLMAgent(
+RepoAgents = HITLLMAgent(
     name="repo",
     system=(
         "You are a coding agent. Read files and run tests freely; commit only "
         "when the ticket asks you to."
     ),
     tools=[read_file, run_tests, git_commit],
-    consumes=[Consume(Ticket)],
     steps=[BuildChangeReport()],
-)
+).flow_bindings(name="repo", consumes=[Consume(Ticket)])
+RepoAgent = RepoAgents[0]
 
 
 class ScriptedLLM(LLMProvider):
@@ -119,7 +119,7 @@ class ScriptedLLM(LLMProvider):
 
 def _context(script: list[str]) -> tuple[Context, Runtime]:
     context = Context(resources=RuntimeResources(llm=ScriptedLLM(script)))
-    runtime = Runtime(context, agents=[RepoAgent])
+    runtime = Runtime(context, agents=[*RepoAgents])
     return context, runtime
 
 

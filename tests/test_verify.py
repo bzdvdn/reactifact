@@ -4,6 +4,7 @@ import pytest
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    AgentBinding,
     Consume,
     Context,
     PendingQuestion,
@@ -30,10 +31,11 @@ class Evidence(BaseModel):
 
 def make_runtime(ctx: Context, **verify_kwargs) -> Runtime:
     class VerifierGroup(Agent):
-        consumes = [Consume(Answer)]
         steps = [Verify(**verify_kwargs)]
 
-    return Runtime(ctx, agents=[VerifierGroup()])
+    return Runtime(
+        ctx, agents=[AgentBinding(VerifierGroup(), consumes=[Consume(Answer)])]
+    )
 
 
 def test_grounded_well_evidenced_answer_passes():

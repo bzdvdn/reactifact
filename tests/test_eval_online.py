@@ -6,6 +6,7 @@ import pytest
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    AgentBinding,
     Consume,
     Context,
     FakeLLM,
@@ -47,7 +48,9 @@ class Answerer(Step[Answer]):
 
 
 def _group():
-    return Agent("answerer", consumes=[Consume(Question)], steps=[Answerer()])
+    return AgentBinding(
+        Agent("answerer", steps=[Answerer()]), consumes=[Consume(Question)]
+    )
 
 
 def _run_once() -> Context:

@@ -171,17 +171,17 @@ Runtime проверяет результат по `produces`, коммитит 
 запуска, `Chat` — для разговора:
 
 ```python
-from reactifact import Agent, Chat, Consume, Pipeline, PipelineRunner, RunConfig
+from reactifact import Agent, AgentBinding, Chat, Consume, Pipeline, PipelineRunner, RunConfig
 
 pipeline = Pipeline(
-    agents=[Agent("answer", consumes=[Consume(Question)], steps=[search, answer])],
+    agents=[AgentBinding(Agent("answer", steps=[search, answer]), consumes=[Consume(Question)])],
     seed_type=Question,
     answer_type=Answer,
 )
 result = PipelineRunner(pipeline, config=RunConfig(traces=True)).run(Question(text="почему выросли расходы во Q2?"))
 
 chat = Chat(
-    agents=[Agent("answer", consumes=[Consume(Question)], steps=[search, answer])],
+    agents=[AgentBinding(Agent("answer", steps=[search, answer]), consumes=[Consume(Question)])],
     store="sessions.db",
     seed_type=Question,
     answer_type=Answer,

@@ -1,7 +1,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Consume, Context, Patch, Runtime
+from reactifact import Agent, AgentBinding, Consume, Context, Patch, Runtime
 from reactifact.events import EventType
 
 
@@ -21,7 +21,6 @@ class StalenessNotice(BaseModel):
 class Summarizer(Agent):
     """Deterministic derived artifact: dependencies are visible through reads."""
 
-    consumes = [Consume(Document)]
     steps = []
 
     async def run(self, event, context):
@@ -35,7 +34,9 @@ class Summarizer(Agent):
 
 def build_doc_pipeline():
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Summarizer()])
+    runtime = Runtime(
+        ctx, agents=[AgentBinding(Summarizer(), consumes=[Consume(Document)])]
+    )
     doc = ctx.create(Document(title="T", content="hello world"))
     asyncio.run(runtime.arun())
     return ctx, runtime, doc
@@ -45,7 +46,6 @@ class StaleWatcher(Agent):
     """Reacts specifically to ARTIFACT_STALE — proves staleness is a live event,
     not just a `stale_artifacts()` poll."""
 
-    consumes = [Consume(DerivedSummary, event_types=[EventType.ARTIFACT_STALE])]
     steps = []
 
     async def run(self, event, context):
@@ -101,7 +101,11 @@ async def _test_staleness_survives_session_restart(tmp_path):
 
     store = SessionStore(FileKVBackend(str(tmp_path)))
     session = await store.open("inval", resources=RuntimeResources())
-    runtime = Runtime(session.context, agents=[Summarizer()], session=session)
+    runtime = Runtime(
+        session.context,
+        agents=[AgentBinding(Summarizer(), consumes=[Consume(Document)])],
+        session=session,
+    )
 
     doc = session.context.create(Document(title="T", content="v1"))
     await runtime.arun()
@@ -119,7 +123,18 @@ async def _test_staleness_survives_session_restart(tmp_path):
 
 def test_stale_event_is_reactive():
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Summarizer(), StaleWatcher()])
+    runtime = Runtime(
+        ctx,
+        agents=[
+            AgentBinding(Summarizer(), consumes=[Consume(Document)]),
+            AgentBinding(
+                StaleWatcher(),
+                consumes=[
+                    Consume(DerivedSummary, event_types=[EventType.ARTIFACT_STALE])
+                ],
+            ),
+        ],
+    )
     doc = ctx.create(Document(title="T", content="hello world"))
     asyncio.run(runtime.arun())
     summary = ctx.list_artifacts(DerivedSummary)[0]

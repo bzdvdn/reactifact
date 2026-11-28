@@ -38,8 +38,10 @@ from pydantic import BaseModel
 
 from ..agent import Drop, Emit, Step
 from ..artifacts import Artifact
+from ..consume import Consume
 from ..context import Context
 from ..prompts import PromptTemplate
+from ..read import Read
 from ..structured import OnStructuredError, llm_reply
 
 MsgT = TypeVar("MsgT", bound=BaseModel)
@@ -255,6 +257,13 @@ class RollingDigestSummarizer(Step[SummaryT], Generic[MsgT, SummaryT]):
         digest_text: Callable[[Artifact[SummaryT]], str] = _default_digest_text,
         order_key: Callable[[Artifact[MsgT]], Any] = lambda a: a.created_at,
         digest_id: str = "digest",
+        reads: (
+            Read
+            | Consume
+            | type[BaseModel]
+            | Sequence[Read | Consume | type[BaseModel]]
+            | None
+        ) = None,
     ):
         if window < 0:
             raise ValueError("window must be >= 0")
@@ -265,7 +274,11 @@ class RollingDigestSummarizer(Step[SummaryT], Generic[MsgT, SummaryT]):
         if not digest_id:
             raise ValueError("digest_id must be a non-empty string")
         message_types = _message_types(message_type)
-        super().__init__(artifact_type=artifact_type, deletes=message_types)
+        super().__init__(
+            artifact_type=artifact_type,
+            deletes=message_types,
+            reads=reads,
+        )
         self.message_types = message_types
         self.message_type = message_type
         self.summarize = summarize

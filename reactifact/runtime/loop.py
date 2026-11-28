@@ -4,13 +4,18 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from .._env import dev_mode
 from ..budget import RunOutcome
 from ..decisions import build_decision
 from ..events import Event, EventType
+from ..logging import get_logger
+from ..pipeline.schedule import Stage
 
 if TYPE_CHECKING:
-    from ..pipeline.schedule import Stage
     from .runtime import Runtime
+
+
+logger = get_logger("reactifact.runtime")
 
 
 def _stage_events(runtime: Runtime, stage: Stage) -> list[Event]:
@@ -25,7 +30,10 @@ def _stage_events(runtime: Runtime, stage: Stage) -> list[Event]:
 
 
 def _wake_events(
-    runtime: Runtime, stage: Stage, baseline: set[tuple[str, int]]
+    runtime: Runtime,
+    stage: Stage,
+    baseline: set[tuple[str, int]],
+    turn_ids: set[str],
 ) -> list[Event]:
     """Synthetic events for artifacts a stage consumes.
 
@@ -41,7 +49,7 @@ def _wake_events(
     events: list[Event] = []
     seen: set[tuple[str, type]] = set()
     for agent in stage.agents:
-        specs = agent.consumes
+        specs = getattr(agent, "consumes", None)
         if specs is None:
             specs = [
                 consume
@@ -64,7 +72,11 @@ def _wake_events(
                 # Only artifacts created or updated during this turn wake a
                 # stage: a repeated run on the same context must stay quiescent
                 # instead of re-processing last turn's artifacts.
-                if stage.wake == "turn" and (artifact.id, artifact.version) in baseline:
+                if (
+                    stage.wake == "turn"
+                    and (artifact.id, artifact.version) in baseline
+                    and artifact.id not in turn_ids
+                ):
                     continue
                 key = (artifact.id, type(artifact.data))
                 if key in seen:
@@ -101,12 +113,16 @@ def _reopen_stage(
 
 
 async def _run_stage(
-    runtime: Runtime, stage: Stage, limit: int, baseline: set[tuple[str, int]]
+    runtime: Runtime,
+    stage: Stage,
+    limit: int,
+    baseline: set[tuple[str, int]],
+    turn_ids: set[str],
 ) -> int:
     """Run one stage to quiescence, leaving later stages' events pending."""
     runtime._trace.decision(build_decision("stage_enter", detail={"stage": stage.name}))
     total = 0
-    startup = _wake_events(runtime, stage, baseline)
+    startup = _wake_events(runtime, stage, baseline, turn_ids)
     first = True
     while (
         runtime._generation < limit
@@ -130,6 +146,32 @@ async def _run_stage(
     return total
 
 
+def _tail_stage(runtime: Runtime, stages: tuple[Stage, ...]) -> Stage | None:
+    """A final stage for runtime agents no stage names.
+
+    `Runtime(agents=...)` is the dispatch contract: an agent passed there must
+    run even when a `StagedSchedule` only names some of them. Chat-owned agents
+    (e.g. `ChatMemory`) and adapter additions land here. Coverage is by name so
+    a callable `agents=` factory returning fresh instances is not duplicated.
+    """
+    covered = {agent.name for stage in stages for agent in stage.agents}
+    extras = [agent for agent in runtime.agents if agent.name not in covered]
+    if not extras:
+        return None
+    used = {stage.name for stage in stages}
+    name, suffix = "extras", 1
+    while name in used:
+        suffix += 1
+        name = f"extras_{suffix}"
+    if dev_mode():
+        logger.warning(
+            "agents are not covered by a stage; running them in the %r tail stage",
+            name,
+            extra={"agents": [agent.name for agent in extras]},
+        )
+    return Stage(name, extras, wake="turn")
+
+
 async def run_stages(runtime: Runtime, stages: tuple[Stage, ...], limit: int) -> int:
     """Run a staged plan: each stage to quiescence, then advance.
 
@@ -137,10 +179,19 @@ async def run_stages(runtime: Runtime, stages: tuple[Stage, ...], limit: int) ->
     stage consumes are gone; the next stage wakes on the artifacts that stage
     produced (or on its own pending events). `Stage.reopen=True` lets a later
     event re-enter an earlier stage, bounded by the turn's generation limit.
+    Runtime agents not named by any stage run in a final `extras` stage.
     """
+    tail = _tail_stage(runtime, stages)
+    if tail is not None:
+        stages = (*stages, tail)
     baseline = {
         (artifact.id, artifact.version) for artifact in runtime.context.list_artifacts()
     }
+    # Artifacts whose creation events were queued when the turn started are
+    # still "this turn" even though they predate `run_stages` (a Chat seed is
+    # created just before `arun`). Later stages must be able to see them even
+    # when an earlier stage consumed their events.
+    turn_ids = {event.artifact_id for event in runtime.context.pending_events()}
     total = 0
     index = 0
     while index < len(stages):
@@ -149,7 +200,7 @@ async def run_stages(runtime: Runtime, stages: tuple[Stage, ...], limit: int) ->
             break
         if runtime._budget_exhausted() or runtime._generation >= limit:
             break
-        total += await _run_stage(runtime, stages[index], limit, baseline)
+        total += await _run_stage(runtime, stages[index], limit, baseline, turn_ids)
         if runtime._stop_requested.is_set():
             runtime.outcome = RunOutcome.STOPPED
             break

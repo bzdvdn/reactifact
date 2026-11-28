@@ -7,6 +7,7 @@ from typing import Any
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    AgentBinding,
     Artifact,
     Budget,
     Consume,
@@ -60,7 +61,11 @@ async def run_model(provider: LLMProvider | None) -> dict[str, Any]:
     )
     runtime = Runtime(
         context,
-        agents=[Agent("model", consumes=[Consume(TourFacts)], steps=[write_brief])],
+        agents=[
+            AgentBinding(
+                Agent("model", steps=[write_brief]), consumes=[Consume(TourFacts)]
+            )
+        ],
         budget=Budget(max_runs=10),
     )
     await runtime.arun()

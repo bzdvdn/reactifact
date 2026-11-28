@@ -27,7 +27,7 @@ async def classify(call: StepCall) -> None:
 Стало — агент из одной функции:
 
 ```python
-@agent(consumes=[Consume(Question)])
+@agent
 async def classify(question: Question) -> Route:
     return Route(kind="billing" if "invoice" in question.text else "general")
 ```
@@ -40,19 +40,18 @@ async def classify(question: Question) -> Route:
     ...
 
 
-intake = Agent("intake", steps=[classify, reply], consumes=[Consume(Question)])
+intake = AgentBinding(Agent("intake", steps=[classify, reply]), consumes=[Consume(Question)])
 ```
 
-`Agent(steps=...)` в 0.30 не выводит набор пробуждений: передавайте `consumes=`
-явно. С `REACTIFACT_DEV=1` (или `REACTIFACT_ENV=dev`) конструктор предупреждает,
-если аргумент забыт, — в разработке это видно сразу, а не как молча простаивающий
-агент.
+Голый `Agent(steps=...)` просыпается на `reads` своих шагов; для явной
+реакции приложения (условия, `debounce`, тип-триггер, которого нет среди входов
+шага) привяжите его через `AgentBinding`/`Flow.bind`.
 
 ### Связанные удаления
 
 | Удалено | Замена |
 | --- | --- |
-| `@step(consumes=...)`, `Step.consumes` | `Agent(consumes=...)` / `@agent(consumes=...)` |
+| `@step(consumes=...)`, `Step.consumes` | `Agent(steps=[...])` + `AgentBinding(..., consumes=...)` / `@agent` + binding |
 | `Step.reacts_to` | `Read.on_create(...)`, `Read.on_update(...)`, `Read.on_stale(...)` |
 | `Step.also_creates` | `produces=(Primary, Extra)` |
 | `OnCreate` / `OnUpdate` / `OnDelete` / `OnStale` | `Consume.on_create` / `on_update` / `on_stale` / `on_delete`, либо `Read` с теми же classmethod |
@@ -63,7 +62,7 @@ intake = Agent("intake", steps=[classify, reply], consumes=[Consume(Question)])
 | `ContractReport.groups`, `GroupContract` | `ContractReport.agents`, `AgentContract` |
 | `[tool.reactifact] groups` в `pyproject.toml` | `[tool.reactifact] agents` |
 | `StepCall` | `StepInvocation` (те же поля и каналы) |
-| `Read(T, required=False)` (опциональный вход) | `Read(T, wakes=False)` + `T | None` для опционального параметра |
+| `Read(T, required=False)` (опциональный вход) | `T | None`; для read-only входа — `Consume(T, wakes=False)` в явном `reads` |
 | `Agent.produces` | `Agent(steps=...)` / `steps = [...]` |
 | `reactifact.commit.Read` | `CommitRead` |
 | `ProduceRun` | `StepRun` |
@@ -73,10 +72,10 @@ intake = Agent("intake", steps=[classify, reply], consumes=[Consume(Question)])
 | `RuntimeResources(trace_truncate=...)` | `Tracer(limits=TraceLimits(max_data_chars=...))` |
 | `"detail"` в теле HTTP-ошибки | `error.message` |
 | `MemoryStore.remember_from` | `remember_artifact` |
-| `ReflectionLoop`/`PlanExecute` `.group()` / `.consumes()` | `.agent()` / `.reads()` |
+| `ReflectionLoop`/`PlanExecute` `.group()` / `.consumes()` | `.flow_bindings()` / `.pipeline()` / `.reads()` |
 | модуль `reactifact.step` | `reactifact.agent.step` (или верхнеуровневые `Step`/`step`) |
 
-`Route.groups()` теперь `Route.agents()`, а routed-кейсы принимают объекты
+`Flow.branch` заменяет старый builder `Route`; routed-кейсы принимают объекты
 `Agent` напрямую.
 
 ## `Pipeline` — определение, `PipelineRunner` — исполнение

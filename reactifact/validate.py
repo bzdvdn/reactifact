@@ -94,11 +94,12 @@ def _types_of(specs: Iterable[Consume]) -> set[str]:
 def _wake_types(agent: Agent) -> set[str]:
     """Types that can wake the agent.
 
-    Explicit `Agent.consumes` wins; otherwise the wake set is derived from the
-    steps' reads (the pre-`consumes` behavior).
+    A binding's explicit `consumes` wins; a raw agent derives the wake set from
+    its steps' reads.
     """
-    if agent.consumes is not None:
-        return _types_of(agent.consumes)
+    consumes = getattr(agent, "consumes", None)
+    if consumes is not None:
+        return _types_of(consumes)
     return _types_of(
         consume
         for step in agent.steps or ()
@@ -110,7 +111,7 @@ def _wake_types(agent: Agent) -> set[str]:
 def _read_types(agent: Agent) -> set[str]:
     """Every type the agent's steps read, including read-only inputs.
 
-    Read-only step inputs (`Read(..., required=False)` / `Consume(..., wakes=False)`)
+    Read-only step inputs (`Consume(..., wakes=False)`, or a typed param missing from explicit `reads`)
     are not part of the agent's wake contract, but they are still real inputs:
     they must be produced and they keep an artifact from being a dead output.
     """
@@ -230,13 +231,13 @@ def validate_contracts(
     for artifact, names in sorted(producers.items()):
         if len(names) < 2:
             continue
-        markers = [getattr(by_name[name], "route_case", None) for name in names]
+        markers = [getattr(by_name[name], "branch_case", None) for name in names]
         if all(marker is not None for marker in markers):
-            routes = {getattr(marker, "route", None) for marker in markers}
+            branches = {getattr(marker, "branch", None) for marker in markers}
             cases = [getattr(marker, "case", None) for marker in markers]
             if (
-                None not in routes
-                and len(routes) == 1
+                None not in branches
+                and len(branches) == 1
                 and None not in cases
                 and len(cases) == len(set(cases))
             ):
@@ -246,7 +247,7 @@ def validate_contracts(
                 "warning",
                 "ambiguous_producer",
                 f"artifact type {artifact!r} is produced by {len(names)} agents: "
-                f"{', '.join(sorted(names))}; check exclusivity or declare a Route",
+                f"{', '.join(sorted(names))}; check exclusivity or declare a Flow.branch",
                 tuple(sorted(names)),
                 artifact,
             )

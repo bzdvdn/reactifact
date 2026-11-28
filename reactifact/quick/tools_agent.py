@@ -36,7 +36,6 @@ class _QuickLLMAgent(LLMAgent):
         self.max_steps = max_steps
         self.temperature = temperature
         self.max_tokens = max_tokens
-        self.consumes = [Consume(question_type)]
         self.steps = []
         super().__init__(name=name)
 
@@ -60,7 +59,6 @@ class _QuickHITLLMAgent(HITLLMAgent):
         self.max_asks = max_asks
         self.temperature = temperature
         self.max_tokens = max_tokens
-        self.consumes = [Consume(question_type)]
         self.steps = []
         super().__init__(name=name)
 
@@ -111,6 +109,12 @@ class QuickToolsAgent:
                 temperature=temperature,
                 max_tokens=max_tokens,
             )
+        # The tool loop is a fragment: mount its tool phase with the question
+        # as the wake artifact (HITL additionally wakes on observations).
+        assert isinstance(self.agent, (LLMAgent, HITLLMAgent))
+        self.agent = self.agent.flow_bindings(
+            name=name, consumes=[Consume(question_type)]
+        )[0]
         self.resources = _default_resources(llm=llm)
         self.budget = budget
         self.tracer = tracer

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from reactifact import Artifact, Consume, LLMProvider
+from reactifact import Artifact, LLMProvider
 from reactifact.agent import agent
 from reactifact.quick import Question
 from reactifact.structured import llm_reply
@@ -17,7 +17,7 @@ OFFLINE_REPLY = (
 )
 
 
-@agent(name="chat", consumes=[Consume(Question)], produces=ChatReply)
+@agent(name="chat", produces=ChatReply)
 async def chat_reply(
     question: Artifact[Question],
     llm: LLMProvider | None,

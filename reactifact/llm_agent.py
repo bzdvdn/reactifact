@@ -16,7 +16,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from .agent import Agent, Step
+from .agent import Agent, AgentBinding, Step
 from .artifacts import Artifact
 from .consume import Consume
 from .context import Context
@@ -25,17 +25,6 @@ from .interrupt import PendingQuestion
 from .structured import SYSTEM_STRUCTURED, structured_llm
 from .tools import Tool
 from .tools.use import DeferredToolGroup, Observation, ToolAnswer, ToolUse, ToolUseHITL
-
-
-def _require_consumes(
-    cls_name: str, instance_name: str, user_consumes: Sequence[Any]
-) -> None:
-    if not user_consumes:
-        raise ValueError(
-            f"{cls_name} {instance_name!r} has no consumes: the tool loop needs a "
-            "trigger. Specify at least one Consume(<question artifact>), e.g. "
-            "consumes=[Consume(Question)]."
-        )
 
 
 class StructuredGenerateAgent(Agent):
@@ -126,7 +115,6 @@ class _ToolAgentBase(Agent):
         steps: Sequence[Step[Any]] | None = None,
         system: str | None = None,
         tools: Sequence[Tool] | dict[str, Tool] | None = None,
-        consumes: Sequence[Consume] | None = None,
         max_steps: int | None = None,
         temperature: float | None = None,
         max_tokens: int | None = None,
@@ -134,9 +122,9 @@ class _ToolAgentBase(Agent):
     ) -> None:
         """Build a tool agent without subclassing.
 
-        The keyword surface mirrors the class attributes, so the common case is
-        `HITLLMAgent(name=..., system=..., tools=[...], consumes=[...])`
-        instead of a five-line subclass.
+        The keyword surface mirrors the class attributes. Wake wiring is added by
+        `Flow.mount(agent, consumes=...)`: the tool phase and the finish phase
+        become separate bindings.
         """
         if system is not None:
             self.system = system
@@ -150,18 +138,69 @@ class _ToolAgentBase(Agent):
             self.max_tokens = max_tokens
 
         llm_name = name or self.name or self.__class__.__name__.lower()
-        user_consumes = list(
-            consumes if consumes is not None else (self.consumes or ())
-        )
-        _require_consumes(self.__class__.__name__, llm_name, user_consumes)
-        self.consumes = [
-            *user_consumes,
-            Consume.by_field(ToolAnswer, "agent", llm_name),
-            *self._extra_consumes(llm_name),
-        ]
-        user_steps = list(steps) if steps is not None else list(self.steps or ())
-        self.steps = [self._make_tool_step(llm_name), *user_steps]
+        self.llm_name = llm_name
+        self.tool_step = self._make_tool_step(llm_name)
+        self.user_steps = list(steps) if steps is not None else list(self.steps or ())
+        self.steps = [self.tool_step, *self.user_steps]
         super().__init__(name=name, **kwargs)
+
+    def _tool_binding_consumes(self, llm_name: str) -> list[Consume]:
+        return [*self._extra_consumes(llm_name)]
+
+    def flow_bindings(
+        self, *, name: str, consumes: Any | None = None
+    ) -> list[AgentBinding]:
+        """Split the tool loop and the user's finish steps into bindings."""
+        # The tool step was built with the agent's own name; `name` only labels
+        # the bindings, so keep ToolAnswer/Observation matching stable.
+        llm_name = (
+            getattr(self, "llm_name", None)
+            or self.name
+            or (self.__class__.__name__.lower())
+        )
+        display_name = name or llm_name
+        domain = list(Step._normalize_consumes(consumes) or ())
+        if not domain:
+            raise ValueError(
+                f"{type(self).__name__} {display_name!r} is mounted without consumes; "
+                "pass consumes= to Flow.mount(...)"
+            )
+        tool_agent = Agent(
+            f"{display_name}:tool",
+            steps=[self.tool_step],
+            priority=self.priority,
+            wakes=self.wakes,
+            retry=self.retry,
+            timeout=self.timeout,
+            concurrency_limit=self.concurrency_limit,
+            capabilities=self.capabilities,
+        )
+        bindings = [
+            AgentBinding(
+                tool_agent,
+                consumes=[*domain, *self._tool_binding_consumes(llm_name)],
+                name=tool_agent.name,
+            )
+        ]
+        if self.user_steps:
+            finish_agent = Agent(
+                f"{display_name}:finish",
+                steps=self.user_steps,
+                priority=self.priority,
+                wakes=self.wakes,
+                retry=self.retry,
+                timeout=self.timeout,
+                concurrency_limit=self.concurrency_limit,
+                capabilities=self.capabilities,
+            )
+            bindings.append(
+                AgentBinding(
+                    finish_agent,
+                    consumes=[Consume.by_field(ToolAnswer, "agent", llm_name)],
+                    name=finish_agent.name,
+                )
+            )
+        return bindings
 
 
 class LLMAgent(_ToolAgentBase):

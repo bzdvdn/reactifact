@@ -33,12 +33,14 @@ class Answerer(Step[Answer]):
 QA = Pipeline(
     name="qa",
     agents=[
-        Agent(
-            "answer",
-            steps=[Answerer()],
+        AgentBinding(
+            Agent(
+                "answer",
+                steps=[Answerer()],
+                retry=RetryPolicy(max_attempts=2),
+                timeout=30,
+            ),
             consumes=[Consume(Question)],
-            retry=RetryPolicy(max_attempts=2),
-            timeout=30,
         ),
     ],
     seed_type=Question,
@@ -49,13 +51,14 @@ runner = PipelineRunner(QA, config=RunConfig(resources=resources))
 result = runner.run(Question(text="hello"))
 ```
 
-- `Agent(consumes=..., steps=[...])` владеет пробуждением, шагами и политикой;
-  он **сам** является единицей планирования. `Route` и `Pipeline` принимают его
+- `Agent(steps=[...])` владеет шагами и политикой, а
+  `AgentBinding(agent, consumes=[...])` — пробуждением;
+  он **сам** является единицей планирования. `Pipeline` принимает его
   напрямую.
 - `Step.reads` описывает входы (`Read`/типы), `Step.produces` — выходы;
   `Read.after_delete` — event-only и не даёт данных артефакта.
 - `Pipeline(agents=[...])` — декларативная структура; каждый элемент — `Agent`
-  или источник агентов вроде `Route`, а `Pipeline.agents` — развёрнутый список
+  или объект-источник агентов, а `Pipeline.agents` — развёрнутый список
   для `Runtime`.
 - `PipelineRunner` + `RunConfig` владеют ресурсами/бюджетом/tracing и выполняют прогон.
 - Агент **не** является барьером исполнения: это именованная единица
@@ -331,7 +334,7 @@ class Flow(PlanExecute[Goal, PlanStep, StepResult, FinalAnswer]):
     async def finish(self, context, goal, results): ...
 
 
-FlowAgent = Flow().agent("flow_agent")
+FlowPipeline = Flow().pipeline(seed_type=Goal)
 ```
 
 `PlanExecute` выполняет ровно один шаг за поколение и перезапускается от
@@ -351,8 +354,8 @@ FlowAgent = Flow().agent("flow_agent")
 ```python
 from reactifact.consume import AbsentConsume, JoinConsume
 
-ApprovalGate = Agent(
-    "approval_gate",
+ApprovalGate = AgentBinding(
+    Agent("approval_gate", steps=[RecordApproval()]),
     consumes=[
         JoinConsume(
             Report, PendingQuestion,
@@ -360,15 +363,13 @@ ApprovalGate = Agent(
             part_conditions={PendingQuestion: lambda d: d.answered},
         ),
     ],
-    steps=[RecordApproval()],
 )
 
-TicketGate = Agent(
-    "ticket_gate",
+TicketGate = AgentBinding(
+    Agent("ticket_gate", steps=[FileTicket()]),
     consumes=[
         AbsentConsume(Report, absent_type=HelpdeskTicket, key=lambda d: d.thread_id),
     ],
-    steps=[FileTicket()],
 )
 ```
 
@@ -471,7 +472,7 @@ async def run(self, question: Question, history: ConversationHistory) -> ...:
 `history` собирается, валидируется и попадает в provenance, но никогда не будит
 шаг. `Consume(..., wakes=False)` остаётся для явного списка `consumes` без
 типизированного параметра; если `consumes` выводится из подписи,
-`Annotated[T, Wakes(False)]` помечает отдельный read-only вход. `triggers=` —
+a typed input missing from explicit `reads` помечает отдельный read-only вход. `triggers=` —
 по-прежнему инструмент *императивного* стиля (подкласс `Agent`,
 переопределяющий `run()` напрямую, вообще без `consumes`) — там просто нет
 `Consume`, к которому можно было бы привязать условие.

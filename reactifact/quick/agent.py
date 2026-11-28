@@ -6,7 +6,7 @@ from typing import Any, Generic, TypeVar
 
 from pydantic import BaseModel
 
-from ..agent import Agent, Step
+from ..agent import Agent, AgentBinding, Step
 from ..artifacts import Artifact
 from ..budget import Budget
 from ..consume import Consume
@@ -113,19 +113,21 @@ class QuickAgent(Generic[TSchema]):
         # Eager, so `.context` is a real `Context`, never `None` — the run
         # replaces it, but callers (and type checkers) never see a `None`.
         self.context: Context = Context(resources=self.resources)
-        self.agent = Agent(
-            name,
+        self.agent = AgentBinding(
+            Agent(
+                name,
+                steps=[
+                    _structured_produce(
+                        schema,
+                        system,
+                        question_type,
+                        attempts=attempts,
+                        temperature=temperature,
+                        max_tokens=max_tokens,
+                    )
+                ],
+            ),
             consumes=[Consume(question_type)],
-            steps=[
-                _structured_produce(
-                    schema,
-                    system,
-                    question_type,
-                    attempts=attempts,
-                    temperature=temperature,
-                    max_tokens=max_tokens,
-                )
-            ],
         )
 
     async def ask(self, text: str, *, context: Context | None = None) -> TSchema | None:

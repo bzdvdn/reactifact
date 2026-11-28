@@ -2,7 +2,7 @@ import asyncio
 import json
 
 from pydantic import BaseModel
-from reactifact import Consume, Context, Runtime, RuntimeResources
+from reactifact import AgentBinding, Consume, Context, Runtime, RuntimeResources
 from reactifact.llm_agent import StructuredGenerateAgent
 from reactifact.providers import LLMProvider, LLMRequest, LLMResponse
 from reactifact.structured import (
@@ -82,7 +82,6 @@ class Article(BaseModel):
 class ReportGenerator(StructuredGenerateAgent):
     name = "report_generator"
     schema = Report
-    consumes = [Consume(Article)]
 
     def build_prompt(self, inputs):
         return f"Сделай отчёт о статье: {inputs[0].data.content}"
@@ -101,7 +100,10 @@ def test_structured_generate_agent_requires_a_schema():
 def test_structured_generate_agent_uses_llm():
     llm = ScriptedLLM(['{"title": "Т", "body": "Б"}'])
     ctx = Context(resources=RuntimeResources(llm=llm))
-    runtime = Runtime(ctx, agents=[ReportGenerator()])
+    runtime = Runtime(
+        ctx,
+        agents=[AgentBinding(ReportGenerator(), consumes=[Consume(Article)])],
+    )
     ctx.create(Article(content="статья про отчёты"))
     asyncio.run(runtime.arun())
 
@@ -116,7 +118,10 @@ def test_structured_generate_agent_uses_llm():
 def test_structured_generate_fallback_on_llm_failure():
     llm = ScriptedLLM(["не валидный json", "тоже не валидный"])
     ctx = Context(resources=RuntimeResources(llm=llm))
-    runtime = Runtime(ctx, agents=[ReportGenerator()])
+    runtime = Runtime(
+        ctx,
+        agents=[AgentBinding(ReportGenerator(), consumes=[Consume(Article)])],
+    )
     ctx.create(Article(content="очень длинная статья"))
     asyncio.run(runtime.arun())
 

@@ -15,7 +15,7 @@ injectable, the whole pipeline runs with no network.
 
 ```python
 from pydantic import BaseModel
-from reactifact import Agent, step
+from reactifact import Agent, AgentBinding, step
 from reactifact.testing import ScenarioLab
 
 
@@ -32,7 +32,7 @@ async def answer(question: Question) -> Answer:
     return Answer(text=question.text.upper())
 
 
-agent = Agent("answerer", consumes=[Question], steps=[answer])
+agent = AgentBinding(Agent("answerer", steps=[answer]), consumes=[Question])
 
 result = ScenarioLab([agent]).run_sync(Question(text="hi"))
 

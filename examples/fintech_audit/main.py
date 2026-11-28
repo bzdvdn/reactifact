@@ -22,6 +22,8 @@ import sys
 from functools import partial
 from pathlib import Path
 
+from reactifact import AgentBinding
+
 if __package__ in (None, ""):  # run as a script — add the repo root to sys.path
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -58,8 +60,11 @@ STEPS = [search_sources, materialize, compute_spend, compute_variance, answer]
 #: The reusable definition: one deterministic agent, typed seed and answer.
 PIPELINE = Pipeline(
     agents=[
-        Agent(
-            "audit",
+        AgentBinding(
+            Agent(
+                "audit",
+                steps=STEPS,
+            ),
             consumes=[
                 Consume(Question),
                 Consume(SourceRef),
@@ -67,7 +72,6 @@ PIPELINE = Pipeline(
                 Consume(Spend),
                 Consume(Variance),
             ],
-            steps=STEPS,
         )
     ],
     seed_type=Question,

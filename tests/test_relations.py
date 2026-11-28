@@ -1,7 +1,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Consume, Context, Patch, Runtime
+from reactifact import Agent, AgentBinding, Consume, Context, Patch, Runtime
 from reactifact.patches import Link, Relation, Unlink, operation_from_dict
 
 
@@ -14,8 +14,6 @@ class Evidence(BaseModel):
 
 
 class Linker(Agent):
-    consumes = [Consume(Claim)]
-
     async def run(self, event, context):
         claim = context.get(event.artifact_id)
         evidence = context.create(Evidence(content=claim.data.statement))
@@ -24,7 +22,7 @@ class Linker(Agent):
 
 def test_link_via_patch_applies_and_records_commit():
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Linker()])
+    runtime = Runtime(ctx, agents=[AgentBinding(Linker(), consumes=[Consume(Claim)])])
     claim = ctx.create(Claim(statement="GPU costs rose"))
     asyncio.run(runtime.arun())
 
@@ -124,7 +122,7 @@ def test_relations_survive_snapshot_roundtrip():
 
 def test_checkout_rolls_back_committed_links_keeps_working_tree():
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Linker()])
+    runtime = Runtime(ctx, agents=[AgentBinding(Linker(), consumes=[Consume(Claim)])])
     claim = ctx.create(Claim(statement="c"))
     asyncio.run(runtime.arun())
     assert len(ctx.relations(claim.id)) == 1  # via commit

@@ -6,6 +6,7 @@ import pytest
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    AgentBinding,
     Consume,
     Context,
     Runtime,
@@ -40,7 +41,9 @@ class Rewrite(Step[Note]):
 
 
 def _group():
-    return Agent("rewrite", consumes=[Consume(Question)], steps=[Rewrite()])
+    return AgentBinding(
+        Agent("rewrite", steps=[Rewrite()]), consumes=[Consume(Question)]
+    )
 
 
 def _run(resources, text: str):

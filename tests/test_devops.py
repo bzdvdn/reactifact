@@ -2,9 +2,9 @@ import asyncio
 
 import pytest
 from examples.devops.agents import (
-    AnsibleAgent,
-    GitlabAgent,
-    K8sAgent,
+    AnsibleAgents,
+    GitlabAgents,
+    K8sAgents,
     Render,
     Route,
 )
@@ -54,9 +54,9 @@ def build_runtime(llm):
         ctx,
         agents=[
             Route,
-            K8sAgent,
-            GitlabAgent,
-            AnsibleAgent,
+            *K8sAgents,
+            *GitlabAgents,
+            *AnsibleAgents,
             Render,
         ],
         budget=Budget(max_runs=200, max_tool_calls=12),

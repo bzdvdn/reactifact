@@ -9,7 +9,6 @@ from reactifact import (
     Context,
     Effects,
     Runtime,
-    Wakes,
     When,
     step,
 )
@@ -78,18 +77,19 @@ class History(BaseModel):
 
 
 class WithHistory(Step):
+    reads = (Ticket,)
     produces = (Out,)
 
     async def run(
         self,
         ticket: Ticket,
-        history: Annotated[History, Wakes(False)],
+        history: History,
         effects: Effects,
     ) -> None:
         effects.upsert(Out(text=f"{ticket.text}:{history.text}"), id="with-history")
 
 
-def test_wakes_false_annotation_reads_without_waking():
+def test_explicit_reads_make_extra_typed_params_read_only():
     step = WithHistory()
     specs = {spec.artifact_type: spec.wakes for spec in step.wake_specs() or ()}
     assert specs[Ticket] is True

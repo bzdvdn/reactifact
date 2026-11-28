@@ -1,13 +1,23 @@
 """Devops demo agents: a chat router, three LLM specialists, render and memory.
 
-Each public capability is one agent. The `HITLLMAgent`s keep their internal
-tool loop; the router, renderer and memory index are one-function `@agent`s.
+Each public capability is one pure `Agent`/`@agent`; the app-level `Flow` at
+the bottom binds every agent to the artifacts that wake it and compiles one
+reusable `PIPELINE`. Reactions stay artifact-driven: a problem/report artifact
+is created, and the bound agent runs.
 """
 
-from reactifact import Agent, Consume, Pipeline
+from reactifact import Agent, Consume, Flow
 from reactifact.llm_agent import HITLLMAgent
 
-from ..models import AnsibleProblem, GitlabProblem, K8sProblem
+from ..models import (
+    AnsibleProblem,
+    AnsibleReport,
+    GitlabProblem,
+    GitlabReport,
+    K8sProblem,
+    K8sReport,
+    UserMsg,
+)
 from ..prompts import ANSIBLE_SYSTEM, GITLAB_SYSTEM, K8S_SYSTEM
 from ..tools import (
     ansible_run,
@@ -26,15 +36,11 @@ def _announce_answer(answer: str) -> str:
     return f"Accepted: «{answer}». Checking…"
 
 
-#: Base chat: question → problem artifact of the relevant agent (§48).
-Route = route_problem
-
 #: k8s diagnostics: read-only tools + an approval-gated restart.
-K8sAgent = HITLLMAgent(
+_K8sAgent = HITLLMAgent(
     name="k8s",
     system=K8S_SYSTEM,
     tools=[kubectl_get, kubectl_restart],
-    consumes=[Consume(K8sProblem)],
     steps=[build_k8s_report],
     max_steps=4,
     max_asks=1,
@@ -42,11 +48,10 @@ K8sAgent = HITLLMAgent(
 )
 
 #: GitLab problem triage: MR/commit search and CI pipeline status.
-GitlabAgent = HITLLMAgent(
+_GitlabAgent = HITLLMAgent(
     name="gitlab",
     system=GITLAB_SYSTEM,
     tools=[gitlab_search, gitlab_pipeline],
-    consumes=[Consume(GitlabProblem)],
     steps=[build_gitlab_report],
     max_steps=4,
     max_asks=1,
@@ -54,35 +59,44 @@ GitlabAgent = HITLLMAgent(
 )
 
 #: Ansible problem triage: playbook dry-run.
-AnsibleAgent = HITLLMAgent(
+_AnsibleAgent = HITLLMAgent(
     name="ansible",
     system=ANSIBLE_SYSTEM,
     tools=[ansible_run],
-    consumes=[Consume(AnsibleProblem)],
     steps=[build_ansible_report],
     max_steps=4,
     max_asks=1,
     resume_announce=_announce_answer,
 )
 
-#: Report objects → chat replies.
-Render = render_reply
-
-#: Indexes report summaries for cross-session recall (priority: last).
-Memory = remember_report
-
-#: The full devops composition; transports share this list.
-AGENTS = [Route, K8sAgent, GitlabAgent, AnsibleAgent, Render, Memory]
+#: The devops wiring: one Flow owns every reaction in the app.
+_FLOW = Flow(seed_type=UserMsg, name="devops")
+Route = _FLOW.bind(route_problem, consumes=[Consume(UserMsg)])
+#: Each specialist is a fragment: a tool phase and a finish phase.
+K8sAgents = _FLOW.mount(_K8sAgent, consumes=[Consume(K8sProblem)])
+GitlabAgents = _FLOW.mount(_GitlabAgent, consumes=[Consume(GitlabProblem)])
+AnsibleAgents = _FLOW.mount(_AnsibleAgent, consumes=[Consume(AnsibleProblem)])
+Render = _FLOW.bind(
+    render_reply,
+    consumes=[Consume(K8sReport), Consume(GitlabReport), Consume(AnsibleReport)],
+)
+Memory = _FLOW.bind(
+    remember_report,
+    consumes=[Consume(K8sReport), Consume(GitlabReport), Consume(AnsibleReport)],
+)
 
 #: The reusable definition: `Chat(pipeline=PIPELINE)` or `PIPELINE.agents`.
-PIPELINE = Pipeline(agents=AGENTS, name="devops")
+PIPELINE = _FLOW.compile()
+
+#: The full devops composition; transports share this list.
+AGENTS = PIPELINE.agents
 
 __all__ = [
     "AGENTS",
-    "AnsibleAgent",
+    "AnsibleAgents",
     "GITLAB_SYSTEM",
-    "GitlabAgent",
-    "K8sAgent",
+    "GitlabAgents",
+    "K8sAgents",
     "Memory",
     "PIPELINE",
     "Render",

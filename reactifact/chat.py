@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel
 
-from .agent import Agent, AgentSource, Step
+from .agent import Agent, AgentBinding, AgentSource, Step
 from .agent.agent import normalize_units
 from .artifacts import Artifact
 from .budget import Budget
@@ -742,10 +742,9 @@ class ChatAssistant:
         else:
             return []  # compaction-only: no message-level memory agent
         return [
-            Agent(
-                "memory",
+            AgentBinding(
+                Agent("memory", steps=[produce]),
                 consumes=[Consume.by_base(t) for t in message_types],
-                steps=[produce],
             )
         ]
 

@@ -9,7 +9,7 @@ this file exists so the *specification* cannot silently drift from the code.
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Consume, Context, Patch, Runtime
+from reactifact import Agent, AgentBinding, Consume, Context, Patch, Runtime
 from reactifact.budget import RunOutcome
 from reactifact.events import EventType
 
@@ -30,7 +30,6 @@ def test_commit_order_is_work_order_under_parallel_dispatch():
 
     class Slow(Agent):
         name = "slow"
-        consumes = [Consume(Item)]
         priority = 0
 
         async def run(self, event, context):
@@ -39,14 +38,20 @@ def test_commit_order_is_work_order_under_parallel_dispatch():
 
     class Fast(Agent):
         name = "fast"
-        consumes = [Consume(Item)]
         priority = 1
 
         async def run(self, event, context):
             return Patch().create(Other(text="fast"))
 
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Fast(), Slow()], max_concurrency=2)
+    runtime = Runtime(
+        ctx,
+        agents=[
+            AgentBinding(Fast(), consumes=[Consume(Item)]),
+            AgentBinding(Slow(), consumes=[Consume(Item)]),
+        ],
+        max_concurrency=2,
+    )
     ctx.create(Item(value=1))
     asyncio.run(runtime.arun())
 
@@ -90,14 +95,14 @@ def test_events_are_derived_from_commits_in_fifo_order():
 
 def test_no_matching_agent_is_quiescence_zero_runs_and_completed():
     class ConsumesOther(Agent):
-        consumes = [Consume(Other)]
-
         async def run(self, event, context):
             return None
 
     ctx = Context()
     ctx.create(Item(value=1))  # nothing consumes Item
-    runtime = Runtime(ctx, agents=[ConsumesOther()])
+    runtime = Runtime(
+        ctx, agents=[AgentBinding(ConsumesOther(), consumes=[Consume(Other)])]
+    )
 
     assert asyncio.run(runtime.arun()) == 0
     assert runtime.outcome == RunOutcome.COMPLETED

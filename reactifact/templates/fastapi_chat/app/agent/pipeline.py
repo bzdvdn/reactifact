@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from reactifact import Agent, Chat, Consume, RunConfig, SessionStore
+from reactifact import Agent, AgentBinding, Chat, Consume, RunConfig, SessionStore
 from reactifact.chat import ChatMemory
 from reactifact.recipes.conversation import MessageSpec, Transcript
 
@@ -24,11 +24,10 @@ _TRANSCRIPT = Transcript(
 
 def build_answer_agent(*, timeout: float | None = None) -> Agent:
     """The assistant's one agent, with an optional per-turn deadline."""
-    return Agent(
-        "answer",
+    return AgentBinding(
+        Agent("answer", steps=[answer], timeout=timeout),
         consumes=[Consume(UserQuery)],
-        steps=[answer],
-        timeout=timeout,
+        name="answer",
     )
 
 

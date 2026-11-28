@@ -35,13 +35,8 @@ FORBIDDEN = {
 }
 
 
-def test_examples_declare_agent_consumes() -> None:
-    """An agent owns its wake contract; examples must spell it out.
-
-    `Agent(steps=...)` can derive triggers from step reads, but that hides the
-    actual scheduling contract. Every example agent states `consumes=` (or the
-    imperative `triggers=` escape hatch) explicitly.
-    """
+def test_examples_do_not_pass_consumes_to_agent() -> None:
+    """Wiring lives in `AgentBinding`/`Flow`, never in `Agent(consumes=...)`."""
     problems: list[str] = []
     for path in sorted([*EXAMPLES.rglob("*.py"), *TEMPLATES.rglob("*.py")]):
         if "__pycache__" in path.parts:
@@ -60,11 +55,10 @@ def test_examples_declare_agent_consumes() -> None:
             )
             if name not in {"Agent", "HITLLMAgent", "LLMAgent"}:
                 continue
-            keywords = {keyword.arg for keyword in node.keywords}
-            if "consumes" not in keywords and "triggers" not in keywords:
+            if any(keyword.arg == "consumes" for keyword in node.keywords):
                 problems.append(f"{path.relative_to(ROOT)}:{node.lineno}: {name}")
-    assert not problems, "agent without explicit consumes/triggers:\n" + "\n".join(
-        problems
+    assert not problems, "Agent(consumes=...) is removed; use AgentBinding/Flow:\n" + (
+        "\n".join(problems)
     )
 
 

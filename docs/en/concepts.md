@@ -108,13 +108,14 @@ operational: one trigger, retry policy, timeout, priority, concurrency limit, or
 one atomic commit. `Runtime` accepts `steps=` and `agents=` together (steps first).
 
 ```python
-from reactifact import Agent, Consume
+from reactifact import Agent, Consume, Flow
 
-RepairFlow = Agent(
-    "repair_flow",
+flow = Flow(seed_type=UserMsg, name="repair")
+flow.bind(
+    Agent("repair_flow", steps=[collect, pick, plan, estimate, approval, assistant]),
     consumes=[Consume(UserMsg), Consume(Project)],
-    steps=[collect, pick, plan, estimate, approval, assistant],
 )
+RepairFlow = flow.compile()
 ```
 
 - `steps` — the unit-of-work instances. A step's `reads` feeds its
@@ -122,9 +123,10 @@ RepairFlow = Agent(
   create set. Put the primary output first and extra create-only types in the
   same tuple: `produces = (Primary, Extra)`; the old `also_creates=` spelling
   was removed in 0.23, so extra types belong in `produces` itself.
-- `Agent.consumes` is the wake contract; a step's `reads` never wakes anything.
-  Typed artifact params missing from an explicit `reads=` are added as
-  read-only inputs automatically. `Consume(..., wakes=False)` keeps an explicit
+- A binding's `consumes` is the wake contract; a step's `reads` never wakes
+  anything on its own. A raw `Agent` without a binding wakes on the union of
+  its steps' reads. Typed artifact params missing from an explicit `reads=`
+  are added as read-only inputs automatically. `Consume(..., wakes=False)` keeps an explicit
   input without waking; `IdempotentConsume(T, id_of=...)` wakes only while the
   derived target id is absent. `debounce=True` collapses several same-generation
   events into one run; `Consume.by_base(Base)` also wakes on subclasses.
@@ -132,7 +134,7 @@ RepairFlow = Agent(
   [patterns](patterns.md).
 - An `Agent` subclass overriding `run(event, context)` directly is the
   imperative escape hatch; declarative code keeps contracts on steps and
-  `consumes`.
+  bindings.
 - The runtime wakes agents on events, respecting budget and concurrency.
 
 `Agent.run(event, context) -> Patch | None` remains the low-level escape
@@ -171,8 +173,9 @@ An explicitly registered type wins over artifact resolution, so a pydantic
 settings object (`resources.register(Settings, Settings(...))`) can be injected
 as a resource; unregistered pydantic models stay artifacts.
 
-A step's typed signature is its **read set**; an explicit `reads=` narrows it. A typed artifact parameter that is not in `reads` is
-added automatically as a read-only input (`Read(T, wakes=False)`):
+A step's typed signature is its **read set**; an explicit `reads=` narrows it.
+A typed artifact parameter that is not in `reads` is added automatically as a
+read-only input:
 
 ```python
 class PickStage(Step):
@@ -188,9 +191,10 @@ class PickStage(Step):
 
 `project` is still collected, validated and recorded as an input — it just never
 wakes the step on its own. If `reads` is omitted, the typed signature derives
-its reads; mark an individual read-only input there with
-`Annotated[T, Wakes(False)]` or use `Read(T, wakes=False)`. `Latest[T]` remains an ad-hoc context query, not a
-declared input.
+its reads. To make one typed input read-only, list the waking types in `reads=`;
+every other typed artifact parameter becomes read-only.
+`Consume(T, wakes=False)` is the explicit equivalent. `Latest[T]` remains an
+ad-hoc context query, not a declared input.
 
 `T` injects the data model, while `Artifact[T]` injects the handle (id, version,
 for `Edit`/links). Add `| None` to either form when the input may be absent:
@@ -214,6 +218,24 @@ ones. See [effects](effects.md) and [patterns](patterns.md).
 Convention: **determinism first** (§67). Eligibility is decided by the step's
 `reads`/`When` selectors, not by a manual graph edge; LLM use is reserved for
 genuinely generative tasks and is wrapped with a schema + fallback.
+
+## 5.0 Wiring above agents: `Flow`
+
+`Agent`/`Step` hold work and typed needs. A `Flow` declares who reacts to which
+artifact and compiles to a `Pipeline`:
+
+```python
+flow = Flow(seed_type=Question, answer_type=Answer, name="qa")
+flow.bind(classify, consumes=Question)
+flow.bind(answer, consumes=Route)
+flow.mount(tool_agent, consumes=Question)  # a FlowFragment: tool + finish phases
+pipeline = flow.compile()
+```
+
+A binding is a `Consume` on an artifact event — never a direct call to another
+agent. `Flow.mount` adds every binding a fragment returns; a tool loop is two
+bindings (`name:tool` + `name:finish`). `flow.branch(on=TurnIntent, key=..., cases={...})` compiles to
+`Consume(on, condition=...)`; `Agent`s stay pure and reusable.
 
 ## 5.1 Run conditions (guards)
 
@@ -250,8 +272,10 @@ pipeline = StagedPipeline(
 ```
 
 The strategy is a `Schedule` on `RunConfig.schedule`; `PipelineRunner`, `Chat`
-and `Daemon` share it. A stage wakes on artifacts produced earlier in the same
-turn by default; `Stage(wake="context")` also seeds from long-lived context
+and `Daemon` share it. Agents passed to `Runtime(agents=...)` but not named by
+any stage run in a final `extras` stage (coverage is by agent name); this is
+where Chat-owned memory agents land. A stage wakes on artifacts produced earlier
+in the same turn by default; `Stage(wake="context")` also seeds from long-lived context
 artifacts, and `Stage(wake="events")` relies on pending events only.
 
 ## 6. Provenance
@@ -312,8 +336,8 @@ when the task actually needs it.
 | React to a type | `Consume(Type)` |
 | Only one lifecycle event | `Consume.on_create(Type)`, `Consume.on_update(Type)`, `Consume.on_delete(Type)`, `Consume.on_stale(Type)` |
 | Conditional edge | `Consume.by_status(...)` / `Consume.by_field(...)`, `Annotated[T, When(...)]` |
-| Read without waking / latest / scoped lookup | a typed param missing from explicit `reads` (automatic), `Annotated[T, Wakes(False)]` when `reads` is derived, `Consume(..., wakes=False)`, `Latest[T]`, `Scope(...)`, `scope=` on `Step`/`@step` |
-| Cross-turn history | `Annotated[list[Artifact[T]], Unscoped()]` / `Annotated[Latest[T], Unscoped()]` (add `Wakes(False)` for reads) |
+| Read without waking / latest / scoped lookup | a typed param missing from explicit `reads` (automatic), `Consume(..., wakes=False)`, `Latest[T]`, `Scope(...)`, `scope=` on `Step`/`@step` |
+| Cross-turn history | `Annotated[list[Artifact[T]], Unscoped()]` / `Annotated[Latest[T], Unscoped()]` (omit it from explicit `reads=`) |
 | Periodic/join/absent/debounced | `Trigger`, `JoinConsume`, `AbsentConsume`, `debounce=True` |
 
 ### Streams

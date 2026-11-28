@@ -15,7 +15,16 @@ import asyncio
 from typing import Any
 
 from pydantic import BaseModel
-from reactifact import Agent, Chat, Consume, Human, PendingQuestion, Read, Step
+from reactifact import (
+    Agent,
+    AgentBinding,
+    Chat,
+    Consume,
+    Human,
+    PendingQuestion,
+    Read,
+    Step,
+)
 from reactifact.recipes import ApprovalDecision, ApprovalFlow
 
 
@@ -59,15 +68,17 @@ class DeployOnApproval(Step):
 
 
 #: Ask for approval, then let `ApprovalFlow` interpret the answer.
-APPROVAL = Agent(
-    "approval",
+APPROVAL = AgentBinding(
+    Agent(
+        "approval",
+        steps=[
+            AskApproval(),  # create the PendingQuestion
+            *ApprovalFlow(
+                steps=[DeployOnApproval()],  # domain action
+            ),
+        ],
+    ),
     consumes=[Consume(Request), Consume(PendingQuestion), Consume(ApprovalDecision)],
-    steps=[
-        AskApproval(),  # create the PendingQuestion
-        *ApprovalFlow(
-            steps=[DeployOnApproval()],  # domain action
-        ),
-    ],
 )
 
 

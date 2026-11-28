@@ -3,6 +3,7 @@ import asyncio
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    AgentBinding,
     Consume,
     Context,
     Event,
@@ -74,13 +75,14 @@ class BestEffortReactor(Step[DraftAnswer]):
 
 
 class FinalAgent(Agent):
-    consumes = [Consume(ResolvedDocuments)]
     steps = [FinalizeWithDocuments()]
 
 
 def test_reacts_to_with_trigger_needs_no_guard():
     ctx = Context()
-    runtime = Runtime(ctx, agents=[FinalAgent()])
+    runtime = Runtime(
+        ctx, agents=[AgentBinding(FinalAgent(), consumes=[Consume(ResolvedDocuments)])]
+    )
 
     ctx.create(ResolvedDocuments(query_id="q1", text="doc"))
     asyncio.run(runtime.arun())
@@ -92,13 +94,20 @@ def test_reacts_to_with_trigger_needs_no_guard():
 
 
 class TwoTypeAgent(Agent):
-    consumes = [Consume(ResolvedDocuments), Consume(DecisionReply)]
     steps = [TwoTypeReactor()]
 
 
 def test_reacts_to_with_several_types_resolves_whichever_fired():
     ctx = Context()
-    runtime = Runtime(ctx, agents=[TwoTypeAgent()])
+    runtime = Runtime(
+        ctx,
+        agents=[
+            AgentBinding(
+                TwoTypeAgent(),
+                consumes=[Consume(ResolvedDocuments), Consume(DecisionReply)],
+            )
+        ],
+    )
 
     ctx.create(ResolvedDocuments(query_id="q1", text="doc"))
     asyncio.run(runtime.arun())
@@ -110,13 +119,15 @@ def test_reacts_to_with_several_types_resolves_whichever_fired():
 
 
 class BestEffortAgent(Agent):
-    consumes = [Consume(ResolvedDocuments)]
     steps = [BestEffortReactor()]
 
 
 def test_trigger_without_reacts_to_is_best_effort_not_gating():
     ctx = Context()
-    runtime = Runtime(ctx, agents=[BestEffortAgent()])
+    runtime = Runtime(
+        ctx,
+        agents=[AgentBinding(BestEffortAgent(), consumes=[Consume(ResolvedDocuments)])],
+    )
 
     ctx.create(ResolvedDocuments(query_id="q1", text="doc"))
     asyncio.run(runtime.arun())
@@ -196,13 +207,15 @@ def decorated_with_trigger(call):
 
 
 class DecoratedAgent(Agent):
-    consumes = [Consume(ResolvedDocuments)]
     steps = [decorated_with_trigger]
 
 
 def test_produce_decorator_accepts_trigger():
     ctx = Context()
-    runtime = Runtime(ctx, agents=[DecoratedAgent()])
+    runtime = Runtime(
+        ctx,
+        agents=[AgentBinding(DecoratedAgent(), consumes=[Consume(ResolvedDocuments)])],
+    )
 
     ctx.create(ResolvedDocuments(query_id="q1", text="doc"))
     asyncio.run(runtime.arun())

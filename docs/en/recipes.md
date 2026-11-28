@@ -363,18 +363,20 @@ def build_summary(round_no: int, text: str) -> Summary:
     return Summary(round=round_no, text=text)
 
 
-Flow = Agent(
-    "chat",
+ChatAgent = AgentBinding(
+    Agent(
+        "chat",
+        steps=[
+            WindowSummarizer(
+                Msg, Summary,
+                summarize=llm_summarizer("Condense the recent conversation into a short memory note."),
+                build=build_summary,
+                window=8,   # messages fed into one summary
+                every=4,    # produce a new checkpoint every N messages
+            ),
+        ],
+    ),
     consumes=[Consume(Msg)],
-    steps=[
-        WindowSummarizer(
-            Msg, Summary,
-            summarize=llm_summarizer("Condense the recent conversation into a short memory note."),
-            build=build_summary,
-            window=8,   # messages fed into one summary
-            every=4,    # produce a new checkpoint every N messages
-        ),
-    ],
 )
 ```
 
@@ -432,18 +434,21 @@ def build_digest(text: str) -> Digest:
     return Digest(text=text)
 
 
-Flow = Agent(
-    "chat",
+ChatAgent = AgentBinding(
+    Agent(
+        "chat",
+        steps=[
+            RollingDigestSummarizer(
+                Msg, Digest,
+                summarize=llm_digest_summarizer("Fold the new messages into the running memory note."),
+                build=build_digest,
+                window=8,    # messages kept raw
+                trigger=12,  # fold once the conversation passes this length
+                reads=Consume(Msg),  # explicit read contract
+            ),
+        ],
+    ),
     consumes=[Consume(Msg)],
-    steps=[
-        RollingDigestSummarizer(
-            Msg, Digest,
-            summarize=llm_digest_summarizer("Fold the new messages into the running memory note."),
-            build=build_digest,
-            window=8,    # messages kept raw
-            trigger=12,  # fold once the conversation passes this length
-        ),
-    ],
 )
 ```
 
@@ -510,18 +515,18 @@ the LLM when `context.resources.llm is None`, and falls back to
 `previous + "\n" + history` (truncated) when the provider raises, returns
 `None`, or returns blank text. `fallback=` overrides that policy.
 
-## `Route` — one case agent per artifact value
+## `Flow.branch` — one case agent per artifact value
 
-`Route` is for the common "the turn carries a branch key; only one downstream
-case agent should run" shape. It stays a builder over ordinary `Agent`s — no
-nested agents in the runtime. Each case agent keeps its own steps and later
-triggers; only matches of the route's `on` event are narrowed by
-`key(value) == case`.
+A common shape is "the turn carries a branch key; only one downstream case
+agent should run". `Flow.branch` expresses it without nested agents: each case
+gets a conditional wake on the branch event, while the case agent keeps its
+own steps and later triggers.
 
 ```python
-from reactifact.recipes import Route
+from reactifact import Flow
 
-route = Route(
+flow = Flow(seed_type=ResearchTurn, name="research")
+flow.branch(
     on=ResearchTurn,
     key=lambda turn: turn.domain,
     cases={
@@ -531,12 +536,43 @@ route = Route(
     default="rag",       # values outside the map use the rag agent
 )
 
-Runtime(ctx, agents=[route, planner, ...])
+Runtime(ctx, agents=flow.agents)
 ```
 
-Generated agents carry a `route_case` marker. `validate_contracts` uses it to
+Each binding carries a `branch_case` marker. `validate_contracts` uses it to
 suppress the `ambiguous_producer` warning when the same artifact is produced by
-distinct cases of one route; producers outside the route still warn.
+distinct cases of one branch; producers outside the branch still warn.
+
+## `SeedRequest` — turn the current request into an artifact
+
+The web layer passes per-request data through `Runtime.arun(request=...)`;
+this recipe writes the typed value as an ordinary artifact with a stable id:
+
+```python
+from reactifact import Read
+from reactifact.recipes import SeedRequest
+
+seed = SeedRequest(
+    UserContext,
+    UserQuery,
+    request_key="user",       # request["user"] when it is already UserContext
+    id="user_context",        # or ArtifactKey / callable
+    scope="query_id",
+)
+
+# more control, one build callback:
+seed = SeedRequest(
+    UserContext,
+    UserQuery,
+    id=UserContextKey,
+    build=build_user_context,  # (query, request) -> UserContext | None
+    reads=Read.on_create(UserQuery),
+)
+```
+
+`build` and `request_key` are mutually exclusive. `id` accepts a fixed string,
+an `ArtifactKey` (called with `query.id`) or `(query) -> str`. `reads` defaults
+to `Read.on_create(query_type)`.
 
 ## `ScopedCleanup` — drop a turn's scratch by scope
 
@@ -561,10 +597,37 @@ cleanup = ScopedCleanup(
 ```
 
 It declares `produces=()` and the real `deletes=(...)`, so contracts no longer
-claim the cleanup creates an `Answer`. The `related_all(type)` lookup is scoped
+claim the cleanup creates an `Answer`. `EphemeralCleanup` and
+`PrefixedEphemeralCleanup` also accept `reads=`/`deletes=`; their default read
+is `Read.on_create(artifact_type)`. The `related_all(type)` lookup is scoped
 by the terminal's key; a scratch type produced outside that scope is left
 alone. `scope` is required (pass `None` explicitly for a deliberate global
 cleanup).
+
+## `KeyedCleanup` — drop a turn's scratch by `ArtifactKey` ids
+
+When artifacts use stable `ArtifactKey` ids, the cleanup can address them
+directly instead of scanning by type:
+
+```python
+from reactifact import ArtifactKey
+from reactifact.recipes.cleanup import KeyedCleanup
+
+AnswerKey = ArtifactKey(Answer, prefix="answer", field="query_id")
+IntentKey = ArtifactKey(TurnIntent, prefix="intent", field="query_id")
+ContextKey = ArtifactKey(DialogueContext, prefix="context", field="query_id")
+
+cleanup = KeyedCleanup(
+    AnswerKey,
+    scratch_keys=[IntentKey, ContextKey],
+)
+
+# agents=[Agent("cleanup", steps=[cleanup])]
+```
+
+Keys should share the terminal's correlation field (`query_id`) or be
+singleton keys. `KeyedCleanup` declares `produces=()` and the real
+`deletes=(...)`, so contracts stay honest.
 
 ## `run_tool_loop` — a bounded native tool-calling loop (§46, §47)
 
@@ -586,6 +649,7 @@ result = await run_tool_loop(
     max_observation_chars=4_000,   # cap what goes back into the prompt
     redact_tool_outputs=True,      # apply resources.redactor to tool output
     parse_calls=parse_tool_calls_with_textual,  # tolerate DSML/XML providers
+    on_tool_calls=lambda calls: ...,             # once per round, before tools run
     on_event=lambda name, payload: ...,         # round/tool/final for SSE
 )
 effects.create(Answer(text=result.text))
@@ -598,6 +662,8 @@ effects.create(Answer(text=result.text))
   looks like tool-call markup (`looks_like_tool_markup`); return a string to
   end the turn (e.g. delegate to a legacy `ToolUse` loop), or `None` to accept
   the text as the answer.
+- `messages=` accepts a prepared transcript instead of `system=`/`user=`;
+  `on_tool_calls(calls)` fires once per round before those calls execute.
 - `on_event` receives `round_start`, `tool_call`, `tool_result`, `final`; the
   same progress is published through `Context.announce(kind="agent")`, so a
   `Chat(status_kinds=("status", "agent"))` streams it without a
@@ -713,10 +779,9 @@ class Flow(PlanExecute[Goal, PlanStep, StepResult, FinalAnswer]):
         ...  # combine every step's result, in order
 
 
-FlowAgent = Agent(
-    "flow_agent",
+FlowAgent = AgentBinding(
+    Agent("flow_agent", steps=Flow().produces()),
     consumes=[Consume(Goal), Consume(PlanStep), Consume(StepResult)],
-    steps=Flow().produces(),
 )
 ```
 
@@ -736,7 +801,7 @@ flow = PlanExecute.from_funcs(
 )
 from reactifact import PipelineRunner
 
-pipeline = flow.pipeline(seed_type=Goal)   # or flow.agent() in a Runtime
+pipeline = flow.pipeline(seed_type=Goal)   # mount with Flow.mount(...) in your own runtime
 result = PipelineRunner(pipeline).run(Goal(text="ship it"))
 ```
 
@@ -792,12 +857,14 @@ class MyGate(ApprovalGate[SpecialistReport, FinalReply]):
     async def on_reject(self, context, report, answer) -> FinalReply: ...
 
 
-Flow = Agent(
-    "flow",
+GateAgent = AgentBinding(
+    Agent(
+        "flow",
+        steps=[MyRouter().produce(), Specialist(), MyGate().produce(),
+               Step(PendingQuestion)],  # Router/ApprovalGate call human.ask at runtime
+    ),
     consumes=[Consume(Request), Consume(Task), Consume(SpecialistReport),
               Consume(PendingQuestion)],
-    steps=[MyRouter().produce(), Specialist(), MyGate().produce(),
-           Step(PendingQuestion)],  # Router/ApprovalGate call human.ask at runtime
 )
 ```
 
@@ -832,10 +899,9 @@ class MyLoop(ReflectionLoop[Topic, Draft, Review, Final]):
     async def finish(self, context, draft) -> Final: ...
 
 
-Flow = Agent(
-    "flow",
+ReflectionAgent = AgentBinding(
+    Agent("flow", steps=MyLoop().produces()),
     consumes=[Consume(Topic), Consume(Draft), Consume(Review)],
-    steps=MyLoop().produces(),
 )
 ```
 

@@ -14,8 +14,11 @@ from ...interrupt import PendingQuestion
 from ...structured import structured_llm
 from ..base import Tool
 from .base import (
+    GoalOf,
     Observation,
+    QueryIdOf,
     ToolAnswer,
+    ToolOutputRedactor,
     _FinalAnswer,
     _ToolLoopBase,
     _ToolUseStepHITL,
@@ -70,9 +73,19 @@ class ToolUseHITL(_ToolLoopBase):
         resume_announce: Callable[[str], str] | None = None,
         temperature: float | None = None,
         max_tokens: int | None = None,
+        query_id_of: QueryIdOf | None = None,
+        goal_of: GoalOf | None = None,
+        tool_output_redactor: ToolOutputRedactor | None = None,
     ):
         super().__init__(
-            system, tools, name=name, temperature=temperature, max_tokens=max_tokens
+            system,
+            tools,
+            name=name,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            query_id_of=query_id_of,
+            goal_of=goal_of,
+            tool_output_redactor=tool_output_redactor,
         )
         self.max_steps = max_steps
         self.max_asks = max_asks
@@ -92,7 +105,7 @@ class ToolUseHITL(_ToolLoopBase):
             return None
         qid = resume.query_id
         history = self._history(context, qid)
-        goal = self._goal(context, qid)
+        goal = self.goal_of(context, trigger if resume.kind == "start" else None, qid)
 
         if resume.kind == "resume":
             self._resume_clarification(context, effects, qid, history, resume.extra)
@@ -379,14 +392,7 @@ class ToolUseHITL(_ToolLoopBase):
             return _Resume(qid, resume_kind, data.answer_text())
         if isinstance(data, ToolAnswer):
             return None  # final answer is handled by user produces
-        return _Resume(artifact.id, "start")
-
-    @staticmethod
-    def _goal(context: Context, qid: str) -> str:
-        artifact = context.get(qid)
-        if artifact is None:
-            return ""
-        return getattr(artifact.data, "text", "") or ""
+        return _Resume(self.query_id_of(artifact), "start")
 
     @staticmethod
     def _history(context: Context, qid: str) -> list[Observation]:

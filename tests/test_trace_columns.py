@@ -4,7 +4,15 @@ import asyncio
 import json
 
 from pydantic import BaseModel
-from reactifact import Agent, Consume, Context, Patch, Runtime, RuntimeResources
+from reactifact import (
+    Agent,
+    AgentBinding,
+    Consume,
+    Context,
+    Patch,
+    Runtime,
+    RuntimeResources,
+)
 from reactifact.tracing import RunTrace, TraceColumn, TraceLimits, Tracer, TraceStore
 from reactifact.tracing.columns import SpanArtifacts, extract_columns
 from reactifact.tracing.models import ArtifactRef
@@ -129,7 +137,6 @@ class Answer(BaseModel):
 
 class Producer(Agent):
     name = "producer"
-    consumes = [Consume(Question)]
 
     async def run(self, event, context):
         return Patch().create(
@@ -140,7 +147,11 @@ class Producer(Agent):
 def _seed(tmp_path, **resources_kw):
     store = TraceStore(str(tmp_path / "traces.db"), max_runs=None)
     ctx = Context(resources=RuntimeResources(**resources_kw))
-    runtime = Runtime(ctx, agents=[Producer()], tracer=Tracer(store=store))
+    runtime = Runtime(
+        ctx,
+        agents=[AgentBinding(Producer(), consumes=[Consume(Question)])],
+        tracer=Tracer(store=store),
+    )
     ctx.create(Question(text="hello"))
     run(runtime.arun())
     return store
@@ -315,7 +326,6 @@ class BigAnswer(BaseModel):
 
 class BigProducer(Agent):
     name = "producer"
-    consumes = [Consume(Question)]
 
     async def run(self, event, context):
         return Patch().create(BigAnswer(text="x" * 400, deep={"k": "found"}))
@@ -331,7 +341,7 @@ def test_trace_data_char_limit_is_configurable(tmp_path):
         ctx = Context(resources=RuntimeResources())
         runtime = Runtime(
             ctx,
-            agents=[BigProducer()],
+            agents=[AgentBinding(BigProducer(), consumes=[Consume(Question)])],
             tracer=Tracer(store=store, limits=TraceLimits(max_data_chars=truncate)),
         )
         ctx.create(Question(text="hello"))

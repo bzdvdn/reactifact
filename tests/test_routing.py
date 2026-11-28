@@ -10,6 +10,7 @@ import pytest
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    AgentBinding,
     Consume,
     Context,
     Runtime,
@@ -152,7 +153,7 @@ class Ask(Step[Answer]):
 
 
 def test_router_works_inside_a_runtime():
-    agent = Agent("ask", consumes=[Consume(Question)], steps=[Ask()])
+    agent = AgentBinding(Agent("ask", steps=[Ask()]), consumes=[Consume(Question)])
     resources = RuntimeResources(
         llm=RouterLLM([Boom(ConnectionError("primary down")), OK("answered")])
     )

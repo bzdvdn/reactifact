@@ -32,8 +32,9 @@ reactifact code look like LangChain wearing a costume.
    `artifact.data`. The runtime commits the effect set as one atomic patch.
 2. **A step declares its inputs and outputs.** `Read(Question)` / typed
    parameters are the step's inputs; `produces=(Answer,)` is the allowed
-   create set. An `Agent` owns `consumes`; its steps read what they need and
-   may add read-only inputs without waking the agent.
+   create set. A `Flow` declares the reaction (`flow.bind(agent,
+   consumes=...)`); agents/steps stay pure and may add read-only inputs without
+   waking the agent.
 3. **Everything is a typed artifact with provenance.** Answers link to their
    evidence (`answer.link("supported_by", evidence)`); downstream code and
    `reactifact.eval` trust the graph, not the prose.
@@ -50,15 +51,15 @@ do.
    `scope=` and `Unscoped()` cover correlation and cross-turn history;
    `guard=` adds a pre/post run condition; `ArtifactKey` names a stable id;
    `CurrentRequest`, `Progress`, `Human` and `Outbox` are injected by type.
-   Use `@agent` for a one-function agent, or `Agent(consumes=[...],
-   steps=[...])` for several.
+   Use `@agent` for a one-function agent, or `Agent(steps=[...])` bound with
+   `AgentBinding(..., consumes=[...])` (or `Flow.bind`) for several.
 2. **`Consume` / `Read` lifecycle forms** for event-shaped work:
    `Consume.on_create`/`on_update`/`on_stale`/`on_delete` on the agent;
    `Read.on_create`/`on_update`/`on_stale`/`after_delete` on the step.
    `Read.idempotent`/`Read.join`/`Read.correlated` mirror the advanced
    consume variants.
 3. **A recipe** when the flow is a known pattern: `TurnContextStep` for a
-   conversation window + digest, `Route` (pass it in `agents=[route, ...]`) for
+   conversation window + digest, `Flow.branch` for
    mutually exclusive cases, `ApprovalGate`, `ReflectionLoop`, `PlanExecute`,
    `StatusMachine`, `WindowPruner`, `materialize_doc`. Use `Verify(Answer)` for
    live quality checks without a dummy `Step(...)`.
@@ -82,7 +83,7 @@ creates an `Answer`, the runtime runs to a fixpoint.
 ```python
 import asyncio
 from pydantic import BaseModel
-from reactifact import Agent, Context, Runtime, step
+from reactifact import Agent, AgentBinding, Context, Runtime, step
 
 
 class Question(BaseModel):
@@ -98,7 +99,7 @@ async def answer(question: Question) -> Answer:
     return Answer(text=question.text.upper())
 
 
-AnswerAgent = Agent("answerer", consumes=[Question], steps=[answer])
+AnswerAgent = AgentBinding(Agent("answerer", steps=[answer]), consumes=[Question])
 
 
 ctx = Context()
@@ -125,10 +126,12 @@ For example, the same `answer` step as a one-shot pipeline:
 
 ```python
 # not-run: illustrative — answer/Question/Answer from the example above
-from reactifact import Agent, Pipeline, PipelineRunner
+from reactifact import Agent, AgentBinding, Pipeline, PipelineRunner
 
 pipeline = Pipeline(
-    agents=[Agent("answer", consumes=[Question], steps=[answer])],
+    agents=[
+        AgentBinding(Agent("answer", steps=[answer]), consumes=[Question])
+    ],
     seed_type=Question,
     answer_type=Answer,
 )
@@ -198,12 +201,12 @@ Docs (when the skills are not enough): `docs/en/concepts.md`,
 | --- | --- |
 | `context.state["x"] = v`, or mutating `artifact.data` | return a model/`Emit`, or `effects.create/update(...)` |
 | treating a step's return value as a function result | return the model/`Emit` — the runtime commits it as an artifact; downstream steps read it |
-| calling another agent/step directly | declare `Agent.consumes` and step `reads`/`produces`; let the runtime schedule |
+| calling another agent/step directly | declare a binding's `consumes` and step `reads`/`produces`; let the runtime schedule |
 | a fresh `Runtime` per request with an empty context | seed the context; keep one session across turns |
 | state in a module global or a plain dict | make it an artifact (typed, versioned, traced) |
 | free-text answer with no links | create source artifacts and `link("supported_by")` |
-| a manual `isinstance(trigger...)` guard | declare `Agent.consumes` or `Annotated[T, When(...)]` |
-| `Agent(steps=[...])` with no `consumes` | spell `consumes=[...]` out; dev mode warns because the derived wake set hides the scheduling contract |
+| a manual `isinstance(trigger...)` guard | declare `AgentBinding(..., consumes=...)` or `Annotated[T, When(...)]` |
+| wiring behavior inside `Agent` | raw `Agent` wakes on its steps' reads; put app-level reactions in `Flow.bind`/`AgentBinding` |
 | guessing an API from memory | check it: `python -c "import reactifact; help(...)"` or the docs |
 
 ## Glossary
@@ -222,7 +225,7 @@ Docs (when the skills are not enough): `docs/en/concepts.md`,
 - **Consume** — the agent wake contract; lifecycle forms are
   `Consume.on_create`/`on_update`/`on_stale`/`on_delete`.
 - **Unscoped** — `Annotated[T, Unscoped()]` reads a type across every turn
-  instead of only the current `scope`; combine with `Wakes(False)` for history.
+  instead of only the current `scope`; omit it from explicit `reads=` for history.
 - **Effects** — the step-scoped change set; compiled into one `Patch`.
 - **Progress** — an ephemeral UI status from a step (`ProgressEvent`, never
   committed); inject `progress: Progress` or use `self.progress`.

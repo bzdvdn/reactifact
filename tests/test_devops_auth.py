@@ -7,14 +7,7 @@ the other, and every entry points back at the session/artifact it came from.
 
 import asyncio
 
-from examples.devops.agents import (
-    AnsibleAgent,
-    GitlabAgent,
-    K8sAgent,
-    Memory,
-    Render,
-    Route,
-)
+from examples.devops.agents import AGENTS
 from examples.devops.models import AnsibleReport, ChatReply, K8sReport, UserMsg
 from examples.devops.policy import POLICY, PRINCIPALS
 from examples.devops.resources import build_resources
@@ -41,14 +34,7 @@ def build_runtime(resources, dispatcher=MemoryStore.dispatch):
     ctx = Context(resources=resources)
     runtime = Runtime(
         ctx,
-        agents=[
-            Route,
-            K8sAgent,
-            GitlabAgent,
-            AnsibleAgent,
-            Render,
-            Memory,
-        ],
+        agents=[*AGENTS],
         dispatcher=dispatcher,
         budget=Budget(max_runs=200, max_tool_calls=12),
     )

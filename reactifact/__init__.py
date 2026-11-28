@@ -27,6 +27,7 @@ from importlib.metadata import version as _distribution_version
 
 from .agent import (
     Agent,
+    AgentBinding,
     Drop,
     Edit,
     Emit,
@@ -39,7 +40,6 @@ from .agent import (
     Step,
     StepInvocation,
     Unscoped,
-    Wakes,
     When,
 )
 from .agent.step import step
@@ -55,6 +55,7 @@ from .decisions import Decision
 from .di import Depends, Inject
 from .effects import Effects, Handle
 from .events import Event, EventType
+from .flow import Flow, FlowFragment
 from .interaction import Human, Outbox, Progress
 from .interrupt import PendingAction, PendingQuestion
 from .invocation import Invocation, InvocationStore, current_invocation
@@ -136,6 +137,8 @@ __all__ = [
     "Effects",
     "Emit",
     "Ensure",
+    "Flow",
+    "FlowFragment",
     "Guard",
     "GuardResult",
     "Relate",
@@ -159,6 +162,7 @@ __all__ = [
     "current_invocation",
     "Patch",
     "Agent",
+    "AgentBinding",
     "Read",
     "Pipeline",
     "PipelineDefinition",
@@ -211,7 +215,6 @@ __all__ = [
     "ValidationIssue",
     "ValidationReport",
     "View",
-    "Wakes",
     "When",
     "bind",
     "configure_logging",

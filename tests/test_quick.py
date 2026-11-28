@@ -3,7 +3,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Consume, Context, Effects, step
+from reactifact import Agent, AgentBinding, Consume, Context, Effects, step
 from reactifact.checkpoints import InMemoryKVBackend
 from reactifact.providers import FakeLLM, LLMProvider, LLMRequest, LLMResponse
 from reactifact.quick import Answer, Question, agent, chat_agent, rag, tools_agent
@@ -248,7 +248,9 @@ async def echo_reply(call):
 
 
 def test_chat_agent_in_memory_session_and_history():
-    agents = [Agent("echo", consumes=[Consume(Question)], steps=[echo_reply])]
+    agents = [
+        AgentBinding(Agent("echo", steps=[echo_reply]), consumes=[Consume(Question)])
+    ]
     assistant = chat_agent(agents, llm=FakeLLM())
 
     first = asyncio.run(assistant.invoke("hi", session_id="s1"))
@@ -277,7 +279,9 @@ async def llm_chat_reply(call):
 
 
 def test_chat_agent_passes_provider_to_the_turn():
-    agents = [Agent("llm", consumes=[Consume(Question)], steps=[llm_chat_reply])]
+    agents = [
+        AgentBinding(Agent("llm", steps=[llm_chat_reply]), consumes=[Consume(Question)])
+    ]
     assistant = chat_agent(agents, llm=ScriptedLLM(['{"text":"from provider"}']))
 
     result = asyncio.run(assistant.invoke("hi", session_id="p"))

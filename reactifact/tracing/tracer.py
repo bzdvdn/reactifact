@@ -845,7 +845,7 @@ class RunTracer:
                 tools = tools[: self._max_refs]
             consumes = [
                 getattr(c.artifact_type, "__name__", str(c.artifact_type))
-                for c in (agent.consumes or [])
+                for c in (getattr(agent, "consumes", None) or [])
                 if c.artifact_type is not None
             ]
             produces_declared = [

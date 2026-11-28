@@ -1,7 +1,16 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Consume, Context, EventType, Patch, Runtime, Trigger
+from reactifact import (
+    Agent,
+    AgentBinding,
+    Consume,
+    Context,
+    EventType,
+    Patch,
+    Runtime,
+    Trigger,
+)
 from reactifact.commit import CommitRead, Write
 
 
@@ -18,7 +27,6 @@ class Answer(BaseModel):
 
 
 class Researcher(Agent):
-    consumes = [Consume(Question)]
     steps = []
 
     async def run(self, event, context):
@@ -29,7 +37,6 @@ class Researcher(Agent):
 
 
 class Answerer(Agent):
-    consumes = [Consume(Evidence)]
     steps = []
 
     async def run(self, event, context):
@@ -41,7 +48,13 @@ class Answerer(Agent):
 
 def build_runtime():
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Researcher(), Answerer()])
+    runtime = Runtime(
+        ctx,
+        agents=[
+            AgentBinding(Researcher(), consumes=[Consume(Question)]),
+            AgentBinding(Answerer(), consumes=[Consume(Evidence)]),
+        ],
+    )
     question = ctx.create(Question(text="why"))
     asyncio.run(runtime.arun())
     return ctx, runtime, question

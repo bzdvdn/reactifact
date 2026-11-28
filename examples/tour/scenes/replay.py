@@ -7,7 +7,16 @@ from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel
-from reactifact import Agent, Consume, Context, Runtime, RuntimeResources, Step, tool
+from reactifact import (
+    Agent,
+    AgentBinding,
+    Consume,
+    Context,
+    Runtime,
+    RuntimeResources,
+    Step,
+    tool,
+)
 from reactifact.replay import RecordingToolRecorder
 
 
@@ -44,7 +53,11 @@ async def _run_replay(directory: Path) -> dict[str, Any]:
     recorded_context.create(Question(text="replay me"), id="question:1")
     recorded_runtime = Runtime(
         recorded_context,
-        agents=[Agent("agent", consumes=[Consume(Question)], steps=[EchoStep()])],
+        agents=[
+            AgentBinding(
+                Agent("agent", steps=[EchoStep()]), consumes=[Consume(Question)]
+            )
+        ],
     )
     await recorded_runtime.arun()
     recorded = recorded_context.list_artifacts(Answer)[0].data.text
@@ -53,7 +66,11 @@ async def _run_replay(directory: Path) -> dict[str, Any]:
     replay_context.create(Question(text="replay me"), id="question:1")
     replay_runtime = Runtime(
         replay_context,
-        agents=[Agent("agent", consumes=[Consume(Question)], steps=[EchoStep()])],
+        agents=[
+            AgentBinding(
+                Agent("agent", steps=[EchoStep()]), consumes=[Consume(Question)]
+            )
+        ],
     )
     await replay_runtime.replay_run(tool_recording=recording)
     replayed = replay_context.list_artifacts(Answer)[0].data.text

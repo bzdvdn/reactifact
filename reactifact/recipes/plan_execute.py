@@ -149,11 +149,33 @@ class PlanExecute(Generic[GoalT, StepT, ResultT, FinalT], ABC):
             Consume(self.result_type),
         ]
 
-    def agent(self, name: str = "plan-execute", **kwargs: Any) -> Agent:
-        """A ready `Agent` (consumes inferred) for `Runtime(agents=...)`."""
-        return Agent(name, consumes=self.reads(), steps=self.produces(), **kwargs)
+    def flow_bindings(
+        self, *, name: str = "plan-execute", consumes: Any | None = None
+    ) -> list[Any]:
+        """One binding per phase: plan → execute → finish."""
+        from ..agent import AgentBinding
+        from ..consume import Consume
 
-    def pipeline(self, *, name: str = "plan-execute", **kwargs: Any) -> Pipeline:
+        phases: list[tuple[str, Any, list[Any]]] = [
+            ("planner", _Planner(self), [self.goal_type]),
+            ("executor", _Executor(self), [self.step_type, self.result_type]),
+            ("finisher", _Finisher(self), [self.result_type]),
+        ]
+        return [
+            AgentBinding(
+                Agent(f"{name}:{phase}", steps=[step]),
+                consumes=[Consume(artifact_type) for artifact_type in types],
+            )
+            for phase, step, types in phases
+        ]
+
+    def pipeline(
+        self,
+        *,
+        name: str = "plan-execute",
+        seed_type: Any | None = None,
+        answer_type: Any | None = None,
+    ) -> Pipeline:
         """A `Pipeline` with this flow already grouped and wired.
 
         ```python
@@ -161,9 +183,15 @@ class PlanExecute(Generic[GoalT, StepT, ResultT, FinalT], ABC):
         result = PipelineRunner(pipeline).run(Goal(text="..."))
         ```
         """
-        from ..pipeline import Pipeline
+        from ..flow import Flow
 
-        return Pipeline(agents=[self.agent(name)], **kwargs)
+        flow = Flow(
+            name=name,
+            seed_type=seed_type or self.goal_type,
+            answer_type=answer_type or self.final_type,
+        )
+        flow.mount(self, name=name)
+        return flow.compile()
 
     def _step_id(self, goal_id: str, index: int) -> str:
         return f"step:{goal_id}:{index}"

@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    AgentBinding,
     Consume,
     Context,
     Runtime,
@@ -198,7 +199,9 @@ class Bump(Step[Number]):
 
 
 def test_metrics_tracer_runs_inside_a_runtime():
-    agent: Agent = Agent("bump", consumes=[Consume(Number)], steps=[Bump()])
+    agent: Agent = AgentBinding(
+        Agent("bump", steps=[Bump()]), consumes=[Consume(Number)]
+    )
     metrics = Metrics()
     ctx = Context(resources=RuntimeResources(metrics=metrics))
     ctx.create(Number(value=0))

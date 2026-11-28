@@ -20,17 +20,16 @@ tools as a `list[Tool]` — the same `Tool` contract `ToolUse`/`LLMAgent` alread
 take, so a remote MCP tool and a local `@tool` function are interchangeable:
 
 ```python
-from reactifact import Consume, Agent
+from reactifact import Agent, AgentBinding, Consume
 from reactifact.mcp import mcp_stdio_tools
 from reactifact.tools.use import ToolUse
 
 async with mcp_stdio_tools(
     "npx", ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]
 ) as tools:
-    fs_agent = Agent(
-        "fs",
+    fs_agent = AgentBinding(
+        Agent("fs", steps=[ToolUse("Answer questions about files in /tmp.", tools)]),
         consumes=[Consume(Question)],
-        steps=[ToolUse("Answer questions about files in /tmp.", tools)],
     )
     # tools (and fs_agent) stay callable for the life of the `async with` block
 ```

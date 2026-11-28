@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from pydantic import BaseModel
-from reactifact import Agent, Consume, Context, Step
+from reactifact import Agent, AgentBinding, Consume, Context, Step
 from reactifact.eval.dataset import Dataset
 from reactifact.experiments import Experiment
 
@@ -35,8 +35,12 @@ class LowerStep(Step):
         return Answer(text=question.text.lower())
 
 
-UpperAgent = Agent("upper", consumes=[Consume(Question)], steps=[UpperStep()])
-LowerAgent = Agent("lower", consumes=[Consume(Question)], steps=[LowerStep()])
+UpperAgent = AgentBinding(
+    Agent("upper", steps=[UpperStep()]), consumes=[Consume(Question)]
+)
+LowerAgent = AgentBinding(
+    Agent("lower", steps=[LowerStep()]), consumes=[Consume(Question)]
+)
 
 
 def _seed(context: Context, inputs: Mapping[str, Any]) -> None:

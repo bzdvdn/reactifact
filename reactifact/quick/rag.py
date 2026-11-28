@@ -9,7 +9,7 @@ from typing import Any, Generic, TypeVar, overload
 
 from pydantic import BaseModel
 
-from ..agent import Agent, Step
+from ..agent import Agent, AgentBinding, Step
 from ..artifacts import Artifact
 from ..budget import Budget
 from ..consume import Consume
@@ -313,30 +313,30 @@ class QuickRAG(Generic[TAnswer]):
             answer_type, resolved_doc_locator
         )
         self.agents: list[Agent] = [
-            Agent(
-                "search",
+            AgentBinding(
+                Agent("search", steps=[_search_produce(limit, question_type)]),
                 consumes=[Consume(question_type)],
-                steps=[_search_produce(limit, question_type)],
             ),
-            Agent(
-                "resolve",
+            AgentBinding(
+                Agent("resolve", steps=[_resolve_produce(doc_type, doc_builder)]),
                 consumes=[Consume(SourceRef)],
-                steps=[_resolve_produce(doc_type, doc_builder)],
             ),
-            Agent(
-                "answer",
+            AgentBinding(
+                Agent(
+                    "answer",
+                    steps=[
+                        _answer_produce(
+                            answer_system,
+                            question_type=question_type,
+                            doc_type=doc_type,
+                            answer_type=answer_type,
+                            answer_builder=answer_builder,
+                            doc_text=resolved_doc_text,
+                            doc_locator=resolved_doc_locator,
+                        )
+                    ],
+                ),
                 consumes=[Consume(doc_type), Consume(question_type, wakes=False)],
-                steps=[
-                    _answer_produce(
-                        answer_system,
-                        question_type=question_type,
-                        doc_type=doc_type,
-                        answer_type=answer_type,
-                        answer_builder=answer_builder,
-                        doc_text=resolved_doc_text,
-                        doc_locator=resolved_doc_locator,
-                    )
-                ],
             ),
         ]
 

@@ -4,6 +4,7 @@ import pytest
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    AgentBinding,
     Consume,
     Context,
     EventType,
@@ -131,13 +132,12 @@ def test_produces_validation_rejects_unknown_type():
 
     class BadAgent(Agent):
         name = "bad_agent"
-        consumes = [Consume(Input)]  # <-- now there are triggers
         steps = [Step(Output)]  # only Output declared
 
         async def run(self, event, context):
             return Patch().create(WrongOutput(text="wrong"))
 
-    runtime.register(BadAgent())
+    runtime.register(AgentBinding(BadAgent(), consumes=[Consume(Input)]))
     ctx.create(Input(text="hello"))
 
     with pytest.raises(ValueError):

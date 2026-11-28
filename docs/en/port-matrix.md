@@ -16,7 +16,7 @@ a concrete example (`examples/`).
 | Tool budget / honesty on failure | — | `Budget` + deterministic fallbacks, `None` paths (§59) | `devops`, `repair` |
 | External side effects (outbox) | — | `outbox.act` + `Runtime(dispatcher=...)`, stable id, replay-safe state | `outbox` |
 | Code review / diff analysis | — | deterministic rule steps + optional `StructuredLLM` findings, linked report | `code_review` |
-| Framework primitives (versions, selectors, durability) | — | `version_history`/`diff`/`compact`, `Latest`/`Wakes`/`debounce`, `SessionStore`/replay | `tour` |
+| Framework primitives (versions, selectors, durability) | — | `version_history`/`diff`/`compact`, `Latest`/`debounce`, `SessionStore`/replay | `tour` |
 
 Everything above runs **offline** (deterministic fallbacks) and, with a model
 via `.env`, uses the real LLM — see `docs/en/effects.md` for the mental model,

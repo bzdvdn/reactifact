@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from reactifact import Artifact, Consume, Context, Emit
+from reactifact import Artifact, Context, Emit
 from reactifact.agent import agent
 from reactifact.recipes import fan_out_sources, materialize_doc
 from reactifact.sources import SourceRef
@@ -13,7 +13,6 @@ from .common import SCOUT_LIMIT
 
 @agent(
     name="search_scout",
-    consumes=[Consume(ResearchTurn)],
     produces=(SourceRef, SearchDone),
     scope="query_id",
 )
@@ -47,12 +46,6 @@ async def search_sources(
 
 @agent(
     name="resolver",
-    consumes=[
-        Consume(
-            SourceRef,
-            condition=lambda artifact: not artifact.data.metadata.get("structured"),
-        )
-    ],
     produces=TypedDoc,
 )
 async def resolve_text(context: Context, ref_artifact: Artifact[SourceRef]) -> None:
@@ -83,12 +76,6 @@ async def resolve_text(context: Context, ref_artifact: Artifact[SourceRef]) -> N
 
 @agent(
     name="table_resolver",
-    consumes=[
-        Consume(
-            SourceRef,
-            condition=lambda artifact: bool(artifact.data.metadata.get("structured")),
-        )
-    ],
     produces=Spreadsheet,
 )
 async def resolve_table(

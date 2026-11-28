@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from reactifact import Artifact, Consume, Context, Emit, Progress
+from reactifact import Artifact, Context, Emit, Progress
 from reactifact.agent import agent
 from reactifact.structured import structured_llm
 
@@ -45,7 +45,7 @@ async def _wording(context: Context, snippet: str) -> str:
     return body.text if body is not None else snippet
 
 
-@agent(consumes=[Consume(Strategy)], produces=Evidence)
+@agent(produces=Evidence)
 async def investigate(
     strategy: Artifact[Strategy],
     context: Context,

@@ -9,6 +9,7 @@ import pytest
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    AgentBinding,
     Budget,
     Consume,
     Context,
@@ -37,13 +38,16 @@ class Increment(Step[Number]):
 
 class IncrementAgent(Agent):
     name = "increment"
-    consumes = [Consume(Number)]
     steps = [Increment()]
 
 
 def _built(max_runs: int = 6) -> Context:
     ctx = Context()
-    runtime = Runtime(ctx, agents=[IncrementAgent()], budget=Budget(max_runs=max_runs))
+    runtime = Runtime(
+        ctx,
+        agents=[AgentBinding(IncrementAgent(), consumes=[Consume(Number)])],
+        budget=Budget(max_runs=max_runs),
+    )
     ctx.create(Number(value=0))
     asyncio.run(runtime.arun())
     return ctx

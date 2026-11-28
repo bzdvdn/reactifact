@@ -62,21 +62,20 @@ created as an artifact (so it is versioned, traced and consumable downstream):
 
 ```python
 # not-run: illustrative — define Question/Sentiment for real
-from reactifact import Consume
+from reactifact import AgentBinding, Consume
 from reactifact.llm_agent import StructuredGenerateAgent
 
 
 class Classify(StructuredGenerateAgent):
     name = "classify"
     schema = Sentiment
-    consumes = [Consume(Question)]
 
     def build_prompt(self, inputs):
         question = inputs[0].data
         return f"Classify the sentiment of: {question.text}"
 
 
-agent = Classify()
+agent = AgentBinding(Classify(), consumes=[Consume(Question)])
 ```
 
 `schema` is required: constructing the agent without one raises `ValueError`.
@@ -97,7 +96,7 @@ schema is derived from the signature):
 
 ```python
 # not-run: illustrative
-from reactifact import Consume
+from reactifact import AgentBinding, Consume
 from reactifact.llm_agent import LLMAgent
 from reactifact.tools import tool
 
@@ -108,17 +107,21 @@ async def search(query: str) -> str:
     return lookup(query)
 
 
-agent = LLMAgent(
-    name="researcher",
-    system="Use search before answering.",
-    tools=[search],
+agent = AgentBinding(
+    LLMAgent(
+        name="researcher",
+        system="Use search before answering.",
+        tools=[search],
+    ),
     consumes=[Consume(Question)],
 )
 ```
 
-Configure the agent by keyword — `system`, `tools`, `consumes`, `steps` for
-the final answer, `max_steps`, and the sampling options. Subclassing is only for
-when class attributes read better; it is never required.
+Configure the agent by keyword — `system`, `tools`, `steps` for the final
+answer, `max_steps`, and the sampling options. When the agent has final
+`steps`, mount it with `flow_bindings(...)`/`Flow.mount(...)`: the tool phase
+and the finish phase become separate bindings, so `consumes` stays on the
+binding, never on the agent.
 
 Mark a tool `destructive=True` to route it through the HITL approval gate
 (`HITLLMAgent`/`ToolUseHITL`); blocking `LLMAgent`/`ToolUse` does not offer
@@ -147,10 +150,25 @@ async def kb_values(service: str) -> str:
 
 ### Customising `ToolUse`
 
-Subclass `ToolUse`/`ToolUseHITL` when the loop needs a domain-specific
-observation or output. Use `self.progress(...)` for UI events (no extra
-parameter) and return `Emit`/`Ensure` when the output needs a stable id; the
-base `run()` accepts any return-style value:
+Most domain needs are constructor hooks, not a subclass:
+
+```python
+# not-run: illustrative
+ToolUse(
+    system,
+    tools,
+    query_id_of=lambda artifact: artifact.data.query_id,  # canonical turn key
+    goal_of=lambda context, trigger, query_id: build_goal(context, trigger),
+    tool_output_redactor=lambda ctx, tool_id, args, text: redact(text, source=tool_id),
+    native_answer_ok=lambda text: bool(text.strip()),
+)
+```
+
+`query_id_of` defaults to `artifact.id`; `goal_of` defaults to the trigger's
+`text`. `ToolUseHITL` takes the same `query_id_of`/`goal_of`/redactor hooks.
+Subclass only when the loop needs a different decision schema or output; use
+`self.progress(...)` for UI events and return `Emit`/`Ensure` when the output
+needs a stable id:
 
 ```python
 # not-run: illustrative — Answer/Observation are your models

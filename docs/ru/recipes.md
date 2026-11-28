@@ -364,18 +364,20 @@ def build_summary(round_no: int, text: str) -> Summary:
     return Summary(round=round_no, text=text)
 
 
-Flow = Agent(
-    "chat",
+ChatAgent = AgentBinding(
+    Agent(
+        "chat",
+        steps=[
+            WindowSummarizer(
+                Msg, Summary,
+                summarize=llm_summarizer("Сожми недавний диалог в короткую заметку-память."),
+                build=build_summary,
+                window=8,   # сколько сообщений идёт в один саммари
+                every=4,    # новый чекпоинт каждые N сообщений
+            ),
+        ],
+    ),
     consumes=[Consume(Msg)],
-    steps=[
-        WindowSummarizer(
-            Msg, Summary,
-            summarize=llm_summarizer("Сожми недавний диалог в короткую заметку-память."),
-            build=build_summary,
-            window=8,   # сколько сообщений идёт в один саммари
-            every=4,    # новый чекпоинт каждые N сообщений
-        ),
-    ],
 )
 ```
 
@@ -433,18 +435,21 @@ def build_digest(text: str) -> Digest:
     return Digest(text=text)
 
 
-Flow = Agent(
-    "chat",
+ChatAgent = AgentBinding(
+    Agent(
+        "chat",
+        steps=[
+            RollingDigestSummarizer(
+                Msg, Digest,
+                summarize=llm_digest_summarizer("Fold the new messages into the running memory note."),
+                build=build_digest,
+                window=8,    # сколько сообщений остаются сырыми
+                trigger=12,  # порог длины диалога, после которого сворачиваем
+                reads=Consume(Msg),  # явный read-контракт
+            ),
+        ],
+    ),
     consumes=[Consume(Msg)],
-    steps=[
-        RollingDigestSummarizer(
-            Msg, Digest,
-            summarize=llm_digest_summarizer("Fold the new messages into the running memory note."),
-            build=build_digest,
-            window=8,    # сколько сообщений остаются сырыми
-            trigger=12,  # порог длины диалога, после которого сворачиваем
-        ),
-    ],
 )
 ```
 
@@ -512,17 +517,18 @@ LLM при `context.resources.llm is None`, и откатывается на
 `previous + "\n" + history` (обрезанный), если провайдер бросил исключение,
 вернул `None` или пустой текст. `fallback=` переопределяет это поведение.
 
-## `Route` — один case-агент на значение артефакта
+## `Flow.branch` — один case-агент на значение артефакта
 
-`Route` — для частого случая «в ходе есть ключ ветвления; должен выполниться
-только один downstream case-агент». Это builder над обычными `Agent`, без
-вложенных агентов в runtime. Каждый case-агент сохраняет свои шаги и поздние
-триггеры; сужаются только совпадения события `on` по `key(value) == case`.
+Частый случай — «в ходе есть ключ ветвления; должен выполниться только один
+downstream case-агент». `Flow.branch` выражает это без вложенных агентов:
+каждый case получает условное пробуждение по событию ветвления, а сам
+case-агент сохраняет свои шаги и поздние триггеры.
 
 ```python
-from reactifact.recipes import Route
+from reactifact import Flow
 
-route = Route(
+flow = Flow(seed_type=ResearchTurn, name="research")
+flow.branch(
     on=ResearchTurn,
     key=lambda turn: turn.domain,
     cases={
@@ -532,13 +538,44 @@ route = Route(
     default="rag",       # значения вне map идут в rag
 )
 
-Runtime(ctx, agents=[route, planner, ...])
+Runtime(ctx, agents=flow.agents)
 ```
 
-Сгенерированные агенты несут `route_case`-маркер. `validate_contracts`
-использует его, чтобы не выдавать `ambiguous_producer`, если один артефакт
-производят разные case одной route; producer'ы вне route по-прежнему дают
-warning.
+Каждый binding несёт `branch_case`-маркер. `validate_contracts` использует его,
+чтобы не выдавать `ambiguous_producer`, если один артефакт производят разные
+case одной ветки; producer'ы вне ветки по-прежнему дают warning.
+
+## `SeedRequest` — превратить текущий request в артефакт
+
+Веб-слой передаёт per-request данные через `Runtime.arun(request=...)`;
+этот рецепт записывает типизированное значение как обычный артефакт со
+stable id:
+
+```python
+from reactifact import Read
+from reactifact.recipes import SeedRequest
+
+seed = SeedRequest(
+    UserContext,
+    UserQuery,
+    request_key="user",       # request["user"], если это уже UserContext
+    id="user_context",        # или ArtifactKey / callable
+    scope="query_id",
+)
+
+# больше контроля — один build-callback:
+seed = SeedRequest(
+    UserContext,
+    UserQuery,
+    id=UserContextKey,
+    build=build_user_context,  # (query, request) -> UserContext | None
+    reads=Read.on_create(UserQuery),
+)
+```
+
+`build` и `request_key` взаимоисключающие. `id` принимает фиксированную строку,
+`ArtifactKey` (вызывается с `query.id`) или `(query) -> str`. `reads` по
+умолчанию — `Read.on_create(query_type)`.
 
 ## `ScopedCleanup` — удалить scratch хода по scope
 
@@ -563,10 +600,37 @@ cleanup = ScopedCleanup(
 ```
 
 Он объявляет `produces=()` и реальные `deletes=(...)`, поэтому контракты
-больше не утверждают, что cleanup создаёт `Answer`. `related_all(type)`
+больше не утверждают, что cleanup создаёт `Answer`. `EphemeralCleanup` и
+`PrefixedEphemeralCleanup` также принимают `reads=`/`deletes=`; по умолчанию
+read — `Read.on_create(artifact_type)`. `related_all(type)`
 фильтруется по ключу терминального артефакта; scratch-тип вне этого scope
 остаётся. `scope` обязателен (передайте `None` явно для намеренной глобальной
 очистки).
+
+## `KeyedCleanup` — удалить scratch хода по `ArtifactKey` id
+
+Если артефакты адресуются stable `ArtifactKey` id, cleanup может удалять их
+напрямую, не сканируя по типу:
+
+```python
+from reactifact import ArtifactKey
+from reactifact.recipes.cleanup import KeyedCleanup
+
+AnswerKey = ArtifactKey(Answer, prefix="answer", field="query_id")
+IntentKey = ArtifactKey(TurnIntent, prefix="intent", field="query_id")
+ContextKey = ArtifactKey(DialogueContext, prefix="context", field="query_id")
+
+cleanup = KeyedCleanup(
+    AnswerKey,
+    scratch_keys=[IntentKey, ContextKey],
+)
+
+# agents=[Agent("cleanup", steps=[cleanup])]
+```
+
+Ключи должны использовать то же поле корреляции, что и терминальный
+(`query_id`), либо быть singleton-ключами. `KeyedCleanup` объявляет
+`produces=()` и реальные `deletes=(...)`, поэтому контракты остаются честными.
 
 ## `run_tool_loop` — ограниченный цикл native tool-calling (§46, §47)
 
@@ -589,6 +653,7 @@ result = await run_tool_loop(
     max_observation_chars=4_000,   # ограничить то, что уходит обратно в промпт
     redact_tool_outputs=True,      # применить resources.redactor к выводу тула
     parse_calls=parse_tool_calls_with_textual,  # терпеть DSML/XML-провайдеров
+    on_tool_calls=lambda calls: ...,             # раз на раунд, до запуска tools
     on_event=lambda name, payload: ...,         # round/tool/final для SSE
 )
 effects.create(Answer(text=result.text))
@@ -602,6 +667,8 @@ effects.create(Answer(text=result.text))
   текст похож на tool-call разметку (`looks_like_tool_markup`); верните строку,
   чтобы завершить ход (например, делегировать в legacy `ToolUse`), или `None`,
   чтобы принять текст как ответ.
+- `messages=` принимает готовый транскрипт вместо `system=`/`user=`;
+  `on_tool_calls(calls)` вызывается раз на раунд до выполнения вызовов.
 - `on_event` получает `round_start`, `tool_call`, `tool_result`, `final`; тот
   же прогресс публикуется через `Context.announce(kind="agent")`, поэтому
   `Chat(status_kinds=("status", "agent"))` стримит его без своего цикла.
@@ -717,10 +784,9 @@ class Flow(PlanExecute[Goal, PlanStep, StepResult, FinalAnswer]):
         ...  # собрать результаты всех шагов по порядку
 
 
-FlowAgent = Agent(
-    "flow_agent",
+FlowAgent = AgentBinding(
+    Agent("flow_agent", steps=Flow().produces()),
     consumes=[Consume(Goal), Consume(PlanStep), Consume(StepResult)],
-    steps=Flow().produces(),
 )
 ```
 
@@ -740,7 +806,7 @@ flow = PlanExecute.from_funcs(
 )
 from reactifact import PipelineRunner
 
-pipeline = flow.pipeline(seed_type=Goal)   # или flow.agent() в Runtime
+pipeline = flow.pipeline(seed_type=Goal)   # или смонтируйте через Flow.mount(...) в своём runtime
 result = PipelineRunner(pipeline).run(Goal(text="ship it"))
 ```
 
@@ -796,12 +862,14 @@ class MyGate(ApprovalGate[SpecialistReport, FinalReply]):
     async def on_reject(self, context, report, answer) -> FinalReply: ...
 
 
-Flow = Agent(
-    "flow",
+GateAgent = AgentBinding(
+    Agent(
+        "flow",
+        steps=[MyRouter().produce(), Specialist(), MyGate().produce(),
+               Step(PendingQuestion)],  # Router/ApprovalGate зовут human.ask в runtime
+    ),
     consumes=[Consume(Request), Consume(Task), Consume(SpecialistReport),
               Consume(PendingQuestion)],
-    steps=[MyRouter().produce(), Specialist(), MyGate().produce(),
-           Step(PendingQuestion)],  # Router/ApprovalGate зовут human.ask в runtime
 )
 ```
 
@@ -836,10 +904,9 @@ class MyLoop(ReflectionLoop[Topic, Draft, Review, Final]):
     async def finish(self, context, draft) -> Final: ...
 
 
-Flow = Agent(
-    "flow",
+ReflectionAgent = AgentBinding(
+    Agent("flow", steps=MyLoop().produces()),
     consumes=[Consume(Topic), Consume(Draft), Consume(Review)],
-    steps=MyLoop().produces(),
 )
 ```
 

@@ -187,8 +187,9 @@ OnToolLoopEvent = Callable[[str, dict[str, Any]], Any]
 async def run_tool_loop(
     context: Context,
     *,
-    system: str,
-    user: str,
+    system: str | None = None,
+    user: str | None = None,
+    messages: Sequence[dict[str, Any]] | None = None,
     tools: Sequence[Tool] | dict[str, Tool],
     max_rounds: int = 6,
     parallel: bool = True,
@@ -197,19 +198,25 @@ async def run_tool_loop(
     max_tokens: int | None = None,
     max_observation_chars: int | None = None,
     redact_tool_outputs: bool = False,
+    redact_output: Callable[[Context, ToolCall, str], str] | None = None,
     retry_tool_errors: bool = False,
     tool_retry_attempts: int = 2,
     tool_retry_delay: float = 0.5,
     parse_calls: Callable[[LLMResponse], list[ToolCall]] | None = None,
     fallback: Callable[[Context, list[dict[str, Any]], str], Awaitable[str | None]]
     | None = None,
+    on_tool_calls: Callable[[list[ToolCall]], Any] | None = None,
     on_event: OnToolLoopEvent | None = None,
 ) -> ToolLoopResult:
     """Runs native tool-calling for up to `max_rounds`, then forces an answer.
 
+    Start from either `messages=` (a prepared transcript) or both `system=`
+    and `user=`. `on_tool_calls(calls)` fires once per round, before those
+    calls execute; it may be async.
+
     - A turn that returns no tool calls ends the loop with its text.
     - Tool calls are executed (in parallel by default) and their results fed
-      back as `tool` messages.
+      back as `tool` history.
     - `mandatory` (a tool name or names that *must* run): while none has been
       called and rounds remain, a reminder is injected so the model is nudged
       rather than the loop silently finishing without it.
@@ -223,13 +230,14 @@ async def run_tool_loop(
     - `max_observation_chars` truncates each tool result before it goes back
       to the model (the returned `observations` keep the full text).
     - `redact_tool_outputs=True` applies `context.resources.redactor` to tool
-      outputs/errors before they reach the model.
+      outputs/errors before they reach the model; `redact_output(ctx, call,
+      text)` overrides that with source-aware redaction.
     - `retry_tool_errors=True` retries a tool call when it returns a
       `ToolError(retryable=True)`, up to `tool_retry_attempts` total attempts
       with exponential `tool_retry_delay` backoff. Retries count as tool
       executions for `Budget.max_tool_calls`.
     - `parse_calls` overrides how a response's tool calls are extracted (e.g.
-      a textual DSML/XML codec); `fallback(ctx, messages, text)` runs when no
+      a textual DSML/XML codec); `fallback(ctx, history, text)` runs when no
       calls were parsed and the text looks like tool-call markup, and its
       string (when not `None`) becomes the final answer.
     - `on_event(name, payload)` and `Context.announce(kind="agent")` report
@@ -250,10 +258,19 @@ async def run_tool_loop(
     max_tool_calls = budget.max_tool_calls if budget is not None else None
     deadline = context.resources.budget_deadline
     tracker = context.resources.budget_tracker
-    messages: list[dict[str, Any]] = [
-        {"role": "system", "content": system},
-        {"role": "user", "content": user},
-    ]
+    if messages is not None:
+        if system is not None or user is not None:
+            raise ValueError("run_tool_loop: pass messages= or system=/user=, not both")
+        if not messages:
+            raise ValueError("run_tool_loop: messages= must not be empty")
+        history: list[dict[str, Any]] = [dict(message) for message in messages]
+    else:
+        if system is None or user is None:
+            raise ValueError("run_tool_loop: pass messages= or both system= and user=")
+        history = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ]
     observations: list[ToolObservation] = []
     called: set[str] = set()
     rounds = 0
@@ -276,6 +293,14 @@ async def run_tool_loop(
                 await result
 
     def sanitize(observation: ToolObservation) -> ToolObservation:
+        if redact_output is not None:
+            return ToolObservation(
+                call=observation.call,
+                output=redact_output(context, observation.call, observation.output),
+                error=redact_output(context, observation.call, observation.error),
+                error_info=observation.error_info,
+                attempts=observation.attempts,
+            )
         if redactor is None:
             return observation
         return ToolObservation(
@@ -294,7 +319,7 @@ async def run_tool_loop(
         await emit("round_start", {"round": rounds + 1})
         response = await native_complete(
             context,
-            messages=messages,
+            messages=history,
             tools=tool_map,
             temperature=temperature,
             max_tokens=max_tokens,
@@ -302,7 +327,7 @@ async def run_tool_loop(
         if response is None:
             return ToolLoopResult(
                 "",
-                messages,
+                history,
                 observations,
                 rounds,
                 stop_reason="provider_error",
@@ -310,12 +335,16 @@ async def run_tool_loop(
             )
         rounds += 1
         calls = parse(response)
+        if calls and on_tool_calls is not None:
+            callback = on_tool_calls(calls)
+            if inspect.isawaitable(callback):
+                await callback
         if not calls:
             if required - called:
                 # mandatory tool not used yet — nudge and keep going
-                messages.append({"role": "assistant", "content": response.text})
+                history.append({"role": "assistant", "content": response.text})
                 missing = ", ".join(sorted(required - called))
-                messages.append(
+                history.append(
                     {
                         "role": "user",
                         "content": f"You must call {missing} before answering.",
@@ -323,20 +352,20 @@ async def run_tool_loop(
                 )
                 continue
             if fallback is not None and looks_like_tool_markup(response.text):
-                fallback_text = await fallback(context, messages, response.text)
+                fallback_text = await fallback(context, history, response.text)
                 if fallback_text is not None:
                     await emit("final", {"text": fallback_text, "fallback": True})
                     return ToolLoopResult(
                         fallback_text,
-                        messages,
+                        history,
                         observations,
                         rounds,
                         stop_reason="fallback",
                     )
             await emit("final", {"text": response.text})
-            return ToolLoopResult(response.text, messages, observations, rounds)
+            return ToolLoopResult(response.text, history, observations, rounds)
 
-        messages.append(
+        history.append(
             {
                 "role": "assistant",
                 "content": response.text or "",
@@ -398,7 +427,7 @@ async def run_tool_loop(
                     "chars": len(content),
                 },
             )
-            messages.append(
+            history.append(
                 {
                     "role": "tool",
                     "tool_call_id": observation.call.id,
@@ -413,7 +442,7 @@ async def run_tool_loop(
     if stop_reason == "completed":
         stop_reason = "max_rounds"
     response = await native_complete(
-        context, messages=messages, temperature=temperature, max_tokens=max_tokens
+        context, messages=history, temperature=temperature, max_tokens=max_tokens
     )
     text = response.text if response is not None else ""
     if response is None and stop_reason == "max_rounds":
@@ -421,7 +450,7 @@ async def run_tool_loop(
     await emit("final", {"text": text})
     return ToolLoopResult(
         text,
-        messages,
+        history,
         observations,
         rounds,
         stop_reason=stop_reason,

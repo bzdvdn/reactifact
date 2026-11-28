@@ -6,6 +6,7 @@ import pytest
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    AgentBinding,
     Consume,
     Context,
     Runtime,
@@ -38,7 +39,9 @@ class Rewrite(Step[Note]):
 def _run(resources):
     ctx = Context(resources=resources)
     ctx.create(Question(text="hi"))
-    agent = Agent("rewrite", consumes=[Consume(Question)], steps=[Rewrite()])
+    agent = AgentBinding(
+        Agent("rewrite", steps=[Rewrite()]), consumes=[Consume(Question)]
+    )
     asyncio.run(Runtime(ctx, agents=[agent]).arun())
     return ctx
 

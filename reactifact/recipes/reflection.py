@@ -164,15 +164,44 @@ class ReflectionLoop(Generic[TopicT, DraftT, ReviewT, FinalT], ABC):
             Consume(self.review_type),
         ]
 
-    def agent(self, name: str = "reflection", **kwargs: Any) -> Agent:
-        """A ready `Agent` (consumes inferred) for `Runtime(agents=...)`."""
-        return Agent(name, consumes=self.reads(), steps=self.produces(), **kwargs)
+    def flow_bindings(
+        self, *, name: str = "reflection", consumes: Any | None = None
+    ) -> list[Any]:
+        """One binding per phase: draft → critic → rewrite → finalize."""
+        from ..agent import AgentBinding
+        from ..consume import Consume
 
-    def pipeline(self, *, name: str = "reflection", **kwargs: Any) -> Pipeline:
-        """A `Pipeline` with this loop already grouped and wired."""
-        from ..pipeline import Pipeline
+        phases: list[tuple[str, Any, Any]] = [
+            ("draft", _Draft(self), self.topic_type),
+            ("critic", _Critic(self), self.draft_type),
+            ("rewrite", _Rewrite(self), self.review_type),
+            ("finalize", _Finalize(self), self.draft_type),
+        ]
+        return [
+            AgentBinding(
+                Agent(f"{name}:{phase}", steps=[step]),
+                consumes=[Consume(artifact_type)],
+            )
+            for phase, step, artifact_type in phases
+        ]
 
-        return Pipeline(agents=[self.agent(name)], **kwargs)
+    def pipeline(
+        self,
+        *,
+        name: str = "reflection",
+        seed_type: Any | None = None,
+        answer_type: Any | None = None,
+    ) -> Pipeline:
+        """A `Pipeline` with this loop already mounted."""
+        from ..flow import Flow
+
+        flow = Flow(
+            name=name,
+            seed_type=seed_type or self.topic_type,
+            answer_type=answer_type or self.final_type,
+        )
+        flow.mount(self, name=name)
+        return flow.compile()
 
     def _draft_id(self, topic_id: str) -> str:
         return f"draft:{topic_id}"

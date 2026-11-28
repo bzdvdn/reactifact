@@ -1,4 +1,4 @@
-"""Step annotations: Latest, Wakes, Scope and When."""
+"""Step annotations: Latest, Scope and When."""
 
 from __future__ import annotations
 
@@ -25,13 +25,6 @@ class Latest(Generic[TOut]):
 
 
 @dataclass(frozen=True, slots=True)
-class Wakes:
-    """`Annotated[T, Wakes(False)]` — read T as input without waking the step."""
-
-    value: bool = True
-
-
-@dataclass(frozen=True, slots=True)
 class Unscoped:
     """`Annotated[T, Unscoped()]` — read T across every turn, not just this scope.
 
@@ -46,8 +39,7 @@ class Unscoped:
             answers: Annotated[list[Artifact[Answer]], Unscoped()],
         ) -> None: ...
 
-    Use it with `list[T]` for data and `list[Artifact[T]]` for handles; combine
-    with `Wakes(False)` when the history is a read, not a wake reason.
+    Use it with `list[T]` for data and `list[Artifact[T]]` for handles.
     """
 
     pass

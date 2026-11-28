@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from reactifact import Artifact, Consume, Emit, Progress
+from reactifact import Artifact, Emit, Progress
 from reactifact.agent import agent
 
 from ..models import Calculation, ResearchTurn, Spreadsheet
@@ -61,7 +61,6 @@ def numeric_column(sheet: Spreadsheet) -> tuple[str | None, list[float]]:
 
 @agent(
     name="calculator",
-    consumes=[Consume(Spreadsheet)],
     produces=Calculation,
     scope="query_id",
 )

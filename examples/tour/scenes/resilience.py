@@ -9,6 +9,7 @@ from typing import Any
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    AgentBinding,
     Consume,
     Context,
     RetryPolicy,
@@ -57,11 +58,13 @@ async def run_resilience() -> dict[str, Any]:
     runtime = Runtime(
         context,
         agents=[
-            Agent(
-                "flaky",
+            AgentBinding(
+                Agent(
+                    "flaky",
+                    steps=[flaky],
+                    retry=RetryPolicy(max_attempts=2, backoff=0),
+                ),
                 consumes=[Consume(Job)],
-                steps=[flaky],
-                retry=RetryPolicy(max_attempts=2, backoff=0),
             )
         ],
     )
@@ -75,7 +78,9 @@ async def run_resilience() -> dict[str, Any]:
     try:
         await Runtime(
             slow_context,
-            agents=[Agent("slow", consumes=[Consume(Job)], steps=[SlowStep()])],
+            agents=[
+                AgentBinding(Agent("slow", steps=[SlowStep()]), consumes=[Consume(Job)])
+            ],
         ).arun()
     except TimeoutError:
         timed_out = True

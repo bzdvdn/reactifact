@@ -91,10 +91,10 @@ runs the same thing from the CLI.
 models, sessions are persisted, and streaming/history are ready.
 
 ```python
-from reactifact import Agent, Chat, Consume
+from reactifact import Agent, AgentBinding, Chat, Consume
 
 chat = Chat(
-    agents=[Agent("answer", consumes=[Consume(Question)], steps=[search, answer])],
+    agents=[AgentBinding(Agent("answer", steps=[search, answer]), consumes=[Consume(Question)])],
     store="sessions.db",
     seed_type=Question,
     answer_type=Answer,
@@ -139,16 +139,16 @@ serves it.
 
 ## One definition: `Pipeline` + `PipelineRunner`
 
-`Pipeline` is the declarative definition — agents (including a `Route` case set) and seed/answer models.
+`Pipeline` is the declarative definition — agents (including a `Flow.branch` case set) and seed/answer models.
 `PipelineRunner` owns resources, budget, tracing and execution, and builds a fresh
 `Context` + `Runtime` per run.
 
 ```python
-from reactifact import Agent, Consume, Pipeline, PipelineRunner, RunConfig
+from reactifact import Agent, AgentBinding, Consume, Pipeline, PipelineRunner, RunConfig
 
 pipeline = Pipeline(
     agents=[
-        Agent("audit", consumes=[Consume(Question)], steps=[compute_spend, compute_variance, answer]),
+        AgentBinding(Agent("audit", steps=[compute_spend, compute_variance, answer]), consumes=[Consume(Question)]),
     ],
     seed_type=Question,
     answer_type=Answer,
@@ -171,7 +171,7 @@ rebuilding the pipeline:
 @step(reads=Question)
 def answer(question: Question, llm: LLMProvider) -> Answer: ...
 
-pipeline = Pipeline(agents=[Agent("answer", consumes=[Consume(Question)], steps=[answer])])
+pipeline = Pipeline(agents=[AgentBinding(Agent("answer", steps=[answer]), consumes=[Consume(Question)])])
 runner = PipelineRunner(pipeline, config=RunConfig(llm=default_llm))
 runner.override(LLMProvider, FakeLLM())
 ```
@@ -206,12 +206,12 @@ between stages — agents inside a stage stay reactive, and the next stage start
 only when the current one settles:
 
 ```python
-from reactifact import Agent, Stage, StagedPipeline
+from reactifact import Agent, AgentBinding, Stage, StagedPipeline
 
 pipeline = StagedPipeline(
     stages=[
-        Stage("collect", [Agent("collect", consumes=[Question], steps=[collect])]),
-        Stage("answer", [Agent("answer", consumes=[Evidence], steps=[answer])]),
+        Stage("collect", [AgentBinding(Agent("collect", steps=[collect]), consumes=[Question])]),
+        Stage("answer", [AgentBinding(Agent("answer", steps=[answer]), consumes=[Evidence])]),
     ],
     seed_type=Question,
     answer_type=Answer,
@@ -244,17 +244,16 @@ async def classify(question: Question) -> Route:
 `classify` is an `Agent`; mount it in a `Pipeline` or `Runtime` like any other.
 Import the decorator from the `reactifact.agent` package: `reactifact.agent` is
 the package itself, so `from reactifact import agent` gives the module, not the
-decorator. Pass `@agent(consumes=[...])` when the wake condition needs a `Consume`
-(`by_field`, `debounce`, an approval event, …). When the work needs several
-steps, use the explicit form:
+decorator. When the wake condition needs a specific `Consume` (`by_field`,
+`debounce`, an approval event, …), bind the agent explicitly with
+`AgentBinding`/`Flow`. When the work needs several steps, use the explicit form:
 
 ```python
-from reactifact import Agent, Consume
+from reactifact import Agent, AgentBinding, Consume
 
-answer = Agent(
-    "answer",
+answer = AgentBinding(
+    Agent("answer", steps=[Scout(), Answerer()]),
     consumes=[Consume(Question), Consume(Evidence, debounce=True)],
-    steps=[Scout(), Answerer()],
 )
 ```
 
@@ -282,7 +281,7 @@ pipeline:
 
 ```python
 pipeline = Pipeline(
-    agents=[Agent("answer", consumes=[Consume(Question)], steps=[extract, classify, answer])],
+    agents=[AgentBinding(Agent("answer", steps=[extract, classify, answer]), consumes=[Consume(Question)])],
     seed_type=Question,
     answer_type=Answer,
 )
@@ -482,7 +481,7 @@ citation string built by hand:
 import asyncio
 from pydantic import BaseModel
 
-from reactifact import Agent, Artifact, Consume, Context, Runtime, RuntimeResources, step
+from reactifact import Agent, AgentBinding, Artifact, Consume, Context, Runtime, RuntimeResources, step
 from reactifact.recipes import fan_out_sources, materialize_doc, find, keyword_score
 from reactifact.sources import FileSystemSource, SourceRef
 
@@ -518,9 +517,9 @@ def answer(context: Context, doc: Artifact[Doc]) -> Answer:
     return Answer(text=doc.data.text.strip(), sources=[s.data.locator for s in sources])
 
 
-search_agent = Agent("search", consumes=[Consume(Question)], steps=[search])
-resolve_agent = Agent("resolve", consumes=[Consume(SourceRef)], steps=[resolve])
-answer_agent = Agent("answer", consumes=[Consume(Doc)], steps=[answer])
+search_agent = AgentBinding(Agent("search", steps=[search]), consumes=[Consume(Question)])
+resolve_agent = AgentBinding(Agent("resolve", steps=[resolve]), consumes=[Consume(SourceRef)])
+answer_agent = AgentBinding(Agent("answer", steps=[answer]), consumes=[Consume(Doc)])
 
 
 async def main():
@@ -591,7 +590,7 @@ def echo(msg: Artifact[UserMsg]) -> Reply:
     return Reply(query_id=msg.id, text=f"you said: {msg.data.text}")
 
 
-echo_agent = Agent("echo", consumes=[Consume(UserMsg)], steps=[echo])
+echo_agent = AgentBinding(Agent("echo", steps=[echo]), consumes=[Consume(UserMsg)])
 
 
 def reply(ctx, msg_id):

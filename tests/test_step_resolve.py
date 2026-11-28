@@ -12,7 +12,6 @@ from reactifact import (
     Runtime,
     Step,
     StepInvocation,
-    Wakes,
     step,
 )
 from reactifact.agent.step.resolve import MissingInputError
@@ -65,7 +64,7 @@ class AnnotatedHandleStep(Step):
     async def run(
         self,
         question: Question,
-        doc: Annotated[Artifact[Doc], Wakes(False)],
+        doc: Artifact[Doc],
     ) -> Out:
         assert isinstance(doc, Artifact)
         return Out(text=doc.data.text)
@@ -88,7 +87,7 @@ class AnnotatedLatestStep(Step):
     async def run(
         self,
         question: Question,
-        latest: Annotated[Latest[Doc], Wakes(False)],
+        latest: Latest[Doc],
     ) -> Out:
         return Out(text=latest.text if latest else "none")
 

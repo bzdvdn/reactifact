@@ -4,7 +4,15 @@ from __future__ import annotations
 
 import asyncio
 
-from reactifact import FakeLLM, PendingQuestion, Pipeline, PipelineRunner
+from reactifact import (
+    Agent,
+    AgentBinding,
+    Consume,
+    FakeLLM,
+    PendingQuestion,
+    Pipeline,
+    PipelineRunner,
+)
 from reactifact.provenance import DERIVED_FROM
 from reactifact.recipes import (
     ApprovalDecision,
@@ -39,8 +47,12 @@ def _intent(
     return asyncio.run(classify_approval(llm, question, policy=policy))
 
 
-def test_approval_flow_builds_an_agent_with_an_explicit_wake_set():
-    agent = ApprovalFlow().agent("approval")
+def test_approval_flow_binds_as_an_agent_with_an_explicit_wake_set():
+    flow = ApprovalFlow()
+    agent = AgentBinding(
+        Agent("approval", steps=list(flow)),
+        consumes=[Consume(PendingQuestion), Consume(ApprovalDecision)],
+    )
 
     assert agent.name == "approval"
     types = {consume.artifact_type for consume in agent.consumes or ()}

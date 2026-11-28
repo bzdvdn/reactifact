@@ -14,17 +14,21 @@ different LLM agents in one Runtime.
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
 from ...agent import Step
-from ...artifacts import ArtifactType
+from ...artifacts import Artifact, ArtifactType
 from ...context import Context
 from ...provenance import DERIVED_FROM
 from ..base import Tool
 from ..runlog import execute_tool
+
+QueryIdOf = Callable[[Artifact[Any]], str]
+GoalOf = Callable[[Context, Artifact[Any] | None, str], str]
+ToolOutputRedactor = Callable[[Context, str, dict[str, Any], str], str]
 
 
 class ToolAnswer(BaseModel):
@@ -78,6 +82,11 @@ class _ToolLoopBase(Step[ToolAnswer]):
     between the two — the decision schema, the prompt rules, how history is
     represented, whether a clarifying question can be asked — stays on the
     subclass; this base only holds what is genuinely identical.
+
+    Shared hooks: `query_id_of(artifact)` selects the canonical turn id
+    (`artifact.id` by default); `goal_of(context, trigger, query_id)` builds the
+    prompt goal; `tool_output_redactor(context, tool_id, args, text)` replaces
+    the default `context.resources.redactor`.
     """
 
     artifact_type = ToolAnswer
@@ -92,6 +101,9 @@ class _ToolLoopBase(Step[ToolAnswer]):
         name: str = "llm",
         temperature: float | None = None,
         max_tokens: int | None = None,
+        query_id_of: QueryIdOf | None = None,
+        goal_of: GoalOf | None = None,
+        tool_output_redactor: ToolOutputRedactor | None = None,
     ):
         self.name = name
         self.system = system
@@ -100,7 +112,31 @@ class _ToolLoopBase(Step[ToolAnswer]):
         )
         self.temperature = temperature
         self.max_tokens = max_tokens
+        self.query_id_of: QueryIdOf = query_id_of or (lambda artifact: artifact.id)
+        self.goal_of: GoalOf = goal_of or self._default_goal
+        self.tool_output_redactor: ToolOutputRedactor | None = tool_output_redactor
         super().__init__()
+
+    @staticmethod
+    def _default_goal(
+        context: Context, trigger: Artifact[Any] | None, query_id: str
+    ) -> str:
+        artifact = trigger if trigger is not None else context.get(query_id)
+        if artifact is None:
+            return ""
+        return getattr(artifact.data, "text", "") or ""
+
+    def _redact_tool_output(
+        self,
+        context: Context,
+        tool_id: str,
+        args: dict[str, Any],
+        text: str,
+    ) -> str:
+        if self.tool_output_redactor is not None:
+            return self.tool_output_redactor(context, tool_id, args, text)
+        redactor = context.resources.redactor
+        return redactor.redact(text) if redactor is not None else text
 
     async def _run_tool(
         self,
@@ -114,24 +150,42 @@ class _ToolLoopBase(Step[ToolAnswer]):
         tool = tools.get(tool_id)
         if tool is None:
             available = ", ".join(tools)
-            return f"Unknown tool '{tool_id}'. Available: {available}"
+            return self._redact_tool_output(
+                context,
+                tool_id,
+                args,
+                f"Unknown tool '{tool_id}'. Available: {available}",
+            )
         # Authz: a principal may be denied executing a tool. Denial raises (it is
         # not an agent bug to swallow), propagating like a guardrail violation.
         context.resources.require_authorized("execute", tool_id)
         if tool.destructive and not allow_destructive:
-            return f"Tool '{tool_id}' is destructive and not offered to the LLM."
+            return self._redact_tool_output(
+                context,
+                tool_id,
+                args,
+                f"Tool '{tool_id}' is destructive and not offered to the LLM.",
+            )
         try:
             output = await execute_tool(tool, args, resources=context.resources)
         except Exception as exc:  # noqa: BLE001 — tool failure is returned to the LLM
-            return f"Tool '{tool_id}' failed: {exc}"
+            return self._redact_tool_output(
+                context, tool_id, args, f"Tool '{tool_id}' failed: {exc}"
+            )
         if not output.ok:
             info = output.error_info
             error = output.error or (str(info) if info is not None else "tool failed")
             if info is None:
-                return error
+                return self._redact_tool_output(context, tool_id, args, error)
             code = f" [{info.code}]" if info.code else ""
             retryable = " (retryable)" if info.retryable else ""
-            return f"Tool '{tool_id}' failed{code}{retryable}: {error}"
-        return (
+            return self._redact_tool_output(
+                context,
+                tool_id,
+                args,
+                f"Tool '{tool_id}' failed{code}{retryable}: {error}",
+            )
+        text = (
             output.text if output.text else json.dumps(output.data, ensure_ascii=False)
         )
+        return self._redact_tool_output(context, tool_id, args, text)

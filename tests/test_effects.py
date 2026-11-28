@@ -5,6 +5,7 @@ import asyncio
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    AgentBinding,
     Consume,
     Context,
     Human,
@@ -114,12 +115,11 @@ def test_upsert_refreshes_existing_artifact_via_runtime():
             return None
 
     class Refresher(Agent):
-        consumes = [Consume(Doc)]
         steps = [Refresh()]
 
     ctx = Context(resources=RuntimeResources())
     ctx.create(Note(text="v1"), id="note:1")
-    runtime = Runtime(ctx, agents=[Refresher()])
+    runtime = Runtime(ctx, agents=[AgentBinding(Refresher(), consumes=[Consume(Doc)])])
     ctx.create(Doc(text="trigger"), id="doc:1")
     asyncio.run(runtime.arun())
 
@@ -138,8 +138,6 @@ def test_effects_resume_answers_pending_question():
     from reactifact.effects import current_effects
 
     class Resumer(Agent):
-        consumes = [Consume(Doc)]
-
         async def run(self, event, context):
             question = context.list_artifacts(PendingQuestion)[0]
             Human(current_effects()).resume(question, "да")
@@ -147,7 +145,7 @@ def test_effects_resume_answers_pending_question():
 
     ctx = Context(resources=RuntimeResources())
     question = ctx.create(PendingQuestion(question="Approve?", kind="approval"))
-    runtime = Runtime(ctx, agents=[Resumer()])
+    runtime = Runtime(ctx, agents=[AgentBinding(Resumer(), consumes=[Consume(Doc)])])
     ctx.create(Doc(text="trigger"), id="doc:1")
     asyncio.run(runtime.arun())
 
@@ -180,8 +178,6 @@ def test_effects_resume_accepts_typed_answer():
         note: str = ""
 
     class TypedResumer(Agent):
-        consumes = [Consume(Doc)]
-
         async def run(self, event, context):
             question = context.list_artifacts(PendingQuestion)[0]
             Human(current_effects()).resume(
@@ -197,7 +193,9 @@ def test_effects_resume_accepts_typed_answer():
             resolution_schema=Approval.model_json_schema(),
         )
     )
-    runtime = Runtime(ctx, agents=[TypedResumer()])
+    runtime = Runtime(
+        ctx, agents=[AgentBinding(TypedResumer(), consumes=[Consume(Doc)])]
+    )
     ctx.create(Doc(text="trigger"), id="doc:1")
     asyncio.run(runtime.arun())
 
@@ -219,13 +217,12 @@ class Greeting(Step[Note]):
 
 
 class Greeter(Agent):
-    consumes = [Consume(Doc)]
     steps = [Greeting()]
 
 
 def test_runtime_compiles_effects_into_one_commit():
     ctx = Context(resources=RuntimeResources())
-    runtime = Runtime(ctx, agents=[Greeter()])
+    runtime = Runtime(ctx, agents=[AgentBinding(Greeter(), consumes=[Consume(Doc)])])
     ctx.create(Doc(text="trigger"), id="doc:1")
     asyncio.run(runtime.arun())
 

@@ -64,7 +64,7 @@ from the same tracing hook, so one `Runtime` gives both traces and metrics:
 import asyncio
 from pydantic import BaseModel
 from reactifact import (
-    Agent, Context, Runtime, RuntimeResources, step,
+    Agent, AgentBinding, Context, Runtime, RuntimeResources, step,
 )
 from reactifact.metrics import Metrics, MetricsTracer
 
@@ -82,7 +82,7 @@ async def answer(question: Question) -> Answer:
     return Answer(text=question.text)
 
 
-AnswerAgent = Agent("answer_agent", consumes=[Question], steps=[answer])
+AnswerAgent = AgentBinding(Agent("answer_agent", steps=[answer]), consumes=[Question])
 agent = AnswerAgent
 
 metrics = Metrics()

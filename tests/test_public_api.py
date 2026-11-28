@@ -17,6 +17,7 @@ FROZEN: dict[str, frozenset[str]] = {
     "reactifact": frozenset(
         {
             "Agent",
+            "AgentBinding",
             "Read",
             "Unscoped",
             "Artifact",
@@ -38,6 +39,8 @@ FROZEN: dict[str, frozenset[str]] = {
             "Effects",
             "Emit",
             "Ensure",
+            "Flow",
+            "FlowFragment",
             "Guard",
             "GuardResult",
             "Relate",
@@ -112,7 +115,6 @@ FROZEN: dict[str, frozenset[str]] = {
             "ValidationIssue",
             "ValidationReport",
             "View",
-            "Wakes",
             "When",
             "bind",
             "configure_logging",
@@ -137,6 +139,7 @@ FROZEN: dict[str, frozenset[str]] = {
     "reactifact.agent": frozenset(
         {
             "Agent",
+            "AgentBinding",
             "AgentSource",
             "Read",
             "Drop",
@@ -151,7 +154,6 @@ FROZEN: dict[str, frozenset[str]] = {
             "Step",
             "StepInvocation",
             "Unscoped",
-            "Wakes",
             "When",
             "agent",
         }
@@ -171,7 +173,6 @@ FROZEN: dict[str, frozenset[str]] = {
             "Step",
             "StepInvocation",
             "Unscoped",
-            "Wakes",
             "When",
             "step",
         }
@@ -295,15 +296,15 @@ FROZEN: dict[str, frozenset[str]] = {
             "MemoryHit",
             "MemoryRecord",
             "MemoryStore",
+            "KeyedCleanup",
             "PlanExecute",
             "PrefixedEphemeralCleanup",
             "ScopedCleanup",
             "ReflectionLoop",
             "RollingDigestSummarizer",
-            "Route",
-            "RouteCase",
             "Router",
             "SeedIdentity",
+            "SeedRequest",
             "Skill",
             "StatusMachine",
             "StatusState",

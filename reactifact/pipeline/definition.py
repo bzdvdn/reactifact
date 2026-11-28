@@ -32,8 +32,8 @@ class PipelineDefinition:
     """A reusable agent pipeline definition.
 
     The canonical form is ``Pipeline(agents=[...])``. Each element is an
-    `Agent` or an `AgentSource` — anything with `.agents()`, e.g.
-    `recipes.Route` — expanded eagerly and in list order. ``steps=`` remains
+    `Agent` or an `AgentSource` — anything with `.agents()`, e.g. a custom
+    routing object — expanded eagerly and in list order. ``steps=`` remains
     the low-level shorthand; both normalize into ``pipeline.agents``.
 
     `Pipeline` is the reactive default; `StagedPipeline` adds ordered stages

@@ -8,6 +8,7 @@ import pytest
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    AgentBinding,
     Chat,
     Consume,
     Context,
@@ -17,7 +18,6 @@ from reactifact import (
     Runtime,
     Step,
 )
-from reactifact.recipes import Route
 
 
 class Question(BaseModel):
@@ -37,14 +37,16 @@ class Answerer(Step[Answer]):
 
 def test_agent_with_steps_compiles_to_one_group():
     retry = RetryPolicy(max_attempts=2)
-    agent = Agent(
-        "main",
-        steps=[Answerer()],
+    agent = AgentBinding(
+        Agent(
+            "main",
+            steps=[Answerer()],
+            retry=retry,
+            priority=3,
+            concurrency_limit=2,
+            capabilities=("llm",),
+        ),
         consumes=[Consume(Question)],
-        retry=retry,
-        priority=3,
-        concurrency_limit=2,
-        capabilities=("llm",),
     )
 
     (group,) = agent.agents()
@@ -64,16 +66,17 @@ def test_agent_rejects_empty_steps():
         Agent("bad", steps=[])
 
 
+class _Source:
+    """A minimal AgentSource: the interface Pipeline/Runtime expand."""
+
+    def agents(self) -> list[Agent]:
+        return [Agent("qa:main", steps=[Answerer()])]
+
+
 def test_pipeline_expands_agents_and_agent_sources():
-    route = Route(
-        on=Question,
-        key=lambda question: "main",
-        cases={"main": Agent("route_case", steps=[Answerer()])},
-        name="qa",
-    )
     pipeline = Pipeline(
         name="qa",
-        agents=[Agent("main", steps=[Answerer()]), route],
+        agents=[Agent("main", steps=[Answerer()]), _Source()],
         seed_type=Question,
         answer_type=Answer,
     )
@@ -86,16 +89,10 @@ def test_pipeline_expands_agents_and_agent_sources():
 
 
 def test_agent_source_expands_in_runtime():
-    route = Route(
-        on=Question,
-        key=lambda question: "main",
-        cases={"main": Agent("route_case", steps=[Answerer()])},
-        name="qa",
-    )
     context = Context()
     context.create(Question(text="hello"))
 
-    asyncio.run(Runtime(context, agents=[route]).arun())
+    asyncio.run(Runtime(context, agents=[_Source()]).arun())
 
     assert context.latest(Answer).data.text == "HELLO"
 
@@ -172,16 +169,18 @@ def test_chat_accepts_agents():
 def test_tool_agent_constructor_takes_keywords():
     from reactifact.llm_agent import HITLLMAgent
 
-    agent = HITLLMAgent(
-        name="qa",
-        system="answer briefly",
-        tools=[],
+    agent = AgentBinding(
+        HITLLMAgent(
+            name="qa",
+            system="answer briefly",
+            tools=[],
+            steps=[Answerer()],
+            max_steps=3,
+            max_asks=1,
+            temperature=0.2,
+            resume_announce=lambda answer: f"Accepted: {answer}",
+        ),
         consumes=[Consume(Question)],
-        steps=[Answerer()],
-        max_steps=3,
-        max_asks=1,
-        temperature=0.2,
-        resume_announce=lambda answer: f"Accepted: {answer}",
     )
 
     assert isinstance(agent, Agent)

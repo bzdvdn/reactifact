@@ -8,9 +8,42 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 
 ### Breaking
 
-- **`Step.consumes` is gone.** Steps own `reads` only; `Step.read_specs()` is
-  the runtime view. `@step(consumes=...)` was removed in favour of
-  `@step(reads=...)`. `Agent.consumes` is now the only wake contract.
+- **`run_tool_loop(messages=..., on_tool_calls=...)`.** The native tool-loop
+  recipe now accepts a prepared transcript instead of `system=`/`user=`, and a
+  round-level `on_tool_calls(calls)` callback before execution.
+- **Tool-loop hooks.** `ToolUse`/`ToolUseHITL` accept `query_id_of(artifact)`,
+  `goal_of(context, trigger, query_id)`, and
+  `tool_output_redactor(context, tool_id, args, text)`; blocking `ToolUse` also
+  accepts `native_answer_ok(text)`. Redaction now runs in `_run_tool`, so the
+  HITL loop redacts tool output too; `run_tool_loop` accepts source-aware
+  `redact_output(ctx, call, text)`.
+- **Recipe-owned read contracts.** `EphemeralCleanup`/`PrefixedEphemeralCleanup`
+  now accept `reads=`/`deletes=`, default to `Read.on_create(artifact_type)`,
+  and declare `produces=()` instead of claiming the terminal artifact;
+  `RollingDigestSummarizer` accepts `reads=`. This lets steps built by these
+  recipes wake without a subclass/attribute monkeypatch.
+- **`SeedRequest`.** A recipe for the common "current request value → turn
+  artifact" step: one `build(query, request)` callback (or raw
+  `request_key=`), a fixed/`ArtifactKey`/callable id, and
+  `reads=Read.on_create(query_type)` by default.
+- **`KeyedCleanup`.** A cleanup recipe for scratch artifacts addressed by
+  `ArtifactKey`: it reacts to the terminal key's type and drops each scratch
+  key's derived id, declaring the real `deletes=(...)`.
+- **`Route`/`RouteCase` are gone.** Use `Flow.branch(on=, key=, cases=,
+  default=)`; it narrows only the branch event, keeps the case agent's later
+  triggers intact, and carries the `branch_case` marker that
+  `validate_contracts` uses for exclusivity.
+- **`@agent(consumes=...)`, `Read.wakes` and `Read.required` are gone.** A
+  decorated function's wake comes from its typed inputs (or `reads=`); bind it
+  with `AgentBinding`/`Flow.bind` when the reaction needs a condition or
+  `debounce`. `Annotated[T, Wakes(False)]` is removed too: a typed input
+  missing from an explicit `reads=` list is read-only automatically. Recipe
+  `.agent()` helpers are removed as well — the recipes return steps
+  (`produce()`, `ApprovalFlow` itself) that you bind explicitly.
+- **`Step.consumes` and `Agent.consumes` are gone.** Steps own `reads` only;
+  `Step.read_specs()` is the runtime view. `@step(consumes=...)` was removed in
+  favour of `@step(reads=...)`. `Agent` is pure work + policy: wiring lives in
+  `AgentBinding`/`Flow`; a raw `Agent` only falls back to its steps' reads.
 - **Lifecycle classes removed.** Use `Consume.on_create` / `on_update` /
   `on_stale` / `on_delete` and `Read.on_create` / `on_update` / `on_stale` /
   `after_delete`; `OnCreate`/`OnUpdate`/`OnDelete`/`OnStale` are no longer
@@ -30,7 +63,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   `ScopedCleanup` (use `read=`), `MemoryStore.remember_after_commit`
   (use `remember_later`) and `MemoryStore.remember_from` (use
   `remember_artifact`), the `ReflectionLoop`/`PlanExecute` `.group()` and
-  `.consumes()` aliases (use `.agent()` and `.reads()`),
+  `.consumes()` aliases (use `.flow_bindings()`/`.reads()`),
   `RuntimeResources(trace_truncate=...)` (use
   `Tracer(limits=TraceLimits(max_data_chars=...))`) and the legacy `"detail"`
   key of the HTTP error envelope (use `error.message`).
@@ -118,14 +151,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   the same public API. `reactifact/scheduler.py` remains the distinct
   adaptive *work-ordering* policy (`Runtime(scheduler=...)`), not the turn
   schedule.
+- **`Flow` + `AgentBinding` + `FlowFragment`.** `Agent` is pure work and
+  policy; `Flow.bind(agent, consumes=...)` declares the reaction and returns an
+  `AgentBinding` (`triggers` + `consumes`), which `Pipeline`/`Runtime` execute by
+  delegating to the original agent. `Flow.mount(fragment, consumes=...)` adds a
+  reusable group of bindings; a fragment implements `flow_bindings(name=,
+  consumes=)`. Tool loops use this to split into a tool phase and a finish phase
+  (`k8s:tool` + `k8s:finish`) instead of hiding `ToolAnswer` inside the agent.
+  `Flow.branch(on=, key=, cases=)` compiles to `Consume(on, condition=...)`;
+  there are no direct calls or `goto`. The devops example is on this model:
+  pure agents, one `Flow`, `PIPELINE = flow.compile()`.
 - **`Agent` is the authoring and scheduling unit.** `Agent("intake",
   steps=[...], consumes=..., retry=..., timeout=...)` is the user-facing unit
   of steps. `Runtime` accepts `agents=`, `Pipeline.agents` is the expanded
   agent list, and `Pipeline(agents=[...], routes=[...])` adds `mermaid()`
   rendering. `Route` exposes `agents()` and cases accept `Agent` objects.
 - **`@agent` for one-function agents.** `@agent` turns a typed function into an
-  `Agent` with one step; `Agent(name, consumes=[...], steps=[...])` is the
-  multi-step form. `Agent` is the authoring and scheduling unit now.
+  `Agent` with one step; `Agent(name, steps=[...])` plus `AgentBinding` is the
+  multi-step form.
 - **Authoring package.** `reactifact.agent` holds `Agent`/`@agent` and the
   `reactifact.agent.step` module holds `Step`/`@step`; `reactifact.step` is
   gone.
@@ -157,12 +200,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   definition and infer its seed/answer types and agents, and `Chat(config=RunConfig(...))`
   shares the same run settings as `PipelineRunner`. `Chat`/`ChatAssistant`/
   `quick.chat_agent` take `agents=`.
-- **Keyword tool agents.** `LLMAgent`/`HITLLMAgent` now take `system=`, `tools=`,
-  `consumes=`, `max_steps=`, `max_asks=`, `resume_announce=` and the sampling
-  options directly, so a declarative agent no longer needs a five-line
-  subclass. `swarm(agents=...)`, `run_subflow(agents=...)`, `quick.rag(...)`
-  and the recipe helpers (`ReflectionLoop.agent()`, `PlanExecute.agent()`)
-  follow the same canonical spelling.
+- **Keyword tool agents.** `LLMAgent`/`HITLLMAgent` take `system=`, `tools=`,
+  `max_steps=`, `max_asks=`, `resume_announce=` and the sampling options
+  directly, so a declarative agent no longer needs a five-line subclass; mount
+  them with `flow_bindings(...)`/`Flow.mount(...)`, which splits the tool loop
+  and the final steps into bindings (`k8s:tool` + `k8s:finish`). `swarm(agents=...)`, `run_subflow(agents=...)`, `quick.rag(...)`
+  and the recipes expose `.pipeline()`/`.flow_bindings()` instead of
+  constructing an agent with hidden consumes.
 - **Examples on `Pipeline`/`Agent`.** Every bundled app declares its agents as
   `Agent(...)` instances, shares one `Pipeline`, and executes through
   `PipelineRunner`, `Chat(pipeline=...)` or `Runtime(agents=...)`; the old
@@ -192,15 +236,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   `on_agent_error` settings as `Chat`/`PipelineRunner`; the direct runtime
   keywords still work but cannot be combined with `config=`. `Chat` itself
   passes a `RunConfig` to its inner assistant.
-- **`Read.required` is `Read.wakes`; `Step.read_specs()` is
-  `Step.wake_specs()`.** `wakes` names the real meaning (does this read
-  participate in a derived agent wake), while `required` stays as an alias.
-  **`required=False` no longer makes an input optional**: a missing artifact
-  is allowed only when the parameter is optional (`T | None`); `wakes=False`
-  just keeps the read out of a derived wake set.
-  `Step.inputs` exposes the public `Read` tuple; `read_specs()` remains a
-  deprecated alias. Gating still uses the wake view, so read-only inputs
-  never run a step on their own.
+- **`Read.wakes`, `Read.required` and the `Wakes` annotation are gone.** A
+  typed parameter missing from an explicit `reads=` list is a read-only input;
+  a read-only input that is still spelled explicitly uses
+  `Consume(T, wakes=False)`. `Step.inputs` exposes the public `Read` tuple;
+  `read_specs()` remains a deprecated alias for `wake_specs()`.
 - **CLI config errors and `check --verbose`.** `[tool.reactifact]` rejects
   unknown keys and points the legacy `groups` key at `agents`; `check` prints
   warning details only with `--verbose`, with a hint otherwise. `check` also
@@ -213,25 +253,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   `ApprovalStage`/`AssistantStage` take an optional user message, so a project
   seeded past the conversation (the estimate scenario) advances without a
   spurious `MissingInputError`.
-- **Every example agent declares `consumes`.** Examples no longer rely on the
-  runtime deriving the wake set from step reads; the agent's scheduling
-  contract is visible at its definition. A hygiene test fails a new example
-  agent that omits `consumes=` (or the imperative `triggers=`).
+- **Every example wires agents explicitly.** Examples bind agents with
+  `AgentBinding`/`Flow.mount`; `Agent(consumes=...)` is gone, and a hygiene test
+  fails a new example that passes `consumes=` to `Agent`.
 - **Agent-first example layout.** Public capabilities live in `agents/`
   (`forklab`, `knowledge`, `devops`, `medic_lab`, `repair`, `code_review`,
   `outbox`, `fintech_audit`); one-step agents are `@agent` functions, while
   multi-step internals use private `_steps`/`_stages` modules. The `tour`
   keeps its explicit `Step` scenes because they teach the primitives.
-- **Agent-level recipe methods.** `ApprovalFlow.agent()`, `StatusMachine.agent()`,
-  `Router.agent()` and `ApprovalGate.agent()` return a ready `Agent` with an
-  explicit wake set; the `.produce()` form stays available for composition
-  inside a larger agent.
+- **Recipe composition is step-first.** `ApprovalFlow` is a step list;
+  `StatusMachine` is a step; `Router`/`ApprovalGate` expose `.produce()`.
+  Bind them with `AgentBinding(Agent(..., steps=[...]), consumes=[...])` or
+  `Flow.bind`; the `.agent()` helpers were removed.
 - **Clean starter app.** `examples/starter_app` now has an `agents/` package
   with a one-function chat `@agent`, `tools.py`, and `app.py` that is only
   wiring; `Chat` receives `RunConfig` instead of separate runtime kwargs.
-- **Dev-mode consumes warning.** With `REACTIFACT_DEV=1` (or
-  `REACTIFACT_ENV=dev`), `Agent(steps=...)` without `consumes` warns that the
-  wake set is being derived from step reads. Production stays quiet.
+- **Derived wake fallback.** A raw `Agent(steps=...)` with no binding still
+  wakes on the union of its steps' reads; the dev-mode warning about a missing
+  `consumes=` is gone together with `Agent.consumes`.
 
 ### Fixed
 
@@ -248,6 +287,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   `Chat`/`ChatAssistant` used to silently ignore the provider in that
   combination; both now raise `TypeError` and point at the factory's
   `RuntimeResources`.
+- **Uncovered runtime agents run in a tail stage.** `Runtime(agents=...)` is
+  the dispatch contract: an agent not named by any `Stage` (notably a
+  `ChatMemory` agent added by Chat) runs in a final `extras` stage. Coverage is
+  by agent name, so callable `agents=` factories returning fresh instances are
+  not duplicated; `REACTIFACT_DEV=1` warns about the extras. Inputs queued when
+  the turn starts stay visible to later stages even when an earlier stage
+  consumed their events.
 - **Staged pipelines report each agent once.** `StagedPipeline.validate()`,
   `describe()` and `mermaid()` deduplicate by agent identity, so the same agent
   may sit in two stages without a false `duplicate_agent` error; the validation

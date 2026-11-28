@@ -163,13 +163,12 @@ needs no dummy `Step(...)` entries. Passing the model class makes it
 self-scheduling:
 
 ```python
-from reactifact import Consume, Context, Agent, RuntimeResources
+from reactifact import Agent, AgentBinding, Consume, Context, RuntimeResources
 from reactifact.verify import Verify
 
-Answerer = Agent(
-    "answerer",
+Answerer = AgentBinding(
+    Agent("answerer", steps=[BuildAnswer(), Verify(Answer)]),
     consumes=[Consume(Question)],
-    steps=[BuildAnswer(), Verify(Answer)],
 )
 
 ctx = Context(resources=RuntimeResources(verification_threshold=0.8))

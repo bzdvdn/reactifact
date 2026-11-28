@@ -7,6 +7,7 @@ from typing import Annotated, Any, cast
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    AgentBinding,
     Artifact,
     Budget,
     Consume,
@@ -54,8 +55,11 @@ async def run_state() -> dict[str, Any]:
     runtime = Runtime(
         context,
         agents=[
-            Agent(
-                "state",
+            AgentBinding(
+                Agent(
+                    "state",
+                    steps=[StartDraft(), PolishDraft()],
+                ),
                 consumes=[
                     Consume(Seed),
                     Consume(
@@ -63,7 +67,6 @@ async def run_state() -> dict[str, Any]:
                         condition=lambda artifact: artifact.data.revision < 2,
                     ),
                 ],
-                steps=[StartDraft(), PolishDraft()],
             )
         ],
         budget=Budget(max_runs=20),
