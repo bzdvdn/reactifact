@@ -91,6 +91,9 @@ runner.run(seed)                           # library
 app = runner.http()                        # /run, /stream, /docs, /contracts, /traces
 ```
 
+Need ordered barriers? Wrap the wiring in `flow.stage(...)`; `flow.compile()`
+returns a `StagedPipeline` instead of a flat reactive `Pipeline`.
+
 | Surface | One line |
 | --- | --- |
 | **CLI** | `reactifact run app:pipeline "hello"` |

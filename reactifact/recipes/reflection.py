@@ -57,7 +57,7 @@ from ..read import Read
 from .inputs import correlation_id_of
 
 if TYPE_CHECKING:
-    from ..pipeline import Pipeline
+    from ..pipeline import Pipeline, StagedPipeline
 
 TopicT = TypeVar("TopicT", bound=BaseModel)
 DraftT = TypeVar("DraftT", bound=BaseModel)
@@ -191,7 +191,7 @@ class ReflectionLoop(Generic[TopicT, DraftT, ReviewT, FinalT], ABC):
         name: str = "reflection",
         seed_type: Any | None = None,
         answer_type: Any | None = None,
-    ) -> Pipeline:
+    ) -> Pipeline | StagedPipeline:
         """A `Pipeline` with this loop already mounted."""
         from ..flow import Flow
 

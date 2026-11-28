@@ -27,7 +27,7 @@ from typing import Any, cast
 from ..agent import Agent, Step
 from ..budget import Budget
 from ..eval import Dataset, core_metrics, evaluate, from_metric
-from ..pipeline import Pipeline
+from ..pipeline import Pipeline, PipelineDefinition, PipelineRunner
 from ..testing.record import MODE_ENV_VAR
 from ..testing.registry import collect
 from ..validate import validate_contracts
@@ -60,8 +60,9 @@ def _load_object(spec: str) -> Any:
 
 def _units(obj: Any) -> tuple[list[Step[Any]], list[Agent]]:
     """Splits a Pipeline/Step/Agent/list into steps and groups."""
-    if isinstance(obj, Pipeline):
-        # `Pipeline.agents` already includes implicit groups for raw steps.
+    if isinstance(obj, PipelineDefinition):
+        # `PipelineDefinition.agents` already includes implicit groups for raw
+        # steps; `StagedPipeline` is a definition too.
         return [], list(obj.agents)
     if isinstance(obj, Step):
         return [obj], []
@@ -91,7 +92,7 @@ def _units(obj: Any) -> tuple[list[Step[Any]], list[Agent]]:
     )
 
 
-def _seed(pipeline: Pipeline, inputs: Mapping[str, Any]) -> Any:
+def _seed(pipeline: PipelineDefinition, inputs: Mapping[str, Any]) -> Any:
     seed_type = pipeline.seed_type
     if seed_type is None:
         raise SystemExit(
@@ -188,7 +189,7 @@ def _scenarios(
 
 
 def _evals(
-    pipeline: Pipeline,
+    pipeline: PipelineDefinition,
     dataset_path: str,
     *,
     gates: Mapping[str, float],
@@ -200,7 +201,6 @@ def _evals(
     }
 
     def target(inputs: Mapping[str, Any]) -> Any:
-        from ..pipeline import PipelineRunner
 
         return PipelineRunner(pipeline).run(_seed(pipeline, inputs))
 
@@ -269,7 +269,7 @@ def cmd_check(args: argparse.Namespace) -> int:
     )
 
     target_obj = _load_object(target_spec) if target_spec else None
-    pipeline = target_obj if isinstance(target_obj, Pipeline) else None
+    pipeline = target_obj if isinstance(target_obj, PipelineDefinition) else None
 
     if not args.no_contracts and contracts_spec is not None:
         ok = (

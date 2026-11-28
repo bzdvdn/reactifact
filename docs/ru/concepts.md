@@ -240,6 +240,18 @@ Binding — это `Consume` на событие артефакта, а не п�
 `flow.branch(on=TurnIntent, key=..., cases={...})` компилируется в
 `Consume(on, condition=...)`; `Agent` остаются чистыми и переиспользуемыми.
 
+Для упорядоченных барьеров используйте стадии; тогда `compile()` вернёт
+`StagedPipeline`:
+
+```python
+with flow.stage("collect", wake="turn"):
+    flow.bind(collect, consumes=Question)
+with flow.stage("answer", wake="context"):
+    flow.bind(answer, consumes=Evidence)
+```
+
+Смешивать нельзя: либо все binding'и внутри стадий, либо все плоские.
+
 ## 5.1 Условия запуска (guards)
 
 `Guard` решает, запускать ли шаг; это не валидация входов. `pre` видит

@@ -234,7 +234,18 @@ pipeline = flow.compile()
 
 A binding is a `Consume` on an artifact event — never a direct call to another
 agent. `Flow.mount` adds every binding a fragment returns; a tool loop is two
-bindings (`name:tool` + `name:finish`). `flow.branch(on=TurnIntent, key=..., cases={...})` compiles to
+bindings (`name:tool` + `name:finish`).
+
+For ordered barriers use stages; `compile()` then returns a `StagedPipeline`:
+
+```python
+with flow.stage("collect", wake="turn"):
+    flow.bind(collect, consumes=Question)
+with flow.stage("answer", wake="context"):
+    flow.bind(answer, consumes=Evidence)
+```
+
+Bindings cannot be mixed: either all are inside stages or all are flat. `flow.branch(on=TurnIntent, key=..., cases={...})` compiles to
 `Consume(on, condition=...)`; `Agent`s stay pure and reusable.
 
 ## 5.1 Run conditions (guards)

@@ -123,6 +123,11 @@ def _read_types(agent: Agent) -> set[str]:
 def _produced_types(agent: Agent) -> set[str]:
     names: set[str] = set()
     for step in agent.steps or ():
+        # A declaration of `produces=()` is side-effect-only (StatusMachine,
+        # cleanup, delete/link steps); its `artifact_type` is a target, not a
+        # create type.
+        if step.produces == ():
+            continue
         for part in step.produces or ():
             names.add(_name(part))
         if step.artifact_type is not None:

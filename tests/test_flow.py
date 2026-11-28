@@ -182,3 +182,64 @@ def test_flow_mount_accepts_a_step():
     assert [binding.name for binding in mounted] == ["Classify"]
     result = PipelineRunner(flow.compile()).run(Query(text="invoice 42"))
     assert result.latest(Classified).data.kind == "billing"
+
+
+def test_flow_stage_compiles_to_a_staged_pipeline():
+    from reactifact import StagedPipeline
+
+    flow = Flow(seed_type=Query, answer_type=Answer, name="staged")
+    with flow.stage("collect", wake="turn"):
+        flow.bind(Agent("classify", steps=[Classify()]), consumes=Query)
+    with flow.stage("answer", wake="context"):
+        flow.bind(Agent("answer", steps=[AnswerFor()]), consumes=Classified)
+
+    pipeline = flow.compile()
+
+    assert isinstance(pipeline, StagedPipeline)
+    assert [stage.name for stage in pipeline.stages] == ["collect", "answer"]
+    assert [stage.wake for stage in pipeline.stages] == ["turn", "context"]
+    assert [agent.name for agent in pipeline.agents] == ["classify", "answer"]
+
+
+def test_flow_stage_supports_direct_bind_and_mount():
+    flow = Flow(seed_type=Query, answer_type=Answer, name="staged")
+    collect = flow.stage("collect")
+    collect.bind(Agent("classify", steps=[Classify()]), consumes=Query)
+    answer = flow.stage("answer")
+    answer.mount(Agent("answer", steps=[AnswerFor()]), consumes=Classified)
+
+    pipeline = flow.compile()
+
+    assert [agent.name for agent in pipeline.agents] == ["classify", "answer"]
+
+
+def test_flow_stage_rejects_mixing_with_flat_bindings():
+    flow = Flow(seed_type=Query)
+    flow.bind(Agent("classify", steps=[Classify()]), consumes=Query)
+
+    with pytest.raises(ValueError, match="flat bindings"):
+        flow.stage("collect")
+
+    staged = Flow(seed_type=Query)
+    with staged.stage("collect"):
+        staged.bind(Agent("classify", steps=[Classify()]), consumes=Query)
+
+    with pytest.raises(ValueError, match="uses stages"):
+        staged.bind(Agent("answer", steps=[AnswerFor()]), consumes=Classified)
+
+
+def test_flow_stage_rejects_empty_stage_and_duplicate_names():
+    flow = Flow(seed_type=Query)
+    with flow.stage("collect"):
+        flow.bind(Agent("classify", steps=[Classify()]), consumes=Query)
+    with flow.stage("empty"):
+        pass
+
+    with pytest.raises(ValueError, match="have no bindings"):
+        flow.compile()
+
+    duplicate = Flow(seed_type=Query)
+    with duplicate.stage("collect"):
+        duplicate.bind(Agent("classify", steps=[Classify()]), consumes=Query)
+    with pytest.raises(ValueError, match="used more than once"):
+        duplicate.stage("collect")

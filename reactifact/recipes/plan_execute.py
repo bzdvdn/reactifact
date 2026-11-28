@@ -53,7 +53,7 @@ from ..read import Read
 from .inputs import correlation_id_of
 
 if TYPE_CHECKING:
-    from ..pipeline import Pipeline
+    from ..pipeline import Pipeline, StagedPipeline
 
 GoalT = TypeVar("GoalT", bound=BaseModel)
 StepT = TypeVar("StepT", bound=BaseModel)
@@ -175,7 +175,7 @@ class PlanExecute(Generic[GoalT, StepT, ResultT, FinalT], ABC):
         name: str = "plan-execute",
         seed_type: Any | None = None,
         answer_type: Any | None = None,
-    ) -> Pipeline:
+    ) -> Pipeline | StagedPipeline:
         """A `Pipeline` with this flow already grouped and wired.
 
         ```python
