@@ -79,20 +79,19 @@ The same typed pipeline runs as a library, CLI, HTTP service, daemon or MCP
 tool. Web and MCP are adapters, not the core.
 
 ```python
-from reactifact import Agent, Pipeline, RunConfig
+from reactifact import Agent, Application, Pipeline, RunConfig
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="qa")
 pipeline.bind(Agent("answer", steps=[...]), consumes=[Question])
-app = pipeline.compile(config=RunConfig(traces=True))
+app = Application(pipeline, config=RunConfig(traces=True))
 
 app.pipeline                             # the Pipeline definition
 app.run(seed)                            # library
 http = app.http()                        # /run, /stream, /docs, /contracts, /traces
 ```
 
-`Pipeline.compile()` validates the wiring and returns a runnable
-`CompiledPipeline`; `app.pipeline` remains the inspectable definition
-(`validate()`, `describe()`, `mermaid()`).
+`Application(pipeline)` validates the wiring and freezes it; `app.pipeline`
+remains the inspectable definition (`validate()`, `describe()`, `mermaid()`).
 
 Need ordered barriers? Wrap the wiring in `pipeline.stage(...)`; the same
 `Pipeline` then carries `.stages` and a staged turn schedule.
@@ -101,7 +100,7 @@ Need ordered barriers? Wrap the wiring in `pipeline.stage(...)`; the same
 | --- | --- |
 | **CLI** | `reactifact run app:pipeline "hello"` |
 | **HTTP** | `app.http()` — typed `/run`, SSE `/stream`, OpenAPI `/docs` |
-| **Daemon** | `Daemon(app.pipeline, seed_source=next_tick, interval=60).serve()` |
+| **Daemon** | `app.daemon(seed_source=next_tick, interval=60).serve()` |
 | **MCP** | `create_mcp_server([app.as_tool()])` |
 
 Need sessions and history? `app.chat(store="sessions.db").http()` adds
@@ -114,23 +113,32 @@ Approval is a `PendingQuestion`, not a separate service. Ask from a step, let
 `Chat` report `waiting`, and the next user message resumes the same pipeline:
 
 ```python
-from reactifact import Human, PendingQuestion, Pipeline, step
+import asyncio
+
+from reactifact import Application, Human, PendingQuestion, Pipeline, step
+
 
 @step(reads=Question, produces=PendingQuestion)
 def approve(question: Question, human: Human) -> None:
     human.ask("Deploy to production?", kind="approval")
 
+
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.mount([approve, ...])     # the rest of the pipeline continues after the answer
+pipeline.mount([approve])          # plus the rest of the pipeline
 
-app = pipeline.compile()
-chat = app.chat(
-    store="sessions.db",
-    resume_pending=True,           # "yes" answers the pending question
-)
 
-await chat.invoke("ship it")       # {"waiting": True, "question": {...}}
-await chat.invoke("yes")           # same PendingQuestion resumed; pipeline continues
+async def main() -> None:
+    app = Application(pipeline)
+    chat = app.chat(
+        store="sessions.db",
+        resume_pending=True,       # "yes" answers the pending question
+    )
+
+    await chat.invoke("ship it")   # {"waiting": True, "question": {...}}
+    await chat.invoke("yes")       # same PendingQuestion resumed; pipeline continues
+
+
+asyncio.run(main())
 ```
 
 The `message` payload carries the structured question (`id`, `kind`, `schema`,
@@ -143,11 +151,12 @@ For free-text answers, spread the ready approval flow instead of naming its
 internal steps:
 
 ```python
+from reactifact import Application
 from reactifact.recipes import ApprovalFlow
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 pipeline.mount([approve, *ApprovalFlow(steps=[deploy])])
-chat = pipeline.compile().chat(...)
+chat = Application(pipeline).chat()
 ```
 
 `ApprovalFlow` includes a deterministic yes/no parser plus an optional LLM
@@ -165,7 +174,7 @@ remain for callers that prefer a free function.
 
 ```python
 from pydantic import BaseModel
-from reactifact import Agent, Pipeline, step
+from reactifact import Agent, Application, Pipeline, step
 
 class Question(BaseModel):
     text: str
@@ -179,7 +188,7 @@ def answer(question: Question) -> Answer:
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="qa")
 pipeline.bind(Agent("answer", steps=[answer]), consumes=[Question])
-app = pipeline.compile()
+app = Application(pipeline)
 
 result = app.run(
     Question(text="why did cloud spend jump in Q2?")
@@ -191,7 +200,7 @@ print(result.hash)                              # reproducible fingerprint
 ```
 
 `Pipeline` owns both the wiring and the definition (agents, seed/answer types),
-and `CompiledPipeline` owns resources and execution and builds a fresh
+and `Application` owns resources and execution and builds a fresh
 `Context` + runtime per run. The CLI is the same pipeline:
 
 ```bash
@@ -332,7 +341,7 @@ No YAML pipeline, CLI or plugin registry. See
   assertions, golden runs, dataset metrics, judges and CI gates.
 - **Budgets and lifecycle** — hard `max_seconds` deadlines, stop at a generation
   boundary, readiness via `active_runs()` / `in_flight`.
-- **Sessions and chat** — `Chat` + `ChatAssistant` with `SessionStore`, SSE,
+- **Sessions and chat** — `Chat` with `SessionStore`, SSE,
   history, memory policies, per-turn resources and `Chat.http()`.
 - **Transports** — CLI, FastAPI (`/docs`, `/contracts`, `/traces`), daemon,
   MCP both ways (`create_mcp_server`, `mcp_stdio_tools`, `mcp_http_tools`).
@@ -372,7 +381,7 @@ Then read [Quickstart](docs/en/quickstart.md) or [Concepts](docs/en/concepts.md)
 
 ## Examples (in-repo, not shipped)
 
-- `starter_app` — copy-pasteable FastAPI app: structured call, RAG, tools, session chat (`CHAT_PIPELINE.compile().chat()`).
+- `starter_app` — copy-pasteable FastAPI app: structured call, RAG, tools, session chat (`Application(CHAT_PIPELINE).chat()`).
 - `knowledge` — multi-source chat: search → evidence → claim verification → answer, with CSV calculation.
 - `knowledge_base` — real ingestion: connector → chunks → SQLite/Qdrant, incremental state, hybrid query.
 - `medic_lab` — hypothesis laboratory: competing hypotheses scored, HITL steering, honest report.

@@ -37,8 +37,7 @@ async def main() -> None:
     session_id = f"{user}:cli"
     chat = build_assistant(
         store=store,
-        llm=llm,
-        resources=lambda: build_resources(llm, user),
+        resources=lambda _ctx: build_resources(llm, user),
     )
     history = await chat.history(session_id)
     print(f"User: {user} · session: {session_id}")

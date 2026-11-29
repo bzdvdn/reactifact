@@ -24,12 +24,12 @@ from examples.devops.guardrails import (
     devops_guardrail_policy,
 )
 from examples.devops.models import K8sProblem, UserMsg
-from reactifact import Context, Pipeline, RuntimeResources
+from reactifact import Application, Context, Pipeline, RuntimeResources
 from reactifact.guardrails import GuardrailViolation
 from reactifact.metrics import Metrics
 
 #: Only the router: the safety demo is about the guardrail, not the full flow.
-ROUTE_APP = (
+ROUTE_APP = Application(
     Pipeline(
         name="safety",
         seed_type=UserMsg,
@@ -39,9 +39,7 @@ ROUTE_APP = (
             "AnsibleProblem",
             "ChatReply",
         ],
-    )
-    .add(Route)
-    .compile()
+    ).add(Route)
 )
 
 

@@ -1,4 +1,4 @@
-"""devops assistant assembly — definition → compiled app → `Chat`.
+"""devops assistant assembly — definition → `Application` → `Chat`.
 
 Both transports (`chat.py` console, `web.py` FastAPI) import from here, so the
 domain hooks and the wiring live in one place and the entries only carry their
@@ -17,7 +17,7 @@ from dotenv import load_dotenv
 from examples.devops.agents import PIPELINE
 from examples.devops.guardrails import devops_guardrail_policy, screen
 from examples.devops.models import ChatReply, UserMsg
-from reactifact import Budget, Chat, RunConfig, SessionStore
+from reactifact import Application, Budget, Chat, RunConfig, SessionStore
 from reactifact.chat import ChatMemory
 from reactifact.providers import openai_llm, openrouter_llm
 from reactifact.recipes import MemoryStore
@@ -117,18 +117,19 @@ def session_state(ctx: Any) -> dict[str, Any]:
 def build_assistant(
     *,
     store: SessionStore,
-    llm: Any | None,
     resources: Callable[..., RuntimeResources],
     tracer: Tracer | None = None,
 ) -> Chat:
-    """Compile `PIPELINE` and open its `Chat` with the devops hooks."""
-    app = PIPELINE.compile(config=RunConfig(budget=BUDGET, tracer=tracer))
+    """Build `PIPELINE` and open its `Chat` with the devops hooks."""
+    app = Application(
+        PIPELINE,
+        config=RunConfig(resources=resources, budget=BUDGET, tracer=tracer),
+    )
     return app.chat(
         store=store,
         reply=terminal_reply,
         session_state=session_state,
         create_message=create_message,
-        resources=resources,
         status_kinds=("status", "agent"),
         # Memory indexing is an outbound side effect: the step commits an
         # intent, and the recipe's dispatcher writes it after the report commits.

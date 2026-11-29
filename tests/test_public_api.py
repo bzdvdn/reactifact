@@ -69,7 +69,7 @@ FROZEN: dict[str, frozenset[str]] = {
             "Progress",
             "Pipeline",
             "PipelineDefinition",
-            "CompiledPipeline",
+            "Application",
             "ReactiveSchedule",
             "Schedule",
             "Stage",
@@ -95,6 +95,7 @@ FROZEN: dict[str, frozenset[str]] = {
             "RunResult",
             "RunStats",
             "Scope",
+            "ResourceContext",
             "RuntimeResources",
             "Session",
             "SessionStore",
@@ -176,7 +177,6 @@ FROZEN: dict[str, frozenset[str]] = {
     "reactifact.chat": frozenset(
         {
             "Chat",
-            "ChatAssistant",
             "ChatConfigError",
             "ChatEvent",
             "ChatEventKind",

@@ -105,8 +105,8 @@ HITL — это `human.ask(...)` → `PendingQuestion`, ответ через
 неявного агента из одного, так что в обычном случае контейнер не нужен вовсе.
 **`Agent`** — необязательный контейнер для шагов, которым нужно что-то
 общее: один триггер, retry-политика, timeout, priority, лимит параллельности
-или один атомарный коммит. Движок оборачивает каждый шаг в неявного агента из одного. `Pipeline.compile()`
-собирает runnable-приложение; `Runtime` остаётся низкоуровневым движком одного
+или один атомарный коммит. Движок оборачивает каждый шаг в неявного агента из одного. `Application(pipeline)`
+валидирует контракт и замораживает определение; `Runtime` остаётся низкоуровневым движком одного
 хода, который используют адаптеры.
 
 ```python
@@ -228,14 +228,15 @@ def answer(evidence: Evidence) -> Answer:
 ## 5.0 Проводка над агентами: `Pipeline`
 
 `Agent`/`Step` содержат работу и типизированные нужды. `Pipeline` объявляет, кто
-на какой артефакт реагирует; `compile()` возвращает runnable-приложение, а
+на какой артефакт реагирует; `Application(pipeline)` собирает runnable-приложение, а
 `app.pipeline` остаётся тем же определением:
 
 ```python
+from reactifact import Application
 pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="qa")
 pipeline.bind(classify, consumes=Question)
 pipeline.bind(answer, consumes=Route)
-app = pipeline.compile()
+app = Application(pipeline)
 app.pipeline  # то же определение Pipeline
 result = app.run(Question(text="..."))
 ```
@@ -394,6 +395,8 @@ await resources.aclose()  # owned-ресурсы, затем embedder, зате�
 
 Всё остальное (`sources`, общие клиенты, `MemoryStore`, пулы БД) принадлежит
 приложению: оставляйте `owned=False` (по умолчанию) и закрывайте в lifespan, а
-не на каждый ход. Для callable `resources=` это важно: `ChatAssistant`
-закрывает per-turn инстанс после каждого хода, поэтому помечайте только то, что
-создала сама фабрика.
+не на каждый ход. У app-wide инстанса один владелец — `Application`:
+`app.run()`, `app.chat()` и `app.daemon()` используют его совместно, а
+`await app.aclose()` (или `async with app:`) закрывает его, если приложение
+само его создало. Callable `RunConfig.resources` владеет каждым возвращённым
+инстансом и закрывает его после scope — `Chat` делает это на каждый ход.

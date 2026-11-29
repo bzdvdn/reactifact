@@ -6,8 +6,8 @@
   и policy; `Binding` несёт `Consume`-проводку;
 - **definition** — `Pipeline` владеет проводкой, seed/answer-моделями и
   branch'ами;
-- **execution** — `Pipeline.compile()` возвращает runnable `CompiledPipeline`
-  с `RunConfig`; `Runtime` остаётся низкоуровневым движком хода.
+- **execution** — `Application(pipeline)` валидирует и замораживает определение,
+  затем запускает его с `RunConfig`; `Runtime` остаётся низкоуровневым движком хода.
 
 Ниже — механические переименования и однострочные переписывания.
 
@@ -107,32 +107,39 @@ wake-контрактом, и единицей работы; разделите 
 `Stage` (новое в 0.30) — immutable-значение из `pipeline.stages` и staged
 schedule.
 
-## `compile()` возвращает `CompiledPipeline`
+## Создание `Application`
 
 `Pipeline` владеет определением; настройки исполнения — в `RunConfig`.
 
 ```python
+from reactifact import Application
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 pipeline.bind(classify, consumes=Question)
 
-app = pipeline.compile(config=RunConfig(traces=True))
+app = Application(pipeline, config=RunConfig(traces=True))
 
 app.pipeline is pipeline      # то же определение
-app.validation                # ValidationReport из compile()
+app.validation                # ValidationReport из создания Application
 app.run(seed)
 app.chat()
 app.http()
 app.as_tool()
 ```
 
-`Pipeline.compile()` по умолчанию валидирует контракт, замораживает проводку и
-возвращает app. `validate=False` — escape hatch для частичных/динамических
+`Pipeline.compile()` удалён — в 0.25.1 его не было. Используйте
+`Application(pipeline)`: конструктор выполняет валидацию и заморозку, которые
+раньше были отдельным шагом compile.
+
+Создание `Application` по умолчанию валидирует контракт, замораживает проводку
+и возвращает app. `validate=False` — escape hatch для частичных/динамических
 пайплайнов; `strict=True` валит и на warnings.
 
-`Pipeline.validate()`, `.describe()` и `.mermaid()` остаются на определении.
-`CompiledPipeline` делегирует их в `.pipeline`.
+Провайдеры живут в `RuntimeResources`: используйте `RunConfig(resources=RuntimeResources(llm=...))` или фабрику `resources`, принимающую `ResourceContext`. `RunConfig.llm` удалён, а `app.daemon(seed_source=...)` — путь для планировщика.
 
-Тип приложения — `CompiledPipeline`.
+`Pipeline.validate()`, `.describe()` и `.mermaid()` остаются на определении.
+`Application` делегирует их в `.pipeline`.
+
+Тип приложения — `Application`.
 
 ## `RunConfig` и turn schedule
 
@@ -144,8 +151,8 @@ sampling. У `Pipeline` больше нет runtime-настроек.
 - нет стадий → `ReactiveSchedule`;
 - есть `pipeline.stage(...)` → `StagedSchedule`.
 
-`Pipeline.turn_schedule` и `CompiledPipeline.turn_schedule` — read-only
-properties. `RunConfig.turn_schedule` и `compile(turn_schedule=...)` удалены.
+`Pipeline.turn_schedule` и `Application.turn_schedule` — read-only
+properties. `RunConfig.turn_schedule` и аргумент `turn_schedule=` у `Application` удалены.
 `Runtime(turn_schedule=...)` остаётся низкоуровневым override.
 
 ## `Runtime` — низкоуровневый
@@ -159,29 +166,32 @@ runtime = Runtime(context, pipeline=PIPELINE)   # выводит bindings
 runtime = Runtime(context, bindings=[...])      # явные scheduling units
 ```
 
-`Runtime(pipeline=...)` принимает `Pipeline`, не `CompiledPipeline`; если есть
+`Runtime(pipeline=...)` принимает `Pipeline`, не `Application`; если есть
 app, передайте `app.pipeline`. `Runtime(agents=...)` остаётся shortcut для
 сырых агентов.
 
 ## `Chat`
 
 Открывайте чат из скомпилированного приложения; `Chat(pipeline=...)` принимает
-и `Pipeline`, и `CompiledPipeline`:
+и `Pipeline`, и `Application`:
 
 ```python
-app = PIPELINE.compile(...)
+from reactifact import Application
+app = Application(PIPELINE, ...)
 chat = app.chat()              # canonical: app.pipeline + app.config + app.validation
 ```
 
 `agents=`, `steps=`, `seed_type=`, `seed_field=` и `answer_type=` удалены:
-ими владеет pipeline. `ChatAssistant` принимает `pipeline=` (или явные
-`bindings=`), а `quick.chat_agent(pipeline, ...)` следует тому же правилу.
+ими владеет pipeline. `Chat` принимает `pipeline=...`, а
+`quick.chat_agent(pipeline, ...)` следует тому же правилу. `ChatAssistant`
+теперь внутренний `_ChatEngine` (не публичный).
 Сырой `Pipeline` по умолчанию валидируется (`validate=False` отключает).
-Типизированные ресурсы автоматически попадают в seeds, если `resources=` —
-конкретный `RuntimeResources`; для фабрики передайте `resource_types=[...]`.
+Типизированные ресурсы автоматически попадают в seeds, если
+`RunConfig.resources` — конкретный `RuntimeResources`; для фабрики передайте
+`resource_types=[...]`.
 `Chat.describe(with_memory=True)` включает memory bindings чата;
-`with_memory=False` — только pipeline/user проводку. `ChatAssistant` отдаёт
-`budget`, `resources`, `turn_schedule`, `memory` и `memory_bindings()`.
+`with_memory=False` — только pipeline/user проводку. `Chat` отдаёт `budget`,
+`resources`, `turn_schedule`, `memory` и `memory_bindings`.
 
 ## Branch — routing, не exclusivity
 
@@ -228,5 +238,5 @@ chat = app.chat()              # canonical: app.pipeline + app.config + app.vali
 ручной работы с effects. Для нового кода предпочитайте типизированные параметры
 и return-аннотации.
 
-`ScenarioLab`, `ChatAssistant`, subflows и рецепты сохраняют роли; там, где
+`ScenarioLab`, `Chat`, subflows и рецепты сохраняют роли; там, где
 runtime раньше принимал agents, теперь принимаются bindings.

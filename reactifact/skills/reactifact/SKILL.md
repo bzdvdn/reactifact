@@ -83,7 +83,7 @@ creates an `Answer`, the runtime runs to a fixpoint.
 ```python
 import asyncio
 from pydantic import BaseModel
-from reactifact import Agent, Context, Pipeline, step
+from reactifact import Agent, Application, Context, Pipeline, step
 
 
 class Question(BaseModel):
@@ -101,7 +101,7 @@ async def answer(question: Question) -> Answer:
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 pipeline.bind(Agent("answerer", steps=[answer]), consumes=[Question])
-app = pipeline.compile()
+app = Application(pipeline)
 
 ctx = Context()
 ctx.create(Question(text="hello"))
@@ -118,8 +118,8 @@ async variants; `astream()`/`astream_context()` stream the same run.
 
 | Need | Use | Why |
 | --- | --- | --- |
-| one run of a pipeline (script, job, service) | `Pipeline(...)` + `.bind()`/`.mount()` + `.compile()` | `Pipeline` owns structure; the compiled app plus `RunConfig` owns resources/budget/tracing and `run/arun`/`answer()` |
-| a persisted multi-turn chat | `app = pipeline.compile(config=RunConfig(...))` then `app.chat(...)` | sessions, `invoke/stream/history/answer`, `router()`, `test_client()`, shared run config; pass `Invocation` for retry-safe turns |
+| one run of a pipeline (script, job, service) | `Pipeline(...)` + `.bind()`/`.mount()` + `Application(pipeline)` | `Pipeline` owns structure; `Application` plus `RunConfig` owns resources/budget/tracing and `run/arun`/`answer()` |
+| a persisted multi-turn chat | `app = Application(pipeline, config=RunConfig(...))` then `app.chat(...)` | sessions, `invoke/stream/history/answer`, `router()`, `test_client()`, shared run config; pass `Invocation` for retry-safe turns |
 | ordered stages with barriers | `Pipeline.stage(...)` | agents stay reactive inside a stage; the next stage starts at quiescence; `Stage(reopen=True)` allows re-entry |
 | a custom `Context`/`Session`/scheduler | `app.runtime(ctx, session=..., scheduler=...)` | full control without importing `Runtime`; `RunResult.trace()` plus `trace_id`/`trace_store` stay available |
 
@@ -127,16 +127,17 @@ For example, the same `answer` step as a one-shot pipeline:
 
 ```python
 # not-run: illustrative — answer/Question/Answer from the example above
-from reactifact import Agent, Pipeline
+from reactifact import Agent, Application, Pipeline
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 pipeline.bind(Agent("answer", steps=[answer]), consumes=[Question])
-result = pipeline.compile().run(Question(text="hello"))
+result = Application(pipeline).run(Question(text="hello"))
 assert result.context.latest(Answer).data.text == "HELLO"
 ```
 
-`Chat` is the FastAPI-shaped facade for conversations: `app = pipeline.compile()`
-gives the app for one request, and `app.chat()` opens its session. Bind the
+`Chat` is the FastAPI-shaped facade for conversations:
+`app = Application(pipeline)` gives the app for one request, and `app.chat()`
+opens its session. Bind the
 engine to your own context with `app.runtime(ctx, session=..., scheduler=...)`;
 reach for `Runtime` directly only for custom integrations.
 
@@ -159,7 +160,7 @@ do not skip ahead, because a wrong artifact model is expensive to unwind.
    Python, the LLM only for reasoning. Exit when no step mutates and every
    answer links its evidence. → `reactifact-agents`, `reactifact-llm`
 4. **Wire and run.** Bundle steps into an `Agent`/`Pipeline`, call
-   `pipeline.compile()`, seed inputs, then `app.run(seed)` (or
+   `Application(pipeline)`, seed inputs, then `app.run(seed)` (or
    `app.run_context(ctx)` for a prepared context). Exit when the run reaches a
    fixpoint and produces the target artifact.
 5. **Test, then evaluate.** Assert on the produced graph with `ScenarioLab`

@@ -7,10 +7,9 @@ edit_uri: edit/master/docs/
 
 docs_dir: docs
 
-# English-only for now — docs/ru/ mirrors this structure 1:1 and is ready
-# for a locale switcher (mkdocs-static-i18n, docs_structure: folder) as a
-# follow-up; shipping the EN site first keeps this change reviewable and
-# lets nav/link issues surface against one tree before doubling the surface.
+# English-only navigation for now — docs/ru/ mirrors this structure 1:1 and is
+# still built/deployed at /ru/, but intentionally excluded from `nav` until the
+# mkdocs-static-i18n (docs_structure: folder) follow-up adds a locale switcher.
 theme:
   name: material
   palette:
@@ -86,6 +85,10 @@ plugins:
 # constitution.md) link one level up to ../README.md / ../CHANGELOG.md,
 # outside docs_dir: those render as normal links but mkdocs' link-checker
 # can't verify them (not --strict here on purpose, for that reason).
+# RU pages are built and published, but the EN nav does not link them yet.
+not_in_nav: |
+  ru/**
+  README.md
 nav:
   - Start here:
       - Home: en/index.md

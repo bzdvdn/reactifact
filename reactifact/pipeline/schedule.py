@@ -1,7 +1,7 @@
 """Execution schedules: reactive fixpoint vs staged barriers.
 
 `Pipeline` computes a `ReactiveSchedule` or `StagedSchedule` from its stages.
-`CompiledPipeline` derives the strategy from the pipeline's stages; `Runtime`
+`Application` derives the strategy from the pipeline's stages; `Runtime`
 also accepts an explicit `turn_schedule=` for low-level/custom execution.
 """
 

@@ -5,8 +5,8 @@
 - **authoring** — a `Step` declares what it reads and produces; an `Agent` is
   pure work + policy; a `Binding` carries the `Consume` wiring;
 - **definition** — `Pipeline` owns the wiring, seed/answer models and branches;
-- **execution** — `Pipeline.compile()` returns a runnable `CompiledPipeline`
-  app with `RunConfig`; `Runtime` stays the low-level turn engine.
+- **execution** — `Application(pipeline)` validates and freezes the definition,
+  then runs it with `RunConfig`; `Runtime` stays the low-level turn engine.
 
 Everything below is a mechanical rename or a one-line rewrite.
 
@@ -107,32 +107,39 @@ both the wake contract and the work unit; split it explicitly:
 `Stage` (new in 0.30) is the immutable value exposed by `pipeline.stages` and
 the staged schedule.
 
-## `compile()` returns `CompiledPipeline`
+## Constructing an `Application`
 
 `Pipeline` owns the definition; execution settings live in `RunConfig`.
 
 ```python
+from reactifact import Application
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 pipeline.bind(classify, consumes=Question)
 
-app = pipeline.compile(config=RunConfig(traces=True))
+app = Application(pipeline, config=RunConfig(traces=True))
 
 app.pipeline is pipeline      # the same definition
-app.validation                # ValidationReport from compile()
+app.validation                # ValidationReport from construction
 app.run(seed)
 app.chat()
 app.http()
 app.as_tool()
 ```
 
-`Pipeline.compile()` validates the contract by default, freezes the wiring, and
-returns the app. `validate=False` is the escape hatch for partial/dynamic
+`Pipeline.compile()` is gone — it never shipped in 0.25.1. Use
+`Application(pipeline)`; the constructor performs the validation and freeze that
+used to be a separate compile step.
+
+Constructing an `Application` validates the contract by default, freezes the
+wiring, and returns the app. `validate=False` is the escape hatch for partial/dynamic
 pipelines; `strict=True` also fails on warnings.
 
-`Pipeline.validate()`, `.describe()` and `.mermaid()` stay on the definition.
-`CompiledPipeline` delegates them to `.pipeline`.
+Providers live in `RuntimeResources`: use `RunConfig(resources=RuntimeResources(llm=...))` or a `resources` factory taking a `ResourceContext`. `RunConfig.llm` is gone, and `app.daemon(seed_source=...)` is the scheduler path.
 
-The app type is `CompiledPipeline`.
+`Pipeline.validate()`, `.describe()` and `.mermaid()` stay on the definition.
+`Application` delegates them to `.pipeline`.
+
+The app type is `Application`.
 
 ## `RunConfig` and turn schedule
 
@@ -144,8 +151,8 @@ The turn strategy is derived from the definition:
 - no stages → `ReactiveSchedule`;
 - `pipeline.stage(...)` → `StagedSchedule`.
 
-`Pipeline.turn_schedule` and `CompiledPipeline.turn_schedule` are read-only
-properties. `RunConfig.turn_schedule` and `compile(turn_schedule=...)` are gone.
+`Pipeline.turn_schedule` and `Application.turn_schedule` are read-only
+properties. `RunConfig.turn_schedule` and a `turn_schedule=` argument on `Application` are gone.
 `Runtime(turn_schedule=...)` remains the low-level override for custom engines.
 
 ## `Runtime` is low-level
@@ -159,30 +166,31 @@ runtime = Runtime(context, pipeline=PIPELINE)   # derives bindings
 runtime = Runtime(context, bindings=[...])      # explicit scheduling units
 ```
 
-`Runtime(pipeline=...)` accepts a `Pipeline`, not a `CompiledPipeline`; pass
+`Runtime(pipeline=...)` accepts a `Pipeline`, not an `Application`; pass
 `app.pipeline` if you have an app. `Runtime(agents=...)` remains the raw-agent
 shortcut.
 
 ## `Chat`
 
-Open the chat from the compiled app; `Chat(pipeline=...)` also accepts either
+Open the chat from the app; `Chat(pipeline=...)` also accepts either
 definition kind:
 
 ```python
-app = PIPELINE.compile(...)
+from reactifact import Application
+app = Application(PIPELINE, ...)
 chat = app.chat()              # canonical: app.pipeline + app.config + app.validation
 ```
 
 `agents=`, `steps=`, `seed_type=`, `seed_field=` and `answer_type=` are
-removed: the pipeline owns them. `ChatAssistant` takes `pipeline=` (or explicit
-`bindings=`), and `quick.chat_agent(pipeline, ...)` follows the same rule.
+removed: the pipeline owns them. `Chat` takes `pipeline=...`, and
+`quick.chat_agent(pipeline, ...)` follows the same rule. `ChatAssistant` is now
+the internal `_ChatEngine` (not public).
 A raw `Pipeline` is validated by default (`validate=False` skips it).
-Typed resources are automatically seeds when `resources=` is a concrete
+Typed resources are automatically seeds when `RunConfig.resources` is a concrete
 `RuntimeResources`; for a per-turn factory pass `resource_types=[...]`.
 `Chat.describe(with_memory=True)` includes the Chat-owned memory bindings;
-`with_memory=False` describes only the pipeline/user wiring. `ChatAssistant`
-exposes `budget`, `resources`, `turn_schedule`, `memory` and
-`memory_bindings()`.
+`with_memory=False` describes only the pipeline/user wiring. `Chat` exposes
+`budget`, `resources`, `turn_schedule`, `memory` and `memory_bindings`.
 
 ## Branch is routing, not exclusivity
 
@@ -228,5 +236,5 @@ are the only producers of an artifact.
 `StepInvocation` remains the low-level escape hatch for imperative steps and raw
 effect handling. Prefer typed parameters and return annotations for new code.
 
-`ScenarioLab`, `ChatAssistant`, subflows and the recipes keep their roles; they
+`ScenarioLab`, `Chat`, subflows and the recipes keep their roles; they
 consume bindings where the runtime used to consume agents.

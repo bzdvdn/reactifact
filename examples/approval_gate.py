@@ -17,6 +17,7 @@ from typing import Any
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    Application,
     Binding,
     Chat,
     Consume,
@@ -91,7 +92,7 @@ PIPELINE = Pipeline(
 PIPELINE.mount(APPROVAL)
 
 #: The runnable app; `Chat` is opened from it.
-APP = PIPELINE.compile()
+APP = Application(PIPELINE)
 
 
 def build_chat() -> Chat:

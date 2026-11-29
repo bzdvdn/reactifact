@@ -26,6 +26,7 @@ from typing import Any
 from pydantic import BaseModel
 from reactifact import (
     SUPPORTED_BY,
+    Application,
     Budget,
     Context,
     Emit,
@@ -36,7 +37,6 @@ from reactifact import (
     Step,
     step,
 )
-from reactifact.pipeline import CompiledPipeline
 from reactifact.tracing import Tracer, TraceStore
 
 from .models import (
@@ -119,8 +119,8 @@ def _app(
     steps: list[Step],
     *,
     seeds: list[type[Any]] | None = None,
-) -> CompiledPipeline:
-    return (
+) -> Application:
+    return Application(
         Pipeline(
             name="branch",
             seed_type=UserMsg,
@@ -130,9 +130,8 @@ def _app(
             extra_terminal_types=[
                 produced for step in steps for produced in step.produces or ()
             ],
-        )
-        .add(steps)
-        .compile(config=RunConfig(budget=Budget(max_runs=10)))
+        ).add(steps),
+        config=RunConfig(budget=Budget(max_runs=10)),
     )
 
 

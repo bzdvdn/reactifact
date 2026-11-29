@@ -53,6 +53,7 @@ from .loop import run_generations
 
 if TYPE_CHECKING:
     from ..pipeline.schedule import Schedule
+    from ..request import CurrentRequest
 from .outbox import (
     Dispatcher as Dispatcher,
 )
@@ -101,7 +102,7 @@ class RunInfo:
     run_id: str
     session_id: str
     started_at: float
-    request: Mapping[str, Any]
+    request: CurrentRequest
     runtime_id: int
     generation: int = 0
 
@@ -161,12 +162,12 @@ class Runtime:
         schedule: Schedule | None = None,
     ):
         if pipeline is not None:
-            from ..pipeline import CompiledPipeline
+            from ..application import Application
 
-            if isinstance(pipeline, CompiledPipeline):
+            if isinstance(pipeline, Application):
                 raise TypeError(
                     "Runtime(pipeline=...) takes a Pipeline definition, not a "
-                    "CompiledPipeline; pass app.pipeline"
+                    "Application; pass app.pipeline"
                 )
             if agents is not None or steps is not None or bindings is not None:
                 raise TypeError(

@@ -16,7 +16,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from reactifact import Chat, Consume, Pipeline
+from reactifact import Application, Chat, Consume, Pipeline
 from reactifact.agent import agent
 from reactifact.chat import ChatMemory
 from reactifact.checkpoints import InMemoryKVBackend
@@ -52,7 +52,7 @@ PIPELINE.bind(
 
 
 #: The runnable app: one definition, one place for validation and settings.
-APP = PIPELINE.compile()
+APP = Application(PIPELINE)
 
 
 def _reply(ctx: Context, msg_id: str) -> dict[str, Any]:

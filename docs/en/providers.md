@@ -243,12 +243,12 @@ async def lifespan(app: FastAPI):
 app = FastAPI(lifespan=lifespan)
 ```
 
-The one exception is `Chat` with a **callable** `resources=` (e.g.
-`resources=lambda: build_resources()`): a fresh `RuntimeResources` — and
-typically a fresh provider + HTTP client — is built on every turn, so
-`stream()` closes it after that turn itself; nothing else will ever
-reference that instance again. A plain (non-callable) `resources=` instance
-is left alone — it must outlive the turn.
+The one exception is a **callable** `RunConfig.resources` (e.g.
+`resources=lambda ctx: build_resources(ctx)`): a fresh `RuntimeResources` — and
+typically a fresh provider + HTTP client — is built on every turn, so `Chat`
+closes it after that turn itself; nothing else will ever reference that
+instance again. A plain (non-callable) `RunConfig.resources` instance is left
+alone — it must outlive the turn.
 
 ## Temperature & max_tokens — provider defaults, per-call overrides
 

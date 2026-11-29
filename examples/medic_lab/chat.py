@@ -15,8 +15,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from dotenv import load_dotenv
-from reactifact import Budget, Context, RunConfig, RuntimeResources
-from reactifact.pipeline import CompiledPipeline
+from reactifact import Application, Budget, Context, RunConfig, RuntimeResources
 from reactifact.providers import openai_llm, openrouter_llm
 from reactifact.sources import FileSystemSource, Source, WebSource
 from reactifact.tracing import Tracer, TraceStore
@@ -86,9 +85,10 @@ def build_resources(llm: Any = _UNSET) -> RuntimeResources:
     return RuntimeResources(llm=llm, sources=sources)
 
 
-def build_app(*, tracer: Any | None = None) -> CompiledPipeline:
+def build_app(*, tracer: Any | None = None) -> Application:
     """The runnable app: one place for the research budget and scheduler config."""
-    return PIPELINE.compile(
+    return Application(
+        PIPELINE,
         config=RunConfig(
             budget=Budget(max_runs=400),
             max_concurrency=6,

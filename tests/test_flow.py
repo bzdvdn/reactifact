@@ -6,7 +6,7 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Agent, Binding, Pipeline, Step
+from reactifact import Agent, Application, Binding, Pipeline, Step
 from reactifact.pipeline import PipelineFragment
 
 
@@ -36,12 +36,12 @@ class AnswerFor(Step[Answer]):
         return Answer(text=classified.kind)
 
 
-def test_flow_binds_and_compiles_to_a_pipeline():
+def test_flow_binds_and_builds_a_pipeline():
     flow = Pipeline(seed_type=Query, answer_type=Answer, name="qa")
     classify = flow.bind(Agent("classify", steps=[Classify()]), consumes=Query)
     flow.bind(Agent("answer", steps=[AnswerFor()]), consumes=Classified)
 
-    app = flow.compile()
+    app = Application(flow)
 
     assert app.bindings == [classify, app.bindings[1]]
     assert app.agents == [classify.agent, app.agents[1]]
@@ -76,7 +76,7 @@ def test_flow_rejects_duplicate_agent_names():
 
 def test_flow_requires_bindings():
     with pytest.raises(ValueError, match="has no bindings"):
-        Pipeline().compile()
+        Application(Pipeline())
 
 
 def test_binding_delegates_to_the_original_agent():
@@ -93,7 +93,7 @@ def test_binding_delegates_to_the_original_agent():
     flow = Pipeline(seed_type=Query)
     flow.bind(Stateful("kept"), consumes=Query)
 
-    asyncio.run(flow.compile().arun(Query(text="x")))
+    asyncio.run(Application(flow).arun(Query(text="x")))
 
     assert seen == ["kept"]
 
@@ -117,7 +117,7 @@ def test_branch_only_wakes_the_matching_case():
         },
     )
 
-    result = flow.compile().run(Query(text="invoice 42"))
+    result = Application(flow).run(Query(text="invoice 42"))
 
     assert result.latest(Answer).data.text == "billing:billing"
 
@@ -176,11 +176,11 @@ def test_flow_mount_accepts_a_step():
     mounted = flow.mount(Classify(), consumes=Query)
 
     assert [binding.name for binding in mounted] == ["Classify"]
-    result = flow.compile().run(Query(text="invoice 42"))
+    result = Application(flow).run(Query(text="invoice 42"))
     assert result.latest(Classified).data.kind == "billing"
 
 
-def test_flow_stage_compiles_to_a_staged_pipeline():
+def test_flow_stage_builds_a_staged_pipeline():
 
     flow = Pipeline(seed_type=Query, answer_type=Answer, name="staged")
     with flow.stage("collect", wake="turn"):
@@ -231,7 +231,7 @@ def test_flow_stage_rejects_empty_stage_and_duplicate_names():
         pass
 
     with pytest.raises(ValueError, match="have no bindings"):
-        flow.compile()
+        Application(flow)
 
     duplicate = Pipeline(seed_type=Query)
     with duplicate.stage("collect"):

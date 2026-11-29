@@ -67,11 +67,10 @@ def create_app(
 
     assistant = build_assistant(
         store=store,
-        llm=active_llm,
         tracer=Tracer(store=trace_store),
-        resources=lambda _session_id, request: build_resources(
+        resources=lambda ctx: build_resources(
             active_llm,
-            user_from_request(request),
+            user_from_request(ctx.request),
             Path(store_dir) / "memory" if store_dir else None,
         ),
     )

@@ -5,6 +5,7 @@ import asyncio
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    Application,
     Binding,
     Budget,
     Consume,
@@ -341,13 +342,13 @@ def test_context_is_available_before_ask():
     assert qa.context.list_artifacts() == []
 
 
-def test_chat_agent_reuses_a_compiled_pipeline_config():
+def test_chat_agent_reuses_an_application_config():
     """`chat_agent(app)` keeps the app's config instead of inventing one."""
     pipeline = Pipeline(seed_type=Question, answer_type=ChatReply)
     pipeline.mount(
         Binding(Agent("echo", steps=[echo_reply]), consumes=[Consume(Question)])
     )
-    app = pipeline.compile()
+    app = Application(pipeline)
 
     assistant = chat_agent(app)
 
@@ -355,18 +356,18 @@ def test_chat_agent_reuses_a_compiled_pipeline_config():
     assert asyncio.run(assistant.invoke("hi", session_id="c"))["reply"] == "echo: hi"
 
 
-def test_chat_agent_merges_compiled_config_overrides():
+def test_chat_agent_merges_application_config_overrides():
     pipeline = Pipeline(seed_type=Question, answer_type=ChatReply)
     pipeline.mount(
         Binding(Agent("echo", steps=[echo_reply]), consumes=[Consume(Question)])
     )
     sentinel = object()
-    app = pipeline.compile(config=RunConfig(tracer=sentinel))
+    app = Application(pipeline, config=RunConfig(tracer=sentinel))
 
     assistant = chat_agent(app, budget=Budget(max_runs=7))
 
     assert assistant.tracer is sentinel
-    assert assistant.assistant.budget.max_runs == 7
+    assert assistant.budget.max_runs == 7
 
 
 def test_chat_agent_explicit_llm_wins_over_the_app_config():
@@ -374,7 +375,9 @@ def test_chat_agent_explicit_llm_wins_over_the_app_config():
     pipeline.mount(
         Binding(Agent("echo", steps=[echo_reply]), consumes=[Consume(Question)])
     )
-    app = pipeline.compile(config=RunConfig(llm=FakeLLM()))
+    app = Application(
+        pipeline, config=RunConfig(resources=RuntimeResources(llm=FakeLLM()))
+    )
     explicit = ScriptedLLM([])
 
     assistant = chat_agent(app, llm=explicit)
@@ -387,7 +390,9 @@ def test_chat_agent_explicit_resources_win_over_the_app_llm():
     pipeline.mount(
         Binding(Agent("echo", steps=[echo_reply]), consumes=[Consume(Question)])
     )
-    app = pipeline.compile(config=RunConfig(llm=FakeLLM()))
+    app = Application(
+        pipeline, config=RunConfig(resources=RuntimeResources(llm=FakeLLM()))
+    )
     own = RuntimeResources(llm=ScriptedLLM([]))
 
     assistant = chat_agent(app, resources=own)
@@ -400,7 +405,7 @@ def test_chat_agent_shares_the_app_trace_store_with_partial_overrides():
     pipeline.mount(
         Binding(Agent("echo", steps=[echo_reply]), consumes=[Consume(Question)])
     )
-    app = pipeline.compile(config=RunConfig(traces=True))
+    app = Application(pipeline, config=RunConfig(traces=True))
 
     assistant = chat_agent(app, budget=Budget(max_runs=3))
 

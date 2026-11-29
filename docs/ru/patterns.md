@@ -17,14 +17,14 @@
 
 Каждая строка ссылается на полный паттерн ниже.
 
-## Агенты и compiled apps
+## Агенты и приложения
 
 `Agent` — повседневная единица авторинга и единица планирования runtime:
 именованный набор шагов с общим контрактом `consumes` и политикой
 retry/timeout/fallback/priority.
 
 ```python
-from reactifact import Agent, Consume, Pipeline, RetryPolicy, RunConfig, Step
+from reactifact import Agent, Consume, Pipeline, RetryPolicy, RunConfig, Step, Application
 
 class Answerer(Step[Answer]):
     async def run(self, question: Question) -> Answer:
@@ -41,7 +41,7 @@ QA.bind(
     consumes=[Consume(Question)],
 )
 
-app = QA.compile(config=RunConfig(resources=resources))
+app = Application(QA, config=RunConfig(resources=resources))
 result = app.run(Question(text="hello"))
 ```
 
@@ -52,7 +52,7 @@ result = app.run(Question(text="hello"))
 - `Step.reads` описывает входы (`Read`/типы), `Step.produces` — выходы;
   `Read.after_delete` — event-only и не даёт данных артефакта.
 - `Pipeline` хранит bindings: `pipeline.agents` — чистые единицы работы, а `pipeline.bindings` — проводка, которую запускает `Runtime`.
-- `CompiledPipeline` + `RunConfig` владеют ресурсами/бюджетом/tracing и выполняют прогон.
+- `Application` + `RunConfig` владеют ресурсами/бюджетом/tracing и выполняют прогон.
 - Агент **не** является барьером исполнения: это именованная единица
   планирования, а не ограничение порядка. Runtime по-прежнему планирует по доступности артефактов.
 
@@ -142,7 +142,7 @@ human.resume(question_artifact, RefundApproval(approved=True, note="ok"))
 ![Outbox: шаг записывает PendingAction (без I/O), runtime коммитит его, и только после коммита dispatcher один раз вызывает внешний мир на стабильный id. Replay, retry и merge пересобирают состояние из цепочки коммитов и ничего не пересылают.](../img/outbox-flow.svg)
 
 ```python
-from reactifact import Artifact, Effects, Outbox, PendingAction, Pipeline, Step
+from reactifact import Artifact, Effects, Outbox, PendingAction, Pipeline, Step, Application
 
 
 class Notify(Step):
@@ -167,7 +167,7 @@ async def dispatch(context: Context, action: Artifact[PendingAction]) -> None:
 
 
 pipeline = Pipeline(seed_type=Order, answer_type=Receipt).add([Notify()])
-app = pipeline.compile(validate=False)
+app = Application(pipeline, validate=False)
 await app.runtime(ctx, dispatcher=dispatch).arun()
 ```
 
@@ -526,8 +526,10 @@ updates |= {"stage": target, "info": new_info, "handled_msg": ""}
 `Budget` ограничивает запуск:
 
 ```python
-app = PIPELINE.compile(
-    config=RunConfig(budget=Budget(max_runs=200), max_concurrency=2)
+from reactifact import Application
+app = Application(
+    PIPELINE,
+    config=RunConfig(budget=Budget(max_runs=200), max_concurrency=2),
 )
 await app.run(seed)          # or app.run_context(ctx) for prepared inputs
 ```

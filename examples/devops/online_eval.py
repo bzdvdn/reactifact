@@ -28,7 +28,7 @@ if __package__ in (None, ""):  # running as a script — add src to sys.path
 
 from examples.devops.agents import Route
 from examples.devops.models import UserMsg
-from reactifact import Context, RuntimeResources
+from reactifact import Application, Context, RuntimeResources
 from reactifact.eval import (
     EvalInput,
     Evaluator,
@@ -94,7 +94,7 @@ def build_evaluator(
 
 
 #: Only the router: this demo is about scoring the served run.
-ROUTE_APP = (
+ROUTE_APP = Application(
     Pipeline(
         name="online-eval",
         seed_type=UserMsg,
@@ -104,9 +104,7 @@ ROUTE_APP = (
             "AnsibleProblem",
             "ChatReply",
         ],
-    )
-    .add(Route)
-    .compile()
+    ).add(Route)
 )
 
 

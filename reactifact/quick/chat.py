@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -9,11 +10,13 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from ..application import Application
 from ..budget import Budget
 from ..chat import Chat
 from ..checkpoints import FileKVBackend, InMemoryKVBackend
+from ..config import RunConfig
 from ..context import Context
-from ..pipeline import CompiledPipeline, PipelineDefinition, RunConfig
+from ..pipeline import PipelineDefinition
 from ..providers import LLMProvider, from_env
 from ..resources import RuntimeResources
 from ..runtime import Dispatcher, DispatchErrorHandler
@@ -46,7 +49,7 @@ def _default_reply(
 
 
 def chat_agent(
-    pipeline: PipelineDefinition | CompiledPipeline,
+    pipeline: PipelineDefinition | Application,
     *,
     store: SessionStore | str | Path | None = None,
     reply: Callable[[Context, str], dict[str, Any]] | None = None,
@@ -57,7 +60,7 @@ def chat_agent(
     dispatcher: Dispatcher | None = None,
     on_dispatch_error: DispatchErrorHandler | None = None,
 ) -> Chat:
-    """A configured `Chat` over a `Pipeline`/`CompiledPipeline`.
+    """A configured `Chat` over a `Pipeline`/`Application`.
 
     `store` may be a `SessionStore`, a directory path (`FileKVBackend`), or
     `None` for a process-local in-memory store (handy for tests/notebooks; use a
@@ -69,32 +72,30 @@ def chat_agent(
     other `quick` entry points. It's only used when `resources=` is omitted:
     pass `resources=` instead to own the full `RuntimeResources` (extra sources,
     a per-turn callable, …). The provider instance is shared across turns, not
-    closed by the assistant. A `CompiledPipeline` contributes its config;
+    closed by the assistant. A `Application` contributes its config;
     `llm=`/`resources=`/`budget=`/`tracer=` replace those fields and keep the
     rest (tracer, traces, lifespan, concurrency).
     """
-    definition = (
-        pipeline.pipeline if isinstance(pipeline, CompiledPipeline) else pipeline
-    )
+    definition = pipeline.pipeline if isinstance(pipeline, Application) else pipeline
     if reply is None:
         if definition.seed_type is None:
             raise TypeError(
                 "chat_agent default reply requires pipeline.seed_type; pass reply="
             )
         reply = _default_reply(definition.seed_type)
-    if isinstance(pipeline, CompiledPipeline):
+    if isinstance(pipeline, Application):
         # Merge explicit overrides into the app's config instead of replacing it.
         overrides: dict[str, Any] = {}
-        if llm is not None:
-            overrides["llm"] = llm
         if resources is not None:
             overrides["resources"] = resources
-            if (
-                llm is None
-                and isinstance(resources, RuntimeResources)
-                and resources.llm is not None
-            ):
-                overrides["llm"] = resources.llm
+        elif llm is not None:
+            base_resources = (pipeline.config or RunConfig()).resources
+            if isinstance(base_resources, RuntimeResources):
+                base_resources = copy.copy(base_resources)
+                base_resources.llm = llm
+            else:
+                base_resources = RuntimeResources(llm=llm)
+            overrides["resources"] = base_resources
         if budget is not None:
             overrides["budget"] = budget
         if tracer is not None:
@@ -102,24 +103,21 @@ def chat_agent(
         config = (
             replace(pipeline.config or RunConfig(), **overrides) if overrides else None
         )
-        chat_resources = None
         app_trace_store = pipeline.trace_store
     else:
         if resources is None:
             resources = RuntimeResources(llm=llm if llm is not None else from_env())
-        settings: dict[str, Any] = {}
+        settings: dict[str, Any] = {"resources": resources}
         if budget is not None:
             settings["budget"] = budget
         if tracer is not None:
             settings["tracer"] = tracer
-        config = RunConfig(**settings) if settings else None
-        chat_resources = resources
+        config = RunConfig(**settings)
         app_trace_store = None
     return Chat(
         pipeline=pipeline,
         store=_as_store(store),
         reply=reply,
-        resources=chat_resources,
         trace_store=app_trace_store,
         config=config,
         dispatcher=dispatcher,

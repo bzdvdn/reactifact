@@ -149,7 +149,7 @@ def tools_agent(
     `human=True` → the reactive `HITLLMAgent` that can ask clarifying questions.
 
     `.ask(text)` is the convenience path; `.agent` is the real agent for use in
-    your own `Runtime`/`ChatAssistant`. Pass `question_type=` for a domain input
+    your own `Runtime`/`Chat`. Pass `question_type=` for a domain input
     model (must have a `text: str` field).
     """
     return QuickToolsAgent(

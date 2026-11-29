@@ -1,7 +1,7 @@
 """Devops demo agents: a chat router, three LLM specialists, render and memory.
 
 Each public capability is one pure `Agent`/`@agent`; the app-level `Pipeline` at
-the bottom binds every agent to the artifacts that wake it and compiles one
+the bottom binds every agent to the artifacts that wake it and builds one
 reusable `PIPELINE`. Reactions stay artifact-driven: a problem/report artifact
 is created, and the bound agent runs.
 """
@@ -91,7 +91,7 @@ Memory = _FLOW.bind(
     consumes=[Consume(K8sReport), Consume(GitlabReport), Consume(AnsibleReport)],
 )
 
-#: The reusable definition: `PIPELINE.compile().chat()` or `PIPELINE.bindings`.
+#: The reusable definition: `Application(PIPELINE).chat()` or `PIPELINE.bindings`.
 PIPELINE = _FLOW
 
 #: Pure agents (contracts/graphs) and the runtime wiring transports share.

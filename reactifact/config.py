@@ -1,4 +1,4 @@
-"""`RunConfig`: runtime settings for a compiled pipeline."""
+"""`RunConfig`: runtime settings for an `Application`."""
 
 from __future__ import annotations
 
@@ -8,27 +8,31 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ..agent import Agent
-from ..budget import Budget
-from ..events import Event
-from ..providers import LLMProvider
-from ..resources import RuntimeResources
+from .agent import Agent
+from .budget import Budget
+from .events import Event
+from .resources import ResourcesFactory, RuntimeResources
 
 
 @dataclass
 class RunConfig:
-    """Runtime settings for `CompiledPipeline`.
+    """Runtime settings for `Application`.
 
     `Pipeline` owns the definition; this object owns resources and execution
     policy. All fields are optional and fall back to `Runtime` defaults.
+
+    `resources` is either one app-wide `RuntimeResources` instance or a
+    factory taking a `ResourceContext` (session id, typed request, optional
+    tick). The factory is the per-turn/per-session scope; the instance it
+    returns owns its providers and is closed after that scope. The app-wide
+    instance is caller-owned unless `Application` created it itself.
 
     The turn strategy is derived from the pipeline (`StagedSchedule` when it
     declares stages, `ReactiveSchedule` otherwise); it is not a run setting.
     `Runtime.scheduler` remains the adaptive work-ordering policy.
     """
 
-    resources: RuntimeResources | None = None
-    llm: LLMProvider | None = None
+    resources: RuntimeResources | ResourcesFactory | None = None
     budget: Budget | None = None
     tracer: Any = None
     max_concurrency: int | None = None

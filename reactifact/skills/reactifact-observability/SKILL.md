@@ -15,11 +15,11 @@ Attach a tracer (or several — `tracer=[a, b]` composes `Tracer` instances):
 
 ```python
 # not-run: illustrative
-from reactifact import RunConfig
+from reactifact import RunConfig, Application
 from reactifact.tracing import Tracer, TraceStore
 
 store = TraceStore("traces.db", max_runs=200)
-app = PIPELINE.compile(config=RunConfig(tracer=Tracer(store=store)))
+app = Application(PIPELINE, config=RunConfig(tracer=Tracer(store=store)))
 await app.run_context(ctx)
 ```
 
@@ -64,7 +64,9 @@ from the same tracing hook, so one `Runtime` gives both traces and metrics:
 import asyncio
 from pydantic import BaseModel
 from reactifact import (
-    Agent, Binding, Context, Pipeline, RunConfig, RuntimeResources, step,
+Application,
+        Agent, Application, Binding, Context, Pipeline, RunConfig, RuntimeResources,
+    step,
 )
 from reactifact.metrics import Metrics, MetricsTracer
 
@@ -86,8 +88,9 @@ AnswerAgent = Binding(Agent("answer_agent", steps=[answer]), consumes=[Question]
 agent = AnswerAgent
 
 metrics = Metrics()
-app = Pipeline(seed_type=Question, answer_type=Answer).add(agent).compile(
-    config=RunConfig(tracer=MetricsTracer(metrics))
+app = Application(
+    Pipeline(seed_type=Question, answer_type=Answer).add(agent),
+    config=RunConfig(tracer=MetricsTracer(metrics)),
 )
 ctx = Context(resources=RuntimeResources(metrics=metrics))
 ctx.create(Question(text="hi"))
@@ -111,11 +114,11 @@ last commit:
 
 ```python
 # not-run: illustrative
-from reactifact import SessionStore
+from reactifact import SessionStore, Application
 from reactifact.checkpoints import FileKVBackend
 
 store = SessionStore(FileKVBackend("./sessions"))
-app = PIPELINE.compile()
+app = Application(PIPELINE)
 session = await store.open("user-42", resources=resources)
 await app.runtime(session.context, session=session).arun()
 # saves per commit (session_save_policy="per_commit")

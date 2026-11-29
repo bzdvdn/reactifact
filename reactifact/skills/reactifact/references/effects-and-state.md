@@ -75,10 +75,11 @@ messages. Keep the same `Context`/`Session` across turns so later turns see
 everything earlier ones produced:
 
 ```python
+from reactifact import Application
 # not-run: illustrative
 from reactifact.checkpoints import InMemoryKVBackend
 
-app = PIPELINE.compile()
+app = Application(PIPELINE)
 store = SessionStore(InMemoryKVBackend())
 session = await store.open("s1", resources=resources)
 runtime = app.runtime(session.context, session=session)

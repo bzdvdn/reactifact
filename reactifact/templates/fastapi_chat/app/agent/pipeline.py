@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from typing import Any
 
 from reactifact import (
     Agent,
+    Application,
     Binding,
     Chat,
     Consume,
@@ -72,12 +74,17 @@ def build_assistant(
     config: RunConfig,
     memory: ChatMemory | None,
 ) -> Chat:
-    app = build_pipeline(agents).compile(config=config)
+    app = Application(
+        build_pipeline(agents),
+        config=replace(
+            config,
+            resources=lambda ctx: build_resources(settings, ctx.request),
+        ),
+    )
     return app.chat(
         store=store,
         reply=make_reply(settings.fallback_reply),
         session_state=session_state,
-        resources=lambda session_id, request: build_resources(settings, request),
         memory=memory,
         session_save_policy=settings.chat_session_save_policy,
         fallback_reply=settings.fallback_reply,

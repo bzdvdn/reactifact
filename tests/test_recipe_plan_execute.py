@@ -1,8 +1,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Binding, Consume, Context
-from reactifact.pipeline import CompiledPipeline
+from reactifact import Agent, Application, Binding, Consume, Context
 from reactifact.recipes import PlanExecute
 from reactifact.runtime import Runtime
 
@@ -140,7 +139,7 @@ def test_from_funcs_builds_a_pipeline_without_subclassing():
         "plan-execute:finisher",
     ]
     pipeline = flow.pipeline(seed_type=Goal)
-    result = CompiledPipeline(pipeline).run(Goal(text="hello"))
+    result = Application(pipeline).run(Goal(text="hello"))
 
     final = result.context.latest(FinalAnswer)
     assert final is not None

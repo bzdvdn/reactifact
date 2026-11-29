@@ -67,7 +67,7 @@ class ImageRenderSettings(BaseModel):
 
         Registered with `resources.register(..., owned=True)`, this runs on
         `RuntimeResources.aclose()` — including the per-turn close that
-        `ChatAssistant` performs for a callable `resources=` factory.
+        `Chat` performs for a callable `resources=` factory.
         """
         provider = self.provider
         if provider is None:

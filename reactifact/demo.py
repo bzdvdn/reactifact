@@ -25,13 +25,15 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from .agent.step import step
+from .application import Application
 from .artifacts import Artifact
 from .audit import context_hash
 from .budget import Budget
+from .config import RunConfig
 from .consume import Consume
 from .context import Context
 from .effects import Effects
-from .pipeline import CompiledPipeline, Pipeline, RunConfig
+from .pipeline import Pipeline
 
 QUESTION = "What is the Q2 cloud spend variance, and does policy require approval?"
 THRESHOLD = 0.10
@@ -233,9 +235,10 @@ PIPELINE = Pipeline(
 ).add(STEPS)
 
 
-def build_app(*, tracer: Any | None = None) -> CompiledPipeline:
-    """Compile the demo pipeline; `tracer=` records it (used by `demo --web`)."""
-    return PIPELINE.compile(
+def build_app(*, tracer: Any | None = None) -> Application:
+    """Build the demo app; `tracer=` records it (used by `demo --web`)."""
+    return Application(
+        PIPELINE,
         config=RunConfig(budget=Budget(max_runs=20), tracer=tracer),
     )
 

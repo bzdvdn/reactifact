@@ -1,4 +1,4 @@
-"""The friendly result object returned by `CompiledPipeline.run()`."""
+"""The friendly result object returned by `Application.run()`."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ TArtifact = TypeVar("TArtifact", bound=BaseModel)
 
 @dataclass
 class RunResult:
-    """What `CompiledPipeline.run()` returns: the context, the count, and helpers.
+    """What `Application.run()` returns: the context, the count, and helpers.
 
     `latest(Type)` is the common way to read the answer; `sources(artifact)`
     is the citation query; `hash` is the reproducible context fingerprint.

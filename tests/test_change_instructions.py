@@ -7,6 +7,7 @@ import asyncio
 import pytest
 from pydantic import BaseModel
 from reactifact import (
+    Application,
     Artifact,
     Consume,
     Context,
@@ -18,7 +19,6 @@ from reactifact import (
     Relate,
     step,
 )
-from reactifact.pipeline import CompiledPipeline
 from reactifact.runtime import Runtime
 
 
@@ -46,14 +46,14 @@ def tag(item: Artifact[Item], tag: Artifact[Tag]) -> Relate:
 
 
 def test_edit_updates_fields():
-    result = CompiledPipeline(Pipeline().add([rename])).run(Item(text="hello"))
+    result = Application(Pipeline().add([rename])).run(Item(text="hello"))
     item = result.context.latest(Item)
     assert item is not None
     assert item.data.text == "HELLO"
 
 
 def test_drop_deletes_the_artifact():
-    result = CompiledPipeline(Pipeline().add([remove])).run(Item(text="bye"))
+    result = Application(Pipeline().add([remove])).run(Item(text="bye"))
     assert result.context.latest(Item) is None
 
 

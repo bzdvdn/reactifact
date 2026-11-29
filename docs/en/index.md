@@ -14,32 +14,32 @@ A question like *"why did infra costs jump in Q2?"* needs a spreadsheet, a polic
 doc and a page off the web — and the *next* question needs a different subset.
 That is not one graph you can draw up front. You declare what artifacts exist and
 what agents can do with them; the runtime derives the order — and the
-dependency graph — from state. You don't draw the graph. Every
-derived artifact then links to what produced it
+dependency graph — from state. You don't draw the graph. There is no imperative
+`Command(goto=...)` and no single shared `TypedDict` to mutate either: the typed
+artifacts are the state. Every derived artifact then links to what produced it
 (`Answer —supported_by→ Evidence —extracted_from→ Doc`), so *"why did it say
 that?"* is a query, not a guess — and the run is reproducible (`context_hash`)
 and verifiable (`reactifact replay --verify`).
 
 <details>
-<summary><strong>If you know Celery…</strong> — the programming model, not its distributed runtime</summary>
+<summary><strong>If you know FastAPI…</strong> — typed models, dependency injection and a test client, without HTTP being mandatory</summary>
 
-Python developers already know this model from Celery: define a **task**, declare
-what triggers it, let the runtime run it. `reactifact` applies it to agents: a
-task reacts to a **typed, versioned artifact** in the context, not to a queued
-message or a graph edge.
+The shape is familiar: typed models, an app object, injected dependencies and a
+test client. The difference is that handlers react to state changes, not to
+URLs.
 
-| Celery | reactifact |
+| FastAPI | reactifact |
 | --- | --- |
-| a task | `Step` / `@step(produces=Model, reads=Input)` — a unit of work that writes an artifact |
-| `delay()` / `apply_async()` | you don't call it: creating the input artifact **is** the trigger |
-| routing key / queue | `Consume(Type)` — which artifact type wakes the task |
-| chain / group / chord | several step `Consume`s / `produces`; the runtime derives the order |
-| result backend | the `Context` — typed, versioned artifacts |
-| worker | `Runtime` |
+| `FastAPI()` / `APIRouter` | `Application(pipeline)` / `Pipeline` |
+| pydantic request/response models | artifacts + `seed_type`/`answer_type` |
+| typed endpoint signature | `@step(reads=..., produces=...)` |
+| `Depends` / dependency overrides | typed params from `RuntimeResources` / `app.override(...)` |
+| `TestClient` | `app.test_client()` / `Chat.test_client()` |
+| HTTP request → handler | state change → matching steps |
 
-**Not inherited:** a broker, a worker pool, `acks_late`/redelivery, cross-process
-exactly-once — the *model* is Celery-shaped, the deployment is not.
-
+Not everything transfers: HTTP is optional, one artifact can wake several
+steps, and a turn can pause for a human (`PendingQuestion`). But for “typed app
+with DI”, it is a much closer mental model than a task queue.
 </details>
 
 ## Choose your path
@@ -49,14 +49,14 @@ exactly-once — the *model* is Celery-shaped, the deployment is not.
 | See it run (no API key) | `reactifact demo` | [Quickstart](quickstart.md) |
 | Build a knowledge assistant | [Knowledge base](knowledge.md) + `reactifact.quick.rag` | [Sources](sources.md), [Patterns](patterns.md) |
 | Run experiments with agents | [Branching](branching.md) + `forklab` example | [Eval](eval.md), [Replay](replay.md) |
-| Build a web app | `reactifact new app my-app` + [Quickstart](quickstart.md) | [Chat](chat.md), [FastAPI template](../../reactifact/templates/fastapi_chat) |
+| Build a web app | `reactifact new app my-app` + [Quickstart](quickstart.md) | [Chat](chat.md), [FastAPI template](https://github.com/bzdvdn/reactifact/tree/master/reactifact/templates/fastapi_chat) |
 | Use it in existing code | [Quickstart](quickstart.md#0-the-80-on-ramp-reactifactquick) / `reactifact.quick` | [Concepts](concepts.md), [Effects](effects.md) |
 | Understand the model | [Why reactifact](why-reactifact.md) | [Concepts](concepts.md), [Comparison](comparison.md) |
 | Operate/debug a run | [Observability](observability.md) | [Replay](replay.md), [CLI](viz.md) |
 
 ## On top: a provable answer
 
-[`examples/fintech_audit`](../../examples/fintech_audit) — a transactions CSV, a
+[`examples/fintech_audit`](https://github.com/bzdvdn/reactifact/tree/master/examples/fintech_audit) — a transactions CSV, a
 budget CSV and a policy doc, **no API key**. The model never computes the number;
 plain Python does, and the answer is linked to its evidence:
 
@@ -149,7 +149,7 @@ first one's output exists, and the answer carries *proof* of where it came from:
 ```python
 from pydantic import BaseModel
 
-from reactifact import Artifact, Budget, Context, Emit, Pipeline, RunConfig, RuntimeResources, step
+from reactifact import Artifact, Budget, Context, Emit, Pipeline, RunConfig, RuntimeResources, step, Application
 
 
 class Question(BaseModel):
@@ -184,7 +184,7 @@ def answer_from_evidence(evidence: Artifact[Evidence]) -> Emit:
 pipeline = Pipeline(seed_type=Question, answer_type=Answer).add(
     [find_evidence, answer_from_evidence]
 )
-app = pipeline.compile(config=RunConfig(budget=Budget(max_runs=10)))
+app = Application(pipeline, config=RunConfig(budget=Budget(max_runs=10)))
 
 ctx = Context(resources=RuntimeResources())
 ctx.create(Question(text="what's your refund policy?"))

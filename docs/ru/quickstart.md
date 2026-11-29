@@ -68,16 +68,20 @@ smoke-запуска.
 ```python
 import asyncio
 
-from reactifact import Daemon, RunConfig
+from reactifact import Application, RunConfig
 
-asyncio.run(
-    Daemon(
-        pipeline,
-        seed_source=next_tick,   # sync/async: индекс тика -> seed | None
-        config=RunConfig(traces=True),
-        interval=60,
-    ).serve()
-)
+app = Application(pipeline, config=RunConfig(traces=True))
+
+
+async def serve() -> None:
+    async with app:  # закрывает ресурсы, которыми владеет приложение
+        await app.daemon(
+            seed_source=next_tick,   # sync/async: индекс тика -> seed | None
+            interval=60,
+        ).serve()
+
+
+asyncio.run(serve())
 # runtime-настройки (включая tracing) живут в RunConfig, а не в Daemon
 ```
 
@@ -86,17 +90,17 @@ asyncio.run(
 
 ## Чат в несколько строк
 
-`Chat` — типизированный фасад над `ChatAssistant`: скомпилируйте pipeline и
+`Chat` — типизированный chat-фасад: скомпилируйте pipeline и
 откройте чат через `app.chat()` — seed/answer-типы берутся из pipeline, сессии
 сохраняются, стриминг и history готовы.
 
 ```python
-from reactifact import Agent, Consume, Pipeline
+from reactifact import Agent, Consume, Pipeline, Application
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 pipeline.bind(Agent("answer", steps=[search, answer]), consumes=[Consume(Question)])
 
-app = pipeline.compile()
+app = Application(pipeline)
 chat = app.chat(store="sessions.db")
 
 reply = await chat.invoke("почему checkout недоступен?", session_id="u1")
@@ -111,9 +115,10 @@ async context manager для turn-scoped contextvars или очистки ре�
 `chat.test_client()` — копию с in-memory store и traces. Pending
 `PendingQuestion` отдаётся как `waiting: true`; с `app.chat(..., resume_pending=True)`
 следующее сообщение пользователя становится ответом — отдельный HITL-endpoint
-не нужен. Настройки запуска, общие с `CompiledPipeline` (`resources`, `budget`,
-tracing, lifespan), передаются в `pipeline.compile(config=RunConfig(...))`
-(или в `app.chat(config=...)`); явно задаётся только per-turn `resources=` hook.
+не нужен. Настройки запуска, общие с `Application` (`resources`, `budget`,
+tracing, lifespan), передаются в `Application(pipeline, config=RunConfig(...))`
+(или в `app.chat(config=...)`); ресурсы, включая per-turn фабрику, живут в
+`RunConfig.resources`, а не в отдельном аргументе `Chat`.
 
 Для HTTP-чата с сессиями `chat.http()` повторяет DEVOPS-стиль путей:
 
@@ -135,21 +140,21 @@ app = chat.http(
 `/docs`, `/api/contracts` и `/api/traces` тоже монтируются; `reactifact dev`
 поднимает приложение.
 
-## Одно определение: `Pipeline` + `CompiledPipeline`
+## Одно определение: `Pipeline` + `Application`
 
 `Pipeline` — и авторская проводка, и декларативное определение: агенты (включая набор case-агентов `Pipeline.branch`) и seed/answer модели.
-`CompiledPipeline` получается через `Pipeline.compile()`, владеет ресурсами, бюджетом, tracing и исполнением, а на каждый
+`Application(pipeline)` валидирует и замораживает определение, владеет ресурсами, бюджетом, tracing и исполнением, а на каждый
 запуск создаёт свежие `Context` + `Runtime`.
 
 ```python
-from reactifact import Agent, Consume, Pipeline, RunConfig
+from reactifact import Agent, Consume, Pipeline, RunConfig, Application
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 pipeline.bind(
     Agent("audit", steps=[compute_spend, compute_variance, answer]),
     consumes=[Consume(Question)],
 )
-app = pipeline.compile()
+app = Application(pipeline)
 result = app.run(Question(text="какая дисперсия за Q2?"))
 
 print(result.latest(Answer).data.text)
@@ -166,31 +171,34 @@ Async-варианты — `arun(seed)` и `astream(seed)`; для подгот�
 пайплайна:
 
 ```python
+from reactifact import Application, RunConfig, RuntimeResources
 @step(reads=Question)
 def answer(question: Question, llm: LLMProvider) -> Answer: ...
 
 pipeline = Pipeline()
 pipeline.bind(Agent("answer", steps=[answer]), consumes=[Consume(Question)])
-app = pipeline.compile(config=RunConfig(llm=default_llm))
+app = Application(pipeline, config=RunConfig(resources=RuntimeResources(llm=default_llm)))
 app.override(LLMProvider, FakeLLM())
 ```
 
 Для долгоживущих ресурсов (HTTP-клиенты, индексы) — lifespan, как в FastAPI:
 
 ```python
+from reactifact import Application
 @asynccontextmanager
 async def lifespan():
     yield build_resources()
     await close_resources()
 
-async with pipeline.compile(config=RunConfig(lifespan=lifespan)) as app:
+async with Application(pipeline, config=RunConfig(lifespan=lifespan)) as app:
     result = await app.arun(Question(text="..."))
 ```
 
 Тесты получают in-memory trace store и изолированные overrides:
 
 ```python
-client = pipeline.compile().test_client()
+from reactifact import Application
+client = Application(pipeline).test_client()
 client.override(LLMProvider, FakeLLM())
 result = client.run(Question(text="..."))
 assert asyncio.run(client.traces.query())["total"] >= 1
@@ -205,14 +213,14 @@ client.close()
 стартует только когда текущая успокоилась:
 
 ```python
-from reactifact import Agent, Binding, Stage, Pipeline
+from reactifact import Agent, Binding, Stage, Pipeline, Application
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 with pipeline.stage("collect"):
     pipeline.bind(Agent("collect", steps=[collect]), consumes=[Question])
 with pipeline.stage("answer"):
     pipeline.bind(Agent("answer", steps=[answer]), consumes=[Evidence])
-result = pipeline.compile().run(Question(text="..."))
+result = Application(pipeline).run(Question(text="..."))
 ```
 
 `Stage(reopen=True)` позволяет позднему событию вернуться в предыдущую
@@ -276,13 +284,14 @@ Web-адаптер опционален; когда нужен HTTP, он пол
 пайплайна:
 
 ```python
+from reactifact import Application
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 pipeline.bind(
     Agent("answer", steps=[extract, classify, answer]),
     consumes=[Consume(Question)],
 )
 
-app = pipeline.compile(config=RunConfig(traces=True))
+app = Application(pipeline, config=RunConfig(traces=True))
 http = app.http()
 ```
 
@@ -295,7 +304,7 @@ http = app.http()
 `/traces`. Каждый ответ несёт `X-Request-ID`; `/run` добавляет
 `X-Reactifact-Run-Id`, а доменные ошибки используют
 `{"error": {"code", "message", "request_id", "trace_id"}}`. Для встраивания в
-существующее приложение: `app.include_router(compiled.router(prefix="/agent"))`.
+существующее приложение: `app.include_router(app.router(prefix="/agent"))`.
 
 ## 0. Он-рамп для 80%: `reactifact.quick`
 
@@ -382,7 +391,7 @@ ask/tool/answer — модель на каждом шаге решает: выз
 import asyncio
 from pydantic import BaseModel
 
-from reactifact import Consume, Context, Pipeline, RuntimeResources
+from reactifact import Consume, Context, Pipeline, RuntimeResources, Application
 from reactifact.llm_agent import HITLLMAgent
 from reactifact.providers import from_env
 from reactifact.tools import tool
@@ -408,7 +417,7 @@ class OpsAgent(HITLLMAgent):
 
 pipeline = Pipeline(seed_type=Ticket, answer_type=ToolAnswer, name="ops")
 pipeline.bind(OpsAgent(), consumes=[Consume(Ticket)])
-app = pipeline.compile()
+app = Application(pipeline)
 
 
 async def main():
@@ -485,7 +494,7 @@ resources.register(K8sClient, K8sClient())
 import asyncio
 from pydantic import BaseModel
 
-from reactifact import Agent, Artifact, Consume, Context, Pipeline, RuntimeResources, step
+from reactifact import Agent, Artifact, Consume, Context, Pipeline, RuntimeResources, step, Application
 from reactifact.recipes import fan_out_sources, materialize_doc, find, keyword_score
 from reactifact.sources import FileSystemSource, SourceRef
 
@@ -525,7 +534,7 @@ pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 pipeline.bind(Agent("search", steps=[search]), consumes=[Consume(Question)])
 pipeline.bind(Agent("resolve", steps=[resolve]), consumes=[Consume(SourceRef)])
 pipeline.bind(Agent("answer", steps=[answer]), consumes=[Consume(Doc)])
-app = pipeline.compile()
+app = Application(pipeline)
 
 
 async def main():
@@ -569,7 +578,8 @@ import asyncio
 from pydantic import BaseModel
 
 from reactifact import (
-    Agent, Artifact, Binding, Chat, Consume, Pipeline, RuntimeResources,
+Application,
+        Agent, Artifact, Binding, Chat, Consume, Pipeline, RuntimeResources,
     SessionStore, step,
 )
 from reactifact.checkpoints import FileKVBackend
@@ -602,10 +612,12 @@ async def main():
     store = SessionStore(FileKVBackend("./sessions"))
     pipeline = Pipeline(seed_type=UserMsg)
     pipeline.mount(echo_agent)
-    assistant = pipeline.compile().chat(
+    assistant = Application(
+        pipeline,
+        config=RunConfig(resources=lambda _ctx: RuntimeResources()),
+    ).chat(
         store=store,
         reply=reply,
-        resources=RuntimeResources,  # свежий RuntimeResources на каждый ход
     )
     result = await assistant.invoke("hello there", session_id="demo")
     print(result)                                    # {'reply': 'you said: hello there'}
@@ -630,16 +642,16 @@ app.include_router(create_chat_router(assistant))
 ```
 
 **Полная версия**: `web.py` у `examples/devops` или `examples/knowledge` —
-настоящие агенты за теми же двумя вызовами, плюс трейс-дашборд. `resources=`
-там — вызываемый объект (`lambda: build_resources()`), точно как в этом
-сниппете, и по той же причине: `Chat` сам закрывает построенный
-через callable `RuntimeResources` после каждого хода, так что HTTP-клиент
-настоящего провайдера никогда не течёт.
+настоящие агенты за теми же двумя вызовами, плюс трейс-дашборд.
+`RunConfig.resources` там — вызываемый объект
+(`lambda ctx: build_resources(ctx)`), точно как в этом сниппете, и по той же
+причине: `Chat` сам закрывает построенный через callable `RuntimeResources`
+после каждого хода, так что HTTP-клиент настоящего провайдера никогда не течёт.
 
 ## Production-shape: FastAPI-шаблон
 
 Сниппеты выше держат цикл маленьким. Для настоящего web-приложения скопируйте
-[`templates/fastapi_chat`](../../reactifact/templates/fastapi_chat): FastAPI `Depends` auth,
+[`templates/fastapi_chat`](https://github.com/bzdvdn/reactifact/tree/master/reactifact/templates/fastapi_chat): FastAPI `Depends` auth,
 scoped-сессии, SSE, трейсы, бюджеты/LLM из settings, тесты и Docker. Шаблон сам
 зависит от `reactifact[web]` — core-пакет по-прежнему не тянет FastAPI.
 

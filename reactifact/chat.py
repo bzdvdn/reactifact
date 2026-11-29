@@ -5,18 +5,15 @@ A thin, transport-agnostic layer on top of the runtime: it owns sessions
 status events, then the terminal reply") and history reconstruction. It knows
 nothing about HTTP/SSE — the web adapter lives in `reactifact.web`.
 
-Two levels of use:
-
-- `ChatAssistant` — concrete, batteries-included for the canonical chat
-  contract. Configure it with a `pipeline`/`bindings`, `user_message` and `reply`.
-- `run_message` / `default_session_state` — building blocks, for apps whose
-  loop or transport differs (bots, custom SSE, medic-lab-style steering).
+`Chat` is the only public chat entry point; `_ChatEngine` is its internal
+session/turn engine. `run_message` / `default_session_state` are the low-level
+building blocks for apps whose loop or transport differs (bots, custom SSE,
+medic-lab-style steering).
 """
 
 from __future__ import annotations
 
 import asyncio
-import copy
 import inspect
 import logging
 import uuid
@@ -40,19 +37,20 @@ from .agent import Agent, Binding
 from .agent.binding import normalize_bindings
 from .artifacts import Artifact
 from .budget import Budget
+from .config import RunConfig
 from .consume import Consume
 from .context import Context
 from .events import Event
 from .invocation import Invocation
-from .pipeline import RunConfig
-from .request import reset_request, set_request
-from .resources import RuntimeResources
+from .request import CurrentRequest, reset_request, set_request
+from .resources import ResourceContext, RuntimeResources
 from .runtime import Dispatcher, DispatchErrorHandler, Runtime
 from .session import Session, SessionStore
 
 if TYPE_CHECKING:
+    from .application import Application
     from .contracts.report import ContractReport
-    from .pipeline import CompiledPipeline, PipelineDefinition
+    from .pipeline import PipelineDefinition
     from .validate import ValidationReport
 
 logger = logging.getLogger("reactifact.chat")
@@ -70,7 +68,7 @@ def _invocation_storage_key(session_id: str, key: str) -> str:
 class ChatConfigError(RuntimeError):
     """A static configuration error (bad agent/memory wiring), not a bad turn.
 
-    `ChatAssistant.stream()` keeps degrading *transient* failures (store down,
+    `Chat.stream()` keeps degrading *transient* failures (store down,
     reply hook crash) to `fallback_reply`; a bad `ChatMemory`, agent list or
     resource factory is a deployment bug and is raised instead, so a web layer
     reports it once with the real message rather than showing a fake answer.
@@ -107,7 +105,7 @@ def _fallback_payload(fallback_reply: str) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class ChatReply:
-    """A declarative terminal-reply projection for `Chat`/`ChatAssistant`.
+    """A declarative terminal-reply projection for `Chat`.
 
     The common chat shape is "find the answer for this turn, render it, attach
     sources/metadata". `ChatReply` is that shape without a hand-written
@@ -348,18 +346,18 @@ def _resolve_with_session(
     session_id: str,
     request: Mapping[str, Any] | None = None,
 ) -> Any:
-    """Like `_resolve`, but passes `session_id` (and optionally `request`) when
-    the factory declares the extra parameters — the per-request resource shape
-    (`resources=lambda session_id, request: build_resources(...)`) alongside
-    the pre-existing one-arg (`resources=lambda session_id: ...`) and zero-arg
-    forms, which keep working unchanged. `ChatAssistant` already knows the
-    session and turn request at this point; a factory can opt into either.
+    """Resolve a per-turn resources value.
+
+    A callable receives a `ResourceContext` (session id + typed request) when it
+    declares one parameter; zero-argument factories keep working.
     """
     if not callable(value):
         return value
-    if _accepts_arg(value, 2):
-        return value(session_id, request or {})
-    return value(session_id) if _accepts_arg(value, 1) else value()
+    context = ResourceContext(
+        session_id=session_id,
+        request=CurrentRequest(request or {}),
+    )
+    return value(context) if _accepts_arg(value, 1) else value()
 
 
 def _call_create_message(
@@ -409,7 +407,7 @@ def _digest_build(
 
 @dataclass
 class ChatMemory:
-    """Bounded multi-turn memory policy for `ChatAssistant` (optional).
+    """Bounded multi-turn memory policy for `Chat` (optional).
 
     Each field is independent; set at least one.
 
@@ -500,13 +498,14 @@ class ChatMemory:
         return types
 
 
-class ChatAssistant:
-    """Session-persisted chat over the runtime, for the canonical contract.
+class _ChatEngine:
+    """Internal session/turn engine used by `Chat`.
 
-    Configure with a `pipeline` or explicit `bindings`; the assistant owns
-    sessions, the turn loop and history. `resources=` accepts a value or a
-    callable (resolved per request, so a fresh `RuntimeResources` can replace
-    providers).
+    `Chat` resolves the pipeline, `RunConfig` and resources once and passes the
+    concrete values here. The engine owns sessions, per-session locks, the turn
+    loop, invocation claim/replay, memory bindings and history.
+    `resources=` accepts a value or a callable (resolved per request, so a
+    fresh `RuntimeResources` can replace providers).
 
     A callable `resources=` is assumed to build a fresh, turn-scoped
     `RuntimeResources` each call (e.g. `resources=lambda: build_resources()`)
@@ -532,7 +531,7 @@ class ChatAssistant:
     to drain later.
 
     `resources=`/`create_message=` may optionally take the current turn's
-    `session_id` — `resources=lambda session_id: build_resources(session_id)`
+    `ResourceContext` — `resources=lambda ctx: build_resources(ctx.session_id)`
     (e.g. to attach an authenticated user looked up from the session) and
     `create_message=lambda ctx, text, session_id: ...` — detected from each
     callable's own arity, so the pre-existing zero/two-arg shapes keep
@@ -542,37 +541,19 @@ class ChatAssistant:
     and `create_message=` were otherwise the only two hooks in this class
     that never saw it.
 
-    `config=RunConfig(...)` carries the runtime settings (`llm`, `budget`,
-    `max_concurrency`, `tracer`, `isolate_errors`, `on_agent_error`) exactly
-    like `Chat`/`CompiledPipeline`; a static `resources` instance can come from
-    config too, while a per-turn `resources=` factory stays a direct hook. The
-    direct keyword arguments remain for older call sites but cannot be mixed
-    with `config=`; `Chat` itself always passes a `RunConfig`.
-
-    Base usage:
-
-        assistant = ChatAssistant(
-            store=store,
-            pipeline=PIPELINE,
-            user_message=UserQuery,
-            reply=knowledge_reply,
-            resources=lambda: build_resources(),
-            config=RunConfig(budget=Budget(max_runs=50)),
-        )
-        async for ev in assistant.stream("hello", session_id="s1"):
-            ...
+    Runtime settings (`budget`, `max_concurrency`, `tracer`,
+    `isolate_errors`, `on_agent_error`) are already resolved by `Chat`; this
+    class does not read `RunConfig` or pipeline metadata.
     """
 
     def __init__(
         self,
         *,
         store: SessionStore,
-        pipeline: PipelineDefinition | None = None,
-        bindings: Sequence[Binding] | None = None,
-        user_message: type[BaseModel] | None = None,
+        bindings: Sequence[Binding],
+        user_message: type[BaseModel],
         reply: Callable[[Context, str], dict[str, Any]] | ChatReply,
         session_state: Callable[[Context], dict[str, Any]] | None = None,
-        config: RunConfig | None = None,
         resources: RuntimeResources | Callable[..., RuntimeResources] | None = None,
         budget: Budget | None = None,
         max_concurrency: int | None = None,
@@ -580,7 +561,7 @@ class ChatAssistant:
         create_message: Callable[..., str] | None = None,
         status_kinds: Sequence[str] = ("status",),
         fallback_reply: str = "No reply assembled.",
-        isolate_errors: bool | None = None,
+        isolate_errors: bool = False,
         on_agent_error: Callable[[Agent, Event, BaseException], None] | None = None,
         session_save_policy: Literal["per_commit", "per_turn"] = "per_commit",
         memory: ChatMemory | None = None,
@@ -588,92 +569,22 @@ class ChatAssistant:
         on_dispatch_error: DispatchErrorHandler | None = None,
         turn_schedule: Any = None,
     ):
-        if config is not None:
-            direct = {
-                "budget": budget,
-                "max_concurrency": max_concurrency,
-                "tracer": tracer,
-                "isolate_errors": isolate_errors,
-                "on_agent_error": on_agent_error,
-            }
-            conflicts = [name for name, value in direct.items() if value is not None]
-            if conflicts:
-                raise TypeError(
-                    "ChatAssistant: pass runtime settings via config= or as "
-                    f"direct arguments, not both ({', '.join(conflicts)})"
-                )
-            base = config
-        else:
-            base = RunConfig(
-                budget=budget,
-                max_concurrency=max_concurrency,
-                tracer=tracer,
-                isolate_errors=isolate_errors or False,
-                on_agent_error=on_agent_error,
-            )
-        if base.traces or base.trace_sample is not None or base.lifespan is not None:
-            raise ValueError(
-                "ChatAssistant does not manage trace stores or lifespans; "
-                "pass a tracer= via config, or use Chat"
-            )
-        if resources is not None and base.resources is not None:
-            raise TypeError(
-                "ChatAssistant: pass resources= or config.resources=, not both"
-            )
-        resources = resources if resources is not None else base.resources
-        if callable(resources):
-            if base.llm is not None:
-                raise TypeError(
-                    "ChatAssistant: config.llm cannot be combined with a per-turn "
-                    "resources= factory; set llm on the RuntimeResources the "
-                    "factory returns"
-                )
-        elif base.llm is not None:
-            if resources is None:
-                resources = RuntimeResources(llm=base.llm)
-            else:
-                resources = copy.copy(resources)
-                resources.llm = base.llm
-        if pipeline is not None:
-            from .pipeline import CompiledPipeline
-
-            if isinstance(pipeline, CompiledPipeline):
-                raise TypeError(
-                    "ChatAssistant takes a Pipeline; use Chat(pipeline=app) "
-                    "to inherit the app's config, tracer and overrides"
-                )
-        provided = [value for value in (pipeline, bindings) if value is not None]
-        if len(provided) > 1:
-            raise ValueError("Pass only one of pipeline= or bindings=")
-        if pipeline is not None:
-            resolved_bindings = list(pipeline.bindings)
-            if user_message is None:
-                user_message = pipeline.seed_type
-            if turn_schedule is None:
-                turn_schedule = pipeline.turn_schedule
-        elif bindings is not None:
-            resolved_bindings = list(bindings)
-        else:
-            raise TypeError("ChatAssistant requires pipeline= or bindings=")
-        if user_message is None:
-            raise TypeError(
-                "ChatAssistant requires user_message= or pipeline.seed_type"
-            )
+        if bindings is None:
+            raise TypeError("_ChatEngine requires bindings=")
         self.store = store
-        self._config = base
-        self._bindings = resolved_bindings
+        self._bindings = list(bindings)
         self._user_message = user_message
         self._reply = reply
         self._session_state = session_state
         self._resources = resources
-        self._budget = base.budget
-        self._max_concurrency = base.max_concurrency
-        self._tracer = base.tracer
+        self._budget = budget
+        self._max_concurrency = max_concurrency
+        self._tracer = tracer
         self._create_message = create_message
         self._status_kinds = tuple(status_kinds)
         self._fallback_reply = fallback_reply
-        self._isolate_errors = bool(base.isolate_errors)
-        self._on_agent_error = base.on_agent_error
+        self._isolate_errors = bool(isolate_errors)
+        self._on_agent_error = on_agent_error
         self._session_save_policy: Literal["per_commit", "per_turn"] = (
             session_save_policy
         )
@@ -838,7 +749,7 @@ class ChatAssistant:
             return self._reply_payload(session.context, message_id)
         except Exception:
             logger.exception(
-                "chat.ChatAssistant: invocation replay failed for %r", session_id
+                "chat._ChatEngine: invocation replay failed for %r", session_id
             )
             return _fallback_payload(self._fallback_reply)
 
@@ -867,7 +778,7 @@ class ChatAssistant:
         second concurrent call for the same session waits for the first to
         finish instead of racing it to `session.save()` (§59 — no silent lost
         update). Different `session_id`s never block each other. This only
-        covers calls made through this `ChatAssistant` instance — the
+        covers calls made through this `_ChatEngine` instance — the
         lower-level `run_message` building block has no such guarantee, by
         design (see the module docstring).
         """
@@ -937,7 +848,7 @@ class ChatAssistant:
                 runtime = self._build_runtime(session)
             except (ChatConfigError, ValueError, TypeError) as exc:
                 logger.exception(
-                    "chat.ChatAssistant: configuration error for session %r",
+                    "chat._ChatEngine: configuration error for session %r",
                     session_id,
                 )
                 if session is not None and callable(self._resources):
@@ -954,7 +865,7 @@ class ChatAssistant:
                 ) from exc
             except Exception:
                 logger.exception(
-                    "chat.ChatAssistant: failed to open session %r", session_id
+                    "chat._ChatEngine: failed to open session %r", session_id
                 )
                 # If the session did open but building the runtime failed, its
                 # per-turn resources still need closing (a callable `resources=`
@@ -1022,7 +933,7 @@ class ChatAssistant:
                     await session.save()  # persist the conversation after the turn
                 except Exception:
                     logger.exception(
-                        "chat.ChatAssistant: failed to save session %r", session_id
+                        "chat._ChatEngine: failed to save session %r", session_id
                     )
                 if storage_key is not None and not completed:
                     # A cancelled/aborted turn must be retryable.
@@ -1043,7 +954,7 @@ class ChatAssistant:
                         await session.context.resources.aclose()
                     except Exception:
                         logger.exception(
-                            "chat.ChatAssistant: failed to close per-turn resources %r",
+                            "chat._ChatEngine: failed to close per-turn resources %r",
                             session_id,
                         )
 
@@ -1075,7 +986,7 @@ class ChatAssistant:
         try:
             session = await self._open(session_id, build_resources=False)
         except Exception:
-            logger.exception("chat.ChatAssistant: history open failed %r", session_id)
+            logger.exception("chat._ChatEngine: history open failed %r", session_id)
             return {"messages": []}
         if not session.loaded:
             return {"messages": []}
@@ -1089,25 +1000,26 @@ class ChatAssistant:
 
 
 class Chat:
-    """A typed, low-ceremony facade over `ChatAssistant`.
+    """The public, typed chat facade (the engine is internal).
 
-    Open it as `app.chat(...)` from a compiled app (`app = pipeline.compile()`);
-    `Chat(pipeline=...)` is the explicit form and accepts a `Pipeline` or
-    `CompiledPipeline`. The pipeline supplies the user-message/answer types;
-    `seed_factory`/`per_turn` cover app-specific hooks (a category, a vault).
-    `config=RunConfig(...)` supplies the same run settings as `CompiledPipeline`
-    (resources, tracing, budget, concurrency, lifespan); a compiled app also
-    contributes its validation and (unless `config=` overrides it) its tracer
-    and trace store. `trace_store=` borrows an existing store (for example the
-    compiled app's) and never closes it. A raw `Pipeline` validates by default;
-    `resource_types=` covers typed resources from a callable `resources=`
-    factory. `answer()` returns the typed `answer_type` instead of the transport
-    payload.
+    Open it as `app.chat(...)` from an `Application`
+    (`app = Application(pipeline)`); `Chat(pipeline=...)` is the explicit form
+    and accepts a `Pipeline` or `Application`. The pipeline supplies the
+    user-message/answer types; `seed_factory`/`per_turn` cover app-specific
+    hooks (a category, a vault). `config=RunConfig(...)` supplies the same run
+    settings as `Application` (resources, tracing, budget, concurrency,
+    lifespan); an app also contributes its validation and (unless `config=`
+    overrides it) its tracer and trace store. `trace_store=` borrows an
+    existing store (for example the app's) and never closes it. A raw
+    `Pipeline` validates by default;
+    `resource_types=` covers typed resources from a `RunConfig.resources`
+    factory. `answer()` returns the typed `answer_type` instead of the
+    transport payload.
     """
 
     def __init__(
         self,
-        pipeline: PipelineDefinition | CompiledPipeline,
+        pipeline: PipelineDefinition | Application,
         *,
         config: RunConfig | None = None,
         validate: bool = True,
@@ -1117,7 +1029,6 @@ class Chat:
         seed_factory: Callable[[str, str, Mapping[str, Any]], BaseModel] | None = None,
         reply: Callable[[Context, str], dict[str, Any]] | ChatReply | None = None,
         session_state: Callable[[Context], dict[str, Any]] | None = None,
-        resources: RuntimeResources | Callable[..., RuntimeResources] | None = None,
         memory: ChatMemory | None = None,
         session_save_policy: Literal["per_commit", "per_turn"] = "per_commit",
         status_kinds: Sequence[str] = ("status",),
@@ -1135,11 +1046,12 @@ class Chat:
         validation: ValidationReport | None = None
         app_trace_store: Any = None
         app_tracer: Any = None
+        app_resources: RuntimeResources | None = None
         inherited_app_config = False
         app_overrides: Mapping[type[Any], Any] = {}
-        from .pipeline import CompiledPipeline
+        from .application import Application
 
-        if isinstance(pipeline, CompiledPipeline):
+        if isinstance(pipeline, Application):
             app = pipeline
             app_overrides = app.overrides
             if config is None:
@@ -1149,16 +1061,18 @@ class Chat:
                 app_trace_store = app.trace_store
                 app_tracer = app.tracer
             validation = app.validation
+            if app._resources_factory is None:
+                app_resources = app.resources
             pipeline = app.pipeline
         bindings = pipeline.bindings
         seed_type = pipeline.seed_type
         seed_field = pipeline.seed_field
         answer_type = pipeline.answer_type
         # A pipeline contributes structure and seed/answer models; its
-        # runtime settings live in CompiledPipeline/RunConfig.
+        # runtime settings live in Application/RunConfig.
         if validation is None and validate:
             validation_seeds: list[type | str] = [*resource_types]
-            candidate = resources if resources is not None else base.resources
+            candidate = base.resources
             if isinstance(candidate, RuntimeResources):
                 if app_overrides:
                     candidate = candidate.with_overrides(app_overrides)
@@ -1171,10 +1085,11 @@ class Chat:
             )
             validation.raise_for_errors()
         pipeline_schedule = pipeline.turn_schedule
-        # Runtime settings come from RunConfig; only the per-turn resources
-        # hook stays a direct constructor argument.
-        resources = resources if resources is not None else base.resources
-        llm = base.llm
+        # Runtime settings come from RunConfig; resources are either the
+        # app-wide instance or the per-turn factory on that config.
+        resources = base.resources
+        if resources is None:
+            resources = app_resources
         budget = base.budget
         max_concurrency = base.max_concurrency
         tracer = base.tracer
@@ -1185,21 +1100,9 @@ class Chat:
         isolate_errors = base.isolate_errors or False
         if seed_type is None:
             raise TypeError("Chat requires a pipeline with seed_type=...")
-        if callable(resources):
-            if llm is not None:
-                raise TypeError(
-                    "Chat: config.llm cannot be combined with a per-turn resources= "
-                    "factory; set llm on the RuntimeResources the factory returns"
-                )
-        elif llm is not None:
-            if resources is None:
-                resources = RuntimeResources(llm=llm)
-            else:
-                # An explicit `llm=` wins over the pipeline's default resources.
-                resources = copy.copy(resources)
-                resources.llm = llm
-        elif resources is None:
-            resources = RuntimeResources(llm=llm)
+        owns_resources = resources is None
+        if resources is None:
+            resources = RuntimeResources()
         if app_overrides:
             if callable(resources):
                 factory = resources
@@ -1225,6 +1128,7 @@ class Chat:
         self.per_turn = per_turn
         self._seed_factory = seed_factory
         self.resources = resources
+        self._owns_resources = owns_resources
         self.trace_sample = trace_sample
         self.trace_store: Any = None
         self._owns_trace_store = True
@@ -1262,20 +1166,18 @@ class Chat:
         create = create_message or (
             self._resume_or_create if resume_pending else self._create_message
         )
-        self.assistant = ChatAssistant(
+        self._engine = _ChatEngine(
             bindings=self.bindings,
             store=_as_store(store),
             user_message=seed_type,
             reply=reply or self._default_reply,
             session_state=session_state,
             resources=resources,
-            config=RunConfig(
-                budget=budget,
-                max_concurrency=max_concurrency,
-                tracer=tracer,
-                isolate_errors=isolate_errors,
-                on_agent_error=on_agent_error,
-            ),
+            budget=budget,
+            max_concurrency=max_concurrency,
+            tracer=tracer,
+            isolate_errors=isolate_errors,
+            on_agent_error=on_agent_error,
             turn_schedule=pipeline_schedule,
             create_message=create,
             status_kinds=status_kinds,
@@ -1344,7 +1246,7 @@ class Chat:
                     artifact = candidate
                     break
         if artifact is None:
-            return {"reply": self.assistant._fallback_reply, "waiting": False}
+            return {"reply": self._engine._fallback_reply, "waiting": False}
         data = artifact.data
         payload: dict[str, Any] = {
             "reply": str(getattr(data, "text", "")),
@@ -1360,13 +1262,24 @@ class Chat:
         if self.lifespan is not None:
             self._lifespan_cm = self.lifespan()
             self.resources = await self._lifespan_cm.__aenter__()
-            self.assistant._resources = self.resources
+            self._owns_resources = False
+            self._engine._resources = self.resources
         return self
 
     async def __aexit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
         if self._lifespan_cm is not None:
             await self._lifespan_cm.__aexit__(exc_type, exc, tb)
             self._lifespan_cm = None
+            self.close()
+            return
+        await self.aclose()
+
+    async def aclose(self) -> None:
+        """Close this Chat's trace store and any resources it created itself."""
+        self.close()
+        if self._owns_resources and isinstance(self.resources, RuntimeResources):
+            resources, self._owns_resources = self.resources, False
+            await resources.aclose()
 
     def _check_lifespan(self) -> None:
         if self.lifespan is not None and self._lifespan_cm is None:
@@ -1376,7 +1289,7 @@ class Chat:
             )
 
     def close(self) -> None:
-        """Close the trace store this Chat opened (a compiled app's store is shared)."""
+        """Close the trace store this Chat opened (an app store is shared)."""
         if (
             self._owns_trace_store
             and self.trace_store is not None
@@ -1394,7 +1307,7 @@ class Chat:
     ) -> AsyncIterator[ChatEvent]:
         self._check_lifespan()
         if self.per_turn is None:
-            async for event in self.assistant.stream(
+            async for event in self._engine.stream(
                 text,
                 session_id=session_id,
                 request=request,
@@ -1403,7 +1316,7 @@ class Chat:
                 yield event
             return
         async with self.per_turn(text, session_id, request or {}):
-            async for event in self.assistant.stream(
+            async for event in self._engine.stream(
                 text,
                 session_id=session_id,
                 request=request,
@@ -1446,7 +1359,7 @@ class Chat:
         raw = payload.get("answer")
         if isinstance(raw, Mapping):
             return self.answer_type.model_validate(raw)
-        session = await self.assistant._open(session_id)
+        session = await self._engine._open(session_id)
         artifact = session.context.latest(self.answer_type)
         if artifact is None:
             raise LookupError(
@@ -1456,18 +1369,18 @@ class Chat:
 
     async def history(self, session_id: str = "") -> dict[str, Any]:
         self._check_lifespan()
-        return await self.assistant.history(session_id=session_id)
+        return await self._engine.history(session_id=session_id)
 
     @property
     def memory_bindings(self) -> list[Binding]:
         """The Chat-owned memory bindings (empty when `memory=` is unset)."""
-        return self.assistant.memory_bindings()
+        return self._engine.memory_bindings()
 
     def effective_bindings(self, *, with_memory: bool = True) -> list[Binding]:
         """The bindings that actually run, optionally including Chat memory."""
         bindings = list(self.bindings)
         if with_memory:
-            bindings.extend(self.assistant.memory_bindings())
+            bindings.extend(self._engine.memory_bindings())
         return normalize_bindings(bindings=bindings)
 
     def validate(self, *, with_memory: bool = True) -> ValidationReport:
@@ -1484,7 +1397,7 @@ class Chat:
             bindings=self.effective_bindings(with_memory=with_memory),
             seeds=[*self.pipeline.seed_types, *self.resource_types],
             terminal=list(self.pipeline.terminal_types),
-            budget=self.assistant.budget,
+            budget=self._engine.budget,
             allow_cycles=self.pipeline.allow_cycles,
         )
 
@@ -1539,12 +1452,24 @@ class Chat:
         return TestChat(self, traces=traces)
 
     @property
+    def budget(self) -> Budget | None:
+        return self._engine.budget
+
+    @property
+    def turn_schedule(self) -> Any:
+        return self._engine.turn_schedule
+
+    @property
+    def memory(self) -> ChatMemory | None:
+        return self._engine.memory
+
+    @property
     def store(self) -> SessionStore:
         """The underlying session store (used by `create_chat_router`)."""
-        return self.assistant.store
+        return self._engine.store
 
     def reply_fallback(self) -> dict[str, Any]:
-        return self.assistant.reply_fallback()
+        return self._engine.reply_fallback()
 
 
 def _as_store(store: SessionStore | str | Path | None) -> SessionStore:
@@ -1559,7 +1484,6 @@ def _as_store(store: SessionStore | str | Path | None) -> SessionStore:
 
 __all__ = [
     "Chat",
-    "ChatAssistant",
     "ChatConfigError",
     "ChatReply",
     "ChatEvent",

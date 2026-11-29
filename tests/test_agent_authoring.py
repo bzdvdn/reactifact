@@ -1,4 +1,4 @@
-"""`Agent`/structured `Pipeline`/`CompiledPipeline` authoring layer."""
+"""`Agent`/structured `Pipeline`/`Application` authoring layer."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import pytest
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    Application,
     Binding,
     Chat,
     Consume,
@@ -16,7 +17,6 @@ from reactifact import (
     RetryPolicy,
     Step,
 )
-from reactifact.pipeline import CompiledPipeline
 from reactifact.runtime import Runtime
 
 
@@ -35,7 +35,7 @@ class Answerer(Step[Answer]):
         return Answer(text=question.text.upper())
 
 
-def test_agent_with_steps_compiles_to_one_group():
+def test_agent_with_steps_becomes_one_binding():
     retry = RetryPolicy(max_attempts=2)
     agent = Binding(
         Agent(
@@ -104,17 +104,17 @@ def test_pipeline_rejects_objects_without_agents():
 
 def test_pipeline_requires_a_structure():
     with pytest.raises(ValueError, match="has no bindings"):
-        Pipeline().compile()
+        Application(Pipeline())
 
 
-def test_pipeline_runner_runs_a_structured_pipeline():
+def test_application_runs_a_structured_pipeline():
     pipeline = Pipeline(
         name="qa",
         seed_type=Question,
         answer_type=Answer,
     )
     pipeline.mount(Agent("main", steps=[Answerer()]))
-    runner = CompiledPipeline(pipeline)
+    runner = Application(pipeline)
 
     result = runner.run(Question(text="hello"))
 
@@ -124,17 +124,14 @@ def test_pipeline_runner_runs_a_structured_pipeline():
     assert runner.describe().seed_schema is not None
 
 
-def test_pipeline_runner_does_not_change_pipeline_running():
+def test_application_does_not_change_pipeline_running():
     group = Agent("group", steps=[Answerer()])
     pipeline = Pipeline(seed_type=Question, answer_type=Answer).add([group])
-    runner = CompiledPipeline(pipeline)
+    runner = Application(pipeline)
 
     assert runner.run(Question(text="x")).context.latest(Answer).data.text == "X"
     assert (
-        CompiledPipeline(pipeline)
-        .run(Question(text="y"))
-        .context.latest(Answer)
-        .data.text
+        Application(pipeline).run(Question(text="y")).context.latest(Answer).data.text
         == "Y"
     )
 

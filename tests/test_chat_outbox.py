@@ -1,4 +1,4 @@
-"""`ChatAssistant(dispatcher=...)` — outbound side effects from a chat turn."""
+"""`Chat(dispatcher=...)` — outbound side effects from a chat turn."""
 
 from __future__ import annotations
 
@@ -6,11 +6,12 @@ import asyncio
 
 from pydantic import BaseModel
 from reactifact import Agent, Binding, PendingAction, Step, StepInvocation
-from reactifact.chat import ChatAssistant
 from reactifact.checkpoints import InMemoryKVBackend
 from reactifact.consume import Consume
 from reactifact.context import Context
 from reactifact.session import SessionStore
+
+from tests._chat_helpers import make_chat
 
 
 class _Msg(BaseModel):
@@ -46,7 +47,7 @@ def test_chat_assistant_runs_the_outbox_dispatcher():
         sent.append(action.data.idempotency_key)
 
     store = SessionStore(InMemoryKVBackend())
-    assistant = ChatAssistant(
+    assistant = make_chat(
         store=store,
         bindings=[
             Binding(Agent("notify", steps=[_Notifier()]), consumes=[Consume(_Msg)])

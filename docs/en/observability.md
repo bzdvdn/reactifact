@@ -129,7 +129,7 @@ reactifact trace traces.db <run_id> --why --filter evidence
 fallback/outcome); `--filter` narrows them. The same list appears in the
 trace detail page and in `RunTrace.decisions`.
 
-`pipeline.compile(config=RunConfig(traces=True))` or `RunConfig(traces="traces.db")` records every run without
+`Application(pipeline, config=RunConfig(traces=True))` or `RunConfig(traces="traces.db")` records every run without
 building a `Tracer` by hand; `result.trace_id` and `await result.trace()` read
 it back. This is the non-FastAPI path: scripts, notebooks and CI use the same
 trace store.
@@ -282,10 +282,11 @@ A trace can go to several places at once via `CompositeTracer`, passed to the
 (only `on_turn_end` performs I/O; sinks `export` asynchronously).
 
 ```python
+from reactifact import Application
 from reactifact.runtime import Runtime
 from reactifact.tracing import LangfuseTracer, PostgresStore, Tracer, TraceStore
 
-runtime = PIPELINE.compile().runtime(
+runtime = Application(PIPELINE).runtime(
     ctx,
     tracer=[
         Tracer(store=TraceStore("traces.db")),          # local dashboard
@@ -318,9 +319,10 @@ collector: Jaeger, Tempo, Honeycomb, Datadog Agent, a local
 `otel-collector`, ...
 
 ```python
+from reactifact import Application
 from reactifact.tracing import OTLPTracer
 
-runtime = PIPELINE.compile().runtime(
+runtime = Application(PIPELINE).runtime(
     ctx,
     tracer=OTLPTracer(endpoint="http://localhost:4318/v1/traces"),
 )
@@ -372,10 +374,11 @@ beyond the core: an in-process collector plus a `Tracer` that fills it, and a
 `/metrics` router.
 
 ```python
+from reactifact import Application
 from reactifact.metrics import Metrics, MetricsTracer, create_metrics_router
 
 metrics = Metrics()
-runtime = PIPELINE.compile().runtime(ctx, tracer=MetricsTracer(metrics))
+runtime = Application(PIPELINE).runtime(ctx, tracer=MetricsTracer(metrics))
 app.include_router(create_metrics_router(metrics))   # GET /metrics
 ```
 
@@ -403,8 +406,9 @@ produce through `RuntimeResources.metrics` — a no-op sink until configured, so
 there is no `None` to check:
 
 ```python
+from reactifact import Application
 metrics = Metrics()
-runtime = PIPELINE.compile().runtime(
+runtime = Application(PIPELINE).runtime(
     Context(resources=RuntimeResources(metrics=metrics)),
     tracer=MetricsTracer(metrics),
 )

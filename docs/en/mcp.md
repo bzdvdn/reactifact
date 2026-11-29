@@ -93,11 +93,12 @@ server = create_mcp_server([search_catalog], name="my-app")
 await server.run_stdio_async()
 ```
 
-A typed `CompiledPipeline` is a tool as well — the MCP argument schema comes
+A typed `Application` is a tool as well — the MCP argument schema comes
 from the pipeline's `seed_type`, and the result is the latest `answer_type`:
 
 ```python
-app = pipeline.compile()
+from reactifact import Application
+app = Application(pipeline)
 server = create_mcp_server(
     [app.as_tool(name="ask_knowledge", description="Ask the KB pipeline")],
     name="my-app",

@@ -131,7 +131,7 @@ reactifact trace traces.db <run_id> --why --filter evidence
 fallback/outcome); `--filter` сужает список. Тот же список виден на странице
 трейса и в `RunTrace.decisions`.
 
-`pipeline.compile(config=RunConfig(traces=True))` или `RunConfig(traces="traces.db")` пишет каждый запуск без ручной
+`Application(pipeline, config=RunConfig(traces=True))` или `RunConfig(traces="traces.db")` пишет каждый запуск без ручной
 сборки `Tracer`; `result.trace_id` и `await result.trace()` читают его обратно.
 Это путь без FastAPI: скрипты, ноутбуки и CI используют тот же trace store.
 
@@ -285,9 +285,10 @@ resume-строке), `Answer` = последний ответ на этот м�
 (I/O выполняет только `on_turn_end`; приёмники экспортируют асинхронно).
 
 ```python
+from reactifact import Application
 from reactifact.tracing import LangfuseTracer, PostgresStore, Tracer, TraceStore
 
-runtime = PIPELINE.compile().runtime(
+runtime = Application(PIPELINE).runtime(
     ctx,
     tracer=[
         Tracer(store=TraceStore("traces.db")),          # локальный дашборд
@@ -319,9 +320,10 @@ OTLP/HTTP-коллектор: Jaeger, Tempo, Honeycomb, Datadog Agent, лока�
 `otel-collector`, ...
 
 ```python
+from reactifact import Application
 from reactifact.tracing import OTLPTracer
 
-runtime = PIPELINE.compile().runtime(
+runtime = Application(PIPELINE).runtime(
     ctx,
     tracer=OTLPTracer(endpoint="http://localhost:4318/v1/traces"),
 )
@@ -373,10 +375,11 @@ OpenTelemetry Collector; `RuntimeResources.redactor` уже вырезает т�
 и `/metrics`-роутер.
 
 ```python
+from reactifact import Application
 from reactifact.metrics import Metrics, MetricsTracer, create_metrics_router
 
 metrics = Metrics()
-runtime = PIPELINE.compile().runtime(ctx, tracer=MetricsTracer(metrics))
+runtime = Application(PIPELINE).runtime(ctx, tracer=MetricsTracer(metrics))
 app.include_router(create_metrics_router(metrics))   # GET /metrics
 ```
 
@@ -404,8 +407,9 @@ agent,status}`, `reactifact_agent_latency_seconds{agent}`,
 проверять на `None` не нужно:
 
 ```python
+from reactifact import Application
 metrics = Metrics()
-runtime = PIPELINE.compile().runtime(
+runtime = Application(PIPELINE).runtime(
     Context(resources=RuntimeResources(metrics=metrics)),
     tracer=MetricsTracer(metrics),
 )

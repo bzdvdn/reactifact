@@ -1,4 +1,4 @@
-"""knowledge assistant assembly — definition → compiled app → `Chat`.
+"""knowledge assistant assembly — definition → `Application` → `Chat`.
 
 The text corpus is indexed through `reactifact.knowledge` (see `index.py`); the
 app wiring the console (`chat.py`) and the web transport (`web.py`) share lives
@@ -22,7 +22,14 @@ from examples.knowledge.models import (
     ResearchTurn,
     UserQuery,
 )
-from reactifact import Budget, Chat, RunConfig, RuntimeResources, SessionStore
+from reactifact import (
+    Application,
+    Budget,
+    Chat,
+    RunConfig,
+    RuntimeResources,
+    SessionStore,
+)
 from reactifact.chat import ChatMemory
 from reactifact.providers import openai_llm, openrouter_llm
 from reactifact.recipes import load_skills
@@ -170,8 +177,10 @@ def build_assistant(
     trace_store: TraceStore | None = None,
 ) -> Chat:
     """Compile `PIPELINE` and open its `Chat` with the knowledge hooks."""
-    app = PIPELINE.compile(
+    app = Application(
+        PIPELINE,
         config=RunConfig(
+            resources=lambda _ctx: build_resources(llm=llm, backend=backend),
             budget=Budget(max_runs=200),
             max_concurrency=4,
             tracer=(lambda: Tracer(store=trace_store)) if trace_store else None,
@@ -181,7 +190,6 @@ def build_assistant(
         store=store,
         reply=terminal_reply,
         session_state=session_state,
-        resources=lambda: build_resources(llm=llm, backend=backend),
         # Bound a long-lived session's commit history (artifacts untouched).
         memory=ChatMemory(compact_commits=500),
     )

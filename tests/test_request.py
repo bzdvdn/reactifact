@@ -57,8 +57,9 @@ def test_request_is_empty_when_not_passed_and_reset_after():
 
 def test_chat_invoke_passes_request_to_produces(tmp_path):
     from reactifact import SessionStore
-    from reactifact.chat import ChatAssistant
     from reactifact.checkpoints import FileKVBackend
+
+    from tests._chat_helpers import make_chat
 
     seen: dict[str, object] = {}
 
@@ -69,7 +70,7 @@ def test_chat_invoke_passes_request_to_produces(tmp_path):
         return None
 
     agent = Binding(Agent("a", steps=[p]), consumes=[Consume(In)])
-    assistant = ChatAssistant(
+    assistant = make_chat(
         store=SessionStore(FileKVBackend(str(tmp_path / "sessions"))),
         bindings=[agent],
         user_message=In,
@@ -89,19 +90,20 @@ class Query(BaseModel):
 
 
 def test_resources_factory_receives_session_and_request(tmp_path):
-    """A two-arg `resources=` factory gets both the session and the turn request."""
+    """A `resources=` factory gets the session and the turn request."""
     from reactifact import RuntimeResources, SessionStore
-    from reactifact.chat import ChatAssistant
     from reactifact.checkpoints import FileKVBackend
+
+    from tests._chat_helpers import make_chat
 
     seen: dict[str, object] = {}
 
-    def make_resources(session_id, request):
-        seen["session_id"] = session_id
-        seen["user"] = (request or {}).get("user")
+    def make_resources(ctx):
+        seen["session_id"] = ctx.session_id
+        seen["user"] = ctx.request.get("user")
         return RuntimeResources()
 
-    assistant = ChatAssistant(
+    assistant = make_chat(
         store=SessionStore(FileKVBackend(str(tmp_path / "sessions"))),
         bindings=[],
         user_message=Query,
@@ -115,11 +117,12 @@ def test_resources_factory_receives_session_and_request(tmp_path):
 
 def _query_assistant(tmp_path, create_message):
     from reactifact import SessionStore
-    from reactifact.chat import ChatAssistant
     from reactifact.checkpoints import FileKVBackend
 
+    from tests._chat_helpers import make_chat
+
     store = SessionStore(FileKVBackend(str(tmp_path / "sessions")))
-    assistant = ChatAssistant(
+    assistant = make_chat(
         store=store,
         bindings=[],
         user_message=Query,

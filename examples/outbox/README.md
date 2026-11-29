@@ -69,7 +69,7 @@ extra create after it. The runtime performs the intent after the commit,
 exactly once per id:
 
 ```python
-app = PIPELINE.compile(validate=False)
+app = Application(PIPELINE, validate=False)
 await app.runtime(context, dispatcher=dispatch).arun()
 ```
 

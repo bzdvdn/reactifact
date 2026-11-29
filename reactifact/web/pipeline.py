@@ -12,8 +12,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from .._extras import require_extra
+from ..application import Application
 from ..invocation import Invocation
-from ..pipeline import CompiledPipeline, PipelineDefinition
+from ..pipeline import PipelineDefinition
 from .common import (
     PipelineRoutes,
     _check_path,
@@ -30,15 +31,19 @@ if TYPE_CHECKING:
     from ..invocation import InvocationStore
 
 
-def _as_app(pipeline: CompiledPipeline | PipelineDefinition) -> CompiledPipeline:
+def _as_app(
+    pipeline: Application | PipelineDefinition,
+    *,
+    validate: bool = True,
+) -> Application:
     """A plain `Pipeline` gets a default execution environment."""
-    if isinstance(pipeline, CompiledPipeline):
+    if isinstance(pipeline, Application):
         return pipeline
-    return CompiledPipeline(pipeline)
+    return Application(pipeline, validate=validate)
 
 
 def create_pipeline_router(
-    pipeline: CompiledPipeline | PipelineDefinition,
+    pipeline: Application | PipelineDefinition,
     *,
     prefix: str = "",
     routes_override: PipelineRoutes | Mapping[str, str | None] | None = None,
@@ -46,9 +51,10 @@ def create_pipeline_router(
     | None = None,
     max_iterations: int = 100,
     with_health: bool = True,
+    validate: bool = True,
     invocations: InvocationStore | None = None,
 ) -> APIRouter:
-    """A FastAPI `APIRouter` for a typed `CompiledPipeline`.
+    """A FastAPI `APIRouter` for a typed `Application`.
 
     Routes (relative to `prefix`):
       POST /run      — one run; body is `seed_type`, response is `answer_type`
@@ -62,10 +68,11 @@ def create_pipeline_router(
     FastAPI derives request validation, response validation, OpenAPI and
     `/docs` from the same models the runtime uses. `request_factory(request)`
     builds the per-run `request=` mapping (tenant/user metadata) and may be
-    async.
+    async. `validate=False` skips the static contract check for a partial or
+    dynamic pipeline.
     """
     require_extra("web.create_pipeline_router", "fastapi", "web")
-    pipeline = _as_app(pipeline)
+    pipeline = _as_app(pipeline, validate=validate)
     from fastapi import APIRouter, Request, Response
     from fastapi.responses import JSONResponse, StreamingResponse
 
@@ -344,7 +351,7 @@ def create_pipeline_router(
 
 
 def create_http_app(
-    pipeline: CompiledPipeline | PipelineDefinition,
+    pipeline: Application | PipelineDefinition,
     *,
     prefix: str = "",
     routes: PipelineRoutes | Mapping[str, str | None] | None = None,
@@ -362,7 +369,7 @@ def create_http_app(
     invocations: InvocationStore | None = None,
     **fastapi_kwargs: Any,
 ) -> Any:
-    """A ready FastAPI app around a typed `CompiledPipeline`.
+    """A ready FastAPI app around a typed `Application`.
 
     Mounts the pipeline router, the contracts page (unless `contracts=False`)
     and the trace dashboard when the pipeline has a trace store. `validate=True`
@@ -374,7 +381,9 @@ def create_http_app(
     to every router (auth, tenancy, etc.).
     """
     require_extra("web.create_http_app", "fastapi", "web")
-    pipeline = _as_app(pipeline)
+    # The explicit check below keeps the FastAPI-style RuntimeError message;
+    # the app is still frozen here, just without a duplicate contract check.
+    pipeline = _as_app(pipeline, validate=False)
     from fastapi import FastAPI
     from fastapi.middleware.gzip import GZipMiddleware
 

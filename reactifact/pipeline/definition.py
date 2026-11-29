@@ -1,9 +1,10 @@
 """Pipeline definitions: wiring plus the static contract.
 
 `Pipeline` is the authoring object and the definition: it owns bindings,
-branches, stages and seed/answer models, and `compile()` turns it into a
-runnable `CompiledPipeline` app. `Agent` stays pure; `Binding` carries the
-`Consume` wiring. Runtime resources live in `RunConfig`, not on the definition.
+branches, stages and seed/answer models. Construct `Application(pipeline)`
+to validate and freeze it and get a runnable app. `Agent` stays pure;
+`Binding` carries the `Consume` wiring. Runtime resources live in
+`RunConfig`, not on the definition.
 """
 
 from __future__ import annotations
@@ -32,8 +33,6 @@ if TYPE_CHECKING:
     from ..budget import Budget
     from ..contracts.report import ContractReport
     from ..validate import ValidationReport
-    from .config import RunConfig
-    from .runner import CompiledPipeline
 
 
 def _unique_agents(agents: Sequence[Agent]) -> list[Agent]:
@@ -52,8 +51,8 @@ class PipelineDefinition:
     """The static contract shared by a pipeline definition.
 
     `Pipeline` is the concrete authoring object. `PipelineDefinition` is the
-    type `Chat`, `Daemon` and `Runtime(pipeline=...)` accept, so a custom
-    definition can still be validated and compiled.
+    type `Chat`, `Daemon`, `Runtime(pipeline=...)` and `Application` accept,
+    so a custom definition can still be validated and run.
     """
 
     name: str
@@ -161,6 +160,28 @@ class PipelineDefinition:
         """The per-turn strategy (reactive by default)."""
         return ReactiveSchedule()
 
+    def _finalize(
+        self,
+        *,
+        budget: Budget | None = None,
+        validate: bool = True,
+        strict: bool = False,
+    ) -> ValidationReport | None:
+        """Check the wiring, validate and freeze it for an `Application`."""
+        if not self.bindings:
+            raise ValueError(f"Pipeline {self.name!r} has no bindings")
+        report: ValidationReport | None = None
+        if validate:
+            from ..validate import ValidationError
+
+            report = self.validate(budget=budget)
+            if strict and report.warnings:
+                raise ValidationError(report)
+            report.raise_for_errors()
+        if hasattr(self, "_frozen"):
+            self._frozen = True
+        return report
+
     def schedule(self) -> Schedule:
         """Deprecated alias for `turn_schedule`."""
         warnings.warn(
@@ -170,46 +191,21 @@ class PipelineDefinition:
         )
         return self.turn_schedule
 
-    def compile(
-        self,
-        *,
-        config: RunConfig | None = None,
-        validate: bool = True,
-        strict: bool = False,
-    ) -> CompiledPipeline:
-        """Compile this definition into a runnable `CompiledPipeline` app.
-
-        By default the static contract is checked before the app is built:
-        errors raise `ValidationError`; warnings are kept on
-        ``app.validation``. ``strict=True`` also fails on warnings, and
-        ``validate=False`` skips the check for partial or dynamic pipelines.
-        The turn strategy follows the definition: staged when it declares
-        stages, reactive otherwise. The returned app exposes `run`/`arun`,
-        `run_context`/`arun_context`, `chat()`, `runtime(context)` and the
-        transport adapters (`http`, `router`, `as_tool`, `test_client`).
-        """
-        return _compile(
-            self,
-            config=config,
-            validate=validate,
-            strict=strict,
-        )
-
 
 class Pipeline(WiringMixin, PipelineDefinition):
-    """A typed, reactive pipeline: author it, then `compile()` it.
+    """A typed, reactive pipeline: author it, then pass it to `Application`.
 
     ```python
     pipeline = Pipeline(seed_type=Question, answer_type=Answer)
     pipeline.bind(agent, consumes=Question)
 
-    app = pipeline.compile(config=RunConfig(...))
+    app = Application(pipeline, config=RunConfig(...))
     app.pipeline is pipeline
     ```
 
     A pipeline can be flat (`bind`/`mount`/`branch`) or staged; stages are
-    execution barriers. `compile()` validates the contract and freezes the
-    wiring, so a compiled app cannot drift from its definition.
+    execution barriers. Constructing an `Application` validates the contract
+    and freezes the wiring, so a built app cannot drift from its definition.
     """
 
     def __init__(
@@ -282,14 +278,13 @@ class Pipeline(WiringMixin, PipelineDefinition):
             return StagedSchedule(self.stages)
         return ReactiveSchedule()
 
-    def compile(
+    def _finalize(
         self,
         *,
-        config: RunConfig | None = None,
+        budget: Budget | None = None,
         validate: bool = True,
         strict: bool = False,
-    ) -> CompiledPipeline:
-        """Validate the wiring, freeze it, and return the runnable app."""
+    ) -> ValidationReport | None:
         if self._stages:
             empty = [spec.name for spec in self._stages if not spec.bindings]
             if empty:
@@ -297,38 +292,7 @@ class Pipeline(WiringMixin, PipelineDefinition):
                     f"Pipeline {self.name!r}: stage(s) "
                     f"{', '.join(empty)} have no bindings"
                 )
-        elif not self._bindings:
-            raise ValueError(f"Pipeline {self.name!r} has no bindings")
-
-        app = _compile(
-            self,
-            config=config,
-            validate=validate,
-            strict=strict,
-        )
-        self._frozen = True
-        return app
-
-
-def _compile(
-    pipeline: PipelineDefinition,
-    *,
-    config: RunConfig | None,
-    validate: bool,
-    strict: bool,
-) -> CompiledPipeline:
-    from ..validate import ValidationError
-    from .runner import CompiledPipeline
-
-    report: ValidationReport | None = None
-    if validate:
-        report = pipeline.validate(
-            budget=config.budget if config is not None else None,
-        )
-        if strict and report.warnings:
-            raise ValidationError(report)
-        report.raise_for_errors()
-    return CompiledPipeline(pipeline, config=config, validation=report)
+        return super()._finalize(budget=budget, validate=validate, strict=strict)
 
 
 __all__ = [

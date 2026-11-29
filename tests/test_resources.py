@@ -213,3 +213,22 @@ def test_aclose_is_a_noop_without_aclose_support():
 
     empty = RuntimeResources()
     asyncio.run(empty.aclose())  # must not raise
+
+
+def test_runtime_resources_aclose_is_idempotent():
+    class Closer:
+        def __init__(self) -> None:
+            self.closed = 0
+
+        async def aclose(self) -> None:
+            self.closed += 1
+
+    closer = Closer()
+    resources = RuntimeResources(llm=closer)
+
+    async def close_twice() -> None:
+        await resources.aclose()
+        await resources.aclose()
+
+    asyncio.run(close_twice())
+    assert closer.closed == 1

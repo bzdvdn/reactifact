@@ -17,14 +17,14 @@ each is concretely instantiated in `examples/`.
 
 Each row links to the fuller pattern below.
 
-## Agents and compiled apps
+## Agents and applications
 
 `Agent` is the everyday authoring unit and the runtime scheduling unit: a named
 set of steps behind one `consumes` contract and a retry/timeout/fallback/priority
 policy.
 
 ```python
-from reactifact import Agent, Consume, Pipeline, RetryPolicy, RunConfig, Step
+from reactifact import Agent, Consume, Pipeline, RetryPolicy, RunConfig, Step, Application
 
 class Answerer(Step[Answer]):
     async def run(self, question: Question) -> Answer:
@@ -41,7 +41,7 @@ QA.bind(
     consumes=[Consume(Question)],
 )
 
-app = QA.compile(config=RunConfig(resources=resources))
+app = Application(QA, config=RunConfig(resources=resources))
 result = app.run(Question(text="hello"))
 ```
 
@@ -49,7 +49,7 @@ result = app.run(Question(text="hello"))
   unit. `Pipeline` accepts it directly.
 - `Pipeline` stores bindings: `pipeline.agents` is the pure work-unit list and
   `pipeline.bindings` is the wiring `Runtime` dispatches.
-- `CompiledPipeline` + `RunConfig` own resources/budget/tracing and execution.
+- `Application` + `RunConfig` own resources/budget/tracing and execution.
 - An agent is **not** an execution barrier: it is a named scheduling unit, not
   an ordering constraint. The runtime still schedules by artifact availability.
 
@@ -118,7 +118,7 @@ after the intent is committed:
 ![The outbox: a step records a PendingAction (no I/O), the runtime commits it, and only after the commit a dispatcher calls the world once per stable id. Replay, retry and merge rebuild state from the commit chain and never re-send.](../img/outbox-flow.svg)
 
 ```python
-from reactifact import Artifact, Effects, Outbox, PendingAction, Pipeline, Step
+from reactifact import Artifact, Effects, Outbox, PendingAction, Pipeline, Step, Application
 
 
 class Notify(Step):
@@ -143,7 +143,7 @@ async def dispatch(context: Context, action: Artifact[PendingAction]) -> None:
 
 
 pipeline = Pipeline(seed_type=Order, answer_type=Receipt).add([Notify()])
-app = pipeline.compile(validate=False)
+app = Application(pipeline, validate=False)
 await app.runtime(ctx, dispatcher=dispatch).arun()
 ```
 
@@ -499,8 +499,10 @@ part of the product, not a lifecycle.
 `Budget` caps a run:
 
 ```python
-app = PIPELINE.compile(
-    config=RunConfig(budget=Budget(max_runs=200), max_concurrency=2)
+from reactifact import Application
+app = Application(
+    PIPELINE,
+    config=RunConfig(budget=Budget(max_runs=200), max_concurrency=2),
 )
 await app.run(seed)          # or app.run_context(ctx) for prepared inputs
 ```

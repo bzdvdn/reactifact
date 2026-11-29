@@ -6,12 +6,13 @@
 процесс — его видит. Эта страница сводит воедино элементы multi-turn (и их
 аналоги в LangGraph).
 
-## Pipeline или compiled app
+## Pipeline или приложение
 
-Открывайте чат из скомпилированного приложения; `Chat(pipeline=...)` принимает и `Pipeline`, и `CompiledPipeline` напрямую:
+Открывайте чат из скомпилированного приложения; `Chat(pipeline=...)` принимает и `Pipeline`, и `Application` напрямую:
 
 ```python
-app = PIPELINE.compile(config=RunConfig(traces=True))
+from reactifact import Application
+app = Application(PIPELINE, config=RunConfig(traces=True))
 
 chat = app.chat(store="sessions.db")   # app.pipeline + app.config + app.validation
 ```
@@ -21,7 +22,7 @@ chat = app.chat(store="sessions.db")   # app.pipeline + app.config + app.validat
 store). `Chat(..., trace_store=...)` заимствует уже существующий store и не
 закрывает его. Для сырого `Pipeline` `Chat`
 по умолчанию валидирует контракт (`validate=False` — escape hatch;
-`resource_types=` покрывает типизированные ресурсы из фабрики `resources=`).
+`resource_types=` покрывает типизированные ресурсы из фабрики `RunConfig.resources`).
 `Chat.describe(with_memory=True)` включает memory bindings чата;
 `with_memory=False` — только pipeline/user проводку.
 
@@ -47,7 +48,7 @@ store). `Chat(..., trace_store=...)` заимствует уже существ�
 монтирует его как SSE на вашем FastAPI-приложении. Настройка через `Pipeline` и хуки:
 
 ```python
-from reactifact import Agent, Consume, Pipeline, RuntimeResources
+from reactifact import Agent, Consume, Pipeline, RuntimeResources, Application
 from reactifact.checkpoints import SQLiteKVBackend
 from reactifact.recipes.conversation import (
     ConversationMessage, conversation_state, create_turn,
@@ -57,12 +58,16 @@ from reactifact.session import SessionStore
 pipeline = Pipeline(seed_type=ConversationMessage)
 pipeline.bind(Agent("answer", steps=[ANSWER]), consumes=[Consume(ConversationMessage)])
 
-assistant = pipeline.compile().chat(
+from reactifact import RunConfig
+
+assistant = Application(
+    pipeline,
+    config=RunConfig(resources=lambda _ctx: RuntimeResources(llm=my_llm)),
+).chat(
     store=SessionStore(SQLiteKVBackend("./sessions.db")),
     create_message=create_turn,          # записать сообщение пользователя как ConversationMessage
     reply=my_reply,                      # (ctx, msg_id) -> {"reply": ...}
     session_state=conversation_state,    # как history() восстанавливает поток
-    resources=lambda: RuntimeResources(llm=my_llm),
 )
 
 await assistant.invoke("what's the refund policy?", session_id="user-1")
@@ -71,7 +76,7 @@ await assistant.history(session_id="user-1")   # поток на данный м
 
 Готовый `quick.chat_agent(pipeline, store=…)` делает то же с дефолтами.
 
-Фасад повторяет `CompiledPipeline` там, где это важно:
+Фасад повторяет `Application` там, где это важно:
 `app.chat(config=RunConfig(traces=True|path))` открывает `TraceStore`,
 `RunConfig(trace_sample=...)` применяет ту же политику сэмплинга,
 `RunConfig(lifespan=...)` + `async with chat:` владеет долгоживущими ресурсами, а
@@ -96,24 +101,29 @@ def create_message(ctx, text, session_id):
 await assistant.invoke("...", session_id="s1", request={"category": "helm"})
 ```
 
-`resources=` может быть и обычным экземпляром `RuntimeResources`, если нужен
-один долгоживущий провайдер на все сессии. Фабрика `resources=` владеет
-провайдером: кладите его в возвращаемый `RuntimeResources`; `config.llm` рядом
-с фабрикой отклоняется, а не игнорируется молча. Per-turn budget/deadline/токены и
+`RunConfig.resources` может быть и обычным экземпляром `RuntimeResources`, если
+нужен один долгоживущий провайдер на все сессии. Callable
+`RunConfig.resources` владеет провайдером: кладите его в возвращаемый
+`RuntimeResources`. App-wide провайдер задаётся один раз в
+`RunConfig(resources=RuntimeResources(llm=...))`; per-turn фабрика — это scope,
+который его переопределяет. Per-turn budget/deadline/токены и
 обёртки трейсинга ставятся на поверхностную копию, поэтому конкурентные ходы
 не мутируют общий экземпляр.
 
-**Per-request ресурсы.** Фабрика `resources=` может принимать `(session_id,
-request)` — тот же mapping хода — и собирать ресурсы, скоупированные на
-пользователя/тенанта, вместо одного изменяемого экземпляра:
+**Per-request ресурсы.** Фабрика `RunConfig.resources` получает
+`ResourceContext` (`session_id` и типизированный `request`) и собирает ресурсы,
+скоупированные на пользователя/тенанта, вместо одного изменяемого экземпляра:
 
 ```python
-resources=lambda session_id, request: build_resources(request.get("user"))
+config = RunConfig(
+    resources=lambda ctx: build_resources(ctx.request.get("user")),
+)
+app = Application(pipeline, config=config)
 ```
 
-`request=` передаётся без изменений (лишние ключи не добавляются). Если ходу
-нужен id сессии, прочитайте его из request, собранного `request_factory`, или
-из артефакта пользователя, который создаёт чат-слой (в нём есть `session_id`).
+`ctx.request` — типизированный `CurrentRequest`; лишние ключи не добавляются.
+Если ходу нужен id сессии, прочитайте `ctx.session_id` или id из request,
+собранного `request_factory`.
 `history()` — read-only и не вызывает фабрику; общий экземпляр
 `RuntimeResources` по-прежнему прикрепляется для кастомного `session_state`.
 
@@ -188,9 +198,10 @@ history = view.messages(ctx, window=20)      # list[providers.Message]
 подключает [рецепты памяти](recipes.md) за вас:
 
 ```python
+from reactifact import Application
 from reactifact.chat import ChatMemory
 
-assistant = PIPELINE.compile().chat(
+assistant = Application(PIPELINE).chat(
     memory=ChatMemory(
         message_type=ConversationMessage,
         # message_types=[UserQuery, Answer],  # гетерогенный поток / marker-база
@@ -263,7 +274,7 @@ ctx.resume(question_id, "approved")   # эмитит update → агенты р�
 
 - [Устойчивость и resume](durability.md) — сессии, at-least-once, компакция.
 - [Рецепты](recipes.md) — рецепты памяти и рецепт разговора.
-- [`examples/chat`](../../examples/chat) — одно-модельный рецепт, запускается
+- [`examples/chat`](https://github.com/bzdvdn/reactifact/tree/master/examples/chat) — одно-модельный рецепт, запускается
   офлайн.
 - [Quickstart](quickstart.md#3-a-session-persisted-chat-bot) — чат-бот в
   несколько строк.

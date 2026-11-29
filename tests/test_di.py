@@ -3,8 +3,15 @@
 from __future__ import annotations
 
 from pydantic import BaseModel
-from reactifact import FakeLLM, LLMProvider, Pipeline, RunConfig, RuntimeResources, step
-from reactifact.pipeline import CompiledPipeline
+from reactifact import (
+    Application,
+    FakeLLM,
+    LLMProvider,
+    Pipeline,
+    RunConfig,
+    RuntimeResources,
+    step,
+)
 
 
 class Question(BaseModel):
@@ -33,8 +40,10 @@ def with_llm(question: Question, llm: LLMProvider) -> Answer:
 def test_registered_typed_resource_is_injected():
     resources = RuntimeResources()
     resources.register(Service, Service("base"))
-    result = CompiledPipeline(
-        Pipeline().add([with_service]), config=RunConfig(resources=resources)
+    result = Application(
+        Pipeline().add([with_service]),
+        config=RunConfig(resources=resources),
+        validate=False,
     ).run(Question(text="q"))
     assert result.latest(Answer).data.text == "base:q"
 
@@ -42,8 +51,10 @@ def test_registered_typed_resource_is_injected():
 def test_pipeline_override_replaces_a_resource():
     resources = RuntimeResources()
     resources.register(Service, Service("base"))
-    runner = CompiledPipeline(
-        Pipeline().add([with_service]), config=RunConfig(resources=resources)
+    runner = Application(
+        Pipeline().add([with_service]),
+        config=RunConfig(resources=resources),
+        validate=False,
     ).override(Service, Service("override"))
     result = runner.run(Question(text="q"))
     assert result.latest(Answer).data.text == "override:q"
@@ -55,15 +66,19 @@ def test_pipeline_override_replaces_a_resource():
 
 def test_builtin_llm_is_resolved_by_protocol():
     resources = RuntimeResources(llm=FakeLLM())
-    result = CompiledPipeline(
-        Pipeline().add([with_llm]), config=RunConfig(resources=resources)
+    result = Application(
+        Pipeline().add([with_llm]),
+        config=RunConfig(resources=resources),
+        validate=False,
     ).run(Question(text="q"))
     assert result.latest(Answer).data.text.startswith("FakeLLM:")
 
 
 def test_pipeline_llm_shortcut():
-    result = CompiledPipeline(
-        Pipeline().add([with_llm]), config=RunConfig(llm=FakeLLM())
+    result = Application(
+        Pipeline().add([with_llm]),
+        config=RunConfig(resources=RuntimeResources(llm=FakeLLM())),
+        validate=False,
     ).run(Question(text="q"))
     assert result.latest(Answer).data.text.startswith("FakeLLM:")
 
@@ -73,8 +88,10 @@ class OverrideLLM(FakeLLM):
 
 
 def test_override_wins_over_the_pipeline_llm():
-    runner = CompiledPipeline(
-        Pipeline().add([with_llm]), config=RunConfig(llm=FakeLLM())
+    runner = Application(
+        Pipeline().add([with_llm]),
+        config=RunConfig(resources=RuntimeResources(llm=FakeLLM())),
+        validate=False,
     ).override(LLMProvider, OverrideLLM())
     result = runner.run(Question(text="q"))
     assert result.latest(Answer).data.text.startswith("OverrideLLM:")

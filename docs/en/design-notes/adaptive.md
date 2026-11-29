@@ -47,9 +47,10 @@ context, so the highest-value candidate's events drive the next round (§24).
 ## API
 
 ```python
+from reactifact import Application
 from reactifact.scheduler import uncertainty_policy
 
-runtime = PIPELINE.compile().runtime(
+runtime = Application(PIPELINE).runtime(
     ctx,
     scheduler=uncertainty_policy(
         rules=[not_refuted],        # Rule = (context, agent, event) -> bool

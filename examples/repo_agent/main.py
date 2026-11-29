@@ -25,6 +25,7 @@ if __package__ in (None, ""):
 
 from pydantic import BaseModel, Field
 from reactifact import (
+    Application,
     Consume,
     Context,
     PendingQuestion,
@@ -106,7 +107,7 @@ PIPELINE = Pipeline(
     answer_type=ChangeReport,
     allow_cycles=[PendingQuestion, Observation],
 ).add([*RepoAgents])
-APP = PIPELINE.compile()
+APP = Application(PIPELINE)
 
 
 class ScriptedLLM(LLMProvider):

@@ -89,7 +89,7 @@ AGENTS = [
     AnswerBuilder,
 ]
 
-#: The reusable definition: `PIPELINE.compile()` → `.run()`/`.chat()`.
+#: The reusable definition: `Application(PIPELINE)` → `.run()`/`.chat()`.
 PIPELINE = Pipeline(
     name="knowledge",
     seed_type=UserQuery,

@@ -10,7 +10,9 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from ..pipeline import CompiledPipeline, Pipeline, RunConfig
+from ..application import Application
+from ..config import RunConfig
+from ..pipeline import Pipeline
 from .common import DEFAULT_TRACE_PATH, load_attr, load_pipeline
 
 
@@ -23,13 +25,13 @@ def _load_model(spec: str) -> type[BaseModel]:
 
 def _configure_trace(
     pipeline: Pipeline, args: argparse.Namespace
-) -> tuple[CompiledPipeline, str | None, Any | None]:
+) -> tuple[Application, str | None, Any | None]:
     """Returns the runner, the trace path and a store to close."""
     if args.no_trace:
-        return CompiledPipeline(pipeline), None, None
+        return Application(pipeline), None, None
 
     path = args.trace or DEFAULT_TRACE_PATH
-    runner = CompiledPipeline(pipeline, config=RunConfig(traces=path))
+    runner = Application(pipeline, config=RunConfig(traces=path))
     return runner, path, runner.trace_store
 
 

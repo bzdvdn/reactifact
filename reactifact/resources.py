@@ -4,6 +4,7 @@ import copy
 import inspect
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager
+from dataclasses import dataclass, field
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -18,6 +19,7 @@ from .authz import Access, Authorizer, Principal
 from .guardrails import GuardrailPolicy
 from .providers import EmbeddingProvider, LLMProvider
 from .quota import QuotaTracker
+from .request import CurrentRequest
 from .sources import Source
 
 if TYPE_CHECKING:
@@ -53,6 +55,23 @@ class _NullMetrics:
 
     def observe(self, name: str, value: float, **labels: Any) -> None:
         pass
+
+
+@dataclass(frozen=True)
+class ResourceContext:
+    """The scope a per-turn `resources` factory is built for.
+
+    `session_id`/`request` are filled by `Chat`; `tick` by `Daemon`.
+    `request` is the same typed mapping steps receive as `CurrentRequest`.
+    """
+
+    session_id: str = ""
+    request: CurrentRequest = field(default_factory=lambda: CurrentRequest({}))
+    tick: int | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.request, CurrentRequest):
+            object.__setattr__(self, "request", CurrentRequest(self.request))
 
 
 class ResourceKey(Generic[T]):
@@ -164,6 +183,7 @@ class RuntimeResources:
         #: Typed resources registered with `owned=True`: `aclose()` closes them
         #: (LIFO, before llm/embedder). Shared/app-owned resources stay out.
         self._owned: list[Any] = []
+        self._closed = False
         self.additional = additional
         # Set by Runtime per turn on a shallow copy of this instance (not a
         # constructor param — the runtime, not the caller, owns these): the
@@ -270,7 +290,7 @@ class RuntimeResources:
         `owned=True` hands the instance to this `RuntimeResources`: `aclose()`
         closes it (LIFO, before `llm`/`embedder`) via `aclose()` or a sync
         `close()`. Use it for clients/settings created *with* these resources —
-        in particular in a per-turn factory, where `ChatAssistant` closes the
+        in particular in a per-turn factory, where `Chat` closes the
         resources after every turn. Leave it off for long-lived shared clients
         (a DB pool, a store) registered into per-turn resources: those are
         app-owned and must be closed in your lifespan, not per turn.
@@ -345,7 +365,7 @@ class RuntimeResources:
         typically shared across many turns/runtimes, and closing them early
         would break whatever still holds a reference. Call it yourself once, at
         real shutdown: a FastAPI `lifespan`, `RuntimeResources.scope(...)`, or
-        the end of a script. `ChatAssistant` is the one exception: for a
+        the end of a script. `Chat` is the one exception: for a
         callable `resources=` it closes the fresh per-turn instance after every
         turn, so `owned=True` there closes the clients created by that factory.
 
@@ -353,6 +373,9 @@ class RuntimeResources:
         `ExceptionGroup` afterwards. Owned resources are cleared even if one
         fails, so a retry does not close them twice.
         """
+        if self._closed:
+            return
+        self._closed = True
         errors: list[Exception] = []
         seen: set[int] = set()
 
@@ -386,6 +409,11 @@ class RuntimeResources:
     ) -> ResourceScope:
         """`async with RuntimeResources.scope(build) as resources:` — see `ResourceScope`."""
         return ResourceScope(factory)
+
+
+#: Builds the resources for one run/turn/session. The scope is supplied by
+#: `Application`, `Chat` or `Daemon`; the factory should build a fresh instance.
+ResourcesFactory = Callable[[ResourceContext], RuntimeResources]
 
 
 class ResourceScope(AbstractAsyncContextManager["RuntimeResources"]):

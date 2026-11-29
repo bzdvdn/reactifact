@@ -83,15 +83,15 @@ several times under a recorded model **and strict, deterministic ids**, then
 compares the resulting `context_hash`:
 
 ```python
-from reactifact import Context
+from reactifact import Context, Application
 from reactifact.replay import verify_run
 
 
 async def build(resources):
-    # PIPELINE is the definition used above (or `pipeline.compile()`).
+    # PIPELINE is the definition used above (or `Application(pipeline)`).
     context = Context(resources=resources)
     context.create(Question(...))
-    await PIPELINE.compile().runtime(context).arun()
+    await Application(PIPELINE).runtime(context).arun()
     return context
 
 
@@ -104,7 +104,7 @@ A difference is real nondeterminism in your code (an unstable id, `time.time()`,
 the diverging fingerprints. When you build resources yourself, passing
 `RuntimeResources(id_factory=counter_ids())` makes artifacts created without an
 explicit id get stable `Model:0000`-style ids instead of `uuid4` — often the
-whole fix. This is what the [`fintech_audit`](../../examples/fintech_audit)
+whole fix. This is what the [`fintech_audit`](https://github.com/bzdvdn/reactifact/tree/master/examples/fintech_audit)
 example does, and why re-running it prints the same `context sha256`.
 
 ## Deterministic state replay

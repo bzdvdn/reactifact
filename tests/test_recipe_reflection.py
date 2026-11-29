@@ -1,8 +1,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Binding, Consume, Context
-from reactifact.pipeline import CompiledPipeline
+from reactifact import Agent, Application, Binding, Consume, Context
 from reactifact.recipes import ReflectionLoop
 from reactifact.runtime import Runtime
 
@@ -158,7 +157,7 @@ def test_from_funcs_builds_a_pipeline_without_subclassing():
         "reflection:finalize",
     ]
     pipeline = loop.pipeline(seed_type=Topic)
-    result = CompiledPipeline(pipeline).run(Topic(text="heal"))
+    result = Application(pipeline).run(Topic(text="heal"))
 
     final = result.context.latest(Final)
     assert final is not None

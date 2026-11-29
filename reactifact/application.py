@@ -1,7 +1,8 @@
-"""`CompiledPipeline`: runtime resources and execution around a definition."""
+"""`Application`: the runnable app around a `Pipeline` definition."""
 
 from __future__ import annotations
 
+import asyncio
 import copy
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
@@ -11,36 +12,46 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 
-from ..agent import Agent, Step
-from ..artifacts import Artifact
-from ..budget import Budget
-from ..context import Context
-from ..invocation import Invocation
-from ..policy import RetryPolicy
-from ..resources import RuntimeResources
-from ..runtime import RunResult, Runtime
-from ..tools import Tool, ToolError, ToolOutput
+from .agent import Agent, Step
+from .artifacts import Artifact
+from .budget import Budget
 from .config import RunConfig
-from .definition import PipelineDefinition
-from .wiring import Branch
+from .context import Context
+from .invocation import Invocation
+from .pipeline.definition import PipelineDefinition
+from .pipeline.wiring import Branch
+from .policy import RetryPolicy
+from .request import CurrentRequest
+from .resources import ResourceContext, ResourcesFactory, RuntimeResources
+from .runtime import RunResult, Runtime
+from .tools import Tool, ToolError, ToolOutput
 
 if TYPE_CHECKING:
-    from ..chat import Chat
-    from ..contracts.report import ContractReport
-    from ..validate import ValidationReport
+    from .chat import Chat
+    from .contracts.report import ContractReport
+    from .daemon import Daemon, SeedSource
+    from .validate import ValidationReport
 
 
-class CompiledPipeline:
+class Application:
     """A runnable app built from a `Pipeline` definition.
 
-    `Pipeline.compile()` returns this object. It owns
-    resources, budget, tracing, concurrency and overrides; the definition
-    stays available as ``app.pipeline``. Use `run()`/`arun()` for one-shot
-    execution, `chat()` for multi-turn sessions, and `http()`/`router()`/
-    `as_tool()`/`test_client()` for transport adapters.
+    Constructing an application validates the static contract by default and
+    freezes the definition, so a built app cannot drift from its wiring:
 
-    ``validation`` is the `ValidationReport` produced by `compile()`, or
-    ``None`` when validation was skipped.
+    ```python
+    app = Application(pipeline, config=RunConfig(traces=True))
+    result = app.run(seed)
+    ```
+
+    It owns resources, budget, tracing, concurrency and overrides; the
+    definition stays available as ``app.pipeline``. Use `run()`/`arun()` for
+    one-shot execution, `chat()` for multi-turn sessions, and `http()`/
+    `router()`/`as_tool()`/`test_client()` for transport adapters.
+
+    ``validation`` is the `ValidationReport` produced during construction, or
+    ``None`` when ``validate=False`` skipped the check. ``strict=True`` turns
+    validation warnings into errors.
     """
 
     def __init__(
@@ -48,15 +59,27 @@ class CompiledPipeline:
         pipeline: PipelineDefinition,
         config: RunConfig | None = None,
         *,
-        validation: ValidationReport | None = None,
+        validate: bool = True,
+        strict: bool = False,
     ) -> None:
         base = config or RunConfig()
+        report = pipeline._finalize(
+            budget=base.budget,
+            validate=validate,
+            strict=strict,
+        )
+        spec = base.resources
+        self._resources_factory: ResourcesFactory | None = (
+            spec if callable(spec) else None
+        )
+        self.resources = (
+            spec if isinstance(spec, RuntimeResources) else RuntimeResources()
+        )
+        self._owns_resources = spec is None
         self.pipeline = pipeline
         self.config = config
-        self.validation = validation
+        self.validation = report
         self.turn_schedule = pipeline.turn_schedule
-        self.resources = base.resources
-        self.llm = base.llm
         self.budget = base.budget
         self.max_concurrency = base.max_concurrency
         self.isolate_errors = base.isolate_errors or False
@@ -66,7 +89,7 @@ class CompiledPipeline:
         self.trace_store: Any = None
         self.tracer = base.tracer
         if base.traces:
-            from ..tracing import TraceStore
+            from .tracing import TraceStore
 
             self.trace_store = (
                 TraceStore(str(base.traces))
@@ -78,7 +101,7 @@ class CompiledPipeline:
                 )
             )
             if self.tracer is None:
-                from ..tracing import Tracer
+                from .tracing import Tracer
 
                 self.tracer = Tracer(
                     store=self.trace_store,
@@ -130,23 +153,40 @@ class CompiledPipeline:
     def answer_type(self) -> type[BaseModel] | None:
         return self.pipeline.answer_type
 
-    async def __aenter__(self) -> CompiledPipeline:
+    async def __aenter__(self) -> Application:
         if self.lifespan is not None:
             self._lifespan_cm = self.lifespan()
             self.resources = await self._lifespan_cm.__aenter__()
+            self._owns_resources = False
         return self
 
     async def __aexit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
         if self._lifespan_cm is not None:
             await self._lifespan_cm.__aexit__(exc_type, exc, tb)
             self._lifespan_cm = None
+            self.close()
+            return
+        await self.aclose()
 
-    def override(self, kind: type[Any], instance: Any) -> CompiledPipeline:
-        """Replace a typed resource for this runner (tests, local fakes)."""
+    async def aclose(self) -> None:
+        """Close this app's trace store and the resources it owns.
+
+        Resources passed in through `RunConfig.resources` are caller-owned and
+        are left open; a lifespan owns its resources and is closed by
+        `async with app:` instead. Use this at real shutdown when the app was
+        not entered as a context manager.
+        """
+        self.close()
+        if self._owns_resources and self.resources is not None:
+            resources, self._owns_resources = self.resources, False
+            await resources.aclose()
+
+    def override(self, kind: type[Any], instance: Any) -> Application:
+        """Replace a typed resource for this application (tests, local fakes)."""
         self._overrides[kind] = instance
         return self
 
-    def clear_overrides(self) -> CompiledPipeline:
+    def clear_overrides(self) -> Application:
         """Drop every `override` and fall back to the configured resources."""
         self._overrides.clear()
         return self
@@ -177,35 +217,64 @@ class CompiledPipeline:
 
     def router(self, **kwargs: Any) -> Any:
         """A FastAPI `APIRouter` with `/run`, `/stream` and `/health`."""
-        from ..web import create_pipeline_router
+        from .web import create_pipeline_router
 
         return create_pipeline_router(self, **kwargs)
 
     def http(self, **kwargs: Any) -> Any:
-        """A ready FastAPI app around this runner's pipeline."""
-        from ..web import create_http_app
+        """A ready FastAPI app around this application's pipeline."""
+        from .web import create_http_app
 
         return create_http_app(self, **kwargs)
 
     def test_client(self, *, traces: bool = True) -> Any:
         """An isolated copy of this app with an in-memory trace store."""
-        from ..testing.client import TestPipeline
+        from .testing.client import TestPipeline
 
         return TestPipeline(self, traces=traces)
 
     def chat(self, **kwargs: Any) -> Chat:
-        """Open a `Chat` session over this compiled app.
+        """Open a `Chat` session over this app.
 
         Accepts every `Chat` argument except ``pipeline`` (the app supplies it);
-        ``config=`` replaces the compiled run config as a whole (and opens its
+        ``config=`` replaces the app run config as a whole (and opens its
         own trace store).
         """
-        from ..chat import Chat
+        from .chat import Chat
 
         if kwargs.get("pipeline") is not None:
-            raise TypeError("CompiledPipeline.chat supplies its own pipeline")
+            raise TypeError("Application.chat supplies its own pipeline")
         kwargs.pop("pipeline", None)
         return Chat(pipeline=self, **kwargs)
+
+    def daemon(
+        self,
+        *,
+        seed_source: SeedSource,
+        interval: float = 60.0,
+        run_once: bool = False,
+        max_ticks: int | None = None,
+        raise_on_error: bool = False,
+        install_signal_handlers: bool = True,
+        stop_event: asyncio.Event | None = None,
+    ) -> Daemon:
+        """Run this app on an interval with graceful shutdown.
+
+        The app supplies resources, tracing and budget; `seed_source(tick)`
+        returns the seed for each tick, or `None` to skip it.
+        """
+        from .daemon import Daemon
+
+        return Daemon(
+            self,
+            seed_source=seed_source,
+            interval=interval,
+            run_once=run_once,
+            max_ticks=max_ticks,
+            raise_on_error=raise_on_error,
+            install_signal_handlers=install_signal_handlers,
+            stop_event=stop_event,
+        )
 
     def as_tool(
         self,
@@ -216,12 +285,10 @@ class CompiledPipeline:
         retry: RetryPolicy | None = None,
         timeout: float | None = None,
     ) -> Tool:
-        """Expose this runner as a `Tool` (MCP, tool loops, agent-as-tool)."""
+        """Expose this application as a `Tool` (MCP, tool loops, agent-as-tool)."""
         if self.seed_type is None or self.answer_type is None:
-            raise TypeError(
-                "CompiledPipeline.as_tool requires seed_type= and answer_type="
-            )
-        return _PipelineTool(
+            raise TypeError("Application.as_tool requires seed_type= and answer_type=")
+        return _ApplicationTool(
             self,
             name=name,
             description=description,
@@ -243,7 +310,7 @@ class CompiledPipeline:
         """
         self._require_lifespan()
         if kwargs.get("pipeline") is not None:
-            raise TypeError("CompiledPipeline.runtime supplies its own pipeline")
+            raise TypeError("Application.runtime supplies its own pipeline")
         kwargs.pop("pipeline", None)
         merged = self._merged_resources(context.resources)
         if merged is not context.resources:
@@ -262,7 +329,7 @@ class CompiledPipeline:
     def _require_lifespan(self) -> None:
         if self.lifespan is not None and self._lifespan_cm is None:
             raise RuntimeError(
-                "this CompiledPipeline has a lifespan; use `async with app:` "
+                "this Application has a lifespan; use `async with app:` "
                 "and `await app.arun(...)`"
             )
 
@@ -272,32 +339,61 @@ class CompiledPipeline:
         *,
         override_llm: bool = False,
     ) -> RuntimeResources:
-        """Apply the app's llm/overrides to a context's resources.
+        """Apply the app's default llm/overrides to a context's resources.
 
         Context resources stay authoritative: ``llm`` is filled only when the
         context has none (unless ``override_llm`` is set for a fresh app
         context), and `override()` fakes always win.
         """
         resources = base
-        if self.llm is not None and (override_llm or resources.llm is None):
+        app_llm = self.resources.llm if self.resources is not None else None
+        if app_llm is not None and (override_llm or resources.llm is None):
             resources = copy.copy(resources)
-            resources.llm = self.llm
+            resources.llm = app_llm
         if self._overrides:
             resources = resources.with_overrides(self._overrides)
         return resources
 
-    def _prepare(self, seed: Artifact[Any] | Any) -> tuple[Context, Runtime]:
-        self._require_lifespan()
-        resources = self._merged_resources(
-            self.resources or RuntimeResources(), override_llm=True
+    def _resource_context(
+        self,
+        request: Mapping[str, Any] | None = None,
+        *,
+        session_id: str = "",
+        tick: int | None = None,
+    ) -> ResourceContext:
+        return ResourceContext(
+            session_id=session_id,
+            request=CurrentRequest(request or {}),
+            tick=tick,
         )
+
+    def _prepare(
+        self,
+        seed: Artifact[Any] | Any,
+        request: Mapping[str, Any] | None = None,
+        *,
+        tick: int | None = None,
+    ) -> tuple[Context, Runtime, RuntimeResources | None]:
+        self._require_lifespan()
+        owned: RuntimeResources | None = None
+        if self._resources_factory is not None:
+            owned = self._resources_factory(self._resource_context(request, tick=tick))
+            resources = owned
+        else:
+            resources = self.resources or RuntimeResources()
         context = Context(resources=resources)
         if isinstance(seed, Artifact):
             if context.get(seed.id) is None:
                 context.create(seed.data, id=seed.id)
         else:
             context.create(seed)
-        return context, self.runtime(context)
+        return context, self.runtime(context), owned
+
+    @staticmethod
+    def _close_sync(resources: RuntimeResources | None) -> None:
+        if resources is None:
+            return
+        asyncio.run(resources.aclose())
 
     def run(
         self,
@@ -307,16 +403,20 @@ class CompiledPipeline:
         budget: Budget | None = None,
         request: Mapping[str, Any] | None = None,
         invocation: Invocation | None = None,
+        tick: int | None = None,
     ) -> RunResult:
         """Seed one artifact, run to completion, return a `RunResult`."""
-        context, runtime = self._prepare(seed)
-        runs = runtime.run(
-            max_iterations=max_iterations,
-            budget=budget or self.budget,
-            request=request,
-            invocation=invocation,
-        )
-        return self._finish(context, runtime, runs)
+        context, runtime, owned = self._prepare(seed, request, tick=tick)
+        try:
+            runs = runtime.run(
+                max_iterations=max_iterations,
+                budget=budget or self.budget,
+                request=request,
+                invocation=invocation,
+            )
+            return self._finish(context, runtime, runs)
+        finally:
+            self._close_sync(owned)
 
     def run_context(
         self,
@@ -368,16 +468,21 @@ class CompiledPipeline:
         budget: Budget | None = None,
         request: Mapping[str, Any] | None = None,
         invocation: Invocation | None = None,
+        tick: int | None = None,
     ) -> RunResult:
         """Async form of `run()`."""
-        context, runtime = self._prepare(seed)
-        runs = await runtime.arun(
-            max_iterations=max_iterations,
-            budget=budget or self.budget,
-            request=request,
-            invocation=invocation,
-        )
-        return self._finish(context, runtime, runs)
+        context, runtime, owned = self._prepare(seed, request, tick=tick)
+        try:
+            runs = await runtime.arun(
+                max_iterations=max_iterations,
+                budget=budget or self.budget,
+                request=request,
+                invocation=invocation,
+            )
+            return self._finish(context, runtime, runs)
+        finally:
+            if owned is not None:
+                await owned.aclose()
 
     def answer(
         self,
@@ -390,7 +495,7 @@ class CompiledPipeline:
     ) -> BaseModel:
         """Run once and return the typed `answer_type` artifact."""
         if self.answer_type is None:
-            raise TypeError("CompiledPipeline.answer requires answer_type=...")
+            raise TypeError("Application.answer requires answer_type=...")
         result = self.run(
             seed,
             max_iterations=max_iterations,
@@ -401,7 +506,7 @@ class CompiledPipeline:
         artifact = result.context.latest(self.answer_type)
         if artifact is None:
             raise LookupError(
-                f"CompiledPipeline.answer: no {self.answer_type.__name__} was produced"
+                f"Application.answer: no {self.answer_type.__name__} was produced"
             )
         return artifact.data
 
@@ -416,7 +521,7 @@ class CompiledPipeline:
     ) -> BaseModel:
         """Async form of `answer()`."""
         if self.answer_type is None:
-            raise TypeError("CompiledPipeline.aanswer requires answer_type=...")
+            raise TypeError("Application.aanswer requires answer_type=...")
         result = await self.arun(
             seed,
             max_iterations=max_iterations,
@@ -427,7 +532,7 @@ class CompiledPipeline:
         artifact = result.context.latest(self.answer_type)
         if artifact is None:
             raise LookupError(
-                f"CompiledPipeline.aanswer: no {self.answer_type.__name__} was produced"
+                f"Application.aanswer: no {self.answer_type.__name__} was produced"
             )
         return artifact.data
 
@@ -439,18 +544,23 @@ class CompiledPipeline:
         budget: Budget | None = None,
         request: Mapping[str, Any] | None = None,
         invocation: Invocation | None = None,
+        tick: int | None = None,
     ) -> AsyncIterator[Any]:
         """Yield progress events; `last_result` is filled at the end."""
-        context, runtime = self._prepare(seed)
-        async for event in runtime.astream(
-            budget=budget or self.budget,
-            max_iterations=max_iterations,
-            request=request,
-            invocation=invocation,
-        ):
-            yield event
-        runs = runtime.last_stats.runs if runtime.last_stats else 0
-        self._finish(context, runtime, runs)
+        context, runtime, owned = self._prepare(seed, request, tick=tick)
+        try:
+            async for event in runtime.astream(
+                budget=budget or self.budget,
+                max_iterations=max_iterations,
+                request=request,
+                invocation=invocation,
+            ):
+                yield event
+            runs = runtime.last_stats.runs if runtime.last_stats else 0
+            self._finish(context, runtime, runs)
+        finally:
+            if owned is not None:
+                await owned.aclose()
 
     async def astream_context(
         self,
@@ -491,12 +601,12 @@ class CompiledPipeline:
             self.trace_store.close()
 
 
-class _PipelineTool(Tool):
-    """A `Tool` view of a typed Pipeline (schema from seed/answer models)."""
+class _ApplicationTool(Tool):
+    """A `Tool` view of an `Application` (schema from seed/answer models)."""
 
     def __init__(
         self,
-        pipeline: CompiledPipeline,
+        app: Application,
         *,
         name: str | None,
         description: str | None,
@@ -504,10 +614,10 @@ class _PipelineTool(Tool):
         retry: RetryPolicy | None,
         timeout: float | None,
     ):
-        assert pipeline.seed_type is not None and pipeline.answer_type is not None
-        self._pipeline = pipeline
-        self._seed_type = pipeline.seed_type
-        self._answer_type = pipeline.answer_type
+        assert app.seed_type is not None and app.answer_type is not None
+        self._app = app
+        self._seed_type = app.seed_type
+        self._answer_type = app.answer_type
         self.name = name or "pipeline"
         self.description = description or (
             f"Run the {self._seed_type.__name__} -> "
@@ -520,7 +630,7 @@ class _PipelineTool(Tool):
 
     async def execute(self, args: dict[str, Any]) -> ToolOutput:
         seed = self._seed_type.model_validate(args)
-        result = await self._pipeline.arun(seed)
+        result = await self._app.arun(seed)
         artifact = result.context.latest(self._answer_type)
         if artifact is None:
             return ToolOutput.failed(
@@ -540,4 +650,4 @@ class _PipelineTool(Tool):
         )
 
 
-__all__ = ["CompiledPipeline"]
+__all__ = ["Application"]

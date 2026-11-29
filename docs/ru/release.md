@@ -30,8 +30,8 @@ Changelog). При бампе версии:
   `Agent` — чистая работа, `Binding` несёт `consumes`; `StepGroup`/
   `create_step_group`/`groups=` удалены, `Pipeline` — authoring-объект и
   определение, а
-  `Pipeline.compile()` возвращает приложение `CompiledPipeline`. `Chat`
-  принимает `Pipeline` или `CompiledPipeline`; `Runtime` низкоуровневый и
+  `Application(pipeline)` — runnable-приложение. `Chat`
+  принимает `Pipeline` или `Application`; `Runtime` низкоуровневый и
   импортируется из `reactifact.runtime`. См.
   [migration-гайд 0.30](migration-0.30.md).
 - **0.25.0** — в основном аддитивная эргономика: `scope=` у `Step`/`@step`,

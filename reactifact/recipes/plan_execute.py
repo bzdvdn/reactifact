@@ -180,7 +180,7 @@ class PlanExecute(Generic[GoalT, StepT, ResultT, FinalT], ABC):
 
         ```python
         pipeline = PlanExecute.from_funcs(...).pipeline(seed_type=Goal)
-        result = pipeline.compile(validate=False).run(Goal(text="..."))
+        result = Application(pipeline, validate=False).run(Goal(text="..."))
         ```
         """
         from ..pipeline import Pipeline

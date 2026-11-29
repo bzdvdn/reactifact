@@ -9,12 +9,12 @@ import pytest
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    Application,
     Artifact,
     Binding,
     Chat,
     Consume,
     Context,
-    FakeLLM,
     Invocation,
     Pipeline,
     RunConfig,
@@ -22,15 +22,15 @@ from reactifact import (
     Step,
     current_invocation,
 )
-from reactifact.chat import ChatAssistant
 from reactifact.checkpoints import (
     FileKVBackend,
     InMemoryKVBackend,
     SQLiteKVBackend,
 )
-from reactifact.pipeline import CompiledPipeline
 from reactifact.recipes.conversation import Turn
 from reactifact.session import SessionStore
+
+from tests._chat_helpers import make_chat
 
 
 class Q(BaseModel):
@@ -75,9 +75,9 @@ def test_invocation_is_injected_into_steps_and_results():
         Binding(Agent("remember", steps=[Remember()]), consumes=[Consume(Q)])
     )
     inv = Invocation.new()
-    result = CompiledPipeline(
-        pipeline, config=RunConfig(resources=RuntimeResources())
-    ).run(Q(text="hello"), invocation=inv)
+    result = Application(pipeline, config=RunConfig(resources=RuntimeResources())).run(
+        Q(text="hello"), invocation=inv
+    )
 
     assert seen == [inv.id]
     assert result.invocation is inv
@@ -92,7 +92,7 @@ def test_turn_is_a_chat_invocation():
     assert turn.invocation.scope == "session-1"
 
 
-def _assistant() -> tuple[ChatAssistant, SessionStore]:
+def _assistant() -> tuple[Chat, SessionStore]:
     store = SessionStore(InMemoryKVBackend())
 
     def reply(context: Context, msg_id: str) -> dict:
@@ -103,7 +103,7 @@ def _assistant() -> tuple[ChatAssistant, SessionStore]:
         ]
         return {"reply": answers[-1].text if answers else "missing", "waiting": False}
 
-    assistant = ChatAssistant(
+    assistant = make_chat(
         store=store,
         bindings=[
             Binding(
@@ -205,7 +205,7 @@ def test_chat_passes_the_invocation_into_steps():
             return A(query_id=question.id, text=question.data.text)
 
     store = SessionStore(InMemoryKVBackend())
-    assistant = ChatAssistant(
+    assistant = make_chat(
         store=store,
         bindings=[
             Binding(Agent("remember", steps=[Remember()]), consumes=[Consume(Q)])
@@ -245,34 +245,6 @@ def test_invocation_claims_are_loop_safe():
 
     assert sum(1 for claimed, _ in first if claimed) == 1
     assert sum(1 for claimed, _ in second if claimed) == 1
-
-
-def test_chat_rejects_llm_with_a_resources_factory():
-    with pytest.raises(TypeError, match="per-turn resources= factory"):
-        pipeline = Pipeline(seed_type=Q, answer_type=A)
-        pipeline.mount(
-            Binding(Agent("answerer", steps=[Answerer()]), consumes=[Consume(Q)])
-        )
-        Chat(
-            pipeline=pipeline,
-            store=SessionStore(InMemoryKVBackend()),
-            resources=lambda: RuntimeResources(),
-            config=RunConfig(llm=FakeLLM()),
-        )
-
-
-def test_chat_assistant_rejects_llm_with_a_resources_factory():
-    with pytest.raises(TypeError, match="per-turn resources= factory"):
-        ChatAssistant(
-            bindings=[
-                Binding(Agent("answerer", steps=[Answerer()]), consumes=[Consume(Q)])
-            ],
-            user_message=Q,
-            reply=lambda context, msg_id: {"reply": "x"},
-            store=SessionStore(InMemoryKVBackend()),
-            resources=lambda: RuntimeResources(),
-            config=RunConfig(llm=FakeLLM()),
-        )
 
 
 def test_idempotency_keys_are_scoped_per_session():
@@ -371,7 +343,7 @@ def test_invocation_is_recorded_on_the_run_trace():
     inv = Invocation.new(
         idempotency_key="trace-key", scope="tenant-1", metadata={"ui": "web"}
     )
-    CompiledPipeline(pipeline, config=RunConfig(tracer=Tracer(sinks=[sink]))).run(
+    Application(pipeline, config=RunConfig(tracer=Tracer(sinks=[sink]))).run(
         Q(text="hello"), invocation=inv
     )
 
@@ -410,7 +382,7 @@ def test_trace_store_roundtrips_invocation_fields(tmp_path):
         Binding(Agent("answerer", steps=[Answerer()]), consumes=[Consume(Q)])
     )
     inv = Invocation.new(idempotency_key="persisted-key", scope="tenant-2")
-    result = CompiledPipeline(
+    result = Application(
         pipeline,
         config=RunConfig(tracer=Tracer(store=store)),
     ).run(Q(text="hello"), invocation=inv)
@@ -436,7 +408,7 @@ def test_invocation_metrics_count_claims_and_replays():
     def reply(context, msg_id):
         return {"reply": "ok", "waiting": False}
 
-    assistant = ChatAssistant(
+    assistant = make_chat(
         store=store,
         bindings=[
             Binding(Agent("answerer", steps=[Answerer()]), consumes=[Consume(Q)])

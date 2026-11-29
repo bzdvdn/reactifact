@@ -72,7 +72,7 @@ uv run python ./examples/knowledge/chat.py   # интерактивный CLI
 uv run python -m examples.knowledge.eval    # метрики retrieval без API-ключа
 ```
 
-Ключевые файлы: `agents/` (planner, search, evidence, calculate, evaluate + `PIPELINE`), `assistant.py` (`PIPELINE.compile()` → `app.chat()`), `web.py`.
+Ключевые файлы: `agents/` (planner, search, evidence, calculate, evaluate + `PIPELINE`), `assistant.py` (`Application(PIPELINE)` → `app.chat()`), `web.py`.
 
 ## `knowledge_base` — code-first индексация и поиск
 
@@ -288,7 +288,7 @@ uv run python -m examples.tour.main --llm --scene model
 
 С `--llm` `from_env()` читает `examples/tour/.env` (скопируйте `.env.example`);
 без провайдера сцена `model` печатает честный детерминированный бриф. См.
-[`examples/tour`](../../examples/tour).
+[`examples/tour`](https://github.com/bzdvdn/reactifact/tree/master/examples/tour).
 
 ## Тесты
 

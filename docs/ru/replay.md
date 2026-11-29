@@ -81,15 +81,15 @@ await runtime.replay_run(
 моделью **и строгими детерминированными id**, затем сравнивает `context_hash`:
 
 ```python
-from reactifact import Context
+from reactifact import Context, Application
 from reactifact.replay import verify_run
 
 
 async def build(resources):
-    # PIPELINE is the definition used above (or `pipeline.compile()`).
+    # PIPELINE is the definition used above (or `Application(pipeline)`).
     context = Context(resources=resources)
     context.create(Question(...))
-    await PIPELINE.compile().runtime(context).arun()
+    await Application(PIPELINE).runtime(context).arun()
     return context
 
 
@@ -102,7 +102,7 @@ assert report.ok, report.hashes
 `report.hashes` показывает разошедшиеся отпечатки. Когда ресурсы строите сами,
 передача `RuntimeResources(id_factory=counter_ids())` даёт артефактам без
 явного id стабильные вида `Model:0000` вместо `uuid4` — часто это и есть всё
-исправление. Так делает пример [`fintech_audit`](../../examples/fintech_audit),
+исправление. Так делает пример [`fintech_audit`](https://github.com/bzdvdn/reactifact/tree/master/examples/fintech_audit),
 поэтому повторный прогон печатает тот же `context sha256`.
 
 ## Детерминированный реплей состояния

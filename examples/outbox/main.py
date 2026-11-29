@@ -22,7 +22,13 @@ from pathlib import Path
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from reactifact import Context, PendingAction, RuntimeResources, SessionStore
+from reactifact import (
+    Application,
+    Context,
+    PendingAction,
+    RuntimeResources,
+    SessionStore,
+)
 from reactifact.checkpoints import InMemoryKVBackend
 from reactifact.replay import replay_context, replay_summary
 
@@ -36,8 +42,8 @@ from examples.outbox.dispatcher import (
 from examples.outbox.models import Order
 
 #: The runnable apps: one per pipeline shape.
-APP = PIPELINE.compile()
-DUPLICATE_APP = DUPLICATE_PIPELINE.compile()
+APP = Application(PIPELINE)
+DUPLICATE_APP = Application(DUPLICATE_PIPELINE)
 
 ACTION = "action:notify:42"
 

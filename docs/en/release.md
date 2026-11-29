@@ -30,8 +30,8 @@ frameworks):
 - **0.30.0** — the `Agent`/`Step` split is complete: steps own `reads`, agents
   are pure work, `Binding` owns `consumes`, `StepGroup`/`create_step_group`/
   `groups=` are gone, `Pipeline` is the authoring object and definition, and
-  `Pipeline.compile()` returns a `CompiledPipeline` app. `Chat` accepts a
-  `Pipeline` or `CompiledPipeline`; `Runtime` is low-level and imported from
+  `Application(pipeline)` is the runnable app. `Chat` accepts a
+  `Pipeline` or `Application`; `Runtime` is low-level and imported from
   `reactifact.runtime`. See the [0.30 migration guide](migration-0.30.md).
 
 - **0.25.0** — mostly additive ergonomics: `scope=` on `Step`/`@step`,

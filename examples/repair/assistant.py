@@ -1,4 +1,4 @@
-"""repair assistant assembly — definition → compiled app → `Chat`.
+"""repair assistant assembly — definition → `Application` → `Chat`.
 
 The pipeline (`agents`) owns the domain; this module owns the app wiring the
 console (`chat.py`) and the web transport (`web.py`) share: resources, the
@@ -15,7 +15,15 @@ from dotenv import load_dotenv
 from examples.repair.agents import PIPELINE
 from examples.repair.models import ChatReply, Project, UserMsg
 from examples.repair.services import Catalog, ImageRenderSettings
-from reactifact import Budget, Chat, Context, RunConfig, RuntimeResources, SessionStore
+from reactifact import (
+    Application,
+    Budget,
+    Chat,
+    Context,
+    RunConfig,
+    RuntimeResources,
+    SessionStore,
+)
 from reactifact.chat import ChatMemory
 from reactifact.providers import (
     embedder_from_env,
@@ -121,8 +129,14 @@ def build_assistant(
     tracer: Tracer | None = None,
 ) -> Chat:
     """Compile `PIPELINE` and open its `Chat` with the repair hooks."""
-    app = PIPELINE.compile(
-        config=RunConfig(budget=Budget(max_runs=200), max_concurrency=2, tracer=tracer),
+    app = Application(
+        PIPELINE,
+        config=RunConfig(
+            resources=lambda _ctx: build_resources(llm),
+            budget=Budget(max_runs=200),
+            max_concurrency=2,
+            tracer=tracer,
+        ),
     )
     return app.chat(
         store=store,
@@ -131,7 +145,6 @@ def build_assistant(
         resource_types=[Catalog, ImageRenderSettings],
         reply=terminal_reply,
         session_state=session_state,
-        resources=lambda: build_resources(llm),
         # Bound a long-lived session's commit history (artifacts untouched, so
         # the UserMsg/ChatReply `query_id` correlation stays intact).
         memory=ChatMemory(compact_commits=500),

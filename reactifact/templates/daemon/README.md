@@ -22,7 +22,7 @@ APP_RUN_ONCE=true uv run python -m app.main
 ```text
 app/
   main.py       # signal handling + interval loop
-  runner.py     # one tick: compiled app + RunConfig -> Report
+  runner.py     # one tick: Application + RunConfig -> Report
   monitor.py    # monitor @step + monitor_agent
   models.py     # Tick, Report
   prompts.py    # prompt text outside the step

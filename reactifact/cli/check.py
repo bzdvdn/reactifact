@@ -25,9 +25,10 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any, cast
 
 from ..agent import Agent, Step
+from ..application import Application
 from ..budget import Budget
 from ..eval import Dataset, core_metrics, evaluate, from_metric
-from ..pipeline import CompiledPipeline, Pipeline, PipelineDefinition
+from ..pipeline import Pipeline, PipelineDefinition
 from ..testing.record import MODE_ENV_VAR
 from ..testing.registry import collect
 from ..validate import validate_contracts
@@ -201,7 +202,7 @@ def _evals(
 
     def target(inputs: Mapping[str, Any]) -> Any:
 
-        return CompiledPipeline(pipeline).run(_seed(pipeline, inputs))
+        return Application(pipeline).run(_seed(pipeline, inputs))
 
     report = evaluate(dataset, target, evaluators)
     passed = report.passed(gates, overall=overall)

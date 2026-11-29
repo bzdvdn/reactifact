@@ -16,7 +16,7 @@ deterministic — not text.
 
 ```
 knowledge/
-├── assistant.py      # PIPELINE.compile() -> app.chat(): resources, reply, transcript
+├── assistant.py      # Application(PIPELINE) -> app.chat(): resources, reply, transcript
 ├── chat.py           # CLI entry (terminal loop over the Chat)
 ├── index.py          # reactifact.knowledge backend (pipeline, DocStore, IndexSource)
 ├── eval.py            # offline retrieval metrics (no API key)

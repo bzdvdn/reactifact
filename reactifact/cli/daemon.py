@@ -8,19 +8,20 @@ import logging
 import sys
 from typing import Any
 
-from ..daemon import Daemon
-from ..pipeline import CompiledPipeline, Pipeline, RunConfig
+from ..application import Application
+from ..config import RunConfig
+from ..pipeline import Pipeline
 from .common import DEFAULT_TRACE_PATH, load_attr, load_pipeline
 
 
 def _configure_trace(
     pipeline: Pipeline, args: argparse.Namespace
-) -> tuple[CompiledPipeline, str | None, Any | None]:
+) -> tuple[Application, str | None, Any | None]:
     if args.no_trace:
-        return CompiledPipeline(pipeline), None, None
+        return Application(pipeline), None, None
 
     path = args.trace or DEFAULT_TRACE_PATH
-    runner = CompiledPipeline(pipeline, config=RunConfig(traces=path))
+    runner = Application(pipeline, config=RunConfig(traces=path))
     return runner, path, runner.trace_store
 
 
@@ -35,8 +36,7 @@ def cmd_daemon(args: argparse.Namespace) -> int:
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
     runner, trace_path, created_store = _configure_trace(pipeline, args)
-    daemon = Daemon(
-        runner,
+    daemon = runner.daemon(
         seed_source=seed_source,
         interval=args.interval,
         run_once=args.run_once,

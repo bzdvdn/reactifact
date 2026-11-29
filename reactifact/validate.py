@@ -1,6 +1,6 @@
 """Static validation of agent contracts (§24, §69).
 
-The compile-time counterpart of the reactive runtime: before a run, check that
+The static counterpart of the reactive runtime: before a run, check that
 every consumed artifact type has a producer (or is seeded), that outputs are
 either consumed or declared terminal, and that agents are reachable. It catches
 the common "I wired two agents but nothing wakes the second" bug without

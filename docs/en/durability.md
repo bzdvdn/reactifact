@@ -43,10 +43,10 @@ So the saved snapshot is consistent: an already-consumed trigger is not replayed
 and one whose consumer never ran is.
 
 ```python
-from reactifact import SessionStore
+from reactifact import SessionStore, Application
 from reactifact.checkpoints import SQLiteKVBackend
 
-app = PIPELINE.compile()
+app = Application(PIPELINE)
 store = SessionStore(SQLiteKVBackend("sessions.sqlite3"))
 session = await store.open("user-1")            # loads, or creates if absent
 await app.runtime(session.context, session=session).arun()
@@ -54,7 +54,7 @@ await app.runtime(session.context, session=session).arun()
 
 ```text
 # after a crash / restart — a brand-new process, nothing in memory
-app = PIPELINE.compile()                         # rebuild the same app
+app = Application(PIPELINE)                         # rebuild the same app
 session = await store.open("user-1")
 await app.runtime(session.context, session=session).arun()
 # continues: pending triggers are still there

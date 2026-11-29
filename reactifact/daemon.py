@@ -1,19 +1,18 @@
 """A small, transport-neutral scheduler for a Pipeline or a custom tick.
 
-    from reactifact import Daemon
+    from reactifact import Application
 
-    Daemon(
-        pipeline,
+    app = Application(pipeline, config=RunConfig(traces=True))
+    app.daemon(
         seed_source=next_tick,   # sync/async: tick index -> seed | None
-        config=RunConfig(traces=True),
         interval=60,
         run_once=False,
     ).serve()
 
 `Daemon` owns only the loop: interval, graceful shutdown, per-tick error
-isolation and `run_once`/`max_ticks`. `tick=` is the generic form for apps
-that already have their own per-tick function (the bundled daemon template);
-`pipeline=` + `seed_source=` is the short form when a seed model is enough.
+isolation and `run_once`/`max_ticks`. `Application.daemon(...)` is the
+canonical path; `Daemon(tick=fn)` is the generic low-level form for apps that
+already have their own per-tick function (the bundled daemon template).
 """
 
 from __future__ import annotations
@@ -26,7 +25,9 @@ from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from typing import Any
 
-from .pipeline import CompiledPipeline, PipelineDefinition, RunConfig
+from .application import Application
+from .config import RunConfig
+from .pipeline import PipelineDefinition
 
 logger = logging.getLogger("reactifact.daemon")
 
@@ -41,7 +42,7 @@ class Daemon:
 
     def __init__(
         self,
-        pipeline: PipelineDefinition | CompiledPipeline | None = None,
+        pipeline: PipelineDefinition | Application | None = None,
         *,
         config: RunConfig | None = None,
         seed_source: SeedSource | None = None,
@@ -55,7 +56,7 @@ class Daemon:
     ):
         self._tick: TickFn | None = None
         self.pipeline: PipelineDefinition | None = None
-        self.app: CompiledPipeline | None = None
+        self.app: Application | None = None
         self.seed_source: SeedSource | None = None
         if tick is not None:
             if pipeline is not None or seed_source is not None:
@@ -64,14 +65,14 @@ class Daemon:
         else:
             if pipeline is None or seed_source is None:
                 raise TypeError("Daemon requires tick= or pipeline= + seed_source=")
-            if isinstance(pipeline, CompiledPipeline):
+            if isinstance(pipeline, Application):
                 if config is not None:
                     raise TypeError(
-                        "Pass config= only with a Pipeline, not a compiled app"
+                        "Pass config= only with a Pipeline, not an Application"
                     )
                 self.app = pipeline
             else:
-                self.app = CompiledPipeline(pipeline, config=config)
+                self.app = Application(pipeline, config=config)
             self.pipeline = self.app.pipeline
             self.seed_source = seed_source
         if interval < 0:
@@ -88,7 +89,7 @@ class Daemon:
         self.ticks = 0
 
     @property
-    def runner(self) -> CompiledPipeline | None:
+    def runner(self) -> Application | None:
         """Deprecated alias for `app`."""
         return self.app
 
@@ -113,7 +114,7 @@ class Daemon:
                 seed = await seed
             if seed is None:
                 return None
-            result = await self.app.arun(seed)
+            result = await self.app.arun(seed, tick=sequence)
         if inspect.isawaitable(result):
             result = await result
         return result

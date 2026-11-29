@@ -27,6 +27,7 @@ if __package__ in (None, ""):  # run as a script — add the repo root to sys.pa
 
 from reactifact import (
     Agent,
+    Application,
     Budget,
     Consume,
     Context,
@@ -35,7 +36,6 @@ from reactifact import (
     RuntimeResources,
 )
 from reactifact.audit import build_report, context_hash, report_to_markdown
-from reactifact.pipeline import CompiledPipeline
 from reactifact.recipes import keyword_score
 from reactifact.sources import CSVSource, FileSystemSource, SourceRef
 
@@ -93,9 +93,9 @@ def build_resources() -> RuntimeResources:
     )
 
 
-def build_app() -> CompiledPipeline:
-    """The compiled app: one place for validation and the run budget."""
-    return PIPELINE.compile(config=RunConfig(budget=Budget(max_runs=50)))
+def build_app() -> Application:
+    """The app: one place for validation and the run budget."""
+    return Application(PIPELINE, config=RunConfig(budget=Budget(max_runs=50)))
 
 
 async def run_pipeline() -> Context:

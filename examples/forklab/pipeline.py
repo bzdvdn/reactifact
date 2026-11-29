@@ -11,7 +11,14 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from reactifact import Budget, Context, MergeConflict, RunConfig, RuntimeResources
+from reactifact import (
+    Application,
+    Budget,
+    Context,
+    MergeConflict,
+    RunConfig,
+    RuntimeResources,
+)
 from reactifact.providers import LLMProvider
 
 from .agents import EVALUATE, INVESTIGATE
@@ -32,10 +39,12 @@ def _new_context(llm: LLMProvider | None) -> Context:
 
 
 #: The runnable apps for each half of the flow.
-INVESTIGATE_APP = INVESTIGATE.compile(
+INVESTIGATE_APP = Application(
+    INVESTIGATE,
     config=RunConfig(budget=Budget(max_runs=5)),
 )
-EVALUATE_APP = EVALUATE.compile(
+EVALUATE_APP = Application(
+    EVALUATE,
     config=RunConfig(budget=Budget(max_runs=5)),
 )
 

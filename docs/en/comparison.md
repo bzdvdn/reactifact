@@ -1,6 +1,6 @@
 # reactifact vs. LangGraph / CrewAI / plain function calls
 
-This page is a comparison, not a pitch. reactifact is pre-1.0 (`0.25.1`), the
+This page is a comparison, not a pitch. reactifact is pre-1.0 (`0.30.0`), the
 ecosystem is one maintainer, and there is no hosted platform, no managed
 tracing SaaS, no marketplace of pre-built agents. If any of those are what you
 need today, the honest answer is: use LangGraph or CrewAI, they're mature and
@@ -14,7 +14,7 @@ well-supported. Read on if the comparison below still tips your way.
 | --- | --- | --- | --- |
 | Primary abstraction | explicit state graph (nodes + edges) | role-based crew of agents | typed artifacts + reactive agents |
 | Control flow | you draw it | mostly fixed (sequential/hierarchical) | derived from state changes |
-| State | a shared, loosely-typed dict/`TypedDict` | task outputs passed along | versioned, typed, immutable-per-version artifacts |
+| State | one shared state object, often a `TypedDict` | task outputs passed along | versioned, typed, immutable-per-version artifacts |
 | "Why did it say that?" | requires manual logging/checkpoint inspection | not tracked by default | provenance graph (`supported_by`/`derived_from`/…) built in |
 | Numbers/calculations | the LLM computes unless you write a tool | same | recipes push calculation into deterministic code, not the model |
 | Rollback / branching | checkpointer + manual replay logic | not built in | `context.branch()`, three-way `merge()`, deterministic replay |
@@ -47,8 +47,8 @@ Being upfront about this matters more than the feature table:
 
 ### 1. The state model: a dict vs. typed, versioned artifacts
 
-LangGraph's state is a shared dict (or `TypedDict`) that every node can read
-and mutate. That's flexible, but it means "what shape does the state have
+A typical LangGraph app keeps one shared state object (often a `TypedDict`) that
+every node can read and mutate. That's flexible, but it means "what shape does the state have
 right now" is a runtime fact, not something the type checker can verify, and
 "who last touched this field" is not tracked unless you add it yourself.
 
@@ -69,7 +69,9 @@ combination as graph edges turns into a combinatorial wiring exercise.
 
 reactifact agents declare `consumes`/`produces` — what artifact types they react
 to and what they can create. The runtime derives execution from **which
-artifacts actually exist**, not from a pre-declared path. Two agents that have
+artifacts actually exist**, not from a pre-declared path. There is no
+`Command(goto=...)`: there is no node id to jump to, only the next step whose
+inputs now exist (or a branch case). Two agents that have
 never heard of each other compose correctly as long as one produces what the
 other consumes. `viz.blueprint()` renders that static consumes/produces
 declaration map; it is not an execution graph you keep in sync by hand — see

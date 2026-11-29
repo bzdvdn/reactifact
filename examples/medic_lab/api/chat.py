@@ -1,6 +1,6 @@
 """medic-lab web API — SSE chat/answer/runs endpoints (APIRouter).
 
-Kept decoupled from the app factory: the router receives the compiled `app`
+Kept decoupled from the app factory: the router receives the built `app`
 (with its tracer), a `resources_factory` (built in `main.py`) and the shared
 `store`, so the API layer does not know about .env or fixture paths.
 """
@@ -14,9 +14,8 @@ from typing import Any
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
-from reactifact import SessionStore
+from reactifact import Application, SessionStore
 from reactifact.interrupt import PendingQuestion
-from reactifact.pipeline import CompiledPipeline
 
 from ..agents import medic_lab_scheduler
 from ..models import Question, ResearchReport
@@ -76,14 +75,14 @@ async def _run_and_stream(ctx: Any, runtime: Any, msg_id: str) -> AsyncIterator[
 def create_router(
     *,
     store: SessionStore,
-    app: CompiledPipeline,
+    app: Application,
     resources_factory: Callable[[], Any],
 ) -> APIRouter:
     """Builds the medic-lab API router.
 
     Args:
         store: session store shared with the app factory.
-        app: the compiled pipeline (see `PIPELINE.compile()` in `chat.py`).
+        app: the `Application` (see `Application(PIPELINE)` in `chat.py`).
         resources_factory: returns a `RuntimeResources` (llm + sources) per call.
     """
 

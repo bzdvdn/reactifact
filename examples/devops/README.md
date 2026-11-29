@@ -14,7 +14,7 @@ reactive ask/resume loop; routing itself is a separate structured LLM step
 
 ```
 devops/
-├── assistant.py      # PIPELINE.compile() -> app.chat(): hooks, resources, memory
+├── assistant.py      # Application(PIPELINE) -> app.chat(): hooks, resources, memory
 ├── chat.py           # CLI entry (terminal loop over the Chat)
 ├── web.py            # FastAPI/SSE app + trace dashboard (create_trace_router)
 ├── models.py         # artifact types (UserMsg, *Problem, *Report) + tool results
@@ -234,7 +234,7 @@ Sessions are per-user by convention (`admin1:<uuid>`, stored under that key in
 resources = build_resources(llm, "admin1")   # MemoryStore(namespace="user:admin1")
 ctx = Context(resources=resources)
 ctx.create(UserMsg(text="проверь под", session_id="admin1:s1"))
-app = PIPELINE.compile()
+app = Application(PIPELINE)
 await app.runtime(ctx, dispatcher=MemoryStore.dispatch).arun()
 ```
 

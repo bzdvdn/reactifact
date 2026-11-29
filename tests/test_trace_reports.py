@@ -5,8 +5,7 @@ from __future__ import annotations
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Pipeline, RunConfig, step
-from reactifact.pipeline import CompiledPipeline
+from reactifact import Application, Pipeline, RunConfig, step
 from reactifact.tracing import (
     AgentSpan,
     ArtifactRef,
@@ -80,7 +79,9 @@ def test_trace_diff_reports_outcome_and_changes():
 
 
 def test_pipeline_traces_are_readable_from_the_result():
-    runner = CompiledPipeline(Pipeline().add([answer]), config=RunConfig(traces=True))
+    runner = Application(
+        Pipeline().add([answer]), config=RunConfig(traces=True), validate=False
+    )
     result = runner.run(Question(text="hi"))
     assert result.trace_id
     trace = asyncio.run(result.trace())

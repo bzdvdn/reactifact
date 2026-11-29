@@ -44,10 +44,10 @@ Payload несёт `format_version`: данные от более новой в�
 реплеится, а тот, чей consumer так и не запускался, — остаётся.
 
 ```python
-from reactifact import SessionStore
+from reactifact import SessionStore, Application
 from reactifact.checkpoints import SQLiteKVBackend
 
-app = PIPELINE.compile()
+app = Application(PIPELINE)
 store = SessionStore(SQLiteKVBackend("sessions.sqlite3"))
 session = await store.open("user-1")            # загружает или создаёт
 await app.runtime(session.context, session=session).arun()
@@ -55,7 +55,7 @@ await app.runtime(session.context, session=session).arun()
 
 ```text
 # после краха / рестарта — новый процесс, в памяти ничего нет
-app = PIPELINE.compile()                         # пересобрать то же приложение
+app = Application(PIPELINE)                         # пересобрать то же приложение
 session = await store.open("user-1")
 await app.runtime(session.context, session=session).arun()
 # продолжает: отложенные триггеры на месте

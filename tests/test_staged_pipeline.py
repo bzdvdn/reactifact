@@ -7,6 +7,7 @@ import asyncio
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    Application,
     Artifact,
     Binding,
     Chat,
@@ -23,7 +24,6 @@ from reactifact import (
 )
 from reactifact.chat import ChatMemory
 from reactifact.checkpoints import InMemoryKVBackend
-from reactifact.pipeline import CompiledPipeline
 from reactifact.runtime import Runtime
 from reactifact.session import SessionStore
 
@@ -126,7 +126,7 @@ def test_staged_runner_runs_each_stage_to_completion():
             ),
         ]
     )
-    runner = CompiledPipeline(pipeline, config=RunConfig(resources=RuntimeResources()))
+    runner = Application(pipeline, config=RunConfig(resources=RuntimeResources()))
     result = runner.run(Seed(text="x"))
 
     assert order == ["a", "b", "c"]
@@ -163,7 +163,7 @@ def test_later_stage_sees_an_artifact_whose_event_was_consumed_earlier():
             ),
         ]
     )
-    runner = CompiledPipeline(pipeline, config=RunConfig(resources=RuntimeResources()))
+    runner = Application(pipeline, config=RunConfig(resources=RuntimeResources()))
     result = runner.run(Seed(text="x"))
 
     assert result.context.latest(B).data.text == "b:a:x"
@@ -195,7 +195,7 @@ def test_reopen_lets_a_later_stage_feed_an_earlier_one():
             ),
         ]
     )
-    runner = CompiledPipeline(pipeline, config=RunConfig(resources=RuntimeResources()))
+    runner = Application(pipeline, config=RunConfig(resources=RuntimeResources()))
     result = runner.run(Seed(text="x"))
 
     assert result.context.latest(C).data.text == "reopened:b:a:x"
@@ -233,9 +233,9 @@ def test_chat_uses_the_pipeline_schedule():
     assert payload["reply"] == "b:a:hello"
 
 
-def test_pipeline_requires_bindings_to_compile():
+def test_pipeline_requires_bindings_to_build():
     try:
-        Pipeline().compile()
+        Application(Pipeline())
     except ValueError as exc:
         assert "has no bindings" in str(exc)
     else:  # pragma: no cover
@@ -349,9 +349,9 @@ def test_stage_wake_events_skips_the_synthetic_pass():
             ),
         ]
     )
-    result = CompiledPipeline(
-        pipeline, config=RunConfig(resources=RuntimeResources())
-    ).run(Seed(text="x"))
+    result = Application(pipeline, config=RunConfig(resources=RuntimeResources())).run(
+        Seed(text="x")
+    )
 
     assert result.context.latest(C) is not None
     assert result.context.latest(B) is None

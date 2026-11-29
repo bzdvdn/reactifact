@@ -5,15 +5,15 @@ section, plus the everyday building blocks (tool calling, sessions, the LLM
 provider protocol) most agents need regardless of what else they use.
 
 Everything else — eval, tracing, checkpoint/branch backends beyond the
-in-memory default, chat hooks beyond `Chat` (`ChatReply`, `ChatMemory`,
-`ChatAssistant`), tool loops (`ToolUse`), provider specs, recipes, the
-adaptive scheduler, replay, structured-LLM helpers, viz, prompts — is one
+in-memory default, chat hooks (`ChatReply`, `ChatMemory`), tool loops
+(`ToolUse`), provider specs, recipes, the adaptive scheduler, replay,
+structured-LLM helpers, viz, prompts — is one
 level down, in its own submodule (`reactifact.eval`, `reactifact.tracing`,
 `reactifact.chat`, ...). Import it from there:
 
     from reactifact.structured import structured_llm
     from reactifact.tracing import TraceStore
-    from reactifact.chat import ChatAssistant
+    from reactifact.chat import ChatMemory
 
 This keeps `dir(reactifact)` / editor autocomplete to what you need to build a
 first agent, and keeps optional-dependency features (Postgres, FastAPI) out
@@ -43,11 +43,13 @@ from .agent import (
     When,
 )
 from .agent.step import step
+from .application import Application
 from .artifacts import Artifact, ArtifactConflict, ArtifactKey
 from .branching import MergeConflict
 from .budget import Budget, BudgetTracker, RunOutcome, RunStats
 from .chat import Chat
 from .commit import ContextCheckpoint
+from .config import RunConfig
 from .consume import Consume, IdempotentConsume
 from .context import Context, ProvenanceLink, View
 from .daemon import Daemon
@@ -61,11 +63,9 @@ from .invocation import Invocation, InvocationStore, current_invocation
 from .logging import bind, configure_logging, get_logger
 from .patches import Create, Delete, Link, Patch, Relation, Unlink, Update
 from .pipeline import (
-    CompiledPipeline,
     Pipeline,
     PipelineDefinition,
     ReactiveSchedule,
-    RunConfig,
     Schedule,
     Stage,
     StagedSchedule,
@@ -94,7 +94,12 @@ from .providers import (
 )
 from .read import Read
 from .request import CurrentRequest, current_request
-from .resources import ResourceKey, ResourceScope, RuntimeResources
+from .resources import (
+    ResourceContext,
+    ResourceKey,
+    ResourceScope,
+    RuntimeResources,
+)
 from .runtime import RunResult
 from .session import Session, SessionStore
 from .subflow import SubflowResult, run_subflow
@@ -160,7 +165,7 @@ __all__ = [
     "Agent",
     "Binding",
     "Read",
-    "CompiledPipeline",
+    "Application",
     "Pipeline",
     "PipelineDefinition",
     "RunConfig",
@@ -192,6 +197,7 @@ __all__ = [
     "RunResult",
     "RunStats",
     "Scope",
+    "ResourceContext",
     "RuntimeResources",
     "LLMProvider",
     "LLMRequest",

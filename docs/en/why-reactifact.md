@@ -1,219 +1,288 @@
-# Why reactifact — the idea in one page
+# Why reactifact — one model from a script to an agent app
 
-This is the *design argument*, not a feature list. If you already know what
-reactifact does, this page explains the *why*: why state instead of execution,
-why typed artifacts instead of message strings, why versioned history, and why
-determinism is a philosophy rather than an option. The invariants behind every
-claim live in [constitution.md](../constitution.md).
+This is the design argument, not a feature list. reactifact gives you a small
+Python surface — typed models, steps, a `Pipeline`, injected collaborators — and
+one runtime that scales from a single script to a multi-agent service with
+sessions, human pauses and observability.
 
-## If you know Celery, you already know the model
+No graph to draw. No imperative `Command`. No single all-purpose `TypedDict`
+state. You describe data and capabilities; the runtime derives the path.
 
-Celery's mental model: define a **task**, declare what triggers it, let the
-runtime run it; results land in a result backend. reactifact applies exactly that
-to agents:
+## The whole app is a `Pipeline` + `Application`
 
-- a **task** is a `Step` / `@step(produces=Model, reads=Input)` — a unit of work that writes an artifact;
-- the **trigger** isn't a message you push — creating the input artifact *is*
-  the trigger, and `Consume(Type)` says which artifact type wakes the task;
-- a **chain / group / chord** is several step `Consume`s / `produces`; the
-  runtime derives the order from state, not from wiring;
-- the **result backend** is the `Context` — typed, versioned artifacts, so you
-  get provenance and reproducibility a task queue doesn't give you.
+Start with a typed step and a pipeline. That is already a complete executable
+program:
 
-One honest caveat: reactifact is single-process today — a Celery-shaped *model*,
-not its distributed broker/worker runtime. The rest of this page argues *why*
-that model (state over execution) is the right one for open-ended knowledge work.
+```python
+from pydantic import BaseModel
+from reactifact import (
+    Agent,
+    Application,
+    LLMProvider,
+    Pipeline,
+    RunConfig,
+    RuntimeResources,
+    step,
+)
+from reactifact.providers import from_env
 
-## The problem with "agent = a graph you draw"
+class Question(BaseModel):
+    text: str
 
-Most agent frameworks give you a **graph** (or a chain) as the primary
-abstraction: you connect nodes, you wire memory, you declare control flow.
-This works when the task is a fixed pipeline — but knowledge agents are not.
+class Answer(BaseModel):
+    text: str
 
-A user asks *"Why did infrastructure costs increase in Q2?"* (CONSTITUTION §1.1).
-The answer may need Confluence + GitLab MRs + CSV + calculations + verification
-+ follow-up questions. The next question needs a *different* path. There is no
-universal fixed graph — and asking the developer to draw one for every possible
-question is asking them to predict the future.
+@step(reads=Question, produces=Answer)
+async def answer(question: Question, llm: LLMProvider) -> Answer:
+    text = await llm.reply(user=question.text)
+    return Answer(text=text or "")
 
-**reactifact flips the model.** You do not describe execution. You describe
-*what data exists, what artifacts exist, and what agents can do with them*; the
-runtime derives what can run next **from state changes**. Agents react. There is
-no graph to draw.
+pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+pipeline.bind(Agent("answer", steps=[answer]), consumes=Question)
 
-## What you get instead
-
-| Property | What it means in practice |
-| --- | --- |
-| **Typed state** | A turn is not a chat string; it is `Claim`, `Evidence`, `Answer`, `Calculation` — versioned objects with a schema. |
-| **Provenance by construction** | Every derived artifact links back to what produced it, so an answer can be audited without reading the prompt. |
-| **Rewindable history** | Every run is a commit: `diff`, `checkout()`/`at()`, `branch()`, `merge()`, deterministic replay. |
-| **Reactive scheduling** | The next step is chosen from state changes; adding a new capability does not mean redrawing a graph. |
-| **Determinism where it pays** | Calculations stay in code; the LLM is used for language and judgement, not arithmetic or lookup. |
-| **Production controls** | Budgets, retries, guardrails, authorization, human approval and quotas are part of the runtime, not per-app glue. |
-| **Observability** | Traces, spans, tool calls, token/cost stats, metrics and online evaluation are available for every run. |
-| **Testability** | `ScenarioLab`, `FakeLLM`, record/replay and `test_client()` make a run deterministic and inspectable. |
-| **A thin app layer** | `Pipeline` for one request, `Chat` for a conversation, `@tool` for capabilities — with no framework app to adopt. |
-| **No lock-in** | Core is dependency-light; FastAPI, Postgres, MCP and vector stores are optional extras, and low-level primitives remain public. |
-
-## Why artifacts, not messages
-
-In a message-style agent, turns are strings — you see the text and nothing else.
-Artifacts are different: **typed, versioned, provenance-aware objects**
-(`Claim`, `Evidence`, `Answer`, `Calculation`). Because every derived artifact
-links back to what produced it, both the runtime and your users can figure out
-*where an answer came from* — just walk the links:
-
-```text
-Answer —supported_by→ Claim —derived_from→ Evidence —extracted_from→ Doc
+provider = from_env()
+app = Application(pipeline, config=RunConfig(resources=RuntimeResources(llm=provider), traces=True))
+result = app.run(Question(text="why did costs grow in Q2?"))
 ```
 
-That is not a nice-to-have; it is the entire point of an agent that will be
-held accountable (§15, §34).
+`Pipeline` owns the definition: the typed contract, bindings, branches and
+stages. `Application(pipeline)` validates that definition and freezes it; the app runs
+it and `app.pipeline` stays available for introspection. The
+same app can be driven in several ways:
 
-The authoring shape follows from that. A step declares what it reads and writes,
-and returns a typed artifact or writes one through the runtime:
+```python
+app.run(seed)                 # one request, one RunResult
+await app.arun(seed)          # async form
+app.http()                    # FastAPI: /run, /stream, /docs, /contracts
+chat = app.chat(store="sessions.db")
+await chat.invoke("and next month?", session_id="u1")
+```
+
+There is no separate “framework app” to adopt, and no rewrite when a script
+becomes an HTTP service or a conversation.
+
+## Types are the contract
+
+A step declares what it reads and produces; its parameters and return value are
+ordinary Python/pydantic models:
+
+```python
+@step(reads=(Question, Table, Policy), produces=Answer)
+def answer(
+    question: Question,
+    table: Artifact[Table],
+    policy: Artifact[Policy],
+) -> Answer:
+    ...
+```
+
+The runtime validates the result against `produces`, commits it as a typed
+artifact and wakes the next step. `Application(pipeline)` checks that every input
+has a producer or a declared seed before anything runs, and the editor/mypy see
+the same models you do.
+
+That is the practical difference from stringly-typed agent state: there are no
+`state["some_key"]` lookups, no “which shape does the dict have today?”, and no
+runtime-only contract hidden behind `Any`.
+
+## Injection, not globals
+
+Steps receive their collaborators by type: the configured provider, a catalog,
+a client, `Human`, `Outbox`, `Progress`, `CurrentRequest`. You register them
+once on `RuntimeResources`; tests replace them without monkeypatching:
 
 ```python
 @step(reads=Question, produces=Answer)
-def answer(question: Question) -> Answer:
-    return Answer(text=question.text.upper())
+async def answer(
+    question: Question,
+    llm: LLMProvider,
+    catalog: Catalog,
+    progress: Progress,
+) -> Answer:
+    progress("Checking the catalog…")
+    price = catalog.price(question.text)
+    text = await llm.reply(user=f"{question.text}\nprice: {price}")
+    return Answer(text=text or "")
 ```
 
-The runtime validates the result against `produces`, commits it with its
-provenance, and wakes the next step. There is no hand-built patch and no
-half-applied state.
+```python
+from reactifact import Application
+resources = RuntimeResources(llm=provider)
+resources.register(Catalog, Catalog("prices.csv"))
 
-## Why versioned state
+app = Application(pipeline, config=RunConfig(resources=resources))
+app.override(LLMProvider, FakeLLM())       # tests, local fakes
+```
 
-Every run is a commit. You get `diff`, `checkout()`/`at()`, `branch()` and `merge()` for
-the state of a conversation (§39–§40) and deterministic replay (§55). This is
-the difference between *a transcript you can look at* and *a history you can
-rewind, fork and safely merge*.
+It is the same idea as FastAPI dependencies, without making HTTP the centre of
+the design. Tools can mark an ambiguous collaborator with
+`Annotated[T, Inject()]` (or `Depends()`); steps normally need no marker at all.
 
-## Why determinism is a philosophy, not a default
+## No `Command`
 
-The dominant pattern is "let the LLM do everything". reactifact takes the
-opposite stance (§67):
+A graph framework often reaches for `Command(goto=...)`, conditional edges or an
+interrupt/resume API when the path is not fixed. reactifact makes those cases
+data:
 
-- **Calculations are calculated.** `Spreadsheet → Calculation` over CSV is
-  deterministic code, not a hallucinated number.
-- **Eligibility is a decision of the state.** A step's `reads`/`When`
-  selectors decide *whether* it reacts; only genuinely generative steps call
-  the LLM.
-- **Honesty beats pretending.** On failure a step returns `None` (or yields
-  nothing) rather than a confident guess (§59). The model is a reasoning
-  component, never the source of truth.
+- a binding wakes on `Consume(Type)`;
+- `Pipeline.branch(on=..., key=..., cases=...)` routes an event to one case;
+- `Pipeline.stage(...)` is an explicit barrier only when order is genuinely
+  sequential;
+- a human pause is a `PendingQuestion` artifact — `human.ask(...)` inside a
+  step, then `ctx.resume(question_id, answer)` from the API (or the next `Chat`
+  turn with `resume_pending=True`);
+- a loop is an artifact cycle bounded by `Budget` (and declared with
+  `allow_cycles` when it is expected).
 
-The rule of thumb: *if it can be computed, compute it; the LLM only does what
-requires language and judgement.*
+There is no imperative “go to node X” instruction to keep in sync with the
+state. The state is the control flow.
 
-## Why the runtime, not "the app wires everything"
+## No single `TypedDict` state
 
-In a traditional framework the app passes messages between components by hand.
-Here the app declares what agents **consume** and **produce**; the runtime
-matches events to consumers, collects inputs, runs steps, commits changes
-atomically, records reads/writes/relations, and wakes the next generation.
-Orchestration "falls out of the state" — you spend your time on the domain, not
-on plumbing.
+A typical LangGraph graph carries one shared state object (often a `TypedDict`)
+through its nodes. That is convenient for a small fixed workflow, but every
+node can see and mutate everything, the shape is a runtime fact, and provenance
+is something you add yourself.
 
-## The event loop — how "reaction" actually happens
+reactifact keeps a `Context` of **typed artifacts** instead:
 
-The reactive engine is a **single, ordinary loop**; there is no node scheduler
-to configure. What agents *react to* is not a graph edge — it is an event, and
-the loop is this:
+| LangGraph-shaped state | reactifact |
+| --- | --- |
+| one shared object, often `TypedDict` | many typed artifacts, each with id/version |
+| a node reads/mutates keys | a step declares typed inputs (`Artifact[T]`, `list[Artifact[T]]`) |
+| shape checked by convention/tests | pydantic validation at commit + static contract check |
+| “who changed this?” via logs | provenance relations built into the commit |
+| every node sees the whole state | each step sees only what it declared |
+| parallel writes need reducers/coordination | several producers of one type are normal |
 
-1. Applying a commit emits **`Event`s** — `artifact_created`,
-   `artifact_updated`, `artifact_deleted` — each referencing an artifact by
-   type and id (CONSTITUTION Stage 4, "Reactive Runtime").
-2. The runtime **drains** those events (`arun_once` → `drain_events()`) and,
-   for each event, asks every agent *do you match?* (`agent.matches(event)`).
-3. Matching is exactly your **`Consume`** declarations — an artifact type and an
-   optional `condition` (e.g. `Consume.by_status(...)`). No central registry,
-   no wiring table: the reaction set *is* the declaration.
-4. Matching agents run (respecting budget, concurrency, priority); their
-   changes become the **next** atomic commit; the loop turns again — until a
-   generation produces nothing and the run settles.
+That does **not** mean “never use one model”. If your domain really is one
+document, model it as one artifact. The difference is that the runtime does not
+force every step to carry the whole world, and it can give each artifact its own
+version, identity and history.
 
-Two details make this useful rather than merely clever:
+It also makes branch/merge and replay practical: `context.branch()` forks a
+typed state, `merge()` brings it back, and `diff()`/`checkout()` work on
+artifacts rather than on an opaque dictionary.
 
-- **Events are derived, not handwritten.** You never emit an event yourself;
-  creating/updating/deleting an artifact *is* the event, and the commit yields
-  them mechanically (§41). The causal chain can never drift from the actual
-  state, because it *is* the state's changelog.
-- **The trigger reaches the step.** A class step can take a typed
-  `Artifact[T]` (or the compatibility `trigger` parameter) and react to *which*
-  artifact changed; `inputs`/`list[Artifact[T]]` gives the full consumed set.
+## Effects, not mutation
 
-This is why "reactive" is not marketing: the *only* way control flows in
-reactifact is through changes to state, and events are precisely the change that
-agents see. No `if x: call y` plumbing — the state decides, the loop follows.
-
-## The mental model
-
-| Layer | What it is | Who writes it |
-| --- | --- | --- |
-| **Step** | the reaction: guard → LLM/calculation → a typed result | you |
-| **Artifact** | typed, versioned state with provenance | you, through the step's result |
-| **Runtime** | matching, atomic commit, events, traces, retries | the framework |
-
-## A FastAPI-shaped developer experience
-
-The same model does not require framework ceremony. `Pipeline` is the facade for
-one run, `Chat` for a conversation:
+A step does not mutate shared state in place. It returns a typed result or
+writes an `Effects` handle; the runtime compiles the whole set into one atomic
+patch — all of it lands, or none of it does.
 
 ```python
-from reactifact import Agent, Consume, Pipeline, RunConfig
+@step(reads=Doc, produces=Answer)
+def answer(doc: Doc, effects: Effects) -> Answer:
+    evidence = effects.create(Evidence(text=doc.text))
+    answer = effects.create(Answer(text=doc.text), links=(("supported_by", evidence),))
+    return answer
+```
 
-pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.bind(Agent("answer", steps=[search, answer]), consumes=[Consume(Question)])
+`human.ask(...)`, `outbox.act(...)` and progress announcements are effects too.
+Because the patch is committed with its reads/writes/relations, replay and
+provenance do not depend on a separate logging layer.
 
-app = pipeline.compile(config=RunConfig(traces=True))
-result = app.run(Question(text="why did costs grow in Q2?"))
+## One model, any size
+
+The point is not that every app needs every feature. The point is that the same
+primitives cover the small and the large case:
+
+| Need | Same building blocks |
+| --- | --- |
+| a script or job | `@step` + `Pipeline` + `Application(pipeline).run()` |
+| an HTTP service | the same app + `app.http()` / `app.router()` |
+| a conversation | the same app + `app.chat(store=...)` |
+| several agents | `Agent` + `Binding` + `Pipeline.bind`/`mount` |
+| routing by a field | `Pipeline.branch(on=..., key=...)` |
+| strict ordering | `Pipeline.stage(...)` |
+| RAG / tools | recipes + `@tool` + typed sources |
+| human approval | `human.ask` + `PendingQuestion` |
+| long-lived sessions | `SessionStore` + replay |
+| evaluation / operations | `ScenarioLab`, traces, metrics, online eval |
+
+There is no “simple mode” that later has to be replaced by an “advanced mode”.
+A one-step pipeline is still a pipeline; adding an agent, a branch or a session
+does not change the model.
+
+## Everything in one place
+
+A common agent stack is several products glued together: a graph runtime, a
+separate tracing service, an eval harness, a vector database, a scheduler and a
+thin app layer. reactifact ships the pieces as one library with one data model:
+
+| Layer | What is in the box |
+| --- | --- |
+| **Agents** | `Step`/`@step`, `Agent`, `Binding`, `Pipeline`; reactive scheduling, branches, stages |
+| **Tools & interop** | `@tool`, tool loops, MCP client/server, A2A (optional extras) |
+| **Sessions & chat** | `SessionStore`, `Chat`, streaming/history, HITL turns |
+| **Traces & metrics** | `Tracer`/`TraceStore`, spans, reads/writes, LLM/tool calls, dashboard, OTLP/Langfuse, metrics |
+| **Evaluation** | `ScenarioLab`, `Dataset` + deterministic metrics + LLM judges, online eval, `reactifact check` |
+| **Knowledge** | optional `reactifact.knowledge`: connectors → chunks → hybrid retrieval → indexes (SQLite/Qdrant/…), `IndexSource` |
+| **Durability & replay** | commits, checkpoints, `SessionStore`, `replay`, `branch`/`merge`, deterministic `context_hash` |
+| **Safety & control** | budgets, retries, guardrails, authz, quotas, HITL |
+| **Transports** | CLI, FastAPI, daemon, MCP, A2A; `app.http()`, `app.chat()` |
+
+They share the same `Context`, artifacts, outcomes and config, so a trace from a
+chat turn is the same run an eval scores, and a scenario is the same pipeline you
+serve. Optional pieces (FastAPI, Postgres, Qdrant, MCP, A2A) are extras and are
+imported lazily, so the core stays dependency-light.
+
+The point is not that every feature is mandatory; it is that when you need the
+next one, you do not adopt a second framework or re-instrument the app.
+
+The app already carries the transports, so turning a pipeline into a chat app or
+a scheduled job is a method call, not a rewrite:
+
+```python
 
 chat = app.chat(store="sessions.db")
-reply = await chat.invoke("and last month?", session_id="u1")
+chat.http()                       # sessions + SSE + history + traces
+
+http = app.http()                 # typed /run, SSE /stream, /docs
+app.daemon(seed_source=next_tick, interval=60).serve()
 ```
 
-Tools follow the same typed, injected style — the model sees the operation, the
-app supplies the client:
+The same pipeline can also be exposed as an MCP tool, a CLI command or a
+background daemon; `reactifact.quick` remains the one-call on-ramp for small
+scripts.
 
-```python
-@tool(retry=RetryPolicy(max_attempts=3), timeout=10)
-async def get_pod(name: str, k8s: K8sClient) -> Pod:
-    return await k8s.get(name)
-```
+## What you get
 
-`CompiledPipeline.test_client()`, `Chat.test_client()`, `ScenarioLab` and `FakeLLM`
-let you test the same code without a network. `Chat.router()` mounts the SSE
-contract on FastAPI when you need HTTP; the core does not depend on it.
+| Property | In practice |
+| --- | --- |
+| **Typed state** | `Claim`, `Evidence`, `Answer`, `Calculation` — schemas, not message strings |
+| **Provenance** | every derived artifact links to its inputs; an answer is auditable without reading the prompt |
+| **Versioned history** | every run is a commit: `diff`, `at`/`checkout`, `branch`, three-way `merge`, deterministic replay |
+| **Reactive scheduling** | the next step follows from artifacts that exist, not from edges you redraw |
+| **Determinism where it matters** | calculations stay in code; the LLM reasons and writes |
+| **Production controls** | budgets, retries, guardrails, authorization, human approval and quotas are runtime features |
+| **Observability** | traces, spans, tool calls, token/cost stats, metrics, online evaluation |
+| **Testability** | `ScenarioLab`, `FakeLLM`, record/replay, `test_client()` |
+| **Thin app layer** | `Pipeline`, `Application`, `Chat`, `@tool`; no framework app |
+| **No lock-in** | dependency-light core; FastAPI/Postgres/MCP/vector stores are optional extras |
 
-## Does this mean "no graphs ever"?
+## The graph still exists — you just do not draw it
 
-No — and the docs should not claim that. There is always a dependency graph
-under the hood: steps are nodes, artifact versions and `reads` are edges, and the
-runtime walks it. The difference is **authorship**: LangGraph asks you to draw
-that graph; reactifact derives it from typed step inputs and the committed
-artifacts, so it cannot drift from the code. The claim is "no graph to draw",
-not "no graph".
+There is always a dependency graph underneath: steps are nodes, reads and
+committed artifacts are edges, and the runtime walks it. The difference is
+**authorship**. A graph framework asks you to write the edges; reactifact
+derives them from typed step inputs and the artifacts that actually exist, so
+they cannot drift from the code.
 
-Where a workflow is genuinely fixed, reactifact still expresses it — but the
-point is you are **not forced** to draw a graph when the problem is open-ended.
-Many canonical patterns (ReAct, RAG, branch/merge, staged replanning) have
-reference implementations in [`examples/`](examples.md) (see
-[port-matrix](port-matrix.md)); they come out of *state and produces*, not out
-of a pre-drawn diagram.
+When a workflow really is fixed, express it with stages/branches and keep going.
+The claim is “no graph to draw”, not “no graph”.
 
-## Where reactifact will not be a fit
+## When reactifact is not the answer
 
-- **Scripted pipelines** — if the task is a truly fixed sequence of steps with
-  no room for "reaction", you do not need an agent framework at all: a plain
-  function suffices, and if you want explicit transitions, a classic graph
-  works fine. Pick the tool that fits the job.
-- **Pure playgrounds** — if you only want the model to "figure it out" and you
-  do not care about determinism, provenance or accountability, reactifact adds
-  ceremony you can skip.
+- **A truly fixed script.** If the sequence never depends on the data, a plain
+  function is simpler than any agent framework.
+- **A managed platform today.** reactifact is a library: no hosted execution,
+  no admin UI, no enterprise support contract.
+- **A large pre-built ecosystem.** LangGraph and CrewAI have more integrations
+  and more production stories; reactifact is deliberately small and code-first.
+- **No interest in determinism, provenance or audit.** If “the model figured it
+  out” is enough, the ceremony is not buying you anything.
 
-Everything else — agents that gather evidence, verify claims, calculate,
-respect budgets, ask humans, and can be audited — is exactly what reactifact
-was built for.
+Everything else — assistants that gather evidence, verify claims, calculate,
+respect budgets, ask humans and can be audited later — is the case reactifact is
+built for.

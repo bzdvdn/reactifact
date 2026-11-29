@@ -9,14 +9,17 @@ from reactifact import (
     Agent,
     Binding,
     Budget,
+    Chat,
     Consume,
     RunConfig,
     SessionStore,
     step,
 )
-from reactifact.chat import ChatAssistant, ChatConfigError
-from reactifact.checkpoints import FileKVBackend, SQLiteKVBackend
+from reactifact.chat import ChatConfigError
+from reactifact.checkpoints import FileKVBackend, InMemoryKVBackend, SQLiteKVBackend
 from reactifact.web import create_chat_router
+
+from tests._chat_helpers import make_chat
 
 
 class Q(BaseModel):
@@ -37,14 +40,14 @@ ASSISTANT_PROD = step(A)(make_answer)
 ANSWER_AGENT = Binding(Agent("a", steps=[ASSISTANT_PROD]), consumes=[Consume(Q)])
 
 
-def make_assistant(tmp_path: str) -> ChatAssistant:
+def make_assistant(tmp_path: str) -> Chat:
     store = SessionStore(FileKVBackend(os.path.join(tmp_path, "sess")))
 
     def reply(ctx, msg_id):
         a = ctx.latest(A)
         return {"reply": a.data.text if a else "fallback", "waiting": False}
 
-    return ChatAssistant(
+    return make_chat(
         store=store,
         bindings=[ANSWER_AGENT],
         user_message=Q,
@@ -84,7 +87,7 @@ def test_history_keeps_every_user_message_with_append_backend(tmp_path):
         answer = ctx.latest(A)
         return {"reply": answer.data.text if answer else "fallback", "waiting": False}
 
-    assistant = ChatAssistant(
+    assistant = make_chat(
         store=store,
         bindings=[ANSWER_AGENT],
         user_message=Q,
@@ -213,7 +216,7 @@ def test_web_router_request_factory_forwards_per_turn_context(tmp_path):
     prod = step(A)(capture)
     agent = Binding(Agent("cap", steps=[prod]), consumes=[Consume(Q)])
     store = SessionStore(FileKVBackend(os.path.join(tmp_path, "sess")))
-    assistant = ChatAssistant(
+    assistant = make_chat(
         store=store,
         bindings=[agent],
         user_message=Q,
@@ -253,7 +256,7 @@ def test_web_router_async_request_factory_is_awaited(tmp_path):
     prod = step(A)(capture)
     agent = Binding(Agent("cap", steps=[prod]), consumes=[Consume(Q)])
     store = SessionStore(FileKVBackend(os.path.join(tmp_path, "sess")))
-    assistant = ChatAssistant(
+    assistant = make_chat(
         store=store,
         bindings=[agent],
         user_message=Q,
@@ -291,7 +294,7 @@ def test_web_router_without_request_factory_has_no_request(tmp_path):
     prod = step(A)(capture)
     agent = Binding(Agent("cap", steps=[prod]), consumes=[Consume(Q)])
     store = SessionStore(FileKVBackend(os.path.join(tmp_path, "sess")))
-    assistant = ChatAssistant(
+    assistant = make_chat(
         store=store,
         bindings=[agent],
         user_message=Q,
@@ -315,7 +318,7 @@ def test_disconnect_cancels_the_running_turn(tmp_path):
     """A dropped SSE client must cancel in-flight work, not leave it burning.
 
     Mirrors Starlette: when the streaming task is cancelled, the `CancelledError`
-    unwinds through `ChatAssistant.stream` → `run_message` → `Runtime.astream`,
+    unwinds through `Chat.stream` → `run_message` → `Runtime.astream`,
     whose `finally` cancels the runner task — so a slow agent/LLM call stops.
     """
     import contextlib
@@ -338,7 +341,7 @@ def test_disconnect_cancels_the_running_turn(tmp_path):
         steps = [Slow()]
 
     store = SessionStore(FileKVBackend(os.path.join(str(tmp_path), "sess")))
-    assistant = ChatAssistant(
+    assistant = make_chat(
         store=store,
         bindings=[Binding(SlowAgent(), consumes=[Consume(Q)])],
         user_message=Q,
@@ -382,7 +385,8 @@ def test_web_extra_error_is_readable(tmp_path, monkeypatch):
         monkeypatch.delitem(sys.modules, mod)
     monkeypatch.setattr(builtins, "__import__", blocked)
     from reactifact import Agent, Consume, step
-    from reactifact.chat import ChatAssistant
+
+    from tests._chat_helpers import make_chat
 
     class _Q(BaseModel):
         text: str
@@ -394,7 +398,7 @@ def test_web_extra_error_is_readable(tmp_path, monkeypatch):
     agent = Binding(Agent("a", steps=[step(_Q)(_m)]), consumes=[Consume(_Q)])
     with pytest.raises(ImportError, match=r"reactifact\[web\]"):
         create_chat_router(
-            ChatAssistant(
+            make_chat(
                 store=None,
                 bindings=[agent],
                 user_message=_Q,
@@ -417,7 +421,7 @@ def test_runtime_crash_degrades_to_fallback_message(tmp_path, caplog):
         steps = [Boom()]
 
     store = SessionStore(FileKVBackend(os.path.join(str(tmp_path), "sess")))
-    assistant = ChatAssistant(
+    assistant = make_chat(
         store=store,
         bindings=[Binding(BoomAgent(), consumes=[Consume(Q)])],
         user_message=Q,
@@ -442,7 +446,7 @@ def test_reply_hook_crash_degrades_to_fallback(tmp_path, caplog):
         raise RuntimeError("reply hook exploded")
 
     store = SessionStore(FileKVBackend(os.path.join(str(tmp_path), "sess")))
-    assistant = ChatAssistant(
+    assistant = make_chat(
         store=store,
         bindings=[ANSWER_AGENT],
         user_message=Q,
@@ -506,7 +510,7 @@ def test_callable_resources_closed_after_each_turn(tmp_path):
         return resources
 
     store = SessionStore(FileKVBackend(os.path.join(str(tmp_path), "sess")))
-    assistant = ChatAssistant(
+    assistant = make_chat(
         store=store,
         bindings=[ANSWER_AGENT],
         user_message=Q,
@@ -535,14 +539,14 @@ def test_callable_resources_closed_when_session_open_fails(tmp_path):
         built.append(llm)
         return RuntimeResources(llm=llm)
 
-    class BoomStore:
+    class BoomStore(SessionStore):
+        def __init__(self):
+            super().__init__(InMemoryKVBackend())
+
         def open(self, session_id, resources=None):
             raise RuntimeError("backend down")
 
-        def delete_session(self, session_id):
-            pass
-
-    assistant = ChatAssistant(
+    assistant = make_chat(
         store=BoomStore(),
         bindings=[ANSWER_AGENT],
         user_message=Q,
@@ -568,7 +572,7 @@ def test_shared_resources_instance_not_closed(tmp_path):
     shared = RuntimeResources(llm=llm)
 
     store = SessionStore(FileKVBackend(os.path.join(str(tmp_path), "sess")))
-    assistant = ChatAssistant(
+    assistant = make_chat(
         store=store,
         bindings=[ANSWER_AGENT],
         user_message=Q,
@@ -593,7 +597,7 @@ def test_history_does_not_build_per_turn_resources(tmp_path):
         return RuntimeResources(llm=llm)
 
     store = SessionStore(FileKVBackend(os.path.join(str(tmp_path), "sess")))
-    assistant = ChatAssistant(
+    assistant = make_chat(
         store=store,
         bindings=[ANSWER_AGENT],
         user_message=Q,
@@ -616,14 +620,14 @@ def test_history_does_not_build_per_turn_resources(tmp_path):
 def test_session_open_crash_degrades_to_fallback(tmp_path, caplog):
     """A failing session open must degrade to a fallback message, not an exception."""
 
-    class BoomStore:
+    class BoomStore(SessionStore):
+        def __init__(self):
+            super().__init__(InMemoryKVBackend())
+
         def open(self, session_id, resources=None):
             raise RuntimeError("backend down")
 
-        def delete_session(self, session_id):
-            pass
-
-    assistant = ChatAssistant(
+    assistant = make_chat(
         store=BoomStore(),
         bindings=[ANSWER_AGENT],
         user_message=Q,
@@ -641,7 +645,9 @@ def test_session_open_crash_degrades_to_fallback(tmp_path, caplog):
 def test_configuration_error_is_not_hidden_as_fallback(tmp_path):
     """A bad agent list is a deployment bug, not a transient chat failure."""
 
-    assistant = ChatAssistant(
+    from reactifact.chat import _ChatEngine
+
+    assistant = _ChatEngine(
         store=SessionStore(FileKVBackend(os.path.join(str(tmp_path), "sess"))),
         bindings=[object()],
         user_message=Q,
@@ -654,7 +660,7 @@ def test_configuration_error_is_not_hidden_as_fallback(tmp_path):
 
 def test_chat_assistant_accepts_run_config(tmp_path):
     config = RunConfig(budget=Budget(max_runs=3), max_concurrency=2)
-    assistant = ChatAssistant(
+    assistant = make_chat(
         store=SessionStore(FileKVBackend(os.path.join(str(tmp_path), "sess"))),
         bindings=[ANSWER_AGENT],
         user_message=Q,
@@ -662,21 +668,9 @@ def test_chat_assistant_accepts_run_config(tmp_path):
         config=config,
     )
 
-    assert assistant._config is config
+    assert assistant.config is config
     assert assistant.budget is config.budget
-    assert assistant._max_concurrency == 2
-
-
-def test_chat_assistant_rejects_config_and_direct_runtime_args(tmp_path):
-    with pytest.raises(TypeError, match="not both"):
-        ChatAssistant(
-            store=SessionStore(FileKVBackend(os.path.join(str(tmp_path), "sess"))),
-            bindings=[ANSWER_AGENT],
-            user_message=Q,
-            reply=lambda ctx, mid: {"reply": "never", "waiting": False},
-            config=RunConfig(),
-            budget=Budget(max_runs=3),
-        )
+    assert assistant.config.max_concurrency == 2
 
 
 def test_typed_transcript_keeps_dialog_order_after_append_reload(tmp_path):
@@ -685,7 +679,7 @@ def test_typed_transcript_keeps_dialog_order_after_append_reload(tmp_path):
     db = tmp_path / "typed-sessions.sqlite3"
     transcript = Transcript([MessageSpec(Q, "user"), MessageSpec(A, "assistant")])
 
-    def build() -> ChatAssistant:
+    def build() -> Chat:
         def reply(ctx, msg_id):
             answer = ctx.latest(A)
             return {
@@ -693,7 +687,7 @@ def test_typed_transcript_keeps_dialog_order_after_append_reload(tmp_path):
                 "waiting": False,
             }
 
-        return ChatAssistant(
+        return make_chat(
             store=SessionStore(SQLiteKVBackend(str(db))),
             bindings=[ANSWER_AGENT],
             user_message=Q,

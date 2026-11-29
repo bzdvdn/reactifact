@@ -7,21 +7,27 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 ## [0.30.0] — 2026-11-29
 
 0.30 closes the 0.x authoring surface: `Pipeline` is both the definition and
-the static contract, `CompiledPipeline` is the runnable app, `Chat` takes a
+the static contract, `Application` is the runnable app, `Chat` takes a
 pipeline, and `Runtime` stays the low-level engine.
 
 ### Breaking
 
-- **`Pipeline` is definition-only; `compile()` returns `CompiledPipeline`.**
+- **`Pipeline` is definition-only; `Application(pipeline)` is the app.**
   In 0.25.1 `Pipeline` mixed authoring and execution. `Pipeline` now owns the
   static contract and wiring (`bind`/`mount`/`add`/`branch`/`stage`);
-  `compile()` validates it and returns a runnable `CompiledPipeline`.
+  `Application(pipeline)` validates it, freezes the wiring, and runs it.
   `Pipeline.run`/`arun`/`astream` and the runtime settings (`resources`,
   `llm`, `budget`, `tracer`, `max_concurrency`, `isolate_errors`,
   `on_agent_error`, `lifespan`, `traces`, `trace_sample`) move to
-  `CompiledPipeline`/`RunConfig`; `steps=`, `groups=` and direct execution on
+  `Application`/`RunConfig`; `steps=`, `groups=` and direct execution on
   `Pipeline` are gone. `Pipeline.validate`/`describe` remain on the definition,
-  and `CompiledPipeline` delegates them.
+  and `Application` delegates them.
+- **`RunConfig.llm` is gone, and `Chat(resources=...)` is gone.** Providers are
+  dependencies: set them in `RuntimeResources` (`RunConfig(resources=...)`) or
+  return them from a `resources` factory taking a `ResourceContext`. `Chat`
+  reads resources from its `RunConfig` only. `Application.daemon(...)` is
+  the canonical scheduler entry point; `Application.aclose()` closes resources
+  the app owns, including per-run factory results.
 - **`StepGroup` is now `Agent` + `Binding`.** `StepGroup`, `create_step_group`,
   `groups=`, `StepGroupSpan`, `StepGroup.consumes` and the
   `StepGroup.produces` alias are removed. A pure `Agent` owns steps/policy; a
@@ -35,9 +41,9 @@ pipeline, and `Runtime` stays the low-level engine.
 - **`Chat` takes a pipeline.** `Chat(steps=..., groups=..., seed_type=...,
   answer_type=..., resources=..., llm=..., budget=..., tracer=...)` is replaced
   by `Chat(pipeline=...)`; the pipeline owns the types/nodes and `RunConfig`
-  owns runtime settings. `ChatAssistant` takes `pipeline=` or explicit
-  `bindings=` and rejects `CompiledPipeline`; `quick.chat_agent(pipeline, ...)`
-  follows the same rule.
+  owns runtime settings. `ChatAssistant` is now the internal `_ChatEngine`
+  (not public); `create_chat_router` takes a `Chat`, and
+  `quick.chat_agent(pipeline, ...)` follows the same rule.
 - **`Step`/agent contract cleanup.** `Step.consumes`, `StepGroup.consumes`,
   `@step(consumes=...)`, the `Wakes` annotation and `StepGroup.produces` are
   gone; a step owns `reads`, wiring owns `consumes`, and typed inputs missing
@@ -60,13 +66,13 @@ pipeline, and `Runtime` stays the low-level engine.
 
 ### Added
 
-- **`CompiledPipeline.runtime(context)` / `run_context()` / `arun_context()` /
+- **`Application.runtime(context)` / `run_context()` / `arun_context()` /
   `astream_context()`.** Bind the app config to an existing `Context` (a
   restored session, several seeded artifacts, streaming) without importing
   `Runtime`. Context resources stay authoritative; a missing `llm` is filled
   from `config=` and `override()` fakes apply. `runtime()` forwards `Runtime`
   keywords such as `session=`, `dispatcher=`, `scheduler=`.
-- **`app.override()` applies to every entry point.** `CompiledPipeline.overrides`
+- **`app.override()` applies to every entry point.** `Application.overrides`
   exposes the mapping; `Chat(pipeline=app)`/`app.chat()` apply the same fakes to
   their resolved resources. `quick.chat_agent(app, ...)` merges `llm=`,
   `resources=`, `budget=` and `tracer=` into the app config instead of
@@ -80,11 +86,15 @@ pipeline, and `Runtime` stays the low-level engine.
 - **`Chat(pipeline=app)` / `app.chat()`.** Shares the app's validation, tracer
   and trace store; `Chat.describe(with_memory=...)` and
   `.validate(with_memory=...)` expose or exclude Chat-owned memory bindings.
-  `ChatAssistant` exposes read-only `budget`, `resources`, `turn_schedule`,
-  `memory` and `memory_bindings()`.
+  `Chat` exposes read-only `budget`, `resources`, `turn_schedule`, `memory`
+  and `memory_bindings`.
 - **`RuntimeResources.registered_types`.** Registered type keys are available
   for validation; `Chat(resource_types=...)` covers callable `resources=`
   factories.
+- **`ResourceContext` and `Application.daemon()`.** A resources factory
+  receives `session_id`, the typed `CurrentRequest`, and the daemon tick;
+  `await app.daemon(seed_source=...).serve()` is the documented scheduler path.
+  `RuntimeResources.aclose()` is idempotent.
 - **`reactifact.testing.run_bindings` / `arun_bindings`.** Run explicit
   bindings on a pre-seeded `Context` and return the used `Runtime`.
 - **`Runtime.decisions`.** Read-only explainability buffer for the current run.
@@ -123,16 +133,16 @@ pipeline, and `Runtime` stays the low-level engine.
   `Runtime`/`Chat` dispatch. `validate_contracts` and `describe_contracts`
   read bindings for wake contracts.
 - **Examples, templates, docs and skills use the final model and canonical
-  app path.** Pure agents, `Binding`s, `Pipeline` wiring, `CompiledPipeline`
-  and `RunConfig`; `app = pipeline.compile()` with `app.run/chat/runtime`, and
+  app path.** Pure agents, `Binding`s, `Pipeline` wiring, `Application`
+  and `RunConfig`; `app = Application(pipeline)` with `app.run/chat/runtime`, and
   `.bind()` for one-agent wiring. The devops/repair/knowledge apps and the
   starter/daemon/FastAPI templates are migrated.
-- **`ChatAssistant` accepts `config=RunConfig(...)`** for resources, budget,
-  tracing, concurrency and error policy; direct runtime keywords remain
-  supported but cannot be combined with `config=`.
+- **`Chat` accepts `config=RunConfig(...)`** for resources, budget, tracing,
+  concurrency and error policy; the internal engine receives the resolved
+  settings.
 - **CLI and daemon templates.** `[tool.reactifact]` rejects unknown keys and
   points the legacy `groups` key at `agents`; `check --verbose` prints warning
-  details. The daemon template executes a compiled app via `RunConfig`.
+  details. The daemon template executes an `Application` via `RunConfig`.
 - **Recipe composition is step-first.** `ApprovalFlow` is a step list;
   `StatusMachine` is a step; `Router`/`ApprovalGate` expose `.produce()`.
   Bind them with `Binding`/`Pipeline.bind`; `.agent()` helpers are removed.
@@ -144,8 +154,9 @@ pipeline, and `Runtime` stays the low-level engine.
 - **Invocation claims are event-loop-safe and atomic.** Per-loop locks and
   atomic `KVBackend.set_if_absent` prevent cross-loop errors and double claims;
   chat keys are session-scoped and stale claims are fenced/reclaimable.
-- **`config.llm` with a per-turn `resources=` factory is rejected** instead of
-  silently ignored.
+- **Providers live in `RuntimeResources`.** `RunConfig` no longer has a
+  separate `llm` field; app-wide providers go in `RunConfig.resources`, and a
+  `resources=` factory receives a `ResourceContext`.
 - **Uncovered runtime agents run in a tail stage.** Bindings not named by a
   stage (including ChatMemory) run in a final `extras` stage; coverage is by
   name, and repeated staged runs stay quiescent.

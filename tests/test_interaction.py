@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator, Iterable
 
 from pydantic import BaseModel
 from reactifact import (
+    Application,
     Context,
     FakeLLM,
     Human,
@@ -20,7 +21,6 @@ from reactifact import (
     Step,
     step,
 )
-from reactifact.pipeline import CompiledPipeline
 from reactifact.runtime import Runtime
 from reactifact.streaming import ProgressEvent
 
@@ -67,7 +67,7 @@ async def answer_call(call) -> Answer:
 
 
 def test_human_creates_a_pending_question():
-    result = CompiledPipeline(Pipeline().add([approve])).run(
+    result = Application(Pipeline().add([approve]), validate=False).run(
         Ticket(id="42", text="refund")
     )
     questions = result.context.pending_questions()
@@ -76,14 +76,16 @@ def test_human_creates_a_pending_question():
 
 
 def test_outbox_records_a_pending_action():
-    result = CompiledPipeline(Pipeline().add([notify])).run(Ticket(id="7", text="x"))
+    result = Application(Pipeline().add([notify]), validate=False).run(
+        Ticket(id="7", text="x")
+    )
     actions = result.context.pending_actions()
     assert len(actions) == 1
     assert actions[0].data.idempotency_key == "notify:7"
 
 
 def test_stepcall_exposes_human():
-    result = CompiledPipeline(Pipeline().add([approve_call])).run(
+    result = Application(Pipeline().add([approve_call]), validate=False).run(
         Ticket(id="9", text="x")
     )
     assert len(result.context.pending_questions()) == 1
@@ -94,7 +96,7 @@ def _statuses(events: Iterable[ProgressEvent]) -> list[ProgressEvent]:
 
 
 def test_progress_publishes_announcements_with_payload() -> None:
-    runner = CompiledPipeline(Pipeline().add([answer]))
+    runner = Application(Pipeline().add([answer]), validate=False)
     events = asyncio.run(_collect(runner.astream(Ticket(id="1", text="x"))))
 
     statuses = _statuses(events)
@@ -104,7 +106,7 @@ def test_progress_publishes_announcements_with_payload() -> None:
 
 
 def test_stepcall_exposes_progress() -> None:
-    runner = CompiledPipeline(Pipeline().add([answer_call]))
+    runner = Application(Pipeline().add([answer_call]), validate=False)
     events = asyncio.run(_collect(runner.astream(Ticket(id="2", text="x"))))
 
     statuses = _statuses(events)

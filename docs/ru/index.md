@@ -18,7 +18,7 @@
 | Увидеть в деле (без API-ключа) | `reactifact demo` | [Quickstart](quickstart.md) |
 | Собрать knowledge-ассистента | [База знаний](knowledge.md) + `reactifact.quick.rag` | [Sources](sources.md), [Паттерны](patterns.md) |
 | Ставить эксперименты с агентами | [Ветвление](branching.md) + пример `forklab` | [Eval](eval.md), [Replay](replay.md) |
-| Собрать web-приложение | `reactifact new app my-app` + [Quickstart](quickstart.md) | [Chat](chat.md), [FastAPI-шаблон](../../reactifact/templates/fastapi_chat) |
+| Собрать web-приложение | `reactifact new app my-app` + [Quickstart](quickstart.md) | [Chat](chat.md), [FastAPI-шаблон](https://github.com/bzdvdn/reactifact/tree/master/reactifact/templates/fastapi_chat) |
 | Встроить в существующий код | [Quickstart](quickstart.md) / `reactifact.quick` | [Concepts](concepts.md), [Effects](effects.md) |
 | Понять модель | [Почему reactifact](why-reactifact.md) | [Concepts](concepts.md), [Сравнение](comparison.md) |
 | Эксплуатировать/отлаживать | [Observability](observability.md) | [Replay](replay.md), [CLI](viz.md) |
@@ -26,37 +26,39 @@
 Вопрос вроде *«почему в Q2 выросли инфраструктурные расходы?»* требует таблицы,
 политики и страницы из веба — а *следующий* вопрос требует уже другого набора.
 Это не один граф, который можно нарисовать заранее. Вы объявляете, какие
-артефакты существуют и что агенты умеют с ними делать; порядок — и граф зависимостей — рантайм выводит из
-состояния; рисовать граф не нужно. Каждый производный артефакт затем ссылается на то, что его создало
+артефакты существуют и что агенты умеют с ними делать; порядок — и граф
+зависимостей — рантайм выводит из состояния; рисовать граф не нужно.
+Императивного `Command(goto=...)` и одного общего `TypedDict`, который все
+мутируют, тоже нет: состояние — это типизированные артефакты. Каждый
+производный артефакт затем ссылается на то, что его создало
 (`Answer —supported_by→ Evidence —extracted_from→ Doc`), поэтому *«почему он так
 сказал?»* — это запрос, а не догадка, а запуск воспроизводим (`context_hash`) и
 проверяем (`reactifact replay --verify`).
 
 <details>
-<summary><strong>Если вы знаете Celery…</strong> — модель программирования, а не его распределённый рантайм</summary>
+<summary><strong>Если вы знаете FastAPI…</strong> — типизированные модели, внедрение зависимостей и test client, без обязательного HTTP</summary>
 
-Python-разработчик уже знает эту модель по Celery: объяви **задачу**, скажи, что
-её запускает, — рантайм сам её выполнит. `reactifact` применяет это к агентам:
-задача реагирует на появление **типизированного версионируемого артефакта** в
-контексте, а не на сообщение в очереди и не на ребро графа.
+Форма знакомая: типизированные модели, объект приложения, внедряемые зависимости
+и test client. Разница в том, что обработчики реагируют на изменения состояния,
+а не на URL.
 
-| Celery | reactifact |
+| FastAPI | reactifact |
 | --- | --- |
-| задача (task) | `Step` / `@step(produces=Model, reads=Input)` — единица работы, пишущая артефакт |
-| `delay()` / `apply_async()` | вызывать не нужно: создание входного артефакта **и есть** триггер |
-| routing key / очередь | `Consume(Type)` — какой тип артефакта будит задачу |
-| chain / group / chord | несколько `consumes` / `produces`; порядок рантайм выводит сам |
-| result backend | `Context` — типизированные версионируемые артефакты |
-| worker | `Runtime` |
+| `FastAPI()` / `APIRouter` | `Application(pipeline)` / `Pipeline` |
+| pydantic-модели request/response | артефакты + `seed_type`/`answer_type` |
+| типизированная сигнатура endpoint'а | `@step(reads=..., produces=...)` |
+| `Depends` / overrides зависимостей | типизированные параметры из `RuntimeResources` / `app.override(...)` |
+| `TestClient` | `app.test_client()` / `Chat.test_client()` |
+| HTTP-запрос → handler | изменение состояния → подходящие шаги |
 
-**Не наследуется:** брокер, пул воркеров, `acks_late`/redelivery, cross-process
-exactly-once — *модель* Celery-образная, деплой — нет.
-
+Не всё переносится: HTTP не обязателен, один артефакт может разбудить
+несколько шагов, а ход может приостановиться для человека (`PendingQuestion`).
+Но для «типизированного приложения с DI» это гораздо ближе, чем очередь задач.
 </details>
 
 ## Сверх этого: проверяемый ответ
 
-[`examples/fintech_audit`](../../examples/fintech_audit) — CSV транзакций, CSV
+[`examples/fintech_audit`](https://github.com/bzdvdn/reactifact/tree/master/examples/fintech_audit) — CSV транзакций, CSV
 бюджета и документ политики, **без API-ключа**. Число никогда не считает модель;
 это делает обычный Python, а ответ связан со своими доказательствами:
 
@@ -151,7 +153,7 @@ _«почему агент так сказал?»_, проходя по связ
 ```python
 from pydantic import BaseModel
 
-from reactifact import Artifact, Budget, Context, Emit, Pipeline, RunConfig, RuntimeResources, step
+from reactifact import Artifact, Budget, Context, Emit, Pipeline, RunConfig, RuntimeResources, step, Application
 
 
 class Question(BaseModel):
@@ -186,7 +188,7 @@ def answer_from_evidence(evidence: Artifact[Evidence]) -> Emit:
 pipeline = Pipeline(seed_type=Question, answer_type=Answer).add(
     [find_evidence, answer_from_evidence]
 )
-app = pipeline.compile(config=RunConfig(budget=Budget(max_runs=10)))
+app = Application(pipeline, config=RunConfig(budget=Budget(max_runs=10)))
 
 ctx = Context(resources=RuntimeResources())
 ctx.create(Question(text="какая у вас политика возврата?"))

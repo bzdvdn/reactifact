@@ -5,8 +5,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
-from reactifact import Pipeline, RunConfig, step
-from reactifact.pipeline import CompiledPipeline
+from reactifact import Application, Pipeline, RunConfig, step
 from reactifact.web import PipelineRoutes
 
 
@@ -42,7 +41,7 @@ def test_describe_includes_contracts_and_type_schemas():
 
 
 def test_http_run_and_openapi_are_generated_from_the_types():
-    client = TestClient(CompiledPipeline(_pipeline()).http())
+    client = TestClient(Application(_pipeline()).http())
 
     response = client.post("/run", json={"text": "hello"})
 
@@ -63,7 +62,7 @@ def test_http_run_and_openapi_are_generated_from_the_types():
 
 
 def test_http_rejects_a_seed_of_the_wrong_shape():
-    client = TestClient(CompiledPipeline(_pipeline()).http())
+    client = TestClient(Application(_pipeline()).http())
 
     response = client.post("/run", json={"wrong": 1})
 
@@ -71,7 +70,7 @@ def test_http_rejects_a_seed_of_the_wrong_shape():
 
 
 def test_http_streams_progress_and_done_events():
-    client = TestClient(CompiledPipeline(_pipeline()).http())
+    client = TestClient(Application(_pipeline()).http())
 
     response = client.post("/stream", json={"text": "hi"})
 
@@ -81,7 +80,7 @@ def test_http_streams_progress_and_done_events():
 
 
 def test_http_mounts_contracts_and_traces():
-    runner = CompiledPipeline(_pipeline(), config=RunConfig(traces=True))
+    runner = Application(_pipeline(), config=RunConfig(traces=True))
     client = TestClient(runner.http())
 
     assert client.get("/contracts").status_code == 200
@@ -95,7 +94,7 @@ def test_http_mounts_contracts_and_traces():
 
 
 def test_http_route_paths_can_be_overridden():
-    app = CompiledPipeline(_pipeline()).http(
+    app = Application(_pipeline()).http(
         prefix="/api",
         routes=PipelineRoutes(run="/chat", stream="/chat/stream"),
     )
@@ -110,7 +109,7 @@ def test_http_needs_a_typed_pipeline():
     pipeline = Pipeline().add([answer])
 
     with pytest.raises(ValueError):
-        CompiledPipeline(pipeline).http()
+        Application(pipeline, validate=False).http()
 
 
 def test_http_fails_fast_on_a_broken_contract():
@@ -122,4 +121,4 @@ def test_http_fails_fast_on_a_broken_contract():
     pipeline.mount([broken])
 
     with pytest.raises(RuntimeError, match="contracts are invalid"):
-        CompiledPipeline(pipeline).http()
+        Application(pipeline, validate=False).http()

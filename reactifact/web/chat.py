@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from .._extras import require_extra
-from ..chat import Chat, ChatAssistant, ChatEvent
+from ..chat import Chat, ChatEvent
 from .common import (
     DEFAULT_EVENT_NAMES,
     ChatMessage,
@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 
 
 def create_chat_router(
-    assistant: Chat | ChatAssistant,
+    assistant: Chat,
     *,
     prefix: str = "/api",
     routes_override: ChatRoutes | Mapping[str, Any] | None = None,
@@ -41,7 +41,7 @@ def create_chat_router(
     ]
     | None = None,
 ) -> APIRouter:
-    """Builds the chat router on top of a `Chat` or `ChatAssistant`.
+    """Builds the chat router on top of a `Chat`.
 
     Routes (default prefix `/api`):
       POST   /api/chat/stream       — SSE turn (session → status… → message)
@@ -61,7 +61,7 @@ def create_chat_router(
     - `done_event` — emit one extra terminal frame (e.g. `"done"`) when the
       stream ends.
     - `request_factory(request) -> mapping` — build the per-turn `request=`
-      mapping (the same one `ChatAssistant.stream` takes) from the incoming
+      mapping (the same one `Chat.stream` takes) from the incoming
       FastAPI `Request`, e.g. the authenticated user for ACL/identity-aware
       runs. May be sync or async (an awaitable result is awaited). Without it
       the turn runs with `request=None`.
@@ -249,7 +249,7 @@ def create_chat_router(
 
 
 async def _history_response(
-    assistant: Chat | ChatAssistant, session_id: str, messages_only: bool
+    assistant: Chat, session_id: str, messages_only: bool
 ) -> Any:
     from fastapi.responses import JSONResponse
 

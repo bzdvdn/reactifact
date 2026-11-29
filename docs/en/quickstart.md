@@ -69,16 +69,20 @@ The loop is also available as a library:
 ```python
 import asyncio
 
-from reactifact import Daemon, RunConfig
+from reactifact import Application, RunConfig
 
-asyncio.run(
-    Daemon(
-        pipeline,
-        seed_source=next_tick,   # sync/async: tick index -> seed | None
-        config=RunConfig(traces=True),
-        interval=60,
-    ).serve()
-)
+app = Application(pipeline, config=RunConfig(traces=True))
+
+
+async def serve() -> None:
+    async with app:  # closes the resources the app owns
+        await app.daemon(
+            seed_source=next_tick,   # sync/async: tick index -> seed | None
+            interval=60,
+        ).serve()
+
+
+asyncio.run(serve())
 # runtime settings (including tracing) live in RunConfig, not in Daemon
 ```
 
@@ -87,17 +91,17 @@ runs the same thing from the CLI.
 
 ## Chat in a few lines
 
-`Chat` is the typed facade over `ChatAssistant`: compile the pipeline and open
+`Chat` is the typed chat facade: build the app and open
 it with `app.chat()` — seed/answer types come from the pipeline, sessions are
 persisted, and streaming/history are ready.
 
 ```python
-from reactifact import Agent, Consume, Pipeline
+from reactifact import Agent, Consume, Pipeline, Application
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 pipeline.bind(Agent("answer", steps=[search, answer]), consumes=[Consume(Question)])
 
-app = pipeline.compile()
+app = Application(pipeline)
 chat = app.chat(store="sessions.db")
 
 reply = await chat.invoke("why is checkout down?", session_id="u1")
@@ -112,9 +116,10 @@ ready FastAPI `APIRouter` (SSE + history), and `chat.test_client()` is a copy
 with an in-memory store and traces. A pending `PendingQuestion` is reported as
 `waiting: true`; with `app.chat(..., resume_pending=True)` the next user message is
 its answer, so HITL needs no separate endpoint. Run settings shared with
-`CompiledPipeline` (`resources`, `budget`, tracing, lifespan) go into
-`pipeline.compile(config=RunConfig(...))` (or `app.chat(config=...)`); the
-per-turn `resources=` hook is the only chat-only argument.
+`Application` (`resources`, `budget`, tracing, lifespan) go into
+`Application(pipeline, config=RunConfig(...))` (or `app.chat(config=...)`);
+resources, including a per-turn factory, live in `RunConfig.resources` and are
+not a separate `Chat` argument.
 
 For a sessionful HTTP app, `chat.http()` adds the same paths as the DEVOPS-style
 API:
@@ -137,22 +142,22 @@ app = chat.http(
 `/docs`, `/api/contracts` and `/api/traces` are mounted too; `reactifact dev`
 serves it.
 
-## One definition: `Pipeline` + `CompiledPipeline`
+## One definition: `Pipeline` + `Application`
 
 `Pipeline` is both the authoring object and the definition — agents (including a `Pipeline.branch` case set) and seed/answer models.
-`CompiledPipeline` owns resources, budget, tracing and execution, and builds a fresh
-`Context` per run. Get one with `Pipeline.compile()`; it validates the contract and
+`Application` owns resources, budget, tracing and execution, and builds a fresh
+`Context` per run. Get one with `Application(pipeline)`; it validates the contract and
 exposes the definition as `app.pipeline`.
 
 ```python
-from reactifact import Agent, Consume, Pipeline, RunConfig
+from reactifact import Agent, Consume, Pipeline, RunConfig, Application
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 pipeline.bind(
     Agent("audit", steps=[compute_spend, compute_variance, answer]),
     consumes=[Consume(Question)],
 )
-app = pipeline.compile()
+app = Application(pipeline)
 result = app.run(Question(text="what is the Q2 variance?"))
 
 print(result.latest(Answer).data.text)
@@ -169,31 +174,34 @@ Steps can also receive resources by type, and tests can override them without
 rebuilding the pipeline:
 
 ```python
+from reactifact import Application, RunConfig, RuntimeResources
 @step(reads=Question)
 def answer(question: Question, llm: LLMProvider) -> Answer: ...
 
 pipeline = Pipeline()
 pipeline.bind(Agent("answer", steps=[answer]), consumes=[Consume(Question)])
-app = pipeline.compile(config=RunConfig(llm=default_llm))
+app = Application(pipeline, config=RunConfig(resources=RuntimeResources(llm=default_llm)))
 app.override(LLMProvider, FakeLLM())
 ```
 
 For long-lived resources (HTTP clients, indexes) use a lifespan, like FastAPI:
 
 ```python
+from reactifact import Application
 @asynccontextmanager
 async def lifespan():
     yield build_resources()
     await close_resources()
 
-async with pipeline.compile(config=RunConfig(lifespan=lifespan)) as app:
+async with Application(pipeline, config=RunConfig(lifespan=lifespan)) as app:
     result = await app.arun(Question(text="..."))
 ```
 
 Tests get an in-memory trace store and isolated overrides:
 
 ```python
-client = pipeline.compile().test_client()
+from reactifact import Application
+client = Application(pipeline).test_client()
 client.override(LLMProvider, FakeLLM())
 result = client.run(Question(text="..."))
 assert asyncio.run(client.traces.query())["total"] >= 1
@@ -208,14 +216,14 @@ between stages — agents inside a stage stay reactive, and the next stage start
 only when the current one settles:
 
 ```python
-from reactifact import Agent, Binding, Stage, Pipeline
+from reactifact import Agent, Binding, Stage, Pipeline, Application
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 with pipeline.stage("collect"):
     pipeline.bind(Agent("collect", steps=[collect]), consumes=[Question])
 with pipeline.stage("answer"):
     pipeline.bind(Agent("answer", steps=[answer]), consumes=[Evidence])
-app = pipeline.compile()
+app = Application(pipeline)
 result = app.run(Question(text="..."))
 ```
 
@@ -280,13 +288,14 @@ The web adapter is optional; when you need HTTP, it comes from the same typed
 pipeline:
 
 ```python
+from reactifact import Application
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 pipeline.bind(
     Agent("answer", steps=[extract, classify, answer]),
     consumes=[Consume(Question)],
 )
 
-app = pipeline.compile(config=RunConfig(traces=True))
+app = Application(pipeline, config=RunConfig(traces=True))
 http = app.http()
 ```
 
@@ -299,7 +308,7 @@ interactive `/docs` (OpenAPI generated from `Question`/`Answer`), `/contracts`
 and `/traces`. Every response carries `X-Request-ID`; `/run` adds
 `X-Reactifact-Run-Id`, and domain errors use
 `{"error": {"code", "message", "request_id", "trace_id"}}`. To mount it in an
-existing app, use `app.include_router(compiled.router(prefix="/agent"))`.
+existing app, use `app.include_router(app.router(prefix="/agent"))`.
 
 ## 0. The 80% on-ramp: `reactifact.quick`
 
@@ -385,7 +394,7 @@ missing, ask" branch anywhere in your own code:
 import asyncio
 from pydantic import BaseModel
 
-from reactifact import Consume, Context, Pipeline, RuntimeResources
+from reactifact import Consume, Context, Pipeline, RuntimeResources, Application
 from reactifact.llm_agent import HITLLMAgent
 from reactifact.providers import from_env
 from reactifact.tools import tool
@@ -411,7 +420,7 @@ class OpsAgent(HITLLMAgent):
 
 pipeline = Pipeline(seed_type=Ticket, answer_type=ToolAnswer, name="ops")
 pipeline.bind(OpsAgent(), consumes=[Consume(Ticket)])
-app = pipeline.compile()
+app = Application(pipeline)
 
 
 async def main():
@@ -488,7 +497,7 @@ citation string built by hand:
 import asyncio
 from pydantic import BaseModel
 
-from reactifact import Agent, Artifact, Consume, Context, Pipeline, RuntimeResources, step
+from reactifact import Agent, Artifact, Consume, Context, Pipeline, RuntimeResources, step, Application
 from reactifact.recipes import fan_out_sources, materialize_doc, find, keyword_score
 from reactifact.sources import FileSystemSource, SourceRef
 
@@ -528,7 +537,7 @@ pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 pipeline.bind(Agent("search", steps=[search]), consumes=[Consume(Question)])
 pipeline.bind(Agent("resolve", steps=[resolve]), consumes=[Consume(SourceRef)])
 pipeline.bind(Agent("answer", steps=[answer]), consumes=[Consume(Doc)])
-app = pipeline.compile()
+app = Application(pipeline)
 
 
 async def main():
@@ -572,7 +581,8 @@ import asyncio
 from pydantic import BaseModel
 
 from reactifact import (
-    Agent, Artifact, Binding, Chat, Consume, Pipeline, RuntimeResources,
+Application,
+        Agent, Artifact, Binding, Chat, Consume, Pipeline, RuntimeResources,
     SessionStore, step,
 )
 from reactifact.checkpoints import FileKVBackend
@@ -605,10 +615,12 @@ async def main():
     store = SessionStore(FileKVBackend("./sessions"))
     pipeline = Pipeline(seed_type=UserMsg)
     pipeline.mount(echo_agent)
-    assistant = pipeline.compile().chat(
+    assistant = Application(
+        pipeline,
+        config=RunConfig(resources=lambda _ctx: RuntimeResources()),  # fresh per turn
+    ).chat(
         store=store,
         reply=reply,
-        resources=RuntimeResources,  # a fresh RuntimeResources per turn
     )
     result = await assistant.invoke("hello there", session_id="demo")
     print(result)                                    # {'reply': 'you said: hello there'}
@@ -633,15 +645,16 @@ app.include_router(create_chat_router(assistant))
 ```
 
 **Full version**: `examples/devops` or `examples/knowledge`'s `web.py` — real
-agents behind the same two calls, plus a trace dashboard. `resources=` there
-is a callable (`lambda: build_resources()`) exactly like this snippet, for
-the same reason: `Chat` closes a callable-built `RuntimeResources`
-after every turn automatically, so a real provider's HTTP client never leaks.
+agents behind the same two calls, plus a trace dashboard. `RunConfig.resources`
+there is a callable (`lambda ctx: build_resources(ctx)`) exactly like this
+snippet, for the same reason: `Chat` closes a callable-built
+`RuntimeResources` after every turn automatically, so a real provider's HTTP
+client never leaks.
 
 ## Production shape: the FastAPI template
 
 The snippets above keep the loop small. For a real web app, copy
-[`templates/fastapi_chat`](../../reactifact/templates/fastapi_chat): FastAPI `Depends` auth,
+[`templates/fastapi_chat`](https://github.com/bzdvdn/reactifact/tree/master/reactifact/templates/fastapi_chat): FastAPI `Depends` auth,
 scoped sessions, SSE, traces, settings-driven budgets/LLM, tests and Docker.
 It depends on `reactifact[web]` itself — the core package still does not pull
 FastAPI.

@@ -556,9 +556,9 @@ class Step(Generic[TOut]):
         The same data as `StepInvocation.request` / `current_request()`, as a small
         read-only `CurrentRequest` mapping. Empty outside a request.
         """
-        from ...request import CurrentRequest, current_request
+        from ...request import current_request
 
-        return CurrentRequest(current_request())
+        return current_request()
 
     @property
     def progress(self) -> Progress:

@@ -55,7 +55,7 @@ drain before shutdown.
   objects → the FastAPI routes. Replace the domain (prompts, `knowledge/`,
   tools), keep the edges.
 - `agents/` — the chat capability (`@agent`) and its `CHAT_PIPELINE`; `app.py`
-  runs `CHAT_PIPELINE.compile(...)` and opens the web chat with `app.chat(...)`.
+  builds `Application(CHAT_PIPELINE, ...)` and opens the web chat with `app.chat(...)`.
 - `tools.py` — the `add` tool used by the tools case.
 - `models.py` — your wire/artifact models.
 - `.env` handling and the `/traces` mount are the two things people forget.
@@ -77,7 +77,7 @@ starter_app/
 ├── knowledge/         # your docs (RAG corpus)
 ├── web/index.html     # tiny no-build UI
 ├── agents/
-│   ├── __init__.py    # CHAT_PIPELINE (compiled in app.py)
+│   ├── __init__.py    # CHAT_PIPELINE (built into an app in app.py)
 │   └── chat.py        # @agent: Question -> ChatReply
 ├── tools.py           # add() for the tools case
 ├── models.py          # AskRequest/AskResponse/Chat… + AnswerBody/ChatReply

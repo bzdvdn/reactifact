@@ -246,12 +246,12 @@ async def lifespan(app: FastAPI):
 app = FastAPI(lifespan=lifespan)
 ```
 
-Единственное исключение — `Chat` с **callable** `resources=`
-(например, `resources=lambda: build_resources()`): свежий `RuntimeResources`
-— и, как правило, свежий провайдер + HTTP-клиент — собирается на каждый ход,
-поэтому `stream()` сам закрывает его после хода: больше никто на этот
-инстанс не сошлётся. Обычный (не-callable) `resources=` не трогается — он
-должен пережить ход.
+Единственное исключение — **callable** `RunConfig.resources`
+(например, `resources=lambda ctx: build_resources(ctx)`): свежий
+`RuntimeResources` — и, как правило, свежий провайдер + HTTP-клиент —
+собирается на каждый ход, поэтому `Chat` сам закрывает его после хода: больше
+никто на этот инстанс не сошлётся. Обычный (не-callable)
+`RunConfig.resources` не трогается — он должен пережить ход.
 
 ## Температура и max_tokens — дефолты провайдера, переопределение на вызове
 

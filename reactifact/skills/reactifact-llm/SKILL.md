@@ -222,7 +222,7 @@ resources.register(K8sClient, K8sClient())
 
 - a parameter annotated with a plain class (`K8sClient`) is **injected**, not
   part of the model's JSON schema; register it with
-  `resources.register(Type, instance)` or `pipeline.compile().override(Type, instance)`;
+  `resources.register(Type, instance)` or `Application(pipeline).override(Type, instance)`;
 - use `Annotated[T, Inject()]` when the type would be ambiguous (a dataclass,
   a protocol, a scalar-looking service); `Inject` is exported from
   `reactifact` (`Depends` is a FastAPI-style alias);
@@ -253,9 +253,10 @@ Wrap a turn in a `Budget`:
 
 ```python
 # not-run: illustrative
-from reactifact import Budget, RunConfig
+from reactifact import Application, Budget, RunConfig
 
-app = PIPELINE.compile(
+app = Application(
+    PIPELINE,
     config=RunConfig(budget=Budget(max_tokens=20_000, max_cost=0.50))
 )
 result = app.run(seed)          # app.runtime(ctx) for a prepared context

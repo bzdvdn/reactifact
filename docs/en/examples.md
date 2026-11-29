@@ -72,7 +72,7 @@ uv run python ./examples/knowledge/chat.py   # interactive CLI
 uv run python -m examples.knowledge.eval    # offline retrieval metrics
 ```
 
-Key files: `agents/` (planner, search, evidence, calculate, evaluate + the `PIPELINE`), `assistant.py` (`PIPELINE.compile()` → `app.chat()`), `web.py`.
+Key files: `agents/` (planner, search, evidence, calculate, evaluate + the `PIPELINE`), `assistant.py` (`Application(PIPELINE)` → `app.chat()`), `web.py`.
 
 ## `knowledge_base` — code-first ingestion and retrieval
 
@@ -286,7 +286,7 @@ uv run python -m examples.tour.main --llm --scene model
 
 With `--llm`, `from_env()` reads `examples/tour/.env` (copy `.env.example`);
 without a provider the model scene prints an honest deterministic brief. See
-[`examples/tour`](../../examples/tour).
+[`examples/tour`](https://github.com/bzdvdn/reactifact/tree/master/examples/tour).
 
 ## Running tests
 

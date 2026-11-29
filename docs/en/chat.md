@@ -5,12 +5,13 @@ message, agents react, the reply is read back, and the whole `Context` is kept
 under a `session_id` so the next turn — and the next process — sees it. This
 page maps the multi-turn pieces (and the LangGraph equivalents) to reactifact.
 
-## Pipeline or compiled app
+## Pipeline or application
 
-Open the chat from the compiled app; `Chat(pipeline=...)` also takes a `Pipeline` or `CompiledPipeline` directly:
+Open the chat from the app; `Chat(pipeline=...)` also takes a `Pipeline` or `Application` directly:
 
 ```python
-app = PIPELINE.compile(config=RunConfig(traces=True))
+from reactifact import Application
+app = Application(PIPELINE, config=RunConfig(traces=True))
 
 chat = app.chat(store="sessions.db")   # app.pipeline + app.config + app.validation
 ```
@@ -19,7 +20,7 @@ chat = app.chat(store="sessions.db")   # app.pipeline + app.config + app.validat
 explicit `config=` replaces the app config as a whole (and owns its own store).
 `Chat(..., trace_store=...)` borrows a store you already own and never closes it. For a raw `Pipeline`, `Chat`
 validates the contract by default (`validate=False` is the escape hatch;
-`resource_types=` covers typed resources built by a callable `resources=`
+`resource_types=` covers typed resources built by a callable `RunConfig.resources`
 factory). `Chat.describe(with_memory=True)` includes the Chat-owned memory
 bindings; pass `with_memory=False` for the pipeline/user wiring only.
 
@@ -45,7 +46,7 @@ keeps **typed, versioned artifacts** — so a turn's provenance, the ability to
 mounts it as SSE on your FastAPI app. Configure it with a `Pipeline` and hooks:
 
 ```python
-from reactifact import Agent, Consume, Pipeline, RuntimeResources
+from reactifact import Agent, Consume, Pipeline, RuntimeResources, Application
 from reactifact.checkpoints import SQLiteKVBackend
 from reactifact.recipes.conversation import (
     ConversationMessage, conversation_state, create_turn,
@@ -55,12 +56,16 @@ from reactifact.session import SessionStore
 pipeline = Pipeline(seed_type=ConversationMessage)
 pipeline.bind(Agent("answer", steps=[ANSWER]), consumes=[Consume(ConversationMessage)])
 
-assistant = pipeline.compile().chat(
+from reactifact import RunConfig
+
+assistant = Application(
+    pipeline,
+    config=RunConfig(resources=lambda _ctx: RuntimeResources(llm=my_llm)),
+).chat(
     store=SessionStore(SQLiteKVBackend("./sessions.db")),
     create_message=create_turn,          # record the user message as a ConversationMessage
     reply=my_reply,                      # (ctx, msg_id) -> {"reply": ...}
     session_state=conversation_state,    # how history() reconstructs the thread
-    resources=lambda: RuntimeResources(llm=my_llm),
 )
 
 await assistant.invoke("what's the refund policy?", session_id="user-1")
@@ -69,7 +74,7 @@ await assistant.history(session_id="user-1")   # the thread so far
 
 A ready-made `quick.chat_agent(pipeline, store=…)` does the same with defaults.
 
-The facade mirrors `CompiledPipeline` where it matters:
+The facade mirrors `Application` where it matters:
 `app.chat(config=RunConfig(traces=True|path))` opens a `TraceStore`,
 `RunConfig(trace_sample=...)` applies the same sampling policy,
 `RunConfig(lifespan=...)` + `async with chat:` owns long-lived resources, and
@@ -93,19 +98,24 @@ def create_message(ctx, text, session_id):
 await assistant.invoke("...", session_id="s1", request={"category": "helm"})
 ```
 
-`resources=` may also be a plain `RuntimeResources` instance when you want one
-long-lived provider shared across sessions. A `resources=` factory owns the
-provider: put it in the returned `RuntimeResources`; `config.llm` next to a
-factory is rejected instead of being silently ignored. Per-turn budget/deadline/token
+`RunConfig.resources` may be a plain `RuntimeResources` instance when you want
+one long-lived provider shared across sessions. A callable
+`RunConfig.resources` factory owns the provider: put it in the returned
+`RuntimeResources`. Set the app-wide provider once in
+`RunConfig(resources=RuntimeResources(llm=...))`; a per-turn factory is the scope
+that overrides it. Per-turn budget/deadline/token
 tracking and tracing wrappers are installed on a shallow copy, so concurrent
 turns never mutate the shared instance.
 
-**Per-request resources.** A `resources=` factory may take `(session_id,
-request)` — the same turn mapping — to build user/tenant-scoped resources per
-turn instead of sharing one mutable instance:
+**Per-request resources.** A `RunConfig.resources` factory receives a
+`ResourceContext` (`session_id` plus the typed `request`) and builds
+user/tenant-scoped resources per turn instead of sharing one mutable instance:
 
 ```python
-resources=lambda session_id, request: build_resources(request.get("user"))
+config = RunConfig(
+    resources=lambda ctx: build_resources(ctx.request.get("user")),
+)
+app = Application(pipeline, config=config)
 ```
 
 `request=` is passed through unchanged (no extra keys are injected). If a turn
@@ -181,9 +191,10 @@ A conversation grows forever unless you bound it. `ChatMemory` on
 `Chat` wires the [memory recipes](recipes.md) for you:
 
 ```python
+from reactifact import Application
 from reactifact.chat import ChatMemory
 
-assistant = PIPELINE.compile().chat(
+assistant = Application(PIPELINE).chat(
     memory=ChatMemory(
         message_type=ConversationMessage,
         # message_types=[UserQuery, Answer],  # heterogeneous thread / marker base
@@ -256,7 +267,7 @@ a client can come back with the answer on a later turn. See the `devops` and
 
 - [Durability & resume](durability.md) — sessions, at-least-once, compaction.
 - [Recipes](recipes.md) — the memory recipes and the conversation recipe.
-- [`examples/chat`](../../examples/chat) — the single-model recipe, runnable
+- [`examples/chat`](https://github.com/bzdvdn/reactifact/tree/master/examples/chat) — the single-model recipe, runnable
   offline.
 - [Quickstart](quickstart.md#3-a-session-persisted-chat-bot) — the chat bot in
   a few lines.

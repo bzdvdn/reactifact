@@ -29,8 +29,8 @@ escape hatch, not the ordinary style.
 | a one-function agent | `@agent` (wakes on its typed inputs) |
 | several steps sharing policy or `self` state | `Agent(steps=[...])` + `Binding(..., consumes=...)` |
 | typed app-level wiring and branches | `Pipeline(...).bind(...)` / `.branch(...)` |
-| many agents with seed/answer models | `Pipeline(...)` + `.bind()`/`.mount()` + `.compile()` |
-| a conversation across turns | `app = pipeline.compile()` then `app.chat()` |
+| many agents with seed/answer models | `Pipeline(...)` + `.bind()`/`.mount()` + `Application(pipeline)` |
+| a conversation across turns | `app = Application(pipeline)` then `app.chat()` |
 
 ## A step reads its inputs and writes effects
 
@@ -55,7 +55,9 @@ hatch, not the ordinary style.
 import asyncio
 from pydantic import BaseModel
 from reactifact import (
-    Agent, Artifact, Binding, Consume, Context, Emit, Pipeline, RuntimeResources, step,
+Application,
+        Agent, Application, Artifact, Binding, Consume, Context, Emit, Pipeline,
+    RuntimeResources, step,
 )
 
 
@@ -94,7 +96,7 @@ qa = Binding(
 )
 
 
-app = Pipeline(seed_type=Question, answer_type=Answer).add(qa).compile()
+app = Application(Pipeline(seed_type=Question, answer_type=Answer).add(qa))
 
 ctx = Context(resources=RuntimeResources())
 ctx.create(Question(text="hello"))
@@ -329,7 +331,7 @@ async def answer(question: Question) -> Answer:
 
 ```python
 from pydantic import BaseModel
-from reactifact import Agent, Binding, Consume, Pipeline, RetryPolicy, step
+from reactifact import Agent, Binding, Consume, Pipeline, RetryPolicy, step, Application
 
 
 class Question(BaseModel):
@@ -356,7 +358,7 @@ QA.bind(
     consumes=[Consume(Question)],
 )
 
-result = QA.compile().run(Question(text="hello"))
+result = Application(QA).run(Question(text="hello"))
 assert result.context.latest(Answer).data.text == "HELLO"
 ```
 
@@ -365,7 +367,7 @@ assert result.context.latest(Answer).data.text == "HELLO"
 - `pipeline.mount(...)` adds an `Agent`, `Binding`, `Step`, `AgentSource` or
   fragment; `pipeline.agents` is the pure work-unit list and
   `pipeline.bindings` is the wiring.
-- `pipeline.compile()` + `RunConfig` own resources/budget/tracing and run;
+- `Application(pipeline)` + `RunConfig` own resources/budget/tracing and run;
   `app.chat(...)` reuses both for a conversation.
 - An agent is a named scheduling unit, not an execution barrier: `Runtime` still schedules
   by artifact availability.

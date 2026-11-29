@@ -1,4 +1,4 @@
-"""`ChatAssistant(memory=ChatMemory(...))` — bounded multi-turn memory wired in
+"""`Chat(memory=ChatMemory(...))` — bounded multi-turn memory wired in
 automatically: prune the raw thread and/or compact the commit history."""
 
 from __future__ import annotations
@@ -8,7 +8,7 @@ import asyncio
 import pytest
 from pydantic import BaseModel
 from reactifact import Agent, Binding, Chat, Pipeline, Step, StepInvocation
-from reactifact.chat import ChatAssistant, ChatMemory
+from reactifact.chat import ChatMemory
 from reactifact.checkpoints import InMemoryKVBackend
 from reactifact.consume import Consume
 from reactifact.context import Context
@@ -17,6 +17,8 @@ from reactifact.recipes.conversation import (
     create_turn,
 )
 from reactifact.session import SessionStore
+
+from tests._chat_helpers import make_chat
 
 
 class _Echo(Step[ConversationMessage]):
@@ -53,14 +55,14 @@ def _reply(ctx: Context, msg_id: str) -> dict[str, str]:
     return {"reply": texts[-1] if texts else ""}
 
 
-def _assistant(**memory_kwargs) -> tuple[ChatAssistant, SessionStore]:
+def _assistant(**memory_kwargs) -> tuple[Chat, SessionStore]:
     store = SessionStore(InMemoryKVBackend())
     memory = (
         ChatMemory(message_type=ConversationMessage, **memory_kwargs)
         if memory_kwargs
         else None
     )
-    assistant = ChatAssistant(
+    assistant = make_chat(
         store=store,
         bindings=[_echo_group()],
         user_message=ConversationMessage,
@@ -96,7 +98,7 @@ def test_chat_memory_compacts_the_commit_history():
 def test_chat_memory_compaction_only_adds_no_message_group():
     assistant, _ = _assistant(compact_commits=1)
 
-    assert assistant.memory_bindings() == []
+    assert assistant.memory_bindings == []
 
 
 def test_chat_memory_keep_requires_a_message_type():
@@ -129,7 +131,7 @@ def test_chat_memory_digest_defaults_to_a_text_summary_model():
         summarize=lambda ctx, previous, stale: None, summary_type=Summary
     )
 
-    agents = assistant.memory_bindings()
+    agents = assistant.memory_bindings
     assert len(agents) == 1
 
 
@@ -149,7 +151,7 @@ def test_chat_memory_digest_window_above_default_trigger():
         keep=20,
     )
 
-    agents = assistant.memory_bindings()
+    agents = assistant.memory_bindings
     assert len(agents) == 1
     assert agents[0].steps[0].window == 20
     assert agents[0].steps[0].trigger >= 20
@@ -187,9 +189,9 @@ class _Bot(Step[_BotMsg]):
             )
 
 
-def _hetero_assistant(keep: int) -> tuple[ChatAssistant, SessionStore]:
+def _hetero_assistant(keep: int) -> tuple[Chat, SessionStore]:
     store = SessionStore(InMemoryKVBackend())
-    assistant = ChatAssistant(
+    assistant = make_chat(
         store=store,
         bindings=[
             Binding(
@@ -227,10 +229,10 @@ def test_chat_assistant_exposes_public_runtime_properties():
     assistant, _ = _assistant(keep=2)
 
     assert assistant.budget is None
-    assert assistant.resources is None
-    assert assistant.turn_schedule is None
+    assert assistant.resources is not None
+    assert assistant.turn_schedule is not None
     assert assistant.memory is not None
-    assert assistant.memory_bindings()
+    assert assistant.memory_bindings
 
 
 def test_chat_describe_can_include_or_exclude_memory():
@@ -254,7 +256,7 @@ def test_chat_assistant_accepts_a_pipeline():
     pipeline = Pipeline(seed_type=ConversationMessage)
     pipeline.mount([_echo_group()])
     store = SessionStore(InMemoryKVBackend())
-    assistant = ChatAssistant(
+    assistant = make_chat(
         store=store,
         pipeline=pipeline,
         reply=_reply,

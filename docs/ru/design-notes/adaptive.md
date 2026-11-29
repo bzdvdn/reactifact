@@ -50,9 +50,10 @@ filter (жёсткие правила → МОГУТ отсеять) → rank (�
 ## API
 
 ```python
+from reactifact import Application
 from reactifact.scheduler import uncertainty_policy
 
-runtime = PIPELINE.compile().runtime(
+runtime = Application(PIPELINE).runtime(
     ctx,
     scheduler=uncertainty_policy(
         rules=[not_refuted],        # Rule = (context, agent, event) -> bool

@@ -227,7 +227,7 @@ class WiringMixin:
     def _check_mutable(self) -> None:
         if self._frozen:
             raise RuntimeError(
-                f"Pipeline {self.name!r} is compiled and cannot be changed; "
+                f"Pipeline {self.name!r} is frozen and cannot be changed; "
                 "build a new Pipeline to change the wiring"
             )
 
@@ -286,7 +286,7 @@ class WiringMixin:
         if self._bindings:
             raise ValueError(
                 f"Pipeline {self.name!r} already has flat bindings; use stages "
-                "from the start or compile without stages"
+                "from the start or use a flat pipeline without stages"
             )
         spec = _StageSpec(name=name, reopen=reopen, wake=wake)
         self._stages.append(spec)

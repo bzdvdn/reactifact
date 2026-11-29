@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from reactifact import Budget, Pipeline, RunConfig
+from reactifact import Application, Budget, Pipeline, RunConfig
 
 from app.config import Settings
 from app.models import Report, Tick
@@ -46,7 +46,7 @@ async def run_once(settings: Settings, sequence: int) -> Report | None:
     resources = config.resources
     assert resources is not None
     try:
-        app = build_pipeline(settings).compile(config=config)
+        app = Application(build_pipeline(settings), config=config)
         result = await app.arun(
             Tick(sequence=sequence, at=datetime.now(UTC))
         )

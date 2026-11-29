@@ -42,6 +42,7 @@ from .serialization import (
 
 if TYPE_CHECKING:
     from ..branching import MergePolicy
+    from ..request import CurrentRequest
 
 TData = TypeVar("TData", bound=BaseModel)
 TArtifact = TypeVar("TArtifact", bound=BaseModel)
@@ -96,12 +97,12 @@ class Context:
     """
 
     @property
-    def request(self) -> Mapping[str, Any]:
+    def request(self) -> CurrentRequest:
         """The active turn's request mapping (empty when none was set).
 
         Read-only view of `reactifact.request.current_request()` — the same
         data a produce sees as `call.request`. Exposed on `Context` so hooks
-        that receive only a context (e.g. `ChatAssistant(create_message=…)`)
+        that receive only a context (e.g. `Chat(create_message=…)`)
         can read per-turn metadata (category, tenant, user) without a
         hand-rolled `ContextVar` of their own.
         """

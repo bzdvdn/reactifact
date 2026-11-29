@@ -32,13 +32,17 @@ is in how it's used, not its bare signature.
 
 ::: reactifact.Pipeline
 
-### CompiledPipeline
+### Application
 
-::: reactifact.CompiledPipeline
+::: reactifact.Application
 
 ### RunConfig
 
 ::: reactifact.RunConfig
+
+### ResourceContext
+
+::: reactifact.ResourceContext
 
 ### Agent
 

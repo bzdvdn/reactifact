@@ -5,7 +5,7 @@ counterpart: each scene isolates a primitive that is easy to miss when reading a
 large app. It runs offline by default and needs no web server.
 
 Scenes use the low-level `Runtime` directly on purpose — they teach the engine
-under the app. Application code starts one level up: `app = PIPELINE.compile()`,
+under the app. Application code starts one level up: `app = Application(PIPELINE)`,
 then `app.run(...)` / `app.chat(...)` / `app.runtime(context, ...)`.
 
 ```bash

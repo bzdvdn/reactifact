@@ -1,4 +1,4 @@
-"""`Pipeline.compile()` / `Flow.compile()` return a runnable app."""
+"""`Application(Pipeline)` returns a runnable `Application`."""
 
 from __future__ import annotations
 
@@ -11,11 +11,12 @@ import pytest
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    Application,
     Chat,
-    CompiledPipeline,
     Context,
     Pipeline,
     ReactiveSchedule,
+    ResourceContext,
     RunConfig,
     RuntimeResources,
     StagedSchedule,
@@ -62,12 +63,12 @@ def _pipeline(*, terminal: bool = True) -> Pipeline:
     return pipeline
 
 
-def test_pipeline_compile_returns_a_runnable_app():
+def test_pipeline_builds_a_runnable_app():
     pipeline = _pipeline()
 
-    app = pipeline.compile()
+    app = Application(pipeline)
 
-    assert isinstance(app, CompiledPipeline)
+    assert isinstance(app, Application)
     assert app.pipeline is pipeline
     assert app.validation is not None
     assert app.validation.ok
@@ -75,43 +76,43 @@ def test_pipeline_compile_returns_a_runnable_app():
     assert result.latest(Answer).data.text == "HELLO"
 
 
-def test_pipeline_wiring_compiles_to_an_app():
+def test_pipeline_wiring_builds_an_app():
     flow = Pipeline(seed_type=Query, answer_type=Answer, name="echo")
     flow.bind(Agent("echo", steps=[Echo()]), consumes=Query)
 
-    app = flow.compile()
+    app = Application(flow)
 
-    assert isinstance(app, CompiledPipeline)
+    assert isinstance(app, Application)
     assert app.pipeline.name == "echo"
     assert [agent.name for agent in app.agents] == ["echo"]
     assert app.run(Query(text="hi")).latest(Answer).data.text == "HI"
 
 
-def test_compile_rejects_an_unknown_input_and_allows_skipping():
+def test_application_rejects_an_unknown_input_and_allows_skipping():
     pipeline = Pipeline(seed_type=Query, answer_type=Answer)
     pipeline.mount([NeedsMissing()])
 
     with pytest.raises(ValidationError):
-        pipeline.compile()
+        Application(pipeline)
 
-    app = pipeline.compile(validate=False)
+    app = Application(pipeline, validate=False)
     assert app.validation is None
 
 
-def test_compile_keeps_warnings_and_strict_raises_on_them():
+def test_application_keeps_warnings_and_strict_raises_on_them():
     pipeline = _pipeline(terminal=False)
 
-    app = pipeline.compile()
+    app = Application(pipeline)
 
     assert app.validation is not None
     assert any(issue.code == "dead_output" for issue in app.validation.warnings)
     with pytest.raises(ValidationError):
-        pipeline.compile(strict=True)
+        Application(pipeline, strict=True)
 
 
-def test_compiled_app_opens_chat_without_touching_runtime():
+def test_application_opens_chat_without_touching_runtime():
     pipeline = _pipeline()
-    app = pipeline.compile()
+    app = Application(pipeline)
 
     chat = app.chat()
 
@@ -158,14 +159,18 @@ def test_run_config_has_no_turn_schedule_setting():
     assert not hasattr(config, "turn_schedule")
 
 
-def test_compiled_app_shares_the_definition_and_freezes_it():
+def test_application_shares_the_definition_and_freezes_it():
     pipeline = _pipeline()
 
-    app = pipeline.compile()
+    app = Application(pipeline)
 
     assert app.pipeline is pipeline
-    with pytest.raises(RuntimeError, match="compiled"):
+    with pytest.raises(RuntimeError, match="frozen"):
         pipeline.bind(Echo(), consumes=Query)
+
+
+def test_pipeline_has_no_compile_method():
+    assert not hasattr(Pipeline, "compile")
 
 
 def test_stages_live_on_the_same_pipeline_object():
@@ -177,7 +182,7 @@ def test_stages_live_on_the_same_pipeline_object():
 
     assert [stage.name for stage in pipeline.stages] == ["collect"]
     assert isinstance(pipeline.turn_schedule, StagedSchedule)
-    app = pipeline.compile()
+    app = Application(pipeline)
     assert app.pipeline is pipeline
 
 
@@ -187,8 +192,8 @@ def test_flow_is_no_longer_exported():
     assert not hasattr(reactifact, "Flow")
 
 
-def test_runtime_rejects_a_compiled_app_but_chat_accepts_it():
-    app = _pipeline().compile()
+def test_runtime_rejects_an_application_but_chat_accepts_it():
+    app = Application(_pipeline())
 
     with pytest.raises(TypeError, match="Pipeline definition"):
         Runtime(Context(), pipeline=app)
@@ -216,16 +221,16 @@ def test_pipeline_exposes_pure_agents_and_wiring_bindings():
     assert pipeline.add(Agent("echo2", steps=[Echo()])) is pipeline
 
 
-def test_compile_derives_the_turn_schedule_from_stages():
+def test_application_derives_the_turn_schedule_from_stages():
     flat = _pipeline()
     assert isinstance(flat.turn_schedule, ReactiveSchedule)
-    assert isinstance(flat.compile().turn_schedule, ReactiveSchedule)
+    assert isinstance(Application(flat).turn_schedule, ReactiveSchedule)
 
     staged = Pipeline(seed_type=Query, answer_type=Answer)
     with staged.stage("echo"):
         staged.mount(Agent("echo", steps=[Echo()]))
     assert isinstance(staged.turn_schedule, StagedSchedule)
-    assert isinstance(staged.compile().turn_schedule, StagedSchedule)
+    assert isinstance(Application(staged).turn_schedule, StagedSchedule)
 
 
 def test_runtime_accepts_explicit_bindings():
@@ -253,9 +258,9 @@ def test_chat_validates_a_raw_pipeline_and_can_skip():
     assert chat.validation is None
 
 
-def test_chat_uses_a_compiled_apps_config_and_validation():
+def test_chat_uses_an_applications_config_and_validation():
     config = RunConfig(max_concurrency=2)
-    app = _pipeline().compile(config=config)
+    app = Application(_pipeline(), config=config)
 
     chat = Chat(pipeline=app)
 
@@ -275,8 +280,8 @@ def test_run_bindings_runs_explicit_bindings_on_a_context():
     assert context.latest(Answer).data.text == "HELLO"
 
 
-def test_chat_inherits_a_compiled_apps_trace_store():
-    app = _pipeline().compile(config=RunConfig(traces=True))
+def test_chat_inherits_an_applications_trace_store():
+    app = Application(_pipeline(), config=RunConfig(traces=True))
 
     chat = app.chat()
 
@@ -293,7 +298,7 @@ def test_chat_uses_registered_resource_types_as_validation_seeds():
     resources = RuntimeResources()
     resources.register(Missing, Missing(text="provided"))
 
-    chat = Chat(pipeline=pipeline, resources=resources)
+    chat = Chat(pipeline=pipeline, config=RunConfig(resources=resources))
 
     assert chat.validation is not None
     assert chat.validation.ok
@@ -311,7 +316,7 @@ def test_run_bindings_accepts_a_single_binding():
 
 
 def test_app_runtime_binds_the_config_to_an_existing_context():
-    app = _pipeline().compile(config=RunConfig(max_concurrency=2))
+    app = Application(_pipeline(), config=RunConfig(max_concurrency=2))
     context = Context()
     context.create(Query(text="hello"))
 
@@ -325,14 +330,14 @@ def test_app_runtime_binds_the_config_to_an_existing_context():
 
 
 def test_app_runtime_rejects_a_pipeline_override():
-    app = _pipeline().compile()
+    app = Application(_pipeline())
 
     with pytest.raises(TypeError, match="supplies its own pipeline"):
         app.runtime(Context(), pipeline=_pipeline())
 
 
 def test_app_run_context_runs_a_prepared_context():
-    app = _pipeline().compile()
+    app = Application(_pipeline())
     context = Context()
     context.create(Query(text="hello"), id="query:1")
 
@@ -345,7 +350,7 @@ def test_app_run_context_runs_a_prepared_context():
 
 
 def test_app_arun_context_runs_a_prepared_context():
-    app = _pipeline().compile()
+    app = Application(_pipeline())
     context = Context()
     context.create(Query(text="hello"))
 
@@ -369,7 +374,9 @@ def _llm_pipeline() -> Pipeline:
 
 
 def test_app_runtime_fills_a_missing_llm_from_config():
-    app = _llm_pipeline().compile(config=RunConfig(llm=FakeLLM()))
+    app = Application(
+        _llm_pipeline(), config=RunConfig(resources=RuntimeResources(llm=FakeLLM()))
+    )
     context = Context()
     context.create(Query(text="hello"))
 
@@ -379,7 +386,9 @@ def test_app_runtime_fills_a_missing_llm_from_config():
 
 
 def test_app_runtime_keeps_the_contexts_own_llm():
-    app = _llm_pipeline().compile(config=RunConfig(llm=FakeLLM()))
+    app = Application(
+        _llm_pipeline(), config=RunConfig(resources=RuntimeResources(llm=FakeLLM()))
+    )
     own = FakeLLM()
     context = Context(resources=RuntimeResources(llm=own))
     context.create(Query(text="hello"))
@@ -390,7 +399,9 @@ def test_app_runtime_keeps_the_contexts_own_llm():
 
 
 def test_app_override_applies_to_context_runs_and_chat():
-    app = _llm_pipeline().compile(config=RunConfig(llm=FakeLLM()))
+    app = Application(
+        _llm_pipeline(), config=RunConfig(resources=RuntimeResources(llm=FakeLLM()))
+    )
     app.override(LLMProvider, "OVERRIDE")
     context = Context()
     context.create(Query(text="hello"))
@@ -406,7 +417,7 @@ def test_app_override_applies_to_context_runs_and_chat():
 
 
 def test_context_streams_and_tracks_the_last_result():
-    app = _pipeline().compile()
+    app = Application(_pipeline())
     context = Context()
     context.create(Query(text="hello"))
 
@@ -426,7 +437,7 @@ def test_context_paths_require_the_lifespan_to_be_entered():
     async def lifespan():
         yield RuntimeResources()
 
-    app = _pipeline().compile(config=RunConfig(lifespan=lifespan))
+    app = Application(_pipeline(), config=RunConfig(lifespan=lifespan))
     context = Context()
     context.create(Query(text="hello"))
 
@@ -444,23 +455,25 @@ def test_context_paths_require_the_lifespan_to_be_entered():
 
 
 def test_app_override_applies_to_a_callable_resources_factory():
-    app = _llm_pipeline().compile().override(LLMProvider, "OVERRIDE")
+    app = Application(_llm_pipeline()).override(LLMProvider, "OVERRIDE")
 
-    chat = Chat(pipeline=app, resources=lambda: RuntimeResources())
+    chat = Chat(
+        pipeline=app, config=RunConfig(resources=lambda _ctx: RuntimeResources())
+    )
     payload = asyncio.run(chat.invoke("hello", session_id="s"))
 
     assert payload["answer"]["text"] == "str"
 
 
 def test_app_override_applies_to_a_two_arg_resources_factory():
-    app = _llm_pipeline().compile().override(LLMProvider, "OVERRIDE")
+    app = Application(_llm_pipeline()).override(LLMProvider, "OVERRIDE")
     seen: list[tuple[str, Mapping[str, Any]]] = []
 
-    def resources(session_id: str, request: Mapping[str, Any]):
-        seen.append((session_id, request))
+    def resources(ctx: ResourceContext):
+        seen.append((ctx.session_id, ctx.request))
         return RuntimeResources()
 
-    chat = Chat(pipeline=app, resources=resources)
+    chat = Chat(pipeline=app, config=RunConfig(resources=resources))
     payload = asyncio.run(
         chat.invoke("hello", session_id="s", request={"tenant": "acme"})
     )
@@ -473,7 +486,7 @@ def test_chat_borrows_a_caller_supplied_trace_store():
     from reactifact.tracing import TraceStore
 
     store = TraceStore(":memory:")
-    app = _pipeline().compile(config=RunConfig(traces=True))
+    app = Application(_pipeline(), config=RunConfig(traces=True))
 
     chat = Chat(pipeline=app, trace_store=store)
 
@@ -482,7 +495,7 @@ def test_chat_borrows_a_caller_supplied_trace_store():
     asyncio.run(store.query())  # the caller still owns it
 
 
-def test_compile_passes_the_config_budget_to_cycle_validation():
+def test_application_passes_the_config_budget_to_cycle_validation():
     from reactifact import Budget
 
     class Back(Step[Query]):
@@ -493,8 +506,8 @@ def test_compile_passes_the_config_budget_to_cycle_validation():
 
     pipeline = Pipeline(seed_type=Query, answer_type=Answer).add([Echo(), Back()])
 
-    unbounded = pipeline.compile()
-    bounded = pipeline.compile(config=RunConfig(budget=Budget(max_runs=5)))
+    unbounded = Application(pipeline)
+    bounded = Application(pipeline, config=RunConfig(budget=Budget(max_runs=5)))
 
     assert any(issue.code == "cycle" for issue in unbounded.validation.warnings)
     assert not any(issue.code == "cycle" for issue in bounded.validation.warnings)
@@ -512,7 +525,7 @@ def test_pipeline_owns_extra_contract_types():
     assert pipeline.terminal_types == (Answer, "Metric")
 
     pipeline.mount([NeedsMissing()])
-    app = pipeline.compile()
+    app = Application(pipeline)
     assert app.seed_types == (Query, Missing)
     assert app.terminal_types == (Answer, "Metric")
     assert app.validation.ok
@@ -531,6 +544,63 @@ def test_pipeline_owns_allow_cycles():
         allow_cycles=True,
     ).add([Echo(), Back()])
 
-    app = pipeline.compile()
+    app = Application(pipeline)
 
     assert not any(issue.code == "cycle" for issue in app.validation.warnings)
+
+
+def test_application_closes_only_owned_app_resources():
+    class Closer:
+        def __init__(self) -> None:
+            self.closed = 0
+
+        async def aclose(self) -> None:
+            self.closed += 1
+
+    owned = Closer()
+    injected = Closer()
+
+    app = Application(_pipeline())
+    app.resources.llm = owned
+    asyncio.run(app.aclose())
+    assert owned.closed == 1
+
+    injected_app = Application(
+        _pipeline(), config=RunConfig(resources=RuntimeResources(llm=injected))
+    )
+    asyncio.run(injected_app.aclose())
+    assert injected.closed == 0
+
+
+def test_application_closes_a_per_run_resources_factory():
+    class Closer:
+        def __init__(self) -> None:
+            self.closed = 0
+            self.seen: list[object] = []
+
+        async def aclose(self) -> None:
+            self.closed += 1
+
+    closer = Closer()
+    seen: list[ResourceContext] = []
+
+    def factory(ctx: ResourceContext) -> RuntimeResources:
+        seen.append(ctx)
+        return RuntimeResources(llm=closer)
+
+    app = Application(_pipeline(), config=RunConfig(resources=factory))
+    app.run(Query(text="hello"))
+
+    assert closer.closed == 1
+    assert seen and isinstance(seen[0].request, object)
+
+
+def test_application_exposes_the_canonical_daemon():
+    from reactifact import Daemon
+
+    app = Application(_pipeline())
+
+    daemon = app.daemon(seed_source=lambda _tick: None, interval=0)
+
+    assert isinstance(daemon, Daemon)
+    assert daemon.app is app

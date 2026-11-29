@@ -121,7 +121,7 @@ When the write must happen **after** the artifact commits, return the
 instruction from a step; the recipe owns the action payload and the dispatcher:
 
 ```python
-from reactifact import Artifact, Ensure, PendingAction, step
+from reactifact import Artifact, Ensure, PendingAction, step, Application
 
 @step(produces=PendingAction, reads=Report)
 async def remember(report: Artifact[Report]) -> Ensure:
@@ -131,7 +131,7 @@ async def remember(report: Artifact[Report]) -> Ensure:
         source_session=session_id,
     )
 
-# app: PIPELINE.compile().runtime(ctx, dispatcher=MemoryStore.dispatch)
+# app: Application(PIPELINE).runtime(ctx, dispatcher=MemoryStore.dispatch)
 ```
 
 `remember_later` returns `Ensure(PendingAction)` — the runtime writes it like
@@ -523,7 +523,7 @@ gets a conditional wake on the branch event, while the case agent keeps its
 own steps and later triggers.
 
 ```python
-from reactifact import Pipeline
+from reactifact import Pipeline, Application
 
 pipeline = Pipeline(seed_type=ResearchTurn, name="research")
 pipeline.branch(
@@ -536,7 +536,7 @@ pipeline.branch(
     default="rag",       # values outside the map use the rag agent
 )
 
-app = pipeline.compile(validate=False)
+app = Application(pipeline, validate=False)
 ```
 
 `pipeline.branches` exposes each branch's `on`, `cases`, `default` and the
@@ -789,6 +789,7 @@ FlowAgent = Binding(
 The same flow without a subclass — and with the agent/pipeline wiring inferred:
 
 ```python
+from reactifact import Application
 from reactifact.recipes import PlanExecute
 
 flow = PlanExecute.from_funcs(
@@ -802,7 +803,7 @@ flow = PlanExecute.from_funcs(
 )
 
 pipeline = flow.pipeline(seed_type=Goal)   # mount with Pipeline.mount(...) in your own runtime
-result = pipeline.compile().run(Goal(text="ship it"))
+result = Application(pipeline).run(Goal(text="ship it"))
 ```
 
 - `step_type`/`result_type` need `goal_field`/`index_field` (defaults:

@@ -119,7 +119,7 @@ ambient-состояние рантайма. Передайте сессию и�
 из шага; рецепт сам формирует payload и dispatcher:
 
 ```python
-from reactifact import Artifact, Ensure, PendingAction, step
+from reactifact import Artifact, Ensure, PendingAction, step, Application
 
 @step(produces=PendingAction, reads=Report)
 async def remember(report: Artifact[Report]) -> Ensure:
@@ -129,7 +129,7 @@ async def remember(report: Artifact[Report]) -> Ensure:
         source_session=session_id,
     )
 
-# app: PIPELINE.compile().runtime(ctx, dispatcher=MemoryStore.dispatch)
+# app: Application(PIPELINE).runtime(ctx, dispatcher=MemoryStore.dispatch)
 ```
 
 `remember_later` возвращает `Ensure(PendingAction)` — рантайм записывает его
@@ -525,7 +525,7 @@ downstream case-агент». `Pipeline.branch` выражает это без �
 case-агент сохраняет свои шаги и поздние триггеры.
 
 ```python
-from reactifact import Pipeline
+from reactifact import Pipeline, Application
 
 pipeline = Pipeline(seed_type=ResearchTurn, name="research")
 pipeline.branch(
@@ -538,7 +538,7 @@ pipeline.branch(
     default="rag",       # значения вне map идут в rag
 )
 
-app = pipeline.compile(validate=False)
+app = Application(pipeline, validate=False)
 ```
 
 `pipeline.branches` показывает `on`, `cases`, `default` и возможные `outputs`
@@ -794,6 +794,7 @@ FlowAgent = Binding(
 Тот же поток без подкласса — и с автоматической сборкой агента/пайплайна:
 
 ```python
+from reactifact import Application
 from reactifact.recipes import PlanExecute
 
 flow = PlanExecute.from_funcs(
@@ -807,7 +808,7 @@ flow = PlanExecute.from_funcs(
 )
 
 pipeline = flow.pipeline(seed_type=Goal)   # или смонтируйте через Pipeline.mount(...) в своём runtime
-result = pipeline.compile().run(Goal(text="ship it"))
+result = Application(pipeline).run(Goal(text="ship it"))
 ```
 
 - `step_type`/`result_type` должны нести поля `goal_field`/`index_field`

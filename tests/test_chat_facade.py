@@ -1,9 +1,10 @@
-"""The typed Chat facade over ChatAssistant."""
+"""The public typed Chat facade."""
 
 from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -31,9 +32,12 @@ def answer(question: Question) -> Answer:
     return Answer(text=question.text.upper(), sources=["doc.md"])
 
 
-def _chat(steps, seed_type=Question, answer_type=Answer, **kwargs):
+def _chat(steps, seed_type=Question, answer_type=Answer, *, resources=None, **kwargs):
     pipeline = Pipeline(seed_type=seed_type, answer_type=answer_type)
     pipeline.mount(steps)
+    if resources is not None:
+        config = kwargs.pop("config", None)
+        kwargs["config"] = replace(config or RunConfig(), resources=resources)
     return Chat(pipeline=pipeline, **kwargs)
 
 
@@ -117,8 +121,8 @@ def test_chat_accepts_run_config_and_explicit_values_win():
     )
     chat = _chat([via_service], config=config)
     assert chat.config is config
-    assert chat.assistant._isolate_errors is True
-    assert chat.assistant._max_concurrency == 3
+    assert chat._engine._isolate_errors is True
+    assert chat._engine._max_concurrency == 3
     assert asyncio.run(chat.answer("q")).text == "config:q"
 
     explicit = _chat(
@@ -203,23 +207,6 @@ def test_chat_accepts_a_declarative_chat_reply():
     payload = asyncio.run(chat.invoke("hello", session_id="s-reply"))
     assert payload["reply"] == "hello"
     assert payload["answer_id"]
-
-
-def test_chat_assistant_rejects_a_compiled_app():
-    from reactifact.chat import ChatAssistant
-    from reactifact.checkpoints import InMemoryKVBackend
-    from reactifact.session import SessionStore
-
-    pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-    pipeline.mount([answer])
-    app = pipeline.compile()
-
-    with pytest.raises(TypeError, match=r"Chat\(pipeline=app\)"):
-        ChatAssistant(
-            store=SessionStore(InMemoryKVBackend()),
-            pipeline=app,  # type: ignore[arg-type]
-            reply=lambda ctx, msg_id: {"reply": "never"},
-        )
 
 
 def test_chat_turns_a_guardrail_violation_into_a_refusal():

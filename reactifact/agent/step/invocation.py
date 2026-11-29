@@ -145,6 +145,6 @@ class StepInvocation:
         data (an authenticated user, a tenant id, a correlation id) instead of
         a hand-rolled `ContextVar` or a `resources`-side dict (§52).
         """
-        from ...request import CurrentRequest, current_request
+        from ...request import current_request
 
-        return CurrentRequest(current_request())
+        return current_request()

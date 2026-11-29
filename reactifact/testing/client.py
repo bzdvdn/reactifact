@@ -6,7 +6,8 @@ import copy
 from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING, Any
 
-from ..pipeline import CompiledPipeline, Pipeline
+from ..application import Application
+from ..pipeline import Pipeline
 from ..resources import RuntimeResources
 from ..runtime import RunResult
 
@@ -15,19 +16,15 @@ if TYPE_CHECKING:
 
 
 class TestPipeline:
-    """A copy of a `Pipeline`/`CompiledPipeline` with isolated overrides.
+    """A copy of a `Pipeline`/`Application` with isolated overrides.
 
     Nothing touches the network by itself: pass a fake LLM through
     `override(LLMProvider, FakeLLM())` (or the pipeline's `llm=`). The trace
     store is SQLite `:memory:` so assertions can inspect spans after a run.
     """
 
-    def __init__(
-        self, source: Pipeline | CompiledPipeline, *, traces: bool = True
-    ) -> None:
-        app = (
-            source if isinstance(source, CompiledPipeline) else CompiledPipeline(source)
-        )
+    def __init__(self, source: Pipeline | Application, *, traces: bool = True) -> None:
+        app = source if isinstance(source, Application) else Application(source)
         if app.lifespan is not None:
             raise RuntimeError(
                 "test_client does not run a lifespan; enter the app with "
@@ -97,20 +94,20 @@ class TestChat:
                 "`async with chat:` instead"
             )
         self.chat = copy.copy(chat)
-        self.chat.assistant = copy.copy(chat.assistant)
-        self.chat.assistant.store = SessionStore(InMemoryKVBackend())
+        self.chat._engine = copy.copy(chat._engine)
+        self.chat._engine.store = SessionStore(InMemoryKVBackend())
         self.traces: Any = None
         if traces:
             from ..tracing import Tracer, TraceStore
 
             self.traces = TraceStore(":memory:")
-            self.chat.assistant._tracer = Tracer(
+            self.chat._engine._tracer = Tracer(
                 store=self.traces, sample=chat.trace_sample
             )
 
     def override(self, kind: type[Any], instance: Any) -> TestChat:
         """Replace a typed resource in this client, like FastAPI's overrides."""
-        resources = self.chat.assistant._resources
+        resources = self.chat._engine._resources
         if isinstance(resources, RuntimeResources):
             resolved: Any = resources.with_overrides({kind: instance})
         elif callable(resources):
@@ -122,7 +119,7 @@ class TestChat:
             resolved = resolve
         else:
             resolved = RuntimeResources().with_overrides({kind: instance})
-        self.chat.assistant._resources = resolved
+        self.chat._engine._resources = resolved
         self.chat.resources = resolved
         return self
 

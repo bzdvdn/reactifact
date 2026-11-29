@@ -105,7 +105,8 @@ Steps are the model. The engine wraps each step in an implicit agent of one,
 so the common case needs no container at all. A
 **`Agent`** is the optional container for steps that must share something
 operational: one trigger, retry policy, timeout, priority, concurrency limit, or
-one atomic commit. `Pipeline.compile()` builds the runnable app; `Runtime`
+one atomic commit. `Application(pipeline)` validates the contract and freezes the
+definition; `Runtime`
 remains the low-level per-turn engine used by adapters.
 
 ```python
@@ -223,15 +224,16 @@ genuinely generative tasks and is wrapped with a schema + fallback.
 ## 5.0 Wiring above agents: `Pipeline`
 
 `Agent`/`Step` hold work and typed needs. A `Pipeline` declares who reacts to
-which artifact; `compile()` returns a runnable app while `app.pipeline` stays
+which artifact; `Application(pipeline)` builds a runnable app while `app.pipeline` stays
 the same definition:
 
 ```python
+from reactifact import Application
 pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="qa")
 pipeline.bind(classify, consumes=Question)
 pipeline.bind(answer, consumes=Route)
 pipeline.mount(tool_agent, consumes=Question)  # a PipelineFragment: tool + finish phases
-app = pipeline.compile()
+app = Application(pipeline)
 app.pipeline  # the Pipeline definition
 result = app.run(Question(text="..."))
 ```
@@ -392,6 +394,8 @@ await resources.aclose()  # owned resources, then embedder, then llm
 
 Everything else (`sources`, shared clients, `MemoryStore`, DB pools) is
 app-owned: leave `owned=False` (the default) and close it in your lifespan, not
-per turn. The distinction matters for a callable `resources=` factory:
-`ChatAssistant` closes that per-turn instance after every turn, so mark only
-what the factory itself created.
+per turn. An app-wide instance has one owner: `Application`; `app.run()`,
+`app.chat()` and `app.daemon()` share it, and `await app.aclose()` (or
+`async with app:`) closes it when the app created it. A callable
+`RunConfig.resources` factory owns each returned instance and closes it after
+that scope — `Chat` does this per turn.

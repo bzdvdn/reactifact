@@ -1,6 +1,6 @@
 """reactifact.request — the per-run request context (§24, §52).
 
-`Runtime.arun(..., request=...)` (and `ChatAssistant.stream/invoke`) attach a
+`Runtime.arun(..., request=...)` (and `Chat.stream/invoke`) attach a
 read-only mapping for the duration of one turn; steps read it as
 `call.request`. This is the first-class version of the per-request data
 (an authenticated user, a tenant id, a correlation id from an HTTP header)
@@ -71,22 +71,30 @@ class CurrentRequest(Mapping[str, Any]):
         return f"CurrentRequest({dict(self._data)!r})"
 
 
-_REQUEST: ContextVar[Mapping[str, Any]] = ContextVar(
-    "reactifact_request", default=_EMPTY
+_REQUEST: ContextVar[CurrentRequest | None] = ContextVar(
+    "reactifact_request", default=None
 )
 
 
-def current_request() -> Mapping[str, Any]:
-    """The active turn's request mapping (empty when none was set)."""
-    return _REQUEST.get()
+def current_request() -> CurrentRequest:
+    """The active turn's request (empty when none was set)."""
+    active = _REQUEST.get()
+    return active if active is not None else CurrentRequest(_EMPTY)
 
 
-def set_request(request: Mapping[str, Any] | None) -> Token[Mapping[str, Any]]:
+def set_request(
+    request: CurrentRequest | Mapping[str, Any] | None,
+) -> Token[CurrentRequest | None]:
     """Installs `request` for the current task; returns the reset token."""
-    return _REQUEST.set(request or _EMPTY)
+    value = (
+        request
+        if isinstance(request, CurrentRequest)
+        else CurrentRequest(request or _EMPTY)
+    )
+    return _REQUEST.set(value)
 
 
-def reset_request(token: Token[Mapping[str, Any]]) -> None:
+def reset_request(token: Token[CurrentRequest | None]) -> None:
     """Restores the previous request (call in a `finally`)."""
     _REQUEST.reset(token)
 

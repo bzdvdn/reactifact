@@ -81,7 +81,7 @@ def test_examples_construct_chat_from_a_pipeline() -> None:
                 if isinstance(func, ast.Attribute)
                 else ""
             )
-            if name not in {"Chat", "ChatAssistant", "chat_agent"}:
+            if name not in {"Chat", "chat_agent"}:
                 continue
             bad = sorted(
                 keyword.arg for keyword in node.keywords if keyword.arg in removed
