@@ -436,7 +436,7 @@ class RunTrace(BaseModel):
             "summary{cursor:pointer}h4{margin:.5rem 0 .25rem}</style></head><body>"
             f"<h1>Trace <code>{html.escape(self.id)}</code></h1>"
             f"<table>{rows}</table>{''.join(spans)}"
-            "<h2>Decisions</h2>"
+            "<details><summary><h2>Decisions</h2></summary>"
             + (
                 "<ul>"
                 + "".join(
@@ -455,5 +455,5 @@ class RunTrace(BaseModel):
                 if self.decisions
                 else "<p><i>No decisions recorded.</i></p>"
             )
-            + "</body></html>"
+            + "</details></body></html>"
         )

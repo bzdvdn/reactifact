@@ -71,10 +71,10 @@
         </div>
         <div class="card-body"><div class="hint" id="work-note"></div><div class="agents" id="agents"></div></div>
       </div>
-      <div class="card" id="decisions-card" style="display:none">
-        <div class="card-head"><h2>Decisions</h2><span class="hint">why a step ran or was skipped</span></div>
+      <details class="card" id="decisions-card" style="display:none">
+        <summary class="card-head"><span class="caret">▸</span><h2>Decisions</h2><span class="hint">why a step ran or was skipped</span></summary>
         <div class="card-body"><div id="decisions"></div></div>
-      </div>
+      </details>
       <div class="card" id="json-card" style="display:none"><div class="card-head"><h2>Raw JSON</h2></div><div class="card-body"><pre id="json-pre" class="json-pre"></pre></div></div>
       <div class="card">
         <div class="card-head"><h2>Causal chain</h2><button class="btn sm" id="copy-mermaid"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span data-label>copy mermaid</span></button><span class="hint">runtime → agent → step → LLM/tool → commit</span></div>
@@ -678,7 +678,7 @@ Diagram.prototype.fit=function(){
   if(!svg||vw<=0){this.scale=1;this.fitScale=1;this.tx=0;this.ty=0;this.apply();return;}
   const vb=svg.viewBox&&svg.viewBox.baseVal&&svg.viewBox.baseVal.width;let sw;
   if(vb&&vb>0)sw=vb;else{svg.style.width='';sw=svg.getBoundingClientRect().width||svg.scrollWidth||1;}
-  this.naturalW=sw;const pad=52;this.fitScale=Math.min(2.5,Math.max(0.35,(vw-pad)/sw));this.scale=this.fitScale;
+  this.naturalW=sw;const pad=52;this.fitScale=Math.min(1,Math.max(0.35,(vw-pad)/sw));this.scale=this.fitScale;
   this.tx=Math.max(0,(vw-(sw*this.scale+pad))/2);this.ty=0;this.apply();
 };
 Diagram.prototype.showLoading=function(on){

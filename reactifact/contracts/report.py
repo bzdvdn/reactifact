@@ -512,7 +512,7 @@ def _group_html(group: AgentContract) -> str:
         f'<details class="group tree-group" id="{group_id}" open data-search="{search}">'
         '<summary class="tree-row group-row">'
         f'<span class="tree-name"><code>{_html.escape(group.name)}</code></span>'
-        f'<a class="anchor" href="#{group_id}" onclick="event.stopPropagation()" title="link to group">#</a>'
+        f'<a class="anchor" href="#{group_id}" onclick="event.stopPropagation()" title="link to agent">#</a>'
         f'<span class="badge accent">{_html.escape(group.kind)}</span>'
         '<span class="spacer"></span>'
         f'<span class="count">{len(group.steps)} step(s)</span>'

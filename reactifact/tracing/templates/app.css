@@ -135,6 +135,9 @@ main{padding:22px 24px 56px;max-width:1760px;width:100%;margin:0 auto;}
 .card-head h2{font-size:14px;font-weight:650;margin:0;letter-spacing:-.1px;}
 .card-head .hint{color:var(--faint);font-size:12px;}
 .card-body{padding:16px 18px;}
+summary.card-head{list-style:none;cursor:pointer;}
+summary.card-head::-webkit-details-marker{display:none;}
+summary.card-head:hover{background:var(--hover);}
 .card.flush .card-body{padding:0;}
 
 /* stat tiles */
