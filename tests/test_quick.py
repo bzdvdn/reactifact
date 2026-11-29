@@ -3,7 +3,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, AgentBinding, Consume, Context, Effects, step
+from reactifact import Agent, Binding, Consume, Context, Effects, step
 from reactifact.checkpoints import InMemoryKVBackend
 from reactifact.providers import FakeLLM, LLMProvider, LLMRequest, LLMResponse
 from reactifact.quick import Answer, Question, agent, chat_agent, rag, tools_agent
@@ -248,9 +248,7 @@ async def echo_reply(call):
 
 
 def test_chat_agent_in_memory_session_and_history():
-    agents = [
-        AgentBinding(Agent("echo", steps=[echo_reply]), consumes=[Consume(Question)])
-    ]
+    agents = [Binding(Agent("echo", steps=[echo_reply]), consumes=[Consume(Question)])]
     assistant = chat_agent(agents, llm=FakeLLM())
 
     first = asyncio.run(assistant.invoke("hi", session_id="s1"))
@@ -280,7 +278,7 @@ async def llm_chat_reply(call):
 
 def test_chat_agent_passes_provider_to_the_turn():
     agents = [
-        AgentBinding(Agent("llm", steps=[llm_chat_reply]), consumes=[Consume(Question)])
+        Binding(Agent("llm", steps=[llm_chat_reply]), consumes=[Consume(Question)])
     ]
     assistant = chat_agent(agents, llm=ScriptedLLM(['{"text":"from provider"}']))
 
@@ -312,7 +310,7 @@ def test_in_memory_kv_backend_roundtrip_and_isolation():
 
 def test_quick_agent_composes_in_a_plain_runtime():
     """The graduation path: `.agent` is an ordinary reactive Agent."""
-    from reactifact import Runtime
+    from reactifact.runtime import Runtime
 
     llm = ScriptedLLM(['{"text":"ok"}'])
     qa = agent(system="Answer.", schema=AnswerBody, llm=llm)

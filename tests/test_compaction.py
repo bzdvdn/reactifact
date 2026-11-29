@@ -9,15 +9,15 @@ import pytest
 from pydantic import BaseModel
 from reactifact import (
     Agent,
-    AgentBinding,
+    Binding,
     Budget,
     Consume,
     Context,
-    Runtime,
     Step,
     StepInvocation,
 )
 from reactifact.audit import context_hash
+from reactifact.runtime import Runtime
 
 
 class Number(BaseModel):
@@ -45,7 +45,7 @@ def _built(max_runs: int = 6) -> Context:
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[AgentBinding(IncrementAgent(), consumes=[Consume(Number)])],
+        agents=[Binding(IncrementAgent(), consumes=[Consume(Number)])],
         budget=Budget(max_runs=max_runs),
     )
     ctx.create(Number(value=0))

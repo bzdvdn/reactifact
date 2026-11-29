@@ -6,13 +6,13 @@ description: Author reactifact agents deeply — Agent/Step/Read/Consume contrac
 # Authoring agents in reactifact
 
 An agent is a bundle of **steps** (the transformations it runs) and policy.
-`Step`s declare their `reads`/`produces`; an `AgentBinding` (or a `Flow`) binds
+`Step`s declare their `reads`/`produces`; an `Binding` (or a `Pipeline`) binds
 an agent to the artifacts that wake it. `Agent` itself is pure: it has no
 `consumes` and no internal wake contract.
 
 ```python
 # not-run: illustrative — answer/Question are defined below
-agent = AgentBinding(
+agent = Binding(
     Agent("answerer", steps=[answer]),
     consumes=[Consume(Question)],
 )
@@ -27,9 +27,9 @@ escape hatch, not the ordinary style.
 | --- | --- |
 | one transformation with typed inputs | `@step(reads=..., produces=...)` |
 | a one-function agent | `@agent` (wakes on its typed inputs) |
-| several steps sharing policy or `self` state | `Agent(steps=[...])` + `AgentBinding(..., consumes=...)` |
-| typed app-level wiring and branches | `Flow(...).bind(...)` / `.branch(...)` |
-| many agents with seed/answer models | `Pipeline(agents=[...])` + `PipelineRunner` |
+| several steps sharing policy or `self` state | `Agent(steps=[...])` + `Binding(..., consumes=...)` |
+| typed app-level wiring and branches | `Pipeline(...).bind(...)` / `.branch(...)` |
+| many agents with seed/answer models | `Pipeline(...)` + `.bind()`/`.mount()` + `.compile()` |
 | a conversation across turns | `Chat(agents=..., seed_type=..., answer_type=...)` |
 
 ## A step reads its inputs and writes effects
@@ -54,17 +54,8 @@ hatch, not the ordinary style.
 ```python
 import asyncio
 from pydantic import BaseModel
-from reactifact import (
-    Agent,
-    AgentBinding,
-    Artifact,
-    Consume,
-    Context,
-    Emit,
-    Runtime,
-    RuntimeResources,
-    step,
-)
+from reactifact import Agent, Binding, Artifact, Consume, Context, Emit, RuntimeResources, step
+from reactifact.runtime import Runtime
 
 
 class Question(BaseModel):
@@ -96,7 +87,7 @@ async def answer(
     )
 
 
-qa = AgentBinding(
+qa = Binding(
     Agent("qa", steps=[scout, answer]),
     consumes=[Consume(Question), Consume(Evidence)],
 )
@@ -290,7 +281,7 @@ several stages, shared state, or an imperative integration. The public import
 should still be the `Agent`/`@agent`, not the step.
 
 A raw `Agent(steps=...)` wakes on the union of its steps' reads. Once you bind
-it (`AgentBinding`/`Flow`), the binding's explicit `consumes` owns the wake
+it (`Binding`/`Pipeline`), the binding's explicit `consumes` owns the wake
 contract. Each step owns `reads` (input) and `produces`; `Read` is the input
 descriptor.
 
@@ -335,15 +326,7 @@ async def answer(question: Question) -> Answer:
 
 ```python
 from pydantic import BaseModel
-from reactifact import (
-    Agent,
-    AgentBinding,
-    Consume,
-    Pipeline,
-    PipelineRunner,
-    RetryPolicy,
-    step,
-)
+from reactifact import Agent, Binding, Consume, Pipeline, RetryPolicy, step
 
 
 class Question(BaseModel):
@@ -359,33 +342,29 @@ async def answer(question: Question) -> Answer:
     return Answer(text=question.text.upper())
 
 
-QA = Pipeline(
-    name="qa",
-    agents=[
-        AgentBinding(
-            Agent(
-                "answer",
-                steps=[answer],
-                retry=RetryPolicy(max_attempts=2),
-                timeout=30,
-            ),
-            consumes=[Consume(Question)],
+QA = Pipeline(name="qa", seed_type=Question, answer_type=Answer)
+QA.mount(
+    Binding(
+        Agent(
+            "answer",
+            steps=[answer],
+            retry=RetryPolicy(max_attempts=2),
+            timeout=30,
         ),
-    ],
-    seed_type=Question,
-    answer_type=Answer,
+        consumes=[Consume(Question)],
+    )
 )
 
-result = PipelineRunner(QA).run(Question(text="hello"))
+result = QA.compile().run(Question(text="hello"))
 assert result.context.latest(Answer).data.text == "HELLO"
 ```
 
-- `AgentBinding(Agent(...), consumes=[...])` owns the wake contract; the inner
+- `Binding(Agent(...), consumes=[...])` owns the wake contract; the inner
   `Agent` owns steps and retry/timeout/fallback/priority policy.
-- `Pipeline(agents=[...])` is declarative structure; `agents=` takes `Agent` or
-  an `AgentSource` (anything with `.agents()`), and `Pipeline.agents` is the
-  expanded list `Runtime` receives.
-- `PipelineRunner` + `RunConfig` own resources/budget/tracing and run;
+- `pipeline.mount(...)` adds an `Agent`, `Binding`, `Step`, `AgentSource` or
+  fragment; `pipeline.agents` is the pure work-unit list and
+  `pipeline.bindings` is the wiring.
+- `pipeline.compile()` + `RunConfig` own resources/budget/tracing and run;
   `Chat(pipeline=..., config=RunConfig(...))` reuses both for a conversation.
 - An agent is a named scheduling unit, not an execution barrier: `Runtime` still schedules
   by artifact availability.
@@ -408,10 +387,10 @@ class AnswerAgent(Agent):
         return Answer(text=f"{self.model}: {question.text}")
 
 
-bound = AgentBinding(AnswerAgent("m"), consumes=[Consume(Question)])
+bound = Binding(AnswerAgent("m"), consumes=[Consume(Question)])
 ```
 
-Prefer `Agent(steps=[...])` + `AgentBinding` or `@agent` for simple, stateless
+Prefer `Agent(steps=[...])` + `Binding` or `@agent` for simple, stateless
 agents; use the subclass form when methods need `self` state.
 
 ## Scheduling and ordering
@@ -426,7 +405,7 @@ agents; use the subclass form when methods need `self` state.
   order, and `Agent.priority` orders agents within a generation. Avoid
   relying on intra-generation order; make the dependency an artifact instead.
 - **Mutually exclusive cases**: when one artifact field selects one of several
-  downstream groups, use `Flow.branch(on=..., key=..., cases=...)` and compile
+  downstream groups, use `Pipeline.branch(on=..., key=..., cases=...)` and compile
   the flow; `validate_contracts` suppresses `ambiguous_producer` for distinct
   cases of one branch.
 - **Idempotency**: agents may re-wake on an update. Use stable ids with
@@ -440,7 +419,7 @@ instead of copying try/except into the step:
 
 ```python
 # not-run: illustrative
-AgentBinding(
+Binding(
     Agent(
         "answer_builder",
         steps=[BuildAnswer()],

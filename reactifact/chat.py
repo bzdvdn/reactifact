@@ -35,8 +35,9 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel
 
-from .agent import Agent, AgentBinding, AgentSource, Step
+from .agent import Agent, AgentSource, Binding, Step
 from .agent.agent import normalize_units
+from .agent.binding import normalize_bindings
 from .artifacts import Artifact
 from .budget import Budget
 from .consume import Consume
@@ -519,7 +520,7 @@ class ChatAssistant:
 
     `config=RunConfig(...)` carries the runtime settings (`llm`, `budget`,
     `max_concurrency`, `tracer`, `isolate_errors`, `on_agent_error`) exactly
-    like `Chat`/`PipelineRunner`; a static `resources` instance can come from
+    like `Chat`/`CompiledPipeline`; a static `resources` instance can come from
     config too, while a per-turn `resources=` factory stays a direct hook. The
     direct keyword arguments remain for older call sites but cannot be mixed
     with `config=`; `Chat` itself always passes a `RunConfig`.
@@ -548,6 +549,7 @@ class ChatAssistant:
             | None
         ) = None,
         steps: Sequence[Step] | None = None,
+        bindings: Sequence[Binding] | None = None,
         user_message: type[BaseModel],
         reply: Callable[[Context, str], dict[str, Any]] | ChatReply,
         session_state: Callable[[Context], dict[str, Any]] | None = None,
@@ -565,6 +567,7 @@ class ChatAssistant:
         memory: ChatMemory | None = None,
         dispatcher: Dispatcher | None = None,
         on_dispatch_error: DispatchErrorHandler | None = None,
+        turn_schedule: Any = None,
     ):
         if config is not None:
             direct = {
@@ -612,21 +615,27 @@ class ChatAssistant:
             else:
                 resources = copy.copy(resources)
                 resources.llm = base.llm
-        provided = [value for value in (agents, steps) if value is not None]
+        provided = [value for value in (agents, steps, bindings) if value is not None]
         if len(provided) > 1:
-            raise ValueError("Pass only one of steps= or agents=")
+            raise ValueError("Pass only one of steps=, agents= or bindings=")
         if steps is not None:
             resolved: (
                 Sequence[Agent | AgentSource]
                 | Callable[[], Sequence[Agent | AgentSource]]
             ) = normalize_units(steps=list(steps))
+            resolved_bindings: list[Binding] = []
+        elif bindings is not None:
+            resolved = []
+            resolved_bindings = list(bindings)
         elif agents is not None:
             resolved = agents
+            resolved_bindings = []
         else:
-            raise TypeError("ChatAssistant requires steps= or agents=")
+            raise TypeError("ChatAssistant requires steps=, agents= or bindings=")
         self.store = store
         self._config = base
         self._agents = resolved
+        self._bindings = resolved_bindings
         self._user_message = user_message
         self._reply = reply
         self._session_state = session_state
@@ -643,6 +652,7 @@ class ChatAssistant:
             session_save_policy
         )
         self._memory = memory
+        self._turn_schedule = turn_schedule
         self._dispatcher = dispatcher
         self._on_dispatch_error = on_dispatch_error
         # Serializes concurrent turns on the *same* session_id (a double
@@ -703,7 +713,7 @@ class ChatAssistant:
                     await resources.aclose()
             raise
 
-    def _memory_agents(self) -> list[Agent]:
+    def _memory_bindings(self) -> list[Binding]:
         """The bounded-memory agent implied by `memory=`, or none."""
         memory = self._memory
         if memory is None:
@@ -742,7 +752,7 @@ class ChatAssistant:
         else:
             return []  # compaction-only: no message-level memory agent
         return [
-            AgentBinding(
+            Binding(
                 Agent("memory", steps=[produce]),
                 consumes=[Consume.by_base(t) for t in message_types],
             )
@@ -751,7 +761,11 @@ class ChatAssistant:
     def _build_runtime(self, session: Session) -> Runtime:
         return Runtime(
             session.context,
-            agents=[*_resolve(self._agents), *self._memory_agents()],
+            bindings=[
+                *self._bindings,
+                *self._memory_bindings(),
+                *_resolve(self._agents),
+            ],
             session=session,
             budget=self._budget,
             max_concurrency=self._max_concurrency,
@@ -761,7 +775,7 @@ class ChatAssistant:
             session_save_policy=self._session_save_policy,
             dispatcher=self._dispatcher,
             on_dispatch_error=self._on_dispatch_error,
-            schedule=self._config.schedule,
+            turn_schedule=self._turn_schedule,
         )
 
     def _reply_payload(self, context: Context, message_id: str) -> dict[str, Any]:
@@ -1043,7 +1057,7 @@ class Chat:
     the user-message hook and the reply payload from the types; `pipeline=`
     reuses a whole `Pipeline` definition, and `seed_factory`/`per_turn` cover
     app-specific hooks (a request category, a secret vault).
-    `config=RunConfig(...)` supplies the same run settings as `PipelineRunner`
+    `config=RunConfig(...)` supplies the same run settings as `CompiledPipeline`
     (resources, tracing, budget, concurrency, lifespan). `answer()` returns the
     typed `answer_type` instead of the transport payload.
     """
@@ -1077,17 +1091,26 @@ class Chat:
         on_dispatch_error: DispatchErrorHandler | None = None,
     ):
         base = config or RunConfig()
+        bindings: list[Binding] | None = None
         if pipeline is not None:
+            from .pipeline import CompiledPipeline
+
+            if isinstance(pipeline, CompiledPipeline):
+                raise TypeError(
+                    "Chat(pipeline=...) takes a Pipeline definition, not a "
+                    "CompiledPipeline; pass app.pipeline or use app.chat()"
+                )
             if steps is not None or agents is not None:
                 raise ValueError("Pass either pipeline= or steps=/agents=, not both")
+            bindings = pipeline.bindings
             agents = pipeline.agents
             if seed_type is None:
                 seed_type = pipeline.seed_type
             if answer_type is None:
                 answer_type = pipeline.answer_type
             # A pipeline contributes structure and seed/answer models; its
-            # runtime settings live in PipelineRunner/RunConfig.
-        pipeline_schedule = pipeline.schedule() if pipeline is not None else None
+            # runtime settings live in CompiledPipeline/RunConfig.
+        pipeline_schedule = pipeline.turn_schedule if pipeline is not None else None
         # Runtime settings come from RunConfig; only the per-turn resources
         # hook stays a direct constructor argument.
         resources = resources if resources is not None else base.resources
@@ -1121,6 +1144,7 @@ class Chat:
             resources = RuntimeResources(llm=llm)
         self.steps = list(steps) if steps is not None else None
         self.agents = list(agents) if agents is not None else None
+        self.bindings = list(bindings) if bindings is not None else []
         self.pipeline = pipeline
         self.config = config
         self.seed_type = seed_type
@@ -1154,7 +1178,8 @@ class Chat:
         )
         self.assistant = ChatAssistant(
             steps=steps,
-            agents=agents,
+            agents=None if self.bindings else agents,
+            bindings=self.bindings or None,
             store=_as_store(store),
             user_message=seed_type,
             reply=reply or self._default_reply,
@@ -1166,8 +1191,8 @@ class Chat:
                 tracer=tracer,
                 isolate_errors=isolate_errors,
                 on_agent_error=on_agent_error,
-                schedule=base.schedule or pipeline_schedule,
             ),
+            turn_schedule=pipeline_schedule,
             create_message=create,
             status_kinds=status_kinds,
             fallback_reply=fallback_reply,
@@ -1362,7 +1387,8 @@ class Chat:
             inferred_terminal.append(self.answer_type)
         return validate_contracts(
             steps=self.steps,
-            agents=self.agents,
+            agents=None if self.bindings else self.agents,
+            bindings=self.bindings,
             seeds=inferred_seeds,
             terminal=inferred_terminal,
         )
@@ -1371,8 +1397,13 @@ class Chat:
         """The static contract plus seed/answer JSON Schemas."""
         from .contracts.report import ContractReport, describe_contracts
 
-        agents = normalize_units(steps=self.steps, agents=self.agents)
-        base = describe_contracts(agents)
+        base = describe_contracts(
+            normalize_bindings(
+                steps=self.steps,
+                agents=None if self.bindings else self.agents,
+                bindings=self.bindings,
+            )
+        )
         return ContractReport(
             agents=base.agents,
             seed_schema=(

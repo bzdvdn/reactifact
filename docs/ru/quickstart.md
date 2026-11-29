@@ -90,10 +90,10 @@ asyncio.run(
 моделей, сессии сохраняются, стриминг и history готовы.
 
 ```python
-from reactifact import Agent, AgentBinding, Chat, Consume
+from reactifact import Agent, Binding, Chat, Consume
 
 chat = Chat(
-    agents=[AgentBinding(Agent("answer", steps=[search, answer]), consumes=[Consume(Question)])],
+    agents=[Binding(Agent("answer", steps=[search, answer]), consumes=[Consume(Question)])],
     store="sessions.db",
     seed_type=Question,
     answer_type=Answer,
@@ -111,7 +111,7 @@ async context manager для turn-scoped contextvars или очистки ре�
 `chat.test_client()` — копию с in-memory store и traces. Pending
 `PendingQuestion` отдаётся как `waiting: true`; с `Chat(..., resume_pending=True)`
 следующее сообщение пользователя становится ответом — отдельный HITL-endpoint
-не нужен. Настройки запуска, общие с `PipelineRunner` (`resources`, `budget`,
+не нужен. Настройки запуска, общие с `CompiledPipeline` (`resources`, `budget`,
 tracing, lifespan), передаются как `Chat(..., config=RunConfig(...))`; явно
 задаётся только per-turn `resources=` hook.
 
@@ -135,24 +135,24 @@ app = chat.http(
 `/docs`, `/api/contracts` и `/api/traces` тоже монтируются; `reactifact dev`
 поднимает приложение.
 
-## Одно определение: `Pipeline` + `PipelineRunner`
+## Одно определение: `Pipeline` + `CompiledPipeline`
 
-`Pipeline` — декларативное определение: агенты (включая набор case-агентов `Flow.branch`) и seed/answer модели.
-`PipelineRunner` владеет ресурсами, бюджетом, tracing и исполнением, а на каждый
+`Pipeline` — и авторская проводка, и декларативное определение: агенты (включая набор case-агентов `Pipeline.branch`) и seed/answer модели.
+`CompiledPipeline` получается через `Pipeline.compile()`, владеет ресурсами, бюджетом, tracing и исполнением, а на каждый
 запуск создаёт свежие `Context` + `Runtime`.
 
 ```python
-from reactifact import Agent, AgentBinding, Consume, Pipeline, PipelineRunner, RunConfig
+from reactifact import Agent, Binding, Consume, Pipeline, RunConfig
 
-pipeline = Pipeline(
-    agents=[
-        AgentBinding(Agent("audit", steps=[compute_spend, compute_variance, answer]), consumes=[Consume(Question)]),
-    ],
-    seed_type=Question,
-    answer_type=Answer,
+pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+pipeline.mount(
+    Binding(
+        Agent("audit", steps=[compute_spend, compute_variance, answer]),
+        consumes=[Consume(Question)],
+    )
 )
-runner = PipelineRunner(pipeline)
-result = runner.run(Question(text="какая дисперсия за Q2?"))
+app = pipeline.compile()
+result = app.run(Question(text="какая дисперсия за Q2?"))
 
 print(result.latest(Answer).data.text)
 print(result.sources(result.latest(Answer)))
@@ -169,9 +169,10 @@ Async-варианты — `arun(seed)` и `astream(seed)`; низкоуровн
 @step(reads=Question)
 def answer(question: Question, llm: LLMProvider) -> Answer: ...
 
-pipeline = Pipeline(agents=[AgentBinding(Agent("answer", steps=[answer]), consumes=[Consume(Question)])])
-runner = PipelineRunner(pipeline, config=RunConfig(llm=default_llm))
-runner.override(LLMProvider, FakeLLM())
+pipeline = Pipeline()
+pipeline.mount(Binding(Agent("answer", steps=[answer]), consumes=[Consume(Question)]))
+app = pipeline.compile(config=RunConfig(llm=default_llm))
+app.override(LLMProvider, FakeLLM())
 ```
 
 Для долгоживущих ресурсов (HTTP-клиенты, индексы) — lifespan, как в FastAPI:
@@ -182,14 +183,14 @@ async def lifespan():
     yield build_resources()
     await close_resources()
 
-async with PipelineRunner(pipeline, config=RunConfig(lifespan=lifespan)) as runner:
-    result = await runner.arun(Question(text="..."))
+async with pipeline.compile(config=RunConfig(lifespan=lifespan)) as app:
+    result = await app.arun(Question(text="..."))
 ```
 
 Тесты получают in-memory trace store и изолированные overrides:
 
 ```python
-client = PipelineRunner(pipeline).test_client()
+client = pipeline.compile().test_client()
 client.override(LLMProvider, FakeLLM())
 result = client.run(Question(text="..."))
 assert asyncio.run(client.traces.query())["total"] >= 1
@@ -199,26 +200,27 @@ client.close()
 ## Упорядоченные стадии
 
 `Pipeline` реактивный: запускается любой агент, чьи входы готовы. Когда поток
-действительно последовательный, `StagedPipeline` ставит барьер квиесценции
+действительно последовательный, `Pipeline` ставит барьер квиесценции
 между стадиями — внутри стадии агенты остаются реактивными, а следующая
 стартует только когда текущая успокоилась:
 
 ```python
-from reactifact import Agent, AgentBinding, Stage, StagedPipeline
+from reactifact import Agent, Binding, Stage, Pipeline
 
-pipeline = StagedPipeline(
-    stages=[
-        Stage("collect", [AgentBinding(Agent("collect", steps=[collect]), consumes=[Question])]),
-        Stage("answer", [AgentBinding(Agent("answer", steps=[answer]), consumes=[Evidence])]),
-    ],
-    seed_type=Question,
-    answer_type=Answer,
-)
-result = PipelineRunner(pipeline).run(Question(text="..."))
+pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+with pipeline.stage("collect"):
+    pipeline.mount(
+        Binding(Agent("collect", steps=[collect]), consumes=[Question])
+    )
+with pipeline.stage("answer"):
+    pipeline.mount(
+        Binding(Agent("answer", steps=[answer]), consumes=[Evidence])
+    )
+result = pipeline.compile().run(Question(text="..."))
 ```
 
 `Stage(reopen=True)` позволяет позднему событию вернуться в предыдущую
-стадию; стратегия — `RunConfig(schedule=...)`, её делят `Chat` и `Daemon`.
+стадию; стратегия выводится из стадий и общая для `Chat` и `Daemon`.
 
 ## Маленькие агенты: `@agent`
 
@@ -243,13 +245,13 @@ async def classify(question: Question) -> Route:
 другой. Импортируйте декоратор из пакета `reactifact.agent`: сам `reactifact.agent`
 и есть пакет, поэтому `from reactifact import agent` даёт модуль, а не декоратор.
 Когда условию пробуждения нужен конкретный `Consume` (`by_field`, `debounce`,
-событие approval, …), привяжите агента явно через `AgentBinding`/`Flow`. Если
+событие approval, …), привяжите агента явно через `Binding`/`Pipeline`. Если
 работы несколько шагов — используйте явную форму:
 
 ```python
-from reactifact import Agent, AgentBinding, Consume
+from reactifact import Agent, Binding, Consume
 
-answer = AgentBinding(
+answer = Binding(
     Agent("answer", steps=[Scout(), Answerer()]),
     consumes=[Consume(Question), Consume(Evidence, debounce=True)],
 )
@@ -278,17 +280,19 @@ Web-адаптер опционален; когда нужен HTTP, он пол
 пайплайна:
 
 ```python
-pipeline = Pipeline(
-    agents=[AgentBinding(Agent("answer", steps=[extract, classify, answer]), consumes=[Consume(Question)])],
-    seed_type=Question,
-    answer_type=Answer,
+pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+pipeline.mount(
+    Binding(
+        Agent("answer", steps=[extract, classify, answer]),
+        consumes=[Consume(Question)],
+    )
 )
 
-runner = PipelineRunner(pipeline, config=RunConfig(traces=True))
-app = runner.http()
+app = pipeline.compile(config=RunConfig(traces=True))
+http = app.http()
 ```
 
-Передайте `invocations=SessionStore(SQLiteKVBackend("kv.db"))` в `runner.http()`,
+Передайте `invocations=SessionStore(SQLiteKVBackend("kv.db"))` в `app.http()`,
 чтобы учитывать заголовок `Idempotency-Key` на `/run`: завершённый ключ
 переигрывает сохранённый ответ, running получает `409`, failed можно повторить.
 
@@ -297,7 +301,7 @@ app = runner.http()
 `/traces`. Каждый ответ несёт `X-Request-ID`; `/run` добавляет
 `X-Reactifact-Run-Id`, а доменные ошибки используют
 `{"error": {"code", "message", "request_id", "trace_id"}}`. Для встраивания в
-существующее приложение: `app.include_router(runner.router(prefix="/agent"))`.
+существующее приложение: `app.include_router(compiled.router(prefix="/agent"))`.
 
 ## 0. Он-рамп для 80%: `reactifact.quick`
 
@@ -381,7 +385,8 @@ ask/tool/answer — модель на каждом шаге решает: выз
 import asyncio
 from pydantic import BaseModel
 
-from reactifact import Consume, Context, Runtime, RuntimeResources
+from reactifact import Consume, Context, RuntimeResources
+from reactifact.runtime import Runtime
 from reactifact.llm_agent import HITLLMAgent
 from reactifact.providers import from_env
 from reactifact.tools import tool
@@ -480,7 +485,8 @@ resources.register(K8sClient, K8sClient())
 import asyncio
 from pydantic import BaseModel
 
-from reactifact import Agent, AgentBinding, Artifact, Consume, Context, Runtime, RuntimeResources, step
+from reactifact import Agent, Binding, Artifact, Consume, Context, RuntimeResources, step
+from reactifact.runtime import Runtime
 from reactifact.recipes import fan_out_sources, materialize_doc, find, keyword_score
 from reactifact.sources import FileSystemSource, SourceRef
 
@@ -516,9 +522,9 @@ def answer(context: Context, doc: Artifact[Doc]) -> Answer:
     return Answer(text=doc.data.text.strip(), sources=[s.data.locator for s in sources])
 
 
-search_agent = AgentBinding(Agent("search", steps=[search]), consumes=[Consume(Question)])
-resolve_agent = AgentBinding(Agent("resolve", steps=[resolve]), consumes=[Consume(SourceRef)])
-answer_agent = AgentBinding(Agent("answer", steps=[answer]), consumes=[Consume(Doc)])
+search_agent = Binding(Agent("search", steps=[search]), consumes=[Consume(Question)])
+resolve_agent = Binding(Agent("resolve", steps=[resolve]), consumes=[Consume(SourceRef)])
+answer_agent = Binding(Agent("answer", steps=[answer]), consumes=[Consume(Doc)])
 
 
 async def main():
@@ -562,15 +568,7 @@ keyword-триггерный skill. Запуск: `.venv/bin/python examples/kno
 import asyncio
 from pydantic import BaseModel
 
-from reactifact import (
-    Agent,
-    Artifact,
-    Chat,
-    Consume,
-    RuntimeResources,
-    SessionStore,
-    step,
-)
+from reactifact import Agent, Artifact, Chat, Consume, RuntimeResources, SessionStore, step
 from reactifact.checkpoints import FileKVBackend
 
 
@@ -589,7 +587,7 @@ def echo(msg: Artifact[UserMsg]) -> Reply:
     return Reply(query_id=msg.id, text=f"you said: {msg.data.text}")
 
 
-echo_agent = AgentBinding(Agent("echo", steps=[echo]), consumes=[Consume(UserMsg)])
+echo_agent = Binding(Agent("echo", steps=[echo]), consumes=[Consume(UserMsg)])
 
 
 def reply(ctx, msg_id):

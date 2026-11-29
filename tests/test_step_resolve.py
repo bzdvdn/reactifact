@@ -5,16 +5,9 @@ from typing import Annotated, Any
 
 import pytest
 from pydantic import BaseModel
-from reactifact import (
-    Artifact,
-    Context,
-    Latest,
-    Runtime,
-    Step,
-    StepInvocation,
-    step,
-)
+from reactifact import Artifact, Context, Latest, Step, StepInvocation, step
 from reactifact.agent.step.resolve import MissingInputError
+from reactifact.runtime import Runtime
 
 
 class Question(BaseModel):

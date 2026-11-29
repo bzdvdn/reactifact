@@ -27,7 +27,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from ..agent import Agent, AgentBinding, Step
+from ..agent import Agent, Binding, Step
 from ..artifacts import Artifact
 from ..consume import Consume
 from ..context import Context
@@ -155,7 +155,7 @@ def remote_agent(
     card_url: str | None = None,
     headers: dict[str, str] | None = None,
     client: Any | None = None,
-) -> Agent:
+) -> Binding:
     """Builds a `Agent` that runs a remote A2A agent as a scheduled node.
 
     `consumes` are the local artifact types that wake it; `output_type` is what
@@ -179,7 +179,7 @@ def remote_agent(
             and artifact.data.notes.get("a2a_agent") == name
         ),
     )
-    return AgentBinding(
+    return Binding(
         Agent(name, steps=[produce]),
         consumes=[*consumes, resume],
         name=name,

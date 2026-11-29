@@ -47,7 +47,7 @@ context, so the highest-value candidate's events drive the next round (§24).
 ## API
 
 ```python
-from reactifact import Runtime
+from reactifact.runtime import Runtime
 from reactifact.scheduler import uncertainty_policy
 
 runtime = Runtime(

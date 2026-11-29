@@ -56,7 +56,7 @@ produces, and an agent declares what wakes it:
 
 ```python
 from pydantic import BaseModel
-from reactifact import Agent, AgentBinding, Artifact, Consume, Emit, step
+from reactifact import Agent, Binding, Artifact, Consume, Emit, step
 
 
 class Question(BaseModel):
@@ -84,8 +84,8 @@ def answer(route: Artifact[Route]) -> Emit:
     return Emit(Reply(text="…"), id=f"reply:{route.id}")
 
 
-classifier = AgentBinding(Agent("classifier", steps=[classify]), consumes=[Consume(Question)])
-answerer = AgentBinding(Agent("answerer", steps=[answer]), consumes=[Consume(Route)])
+classifier = Binding(Agent("classifier", steps=[classify]), consumes=[Consume(Question)])
+answerer = Binding(Agent("answerer", steps=[answer]), consumes=[Consume(Route)])
 ```
 
 `Emit` keeps the ids explicit; returning the model alone is the shorter form

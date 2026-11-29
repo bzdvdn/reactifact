@@ -50,7 +50,7 @@ filter (жёсткие правила → МОГУТ отсеять) → rank (�
 ## API
 
 ```python
-from reactifact import Runtime
+from reactifact.runtime import Runtime
 from reactifact.scheduler import uncertainty_policy
 
 runtime = Runtime(

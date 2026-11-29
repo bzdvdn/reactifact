@@ -7,17 +7,17 @@ from typing import Any
 from pydantic import BaseModel
 from reactifact import (
     Agent,
-    AgentBinding,
     Artifact,
+    Binding,
     Budget,
     Consume,
     Context,
     Emit,
-    Runtime,
     RuntimeResources,
     step,
 )
 from reactifact.providers import LLMProvider
+from reactifact.runtime import Runtime
 from reactifact.structured import llm_reply
 
 
@@ -62,9 +62,7 @@ async def run_model(provider: LLMProvider | None) -> dict[str, Any]:
     runtime = Runtime(
         context,
         agents=[
-            AgentBinding(
-                Agent("model", steps=[write_brief]), consumes=[Consume(TourFacts)]
-            )
+            Binding(Agent("model", steps=[write_brief]), consumes=[Consume(TourFacts)])
         ],
         budget=Budget(max_runs=10),
     )

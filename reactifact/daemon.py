@@ -26,7 +26,7 @@ from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from typing import Any
 
-from .pipeline import PipelineDefinition, PipelineRunner, RunConfig
+from .pipeline import CompiledPipeline, PipelineDefinition, RunConfig
 
 logger = logging.getLogger("reactifact.daemon")
 
@@ -41,7 +41,7 @@ class Daemon:
 
     def __init__(
         self,
-        pipeline: PipelineDefinition | PipelineRunner | None = None,
+        pipeline: PipelineDefinition | CompiledPipeline | None = None,
         *,
         config: RunConfig | None = None,
         seed_source: SeedSource | None = None,
@@ -55,7 +55,7 @@ class Daemon:
     ):
         self._tick: TickFn | None = None
         self.pipeline: PipelineDefinition | None = None
-        self.runner: PipelineRunner | None = None
+        self.app: CompiledPipeline | None = None
         self.seed_source: SeedSource | None = None
         if tick is not None:
             if pipeline is not None or seed_source is not None:
@@ -64,13 +64,15 @@ class Daemon:
         else:
             if pipeline is None or seed_source is None:
                 raise TypeError("Daemon requires tick= or pipeline= + seed_source=")
-            if isinstance(pipeline, PipelineRunner):
+            if isinstance(pipeline, CompiledPipeline):
                 if config is not None:
-                    raise TypeError("Pass config= only with a Pipeline, not a runner")
-                self.runner = pipeline
+                    raise TypeError(
+                        "Pass config= only with a Pipeline, not a compiled app"
+                    )
+                self.app = pipeline
             else:
-                self.runner = PipelineRunner(pipeline, config=config)
-            self.pipeline = self.runner.pipeline
+                self.app = CompiledPipeline(pipeline, config=config)
+            self.pipeline = self.app.pipeline
             self.seed_source = seed_source
         if interval < 0:
             raise ValueError("interval must be >= 0")
@@ -84,6 +86,11 @@ class Daemon:
         self._stop_event = stop_event
         #: Number of ticks attempted by the most recent `serve()`.
         self.ticks = 0
+
+    @property
+    def runner(self) -> CompiledPipeline | None:
+        """Deprecated alias for `app`."""
+        return self.app
 
     @property
     def stop_event(self) -> asyncio.Event:
@@ -100,13 +107,13 @@ class Daemon:
         if self._tick is not None:
             result = self._tick(sequence)
         else:
-            assert self.runner is not None and self.seed_source is not None
+            assert self.app is not None and self.seed_source is not None
             seed = self.seed_source(sequence)
             if inspect.isawaitable(seed):
                 seed = await seed
             if seed is None:
                 return None
-            result = await self.runner.arun(seed)
+            result = await self.app.arun(seed)
         if inspect.isawaitable(result):
             result = await result
         return result

@@ -6,7 +6,8 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Pipeline, PipelineRunner, step
+from reactifact import Pipeline, step
+from reactifact.pipeline import CompiledPipeline
 
 
 class Question(BaseModel):
@@ -23,11 +24,11 @@ def answer(question: Question) -> Answer:
 
 
 def _pipeline() -> Pipeline:
-    return Pipeline(steps=[answer], seed_type=Question, answer_type=Answer)
+    return Pipeline(seed_type=Question, answer_type=Answer).add([answer])
 
 
 def test_as_tool_exposes_the_seed_schema_and_returns_the_answer():
-    tool = PipelineRunner(_pipeline()).as_tool(
+    tool = CompiledPipeline(_pipeline()).as_tool(
         name="ask", description="Ask the pipeline"
     )
 
@@ -44,7 +45,7 @@ def test_as_tool_exposes_the_seed_schema_and_returns_the_answer():
 
 
 def test_as_tool_defaults_name_and_description():
-    tool = PipelineRunner(_pipeline()).as_tool()
+    tool = CompiledPipeline(_pipeline()).as_tool()
 
     assert tool.name == "pipeline"
     assert "Question" in tool.description
@@ -52,16 +53,16 @@ def test_as_tool_defaults_name_and_description():
 
 
 def test_as_tool_requires_typed_models():
-    pipeline = Pipeline(steps=[answer])
+    pipeline = Pipeline().add([answer])
 
     with pytest.raises(TypeError):
-        PipelineRunner(pipeline).as_tool()
+        CompiledPipeline(pipeline).as_tool()
 
 
 def test_as_tool_mounts_in_an_mcp_server():
     pytest.importorskip("mcp")
     from reactifact.mcp import create_mcp_server
 
-    server = create_mcp_server([PipelineRunner(_pipeline()).as_tool(name="ask")])
+    server = create_mcp_server([CompiledPipeline(_pipeline()).as_tool(name="ask")])
 
     assert server is not None

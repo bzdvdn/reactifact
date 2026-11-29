@@ -6,16 +6,15 @@ import contextlib
 from pydantic import BaseModel
 from reactifact import (
     Agent,
-    AgentBinding,
+    Binding,
     Budget,
     Consume,
     Context,
     Patch,
     RunOutcome,
-    Runtime,
     RuntimeResources,
 )
-from reactifact.runtime import active_runs, cancel_run
+from reactifact.runtime import Runtime, active_runs, cancel_run
 
 
 class Question(BaseModel):
@@ -51,7 +50,7 @@ def test_hard_deadline_cancels_a_hung_agent_and_keeps_the_batch():
         context = _ctx_with_question()
         runtime = Runtime(
             context,
-            agents=[AgentBinding(Hang(), consumes=[Consume(Question)])],
+            agents=[Binding(Hang(), consumes=[Consume(Question)])],
             budget=Budget(max_seconds=0.1),
         )
         runs = await runtime.arun()
@@ -86,8 +85,8 @@ def test_request_stop_ends_at_the_next_boundary():
         runtime = Runtime(
             context,
             agents=[
-                AgentBinding(First(), consumes=[Consume(Question)]),
-                AgentBinding(Second(), consumes=[Consume(Step1)]),
+                Binding(First(), consumes=[Consume(Question)]),
+                Binding(Second(), consumes=[Consume(Step1)]),
             ],
         )
         holder["runtime"] = runtime
@@ -115,7 +114,7 @@ def test_registry_tracks_and_clears_in_flight_runs():
     async def scenario():
         context = _ctx_with_question()
         runtime = Runtime(
-            context, agents=[AgentBinding(Slow(), consumes=[Consume(Question)])]
+            context, agents=[Binding(Slow(), consumes=[Consume(Question)])]
         )
         task = asyncio.create_task(runtime.arun())
         await started.wait()
@@ -143,7 +142,7 @@ def test_cancel_run_cancels_a_specific_turn():
     async def scenario():
         context = _ctx_with_question()
         runtime = Runtime(
-            context, agents=[AgentBinding(Hang(), consumes=[Consume(Question)])]
+            context, agents=[Binding(Hang(), consumes=[Consume(Question)])]
         )
         task = asyncio.create_task(runtime.arun())
         await started.wait()
@@ -171,7 +170,7 @@ def test_ashutdown_waits_for_the_turn_to_finish():
     async def scenario():
         context = _ctx_with_question()
         runtime = Runtime(
-            context, agents=[AgentBinding(Slow(), consumes=[Consume(Question)])]
+            context, agents=[Binding(Slow(), consumes=[Consume(Question)])]
         )
         task = asyncio.create_task(runtime.arun())
         await started.wait()
@@ -200,7 +199,7 @@ def test_ashutdown_timeout_force_cancels():
     async def scenario():
         context = _ctx_with_question()
         runtime = Runtime(
-            context, agents=[AgentBinding(Hang(), consumes=[Consume(Question)])]
+            context, agents=[Binding(Hang(), consumes=[Consume(Question)])]
         )
         task = asyncio.create_task(runtime.arun())
         await started.wait()

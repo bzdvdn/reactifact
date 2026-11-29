@@ -18,7 +18,8 @@ from examples.medic_lab.models import (
     ResearchReport,
     SearchDone,
 )
-from reactifact import Budget, Context, Runtime, RuntimeResources
+from reactifact import Budget, Context, RuntimeResources
+from reactifact.runtime import Runtime
 from reactifact.sources import FileSystemSource
 
 PAGES = Path(__file__).resolve().parents[1] / "examples" / "medic_lab" / "pages"

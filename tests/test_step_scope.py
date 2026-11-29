@@ -1,8 +1,9 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Artifact, Consume, Context, Effects, Runtime, Scope
+from reactifact import Agent, Artifact, Consume, Context, Effects, Scope
 from reactifact.agent import Latest, Step
+from reactifact.runtime import Runtime
 
 
 class Question(BaseModel):

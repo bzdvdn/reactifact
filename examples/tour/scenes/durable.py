@@ -7,9 +7,10 @@ from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel
-from reactifact import Agent, AgentBinding, Budget, Consume, Emit, Runtime, Step
+from reactifact import Agent, Binding, Budget, Consume, Emit, Step
 from reactifact.checkpoints import SQLiteKVBackend
 from reactifact.replay import replay_context
+from reactifact.runtime import Runtime
 from reactifact.session import SessionStore
 
 
@@ -48,9 +49,7 @@ async def _run_durable(path: Path) -> dict[str, Any]:
         runtime = Runtime(
             session.context,
             agents=[
-                AgentBinding(
-                    Agent("durable", steps=[FinishJob()]), consumes=[Consume(Job)]
-                )
+                Binding(Agent("durable", steps=[FinishJob()]), consumes=[Consume(Job)])
             ],
             session=session,
             budget=Budget(max_runs=10),

@@ -10,8 +10,9 @@ from examples.devops.online_eval import (
     routed,
     routed_to,
 )
-from reactifact import Context, Runtime, RuntimeResources
+from reactifact import Context, RuntimeResources
 from reactifact.eval import EvalInput, Example, online_evaluate
+from reactifact.runtime import Runtime
 from reactifact.tracing import Tracer, TraceStore
 
 

@@ -1,14 +1,8 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import (
-    Agent,
-    AgentBinding,
-    Consume,
-    Context,
-    Runtime,
-    step,
-)
+from reactifact import Agent, Binding, Consume, Context, step
+from reactifact.runtime import Runtime
 
 
 class Input(BaseModel):
@@ -28,7 +22,7 @@ async def echo(call):
 
 
 def test_Agent_builds_container_without_subclass():
-    agent = AgentBinding(
+    agent = Binding(
         Agent(
             name="echo",
             steps=[echo],
@@ -44,7 +38,7 @@ def test_Agent_reacts():
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[AgentBinding(Agent("echo", steps=[echo]), consumes=[Consume(Input)])],
+        agents=[Binding(Agent("echo", steps=[echo]), consumes=[Consume(Input)])],
     )
     ctx.create(Input(text="hello"))
     asyncio.run(runtime.arun())
@@ -74,7 +68,7 @@ def test_warn_no_runs_once(capsys):
     ctx.create(Input(text="quiet"))
     runtime = Runtime(
         ctx,
-        agents=[AgentBinding(Agent("echo", steps=[echo]), consumes=[Consume(Output)])],
+        agents=[Binding(Agent("echo", steps=[echo]), consumes=[Consume(Output)])],
     )
     asyncio.run(runtime.arun())
 

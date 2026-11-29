@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, AgentBinding, PendingAction, Step, StepInvocation
+from reactifact import Agent, Binding, PendingAction, Step, StepInvocation
 from reactifact.chat import ChatAssistant
 from reactifact.checkpoints import InMemoryKVBackend
 from reactifact.consume import Consume
@@ -49,7 +49,7 @@ def test_chat_assistant_runs_the_outbox_dispatcher():
     assistant = ChatAssistant(
         store=store,
         agents=[
-            AgentBinding(Agent("notify", steps=[_Notifier()]), consumes=[Consume(_Msg)])
+            Binding(Agent("notify", steps=[_Notifier()]), consumes=[Consume(_Msg)])
         ],
         user_message=_Msg,
         reply=_reply,

@@ -7,15 +7,7 @@ from collections.abc import AsyncIterator
 
 import pytest
 from pydantic import BaseModel
-from reactifact import (
-    Agent,
-    AgentBinding,
-    Consume,
-    Context,
-    Runtime,
-    RuntimeResources,
-    Step,
-)
+from reactifact import Agent, Binding, Consume, Context, RuntimeResources, Step
 from reactifact.providers import (
     LLMProvider,
     LLMRequest,
@@ -23,6 +15,7 @@ from reactifact.providers import (
     LLMResponseChunk,
     Message,
 )
+from reactifact.runtime import Runtime
 from reactifact.streaming import (
     AgentEnd,
     AgentStart,
@@ -170,7 +163,7 @@ def test_run_failure_emits_terminal_event_and_reraises():
             raise RuntimeError("boom")
 
     runtime = _runtime(AnnounceStep())
-    runtime.agents = [AgentBinding(Boom(), consumes=[Consume(Question)])]
+    runtime.agents = [Binding(Boom(), consumes=[Consume(Question)])]
 
     events = []
 

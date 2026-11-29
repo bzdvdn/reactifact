@@ -3,13 +3,8 @@ from __future__ import annotations
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import (
-    Consume,
-    Context,
-    EventType,
-    Runtime,
-    Step,
-)
+from reactifact import Consume, Context, EventType, Step
+from reactifact.runtime import Runtime
 
 
 class Item(BaseModel):

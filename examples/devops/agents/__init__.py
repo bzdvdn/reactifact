@@ -1,12 +1,12 @@
 """Devops demo agents: a chat router, three LLM specialists, render and memory.
 
-Each public capability is one pure `Agent`/`@agent`; the app-level `Flow` at
+Each public capability is one pure `Agent`/`@agent`; the app-level `Pipeline` at
 the bottom binds every agent to the artifacts that wake it and compiles one
 reusable `PIPELINE`. Reactions stay artifact-driven: a problem/report artifact
 is created, and the bound agent runs.
 """
 
-from reactifact import Agent, Consume, Flow
+from reactifact import Agent, Consume, Pipeline
 from reactifact.llm_agent import HITLLMAgent
 
 from ..models import (
@@ -69,8 +69,8 @@ _AnsibleAgent = HITLLMAgent(
     resume_announce=_announce_answer,
 )
 
-#: The devops wiring: one Flow owns every reaction in the app.
-_FLOW = Flow(seed_type=UserMsg, name="devops")
+#: The devops wiring: one Pipeline owns every reaction in the app.
+_FLOW = Pipeline(seed_type=UserMsg, name="devops")
 Route = _FLOW.bind(route_problem, consumes=[Consume(UserMsg)])
 #: Each specialist is a fragment: a tool phase and a finish phase.
 K8sAgents = _FLOW.mount(_K8sAgent, consumes=[Consume(K8sProblem)])
@@ -85,14 +85,16 @@ Memory = _FLOW.bind(
     consumes=[Consume(K8sReport), Consume(GitlabReport), Consume(AnsibleReport)],
 )
 
-#: The reusable definition: `Chat(pipeline=PIPELINE)` or `PIPELINE.agents`.
-PIPELINE = _FLOW.compile()
+#: The reusable definition: `PIPELINE.compile().chat()` or `PIPELINE.bindings`.
+PIPELINE = _FLOW
 
-#: The full devops composition; transports share this list.
+#: Pure agents (contracts/graphs) and the runtime wiring transports share.
 AGENTS = PIPELINE.agents
+BINDINGS = PIPELINE.bindings
 
 __all__ = [
     "AGENTS",
+    "BINDINGS",
     "AnsibleAgents",
     "GITLAB_SYSTEM",
     "GitlabAgents",

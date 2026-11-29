@@ -7,17 +7,17 @@ from typing import Any, cast
 from pydantic import BaseModel
 from reactifact import (
     Agent,
-    AgentBinding,
     Artifact,
+    Binding,
     Budget,
     Consume,
     Context,
     Emit,
     Latest,
     Read,
-    Runtime,
     Step,
 )
+from reactifact.runtime import Runtime
 
 
 class Topic(BaseModel):
@@ -78,7 +78,7 @@ async def run_reactive() -> dict[str, Any]:
     runtime = Runtime(
         context,
         agents=[
-            AgentBinding(
+            Binding(
                 Agent(
                     "reactive",
                     steps=[FanOutFacts(), CollectFacts()],

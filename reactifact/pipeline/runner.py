@@ -1,4 +1,4 @@
-"""`PipelineRunner`: runtime resources and execution around a definition."""
+"""`CompiledPipeline`: runtime resources and execution around a definition."""
 
 from __future__ import annotations
 
@@ -23,29 +23,36 @@ from .config import RunConfig
 from .definition import PipelineDefinition
 
 if TYPE_CHECKING:
+    from ..chat import Chat
     from ..contracts.report import ContractReport
     from ..validate import ValidationReport
 
 
-class PipelineRunner:
-    """Executes a `Pipeline` definition with runtime resources and defaults.
+class CompiledPipeline:
+    """A runnable app built from a `Pipeline` definition.
 
-    `Pipeline` owns the structure (agents/routes/steps/seed/answer); the runner
-    owns resources, budget, tracer, concurrency and overrides. Pass a
-    `RunConfig` for resources, tracing, budget, concurrency and lifespan.
-    `run()`/`arun()` seed one artifact and return a `RunResult`; `astream()`
-    streams progress events and leaves the final `last_result` behind.
+    `Pipeline.compile()` returns this object. It owns
+    resources, budget, tracing, concurrency and overrides; the definition
+    stays available as ``app.pipeline``. Use `run()`/`arun()` for one-shot
+    execution, `chat()` for multi-turn sessions, and `http()`/`router()`/
+    `as_tool()`/`test_client()` for transport adapters.
+
+    ``validation`` is the `ValidationReport` produced by `compile()`, or
+    ``None`` when validation was skipped.
     """
 
     def __init__(
         self,
         pipeline: PipelineDefinition,
         config: RunConfig | None = None,
+        *,
+        validation: ValidationReport | None = None,
     ) -> None:
         base = config or RunConfig()
         self.pipeline = pipeline
         self.config = config
-        self.schedule = base.schedule or pipeline.schedule()
+        self.validation = validation
+        self.turn_schedule = pipeline.turn_schedule
         self.resources = base.resources
         self.llm = base.llm
         self.budget = base.budget
@@ -79,8 +86,17 @@ class PipelineRunner:
         self.last_result: RunResult | None = None
 
     @property
+    def schedule(self) -> Any:
+        """Deprecated alias for `turn_schedule`."""
+        return self.turn_schedule
+
+    @property
     def steps(self) -> Sequence[Step[Any]] | None:
         return self.pipeline.steps
+
+    @property
+    def bindings(self) -> list[Any]:
+        return self.pipeline.bindings
 
     @property
     def agents(self) -> list[Agent]:
@@ -98,7 +114,7 @@ class PipelineRunner:
     def answer_type(self) -> type[BaseModel] | None:
         return self.pipeline.answer_type
 
-    async def __aenter__(self) -> PipelineRunner:
+    async def __aenter__(self) -> CompiledPipeline:
         if self.lifespan is not None:
             self._lifespan_cm = self.lifespan()
             self.resources = await self._lifespan_cm.__aenter__()
@@ -109,12 +125,12 @@ class PipelineRunner:
             await self._lifespan_cm.__aexit__(exc_type, exc, tb)
             self._lifespan_cm = None
 
-    def override(self, kind: type[Any], instance: Any) -> PipelineRunner:
+    def override(self, kind: type[Any], instance: Any) -> CompiledPipeline:
         """Replace a typed resource for this runner (tests, local fakes)."""
         self._overrides[kind] = instance
         return self
 
-    def clear_overrides(self) -> PipelineRunner:
+    def clear_overrides(self) -> CompiledPipeline:
         """Drop every `override` and fall back to the configured resources."""
         self._overrides.clear()
         return self
@@ -146,10 +162,27 @@ class PipelineRunner:
         return create_http_app(self, **kwargs)
 
     def test_client(self, *, traces: bool = True) -> Any:
-        """An isolated copy of this runner with an in-memory trace store."""
+        """An isolated copy of this app with an in-memory trace store."""
         from ..testing.client import TestPipeline
 
         return TestPipeline(self, traces=traces)
+
+    def chat(self, **kwargs: Any) -> Chat:
+        """Open a `Chat` session over this app's pipeline and config.
+
+        Accepts every `Chat` argument except ``pipeline`` (it comes from the
+        compiled app); ``config=`` overrides the compiled run config.
+        """
+        from ..chat import Chat
+
+        if kwargs.get("pipeline") is not None:
+            raise TypeError(
+                "CompiledPipeline.chat uses its own pipeline; pass chat hooks "
+                "only, or build Chat directly with Chat(pipeline=...)"
+            )
+        kwargs.pop("pipeline", None)
+        kwargs.setdefault("config", self.config)
+        return Chat(pipeline=self.pipeline, **kwargs)
 
     def as_tool(
         self,
@@ -163,7 +196,7 @@ class PipelineRunner:
         """Expose this runner as a `Tool` (MCP, tool loops, agent-as-tool)."""
         if self.seed_type is None or self.answer_type is None:
             raise TypeError(
-                "PipelineRunner.as_tool requires seed_type= and answer_type="
+                "CompiledPipeline.as_tool requires seed_type= and answer_type="
             )
         return _PipelineTool(
             self,
@@ -177,8 +210,8 @@ class PipelineRunner:
     def _prepare(self, seed: Artifact[Any] | Any) -> tuple[Context, Runtime]:
         if self.lifespan is not None and self._lifespan_cm is None:
             raise RuntimeError(
-                "this PipelineRunner has a lifespan; use `async with runner:` "
-                "and `await runner.arun(...)`"
+                "this CompiledPipeline has a lifespan; use `async with app:` "
+                "and `await app.arun(...)`"
             )
         resources = self.resources or RuntimeResources()
         if self.llm is not None:
@@ -194,13 +227,12 @@ class PipelineRunner:
             context.create(seed)
         runtime = Runtime(
             context,
-            agents=self.pipeline.agents,
+            pipeline=self.pipeline,
             budget=self.budget,
             tracer=self.tracer,
             max_concurrency=self.max_concurrency,
             isolate_errors=self.isolate_errors,
             on_agent_error=self.on_agent_error,
-            schedule=self.schedule,
         )
         self.last_context = context
         return context, runtime
@@ -272,7 +304,7 @@ class PipelineRunner:
     ) -> BaseModel:
         """Run once and return the typed `answer_type` artifact."""
         if self.answer_type is None:
-            raise TypeError("PipelineRunner.answer requires answer_type=...")
+            raise TypeError("CompiledPipeline.answer requires answer_type=...")
         result = self.run(
             seed,
             max_iterations=max_iterations,
@@ -283,7 +315,7 @@ class PipelineRunner:
         artifact = result.context.latest(self.answer_type)
         if artifact is None:
             raise LookupError(
-                f"PipelineRunner.answer: no {self.answer_type.__name__} was produced"
+                f"CompiledPipeline.answer: no {self.answer_type.__name__} was produced"
             )
         return artifact.data
 
@@ -298,7 +330,7 @@ class PipelineRunner:
     ) -> BaseModel:
         """Async form of `answer()`."""
         if self.answer_type is None:
-            raise TypeError("PipelineRunner.aanswer requires answer_type=...")
+            raise TypeError("CompiledPipeline.aanswer requires answer_type=...")
         result = await self.arun(
             seed,
             max_iterations=max_iterations,
@@ -309,7 +341,7 @@ class PipelineRunner:
         artifact = result.context.latest(self.answer_type)
         if artifact is None:
             raise LookupError(
-                f"PipelineRunner.aanswer: no {self.answer_type.__name__} was produced"
+                f"CompiledPipeline.aanswer: no {self.answer_type.__name__} was produced"
             )
         return artifact.data
 
@@ -351,7 +383,7 @@ class _PipelineTool(Tool):
 
     def __init__(
         self,
-        pipeline: PipelineRunner,
+        pipeline: CompiledPipeline,
         *,
         name: str | None,
         description: str | None,
@@ -395,4 +427,7 @@ class _PipelineTool(Tool):
         )
 
 
-__all__ = ["PipelineRunner"]
+#: Deprecated alias kept for the 0.30 -> 0.31 migration.
+PipelineRunner = CompiledPipeline
+
+__all__ = ["CompiledPipeline", "PipelineRunner"]

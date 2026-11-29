@@ -1,8 +1,9 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, AgentBinding, Context, Runtime, Step
+from reactifact import Agent, Binding, Context, Step
 from reactifact.consume import CorrelatedConsume
+from reactifact.runtime import Runtime
 
 
 class Report(BaseModel):
@@ -45,7 +46,7 @@ def test_fires_when_required_present_and_forbidden_absent():
     runtime = Runtime(
         ctx,
         agents=[
-            AgentBinding(
+            Binding(
                 ApprovalGate(),
                 consumes=[
                     CorrelatedConsume(
@@ -76,7 +77,7 @@ def test_does_not_fire_when_an_existing_ticket_forbids_it():
     runtime = Runtime(
         ctx,
         agents=[
-            AgentBinding(
+            Binding(
                 ApprovalGate(),
                 consumes=[
                     CorrelatedConsume(
@@ -103,7 +104,7 @@ def test_unanswered_question_does_not_complete_the_group_even_without_a_ticket()
     runtime = Runtime(
         ctx,
         agents=[
-            AgentBinding(
+            Binding(
                 ApprovalGate(),
                 consumes=[
                     CorrelatedConsume(

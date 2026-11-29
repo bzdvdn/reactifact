@@ -54,7 +54,7 @@ Every budget, provider and knob comes from `app/config.py`; there is no
 hardcoded `Budget(...)` or vendor model in the wiring.
 `build_run_config(settings, trace_store)` maps those settings to a `RunConfig`
 (budget, tracer, chat concurrency), which `Chat` receives as `config=`. The
-same object can be handed to `PipelineRunner` when the app grows a one-shot
+same object can be compiled with `pipeline.compile()` when the app grows a one-shot
 pipeline alongside the chat.
 
 Key groups:

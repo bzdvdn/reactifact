@@ -6,10 +6,11 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Agent, AgentBinding, Consume, Patch, Runtime, SessionStore
+from reactifact import Agent, Binding, Consume, Patch, SessionStore
 from reactifact.checkpoints import FileKVBackend
 from reactifact.commit import ContextCheckpoint
 from reactifact.replay import replay_context
+from reactifact.runtime import Runtime
 
 
 class Question(BaseModel):
@@ -33,7 +34,7 @@ async def _seeded(tmp_path, session_id: str = "s1"):
     session = await store.open(session_id)
     runtime = Runtime(
         session.context,
-        agents=[AgentBinding(Answerer(), consumes=[Consume(Question)])],
+        agents=[Binding(Answerer(), consumes=[Consume(Question)])],
         session=session,
     )
     session.context.create(Question(text="hello"))

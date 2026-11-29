@@ -364,7 +364,7 @@ def build_summary(round_no: int, text: str) -> Summary:
     return Summary(round=round_no, text=text)
 
 
-ChatAgent = AgentBinding(
+ChatAgent = Binding(
     Agent(
         "chat",
         steps=[
@@ -435,7 +435,7 @@ def build_digest(text: str) -> Digest:
     return Digest(text=text)
 
 
-ChatAgent = AgentBinding(
+ChatAgent = Binding(
     Agent(
         "chat",
         steps=[
@@ -517,18 +517,18 @@ LLM при `context.resources.llm is None`, и откатывается на
 `previous + "\n" + history` (обрезанный), если провайдер бросил исключение,
 вернул `None` или пустой текст. `fallback=` переопределяет это поведение.
 
-## `Flow.branch` — один case-агент на значение артефакта
+## `Pipeline.branch` — один case-агент на значение артефакта
 
 Частый случай — «в ходе есть ключ ветвления; должен выполниться только один
-downstream case-агент». `Flow.branch` выражает это без вложенных агентов:
+downstream case-агент». `Pipeline.branch` выражает это без вложенных агентов:
 каждый case получает условное пробуждение по событию ветвления, а сам
 case-агент сохраняет свои шаги и поздние триггеры.
 
 ```python
-from reactifact import Flow
+from reactifact import Pipeline
 
-flow = Flow(seed_type=ResearchTurn, name="research")
-flow.branch(
+pipeline = Pipeline(seed_type=ResearchTurn, name="research")
+pipeline.branch(
     on=ResearchTurn,
     key=lambda turn: turn.domain,
     cases={
@@ -538,7 +538,7 @@ flow.branch(
     default="rag",       # значения вне map идут в rag
 )
 
-Runtime(ctx, agents=flow.agents)
+app = pipeline.compile(validate=False)
 ```
 
 Каждый binding несёт `branch_case`-маркер. `validate_contracts` использует его,
@@ -768,7 +768,7 @@ re-entry и детекцией завершения; вы реализуете �
 from reactifact.recipes import PlanExecute
 
 
-class Flow(PlanExecute[Goal, PlanStep, StepResult, FinalAnswer]):
+class MyPlan(PlanExecute[Goal, PlanStep, StepResult, FinalAnswer]):
     goal_type = Goal
     step_type = PlanStep
     result_type = StepResult
@@ -784,8 +784,8 @@ class Flow(PlanExecute[Goal, PlanStep, StepResult, FinalAnswer]):
         ...  # собрать результаты всех шагов по порядку
 
 
-FlowAgent = AgentBinding(
-    Agent("flow_agent", steps=Flow().produces()),
+FlowAgent = Binding(
+    Agent("plan_agent", steps=MyPlan().produces()),
     consumes=[Consume(Goal), Consume(PlanStep), Consume(StepResult)],
 )
 ```
@@ -804,10 +804,9 @@ flow = PlanExecute.from_funcs(
     execute_step=execute_step,
     finish=finish,
 )
-from reactifact import PipelineRunner
 
-pipeline = flow.pipeline(seed_type=Goal)   # или смонтируйте через Flow.mount(...) в своём runtime
-result = PipelineRunner(pipeline).run(Goal(text="ship it"))
+pipeline = flow.pipeline(seed_type=Goal)   # или смонтируйте через Pipeline.mount(...) в своём runtime
+result = pipeline.compile().run(Goal(text="ship it"))
 ```
 
 - `step_type`/`result_type` должны нести поля `goal_field`/`index_field`
@@ -862,7 +861,7 @@ class MyGate(ApprovalGate[SpecialistReport, FinalReply]):
     async def on_reject(self, context, report, answer) -> FinalReply: ...
 
 
-GateAgent = AgentBinding(
+GateAgent = Binding(
     Agent(
         "flow",
         steps=[MyRouter().produce(), Specialist(), MyGate().produce(),
@@ -904,7 +903,7 @@ class MyLoop(ReflectionLoop[Topic, Draft, Review, Final]):
     async def finish(self, context, draft) -> Final: ...
 
 
-ReflectionAgent = AgentBinding(
+ReflectionAgent = Binding(
     Agent("flow", steps=MyLoop().produces()),
     consumes=[Consume(Topic), Consume(Draft), Consume(Review)],
 )

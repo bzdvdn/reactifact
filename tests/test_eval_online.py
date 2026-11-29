@@ -6,11 +6,10 @@ import pytest
 from pydantic import BaseModel
 from reactifact import (
     Agent,
-    AgentBinding,
+    Binding,
     Consume,
     Context,
     FakeLLM,
-    Runtime,
     RuntimeResources,
     Step,
 )
@@ -28,6 +27,7 @@ from reactifact.eval import (
     trajectory_match,
 )
 from reactifact.metrics import Metrics
+from reactifact.runtime import Runtime
 from reactifact.tracing import Tracer, TraceStore
 
 
@@ -48,9 +48,7 @@ class Answerer(Step[Answer]):
 
 
 def _group():
-    return AgentBinding(
-        Agent("answerer", steps=[Answerer()]), consumes=[Consume(Question)]
-    )
+    return Binding(Agent("answerer", steps=[Answerer()]), consumes=[Consume(Question)])
 
 
 def _run_once() -> Context:

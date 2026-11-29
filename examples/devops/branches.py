@@ -30,11 +30,11 @@ from reactifact import (
     Context,
     Emit,
     MergeConflict,
-    Runtime,
     RuntimeResources,
     Step,
     step,
 )
+from reactifact.runtime import Runtime
 from reactifact.tracing import Tracer, TraceStore
 
 from .models import (

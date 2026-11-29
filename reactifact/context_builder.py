@@ -42,7 +42,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from .artifacts import Artifact
 
 if TYPE_CHECKING:
-    from .agent import Agent
+    from .agent import Agent, Binding
     from .context import Context
 
 
@@ -92,7 +92,7 @@ class ContextBuilder(ABC):
     def build(
         self,
         context: Context,
-        agent: Agent,
+        agent: Agent | Binding,
         candidates: list[Artifact[Any]],
     ) -> list[Artifact[Any]]: ...
 
@@ -101,7 +101,7 @@ class DefaultContextBuilder(ContextBuilder):
     """No-op: every consumes-matched artifact, in collection order."""
 
     def build(
-        self, context: Context, agent: Agent, candidates: list[Artifact[Any]]
+        self, context: Context, agent: Agent | Binding, candidates: list[Artifact[Any]]
     ) -> list[Artifact[Any]]:
         return candidates
 
@@ -156,7 +156,7 @@ class TokenBudgetContextBuilder(ContextBuilder):
         self.min_keep = dict(min_keep or {})
 
     def build(
-        self, context: Context, agent: Agent, candidates: list[Artifact[Any]]
+        self, context: Context, agent: Agent | Binding, candidates: list[Artifact[Any]]
     ) -> list[Artifact[Any]]:
         ranked = sorted(candidates, key=self.rank_key, reverse=True)
         if self.max_tokens is None:

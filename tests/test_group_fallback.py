@@ -6,15 +6,8 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import (
-    Agent,
-    Consume,
-    Context,
-    Effects,
-    RetryPolicy,
-    Runtime,
-    Step,
-)
+from reactifact import Agent, Consume, Context, Effects, RetryPolicy, Step
+from reactifact.runtime import Runtime
 
 
 class Question(BaseModel):

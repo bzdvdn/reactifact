@@ -7,15 +7,8 @@ import time
 from typing import Any
 
 from pydantic import BaseModel
-from reactifact import (
-    Agent,
-    AgentBinding,
-    Consume,
-    Context,
-    RetryPolicy,
-    Runtime,
-    Step,
-)
+from reactifact import Agent, Binding, Consume, Context, RetryPolicy, Step
+from reactifact.runtime import Runtime
 
 
 class Job(BaseModel):
@@ -58,7 +51,7 @@ async def run_resilience() -> dict[str, Any]:
     runtime = Runtime(
         context,
         agents=[
-            AgentBinding(
+            Binding(
                 Agent(
                     "flaky",
                     steps=[flaky],
@@ -79,7 +72,7 @@ async def run_resilience() -> dict[str, Any]:
         await Runtime(
             slow_context,
             agents=[
-                AgentBinding(Agent("slow", steps=[SlowStep()]), consumes=[Consume(Job)])
+                Binding(Agent("slow", steps=[SlowStep()]), consumes=[Consume(Job)])
             ],
         ).arun()
     except TimeoutError:

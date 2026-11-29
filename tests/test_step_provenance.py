@@ -5,16 +5,8 @@ from __future__ import annotations
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import (
-    SUPPORTED_BY,
-    Agent,
-    Artifact,
-    Budget,
-    Context,
-    Effects,
-    Runtime,
-    step,
-)
+from reactifact import SUPPORTED_BY, Agent, Artifact, Budget, Context, Effects, step
+from reactifact.runtime import Runtime
 
 
 class Input(BaseModel):

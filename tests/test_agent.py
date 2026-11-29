@@ -8,16 +8,16 @@ import pytest
 from pydantic import BaseModel
 from reactifact import (
     Agent,
-    AgentBinding,
+    Binding,
     Consume,
     Context,
     EventType,
     Read,
-    Runtime,
     Step,
     step,
 )
 from reactifact.agent import agent
+from reactifact.runtime import Runtime
 
 
 class Question(BaseModel):
@@ -56,8 +56,12 @@ def test_agent_derives_its_trigger_set_from_steps():
         Question,
     ]
 
-    with pytest.raises(ValueError, match="at least one Consume"):
-        AgentBinding(Agent("derived-class", steps=[UpperStep()]), consumes=None)
+    binding = Binding(Agent("derived-class", steps=[UpperStep()]))
+    assert binding.consumes == []
+    assert [trigger.artifact_type for trigger in binding.triggers] == [
+        Question,
+        Question,
+    ]
 
 
 def test_dev_mode_warning_is_silent_with_explicit_consumes(monkeypatch):
@@ -66,9 +70,7 @@ def test_dev_mode_warning_is_silent_with_explicit_consumes(monkeypatch):
 
     with warnings_module.catch_warnings():
         warnings_module.simplefilter("error")
-        AgentBinding(
-            Agent("explicit", steps=[UpperStep()]), consumes=[Consume(Question)]
-        )
+        Binding(Agent("explicit", steps=[UpperStep()]), consumes=[Consume(Question)])
 
 
 def test_dev_mode_warning_is_opt_in(monkeypatch):
@@ -143,7 +145,7 @@ def test_read_after_delete_is_event_only():
 
 
 def test_big_agent_runs_its_steps_together():
-    agent = AgentBinding(
+    agent = Binding(
         Agent(
             "shout",
             steps=[UpperStep(), LowerStep()],
@@ -171,7 +173,7 @@ def test_agent_subclass_can_declare_steps_as_methods():
         async def upper(self, question: Question) -> Upper:
             return Upper(text=question.text.upper() + self.suffix)
 
-    phase = AgentBinding(QAAgent("!"), consumes=[Consume(Question)])
+    phase = Binding(QAAgent("!"), consumes=[Consume(Question)])
 
     assert phase.steps is not None
     assert len(phase.steps) == 1
@@ -209,7 +211,7 @@ def test_agent_decorator_accepts_policy_and_rejects_consumes():
     assert lower.name == "lower"
     assert lower.priority == 5
 
-    bound = AgentBinding(lower, consumes=[Consume(Question)])
+    bound = Binding(lower, consumes=[Consume(Question)])
     assert bound.consumes[0].artifact_type is Question
 
     with pytest.raises(TypeError, match="consumes"):
@@ -225,5 +227,5 @@ def test_agent_decorator_without_inputs_is_a_pure_agent():
         return Upper(text="no input")
 
     assert isinstance(blind, Agent)
-    assert isinstance(blind, AgentBinding) is False
+    assert isinstance(blind, Binding) is False
     assert blind.triggers == []

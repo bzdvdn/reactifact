@@ -9,9 +9,10 @@ this file exists so the *specification* cannot silently drift from the code.
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, AgentBinding, Consume, Context, Patch, Runtime
+from reactifact import Agent, Binding, Consume, Context, Patch
 from reactifact.budget import RunOutcome
 from reactifact.events import EventType
+from reactifact.runtime import Runtime
 
 
 class Item(BaseModel):
@@ -47,8 +48,8 @@ def test_commit_order_is_work_order_under_parallel_dispatch():
     runtime = Runtime(
         ctx,
         agents=[
-            AgentBinding(Fast(), consumes=[Consume(Item)]),
-            AgentBinding(Slow(), consumes=[Consume(Item)]),
+            Binding(Fast(), consumes=[Consume(Item)]),
+            Binding(Slow(), consumes=[Consume(Item)]),
         ],
         max_concurrency=2,
     )
@@ -100,9 +101,7 @@ def test_no_matching_agent_is_quiescence_zero_runs_and_completed():
 
     ctx = Context()
     ctx.create(Item(value=1))  # nothing consumes Item
-    runtime = Runtime(
-        ctx, agents=[AgentBinding(ConsumesOther(), consumes=[Consume(Other)])]
-    )
+    runtime = Runtime(ctx, agents=[Binding(ConsumesOther(), consumes=[Consume(Other)])])
 
     assert asyncio.run(runtime.arun()) == 0
     assert runtime.outcome == RunOutcome.COMPLETED

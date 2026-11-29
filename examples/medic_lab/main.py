@@ -55,7 +55,7 @@ def create_app(store_dir: str | None = None, llm: Any = _UNSET) -> FastAPI:
     app.include_router(
         create_router(
             store=store,
-            agents=PIPELINE.agents,
+            bindings=PIPELINE.bindings,
             resources_factory=lambda: build_resources(llm=llm),
             trace_store=trace_store,
         )

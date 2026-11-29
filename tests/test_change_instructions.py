@@ -15,11 +15,11 @@ from reactifact import (
     Emit,
     Ensure,
     Pipeline,
-    PipelineRunner,
     Relate,
-    Runtime,
     step,
 )
+from reactifact.pipeline import CompiledPipeline
+from reactifact.runtime import Runtime
 
 
 class Item(BaseModel):
@@ -46,14 +46,14 @@ def tag(item: Artifact[Item], tag: Artifact[Tag]) -> Relate:
 
 
 def test_edit_updates_fields():
-    result = PipelineRunner(Pipeline(steps=[rename])).run(Item(text="hello"))
+    result = CompiledPipeline(Pipeline().add([rename])).run(Item(text="hello"))
     item = result.context.latest(Item)
     assert item is not None
     assert item.data.text == "HELLO"
 
 
 def test_drop_deletes_the_artifact():
-    result = PipelineRunner(Pipeline(steps=[remove])).run(Item(text="bye"))
+    result = CompiledPipeline(Pipeline().add([remove])).run(Item(text="bye"))
     assert result.context.latest(Item) is None
 
 

@@ -7,14 +7,8 @@ from contextlib import asynccontextmanager
 
 import pytest
 from pydantic import BaseModel
-from reactifact import (
-    FakeLLM,
-    Pipeline,
-    PipelineRunner,
-    RunConfig,
-    RuntimeResources,
-    step,
-)
+from reactifact import FakeLLM, Pipeline, RunConfig, RuntimeResources, step
+from reactifact.pipeline import CompiledPipeline
 from reactifact.tracing import SamplingPolicy
 
 
@@ -46,8 +40,8 @@ def test_lifespan_resources_are_entered_and_closed():
         yield resources
         closed.append(True)
 
-    runner = PipelineRunner(
-        Pipeline(steps=[with_service]), config=RunConfig(lifespan=lifespan)
+    runner = CompiledPipeline(
+        Pipeline().add([with_service]), config=RunConfig(lifespan=lifespan)
     )
 
     async def run() -> Answer | None:
@@ -66,16 +60,16 @@ def test_sync_run_requires_entering_a_lifespan_pipeline():
     async def lifespan():
         yield RuntimeResources()
 
-    runner = PipelineRunner(
-        Pipeline(steps=[with_service]), config=RunConfig(lifespan=lifespan)
+    runner = CompiledPipeline(
+        Pipeline().add([with_service]), config=RunConfig(lifespan=lifespan)
     )
     with pytest.raises(RuntimeError, match="async with"):
         runner.run(Question(text="q"))
 
 
 def test_test_client_has_an_in_memory_trace_store():
-    runner = PipelineRunner(
-        Pipeline(steps=[with_service]), config=RunConfig(llm=FakeLLM())
+    runner = CompiledPipeline(
+        Pipeline().add([with_service]), config=RunConfig(llm=FakeLLM())
     )
     client = runner.test_client()
     client.override(Service, Service("test"))
@@ -88,8 +82,8 @@ def test_test_client_has_an_in_memory_trace_store():
 
 
 def test_pipeline_runner_test_client_keeps_the_run_config():
-    pipeline = Pipeline(steps=[with_service], seed_type=Question, answer_type=Answer)
-    runner = PipelineRunner(
+    pipeline = Pipeline(seed_type=Question, answer_type=Answer).add([with_service])
+    runner = CompiledPipeline(
         pipeline,
         config=RunConfig(
             resources=RuntimeResources().with_overrides({Service: Service("config")})
@@ -103,8 +97,8 @@ def test_pipeline_runner_test_client_keeps_the_run_config():
 
 
 def test_pipeline_runner_accepts_run_config():
-    pipeline = Pipeline(steps=[with_service], seed_type=Question, answer_type=Answer)
-    runner = PipelineRunner(
+    pipeline = Pipeline(seed_type=Question, answer_type=Answer).add([with_service])
+    runner = CompiledPipeline(
         pipeline,
         config=RunConfig(
             resources=RuntimeResources().with_overrides({Service: Service("config")}),
@@ -120,8 +114,8 @@ def test_pipeline_runner_accepts_run_config():
 
 
 def test_pipeline_answer_returns_the_typed_model():
-    runner = PipelineRunner(
-        Pipeline(steps=[with_service], seed_type=Question, answer_type=Answer),
+    runner = CompiledPipeline(
+        Pipeline(seed_type=Question, answer_type=Answer).add([with_service]),
         config=RunConfig(
             resources=RuntimeResources().with_overrides({Service: Service("typed")})
         ),
@@ -131,8 +125,8 @@ def test_pipeline_answer_returns_the_typed_model():
 
 
 def test_test_pipeline_answer_and_trace_sample():
-    runner = PipelineRunner(
-        Pipeline(steps=[with_service], answer_type=Answer),
+    runner = CompiledPipeline(
+        Pipeline(answer_type=Answer).add([with_service]),
         config=RunConfig(
             resources=RuntimeResources().with_overrides({Service: Service("test")}),
             traces=True,

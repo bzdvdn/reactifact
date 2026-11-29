@@ -1,8 +1,9 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, AgentBinding, Context, Runtime, Step
+from reactifact import Agent, Binding, Context, Step
 from reactifact.consume import JoinConsume
+from reactifact.runtime import Runtime
 
 
 class Report(BaseModel):
@@ -37,7 +38,7 @@ def test_neither_part_alone_fires_the_join():
     runtime = Runtime(
         ctx,
         agents=[
-            AgentBinding(
+            Binding(
                 ApprovalGate(),
                 consumes=[
                     JoinConsume(
@@ -68,7 +69,7 @@ def test_join_fires_when_report_arrives_after_the_answered_question():
     runtime = Runtime(
         ctx,
         agents=[
-            AgentBinding(
+            Binding(
                 ApprovalGate(),
                 consumes=[
                     JoinConsume(
@@ -99,7 +100,7 @@ def test_join_fires_when_the_answer_arrives_after_the_report():
     runtime = Runtime(
         ctx,
         agents=[
-            AgentBinding(
+            Binding(
                 ApprovalGate(),
                 consumes=[
                     JoinConsume(
@@ -134,7 +135,7 @@ def test_mismatched_key_never_joins():
     runtime = Runtime(
         ctx,
         agents=[
-            AgentBinding(
+            Binding(
                 ApprovalGate(),
                 consumes=[
                     JoinConsume(
@@ -163,7 +164,7 @@ def test_collect_returns_only_the_complete_groups_parts():
     runtime = Runtime(
         ctx,
         agents=[
-            AgentBinding(
+            Binding(
                 ApprovalGate(),
                 consumes=[
                     JoinConsume(

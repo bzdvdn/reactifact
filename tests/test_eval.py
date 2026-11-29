@@ -175,8 +175,9 @@ def _run_knowledge_calc() -> Context:
         Verifier,
     )
     from examples.knowledge.models import UserQuery
-    from reactifact import Budget, Runtime
+    from reactifact import Budget
     from reactifact.recipes import keyword_score
+    from reactifact.runtime import Runtime
     from reactifact.sources import CSVSource, FileSystemSource
 
     DOCS = Path(__file__).resolve().parents[1] / "examples" / "knowledge" / "docs"

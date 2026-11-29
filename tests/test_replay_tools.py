@@ -6,7 +6,7 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Agent, Context, Runtime, RuntimeResources, Step, tool
+from reactifact import Agent, Context, RuntimeResources, Step, tool
 from reactifact.providers import FakeLLM, LLMRequest, Message
 from reactifact.replay import (
     RecordingToolRecorder,
@@ -14,6 +14,7 @@ from reactifact.replay import (
     ReplayMiss,
     ReplayToolRecorder,
 )
+from reactifact.runtime import Runtime
 from reactifact.tools import begin_tool_runs, end_tool_runs, execute_tool
 from reactifact.tracing import Tracer
 

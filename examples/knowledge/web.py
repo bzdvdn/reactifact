@@ -208,7 +208,7 @@ def create_app(
     )
     app.include_router(create_chat_router(assistant))
     app.include_router(
-        create_contracts_router(PIPELINE.agents, title="knowledge-ai contracts")
+        create_contracts_router(PIPELINE.bindings, title="knowledge-ai contracts")
     )
 
     web_dir = ROOT / "web"

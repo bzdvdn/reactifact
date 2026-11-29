@@ -17,7 +17,7 @@ FROZEN: dict[str, frozenset[str]] = {
     "reactifact": frozenset(
         {
             "Agent",
-            "AgentBinding",
+            "Binding",
             "Read",
             "Unscoped",
             "Artifact",
@@ -39,8 +39,6 @@ FROZEN: dict[str, frozenset[str]] = {
             "Effects",
             "Emit",
             "Ensure",
-            "Flow",
-            "FlowFragment",
             "Guard",
             "GuardResult",
             "Relate",
@@ -71,11 +69,10 @@ FROZEN: dict[str, frozenset[str]] = {
             "Progress",
             "Pipeline",
             "PipelineDefinition",
-            "PipelineRunner",
+            "CompiledPipeline",
             "ReactiveSchedule",
             "Schedule",
             "Stage",
-            "StagedPipeline",
             "StagedSchedule",
             "RunConfig",
             "PendingAction",
@@ -98,7 +95,6 @@ FROZEN: dict[str, frozenset[str]] = {
             "RunResult",
             "RunStats",
             "Scope",
-            "Runtime",
             "RuntimeResources",
             "Session",
             "SessionStore",
@@ -139,7 +135,7 @@ FROZEN: dict[str, frozenset[str]] = {
     "reactifact.agent": frozenset(
         {
             "Agent",
-            "AgentBinding",
+            "Binding",
             "AgentSource",
             "Read",
             "Drop",

@@ -4,15 +4,8 @@ from __future__ import annotations
 
 import asyncio
 
-from reactifact import (
-    Agent,
-    AgentBinding,
-    Consume,
-    FakeLLM,
-    PendingQuestion,
-    Pipeline,
-    PipelineRunner,
-)
+from reactifact import Agent, Binding, Consume, FakeLLM, PendingQuestion, Pipeline
+from reactifact.pipeline import CompiledPipeline
 from reactifact.provenance import DERIVED_FROM
 from reactifact.recipes import (
     ApprovalDecision,
@@ -49,7 +42,7 @@ def _intent(
 
 def test_approval_flow_binds_as_an_agent_with_an_explicit_wake_set():
     flow = ApprovalFlow()
-    agent = AgentBinding(
+    agent = Binding(
         Agent("approval", steps=list(flow)),
         consumes=[Consume(PendingQuestion), Consume(ApprovalDecision)],
     )
@@ -112,7 +105,7 @@ def test_policy_prompt_and_hash_are_visible():
 
 def test_interpret_step_records_the_policy_hash():
     policy = ApprovalPolicy(instructions="custom")
-    result = PipelineRunner(Pipeline(steps=[InterpretApproval(policy=policy)])).run(
+    result = CompiledPipeline(Pipeline().add([InterpretApproval(policy=policy)])).run(
         _question(resolution="yes")
     )
     decision = result.context.latest(ApprovalDecision)
@@ -149,7 +142,7 @@ def test_low_llm_confidence_is_never_approval():
 
 
 def test_interpret_step_creates_a_linked_decision():
-    result = PipelineRunner(Pipeline(steps=[InterpretApproval()])).run(
+    result = CompiledPipeline(Pipeline().add([InterpretApproval()])).run(
         _question(resolution="yes")
     )
     decision = result.context.latest(ApprovalDecision)
@@ -166,7 +159,7 @@ def test_clarify_step_asks_a_typed_follow_up_once():
         decision="ambiguous",
         confidence=0.2,
     )
-    result = PipelineRunner(Pipeline(steps=[ClarifyApproval()])).run(ambiguous)
+    result = CompiledPipeline(Pipeline().add([ClarifyApproval()])).run(ambiguous)
     pending = result.context.pending_questions()
 
     assert len(pending) == 1
@@ -183,7 +176,7 @@ def test_approve_does_not_trigger_clarification():
         decision="approve",
         confidence=0.95,
     )
-    result = PipelineRunner(Pipeline(steps=[ClarifyApproval()])).run(approved)
+    result = CompiledPipeline(Pipeline().add([ClarifyApproval()])).run(approved)
 
     assert result.context.pending_questions() == []
 

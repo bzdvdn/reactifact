@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from .._extras import require_extra
 from ..invocation import Invocation
+from ..pipeline import CompiledPipeline, PipelineDefinition
 from .common import (
     PipelineRoutes,
     _check_path,
@@ -27,11 +28,17 @@ if TYPE_CHECKING:
     from fastapi import APIRouter
 
     from ..invocation import InvocationStore
-    from ..pipeline import PipelineRunner
+
+
+def _as_app(pipeline: CompiledPipeline | PipelineDefinition) -> CompiledPipeline:
+    """A plain `Pipeline` gets a default execution environment."""
+    if isinstance(pipeline, CompiledPipeline):
+        return pipeline
+    return CompiledPipeline(pipeline)
 
 
 def create_pipeline_router(
-    pipeline: PipelineRunner,
+    pipeline: CompiledPipeline | PipelineDefinition,
     *,
     prefix: str = "",
     routes_override: PipelineRoutes | Mapping[str, str | None] | None = None,
@@ -41,7 +48,7 @@ def create_pipeline_router(
     with_health: bool = True,
     invocations: InvocationStore | None = None,
 ) -> APIRouter:
-    """A FastAPI `APIRouter` for a typed `PipelineRunner`.
+    """A FastAPI `APIRouter` for a typed `CompiledPipeline`.
 
     Routes (relative to `prefix`):
       POST /run      — one run; body is `seed_type`, response is `answer_type`
@@ -58,6 +65,7 @@ def create_pipeline_router(
     async.
     """
     require_extra("web.create_pipeline_router", "fastapi", "web")
+    pipeline = _as_app(pipeline)
     from fastapi import APIRouter, Request, Response
     from fastapi.responses import JSONResponse, StreamingResponse
 
@@ -336,7 +344,7 @@ def create_pipeline_router(
 
 
 def create_http_app(
-    pipeline: PipelineRunner,
+    pipeline: CompiledPipeline | PipelineDefinition,
     *,
     prefix: str = "",
     routes: PipelineRoutes | Mapping[str, str | None] | None = None,
@@ -354,18 +362,19 @@ def create_http_app(
     invocations: InvocationStore | None = None,
     **fastapi_kwargs: Any,
 ) -> Any:
-    """A ready FastAPI app around a typed `PipelineRunner`.
+    """A ready FastAPI app around a typed `CompiledPipeline`.
 
     Mounts the pipeline router, the contracts page (unless `contracts=False`)
     and the trace dashboard when the pipeline has a trace store. `validate=True`
     fails at startup if `pipeline.validate()` finds a broken contract — the
     FastAPI-style fail-fast check, but for artifact topology.
 
-    `traces=True` requires `Pipeline(traces=True)` (or pass a `TraceStore`/path
+    `traces=True` requires `RunConfig(traces=True)` (or pass a `TraceStore`/path
     explicitly); otherwise there is no store to mount. `dependencies=` applies
     to every router (auth, tenancy, etc.).
     """
     require_extra("web.create_http_app", "fastapi", "web")
+    pipeline = _as_app(pipeline)
     from fastapi import FastAPI
     from fastapi.middleware.gzip import GZipMiddleware
 

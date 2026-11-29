@@ -12,16 +12,16 @@ import pytest
 from pydantic import BaseModel
 from reactifact import (
     Agent,
-    AgentBinding,
+    Binding,
     Consume,
     Context,
     Patch,
-    Runtime,
     RuntimeResources,
     configure_logging,
     get_logger,
 )
 from reactifact.logging import JSONFormatter, bind, current_context
+from reactifact.runtime import Runtime
 
 ROOT = logging.getLogger("reactifact")
 
@@ -139,7 +139,7 @@ def test_runtime_emits_correlated_run_logs():
         context.create(_Question(text="hi"))
         asyncio.run(
             Runtime(
-                context, agents=[AgentBinding(_Echo(), consumes=[Consume(_Question)])]
+                context, agents=[Binding(_Echo(), consumes=[Consume(_Question)])]
             ).arun()
         )
 

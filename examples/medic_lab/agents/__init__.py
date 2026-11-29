@@ -1,6 +1,6 @@
 """medic-lab agents — thin containers, example-local (§48)."""
 
-from reactifact import Agent, AgentBinding, Consume, PendingQuestion, Pipeline
+from reactifact import Agent, Binding, Consume, PendingQuestion, Pipeline
 from reactifact.scheduler import Scheduler, relation_balance_metric, uncertainty_policy
 from reactifact.sources import SourceRef
 
@@ -24,7 +24,7 @@ from ._stages import (
 from ._steer import Deepen, Reporter, Steer
 
 #: LLM-bound producers run at most two at a time (§66).
-GeneratorAgent = AgentBinding(
+GeneratorAgent = Binding(
     Agent(
         "generator",
         steps=[Generator()],
@@ -33,7 +33,7 @@ GeneratorAgent = AgentBinding(
     consumes=[Consume(Question)],
 )
 
-InvestigatorAgent = AgentBinding(
+InvestigatorAgent = Binding(
     Agent(
         "investigator",
         steps=[Investigator()],
@@ -41,7 +41,7 @@ InvestigatorAgent = AgentBinding(
     consumes=[Consume.by_field(Hypothesis, "status", "open")],
 )
 
-ResolverAgent = AgentBinding(
+ResolverAgent = Binding(
     Agent(
         "resolver",
         steps=[Resolver()],
@@ -49,7 +49,7 @@ ResolverAgent = AgentBinding(
     consumes=[Consume(SourceRef)],
 )
 
-EvidenceAgent = AgentBinding(
+EvidenceAgent = Binding(
     Agent(
         "evidence_extractor",
         steps=[ExtractEvidence()],
@@ -58,7 +58,7 @@ EvidenceAgent = AgentBinding(
     consumes=[Consume(TypedDoc)],
 )
 
-ClaimsAgent = AgentBinding(
+ClaimsAgent = Binding(
     Agent(
         "claim_builder",
         steps=[ClaimBuilder()],
@@ -66,7 +66,7 @@ ClaimsAgent = AgentBinding(
     consumes=[Consume(Evidence)],
 )
 
-CrossCheckAgent = AgentBinding(
+CrossCheckAgent = Binding(
     Agent(
         "cross_checker",
         steps=[CrossChecker()],
@@ -75,7 +75,7 @@ CrossCheckAgent = AgentBinding(
     consumes=[Consume(Claim)],
 )
 
-EvaluatorAgent = AgentBinding(
+EvaluatorAgent = Binding(
     Agent(
         "evaluator",
         steps=[evaluate],
@@ -90,7 +90,7 @@ EvaluatorAgent = AgentBinding(
     ],
 )
 
-SteerAgent = AgentBinding(
+SteerAgent = Binding(
     Agent(
         "steer",
         steps=[Steer()],
@@ -99,7 +99,7 @@ SteerAgent = AgentBinding(
     consumes=[Consume(Hypothesis), Consume(Claim), Consume(Evidence)],
 )
 
-DeepenAgent = AgentBinding(
+DeepenAgent = Binding(
     Agent(
         "deepen",
         steps=[Deepen()],
@@ -108,7 +108,7 @@ DeepenAgent = AgentBinding(
     consumes=[Consume.by_field(PendingQuestion, "answered", True)],
 )
 
-ReporterAgent = AgentBinding(
+ReporterAgent = Binding(
     Agent(
         "reporter",
         steps=[Reporter()],
@@ -119,7 +119,7 @@ ReporterAgent = AgentBinding(
 )
 
 
-def medic_lab_agents() -> list[Agent]:
+def medic_lab_agents() -> list[Binding]:
     return [
         GeneratorAgent,
         InvestigatorAgent,
@@ -135,7 +135,7 @@ def medic_lab_agents() -> list[Agent]:
 
 
 #: The reusable definition behind the console and the web app.
-PIPELINE = Pipeline(agents=medic_lab_agents(), name="medic-lab")
+PIPELINE = Pipeline(name="medic-lab").add(medic_lab_agents())
 
 
 def medic_lab_scheduler() -> Scheduler:

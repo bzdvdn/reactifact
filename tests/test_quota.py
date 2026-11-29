@@ -5,12 +5,11 @@ import asyncio
 from pydantic import BaseModel
 from reactifact import (
     Agent,
-    AgentBinding,
+    Binding,
     Consume,
     Context,
     FakeLLM,
     RunOutcome,
-    Runtime,
     RuntimeResources,
     Step,
 )
@@ -23,6 +22,7 @@ from reactifact.providers.contracts import (
     Message,
 )
 from reactifact.quota import Quota, QuotaLLM, QuotaTracker
+from reactifact.runtime import Runtime
 from reactifact.structured import structured_llm
 
 
@@ -106,9 +106,7 @@ def _resources(quota: QuotaTracker) -> RuntimeResources:
 
 
 def _group():
-    return AgentBinding(
-        Agent("classify", steps=[Classify()]), consumes=[Consume(Question)]
-    )
+    return Binding(Agent("classify", steps=[Classify()]), consumes=[Consume(Question)])
 
 
 def test_runtime_counts_then_stops_on_quota():

@@ -212,7 +212,7 @@ def create_app(
     app.include_router(create_chat_router(assistant, request_factory=_request_user))
     app.include_router(
         create_contracts_router(
-            PIPELINE.agents,
+            PIPELINE.bindings,
             title="devops-ai contracts",
             username=os.environ.get("TRACE_USER") or None,
             password=os.environ.get("TRACE_PASSWORD") or None,

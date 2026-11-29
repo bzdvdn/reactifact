@@ -19,13 +19,14 @@ from dotenv import load_dotenv
 from examples.repair.agents import PIPELINE
 from examples.repair.models import ChatReply, UserMsg
 from examples.repair.services import Catalog, ImageRenderSettings
-from reactifact import Budget, Runtime, RuntimeResources, SessionStore
+from reactifact import Budget, RuntimeResources, SessionStore
 from reactifact.checkpoints import SQLiteKVBackend
 from reactifact.providers import (
     OpenAICompatProvider,
     image_from_env,
     openrouter_llm,
 )
+from reactifact.runtime import Runtime
 
 load_dotenv()
 
@@ -63,7 +64,7 @@ async def main() -> None:
 
     runtime = Runtime(
         session.context,
-        agents=PIPELINE.agents,
+        bindings=PIPELINE.bindings,
         session=session,
         budget=Budget(max_runs=200),
         max_concurrency=2,
@@ -82,7 +83,7 @@ async def main() -> None:
             session = await store.open(SESSION_ID, resources=resources)
             runtime = Runtime(
                 session.context,
-                agents=PIPELINE.agents,
+                bindings=PIPELINE.bindings,
                 session=session,
                 budget=Budget(max_runs=200),
                 max_concurrency=2,

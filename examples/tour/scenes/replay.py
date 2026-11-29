@@ -9,15 +9,15 @@ from typing import Any
 from pydantic import BaseModel
 from reactifact import (
     Agent,
-    AgentBinding,
+    Binding,
     Consume,
     Context,
-    Runtime,
     RuntimeResources,
     Step,
     tool,
 )
 from reactifact.replay import RecordingToolRecorder
+from reactifact.runtime import Runtime
 
 
 class Question(BaseModel):
@@ -54,9 +54,7 @@ async def _run_replay(directory: Path) -> dict[str, Any]:
     recorded_runtime = Runtime(
         recorded_context,
         agents=[
-            AgentBinding(
-                Agent("agent", steps=[EchoStep()]), consumes=[Consume(Question)]
-            )
+            Binding(Agent("agent", steps=[EchoStep()]), consumes=[Consume(Question)])
         ],
     )
     await recorded_runtime.arun()
@@ -67,9 +65,7 @@ async def _run_replay(directory: Path) -> dict[str, Any]:
     replay_runtime = Runtime(
         replay_context,
         agents=[
-            AgentBinding(
-                Agent("agent", steps=[EchoStep()]), consumes=[Consume(Question)]
-            )
+            Binding(Agent("agent", steps=[EchoStep()]), consumes=[Consume(Question)])
         ],
     )
     await replay_runtime.replay_run(tool_recording=recording)

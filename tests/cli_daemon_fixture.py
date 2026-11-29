@@ -19,7 +19,7 @@ def report(tick: Tick) -> Report:
     return Report(text=tick.text.upper())
 
 
-pipeline = Pipeline(steps=[report], seed_type=Tick, answer_type=Report)
+pipeline = Pipeline(seed_type=Tick, answer_type=Report).add([report])
 
 
 def next_seed(sequence: int) -> Tick:

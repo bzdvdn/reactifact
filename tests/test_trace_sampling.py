@@ -5,7 +5,8 @@ from __future__ import annotations
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Pipeline, PipelineRunner, RunConfig, step
+from reactifact import Pipeline, RunConfig, step
+from reactifact.pipeline import CompiledPipeline
 from reactifact.tracing import RunTrace, SamplingPolicy, Tracer, TraceStore
 
 
@@ -54,8 +55,8 @@ def test_rate_is_deterministic_per_run_id():
 
 
 def test_pipeline_trace_sample_zero_drops_successful_runs():
-    runner = PipelineRunner(
-        Pipeline(steps=[answer]),
+    runner = CompiledPipeline(
+        Pipeline().add([answer]),
         config=RunConfig(traces=True, trace_sample=SamplingPolicy(rate=0.0)),
     )
     result = runner.run(Question(text="hi"))

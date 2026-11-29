@@ -10,15 +10,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
-from reactifact import (
-    Agent,
-    AgentBinding,
-    Consume,
-    Context,
-    Runtime,
-    RuntimeResources,
-    Step,
-)
+from reactifact import Agent, Binding, Consume, Context, RuntimeResources, Step
 from reactifact.a2a import (
     A2AAgentTool,
     A2AClient,
@@ -33,6 +25,7 @@ from reactifact.a2a import (
 )
 from reactifact.a2a.models import JSONRPCRequest, UserMessage
 from reactifact.interrupt import PendingQuestion
+from reactifact.runtime import Runtime
 
 
 class Question(BaseModel):
@@ -73,7 +66,7 @@ class AskOrAnswer(Step[Answer]):
 
 
 def _echo_group():
-    return AgentBinding(Agent("echo", steps=[Echo()]), consumes=[Consume(UserMessage)])
+    return Binding(Agent("echo", steps=[Echo()]), consumes=[Consume(UserMessage)])
 
 
 def _app(agents):
@@ -193,7 +186,7 @@ def test_server_stream_cancels_run_when_the_client_disconnects():
     from reactifact.a2a.models import MessageSendParams
     from reactifact.a2a.server import _A2AServer, default_create_message, default_reply
 
-    slow = AgentBinding(Agent("slow", steps=[Slow()]), consumes=[Consume(UserMessage)])
+    slow = Binding(Agent("slow", steps=[Slow()]), consumes=[Consume(UserMessage)])
     server = _A2AServer(
         [slow],
         context_factory=Context,
@@ -221,7 +214,7 @@ def test_server_stream_cancels_run_when_the_client_disconnects():
 
 
 def test_hitl_input_required_then_resume():
-    agent = AgentBinding(
+    agent = Binding(
         Agent(
             "asker",
             steps=[AskOrAnswer()],
@@ -377,7 +370,7 @@ def test_remote_agent_runs_as_a_local_node():
 
 
 def test_remote_agent_maps_input_required_to_hitl():
-    asker = AgentBinding(
+    asker = Binding(
         Agent(
             "asker",
             steps=[AskOrAnswer()],

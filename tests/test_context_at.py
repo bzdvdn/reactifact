@@ -1,8 +1,9 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Context, Effects, Runtime
+from reactifact import Agent, Context, Effects
 from reactifact.agent import Step
+from reactifact.runtime import Runtime
 
 
 class A(BaseModel):

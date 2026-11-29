@@ -1,8 +1,10 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, AgentBinding, Consume, Context, PipelineRunner, Runtime
+from reactifact import Agent, Binding, Consume, Context
+from reactifact.pipeline import CompiledPipeline
 from reactifact.recipes import PlanExecute
+from reactifact.runtime import Runtime
 
 
 class Goal(BaseModel):
@@ -54,7 +56,7 @@ def make_runtime(ctx: Context) -> Runtime:
     return Runtime(
         ctx,
         agents=[
-            AgentBinding(
+            Binding(
                 FlowAgent(),
                 consumes=[Consume(Goal), Consume(PlanStep), Consume(StepResult)],
             )
@@ -131,14 +133,14 @@ def test_from_funcs_builds_a_pipeline_without_subclassing():
             + " | ".join(r.data.output for r in results)
         ),
     )
-    bindings = flow.flow_bindings(name="plan-execute")
+    bindings = flow.pipeline_bindings(name="plan-execute")
     assert [binding.name for binding in bindings] == [
         "plan-execute:planner",
         "plan-execute:executor",
         "plan-execute:finisher",
     ]
     pipeline = flow.pipeline(seed_type=Goal)
-    result = PipelineRunner(pipeline).run(Goal(text="hello"))
+    result = CompiledPipeline(pipeline).run(Goal(text="hello"))
 
     final = result.context.latest(FinalAnswer)
     assert final is not None

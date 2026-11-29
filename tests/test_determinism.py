@@ -3,17 +3,10 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import (
-    Agent,
-    AgentBinding,
-    Consume,
-    Context,
-    Runtime,
-    RuntimeResources,
-    step,
-)
+from reactifact import Agent, Binding, Consume, Context, RuntimeResources, step
 from reactifact.providers import LLMProvider, LLMRequest, LLMResponse
 from reactifact.replay import ReplayLLM, counter_ids, verify_run
+from reactifact.runtime import Runtime
 
 
 class Q(BaseModel):
@@ -42,7 +35,7 @@ async def random_data_produce(call):
 
 
 def _agent(produce_obj) -> object:
-    return AgentBinding(Agent("a", steps=[produce_obj]), consumes=[Consume(Q)])
+    return Binding(Agent("a", steps=[produce_obj]), consumes=[Consume(Q)])
 
 
 async def _build(agent, resources):

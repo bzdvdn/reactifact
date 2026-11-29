@@ -8,16 +8,9 @@ import time
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
-from reactifact import (
-    Agent,
-    AgentBinding,
-    Consume,
-    Pipeline,
-    PipelineRunner,
-    SessionStore,
-    step,
-)
+from reactifact import Agent, Binding, Consume, Pipeline, SessionStore, step
 from reactifact.checkpoints import InMemoryKVBackend
+from reactifact.pipeline import CompiledPipeline
 from reactifact.web import create_pipeline_router
 
 RUNS = 0
@@ -44,16 +37,16 @@ def _client(router) -> TestClient:
     return TestClient(app)
 
 
-def _runner() -> PipelineRunner:
+def _runner() -> CompiledPipeline:
     pipeline = Pipeline(
-        agents=[
-            AgentBinding(Agent("answer", steps=[answer]), consumes=[Consume(Question)])
-        ],
         seed_type=Question,
         answer_type=Answer,
         name="qa",
     )
-    return PipelineRunner(pipeline)
+    pipeline.mount(
+        Binding(Agent("answer", steps=[answer]), consumes=[Consume(Question)])
+    )
+    return CompiledPipeline(pipeline)
 
 
 def test_completed_key_replays_the_stored_response():

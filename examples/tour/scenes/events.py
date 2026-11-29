@@ -8,11 +8,10 @@ from typing import Any
 from pydantic import BaseModel
 from reactifact import (
     Agent,
-    AgentBinding,
+    Binding,
     Consume,
     Context,
     Progress,
-    Runtime,
     RuntimeResources,
     Step,
     tool,
@@ -24,6 +23,7 @@ from reactifact.providers import (
     LLMResponseChunk,
     Message,
 )
+from reactifact.runtime import Runtime
 from reactifact.streaming import (
     ArtifactWrite,
     CustomEvent,
@@ -89,9 +89,7 @@ async def run_events() -> dict[str, Any]:
     runtime = Runtime(
         context,
         agents=[
-            AgentBinding(
-                Agent("events", steps=[EchoStep()]), consumes=[Consume(Question)]
-            )
+            Binding(Agent("events", steps=[EchoStep()]), consumes=[Consume(Question)])
         ],
     )
 

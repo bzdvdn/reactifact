@@ -43,7 +43,8 @@ So the saved snapshot is consistent: an already-consumed trigger is not replayed
 and one whose consumer never ran is.
 
 ```python
-from reactifact import Runtime, SessionStore
+from reactifact import SessionStore
+from reactifact.runtime import Runtime
 from reactifact.checkpoints import SQLiteKVBackend
 
 store = SessionStore(SQLiteKVBackend("sessions.sqlite3"))

@@ -6,12 +6,7 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from reactifact import (
-    Context,
-    Ensure,
-    PendingAction,
-    RuntimeResources,
-)
+from reactifact import Context, Ensure, PendingAction, RuntimeResources
 from reactifact.checkpoints import FileKVBackend, InMemoryKVBackend
 from reactifact.recipes.memory_store import MemoryStore
 

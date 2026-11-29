@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from reactifact import Budget, Pipeline, PipelineRunner, RunConfig
+from reactifact import Budget, Pipeline, RunConfig
 
 from app.config import Settings
 from app.models import Report, Tick
@@ -24,12 +24,13 @@ def build_budget(settings: Settings) -> Budget:
 
 
 def build_pipeline(settings: Settings) -> Pipeline:
-    return Pipeline(
-        agents=[monitor_agent(timeout=settings.agent_timeout_seconds)],
+    pipeline = Pipeline(
         seed_type=Tick,
         answer_type=Report,
         name="daemon-monitor",
     )
+    pipeline.mount(monitor_agent(timeout=settings.agent_timeout_seconds))
+    return pipeline
 
 
 def build_run_config(settings: Settings) -> RunConfig:
@@ -45,7 +46,8 @@ async def run_once(settings: Settings, sequence: int) -> Report | None:
     resources = config.resources
     assert resources is not None
     try:
-        result = await PipelineRunner(build_pipeline(settings), config=config).arun(
+        app = build_pipeline(settings).compile(config=config)
+        result = await app.arun(
             Tick(sequence=sequence, at=datetime.now(UTC))
         )
     finally:

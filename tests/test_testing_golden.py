@@ -6,14 +6,7 @@ from __future__ import annotations
 
 import pytest
 from pydantic import BaseModel
-from reactifact import (
-    Agent,
-    AgentBinding,
-    Consume,
-    Context,
-    Step,
-    StepInvocation,
-)
+from reactifact import Agent, Binding, Consume, Context, Step, StepInvocation
 from reactifact.audit import context_hash
 from reactifact.testing import ScenarioLab, assert_golden_file
 from reactifact.testing.exceptions import AssertionFailure
@@ -106,9 +99,9 @@ class DoublerAgent(Agent):
 
 def test_scenario_result_golden_seeds_then_matches(tmp_path):
     path = tmp_path / "run.golden.json"
-    result = ScenarioLab(
-        [AgentBinding(DoublerAgent(), consumes=[Consume(Seed)])]
-    ).run_sync(Seed(n=21))
+    result = ScenarioLab([Binding(DoublerAgent(), consumes=[Consume(Seed)])]).run_sync(
+        Seed(n=21)
+    )
 
     seeded = result.assert_golden(path)
 
@@ -118,7 +111,7 @@ def test_scenario_result_golden_seeds_then_matches(tmp_path):
 
 def test_scenario_result_golden_detects_drift(tmp_path):
     path = tmp_path / "run.golden.json"
-    lab = ScenarioLab([AgentBinding(DoublerAgent(), consumes=[Consume(Seed)])])
+    lab = ScenarioLab([Binding(DoublerAgent(), consumes=[Consume(Seed)])])
     lab.run_sync(Seed(n=21)).assert_golden(path)
 
     with pytest.raises(AssertionFailure, match="drifted"):
@@ -127,9 +120,7 @@ def test_scenario_result_golden_detects_drift(tmp_path):
 
 def test_scenario_multi_turn_golden(tmp_path):
     path = tmp_path / "convo.golden.json"
-    convo = ScenarioLab(
-        [AgentBinding(DoublerAgent(), consumes=[Consume(Seed)])]
-    ).scenario()
+    convo = ScenarioLab([Binding(DoublerAgent(), consumes=[Consume(Seed)])]).scenario()
     convo.turn_sync(Seed(n=1))
     convo.turn_sync(Seed(n=2))
 

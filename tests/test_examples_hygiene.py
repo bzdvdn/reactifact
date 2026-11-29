@@ -36,7 +36,7 @@ FORBIDDEN = {
 
 
 def test_examples_do_not_pass_consumes_to_agent() -> None:
-    """Wiring lives in `AgentBinding`/`Flow`, never in `Agent(consumes=...)`."""
+    """Wiring lives in `Binding`/`Flow`, never in `Agent(consumes=...)`."""
     problems: list[str] = []
     for path in sorted([*EXAMPLES.rglob("*.py"), *TEMPLATES.rglob("*.py")]):
         if "__pycache__" in path.parts:
@@ -57,7 +57,7 @@ def test_examples_do_not_pass_consumes_to_agent() -> None:
                 continue
             if any(keyword.arg == "consumes" for keyword in node.keywords):
                 problems.append(f"{path.relative_to(ROOT)}:{node.lineno}: {name}")
-    assert not problems, "Agent(consumes=...) is removed; use AgentBinding/Flow:\n" + (
+    assert not problems, "Agent(consumes=...) is removed; use Binding/Flow:\n" + (
         "\n".join(problems)
     )
 

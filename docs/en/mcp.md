@@ -20,14 +20,14 @@ tools as a `list[Tool]` — the same `Tool` contract `ToolUse`/`LLMAgent` alread
 take, so a remote MCP tool and a local `@tool` function are interchangeable:
 
 ```python
-from reactifact import Agent, AgentBinding, Consume
+from reactifact import Agent, Binding, Consume
 from reactifact.mcp import mcp_stdio_tools
 from reactifact.tools.use import ToolUse
 
 async with mcp_stdio_tools(
     "npx", ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]
 ) as tools:
-    fs_agent = AgentBinding(
+    fs_agent = Binding(
         Agent("fs", steps=[ToolUse("Answer questions about files in /tmp.", tools)]),
         consumes=[Consume(Question)],
     )
@@ -93,13 +93,13 @@ server = create_mcp_server([search_catalog], name="my-app")
 await server.run_stdio_async()
 ```
 
-A typed `PipelineRunner` is a tool as well — the MCP argument schema comes
+A typed `CompiledPipeline` is a tool as well — the MCP argument schema comes
 from the pipeline's `seed_type`, and the result is the latest `answer_type`:
 
 ```python
-runner = PipelineRunner(pipeline)
+app = pipeline.compile()
 server = create_mcp_server(
-    [runner.as_tool(name="ask_knowledge", description="Ask the KB pipeline")],
+    [app.as_tool(name="ask_knowledge", description="Ask the KB pipeline")],
     name="my-app",
 )
 ```

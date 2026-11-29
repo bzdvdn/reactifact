@@ -14,14 +14,14 @@ and the graph grows.
 
 | LangChain / LangGraph | reactifact |
 | --- | --- |
-| `StateGraph`, `add_node`, `add_edge` | `Agent(steps=[...])` + `AgentBinding(..., consumes=[...])` (or a `Flow`) — the binding states the wake set; step `reads`/`produces` hold the data contract |
+| `StateGraph`, `add_node`, `add_edge` | `Agent(steps=[...])` + `Binding(..., consumes=[...])` (or a `Pipeline`) — the binding states the wake set; step `reads`/`produces` hold the data contract |
 | mutable state dict + reducers | typed `BaseModel` artifacts in a `Context` |
 | `RunnableLambda` / a chain step | a `Step` (an agent's transformation) |
 | `@tool` / `Tool` | `reactifact.tools.tool` / `Tool` / `FunctionTool` |
 | tool-calling loop (`AgentExecutor`) | `LLMAgent` (system + tools) plus `steps=[...]` to turn the final `ToolAnswer` into domain artifacts, or `ToolUse` / `NativeToolUse` |
 | `MemorySaver` / checkpointer | `Session` + a checkpoint/KV store |
 | `messages: list[...]` as memory | artifacts (`Question`/`Answer`/…) across turns, or `ChatMemory` |
-| conditional edges | `Consume.by_status(...)` / `by_field(...)`, absent-consume gates; `Flow.branch(...)` when exactly one branch must run |
+| conditional edges | `Consume.by_status(...)` / `by_field(...)`, absent-consume gates; `Pipeline.branch(...)` when exactly one branch must run |
 | `app.invoke(...)` | `Runtime(ctx, agents=[...]).arun()` |
 | LangSmith traces | `Tracer(store=TraceStore(...))`, or a list of `Tracer`s on `Runtime`/`RunConfig` |
 | `langchain.evaluation` / LangSmith evals | `reactifact.eval` (`docs/en/eval.md`) |
@@ -58,9 +58,8 @@ def node(state):
 ```python
 import asyncio
 from pydantic import BaseModel
-from reactifact import (
-    Agent, AgentBinding, Context, Runtime, RuntimeResources, step,
-)
+from reactifact import Agent, Binding, Context, RuntimeResources, step
+from reactifact.runtime import Runtime
 
 
 class Question(BaseModel):
@@ -76,7 +75,7 @@ async def answer(question: Question) -> Answer:
     return Answer(text=question.text.upper())
 
 
-AnswerAgent = AgentBinding(Agent("answer_agent", steps=[answer]), consumes=[Question])
+AnswerAgent = Binding(Agent("answer_agent", steps=[answer]), consumes=[Question])
 agent = AnswerAgent
 ctx = Context(resources=RuntimeResources())
 ctx.create(Question(text="hello"))

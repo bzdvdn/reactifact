@@ -101,21 +101,22 @@ HITL is an `human.ask(...)` → `PendingQuestion`, answered via
 
 ## 4. Agent (optional container)
 
-Steps are the model. **`Runtime(ctx, steps=[...])`** wraps each step in an
-implicit agent of one, so the common case needs no container at all. A
+Steps are the model. The engine wraps each step in an implicit agent of one,
+so the common case needs no container at all. A
 **`Agent`** is the optional container for steps that must share something
 operational: one trigger, retry policy, timeout, priority, concurrency limit, or
-one atomic commit. `Runtime` accepts `steps=` and `agents=` together (steps first).
+one atomic commit. `Pipeline.compile()` builds the runnable app; `Runtime`
+remains the low-level per-turn engine used by adapters.
 
 ```python
-from reactifact import Agent, Consume, Flow
+from reactifact import Agent, Consume, Pipeline
 
-flow = Flow(seed_type=UserMsg, name="repair")
-flow.bind(
+pipeline = Pipeline(seed_type=UserMsg, name="repair")
+pipeline.bind(
     Agent("repair_flow", steps=[collect, pick, plan, estimate, approval, assistant]),
     consumes=[Consume(UserMsg), Consume(Project)],
 )
-RepairFlow = flow.compile()
+RepairFlow = pipeline
 ```
 
 - `steps` — the unit-of-work instances. A step's `reads` feeds its
@@ -219,33 +220,36 @@ Convention: **determinism first** (§67). Eligibility is decided by the step's
 `reads`/`When` selectors, not by a manual graph edge; LLM use is reserved for
 genuinely generative tasks and is wrapped with a schema + fallback.
 
-## 5.0 Wiring above agents: `Flow`
+## 5.0 Wiring above agents: `Pipeline`
 
-`Agent`/`Step` hold work and typed needs. A `Flow` declares who reacts to which
-artifact and compiles to a `Pipeline`:
+`Agent`/`Step` hold work and typed needs. A `Pipeline` declares who reacts to
+which artifact; `compile()` returns a runnable app while `app.pipeline` stays
+the same definition:
 
 ```python
-flow = Flow(seed_type=Question, answer_type=Answer, name="qa")
-flow.bind(classify, consumes=Question)
-flow.bind(answer, consumes=Route)
-flow.mount(tool_agent, consumes=Question)  # a FlowFragment: tool + finish phases
-pipeline = flow.compile()
+pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="qa")
+pipeline.bind(classify, consumes=Question)
+pipeline.bind(answer, consumes=Route)
+pipeline.mount(tool_agent, consumes=Question)  # a PipelineFragment: tool + finish phases
+app = pipeline.compile()
+app.pipeline  # the Pipeline definition
+result = app.run(Question(text="..."))
 ```
 
 A binding is a `Consume` on an artifact event — never a direct call to another
-agent. `Flow.mount` adds every binding a fragment returns; a tool loop is two
+agent. `Pipeline.mount` adds every binding a fragment returns; a tool loop is two
 bindings (`name:tool` + `name:finish`).
 
-For ordered barriers use stages; `compile()` then returns a `StagedPipeline`:
+For ordered barriers use stages; the same `Pipeline` then carries `.stages` and a staged turn schedule:
 
 ```python
-with flow.stage("collect", wake="turn"):
-    flow.bind(collect, consumes=Question)
-with flow.stage("answer", wake="context"):
-    flow.bind(answer, consumes=Evidence)
+with pipeline.stage("collect", wake="turn"):
+    pipeline.bind(collect, consumes=Question)
+with pipeline.stage("answer", wake="context"):
+    pipeline.bind(answer, consumes=Evidence)
 ```
 
-Bindings cannot be mixed: either all are inside stages or all are flat. `flow.branch(on=TurnIntent, key=..., cases={...})` compiles to
+Bindings cannot be mixed: either all are inside stages or all are flat. `pipeline.branch(on=TurnIntent, key=..., cases={...})` compiles to
 `Consume(on, condition=...)`; `Agent`s stay pure and reusable.
 
 ## 5.1 Run conditions (guards)
@@ -269,21 +273,22 @@ places.
 
 ## 5.2 Ordered stages
 
-A `Pipeline` is reactive by default: every agent runs whenever its consumes
-match. `StagedPipeline(stages=[Stage("one", [...]), Stage("two", [...])])`
-adds **quiescence barriers**: agents inside a stage stay reactive, and the next
-stage starts only when the current one settles. A later event can re-enter an
-earlier stage with `Stage(reopen=True)`, bounded by the turn budget.
+A `Pipeline` is reactive by default: every binding runs whenever its consumes
+match. `pipeline.stage(...)` adds **quiescence barriers**: bindings inside a
+stage stay reactive, and the next stage starts only when the current one
+settles. A later event can re-enter an earlier stage with `reopen=True`,
+bounded by the turn budget.
 
 ```python
-pipeline = StagedPipeline(
-    stages=[Stage("collect", [collector]), Stage("answer", [answerer])],
-    seed_type=Question, answer_type=Answer,
-)
+pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+with pipeline.stage("collect"):
+    pipeline.mount(collector)
+with pipeline.stage("answer"):
+    pipeline.mount(answerer)
 ```
 
-The strategy is a `Schedule` on `RunConfig.schedule`; `PipelineRunner`, `Chat`
-and `Daemon` share it. Agents passed to `Runtime(agents=...)` but not named by
+The per-turn strategy follows the definition: `StagedSchedule` when the
+pipeline declares stages, `ReactiveSchedule` otherwise. Bindings passed to `Runtime(bindings=...)` but not named by
 any stage run in a final `extras` stage (coverage is by agent name); this is
 where Chat-owned memory agents land. A stage wakes on artifacts produced earlier
 in the same turn by default; `Stage(wake="context")` also seeds from long-lived context

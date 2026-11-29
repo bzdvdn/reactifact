@@ -9,7 +9,7 @@ the domain owns the three actual decisions (`plan`, `execute_step`, `finish`)
 and its own artifact shapes, LLM-free by design (§67) — nothing here calls
 an LLM, that's on your hooks.
 
-    class Flow(PlanExecute[Goal, PlanStep, StepResult, FinalAnswer]):
+    class MyPlan(PlanExecute[Goal, PlanStep, StepResult, FinalAnswer]):
         goal_type = Goal
         step_type = PlanStep
         result_type = StepResult
@@ -22,7 +22,7 @@ an LLM, that's on your hooks.
     flow = Agent(
         "plan-execute",
         consumes=[Consume(Goal), Consume(PlanStep), Consume(StepResult)],
-        steps=Flow().produces(),
+        steps=MyPlan().produces(),
     )
 
 `step_type` and `result_type` must each declare `goal_field`/`index_field`
@@ -53,7 +53,7 @@ from ..read import Read
 from .inputs import correlation_id_of
 
 if TYPE_CHECKING:
-    from ..pipeline import Pipeline, StagedPipeline
+    from ..pipeline import Pipeline
 
 GoalT = TypeVar("GoalT", bound=BaseModel)
 StepT = TypeVar("StepT", bound=BaseModel)
@@ -123,7 +123,7 @@ class PlanExecute(Generic[GoalT, StepT, ResultT, FinalT], ABC):
             execute_step=execute_step,
             finish=finish,
         )
-        pipeline = Pipeline(steps=flow.produces(), seed_type=Goal)
+        pipeline = Pipeline(seed_type=Goal).add(flow.produces())
         ```
         """
         return _FuncPlanExecute(
@@ -149,11 +149,11 @@ class PlanExecute(Generic[GoalT, StepT, ResultT, FinalT], ABC):
             Consume(self.result_type),
         ]
 
-    def flow_bindings(
+    def pipeline_bindings(
         self, *, name: str = "plan-execute", consumes: Any | None = None
     ) -> list[Any]:
         """One binding per phase: plan → execute → finish."""
-        from ..agent import AgentBinding
+        from ..agent import Binding
         from ..consume import Consume
 
         phases: list[tuple[str, Any, list[Any]]] = [
@@ -162,7 +162,7 @@ class PlanExecute(Generic[GoalT, StepT, ResultT, FinalT], ABC):
             ("finisher", _Finisher(self), [self.result_type]),
         ]
         return [
-            AgentBinding(
+            Binding(
                 Agent(f"{name}:{phase}", steps=[step]),
                 consumes=[Consume(artifact_type) for artifact_type in types],
             )
@@ -175,23 +175,23 @@ class PlanExecute(Generic[GoalT, StepT, ResultT, FinalT], ABC):
         name: str = "plan-execute",
         seed_type: Any | None = None,
         answer_type: Any | None = None,
-    ) -> Pipeline | StagedPipeline:
+    ) -> Pipeline:
         """A `Pipeline` with this flow already grouped and wired.
 
         ```python
         pipeline = PlanExecute.from_funcs(...).pipeline(seed_type=Goal)
-        result = PipelineRunner(pipeline).run(Goal(text="..."))
+        result = pipeline.compile(validate=False).run(Goal(text="..."))
         ```
         """
-        from ..flow import Flow
+        from ..pipeline import Pipeline
 
-        flow = Flow(
+        flow = Pipeline(
             name=name,
             seed_type=seed_type or self.goal_type,
             answer_type=answer_type or self.final_type,
         )
         flow.mount(self, name=name)
-        return flow.compile()
+        return flow
 
     def _step_id(self, goal_id: str, index: int) -> str:
         return f"step:{goal_id}:{index}"

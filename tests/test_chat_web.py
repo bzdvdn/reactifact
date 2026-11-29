@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel
 from reactifact import (
     Agent,
-    AgentBinding,
+    Binding,
     Budget,
     Consume,
     RunConfig,
@@ -34,7 +34,7 @@ async def make_answer(call):
 
 
 ASSISTANT_PROD = step(A)(make_answer)
-ANSWER_AGENT = AgentBinding(Agent("a", steps=[ASSISTANT_PROD]), consumes=[Consume(Q)])
+ANSWER_AGENT = Binding(Agent("a", steps=[ASSISTANT_PROD]), consumes=[Consume(Q)])
 
 
 def make_assistant(tmp_path: str) -> ChatAssistant:
@@ -211,7 +211,7 @@ def test_web_router_request_factory_forwards_per_turn_context(tmp_path):
         return None
 
     prod = step(A)(capture)
-    agent = AgentBinding(Agent("cap", steps=[prod]), consumes=[Consume(Q)])
+    agent = Binding(Agent("cap", steps=[prod]), consumes=[Consume(Q)])
     store = SessionStore(FileKVBackend(os.path.join(tmp_path, "sess")))
     assistant = ChatAssistant(
         store=store,
@@ -251,7 +251,7 @@ def test_web_router_async_request_factory_is_awaited(tmp_path):
         return None
 
     prod = step(A)(capture)
-    agent = AgentBinding(Agent("cap", steps=[prod]), consumes=[Consume(Q)])
+    agent = Binding(Agent("cap", steps=[prod]), consumes=[Consume(Q)])
     store = SessionStore(FileKVBackend(os.path.join(tmp_path, "sess")))
     assistant = ChatAssistant(
         store=store,
@@ -289,7 +289,7 @@ def test_web_router_without_request_factory_has_no_request(tmp_path):
         return None
 
     prod = step(A)(capture)
-    agent = AgentBinding(Agent("cap", steps=[prod]), consumes=[Consume(Q)])
+    agent = Binding(Agent("cap", steps=[prod]), consumes=[Consume(Q)])
     store = SessionStore(FileKVBackend(os.path.join(tmp_path, "sess")))
     assistant = ChatAssistant(
         store=store,
@@ -340,7 +340,7 @@ def test_disconnect_cancels_the_running_turn(tmp_path):
     store = SessionStore(FileKVBackend(os.path.join(str(tmp_path), "sess")))
     assistant = ChatAssistant(
         store=store,
-        agents=[AgentBinding(SlowAgent(), consumes=[Consume(Q)])],
+        agents=[Binding(SlowAgent(), consumes=[Consume(Q)])],
         user_message=Q,
         reply=lambda ctx, mid: {"reply": "done", "waiting": False},
         max_concurrency=1,
@@ -391,7 +391,7 @@ def test_web_extra_error_is_readable(tmp_path, monkeypatch):
     async def _m(call):
         return None
 
-    agent = AgentBinding(Agent("a", steps=[step(_Q)(_m)]), consumes=[Consume(_Q)])
+    agent = Binding(Agent("a", steps=[step(_Q)(_m)]), consumes=[Consume(_Q)])
     with pytest.raises(ImportError, match=r"reactifact\[web\]"):
         create_chat_router(
             ChatAssistant(
@@ -419,7 +419,7 @@ def test_runtime_crash_degrades_to_fallback_message(tmp_path, caplog):
     store = SessionStore(FileKVBackend(os.path.join(str(tmp_path), "sess")))
     assistant = ChatAssistant(
         store=store,
-        agents=[AgentBinding(BoomAgent(), consumes=[Consume(Q)])],
+        agents=[Binding(BoomAgent(), consumes=[Consume(Q)])],
         user_message=Q,
         reply=lambda ctx, mid: {"reply": "should not reach", "waiting": False},
         max_concurrency=1,

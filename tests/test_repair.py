@@ -10,13 +10,14 @@ from examples.repair.services import (
     ImageRenderSettings,
 )
 from pydantic import ValidationError
-from reactifact import Budget, Context, Runtime, RuntimeResources
+from reactifact import Budget, Context, RuntimeResources
 from reactifact.providers import (
     ImageProvider,
     LLMProvider,
     LLMRequest,
     LLMResponse,
 )
+from reactifact.runtime import Runtime
 
 
 def test_capabilities_answered_without_llm(tmp_path):

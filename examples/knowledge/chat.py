@@ -17,10 +17,11 @@ from dotenv import load_dotenv
 from examples.knowledge.agents import PIPELINE
 from examples.knowledge.index import KnowledgeBackend, build_backend
 from examples.knowledge.models import Answer, ChatReply, ResearchTurn, UserQuery
-from reactifact import Budget, Runtime, RuntimeResources, SessionStore
+from reactifact import Budget, RuntimeResources, SessionStore
 from reactifact.checkpoints import FileKVBackend
 from reactifact.providers import openai_llm, openrouter_llm
 from reactifact.recipes import load_skills
+from reactifact.runtime import Runtime
 from reactifact.sources import CSVSource
 
 ROOT = Path(__file__).resolve().parent
@@ -95,7 +96,7 @@ async def main() -> None:
 
     runtime = Runtime(
         session.context,
-        agents=PIPELINE.agents,
+        bindings=PIPELINE.bindings,
         session=session,
         budget=Budget(max_runs=80),
         max_concurrency=4,

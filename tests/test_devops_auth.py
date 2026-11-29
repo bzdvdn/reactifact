@@ -7,13 +7,14 @@ the other, and every entry points back at the session/artifact it came from.
 
 import asyncio
 
-from examples.devops.agents import AGENTS
+from examples.devops.agents import PIPELINE
 from examples.devops.models import AnsibleReport, ChatReply, K8sReport, UserMsg
 from examples.devops.policy import POLICY, PRINCIPALS
 from examples.devops.resources import build_resources
-from reactifact import Budget, Context, PendingAction, Runtime
+from reactifact import Budget, Context, PendingAction
 from reactifact.providers import LLMProvider, LLMRequest, LLMResponse
 from reactifact.recipes import MemoryStore
+from reactifact.runtime import Runtime
 
 
 class ScriptedLLM(LLMProvider):
@@ -34,7 +35,7 @@ def build_runtime(resources, dispatcher=MemoryStore.dispatch):
     ctx = Context(resources=resources)
     runtime = Runtime(
         ctx,
-        agents=[*AGENTS],
+        bindings=list(PIPELINE.bindings),
         dispatcher=dispatcher,
         budget=Budget(max_runs=200, max_tool_calls=12),
     )

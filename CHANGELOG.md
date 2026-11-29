@@ -8,6 +8,38 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 
 ### Breaking
 
+- **`Flow` is gone; `Pipeline` is the authoring object.** `Pipeline` now owns
+  `bind`/`mount`/`branch`/`stage` as well as the definition, and
+  `Pipeline.compile()` validates the wiring, freezes it, and returns a
+  `CompiledPipeline` app whose `app.pipeline` is the same object. `Flow`,
+  `Flow.to_pipeline()` and `FlowFragment`/`flow_bindings` are removed; fragments
+  implement `pipeline_bindings()` and the protocol is `PipelineFragment`.
+- **`Pipeline.__init__` takes metadata only.** `steps=`, `agents=` and `stages=`
+  are gone; wire through `bind()`/`mount()`/`add()`/`branch()`/`stage()`.
+  `StagedPipeline` is removed; stages are declared only with
+  `pipeline.stage(...)`.
+- **`AgentBinding` is now `Binding`, and Runtime dispatches bindings.**
+  `Binding` is not an `Agent`: the agent owns work/policy, the binding owns
+  `consumes`/triggers. `Pipeline.agents` is the pure agent list;
+  `Pipeline.bindings` is the scheduling wiring. `Runtime(bindings=...)` and
+  `Runtime(pipeline=...)` feed the runtime; `Stage` holds bindings too.
+- **`PipelineRunner` is now `CompiledPipeline`.** Build it with
+  `pipeline.compile(config=RunConfig(...))`; `PipelineRunner` remains a
+  deprecated alias in `reactifact.pipeline`. `CompiledPipeline` gains
+  `chat()` and `.validation`, and delegates `validate`/`describe`/`mermaid`
+  to `.pipeline`.
+- **`Runtime` is no longer a top-level export.** Import it from
+  `reactifact.runtime` when you need the low-level engine;
+  `Runtime(context, pipeline=...)` derives its bindings and turn schedule from a
+  definition (mutually exclusive with `agents=`/`steps=`/`bindings=`).
+- **The turn strategy is derived from stages.** `Pipeline.turn_schedule` is a
+  property: `StagedSchedule` when the pipeline has stages, `ReactiveSchedule`
+  otherwise; `CompiledPipeline.turn_schedule` mirrors it. `RunConfig.schedule`/
+  `RunConfig.turn_schedule` and `compile(turn_schedule=...)` are gone, so the
+  strategy cannot diverge from the definition. `Runtime(turn_schedule=...)`
+  remains the low-level override for custom execution; `Pipeline.schedule()`
+  and `Runtime(schedule=)` remain deprecated aliases. `scheduler=` stays the
+  adaptive work-ordering policy.
 - **`run_tool_loop(messages=..., on_tool_calls=...)`.** The native tool-loop
   recipe now accepts a prepared transcript instead of `system=`/`user=`, and a
   round-level `on_tool_calls(calls)` callback before execution.

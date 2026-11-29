@@ -1,16 +1,9 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import (
-    Agent,
-    Context,
-    EventType,
-    Patch,
-    Runtime,
-    RuntimeResources,
-    Trigger,
-)
+from reactifact import Agent, Context, EventType, Patch, RuntimeResources, Trigger
 from reactifact.providers import FakeEmbedder
+from reactifact.runtime import Runtime
 
 
 class TextData(BaseModel):

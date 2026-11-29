@@ -39,7 +39,8 @@ agent alongside local ones — the analogue of LangGraph's `A2ARemoteGraph` — 
 and eval apply as usual:
 
 ```python
-from reactifact import Consume, Runtime
+from reactifact import Consume
+from reactifact.runtime import Runtime
 from reactifact.a2a import remote_agent
 
 translator = remote_agent(
@@ -67,7 +68,7 @@ from fastapi import FastAPI
 from reactifact.a2a import create_a2a_router
 
 app = FastAPI()
-app.include_router(create_a2a_router(PIPELINE.agents, name="ops-agent"))
+app.include_router(create_a2a_router(PIPELINE.bindings, name="ops-agent"))
 ```
 
 It serves `GET /.well-known/agent-card.json` (and the legacy `/.well-known/agent.json`)
@@ -94,7 +95,7 @@ def reply(ctx, seed_id):
     answer = ctx.latest(Answer)
     return answer.data.text if answer else ""
 
-app.include_router(create_a2a_router(PIPELINE.agents, create_message=create_message, reply=reply))
+app.include_router(create_a2a_router(PIPELINE.bindings, create_message=create_message, reply=reply))
 ```
 
 ## Interop

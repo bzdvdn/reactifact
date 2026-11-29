@@ -17,11 +17,12 @@ from dotenv import load_dotenv
 from examples.devops.agents import PIPELINE
 from examples.devops.models import ChatReply, UserMsg
 from examples.devops.resources import build_resources
-from reactifact import Budget, Runtime, SessionStore
+from reactifact import Budget, SessionStore
 from reactifact.checkpoints import FileKVBackend
 from reactifact.guardrails import GuardrailViolation
 from reactifact.providers import openai_llm, openrouter_llm
 from reactifact.recipes import MemoryStore
+from reactifact.runtime import Runtime
 
 
 def build_llm() -> Any | None:
@@ -65,7 +66,7 @@ async def main() -> None:
 
     runtime = Runtime(
         session.context,
-        agents=PIPELINE.agents,
+        bindings=PIPELINE.bindings,
         session=session,
         dispatcher=MemoryStore.dispatch,
         budget=Budget(max_runs=200, max_tool_calls=12),

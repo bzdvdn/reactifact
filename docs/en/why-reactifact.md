@@ -163,17 +163,16 @@ The same model does not require framework ceremony. `Pipeline` is the facade for
 one run, `Chat` for a conversation:
 
 ```python
-from reactifact import Agent, AgentBinding, Chat, Consume, Pipeline, PipelineRunner, RunConfig
+from reactifact import Agent, Binding, Chat, Consume, Pipeline, RunConfig
 
-pipeline = Pipeline(
-    agents=[AgentBinding(Agent("answer", steps=[search, answer]), consumes=[Consume(Question)])],
-    seed_type=Question,
-    answer_type=Answer,
+pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+pipeline.mount(
+    Binding(Agent("answer", steps=[search, answer]), consumes=[Consume(Question)])
 )
-result = PipelineRunner(pipeline, config=RunConfig(traces=True)).run(Question(text="why did costs grow in Q2?"))
+result = pipeline.compile(config=RunConfig(traces=True)).run(Question(text="why did costs grow in Q2?"))
 
 chat = Chat(
-    agents=[AgentBinding(Agent("answer", steps=[search, answer]), consumes=[Consume(Question)])],
+    agents=[Binding(Agent("answer", steps=[search, answer]), consumes=[Consume(Question)])],
     store="sessions.db",
     seed_type=Question,
     answer_type=Answer,
@@ -190,7 +189,7 @@ async def get_pod(name: str, k8s: K8sClient) -> Pod:
     return await k8s.get(name)
 ```
 
-`PipelineRunner.test_client()`, `Chat.test_client()`, `ScenarioLab` and `FakeLLM`
+`CompiledPipeline.test_client()`, `Chat.test_client()`, `ScenarioLab` and `FakeLLM`
 let you test the same code without a network. `Chat.router()` mounts the SSE
 contract on FastAPI when you need HTTP; the core does not depend on it.
 

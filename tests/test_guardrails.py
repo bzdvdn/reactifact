@@ -4,15 +4,7 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import (
-    Agent,
-    AgentBinding,
-    Consume,
-    Context,
-    Runtime,
-    RuntimeResources,
-    Step,
-)
+from reactifact import Agent, Binding, Consume, Context, RuntimeResources, Step
 from reactifact.guardrails import (
     DenyListGuardrail,
     GuardrailPolicy,
@@ -23,6 +15,7 @@ from reactifact.guardrails import (
 )
 from reactifact.metrics import Metrics
 from reactifact.redaction import RegexRedactor
+from reactifact.runtime import Runtime
 
 
 class Question(BaseModel):
@@ -41,9 +34,7 @@ class Rewrite(Step[Note]):
 
 
 def _group():
-    return AgentBinding(
-        Agent("rewrite", steps=[Rewrite()]), consumes=[Consume(Question)]
-    )
+    return Binding(Agent("rewrite", steps=[Rewrite()]), consumes=[Consume(Question)])
 
 
 def _run(resources, text: str):

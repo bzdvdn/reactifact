@@ -28,7 +28,7 @@ if __package__ in (None, ""):  # running as a script — add src to sys.path
 
 from examples.devops.agents import Route
 from examples.devops.models import UserMsg
-from reactifact import Context, Runtime, RuntimeResources
+from reactifact import Context, RuntimeResources
 from reactifact.eval import (
     EvalInput,
     Evaluator,
@@ -38,6 +38,7 @@ from reactifact.eval import (
     online_evaluate,
 )
 from reactifact.metrics import Metrics
+from reactifact.runtime import Runtime
 from reactifact.tracing import Tracer, TraceStore
 
 #: Artifact types a routed run may produce (the specialist problems + help).

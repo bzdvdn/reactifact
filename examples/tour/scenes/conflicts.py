@@ -7,16 +7,16 @@ from typing import Any
 from pydantic import BaseModel
 from reactifact import (
     Agent,
-    AgentBinding,
     ArtifactConflict,
+    Binding,
     Consume,
     Context,
     MergeConflict,
     Read,
-    Runtime,
     Step,
 )
 from reactifact.effects import current_effects
+from reactifact.runtime import Runtime
 
 
 class Note(BaseModel):
@@ -53,10 +53,10 @@ async def run_conflicts() -> dict[str, Any]:
     runtime = Runtime(
         context,
         agents=[
-            AgentBinding(
+            Binding(
                 Agent("writer-a", steps=[Writer("a")]), consumes=[Consume(Trigger)]
             ),
-            AgentBinding(
+            Binding(
                 Agent("writer-b", steps=[Writer("b")]), consumes=[Consume(Trigger)]
             ),
         ],

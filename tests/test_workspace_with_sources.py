@@ -1,15 +1,8 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import (
-    Agent,
-    Context,
-    EventType,
-    Patch,
-    Runtime,
-    RuntimeResources,
-    Trigger,
-)
+from reactifact import Agent, Context, EventType, Patch, RuntimeResources, Trigger
+from reactifact.runtime import Runtime
 from reactifact.sources import Source, SourceRef
 
 

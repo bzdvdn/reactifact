@@ -3,8 +3,9 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, AgentBinding, Consume, Context, Emit, Runtime, Step
+from reactifact import Agent, Binding, Consume, Context, Emit, Step
 from reactifact.consume import IdempotentConsume
+from reactifact.runtime import Runtime
 
 
 class Topic(BaseModel):
@@ -34,7 +35,7 @@ def test_fires_while_the_target_is_absent():
     ctx = Context()
     topic = ctx.create(Topic(text="first"), id="topic:1")
     asyncio.run(
-        Runtime(ctx, agents=[AgentBinding(Flow(), consumes=[Consume(Topic)])]).arun()
+        Runtime(ctx, agents=[Binding(Flow(), consumes=[Consume(Topic)])]).arun()
     )
 
     drafts = ctx.list_artifacts(Draft)
@@ -46,7 +47,7 @@ def test_fires_while_the_target_is_absent():
 def test_does_not_fire_once_the_target_exists():
     ctx = Context()
     ctx.create(Topic(text="first"), id="topic:1")
-    runtime = Runtime(ctx, agents=[AgentBinding(Flow(), consumes=[Consume(Topic)])])
+    runtime = Runtime(ctx, agents=[Binding(Flow(), consumes=[Consume(Topic)])])
     asyncio.run(runtime.arun())
 
     first = ctx.list_artifacts(Draft)[0]
@@ -79,9 +80,7 @@ def test_id_of_none_never_fires():
     ctx = Context()
     ctx.create(Topic(text="x"), id="topic:1")
     asyncio.run(
-        Runtime(
-            ctx, agents=[AgentBinding(SkipFlow(), consumes=[Consume(Topic)])]
-        ).arun()
+        Runtime(ctx, agents=[Binding(SkipFlow(), consumes=[Consume(Topic)])]).arun()
     )
 
     assert ctx.list_artifacts(Draft) == []
@@ -121,7 +120,7 @@ def test_condition_narrows_the_trigger():
     ctx.create(Topic(text="go"), id="topic:go")
     asyncio.run(
         Runtime(
-            ctx, agents=[AgentBinding(ConditionalFlow(), consumes=[Consume(Topic)])]
+            ctx, agents=[Binding(ConditionalFlow(), consumes=[Consume(Topic)])]
         ).arun()
     )
 

@@ -1,8 +1,9 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, AgentBinding, Context, Runtime, Step
+from reactifact import Agent, Binding, Context, Step
 from reactifact.consume import AbsentConsume
+from reactifact.runtime import Runtime
 
 
 class Report(BaseModel):
@@ -35,7 +36,7 @@ def test_fires_when_no_blocking_ticket_exists():
     runtime = Runtime(
         ctx,
         agents=[
-            AgentBinding(
+            Binding(
                 TicketGate(),
                 consumes=[
                     AbsentConsume(
@@ -59,7 +60,7 @@ def test_does_not_fire_when_a_ticket_already_exists_for_the_same_key():
     runtime = Runtime(
         ctx,
         agents=[
-            AgentBinding(
+            Binding(
                 TicketGate(),
                 consumes=[
                     AbsentConsume(
@@ -82,7 +83,7 @@ def test_unrelated_ticket_key_does_not_block():
     runtime = Runtime(
         ctx,
         agents=[
-            AgentBinding(
+            Binding(
                 TicketGate(),
                 consumes=[
                     AbsentConsume(
@@ -112,7 +113,7 @@ def test_absent_condition_narrows_what_counts_as_blocking():
     runtime = Runtime(
         ctx,
         agents=[
-            AgentBinding(
+            Binding(
                 SentOnlyGate(),
                 consumes=[
                     AbsentConsume(
@@ -144,7 +145,7 @@ def test_collect_excludes_blocked_reports_even_when_the_agent_also_fires_for_oth
     runtime = Runtime(
         ctx,
         agents=[
-            AgentBinding(
+            Binding(
                 TicketGate(),
                 consumes=[
                     AbsentConsume(

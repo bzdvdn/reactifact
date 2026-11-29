@@ -16,8 +16,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from .agent import Agent
-from .agent.agent import normalize_units
+from .agent.binding import Binding, normalize_bindings
 from .budget import Budget
 from .consume import Consume, CorrelatedConsume
 
@@ -91,38 +90,41 @@ def _types_of(specs: Iterable[Consume]) -> set[str]:
     return names
 
 
-def _wake_types(agent: Agent) -> set[str]:
-    """Types that can wake the agent.
+def _wake_types(binding: Binding) -> set[str]:
+    """Types that can wake the binding.
 
-    A binding's explicit `consumes` wins; a raw agent derives the wake set from
-    its steps' reads.
+    A binding's explicit `consumes` wins; a binding around a raw agent derives
+    the wake set from its steps' reads.
     """
-    consumes = getattr(agent, "consumes", None)
-    if consumes is not None:
-        return _types_of(consumes)
+    if binding.consumes:
+        return _types_of(consume for consume in binding.consumes if consume.wakes)
     return _types_of(
         consume
-        for step in agent.steps or ()
+        for step in binding.steps or ()
         for consume in (step.wake_specs() or ())
         if consume.wakes
     )
 
 
-def _read_types(agent: Agent) -> set[str]:
-    """Every type the agent's steps read, including read-only inputs.
+def _read_types(binding: Binding) -> set[str]:
+    """Every type the binding reads, including read-only inputs.
 
-    Read-only step inputs (`Consume(..., wakes=False)`, or a typed param missing from explicit `reads`)
-    are not part of the agent's wake contract, but they are still real inputs:
-    they must be produced and they keep an artifact from being a dead output.
+    Read-only step inputs (`Consume(..., wakes=False)`, or a typed param missing
+    from explicit `reads`) are not part of the wake contract, but they are real
+    inputs: they must be produced and they keep an artifact from being a dead
+    output.
     """
-    return _types_of(
-        consume for step in agent.steps or () for consume in (step.wake_specs() or ())
+    types = _types_of(
+        consume for step in binding.steps or () for consume in (step.wake_specs() or ())
     )
+    if binding.consumes:
+        types |= _types_of(binding.consumes)
+    return types
 
 
-def _produced_types(agent: Agent) -> set[str]:
+def _produced_types(binding: Binding) -> set[str]:
     names: set[str] = set()
-    for step in agent.steps or ():
+    for step in binding.steps or ():
         # A declaration of `produces=()` is side-effect-only (StatusMachine,
         # cleanup, delete/link steps); its `artifact_type` is a target, not a
         # create type.
@@ -170,6 +172,7 @@ def validate_contracts(
     *,
     steps: Iterable[Any] | None = None,
     agents: Iterable[Any] | None = None,
+    bindings: Iterable[Any] | None = None,
     seeds: Iterable[type | str] = (),
     terminal: Iterable[type | str] = (),
     budget: Budget | None = None,
@@ -177,8 +180,8 @@ def validate_contracts(
     """Checks artifact-contract reachability without running anything.
 
     Mirrors `Runtime`: `steps=` accepts raw `Step`s (each is wrapped in an
-    implicit agent of one) and `agents=` accepts `Agent`s. Both steps and
-    agents can be passed together, steps first.
+    implicit agent of one), `agents=` accepts raw `Agent`s, and `bindings=`
+    accepts scheduling units (wiring included). They can be passed together.
 
     - consumed type with no producer and not in `seeds` → **error**
       `unknown_input`;
@@ -192,9 +195,10 @@ def validate_contracts(
       `ambiguous_producer` (suppressed when they are distinct cases of one
       `Route`).
     """
-    agent_list = normalize_units(
+    binding_list = normalize_bindings(
         steps=list(steps) if steps is not None else None,
         agents=list(agents or ()),
+        bindings=list(bindings or ()),
     )
     seed_names = {_name(type_) for type_ in seeds}
     terminal_names = {_name(type_) for type_ in terminal}
@@ -204,7 +208,7 @@ def validate_contracts(
     consumers: dict[str, set[str]] = {}
     wake_types: dict[str, set[str]] = {}
     seen_names: dict[str, str] = {}
-    for agent in agent_list:
+    for agent in binding_list:
         if agent.name in seen_names:
             report.issues.append(
                 ValidationIssue(
@@ -232,7 +236,7 @@ def validate_contracts(
                 )
             )
 
-    by_name = {agent.name: agent for agent in agent_list}
+    by_name = {binding.name: binding for binding in binding_list}
     for artifact, names in sorted(producers.items()):
         if len(names) < 2:
             continue
@@ -252,7 +256,7 @@ def validate_contracts(
                 "warning",
                 "ambiguous_producer",
                 f"artifact type {artifact!r} is produced by {len(names)} agents: "
-                f"{', '.join(sorted(names))}; check exclusivity or declare a Flow.branch",
+                f"{', '.join(sorted(names))}; check exclusivity or declare a Pipeline.branch",
                 tuple(sorted(names)),
                 artifact,
             )
@@ -287,7 +291,7 @@ def validate_contracts(
         )
 
     available = set(seed_names)
-    remaining = [agent for agent in agent_list if wake_types.get(agent.name)]
+    remaining = [agent for agent in binding_list if wake_types.get(agent.name)]
     progressed = True
     while progressed:
         progressed = False

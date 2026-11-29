@@ -7,7 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from ..agent import Agent
+from ..agent import Agent, Binding
 from ..artifacts import Artifact
 from ..budget import Budget
 from ..context import Context
@@ -21,7 +21,7 @@ from .models import Question
 
 async def _arun(
     context: Context,
-    agents: Sequence[Agent],
+    agents: Sequence[Agent | Binding],
     *,
     budget: Budget | None,
     tracer: Any,

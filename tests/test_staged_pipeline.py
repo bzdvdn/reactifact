@@ -1,4 +1,4 @@
-"""`StagedPipeline`: ordered stages, reactive within each stage, opt-in re-entry."""
+"""`Pipeline`: ordered stages, reactive within each stage, opt-in re-entry."""
 
 from __future__ import annotations
 
@@ -7,25 +7,24 @@ import asyncio
 from pydantic import BaseModel
 from reactifact import (
     Agent,
-    AgentBinding,
     Artifact,
+    Binding,
     Chat,
     Consume,
     Context,
     Pipeline,
-    PipelineRunner,
     ReactiveSchedule,
     RunConfig,
     RunOutcome,
-    Runtime,
     RuntimeResources,
     Stage,
-    StagedPipeline,
     StagedSchedule,
     Step,
 )
 from reactifact.chat import ChatMemory
 from reactifact.checkpoints import InMemoryKVBackend
+from reactifact.pipeline import CompiledPipeline
+from reactifact.runtime import Runtime
 from reactifact.session import SessionStore
 
 
@@ -66,13 +65,18 @@ class MakeC(Step[C]):
         return C(text=f"c:{b.text}")
 
 
-def _pipeline(stages: list[Stage]) -> StagedPipeline:
-    return StagedPipeline(stages, seed_type=Seed, answer_type=C)
+def _pipeline(stages: list[Stage]) -> Pipeline:
+    pipeline = Pipeline(seed_type=Seed, answer_type=C)
+    for stage in stages:
+        with pipeline.stage(stage.name, reopen=stage.reopen, wake=stage.wake):
+            for binding in stage.bindings:
+                pipeline.mount(binding)
+    return pipeline
 
 
 def test_staged_pipeline_flattens_agents_and_uses_a_staged_schedule():
-    a = AgentBinding(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)])
-    b = AgentBinding(Agent("b", steps=[MakeB()]), consumes=[Consume(A)])
+    a = Binding(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)])
+    b = Binding(Agent("b", steps=[MakeB()]), consumes=[Consume(A)])
     pipeline = _pipeline(
         [
             Stage("one", [a]),
@@ -80,9 +84,12 @@ def test_staged_pipeline_flattens_agents_and_uses_a_staged_schedule():
         ]
     )
 
-    assert pipeline.agents == [a, b]
-    assert isinstance(pipeline.schedule(), StagedSchedule)
-    assert isinstance(Pipeline(agents=[a, b]).schedule(), ReactiveSchedule)
+    assert pipeline.bindings == [a, b]
+    assert pipeline.agents == [a.agent, b.agent]
+    assert isinstance(pipeline.turn_schedule, StagedSchedule)
+    flat = Pipeline()
+    flat.mount([a, b])
+    assert isinstance(flat.turn_schedule, ReactiveSchedule)
 
 
 def test_staged_runner_runs_each_stage_to_completion():
@@ -107,19 +114,19 @@ def test_staged_runner_runs_each_stage_to_completion():
         [
             Stage(
                 "one",
-                [AgentBinding(Agent("a", steps=[TrackA()]), consumes=[Consume(Seed)])],
+                [Binding(Agent("a", steps=[TrackA()]), consumes=[Consume(Seed)])],
             ),
             Stage(
                 "two",
-                [AgentBinding(Agent("b", steps=[TrackB()]), consumes=[Consume(A)])],
+                [Binding(Agent("b", steps=[TrackB()]), consumes=[Consume(A)])],
             ),
             Stage(
                 "three",
-                [AgentBinding(Agent("c", steps=[TrackC()]), consumes=[Consume(B)])],
+                [Binding(Agent("c", steps=[TrackC()]), consumes=[Consume(B)])],
             ),
         ]
     )
-    runner = PipelineRunner(pipeline, config=RunConfig(resources=RuntimeResources()))
+    runner = CompiledPipeline(pipeline, config=RunConfig(resources=RuntimeResources()))
     result = runner.run(Seed(text="x"))
 
     assert order == ["a", "b", "c"]
@@ -139,24 +146,24 @@ def test_later_stage_sees_an_artifact_whose_event_was_consumed_earlier():
         [
             Stage(
                 "one",
-                [AgentBinding(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)])],
+                [Binding(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)])],
             ),
             Stage(
                 "two",
                 [
-                    AgentBinding(
+                    Binding(
                         Agent(
                             "reader",
                             steps=[AlsoConsumesA()],
                         ),
                         consumes=[Consume(A)],
                     ),
-                    AgentBinding(Agent("b", steps=[MakeB()]), consumes=[Consume(A)]),
+                    Binding(Agent("b", steps=[MakeB()]), consumes=[Consume(A)]),
                 ],
             ),
         ]
     )
-    runner = PipelineRunner(pipeline, config=RunConfig(resources=RuntimeResources()))
+    runner = CompiledPipeline(pipeline, config=RunConfig(resources=RuntimeResources()))
     result = runner.run(Seed(text="x"))
 
     assert result.context.latest(B).data.text == "b:a:x"
@@ -175,8 +182,8 @@ def test_reopen_lets_a_later_stage_feed_an_earlier_one():
             Stage(
                 "one",
                 [
-                    AgentBinding(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)]),
-                    AgentBinding(
+                    Binding(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)]),
+                    Binding(
                         Agent("feedback", steps=[FeedBack()]), consumes=[Consume(B)]
                     ),
                 ],
@@ -184,11 +191,11 @@ def test_reopen_lets_a_later_stage_feed_an_earlier_one():
             ),
             Stage(
                 "two",
-                [AgentBinding(Agent("b", steps=[MakeB()]), consumes=[Consume(A)])],
+                [Binding(Agent("b", steps=[MakeB()]), consumes=[Consume(A)])],
             ),
         ]
     )
-    runner = PipelineRunner(pipeline, config=RunConfig(resources=RuntimeResources()))
+    runner = CompiledPipeline(pipeline, config=RunConfig(resources=RuntimeResources()))
     result = runner.run(Seed(text="x"))
 
     assert result.context.latest(C).data.text == "reopened:b:a:x"
@@ -207,20 +214,11 @@ def test_chat_uses_the_pipeline_schedule():
             order.append("b")
             return await super().run(a)
 
-    pipeline = StagedPipeline(
-        [
-            Stage(
-                "one",
-                [AgentBinding(Agent("a", steps=[TrackA()]), consumes=[Consume(Seed)])],
-            ),
-            Stage(
-                "two",
-                [AgentBinding(Agent("b", steps=[TrackB()]), consumes=[Consume(A)])],
-            ),
-        ],
-        seed_type=Seed,
-        answer_type=B,
-    )
+    pipeline = Pipeline(seed_type=Seed, answer_type=B)
+    with pipeline.stage("one"):
+        pipeline.mount(Binding(Agent("a", steps=[TrackA()]), consumes=[Consume(Seed)]))
+    with pipeline.stage("two"):
+        pipeline.mount(Binding(Agent("b", steps=[TrackB()]), consumes=[Consume(A)]))
     chat = Chat(
         pipeline=pipeline,
         store=SessionStore(InMemoryKVBackend()),
@@ -235,32 +233,32 @@ def test_chat_uses_the_pipeline_schedule():
     assert payload["reply"] == "b:a:hello"
 
 
-def test_staged_pipeline_requires_stages():
+def test_pipeline_requires_bindings_to_compile():
     try:
-        StagedPipeline([])
-    except TypeError as exc:
-        assert "stages" in str(exc)
+        Pipeline().compile()
+    except ValueError as exc:
+        assert "has no bindings" in str(exc)
     else:  # pragma: no cover
-        raise AssertionError("expected TypeError")
+        raise AssertionError("expected ValueError")
 
 
 def test_stage_requires_agents():
     try:
         Stage("empty", [])
     except ValueError as exc:
-        assert "agent" in str(exc)
+        assert "binding" in str(exc)
     else:  # pragma: no cover
         raise AssertionError("expected ValueError")
 
 
 def test_staged_stop_reports_stopped() -> None:
     stage = Stage(
-        "make", [AgentBinding(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)])]
+        "make", [Binding(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)])]
     )
     runtime = Runtime(
         Context(),
-        agents=list(stage.agents),
-        schedule=StagedSchedule([stage]),
+        bindings=list(stage.bindings),
+        turn_schedule=StagedSchedule([stage]),
     )
     runtime.request_stop()
 
@@ -270,16 +268,12 @@ def test_staged_stop_reports_stopped() -> None:
 
 
 def test_second_staged_run_on_the_same_context_is_quiescent():
-    one = Stage(
-        "one", [AgentBinding(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)])]
-    )
-    two = Stage(
-        "two", [AgentBinding(Agent("b", steps=[MakeB()]), consumes=[Consume(A)])]
-    )
+    one = Stage("one", [Binding(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)])])
+    two = Stage("two", [Binding(Agent("b", steps=[MakeB()]), consumes=[Consume(A)])])
     runtime = Runtime(
         Context(resources=RuntimeResources()),
-        agents=[*one.agents, *two.agents],
-        schedule=StagedSchedule([one, two]),
+        bindings=[*one.bindings, *two.bindings],
+        turn_schedule=StagedSchedule([one, two]),
     )
     runtime.context.create(Seed(text="x"))
 
@@ -308,7 +302,7 @@ def test_stage_wake_context_can_see_a_long_lived_artifact():
         stage = Stage(
             "one",
             [
-                AgentBinding(
+                Binding(
                     Agent("a", steps=[MakeFromSettings()]), consumes=[Consume(Settings)]
                 )
             ],
@@ -316,8 +310,8 @@ def test_stage_wake_context_can_see_a_long_lived_artifact():
         )
         runtime = Runtime(
             Context(resources=RuntimeResources()),
-            agents=list(stage.agents),
-            schedule=StagedSchedule([stage]),
+            bindings=list(stage.bindings),
+            turn_schedule=StagedSchedule([stage]),
         )
         runtime.context.create(Settings(text="config"))
         # Simulate an artifact loaded from a persisted session: it is in the
@@ -342,20 +336,20 @@ def test_stage_wake_events_skips_the_synthetic_pass():
             Stage(
                 "one",
                 [
-                    AgentBinding(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)]),
-                    AgentBinding(
+                    Binding(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)]),
+                    Binding(
                         Agent("early", steps=[AlsoConsumesA()]), consumes=[Consume(A)]
                     ),
                 ],
             ),
             Stage(
                 "two",
-                [AgentBinding(Agent("b", steps=[MakeB()]), consumes=[Consume(A)])],
+                [Binding(Agent("b", steps=[MakeB()]), consumes=[Consume(A)])],
                 wake="events",
             ),
         ]
     )
-    result = PipelineRunner(
+    result = CompiledPipeline(
         pipeline, config=RunConfig(resources=RuntimeResources())
     ).run(Seed(text="x"))
 
@@ -364,17 +358,13 @@ def test_stage_wake_events_skips_the_synthetic_pass():
 
 
 def test_runtime_agents_outside_stages_run_in_a_tail_stage():
-    one = Stage(
-        "one", [AgentBinding(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)])]
-    )
-    two = Stage(
-        "two", [AgentBinding(Agent("b", steps=[MakeB()]), consumes=[Consume(A)])]
-    )
-    extra = AgentBinding(Agent("c", steps=[MakeC()]), consumes=[Consume(B)])
+    one = Stage("one", [Binding(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)])])
+    two = Stage("two", [Binding(Agent("b", steps=[MakeB()]), consumes=[Consume(A)])])
+    extra = Binding(Agent("c", steps=[MakeC()]), consumes=[Consume(B)])
     runtime = Runtime(
         Context(resources=RuntimeResources()),
-        agents=[*one.agents, *two.agents, extra],
-        schedule=StagedSchedule([one, two]),
+        bindings=[*one.bindings, *two.bindings, extra],
+        turn_schedule=StagedSchedule([one, two]),
     )
     runtime.context.create(Seed(text="x"))
 
@@ -392,13 +382,13 @@ def test_tail_stage_name_does_not_collide_with_a_user_stage():
 
     stage = Stage(
         "extras",
-        [AgentBinding(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)])],
+        [Binding(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)])],
     )
-    extra = AgentBinding(Agent("c", steps=[FromA()]), consumes=[Consume(A)])
+    extra = Binding(Agent("c", steps=[FromA()]), consumes=[Consume(A)])
     runtime = Runtime(
         Context(resources=RuntimeResources()),
-        agents=[*stage.agents, extra],
-        schedule=StagedSchedule([stage]),
+        bindings=[*stage.bindings, Binding.from_agent(extra)],
+        turn_schedule=StagedSchedule([stage]),
     )
     runtime.context.create(Seed(text="x"))
 
@@ -412,15 +402,15 @@ def test_chat_memory_runs_in_a_staged_pipeline():
         [
             Stage(
                 "one",
-                [AgentBinding(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)])],
+                [Binding(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)])],
             ),
             Stage(
                 "two",
-                [AgentBinding(Agent("b", steps=[MakeB()]), consumes=[Consume(A)])],
+                [Binding(Agent("b", steps=[MakeB()]), consumes=[Consume(A)])],
             ),
             Stage(
                 "three",
-                [AgentBinding(Agent("c", steps=[MakeC()]), consumes=[Consume(B)])],
+                [Binding(Agent("c", steps=[MakeC()]), consumes=[Consume(B)])],
             ),
         ]
     )
@@ -439,13 +429,13 @@ def test_chat_memory_runs_in_a_staged_pipeline():
 
 
 def test_tail_coverage_is_by_agent_name():
-    first = AgentBinding(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)])
-    same_name = AgentBinding(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)])
+    first = Binding(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)])
+    same_name = Binding(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)])
     stage = Stage("one", [first])
     runtime = Runtime(
         Context(resources=RuntimeResources()),
         agents=[first, same_name],
-        schedule=StagedSchedule([stage]),
+        turn_schedule=StagedSchedule([stage]),
     )
     runtime.context.create(Seed(text="x"))
 

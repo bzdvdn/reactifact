@@ -17,50 +17,44 @@
 
 Каждая строка ссылается на полный паттерн ниже.
 
-## Агенты и runner’ы
+## Агенты и compiled apps
 
 `Agent` — повседневная единица авторинга и единица планирования runtime:
 именованный набор шагов с общим контрактом `consumes` и политикой
 retry/timeout/fallback/priority.
 
 ```python
-from reactifact import Agent, Consume, Pipeline, PipelineRunner, RetryPolicy, RunConfig, Step
+from reactifact import Agent, Consume, Pipeline, RetryPolicy, RunConfig, Step
 
 class Answerer(Step[Answer]):
     async def run(self, question: Question) -> Answer:
         return Answer(text=question.text.upper())
 
-QA = Pipeline(
-    name="qa",
-    agents=[
-        AgentBinding(
-            Agent(
-                "answer",
-                steps=[Answerer()],
-                retry=RetryPolicy(max_attempts=2),
-                timeout=30,
-            ),
-            consumes=[Consume(Question)],
+QA = Pipeline(name="qa", seed_type=Question, answer_type=Answer)
+QA.mount(
+    Binding(
+        Agent(
+            "answer",
+            steps=[Answerer()],
+            retry=RetryPolicy(max_attempts=2),
+            timeout=30,
         ),
-    ],
-    seed_type=Question,
-    answer_type=Answer,
+        consumes=[Consume(Question)],
+    )
 )
 
-runner = PipelineRunner(QA, config=RunConfig(resources=resources))
-result = runner.run(Question(text="hello"))
+app = QA.compile(config=RunConfig(resources=resources))
+result = app.run(Question(text="hello"))
 ```
 
 - `Agent(steps=[...])` владеет шагами и политикой, а
-  `AgentBinding(agent, consumes=[...])` — пробуждением;
+  `Binding(agent, consumes=[...])` — пробуждением;
   он **сам** является единицей планирования. `Pipeline` принимает его
   напрямую.
 - `Step.reads` описывает входы (`Read`/типы), `Step.produces` — выходы;
   `Read.after_delete` — event-only и не даёт данных артефакта.
-- `Pipeline(agents=[...])` — декларативная структура; каждый элемент — `Agent`
-  или объект-источник агентов, а `Pipeline.agents` — развёрнутый список
-  для `Runtime`.
-- `PipelineRunner` + `RunConfig` владеют ресурсами/бюджетом/tracing и выполняют прогон.
+- `Pipeline` хранит bindings: `pipeline.agents` — чистые единицы работы, а `pipeline.bindings` — проводка, которую запускает `Runtime`.
+- `CompiledPipeline` + `RunConfig` владеют ресурсами/бюджетом/tracing и выполняют прогон.
 - Агент **не** является барьером исполнения: это именованная единица
   планирования, а не ограничение порядка. Runtime по-прежнему планирует по доступности артефактов.
 
@@ -150,7 +144,8 @@ human.resume(question_artifact, RefundApproval(approved=True, note="ok"))
 ![Outbox: шаг записывает PendingAction (без I/O), runtime коммитит его, и только после коммита dispatcher один раз вызывает внешний мир на стабильный id. Replay, retry и merge пересобирают состояние из цепочки коммитов и ничего не пересылают.](../img/outbox-flow.svg)
 
 ```python
-from reactifact import Artifact, Effects, Outbox, PendingAction, Runtime, Step
+from reactifact import Artifact, Effects, Outbox, PendingAction, Step
+from reactifact.runtime import Runtime
 
 
 class Notify(Step):
@@ -323,7 +318,7 @@ body = await structured_llm(llm, schema=AnswerBody, user=text, on_error=alert_if
 идемпотентным повторным входом и завершением; домен поставляет три хука:
 
 ```python
-class Flow(PlanExecute[Goal, PlanStep, StepResult, FinalAnswer]):
+class MyPlan(PlanExecute[Goal, PlanStep, StepResult, FinalAnswer]):
     goal_type = Goal
     step_type = PlanStep
     result_type = StepResult
@@ -334,7 +329,7 @@ class Flow(PlanExecute[Goal, PlanStep, StepResult, FinalAnswer]):
     async def finish(self, context, goal, results): ...
 
 
-FlowPipeline = Flow().pipeline(seed_type=Goal)
+MyPlanPipeline = MyPlan().pipeline(seed_type=Goal)
 ```
 
 `PlanExecute` выполняет ровно один шаг за поколение и перезапускается от
@@ -354,7 +349,7 @@ FlowPipeline = Flow().pipeline(seed_type=Goal)
 ```python
 from reactifact.consume import AbsentConsume, JoinConsume
 
-ApprovalGate = AgentBinding(
+ApprovalGate = Binding(
     Agent("approval_gate", steps=[RecordApproval()]),
     consumes=[
         JoinConsume(
@@ -365,7 +360,7 @@ ApprovalGate = AgentBinding(
     ],
 )
 
-TicketGate = AgentBinding(
+TicketGate = Binding(
     Agent("ticket_gate", steps=[FileTicket()]),
     consumes=[
         AbsentConsume(Report, absent_type=HelpdeskTicket, key=lambda d: d.thread_id),

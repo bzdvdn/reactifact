@@ -2577,11 +2577,11 @@ from reactifact import (
     Budget,
     Context,
     Effects,
-    Runtime,
     RuntimeResources,
     Step,
     Agent,
 )
+from reactifact.runtime import Runtime
 from reactifact.sources import FileSystemSource, SourceRef
 
 

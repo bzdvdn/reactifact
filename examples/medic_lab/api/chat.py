@@ -14,8 +14,9 @@ from typing import Any
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
-from reactifact import Budget, Runtime, SessionStore
+from reactifact import Budget, SessionStore
 from reactifact.interrupt import PendingQuestion
+from reactifact.runtime import Runtime
 from reactifact.tracing import Tracer
 
 from ..agents import medic_lab_scheduler
@@ -81,7 +82,7 @@ async def _run_and_stream(
 def create_router(
     *,
     store: SessionStore,
-    agents: list[Any],
+    bindings: list[Any],
     resources_factory: Callable[[], Any],
     trace_store: Any = None,
 ) -> APIRouter:
@@ -89,7 +90,7 @@ def create_router(
 
     Args:
         store: session store shared with the app factory.
-        agents: the runtime agent set (see `PIPELINE.agents`).
+        bindings: the runtime scheduling units (see `PIPELINE.bindings`).
         resources_factory: returns a `RuntimeResources` (llm + sources) per call.
         trace_store: optional TraceStore — run traces land here (§54).
     """
@@ -98,7 +99,7 @@ def create_router(
         session = await store.open(session_id, resources=resources_factory())
         runtime = Runtime(
             session.context,
-            agents=agents,
+            bindings=bindings,
             session=session,
             budget=Budget(max_runs=MAX_RUNS),
             max_concurrency=6,

@@ -58,14 +58,14 @@ def agent(
     async def classify(question: Question) -> Route:
         return Route(kind="billing" if ... else "general")
 
-    pipeline = Pipeline(agents=[classify], seed_type=Question)
+    pipeline = Pipeline(seed_type=Question).add([classify])
     ```
 
     The function's typed parameters are its reads; the return annotation is its
     `produces` (or pass `produces=`). Pass `reads=` when the wake artifact
     differs from a typed input (that input becomes read-only). The agent wakes
     on the union of those reads. When the wake contract needs a condition/`debounce` or differs from
-    the reads, bind the agent explicitly with `AgentBinding`/`Flow.bind`.
+    the reads, bind the agent explicitly with `Binding`/`Pipeline.bind`.
 
     For several steps, build the agent explicitly:
     `Agent("answer", steps=[Scout(), Answerer()])` plus a binding.

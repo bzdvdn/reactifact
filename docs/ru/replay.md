@@ -81,14 +81,15 @@ await runtime.replay_run(
 моделью **и строгими детерминированными id**, затем сравнивает `context_hash`:
 
 ```python
-from reactifact import Context, Runtime
+from reactifact import Context
+from reactifact.runtime import Runtime
 from reactifact.replay import verify_run
 
 
 async def build(resources):
     context = Context(resources=resources)
     context.create(Question(...))
-    await Runtime(context, agents=PIPELINE.agents).arun()
+    await Runtime(context, bindings=PIPELINE.bindings).arun()
     return context
 
 

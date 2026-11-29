@@ -1,16 +1,8 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import (
-    Agent,
-    Budget,
-    Context,
-    EventType,
-    Patch,
-    RunOutcome,
-    Runtime,
-    Trigger,
-)
+from reactifact import Agent, Budget, Context, EventType, Patch, RunOutcome, Trigger
+from reactifact.runtime import Runtime
 
 
 class Number(BaseModel):

@@ -10,5 +10,6 @@ uv run reactifact trace
 ```
 
 `reactifact run` writes `.reactifact/traces.db`; `reactifact trace` renders the
-latest run as Mermaid. Use `PipelineRunner(pipeline)` for `run`/`arun`/
-`astream`/`http`; pass `RunConfig(...)` for resources, tracing and concurrency.
+latest run as Mermaid. Use `pipeline.compile()` for a runnable app with
+`run`/`arun`/`astream`/`chat`/`http`; pass `RunConfig(...)` for resources,
+tracing and concurrency.

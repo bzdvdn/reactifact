@@ -32,9 +32,9 @@ is in how it's used, not its bare signature.
 
 ::: reactifact.Pipeline
 
-### PipelineRunner
+### CompiledPipeline
 
-::: reactifact.PipelineRunner
+::: reactifact.CompiledPipeline
 
 ### RunConfig
 
@@ -66,7 +66,7 @@ is in how it's used, not its bare signature.
 
 ### Runtime
 
-::: reactifact.Runtime
+::: reactifact.runtime.Runtime
 
 ### RuntimeResources
 

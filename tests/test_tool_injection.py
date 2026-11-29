@@ -10,18 +10,18 @@ import pytest
 from pydantic import BaseModel
 from reactifact import (
     Agent,
-    AgentBinding,
+    Binding,
     Consume,
     Context,
     Depends,
     Inject,
     RetryPolicy,
-    Runtime,
     RuntimeResources,
     Step,
     StepInvocation,
     tool,
 )
+from reactifact.runtime import Runtime
 from reactifact.tools import ToolError, ToolOutput, execute_tool
 from reactifact.tools.use import ToolAnswer, ToolUse
 
@@ -213,9 +213,7 @@ def test_tool_use_passes_resources_to_injected_tools():
     asyncio.run(
         Runtime(
             ctx,
-            agents=[
-                AgentBinding(Agent_(), consumes=[Consume(Ask), Consume(ToolAnswer)])
-            ],
+            agents=[Binding(Agent_(), consumes=[Consume(Ask), Consume(ToolAnswer)])],
         ).arun()
     )
 

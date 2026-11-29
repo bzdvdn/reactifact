@@ -51,7 +51,7 @@ await assistant.history(session_id="user-1")   # поток на данный м
 
 Готовый `quick.chat_agent(agents, store=…)` делает то же с дефолтами.
 
-Фасад повторяет `PipelineRunner` там, где это важно:
+Фасад повторяет `CompiledPipeline` там, где это важно:
 `Chat(config=RunConfig(traces=True|path))` открывает `TraceStore`,
 `RunConfig(trace_sample=...)` применяет ту же политику сэмплинга,
 `RunConfig(lifespan=...)` + `async with chat:` владеет долгоживущими ресурсами, а

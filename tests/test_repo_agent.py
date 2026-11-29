@@ -9,7 +9,8 @@ from examples.repo_agent.main import (
     ScriptedLLM,
     Ticket,
 )
-from reactifact import Budget, Context, PendingQuestion, Runtime, RuntimeResources
+from reactifact import Budget, Context, PendingQuestion, RuntimeResources
+from reactifact.runtime import Runtime
 
 
 def _context(script: list[str]) -> tuple[Context, Runtime]:

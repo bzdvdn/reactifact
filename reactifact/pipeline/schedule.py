@@ -1,18 +1,18 @@
 """Execution schedules: reactive fixpoint vs staged barriers.
 
-`Pipeline` uses `ReactiveSchedule`; `StagedPipeline` uses `StagedSchedule`.
-`Runtime` accepts either through `schedule=` (or `RunConfig.schedule`), so
-`PipelineRunner`, `Chat` and `Daemon` share the same semantics.
+`Pipeline` computes a `ReactiveSchedule` or `StagedSchedule` from its stages.
+`CompiledPipeline` derives the strategy from the pipeline's stages; `Runtime`
+also accepts an explicit `turn_schedule=` for low-level/custom execution.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
 from ..agent import Agent
-from ..agent.agent import AgentSource, normalize_units
+from ..agent.binding import Binding, normalize_bindings
 
 if TYPE_CHECKING:
     from ..runtime import Runtime
@@ -28,14 +28,14 @@ class Stage:
     """
 
     name: str
-    agents: tuple[Agent, ...]
+    bindings: tuple[Binding, ...]
     reopen: bool
     wake: WakeMode
 
     def __init__(
         self,
         name: str,
-        agents: Sequence[Agent | AgentSource],
+        bindings: Sequence[Binding | Agent | Any],
         reopen: bool = False,
         wake: WakeMode = "turn",
     ) -> None:
@@ -43,13 +43,18 @@ class Stage:
             raise ValueError("Stage.name must be a non-empty string")
         if wake not in ("turn", "context", "events"):
             raise ValueError("Stage.wake must be 'turn', 'context' or 'events'")
-        resolved = normalize_units(agents=list(agents))
+        resolved = normalize_bindings(bindings=list(bindings))
         if not resolved:
-            raise ValueError(f"Stage {name!r} needs at least one agent")
+            raise ValueError(f"Stage {name!r} needs at least one binding")
         object.__setattr__(self, "name", name)
-        object.__setattr__(self, "agents", tuple(resolved))
+        object.__setattr__(self, "bindings", tuple(resolved))
         object.__setattr__(self, "reopen", reopen)
         object.__setattr__(self, "wake", wake)
+
+    @property
+    def agents(self) -> tuple[Agent, ...]:
+        """The pure agents in this stage (bindings carry the wiring)."""
+        return tuple(binding.agent for binding in self.bindings)
 
 
 #: How a stage seeds its first generation.

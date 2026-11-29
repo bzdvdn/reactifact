@@ -1,8 +1,10 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, AgentBinding, Consume, Context, PipelineRunner, Runtime
+from reactifact import Agent, Binding, Consume, Context
+from reactifact.pipeline import CompiledPipeline
 from reactifact.recipes import ReflectionLoop
+from reactifact.runtime import Runtime
 
 
 class Topic(BaseModel):
@@ -65,9 +67,7 @@ def make_runtime(ctx: Context) -> Runtime:
     return Runtime(
         ctx,
         agents=[
-            AgentBinding(
-                Flow(), consumes=[Consume(Topic), Consume(Draft), Consume(Review)]
-            )
+            Binding(Flow(), consumes=[Consume(Topic), Consume(Draft), Consume(Review)])
         ],
     )
 
@@ -150,7 +150,7 @@ def test_from_funcs_builds_a_pipeline_without_subclassing():
         accept_at=0.8,
         max_rounds=2,
     )
-    bindings = loop.flow_bindings(name="reflection")
+    bindings = loop.pipeline_bindings(name="reflection")
     assert [binding.name for binding in bindings] == [
         "reflection:draft",
         "reflection:critic",
@@ -158,7 +158,7 @@ def test_from_funcs_builds_a_pipeline_without_subclassing():
         "reflection:finalize",
     ]
     pipeline = loop.pipeline(seed_type=Topic)
-    result = PipelineRunner(pipeline).run(Topic(text="heal"))
+    result = CompiledPipeline(pipeline).run(Topic(text="heal"))
 
     final = result.context.latest(Final)
     assert final is not None

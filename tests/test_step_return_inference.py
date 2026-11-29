@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from pydantic import BaseModel
-from reactifact import DERIVED_FROM, Context, Runtime, step
+from reactifact import DERIVED_FROM, Context, step
+from reactifact.runtime import Runtime
 
 
 class Question(BaseModel):

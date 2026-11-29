@@ -6,7 +6,7 @@ import copy
 from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING, Any
 
-from ..pipeline import Pipeline, PipelineRunner
+from ..pipeline import CompiledPipeline, Pipeline
 from ..resources import RuntimeResources
 from ..runtime import RunResult
 
@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
 
 class TestPipeline:
-    """A copy of a `Pipeline`/`PipelineRunner` with isolated overrides.
+    """A copy of a `Pipeline`/`CompiledPipeline` with isolated overrides.
 
     Nothing touches the network by itself: pass a fake LLM through
     `override(LLMProvider, FakeLLM())` (or the pipeline's `llm=`). The trace
@@ -23,50 +23,50 @@ class TestPipeline:
     """
 
     def __init__(
-        self, source: Pipeline | PipelineRunner, *, traces: bool = True
+        self, source: Pipeline | CompiledPipeline, *, traces: bool = True
     ) -> None:
-        runner = (
-            source if isinstance(source, PipelineRunner) else PipelineRunner(source)
+        app = (
+            source if isinstance(source, CompiledPipeline) else CompiledPipeline(source)
         )
-        if runner.lifespan is not None:
+        if app.lifespan is not None:
             raise RuntimeError(
-                "test_client does not run a lifespan; enter the pipeline with "
-                "`async with pipeline:` instead"
+                "test_client does not run a lifespan; enter the app with "
+                "`async with app:` instead"
             )
-        self.runner = copy.copy(runner)
-        self.runner._overrides = dict(runner._overrides)
-        self.pipeline = self.runner.pipeline
+        self.app = copy.copy(app)
+        self.app._overrides = dict(app._overrides)
+        self.pipeline = self.app.pipeline
         self.traces: Any = None
         if traces:
             from ..tracing import Tracer, TraceStore
 
             self.traces = TraceStore(":memory:")
-            self.runner.trace_store = self.traces
-            self.runner.tracer = Tracer(store=self.traces, sample=runner.trace_sample)
+            self.app.trace_store = self.traces
+            self.app.tracer = Tracer(store=self.traces, sample=app.trace_sample)
 
     def override(self, kind: type[Any], instance: Any) -> TestPipeline:
-        self.runner.override(kind, instance)
+        self.app.override(kind, instance)
         return self
 
     def run(self, seed: Any, **kwargs: Any) -> RunResult:
-        return self.runner.run(seed, **kwargs)
+        return self.app.run(seed, **kwargs)
 
     async def arun(self, seed: Any, **kwargs: Any) -> RunResult:
-        return await self.runner.arun(seed, **kwargs)
+        return await self.app.arun(seed, **kwargs)
 
     def answer(self, seed: Any, **kwargs: Any) -> Any:
-        return self.runner.answer(seed, **kwargs)
+        return self.app.answer(seed, **kwargs)
 
     async def aanswer(self, seed: Any, **kwargs: Any) -> Any:
-        return await self.runner.aanswer(seed, **kwargs)
+        return await self.app.aanswer(seed, **kwargs)
 
     @property
     def last_result(self) -> RunResult | None:
-        return self.runner.last_result
+        return self.app.last_result
 
     @property
     def last_context(self) -> Any:
-        return self.runner.last_context
+        return self.app.last_context
 
     def close(self) -> None:
         if self.traces is not None:

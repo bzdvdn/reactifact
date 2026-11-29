@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Context, Runtime, step
+from reactifact import Context, step
+from reactifact.runtime import Runtime
 
 
 class A(BaseModel):

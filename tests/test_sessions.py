@@ -1,16 +1,9 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import (
-    Agent,
-    AgentBinding,
-    Consume,
-    Context,
-    Patch,
-    Runtime,
-    SessionStore,
-)
+from reactifact import Agent, Binding, Consume, Context, Patch, SessionStore
 from reactifact.checkpoints import FileKVBackend, SQLiteKVBackend
+from reactifact.runtime import Runtime
 
 
 class Question(BaseModel):
@@ -42,7 +35,7 @@ async def make_session(tmp_path, session_id="alice", backend_kind="file"):
     session = await store.open(session_id, resources=RuntimeResources())
     runtime = Runtime(
         session.context,
-        agents=[AgentBinding(SimpleAnswerer(), consumes=[Consume(Question)])],
+        agents=[Binding(SimpleAnswerer(), consumes=[Consume(Question)])],
         session=session,
     )
     return session, runtime, store
@@ -210,8 +203,8 @@ async def _test_session_save_policy_per_commit_is_the_default(tmp_path):
     runtime = Runtime(
         session.context,
         agents=[
-            AgentBinding(SimpleAnswerer(), consumes=[Consume(Question)]),
-            AgentBinding(Echo(), consumes=[Consume(Answer)]),
+            Binding(SimpleAnswerer(), consumes=[Consume(Question)]),
+            Binding(Echo(), consumes=[Consume(Answer)]),
         ],
         session=session,
     )
@@ -240,8 +233,8 @@ async def _test_session_save_policy_per_turn_saves_once_for_a_multi_commit_turn(
     runtime = Runtime(
         session.context,
         agents=[
-            AgentBinding(SimpleAnswerer(), consumes=[Consume(Question)]),
-            AgentBinding(Echo(), consumes=[Consume(Answer)]),
+            Binding(SimpleAnswerer(), consumes=[Consume(Question)]),
+            Binding(Echo(), consumes=[Consume(Answer)]),
         ],
         session=session,
         session_save_policy="per_turn",
@@ -291,7 +284,7 @@ async def _test_session_restores_pending_events_after_restart(tmp_path):
 
     runtime = Runtime(
         session2.context,
-        agents=[AgentBinding(SimpleAnswerer(), consumes=[Consume(Question)])],
+        agents=[Binding(SimpleAnswerer(), consumes=[Consume(Question)])],
         session=session2,
     )
     runs = await runtime.arun()
@@ -313,7 +306,7 @@ async def _test_settled_run_does_not_replay_on_restart(tmp_path):
     session = await store.open("settled", resources=RuntimeResources())
     runtime = Runtime(
         session.context,
-        agents=[AgentBinding(SimpleAnswerer(), consumes=[Consume(Question)])],
+        agents=[Binding(SimpleAnswerer(), consumes=[Consume(Question)])],
         session=session,
     )
     session.context.create(Question(text="once"))
@@ -323,7 +316,7 @@ async def _test_settled_run_does_not_replay_on_restart(tmp_path):
     session2 = await store.open("settled")
     runtime2 = Runtime(
         session2.context,
-        agents=[AgentBinding(SimpleAnswerer(), consumes=[Consume(Question)])],
+        agents=[Binding(SimpleAnswerer(), consumes=[Consume(Question)])],
         session=session2,
     )
     runs = await runtime2.arun()

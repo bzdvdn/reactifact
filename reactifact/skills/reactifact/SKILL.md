@@ -32,7 +32,7 @@ reactifact code look like LangChain wearing a costume.
    `artifact.data`. The runtime commits the effect set as one atomic patch.
 2. **A step declares its inputs and outputs.** `Read(Question)` / typed
    parameters are the step's inputs; `produces=(Answer,)` is the allowed
-   create set. A `Flow` declares the reaction (`flow.bind(agent,
+   create set. A `Pipeline` declares the reaction (`pipeline.bind(agent,
    consumes=...)`); agents/steps stay pure and may add read-only inputs without
    waking the agent.
 3. **Everything is a typed artifact with provenance.** Answers link to their
@@ -52,14 +52,14 @@ do.
    `guard=` adds a pre/post run condition; `ArtifactKey` names a stable id;
    `CurrentRequest`, `Progress`, `Human` and `Outbox` are injected by type.
    Use `@agent` for a one-function agent, or `Agent(steps=[...])` bound with
-   `AgentBinding(..., consumes=[...])` (or `Flow.bind`) for several.
+   `Binding(..., consumes=[...])` (or `Pipeline.bind`) for several.
 2. **`Consume` / `Read` lifecycle forms** for event-shaped work:
    `Consume.on_create`/`on_update`/`on_stale`/`on_delete` on the agent;
    `Read.on_create`/`on_update`/`on_stale`/`after_delete` on the step.
    `Read.idempotent`/`Read.join`/`Read.correlated` mirror the advanced
    consume variants.
 3. **A recipe** when the flow is a known pattern: `TurnContextStep` for a
-   conversation window + digest, `Flow.branch` for
+   conversation window + digest, `Pipeline.branch` for
    mutually exclusive cases, `ApprovalGate`, `ReflectionLoop`, `PlanExecute`,
    `StatusMachine`, `WindowPruner`, `materialize_doc`. Use `Verify(Answer)` for
    live quality checks without a dummy `Step(...)`.
@@ -83,7 +83,8 @@ creates an `Answer`, the runtime runs to a fixpoint.
 ```python
 import asyncio
 from pydantic import BaseModel
-from reactifact import Agent, AgentBinding, Context, Runtime, step
+from reactifact import Agent, Binding, Context, step
+from reactifact.runtime import Runtime
 
 
 class Question(BaseModel):
@@ -99,7 +100,7 @@ async def answer(question: Question) -> Answer:
     return Answer(text=question.text.upper())
 
 
-AnswerAgent = AgentBinding(Agent("answerer", steps=[answer]), consumes=[Question])
+AnswerAgent = Binding(Agent("answerer", steps=[answer]), consumes=[Question])
 
 
 ctx = Context()
@@ -117,32 +118,27 @@ single-pass variants.
 
 | Need | Use | Why |
 | --- | --- | --- |
-| one run of a pipeline (script, job, service) | `Pipeline(agents=[...])` + `PipelineRunner` | `Pipeline` owns structure; the runner plus `RunConfig` owns resources/budget/tracing and `run/arun`/`answer()` |
+| one run of a pipeline (script, job, service) | `Pipeline(...)` + `.bind()`/`.mount()` + `.compile()` | `Pipeline` owns structure; the compiled app plus `RunConfig` owns resources/budget/tracing and `run/arun`/`answer()` |
 | a persisted multi-turn chat | `Chat(agents=[...], seed_type=..., answer_type=...)` with `config=RunConfig(...)`, or `Chat(pipeline=...)` | sessions, `invoke/stream/history/answer`, `router()`, `test_client()`, shared run config; pass `Invocation` for retry-safe turns |
-| ordered stages with barriers | `StagedPipeline(stages=[Stage(...)])` or `Flow.stage(...)` | agents stay reactive inside a stage; the next stage starts at quiescence; `Stage(reopen=True)` allows re-entry |
+| ordered stages with barriers | `Pipeline.stage(...)` | agents stay reactive inside a stage; the next stage starts at quiescence; `Stage(reopen=True)` allows re-entry |
 | a custom `Context`/`Session`/scheduler | `Runtime(ctx, steps=... \| agents=...)` | full control; `RunResult.trace()` plus `trace_id`/`trace_store` stay available |
 
 For example, the same `answer` step as a one-shot pipeline:
 
 ```python
 # not-run: illustrative — answer/Question/Answer from the example above
-from reactifact import Agent, AgentBinding, Pipeline, PipelineRunner
+from reactifact import Agent, Binding, Pipeline
 
-pipeline = Pipeline(
-    agents=[
-        AgentBinding(Agent("answer", steps=[answer]), consumes=[Question])
-    ],
-    seed_type=Question,
-    answer_type=Answer,
-)
-result = PipelineRunner(pipeline).run(Question(text="hello"))
+pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+pipeline.mount(Binding(Agent("answer", steps=[answer]), consumes=[Question]))
+result = pipeline.compile().run(Question(text="hello"))
 assert result.context.latest(Answer).data.text == "HELLO"
 ```
 
-`Chat` is the FastAPI-shaped facade for conversations; `Pipeline` is the
-declarative definition for one request and `PipelineRunner` executes it. Reach
-for `Runtime` only when you need the session, a scheduler, or a long-lived
-context.
+`Chat` is the FastAPI-shaped facade for conversations; `Pipeline` is both the
+authoring object and the definition, and `pipeline.compile()` gives the app for
+one request. Reach for `Runtime` only when you need the session, a scheduler, or
+a long-lived context.
 
 Inspect the declared surface — steps, reads/produces, tools, timeout/retry —
 with `reactifact contracts <module>` (Markdown/JSON), or mount
@@ -205,8 +201,8 @@ Docs (when the skills are not enough): `docs/en/concepts.md`,
 | a fresh `Runtime` per request with an empty context | seed the context; keep one session across turns |
 | state in a module global or a plain dict | make it an artifact (typed, versioned, traced) |
 | free-text answer with no links | create source artifacts and `link("supported_by")` |
-| a manual `isinstance(trigger...)` guard | declare `AgentBinding(..., consumes=...)` or `Annotated[T, When(...)]` |
-| wiring behavior inside `Agent` | raw `Agent` wakes on its steps' reads; put app-level reactions in `Flow.bind`/`AgentBinding` |
+| a manual `isinstance(trigger...)` guard | declare `Binding(..., consumes=...)` or `Annotated[T, When(...)]` |
+| wiring behavior inside `Agent` | raw `Agent` wakes on its steps' reads; put app-level reactions in `Pipeline.bind`/`Binding` |
 | guessing an API from memory | check it: `python -c "import reactifact; help(...)"` or the docs |
 
 ## Glossary

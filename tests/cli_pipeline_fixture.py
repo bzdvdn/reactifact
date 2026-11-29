@@ -19,4 +19,4 @@ def answer(question: Question) -> Answer:
     return Answer(text=question.text.upper())
 
 
-pipeline = Pipeline(steps=[answer], seed_type=Question, answer_type=Answer)
+pipeline = Pipeline(seed_type=Question, answer_type=Answer).add([answer])

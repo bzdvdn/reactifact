@@ -23,7 +23,7 @@ def report(tick: Tick) -> Report:
 
 
 def _pipeline() -> Pipeline:
-    return Pipeline(steps=[report], seed_type=Tick, answer_type=Report)
+    return Pipeline(seed_type=Tick, answer_type=Report).add([report])
 
 
 def test_pipeline_ticks_until_max_ticks():

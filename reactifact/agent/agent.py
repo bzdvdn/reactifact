@@ -99,11 +99,11 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
 
     Steps are the model; an `Agent` is the operational unit that answers
     "wake these together, retry them together, trace them under one name".
-    `Runtime` accepts a list of agents, `Agent(...)` builds one without
-    subclassing.
+    `Agent(...)` builds one without subclassing; `Binding` adds the wake
+    contract when a `Pipeline` wires it.
 
-    If `run` is not overridden, the group collects inputs according to
-    `consumes` and calls every step, merging the patches into one commit.
+    If `run` is not overridden, the group collects its steps' reads and calls
+    every step, merging the patches into one commit.
     A failed group may declare `fallback=` (one `Step`) and
     `fallback_on`/`fallback_skip`; it runs after retries in a fresh effects
     slot, so the failed attempt's effects never commit.
@@ -213,7 +213,7 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
         elif self.triggers:
             self.triggers = list(self.triggers)
         elif self.steps:
-            # An unbound agent still wakes on its steps' reads. `Flow.bind`
+            # An unbound agent still wakes on its steps' reads. `Pipeline.bind`
             # replaces this with the binding's explicit `consumes`.
             self.triggers = self._generate_triggers_from_steps()
         else:
@@ -392,7 +392,7 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
     ) -> None:
         """Run the produces with an explicit input list.
 
-        `AgentBinding` overrides the binding-level inputs (`consumes`) while
+        `Binding` overrides the binding-level inputs (`consumes`) while
         still delegating to the original agent's steps.
         """
         if not self.steps:

@@ -6,9 +6,10 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Agent, AgentBinding, ArtifactConflict, Consume, Context, Runtime
+from reactifact import Agent, ArtifactConflict, Binding, Consume, Context
 from reactifact.effects import Effects, current_effects
 from reactifact.operations import Update, operation_from_dict
+from reactifact.runtime import Runtime
 
 
 class Note(BaseModel):
@@ -79,8 +80,8 @@ def test_parallel_writers_conflict_before_any_commit():
     runtime = Runtime(
         context,
         agents=[
-            AgentBinding(Writer("a"), consumes=[Consume(Trigger)]),
-            AgentBinding(Writer("b"), consumes=[Consume(Trigger)]),
+            Binding(Writer("a"), consumes=[Consume(Trigger)]),
+            Binding(Writer("b"), consumes=[Consume(Trigger)]),
         ],
         max_concurrency=2,
     )

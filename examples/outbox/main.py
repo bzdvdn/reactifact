@@ -22,15 +22,10 @@ from pathlib import Path
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from reactifact import (
-    Context,
-    PendingAction,
-    Runtime,
-    RuntimeResources,
-    SessionStore,
-)
+from reactifact import Context, PendingAction, RuntimeResources, SessionStore
 from reactifact.checkpoints import InMemoryKVBackend
 from reactifact.replay import replay_context, replay_summary
+from reactifact.runtime import Runtime
 
 from examples.outbox.agents import DUPLICATE_PIPELINE, PIPELINE
 from examples.outbox.dispatcher import (
@@ -53,7 +48,7 @@ async def happy_path() -> tuple[Context, SentLog]:
     context = Context(resources=RuntimeResources())
     context.create(_order("42"), id="order:42")
     dispatch, _ = make_dispatcher(log)
-    await Runtime(context, agents=PIPELINE.agents, dispatcher=dispatch).arun()
+    await Runtime(context, bindings=PIPELINE.bindings, dispatcher=dispatch).arun()
     return context, log
 
 
@@ -62,7 +57,7 @@ async def rederivation() -> tuple[int, int]:
     context.update("order:42", _order("42", total=130.0))
     second = SentLog()
     dispatch, _ = make_dispatcher(second)
-    await Runtime(context, agents=PIPELINE.agents, dispatcher=dispatch).arun()
+    await Runtime(context, bindings=PIPELINE.bindings, dispatcher=dispatch).arun()
     return len(first), len(second)
 
 
@@ -71,7 +66,9 @@ async def same_generation() -> tuple[Context, SentLog]:
     context = Context(resources=RuntimeResources())
     context.create(_order("7"), id="order:7")
     dispatch, _ = make_dispatcher(log)
-    await Runtime(context, agents=DUPLICATE_PIPELINE.agents, dispatcher=dispatch).arun()
+    await Runtime(
+        context, bindings=DUPLICATE_PIPELINE.bindings, dispatcher=dispatch
+    ).arun()
     return context, log
 
 
@@ -83,8 +80,8 @@ async def branches() -> tuple[Context, SentLog, int]:
     right = parent.branch(name="right")
     left.create(_order("9"), id="order:9")
     right.create(_order("9"), id="order:9")
-    await Runtime(left, agents=PIPELINE.agents, dispatcher=dispatch).arun()
-    await Runtime(right, agents=PIPELINE.agents, dispatcher=dispatch).arun()
+    await Runtime(left, bindings=PIPELINE.bindings, dispatcher=dispatch).arun()
+    await Runtime(right, bindings=PIPELINE.bindings, dispatcher=dispatch).arun()
     left.merge(right)
     pending = await Runtime(left, dispatcher=dispatch).flush_pending_actions()
     return left, log, pending
@@ -97,7 +94,10 @@ async def replay() -> tuple[int, int, dict[str, object]]:
     session.context.create(_order("100"), id="order:100")
     dispatch, _ = make_dispatcher(log)
     runtime = Runtime(
-        session.context, agents=PIPELINE.agents, session=session, dispatcher=dispatch
+        session.context,
+        bindings=PIPELINE.bindings,
+        session=session,
+        dispatcher=dispatch,
     )
     await runtime.arun()
     sent_before = len(log)
@@ -110,7 +110,7 @@ async def failure_retry() -> tuple[Context, SentLog, str, str | None]:
     context = Context(resources=RuntimeResources())
     context.create(_order("55"), id="order:55")
     dispatch, _ = make_dispatcher(log, fail_first=True)
-    runtime = Runtime(context, agents=PIPELINE.agents, dispatcher=dispatch)
+    runtime = Runtime(context, bindings=PIPELINE.bindings, dispatcher=dispatch)
     raised = ""
     try:
         await runtime.arun()
@@ -129,7 +129,7 @@ async def app_owned_retry() -> tuple[Context, SentLog, str | None, int]:
     wrapped = with_retries(make_flaky(base, fail_times=2), attempts=3, delay=0.0)
     context = Context(resources=RuntimeResources())
     context.create(_order("77"), id="order:77")
-    await Runtime(context, agents=PIPELINE.agents, dispatcher=wrapped).arun()
+    await Runtime(context, bindings=PIPELINE.bindings, dispatcher=wrapped).arun()
     action = context.get("action:notify:77")
     status = action.data.status if action is not None else None
     attempts = action.data.attempts if action is not None else -1

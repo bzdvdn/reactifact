@@ -22,22 +22,15 @@ import sys
 from functools import partial
 from pathlib import Path
 
-from reactifact import AgentBinding
+from reactifact import Binding
 
 if __package__ in (None, ""):  # run as a script — add the repo root to sys.path
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from reactifact import (
-    Agent,
-    Budget,
-    Consume,
-    Context,
-    Pipeline,
-    Runtime,
-    RuntimeResources,
-)
+from reactifact import Agent, Budget, Consume, Context, Pipeline, RuntimeResources
 from reactifact.audit import build_report, context_hash, report_to_markdown
 from reactifact.recipes import keyword_score
+from reactifact.runtime import Runtime
 from reactifact.sources import CSVSource, FileSystemSource, SourceRef
 
 from examples.fintech_audit.agents import (
@@ -59,24 +52,24 @@ STEPS = [search_sources, materialize, compute_spend, compute_variance, answer]
 
 #: The reusable definition: one deterministic agent, typed seed and answer.
 PIPELINE = Pipeline(
-    agents=[
-        AgentBinding(
-            Agent(
-                "audit",
-                steps=STEPS,
-            ),
-            consumes=[
-                Consume(Question),
-                Consume(SourceRef),
-                Consume(Table),
-                Consume(Spend),
-                Consume(Variance),
-            ],
-        )
-    ],
     seed_type=Question,
     answer_type=AuditAnswer,
     name="fintech-audit",
+)
+PIPELINE.mount(
+    Binding(
+        Agent(
+            "audit",
+            steps=STEPS,
+        ),
+        consumes=[
+            Consume(Question),
+            Consume(SourceRef),
+            Consume(Table),
+            Consume(Spend),
+            Consume(Variance),
+        ],
+    )
 )
 
 DATA = Path(__file__).parent / "data"
@@ -101,7 +94,7 @@ async def run_pipeline() -> Context:
     """One full run. Called twice in `main` to prove the state is reproducible."""
     context = Context(resources=build_resources())
     context.create(Question(text=QUESTION), id="q2")  # stable id → stable hash
-    runtime = Runtime(context, agents=PIPELINE.agents, budget=Budget(max_runs=50))
+    runtime = Runtime(context, bindings=PIPELINE.bindings, budget=Budget(max_runs=50))
     await runtime.arun()
     return context
 

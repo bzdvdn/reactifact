@@ -91,10 +91,10 @@ runs the same thing from the CLI.
 models, sessions are persisted, and streaming/history are ready.
 
 ```python
-from reactifact import Agent, AgentBinding, Chat, Consume
+from reactifact import Agent, Binding, Chat, Consume
 
 chat = Chat(
-    agents=[AgentBinding(Agent("answer", steps=[search, answer]), consumes=[Consume(Question)])],
+    agents=[Binding(Agent("answer", steps=[search, answer]), consumes=[Consume(Question)])],
     store="sessions.db",
     seed_type=Question,
     answer_type=Answer,
@@ -112,7 +112,7 @@ ready FastAPI `APIRouter` (SSE + history), and `chat.test_client()` is a copy
 with an in-memory store and traces. A pending `PendingQuestion` is reported as
 `waiting: true`; with `Chat(..., resume_pending=True)` the next user message is
 its answer, so HITL needs no separate endpoint. Run settings shared with
-`PipelineRunner` (`resources`, `budget`, tracing, lifespan) can be passed as
+`CompiledPipeline` (`resources`, `budget`, tracing, lifespan) can be passed as
 `Chat(..., config=RunConfig(...))`; the per-turn `resources=` hook is the
 only explicit argument.
 
@@ -137,24 +137,25 @@ app = chat.http(
 `/docs`, `/api/contracts` and `/api/traces` are mounted too; `reactifact dev`
 serves it.
 
-## One definition: `Pipeline` + `PipelineRunner`
+## One definition: `Pipeline` + `CompiledPipeline`
 
-`Pipeline` is the declarative definition — agents (including a `Flow.branch` case set) and seed/answer models.
-`PipelineRunner` owns resources, budget, tracing and execution, and builds a fresh
-`Context` + `Runtime` per run.
+`Pipeline` is both the authoring object and the definition — agents (including a `Pipeline.branch` case set) and seed/answer models.
+`CompiledPipeline` owns resources, budget, tracing and execution, and builds a fresh
+`Context` per run. Get one with `Pipeline.compile()`; it validates the contract and
+exposes the definition as `app.pipeline`.
 
 ```python
-from reactifact import Agent, AgentBinding, Consume, Pipeline, PipelineRunner, RunConfig
+from reactifact import Agent, Binding, Consume, Pipeline, RunConfig
 
-pipeline = Pipeline(
-    agents=[
-        AgentBinding(Agent("audit", steps=[compute_spend, compute_variance, answer]), consumes=[Consume(Question)]),
-    ],
-    seed_type=Question,
-    answer_type=Answer,
+pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+pipeline.mount(
+    Binding(
+        Agent("audit", steps=[compute_spend, compute_variance, answer]),
+        consumes=[Consume(Question)],
+    )
 )
-runner = PipelineRunner(pipeline)
-result = runner.run(Question(text="what is the Q2 variance?"))
+app = pipeline.compile()
+result = app.run(Question(text="what is the Q2 variance?"))
 
 print(result.latest(Answer).data.text)
 print(result.sources(result.latest(Answer)))
@@ -171,9 +172,10 @@ rebuilding the pipeline:
 @step(reads=Question)
 def answer(question: Question, llm: LLMProvider) -> Answer: ...
 
-pipeline = Pipeline(agents=[AgentBinding(Agent("answer", steps=[answer]), consumes=[Consume(Question)])])
-runner = PipelineRunner(pipeline, config=RunConfig(llm=default_llm))
-runner.override(LLMProvider, FakeLLM())
+pipeline = Pipeline()
+pipeline.mount(Binding(Agent("answer", steps=[answer]), consumes=[Consume(Question)]))
+app = pipeline.compile(config=RunConfig(llm=default_llm))
+app.override(LLMProvider, FakeLLM())
 ```
 
 For long-lived resources (HTTP clients, indexes) use a lifespan, like FastAPI:
@@ -184,14 +186,14 @@ async def lifespan():
     yield build_resources()
     await close_resources()
 
-async with PipelineRunner(pipeline, config=RunConfig(lifespan=lifespan)) as runner:
-    result = await runner.arun(Question(text="..."))
+async with pipeline.compile(config=RunConfig(lifespan=lifespan)) as app:
+    result = await app.arun(Question(text="..."))
 ```
 
 Tests get an in-memory trace store and isolated overrides:
 
 ```python
-client = PipelineRunner(pipeline).test_client()
+client = pipeline.compile().test_client()
 client.override(LLMProvider, FakeLLM())
 result = client.run(Question(text="..."))
 assert asyncio.run(client.traces.query())["total"] >= 1
@@ -201,26 +203,28 @@ client.close()
 ## Ordered stages
 
 A `Pipeline` is reactive: any agent whose inputs are ready runs. When the flow
-must be genuinely sequential, `StagedPipeline` puts a quiescence barrier
+must be genuinely sequential, `Pipeline` puts a quiescence barrier
 between stages — agents inside a stage stay reactive, and the next stage starts
 only when the current one settles:
 
 ```python
-from reactifact import Agent, AgentBinding, Stage, StagedPipeline
+from reactifact import Agent, Binding, Stage, Pipeline
 
-pipeline = StagedPipeline(
-    stages=[
-        Stage("collect", [AgentBinding(Agent("collect", steps=[collect]), consumes=[Question])]),
-        Stage("answer", [AgentBinding(Agent("answer", steps=[answer]), consumes=[Evidence])]),
-    ],
-    seed_type=Question,
-    answer_type=Answer,
-)
-result = PipelineRunner(pipeline).run(Question(text="..."))
+pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+with pipeline.stage("collect"):
+    pipeline.mount(
+        Binding(Agent("collect", steps=[collect]), consumes=[Question])
+    )
+with pipeline.stage("answer"):
+    pipeline.mount(
+        Binding(Agent("answer", steps=[answer]), consumes=[Evidence])
+    )
+app = pipeline.compile()
+result = app.run(Question(text="..."))
 ```
 
-`Stage(reopen=True)` lets a later event re-enter an earlier stage; the strategy
-is `RunConfig(schedule=...)`, shared by `Chat` and `Daemon` too.
+`Stage(reopen=True)` lets a later event re-enter an earlier stage; the turn
+strategy is derived from the declared stages and shared by `Chat` and `Daemon`.
 
 ## Small agents: `@agent`
 
@@ -246,12 +250,12 @@ Import the decorator from the `reactifact.agent` package: `reactifact.agent` is
 the package itself, so `from reactifact import agent` gives the module, not the
 decorator. When the wake condition needs a specific `Consume` (`by_field`,
 `debounce`, an approval event, …), bind the agent explicitly with
-`AgentBinding`/`Flow`. When the work needs several steps, use the explicit form:
+`Binding`/`Pipeline`. When the work needs several steps, use the explicit form:
 
 ```python
-from reactifact import Agent, AgentBinding, Consume
+from reactifact import Agent, Binding, Consume
 
-answer = AgentBinding(
+answer = Binding(
     Agent("answer", steps=[Scout(), Answerer()]),
     consumes=[Consume(Question), Consume(Evidence, debounce=True)],
 )
@@ -280,17 +284,19 @@ The web adapter is optional; when you need HTTP, it comes from the same typed
 pipeline:
 
 ```python
-pipeline = Pipeline(
-    agents=[AgentBinding(Agent("answer", steps=[extract, classify, answer]), consumes=[Consume(Question)])],
-    seed_type=Question,
-    answer_type=Answer,
+pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+pipeline.mount(
+    Binding(
+        Agent("answer", steps=[extract, classify, answer]),
+        consumes=[Consume(Question)],
+    )
 )
 
-runner = PipelineRunner(pipeline, config=RunConfig(traces=True))
-app = runner.http()
+app = pipeline.compile(config=RunConfig(traces=True))
+http = app.http()
 ```
 
-Pass `invocations=SessionStore(SQLiteKVBackend("kv.db"))` to `runner.http()`
+Pass `invocations=SessionStore(SQLiteKVBackend("kv.db"))` to `app.http()`
 to honour an `Idempotency-Key` header on `/run`: a completed key replays the
 stored response, a running one gets `409`, a failed one may be retried.
 
@@ -299,7 +305,7 @@ interactive `/docs` (OpenAPI generated from `Question`/`Answer`), `/contracts`
 and `/traces`. Every response carries `X-Request-ID`; `/run` adds
 `X-Reactifact-Run-Id`, and domain errors use
 `{"error": {"code", "message", "request_id", "trace_id"}}`. To mount it in an
-existing app, use `app.include_router(runner.router(prefix="/agent"))`.
+existing app, use `app.include_router(compiled.router(prefix="/agent"))`.
 
 ## 0. The 80% on-ramp: `reactifact.quick`
 
@@ -382,7 +388,8 @@ missing, ask" branch anywhere in your own code:
 import asyncio
 from pydantic import BaseModel
 
-from reactifact import Consume, Context, Runtime, RuntimeResources
+from reactifact import Consume, Context, RuntimeResources
+from reactifact.runtime import Runtime
 from reactifact.llm_agent import HITLLMAgent
 from reactifact.providers import from_env
 from reactifact.tools import tool
@@ -481,7 +488,8 @@ citation string built by hand:
 import asyncio
 from pydantic import BaseModel
 
-from reactifact import Agent, AgentBinding, Artifact, Consume, Context, Runtime, RuntimeResources, step
+from reactifact import Agent, Binding, Artifact, Consume, Context, RuntimeResources, step
+from reactifact.runtime import Runtime
 from reactifact.recipes import fan_out_sources, materialize_doc, find, keyword_score
 from reactifact.sources import FileSystemSource, SourceRef
 
@@ -517,9 +525,9 @@ def answer(context: Context, doc: Artifact[Doc]) -> Answer:
     return Answer(text=doc.data.text.strip(), sources=[s.data.locator for s in sources])
 
 
-search_agent = AgentBinding(Agent("search", steps=[search]), consumes=[Consume(Question)])
-resolve_agent = AgentBinding(Agent("resolve", steps=[resolve]), consumes=[Consume(SourceRef)])
-answer_agent = AgentBinding(Agent("answer", steps=[answer]), consumes=[Consume(Doc)])
+search_agent = Binding(Agent("search", steps=[search]), consumes=[Consume(Question)])
+resolve_agent = Binding(Agent("resolve", steps=[resolve]), consumes=[Consume(SourceRef)])
+answer_agent = Binding(Agent("answer", steps=[answer]), consumes=[Consume(Doc)])
 
 
 async def main():
@@ -563,15 +571,7 @@ SSE endpoint on your own FastAPI app:
 import asyncio
 from pydantic import BaseModel
 
-from reactifact import (
-    Agent,
-    Artifact,
-    Chat,
-    Consume,
-    RuntimeResources,
-    SessionStore,
-    step,
-)
+from reactifact import Agent, Artifact, Chat, Consume, RuntimeResources, SessionStore, step
 from reactifact.checkpoints import FileKVBackend
 
 
@@ -590,7 +590,7 @@ def echo(msg: Artifact[UserMsg]) -> Reply:
     return Reply(query_id=msg.id, text=f"you said: {msg.data.text}")
 
 
-echo_agent = AgentBinding(Agent("echo", steps=[echo]), consumes=[Consume(UserMsg)])
+echo_agent = Binding(Agent("echo", steps=[echo]), consumes=[Consume(UserMsg)])
 
 
 def reply(ctx, msg_id):

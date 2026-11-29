@@ -16,7 +16,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from reactifact import AgentBinding, Chat, Consume, Pipeline
+from reactifact import Binding, Chat, Consume, Pipeline
 from reactifact.agent import agent
 from reactifact.chat import ChatMemory
 from reactifact.checkpoints import InMemoryKVBackend
@@ -39,16 +39,13 @@ async def echo(message: ConversationMessage) -> ConversationMessage:
 
 
 #: The declarative structure; `Chat` owns sessions and the transport hooks.
-PIPELINE = Pipeline(
-    agents=[
-        AgentBinding(
-            echo,
-            consumes=[Consume.by_field(ConversationMessage, "role", "user")],
-            name="echo",
-        )
-    ],
-    seed_type=ConversationMessage,
-    name="chat",
+PIPELINE = Pipeline(seed_type=ConversationMessage, name="chat")
+PIPELINE.mount(
+    Binding(
+        echo,
+        consumes=[Consume.by_field(ConversationMessage, "role", "user")],
+        name="echo",
+    )
 )
 
 

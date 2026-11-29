@@ -164,10 +164,10 @@ dummy-шаги `Step(...)` не нужны. Передача класса мод
 самопланирующимся:
 
 ```python
-from reactifact import Agent, AgentBinding, Consume, Context, RuntimeResources
+from reactifact import Agent, Binding, Consume, Context, RuntimeResources
 from reactifact.verify import Verify
 
-Answerer = AgentBinding(
+Answerer = Binding(
     Agent("answerer", steps=[BuildAnswer(), Verify(Answer)]),
     consumes=[Consume(Question)],
 )

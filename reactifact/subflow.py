@@ -8,7 +8,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from .agent import Agent
+from .agent import Agent, Binding
 from .artifacts import Artifact
 from .budget import Budget, RunStats
 from .context import Context
@@ -31,7 +31,7 @@ class SubflowResult:
 async def run_subflow(
     parent: Context,
     *,
-    agents: Agent | Sequence[Agent] | None = None,
+    agents: Agent | Binding | Sequence[Agent | Binding] | None = None,
     input: BaseModel | Artifact[Any],
     output_type: type[BaseModel] | None = None,
     isolate: bool = True,

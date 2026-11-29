@@ -14,13 +14,13 @@ from reactifact import (
     CurrentRequest,
     Effects,
     Latest,
-    Runtime,
     Step,
     StepInvocation,
     Unscoped,
     step,
 )
 from reactifact.recipes.conversation import TurnContext, TurnContextStep
+from reactifact.runtime import Runtime
 
 
 class Question(BaseModel):

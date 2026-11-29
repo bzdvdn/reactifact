@@ -8,15 +8,7 @@ import asyncio
 import httpx
 import pytest
 from pydantic import BaseModel
-from reactifact import (
-    Agent,
-    AgentBinding,
-    Consume,
-    Context,
-    Runtime,
-    Step,
-    StepInvocation,
-)
+from reactifact import Agent, Binding, Consume, Context, Step, StepInvocation
 from reactifact.providers import (
     LLMProvider,
     LLMRequest,
@@ -26,6 +18,7 @@ from reactifact.providers import (
 )
 from reactifact.resources import RuntimeResources
 from reactifact.routing import RouterLLM, retryable_only
+from reactifact.runtime import Runtime
 
 
 class Boom(LLMProvider):
@@ -153,7 +146,7 @@ class Ask(Step[Answer]):
 
 
 def test_router_works_inside_a_runtime():
-    agent = AgentBinding(Agent("ask", steps=[Ask()]), consumes=[Consume(Question)])
+    agent = Binding(Agent("ask", steps=[Ask()]), consumes=[Consume(Question)])
     resources = RuntimeResources(
         llm=RouterLLM([Boom(ConnectionError("primary down")), OK("answered")])
     )
@@ -162,6 +155,6 @@ def test_router_works_inside_a_runtime():
 
     asyncio.run(Runtime(ctx, agents=[agent]).arun())
 
-    assert isinstance(agent, Agent)
+    assert isinstance(agent, Binding)
     assert ctx.latest(Answer) is not None
     assert ctx.latest(Answer).data.text == "answered"

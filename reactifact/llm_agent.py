@@ -16,7 +16,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from .agent import Agent, AgentBinding, Step
+from .agent import Agent, Binding, Step
 from .artifacts import Artifact
 from .consume import Consume
 from .context import Context
@@ -123,7 +123,7 @@ class _ToolAgentBase(Agent):
         """Build a tool agent without subclassing.
 
         The keyword surface mirrors the class attributes. Wake wiring is added by
-        `Flow.mount(agent, consumes=...)`: the tool phase and the finish phase
+        `Pipeline.mount(agent, consumes=...)`: the tool phase and the finish phase
         become separate bindings.
         """
         if system is not None:
@@ -147,9 +147,9 @@ class _ToolAgentBase(Agent):
     def _tool_binding_consumes(self, llm_name: str) -> list[Consume]:
         return [*self._extra_consumes(llm_name)]
 
-    def flow_bindings(
+    def pipeline_bindings(
         self, *, name: str, consumes: Any | None = None
-    ) -> list[AgentBinding]:
+    ) -> list[Binding]:
         """Split the tool loop and the user's finish steps into bindings."""
         # The tool step was built with the agent's own name; `name` only labels
         # the bindings, so keep ToolAnswer/Observation matching stable.
@@ -163,7 +163,7 @@ class _ToolAgentBase(Agent):
         if not domain:
             raise ValueError(
                 f"{type(self).__name__} {display_name!r} is mounted without consumes; "
-                "pass consumes= to Flow.mount(...)"
+                "pass consumes= to Pipeline.mount(...)"
             )
         tool_agent = Agent(
             f"{display_name}:tool",
@@ -176,7 +176,7 @@ class _ToolAgentBase(Agent):
             capabilities=self.capabilities,
         )
         bindings = [
-            AgentBinding(
+            Binding(
                 tool_agent,
                 consumes=[*domain, *self._tool_binding_consumes(llm_name)],
                 name=tool_agent.name,
@@ -194,7 +194,7 @@ class _ToolAgentBase(Agent):
                 capabilities=self.capabilities,
             )
             bindings.append(
-                AgentBinding(
+                Binding(
                     finish_agent,
                     consumes=[Consume.by_field(ToolAnswer, "agent", llm_name)],
                     name=finish_agent.name,

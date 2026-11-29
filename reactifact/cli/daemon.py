@@ -9,18 +9,18 @@ import sys
 from typing import Any
 
 from ..daemon import Daemon
-from ..pipeline import Pipeline, PipelineRunner, RunConfig
+from ..pipeline import CompiledPipeline, Pipeline, RunConfig
 from .common import DEFAULT_TRACE_PATH, load_attr, load_pipeline
 
 
 def _configure_trace(
     pipeline: Pipeline, args: argparse.Namespace
-) -> tuple[PipelineRunner, str | None, Any | None]:
+) -> tuple[CompiledPipeline, str | None, Any | None]:
     if args.no_trace:
-        return PipelineRunner(pipeline), None, None
+        return CompiledPipeline(pipeline), None, None
 
     path = args.trace or DEFAULT_TRACE_PATH
-    runner = PipelineRunner(pipeline, config=RunConfig(traces=path))
+    runner = CompiledPipeline(pipeline, config=RunConfig(traces=path))
     return runner, path, runner.trace_store
 
 

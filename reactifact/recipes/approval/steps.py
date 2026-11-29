@@ -106,7 +106,7 @@ class ApprovalFlow(list[Step[Any]]):
             policy=policy,
             steps=[DeployOnApproval()],   # your domain action
         )
-        pipeline = Pipeline(steps=[AskApproval(), *flow])
+        pipeline = Pipeline().add([AskApproval(), *flow])
 
     The result is a plain step list, not a `Agent`: the runtime still
     derives scheduling from each step's `reads`. Pass `clarify=False` when

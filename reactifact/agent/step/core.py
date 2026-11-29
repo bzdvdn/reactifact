@@ -392,7 +392,7 @@ class Step(Generic[TOut]):
         once: bool | None = None,
     ):
         removed_attrs = {
-            "consumes": "Step.reads + AgentBinding(consumes=...)",
+            "consumes": "Step.reads + Binding(consumes=...)",
             "reacts_to": "Read.on_create/on_update/on_stale",
             "also_creates": "produces=(Primary, Extra)",
         }

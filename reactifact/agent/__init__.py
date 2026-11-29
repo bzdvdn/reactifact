@@ -1,12 +1,12 @@
 """Agents: the reaction unit and the steps they run.
 
-`Agent` declares what wakes it (`consumes`) and owns its ordered `steps`.
+`Agent` owns work and policy; `Binding` owns the `Consume` wiring.
 `Step` is the work unit inside it; `@agent` is the one-function shortcut.
 """
 
 from ..read import Read
 from .agent import Agent, AgentSource
-from .binding import AgentBinding
+from .binding import Binding
 from .decorator import agent
 from .step import (
     Drop,
@@ -26,7 +26,7 @@ from .step import (
 
 __all__ = [
     "Agent",
-    "AgentBinding",
+    "Binding",
     "AgentSource",
     "Drop",
     "Edit",

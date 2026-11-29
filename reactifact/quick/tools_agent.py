@@ -7,7 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from ..agent import Agent
+from ..agent import Agent, Binding
 from ..budget import Budget
 from ..consume import Consume
 from ..context import Context
@@ -89,7 +89,7 @@ class QuickToolsAgent:
     ):
         self.question_type = question_type
         if human:
-            self.agent: Agent = _QuickHITLLMAgent(
+            self.agent: Agent | Binding = _QuickHITLLMAgent(
                 name=name,
                 system=system,
                 tools=tools,
@@ -112,7 +112,7 @@ class QuickToolsAgent:
         # The tool loop is a fragment: mount its tool phase with the question
         # as the wake artifact (HITL additionally wakes on observations).
         assert isinstance(self.agent, (LLMAgent, HITLLMAgent))
-        self.agent = self.agent.flow_bindings(
+        self.agent = self.agent.pipeline_bindings(
             name=name, consumes=[Consume(question_type)]
         )[0]
         self.resources = _default_resources(llm=llm)

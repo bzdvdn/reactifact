@@ -1,8 +1,9 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, AgentBinding, Consume, Context, Runtime, Step
+from reactifact import Agent, Binding, Consume, Context, Step
 from reactifact.budget import Budget
+from reactifact.runtime import Runtime
 
 
 class Evidence(BaseModel):
@@ -54,9 +55,7 @@ def test_debounce_collapses_multiple_events_into_one_run():
     runtime = Runtime(
         ctx,
         agents=[
-            AgentBinding(
-                DebouncedCollector(), consumes=[Consume(Evidence, debounce=True)]
-            )
+            Binding(DebouncedCollector(), consumes=[Consume(Evidence, debounce=True)])
         ],
     )
 
@@ -77,7 +76,7 @@ def test_without_debounce_each_event_runs_separately():
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[AgentBinding(NonDebouncedCollector(), consumes=[Consume(Evidence)])],
+        agents=[Binding(NonDebouncedCollector(), consumes=[Consume(Evidence)])],
     )
 
     ctx.create(Evidence(text="a"))
@@ -93,7 +92,7 @@ def test_debounce_is_scoped_to_its_own_consume_not_the_whole_group():
     runtime = Runtime(
         ctx,
         agents=[
-            AgentBinding(
+            Binding(
                 MixedAgent(),
                 consumes=[Consume(Evidence, debounce=True), Consume(Marker)],
             )
@@ -118,9 +117,7 @@ def test_debounced_run_counts_as_one_against_max_runs_budget():
     runtime = Runtime(
         ctx,
         agents=[
-            AgentBinding(
-                DebouncedCollector(), consumes=[Consume(Evidence, debounce=True)]
-            )
+            Binding(DebouncedCollector(), consumes=[Consume(Evidence, debounce=True)])
         ],
     )
 

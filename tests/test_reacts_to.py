@@ -1,7 +1,8 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, AgentBinding, Consume, Context, Runtime, Step, step
+from reactifact import Agent, Binding, Consume, Context, Step, step
+from reactifact.runtime import Runtime
 
 
 class ResolvedDocuments(BaseModel):
@@ -53,7 +54,7 @@ def test_each_produce_only_runs_for_its_own_reacts_to_type():
     runtime = Runtime(
         ctx,
         agents=[
-            AgentBinding(
+            Binding(
                 FinalAgent(),
                 consumes=[
                     Consume(ResolvedDocuments),
@@ -76,7 +77,7 @@ def test_the_other_reacts_to_type_runs_the_other_produce_only():
     runtime = Runtime(
         ctx,
         agents=[
-            AgentBinding(
+            Binding(
                 FinalAgent(),
                 consumes=[
                     Consume(ResolvedDocuments),
@@ -113,7 +114,7 @@ def test_reacts_to_none_is_unrestricted_by_default():
     runtime = Runtime(
         ctx,
         agents=[
-            AgentBinding(
+            Binding(
                 UnrestrictedAgent(),
                 consumes=[Consume(ResolvedDocuments), Consume(DecisionReply)],
             )
@@ -149,7 +150,7 @@ def test_consumes_accepts_a_bare_single_type_at_the_constructor():
     runtime = Runtime(
         ctx,
         agents=[
-            AgentBinding(
+            Binding(
                 SingleTypeAgent(),
                 consumes=[Consume(ResolvedDocuments), Consume(DecisionReply)],
             )
@@ -179,7 +180,7 @@ def test_produce_decorator_accepts_reacts_to():
     runtime = Runtime(
         ctx,
         agents=[
-            AgentBinding(
+            Binding(
                 DecoratedAgent(),
                 consumes=[Consume(ResolvedDocuments), Consume(DecisionReply)],
             )

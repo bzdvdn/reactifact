@@ -12,7 +12,7 @@ Or directly:
 from __future__ import annotations
 
 from pydantic import BaseModel
-from reactifact import Agent, AgentBinding, Consume, Pipeline, PipelineRunner, step
+from reactifact import Agent, Binding, Consume, Pipeline, step
 
 
 class Question(BaseModel):
@@ -28,15 +28,12 @@ def answer(question: Question) -> Answer:
     return Answer(text=question.text.upper())
 
 
-pipeline = Pipeline(
-    agents=[
-        AgentBinding(Agent("answer", steps=[answer]), consumes=[Consume(Question)])
-    ],
-    seed_type=Question,
-    answer_type=Answer,
+pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+pipeline.mount(
+    Binding(Agent("answer", steps=[answer]), consumes=[Consume(Question)])
 )
 
 
 if __name__ == "__main__":
-    result = PipelineRunner(pipeline).run(Question(text="hello from reactifact"))
+    result = pipeline.compile().run(Question(text="hello from reactifact"))
     print(result.latest(Answer).data.text)

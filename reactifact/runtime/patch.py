@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from ..agent import Agent
+from ..agent import Binding
 from ..artifacts import ArtifactConflict, artifact_content_hash
 from ..commit import Commit, Write
 from ..context import Context
@@ -18,7 +18,7 @@ class PatchApplicator:
     def __init__(self, context: Context) -> None:
         self.context = context
 
-    def validate_types(self, patch: Patch, group: Agent) -> None:
+    def validate_types(self, patch: Patch, group: Binding) -> None:
         """Check that every Create matches the group steps' `produces`."""
         if group.steps is None:
             return

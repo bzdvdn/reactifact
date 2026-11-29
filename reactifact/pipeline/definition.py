@@ -1,19 +1,28 @@
-"""Pipeline definitions: reactive `Pipeline` and ordered `StagedPipeline`."""
+"""Pipeline definitions: wiring plus the static contract.
+
+`Pipeline` is the authoring object and the definition: it owns bindings,
+branches, stages and seed/answer models, and `compile()` turns it into a
+runnable `CompiledPipeline` app. `Agent` stays pure; `Binding` carries the
+`Consume` wiring. Runtime resources live in `RunConfig`, not on the definition.
+"""
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 
-from ..agent import Agent, Step
-from ..agent.agent import AgentSource, normalize_units
+from ..agent import Agent, Binding, Step
 from .schedule import ReactiveSchedule, Schedule, Stage, StagedSchedule
+from .wiring import WiringMixin, _StageSpec
 
 if TYPE_CHECKING:
     from ..contracts.report import ContractReport
     from ..validate import ValidationReport
+    from .config import RunConfig
+    from .runner import CompiledPipeline
 
 
 def _unique_agents(agents: Sequence[Agent]) -> list[Agent]:
@@ -29,41 +38,29 @@ def _unique_agents(agents: Sequence[Agent]) -> list[Agent]:
 
 
 class PipelineDefinition:
-    """A reusable agent pipeline definition.
+    """The static contract shared by a pipeline definition.
 
-    The canonical form is ``Pipeline(agents=[...])``. Each element is an
-    `Agent` or an `AgentSource` — anything with `.agents()`, e.g. a custom
-    routing object — expanded eagerly and in list order. ``steps=`` remains
-    the low-level shorthand; both normalize into ``pipeline.agents``.
-
-    `Pipeline` is the reactive default; `StagedPipeline` adds ordered stages
-    with quiescence barriers. Both own only the definition and seed/answer
-    models; runtime settings belong to `PipelineRunner`/`RunConfig`.
+    `Pipeline` is the concrete authoring object. `PipelineDefinition` is the
+    type `Chat`, `Daemon` and `Runtime(pipeline=...)` accept, so a custom
+    definition can still be validated and compiled.
     """
 
-    def __init__(
-        self,
-        steps: Sequence[Step[Any]] | None = None,
-        *,
-        name: str | None = None,
-        agents: Sequence[Agent | AgentSource] | None = None,
-        seed_type: type[BaseModel] | None = None,
-        seed_field: str = "text",
-        answer_type: type[BaseModel] | None = None,
-    ):
-        if steps is not None and agents is not None:
-            raise TypeError("Pipeline takes either steps= or agents=, not both")
-        if steps is None and not agents:
-            raise TypeError("Pipeline requires steps= or agents=")
-        self.name = name or "pipeline"
-        self.steps: list[Step[Any]] | None = list(steps) if steps is not None else None
-        self.agents = normalize_units(
-            steps=list(steps) if steps is not None else None,
-            agents=list(agents) if agents is not None else None,
-        )
-        self.seed_type = seed_type
-        self.seed_field = seed_field
-        self.answer_type = answer_type
+    name: str
+    seed_type: type[BaseModel] | None
+    seed_field: str
+    answer_type: type[BaseModel] | None
+
+    @property
+    def steps(self) -> list[Step[Any]] | None:
+        raise NotImplementedError
+
+    @property
+    def bindings(self) -> list[Binding]:
+        raise NotImplementedError
+
+    @property
+    def agents(self) -> list[Agent]:
+        raise NotImplementedError
 
     def _reported_agents(self) -> list[Agent]:
         """Agents as they appear in contracts/traces (one entry each)."""
@@ -78,8 +75,8 @@ class PipelineDefinition:
         """Static contract check for this pipeline (no run, no LLM).
 
         `seed_type`/`answer_type` are used as the default seeds/terminal when
-        set; pass `seeds=`/`terminal=` to override them. This is the same
-        `validate_contracts` the CLI and the HTTP adapter use at startup.
+        set; pass `seeds=`/`terminal=` to override them. The check reads
+        bindings (not pure agents), because the wake contract is wiring.
         """
         from ..validate import validate_contracts
 
@@ -90,7 +87,7 @@ class PipelineDefinition:
         if not inferred_terminal and self.answer_type is not None:
             inferred_terminal.append(self.answer_type)
         return validate_contracts(
-            agents=self._reported_agents(),
+            bindings=self.bindings,
             seeds=inferred_seeds,
             terminal=inferred_terminal,
         )
@@ -104,7 +101,7 @@ class PipelineDefinition:
         """
         from ..contracts.report import ContractReport, describe_contracts
 
-        base = describe_contracts(self._reported_agents())
+        base = describe_contracts(self.bindings)
         return ContractReport(
             agents=base.agents,
             seed_schema=(
@@ -127,53 +124,168 @@ class PipelineDefinition:
             self._reported_agents(), with_stages=with_stages, title=self.name
         )
 
-    def schedule(self) -> Schedule:
-        """The turn execution strategy (reactive by default)."""
+    @property
+    def turn_schedule(self) -> Schedule:
+        """The per-turn strategy (reactive by default)."""
         return ReactiveSchedule()
 
+    def schedule(self) -> Schedule:
+        """Deprecated alias for `turn_schedule`."""
+        warnings.warn(
+            "Pipeline.schedule() is deprecated; use turn_schedule",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return self.turn_schedule
 
-class Pipeline(PipelineDefinition):
-    """The reactive default: agents run to a fixpoint over all events."""
+    def compile(
+        self,
+        *,
+        config: RunConfig | None = None,
+        validate: bool = True,
+        strict: bool = False,
+        seeds: Sequence[type | str] = (),
+        terminal: Sequence[type | str] = (),
+    ) -> CompiledPipeline:
+        """Compile this definition into a runnable `CompiledPipeline` app.
+
+        By default the static contract is checked before the app is built:
+        errors raise `ValidationError`; warnings are kept on
+        ``app.validation``. ``strict=True`` also fails on warnings, and
+        ``validate=False`` skips the check for partial or dynamic pipelines.
+        The turn strategy follows the definition: staged when it declares
+        stages, reactive otherwise.
+        """
+        return _compile(
+            self,
+            config=config,
+            validate=validate,
+            strict=strict,
+            seeds=seeds,
+            terminal=terminal,
+        )
 
 
-class StagedPipeline(PipelineDefinition):
-    """Ordered stages with a quiescence barrier between them.
+class Pipeline(WiringMixin, PipelineDefinition):
+    """A typed, reactive pipeline: author it, then `compile()` it.
 
-    Agents inside a stage stay fully reactive; later stages wait until the
-    current one settles. `Stage.reopen=True` lets a later event re-enter an
-    earlier stage, bounded by the turn's generation budget.
+    ```python
+    pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+    pipeline.bind(agent, consumes=Question)
+
+    app = pipeline.compile(config=RunConfig(...))
+    app.pipeline is pipeline
+    ```
+
+    A pipeline can be flat (`bind`/`mount`/`branch`) or staged; stages are
+    execution barriers. `compile()` validates the contract and freezes the
+    wiring, so a compiled app cannot drift from its definition.
     """
 
     def __init__(
         self,
-        stages: Sequence[Stage],
         *,
         name: str | None = None,
         seed_type: type[BaseModel] | None = None,
         seed_field: str = "text",
         answer_type: type[BaseModel] | None = None,
     ):
-        stages = tuple(stages)
-        if not stages:
-            raise TypeError("StagedPipeline requires stages=[Stage(...), ...]")
-        self.name = name or "staged"
-        self.stages = stages
-        self.steps: list[Step[Any]] | None = None
-        self.agents = [agent for stage in stages for agent in stage.agents]
+        self._bindings: list[Binding] = []
+        self._stages: list[_StageSpec] = []
+        self._current_stage: _StageSpec | None = None
+        self._frozen = False
+        self.name = name or "pipeline"
         self.seed_type = seed_type
         self.seed_field = seed_field
         self.answer_type = answer_type
 
-    def _reported_agents(self) -> list[Agent]:
-        # The same agent may sit in two stages; its contract is stage-independent.
-        return _unique_agents(self.agents)
+    @property
+    def steps(self) -> list[Step[Any]] | None:
+        return None
 
-    def schedule(self) -> Schedule:
-        return StagedSchedule(self.stages)
+    @property
+    def bindings(self) -> list[Binding]:
+        if self._stages:
+            return [binding for stage in self._stages for binding in stage.bindings]
+        return list(self._bindings)
+
+    @property
+    def agents(self) -> list[Agent]:
+        return _unique_agents([binding.agent for binding in self.bindings])
+
+    @property
+    def stages(self) -> tuple[Stage, ...]:
+        """The declared stages as immutable `Stage` values."""
+        return tuple(
+            Stage(
+                spec.name,
+                spec.bindings,
+                reopen=spec.reopen,
+                wake=spec.wake,
+            )
+            for spec in self._stages
+        )
+
+    @property
+    def turn_schedule(self) -> Schedule:
+        if self._stages:
+            return StagedSchedule(self.stages)
+        return ReactiveSchedule()
+
+    def compile(
+        self,
+        *,
+        config: RunConfig | None = None,
+        validate: bool = True,
+        strict: bool = False,
+        seeds: Sequence[type | str] = (),
+        terminal: Sequence[type | str] = (),
+    ) -> CompiledPipeline:
+        """Validate the wiring, freeze it, and return the runnable app."""
+        if self._stages:
+            empty = [spec.name for spec in self._stages if not spec.bindings]
+            if empty:
+                raise ValueError(
+                    f"Pipeline {self.name!r}: stage(s) "
+                    f"{', '.join(empty)} have no bindings"
+                )
+        elif not self._bindings:
+            raise ValueError(f"Pipeline {self.name!r} has no bindings")
+
+        app = _compile(
+            self,
+            config=config,
+            validate=validate,
+            strict=strict,
+            seeds=seeds,
+            terminal=terminal,
+        )
+        self._frozen = True
+        return app
+
+
+def _compile(
+    pipeline: PipelineDefinition,
+    *,
+    config: RunConfig | None,
+    validate: bool,
+    strict: bool,
+    seeds: Sequence[type | str],
+    terminal: Sequence[type | str],
+) -> CompiledPipeline:
+    from ..validate import ValidationError
+    from .runner import CompiledPipeline
+
+    report: ValidationReport | None = None
+    if validate:
+        report = pipeline.validate(seeds=seeds, terminal=terminal)
+        if strict and report.warnings:
+            raise ValidationError(report)
+        report.raise_for_errors()
+    return CompiledPipeline(pipeline, config=config, validation=report)
 
 
 __all__ = [
     "Pipeline",
     "PipelineDefinition",
-    "StagedPipeline",
 ]

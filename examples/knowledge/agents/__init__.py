@@ -1,11 +1,11 @@
 """Demo-assistant agents — one public agent per capability.
 
 The runtime schedules by artifact availability; each public name is an
-`AgentBinding` that states the wake contract, while the agent functions hold
+`Binding` that states the wake contract, while the agent functions hold
 the domain logic.
 """
 
-from reactifact import AgentBinding, Consume, Pipeline
+from reactifact import Binding, Consume, Pipeline
 from reactifact.sources import SourceRef
 
 from ..models import (
@@ -22,15 +22,15 @@ from .planner import plan
 from .search import resolve_table, resolve_text, search_sources
 
 #: Router: greeting/direct → ChatReply, research → ResearchTurn.
-Planner = AgentBinding(plan, consumes=[Consume(UserQuery)], name="planner")
+Planner = Binding(plan, consumes=[Consume(UserQuery)], name="planner")
 
 #: Fan-out over sources: refs → SourceRef + search-complete marker.
-SearchScout = AgentBinding(
+SearchScout = Binding(
     search_sources, consumes=[Consume(ResearchTurn)], name="search_scout"
 )
 
 #: Lazy materialization of a text link into a typed document.
-Resolver = AgentBinding(
+Resolver = Binding(
     resolve_text,
     consumes=[
         Consume(
@@ -42,7 +42,7 @@ Resolver = AgentBinding(
 )
 
 #: Lazy materialization of a structured ref into a spreadsheet (§29).
-TableResolver = AgentBinding(
+TableResolver = Binding(
     resolve_table,
     consumes=[
         Consume(
@@ -54,20 +54,20 @@ TableResolver = AgentBinding(
 )
 
 #: Extracts key facts from a document.
-EvidenceBuilder = AgentBinding(
+EvidenceBuilder = Binding(
     extract_evidence, consumes=[Consume(TypedDoc)], name="evidence_builder"
 )
 
 #: Verifies facts: builds claims with confidence and finds contradictions.
-Verifier = AgentBinding(verify_claims, consumes=[Consume(Evidence)], name="verifier")
+Verifier = Binding(verify_claims, consumes=[Consume(Evidence)], name="verifier")
 
 #: Computes over the spreadsheet if the question asks for an aggregate.
-Calculator = AgentBinding(
+Calculator = Binding(
     calculate_aggregate, consumes=[Consume(Spreadsheet)], name="calculator"
 )
 
 #: Assembles the answer once the turn becomes answerable (§17).
-AnswerBuilder = AgentBinding(
+AnswerBuilder = Binding(
     build_answer,
     consumes=[Consume.by_field(ResearchTurn, "status", "answerable")],
     name="answer_builder",
@@ -87,8 +87,8 @@ AGENTS = [
     AnswerBuilder,
 ]
 
-#: The reusable definition: `Chat(pipeline=PIPELINE)` or `PIPELINE.agents`.
-PIPELINE = Pipeline(agents=AGENTS, name="knowledge")
+#: The reusable definition: `Chat(pipeline=PIPELINE)` or `PIPELINE.bindings`.
+PIPELINE = Pipeline(name="knowledge").add(AGENTS)
 
 __all__ = [
     "AGENTS",

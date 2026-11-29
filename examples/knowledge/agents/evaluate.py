@@ -4,14 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from reactifact import (
-    Agent,
-    AgentBinding,
-    Artifact,
-    Consume,
-    Context,
-    Emit,
-)
+from reactifact import Agent, Artifact, Binding, Consume, Context, Emit
 from reactifact.agent import agent
 from reactifact.recipes import StatusMachine, StatusState, match_skills
 from reactifact.sources import SourceRef
@@ -76,7 +69,7 @@ class EvaluateTurn(StatusMachine[ResearchTurn]):
 
 
 #: Deterministic turn overseer: one agent around the status-machine step.
-ProgressEvaluator = AgentBinding(
+ProgressEvaluator = Binding(
     Agent(
         "progress_evaluator",
         steps=[EvaluateTurn()],

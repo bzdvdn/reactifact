@@ -62,7 +62,7 @@ created as an artifact (so it is versioned, traced and consumable downstream):
 
 ```python
 # not-run: illustrative — define Question/Sentiment for real
-from reactifact import AgentBinding, Consume
+from reactifact import Binding, Consume
 from reactifact.llm_agent import StructuredGenerateAgent
 
 
@@ -75,7 +75,7 @@ class Classify(StructuredGenerateAgent):
         return f"Classify the sentiment of: {question.text}"
 
 
-agent = AgentBinding(Classify(), consumes=[Consume(Question)])
+agent = Binding(Classify(), consumes=[Consume(Question)])
 ```
 
 `schema` is required: constructing the agent without one raises `ValueError`.
@@ -96,7 +96,7 @@ schema is derived from the signature):
 
 ```python
 # not-run: illustrative
-from reactifact import AgentBinding, Consume
+from reactifact import Binding, Consume
 from reactifact.llm_agent import LLMAgent
 from reactifact.tools import tool
 
@@ -107,7 +107,7 @@ async def search(query: str) -> str:
     return lookup(query)
 
 
-agent = AgentBinding(
+agent = Binding(
     LLMAgent(
         name="researcher",
         system="Use search before answering.",
@@ -119,7 +119,7 @@ agent = AgentBinding(
 
 Configure the agent by keyword — `system`, `tools`, `steps` for the final
 answer, `max_steps`, and the sampling options. When the agent has final
-`steps`, mount it with `flow_bindings(...)`/`Flow.mount(...)`: the tool phase
+`steps`, mount it with `pipeline_bindings(...)`/`Pipeline.mount(...)`: the tool phase
 and the finish phase become separate bindings, so `consumes` stays on the
 binding, never on the agent.
 
@@ -222,7 +222,7 @@ resources.register(K8sClient, K8sClient())
 
 - a parameter annotated with a plain class (`K8sClient`) is **injected**, not
   part of the model's JSON schema; register it with
-  `resources.register(Type, instance)` or `PipelineRunner(...).override(Type, instance)`;
+  `resources.register(Type, instance)` or `pipeline.compile().override(Type, instance)`;
 - use `Annotated[T, Inject()]` when the type would be ambiguous (a dataclass,
   a protocol, a scalar-looking service); `Inject` is exported from
   `reactifact` (`Depends` is a FastAPI-style alias);
@@ -253,7 +253,8 @@ Wrap a turn in a `Budget`:
 
 ```python
 # not-run: illustrative
-from reactifact import Budget, Runtime
+from reactifact import Budget
+from reactifact.runtime import Runtime
 
 runtime = Runtime(ctx, agents=agents, budget=Budget(max_tokens=20_000, max_cost=0.50))
 ```

@@ -3,16 +3,16 @@ import asyncio
 from pydantic import BaseModel
 from reactifact import (
     Agent,
-    AgentBinding,
+    Binding,
     Consume,
     Context,
-    Runtime,
     RuntimeResources,
     Step,
     StepInvocation,
 )
 from reactifact.llm_agent import HITLLMAgent, LLMAgent
 from reactifact.providers import LLMProvider, LLMRequest, LLMResponse
+from reactifact.runtime import Runtime
 from reactifact.tools.agent import AgentAsTool, SubTask
 from reactifact.tools.use import ToolAnswer
 
@@ -42,7 +42,7 @@ def sub_agent_factory():
         system = "Ты специалист-эксперт."
         tools = []
 
-    return AgentBinding(SubAgent(), consumes=[Consume(SubTask)])
+    return Binding(SubAgent(), consumes=[Consume(SubTask)])
 
 
 def test_agent_as_tool_returns_sub_agent_final_answer():
@@ -78,7 +78,9 @@ def test_agent_as_tool_returns_sub_agent_final_answer():
 
     runtime = Runtime(
         ctx,
-        agents=[*MainAgent().flow_bindings(name="main", consumes=[Consume(Question)])],
+        agents=[
+            *MainAgent().pipeline_bindings(name="main", consumes=[Consume(Question)])
+        ],
     )
     ctx.create(Question(text="сколько будет?"))
     asyncio.run(runtime.arun())
@@ -107,7 +109,7 @@ def test_agent_as_tool_isolated_from_parent_history():
                     return None
                 return Patch().create(ToolAnswer(text=f"echo:{task.data.text}"))
 
-        return AgentBinding(RecordingSubAgent(), consumes=[Consume(SubTask)])
+        return Binding(RecordingSubAgent(), consumes=[Consume(SubTask)])
 
     delegate = AgentAsTool(
         name="echo",
@@ -140,7 +142,9 @@ def test_agent_as_tool_isolated_from_parent_history():
 
     runtime = Runtime(
         ctx,
-        agents=[*MainAgent().flow_bindings(name="main", consumes=[Consume(Question)])],
+        agents=[
+            *MainAgent().pipeline_bindings(name="main", consumes=[Consume(Question)])
+        ],
     )
     ctx.create(Question(text="parent question"))
     asyncio.run(runtime.arun())
@@ -159,7 +163,7 @@ def test_agent_as_tool_reports_unanswered_pending_question_instead_of_empty_text
             system = "агент"
             tools = []
 
-        return AgentBinding(SubAgent(), consumes=[Consume(SubTask)])
+        return Binding(SubAgent(), consumes=[Consume(SubTask)])
 
     delegate = AgentAsTool(
         name="ask_hitl",
@@ -192,7 +196,9 @@ def test_agent_as_tool_reports_unanswered_pending_question_instead_of_empty_text
 
     runtime = Runtime(
         ctx,
-        agents=[*MainAgent().flow_bindings(name="main", consumes=[Consume(Question)])],
+        agents=[
+            *MainAgent().pipeline_bindings(name="main", consumes=[Consume(Question)])
+        ],
     )
     ctx.create(Question(text="почисти под"))
     asyncio.run(runtime.arun())

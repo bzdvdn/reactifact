@@ -7,17 +7,17 @@ from typing import Annotated, Any, cast
 from pydantic import BaseModel
 from reactifact import (
     Agent,
-    AgentBinding,
     Artifact,
+    Binding,
     Budget,
     Consume,
     Context,
     Edit,
     Emit,
-    Runtime,
     Step,
     When,
 )
+from reactifact.runtime import Runtime
 
 
 class Seed(BaseModel):
@@ -55,7 +55,7 @@ async def run_state() -> dict[str, Any]:
     runtime = Runtime(
         context,
         agents=[
-            AgentBinding(
+            Binding(
                 Agent(
                     "state",
                     steps=[StartDraft(), PolishDraft()],

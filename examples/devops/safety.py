@@ -24,9 +24,10 @@ from examples.devops.guardrails import (
     devops_guardrail_policy,
 )
 from examples.devops.models import K8sProblem, UserMsg
-from reactifact import Context, Runtime, RuntimeResources
+from reactifact import Context, RuntimeResources
 from reactifact.guardrails import GuardrailViolation
 from reactifact.metrics import Metrics
+from reactifact.runtime import Runtime
 
 
 def _show(label: str, value: str) -> None:

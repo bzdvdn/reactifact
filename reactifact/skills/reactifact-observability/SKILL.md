@@ -15,7 +15,7 @@ Attach a tracer (or several — `tracer=[a, b]` composes `Tracer` instances):
 
 ```python
 # not-run: illustrative
-from reactifact import Runtime
+from reactifact.runtime import Runtime
 from reactifact.tracing import Tracer, TraceStore
 
 store = TraceStore("traces.db", max_runs=200)
@@ -63,9 +63,8 @@ from the same tracing hook, so one `Runtime` gives both traces and metrics:
 ```python
 import asyncio
 from pydantic import BaseModel
-from reactifact import (
-    Agent, AgentBinding, Context, Runtime, RuntimeResources, step,
-)
+from reactifact import Agent, Binding, Context, RuntimeResources, step
+from reactifact.runtime import Runtime
 from reactifact.metrics import Metrics, MetricsTracer
 
 
@@ -82,7 +81,7 @@ async def answer(question: Question) -> Answer:
     return Answer(text=question.text)
 
 
-AnswerAgent = AgentBinding(Agent("answer_agent", steps=[answer]), consumes=[Question])
+AnswerAgent = Binding(Agent("answer_agent", steps=[answer]), consumes=[Question])
 agent = AnswerAgent
 
 metrics = Metrics()

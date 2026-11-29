@@ -2,15 +2,7 @@
 
 from __future__ import annotations
 
-from reactifact import (
-    Artifact,
-    Context,
-    Edit,
-    Emit,
-    LLMProvider,
-    Progress,
-    Relate,
-)
+from reactifact import Artifact, Context, Edit, Emit, LLMProvider, Progress, Relate
 from reactifact.agent import agent
 from reactifact.structured import structured_llm
 

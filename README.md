@@ -23,7 +23,7 @@ built in, local-first, with three core dependencies and no API key.
 ## The three things that matter
 
 - **No graph to draw.** `@step(reads=Question) -> Answer` is the route; a
-  `Flow` binds agents to the artifacts that wake them, and `Flow.branch` handles
+  `Pipeline` binds agents to the artifacts that wake them, and `Pipeline.branch` handles
   case routing without edges. The runtime derives execution from which
   artifacts exist — fan-out, joins, retries and loops are state changes, not
   edges you maintain.
@@ -79,27 +79,30 @@ The same typed pipeline runs as a library, CLI, HTTP service, daemon or MCP
 tool. Web and MCP are adapters, not the core.
 
 ```python
-from reactifact import Agent, Flow, PipelineRunner, RunConfig
+from reactifact import Agent, Pipeline, RunConfig
 
-flow = Flow(seed_type=Question, answer_type=Answer, name="qa")
-flow.bind(Agent("answer", steps=[...]), consumes=[Question])
-pipeline = flow.compile()
+pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="qa")
+pipeline.bind(Agent("answer", steps=[...]), consumes=[Question])
+app = pipeline.compile(config=RunConfig(traces=True))
 
-runner = PipelineRunner(pipeline, config=RunConfig(traces=True))
-
-runner.run(seed)                           # library
-app = runner.http()                        # /run, /stream, /docs, /contracts, /traces
+app.pipeline                             # the Pipeline definition
+app.run(seed)                            # library
+http = app.http()                        # /run, /stream, /docs, /contracts, /traces
 ```
 
-Need ordered barriers? Wrap the wiring in `flow.stage(...)`; `flow.compile()`
-returns a `StagedPipeline` instead of a flat reactive `Pipeline`.
+`Pipeline.compile()` validates the wiring and returns a runnable
+`CompiledPipeline`; `app.pipeline` remains the inspectable definition
+(`validate()`, `describe()`, `mermaid()`).
+
+Need ordered barriers? Wrap the wiring in `pipeline.stage(...)`; the same
+`Pipeline` then carries `.stages` and a staged turn schedule.
 
 | Surface | One line |
 | --- | --- |
 | **CLI** | `reactifact run app:pipeline "hello"` |
-| **HTTP** | `app = runner.http()` — typed `/run`, SSE `/stream`, OpenAPI `/docs` |
-| **Daemon** | `Daemon(pipeline, seed_source=next_tick, interval=60).serve()` |
-| **MCP** | `create_mcp_server([runner.as_tool()])` |
+| **HTTP** | `app.http()` — typed `/run`, SSE `/stream`, OpenAPI `/docs` |
+| **Daemon** | `Daemon(app.pipeline, seed_source=next_tick, interval=60).serve()` |
+| **MCP** | `create_mcp_server([app.as_tool()])` |
 
 Need sessions and history? `Chat(..., store="sessions.db").http()` adds
 `/chat/stream` plus `/runs/{id}`; pass `ChatRoutes(invoke="/chat",
@@ -162,7 +165,7 @@ remain for callers that prefer a free function.
 
 ```python
 from pydantic import BaseModel
-from reactifact import Agent, Flow, PipelineRunner, step
+from reactifact import Agent, Pipeline, step
 
 class Question(BaseModel):
     text: str
@@ -174,11 +177,11 @@ class Answer(BaseModel):
 def answer(question: Question) -> Answer:
     return Answer(text=f"you asked: {question.text}")
 
-flow = Flow(seed_type=Question, answer_type=Answer, name="qa")
-flow.bind(Agent("answer", steps=[answer]), consumes=[Question])
-pipeline = flow.compile()
+pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="qa")
+pipeline.bind(Agent("answer", steps=[answer]), consumes=[Question])
+app = pipeline.compile()
 
-result = PipelineRunner(pipeline).run(
+result = app.run(
     Question(text="why did cloud spend jump in Q2?")
 )
 
@@ -187,9 +190,9 @@ print(result.sources(result.latest(Answer)))   # citations, as a query
 print(result.hash)                              # reproducible fingerprint
 ```
 
-`Flow` owns the wiring, `Pipeline` owns the compiled agent structure and
-seed/answer types, and `PipelineRunner` owns resources and execution and builds
-a fresh `Context` + `Runtime` per run. The CLI is the same pipeline:
+`Pipeline` owns both the wiring and the definition (agents, seed/answer types),
+and `CompiledPipeline` owns resources and execution and builds a fresh
+`Context` + runtime per run. The CLI is the same pipeline:
 
 ```bash
 reactifact run app:pipeline "why did cloud spend jump in Q2?"
@@ -314,7 +317,7 @@ No YAML pipeline, CLI or plugin registry. See
 ## In the box
 
 - **Typed contracts** — `@step`, `Consume`, `When`, `Scope`, joins and
-  correlation; `Flow.bind`/`AgentBinding` own reactions, `Flow.branch` owns
+  correlation; `Pipeline.bind`/`Binding` own reactions, `Pipeline.branch` owns
   mutually exclusive cases, and `validate_contracts` catches missing producers
   before a run.
 - **Atomic state** — `Context` with git-like commits, `diff`, `rollback`,

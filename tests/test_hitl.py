@@ -1,17 +1,10 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import (
-    Agent,
-    AgentBinding,
-    Consume,
-    Context,
-    Patch,
-    Runtime,
-    SessionStore,
-)
+from reactifact import Agent, Binding, Consume, Context, Patch, SessionStore
 from reactifact.checkpoints import FileKVBackend
 from reactifact.interrupt import PendingQuestion
+from reactifact.runtime import Runtime
 
 
 class Project(BaseModel):
@@ -66,8 +59,8 @@ def make_runtime(session):
     return Runtime(
         session.context,
         agents=[
-            AgentBinding(ApprovalGate(), consumes=[Consume(Project)]),
-            AgentBinding(
+            Binding(ApprovalGate(), consumes=[Consume(Project)]),
+            Binding(
                 Estimator(),
                 consumes=[
                     Consume.by_field(PendingQuestion, "answered", True),

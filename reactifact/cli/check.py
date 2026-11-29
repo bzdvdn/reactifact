@@ -27,7 +27,7 @@ from typing import Any, cast
 from ..agent import Agent, Step
 from ..budget import Budget
 from ..eval import Dataset, core_metrics, evaluate, from_metric
-from ..pipeline import Pipeline, PipelineDefinition, PipelineRunner
+from ..pipeline import CompiledPipeline, Pipeline, PipelineDefinition
 from ..testing.record import MODE_ENV_VAR
 from ..testing.registry import collect
 from ..validate import validate_contracts
@@ -58,19 +58,18 @@ def _load_object(spec: str) -> Any:
     )
 
 
-def _units(obj: Any) -> tuple[list[Step[Any]], list[Agent]]:
-    """Splits a Pipeline/Step/Agent/list into steps and groups."""
+def _units(obj: Any) -> tuple[list[Step[Any]], list[Any]]:
+    """Splits a Pipeline/Step/Agent/list into steps and bindings."""
     if isinstance(obj, PipelineDefinition):
-        # `PipelineDefinition.agents` already includes implicit groups for raw
-        # steps; `StagedPipeline` is a definition too.
-        return [], list(obj.agents)
+        # Bindings carry the wake contract; pure agents do not.
+        return [], list(obj.bindings)
     if isinstance(obj, Step):
         return [obj], []
     if isinstance(obj, Agent):
         return [], [obj]
     if isinstance(obj, (list, tuple)):
         steps: list[Step[Any]] = []
-        groups: list[Agent] = []
+        groups: list[Any] = []
         for item in obj:
             if isinstance(item, Step):
                 steps.append(item)
@@ -202,7 +201,7 @@ def _evals(
 
     def target(inputs: Mapping[str, Any]) -> Any:
 
-        return PipelineRunner(pipeline).run(_seed(pipeline, inputs))
+        return CompiledPipeline(pipeline).run(_seed(pipeline, inputs))
 
     report = evaluate(dataset, target, evaluators)
     passed = report.passed(gates, overall=overall)

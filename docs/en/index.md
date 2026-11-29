@@ -149,7 +149,8 @@ first one's output exists, and the answer carries *proof* of where it came from:
 ```python
 from pydantic import BaseModel
 
-from reactifact import Artifact, Budget, Context, Emit, Runtime, RuntimeResources, step
+from reactifact import Artifact, Budget, Context, Emit, RuntimeResources, step
+from reactifact.runtime import Runtime
 
 
 class Question(BaseModel):

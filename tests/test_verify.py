@@ -4,14 +4,14 @@ import pytest
 from pydantic import BaseModel
 from reactifact import (
     Agent,
-    AgentBinding,
+    Binding,
     Consume,
     Context,
     PendingQuestion,
-    Runtime,
     RuntimeResources,
 )
 from reactifact.eval import answer_present
+from reactifact.runtime import Runtime
 from reactifact.verify import (
     DEFAULT_THRESHOLD,
     VerificationFailed,
@@ -33,9 +33,7 @@ def make_runtime(ctx: Context, **verify_kwargs) -> Runtime:
     class VerifierGroup(Agent):
         steps = [Verify(**verify_kwargs)]
 
-    return Runtime(
-        ctx, agents=[AgentBinding(VerifierGroup(), consumes=[Consume(Answer)])]
-    )
+    return Runtime(ctx, agents=[Binding(VerifierGroup(), consumes=[Consume(Answer)])])
 
 
 def test_grounded_well_evidenced_answer_passes():

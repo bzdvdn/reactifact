@@ -7,17 +7,17 @@ import asyncio
 from pydantic import BaseModel
 from reactifact import (
     Agent,
-    AgentBinding,
     Artifact,
+    Binding,
     Budget,
     Consume,
     Context,
-    Runtime,
     RuntimeResources,
     Step,
     run_subflow,
 )
 from reactifact.providers import LLMProvider, LLMRequest, LLMResponse, Message
+from reactifact.runtime import Runtime
 from reactifact.tracing import Tracer
 
 
@@ -57,7 +57,7 @@ class ParentStep(Step):
     async def run(self, context: Context, trigger: Artifact[Question]) -> Final:
         result = await run_subflow(
             context,
-            agents=[AgentBinding(ChildAgent(), consumes=[Consume(Question)])],
+            agents=[Binding(ChildAgent(), consumes=[Consume(Question)])],
             input=trigger,
             output_type=Answer,
             link="supported_by",

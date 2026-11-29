@@ -57,7 +57,7 @@ from ..read import Read
 from .inputs import correlation_id_of
 
 if TYPE_CHECKING:
-    from ..pipeline import Pipeline, StagedPipeline
+    from ..pipeline import Pipeline
 
 TopicT = TypeVar("TopicT", bound=BaseModel)
 DraftT = TypeVar("DraftT", bound=BaseModel)
@@ -138,7 +138,7 @@ class ReflectionLoop(Generic[TopicT, DraftT, ReviewT, FinalT], ABC):
             finish=finish,
             accept_at=0.85,
         )
-        pipeline = Pipeline(steps=loop.produces(), seed_type=Topic)
+        pipeline = Pipeline(seed_type=Topic).add(loop.produces())
         ```
         """
         return _FuncReflection(
@@ -164,11 +164,11 @@ class ReflectionLoop(Generic[TopicT, DraftT, ReviewT, FinalT], ABC):
             Consume(self.review_type),
         ]
 
-    def flow_bindings(
+    def pipeline_bindings(
         self, *, name: str = "reflection", consumes: Any | None = None
     ) -> list[Any]:
         """One binding per phase: draft → critic → rewrite → finalize."""
-        from ..agent import AgentBinding
+        from ..agent import Binding
         from ..consume import Consume
 
         phases: list[tuple[str, Any, Any]] = [
@@ -178,7 +178,7 @@ class ReflectionLoop(Generic[TopicT, DraftT, ReviewT, FinalT], ABC):
             ("finalize", _Finalize(self), self.draft_type),
         ]
         return [
-            AgentBinding(
+            Binding(
                 Agent(f"{name}:{phase}", steps=[step]),
                 consumes=[Consume(artifact_type)],
             )
@@ -191,17 +191,17 @@ class ReflectionLoop(Generic[TopicT, DraftT, ReviewT, FinalT], ABC):
         name: str = "reflection",
         seed_type: Any | None = None,
         answer_type: Any | None = None,
-    ) -> Pipeline | StagedPipeline:
+    ) -> Pipeline:
         """A `Pipeline` with this loop already mounted."""
-        from ..flow import Flow
+        from ..pipeline import Pipeline
 
-        flow = Flow(
+        flow = Pipeline(
             name=name,
             seed_type=seed_type or self.topic_type,
             answer_type=answer_type or self.final_type,
         )
         flow.mount(self, name=name)
-        return flow.compile()
+        return flow
 
     def _draft_id(self, topic_id: str) -> str:
         return f"draft:{topic_id}"

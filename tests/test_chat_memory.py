@@ -7,7 +7,7 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Agent, AgentBinding, Step, StepInvocation
+from reactifact import Agent, Binding, Step, StepInvocation
 from reactifact.chat import ChatAssistant, ChatMemory
 from reactifact.checkpoints import InMemoryKVBackend
 from reactifact.consume import Consume
@@ -35,7 +35,7 @@ class _Echo(Step[ConversationMessage]):
 
 
 def _echo_group():
-    return AgentBinding(
+    return Binding(
         Agent(
             "echo",
             steps=[_Echo()],
@@ -96,7 +96,7 @@ def test_chat_memory_compacts_the_commit_history():
 def test_chat_memory_compaction_only_adds_no_message_group():
     assistant, _ = _assistant(compact_commits=1)
 
-    assert assistant._memory_agents() == []
+    assert assistant._memory_bindings() == []
 
 
 def test_chat_memory_keep_requires_a_message_type():
@@ -129,7 +129,7 @@ def test_chat_memory_digest_defaults_to_a_text_summary_model():
         summarize=lambda ctx, previous, stale: None, summary_type=Summary
     )
 
-    agents = assistant._memory_agents()
+    agents = assistant._memory_bindings()
     assert len(agents) == 1
 
 
@@ -149,7 +149,7 @@ def test_chat_memory_digest_window_above_default_trigger():
         keep=20,
     )
 
-    agents = assistant._memory_agents()
+    agents = assistant._memory_bindings()
     assert len(agents) == 1
     assert agents[0].steps[0].window == 20
     assert agents[0].steps[0].trigger >= 20
@@ -192,7 +192,7 @@ def _hetero_assistant(keep: int) -> tuple[ChatAssistant, SessionStore]:
     assistant = ChatAssistant(
         store=store,
         agents=[
-            AgentBinding(
+            Binding(
                 Agent(
                     "bot",
                     steps=[_Bot()],

@@ -9,15 +9,14 @@ import pytest
 from pydantic import BaseModel
 from reactifact import (
     Agent,
-    AgentBinding,
     Artifact,
+    Binding,
     Chat,
     Consume,
     Context,
     FakeLLM,
     Invocation,
     Pipeline,
-    PipelineRunner,
     RunConfig,
     RuntimeResources,
     Step,
@@ -29,6 +28,7 @@ from reactifact.checkpoints import (
     InMemoryKVBackend,
     SQLiteKVBackend,
 )
+from reactifact.pipeline import CompiledPipeline
 from reactifact.recipes.conversation import Turn
 from reactifact.session import SessionStore
 
@@ -70,15 +70,12 @@ def test_invocation_is_injected_into_steps_and_results():
             seen.append(invocation.id)
             return A(query_id=invocation.id, text=question.text)
 
-    pipeline = Pipeline(
-        agents=[
-            AgentBinding(Agent("remember", steps=[Remember()]), consumes=[Consume(Q)])
-        ],
-        seed_type=Q,
-        answer_type=A,
+    pipeline = Pipeline(seed_type=Q, answer_type=A)
+    pipeline.mount(
+        Binding(Agent("remember", steps=[Remember()]), consumes=[Consume(Q)])
     )
     inv = Invocation.new()
-    result = PipelineRunner(
+    result = CompiledPipeline(
         pipeline, config=RunConfig(resources=RuntimeResources())
     ).run(Q(text="hello"), invocation=inv)
 
@@ -109,7 +106,7 @@ def _assistant() -> tuple[ChatAssistant, SessionStore]:
     assistant = ChatAssistant(
         store=store,
         agents=[
-            AgentBinding(
+            Binding(
                 Agent(
                     "answerer",
                     steps=[Answerer()],
@@ -210,9 +207,7 @@ def test_chat_passes_the_invocation_into_steps():
     store = SessionStore(InMemoryKVBackend())
     assistant = ChatAssistant(
         store=store,
-        agents=[
-            AgentBinding(Agent("remember", steps=[Remember()]), consumes=[Consume(Q)])
-        ],
+        agents=[Binding(Agent("remember", steps=[Remember()]), consumes=[Consume(Q)])],
         user_message=Q,
         reply=lambda context, msg_id: {
             "reply": context.latest(A).data.text,
@@ -254,9 +249,7 @@ def test_chat_rejects_llm_with_a_resources_factory():
     with pytest.raises(TypeError, match="per-turn resources= factory"):
         Chat(
             agents=[
-                AgentBinding(
-                    Agent("answerer", steps=[Answerer()]), consumes=[Consume(Q)]
-                )
+                Binding(Agent("answerer", steps=[Answerer()]), consumes=[Consume(Q)])
             ],
             seed_type=Q,
             answer_type=A,
@@ -270,9 +263,7 @@ def test_chat_assistant_rejects_llm_with_a_resources_factory():
     with pytest.raises(TypeError, match="per-turn resources= factory"):
         ChatAssistant(
             agents=[
-                AgentBinding(
-                    Agent("answerer", steps=[Answerer()]), consumes=[Consume(Q)]
-                )
+                Binding(Agent("answerer", steps=[Answerer()]), consumes=[Consume(Q)])
             ],
             user_message=Q,
             reply=lambda context, msg_id: {"reply": "x"},
@@ -371,17 +362,14 @@ def test_invocation_is_recorded_on_the_run_trace():
     from reactifact.tracing import Tracer
 
     sink = Sink()
-    pipeline = Pipeline(
-        agents=[
-            AgentBinding(Agent("answerer", steps=[Answerer()]), consumes=[Consume(Q)])
-        ],
-        seed_type=Q,
-        answer_type=A,
+    pipeline = Pipeline(seed_type=Q, answer_type=A)
+    pipeline.mount(
+        Binding(Agent("answerer", steps=[Answerer()]), consumes=[Consume(Q)])
     )
     inv = Invocation.new(
         idempotency_key="trace-key", scope="tenant-1", metadata={"ui": "web"}
     )
-    PipelineRunner(pipeline, config=RunConfig(tracer=Tracer(sinks=[sink]))).run(
+    CompiledPipeline(pipeline, config=RunConfig(tracer=Tracer(sinks=[sink]))).run(
         Q(text="hello"), invocation=inv
     )
 
@@ -415,15 +403,12 @@ def test_trace_store_roundtrips_invocation_fields(tmp_path):
     from reactifact.tracing import Tracer, TraceStore
 
     store = TraceStore(str(tmp_path / "traces.db"))
-    pipeline = Pipeline(
-        agents=[
-            AgentBinding(Agent("answerer", steps=[Answerer()]), consumes=[Consume(Q)])
-        ],
-        seed_type=Q,
-        answer_type=A,
+    pipeline = Pipeline(seed_type=Q, answer_type=A)
+    pipeline.mount(
+        Binding(Agent("answerer", steps=[Answerer()]), consumes=[Consume(Q)])
     )
     inv = Invocation.new(idempotency_key="persisted-key", scope="tenant-2")
-    result = PipelineRunner(
+    result = CompiledPipeline(
         pipeline,
         config=RunConfig(tracer=Tracer(store=store)),
     ).run(Q(text="hello"), invocation=inv)
@@ -451,9 +436,7 @@ def test_invocation_metrics_count_claims_and_replays():
 
     assistant = ChatAssistant(
         store=store,
-        agents=[
-            AgentBinding(Agent("answerer", steps=[Answerer()]), consumes=[Consume(Q)])
-        ],
+        agents=[Binding(Agent("answerer", steps=[Answerer()]), consumes=[Consume(Q)])],
         user_message=Q,
         reply=reply,
     )

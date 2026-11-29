@@ -1,15 +1,8 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import (
-    Agent,
-    AgentBinding,
-    Consume,
-    Context,
-    Patch,
-    Runtime,
-    RuntimeResources,
-)
+from reactifact import Agent, Binding, Consume, Context, Patch, RuntimeResources
+from reactifact.runtime import Runtime
 from reactifact.sources import FileSystemSource, SourceRef
 
 
@@ -83,8 +76,8 @@ def build_multisource(tmp_path):
     runtime = Runtime(
         ctx,
         agents=[
-            AgentBinding(SearchScout(), consumes=[Consume(Question)]),
-            AgentBinding(TypedResolver(), consumes=[Consume(SourceRef)]),
+            Binding(SearchScout(), consumes=[Consume(Question)]),
+            Binding(TypedResolver(), consumes=[Consume(SourceRef)]),
         ],
     )
     return ctx, runtime

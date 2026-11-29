@@ -4,7 +4,7 @@ Two contracts share the same selector fields but answer different questions:
 
 - **`Read`** — what a *step* needs as input (`required`, lifecycle event,
   condition). It never wakes an agent.
-- **`Consume`** — what wakes a binding (`AgentBinding`/`Flow`). It also
+- **`Consume`** — what wakes a binding (`Binding`/`Pipeline`). It also
   contributes the binding's inputs.
 
 Both accept `artifact_type`, `condition`, `event_types` and

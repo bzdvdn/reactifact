@@ -21,7 +21,7 @@ pip install "reactifact[mcp]"
 `@tool` взаимозаменяемы:
 
 ```python
-from reactifact import Agent, AgentBinding, Consume
+from reactifact import Agent, Binding, Consume
 from reactifact.mcp import mcp_stdio_tools
 from reactifact.tools.use import ToolUse
 
@@ -95,13 +95,13 @@ server = create_mcp_server([search_catalog], name="my-app")
 await server.run_stdio_async()
 ```
 
-Типизированный `PipelineRunner` — тоже инструмент: схема аргументов MCP
+Типизированный `CompiledPipeline` — тоже инструмент: схема аргументов MCP
 берётся из `seed_type` пайплайна, результат — последний `answer_type`:
 
 ```python
-runner = PipelineRunner(pipeline)
+app = pipeline.compile()
 server = create_mcp_server(
-    [runner.as_tool(name="ask_knowledge", description="Ask the KB pipeline")],
+    [app.as_tool(name="ask_knowledge", description="Ask the KB pipeline")],
     name="my-app",
 )
 ```

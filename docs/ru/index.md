@@ -151,7 +151,8 @@ _«почему агент так сказал?»_, проходя по связ
 ```python
 from pydantic import BaseModel
 
-from reactifact import Artifact, Budget, Context, Emit, Runtime, RuntimeResources, step
+from reactifact import Artifact, Budget, Context, Emit, RuntimeResources, step
+from reactifact.runtime import Runtime
 
 
 class Question(BaseModel):

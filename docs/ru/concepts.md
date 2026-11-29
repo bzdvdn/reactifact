@@ -105,18 +105,19 @@ HITL — это `human.ask(...)` → `PendingQuestion`, ответ через
 неявного агента из одного, так что в обычном случае контейнер не нужен вовсе.
 **`Agent`** — необязательный контейнер для шагов, которым нужно что-то
 общее: один триггер, retry-политика, timeout, priority, лимит параллельности
-или один атомарный коммит. `Runtime` принимает `steps=` и `agents=` вместе
-(сначала шаги).
+или один атомарный коммит. Движок оборачивает каждый шаг в неявного агента из одного. `Pipeline.compile()`
+собирает runnable-приложение; `Runtime` остаётся низкоуровневым движком одного
+хода, который используют адаптеры.
 
 ```python
-from reactifact import Agent, Consume, Flow
+from reactifact import Agent, Consume, Pipeline
 
-flow = Flow(seed_type=UserMsg, name="repair")
-flow.bind(
+pipeline = Pipeline(seed_type=UserMsg, name="repair")
+pipeline.bind(
     Agent("repair_flow", steps=[collect, pick, plan, estimate, approval, assistant]),
     consumes=[Consume(UserMsg), Consume(Project)],
 )
-RepairFlow = flow.compile()
+RepairFlow = pipeline
 ```
 
 - `steps` — экземпляры шагов. `reads` шага питает его типизированные входы и
@@ -224,30 +225,33 @@ def answer(evidence: Evidence) -> Answer:
 `reads`/`When` шага, а не ручное ребро графа; LLM применяется только к
 генеративным задачам и оборачивается схемой + фолбэком.
 
-## 5.0 Проводка над агентами: `Flow`
+## 5.0 Проводка над агентами: `Pipeline`
 
-`Agent`/`Step` содержат работу и типизированные нужды. `Flow` объявляет, кто
-на какой артефакт реагирует, и компилируется в `Pipeline`:
+`Agent`/`Step` содержат работу и типизированные нужды. `Pipeline` объявляет, кто
+на какой артефакт реагирует; `compile()` возвращает runnable-приложение, а
+`app.pipeline` остаётся тем же определением:
 
 ```python
-flow = Flow(seed_type=Question, answer_type=Answer, name="qa")
-flow.bind(classify, consumes=Question)
-flow.bind(answer, consumes=Route)
-pipeline = flow.compile()
+pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="qa")
+pipeline.bind(classify, consumes=Question)
+pipeline.bind(answer, consumes=Route)
+app = pipeline.compile()
+app.pipeline  # то же определение Pipeline
+result = app.run(Question(text="..."))
 ```
 
 Binding — это `Consume` на событие артефакта, а не прямой вызов другого агента.
-`flow.branch(on=TurnIntent, key=..., cases={...})` компилируется в
+`pipeline.branch(on=TurnIntent, key=..., cases={...})` компилируется в
 `Consume(on, condition=...)`; `Agent` остаются чистыми и переиспользуемыми.
 
-Для упорядоченных барьеров используйте стадии; тогда `compile()` вернёт
-`StagedPipeline`:
+Для упорядоченных барьеров используйте стадии; тогда у того же `Pipeline`
+появляются `.stages` и staged-стратегия хода:
 
 ```python
-with flow.stage("collect", wake="turn"):
-    flow.bind(collect, consumes=Question)
-with flow.stage("answer", wake="context"):
-    flow.bind(answer, consumes=Evidence)
+with pipeline.stage("collect", wake="turn"):
+    pipeline.bind(collect, consumes=Question)
+with pipeline.stage("answer", wake="context"):
+    pipeline.bind(answer, consumes=Evidence)
 ```
 
 Смешивать нельзя: либо все binding'и внутри стадий, либо все плоские.
@@ -273,21 +277,21 @@ def answer(question: Question) -> Ensure:
 ## 5.2 Упорядоченные стадии
 
 `Pipeline` по умолчанию реактивный: каждый агент запускается, когда совпадают
-его `consumes`. `StagedPipeline(stages=[Stage("one", [...]), Stage("two", [...])])`
+его `consumes`. Стадии объявляются через `pipeline.stage(...)`.
 добавляет **барьеры квиесценции**: внутри стадии агенты остаются реактивными,
 следующая стадия стартует только когда текущая успокоилась. Позднее событие
 может вернуть в предыдущую стадию через `Stage(reopen=True)` в пределах бюджета
 хода.
 
 ```python
-pipeline = StagedPipeline(
+pipeline = Pipeline(
     stages=[Stage("collect", [collector]), Stage("answer", [answerer])],
     seed_type=Question, answer_type=Answer,
 )
 ```
 
-Стратегия — это `Schedule` в `RunConfig.schedule`; её делят `PipelineRunner`,
-`Chat` и `Daemon`. Агенты, переданные в `Runtime(agents=...)`, но не названные
+Стратегия следует из определения: `StagedSchedule`, если у pipeline есть
+стадии, иначе `ReactiveSchedule`. Агенты, переданные в `Runtime(agents=...)`, но не названные
 ни в одной стадии, выполняются в финальной стадии `extras` (покрытие — по
 имени агента); сюда попадают Chat-owned memory-агенты. По умолчанию стадия
 просыпается на артефактах, созданных ранее в этом же ходе; `Stage(wake="context")` дополнительно видит долгоживущие

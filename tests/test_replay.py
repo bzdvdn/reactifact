@@ -5,11 +5,10 @@ import asyncio
 from pydantic import BaseModel
 from reactifact import (
     Agent,
-    AgentBinding,
+    Binding,
     Budget,
     Consume,
     Context,
-    Runtime,
     RuntimeResources,
     Step,
     StepInvocation,
@@ -17,6 +16,7 @@ from reactifact import (
 from reactifact.checkpoints import SQLiteKVBackend
 from reactifact.providers import LLMProvider, LLMRequest, LLMResponse
 from reactifact.replay import ReplayLLM, ReplayMiss, replay_context, replay_summary
+from reactifact.runtime import Runtime
 from reactifact.session import SessionStore
 from reactifact.structured import structured_llm
 
@@ -55,7 +55,7 @@ async def _aran_session(tmp_path: str) -> tuple[SessionStore, str]:
     ctx.create(Seed(text="go"))
     runtime = Runtime(
         ctx,
-        agents=[AgentBinding(PassAgent(), consumes=[Consume(Seed)])],
+        agents=[Binding(PassAgent(), consumes=[Consume(Seed)])],
         budget=Budget(max_runs=5),
     )
     await runtime.arun()

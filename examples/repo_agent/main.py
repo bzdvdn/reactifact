@@ -23,14 +23,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from pydantic import BaseModel, Field
-from reactifact import (
-    Consume,
-    Context,
-    PendingQuestion,
-    Runtime,
-    RuntimeResources,
-    Step,
-)
+from reactifact import Consume, Context, PendingQuestion, RuntimeResources, Step
 from reactifact.llm_agent import HITLLMAgent
 from reactifact.providers import (
     LLMProvider,
@@ -38,6 +31,7 @@ from reactifact.providers import (
     LLMResponse,
     LLMResponseChunk,
 )
+from reactifact.runtime import Runtime
 from reactifact.tools import tool
 from reactifact.tools.use import ToolAnswer
 
@@ -95,7 +89,7 @@ RepoAgents = HITLLMAgent(
     ),
     tools=[read_file, run_tests, git_commit],
     steps=[BuildChangeReport()],
-).flow_bindings(name="repo", consumes=[Consume(Ticket)])
+).pipeline_bindings(name="repo", consumes=[Consume(Ticket)])
 RepoAgent = RepoAgents[0]
 
 

@@ -363,7 +363,7 @@ def build_summary(round_no: int, text: str) -> Summary:
     return Summary(round=round_no, text=text)
 
 
-ChatAgent = AgentBinding(
+ChatAgent = Binding(
     Agent(
         "chat",
         steps=[
@@ -434,7 +434,7 @@ def build_digest(text: str) -> Digest:
     return Digest(text=text)
 
 
-ChatAgent = AgentBinding(
+ChatAgent = Binding(
     Agent(
         "chat",
         steps=[
@@ -515,18 +515,18 @@ the LLM when `context.resources.llm is None`, and falls back to
 `previous + "\n" + history` (truncated) when the provider raises, returns
 `None`, or returns blank text. `fallback=` overrides that policy.
 
-## `Flow.branch` — one case agent per artifact value
+## `Pipeline.branch` — one case agent per artifact value
 
 A common shape is "the turn carries a branch key; only one downstream case
-agent should run". `Flow.branch` expresses it without nested agents: each case
+agent should run". `Pipeline.branch` expresses it without nested agents: each case
 gets a conditional wake on the branch event, while the case agent keeps its
 own steps and later triggers.
 
 ```python
-from reactifact import Flow
+from reactifact import Pipeline
 
-flow = Flow(seed_type=ResearchTurn, name="research")
-flow.branch(
+pipeline = Pipeline(seed_type=ResearchTurn, name="research")
+pipeline.branch(
     on=ResearchTurn,
     key=lambda turn: turn.domain,
     cases={
@@ -536,7 +536,7 @@ flow.branch(
     default="rag",       # values outside the map use the rag agent
 )
 
-Runtime(ctx, agents=flow.agents)
+app = pipeline.compile(validate=False)
 ```
 
 Each binding carries a `branch_case` marker. `validate_contracts` uses it to
@@ -763,7 +763,7 @@ that need judgement.
 from reactifact.recipes import PlanExecute
 
 
-class Flow(PlanExecute[Goal, PlanStep, StepResult, FinalAnswer]):
+class MyPlan(PlanExecute[Goal, PlanStep, StepResult, FinalAnswer]):
     goal_type = Goal
     step_type = PlanStep
     result_type = StepResult
@@ -779,8 +779,8 @@ class Flow(PlanExecute[Goal, PlanStep, StepResult, FinalAnswer]):
         ...  # combine every step's result, in order
 
 
-FlowAgent = AgentBinding(
-    Agent("flow_agent", steps=Flow().produces()),
+FlowAgent = Binding(
+    Agent("plan_agent", steps=MyPlan().produces()),
     consumes=[Consume(Goal), Consume(PlanStep), Consume(StepResult)],
 )
 ```
@@ -799,10 +799,9 @@ flow = PlanExecute.from_funcs(
     execute_step=execute_step,
     finish=finish,
 )
-from reactifact import PipelineRunner
 
-pipeline = flow.pipeline(seed_type=Goal)   # mount with Flow.mount(...) in your own runtime
-result = PipelineRunner(pipeline).run(Goal(text="ship it"))
+pipeline = flow.pipeline(seed_type=Goal)   # mount with Pipeline.mount(...) in your own runtime
+result = pipeline.compile().run(Goal(text="ship it"))
 ```
 
 - `step_type`/`result_type` need `goal_field`/`index_field` (defaults:
@@ -857,7 +856,7 @@ class MyGate(ApprovalGate[SpecialistReport, FinalReply]):
     async def on_reject(self, context, report, answer) -> FinalReply: ...
 
 
-GateAgent = AgentBinding(
+GateAgent = Binding(
     Agent(
         "flow",
         steps=[MyRouter().produce(), Specialist(), MyGate().produce(),
@@ -899,7 +898,7 @@ class MyLoop(ReflectionLoop[Topic, Draft, Review, Final]):
     async def finish(self, context, draft) -> Final: ...
 
 
-ReflectionAgent = AgentBinding(
+ReflectionAgent = Binding(
     Agent("flow", steps=MyLoop().produces()),
     consumes=[Consume(Topic), Consume(Draft), Consume(Review)],
 )

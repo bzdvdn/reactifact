@@ -3,15 +3,15 @@ import asyncio
 from pydantic import BaseModel
 from reactifact import (
     Agent,
-    AgentBinding,
+    Binding,
     Consume,
     Context,
     Event,
     EventType,
-    Runtime,
     Step,
     step,
 )
+from reactifact.runtime import Runtime
 
 
 class ResolvedDocuments(BaseModel):
@@ -81,7 +81,7 @@ class FinalAgent(Agent):
 def test_reacts_to_with_trigger_needs_no_guard():
     ctx = Context()
     runtime = Runtime(
-        ctx, agents=[AgentBinding(FinalAgent(), consumes=[Consume(ResolvedDocuments)])]
+        ctx, agents=[Binding(FinalAgent(), consumes=[Consume(ResolvedDocuments)])]
     )
 
     ctx.create(ResolvedDocuments(query_id="q1", text="doc"))
@@ -102,7 +102,7 @@ def test_reacts_to_with_several_types_resolves_whichever_fired():
     runtime = Runtime(
         ctx,
         agents=[
-            AgentBinding(
+            Binding(
                 TwoTypeAgent(),
                 consumes=[Consume(ResolvedDocuments), Consume(DecisionReply)],
             )
@@ -126,7 +126,7 @@ def test_trigger_without_reacts_to_is_best_effort_not_gating():
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[AgentBinding(BestEffortAgent(), consumes=[Consume(ResolvedDocuments)])],
+        agents=[Binding(BestEffortAgent(), consumes=[Consume(ResolvedDocuments)])],
     )
 
     ctx.create(ResolvedDocuments(query_id="q1", text="doc"))
@@ -214,7 +214,7 @@ def test_produce_decorator_accepts_trigger():
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[AgentBinding(DecoratedAgent(), consumes=[Consume(ResolvedDocuments)])],
+        agents=[Binding(DecoratedAgent(), consumes=[Consume(ResolvedDocuments)])],
     )
 
     ctx.create(ResolvedDocuments(query_id="q1", text="doc"))

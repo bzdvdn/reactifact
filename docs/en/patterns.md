@@ -17,46 +17,41 @@ each is concretely instantiated in `examples/`.
 
 Each row links to the fuller pattern below.
 
-## Agents and runners
+## Agents and compiled apps
 
 `Agent` is the everyday authoring unit and the runtime scheduling unit: a named
 set of steps behind one `consumes` contract and a retry/timeout/fallback/priority
 policy.
 
 ```python
-from reactifact import Agent, Consume, Pipeline, PipelineRunner, RetryPolicy, RunConfig, Step
+from reactifact import Agent, Consume, Pipeline, RetryPolicy, RunConfig, Step
 
 class Answerer(Step[Answer]):
     async def run(self, question: Question) -> Answer:
         return Answer(text=question.text.upper())
 
-QA = Pipeline(
-    name="qa",
-    agents=[
-        AgentBinding(
-            Agent(
-                "answer",
-                steps=[Answerer()],
-                retry=RetryPolicy(max_attempts=2),
-                timeout=30,
-            ),
-            consumes=[Consume(Question)],
+QA = Pipeline(name="qa", seed_type=Question, answer_type=Answer)
+QA.mount(
+    Binding(
+        Agent(
+            "answer",
+            steps=[Answerer()],
+            retry=RetryPolicy(max_attempts=2),
+            timeout=30,
         ),
-    ],
-    seed_type=Question,
-    answer_type=Answer,
+        consumes=[Consume(Question)],
+    )
 )
 
-runner = PipelineRunner(QA, config=RunConfig(resources=resources))
-result = runner.run(Question(text="hello"))
+app = QA.compile(config=RunConfig(resources=resources))
+result = app.run(Question(text="hello"))
 ```
 
 - `Agent(steps=[...])` owns the steps and policy; it **is** the scheduling
   unit. `Pipeline` accepts it directly.
-- `Pipeline(agents=[...])` is declarative structure; each item is an `Agent` or
-  an `AgentSource` object, and `Pipeline.agents` is the expanded list
-  `Runtime` receives.
-- `PipelineRunner` + `RunConfig` own resources/budget/tracing and execution.
+- `Pipeline` stores bindings: `pipeline.agents` is the pure work-unit list and
+  `pipeline.bindings` is the wiring `Runtime` dispatches.
+- `CompiledPipeline` + `RunConfig` own resources/budget/tracing and execution.
 - An agent is **not** an execution barrier: it is a named scheduling unit, not
   an ordering constraint. The runtime still schedules by artifact availability.
 
@@ -125,7 +120,8 @@ after the intent is committed:
 ![The outbox: a step records a PendingAction (no I/O), the runtime commits it, and only after the commit a dispatcher calls the world once per stable id. Replay, retry and merge rebuild state from the commit chain and never re-send.](../img/outbox-flow.svg)
 
 ```python
-from reactifact import Artifact, Effects, Outbox, PendingAction, Runtime, Step
+from reactifact import Artifact, Effects, Outbox, PendingAction, Step
+from reactifact.runtime import Runtime
 
 
 class Notify(Step):
@@ -296,7 +292,7 @@ For a goal that decomposes into an ordered sequence of dependent steps, use the
 completion; your domain supplies three hooks:
 
 ```python
-class Flow(PlanExecute[Goal, PlanStep, StepResult, FinalAnswer]):
+class MyPlan(PlanExecute[Goal, PlanStep, StepResult, FinalAnswer]):
     goal_type = Goal
     step_type = PlanStep
     result_type = StepResult
@@ -307,7 +303,7 @@ class Flow(PlanExecute[Goal, PlanStep, StepResult, FinalAnswer]):
     async def finish(self, context, goal, results): ...
 
 
-FlowPipeline = Flow().pipeline(seed_type=Goal)
+MyPlanPipeline = MyPlan().pipeline(seed_type=Goal)
 ```
 
 `PlanExecute` runs exactly one step per generation and re-triggers itself from
@@ -328,7 +324,7 @@ puts that back where it belongs — on the class declaration:
 ```python
 from reactifact.consume import AbsentConsume, JoinConsume
 
-ApprovalGate = AgentBinding(
+ApprovalGate = Binding(
     Agent("approval_gate", steps=[RecordApproval()]),
     consumes=[
         JoinConsume(
@@ -339,7 +335,7 @@ ApprovalGate = AgentBinding(
     ],
 )
 
-TicketGate = AgentBinding(
+TicketGate = Binding(
     Agent("ticket_gate", steps=[FileTicket()]),
     consumes=[
         AbsentConsume(Report, absent_type=HelpdeskTicket, key=lambda d: d.thread_id),

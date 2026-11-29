@@ -7,13 +7,13 @@ import asyncio
 from pydantic import BaseModel
 from reactifact import (
     Agent,
-    AgentBinding,
+    Binding,
     Consume,
     Context,
     PendingQuestion,
-    Runtime,
     RuntimeResources,
 )
+from reactifact.runtime import Runtime
 from reactifact.tools import tool
 from reactifact.tools.use import Observation, ToolAnswer, ToolUse, ToolUseHITL
 
@@ -46,8 +46,8 @@ async def leak() -> str:
     return "secret data"
 
 
-def _binding(step: ToolUse | ToolUseHITL) -> AgentBinding:
-    return AgentBinding(Agent("tool", steps=[step]), consumes=[Consume(Turn)])
+def _binding(step: ToolUse | ToolUseHITL) -> Binding:
+    return Binding(Agent("tool", steps=[step]), consumes=[Consume(Turn)])
 
 
 def test_tool_use_query_id_and_goal_hooks():
@@ -98,7 +98,7 @@ def test_hitl_query_id_and_goal_on_resume():
     runtime = Runtime(
         context,
         agents=[
-            AgentBinding(
+            Binding(
                 Agent("tool", steps=[step]),
                 consumes=[
                     Consume(Turn),

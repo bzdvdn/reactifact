@@ -4,21 +4,14 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import (
-    Agent,
-    AgentBinding,
-    Consume,
-    Context,
-    Runtime,
-    RuntimeResources,
-    Step,
-)
+from reactifact import Agent, Binding, Consume, Context, RuntimeResources, Step
 from reactifact.authz import (
     Access,
     AuthorizationError,
     PermissionPolicy,
     Principal,
 )
+from reactifact.runtime import Runtime
 
 
 class Question(BaseModel):
@@ -39,9 +32,7 @@ class Rewrite(Step[Note]):
 def _run(resources):
     ctx = Context(resources=resources)
     ctx.create(Question(text="hi"))
-    agent = AgentBinding(
-        Agent("rewrite", steps=[Rewrite()]), consumes=[Consume(Question)]
-    )
+    agent = Binding(Agent("rewrite", steps=[Rewrite()]), consumes=[Consume(Question)])
     asyncio.run(Runtime(ctx, agents=[agent]).arun())
     return ctx
 

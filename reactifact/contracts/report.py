@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ..agent import Agent, Step
+from ..agent import Agent, Binding, Step
 from ..consume import Consume
 
 
@@ -290,7 +290,7 @@ def _step_contract(step: Step[Any]) -> StepContract:
     )
 
 
-def _group_contract(group: Agent) -> AgentContract:
+def _group_contract(group: Agent | Binding) -> AgentContract:
     steps = tuple(
         _step_contract(step) for step in (getattr(group, "steps", None) or ())
     )
@@ -306,7 +306,9 @@ def _group_contract(group: Agent) -> AgentContract:
     )
 
 
-def describe_contracts(agents: Sequence[Agent] | None = None) -> ContractReport:
+def describe_contracts(
+    agents: Sequence[Agent | Binding] | None = None,
+) -> ContractReport:
     """Describe the declared surface of `agents` (no run, no LLM)."""
     return ContractReport(
         agents=tuple(_group_contract(group) for group in agents or ())

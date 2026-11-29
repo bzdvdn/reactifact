@@ -1,4 +1,4 @@
-"""`RunConfig`: runtime settings for `PipelineRunner`."""
+"""`RunConfig`: runtime settings for a compiled pipeline."""
 
 from __future__ import annotations
 
@@ -13,15 +13,18 @@ from ..budget import Budget
 from ..events import Event
 from ..providers import LLMProvider
 from ..resources import RuntimeResources
-from .schedule import Schedule
 
 
 @dataclass
 class RunConfig:
-    """Runtime settings for `PipelineRunner`.
+    """Runtime settings for `CompiledPipeline`.
 
     `Pipeline` owns the definition; this object owns resources and execution
     policy. All fields are optional and fall back to `Runtime` defaults.
+
+    The turn strategy is derived from the pipeline (`StagedSchedule` when it
+    declares stages, `ReactiveSchedule` otherwise); it is not a run setting.
+    `Runtime.scheduler` remains the adaptive work-ordering policy.
     """
 
     resources: RuntimeResources | None = None
@@ -34,7 +37,6 @@ class RunConfig:
     lifespan: Callable[[], AbstractAsyncContextManager[RuntimeResources]] | None = None
     traces: bool | str | Path | Any | None = None
     trace_sample: Any = None
-    schedule: Schedule | None = None
 
 
 __all__ = ["RunConfig"]

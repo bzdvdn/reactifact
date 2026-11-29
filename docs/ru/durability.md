@@ -44,7 +44,8 @@ Payload несёт `format_version`: данные от более новой в�
 реплеится, а тот, чей consumer так и не запускался, — остаётся.
 
 ```python
-from reactifact import Runtime, SessionStore
+from reactifact import SessionStore
+from reactifact.runtime import Runtime
 from reactifact.checkpoints import SQLiteKVBackend
 
 store = SessionStore(SQLiteKVBackend("sessions.sqlite3"))

@@ -8,7 +8,7 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Agent, AgentBinding, Effects, Step
+from reactifact import Agent, Binding, Effects, Step
 from reactifact.consume import Consume
 from reactifact.context import Context
 from reactifact.recipes.conversation import (
@@ -140,7 +140,7 @@ class _Echo:
 def test_memory_recipes_bound_a_conversation():
     """`role`/`text` is enough for `WindowPruner` to prune the thread."""
     ctx = Context()
-    memory = AgentBinding(
+    memory = Binding(
         Agent(
             "memory",
             steps=[WindowPruner(ConversationMessage, keep=2)],

@@ -2,17 +2,9 @@ import asyncio
 from typing import Annotated
 
 from pydantic import BaseModel
-from reactifact import (
-    Agent,
-    Artifact,
-    Consume,
-    Context,
-    Effects,
-    Runtime,
-    When,
-    step,
-)
+from reactifact import Agent, Artifact, Consume, Context, Effects, When, step
 from reactifact.agent import Step
+from reactifact.runtime import Runtime
 
 
 class Ticket(BaseModel):

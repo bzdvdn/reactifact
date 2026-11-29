@@ -10,17 +10,17 @@ import pytest
 from pydantic import BaseModel
 from reactifact import (
     Agent,
-    AgentBinding,
+    Binding,
     Consume,
     Context,
     MergeConflict,
     Outbox,
     PendingAction,
-    Runtime,
     RuntimeResources,
 )
 from reactifact.effects import Effects, current_effects
 from reactifact.replay import replay_summary
+from reactifact.runtime import Runtime
 
 
 class Doc(BaseModel):
@@ -68,7 +68,7 @@ def test_dispatcher_runs_once_and_marks_dispatched():
     ctx = Context(resources=RuntimeResources())
     runtime = Runtime(
         ctx,
-        agents=[AgentBinding(Notifier(), consumes=[Consume(Doc)])],
+        agents=[Binding(Notifier(), consumes=[Consume(Doc)])],
         dispatcher=_recording_dispatcher(calls),
     )
     ctx.create(Doc(text="trigger"), id="doc:1")
@@ -89,8 +89,8 @@ def test_same_generation_duplicates_dispatch_once():
     runtime = Runtime(
         ctx,
         agents=[
-            AgentBinding(Notifier(), consumes=[Consume(Doc)]),
-            AgentBinding(TwinNotifier(), consumes=[Consume(Doc)]),
+            Binding(Notifier(), consumes=[Consume(Doc)]),
+            Binding(TwinNotifier(), consumes=[Consume(Doc)]),
         ],
         dispatcher=_recording_dispatcher(calls),
     )
@@ -106,7 +106,7 @@ def test_retry_does_not_resend():
     ctx = Context(resources=RuntimeResources())
     runtime = Runtime(
         ctx,
-        agents=[AgentBinding(Notifier(), consumes=[Consume(Doc)])],
+        agents=[Binding(Notifier(), consumes=[Consume(Doc)])],
         dispatcher=_recording_dispatcher(calls),
     )
     ctx.create(Doc(text="one"), id="doc:1")
@@ -131,7 +131,7 @@ def test_dispatcher_failure_is_recorded_and_raises():
     ctx = Context(resources=RuntimeResources())
     runtime = Runtime(
         ctx,
-        agents=[AgentBinding(Notifier(), consumes=[Consume(Doc)])],
+        agents=[Binding(Notifier(), consumes=[Consume(Doc)])],
         dispatcher=failing,
         on_dispatch_error=on_error,
     )
@@ -249,7 +249,7 @@ def test_merge_prefers_a_dispatched_side_regardless_of_direction():
 def test_pending_action_without_dispatcher_warns(capsys):
     ctx = Context(resources=RuntimeResources())
     runtime = Runtime(
-        ctx, agents=[AgentBinding(Notifier(), consumes=[Consume(Doc)])]
+        ctx, agents=[Binding(Notifier(), consumes=[Consume(Doc)])]
     )  # no dispatcher configured
     ctx.create(Doc(text="trigger"), id="doc:1")
     asyncio.run(runtime.arun())
@@ -263,7 +263,7 @@ def test_replay_summary_reports_action_states():
     ctx = Context(resources=RuntimeResources())
     runtime = Runtime(
         ctx,
-        agents=[AgentBinding(Notifier(), consumes=[Consume(Doc)])],
+        agents=[Binding(Notifier(), consumes=[Consume(Doc)])],
         dispatcher=_recording_dispatcher(calls),
     )
     ctx.create(Doc(text="trigger"), id="doc:1")

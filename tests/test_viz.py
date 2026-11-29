@@ -5,7 +5,7 @@ from __future__ import annotations
 from pydantic import BaseModel
 from reactifact import (
     Agent,
-    AgentBinding,
+    Binding,
     Consume,
     Context,
     Patch,
@@ -75,7 +75,7 @@ class StepDiagramAgent(Agent):
 
 
 def test_blueprint_renders_agents_consumes_and_produces():
-    diagram = blueprint([AgentBinding(DiagramAgent(), consumes=[Consume(Question)])])
+    diagram = blueprint([Binding(DiagramAgent(), consumes=[Consume(Question)])])
     assert diagram.startswith("flowchart LR")
     assert "diagram" in diagram
     assert "Consume" in diagram
@@ -103,7 +103,7 @@ def test_blueprint_uses_a_function_step_name_not_the_internal_class():
         return Answer(text=question.text)
 
     diagram = blueprint(
-        [AgentBinding(Agent("fn", steps=[echo_step]), consumes=[Consume(Question)])]
+        [Binding(Agent("fn", steps=[echo_step]), consumes=[Consume(Question)])]
     )
 
     assert "echo_step" in diagram

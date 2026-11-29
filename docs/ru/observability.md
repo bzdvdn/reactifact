@@ -131,7 +131,7 @@ reactifact trace traces.db <run_id> --why --filter evidence
 fallback/outcome); `--filter` сужает список. Тот же список виден на странице
 трейса и в `RunTrace.decisions`.
 
-`PipelineRunner(..., config=RunConfig(traces=True))` или `RunConfig(traces="traces.db")` пишет каждый запуск без ручной
+`pipeline.compile(config=RunConfig(traces=True))` или `RunConfig(traces="traces.db")` пишет каждый запуск без ручной
 сборки `Tracer`; `result.trace_id` и `await result.trace()` читают его обратно.
 Это путь без FastAPI: скрипты, ноутбуки и CI используют тот же trace store.
 
@@ -285,7 +285,7 @@ resume-строке), `Answer` = последний ответ на этот м�
 (I/O выполняет только `on_turn_end`; приёмники экспортируют асинхронно).
 
 ```python
-from reactifact import Runtime
+from reactifact.runtime import Runtime
 from reactifact.tracing import LangfuseTracer, PostgresStore, Tracer, TraceStore
 
 runtime = Runtime(
@@ -379,7 +379,7 @@ OpenTelemetry Collector; `RuntimeResources.redactor` уже вырезает т�
 from reactifact.metrics import Metrics, MetricsTracer, create_metrics_router
 
 metrics = Metrics()
-runtime = Runtime(ctx, agents=PIPELINE.agents, tracer=MetricsTracer(metrics))
+runtime = Runtime(ctx, bindings=PIPELINE.bindings, tracer=MetricsTracer(metrics))
 app.include_router(create_metrics_router(metrics))   # GET /metrics
 ```
 
@@ -410,7 +410,7 @@ agent,status}`, `reactifact_agent_latency_seconds{agent}`,
 metrics = Metrics()
 runtime = Runtime(
     Context(resources=RuntimeResources(metrics=metrics)),
-    agents=PIPELINE.agents,
+    bindings=PIPELINE.bindings,
     tracer=MetricsTracer(metrics),
 )
 

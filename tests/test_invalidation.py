@@ -1,8 +1,9 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, AgentBinding, Consume, Context, Patch, Runtime
+from reactifact import Agent, Binding, Consume, Context, Patch
 from reactifact.events import EventType
+from reactifact.runtime import Runtime
 
 
 class Document(BaseModel):
@@ -34,9 +35,7 @@ class Summarizer(Agent):
 
 def build_doc_pipeline():
     ctx = Context()
-    runtime = Runtime(
-        ctx, agents=[AgentBinding(Summarizer(), consumes=[Consume(Document)])]
-    )
+    runtime = Runtime(ctx, agents=[Binding(Summarizer(), consumes=[Consume(Document)])])
     doc = ctx.create(Document(title="T", content="hello world"))
     asyncio.run(runtime.arun())
     return ctx, runtime, doc
@@ -103,7 +102,7 @@ async def _test_staleness_survives_session_restart(tmp_path):
     session = await store.open("inval", resources=RuntimeResources())
     runtime = Runtime(
         session.context,
-        agents=[AgentBinding(Summarizer(), consumes=[Consume(Document)])],
+        agents=[Binding(Summarizer(), consumes=[Consume(Document)])],
         session=session,
     )
 
@@ -126,8 +125,8 @@ def test_stale_event_is_reactive():
     runtime = Runtime(
         ctx,
         agents=[
-            AgentBinding(Summarizer(), consumes=[Consume(Document)]),
-            AgentBinding(
+            Binding(Summarizer(), consumes=[Consume(Document)]),
+            Binding(
                 StaleWatcher(),
                 consumes=[
                     Consume(DerivedSummary, event_types=[EventType.ARTIFACT_STALE])

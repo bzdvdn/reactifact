@@ -7,14 +7,14 @@ from typing import Any
 from pydantic import BaseModel
 from reactifact import (
     Agent,
-    AgentBinding,
     Artifact,
+    Binding,
     Consume,
     Context,
-    Runtime,
     Step,
     run_subflow,
 )
+from reactifact.runtime import Runtime
 from reactifact.tracing import Tracer
 
 
@@ -50,7 +50,7 @@ class ParentStep(Step):
         result = await run_subflow(
             context,
             agents=[
-                AgentBinding(
+                Binding(
                     Agent("child", steps=[ChildStep()]), consumes=[Consume(Question)]
                 )
             ],
@@ -75,9 +75,7 @@ async def run_subflow_scene() -> dict[str, Any]:
     runtime = Runtime(
         context,
         agents=[
-            AgentBinding(
-                Agent("parent", steps=[ParentStep()]), consumes=[Consume(Question)]
-            )
+            Binding(Agent("parent", steps=[ParentStep()]), consumes=[Consume(Question)])
         ],
         tracer=Tracer(),
     )

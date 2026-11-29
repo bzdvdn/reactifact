@@ -15,8 +15,9 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from dotenv import load_dotenv
-from reactifact import Budget, Context, Runtime, RuntimeResources
+from reactifact import Budget, Context, RuntimeResources
 from reactifact.providers import openai_llm, openrouter_llm
+from reactifact.runtime import Runtime
 from reactifact.sources import FileSystemSource, Source, WebSource
 from reactifact.tracing import Tracer, TraceStore
 
@@ -106,7 +107,7 @@ async def main() -> None:
     trace_store = TraceStore(str(ROOT / "traces.db"))
     runtime = Runtime(
         ctx,
-        agents=PIPELINE.agents,
+        bindings=PIPELINE.bindings,
         budget=Budget(max_runs=400),
         max_concurrency=6,
         tracer=Tracer(store=trace_store),

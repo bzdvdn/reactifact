@@ -6,9 +6,10 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Agent, ArtifactKey, Context, Runtime
+from reactifact import Agent, ArtifactKey, Context
 from reactifact.contracts import describe_contracts
 from reactifact.recipes.cleanup import KeyedCleanup
+from reactifact.runtime import Runtime
 
 
 class Final(BaseModel):
