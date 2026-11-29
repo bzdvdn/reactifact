@@ -72,13 +72,12 @@ def build_assistant(
     config: RunConfig,
     memory: ChatMemory | None,
 ) -> Chat:
-    return Chat(
+    app = build_pipeline(agents).compile(config=config)
+    return app.chat(
         store=store,
-        pipeline=build_pipeline(agents),
         reply=make_reply(settings.fallback_reply),
         session_state=session_state,
         resources=lambda session_id, request: build_resources(settings, request),
-        config=config,
         memory=memory,
         session_save_policy=settings.chat_session_save_policy,
         fallback_reply=settings.fallback_reply,

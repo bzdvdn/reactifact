@@ -182,7 +182,8 @@ class CompiledPipeline:
         """Open a `Chat` session over this compiled app.
 
         Accepts every `Chat` argument except ``pipeline`` (the app supplies it);
-        ``config=`` overrides the compiled run config.
+        ``config=`` replaces the compiled run config as a whole (and opens its
+        own trace store).
         """
         from ..chat import Chat
 
@@ -222,6 +223,8 @@ class CompiledPipeline:
         contributes the pipeline, budget, tracer, concurrency and error policy.
         Pass any `Runtime` keyword (`session=`, `dispatcher=`, `scheduler=`,
         `session_save_policy=`, …) to refine the turn; `pipeline=` is implied.
+        The merged resources are bound to the context, so a later
+        `clear_overrides()` does not undo them — use a fresh context.
         """
         self._require_lifespan()
         if kwargs.get("pipeline") is not None:

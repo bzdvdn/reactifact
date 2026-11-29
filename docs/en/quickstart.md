@@ -389,6 +389,7 @@ from reactifact import Consume, Context, Pipeline, RuntimeResources
 from reactifact.llm_agent import HITLLMAgent
 from reactifact.providers import from_env
 from reactifact.tools import tool
+from reactifact.tools.use import ToolAnswer
 
 
 class Ticket(BaseModel):
@@ -408,8 +409,9 @@ class OpsAgent(HITLLMAgent):
     consumes = [Consume(Ticket)]
 
 
-pipeline = Pipeline(seed_type=Ticket, name="ops").add([OpsAgent()])
-app = pipeline.compile(validate=False)   # ToolAnswer is an internal output
+pipeline = Pipeline(seed_type=Ticket, name="ops")
+pipeline.bind(OpsAgent(), consumes=[Consume(Ticket)])
+app = pipeline.compile(seeds=[Ticket], terminal=[ToolAnswer])
 
 
 async def main():
@@ -417,7 +419,6 @@ async def main():
     ctx.create(Ticket(text="is checkout-api healthy?"))
     await app.run_context(ctx)
 
-    from reactifact.tools.use import ToolAnswer
     answer = ctx.latest(ToolAnswer)
     print("answer:", answer.data.text if answer else None)
 
