@@ -38,7 +38,7 @@ from reactifact.eval import (
     online_evaluate,
 )
 from reactifact.metrics import Metrics
-from reactifact.runtime import Runtime
+from reactifact.pipeline import Pipeline
 from reactifact.tracing import Tracer, TraceStore
 
 #: Artifact types a routed run may produce (the specialist problems + help).
@@ -93,11 +93,15 @@ def build_evaluator(
     return OnlineEvaluator(store, devops_online_config(**overrides), metrics=metrics)
 
 
+#: Only the router: this demo is about scoring the served run.
+ROUTE_APP = Pipeline(name="online-eval", seed_type=UserMsg).add(Route).compile()
+
+
 def _run_offline(store: TraceStore, text: str) -> None:
     """One devops run with no LLM (the router's keyword fallback picks a specialist)."""
     context = Context(resources=RuntimeResources())
     context.create(UserMsg(text=text))
-    asyncio.run(Runtime(context, agents=[Route], tracer=Tracer(store=store)).arun())
+    asyncio.run(ROUTE_APP.runtime(context, tracer=Tracer(store=store)).arun())
 
 
 def main() -> None:

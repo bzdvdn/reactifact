@@ -105,7 +105,7 @@ def _assistant() -> tuple[ChatAssistant, SessionStore]:
 
     assistant = ChatAssistant(
         store=store,
-        agents=[
+        bindings=[
             Binding(
                 Agent(
                     "answerer",
@@ -207,7 +207,9 @@ def test_chat_passes_the_invocation_into_steps():
     store = SessionStore(InMemoryKVBackend())
     assistant = ChatAssistant(
         store=store,
-        agents=[Binding(Agent("remember", steps=[Remember()]), consumes=[Consume(Q)])],
+        bindings=[
+            Binding(Agent("remember", steps=[Remember()]), consumes=[Consume(Q)])
+        ],
         user_message=Q,
         reply=lambda context, msg_id: {
             "reply": context.latest(A).data.text,
@@ -247,12 +249,12 @@ def test_invocation_claims_are_loop_safe():
 
 def test_chat_rejects_llm_with_a_resources_factory():
     with pytest.raises(TypeError, match="per-turn resources= factory"):
+        pipeline = Pipeline(seed_type=Q, answer_type=A)
+        pipeline.mount(
+            Binding(Agent("answerer", steps=[Answerer()]), consumes=[Consume(Q)])
+        )
         Chat(
-            agents=[
-                Binding(Agent("answerer", steps=[Answerer()]), consumes=[Consume(Q)])
-            ],
-            seed_type=Q,
-            answer_type=A,
+            pipeline=pipeline,
             store=SessionStore(InMemoryKVBackend()),
             resources=lambda: RuntimeResources(),
             config=RunConfig(llm=FakeLLM()),
@@ -262,7 +264,7 @@ def test_chat_rejects_llm_with_a_resources_factory():
 def test_chat_assistant_rejects_llm_with_a_resources_factory():
     with pytest.raises(TypeError, match="per-turn resources= factory"):
         ChatAssistant(
-            agents=[
+            bindings=[
                 Binding(Agent("answerer", steps=[Answerer()]), consumes=[Consume(Q)])
             ],
             user_message=Q,
@@ -436,7 +438,9 @@ def test_invocation_metrics_count_claims_and_replays():
 
     assistant = ChatAssistant(
         store=store,
-        agents=[Binding(Agent("answerer", steps=[Answerer()]), consumes=[Consume(Q)])],
+        bindings=[
+            Binding(Agent("answerer", steps=[Answerer()]), consumes=[Consume(Q)])
+        ],
         user_message=Q,
         reply=reply,
     )

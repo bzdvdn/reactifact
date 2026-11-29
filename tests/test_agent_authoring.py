@@ -149,8 +149,10 @@ def test_runtime_accepts_agents():
     assert context.latest(Answer).data.text == "HELLO"
 
 
-def test_chat_accepts_agents():
-    chat = Chat(agents=[Agent("main", steps=[Answerer()])], seed_type=Question)
+def test_chat_accepts_a_pipeline_without_answer_type():
+    pipeline = Pipeline(seed_type=Question)
+    pipeline.mount(Agent("main", steps=[Answerer()]))
+    chat = Chat(pipeline=pipeline)
 
     assert asyncio.run(chat.invoke("hello", session_id="s1"))["reply"] == "HELLO"
     assert chat.agents is not None

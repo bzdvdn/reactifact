@@ -71,7 +71,7 @@ def test_chat_invoke_passes_request_to_produces(tmp_path):
     agent = Binding(Agent("a", steps=[p]), consumes=[Consume(In)])
     assistant = ChatAssistant(
         store=SessionStore(FileKVBackend(str(tmp_path / "sessions"))),
-        agents=[agent],
+        bindings=[agent],
         user_message=In,
         reply=lambda ctx, mid: {"reply": "ok"},
     )
@@ -103,7 +103,7 @@ def test_resources_factory_receives_session_and_request(tmp_path):
 
     assistant = ChatAssistant(
         store=SessionStore(FileKVBackend(str(tmp_path / "sessions"))),
-        agents=[],
+        bindings=[],
         user_message=Query,
         reply=lambda ctx, mid: {"reply": "ok"},
         resources=make_resources,
@@ -121,7 +121,7 @@ def _query_assistant(tmp_path, create_message):
     store = SessionStore(FileKVBackend(str(tmp_path / "sessions")))
     assistant = ChatAssistant(
         store=store,
-        agents=[],
+        bindings=[],
         user_message=Query,
         reply=lambda ctx, mid: {"reply": "ok"},
         create_message=create_message,

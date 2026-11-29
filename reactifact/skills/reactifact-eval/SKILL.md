@@ -17,8 +17,7 @@ the same ground-truth-free metrics inside a run.
 ```python
 import asyncio
 from pydantic import BaseModel
-from reactifact import Agent, Binding, Context, FakeLLM, RuntimeResources, step
-from reactifact.runtime import Runtime
+from reactifact import Agent, Binding, Context, FakeLLM, Pipeline, RuntimeResources, step
 from reactifact.eval import (
     Dataset, answer_present, evaluate, from_metric, judge_relevance,
     summary_pass_rate,
@@ -40,13 +39,14 @@ async def answer(question: Question) -> Answer:
 
 AnswerAgent = Binding(Agent("answer_agent", steps=[answer]), consumes=[Question])
 agent = AnswerAgent
+app = Pipeline(seed_type=Question, answer_type=Answer).add(agent).compile()
 
 
 def target(inputs):
     # A target may return a Context, a ScenarioResult, an outputs dict, or RunResult.
     ctx = Context(resources=RuntimeResources())
     ctx.create(Question(text=inputs["text"]))
-    asyncio.run(Runtime(ctx, agents=[agent]).arun())
+    app.run_context(ctx)
     return ctx
 
 

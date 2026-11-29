@@ -69,7 +69,8 @@ extra create after it. The runtime performs the intent after the commit,
 exactly once per id:
 
 ```python
-await Runtime(context, agents=PIPELINE.agents, dispatcher=dispatch).arun()
+app = PIPELINE.compile(validate=False)
+await app.runtime(context, dispatcher=dispatch).arun()
 ```
 
 The step never touches the network. That is the whole trick: `key` is derived

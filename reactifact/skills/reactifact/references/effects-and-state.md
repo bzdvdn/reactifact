@@ -78,9 +78,10 @@ everything earlier ones produced:
 # not-run: illustrative
 from reactifact.checkpoints import InMemoryKVBackend
 
+app = PIPELINE.compile()
 store = SessionStore(InMemoryKVBackend())
 session = await store.open("s1", resources=resources)
-runtime = Runtime(session.context, agents=agents, session=session)
+runtime = app.runtime(session.context, session=session)
 session.context.create(Question(text="first turn"))
 await runtime.arun()
 session.context.create(Question(text="second turn"))   # same context/session

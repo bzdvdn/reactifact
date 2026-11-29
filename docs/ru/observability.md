@@ -285,12 +285,10 @@ resume-строке), `Answer` = последний ответ на этот м�
 (I/O выполняет только `on_turn_end`; приёмники экспортируют асинхронно).
 
 ```python
-from reactifact.runtime import Runtime
 from reactifact.tracing import LangfuseTracer, PostgresStore, Tracer, TraceStore
 
-runtime = Runtime(
+runtime = PIPELINE.compile().runtime(
     ctx,
-    agents=[...],
     tracer=[
         Tracer(store=TraceStore("traces.db")),          # локальный дашборд
         LangfuseTracer(public_key="...", private_key="...",
@@ -323,9 +321,8 @@ OTLP/HTTP-коллектор: Jaeger, Tempo, Honeycomb, Datadog Agent, лока�
 ```python
 from reactifact.tracing import OTLPTracer
 
-runtime = Runtime(
+runtime = PIPELINE.compile().runtime(
     ctx,
-    agents=[...],
     tracer=OTLPTracer(endpoint="http://localhost:4318/v1/traces"),
 )
 ```
@@ -379,7 +376,7 @@ OpenTelemetry Collector; `RuntimeResources.redactor` уже вырезает т�
 from reactifact.metrics import Metrics, MetricsTracer, create_metrics_router
 
 metrics = Metrics()
-runtime = Runtime(ctx, bindings=PIPELINE.bindings, tracer=MetricsTracer(metrics))
+runtime = PIPELINE.compile().runtime(ctx, tracer=MetricsTracer(metrics))
 app.include_router(create_metrics_router(metrics))   # GET /metrics
 ```
 
@@ -408,9 +405,8 @@ agent,status}`, `reactifact_agent_latency_seconds{agent}`,
 
 ```python
 metrics = Metrics()
-runtime = Runtime(
+runtime = PIPELINE.compile().runtime(
     Context(resources=RuntimeResources(metrics=metrics)),
-    bindings=PIPELINE.bindings,
     tracer=MetricsTracer(metrics),
 )
 

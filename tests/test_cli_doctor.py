@@ -94,7 +94,7 @@ def test_runtime_object_sees_budget_and_memory(tmp_path):
     )
     target = SimpleNamespace(
         resources=SimpleNamespace(llm=object()),
-        assistant=SimpleNamespace(_budget=object(), _memory=object()),
+        assistant=SimpleNamespace(budget=object(), memory=object()),
     )
     findings = check_runtime(target, root=tmp_path)
     messages = [f.message for f in findings if f.level == "OK"]
@@ -112,7 +112,7 @@ def test_runtime_object_warns_without_memory(tmp_path):
     )
     target = SimpleNamespace(
         resources=SimpleNamespace(llm=object()),
-        assistant=SimpleNamespace(_budget=object(), _memory=None),
+        assistant=SimpleNamespace(budget=object(), memory=None),
     )
     findings = check_runtime(target, root=tmp_path)
     assert any(f.level == "WARN" and "unbounded" in f.message for f in findings)

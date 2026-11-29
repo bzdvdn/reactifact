@@ -316,6 +316,11 @@ class RuntimeResources:
         """The keys of every registered typed resource (for diagnostics)."""
         return frozenset(self._typed)
 
+    @property
+    def registered_types(self) -> tuple[type[Any], ...]:
+        """The registered collision-free type keys (no `ResourceKey` keys)."""
+        return tuple(key for key in self._typed if isinstance(key, type))
+
     def typed_values(self) -> list[Any]:
         """Every registered typed resource value (read-only introspection).
 

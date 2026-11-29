@@ -6,6 +6,24 @@
 процесс — его видит. Эта страница сводит воедино элементы multi-turn (и их
 аналоги в LangGraph).
 
+## Pipeline или compiled app
+
+Открывайте чат из скомпилированного приложения; `Chat(pipeline=...)` принимает и `Pipeline`, и `CompiledPipeline` напрямую:
+
+```python
+app = PIPELINE.compile(config=RunConfig(traces=True))
+
+chat = app.chat(store="sessions.db")   # app.pipeline + app.config + app.validation
+```
+
+`app.chat()` также использует tracer, trace store и `override()`-подмены
+приложения; явный `config=` заменяет конфиг приложения целиком (и владеет своим
+store). Для сырого `Pipeline` `Chat`
+по умолчанию валидирует контракт (`validate=False` — escape hatch;
+`resource_types=` покрывает типизированные ресурсы из фабрики `resources=`).
+`Chat.describe(with_memory=True)` включает memory bindings чата;
+`with_memory=False` — только pipeline/user проводку.
+
 ## Если вы знаете LangGraph
 
 | LangGraph | reactifact |
@@ -25,20 +43,21 @@
 ## Канонический чат
 
 `Chat` владеет сессиями, циклом хода и историей; `create_chat_router`
-монтирует его как SSE на вашем FastAPI-приложении. Настройка через хуки:
+монтирует его как SSE на вашем FastAPI-приложении. Настройка через `Pipeline` и хуки:
 
 ```python
-from reactifact import Chat, Consume, RuntimeResources, Agent
+from reactifact import Agent, Consume, Pipeline, RuntimeResources
 from reactifact.checkpoints import SQLiteKVBackend
 from reactifact.recipes.conversation import (
     ConversationMessage, conversation_state, create_turn,
 )
 from reactifact.session import SessionStore
 
-assistant = Chat(
+pipeline = Pipeline(seed_type=ConversationMessage)
+pipeline.bind(Agent("answer", steps=[ANSWER]), consumes=[Consume(ConversationMessage)])
+
+assistant = pipeline.compile().chat(
     store=SessionStore(SQLiteKVBackend("./sessions.db")),
-    agents=[Agent("answer", steps=[ANSWER])],
-    seed_type=ConversationMessage,
     create_message=create_turn,          # записать сообщение пользователя как ConversationMessage
     reply=my_reply,                      # (ctx, msg_id) -> {"reply": ...}
     session_state=conversation_state,    # как history() восстанавливает поток
@@ -49,10 +68,10 @@ await assistant.invoke("what's the refund policy?", session_id="user-1")
 await assistant.history(session_id="user-1")   # поток на данный момент
 ```
 
-Готовый `quick.chat_agent(agents, store=…)` делает то же с дефолтами.
+Готовый `quick.chat_agent(pipeline, store=…)` делает то же с дефолтами.
 
 Фасад повторяет `CompiledPipeline` там, где это важно:
-`Chat(config=RunConfig(traces=True|path))` открывает `TraceStore`,
+`app.chat(config=RunConfig(traces=True|path))` открывает `TraceStore`,
 `RunConfig(trace_sample=...)` применяет ту же политику сэмплинга,
 `RunConfig(lifespan=...)` + `async with chat:` владеет долгоживущими ресурсами, а
 `await chat.answer(...)` возвращает типизированный `answer_type`, а не
@@ -107,7 +126,7 @@ resources=lambda session_id, request: build_resources(request.get("user"))
 async def dispatch(context, action):
     await send_notification(action.data.payload)
 
-Chat(..., dispatcher=dispatch)
+app.chat(..., dispatcher=dispatch)
 ```
 
 Без него записанный `PendingAction` остаётся `pending` (runtime предупреждает),
@@ -154,7 +173,7 @@ view = Transcript([
     MessageSpec(FinalResponse, "assistant", render=render_answer),  # contract JSON → проза
 ])
 history = view.messages(ctx, window=20)      # list[providers.Message]
-# Chat(..., session_state=view.state)
+# app.chat(session_state=view.state)
 ```
 
 `view.entries(ctx)` — более низкоуровневая форма: она возвращает
@@ -168,11 +187,9 @@ history = view.messages(ctx, window=20)      # list[providers.Message]
 подключает [рецепты памяти](recipes.md) за вас:
 
 ```python
-from reactifact import Chat
 from reactifact.chat import ChatMemory
 
-assistant = Chat(
-    ...,
+assistant = PIPELINE.compile().chat(
     memory=ChatMemory(
         message_type=ConversationMessage,
         # message_types=[UserQuery, Answer],  # гетерогенный поток / marker-база

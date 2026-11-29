@@ -87,8 +87,8 @@ AGENTS = [
     AnswerBuilder,
 ]
 
-#: The reusable definition: `Chat(pipeline=PIPELINE)` or `PIPELINE.bindings`.
-PIPELINE = Pipeline(name="knowledge").add(AGENTS)
+#: The reusable definition: `PIPELINE.compile()` → `.run()`/`.chat()`.
+PIPELINE = Pipeline(name="knowledge", seed_type=UserQuery).add(AGENTS)
 
 __all__ = [
     "AGENTS",

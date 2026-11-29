@@ -31,6 +31,26 @@ plain (non-async) pytest tests:
 result = lab.run_sync(Seed(n=21))          # asyncio.run(lab.run(...))
 ```
 
+## Running explicit bindings
+
+When a test already has a seeded `Context`, use `run_bindings` instead of
+building a `Pipeline` just to run it. It returns the `Runtime`, so the test can
+inspect the context, outcome and run stats:
+
+```python
+from reactifact import Binding, Consume
+from reactifact.testing import run_bindings
+
+binding = Binding(answer_agent, consumes=[Consume(Question)])
+runtime = run_bindings(ctx, [binding], budget=Budget(max_runs=10))
+
+assert ctx.latest(Answer).exists()
+assert runtime.last_stats is not None
+```
+
+`arun_bindings` is the async form. `Runtime` remains available as
+`reactifact.runtime.Runtime` for full control.
+
 ## Assertion groups
 
 Everything a scenario needs to assert is a property on `ScenarioResult`

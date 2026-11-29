@@ -30,7 +30,7 @@ escape hatch, not the ordinary style.
 | several steps sharing policy or `self` state | `Agent(steps=[...])` + `Binding(..., consumes=...)` |
 | typed app-level wiring and branches | `Pipeline(...).bind(...)` / `.branch(...)` |
 | many agents with seed/answer models | `Pipeline(...)` + `.bind()`/`.mount()` + `.compile()` |
-| a conversation across turns | `Chat(agents=..., seed_type=..., answer_type=...)` |
+| a conversation across turns | `app = pipeline.compile()` then `app.chat()` |
 
 ## A step reads its inputs and writes effects
 
@@ -54,8 +54,9 @@ hatch, not the ordinary style.
 ```python
 import asyncio
 from pydantic import BaseModel
-from reactifact import Agent, Binding, Artifact, Consume, Context, Emit, RuntimeResources, step
-from reactifact.runtime import Runtime
+from reactifact import (
+    Agent, Artifact, Binding, Consume, Context, Emit, Pipeline, RuntimeResources, step,
+)
 
 
 class Question(BaseModel):
@@ -93,9 +94,11 @@ qa = Binding(
 )
 
 
+app = Pipeline(seed_type=Question, answer_type=Answer).add(qa).compile()
+
 ctx = Context(resources=RuntimeResources())
 ctx.create(Question(text="hello"))
-asyncio.run(Runtime(ctx, agents=[qa]).arun())
+app.run_context(ctx)
 
 answer_artifact = ctx.latest(Answer)
 assert answer_artifact is not None
@@ -343,16 +346,14 @@ async def answer(question: Question) -> Answer:
 
 
 QA = Pipeline(name="qa", seed_type=Question, answer_type=Answer)
-QA.mount(
-    Binding(
-        Agent(
-            "answer",
-            steps=[answer],
-            retry=RetryPolicy(max_attempts=2),
-            timeout=30,
-        ),
-        consumes=[Consume(Question)],
-    )
+QA.bind(
+    Agent(
+        "answer",
+        steps=[answer],
+        retry=RetryPolicy(max_attempts=2),
+        timeout=30,
+    ),
+    consumes=[Consume(Question)],
 )
 
 result = QA.compile().run(Question(text="hello"))
@@ -365,7 +366,7 @@ assert result.context.latest(Answer).data.text == "HELLO"
   fragment; `pipeline.agents` is the pure work-unit list and
   `pipeline.bindings` is the wiring.
 - `pipeline.compile()` + `RunConfig` own resources/budget/tracing and run;
-  `Chat(pipeline=..., config=RunConfig(...))` reuses both for a conversation.
+  `app.chat(...)` reuses both for a conversation.
 - An agent is a named scheduling unit, not an execution barrier: `Runtime` still schedules
   by artifact availability.
 
@@ -400,14 +401,15 @@ agents; use the subclass form when methods need `self` state.
   wait for *absence*, use `AbsentConsume`.
 - **`priority`** (lower runs earlier in a generation) and
   **`concurrency_limit`** tune scheduling but should not carry correctness —
-  the fixpoint does. `Step.priority` applies when steps go through
-  `Runtime(steps=...)`; inside an explicit `Agent`, steps run in list
-  order, and `Agent.priority` orders agents within a generation. Avoid
+  the fixpoint does. `Step.priority` applies when steps are mounted directly
+  on a pipeline (each becomes an implicit one-step agent) or passed as
+  `Runtime(steps=...)`; inside an explicit `Agent`, steps run in list order,
+  and `Agent.priority` orders agents within a generation. Avoid
   relying on intra-generation order; make the dependency an artifact instead.
-- **Mutually exclusive cases**: when one artifact field selects one of several
-  downstream groups, use `Pipeline.branch(on=..., key=..., cases=...)` and compile
-  the flow; `validate_contracts` suppresses `ambiguous_producer` for distinct
-  cases of one branch.
+- **Conditional routing**: when one artifact field selects one of several
+  downstream groups, use `Pipeline.branch(on=..., key=..., cases=...)`;
+  `pipeline.branches` exposes each group and its possible outputs. Branch is
+  routing, not a claim of producer exclusivity.
 - **Idempotency**: agents may re-wake on an update. Use stable ids with
   `create_once`/`upsert` (or return-style `Ensure`/`Emit`), or gate with
   `AbsentConsume`, so a second wake is a no-op rather than a duplicate.

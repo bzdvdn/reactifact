@@ -1,9 +1,11 @@
 """FastAPI + SSE for the devops assistant (k8s / GitLab / Ansible).
 
 The transport is the canonical reactifact chat contract (`reactifact.chat` +
-`reactifact.web` router). The one domain twist: when an agent is waiting for
-clarification (HITL), the next user message is an *answer* — `create_message`
-resumes the pending question instead of appending a new artifact.
+`reactifact.web` router). The wiring and domain hooks live in
+`examples/devops/assistant.py`; this file only adds HTTP concerns. The one
+domain twist: when an agent waits for clarification (HITL), the next user
+message is an *answer* — `create_message` resumes the pending question instead
+of appending a new artifact.
 
 Run:  .venv/bin/python examples/devops/web.py
 """
@@ -14,57 +16,28 @@ import os
 import sys
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
 
 if __package__ in (None, ""):  # running as a script — add src to sys.path
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from dotenv import load_dotenv
-from examples.devops.agents import PIPELINE
-from examples.devops.guardrails import devops_guardrail_policy, screen
+from examples.devops.assistant import build_assistant, build_llm
 from examples.devops.models import ChatReply, UserMsg
 from examples.devops.online_eval import build_evaluator
 from examples.devops.policy import PRINCIPALS, user_from_request
 from examples.devops.resources import build_resources
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
-from reactifact import Budget, Chat, RunConfig, SessionStore
-from reactifact.chat import ChatMemory
+from reactifact import SessionStore
 from reactifact.checkpoints import FileKVBackend
 from reactifact.contracts.web import create_contracts_router
 from reactifact.eval import create_online_eval_router
-from reactifact.providers import openai_llm, openrouter_llm
-from reactifact.recipes import MemoryStore
-from reactifact.recipes.conversation import MessageSpec, Transcript
 from reactifact.tracing import TraceColumn, Tracer, TraceStore
 from reactifact.tracing.web import create_trace_router
 from reactifact.web import create_chat_router
 
-
-def build_llm() -> Any | None:
-    """Explicit provider: OpenRouter (default) or a local OpenAI-compatible
-    endpoint; `None` when no key is configured → offline/deterministic."""
-    import os
-
-    if os.getenv("OPENROUTER_API_KEY"):
-        return openrouter_llm(max_tokens=2048)
-    if os.getenv("OPENAI_BASE_URL"):
-        return openai_llm(
-            base_url=os.getenv("OPENAI_BASE_URL"),
-            api_key=os.getenv("OPENAI_API_KEY"),
-            model=os.getenv("OPENAI_MODEL"),
-            max_tokens=2048,
-        )
-    return None
-
-
 ROOT = Path(__file__).resolve().parent
 load_dotenv(ROOT / ".env")
-
-FALLBACK_REPLY = "Failed to assemble the answer. Try rephrasing the question."
-
-#: Guardrails for the running assistant (see examples/devops/guardrails.py).
-GUARDRAILS = devops_guardrail_policy()
 
 
 def _request_user(request: Request) -> dict[str, str]:
@@ -77,68 +50,6 @@ def _request_user(request: Request) -> dict[str, str]:
             headers={"X-Allowed-Users": ", ".join(sorted(PRINCIPALS))},
         )
     return {"user": user}
-
-
-def create_message(ctx: Any, text: str, session_id: str) -> str:
-    """HITL enter hook: a pending question → resume, else a new message.
-
-    Both kinds resume the same way: `clarify` (the agent needs a value) and
-    `approve` (the agent wants to run a destructive tool). Takes the 3-arg
-    shape so the session id is stamped on the `UserMsg`; the memory intent
-    (`remember_report` → `PendingAction`) reads it from there instead of
-    guessing from runtime state.
-    """
-    pending = ctx.pending_questions()
-    if pending:
-        question = pending[0]
-        ctx.resume(question.id, text)
-        qid = question.data.notes.get("query_id") or ""
-        problem = ctx.get(qid)
-        return getattr(problem.data, "query_id", "") if problem else ""
-
-    # Guardrails run on *produced* artifacts; screen the raw input here so an
-    # unsafe request is refused before it is routed (and before any agent runs).
-    decision = screen(GUARDRAILS, ctx, text)
-    if decision.action == "block":
-        msg_id = f"refused:{uuid4().hex[:8]}"
-        ctx.create(
-            ChatReply(
-                query_id=msg_id,
-                text=f"Request refused by a guardrail ({decision.guardrail}): "
-                f"{decision.reason}",
-            ),
-            id=f"reply:{msg_id}",
-        )
-        return msg_id
-    message = (
-        decision.data.model_copy(update={"session_id": session_id})
-        if decision.action == "redact" and isinstance(decision.data, UserMsg)
-        else UserMsg(text=text, session_id=session_id)
-    )
-    return str(ctx.create(message).id)
-
-
-def terminal_reply(ctx: Any, msg_id: str) -> dict[str, Any]:
-    """Terminal reply: any pending question → waiting:true, else the ChatReply."""
-    waiting = ctx.pending_questions()
-    if waiting:
-        return {"reply": waiting[0].data.question, "waiting": True}
-    replies = [r for r in ctx.list_artifacts(ChatReply) if r.data.query_id == msg_id]
-    reply = max(replies, key=lambda r: r.created_at) if replies else None
-    return {"reply": reply.data.text if reply else FALLBACK_REPLY, "waiting": False}
-
-
-#: The chat thread is two artifact types; `Transcript` merges them by role.
-_TRANSCRIPT = Transcript(
-    [
-        MessageSpec(UserMsg, "user"),
-        MessageSpec(ChatReply, "assistant"),
-    ]
-)
-
-
-def session_state(ctx: Any) -> dict[str, Any]:
-    return _TRANSCRIPT.state(ctx)
 
 
 def create_app(
@@ -154,28 +65,15 @@ def create_app(
         str(Path(store_dir) / "traces.db") if store_dir else str(ROOT / "traces.db")
     )
 
-    assistant = Chat(
+    assistant = build_assistant(
         store=store,
-        pipeline=PIPELINE,
-        seed_type=UserMsg,
-        reply=terminal_reply,
-        session_state=session_state,
-        create_message=create_message,
+        llm=active_llm,
+        tracer=Tracer(store=trace_store),
         resources=lambda _session_id, request: build_resources(
             active_llm,
             user_from_request(request),
             Path(store_dir) / "memory" if store_dir else None,
         ),
-        config=RunConfig(
-            budget=Budget(max_runs=200, max_tool_calls=12),
-            tracer=lambda: Tracer(store=trace_store),
-        ),
-        status_kinds=("status", "agent"),
-        # Memory indexing is an outbound side effect: the step commits an
-        # intent, and the recipe's dispatcher writes it after the report commits.
-        dispatcher=MemoryStore.dispatch,
-        # Bound a long-lived session's commit history (artifacts untouched).
-        memory=ChatMemory(compact_commits=500),
     )
 
     app = FastAPI(title="devops-ai (reactifact)")
@@ -212,7 +110,7 @@ def create_app(
     app.include_router(create_chat_router(assistant, request_factory=_request_user))
     app.include_router(
         create_contracts_router(
-            PIPELINE.bindings,
+            assistant.pipeline.bindings,
             title="devops-ai contracts",
             username=os.environ.get("TRACE_USER") or None,
             password=os.environ.get("TRACE_PASSWORD") or None,

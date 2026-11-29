@@ -253,10 +253,12 @@ Wrap a turn in a `Budget`:
 
 ```python
 # not-run: illustrative
-from reactifact import Budget
-from reactifact.runtime import Runtime
+from reactifact import Budget, RunConfig
 
-runtime = Runtime(ctx, agents=agents, budget=Budget(max_tokens=20_000, max_cost=0.50))
+app = PIPELINE.compile(
+    config=RunConfig(budget=Budget(max_tokens=20_000, max_cost=0.50))
+)
+result = app.run(seed)          # app.runtime(ctx) for a prepared context
 ```
 
 Budgets bound **runs, iterations, seconds, tool calls, tokens and cost**; a

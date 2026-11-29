@@ -221,3 +221,12 @@ reactifact check my_app.pipeline:pipeline --scenarios examples.repair.scenarios
 
 Для *оценки* вывода пайплайна (качество evidence, provenance grounding,
 корректность вычислений), а не проверки поведения, см. [Evaluation](eval.md).
+
+
+## Запуск явных bindings
+
+```python
+from reactifact.testing import run_bindings
+
+runtime = run_bindings(ctx, [binding], budget=Budget(max_runs=10))
+```

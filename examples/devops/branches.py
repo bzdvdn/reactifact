@@ -30,11 +30,13 @@ from reactifact import (
     Context,
     Emit,
     MergeConflict,
+    Pipeline,
+    RunConfig,
     RuntimeResources,
     Step,
     step,
 )
-from reactifact.runtime import Runtime
+from reactifact.pipeline import CompiledPipeline
 from reactifact.tracing import Tracer, TraceStore
 
 from .models import (
@@ -107,6 +109,14 @@ async def compose(
     )
 
 
+def _app(steps: list[Step]) -> CompiledPipeline:
+    return (
+        Pipeline(name="branch", seed_type=UserMsg)
+        .add(steps)
+        .compile(config=RunConfig(budget=Budget(max_runs=10)), validate=False)
+    )
+
+
 def _run(
     context: Context,
     steps: list[Step],
@@ -115,13 +125,7 @@ def _run(
     branch: str,
     parent: str = "",
 ) -> str:
-    runtime = Runtime(
-        context,
-        steps=steps,
-        budget=Budget(max_runs=10),
-        tracer=tracer,
-        trace_scope="devops",
-    )
+    runtime = _app(steps).runtime(context, tracer=tracer, trace_scope="devops")
     runtime.run(request={"trace_metadata": {"branch": branch, "parent_run_id": parent}})
     return runtime.run_id
 
@@ -130,19 +134,15 @@ def reactive_scenario(tracer: Tracer) -> Context:
     """Same work, no branches: one run, steps fan out in one generation."""
     base = Context(resources=RuntimeResources())
     base.create(UserMsg(text="checkout is down: k8s, gitlab and ansible please"))
-    runtime = Runtime(
-        base,
-        steps=[
+    runtime = _app(
+        [
             plan,
             investigate_k8s,
             investigate_gitlab,
             investigate_ansible,
             compose,
-        ],
-        budget=Budget(max_runs=10),
-        tracer=tracer,
-        trace_scope="devops",
-    )
+        ]
+    ).runtime(base, tracer=tracer, trace_scope="devops")
     runtime.run(request={"trace_metadata": {"branch": "reactive"}})
     return base
 

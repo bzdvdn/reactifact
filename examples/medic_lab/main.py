@@ -20,12 +20,11 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from reactifact import SessionStore
 from reactifact.checkpoints import FileKVBackend
-from reactifact.tracing import TraceStore
+from reactifact.tracing import Tracer, TraceStore
 from reactifact.tracing.web import create_trace_router
 
-from examples.medic_lab.agents import PIPELINE
 from examples.medic_lab.api import create_router
-from examples.medic_lab.chat import _UNSET, build_resources
+from examples.medic_lab.chat import _UNSET, build_app, build_resources
 
 ROOT = Path(__file__).resolve().parent
 load_dotenv(ROOT / ".env")
@@ -55,9 +54,8 @@ def create_app(store_dir: str | None = None, llm: Any = _UNSET) -> FastAPI:
     app.include_router(
         create_router(
             store=store,
-            bindings=PIPELINE.bindings,
+            app=build_app(tracer=Tracer(store=trace_store)),
             resources_factory=lambda: build_resources(llm=llm),
-            trace_store=trace_store,
         )
     )
     if UI_DIR.exists():

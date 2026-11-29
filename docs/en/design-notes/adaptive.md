@@ -47,12 +47,10 @@ context, so the highest-value candidate's events drive the next round (§24).
 ## API
 
 ```python
-from reactifact.runtime import Runtime
 from reactifact.scheduler import uncertainty_policy
 
-runtime = Runtime(
+runtime = PIPELINE.compile().runtime(
     ctx,
-    agents=[...],
     scheduler=uncertainty_policy(
         rules=[not_refuted],        # Rule = (context, agent, event) -> bool
         metric=support_split,       # Metric = (context, agent, event) -> float
@@ -71,7 +69,7 @@ uncertainty-driven `Metric`: ranks a candidate by how lopsided the
 deterministic, provider-agnostic, the same structural signal
 `examples/medic_lab` used to compute by hand for its report only
 (`produce/evaluate.py`). `medic_lab` now wires it into its own
-`Runtime(scheduler=medic_lab_scheduler())`, so the most-contradicted open
+`app.runtime(ctx, scheduler=medic_lab_scheduler())`, so the most-contradicted open
 hypothesis is actually investigated first, not just ranked highest
 afterward.
 

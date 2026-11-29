@@ -22,7 +22,7 @@ and the graph grows.
 | `MemorySaver` / checkpointer | `Session` + a checkpoint/KV store |
 | `messages: list[...]` as memory | artifacts (`Question`/`Answer`/…) across turns, or `ChatMemory` |
 | conditional edges | `Consume.by_status(...)` / `by_field(...)`, absent-consume gates; `Pipeline.branch(...)` when exactly one branch must run |
-| `app.invoke(...)` | `Runtime(ctx, agents=[...]).arun()` |
+| `app.invoke(...)` | `app = PIPELINE.compile(); app.run(seed)` |
 | LangSmith traces | `Tracer(store=TraceStore(...))`, or a list of `Tracer`s on `Runtime`/`RunConfig` |
 | `langchain.evaluation` / LangSmith evals | `reactifact.eval` (`docs/en/eval.md`) |
 
@@ -58,8 +58,7 @@ def node(state):
 ```python
 import asyncio
 from pydantic import BaseModel
-from reactifact import Agent, Binding, Context, RuntimeResources, step
-from reactifact.runtime import Runtime
+from reactifact import Agent, Binding, Context, Pipeline, RuntimeResources, step
 
 
 class Question(BaseModel):
@@ -77,9 +76,10 @@ async def answer(question: Question) -> Answer:
 
 AnswerAgent = Binding(Agent("answer_agent", steps=[answer]), consumes=[Question])
 agent = AnswerAgent
+app = Pipeline(seed_type=Question, answer_type=Answer).add(agent).compile()
 ctx = Context(resources=RuntimeResources())
 ctx.create(Question(text="hello"))
-asyncio.run(Runtime(ctx, agents=[agent]).arun())
+app.run_context(ctx)
 assert ctx.latest(Answer) is not None
 ```
 

@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
+from contextlib import asynccontextmanager
+from typing import Any
 
 import pytest
 from pydantic import BaseModel
@@ -14,11 +17,14 @@ from reactifact import (
     Pipeline,
     ReactiveSchedule,
     RunConfig,
+    RuntimeResources,
     StagedSchedule,
     Step,
     ValidationError,
 )
+from reactifact.providers import FakeLLM, LLMProvider
 from reactifact.runtime import Runtime
+from reactifact.testing import run_bindings
 
 
 class Query(BaseModel):
@@ -181,13 +187,16 @@ def test_flow_is_no_longer_exported():
     assert not hasattr(reactifact, "Flow")
 
 
-def test_low_level_facades_reject_a_compiled_app():
+def test_runtime_rejects_a_compiled_app_but_chat_accepts_it():
     app = _pipeline().compile()
 
     with pytest.raises(TypeError, match="Pipeline definition"):
         Runtime(Context(), pipeline=app)
-    with pytest.raises(TypeError, match="app.chat"):
-        Chat(pipeline=app)
+
+    chat = Chat(pipeline=app)
+    assert chat.pipeline is app.pipeline
+    assert chat.validation is app.validation
+    assert chat.config is app.config
 
 
 def test_pipeline_init_is_metadata_only():
@@ -231,3 +240,230 @@ def test_runtime_accepts_explicit_bindings():
     assert runtime.agents == [binding.agent]
     asyncio.run(runtime.arun())
     assert context.latest(Answer).data.text == "HELLO"
+
+
+def test_chat_validates_a_raw_pipeline_and_can_skip():
+    pipeline = Pipeline(seed_type=Query, answer_type=Answer)
+    pipeline.mount([NeedsMissing()])
+
+    with pytest.raises(ValidationError):
+        Chat(pipeline=pipeline)
+
+    chat = Chat(pipeline=pipeline, validate=False)
+    assert chat.validation is None
+
+
+def test_chat_uses_a_compiled_apps_config_and_validation():
+    config = RunConfig(max_concurrency=2)
+    app = _pipeline().compile(config=config)
+
+    chat = Chat(pipeline=app)
+
+    assert chat.pipeline is app.pipeline
+    assert chat.config is config
+    assert chat.validation is app.validation
+
+
+def test_run_bindings_runs_explicit_bindings_on_a_context():
+    pipeline = _pipeline()
+    context = Context()
+    context.create(Query(text="hello"))
+
+    runtime = run_bindings(context, list(pipeline.bindings))
+
+    assert runtime.bindings == pipeline.bindings
+    assert context.latest(Answer).data.text == "HELLO"
+
+
+def test_chat_inherits_a_compiled_apps_trace_store():
+    app = _pipeline().compile(config=RunConfig(traces=True))
+
+    chat = app.chat()
+
+    assert chat.tracer is app.tracer
+    assert chat.trace_store is app.trace_store
+
+    chat.close()
+    asyncio.run(app.trace_store.query())  # the app still owns the store
+
+
+def test_chat_uses_registered_resource_types_as_validation_seeds():
+    pipeline = Pipeline(seed_type=Query, answer_type=Answer)
+    pipeline.mount([NeedsMissing()])
+    resources = RuntimeResources()
+    resources.register(Missing, Missing(text="provided"))
+
+    chat = Chat(pipeline=pipeline, resources=resources)
+
+    assert chat.validation is not None
+    assert chat.validation.ok
+
+
+def test_run_bindings_accepts_a_single_binding():
+    pipeline = _pipeline()
+    context = Context()
+    context.create(Query(text="hello"))
+
+    runtime = run_bindings(context, pipeline.bindings[0])
+
+    assert runtime.bindings == [pipeline.bindings[0]]
+    assert context.latest(Answer).data.text == "HELLO"
+
+
+def test_app_runtime_binds_the_config_to_an_existing_context():
+    app = _pipeline().compile(config=RunConfig(max_concurrency=2))
+    context = Context()
+    context.create(Query(text="hello"))
+
+    runtime = app.runtime(context)
+
+    assert runtime.context is context
+    assert runtime.bindings == app.bindings
+    assert runtime.max_concurrency == 2
+    asyncio.run(runtime.arun())
+    assert context.latest(Answer).data.text == "HELLO"
+
+
+def test_app_runtime_rejects_a_pipeline_override():
+    app = _pipeline().compile()
+
+    with pytest.raises(TypeError, match="supplies its own pipeline"):
+        app.runtime(Context(), pipeline=_pipeline())
+
+
+def test_app_run_context_runs_a_prepared_context():
+    app = _pipeline().compile()
+    context = Context()
+    context.create(Query(text="hello"), id="query:1")
+
+    result = app.run_context(context)
+
+    assert result.context is context
+    assert result.latest(Answer).data.text == "HELLO"
+    assert app.last_context is context
+    assert app.last_result is result
+
+
+def test_app_arun_context_runs_a_prepared_context():
+    app = _pipeline().compile()
+    context = Context()
+    context.create(Query(text="hello"))
+
+    result = asyncio.run(app.arun_context(context))
+
+    assert result.context is context
+    assert result.latest(Answer).data.text == "HELLO"
+
+
+class WhoLLM(Step[Answer]):
+    reads = (Query,)
+
+    async def run(self, query: Query, llm: LLMProvider | None) -> Answer:
+        return Answer(text=type(llm).__name__)
+
+
+def _llm_pipeline() -> Pipeline:
+    pipeline = Pipeline(seed_type=Query, answer_type=Answer)
+    pipeline.mount([WhoLLM()])
+    return pipeline
+
+
+def test_app_runtime_fills_a_missing_llm_from_config():
+    app = _llm_pipeline().compile(config=RunConfig(llm=FakeLLM()))
+    context = Context()
+    context.create(Query(text="hello"))
+
+    app.run_context(context)
+
+    assert context.latest(Answer).data.text == "FakeLLM"
+
+
+def test_app_runtime_keeps_the_contexts_own_llm():
+    app = _llm_pipeline().compile(config=RunConfig(llm=FakeLLM()))
+    own = FakeLLM()
+    context = Context(resources=RuntimeResources(llm=own))
+    context.create(Query(text="hello"))
+
+    app.runtime(context)
+
+    assert context.resources.llm is own
+
+
+def test_app_override_applies_to_context_runs_and_chat():
+    app = _llm_pipeline().compile(config=RunConfig(llm=FakeLLM()))
+    app.override(LLMProvider, "OVERRIDE")
+    context = Context()
+    context.create(Query(text="hello"))
+
+    app.run_context(context)
+
+    assert context.latest(Answer).data.text == "str"
+    assert app.overrides[LLMProvider] == "OVERRIDE"
+
+    chat = Chat(pipeline=app)
+    payload = asyncio.run(chat.invoke("hello", session_id="s"))
+    assert payload["answer"]["text"] == "str"
+
+
+def test_context_streams_and_tracks_the_last_result():
+    app = _pipeline().compile()
+    context = Context()
+    context.create(Query(text="hello"))
+
+    async def drain() -> list[Any]:
+        return [event async for event in app.astream_context(context)]
+
+    events = asyncio.run(drain())
+
+    assert events
+    assert app.last_context is context
+    assert app.last_result is not None
+    assert context.latest(Answer).data.text == "HELLO"
+
+
+def test_context_paths_require_the_lifespan_to_be_entered():
+    @asynccontextmanager
+    async def lifespan():
+        yield RuntimeResources()
+
+    app = _pipeline().compile(config=RunConfig(lifespan=lifespan))
+    context = Context()
+    context.create(Query(text="hello"))
+
+    with pytest.raises(RuntimeError, match="lifespan"):
+        app.run_context(context)
+    with pytest.raises(RuntimeError, match="lifespan"):
+        app.runtime(context)
+
+    async def drain() -> None:
+        async for _ in app.astream_context(context):
+            pass
+
+    with pytest.raises(RuntimeError, match="lifespan"):
+        asyncio.run(drain())
+
+
+def test_app_override_applies_to_a_callable_resources_factory():
+    app = _llm_pipeline().compile().override(LLMProvider, "OVERRIDE")
+
+    chat = Chat(pipeline=app, resources=lambda: RuntimeResources())
+    payload = asyncio.run(chat.invoke("hello", session_id="s"))
+
+    assert payload["answer"]["text"] == "str"
+
+
+def test_app_override_applies_to_a_two_arg_resources_factory():
+    app = _llm_pipeline().compile().override(LLMProvider, "OVERRIDE")
+    seen: list[tuple[str, Mapping[str, Any]]] = []
+
+    def resources(session_id: str, request: Mapping[str, Any]):
+        seen.append((session_id, request))
+        return RuntimeResources()
+
+    chat = Chat(pipeline=app, resources=resources)
+    payload = asyncio.run(
+        chat.invoke("hello", session_id="s", request={"tenant": "acme"})
+    )
+
+    assert payload["answer"]["text"] == "str"
+    assert seen and seen[0][0] == "s"

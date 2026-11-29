@@ -6,6 +6,7 @@ import copy
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
@@ -21,6 +22,7 @@ from ..runtime import RunResult, Runtime
 from ..tools import Tool, ToolError, ToolOutput
 from .config import RunConfig
 from .definition import PipelineDefinition
+from .wiring import Branch
 
 if TYPE_CHECKING:
     from ..chat import Chat
@@ -103,6 +105,10 @@ class CompiledPipeline:
         return self.pipeline.agents
 
     @property
+    def branches(self) -> tuple[Branch, ...]:
+        return self.pipeline.branches
+
+    @property
     def name(self) -> str:
         return self.pipeline.name
 
@@ -134,6 +140,11 @@ class CompiledPipeline:
         """Drop every `override` and fall back to the configured resources."""
         self._overrides.clear()
         return self
+
+    @property
+    def overrides(self) -> Mapping[type[Any], Any]:
+        """Read-only view of the typed overrides set by `override()`."""
+        return MappingProxyType(dict(self._overrides))
 
     def validate(
         self,
@@ -168,21 +179,17 @@ class CompiledPipeline:
         return TestPipeline(self, traces=traces)
 
     def chat(self, **kwargs: Any) -> Chat:
-        """Open a `Chat` session over this app's pipeline and config.
+        """Open a `Chat` session over this compiled app.
 
-        Accepts every `Chat` argument except ``pipeline`` (it comes from the
-        compiled app); ``config=`` overrides the compiled run config.
+        Accepts every `Chat` argument except ``pipeline`` (the app supplies it);
+        ``config=`` overrides the compiled run config.
         """
         from ..chat import Chat
 
         if kwargs.get("pipeline") is not None:
-            raise TypeError(
-                "CompiledPipeline.chat uses its own pipeline; pass chat hooks "
-                "only, or build Chat directly with Chat(pipeline=...)"
-            )
+            raise TypeError("CompiledPipeline.chat supplies its own pipeline")
         kwargs.pop("pipeline", None)
-        kwargs.setdefault("config", self.config)
-        return Chat(pipeline=self.pipeline, **kwargs)
+        return Chat(pipeline=self, **kwargs)
 
     def as_tool(
         self,
@@ -207,35 +214,72 @@ class CompiledPipeline:
             timeout=timeout,
         )
 
-    def _prepare(self, seed: Artifact[Any] | Any) -> tuple[Context, Runtime]:
+    def runtime(self, context: Context, **kwargs: Any) -> Runtime:
+        """Bind this app's configuration to an existing `Context`.
+
+        The context keeps its own sources and typed resources; the app fills a
+        missing ``llm`` from ``config=``, applies `override()` fakes, and
+        contributes the pipeline, budget, tracer, concurrency and error policy.
+        Pass any `Runtime` keyword (`session=`, `dispatcher=`, `scheduler=`,
+        `session_save_policy=`, …) to refine the turn; `pipeline=` is implied.
+        """
+        self._require_lifespan()
+        if kwargs.get("pipeline") is not None:
+            raise TypeError("CompiledPipeline.runtime supplies its own pipeline")
+        kwargs.pop("pipeline", None)
+        merged = self._merged_resources(context.resources)
+        if merged is not context.resources:
+            context.resources = merged
+        self.last_context = context
+        options: dict[str, Any] = {
+            "budget": self.budget,
+            "tracer": self.tracer,
+            "max_concurrency": self.max_concurrency,
+            "isolate_errors": self.isolate_errors,
+            "on_agent_error": self.on_agent_error,
+        }
+        options.update(kwargs)
+        return Runtime(context, pipeline=self.pipeline, **options)
+
+    def _require_lifespan(self) -> None:
         if self.lifespan is not None and self._lifespan_cm is None:
             raise RuntimeError(
                 "this CompiledPipeline has a lifespan; use `async with app:` "
                 "and `await app.arun(...)`"
             )
-        resources = self.resources or RuntimeResources()
-        if self.llm is not None:
+
+    def _merged_resources(
+        self,
+        base: RuntimeResources,
+        *,
+        override_llm: bool = False,
+    ) -> RuntimeResources:
+        """Apply the app's llm/overrides to a context's resources.
+
+        Context resources stay authoritative: ``llm`` is filled only when the
+        context has none (unless ``override_llm`` is set for a fresh app
+        context), and `override()` fakes always win.
+        """
+        resources = base
+        if self.llm is not None and (override_llm or resources.llm is None):
             resources = copy.copy(resources)
             resources.llm = self.llm
         if self._overrides:
             resources = resources.with_overrides(self._overrides)
+        return resources
+
+    def _prepare(self, seed: Artifact[Any] | Any) -> tuple[Context, Runtime]:
+        self._require_lifespan()
+        resources = self._merged_resources(
+            self.resources or RuntimeResources(), override_llm=True
+        )
         context = Context(resources=resources)
         if isinstance(seed, Artifact):
             if context.get(seed.id) is None:
                 context.create(seed.data, id=seed.id)
         else:
             context.create(seed)
-        runtime = Runtime(
-            context,
-            pipeline=self.pipeline,
-            budget=self.budget,
-            tracer=self.tracer,
-            max_concurrency=self.max_concurrency,
-            isolate_errors=self.isolate_errors,
-            on_agent_error=self.on_agent_error,
-        )
-        self.last_context = context
-        return context, runtime
+        return context, self.runtime(context)
 
     def run(
         self,
@@ -254,16 +298,49 @@ class CompiledPipeline:
             request=request,
             invocation=invocation,
         )
-        result = RunResult(
-            context,
-            runs,
-            runtime.outcome,
-            trace_id=runtime.run_id,
-            trace_store=self.trace_store,
-            invocation=runtime.invocation,
+        return self._finish(context, runtime, runs)
+
+    def run_context(
+        self,
+        context: Context,
+        *,
+        max_iterations: int = 100,
+        budget: Budget | None = None,
+        request: Mapping[str, Any] | None = None,
+        invocation: Invocation | None = None,
+    ) -> RunResult:
+        """Run over a prepared context instead of seeding a fresh one.
+
+        Use it when the caller already owns the inputs (several seeded
+        artifacts, stable ids for reproducibility, or a restored session).
+        """
+        runtime = self.runtime(context)
+        runs = runtime.run(
+            max_iterations=max_iterations,
+            budget=budget or self.budget,
+            request=request,
+            invocation=invocation,
         )
-        self.last_result = result
-        return result
+        return self._finish(context, runtime, runs)
+
+    async def arun_context(
+        self,
+        context: Context,
+        *,
+        max_iterations: int = 100,
+        budget: Budget | None = None,
+        request: Mapping[str, Any] | None = None,
+        invocation: Invocation | None = None,
+    ) -> RunResult:
+        """Async form of `run_context()`."""
+        runtime = self.runtime(context)
+        runs = await runtime.arun(
+            max_iterations=max_iterations,
+            budget=budget or self.budget,
+            request=request,
+            invocation=invocation,
+        )
+        return self._finish(context, runtime, runs)
 
     async def arun(
         self,
@@ -282,16 +359,7 @@ class CompiledPipeline:
             request=request,
             invocation=invocation,
         )
-        result = RunResult(
-            context,
-            runs,
-            runtime.outcome,
-            trace_id=runtime.run_id,
-            trace_store=self.trace_store,
-            invocation=runtime.invocation,
-        )
-        self.last_result = result
-        return result
+        return self._finish(context, runtime, runs)
 
     def answer(
         self,
@@ -363,14 +431,41 @@ class CompiledPipeline:
             invocation=invocation,
         ):
             yield event
-        self.last_result = RunResult(
+        runs = runtime.last_stats.runs if runtime.last_stats else 0
+        self._finish(context, runtime, runs)
+
+    async def astream_context(
+        self,
+        context: Context,
+        *,
+        max_iterations: int = 1000,
+        budget: Budget | None = None,
+        request: Mapping[str, Any] | None = None,
+        invocation: Invocation | None = None,
+    ) -> AsyncIterator[Any]:
+        """Stream a prepared context; `last_result` is filled at the end."""
+        runtime = self.runtime(context)
+        async for event in runtime.astream(
+            budget=budget or self.budget,
+            max_iterations=max_iterations,
+            request=request,
+            invocation=invocation,
+        ):
+            yield event
+        runs = runtime.last_stats.runs if runtime.last_stats else 0
+        self._finish(context, runtime, runs)
+
+    def _finish(self, context: Context, runtime: Runtime, runs: int) -> RunResult:
+        result = RunResult(
             context,
-            runtime.last_stats.runs if runtime.last_stats else 0,
+            runs,
             runtime.outcome,
             trace_id=runtime.run_id,
             trace_store=self.trace_store,
             invocation=runtime.invocation,
         )
+        self.last_result = result
+        return result
 
     def close(self) -> None:
         """Close the trace store opened by `traces=` (no-op otherwise)."""

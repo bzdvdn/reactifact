@@ -151,8 +151,7 @@ _«почему агент так сказал?»_, проходя по связ
 ```python
 from pydantic import BaseModel
 
-from reactifact import Artifact, Budget, Context, Emit, RuntimeResources, step
-from reactifact.runtime import Runtime
+from reactifact import Artifact, Budget, Context, Emit, Pipeline, RunConfig, RuntimeResources, step
 
 
 class Question(BaseModel):
@@ -184,11 +183,14 @@ def answer_from_evidence(evidence: Artifact[Evidence]) -> Emit:
     return Emit(Answer(text=evidence.data.text), links=(("supported_by", evidence),))
 
 
-ctx = Context(resources=RuntimeResources())
-runtime = Runtime(ctx, steps=[find_evidence, answer_from_evidence], budget=Budget(max_runs=10))
+pipeline = Pipeline(seed_type=Question, answer_type=Answer).add(
+    [find_evidence, answer_from_evidence]
+)
+app = pipeline.compile(config=RunConfig(budget=Budget(max_runs=10)))
 
+ctx = Context(resources=RuntimeResources())
 ctx.create(Question(text="какая у вас политика возврата?"))
-runtime.run()  # оба агента реагируют сами — никто их не связывал вручную
+app.run_context(ctx)  # оба шага реагируют сами — никто их не связывал вручную
 
 answer = ctx.latest(Answer)
 evidence = ctx.related(answer.id, "supported_by")[0]

@@ -37,7 +37,7 @@ RepairFlow = Binding(
 
 
 #: The reusable definition behind both transports.
-PIPELINE = Pipeline(name="repair").add([RepairFlow])
+PIPELINE = Pipeline(name="repair", seed_type=UserMsg).add([RepairFlow])
 
 
 __all__ = [

@@ -25,7 +25,7 @@ Four entry points cover the recurring first tasks:
     text = await t.ask("is checkout-api healthy?")
 
     # 4) a session-persisted chat facade
-    c = chat_agent(agents=[...], llm=provider)
+    c = chat_agent(pipeline, llm=provider)
 
 Every entry point takes `llm=<LLMProvider>` (default `from_env()`).
 

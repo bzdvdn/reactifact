@@ -11,9 +11,8 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from reactifact import Budget, Context, MergeConflict, RuntimeResources
+from reactifact import Budget, Context, MergeConflict, RunConfig, RuntimeResources
 from reactifact.providers import LLMProvider
-from reactifact.runtime import Runtime
 
 from .agents import EVALUATE, INVESTIGATE
 from .models import (
@@ -32,7 +31,20 @@ def _new_context(llm: LLMProvider | None) -> Context:
     return Context(resources=RuntimeResources(llm=llm))
 
 
-def _arun(runtime: Runtime) -> None:
+#: The runnable apps for each half of the flow.
+INVESTIGATE_APP = INVESTIGATE.compile(
+    config=RunConfig(budget=Budget(max_runs=5)),
+    seeds=[Question, Strategy],
+    terminal=[Answer],
+)
+EVALUATE_APP = EVALUATE.compile(
+    config=RunConfig(budget=Budget(max_runs=5)),
+    seeds=[Question, Evidence, Review],
+    terminal=[Answer],
+)
+
+
+def _arun(runtime: Any) -> None:
     asyncio.run(runtime.arun())
 
 
@@ -53,9 +65,9 @@ def make_fork(
     return fork
 
 
-def investigate_runtime(fork: Context) -> Runtime:
+def investigate_runtime(fork: Context) -> Any:
     """The per-fork runtime (run or `astream` — the web app streams it)."""
-    return Runtime(fork, bindings=INVESTIGATE.bindings, budget=Budget(max_runs=5))
+    return INVESTIGATE_APP.runtime(fork)
 
 
 def merge_forks(depth: Context, breadth: Context) -> None:
@@ -63,10 +75,10 @@ def merge_forks(depth: Context, breadth: Context) -> None:
     depth.merge(breadth)
 
 
-def evaluate_runtime(merged: Context) -> Runtime:
+def evaluate_runtime(merged: Context) -> Any:
     """The merged-state runtime: `Review` triggers the evaluator → Answer."""
     merged.create(Review(base_on="merged"))
-    return Runtime(merged, bindings=EVALUATE.bindings, budget=Budget(max_runs=5))
+    return EVALUATE_APP.runtime(merged)
 
 
 def _merge_with_policy(depth: Context, breadth: Context) -> None:

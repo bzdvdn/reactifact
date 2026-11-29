@@ -285,9 +285,8 @@ A trace can go to several places at once via `CompositeTracer`, passed to the
 from reactifact.runtime import Runtime
 from reactifact.tracing import LangfuseTracer, PostgresStore, Tracer, TraceStore
 
-runtime = Runtime(
+runtime = PIPELINE.compile().runtime(
     ctx,
-    agents=[...],
     tracer=[
         Tracer(store=TraceStore("traces.db")),          # local dashboard
         LangfuseTracer(public_key="...", private_key="...",
@@ -321,9 +320,8 @@ collector: Jaeger, Tempo, Honeycomb, Datadog Agent, a local
 ```python
 from reactifact.tracing import OTLPTracer
 
-runtime = Runtime(
+runtime = PIPELINE.compile().runtime(
     ctx,
-    agents=[...],
     tracer=OTLPTracer(endpoint="http://localhost:4318/v1/traces"),
 )
 ```
@@ -377,7 +375,7 @@ beyond the core: an in-process collector plus a `Tracer` that fills it, and a
 from reactifact.metrics import Metrics, MetricsTracer, create_metrics_router
 
 metrics = Metrics()
-runtime = Runtime(ctx, bindings=PIPELINE.bindings, tracer=MetricsTracer(metrics))
+runtime = PIPELINE.compile().runtime(ctx, tracer=MetricsTracer(metrics))
 app.include_router(create_metrics_router(metrics))   # GET /metrics
 ```
 
@@ -406,9 +404,8 @@ there is no `None` to check:
 
 ```python
 metrics = Metrics()
-runtime = Runtime(
+runtime = PIPELINE.compile().runtime(
     Context(resources=RuntimeResources(metrics=metrics)),
-    bindings=PIPELINE.bindings,
     tracer=MetricsTracer(metrics),
 )
 

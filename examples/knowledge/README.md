@@ -16,7 +16,8 @@ deterministic — not text.
 
 ```
 knowledge/
-├── chat.py           # CLI + build_resources (knowledge + CSV + skills + env LLM)
+├── assistant.py      # PIPELINE.compile() -> app.chat(): resources, reply, transcript
+├── chat.py           # CLI entry (terminal loop over the Chat)
 ├── index.py          # reactifact.knowledge backend (pipeline, DocStore, IndexSource)
 ├── eval.py            # offline retrieval metrics (no API key)
 ├── web.py            # FastAPI/SSE app + traces + /knowledge status
@@ -206,7 +207,7 @@ add-on — `Answer.sources` and this graph come from the same state.
 
 `skills/cost-reporting.md` is a Claude-Skills-shaped file: a `name`/
 `description` frontmatter plus a body of procedural instructions.
-`chat.py`'s `build_resources()` loads every file in `skills/` once
+`assistant.py`'s `build_resources()` loads every file in `skills/` once
 (`reactifact.recipes.load_skills`) into `resources.get("skills")`; `BuildAnswer`
 (`agents/evaluate.py`) only *matches* a skill against the situation when it
 has a `Calculation` to report:

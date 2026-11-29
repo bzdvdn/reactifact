@@ -16,7 +16,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from reactifact import Binding, Chat, Consume, Pipeline
+from reactifact import Chat, Consume, Pipeline
 from reactifact.agent import agent
 from reactifact.chat import ChatMemory
 from reactifact.checkpoints import InMemoryKVBackend
@@ -40,13 +40,15 @@ async def echo(message: ConversationMessage) -> ConversationMessage:
 
 #: The declarative structure; `Chat` owns sessions and the transport hooks.
 PIPELINE = Pipeline(seed_type=ConversationMessage, name="chat")
-PIPELINE.mount(
-    Binding(
-        echo,
-        consumes=[Consume.by_field(ConversationMessage, "role", "user")],
-        name="echo",
-    )
+PIPELINE.bind(
+    echo,
+    consumes=[Consume.by_field(ConversationMessage, "role", "user")],
+    name="echo",
 )
+
+
+#: The runnable app: one definition, one place for validation and settings.
+APP = PIPELINE.compile()
 
 
 def _reply(ctx: Context, msg_id: str) -> dict[str, Any]:
@@ -63,9 +65,8 @@ def build() -> tuple[Chat, Conversation, SessionStore]:
     """The assistant, its conversation model, and the in-memory store."""
     conv = Conversation()  # one message model for both sides
     store = SessionStore(InMemoryKVBackend())
-    assistant = Chat(
+    assistant = APP.chat(
         store=store,
-        pipeline=PIPELINE,
         create_message=conv.create_turn,  # record each user turn
         reply=_reply,
         session_state=conv.state,  # history() shape

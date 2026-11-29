@@ -3,7 +3,17 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Binding, Consume, Context, Effects, step
+from reactifact import (
+    Agent,
+    Binding,
+    Budget,
+    Consume,
+    Context,
+    Effects,
+    Pipeline,
+    RunConfig,
+    step,
+)
 from reactifact.checkpoints import InMemoryKVBackend
 from reactifact.providers import FakeLLM, LLMProvider, LLMRequest, LLMResponse
 from reactifact.quick import Answer, Question, agent, chat_agent, rag, tools_agent
@@ -248,8 +258,11 @@ async def echo_reply(call):
 
 
 def test_chat_agent_in_memory_session_and_history():
-    agents = [Binding(Agent("echo", steps=[echo_reply]), consumes=[Consume(Question)])]
-    assistant = chat_agent(agents, llm=FakeLLM())
+    pipeline = Pipeline(seed_type=Question)
+    pipeline.mount(
+        [Binding(Agent("echo", steps=[echo_reply]), consumes=[Consume(Question)])]
+    )
+    assistant = chat_agent(pipeline, llm=FakeLLM())
 
     first = asyncio.run(assistant.invoke("hi", session_id="s1"))
     assert first["reply"] == "echo: hi"
@@ -277,10 +290,11 @@ async def llm_chat_reply(call):
 
 
 def test_chat_agent_passes_provider_to_the_turn():
-    agents = [
+    pipeline = Pipeline(seed_type=Question)
+    pipeline.mount(
         Binding(Agent("llm", steps=[llm_chat_reply]), consumes=[Consume(Question)])
-    ]
-    assistant = chat_agent(agents, llm=ScriptedLLM(['{"text":"from provider"}']))
+    )
+    assistant = chat_agent(pipeline, llm=ScriptedLLM(['{"text":"from provider"}']))
 
     result = asyncio.run(assistant.invoke("hi", session_id="p"))
     assert result["reply"] == "from provider"
@@ -325,3 +339,57 @@ def test_context_is_available_before_ask():
     qa = agent("Answer.", AnswerBody, llm=FakeLLM())
     # a real Context from construction (not `Context | None`) — type-checker friendly
     assert qa.context.list_artifacts() == []
+
+
+def test_chat_agent_reuses_a_compiled_pipeline_config():
+    """`chat_agent(app)` keeps the app's config instead of inventing one."""
+    pipeline = Pipeline(seed_type=Question, answer_type=ChatReply)
+    pipeline.mount(
+        Binding(Agent("echo", steps=[echo_reply]), consumes=[Consume(Question)])
+    )
+    app = pipeline.compile()
+
+    assistant = chat_agent(app)
+
+    assert assistant.config is app.config
+    assert asyncio.run(assistant.invoke("hi", session_id="c"))["reply"] == "echo: hi"
+
+
+def test_chat_agent_merges_compiled_config_overrides():
+    pipeline = Pipeline(seed_type=Question, answer_type=ChatReply)
+    pipeline.mount(
+        Binding(Agent("echo", steps=[echo_reply]), consumes=[Consume(Question)])
+    )
+    sentinel = object()
+    app = pipeline.compile(config=RunConfig(tracer=sentinel))
+
+    assistant = chat_agent(app, budget=Budget(max_runs=7))
+
+    assert assistant.tracer is sentinel
+    assert assistant.assistant.budget.max_runs == 7
+
+
+def test_chat_agent_explicit_llm_wins_over_the_app_config():
+    pipeline = Pipeline(seed_type=Question, answer_type=ChatReply)
+    pipeline.mount(
+        Binding(Agent("echo", steps=[echo_reply]), consumes=[Consume(Question)])
+    )
+    app = pipeline.compile(config=RunConfig(llm=FakeLLM()))
+    explicit = ScriptedLLM([])
+
+    assistant = chat_agent(app, llm=explicit)
+
+    assert assistant.resources.llm is explicit
+
+
+def test_chat_agent_explicit_resources_win_over_the_app_llm():
+    pipeline = Pipeline(seed_type=Question, answer_type=ChatReply)
+    pipeline.mount(
+        Binding(Agent("echo", steps=[echo_reply]), consumes=[Consume(Question)])
+    )
+    app = pipeline.compile(config=RunConfig(llm=FakeLLM()))
+    own = RuntimeResources(llm=ScriptedLLM([]))
+
+    assistant = chat_agent(app, resources=own)
+
+    assert assistant.resources.llm is own.llm

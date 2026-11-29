@@ -16,7 +16,7 @@ from pydantic import BaseModel
 
 from ..agent import Agent, Binding, Step
 from .schedule import ReactiveSchedule, Schedule, Stage, StagedSchedule
-from .wiring import WiringMixin, _StageSpec
+from .wiring import Branch, WiringMixin, _StageSpec
 
 if TYPE_CHECKING:
     from ..contracts.report import ContractReport
@@ -62,6 +62,10 @@ class PipelineDefinition:
     def agents(self) -> list[Agent]:
         raise NotImplementedError
 
+    @property
+    def branches(self) -> tuple[Branch, ...]:
+        raise NotImplementedError
+
     def _reported_agents(self) -> list[Agent]:
         """Agents as they appear in contracts/traces (one entry each)."""
         return self.agents
@@ -101,9 +105,10 @@ class PipelineDefinition:
         """
         from ..contracts.report import ContractReport, describe_contracts
 
-        base = describe_contracts(self.bindings)
+        base = describe_contracts(self.bindings, branches=self.branches)
         return ContractReport(
             agents=base.agents,
+            branches=base.branches,
             seed_schema=(
                 self.seed_type.model_json_schema()
                 if self.seed_type is not None
@@ -120,8 +125,12 @@ class PipelineDefinition:
         """Render this pipeline's declared agents as a Mermaid flowchart."""
         from ..viz import blueprint
 
+        units = self.bindings if self.branches else self._reported_agents()
         return blueprint(
-            self._reported_agents(), with_stages=with_stages, title=self.name
+            units,
+            with_stages=with_stages,
+            title=self.name,
+            branches=self.branches,
         )
 
     @property
@@ -154,7 +163,9 @@ class PipelineDefinition:
         ``app.validation``. ``strict=True`` also fails on warnings, and
         ``validate=False`` skips the check for partial or dynamic pipelines.
         The turn strategy follows the definition: staged when it declares
-        stages, reactive otherwise.
+        stages, reactive otherwise. The returned app exposes `run`/`arun`,
+        `run_context`/`arun_context`, `chat()`, `runtime(context)` and the
+        transport adapters (`http`, `router`, `as_tool`, `test_client`).
         """
         return _compile(
             self,
@@ -192,6 +203,7 @@ class Pipeline(WiringMixin, PipelineDefinition):
     ):
         self._bindings: list[Binding] = []
         self._stages: list[_StageSpec] = []
+        self._branches: list[Branch] = []
         self._current_stage: _StageSpec | None = None
         self._frozen = False
         self.name = name or "pipeline"
@@ -212,6 +224,11 @@ class Pipeline(WiringMixin, PipelineDefinition):
     @property
     def agents(self) -> list[Agent]:
         return _unique_agents([binding.agent for binding in self.bindings])
+
+    @property
+    def branches(self) -> tuple[Branch, ...]:
+        """The declared conditional routing groups, for introspection."""
+        return tuple(self._branches)
 
     @property
     def stages(self) -> tuple[Stage, ...]:

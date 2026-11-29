@@ -31,16 +31,14 @@ class Answerer(Step[Answer]):
         return Answer(text=question.text.upper())
 
 QA = Pipeline(name="qa", seed_type=Question, answer_type=Answer)
-QA.mount(
-    Binding(
-        Agent(
-            "answer",
-            steps=[Answerer()],
-            retry=RetryPolicy(max_attempts=2),
-            timeout=30,
-        ),
-        consumes=[Consume(Question)],
-    )
+QA.bind(
+    Agent(
+        "answer",
+        steps=[Answerer()],
+        retry=RetryPolicy(max_attempts=2),
+        timeout=30,
+    ),
+    consumes=[Consume(Question)],
 )
 
 app = QA.compile(config=RunConfig(resources=resources))
@@ -120,8 +118,7 @@ after the intent is committed:
 ![The outbox: a step records a PendingAction (no I/O), the runtime commits it, and only after the commit a dispatcher calls the world once per stable id. Replay, retry and merge rebuild state from the commit chain and never re-send.](../img/outbox-flow.svg)
 
 ```python
-from reactifact import Artifact, Effects, Outbox, PendingAction, Step
-from reactifact.runtime import Runtime
+from reactifact import Artifact, Effects, Outbox, PendingAction, Pipeline, Step
 
 
 class Notify(Step):
@@ -145,7 +142,9 @@ async def dispatch(context: Context, action: Artifact[PendingAction]) -> None:
         await send_email(action.data.payload, idempotency_key=action.data.idempotency_key)
 
 
-runtime = Runtime(ctx, agents=[Notify()], dispatcher=dispatch)
+pipeline = Pipeline(seed_type=Order, answer_type=Receipt).add([Notify()])
+app = pipeline.compile(validate=False)
+await app.runtime(ctx, dispatcher=dispatch).arun()
 ```
 
 The runtime dispatches every committed-but-undispatched `PendingAction` after a
@@ -500,7 +499,10 @@ part of the product, not a lifecycle.
 `Budget` caps a run:
 
 ```python
-runtime = Runtime(ctx, agents=[...], budget=Budget(max_runs=200), max_concurrency=2)
+app = PIPELINE.compile(
+    config=RunConfig(budget=Budget(max_runs=200), max_concurrency=2)
+)
+await app.run(seed)          # or app.run_context(ctx) for prepared inputs
 ```
 
 - `max_runs`, `max_iterations`, `max_seconds`, tool-call caps — the runtime

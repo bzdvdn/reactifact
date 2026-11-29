@@ -149,8 +149,7 @@ first one's output exists, and the answer carries *proof* of where it came from:
 ```python
 from pydantic import BaseModel
 
-from reactifact import Artifact, Budget, Context, Emit, RuntimeResources, step
-from reactifact.runtime import Runtime
+from reactifact import Artifact, Budget, Context, Emit, Pipeline, RunConfig, RuntimeResources, step
 
 
 class Question(BaseModel):
@@ -182,11 +181,14 @@ def answer_from_evidence(evidence: Artifact[Evidence]) -> Emit:
     return Emit(Answer(text=evidence.data.text), links=(("supported_by", evidence),))
 
 
-ctx = Context(resources=RuntimeResources())
-runtime = Runtime(ctx, steps=[find_evidence, answer_from_evidence], budget=Budget(max_runs=10))
+pipeline = Pipeline(seed_type=Question, answer_type=Answer).add(
+    [find_evidence, answer_from_evidence]
+)
+app = pipeline.compile(config=RunConfig(budget=Budget(max_runs=10)))
 
+ctx = Context(resources=RuntimeResources())
 ctx.create(Question(text="what's your refund policy?"))
-runtime.run()  # search_agent and answer_agent both react — nobody wired them together
+app.run_context(ctx)  # both steps react — nobody wired them together
 
 answer = ctx.latest(Answer)
 evidence = ctx.related(answer.id, "supported_by")[0]

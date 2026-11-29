@@ -20,7 +20,6 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
-from .agent import Agent
 from .consume import Consume
 from .context import Context
 
@@ -44,28 +43,61 @@ def _artifact_node(lines: list[str], node_ids: dict[str, str], type_name: str) -
 
 
 def blueprint(
-    agents: Sequence[Agent],
+    agents: Sequence[Any],
     *,
     with_stages: bool = True,
     title: str = "reactifact blueprint",
+    branches: Sequence[Any] = (),
 ) -> str:
     """Static map of the system: artifact types = nodes, agents = edges.
 
-    For every `Agent` renders its `consumes` (input edge) and `produces`
+    For every unit renders its `consumes` (input edge) and `produces`
     (create edge; a `lifecycle` edge for `StatusMachine`-style produces).
+    `branches` groups case bindings into labelled subgraphs.
     """
     lines: list[str] = ["flowchart LR"]
     lines.append(f'    subgraph SG["{_esc(title)}"]')
     lines.append("        direction LR")
     node_ids: dict[str, str] = {}
     seen: set[tuple[str, str, str]] = set()
+    agent_ids = {id(agent): f"A{i}" for i, agent in enumerate(agents)}
+    labels: dict[str, str] = {}
     for i, agent in enumerate(agents):
-        aid = f"A{i}"
         steps = list(agent.steps or ())
         agent_label = agent.name or f"agent{i}"
         if with_stages and steps:
             agent_label += "<br/>" + " · ".join(step.name for step in steps)
-        lines.append(f'        {aid}["{_esc(agent_label)}"]')
+        labels[f"A{i}"] = agent_label
+    branch_group_ids: set[str] = set()
+    for branch_index, branch in enumerate(branches):
+        default = getattr(branch, "default", None)
+        on = getattr(branch, "on", "")
+        on_name = getattr(on, "__name__", str(on))
+        label = f"branch {getattr(branch, 'name', '')} · on {on_name}"
+        if default is not None:
+            label += f" · default {default}"
+        lines.append(f'    subgraph B{branch_index}["{_esc(label)}"]')
+        for case_index, (case, members) in enumerate(
+            (getattr(branch, "cases", {}) or {}).items()
+        ):
+            case_ids = [
+                agent_ids[id(member)] for member in members if id(member) in agent_ids
+            ]
+            if not case_ids:
+                continue
+            lines.append(f'      subgraph C{branch_index}_{case_index}["{_esc(case)}"]')
+            for aid in case_ids:
+                if aid in branch_group_ids:
+                    continue
+                branch_group_ids.add(aid)
+                lines.append(f'        {aid}["{_esc(labels[aid])}"]')
+            lines.append("      end")
+        lines.append("    end")
+    for i, agent in enumerate(agents):
+        aid = f"A{i}"
+        steps = list(agent.steps or ())
+        if aid not in branch_group_ids:
+            lines.append(f'        {aid}["{_esc(labels[aid])}"]')
 
         consumes: list[Consume] = list(getattr(agent, "consumes", None) or ())
         for step in steps:

@@ -21,6 +21,7 @@ from ..budget import Budget, BudgetTracker, RunOutcome, RunStats
 from ..commit import Commit, CommitRead
 from ..context import Context
 from ..decisions import (
+    Decision,
     build_decision,
     record_decision,
     reset_decision_sink,
@@ -314,6 +315,11 @@ class Runtime:
     def agents(self, units: Sequence[Any]) -> None:
         self.bindings = normalize_bindings(agents=list(units))
 
+    @property
+    def decisions(self) -> list[Decision]:
+        """Explainability decisions recorded by this runtime's tracer."""
+        return self._trace.decisions
+
     def request_stop(self) -> None:
         """Ask the run to stop at the next generation boundary (§59).
 
@@ -522,7 +528,28 @@ class Runtime:
         # has no subscribed agents.
         matched_event_ids = {id(event) for _, event, _ in work}
         for event in batch:
-            if id(event) not in matched_event_ids:
+            if id(event) in matched_event_ids:
+                continue
+            branch_hit = next(
+                (
+                    unmatched
+                    for binding in ordered_bindings
+                    if (unmatched := binding.branch_unmatched(event, self.context))
+                    is not None
+                ),
+                None,
+            )
+            if branch_hit is not None:
+                branch_name, value = branch_hit
+                self._trace.decision(
+                    build_decision(
+                        "branch_unmatched",
+                        event=event,
+                        reason=f"branch {branch_name!r} has no case for {value!r}",
+                        detail={"branch": branch_name, "value": str(value)},
+                    )
+                )
+            else:
                 self._trace.decision(
                     build_decision(
                         "event_unmatched",

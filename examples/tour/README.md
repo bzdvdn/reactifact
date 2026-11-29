@@ -4,6 +4,10 @@ The domain examples show complete applications. This one is the compact
 counterpart: each scene isolates a primitive that is easy to miss when reading a
 large app. It runs offline by default and needs no web server.
 
+Scenes use the low-level `Runtime` directly on purpose — they teach the engine
+under the app. Application code starts one level up: `app = PIPELINE.compile()`,
+then `app.run(...)` / `app.chat(...)` / `app.runtime(context, ...)`.
+
 ```bash
 .venv/bin/python -m examples.tour.main
 ```

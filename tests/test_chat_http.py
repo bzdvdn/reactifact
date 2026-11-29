@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
-from reactifact import Chat, step
+from reactifact import Chat, Pipeline, step
 from reactifact.web import ChatRoutes
 
 
@@ -24,7 +24,9 @@ def answer(question: Question) -> Answer:
 
 
 def _chat():
-    return Chat(steps=[answer], seed_type=Question, answer_type=Answer)
+    pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+    pipeline.mount([answer])
+    return Chat(pipeline=pipeline)
 
 
 def _routes():

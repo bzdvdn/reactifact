@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Chat, RunConfig, RuntimeResources, step
+from reactifact import Chat, Pipeline, RunConfig, RuntimeResources, step
 
 
 class Question(BaseModel):
@@ -31,8 +31,14 @@ def answer(question: Question) -> Answer:
     return Answer(text=question.text.upper(), sources=["doc.md"])
 
 
+def _chat(steps, seed_type=Question, answer_type=Answer, **kwargs):
+    pipeline = Pipeline(seed_type=seed_type, answer_type=answer_type)
+    pipeline.mount(steps)
+    return Chat(pipeline=pipeline, **kwargs)
+
+
 def test_chat_derives_seed_and_reply_from_types():
-    chat = Chat(steps=[answer], seed_type=Question, answer_type=Answer)
+    chat = _chat([answer])
     reply = asyncio.run(chat.invoke("hello", session_id="s1"))
     assert reply["reply"] == "HELLO"
     assert reply["sources"] == ["doc.md"]
@@ -51,10 +57,10 @@ def test_chat_seed_factory_reads_request_and_per_turn_wraps_the_run():
         seen.append((text, session_id, request.get("category", "")))
         yield
 
-    chat = Chat(
-        steps=[tagged],
-        seed_type=TaggedQuestion,
-        answer_type=Answer,
+    chat = _chat(
+        [tagged],
+        TaggedQuestion,
+        Answer,
         seed_factory=lambda text, sid, req: TaggedQuestion(
             text=text, category=req.get("category", "")
         ),
@@ -66,19 +72,14 @@ def test_chat_seed_factory_reads_request_and_per_turn_wraps_the_run():
 
 
 def test_chat_history_delegates_to_the_assistant():
-    chat = Chat(steps=[answer], seed_type=Question, answer_type=Answer)
+    chat = _chat([answer])
     asyncio.run(chat.invoke("hi", session_id="s3"))
     history = asyncio.run(chat.history("s3"))
     assert history["messages"]
 
 
 def test_chat_test_client_isolates_sessions_and_traces(tmp_path):
-    chat = Chat(
-        steps=[answer],
-        seed_type=Question,
-        answer_type=Answer,
-        store=str(tmp_path / "prod"),
-    )
+    chat = _chat([answer], store=str(tmp_path / "prod"))
     with chat.test_client() as client:
         reply = asyncio.run(client.invoke("hi", session_id="s1"))
         assert reply["reply"] == "HI"
@@ -89,7 +90,7 @@ def test_chat_test_client_isolates_sessions_and_traces(tmp_path):
 
 
 def test_chat_router_builds_a_fastapi_router():
-    chat = Chat(steps=[answer], seed_type=Question, answer_type=Answer)
+    chat = _chat([answer])
     router = chat.router(prefix="/chat")
 
     paths = {route.path for route in router.routes}
@@ -114,21 +115,14 @@ def test_chat_accepts_run_config_and_explicit_values_win():
         max_concurrency=3,
         isolate_errors=True,
     )
-    chat = Chat(
-        steps=[via_service],
-        seed_type=Question,
-        answer_type=Answer,
-        config=config,
-    )
+    chat = _chat([via_service], config=config)
     assert chat.config is config
     assert chat.assistant._isolate_errors is True
     assert chat.assistant._max_concurrency == 3
     assert asyncio.run(chat.answer("q")).text == "config:q"
 
-    explicit = Chat(
-        steps=[via_service],
-        seed_type=Question,
-        answer_type=Answer,
+    explicit = _chat(
+        [via_service],
         config=config,
         resources=RuntimeResources().with_overrides({Svc: Svc("explicit")}),
     )
@@ -136,17 +130,15 @@ def test_chat_accepts_run_config_and_explicit_values_win():
 
 
 def test_chat_answer_returns_the_typed_model():
-    chat = Chat(steps=[answer], seed_type=Question, answer_type=Answer)
+    chat = _chat([answer])
     result = asyncio.run(chat.answer("hello", session_id="typed"))
     assert isinstance(result, Answer)
     assert result.text == "HELLO"
 
 
 def test_chat_answer_falls_back_to_the_session_for_a_custom_reply():
-    chat = Chat(
-        steps=[answer],
-        seed_type=Question,
-        answer_type=Answer,
+    chat = _chat(
+        [answer],
         reply=lambda ctx, msg_id: {"reply": "custom", "waiting": False},
     )
     result = asyncio.run(chat.answer("hello", session_id="custom-reply"))
@@ -155,12 +147,7 @@ def test_chat_answer_falls_back_to_the_session_for_a_custom_reply():
 
 
 def test_chat_traces_shortcut_records_runs():
-    chat = Chat(
-        steps=[answer],
-        seed_type=Question,
-        answer_type=Answer,
-        config=RunConfig(traces=True),
-    )
+    chat = _chat([answer], config=RunConfig(traces=True))
     try:
         asyncio.run(chat.invoke("hello", session_id="traced"))
         assert chat.trace_store is not None
@@ -176,12 +163,7 @@ def test_chat_lifespan_supplies_resources_once():
         resources.register(Svc, Svc("live"))
         yield resources
 
-    chat = Chat(
-        steps=[via_service],
-        seed_type=Question,
-        answer_type=Answer,
-        config=RunConfig(lifespan=lifespan),
-    )
+    chat = _chat([via_service], config=RunConfig(lifespan=lifespan))
     with pytest.raises(RuntimeError, match="lifespan"):
         asyncio.run(chat.invoke("outside", session_id="no-enter"))
 
@@ -193,12 +175,7 @@ def test_chat_lifespan_supplies_resources_once():
 
 
 def test_test_chat_overrides_a_typed_resource():
-    chat = Chat(
-        steps=[via_service],
-        seed_type=Question,
-        answer_type=Answer,
-        resources=RuntimeResources(),
-    )
+    chat = _chat([via_service], resources=RuntimeResources())
     with chat.test_client() as client:
         client.override(Svc, Svc("fake"))
         assert asyncio.run(client.answer("x", session_id="override")).text == "fake:x"
@@ -222,12 +199,42 @@ def test_chat_accepts_a_declarative_chat_reply():
         render=lambda data: data.text.lower(),
         extra=lambda artifact: {"answer_id": artifact.id},
     )
-    chat = Chat(
-        steps=[turn_answer],
-        seed_type=Question,
-        answer_type=TurnAnswer,
-        reply=reply,
-    )
+    chat = _chat([turn_answer], Question, TurnAnswer, reply=reply)
     payload = asyncio.run(chat.invoke("hello", session_id="s-reply"))
     assert payload["reply"] == "hello"
     assert payload["answer_id"]
+
+
+def test_chat_assistant_rejects_a_compiled_app():
+    from reactifact.chat import ChatAssistant
+    from reactifact.checkpoints import InMemoryKVBackend
+    from reactifact.session import SessionStore
+
+    pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+    pipeline.mount([answer])
+    app = pipeline.compile()
+
+    with pytest.raises(TypeError, match=r"Chat\(pipeline=app\)"):
+        ChatAssistant(
+            store=SessionStore(InMemoryKVBackend()),
+            pipeline=app,  # type: ignore[arg-type]
+            reply=lambda ctx, msg_id: {"reply": "never"},
+        )
+
+
+def test_chat_turns_a_guardrail_violation_into_a_refusal():
+    from reactifact.guardrails import GuardrailDecision, GuardrailPolicy
+
+    class Block:
+        name = "block"
+
+        def check(self, data: object, context: object) -> GuardrailDecision:
+            return GuardrailDecision(action="block", reason="not allowed")
+
+    policy = GuardrailPolicy(guardrails=[Block()], on_violation="block")
+    chat = _chat([answer], resources=RuntimeResources(guardrails=policy))
+
+    payload = asyncio.run(chat.invoke("hello", session_id="guard"))
+
+    assert payload["waiting"] is False
+    assert "Request refused by a guardrail" in payload["reply"]

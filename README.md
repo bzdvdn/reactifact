@@ -104,7 +104,7 @@ Need ordered barriers? Wrap the wiring in `pipeline.stage(...)`; the same
 | **Daemon** | `Daemon(app.pipeline, seed_source=next_tick, interval=60).serve()` |
 | **MCP** | `create_mcp_server([app.as_tool()])` |
 
-Need sessions and history? `Chat(..., store="sessions.db").http()` adds
+Need sessions and history? `app.chat(store="sessions.db").http()` adds
 `/chat/stream` plus `/runs/{id}`; pass `ChatRoutes(invoke="/chat",
 history="/chat/history", clear="/chat/clear")` for the DEVOPS-style paths.
 
@@ -114,17 +114,18 @@ Approval is a `PendingQuestion`, not a separate service. Ask from a step, let
 `Chat` report `waiting`, and the next user message resumes the same pipeline:
 
 ```python
-from reactifact import Chat, Human, PendingQuestion, step
+from reactifact import Human, PendingQuestion, Pipeline, step
 
 @step(reads=Question, produces=PendingQuestion)
 def approve(question: Question, human: Human) -> None:
     human.ask("Deploy to production?", kind="approval")
 
-chat = Chat(
-    steps=[approve, ...],          # the rest of the pipeline continues after the answer
+pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+pipeline.mount([approve, ...])     # the rest of the pipeline continues after the answer
+
+app = pipeline.compile()
+chat = app.chat(
     store="sessions.db",
-    seed_type=Question,
-    answer_type=Answer,
     resume_pending=True,           # "yes" answers the pending question
 )
 
@@ -144,10 +145,9 @@ internal steps:
 ```python
 from reactifact.recipes import ApprovalFlow
 
-chat = Chat(
-    steps=[approve, *ApprovalFlow(steps=[deploy])],
-    ...
-)
+pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+pipeline.mount([approve, *ApprovalFlow(steps=[deploy])])
+chat = pipeline.compile().chat(...)
 ```
 
 `ApprovalFlow` includes a deterministic yes/no parser plus an optional LLM
@@ -325,7 +325,7 @@ No YAML pipeline, CLI or plugin registry. See
 - **Provenance** — `Answer —supported_by→ Claim —derived_from→ Evidence —
   extracted_from→ Doc`; walk it with `context.related(...)`.
 - **HITL and outbox** — `human.ask(...)` → `PendingQuestion`; `outbox.act(...)`
-  → `PendingAction`, delivered once after commit by `Runtime(dispatcher=...)`.
+  → `PendingAction`, delivered once after commit by the app runtime (`app.runtime(ctx, dispatcher=...)`).
 - **Traces and replay** — SQLite trace store + dashboard, portable
   Markdown/HTML/JSON reports, `ReplayLLM`, deterministic `context_hash`.
 - **Scenarios and evals** — seeded scenarios, tool/resource faults, record/replay,
@@ -372,7 +372,7 @@ Then read [Quickstart](docs/en/quickstart.md) or [Concepts](docs/en/concepts.md)
 
 ## Examples (in-repo, not shipped)
 
-- `starter_app` — copy-pasteable FastAPI app: structured call, RAG, tools, session chat.
+- `starter_app` — copy-pasteable FastAPI app: structured call, RAG, tools, session chat (`CHAT_PIPELINE.compile().chat()`).
 - `knowledge` — multi-source chat: search → evidence → claim verification → answer, with CSV calculation.
 - `knowledge_base` — real ingestion: connector → chunks → SQLite/Qdrant, incremental state, hybrid query.
 - `medic_lab` — hypothesis laboratory: competing hypotheses scored, HITL steering, honest report.

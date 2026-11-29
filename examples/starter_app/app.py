@@ -48,7 +48,7 @@ from examples.starter_app.models import (
 from examples.starter_app.tools import add
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
-from reactifact import Chat, LLMProvider, RunConfig, configure_logging
+from reactifact import LLMProvider, RunConfig, configure_logging
 from reactifact.quick import Doc, agent, rag, tools_agent
 from reactifact.runtime import active_runs
 from reactifact.tracing import Tracer, TraceStore
@@ -90,11 +90,10 @@ def create_app(
         llm=provider,
         tracer=tracer,
     )
-    chat_agent_instance = Chat(
-        pipeline=CHAT_PIPELINE,
-        store=str(directory / "sessions"),
+    chat_app = CHAT_PIPELINE.compile(
         config=RunConfig(llm=provider, tracer=tracer),
     )
+    chat_agent_instance = chat_app.chat(store=str(directory / "sessions"))
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:

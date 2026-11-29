@@ -50,12 +50,10 @@ filter (жёсткие правила → МОГУТ отсеять) → rank (�
 ## API
 
 ```python
-from reactifact.runtime import Runtime
 from reactifact.scheduler import uncertainty_policy
 
-runtime = Runtime(
+runtime = PIPELINE.compile().runtime(
     ctx,
-    agents=[...],
     scheduler=uncertainty_policy(
         rules=[not_refuted],        # Rule = (context, agent, event) -> bool
         metric=support_split,       # Metric = (context, agent, event) -> float
@@ -74,7 +72,7 @@ runtime = Runtime(
 детерминированно, без привязки к провайдеру, тот же структурный сигнал,
 который `examples/medic_lab` раньше считал вручную только для отчёта
 (`produce/evaluate.py`). `medic_lab` теперь подключает его через собственный
-`Runtime(scheduler=medic_lab_scheduler())`, так что самая противоречивая
+`app.runtime(ctx, scheduler=medic_lab_scheduler())`, так что самая противоречивая
 открытая гипотеза реально исследуется первой, а не просто оказывается
 наверху в итоговом отчёте.
 

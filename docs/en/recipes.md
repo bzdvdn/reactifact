@@ -131,7 +131,7 @@ async def remember(report: Artifact[Report]) -> Ensure:
         source_session=session_id,
     )
 
-# app: Runtime(..., dispatcher=MemoryStore.dispatch)
+# app: PIPELINE.compile().runtime(ctx, dispatcher=MemoryStore.dispatch)
 ```
 
 `remember_later` returns `Ensure(PendingAction)` — the runtime writes it like
@@ -539,9 +539,10 @@ pipeline.branch(
 app = pipeline.compile(validate=False)
 ```
 
-Each binding carries a `branch_case` marker. `validate_contracts` uses it to
-suppress the `ambiguous_producer` warning when the same artifact is produced by
-distinct cases of one branch; producers outside the branch still warn.
+`pipeline.branches` exposes each branch's `on`, `cases`, `default` and the
+possible `outputs` per case; `describe()` includes them and `mermaid()` groups
+them into case subgraphs. Multiple producers of one artifact are normal in a
+reactive graph; `validate_contracts` does not report them as a contract problem.
 
 ## `SeedRequest` — turn the current request into an artifact
 

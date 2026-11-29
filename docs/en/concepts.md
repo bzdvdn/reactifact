@@ -288,8 +288,7 @@ with pipeline.stage("answer"):
 ```
 
 The per-turn strategy follows the definition: `StagedSchedule` when the
-pipeline declares stages, `ReactiveSchedule` otherwise. Bindings passed to `Runtime(bindings=...)` but not named by
-any stage run in a final `extras` stage (coverage is by agent name); this is
+pipeline declares stages, `ReactiveSchedule` otherwise. Bindings not named by any stage run in a final `extras` stage (coverage is by agent name); this is
 where Chat-owned memory agents land. A stage wakes on artifacts produced earlier
 in the same turn by default; `Stage(wake="context")` also seeds from long-lived context
 artifacts, and `Stage(wake="events")` relies on pending events only.

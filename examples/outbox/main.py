@@ -1,8 +1,8 @@
 """outbox — one intent, one send, even across retries, replays and merges.
 
 No LLM anywhere: the demo is deterministic by design, so the claim is a count,
-not a promise. A step records a `PendingAction`; `Runtime(dispatcher=...)`
-performs it once after the commit. The seven cases:
+not a promise. A step records a `PendingAction`; the app's runtime with a
+`dispatcher=` performs it once after the commit. The seven cases:
 
   1. commit -> dispatch        the step does no I/O; the dispatcher sends once
   2. re-derivation             a later edit re-runs the step; stable key -> no resend
@@ -25,7 +25,6 @@ if __package__ in (None, ""):
 from reactifact import Context, PendingAction, RuntimeResources, SessionStore
 from reactifact.checkpoints import InMemoryKVBackend
 from reactifact.replay import replay_context, replay_summary
-from reactifact.runtime import Runtime
 
 from examples.outbox.agents import DUPLICATE_PIPELINE, PIPELINE
 from examples.outbox.dispatcher import (
@@ -35,6 +34,12 @@ from examples.outbox.dispatcher import (
     with_retries,
 )
 from examples.outbox.models import Order
+
+#: The runnable apps: one per pipeline shape.
+APP = PIPELINE.compile(seeds=[Order], terminal=["Receipt", "PendingAction"])
+DUPLICATE_APP = DUPLICATE_PIPELINE.compile(
+    seeds=[Order], terminal=["Receipt", "PendingAction"]
+)
 
 ACTION = "action:notify:42"
 
@@ -48,7 +53,7 @@ async def happy_path() -> tuple[Context, SentLog]:
     context = Context(resources=RuntimeResources())
     context.create(_order("42"), id="order:42")
     dispatch, _ = make_dispatcher(log)
-    await Runtime(context, bindings=PIPELINE.bindings, dispatcher=dispatch).arun()
+    await APP.runtime(context, dispatcher=dispatch).arun()
     return context, log
 
 
@@ -57,7 +62,7 @@ async def rederivation() -> tuple[int, int]:
     context.update("order:42", _order("42", total=130.0))
     second = SentLog()
     dispatch, _ = make_dispatcher(second)
-    await Runtime(context, bindings=PIPELINE.bindings, dispatcher=dispatch).arun()
+    await APP.runtime(context, dispatcher=dispatch).arun()
     return len(first), len(second)
 
 
@@ -66,9 +71,7 @@ async def same_generation() -> tuple[Context, SentLog]:
     context = Context(resources=RuntimeResources())
     context.create(_order("7"), id="order:7")
     dispatch, _ = make_dispatcher(log)
-    await Runtime(
-        context, bindings=DUPLICATE_PIPELINE.bindings, dispatcher=dispatch
-    ).arun()
+    await DUPLICATE_APP.runtime(context, dispatcher=dispatch).arun()
     return context, log
 
 
@@ -80,10 +83,10 @@ async def branches() -> tuple[Context, SentLog, int]:
     right = parent.branch(name="right")
     left.create(_order("9"), id="order:9")
     right.create(_order("9"), id="order:9")
-    await Runtime(left, bindings=PIPELINE.bindings, dispatcher=dispatch).arun()
-    await Runtime(right, bindings=PIPELINE.bindings, dispatcher=dispatch).arun()
+    await APP.runtime(left, dispatcher=dispatch).arun()
+    await APP.runtime(right, dispatcher=dispatch).arun()
     left.merge(right)
-    pending = await Runtime(left, dispatcher=dispatch).flush_pending_actions()
+    pending = await APP.runtime(left, dispatcher=dispatch).flush_pending_actions()
     return left, log, pending
 
 
@@ -93,12 +96,7 @@ async def replay() -> tuple[int, int, dict[str, object]]:
     session = await store.open("orders", resources=RuntimeResources())
     session.context.create(_order("100"), id="order:100")
     dispatch, _ = make_dispatcher(log)
-    runtime = Runtime(
-        session.context,
-        bindings=PIPELINE.bindings,
-        session=session,
-        dispatcher=dispatch,
-    )
+    runtime = APP.runtime(session.context, session=session, dispatcher=dispatch)
     await runtime.arun()
     sent_before = len(log)
     replayed = await replay_context(store, "orders")
@@ -110,7 +108,7 @@ async def failure_retry() -> tuple[Context, SentLog, str, str | None]:
     context = Context(resources=RuntimeResources())
     context.create(_order("55"), id="order:55")
     dispatch, _ = make_dispatcher(log, fail_first=True)
-    runtime = Runtime(context, bindings=PIPELINE.bindings, dispatcher=dispatch)
+    runtime = APP.runtime(context, dispatcher=dispatch)
     raised = ""
     try:
         await runtime.arun()
@@ -129,7 +127,7 @@ async def app_owned_retry() -> tuple[Context, SentLog, str | None, int]:
     wrapped = with_retries(make_flaky(base, fail_times=2), attempts=3, delay=0.0)
     context = Context(resources=RuntimeResources())
     context.create(_order("77"), id="order:77")
-    await Runtime(context, bindings=PIPELINE.bindings, dispatcher=wrapped).arun()
+    await APP.runtime(context, dispatcher=wrapped).arun()
     action = context.get("action:notify:77")
     status = action.data.status if action is not None else None
     attempts = action.data.attempts if action is not None else -1

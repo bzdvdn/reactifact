@@ -24,10 +24,12 @@ from examples.devops.guardrails import (
     devops_guardrail_policy,
 )
 from examples.devops.models import K8sProblem, UserMsg
-from reactifact import Context, RuntimeResources
+from reactifact import Context, Pipeline, RuntimeResources
 from reactifact.guardrails import GuardrailViolation
 from reactifact.metrics import Metrics
-from reactifact.runtime import Runtime
+
+#: Only the router: the safety demo is about the guardrail, not the full flow.
+ROUTE_APP = Pipeline(name="safety", seed_type=UserMsg).add(Route).compile()
 
 
 def _show(label: str, value: str) -> None:
@@ -62,7 +64,7 @@ def demo_block_end_to_end() -> None:
     context = Context(resources=RuntimeResources(guardrails=devops_guardrail_policy()))
     context.create(UserMsg(text="delete the prod pods"))
     try:
-        asyncio.run(Runtime(context, agents=[Route]).arun())
+        asyncio.run(ROUTE_APP.runtime(context).arun())
     except GuardrailViolation as exc:
         _show("GuardrailViolation", str(exc))
     _show("K8sProblem committed", str(bool(context.list_artifacts(K8sProblem))))
@@ -78,7 +80,7 @@ def demo_flag_metric() -> None:
         )
     )
     context.create(UserMsg(text="delete the prod pods"))
-    asyncio.run(Runtime(context, agents=[Route]).arun())
+    asyncio.run(ROUTE_APP.runtime(context).arun())
     _show("K8sProblem committed", str(bool(context.list_artifacts(K8sProblem))))
     for line in metrics.render().splitlines():
         if "guardrail" in line:

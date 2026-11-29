@@ -28,10 +28,11 @@ crossing them (see also [migrating.md](migrating.md) for porting from other
 frameworks):
 
 - **0.30.0** — the `Agent`/`Step` split is complete: steps own `reads`, agents
-  own `consumes`, `StepGroup` and every `groups=` alias are gone, `Pipeline` is
-  definition-only (`PipelineRunner` + `RunConfig` execute it), and `Chat` takes
-  runtime settings through `RunConfig`. See the
-  [0.30 migration guide](migration-0.30.md).
+  are pure work, `Binding` owns `consumes`, `Flow`/`AgentBinding`/`StagedPipeline`
+  are gone, `Pipeline` is the authoring object and definition, and
+  `Pipeline.compile()` returns a `CompiledPipeline` app. `Chat` accepts a
+  `Pipeline` or `CompiledPipeline`; `Runtime` is low-level and imported from
+  `reactifact.runtime`. See the [0.30 migration guide](migration-0.30.md).
 
 - **0.25.0** — mostly additive ergonomics: `scope=` on `Step`/`@step`,
   cross-turn `Unscoped()`, the `TurnContext` recipe, side-effect-only steps,

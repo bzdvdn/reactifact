@@ -2,23 +2,22 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel
 
-from ..agent import Agent, AgentSource, Step
 from ..budget import Budget
 from ..chat import Chat
 from ..checkpoints import FileKVBackend, InMemoryKVBackend
 from ..context import Context
-from ..pipeline import RunConfig
+from ..pipeline import CompiledPipeline, PipelineDefinition, RunConfig
 from ..providers import LLMProvider, from_env
 from ..resources import RuntimeResources
 from ..runtime import Dispatcher, DispatchErrorHandler
 from ..session import SessionStore
-from .models import Question
 
 
 def _as_store(store: SessionStore | str | Path | None) -> SessionStore:
@@ -47,11 +46,9 @@ def _default_reply(
 
 
 def chat_agent(
-    agents: Sequence[Agent | AgentSource] | None = None,
+    pipeline: PipelineDefinition | CompiledPipeline,
     *,
-    steps: Sequence[Step] | None = None,
     store: SessionStore | str | Path | None = None,
-    user_message: type[BaseModel] = Question,
     reply: Callable[[Context, str], dict[str, Any]] | None = None,
     llm: LLMProvider | None = None,
     resources: RuntimeResources | Callable[..., RuntimeResources] | None = None,
@@ -60,38 +57,68 @@ def chat_agent(
     dispatcher: Dispatcher | None = None,
     on_dispatch_error: DispatchErrorHandler | None = None,
 ) -> Chat:
-    """A configured `Chat` — sessions, turns, history, out of the box.
-
-    `agents=` is the agent sequence.
+    """A configured `Chat` over a `Pipeline`/`CompiledPipeline`.
 
     `store` may be a `SessionStore`, a directory path (`FileKVBackend`), or
     `None` for a process-local in-memory store (handy for tests/notebooks; use a
     path for anything that must survive a restart). `reply` defaults to "the
-    latest artifact with non-empty `text` that isn't the user's message" — pass
-    your own for a richer payload.
+    latest artifact with non-empty `text` that isn't the pipeline's seed
+    message" — pass your own for a richer payload.
 
     `llm=` is your provider (`from_env()`, `openai_llm(...)`, …) — same as the
     other `quick` entry points. It's only used when `resources=` is omitted:
     pass `resources=` instead to own the full `RuntimeResources` (extra sources,
     a per-turn callable, …). The provider instance is shared across turns, not
-    closed by the assistant.
+    closed by the assistant. A `CompiledPipeline` contributes its config;
+    `llm=`/`resources=`/`budget=`/`tracer=` replace those fields and keep the
+    rest (tracer, traces, lifespan, concurrency).
     """
-    provided = [value for value in (agents, steps) if value is not None]
-    if len(provided) > 1:
-        raise ValueError("Pass only one of steps= or agents=")
-    resolved = agents
-    if resolved is None and steps is None:
-        raise TypeError("chat_agent requires steps= or agents=")
-    if resources is None:
-        resources = RuntimeResources(llm=llm if llm is not None else from_env())
+    definition = (
+        pipeline.pipeline if isinstance(pipeline, CompiledPipeline) else pipeline
+    )
+    if reply is None:
+        if definition.seed_type is None:
+            raise TypeError(
+                "chat_agent default reply requires pipeline.seed_type; pass reply="
+            )
+        reply = _default_reply(definition.seed_type)
+    if isinstance(pipeline, CompiledPipeline):
+        # Merge explicit overrides into the app's config instead of replacing it.
+        overrides: dict[str, Any] = {}
+        if llm is not None:
+            overrides["llm"] = llm
+        if resources is not None:
+            overrides["resources"] = resources
+            if (
+                llm is None
+                and isinstance(resources, RuntimeResources)
+                and resources.llm is not None
+            ):
+                overrides["llm"] = resources.llm
+        if budget is not None:
+            overrides["budget"] = budget
+        if tracer is not None:
+            overrides["tracer"] = tracer
+        config = (
+            replace(pipeline.config or RunConfig(), **overrides) if overrides else None
+        )
+        chat_resources = None
+    else:
+        if resources is None:
+            resources = RuntimeResources(llm=llm if llm is not None else from_env())
+        settings: dict[str, Any] = {}
+        if budget is not None:
+            settings["budget"] = budget
+        if tracer is not None:
+            settings["tracer"] = tracer
+        config = RunConfig(**settings) if settings else None
+        chat_resources = resources
     return Chat(
+        pipeline=pipeline,
         store=_as_store(store),
-        steps=list(steps) if steps is not None else None,
-        agents=list(resolved) if resolved is not None else None,
-        seed_type=user_message,
-        reply=reply if reply is not None else _default_reply(user_message),
-        resources=resources,
-        config=RunConfig(budget=budget, tracer=tracer),
+        reply=reply,
+        resources=chat_resources,
+        config=config,
         dispatcher=dispatcher,
         on_dispatch_error=on_dispatch_error,
     )

@@ -15,12 +15,12 @@ Attach a tracer (or several — `tracer=[a, b]` composes `Tracer` instances):
 
 ```python
 # not-run: illustrative
-from reactifact.runtime import Runtime
+from reactifact import RunConfig
 from reactifact.tracing import Tracer, TraceStore
 
 store = TraceStore("traces.db", max_runs=200)
-runtime = Runtime(ctx, agents=agents, tracer=Tracer(store=store))
-await runtime.arun()
+app = PIPELINE.compile(config=RunConfig(tracer=Tracer(store=store)))
+await app.run_context(ctx)
 ```
 
 A `RunTrace` holds `outcome`, `duration_ms`, and one `AgentSpan` per agent run
@@ -63,8 +63,9 @@ from the same tracing hook, so one `Runtime` gives both traces and metrics:
 ```python
 import asyncio
 from pydantic import BaseModel
-from reactifact import Agent, Binding, Context, RuntimeResources, step
-from reactifact.runtime import Runtime
+from reactifact import (
+    Agent, Binding, Context, Pipeline, RunConfig, RuntimeResources, step,
+)
 from reactifact.metrics import Metrics, MetricsTracer
 
 
@@ -85,9 +86,12 @@ AnswerAgent = Binding(Agent("answer_agent", steps=[answer]), consumes=[Question]
 agent = AnswerAgent
 
 metrics = Metrics()
+app = Pipeline(seed_type=Question, answer_type=Answer).add(agent).compile(
+    config=RunConfig(tracer=MetricsTracer(metrics))
+)
 ctx = Context(resources=RuntimeResources(metrics=metrics))
 ctx.create(Question(text="hi"))
-asyncio.run(Runtime(ctx, agents=[agent], tracer=MetricsTracer(metrics)).arun())
+app.run_context(ctx)
 
 assert 'reactifact_runs_total{outcome="completed"} 1' in metrics.render()
 ```
@@ -111,9 +115,10 @@ from reactifact import SessionStore
 from reactifact.checkpoints import FileKVBackend
 
 store = SessionStore(FileKVBackend("./sessions"))
+app = PIPELINE.compile()
 session = await store.open("user-42", resources=resources)
-runtime = Runtime(session.context, agents=agents, session=session)
-await runtime.arun()          # saves per commit (session_save_policy="per_commit")
+await app.runtime(session.context, session=session).arun()
+# saves per commit (session_save_policy="per_commit")
 # later, in a new process:
 session = await store.open("user-42", resources=resources)
 assert session.loaded

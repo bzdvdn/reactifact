@@ -34,8 +34,7 @@ distinguishes chunks of one document and participates in `stable_id()`.
 ```python
 import asyncio
 from pydantic import BaseModel
-from reactifact import Context, Effects, Agent, Binding, RuntimeResources, step
-from reactifact.runtime import Runtime
+from reactifact import Context, Effects, Agent, Binding, Pipeline, RuntimeResources, step
 from reactifact.recipes import fan_out_sources
 from reactifact.sources import Source, SourceRef
 
@@ -91,7 +90,8 @@ ctx = Context(
 )
 ctx.create(Question(text="gpu costs"))
 agent = Binding(Agent("scout", steps=[scout]), consumes=[Question])
-asyncio.run(Runtime(ctx, agents=[agent]).arun())
+app = Pipeline(seed_type=Question).add(agent).compile(validate=False)
+app.run_context(ctx)
 
 assert ctx.list_artifacts(Note)              # ranked hits became artifacts
 assert ctx.list_artifacts(SourceRef)         # the refs were created too

@@ -62,6 +62,40 @@ def test_examples_do_not_pass_consumes_to_agent() -> None:
     )
 
 
+def test_examples_construct_chat_from_a_pipeline() -> None:
+    """`Chat(agents=/steps=/seed_type=/answer_type=)` is removed."""
+    problems: list[str] = []
+    removed = {"agents", "steps", "seed_type", "seed_field", "answer_type"}
+    for path in sorted([*EXAMPLES.rglob("*.py"), *TEMPLATES.rglob("*.py")]):
+        if "__pycache__" in path.parts:
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            name = (
+                func.id
+                if isinstance(func, ast.Name)
+                else func.attr
+                if isinstance(func, ast.Attribute)
+                else ""
+            )
+            if name not in {"Chat", "ChatAssistant", "chat_agent"}:
+                continue
+            bad = sorted(
+                keyword.arg for keyword in node.keywords if keyword.arg in removed
+            )
+            if bad:
+                problems.append(
+                    f"{path.relative_to(ROOT)}:{node.lineno}: {name}({', '.join(bad)}=...)"
+                )
+    assert not problems, (
+        "Chat takes a pipeline and derives seed/answer types from it:\n"
+        + "\n".join(problems)
+    )
+
+
 def test_examples_do_not_teach_removed_or_legacy_api() -> None:
     problems: list[str] = []
     paths = [*EXAMPLES.rglob("*.py"), *EXAMPLES.rglob("*.ipynb")]

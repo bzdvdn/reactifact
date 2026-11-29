@@ -31,7 +31,7 @@ from .budget import Budget
 from .consume import Consume
 from .context import Context
 from .effects import Effects
-from .runtime import Runtime
+from .pipeline import CompiledPipeline, Pipeline, RunConfig
 
 QUESTION = "What is the Q2 cloud spend variance, and does policy require approval?"
 THRESHOLD = 0.10
@@ -224,6 +224,18 @@ def answer(
 #: The whole pipeline: three steps, no wiring between them by name.
 STEPS = [compute_spend, compute_variance, answer]
 
+#: The reusable definition behind `reactifact demo` and `demo --web`.
+PIPELINE = Pipeline(name="demo", seed_type=Question, answer_type=Answer).add(STEPS)
+
+
+def build_app(*, tracer: Any | None = None) -> CompiledPipeline:
+    """Compile the demo pipeline; `tracer=` records it (used by `demo --web`)."""
+    return PIPELINE.compile(
+        config=RunConfig(budget=Budget(max_runs=20), tracer=tracer),
+        seeds=[Question, Table, Policy],
+        terminal=[Answer],
+    )
+
 
 def _seed(context: Context) -> None:
     context.create(Question(text=QUESTION), id="question")
@@ -253,8 +265,7 @@ async def run_demo(*, tracer: Any | None = None) -> Context:
     """
     context = Context()
     _seed(context)
-    runtime = Runtime(context, steps=STEPS, budget=Budget(max_runs=20), tracer=tracer)
-    await runtime.arun()
+    await build_app(tracer=tracer).arun_context(context)
     return context
 
 
@@ -345,6 +356,7 @@ def render(*, plain: bool = False) -> str:
 
 
 __all__ = [
+    "PIPELINE",
     "STEPS",
     "Answer",
     "Policy",
@@ -352,6 +364,7 @@ __all__ = [
     "Spend",
     "Table",
     "Variance",
+    "build_app",
     "main",
     "render",
     "run_demo",

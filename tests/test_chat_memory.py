@@ -7,7 +7,7 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Agent, Binding, Step, StepInvocation
+from reactifact import Agent, Binding, Chat, Pipeline, Step, StepInvocation
 from reactifact.chat import ChatAssistant, ChatMemory
 from reactifact.checkpoints import InMemoryKVBackend
 from reactifact.consume import Consume
@@ -62,7 +62,7 @@ def _assistant(**memory_kwargs) -> tuple[ChatAssistant, SessionStore]:
     )
     assistant = ChatAssistant(
         store=store,
-        agents=[_echo_group()],
+        bindings=[_echo_group()],
         user_message=ConversationMessage,
         reply=_reply,
         create_message=create_turn,
@@ -96,7 +96,7 @@ def test_chat_memory_compacts_the_commit_history():
 def test_chat_memory_compaction_only_adds_no_message_group():
     assistant, _ = _assistant(compact_commits=1)
 
-    assert assistant._memory_bindings() == []
+    assert assistant.memory_bindings() == []
 
 
 def test_chat_memory_keep_requires_a_message_type():
@@ -129,7 +129,7 @@ def test_chat_memory_digest_defaults_to_a_text_summary_model():
         summarize=lambda ctx, previous, stale: None, summary_type=Summary
     )
 
-    agents = assistant._memory_bindings()
+    agents = assistant.memory_bindings()
     assert len(agents) == 1
 
 
@@ -149,7 +149,7 @@ def test_chat_memory_digest_window_above_default_trigger():
         keep=20,
     )
 
-    agents = assistant._memory_bindings()
+    agents = assistant.memory_bindings()
     assert len(agents) == 1
     assert agents[0].steps[0].window == 20
     assert agents[0].steps[0].trigger >= 20
@@ -191,7 +191,7 @@ def _hetero_assistant(keep: int) -> tuple[ChatAssistant, SessionStore]:
     store = SessionStore(InMemoryKVBackend())
     assistant = ChatAssistant(
         store=store,
-        agents=[
+        bindings=[
             Binding(
                 Agent(
                     "bot",
@@ -221,3 +221,44 @@ def test_chat_memory_message_types_bounds_a_heterogeneous_thread():
 def test_chat_memory_accepts_a_sequence_in_message_type():
     memory = ChatMemory(message_type=[_UserMsg, _BotMsg], keep=2)
     assert memory.resolved_message_types() == (_UserMsg, _BotMsg)
+
+
+def test_chat_assistant_exposes_public_runtime_properties():
+    assistant, _ = _assistant(keep=2)
+
+    assert assistant.budget is None
+    assert assistant.resources is None
+    assert assistant.turn_schedule is None
+    assert assistant.memory is not None
+    assert assistant.memory_bindings()
+
+
+def test_chat_describe_can_include_or_exclude_memory():
+    pipeline = Pipeline(seed_type=ConversationMessage)
+    pipeline.mount([_echo_group()])
+    chat = Chat(
+        pipeline=pipeline,
+        reply=_reply,
+        memory=ChatMemory(message_type=ConversationMessage, keep=2),
+        store=SessionStore(InMemoryKVBackend()),
+    )
+
+    assert chat.memory_bindings
+    assert len(chat.effective_bindings()) > len(
+        chat.effective_bindings(with_memory=False)
+    )
+    assert len(chat.describe().agents) > len(chat.describe(with_memory=False).agents)
+
+
+def test_chat_assistant_accepts_a_pipeline():
+    pipeline = Pipeline(seed_type=ConversationMessage)
+    pipeline.mount([_echo_group()])
+    store = SessionStore(InMemoryKVBackend())
+    assistant = ChatAssistant(
+        store=store,
+        pipeline=pipeline,
+        reply=_reply,
+        create_message=create_turn,
+    )
+
+    assert asyncio.run(assistant.invoke("hi", session_id="p"))["reply"] == "echo: hi"

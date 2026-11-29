@@ -48,7 +48,7 @@ def _load_object(spec: str) -> Any:
             return getattr(module, attr)
         except AttributeError as exc:
             raise SystemExit(f"reactifact check: {spec!r} not found") from exc
-    for candidate in ("pipeline", "PIPELINE", "flow"):
+    for candidate in ("pipeline", "PIPELINE"):
         value = getattr(module, candidate, None)
         if isinstance(value, Pipeline):
             return value
@@ -80,7 +80,7 @@ def _units(obj: Any) -> tuple[list[Step[Any]], list[Any]]:
                 if not callable(source):
                     raise SystemExit(
                         "reactifact check: a list target may contain only "
-                        "Step/Agent instances or agent sources like Route"
+                        "Step/Agent instances or an AgentSource"
                     )
                 expand = cast("Callable[[], Sequence[Any]]", source)
                 groups.extend(expand())

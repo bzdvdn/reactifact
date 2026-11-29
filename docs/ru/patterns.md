@@ -31,16 +31,14 @@ class Answerer(Step[Answer]):
         return Answer(text=question.text.upper())
 
 QA = Pipeline(name="qa", seed_type=Question, answer_type=Answer)
-QA.mount(
-    Binding(
-        Agent(
-            "answer",
-            steps=[Answerer()],
-            retry=RetryPolicy(max_attempts=2),
-            timeout=30,
-        ),
-        consumes=[Consume(Question)],
-    )
+QA.bind(
+    Agent(
+        "answer",
+        steps=[Answerer()],
+        retry=RetryPolicy(max_attempts=2),
+        timeout=30,
+    ),
+    consumes=[Consume(Question)],
 )
 
 app = QA.compile(config=RunConfig(resources=resources))
@@ -144,8 +142,7 @@ human.resume(question_artifact, RefundApproval(approved=True, note="ok"))
 ![Outbox: шаг записывает PendingAction (без I/O), runtime коммитит его, и только после коммита dispatcher один раз вызывает внешний мир на стабильный id. Replay, retry и merge пересобирают состояние из цепочки коммитов и ничего не пересылают.](../img/outbox-flow.svg)
 
 ```python
-from reactifact import Artifact, Effects, Outbox, PendingAction, Step
-from reactifact.runtime import Runtime
+from reactifact import Artifact, Effects, Outbox, PendingAction, Pipeline, Step
 
 
 class Notify(Step):
@@ -169,7 +166,9 @@ async def dispatch(context: Context, action: Artifact[PendingAction]) -> None:
         await send_email(action.data.payload, idempotency_key=action.data.idempotency_key)
 
 
-runtime = Runtime(ctx, agents=[Notify()], dispatcher=dispatch)
+pipeline = Pipeline(seed_type=Order, answer_type=Receipt).add([Notify()])
+app = pipeline.compile(validate=False)
+await app.runtime(ctx, dispatcher=dispatch).arun()
 ```
 
 Runtime дренирует каждый закоммиченный, но ещё не отправленный `PendingAction`
@@ -527,7 +526,10 @@ updates |= {"stage": target, "info": new_info, "handled_msg": ""}
 `Budget` ограничивает запуск:
 
 ```python
-runtime = Runtime(ctx, agents=[...], budget=Budget(max_runs=200), max_concurrency=2)
+app = PIPELINE.compile(
+    config=RunConfig(budget=Budget(max_runs=200), max_concurrency=2)
+)
+await app.run(seed)          # or app.run_context(ctx) for prepared inputs
 ```
 
 - `max_runs`, `max_iterations`, `max_seconds`, лимиты вызовов инструментов — runtime

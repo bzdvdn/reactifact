@@ -83,8 +83,7 @@ creates an `Answer`, the runtime runs to a fixpoint.
 ```python
 import asyncio
 from pydantic import BaseModel
-from reactifact import Agent, Binding, Context, step
-from reactifact.runtime import Runtime
+from reactifact import Agent, Context, Pipeline, step
 
 
 class Question(BaseModel):
@@ -100,45 +99,46 @@ async def answer(question: Question) -> Answer:
     return Answer(text=question.text.upper())
 
 
-AnswerAgent = Binding(Agent("answerer", steps=[answer]), consumes=[Question])
-
+pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+pipeline.bind(Agent("answerer", steps=[answer]), consumes=[Question])
+app = pipeline.compile()
 
 ctx = Context()
 ctx.create(Question(text="hello"))
-asyncio.run(Runtime(ctx, agents=[AnswerAgent]).arun())
+app.run_context(ctx)
 
 assert ctx.latest(Answer).data.text == "HELLO"
 ```
 
-`arun()` runs to a fixpoint: it re-schedules steps whose consumed artifacts
-exist until nothing new is produced. `run()` and `run_once()` are the sync /
-single-pass variants.
+`run()`/`run_context()` run to a fixpoint: they re-schedule steps whose consumed
+artifacts exist until nothing new is produced. `arun()`/`arun_context()` are the
+async variants; `astream()`/`astream_context()` stream the same run.
 
 ## Choose the entry point
 
 | Need | Use | Why |
 | --- | --- | --- |
 | one run of a pipeline (script, job, service) | `Pipeline(...)` + `.bind()`/`.mount()` + `.compile()` | `Pipeline` owns structure; the compiled app plus `RunConfig` owns resources/budget/tracing and `run/arun`/`answer()` |
-| a persisted multi-turn chat | `Chat(agents=[...], seed_type=..., answer_type=...)` with `config=RunConfig(...)`, or `Chat(pipeline=...)` | sessions, `invoke/stream/history/answer`, `router()`, `test_client()`, shared run config; pass `Invocation` for retry-safe turns |
+| a persisted multi-turn chat | `app = pipeline.compile(config=RunConfig(...))` then `app.chat(...)` | sessions, `invoke/stream/history/answer`, `router()`, `test_client()`, shared run config; pass `Invocation` for retry-safe turns |
 | ordered stages with barriers | `Pipeline.stage(...)` | agents stay reactive inside a stage; the next stage starts at quiescence; `Stage(reopen=True)` allows re-entry |
-| a custom `Context`/`Session`/scheduler | `Runtime(ctx, steps=... \| agents=...)` | full control; `RunResult.trace()` plus `trace_id`/`trace_store` stay available |
+| a custom `Context`/`Session`/scheduler | `app.runtime(ctx, session=..., scheduler=...)` | full control without importing `Runtime`; `RunResult.trace()` plus `trace_id`/`trace_store` stay available |
 
 For example, the same `answer` step as a one-shot pipeline:
 
 ```python
 # not-run: illustrative — answer/Question/Answer from the example above
-from reactifact import Agent, Binding, Pipeline
+from reactifact import Agent, Pipeline
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.mount(Binding(Agent("answer", steps=[answer]), consumes=[Question]))
+pipeline.bind(Agent("answer", steps=[answer]), consumes=[Question])
 result = pipeline.compile().run(Question(text="hello"))
 assert result.context.latest(Answer).data.text == "HELLO"
 ```
 
-`Chat` is the FastAPI-shaped facade for conversations; `Pipeline` is both the
-authoring object and the definition, and `pipeline.compile()` gives the app for
-one request. Reach for `Runtime` only when you need the session, a scheduler, or
-a long-lived context.
+`Chat` is the FastAPI-shaped facade for conversations: `app = pipeline.compile()`
+gives the app for one request, and `app.chat()` opens its session. Bind the
+engine to your own context with `app.runtime(ctx, session=..., scheduler=...)`;
+reach for `Runtime` directly only for custom integrations.
 
 Inspect the declared surface — steps, reads/produces, tools, timeout/retry —
 with `reactifact contracts <module>` (Markdown/JSON), or mount
@@ -158,9 +158,10 @@ do not skip ahead, because a wrong artifact model is expensive to unwind.
 3. **Implement the steps.** Effects or a returned model; deterministic logic in
    Python, the LLM only for reasoning. Exit when no step mutates and every
    answer links its evidence. → `reactifact-agents`, `reactifact-llm`
-4. **Wire and run.** Bundle steps into an `Agent`, build
-   `Runtime(ctx, agents=[...])`, seed inputs, `arun()`. Exit when the run
-   reaches a fixpoint and produces the target artifact.
+4. **Wire and run.** Bundle steps into an `Agent`/`Pipeline`, call
+   `pipeline.compile()`, seed inputs, then `app.run(seed)` (or
+   `app.run_context(ctx)` for a prepared context). Exit when the run reaches a
+   fixpoint and produces the target artifact.
 5. **Test, then evaluate.** Assert on the produced graph with `ScenarioLab`
    (deterministic, no network), then measure quality over a dataset.
    → `reactifact-testing`, `reactifact-eval`.

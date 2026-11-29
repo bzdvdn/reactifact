@@ -195,11 +195,11 @@ def check_runtime(target: Any, *, root: Path) -> list[Finding]:
     assistant = getattr(target, "assistant", None)
     budget = getattr(target, "budget", None)
     if budget is None:
-        budget = getattr(assistant, "_budget", None)
+        budget = getattr(assistant, "budget", None)
     llm = getattr(resources, "llm", None) if resources is not None else None
     if llm is None:
         llm = getattr(target, "llm", None)
-    memory = getattr(assistant, "_memory", None)
+    memory = getattr(assistant, "memory", None)
 
     findings.append(
         Finding("OK", "llm: configured" if llm is not None else "llm: offline/fallback")

@@ -8,367 +8,172 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 
 ### Breaking
 
-- **`Flow` is gone; `Pipeline` is the authoring object.** `Pipeline` now owns
-  `bind`/`mount`/`branch`/`stage` as well as the definition, and
-  `Pipeline.compile()` validates the wiring, freezes it, and returns a
-  `CompiledPipeline` app whose `app.pipeline` is the same object. `Flow`,
-  `Flow.to_pipeline()` and `FlowFragment`/`flow_bindings` are removed; fragments
-  implement `pipeline_bindings()` and the protocol is `PipelineFragment`.
-- **`Pipeline.__init__` takes metadata only.** `steps=`, `agents=` and `stages=`
-  are gone; wire through `bind()`/`mount()`/`add()`/`branch()`/`stage()`.
-  `StagedPipeline` is removed; stages are declared only with
-  `pipeline.stage(...)`.
-- **`AgentBinding` is now `Binding`, and Runtime dispatches bindings.**
-  `Binding` is not an `Agent`: the agent owns work/policy, the binding owns
+- **One authoring object: `Pipeline`.**  `Pipeline` owns the
+  wiring and the definition: `bind(agent, consumes=...)`,
+  `mount(agent|binding|step|source|sequence)`, `add(...)` (fluent mount),
+  `branch(...)`, and `stage(...)`. Its constructor takes metadata only
+  (`name`, `seed_type`, `seed_field`, `answer_type`); `steps=`, `agents=` and
+  `stages=` are removed. `PipelineFragment`/`pipeline_bindings()` replace
+  `FlowFragment`/`flow_bindings()`.
+- **`Agent` is pure work; `Binding` owns wiring.** `AgentBinding` is now
+  `Binding` (not an `Agent`): the agent owns steps/policy, the binding owns
   `consumes`/triggers. `Pipeline.agents` is the pure agent list;
-  `Pipeline.bindings` is the scheduling wiring. `Runtime(bindings=...)` and
-  `Runtime(pipeline=...)` feed the runtime; `Stage` holds bindings too.
-- **`PipelineRunner` is now `CompiledPipeline`.** Build it with
-  `pipeline.compile(config=RunConfig(...))`; `PipelineRunner` remains a
-  deprecated alias in `reactifact.pipeline`. `CompiledPipeline` gains
-  `chat()` and `.validation`, and delegates `validate`/`describe`/`mermaid`
-  to `.pipeline`.
-- **`Runtime` is no longer a top-level export.** Import it from
-  `reactifact.runtime` when you need the low-level engine;
-  `Runtime(context, pipeline=...)` derives its bindings and turn schedule from a
-  definition (mutually exclusive with `agents=`/`steps=`/`bindings=`).
-- **The turn strategy is derived from stages.** `Pipeline.turn_schedule` is a
-  property: `StagedSchedule` when the pipeline has stages, `ReactiveSchedule`
-  otherwise; `CompiledPipeline.turn_schedule` mirrors it. `RunConfig.schedule`/
-  `RunConfig.turn_schedule` and `compile(turn_schedule=...)` are gone, so the
-  strategy cannot diverge from the definition. `Runtime(turn_schedule=...)`
-  remains the low-level override for custom execution; `Pipeline.schedule()`
-  and `Runtime(schedule=)` remain deprecated aliases. `scheduler=` stays the
-  adaptive work-ordering policy.
-- **`run_tool_loop(messages=..., on_tool_calls=...)`.** The native tool-loop
-  recipe now accepts a prepared transcript instead of `system=`/`user=`, and a
-  round-level `on_tool_calls(calls)` callback before execution.
-- **Tool-loop hooks.** `ToolUse`/`ToolUseHITL` accept `query_id_of(artifact)`,
-  `goal_of(context, trigger, query_id)`, and
-  `tool_output_redactor(context, tool_id, args, text)`; blocking `ToolUse` also
-  accepts `native_answer_ok(text)`. Redaction now runs in `_run_tool`, so the
-  HITL loop redacts tool output too; `run_tool_loop` accepts source-aware
-  `redact_output(ctx, call, text)`.
-- **Recipe-owned read contracts.** `EphemeralCleanup`/`PrefixedEphemeralCleanup`
-  now accept `reads=`/`deletes=`, default to `Read.on_create(artifact_type)`,
-  and declare `produces=()` instead of claiming the terminal artifact;
-  `RollingDigestSummarizer` accepts `reads=`. This lets steps built by these
-  recipes wake without a subclass/attribute monkeypatch.
-- **`SeedRequest`.** A recipe for the common "current request value → turn
-  artifact" step: one `build(query, request)` callback (or raw
-  `request_key=`), a fixed/`ArtifactKey`/callable id, and
-  `reads=Read.on_create(query_type)` by default.
-- **`KeyedCleanup`.** A cleanup recipe for scratch artifacts addressed by
-  `ArtifactKey`: it reacts to the terminal key's type and drops each scratch
-  key's derived id, declaring the real `deletes=(...)`.
-- **`Route`/`RouteCase` are gone.** Use `Flow.branch(on=, key=, cases=,
-  default=)`; it narrows only the branch event, keeps the case agent's later
-  triggers intact, and carries the `branch_case` marker that
-  `validate_contracts` uses for exclusivity.
-- **`@agent(consumes=...)`, `Read.wakes` and `Read.required` are gone.** A
-  decorated function's wake comes from its typed inputs (or `reads=`); bind it
-  with `AgentBinding`/`Flow.bind` when the reaction needs a condition or
-  `debounce`. `Annotated[T, Wakes(False)]` is removed too: a typed input
-  missing from an explicit `reads=` list is read-only automatically. Recipe
-  `.agent()` helpers are removed as well — the recipes return steps
-  (`produce()`, `ApprovalFlow` itself) that you bind explicitly.
-- **`Step.consumes` and `Agent.consumes` are gone.** Steps own `reads` only;
-  `Step.read_specs()` is the runtime view. `@step(consumes=...)` was removed in
-  favour of `@step(reads=...)`. `Agent` is pure work + policy: wiring lives in
-  `AgentBinding`/`Flow`; a raw `Agent` only falls back to its steps' reads.
-- **Lifecycle classes removed.** Use `Consume.on_create` / `on_update` /
-  `on_stale` / `on_delete` and `Read.on_create` / `on_update` / `on_stale` /
-  `after_delete`; `OnCreate`/`OnUpdate`/`OnDelete`/`OnStale` are no longer
-  exported.
-- **`StepGroup` is gone.** `create_step_group`, `StepGroupSpan` and the
-  `reactifact.step` compatibility module were removed; use `Agent`,
-  `AgentSpan` and `reactifact.agent` / `reactifact.agent.step`.
-- **`groups=` is gone.** `Runtime`, `Pipeline`, `Chat`, `ChatAssistant`,
-  `subflow`, `swarm`, `validate_contracts`, `describe_contracts` and
-  `create_contracts_router` take `agents=` only. `ContractReport.groups` is
-  now `ContractReport.agents`; `GroupContract` is `AgentContract`; the CLI
-  config key is `[tool.reactifact] agents`.
-- **`ValidationIssue.groups` is `ValidationIssue.agents`.**
-- **The remaining 0.x aliases are gone.** `Agent.produces` (use `steps`),
-  `reactifact.commit.Read` (use `CommitRead`), `ProduceRun` (use `StepRun`),
-  `RunTrace.group` (use `.agent`), the `consume=` keyword of `TurnContextStep`/
-  `ScopedCleanup` (use `read=`), `MemoryStore.remember_after_commit`
-  (use `remember_later`) and `MemoryStore.remember_from` (use
-  `remember_artifact`), the `ReflectionLoop`/`PlanExecute` `.group()` and
-  `.consumes()` aliases (use `.flow_bindings()`/`.reads()`),
-  `RuntimeResources(trace_truncate=...)` (use
-  `Tracer(limits=TraceLimits(max_data_chars=...))`) and the legacy `"detail"`
-  key of the HTTP error envelope (use `error.message`).
-- **`StepCall` is `StepInvocation`.** The object a step receives is named for
-  what it is — one invocation of one step — since it carries the trigger, the
-  input cursor, the effect slot and the per-turn request, not a call. Fields
-  and channels are unchanged, and an untyped `call`/`step_call` parameter still
-  binds it.
-- **`Pipeline` is definition-only.** Runtime construction and execution moved
-  to `PipelineRunner(pipeline, config=RunConfig(...))`; the legacy runtime
-  keyword arguments, execution shortcuts (`run/arun/answer/aanswer/astream/
-  http/as_tool/test_client/close`) and `Pipeline` lifespan/overrides were
-  removed.
-- **`Pipeline(routes=...)` is gone.** `agents=` accepts an `Agent` or an
-  agent source such as `recipes.Route` (anything with `.agents()`), expanded
-  eagerly and in list order. The same rule now applies to `Runtime`, `Chat` and
-  `validate_contracts`, so a route is passed directly instead of being spread
-  with `*route.agents()`.
-- **`PipelineRunner` takes only `config=`.** Resources, LLM, budget, tracer,
-  concurrency, lifespan and tracing are all `RunConfig` fields.
-- **`Chat` takes only `config=` for runtime settings.** The direct `llm=`,
-  `budget=`, `max_concurrency=`, `tracer=`, `traces=`, `trace_sample=`,
-  `lifespan=`, `isolate_errors=` and `on_agent_error=` parameters were removed;
-  per-turn `resources=` remains.
+  `Pipeline.bindings` is the scheduling wiring. `StagedPipeline` is removed;
+  stages are declared only with `pipeline.stage(...)`.
+- **`compile()` returns `CompiledPipeline`.** `Pipeline.compile()` validates,
+  freezes the wiring, and returns a runnable app; `app.pipeline` is the same
+  definition. `PipelineRunner` is now `CompiledPipeline` (a deprecated alias
+  remains in `reactifact.pipeline`). Runtime settings live in `RunConfig`.
+- **`Runtime` is low-level.** It is no longer a top-level export; import it
+  from `reactifact.runtime`. `Runtime(pipeline=...)` accepts a `Pipeline`, not
+  a `CompiledPipeline`; `Runtime(bindings=...)` takes explicit scheduling
+  units, and `Runtime(agents=/steps=...)` remains the raw shortcut.
+- **The turn strategy follows the definition.** `Pipeline.turn_schedule` and
+  `CompiledPipeline.turn_schedule` are read-only: staged when the pipeline has
+  stages, reactive otherwise. `RunConfig.schedule`/`RunConfig.turn_schedule`
+  and `compile(turn_schedule=...)` are removed; `Runtime(turn_schedule=...)`
+  remains the low-level override. `scheduler=` stays the adaptive
+  work-ordering policy.
+- **`Chat` accepts only a pipeline.** `Chat(pipeline=...)` takes a `Pipeline`
+  or `CompiledPipeline`; `agents=`, `steps=`, `seed_type=`, `seed_field=` and
+  `answer_type=` are removed — the pipeline owns agents, bindings and types.
+  `ChatAssistant` takes `pipeline=` or explicit `bindings=`, never raw
+  agents/steps; `quick.chat_agent(pipeline, ...)` follows the same rule.
+  `Chat(pipeline=app)` uses the app's config/validation/tracer/trace store;
+  a raw `Pipeline` validates by default (`validate=False` skips), and
+  `resource_types=` covers typed resources built by a `resources=` factory.
+- **Branch is routing, not exclusivity.** `Pipeline.branch` gates only the
+  `on` event. `branch_case` and `ambiguous_producer` are removed; several
+  agents may produce one artifact type. `Pipeline.branches` exposes `on`,
+  `cases`, `default` and per-case `outputs`; `describe()` and `mermaid()`
+  include them, and an unmatched key without a default records a
+  `branch_unmatched` decision. Branch binding names default to the case name.
+- **Step/Agent contract cleanup.** `Step.consumes`, `Agent.consumes`,
+  `@agent(consumes=...)`, `Read.wakes`, `Read.required` and the `Wakes`
+  annotation are gone: a step owns `reads`, wiring owns `consumes`, and a typed
+  input missing from an explicit `reads=` is read-only. `StepGroup`,
+  `create_step_group`, `StepGroupSpan`, `groups=`, `Route`/`RouteCase` and
+  `Pipeline(routes=...)` are removed.
+- **Legacy aliases and lifecycle classes are gone.** Use
+  `Consume.on_create`/`on_update`/`on_stale`/`on_delete` and
+  `Read.on_create`/`on_update`/`on_stale`/`after_delete`; `OnCreate`,
+  `OnUpdate`, `OnDelete` and `OnStale` are no longer exported. `StepCall` is
+  `StepInvocation`; `Agent.produces`, `reactifact.commit.Read`, `ProduceRun`,
+  `RunTrace.group`, `consume=` on `TurnContextStep`/`ScopedCleanup`,
+  `MemoryStore.remember_after_commit`/`remember_from`, and the
+  `ReflectionLoop`/`PlanExecute` `.group()`/`.consumes()` aliases are removed.
+- **Tool-loop APIs changed.** `run_tool_loop(messages=..., on_tool_calls=...)`
+  accepts a prepared transcript and a round callback;
+  `ToolUse`/`ToolUseHITL` accept `query_id_of`, `goal_of`,
+  `tool_output_redactor`, and blocking `ToolUse` also `native_answer_ok`.
+  Redaction runs in `_run_tool`, so HITL tool output is redacted too.
+- **Recipe-owned read contracts.** Cleanup recipes take `reads=`/`deletes=`,
+  default to `Read.on_create(...)`, and declare `produces=()` instead of
+  claiming the terminal artifact; `RollingDigestSummarizer` accepts `reads=`.
 
 ### Added
-- **`Stage(wake=...)`.** `"turn"` (default) seeds a stage from artifacts
-  created/updated in this turn; `"context"` also from long-lived context
-  artifacts; `"events"` relies on pending events only.
-- **Invocation metrics and observer.** `MetricsInvocationObserver` on
-  `SessionStore(observer=...)` counts claimed/replayed/stale_reclaimed/
-  conflict/completed/fenced_out; `MetricsTracer` counts
-  `reactifact_decisions_total{code}`.
-- **HTTP `Idempotency-Key`.** `create_pipeline_router(..., invocations=...)`
-  replays a completed response (`Idempotent-Replayed: true`), returns 409 for a
-  running key, retries a failed one and rejects a reused key with a different
-  body (422); `/stream` rejects the header.
-- **`InvocationStore` protocol.** `reactifact.invocation.InvocationStore`
-  names the claim/replay contract `SessionStore` implements.
-- **`ArtifactKey` for stable typed ids.** `ArtifactKey(Answer, prefix="answer",
-  field="query_id")` builds `answer:<query_id>`; pass the bound string to
-  `Ensure`/`Emit`/`Context.create`, or the key itself to
-  `Read.idempotent(AnswerKey)` to derive the idempotency target from the
-  triggering artifact. The explicit prefix keeps persisted session ids stable
-  across model renames; a key without `field`/`id_of` is a singleton id.
-- **`Guard` for step run conditions.** `Step(guard=...)` / `@step(guard=...)`
-  takes a two-phase condition: `pre(context, event, trigger)` runs before typed
-  input resolution (idempotency/event/field checks), `post(invocation)` runs on
-  the collected inputs (`ready`/`has`). `Guard.idempotent(AnswerKey)`,
-  `Guard.field`, `Guard.ready`, `Guard.has`, `Guard.all/any/not_` and
-  `Guard.custom` compose; a denied guard skips the step without a
-  `MissingInputError` and without running it.
-- **`StagedPipeline` for ordered stages.** `PipelineDefinition` is the shared
-  definition (`Pipeline` is still the reactive default); `StagedPipeline(stages=
-  [Stage(...)])` runs each stage to quiescence before the next, while agents
-  inside a stage stay fully reactive. `Stage(reopen=True)` lets later events
-  re-enter an earlier stage. The strategy is a `Schedule`
-  (`ReactiveSchedule`/`StagedSchedule`) carried by `RunConfig.schedule`, so
-  `PipelineRunner`, `Chat` and `Daemon` share the same semantics. A stage's
-  wake pass gives its agents artifacts produced before the boundary, even when
-  an earlier stage consumed their creation events.
-- **`Invocation` identity and idempotent chat turns.** `Invocation` is the
-  transport-neutral run identity (`id`, `idempotency_key`, `scope`, `metadata`);
-  it is injected into steps by type and carried on `RunResult`.
-  `PipelineRunner.run/arun/astream` accept `invocation=`. `Chat`/
-  `ChatAssistant` accept `invocation=` and, with `SessionStore` invocation
-  records, replay a completed turn from its stored message id instead of
-  running it twice; a failed turn stays retryable and a running one is refused.
-  `recipes.conversation.Turn` is the chat specialization
-  (`Turn.new(session_id, idempotency_key=...)`).
-- **Decision traces.** `RunTrace.decisions` records why a step did not run:
-  `skipped_guard` (with the guard code and pre/post phase),
-  `skipped_missing_input` (parameter/expected types), `event_unmatched`
-  (no agent consumed the event), `stage_enter`/`stage_settled`, `fallback` and
-  non-completed `outcome`. `TraceLimits(max_decisions=...)` bounds the list;
-  decisions are best-effort and never break a run.
-- **`trace --why` and a Decisions panel.** `reactifact trace <store>
-  [run_id] --why [--filter TEXT]` prints the decisions (or their JSON with
-  `--format json`), and the trace detail page renders the same list. SQLite and
-  Postgres persist `decisions`; old stores get an empty default via migration.
-- **`reactifact.pipeline` is a package.** Definitions live in
-  `pipeline/definition.py`, `RunConfig` in `pipeline/config.py`,
-  `PipelineRunner` in `pipeline/runner.py`, and `Stage`/`Schedule` in
-  `pipeline/schedule.py`; `reactifact.pipeline` and the top-level names keep
-  the same public API. `reactifact/scheduler.py` remains the distinct
-  adaptive *work-ordering* policy (`Runtime(scheduler=...)`), not the turn
-  schedule.
-- **`Flow` + `AgentBinding` + `FlowFragment`.** `Agent` is pure work and
-  policy; `Flow.bind(agent, consumes=...)` declares the reaction and returns an
-  `AgentBinding` (`triggers` + `consumes`), which `Pipeline`/`Runtime` execute by
-  delegating to the original agent. `Flow.mount(fragment, consumes=...)` adds a
-  reusable group of bindings; a fragment implements `flow_bindings(name=,
-  consumes=)`. Tool loops use this to split into a tool phase and a finish phase
-  (`k8s:tool` + `k8s:finish`) instead of hiding `ToolAnswer` inside the agent.
-  `Flow.branch(on=, key=, cases=)` compiles to `Consume(on, condition=...)`;
-  there are no direct calls or `goto`. The devops example is on this model:
-  pure agents, one `Flow`, `PIPELINE = flow.compile()`.
-- **`Agent` is the authoring and scheduling unit.** `Agent("intake",
-  steps=[...], consumes=..., retry=..., timeout=...)` is the user-facing unit
-  of steps. `Runtime` accepts `agents=`, `Pipeline.agents` is the expanded
-  agent list, and `Pipeline(agents=[...], routes=[...])` adds `mermaid()`
-  rendering. `Route` exposes `agents()` and cases accept `Agent` objects.
-- **`@agent` for one-function agents.** `@agent` turns a typed function into an
-  `Agent` with one step; `Agent(name, steps=[...])` plus `AgentBinding` is the
-  multi-step form.
-- **Authoring package.** `reactifact.agent` holds `Agent`/`@agent` and the
-  `reactifact.agent.step` module holds `Step`/`@step`; `reactifact.step` is
-  gone.
-- **`Read` and `Selector`.** `Read` is the step input contract (`required`,
-  `on_create`/`on_update`/`on_stale`/`after_delete`, `by_field`); `Consume` is
-  the agent wake contract. Both inherit `Selector`; `Step.reads` exposes
-  `Read`, while `Step.read_specs()` keeps the runtime `Consume` view. Advanced
-  inputs use `Read.idempotent`/`Read.join`/`Read.correlated`.
-- **Class-style agents.** `Agent` subclasses can declare `@step` methods; the
-  agent binds each method to its instance (state in `self` works), while the
-  declarative `Agent(steps=[...])` and `@agent` forms stay canonical.
-- **`CommitRead`.** The commit read is `CommitRead`; `reactifact.Read` is the
-  step input descriptor.
-- **`PipelineRunner` + `RunConfig`.** `Pipeline` is the declarative
-  definition; `PipelineRunner(pipeline, config=RunConfig(...))` owns resources,
-  budget, tracing, lifespan and execution (`run/arun/astream/answer/aanswer`,
-  overrides, HTTP/as-tool/test clients). `test_client()` lives on
-  `PipelineRunner`.
-- **`Daemon` accepts a runner.** `Daemon(pipeline, config=RunConfig(...), ...)`
-  is the short form; `Daemon(runner, ...)` reuses an existing execution object.
-- **High-level memory verbs.** `MemoryStore.remember(text, ...)` derives a
-  stable key and stores searchable text plus an optional mapping/model;
-  `recall(query, ...)` is the high-level search spelling, and
-  `remember_artifact(artifact, ...)` indexes a curated artifact with its
-  provenance. Step code records a post-commit write by returning
-  `remember_later(artifact, ...)` — an `Ensure(PendingAction)` — instead of
-  touching `Effects`/`Outbox`.
-- **`Chat(pipeline=..., config=...)`.** A `Chat` can reuse a `Pipeline`
-  definition and infer its seed/answer types and agents, and `Chat(config=RunConfig(...))`
-  shares the same run settings as `PipelineRunner`. `Chat`/`ChatAssistant`/
-  `quick.chat_agent` take `agents=`.
-- **Keyword tool agents.** `LLMAgent`/`HITLLMAgent` take `system=`, `tools=`,
-  `max_steps=`, `max_asks=`, `resume_announce=` and the sampling options
-  directly, so a declarative agent no longer needs a five-line subclass; mount
-  them with `flow_bindings(...)`/`Flow.mount(...)`, which splits the tool loop
-  and the final steps into bindings (`k8s:tool` + `k8s:finish`). `swarm(agents=...)`, `run_subflow(agents=...)`, `quick.rag(...)`
-  and the recipes expose `.pipeline()`/`.flow_bindings()` instead of
-  constructing an agent with hidden consumes.
-- **Examples on `Pipeline`/`Agent`.** Every bundled app declares its agents as
-  `Agent(...)` instances, shares one `Pipeline`, and executes through
-  `PipelineRunner`, `Chat(pipeline=...)` or `Runtime(agents=...)`; the old
-  `StepGroup` subclasses and `create_step_group` calls are gone.
+
+- **`CompiledPipeline.runtime(context)` / `run_context()` / `arun_context()` /
+  `astream_context()`.** Bind the app config to an existing `Context` (a
+  restored session, several seeded artifacts, streaming) without importing
+  `Runtime`. Context resources stay authoritative; a missing `llm` is filled
+  from `config=` and `override()` fakes apply. `runtime()` forwards `Runtime`
+  keywords such as `session=`, `dispatcher=`, `scheduler=`.
+- **`app.override()` applies to every entry point.** `CompiledPipeline.overrides`
+  exposes the mapping; `Chat(pipeline=app)`/`app.chat()` apply the same fakes to
+  their resolved resources. `quick.chat_agent(app, ...)` merges `llm=`,
+  `resources=`, `budget=` and `tracer=` into the app config instead of
+  replacing it.
+- **Guardrail refusals in chat.** `Chat` turns a `GuardrailViolation` into a
+  terminal `{"reply": "Request refused by a guardrail: …", "waiting": false}`
+  instead of the generic fallback; `ChatAssistant` rejects a `CompiledPipeline`
+  (use `Chat(pipeline=app)`).
+- **`app = pipeline.compile()` is the canonical app path.** `app.run/arun`,
+  `app.chat()` and `app.runtime(context, ...)` cover one-shot runs, sessions and
+  the low-level engine; examples, docs and skills use it instead of building
+  `Runtime` by hand.
+- **`Chat(pipeline=app)` / `app.chat()`.** Shares the app's validation, tracer
+  and trace store; `Chat.describe(with_memory=...)` and
+  `.validate(with_memory=...)` expose or exclude Chat-owned memory bindings.
+  `ChatAssistant` exposes read-only `budget`, `resources`, `turn_schedule`,
+  `memory` and `memory_bindings()`.
+- **`RuntimeResources.registered_types`.** Registered type keys are available
+  for validation; `Chat(resource_types=...)` covers callable `resources=`
+  factories.
+- **`reactifact.testing.run_bindings` / `arun_bindings`.** Run explicit
+  bindings on a pre-seeded `Context` and return the used `Runtime`.
+- **`Runtime.decisions`.** Read-only explainability buffer for the current run.
+- **`Pipeline.branches`.** Branch metadata in
+  `ContractReport`/JSON/Markdown/HTML and branch subgraphs in mermaid.
+- **`Stage(wake=...)`.** `"turn"` (default) seeds from this turn's artifacts;
+  `"context"` also from long-lived context; `"events"` uses pending events.
+- **`SeedRequest` and `KeyedCleanup` recipes.** Request-to-artifact seeding and
+  scratch-artifact cleanup addressed by `ArtifactKey`.
+- **Invocation identity and idempotency.** `Invocation` on runs/chat turns,
+  `InvocationStore`, `MetricsInvocationObserver`, and HTTP
+  `Idempotency-Key` replay/409/422 behavior on `create_pipeline_router`.
+- **`ArtifactKey` for stable typed ids.** Use it with `Ensure`/`Emit`/
+  `Context.create` or `Read.idempotent`.
+- **`Guard` for step run conditions.** Two-phase `pre`/`post` checks;
+  `Guard.idempotent`, `field`, `ready`, `has`, `all/any/not_`, `custom`.
+- **Decision traces.** `RunTrace.decisions` records skipped guards/missing
+  inputs, unmatched events, stage transitions, fallback and outcomes;
+  `trace --why` and the dashboard render them.
+- **`reactifact.pipeline` package.** Definitions, config, runner and schedules
+  are split into focused modules; `reactifact.scheduler` remains the adaptive
+  work-ordering policy.
+- **High-level memory verbs.** `MemoryStore.remember`/`recall`/
+  `remember_artifact` and post-commit `remember_later`.
+- **Keyword tool agents and class-style agents.** `LLMAgent`/`HITLLMAgent`
+  accept system/tools/limits directly; `@step` methods on `Agent` subclasses
+  bind to the instance.
 
 ### Changed
 
-- **`Pipeline.agents` replaces `Pipeline.groups`.** `pipeline.agents` is the
-  expanded agent list; `Runtime(agents=...)`, `validate_contracts(agents=...)`
-  and `Route.agents()` use the same name. `Pipeline(steps=...)` still accepts
-  raw steps for the low-level/testing path.
-- **The skills and concepts guide cover the 0.30 surface.** `Guard`/`ArtifactKey`
-  (including the four idempotency tools), `StagedPipeline`/`Stage`, `Invocation`
-  and `RunTrace.decisions` are documented in `reactifact`, `reactifact-agents`
-  and `reactifact-observability`, with the same examples in `concepts.md` and
-  `quickstart.md`.
-- **Skills and the devops example teach the current model.** The bundled
-  skills use `@step` functions, `Read` inputs and `Consume` wake-ups; the
-  devops router, report builders, reply, memory and branch scenarios are
-  typed steps rather than app-level `Step` subclasses.
-- **FastAPI chat template uses `RunConfig`.** `build_run_config(settings,
-  trace_store)` maps the template settings to budget, tracing and chat
-  concurrency; `Chat(config=...)` consumes it, and the generated project
-  requires the current reactifact release.
-- **`ChatAssistant` takes `config=RunConfig(...)`.** It now carries the same
-  `resources`/`llm`/`budget`/`max_concurrency`/`tracer`/`isolate_errors`/
-  `on_agent_error` settings as `Chat`/`PipelineRunner`; the direct runtime
-  keywords still work but cannot be combined with `config=`. `Chat` itself
-  passes a `RunConfig` to its inner assistant.
-- **`Read.wakes`, `Read.required` and the `Wakes` annotation are gone.** A
-  typed parameter missing from an explicit `reads=` list is a read-only input;
-  a read-only input that is still spelled explicitly uses
-  `Consume(T, wakes=False)`. `Step.inputs` exposes the public `Read` tuple;
-  `read_specs()` remains a deprecated alias for `wake_specs()`.
-- **CLI config errors and `check --verbose`.** `[tool.reactifact]` rejects
-  unknown keys and points the legacy `groups` key at `agents`; `check` prints
-  warning details only with `--verbose`, with a hint otherwise. `check` also
-  accepts an `AgentSource` (e.g. `Route`) inside a list target.
-- **Daemon template uses the pipeline runner.** Its monitor is a typed `@step`
-  returning `Ensure(Report)`, and `run_once` executes a `Pipeline` through
-  `PipelineRunner` + `RunConfig` instead of hand-building a `Runtime`. The
-  agent/daemon/chat templates now require reactifact 0.30.0.
-- **Repair stages tolerate a seeded project.** `CollectStage`/`PickStage`/
-  `ApprovalStage`/`AssistantStage` take an optional user message, so a project
-  seeded past the conversation (the estimate scenario) advances without a
-  spurious `MissingInputError`.
-- **Every example wires agents explicitly.** Examples bind agents with
-  `AgentBinding`/`Flow.mount`; `Agent(consumes=...)` is gone, and a hygiene test
-  fails a new example that passes `consumes=` to `Agent`.
-- **Agent-first example layout.** Public capabilities live in `agents/`
-  (`forklab`, `knowledge`, `devops`, `medic_lab`, `repair`, `code_review`,
-  `outbox`, `fintech_audit`); one-step agents are `@agent` functions, while
-  multi-step internals use private `_steps`/`_stages` modules. The `tour`
-  keeps its explicit `Step` scenes because they teach the primitives.
+- **`Pipeline.agents` and `Pipeline.bindings` are different views.**
+  `agents` is the pure work-unit list; `bindings` is the wiring that
+  `Runtime`/`Chat` dispatch. `validate_contracts` and `describe_contracts`
+  read bindings for wake contracts.
+- **Examples, templates and skills use the final model.** Pure agents,
+  `Binding`s, `Pipeline` wiring, `CompiledPipeline` and `RunConfig`; the
+  devops/repair/knowledge apps and the starter/daemon/FastAPI templates are
+  migrated.
+- **`ChatAssistant` accepts `config=RunConfig(...)`** for resources, budget,
+  tracing, concurrency and error policy; direct runtime keywords remain
+  supported but cannot be combined with `config=`.
+- **CLI and daemon templates.** `[tool.reactifact]` rejects unknown keys and
+  points the legacy `groups` key at `agents`; `check --verbose` prints warning
+  details. The daemon template executes a compiled app via `RunConfig`.
 - **Recipe composition is step-first.** `ApprovalFlow` is a step list;
   `StatusMachine` is a step; `Router`/`ApprovalGate` expose `.produce()`.
-  Bind them with `AgentBinding(Agent(..., steps=[...]), consumes=[...])` or
-  `Flow.bind`; the `.agent()` helpers were removed.
-- **Clean starter app.** `examples/starter_app` now has an `agents/` package
-  with a one-function chat `@agent`, `tools.py`, and `app.py` that is only
-  wiring; `Chat` receives `RunConfig` instead of separate runtime kwargs.
-- **Derived wake fallback.** A raw `Agent(steps=...)` with no binding still
-  wakes on the union of its steps' reads; the dev-mode warning about a missing
-  `consumes=` is gone together with `Agent.consumes`.
+  Bind them with `Binding`/`Pipeline.bind`; `.agent()` helpers are removed.
+- **Agent-first example layout.** Capabilities live in `agents/`; one-step
+  agents use `@agent`, multi-step internals use `_steps`/`_stages`.
 
 ### Fixed
 
-- **Invocation claims are event-loop-safe and atomic across processes.**
-  `SessionStore` kept one `asyncio.Lock`, which binds to the loop where it
-  first waits; a store reused across `asyncio.run` calls could then raise
-  `bound to a different event loop` under contention. Claims now use one lock
-  per running loop, and `KVBackend.set_if_absent` gives memory/file/SQLite/
-  Postgres a native atomic create, so two workers cannot both claim a key.
-  Chat scopes its turn key by session, and `invocation_stale_after=` (default
-  600s) lets a crashed worker's `running` claim be reclaimed; the read-then-set
-  fallback for custom backends stays single-process only.
-- **`config.llm` with a per-turn `resources=` factory is rejected.**
-  `Chat`/`ChatAssistant` used to silently ignore the provider in that
-  combination; both now raise `TypeError` and point at the factory's
-  `RuntimeResources`.
-- **Uncovered runtime agents run in a tail stage.** `Runtime(agents=...)` is
-  the dispatch contract: an agent not named by any `Stage` (notably a
-  `ChatMemory` agent added by Chat) runs in a final `extras` stage. Coverage is
-  by agent name, so callable `agents=` factories returning fresh instances are
-  not duplicated; `REACTIFACT_DEV=1` warns about the extras. Inputs queued when
-  the turn starts stay visible to later stages even when an earlier stage
-  consumed their events.
-- **Staged pipelines report each agent once.** `StagedPipeline.validate()`,
-  `describe()` and `mermaid()` deduplicate by agent identity, so the same agent
-  may sit in two stages without a false `duplicate_agent` error; the validation
-  message now says "agent name", not "group name".
+- **Invocation claims are event-loop-safe and atomic.** Per-loop locks and
+  atomic `KVBackend.set_if_absent` prevent cross-loop errors and double claims;
+  chat keys are session-scoped and stale claims are fenced/reclaimable.
+- **`config.llm` with a per-turn `resources=` factory is rejected** instead of
+  silently ignored.
+- **Uncovered runtime agents run in a tail stage.** Bindings not named by a
+  stage (including ChatMemory) run in a final `extras` stage; coverage is by
+  name, and repeated staged runs stay quiescent.
+- **Staged validation deduplicates agents.** The same agent in two stages no
+  longer triggers a false `duplicate_agent`.
 - **Decision text is redacted.** `RunTrace.decisions` goes through
-  `RuntimeResources.redactor`, and the built-in `Guard.field` no longer echoes
-  the artifact's actual value, so guard reasons cannot leak field contents into
-  traces or the dashboard.
-- **Stale claims are fenced.** `SessionStore.finish_invocation(..., claim_id=...)`
-  only writes the completion if the claim still belongs to that attempt; a
-  worker whose lease was reclaimed cannot overwrite the new attempt's record.
-- **Staged turns are quiescent on repeat.** A stage's wake pass only considers
-  artifacts created or updated since the turn started, so calling `arun()`
-  again on the same context does not re-run last turn's stage agents.
-- **`RunTrace` records its invocation.** `invocation_id`, `invocation_scope`
-  and `idempotency_key` are stored on the trace (SQLite/Postgres schema
-  migrated) and shown by `trace --why`.
-- **`ChatMemory` is validated at construction.** `keep`/`summarize` with no
-  message type, `summarize` without `summary_type`, a summary model with no
-  `text` field and no `build_summary`, conflicting `message_type=`/
-  `message_types=`, negative `keep` and non-positive `compact_commits` now
-  fail when the policy is created instead of on the first chat turn.
-- **Chat configuration errors are not hidden as fallback replies.**
-  `ChatAssistant.stream()` still degrades transient failures (store down,
-  reply hook crash) to `fallback_reply`, but a bad agent list or memory policy
-  raises `ChatConfigError` with the deployment error, so a web layer can
-  report it instead of showing a fake answer.
-- **`ChatMemory(keep=...)` works for windows above the digest trigger.**
-  `Chat._memory_agents` used `keep` as the summarizer `window` while leaving
-  `trigger` at its default (12), so any `keep > 12` raised
-  `ValueError: trigger must be >= window` when a session opened. The trigger
-  now tracks the configured window (`max(12, window)`), so the default
-  app-side `keep=20` policy builds its memory agent.
-- **Contract validation counts read-only step inputs.** `validate_contracts`
-  derived "consumed" types from `Agent.consumes` only when it was explicit,
-  so a type read by a step but not part of the agent's wake contract was
-  reported as a `dead_output` (or, worse, a missing producer went unnoticed).
-  Reads now count for `unknown_input`/`dead_output`/cycle edges; only wake
-  types drive `never_scheduled`/`unreachable`.
-- **Removed step attributes fail loudly.** A `Step` subclass that still
-  declares `consumes`, `reacts_to` or `also_creates` now raises `TypeError`
-  with the 0.30 replacement instead of silently ignoring the declaration
-  (which dropped event conditions and lifecycle semantics).
+  `RuntimeResources.redactor`; `Guard.field` does not echo values.
+- **`RunTrace` stores invocation fields** (`invocation_id`, scope,
+  idempotency key) in SQLite/Postgres and `trace --why`.
+- **`ChatMemory` is validated at construction** and `keep=...` above the digest
+  trigger works; config errors raise `ChatConfigError` instead of becoming a
+  fallback reply.
+- **Contract validation counts read-only step inputs** for
+  `unknown_input`/`dead_output`/cycles; only wake types drive
+  `never_scheduled`/`unreachable`.
+- **Removed step attributes fail loudly.** `consumes`, `reacts_to` and
+  `also_creates` on a `Step` raise with the 0.30 replacement.
 
 ## [0.25.1] — 2026-11-27
 

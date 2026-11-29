@@ -25,7 +25,6 @@ class Binding:
     agent: Agent
     consumes: list[Any]
     triggers: list[Trigger]
-    branch_case: Any
 
     def __init__(
         self,
@@ -50,7 +49,6 @@ class Binding:
                 for consume in self.consumes
                 for trigger in consume.to_triggers()
             ]
-        self.branch_case = None
 
     @classmethod
     def from_agent(cls, agent: Agent, *, name: str | None = None) -> Binding:
@@ -96,6 +94,12 @@ class Binding:
     @property
     def fallback_skip(self) -> tuple[type[BaseException], ...]:
         return self.agent.fallback_skip
+
+    def branch_unmatched(
+        self, event: Event, context: Context | None
+    ) -> tuple[str, Any] | None:
+        """Whether this binding's branch has no case for the value."""
+        return None
 
     def matches(self, event: Event, context: Context | None = None) -> bool:
         if callable(self.wakes):

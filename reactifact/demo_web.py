@@ -14,11 +14,9 @@ import webbrowser
 from typing import Any
 from urllib.parse import quote
 
-from .agent.agent import normalize_units
 from .audit import context_hash
-from .contracts.report import describe_contracts
 from .contracts.web import create_contracts_router
-from .demo import QUESTION, STEPS, Answer, Spend, Variance, run_demo
+from .demo import QUESTION, Answer, Spend, Variance, build_app, run_demo
 from .tracing import Tracer, TraceStore
 from .tracing.web import create_trace_router
 from .viz import context_to_mermaid
@@ -183,9 +181,7 @@ def build_demo_app() -> Any:
     )
     install_request_id(app)
     install_error_handlers(app)
-    app.include_router(
-        create_contracts_router(describe_contracts(normalize_units(steps=STEPS)))
-    )
+    app.include_router(create_contracts_router(build_app().describe()))
     app.include_router(create_trace_router(store))
 
     @app.get("/", response_class=HTMLResponse)

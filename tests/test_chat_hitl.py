@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Chat, Consume, Human, PendingQuestion, step
+from reactifact import Chat, Consume, Human, PendingQuestion, Pipeline, step
 
 
 class Query(BaseModel):
@@ -31,12 +31,9 @@ def finish(question: PendingQuestion) -> Reply:
 
 
 def _chat(*, resume_pending: bool = True) -> Chat:
-    return Chat(
-        steps=[ask, finish],
-        seed_type=Query,
-        answer_type=Reply,
-        resume_pending=resume_pending,
-    )
+    pipeline = Pipeline(seed_type=Query, answer_type=Reply)
+    pipeline.mount([ask, finish])
+    return Chat(pipeline=pipeline, resume_pending=resume_pending)
 
 
 def _run(coro):

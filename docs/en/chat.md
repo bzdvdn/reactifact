@@ -5,6 +5,23 @@ message, agents react, the reply is read back, and the whole `Context` is kept
 under a `session_id` so the next turn — and the next process — sees it. This
 page maps the multi-turn pieces (and the LangGraph equivalents) to reactifact.
 
+## Pipeline or compiled app
+
+Open the chat from the compiled app; `Chat(pipeline=...)` also takes a `Pipeline` or `CompiledPipeline` directly:
+
+```python
+app = PIPELINE.compile(config=RunConfig(traces=True))
+
+chat = app.chat(store="sessions.db")   # app.pipeline + app.config + app.validation
+```
+
+`app.chat()` shares the app's tracer, trace store and `override()` fakes; an
+explicit `config=` replaces the app config as a whole (and owns its own store). For a raw `Pipeline`, `Chat`
+validates the contract by default (`validate=False` is the escape hatch;
+`resource_types=` covers typed resources built by a callable `resources=`
+factory). `Chat.describe(with_memory=True)` includes the Chat-owned memory
+bindings; pass `with_memory=False` for the pipeline/user wiring only.
+
 ## If you know LangGraph
 
 | LangGraph | reactifact |
@@ -24,20 +41,21 @@ keeps **typed, versioned artifacts** — so a turn's provenance, the ability to
 ## The canonical chat
 
 `Chat` owns sessions, the turn loop and history; `create_chat_router`
-mounts it as SSE on your FastAPI app. Configure it with types and hooks:
+mounts it as SSE on your FastAPI app. Configure it with a `Pipeline` and hooks:
 
 ```python
-from reactifact import Chat, Consume, RuntimeResources, Agent
+from reactifact import Agent, Consume, Pipeline, RuntimeResources
 from reactifact.checkpoints import SQLiteKVBackend
 from reactifact.recipes.conversation import (
     ConversationMessage, conversation_state, create_turn,
 )
 from reactifact.session import SessionStore
 
-assistant = Chat(
+pipeline = Pipeline(seed_type=ConversationMessage)
+pipeline.bind(Agent("answer", steps=[ANSWER]), consumes=[Consume(ConversationMessage)])
+
+assistant = pipeline.compile().chat(
     store=SessionStore(SQLiteKVBackend("./sessions.db")),
-    agents=[Agent("answer", steps=[ANSWER])],
-    seed_type=ConversationMessage,
     create_message=create_turn,          # record the user message as a ConversationMessage
     reply=my_reply,                      # (ctx, msg_id) -> {"reply": ...}
     session_state=conversation_state,    # how history() reconstructs the thread
@@ -48,10 +66,10 @@ await assistant.invoke("what's the refund policy?", session_id="user-1")
 await assistant.history(session_id="user-1")   # the thread so far
 ```
 
-A ready-made `quick.chat_agent(agents, store=…)` does the same with defaults.
+A ready-made `quick.chat_agent(pipeline, store=…)` does the same with defaults.
 
 The facade mirrors `CompiledPipeline` where it matters:
-`Chat(config=RunConfig(traces=True|path))` opens a `TraceStore`,
+`app.chat(config=RunConfig(traces=True|path))` opens a `TraceStore`,
 `RunConfig(trace_sample=...)` applies the same sampling policy,
 `RunConfig(lifespan=...)` + `async with chat:` owns long-lived resources, and
 `await chat.answer(...)` returns the typed `answer_type` instead of the
@@ -105,7 +123,7 @@ non-chat run:
 async def dispatch(context, action):
     await send_notification(action.data.payload)
 
-Chat(..., dispatcher=dispatch)
+app.chat(..., dispatcher=dispatch)
 ```
 
 Without it, a recorded `PendingAction` stays `pending` (the runtime warns) until
@@ -149,7 +167,7 @@ view = Transcript([
     MessageSpec(FinalResponse, "assistant", render=render_answer),  # contract JSON → prose
 ])
 history = view.messages(ctx, window=20)      # list[providers.Message]
-# Chat(..., session_state=view.state)
+# app.chat(session_state=view.state)
 ```
 
 `view.entries(ctx)` is the lower-level form: it returns the ordered
@@ -162,11 +180,9 @@ A conversation grows forever unless you bound it. `ChatMemory` on
 `Chat` wires the [memory recipes](recipes.md) for you:
 
 ```python
-from reactifact import Chat
 from reactifact.chat import ChatMemory
 
-assistant = Chat(
-    ...,
+assistant = PIPELINE.compile().chat(
     memory=ChatMemory(
         message_type=ConversationMessage,
         # message_types=[UserQuery, Answer],  # heterogeneous thread / marker base

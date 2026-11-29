@@ -5,7 +5,15 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from reactifact import Agent, Binding, Chat, Consume, RunConfig, SessionStore
+from reactifact import (
+    Agent,
+    Binding,
+    Chat,
+    Consume,
+    Pipeline,
+    RunConfig,
+    SessionStore,
+)
 from reactifact.chat import ChatMemory
 from reactifact.recipes.conversation import MessageSpec, Transcript
 
@@ -51,6 +59,11 @@ def make_reply(fallback: str) -> Callable[[Any, str], dict[str, Any]]:
     return reply
 
 
+def build_pipeline(agents: Sequence[Agent]) -> Pipeline:
+    """The chat pipeline: seed/answer models plus the mounted agents."""
+    return Pipeline(seed_type=UserQuery, answer_type=Answer).add([*agents])
+
+
 def build_assistant(
     *,
     settings: Settings,
@@ -61,9 +74,7 @@ def build_assistant(
 ) -> Chat:
     return Chat(
         store=store,
-        agents=agents,
-        seed_type=UserQuery,
-        answer_type=Answer,
+        pipeline=build_pipeline(agents),
         reply=make_reply(settings.fallback_reply),
         session_state=session_state,
         resources=lambda session_id, request: build_resources(settings, request),
@@ -78,6 +89,7 @@ __all__ = [
     "AnswerAgent",
     "build_answer_agent",
     "build_assistant",
+    "build_pipeline",
     "make_reply",
     "session_state",
 ]

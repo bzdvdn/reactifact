@@ -1,20 +1,20 @@
 # Переход на reactifact 0.30.0
 
-0.30 закрывает compatibility-поверхность 0.x. Переехали две вещи:
+0.30 закрывает авторский API 0.x. Итоговое разделение:
 
-- **авторство** — `Step` объявляет, что он *читает* и *производит*; `Agent`
-  владеет контрактом пробуждения (`consumes`) и политикой исполнения;
-- **исполнение** — `Pipeline` стал определением, `PipelineRunner` запускает его
-  с `RunConfig`, а `Chat` принимает тот же `RunConfig` вместо россыпи
-  runtime-аргументов.
+- **authoring** — `Step` объявляет чтение и producción; `Agent` — чистая работа
+  и policy; `Binding` несёт `Consume`-проводку;
+- **definition** — `Pipeline` владеет проводкой, seed/answer-моделями и
+  branch'ами;
+- **execution** — `Pipeline.compile()` возвращает runnable `CompiledPipeline`
+  с `RunConfig`; `Runtime` остаётся низкоуровневым движком хода.
 
-Всё ниже — механическое переименование или переписывание одной строки;
-deprecation-шимов, которые бы это сглаживали, больше нет.
+Ниже — механические переименования и однострочные переписывания.
 
-## `Step` читает, `Agent` просыпается
+## `Step` владеет reads, `Agent` — чистая работа
 
-Шаг больше не решает, когда ему запускаться. Он объявляет типизированные
-входы; агент объявляет, что его будит.
+Шаг больше не решает, когда запускаться. Он объявляет типизированные входы;
+binding объявляет, что его будит.
 
 Было:
 
@@ -24,7 +24,7 @@ async def classify(call: StepCall) -> None:
     ...
 ```
 
-Стало — агент из одной функции:
+Стало — one-function agent:
 
 ```python
 @agent
@@ -40,134 +40,193 @@ async def classify(question: Question) -> Route:
     ...
 
 
-intake = AgentBinding(Agent("intake", steps=[classify, reply]), consumes=[Consume(Question)])
+pipeline = Pipeline(seed_type=Question, answer_type=Route)
+pipeline.bind(
+    Agent("intake", steps=[classify, reply]),
+    consumes=[Consume(Question)],
+    name="intake",
+)
 ```
 
-Голый `Agent(steps=...)` просыпается на `reads` своих шагов; для явной
-реакции приложения (условия, `debounce`, тип-триггер, которого нет среди входов
-шага) привяжите его через `AgentBinding`/`Flow.bind`.
+У `Agent` больше нет `consumes`. Он есть у `Binding`:
 
-### Связанные удаления
+```python
+binding = Binding(agent, consumes=[Consume(Question)])
+```
+
+`Pipeline.bind` / `Pipeline.mount` создают bindings сами.
+
+## `Pipeline` — authoring-объект и определение
+
+`Pipeline.__init__` принимает только метаданные:
+
+```python
+pipeline = Pipeline(
+    name="qa",
+    seed_type=Question,
+    seed_field="text",
+    answer_type=Answer,
+)
+```
+
+Проводка — методами:
+
+```python
+pipeline.bind(agent, consumes=Question)
+pipeline.mount(other_agent)              # сырой агент, wake от его steps
+pipeline.mount(fragment)                 # PipelineFragment
+pipeline.add(Binding(...))                # fluent mount
+pipeline.branch(on=Route, key=..., cases={...})
+
+with pipeline.stage("collect"):
+    pipeline.mount(collector)
+```
+
+- `pipeline.agents` — чистый список `Agent`;
+- `pipeline.bindings` — проводка (`Binding`);
+- `pipeline.branches` — условные routing-группы и их возможные outputs;
+- `pipeline.stages` — объявленные стадии.
+
+### `Flow` удалён
+
+`Flow` слит с `Pipeline`. Замены:
+
+| Было | Стало |
+| --- | --- |
+| `Flow(...)` | `Pipeline(...)` |
+| `flow.bind(...)` | `pipeline.bind(...)` |
+| `flow.mount(...)` | `pipeline.mount(...)` |
+| `flow.branch(...)` | `pipeline.branch(...)` |
+| `flow.stage(...)` | `pipeline.stage(...)` |
+| `flow.to_pipeline()` / `flow.compile()` | `pipeline` / `pipeline.compile()` |
+| `FlowFragment` / `flow_bindings()` | `PipelineFragment` / `pipeline_bindings()` |
+| `AgentBinding(...)` | `Binding(...)` |
+| `StagedPipeline(stages=[...])` | `Pipeline(...).stage(...)` |
+
+`StagedPipeline` удалён. `Stage` остаётся immutable-значением, которое отдают
+`pipeline.stages` и staged schedule.
+
+## `compile()` возвращает `CompiledPipeline`
+
+`Pipeline` владеет определением; настройки исполнения — в `RunConfig`.
+
+```python
+pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+pipeline.bind(classify, consumes=Question)
+
+app = pipeline.compile(config=RunConfig(traces=True))
+
+app.pipeline is pipeline      # то же определение
+app.validation                # ValidationReport из compile()
+app.run(seed)
+app.chat()
+app.http()
+app.as_tool()
+```
+
+`Pipeline.compile()` по умолчанию валидирует контракт, замораживает проводку и
+возвращает app. `validate=False` — escape hatch для частичных/динамических
+пайплайнов; `strict=True` валит и на warnings.
+
+`Pipeline.validate()`, `.describe()` и `.mermaid()` остаются на определении.
+`CompiledPipeline` делегирует их в `.pipeline`.
+
+`PipelineRunner` теперь `CompiledPipeline`; старое имя осталось только
+deprecated-алиасом в `reactifact.pipeline`.
+
+## `RunConfig` и turn schedule
+
+`RunConfig` владеет ресурсами, tracing, бюджетом, concurrency, lifespan и trace
+sampling. У `Pipeline` больше нет runtime-настроек.
+
+Стратегия хода выводится из определения:
+
+- нет стадий → `ReactiveSchedule`;
+- есть `pipeline.stage(...)` → `StagedSchedule`.
+
+`Pipeline.turn_schedule` и `CompiledPipeline.turn_schedule` — read-only
+properties. `RunConfig.turn_schedule` и `compile(turn_schedule=...)` удалены.
+`Runtime(turn_schedule=...)` остаётся низкоуровневым override.
+
+## `Runtime` — низкоуровневый
+
+`Runtime` больше не экспортируется из `reactifact`:
+
+```python
+from reactifact.runtime import Runtime
+
+runtime = Runtime(context, pipeline=PIPELINE)   # выводит bindings
+runtime = Runtime(context, bindings=[...])      # явные scheduling units
+```
+
+`Runtime(pipeline=...)` принимает `Pipeline`, не `CompiledPipeline`; если есть
+app, передайте `app.pipeline`. `Runtime(agents=...)` остаётся shortcut для
+сырых агентов.
+
+## `Chat`
+
+Открывайте чат из скомпилированного приложения; `Chat(pipeline=...)` принимает
+и `Pipeline`, и `CompiledPipeline`:
+
+```python
+app = PIPELINE.compile(...)
+chat = app.chat()              # canonical: app.pipeline + app.config + app.validation
+```
+
+`agents=`, `steps=`, `seed_type=`, `seed_field=` и `answer_type=` удалены:
+ими владеет pipeline. `ChatAssistant` принимает `pipeline=` (или явные
+`bindings=`), а `quick.chat_agent(pipeline, ...)` следует тому же правилу.
+Сырой `Pipeline` по умолчанию валидируется (`validate=False` отключает).
+Типизированные ресурсы автоматически попадают в seeds, если `resources=` —
+конкретный `RuntimeResources`; для фабрики передайте `resource_types=[...]`.
+`Chat.describe(with_memory=True)` включает memory bindings чата;
+`with_memory=False` — только pipeline/user проводку. `ChatAssistant` отдаёт
+`budget`, `resources`, `turn_schedule`, `memory` и `memory_bindings()`.
+
+## Branch — routing, не exclusivity
+
+`Pipeline.branch` гейтит только событие `on` и не утверждает, что его case'ы —
+единственные producers артефакта.
+
+- `pipeline.branches` отдаёт `on`, `cases`, `default` и `outputs` по case'ам;
+- несколько агентов могут производить один тип — это норма для реактивного
+  графа;
+- `ambiguous_producer` удалён из `validate_contracts`;
+- неизвестный ключ branch без `default` пишет runtime-decision
+  `branch_unmatched`.
+
+## Прочие переименования
 
 | Удалено | Замена |
 | --- | --- |
-| `@step(consumes=...)`, `Step.consumes` | `Agent(steps=[...])` + `AgentBinding(..., consumes=...)` / `@agent` + binding |
+| `@step(consumes=...)`, `Step.consumes` | `@step(reads=...)` + `Binding(..., consumes=...)` |
 | `Step.reacts_to` | `Read.on_create(...)`, `Read.on_update(...)`, `Read.on_stale(...)` |
 | `Step.also_creates` | `produces=(Primary, Extra)` |
-| `OnCreate` / `OnUpdate` / `OnDelete` / `OnStale` | `Consume.on_create` / `on_update` / `on_stale` / `on_delete`, либо `Read` с теми же classmethod |
+| `OnCreate` / `OnUpdate` / `OnDelete` / `OnStale` | `Consume.on_create` / `on_update` / `on_stale` / `on_delete` |
 | `StepGroup`, `create_step_group`, `StepGroupSpan` | `Agent` |
-| `groups=` в `Runtime`/`Pipeline`/`Chat`/`subflow`/`swarm` | `agents=` |
-| `Pipeline(routes=[...])` | `Pipeline(agents=[route])` |
-| `Runtime(agents=[*route.agents(), ...])` | `Runtime(agents=[route, ...])` |
+| `groups=` в `Runtime`/`Pipeline`/`Chat`/`subflow`/`swarm` | `agents=` / `bindings=` |
+| `Pipeline(routes=[...])` | `pipeline.branch(...)` |
+| `Runtime(agents=[*route.agents(), ...])` | `Runtime(bindings=[...])` |
 | `ContractReport.groups`, `GroupContract` | `ContractReport.agents`, `AgentContract` |
-| `[tool.reactifact] groups` в `pyproject.toml` | `[tool.reactifact] agents` |
-| `StepCall` | `StepInvocation` (те же поля и каналы) |
-| `Read(T, required=False)` (опциональный вход) | `T | None`; для read-only входа — `Consume(T, wakes=False)` в явном `reads` |
-| `Agent.produces` | `Agent(steps=...)` / `steps = [...]` |
+| `[tool.reactifact] groups` | `[tool.reactifact] agents` |
+| `StepCall` | `StepInvocation` |
+| `Read(T, required=False)` | `T | None`; read-only: `Consume(T, wakes=False)` |
+| `Agent.produces` | `Agent(steps=...)` |
 | `reactifact.commit.Read` | `CommitRead` |
 | `ProduceRun` | `StepRun` |
 | `RunTrace.group` | `RunTrace.agent` |
 | `consume=` у `TurnContextStep` / `ScopedCleanup` | `read=` |
-| `MemoryStore.remember_after_commit(effects, ...)` | вернуть `remember_later(...)` из шага |
 | `RuntimeResources(trace_truncate=...)` | `Tracer(limits=TraceLimits(max_data_chars=...))` |
-| `"detail"` в теле HTTP-ошибки | `error.message` |
+| `"detail"` в HTTP error body | `error.message` |
 | `MemoryStore.remember_from` | `remember_artifact` |
-| `ReflectionLoop`/`PlanExecute` `.group()` / `.consumes()` | `.flow_bindings()` / `.pipeline()` / `.reads()` |
-| модуль `reactifact.step` | `reactifact.agent.step` (или верхнеуровневые `Step`/`step`) |
-
-`Flow.branch` заменяет старый builder `Route`; routed-кейсы принимают объекты
-`Agent` напрямую.
-
-## `Pipeline` — определение, `PipelineRunner` — исполнение
-
-`Pipeline` больше не несёт ресурсы, tracing, budget, lifespan и методы запуска.
-Это живёт в `RunConfig`, а запускать умеет только runner.
-
-Было:
-
-```python
-pipeline = Pipeline(
-    agents=[classify],
-    seed_type=Question,
-    answer_type=Route,
-    llm=llm,
-    traces=True,
-)
-result = pipeline.run(Question(text="..."))
-app = pipeline.http()
-```
-
-Стало:
-
-```python
-pipeline = Pipeline(agents=[classify], seed_type=Question, answer_type=Route)
-runner = PipelineRunner(pipeline, config=RunConfig(llm=llm, traces=True))
-
-result = runner.run(Question(text="..."))
-app = runner.http()
-```
-
-Поля `RunConfig`: `resources`, `llm`, `budget`, `tracer`, `max_concurrency`,
-`isolate_errors`, `on_agent_error`, `lifespan`, `traces`, `trace_sample`.
-
-| Удалено у `Pipeline` | Замена в `PipelineRunner` |
-| --- | --- |
-| `resources=`, `llm=`, `budget=`, `tracer=`, `max_concurrency=`, `isolate_errors=`, `on_agent_error=`, `lifespan=`, `traces=`, `trace_sample=` | те же имена внутри `RunConfig(...)` |
-| `run` / `arun` | `runner.run` / `runner.arun` |
-| `answer` / `aanswer` / `astream` | `runner.answer` / `runner.aanswer` / `runner.astream` |
-| `http` / `as_tool` / `test_client` / `close` | `runner.http` / `runner.as_tool` / `runner.test_client` / `runner.close` |
-| `override` / `clear_overrides` | `runner.override` / `runner.clear_overrides` |
-| `async with pipeline` (lifespan) | `async with runner` |
-| `pipeline.last_result` / `last_context` | `runner.last_result` / `runner.last_context` |
-
-`Pipeline.validate()`, `.describe()` и `.mermaid()` статические и остаются на
-определении. `Daemon` следует тому же разделению: `Daemon(pipeline,
-config=RunConfig(...))` собирает runner сам, `Daemon(runner)` переиспользует
-готовый.
-
-`create_pipeline_router` / `create_http_app` принимают `PipelineRunner`, а не
-`Pipeline`.
-
-## `Chat` берёт runtime-настройки из `RunConfig`
-
-Было:
-
-```python
-chat = Chat(
-    agents=[classify],
-    seed_type=Question,
-    answer_type=Route,
-    llm=llm,
-    traces=True,
-    budget=budget,
-    max_concurrency=4,
-    lifespan=lifespan,
-)
-```
-
-Стало:
-
-```python
-chat = Chat(
-    agents=[classify],
-    seed_type=Question,
-    answer_type=Route,
-    config=RunConfig(llm=llm, traces=True, budget=budget, max_concurrency=4, lifespan=lifespan),
-)
-```
-
-Per-turn hook `resources=` остаётся прямым аргументом конструктора: это хук, а
-не настройка запуска. `Chat(pipeline=...)` по-прежнему выводит seed/answer типы
-и агентов; в `config=` переехали только runtime-ручки.
+| `ReflectionLoop`/`PlanExecute` `.group()` / `.consumes()` | `.pipeline_bindings()` / `.pipeline()` / `.reads()` |
+| модуль `reactifact.step` | `reactifact.agent.step` |
 
 ## Что остаётся
 
-`StepInvocation` — по-прежнему низкоуровневый escape hatch для императивных шагов и
-ручной работы с эффектами: например, текущий гайд по портированию в
-[migrating.md](migrating.md) использует именно его. Для нового кода
-предпочитайте типизированные параметры и аннотацию возврата; `StepInvocation` нужен,
-когда шагу требуются trigger-артефакт, `event`, `progress()` или батч `effects`
-напрямую.
+`StepInvocation` остаётся низкоуровневым escape hatch для императивных шагов и
+ручной работы с effects. Для нового кода предпочитайте типизированные параметры
+и return-аннотации.
 
-`Runtime(agents=...)`, `Runtime(steps=...)`, `ChatAssistant`, subflow и рецепты
-не изменились, кроме написания `agents=`.
+`ScenarioLab`, `ChatAssistant`, subflows и рецепты сохраняют роли; там, где
+runtime раньше принимал agents, теперь принимаются bindings.

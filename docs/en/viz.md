@@ -6,7 +6,7 @@ honest diagrams are the *static map* and the *dynamic state*:
 
 | Function | What it draws |
 | --- | --- |
-| `blueprint(agents)` | static map: artifact types = nodes, agents = edges (`Consume` / `creates` / `lifecycle`) |
+| `blueprint(agents, branches=...)` | static map: artifact types = nodes, agents = edges (`Consume` / `creates` / `lifecycle`); branch cases become labelled subgraphs |
 | `context_to_mermaid(context)` | live provenance graph: artifacts grouped by type, `patch.link` relations |
 | `trace_to_mermaid(trace)` | one run as a `sequenceDiagram`: spans over time, writes/reads, LLM calls |
 | `trace_provenance_to_mermaid(trace)` | one run's **evidence graph**: written artifacts as nodes, `patch.link` edges (§34, §54) |

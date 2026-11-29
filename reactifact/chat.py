@@ -8,7 +8,7 @@ nothing about HTTP/SSE — the web adapter lives in `reactifact.web`.
 Two levels of use:
 
 - `ChatAssistant` — concrete, batteries-included for the canonical chat
-  contract. Configure it with hooks (agents, `user_message` model, `reply`).
+  contract. Configure it with a `pipeline`/`bindings`, `user_message` and `reply`.
 - `run_message` / `default_session_state` — building blocks, for apps whose
   loop or transport differs (bots, custom SSE, medic-lab-style steering).
 """
@@ -30,13 +30,13 @@ from collections.abc import (
 )
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppress
 from dataclasses import dataclass
+from functools import wraps
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel
 
-from .agent import Agent, AgentSource, Binding, Step
-from .agent.agent import normalize_units
+from .agent import Agent, Binding
 from .agent.binding import normalize_bindings
 from .artifacts import Artifact
 from .budget import Budget
@@ -52,6 +52,7 @@ from .session import Session, SessionStore
 
 if TYPE_CHECKING:
     from .contracts.report import ContractReport
+    from .pipeline import CompiledPipeline, PipelineDefinition
     from .validate import ValidationReport
 
 logger = logging.getLogger("reactifact.chat")
@@ -230,7 +231,21 @@ async def run_message(
                 continue
             last = event.message
             yield ChatEvent(kind="status", session_id=session_id, message=event.message)
-    except Exception:
+    except Exception as exc:
+        from .guardrails import GuardrailViolation
+
+        if isinstance(exc, GuardrailViolation):
+            # A refusal is a terminal answer, not a crashed turn.
+            logger.warning("chat.run_message: guardrail refused the turn: %s", exc)
+            yield ChatEvent(
+                kind="message",
+                session_id=session_id,
+                payload={
+                    "reply": f"Request refused by a guardrail: {exc}",
+                    "waiting": False,
+                },
+            )
+            return
         # The runtime crashed — the context may be half-applied. Skip the reply
         # hook (it could echo stale state) and degregate to the honest fallback.
         logger.exception("chat.run_message: runtime crashed inside the turn")
@@ -480,9 +495,10 @@ class ChatMemory:
 class ChatAssistant:
     """Session-persisted chat over the runtime, for the canonical contract.
 
-    Configure with hooks — the assistant owns sessions, the turn loop and
-    history. `agents`/`resources` accept values or callables (resolved per
-    request, so a fresh `RuntimeResources` can replace providers).
+    Configure with a `pipeline` or explicit `bindings`; the assistant owns
+    sessions, the turn loop and history. `resources=` accepts a value or a
+    callable (resolved per request, so a fresh `RuntimeResources` can replace
+    providers).
 
     A callable `resources=` is assumed to build a fresh, turn-scoped
     `RuntimeResources` each call (e.g. `resources=lambda: build_resources()`)
@@ -529,7 +545,7 @@ class ChatAssistant:
 
         assistant = ChatAssistant(
             store=store,
-            agents=ALL_AGENTS,
+            pipeline=PIPELINE,
             user_message=UserQuery,
             reply=knowledge_reply,
             resources=lambda: build_resources(),
@@ -543,14 +559,9 @@ class ChatAssistant:
         self,
         *,
         store: SessionStore,
-        agents: (
-            Sequence[Agent | AgentSource]
-            | Callable[[], Sequence[Agent | AgentSource]]
-            | None
-        ) = None,
-        steps: Sequence[Step] | None = None,
+        pipeline: PipelineDefinition | None = None,
         bindings: Sequence[Binding] | None = None,
-        user_message: type[BaseModel],
+        user_message: type[BaseModel] | None = None,
         reply: Callable[[Context, str], dict[str, Any]] | ChatReply,
         session_state: Callable[[Context], dict[str, Any]] | None = None,
         config: RunConfig | None = None,
@@ -615,26 +626,33 @@ class ChatAssistant:
             else:
                 resources = copy.copy(resources)
                 resources.llm = base.llm
-        provided = [value for value in (agents, steps, bindings) if value is not None]
+        if pipeline is not None:
+            from .pipeline import CompiledPipeline
+
+            if isinstance(pipeline, CompiledPipeline):
+                raise TypeError(
+                    "ChatAssistant takes a Pipeline; use Chat(pipeline=app) "
+                    "to inherit the app's config, tracer and overrides"
+                )
+        provided = [value for value in (pipeline, bindings) if value is not None]
         if len(provided) > 1:
-            raise ValueError("Pass only one of steps=, agents= or bindings=")
-        if steps is not None:
-            resolved: (
-                Sequence[Agent | AgentSource]
-                | Callable[[], Sequence[Agent | AgentSource]]
-            ) = normalize_units(steps=list(steps))
-            resolved_bindings: list[Binding] = []
+            raise ValueError("Pass only one of pipeline= or bindings=")
+        if pipeline is not None:
+            resolved_bindings = list(pipeline.bindings)
+            if user_message is None:
+                user_message = pipeline.seed_type
+            if turn_schedule is None:
+                turn_schedule = pipeline.turn_schedule
         elif bindings is not None:
-            resolved = []
             resolved_bindings = list(bindings)
-        elif agents is not None:
-            resolved = agents
-            resolved_bindings = []
         else:
-            raise TypeError("ChatAssistant requires steps=, agents= or bindings=")
+            raise TypeError("ChatAssistant requires pipeline= or bindings=")
+        if user_message is None:
+            raise TypeError(
+                "ChatAssistant requires user_message= or pipeline.seed_type"
+            )
         self.store = store
         self._config = base
-        self._agents = resolved
         self._bindings = resolved_bindings
         self._user_message = user_message
         self._reply = reply
@@ -713,7 +731,7 @@ class ChatAssistant:
                     await resources.aclose()
             raise
 
-    def _memory_bindings(self) -> list[Binding]:
+    def memory_bindings(self) -> list[Binding]:
         """The bounded-memory agent implied by `memory=`, or none."""
         memory = self._memory
         if memory is None:
@@ -758,14 +776,26 @@ class ChatAssistant:
             )
         ]
 
+    @property
+    def budget(self) -> Budget | None:
+        return self._budget
+
+    @property
+    def resources(self) -> Any:
+        return self._resources
+
+    @property
+    def turn_schedule(self) -> Any:
+        return self._turn_schedule
+
+    @property
+    def memory(self) -> ChatMemory | None:
+        return self._memory
+
     def _build_runtime(self, session: Session) -> Runtime:
         return Runtime(
             session.context,
-            bindings=[
-                *self._bindings,
-                *self._memory_bindings(),
-                *_resolve(self._agents),
-            ],
+            bindings=[*self._bindings, *self.memory_bindings()],
             session=session,
             budget=self._budget,
             max_concurrency=self._max_concurrency,
@@ -1053,27 +1083,27 @@ class ChatAssistant:
 class Chat:
     """A typed, low-ceremony facade over `ChatAssistant`.
 
-    `Chat(agents=[Agent(...)], seed_type=Question, answer_type=Answer)` derives
-    the user-message hook and the reply payload from the types; `pipeline=`
-    reuses a whole `Pipeline` definition, and `seed_factory`/`per_turn` cover
-    app-specific hooks (a request category, a secret vault).
+    Open it as `app.chat(...)` from a compiled app (`app = pipeline.compile()`);
+    `Chat(pipeline=...)` is the explicit form and accepts a `Pipeline` or
+    `CompiledPipeline`. The pipeline supplies the user-message/answer types;
+    `seed_factory`/`per_turn` cover app-specific hooks (a category, a vault).
     `config=RunConfig(...)` supplies the same run settings as `CompiledPipeline`
-    (resources, tracing, budget, concurrency, lifespan). `answer()` returns the
-    typed `answer_type` instead of the transport payload.
+    (resources, tracing, budget, concurrency, lifespan); a compiled app also
+    contributes its validation and (unless `config=` overrides it) its tracer
+    and trace store. A raw `Pipeline` validates by default; `resource_types=`
+    covers typed resources from a callable `resources=` factory. `answer()`
+    returns the typed `answer_type` instead of the transport payload.
     """
 
     def __init__(
         self,
-        steps: Sequence[Step[Any]] | None = None,
+        pipeline: PipelineDefinition | CompiledPipeline,
         *,
-        agents: Sequence[Agent | AgentSource] | None = None,
-        pipeline: Any | None = None,
         config: RunConfig | None = None,
+        validate: bool = True,
+        resource_types: Sequence[type] = (),
         store: SessionStore | str | Path | None = None,
-        seed_type: type[BaseModel] | None = None,
-        seed_field: str = "text",
         seed_factory: Callable[[str, str, Mapping[str, Any]], BaseModel] | None = None,
-        answer_type: type[BaseModel] | None = None,
         reply: Callable[[Context, str], dict[str, Any]] | ChatReply | None = None,
         session_state: Callable[[Context], dict[str, Any]] | None = None,
         resources: RuntimeResources | Callable[..., RuntimeResources] | None = None,
@@ -1091,26 +1121,45 @@ class Chat:
         on_dispatch_error: DispatchErrorHandler | None = None,
     ):
         base = config or RunConfig()
-        bindings: list[Binding] | None = None
-        if pipeline is not None:
-            from .pipeline import CompiledPipeline
+        validation: ValidationReport | None = None
+        app_trace_store: Any = None
+        app_tracer: Any = None
+        inherited_app_config = False
+        app_overrides: Mapping[type[Any], Any] = {}
+        from .pipeline import CompiledPipeline
 
-            if isinstance(pipeline, CompiledPipeline):
-                raise TypeError(
-                    "Chat(pipeline=...) takes a Pipeline definition, not a "
-                    "CompiledPipeline; pass app.pipeline or use app.chat()"
-                )
-            if steps is not None or agents is not None:
-                raise ValueError("Pass either pipeline= or steps=/agents=, not both")
-            bindings = pipeline.bindings
-            agents = pipeline.agents
-            if seed_type is None:
-                seed_type = pipeline.seed_type
-            if answer_type is None:
-                answer_type = pipeline.answer_type
-            # A pipeline contributes structure and seed/answer models; its
-            # runtime settings live in CompiledPipeline/RunConfig.
-        pipeline_schedule = pipeline.turn_schedule if pipeline is not None else None
+        if isinstance(pipeline, CompiledPipeline):
+            app = pipeline
+            app_overrides = app.overrides
+            if config is None:
+                config = app.config
+                base = config or RunConfig()
+                inherited_app_config = True
+                app_trace_store = app.trace_store
+                app_tracer = app.tracer
+            validation = app.validation
+            pipeline = app.pipeline
+        bindings = pipeline.bindings
+        seed_type = pipeline.seed_type
+        seed_field = pipeline.seed_field
+        answer_type = pipeline.answer_type
+        # A pipeline contributes structure and seed/answer models; its
+        # runtime settings live in CompiledPipeline/RunConfig.
+        if validation is None and validate:
+            validation_seeds: list[type | str] = [*resource_types]
+            candidate = resources if resources is not None else base.resources
+            if isinstance(candidate, RuntimeResources):
+                if app_overrides:
+                    candidate = candidate.with_overrides(app_overrides)
+                validation_seeds.extend(candidate.registered_types)
+            if seed_type is not None:
+                validation_seeds.append(seed_type)
+            validation = pipeline.validate(
+                seeds=validation_seeds,
+                terminal=[answer_type] if answer_type is not None else (),
+            )
+            validation.raise_for_errors()
+        pipeline_schedule = pipeline.turn_schedule
         # Runtime settings come from RunConfig; only the per-turn resources
         # hook stays a direct constructor argument.
         resources = resources if resources is not None else base.resources
@@ -1123,10 +1172,8 @@ class Chat:
         on_agent_error = base.on_agent_error
         selected_traces = base.traces
         isolate_errors = base.isolate_errors or False
-        if steps is None and agents is None:
-            raise TypeError("Chat requires steps=, agents= or a pipeline=")
         if seed_type is None:
-            raise TypeError("Chat requires seed_type= or a pipeline with seed_type")
+            raise TypeError("Chat requires a pipeline with seed_type=...")
         if callable(resources):
             if llm is not None:
                 raise TypeError(
@@ -1142,20 +1189,38 @@ class Chat:
                 resources.llm = llm
         elif resources is None:
             resources = RuntimeResources(llm=llm)
-        self.steps = list(steps) if steps is not None else None
-        self.agents = list(agents) if agents is not None else None
-        self.bindings = list(bindings) if bindings is not None else []
+        if app_overrides:
+            if callable(resources):
+                factory = resources
+
+                @wraps(factory)
+                def resources(*args: Any, **kwargs: Any) -> RuntimeResources:
+                    return factory(*args, **kwargs).with_overrides(app_overrides)
+
+            else:
+                resources = (resources or RuntimeResources()).with_overrides(
+                    app_overrides
+                )
+        self.steps = pipeline.steps
+        self.agents = pipeline.agents
+        self.bindings = list(bindings)
         self.pipeline = pipeline
         self.config = config
+        self.validation = validation
         self.seed_type = seed_type
         self.seed_field = seed_field
         self.answer_type = answer_type
+        self.resource_types = tuple(resource_types)
         self.per_turn = per_turn
         self._seed_factory = seed_factory
         self.resources = resources
         self.trace_sample = trace_sample
         self.trace_store: Any = None
-        if selected_traces:
+        self._owns_trace_store = True
+        if inherited_app_config and app_trace_store is not None:
+            self.trace_store = app_trace_store
+            self._owns_trace_store = False
+        elif selected_traces:
             from .tracing import TraceStore
 
             self.trace_store = (
@@ -1169,6 +1234,8 @@ class Chat:
                 from .tracing import Tracer
 
                 tracer = Tracer(store=self.trace_store, sample=trace_sample)
+        if inherited_app_config and tracer is None and app_tracer is not None:
+            tracer = app_tracer
         self.tracer = tracer
         self.lifespan = lifespan
         self._lifespan_cm: AbstractAsyncContextManager[RuntimeResources] | None = None
@@ -1177,9 +1244,7 @@ class Chat:
             self._resume_or_create if resume_pending else self._create_message
         )
         self.assistant = ChatAssistant(
-            steps=steps,
-            agents=None if self.bindings else agents,
-            bindings=self.bindings or None,
+            bindings=self.bindings,
             store=_as_store(store),
             user_message=seed_type,
             reply=reply or self._default_reply,
@@ -1292,8 +1357,12 @@ class Chat:
             )
 
     def close(self) -> None:
-        """Close the trace store opened by `RunConfig(traces=...)` (no-op otherwise)."""
-        if self.trace_store is not None and hasattr(self.trace_store, "close"):
+        """Close the trace store this Chat opened (a compiled app's store is shared)."""
+        if (
+            self._owns_trace_store
+            and self.trace_store is not None
+            and hasattr(self.trace_store, "close")
+        ):
             self.trace_store.close()
 
     async def stream(
@@ -1370,13 +1439,30 @@ class Chat:
         self._check_lifespan()
         return await self.assistant.history(session_id=session_id)
 
+    @property
+    def memory_bindings(self) -> list[Binding]:
+        """The Chat-owned memory bindings (empty when `memory=` is unset)."""
+        return self.assistant.memory_bindings()
+
+    def effective_bindings(self, *, with_memory: bool = True) -> list[Binding]:
+        """The bindings that actually run, optionally including Chat memory."""
+        bindings = list(self.bindings)
+        if with_memory:
+            bindings.extend(self.assistant.memory_bindings())
+        return normalize_bindings(bindings=bindings)
+
     def validate(
         self,
         *,
         seeds: Sequence[type | str] = (),
         terminal: Sequence[type | str] = (),
+        with_memory: bool = True,
     ) -> ValidationReport:
-        """Static contract check for this chat's steps (no run, no LLM)."""
+        """Static contract check for this chat (no run, no LLM).
+
+        `with_memory=True` includes the Chat-owned memory bindings that run in
+        the runtime; pass `False` for the pipeline/user wiring only.
+        """
         from .validate import validate_contracts
 
         inferred_seeds: list[type | str] = list(seeds)
@@ -1385,27 +1471,28 @@ class Chat:
             inferred_seeds.append(self.seed_type)
         if not inferred_terminal and self.answer_type is not None:
             inferred_terminal.append(self.answer_type)
+        inferred_seeds.extend(self.resource_types)
         return validate_contracts(
-            steps=self.steps,
-            agents=None if self.bindings else self.agents,
-            bindings=self.bindings,
+            bindings=self.effective_bindings(with_memory=with_memory),
             seeds=inferred_seeds,
             terminal=inferred_terminal,
         )
 
-    def describe(self) -> ContractReport:
-        """The static contract plus seed/answer JSON Schemas."""
+    def describe(self, *, with_memory: bool = True) -> ContractReport:
+        """The static contract plus seed/answer JSON Schemas.
+
+        `with_memory=True` describes the effective chat contract, including the
+        Chat-owned memory bindings; `False` describes the pipeline/user wiring.
+        """
         from .contracts.report import ContractReport, describe_contracts
 
         base = describe_contracts(
-            normalize_bindings(
-                steps=self.steps,
-                agents=None if self.bindings else self.agents,
-                bindings=self.bindings,
-            )
+            self.effective_bindings(with_memory=with_memory),
+            branches=self.pipeline.branches if self.pipeline is not None else (),
         )
         return ContractReport(
             agents=base.agents,
+            branches=base.branches,
             seed_schema=(
                 self.seed_type.model_json_schema()
                 if self.seed_type is not None

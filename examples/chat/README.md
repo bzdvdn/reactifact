@@ -32,10 +32,10 @@ transcript (the window that survives):
 
 ## What to look at
 
-- `build()` — `Conversation()`, then `Chat(create_message=conv.create_turn,
+- `build()` — `Conversation()`, then `APP.chat(create_message=conv.create_turn,
   session_state=conv.state, memory=ChatMemory(message_type=ConversationMessage,
-  keep=KEEP))`. That is the whole wiring: turns are recorded and rendered by
-  the recipe, and the thread stays bounded.
+  keep=KEEP))` where `APP = PIPELINE.compile()`. That is the whole wiring: turns
+  are recorded and rendered by the recipe, and the thread stays bounded.
 - `Echo` — a plain `Step`; swap it for an LLM agent and the rest is
   unchanged.
 - `run()` — used by `tests/test_chat_example.py`, so the example is covered in

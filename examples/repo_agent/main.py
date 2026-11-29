@@ -18,12 +18,20 @@ import asyncio
 import sys
 from collections.abc import AsyncIterator
 from pathlib import Path
+from typing import Any
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from pydantic import BaseModel, Field
-from reactifact import Consume, Context, PendingQuestion, RuntimeResources, Step
+from reactifact import (
+    Consume,
+    Context,
+    PendingQuestion,
+    Pipeline,
+    RuntimeResources,
+    Step,
+)
 from reactifact.llm_agent import HITLLMAgent
 from reactifact.providers import (
     LLMProvider,
@@ -31,7 +39,6 @@ from reactifact.providers import (
     LLMResponse,
     LLMResponseChunk,
 )
-from reactifact.runtime import Runtime
 from reactifact.tools import tool
 from reactifact.tools.use import ToolAnswer
 
@@ -92,6 +99,12 @@ RepoAgents = HITLLMAgent(
 ).pipeline_bindings(name="repo", consumes=[Consume(Ticket)])
 RepoAgent = RepoAgents[0]
 
+#: The reusable definition and its runnable app.
+PIPELINE = Pipeline(name="repo", seed_type=Ticket, answer_type=ChangeReport).add(
+    [*RepoAgents]
+)
+APP = PIPELINE.compile()
+
 
 class ScriptedLLM(LLMProvider):
     """Decides from a script: which tool to call, then when to answer."""
@@ -111,10 +124,9 @@ class ScriptedLLM(LLMProvider):
         yield LLMResponseChunk(text="")
 
 
-def _context(script: list[str]) -> tuple[Context, Runtime]:
+def _context(script: list[str]) -> tuple[Context, Any]:
     context = Context(resources=RuntimeResources(llm=ScriptedLLM(script)))
-    runtime = Runtime(context, agents=[*RepoAgents])
-    return context, runtime
+    return context, APP.runtime(context)
 
 
 async def main() -> int:

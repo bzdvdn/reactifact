@@ -44,20 +44,20 @@ and one whose consumer never ran is.
 
 ```python
 from reactifact import SessionStore
-from reactifact.runtime import Runtime
 from reactifact.checkpoints import SQLiteKVBackend
 
+app = PIPELINE.compile()
 store = SessionStore(SQLiteKVBackend("sessions.sqlite3"))
 session = await store.open("user-1")            # loads, or creates if absent
-runtime = Runtime(session.context, agents=[...], session=session)
-await runtime.arun()
+await app.runtime(session.context, session=session).arun()
 ```
 
 ```text
 # after a crash / restart — a brand-new process, nothing in memory
+app = PIPELINE.compile()                         # rebuild the same app
 session = await store.open("user-1")
-runtime = Runtime(session.context, agents=[...], session=session)
-await runtime.arun()   # continues: pending triggers are still there
+await app.runtime(session.context, session=session).arun()
+# continues: pending triggers are still there
 ```
 
 A crashed run therefore resumes from the **last committed generation**, and any

@@ -63,7 +63,7 @@ def test_flow_branch_is_a_reaction_condition():
         on=Classified, key=key, cases={"billing": fast, "general": general}
     )
 
-    assert [binding.name for binding in bindings] == ["fast:billing", "general:general"]
+    assert [binding.name for binding in bindings] == ["billing", "general"]
     assert all(classified is not None for classified in (classify, *bindings))
 
 

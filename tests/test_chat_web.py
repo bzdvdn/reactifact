@@ -46,7 +46,7 @@ def make_assistant(tmp_path: str) -> ChatAssistant:
 
     return ChatAssistant(
         store=store,
-        agents=[ANSWER_AGENT],
+        bindings=[ANSWER_AGENT],
         user_message=Q,
         reply=reply,
         max_concurrency=1,
@@ -86,7 +86,7 @@ def test_history_keeps_every_user_message_with_append_backend(tmp_path):
 
     assistant = ChatAssistant(
         store=store,
-        agents=[ANSWER_AGENT],
+        bindings=[ANSWER_AGENT],
         user_message=Q,
         reply=reply,
         max_concurrency=1,
@@ -215,7 +215,7 @@ def test_web_router_request_factory_forwards_per_turn_context(tmp_path):
     store = SessionStore(FileKVBackend(os.path.join(tmp_path, "sess")))
     assistant = ChatAssistant(
         store=store,
-        agents=[agent],
+        bindings=[agent],
         user_message=Q,
         reply=lambda ctx, msg_id: {"reply": "ok", "waiting": False},
         max_concurrency=1,
@@ -255,7 +255,7 @@ def test_web_router_async_request_factory_is_awaited(tmp_path):
     store = SessionStore(FileKVBackend(os.path.join(tmp_path, "sess")))
     assistant = ChatAssistant(
         store=store,
-        agents=[agent],
+        bindings=[agent],
         user_message=Q,
         reply=lambda ctx, msg_id: {"reply": "ok", "waiting": False},
         max_concurrency=1,
@@ -293,7 +293,7 @@ def test_web_router_without_request_factory_has_no_request(tmp_path):
     store = SessionStore(FileKVBackend(os.path.join(tmp_path, "sess")))
     assistant = ChatAssistant(
         store=store,
-        agents=[agent],
+        bindings=[agent],
         user_message=Q,
         reply=lambda ctx, msg_id: {"reply": "ok", "waiting": False},
         max_concurrency=1,
@@ -340,7 +340,7 @@ def test_disconnect_cancels_the_running_turn(tmp_path):
     store = SessionStore(FileKVBackend(os.path.join(str(tmp_path), "sess")))
     assistant = ChatAssistant(
         store=store,
-        agents=[Binding(SlowAgent(), consumes=[Consume(Q)])],
+        bindings=[Binding(SlowAgent(), consumes=[Consume(Q)])],
         user_message=Q,
         reply=lambda ctx, mid: {"reply": "done", "waiting": False},
         max_concurrency=1,
@@ -396,7 +396,7 @@ def test_web_extra_error_is_readable(tmp_path, monkeypatch):
         create_chat_router(
             ChatAssistant(
                 store=None,
-                agents=[agent],
+                bindings=[agent],
                 user_message=_Q,
                 reply=lambda ctx, mid: {},
             )
@@ -419,7 +419,7 @@ def test_runtime_crash_degrades_to_fallback_message(tmp_path, caplog):
     store = SessionStore(FileKVBackend(os.path.join(str(tmp_path), "sess")))
     assistant = ChatAssistant(
         store=store,
-        agents=[Binding(BoomAgent(), consumes=[Consume(Q)])],
+        bindings=[Binding(BoomAgent(), consumes=[Consume(Q)])],
         user_message=Q,
         reply=lambda ctx, mid: {"reply": "should not reach", "waiting": False},
         max_concurrency=1,
@@ -444,7 +444,7 @@ def test_reply_hook_crash_degrades_to_fallback(tmp_path, caplog):
     store = SessionStore(FileKVBackend(os.path.join(str(tmp_path), "sess")))
     assistant = ChatAssistant(
         store=store,
-        agents=[ANSWER_AGENT],
+        bindings=[ANSWER_AGENT],
         user_message=Q,
         reply=boom_reply,
         max_concurrency=1,
@@ -508,7 +508,7 @@ def test_callable_resources_closed_after_each_turn(tmp_path):
     store = SessionStore(FileKVBackend(os.path.join(str(tmp_path), "sess")))
     assistant = ChatAssistant(
         store=store,
-        agents=[ANSWER_AGENT],
+        bindings=[ANSWER_AGENT],
         user_message=Q,
         reply=lambda ctx, mid: {"reply": "ok", "waiting": False},
         resources=fresh_resources,
@@ -544,7 +544,7 @@ def test_callable_resources_closed_when_session_open_fails(tmp_path):
 
     assistant = ChatAssistant(
         store=BoomStore(),
-        agents=[ANSWER_AGENT],
+        bindings=[ANSWER_AGENT],
         user_message=Q,
         reply=lambda ctx, mid: {"reply": "never", "waiting": False},
         resources=fresh_resources,
@@ -570,7 +570,7 @@ def test_shared_resources_instance_not_closed(tmp_path):
     store = SessionStore(FileKVBackend(os.path.join(str(tmp_path), "sess")))
     assistant = ChatAssistant(
         store=store,
-        agents=[ANSWER_AGENT],
+        bindings=[ANSWER_AGENT],
         user_message=Q,
         reply=lambda ctx, mid: {"reply": "ok", "waiting": False},
         resources=shared,
@@ -595,7 +595,7 @@ def test_history_does_not_build_per_turn_resources(tmp_path):
     store = SessionStore(FileKVBackend(os.path.join(str(tmp_path), "sess")))
     assistant = ChatAssistant(
         store=store,
-        agents=[ANSWER_AGENT],
+        bindings=[ANSWER_AGENT],
         user_message=Q,
         reply=lambda ctx, mid: {"reply": "ok", "waiting": False},
         resources=fresh_resources,
@@ -625,7 +625,7 @@ def test_session_open_crash_degrades_to_fallback(tmp_path, caplog):
 
     assistant = ChatAssistant(
         store=BoomStore(),
-        agents=[ANSWER_AGENT],
+        bindings=[ANSWER_AGENT],
         user_message=Q,
         reply=lambda ctx, mid: {"reply": "never", "waiting": False},
         max_concurrency=1,
@@ -643,7 +643,7 @@ def test_configuration_error_is_not_hidden_as_fallback(tmp_path):
 
     assistant = ChatAssistant(
         store=SessionStore(FileKVBackend(os.path.join(str(tmp_path), "sess"))),
-        agents=[object()],
+        bindings=[object()],
         user_message=Q,
         reply=lambda ctx, mid: {"reply": "never", "waiting": False},
     )
@@ -656,14 +656,14 @@ def test_chat_assistant_accepts_run_config(tmp_path):
     config = RunConfig(budget=Budget(max_runs=3), max_concurrency=2)
     assistant = ChatAssistant(
         store=SessionStore(FileKVBackend(os.path.join(str(tmp_path), "sess"))),
-        agents=[ANSWER_AGENT],
+        bindings=[ANSWER_AGENT],
         user_message=Q,
         reply=lambda ctx, mid: {"reply": "never", "waiting": False},
         config=config,
     )
 
     assert assistant._config is config
-    assert assistant._budget is config.budget
+    assert assistant.budget is config.budget
     assert assistant._max_concurrency == 2
 
 
@@ -671,7 +671,7 @@ def test_chat_assistant_rejects_config_and_direct_runtime_args(tmp_path):
     with pytest.raises(TypeError, match="not both"):
         ChatAssistant(
             store=SessionStore(FileKVBackend(os.path.join(str(tmp_path), "sess"))),
-            agents=[ANSWER_AGENT],
+            bindings=[ANSWER_AGENT],
             user_message=Q,
             reply=lambda ctx, mid: {"reply": "never", "waiting": False},
             config=RunConfig(),
@@ -695,7 +695,7 @@ def test_typed_transcript_keeps_dialog_order_after_append_reload(tmp_path):
 
         return ChatAssistant(
             store=SessionStore(SQLiteKVBackend(str(db))),
-            agents=[ANSWER_AGENT],
+            bindings=[ANSWER_AGENT],
             user_message=Q,
             reply=reply,
             session_state=lambda ctx: transcript.state(ctx),

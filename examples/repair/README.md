@@ -73,6 +73,7 @@ examples/repair/
   fallbacks.py         demo-mode fallbacks (no model)
   image_prompt.py      photo-preview prompt builder
   agents.py       RepairFlow (thin container over the stages)
+  assistant.py    app assembly: PIPELINE.compile() -> app.chat() (shared hooks)
   chat.py · web.py     entrypoints (console · FastAPI/SSE)
   scenarios/           ScenarioLab scenarios (see above; recorded fixtures in scenarios/data/)
   data/ · web/ · sessions/

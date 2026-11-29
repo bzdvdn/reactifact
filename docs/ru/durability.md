@@ -45,20 +45,20 @@ Payload несёт `format_version`: данные от более новой в�
 
 ```python
 from reactifact import SessionStore
-from reactifact.runtime import Runtime
 from reactifact.checkpoints import SQLiteKVBackend
 
+app = PIPELINE.compile()
 store = SessionStore(SQLiteKVBackend("sessions.sqlite3"))
 session = await store.open("user-1")            # загружает или создаёт
-runtime = Runtime(session.context, agents=[...], session=session)
-await runtime.arun()
+await app.runtime(session.context, session=session).arun()
 ```
 
 ```text
 # после краха / рестарта — новый процесс, в памяти ничего нет
+app = PIPELINE.compile()                         # пересобрать то же приложение
 session = await store.open("user-1")
-runtime = Runtime(session.context, agents=[...], session=session)
-await runtime.arun()   # продолжает: отложенные триггеры на месте
+await app.runtime(session.context, session=session).arun()
+# продолжает: отложенные триггеры на месте
 ```
 
 Таким образом прерванный прогон возобновляется с **последнего

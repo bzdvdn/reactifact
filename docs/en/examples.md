@@ -5,7 +5,7 @@ are full applications; `tour` isolates the primitives. They are the reference
 implementations for the [recipes](recipes.md),
 [patterns](patterns.md) and the [port matrix](port-matrix.md) — canonical
 examples expose one public `agents/` package per app (one agent per
-capability) plus thin `web.py`/`chat.py`/`main.py` entries; multi-step agents
+capability) plus thin `web.py`/`chat.py`/`main.py` entries; the shared chat assembly lives in `assistant.py`; multi-step agents
 keep their private stages next to the agent.
 
 All demos run **with or without API keys**: configure `.env` (copy
@@ -72,7 +72,7 @@ uv run python ./examples/knowledge/chat.py   # interactive CLI
 uv run python -m examples.knowledge.eval    # offline retrieval metrics
 ```
 
-Key files: `agents/` (planner, search, evidence, calculate, evaluate + the `PIPELINE`), `web.py`.
+Key files: `agents/` (planner, search, evidence, calculate, evaluate + the `PIPELINE`), `assistant.py` (`PIPELINE.compile()` → `app.chat()`), `web.py`.
 
 ## `knowledge_base` — code-first ingestion and retrieval
 
@@ -223,7 +223,7 @@ shipping such a run to a sink with `redactor=`.
 ## `outbox` — external effects as committed state
 
 **What it shows:** the outbox contract in seven deterministic cases — a step
-records `outbox.act(...)` instead of doing I/O; `Runtime(dispatcher=...)` sends
+records `outbox.act(...)` instead of doing I/O; the app runtime (`app.runtime(ctx, dispatcher=...)`) sends
 after the commit; re-derivation, same-generation duplicates, merged branches,
 replay, failure→retry and an app-owned retry wrapper all keep one delivery.
 No LLM, no network; the fake dispatcher makes the count visible.

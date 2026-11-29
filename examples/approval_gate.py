@@ -22,6 +22,7 @@ from reactifact import (
     Consume,
     Human,
     PendingQuestion,
+    Pipeline,
     Read,
     Step,
 )
@@ -82,13 +83,15 @@ APPROVAL = Binding(
 )
 
 
+PIPELINE = Pipeline(seed_type=Request, answer_type=Deployment)
+PIPELINE.mount(APPROVAL)
+
+#: The runnable app; `Chat` is opened from it.
+APP = PIPELINE.compile()
+
+
 def build_chat() -> Chat:
-    return Chat(
-        agents=[APPROVAL],
-        seed_type=Request,
-        answer_type=Deployment,
-        resume_pending=True,
-    )
+    return APP.chat(resume_pending=True)
 
 
 async def main() -> dict[str, Any]:

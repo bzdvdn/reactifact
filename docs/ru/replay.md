@@ -82,14 +82,14 @@ await runtime.replay_run(
 
 ```python
 from reactifact import Context
-from reactifact.runtime import Runtime
 from reactifact.replay import verify_run
 
 
 async def build(resources):
+    # PIPELINE is the definition used above (or `pipeline.compile()`).
     context = Context(resources=resources)
     context.create(Question(...))
-    await Runtime(context, bindings=PIPELINE.bindings).arun()
+    await PIPELINE.compile().runtime(context).arun()
     return context
 
 

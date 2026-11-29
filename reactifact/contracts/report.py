@@ -64,6 +64,22 @@ class AgentContract:
 
 
 @dataclass(frozen=True)
+class BranchCaseContract:
+    case: str
+    outputs: tuple[str, ...] = ()
+    bindings: tuple[str, ...] = ()
+    default: bool = False
+
+
+@dataclass(frozen=True)
+class BranchContract:
+    name: str
+    on: str
+    cases: tuple[BranchCaseContract, ...] = ()
+    default: str | None = None
+
+
+@dataclass(frozen=True)
 class ContractReport:
     """The declared contract of one or more `Agent`s.
 
@@ -75,6 +91,7 @@ class ContractReport:
     agents: tuple[AgentContract, ...] = ()
     seed_schema: dict[str, Any] | None = None
     answer_schema: dict[str, Any] | None = None
+    branches: tuple[BranchContract, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -84,6 +101,8 @@ class ContractReport:
             payload["seed"] = self.seed_schema
         if self.answer_schema is not None:
             payload["answer"] = self.answer_schema
+        if self.branches:
+            payload["branches"] = [_branch_dict(branch) for branch in self.branches]
         return payload
 
     def to_json(self) -> str:
@@ -106,13 +125,45 @@ class ContractReport:
                 max_nodes is not None and len(artifact_ids) + groups_seen >= max_nodes
             )
 
+        group_names = {
+            f"G{index}": group.name for index, group in enumerate(self.agents)
+        }
+        group_ids = {group.name: f"G{index}" for index, group in enumerate(self.agents)}
+        branch_group_ids: set[str] = set()
+        for branch_index, branch in enumerate(self.branches):
+            label = f"branch {branch.name} · on {branch.on}"
+            if branch.default is not None:
+                label += f" · default {branch.default}"
+            lines.append(f'    subgraph B{branch_index}["{_mermaid_escape(label)}"]')
+            for case_index, case in enumerate(branch.cases):
+                case_ids = [
+                    group_ids[name] for name in case.bindings if name in group_ids
+                ]
+                if not case_ids:
+                    continue
+                lines.append(
+                    f'      subgraph C{branch_index}_{case_index}["'
+                    f'{_mermaid_escape(case.case)}"]'
+                )
+                for group_id in case_ids:
+                    if group_id in branch_group_ids:
+                        continue
+                    branch_group_ids.add(group_id)
+                    lines.append(
+                        f'        {group_id}["'
+                        f'{_mermaid_escape(group_names[group_id])}"]'
+                    )
+                lines.append("      end")
+            lines.append("    end")
+
         groups_seen = 0
         for index, group in enumerate(self.agents):
             if at_node_limit():
                 truncated = True
                 break
             group_id = f"G{index}"
-            lines.append(f'    {group_id}["{_mermaid_escape(group.name)}"]')
+            if group_id not in branch_group_ids:
+                lines.append(f'    {group_id}["{_mermaid_escape(group.name)}"]')
             groups_seen += 1
             consumes = list(
                 dict.fromkeys(
@@ -179,6 +230,19 @@ class ContractReport:
 
     def to_markdown(self) -> str:
         lines = ["# reactifact contracts", ""]
+        if self.branches:
+            lines.extend(["## Branches", ""])
+            for branch in self.branches:
+                default = f", default `{branch.default}`" if branch.default else ""
+                lines.append(f"### `{branch.name}` (on `{branch.on}`{default})")
+                for case in branch.cases:
+                    outputs = ", ".join(f"`{name}`" for name in case.outputs)
+                    bindings = ", ".join(f"`{name}`" for name in case.bindings)
+                    detail = f" → {outputs}" if outputs else ""
+                    if bindings:
+                        detail += f" [{bindings}]"
+                    lines.append(f"- `{case.case}`{detail}")
+                lines.append("")
         if not self.agents:
             lines.append("_No agents._")
             return "\n".join(lines) + "\n"
@@ -306,12 +370,35 @@ def _group_contract(group: Agent | Binding) -> AgentContract:
     )
 
 
+def _branch_contract(branch: Any) -> BranchContract:
+    outputs = getattr(branch, "outputs", {}) or {}
+    default = getattr(branch, "default", None)
+    cases = tuple(
+        BranchCaseContract(
+            case=case,
+            outputs=tuple(_type_name(item) for item in outputs.get(case, ())),
+            bindings=tuple(getattr(binding, "name", "") for binding in case_bindings),
+            default=case == default,
+        )
+        for case, case_bindings in (getattr(branch, "cases", {}) or {}).items()
+    )
+    return BranchContract(
+        name=getattr(branch, "name", ""),
+        on=_type_name(getattr(branch, "on", "")),
+        cases=cases,
+        default=default,
+    )
+
+
 def describe_contracts(
     agents: Sequence[Agent | Binding] | None = None,
+    *,
+    branches: Sequence[Any] = (),
 ) -> ContractReport:
     """Describe the declared surface of `agents` (no run, no LLM)."""
     return ContractReport(
-        agents=tuple(_group_contract(group) for group in agents or ())
+        agents=tuple(_group_contract(group) for group in agents or ()),
+        branches=tuple(_branch_contract(branch) for branch in branches),
     )
 
 
@@ -350,6 +437,44 @@ def _io_block(label: str, values: Sequence[str]) -> str:
         f'<div><div class="io-label">{_html.escape(label)}</div>'
         f'<div class="chips">{_chips(values)}</div></div>'
     )
+
+
+def _branch_dict(branch: BranchContract) -> dict[str, Any]:
+    return {
+        "name": branch.name,
+        "on": branch.on,
+        "default": branch.default,
+        "cases": [
+            {
+                "case": case.case,
+                "outputs": list(case.outputs),
+                "bindings": list(case.bindings),
+                "default": case.default,
+            }
+            for case in branch.cases
+        ],
+    }
+
+
+def _branches_html(branches: Sequence[BranchContract]) -> str:
+    if not branches:
+        return ""
+    rows: list[str] = []
+    for branch in branches:
+        default = f", default `{branch.default}`" if branch.default else ""
+        cases = "".join(
+            f'<span class="chip">{_html.escape(case.case)}</span>'
+            for case in branch.cases
+        )
+        rows.append(
+            '<div class="group"><div class="group-head">'
+            f"<h2><code>{_html.escape(branch.name)}</code> "
+            f'<span class="kind">on {_html.escape(branch.on)}{default}</span></h2>'
+            f'<span class="count">{len(branch.cases)} cases</span></div>'
+            f'<div class="io"><div><div class="io-label">cases</div>'
+            f'<div class="chips">{cases}</div></div></div></div>'
+        )
+    return "".join(rows)
 
 
 def _group_html(group: AgentContract) -> str:

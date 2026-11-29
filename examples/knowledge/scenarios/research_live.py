@@ -10,7 +10,7 @@ from typing import Any
 from reactifact.testing import ScenarioLab, ScenarioSkip, mode_from_env, scenario
 
 from ..agents import AGENTS
-from ..chat import build_llm
+from ..assistant import build_llm
 from ..models import Answer, UserQuery
 from ._common import (
     FIXTURE,

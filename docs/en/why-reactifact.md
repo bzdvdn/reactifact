@@ -163,20 +163,15 @@ The same model does not require framework ceremony. `Pipeline` is the facade for
 one run, `Chat` for a conversation:
 
 ```python
-from reactifact import Agent, Binding, Chat, Consume, Pipeline, RunConfig
+from reactifact import Agent, Consume, Pipeline, RunConfig
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.mount(
-    Binding(Agent("answer", steps=[search, answer]), consumes=[Consume(Question)])
-)
-result = pipeline.compile(config=RunConfig(traces=True)).run(Question(text="why did costs grow in Q2?"))
+pipeline.bind(Agent("answer", steps=[search, answer]), consumes=[Consume(Question)])
 
-chat = Chat(
-    agents=[Binding(Agent("answer", steps=[search, answer]), consumes=[Consume(Question)])],
-    store="sessions.db",
-    seed_type=Question,
-    answer_type=Answer,
-)
+app = pipeline.compile(config=RunConfig(traces=True))
+result = app.run(Question(text="why did costs grow in Q2?"))
+
+chat = app.chat(store="sessions.db")
 reply = await chat.invoke("and last month?", session_id="u1")
 ```
 

@@ -10,7 +10,7 @@ from pathlib import Path
 from reactifact.providers import LLMProvider, LLMRequest, LLMResponse, LLMResponseChunk
 from reactifact.resources import RuntimeResources
 
-from ..chat import build_resources
+from ..assistant import build_resources
 
 #: Committed once `research_answer_against_the_model` is recorded — a small
 #: JSONL "cassette" of the real model's request/response pairs (§55).

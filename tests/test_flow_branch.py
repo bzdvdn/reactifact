@@ -1,4 +1,4 @@
-"""`Pipeline.branch`: gate case groups by one artifact field and validate exclusivity."""
+"""`Pipeline.branch`: gate case groups by one artifact field."""
 
 from __future__ import annotations
 
@@ -6,8 +6,18 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Agent, Binding, Consume, Context, Pipeline, Step
+from reactifact import (
+    Agent,
+    Binding,
+    Consume,
+    Context,
+    Event,
+    EventType,
+    Pipeline,
+    Step,
+)
 from reactifact.runtime import Runtime
+from reactifact.tracing import Tracer
 from reactifact.validate import validate_contracts
 
 
@@ -92,7 +102,7 @@ def test_branch_runs_only_the_matching_case():
     }
 
 
-def test_branch_exposes_visible_case_markers():
+def test_branch_exposes_its_cases_and_outputs():
     flow = Pipeline(seed_type=ResearchTurn, answer_type=Answer, name="qa")
     bindings = flow.branch(
         on=ResearchTurn,
@@ -100,8 +110,12 @@ def test_branch_exposes_visible_case_markers():
         cases={"rag": _group("rag"), "meta": _group("meta")},
     )
 
-    assert [binding.name for binding in bindings] == ["rag:rag", "meta:meta"]
-    assert [binding.branch_case.case for binding in bindings] == ["rag", "meta"]
+    assert [binding.name for binding in bindings] == ["rag", "meta"]
+    (branch,) = flow.branches
+    assert branch.name == "qa"
+    assert set(branch.cases) == {"rag", "meta"}
+    assert branch.outputs["rag"] == frozenset({Answer})
+    assert branch.outputs["meta"] == frozenset({Answer})
 
 
 def test_branch_default_covers_unknown_values():
@@ -139,12 +153,10 @@ def test_branch_preserves_downstream_triggers():
     assert [a.data.text for a in context.list_artifacts(Answer)] == ["search:q1"]
 
 
-def test_validate_suppresses_distinct_cases_of_one_branch():
+def test_multiple_producers_are_normal_in_a_reactive_graph():
     report = validate_contracts(bindings=_flow().bindings)
     assert not any(issue.code == "ambiguous_producer" for issue in report.warnings)
 
-
-def test_same_case_with_two_producers_still_warns():
     flow = Pipeline(seed_type=ResearchTurn, answer_type=Answer, name="qa")
     flow.branch(
         on=ResearchTurn,
@@ -152,7 +164,7 @@ def test_same_case_with_two_producers_still_warns():
         cases={"rag": [_group("a"), _group("b")]},
     )
     report = validate_contracts(bindings=flow.bindings)
-    assert any(issue.code == "ambiguous_producer" for issue in report.warnings)
+    assert not any(issue.code == "ambiguous_producer" for issue in report.warnings)
 
 
 def test_branch_requires_a_known_default():
@@ -186,7 +198,7 @@ def test_branch_preserves_group_metadata():
     )
 
     assert routed.agent is inner.agent
-    assert routed.name == "inner:pipeline"
+    assert routed.name == "pipeline"
     assert routed.capabilities == inner.capabilities
     assert routed.concurrency_limit == inner.concurrency_limit
     assert routed.fallback_step is fallback
@@ -216,3 +228,56 @@ def test_branch_keeps_fallback():
     asyncio.run(Runtime(context, bindings=flow.bindings).arun())
 
     assert [a.data.text for a in context.list_artifacts(Answer)] == ["fallback"]
+
+
+def test_branch_reports_values_without_a_case_or_default():
+    flow = Pipeline(seed_type=ResearchTurn, answer_type=Answer, name="qa")
+    (binding, _) = flow.branch(
+        on=ResearchTurn,
+        key=lambda turn: turn.domain,
+        cases={"rag": _group("rag"), "meta": _group("meta")},
+    )
+    context = Context()
+    artifact = context.create(ResearchTurn(query_id="q", domain="other"))
+    event = Event(EventType.ARTIFACT_CREATED, ResearchTurn, artifact.id)
+
+    assert binding.branch_unmatched(event, context) == ("qa", "other")
+
+
+def test_runtime_records_branch_unmatched_decision():
+    flow = Pipeline(seed_type=ResearchTurn, answer_type=Answer, name="qa")
+    flow.branch(
+        on=ResearchTurn,
+        key=lambda turn: turn.domain,
+        cases={"rag": _group("rag"), "meta": _group("meta")},
+    )
+    context = Context()
+    context.create(ResearchTurn(query_id="q", domain="other"))
+
+    runtime = Runtime(context, bindings=flow.bindings, tracer=Tracer())
+    asyncio.run(runtime.arun())
+
+    assert any(decision.code == "branch_unmatched" for decision in runtime.decisions)
+
+
+def test_describe_includes_branch_metadata():
+    flow = Pipeline(seed_type=ResearchTurn, answer_type=Answer, name="qa")
+    flow.branch(
+        on=ResearchTurn,
+        key=lambda turn: turn.domain,
+        cases={"rag": _group("rag"), "meta": _group("meta")},
+        default="rag",
+    )
+
+    report = flow.describe()
+
+    (branch,) = report.branches
+    assert branch.name == "qa"
+    assert branch.on == "ResearchTurn"
+    assert branch.default == "rag"
+    assert [case.case for case in branch.cases] == ["rag", "meta"]
+    assert branch.cases[0].outputs == ("Answer",)
+    assert "branches" in report.to_dict()
+    assert "## Branches" in report.to_markdown()
+    assert "subgraph B0" in report.to_mermaid()
+    assert "subgraph B0" in flow.mermaid()

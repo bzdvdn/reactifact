@@ -88,4 +88,4 @@ surviving findings (§39).
 
 See also `examples/outbox`: the same branch/merge, but the thing that merges is
 an outbound side effect that must fire exactly once (`outbox.act(...)` a
-`PendingAction`, then `Runtime(dispatcher=...)`, §42).
+`PendingAction`, then the app runtime with a dispatcher, §42).

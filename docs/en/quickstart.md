@@ -87,18 +87,18 @@ runs the same thing from the CLI.
 
 ## Chat in a few lines
 
-`Chat` is the typed facade over `ChatAssistant`: seed and reply come from the
-models, sessions are persisted, and streaming/history are ready.
+`Chat` is the typed facade over `ChatAssistant`: compile the pipeline and open
+it with `app.chat()` — seed/answer types come from the pipeline, sessions are
+persisted, and streaming/history are ready.
 
 ```python
-from reactifact import Agent, Binding, Chat, Consume
+from reactifact import Agent, Consume, Pipeline
 
-chat = Chat(
-    agents=[Binding(Agent("answer", steps=[search, answer]), consumes=[Consume(Question)])],
-    store="sessions.db",
-    seed_type=Question,
-    answer_type=Answer,
-)
+pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+pipeline.bind(Agent("answer", steps=[search, answer]), consumes=[Consume(Question)])
+
+app = pipeline.compile()
+chat = app.chat(store="sessions.db")
 
 reply = await chat.invoke("why is checkout down?", session_id="u1")
 async for event in chat.stream("and now?", session_id="u1"):
@@ -110,11 +110,11 @@ tenant, user); `per_turn(text, session_id, request)` is an async context manager
 for turn-scoped context vars or resource cleanup. `chat.router()` returns a
 ready FastAPI `APIRouter` (SSE + history), and `chat.test_client()` is a copy
 with an in-memory store and traces. A pending `PendingQuestion` is reported as
-`waiting: true`; with `Chat(..., resume_pending=True)` the next user message is
+`waiting: true`; with `app.chat(..., resume_pending=True)` the next user message is
 its answer, so HITL needs no separate endpoint. Run settings shared with
-`CompiledPipeline` (`resources`, `budget`, tracing, lifespan) can be passed as
-`Chat(..., config=RunConfig(...))`; the per-turn `resources=` hook is the
-only explicit argument.
+`CompiledPipeline` (`resources`, `budget`, tracing, lifespan) go into
+`pipeline.compile(config=RunConfig(...))` (or `app.chat(config=...)`); the
+per-turn `resources=` hook is the only chat-only argument.
 
 For a sessionful HTTP app, `chat.http()` adds the same paths as the DEVOPS-style
 API:
@@ -145,14 +145,12 @@ serves it.
 exposes the definition as `app.pipeline`.
 
 ```python
-from reactifact import Agent, Binding, Consume, Pipeline, RunConfig
+from reactifact import Agent, Consume, Pipeline, RunConfig
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.mount(
-    Binding(
-        Agent("audit", steps=[compute_spend, compute_variance, answer]),
-        consumes=[Consume(Question)],
-    )
+pipeline.bind(
+    Agent("audit", steps=[compute_spend, compute_variance, answer]),
+    consumes=[Consume(Question)],
 )
 app = pipeline.compile()
 result = app.run(Question(text="what is the Q2 variance?"))
@@ -162,7 +160,9 @@ print(result.sources(result.latest(Answer)))
 print(result.hash)
 ```
 
-Async variants are `arun(seed)` and `astream(seed)`; the low-level `Context`
+Async variants are `arun(seed)` and `astream(seed)`; for a prepared context use
+`run_context(ctx)` / `arun_context(ctx)` / `astream_context(ctx)`, or
+`app.runtime(ctx, ...)` when you need the engine itself. The low-level `Context`
 is still on `result.context` for branch/merge, replay and tests.
 
 Steps can also receive resources by type, and tests can override them without
@@ -173,7 +173,7 @@ rebuilding the pipeline:
 def answer(question: Question, llm: LLMProvider) -> Answer: ...
 
 pipeline = Pipeline()
-pipeline.mount(Binding(Agent("answer", steps=[answer]), consumes=[Consume(Question)]))
+pipeline.bind(Agent("answer", steps=[answer]), consumes=[Consume(Question)])
 app = pipeline.compile(config=RunConfig(llm=default_llm))
 app.override(LLMProvider, FakeLLM())
 ```
@@ -212,13 +212,9 @@ from reactifact import Agent, Binding, Stage, Pipeline
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 with pipeline.stage("collect"):
-    pipeline.mount(
-        Binding(Agent("collect", steps=[collect]), consumes=[Question])
-    )
+    pipeline.bind(Agent("collect", steps=[collect]), consumes=[Question])
 with pipeline.stage("answer"):
-    pipeline.mount(
-        Binding(Agent("answer", steps=[answer]), consumes=[Evidence])
-    )
+    pipeline.bind(Agent("answer", steps=[answer]), consumes=[Evidence])
 app = pipeline.compile()
 result = app.run(Question(text="..."))
 ```
@@ -285,11 +281,9 @@ pipeline:
 
 ```python
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.mount(
-    Binding(
-        Agent("answer", steps=[extract, classify, answer]),
-        consumes=[Consume(Question)],
-    )
+pipeline.bind(
+    Agent("answer", steps=[extract, classify, answer]),
+    consumes=[Consume(Question)],
 )
 
 app = pipeline.compile(config=RunConfig(traces=True))
@@ -314,6 +308,7 @@ in a few lines, while still building **real reactive agents** under the hood:
 
 ```python
 from pydantic import BaseModel
+from reactifact import Pipeline
 from reactifact.quick import agent, rag, tools_agent, chat_agent
 
 
@@ -334,7 +329,9 @@ t = tools_agent("You are ops. Use the tools.", [check_status])  # a @tool (§1)
 text = await t.ask("is checkout-api healthy?")
 
 # 4) a session-persisted chat assistant (store=None → in-memory)
-assistant = chat_agent(agents=[...], llm=provider)
+chat_pipeline = Pipeline(seed_type=Question)
+chat_pipeline.mount(answer_agent)          # your Agent/Binding
+assistant = chat_agent(chat_pipeline, llm=provider)
 ```
 
 Every entry point takes `llm=` — any `LLMProvider` (`from_env()`,
@@ -388,8 +385,7 @@ missing, ask" branch anywhere in your own code:
 import asyncio
 from pydantic import BaseModel
 
-from reactifact import Consume, Context, RuntimeResources
-from reactifact.runtime import Runtime
+from reactifact import Consume, Context, Pipeline, RuntimeResources
 from reactifact.llm_agent import HITLLMAgent
 from reactifact.providers import from_env
 from reactifact.tools import tool
@@ -412,11 +408,14 @@ class OpsAgent(HITLLMAgent):
     consumes = [Consume(Ticket)]
 
 
+pipeline = Pipeline(seed_type=Ticket, name="ops").add([OpsAgent()])
+app = pipeline.compile(validate=False)   # ToolAnswer is an internal output
+
+
 async def main():
     ctx = Context(resources=RuntimeResources(llm=from_env()))
-    runtime = Runtime(ctx, agents=[OpsAgent()])
     ctx.create(Ticket(text="is checkout-api healthy?"))
-    await runtime.arun()
+    await app.run_context(ctx)
 
     from reactifact.tools.use import ToolAnswer
     answer = ctx.latest(ToolAnswer)
@@ -488,8 +487,7 @@ citation string built by hand:
 import asyncio
 from pydantic import BaseModel
 
-from reactifact import Agent, Binding, Artifact, Consume, Context, RuntimeResources, step
-from reactifact.runtime import Runtime
+from reactifact import Agent, Artifact, Consume, Context, Pipeline, RuntimeResources, step
 from reactifact.recipes import fan_out_sources, materialize_doc, find, keyword_score
 from reactifact.sources import FileSystemSource, SourceRef
 
@@ -525,9 +523,11 @@ def answer(context: Context, doc: Artifact[Doc]) -> Answer:
     return Answer(text=doc.data.text.strip(), sources=[s.data.locator for s in sources])
 
 
-search_agent = Binding(Agent("search", steps=[search]), consumes=[Consume(Question)])
-resolve_agent = Binding(Agent("resolve", steps=[resolve]), consumes=[Consume(SourceRef)])
-answer_agent = Binding(Agent("answer", steps=[answer]), consumes=[Consume(Doc)])
+pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+pipeline.bind(Agent("search", steps=[search]), consumes=[Consume(Question)])
+pipeline.bind(Agent("resolve", steps=[resolve]), consumes=[Consume(SourceRef)])
+pipeline.bind(Agent("answer", steps=[answer]), consumes=[Consume(Doc)])
+app = pipeline.compile()
 
 
 async def main():
@@ -537,9 +537,8 @@ async def main():
         sources={"docs": FileSystemSource("./docs", source_id="docs", scorer=keyword_score)},
     )
     ctx = Context(resources=resources)
-    runtime = Runtime(ctx, agents=[search_agent, resolve_agent, answer_agent])
     ctx.create(Question(text="what is your refunds policy?"))
-    await runtime.arun()
+    await app.run_context(ctx)
     a = ctx.latest(Answer)
     print("answer:", a.data.text if a else None)
     print("sources:", a.data.sources if a else None)
@@ -571,7 +570,10 @@ SSE endpoint on your own FastAPI app:
 import asyncio
 from pydantic import BaseModel
 
-from reactifact import Agent, Artifact, Chat, Consume, RuntimeResources, SessionStore, step
+from reactifact import (
+    Agent, Artifact, Binding, Chat, Consume, Pipeline, RuntimeResources,
+    SessionStore, step,
+)
 from reactifact.checkpoints import FileKVBackend
 
 
@@ -600,10 +602,10 @@ def reply(ctx, msg_id):
 
 async def main():
     store = SessionStore(FileKVBackend("./sessions"))
-    assistant = Chat(
+    pipeline = Pipeline(seed_type=UserMsg)
+    pipeline.mount(echo_agent)
+    assistant = pipeline.compile().chat(
         store=store,
-        agents=[echo_agent],
-        seed_type=UserMsg,
         reply=reply,
         resources=RuntimeResources,  # a fresh RuntimeResources per turn
     )

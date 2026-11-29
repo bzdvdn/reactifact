@@ -15,9 +15,9 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from dotenv import load_dotenv
-from reactifact import Budget, Context, RuntimeResources
+from reactifact import Budget, Context, RunConfig, RuntimeResources
+from reactifact.pipeline import CompiledPipeline
 from reactifact.providers import openai_llm, openrouter_llm
-from reactifact.runtime import Runtime
 from reactifact.sources import FileSystemSource, Source, WebSource
 from reactifact.tracing import Tracer, TraceStore
 
@@ -86,7 +86,21 @@ def build_resources(llm: Any = _UNSET) -> RuntimeResources:
     return RuntimeResources(llm=llm, sources=sources)
 
 
-async def run_question(ctx: Context, runtime: Runtime, text: str) -> None:
+def build_app(*, tracer: Any | None = None) -> CompiledPipeline:
+    """The runnable app: one place for the research budget and scheduler config."""
+    return PIPELINE.compile(
+        config=RunConfig(
+            budget=Budget(max_runs=400),
+            max_concurrency=6,
+            tracer=tracer,
+        ),
+        # A research pipeline consumes typed resources from sources; the
+        # console/web run is the contract check (seeded dynamically).
+        validate=False,
+    )
+
+
+async def run_question(ctx: Context, runtime: Any, text: str) -> None:
     ctx.create(Question(text=text, session_id="medic-lab"))
     for _ in range(MAX_TURNS):
         async for event in runtime.astream():
@@ -105,12 +119,8 @@ async def main() -> None:
     resources = build_resources()
     ctx = Context(resources=resources)
     trace_store = TraceStore(str(ROOT / "traces.db"))
-    runtime = Runtime(
+    runtime = build_app(tracer=Tracer(store=trace_store)).runtime(
         ctx,
-        bindings=PIPELINE.bindings,
-        budget=Budget(max_runs=400),
-        max_concurrency=6,
-        tracer=Tracer(store=trace_store),
         scheduler=medic_lab_scheduler(),
     )
     print("medic-lab — evidence-based hypothesis laboratory.\n")

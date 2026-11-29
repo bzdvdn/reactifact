@@ -4,9 +4,10 @@ from .config import RunConfig
 from .definition import Pipeline, PipelineDefinition
 from .runner import CompiledPipeline, PipelineRunner
 from .schedule import ReactiveSchedule, Schedule, Stage, StagedSchedule
-from .wiring import PipelineFragment
+from .wiring import Branch, PipelineFragment
 
 __all__ = [
+    "Branch",
     "CompiledPipeline",
     "Pipeline",
     "PipelineDefinition",

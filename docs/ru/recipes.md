@@ -129,7 +129,7 @@ async def remember(report: Artifact[Report]) -> Ensure:
         source_session=session_id,
     )
 
-# app: Runtime(..., dispatcher=MemoryStore.dispatch)
+# app: PIPELINE.compile().runtime(ctx, dispatcher=MemoryStore.dispatch)
 ```
 
 `remember_later` возвращает `Ensure(PendingAction)` — рантайм записывает его
@@ -541,9 +541,10 @@ pipeline.branch(
 app = pipeline.compile(validate=False)
 ```
 
-Каждый binding несёт `branch_case`-маркер. `validate_contracts` использует его,
-чтобы не выдавать `ambiguous_producer`, если один артефакт производят разные
-case одной ветки; producer'ы вне ветки по-прежнему дают warning.
+`pipeline.branches` показывает `on`, `cases`, `default` и возможные `outputs`
+для каждого case; `describe()` включает их, а `mermaid()` группирует в
+case-subgraph'ы. Несколько producers одного артефакта — норма для реактивного
+графа; `validate_contracts` не считает это проблемой контракта.
 
 ## `SeedRequest` — превратить текущий request в артефакт
 

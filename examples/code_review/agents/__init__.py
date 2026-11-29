@@ -1,6 +1,6 @@
 """Code-review agents: parse -> per-file review -> report."""
 
-from reactifact import Agent, Binding, Consume, Pipeline
+from reactifact import Agent, Consume, Pipeline
 
 from ..models import ChangedFile, FileReview, ReviewReport, ReviewRequest
 from .parse import added_lines, parse_diff, split_diff
@@ -15,18 +15,13 @@ PIPELINE = Pipeline(
     answer_type=ReviewReport,
     name="code-review",
 )
-PIPELINE.mount(
-    Binding(
-        Agent(
-            "review",
-            steps=STEPS,
-        ),
-        consumes=[
-            Consume(ReviewRequest),
-            Consume(ChangedFile),
-            Consume(FileReview),
-        ],
-    )
+PIPELINE.bind(
+    Agent("review", steps=STEPS),
+    consumes=[
+        Consume(ReviewRequest),
+        Consume(ChangedFile),
+        Consume(FileReview),
+    ],
 )
 
 __all__ = [

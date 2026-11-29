@@ -5,7 +5,7 @@
 изолирует примитивы. Это эталонные реализации
 [рецептов](recipes.md), [паттернов](patterns.md) и
 [port-матрицы](port-matrix.md) — канонические примеры выставляют публичный пакет `agents/`
-(один агент на capability) + тонкие `web.py`/`chat.py`/`main.py`; приватные стадии
+(один агент на capability) + тонкие `web.py`/`chat.py`/`main.py`; общая сборка чата — в `assistant.py`; приватные стадии
 multi-step агента лежат рядом с агентом.
 
 Все демо работают **и с ключами API, и без них**: настройте `.env` (скопируйте
@@ -72,7 +72,7 @@ uv run python ./examples/knowledge/chat.py   # интерактивный CLI
 uv run python -m examples.knowledge.eval    # метрики retrieval без API-ключа
 ```
 
-Ключевые файлы: `agents/` (planner, search, evidence, calculate, evaluate + `PIPELINE`), `web.py`.
+Ключевые файлы: `agents/` (planner, search, evidence, calculate, evaluate + `PIPELINE`), `assistant.py` (`PIPELINE.compile()` → `app.chat()`), `web.py`.
 
 ## `knowledge_base` — code-first индексация и поиск
 
@@ -224,7 +224,7 @@ uv run python -m examples.fintech_audit.main
 ## `outbox` — внешние эффекты как закоммиченное состояние
 
 **Что показывает:** контракт outbox в семи детерминированных кейсах: шаг
-записывает `outbox.act(...)` вместо I/O; `Runtime(dispatcher=...)` отправляет
+записывает `outbox.act(...)` вместо I/O; runtime приложения (`app.runtime(ctx, dispatcher=...)`) отправляет
 после коммита; повторная деривация, дубли в одном поколении, слитые ветки,
 replay, failure→retry и app-owned retry-wrapper сохраняют одну доставку.
 Без LLM и сети; фейковый dispatcher делает счётчик видимым.

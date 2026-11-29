@@ -1,8 +1,8 @@
 """medic-lab web API — SSE chat/answer/runs endpoints (APIRouter).
 
-Kept decoupled from the app factory: the router receives a `resources_factory`
-(built in `main.py`) and the shared `store` / `trace_store`, so the API layer
-does not know about .env or fixture paths.
+Kept decoupled from the app factory: the router receives the compiled `app`
+(with its tracer), a `resources_factory` (built in `main.py`) and the shared
+`store`, so the API layer does not know about .env or fixture paths.
 """
 
 from __future__ import annotations
@@ -14,16 +14,12 @@ from typing import Any
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
-from reactifact import Budget, SessionStore
+from reactifact import SessionStore
 from reactifact.interrupt import PendingQuestion
-from reactifact.runtime import Runtime
-from reactifact.tracing import Tracer
+from reactifact.pipeline import CompiledPipeline
 
 from ..agents import medic_lab_scheduler
 from ..models import Question, ResearchReport
-
-#: Runs per request before the runtime gives up (budget, §58).
-MAX_RUNS = 400
 
 
 class ChatRequest(BaseModel):
@@ -55,9 +51,7 @@ def _steer_payload(question: PendingQuestion) -> dict[str, Any]:
     return {"reply": question.question, "waiting": True, "steer": True, "sources": []}
 
 
-async def _run_and_stream(
-    ctx: Any, runtime: Runtime, msg_id: str
-) -> AsyncIterator[str]:
+async def _run_and_stream(ctx: Any, runtime: Any, msg_id: str) -> AsyncIterator[str]:
     """Runs until a steering question or the final report; yields SSE statuses."""
     guard = 0
     while guard < 60:
@@ -82,28 +76,22 @@ async def _run_and_stream(
 def create_router(
     *,
     store: SessionStore,
-    bindings: list[Any],
+    app: CompiledPipeline,
     resources_factory: Callable[[], Any],
-    trace_store: Any = None,
 ) -> APIRouter:
     """Builds the medic-lab API router.
 
     Args:
         store: session store shared with the app factory.
-        bindings: the runtime scheduling units (see `PIPELINE.bindings`).
+        app: the compiled pipeline (see `PIPELINE.compile()` in `chat.py`).
         resources_factory: returns a `RuntimeResources` (llm + sources) per call.
-        trace_store: optional TraceStore — run traces land here (§54).
     """
 
-    async def _open_runtime(session_id: str) -> tuple[Any, Runtime]:
+    async def _open_runtime(session_id: str) -> tuple[Any, Any]:
         session = await store.open(session_id, resources=resources_factory())
-        runtime = Runtime(
+        runtime = app.runtime(
             session.context,
-            bindings=bindings,
             session=session,
-            budget=Budget(max_runs=MAX_RUNS),
-            max_concurrency=6,
-            tracer=Tracer(store=trace_store) if trace_store is not None else None,
             scheduler=medic_lab_scheduler(),
         )
         return session, runtime
