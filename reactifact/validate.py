@@ -140,12 +140,12 @@ def _produced_types(binding: Binding) -> set[str]:
 
 def _cycle_types(
     producers: dict[str, set[str]], consumers: dict[str, set[str]]
-) -> list[tuple[str, str]]:
+) -> list[tuple[str, str, frozenset[str]]]:
     edges: dict[str, set[str]] = {name: set() for name in producers}
     for produced, agents in producers.items():
         for agent_name in agents:
             edges.setdefault(produced, set()).update(consumers.get(agent_name, set()))
-    cycles: list[tuple[str, str]] = []
+    cycles: list[tuple[str, str, frozenset[str]]] = []
     visiting: set[str] = set()
     done: set[str] = set()
 
@@ -153,7 +153,14 @@ def _cycle_types(
         if node in done:
             return
         if node in visiting:
-            cycles.append((path[-1] if path else node, node))
+            start = path.index(node) if node in path else 0
+            cycles.append(
+                (
+                    path[-1] if path else node,
+                    node,
+                    frozenset([*path[start:], node]),
+                )
+            )
             return
         visiting.add(node)
         path.append(node)
@@ -176,6 +183,7 @@ def validate_contracts(
     seeds: Iterable[type | str] = (),
     terminal: Iterable[type | str] = (),
     budget: Budget | None = None,
+    allow_cycles: bool | Iterable[type | str] = False,
 ) -> ValidationReport:
     """Checks artifact-contract reachability without running anything.
 
@@ -191,6 +199,9 @@ def validate_contracts(
     - group whose inputs are never available from seeds/producers → **warning**
       `unreachable`;
     - artifact-type cycle with no bounding Budget → **warning** `cycle`.
+      A bounded `budget=` suppresses these warnings, as does
+      `allow_cycles=True`; pass specific types (`allow_cycles=[Hypothesis, ...]`)
+      to allow only loops whose every artifact is declared expected.
 
     Multiple producers of one artifact type are normal in a reactive graph;
     they are not reported as a contract problem.
@@ -202,6 +213,12 @@ def validate_contracts(
     )
     seed_names = {_name(type_) for type_ in seeds}
     terminal_names = {_name(type_) for type_ in terminal}
+    if allow_cycles is True:
+        allowed_cycles: set[str] | None = None
+    elif allow_cycles is False:
+        allowed_cycles = set()
+    else:
+        allowed_cycles = {_name(type_) for type_ in allow_cycles}
     report = ValidationReport()
 
     producers: dict[str, set[str]] = {}
@@ -294,7 +311,11 @@ def validate_contracts(
             budget.max_cost,
         )
     ):
-        for source, target in _cycle_types(producers, consumers):
+        for source, target, cycle in _cycle_types(producers, consumers):
+            if allowed_cycles is None:
+                continue
+            if allowed_cycles and cycle <= allowed_cycles:
+                continue
             report.issues.append(
                 ValidationIssue(
                     "warning",

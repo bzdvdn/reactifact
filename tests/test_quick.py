@@ -393,3 +393,15 @@ def test_chat_agent_explicit_resources_win_over_the_app_llm():
     assistant = chat_agent(app, resources=own)
 
     assert assistant.resources.llm is own.llm
+
+
+def test_chat_agent_shares_the_app_trace_store_with_partial_overrides():
+    pipeline = Pipeline(seed_type=Question, answer_type=ChatReply)
+    pipeline.mount(
+        Binding(Agent("echo", steps=[echo_reply]), consumes=[Consume(Question)])
+    )
+    app = pipeline.compile(config=RunConfig(traces=True))
+
+    assistant = chat_agent(app, budget=Budget(max_runs=3))
+
+    assert assistant.trace_store is app.trace_store

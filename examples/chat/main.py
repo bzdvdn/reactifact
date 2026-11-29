@@ -39,7 +39,11 @@ async def echo(message: ConversationMessage) -> ConversationMessage:
 
 
 #: The declarative structure; `Chat` owns sessions and the transport hooks.
-PIPELINE = Pipeline(seed_type=ConversationMessage, name="chat")
+PIPELINE = Pipeline(
+    seed_type=ConversationMessage,
+    name="chat",
+    allow_cycles=[ConversationMessage],
+)
 PIPELINE.bind(
     echo,
     consumes=[Consume.by_field(ConversationMessage, "role", "user")],

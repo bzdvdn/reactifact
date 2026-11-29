@@ -57,14 +57,17 @@ binding = Binding(agent, consumes=[Consume(Question)])
 
 ## `Pipeline` is the authoring object and the definition
 
-`Pipeline.__init__` takes metadata only:
+`Pipeline.__init__` takes the static contract (not runtime settings):
 
 ```python
 pipeline = Pipeline(
     name="qa",
-    seed_type=Question,
+    seed_type=Question,          # primary typed input (Chat/HTTP/tool)
     seed_field="text",
-    answer_type=Answer,
+    answer_type=Answer,          # primary typed output
+    # extra_seed_types=[...],    # additional validation inputs
+    # extra_terminal_types=[...],# additional allowed finals
+    # allow_cycles=[...],        # expected loops
 )
 ```
 
@@ -85,26 +88,24 @@ with pipeline.stage("collect"):
 - `pipeline.bindings` is the scheduling wiring (`Binding`);
 - `pipeline.branches` exposes conditional routing groups and their possible
   outputs;
-- `pipeline.stages` is the declared stage list.
+- `pipeline.stages` is the declared stage list;
+- `pipeline.seed_types` / `pipeline.terminal_types` are the combined
+  primary + extra contract sets.
 
-### `Flow` is gone
+### `StepGroup` becomes `Agent` + `Binding`
 
-`Flow` was merged into `Pipeline`. Replace:
+`StepGroup`, `create_step_group` and `groups=` are gone. A `StepGroup` was
+both the wake contract and the work unit; split it explicitly:
 
 | Before | After |
 | --- | --- |
-| `Flow(...)` | `Pipeline(...)` |
-| `flow.bind(...)` | `pipeline.bind(...)` |
-| `flow.mount(...)` | `pipeline.mount(...)` |
-| `flow.branch(...)` | `pipeline.branch(...)` |
-| `flow.stage(...)` | `pipeline.stage(...)` |
-| `flow.to_pipeline()` / `flow.compile()` | `pipeline` / `pipeline.compile()` |
-| `FlowFragment` / `flow_bindings()` | `PipelineFragment` / `pipeline_bindings()` |
-| `AgentBinding(...)` | `Binding(...)` |
-| `StagedPipeline(stages=[...])` | `Pipeline(...).stage(...)` |
+| `StepGroup(...)` / `create_step_group(...)` | `Agent(...)` + `Binding(...)` |
+| `groups=[...]` on `Pipeline`/`Runtime`/`Chat` | `Pipeline.bind`/`mount` (or `Runtime(bindings=...)`) |
+| `StepGroup.consumes` | `Binding(..., consumes=...)` |
+| `StepGroup.produces` (alias for steps) | `Agent(steps=[...])` |
 
-`StagedPipeline` is removed. `Stage` remains the immutable value exposed by
-`pipeline.stages` and the staged schedule.
+`Stage` (new in 0.30) is the immutable value exposed by `pipeline.stages` and
+the staged schedule.
 
 ## `compile()` returns `CompiledPipeline`
 
@@ -131,8 +132,7 @@ pipelines; `strict=True` also fails on warnings.
 `Pipeline.validate()`, `.describe()` and `.mermaid()` stay on the definition.
 `CompiledPipeline` delegates them to `.pipeline`.
 
-`PipelineRunner` is now `CompiledPipeline`; the old name remains only as a
-deprecated alias in `reactifact.pipeline`.
+The app type is `CompiledPipeline`.
 
 ## `RunConfig` and turn schedule
 

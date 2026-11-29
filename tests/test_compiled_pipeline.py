@@ -467,3 +467,70 @@ def test_app_override_applies_to_a_two_arg_resources_factory():
 
     assert payload["answer"]["text"] == "str"
     assert seen and seen[0][0] == "s"
+
+
+def test_chat_borrows_a_caller_supplied_trace_store():
+    from reactifact.tracing import TraceStore
+
+    store = TraceStore(":memory:")
+    app = _pipeline().compile(config=RunConfig(traces=True))
+
+    chat = Chat(pipeline=app, trace_store=store)
+
+    assert chat.trace_store is store
+    chat.close()
+    asyncio.run(store.query())  # the caller still owns it
+
+
+def test_compile_passes_the_config_budget_to_cycle_validation():
+    from reactifact import Budget
+
+    class Back(Step[Query]):
+        reads = (Answer,)
+
+        async def run(self, answer: Answer) -> Query:
+            return Query(text=answer.text)
+
+    pipeline = Pipeline(seed_type=Query, answer_type=Answer).add([Echo(), Back()])
+
+    unbounded = pipeline.compile()
+    bounded = pipeline.compile(config=RunConfig(budget=Budget(max_runs=5)))
+
+    assert any(issue.code == "cycle" for issue in unbounded.validation.warnings)
+    assert not any(issue.code == "cycle" for issue in bounded.validation.warnings)
+
+
+def test_pipeline_owns_extra_contract_types():
+    pipeline = Pipeline(
+        seed_type=Query,
+        answer_type=Answer,
+        extra_seed_types=[Missing],
+        extra_terminal_types=["Metric"],
+    )
+
+    assert pipeline.seed_types == (Query, Missing)
+    assert pipeline.terminal_types == (Answer, "Metric")
+
+    pipeline.mount([NeedsMissing()])
+    app = pipeline.compile()
+    assert app.seed_types == (Query, Missing)
+    assert app.terminal_types == (Answer, "Metric")
+    assert app.validation.ok
+
+
+def test_pipeline_owns_allow_cycles():
+    class Back(Step[Query]):
+        reads = (Answer,)
+
+        async def run(self, answer: Answer) -> Query:
+            return Query(text=answer.text)
+
+    pipeline = Pipeline(
+        seed_type=Query,
+        answer_type=Answer,
+        allow_cycles=True,
+    ).add([Echo(), Back()])
+
+    app = pipeline.compile()
+
+    assert not any(issue.code == "cycle" for issue in app.validation.warnings)

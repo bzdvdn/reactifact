@@ -1,8 +1,9 @@
 """Repair assistant agent — a container over the staged Steps (§71)."""
 
-from reactifact import Agent, Binding, Consume, Pipeline
+from reactifact import Agent, Binding, Consume, PendingQuestion, Pipeline
 
-from ..models import Project, UserMsg
+from ..models import ChatReply, Project, UserMsg
+from ..services import Catalog, ImageRenderSettings
 from ._stages import (
     approval_stage,
     assistant_stage,
@@ -37,7 +38,13 @@ RepairFlow = Binding(
 
 
 #: The reusable definition behind both transports.
-PIPELINE = Pipeline(name="repair", seed_type=UserMsg).add([RepairFlow])
+PIPELINE = Pipeline(
+    name="repair",
+    seed_type=UserMsg,
+    answer_type=ChatReply,
+    extra_seed_types=[Catalog, ImageRenderSettings],
+    extra_terminal_types=[PendingQuestion],
+).add([RepairFlow])
 
 
 __all__ = [

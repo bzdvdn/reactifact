@@ -48,6 +48,7 @@ from examples.fintech_audit.agents import (
 )
 from examples.fintech_audit.models import (
     AuditAnswer,
+    Policy,
     Question,
     Spend,
     Table,
@@ -60,6 +61,7 @@ STEPS = [search_sources, materialize, compute_spend, compute_variance, answer]
 PIPELINE = Pipeline(
     seed_type=Question,
     answer_type=AuditAnswer,
+    extra_terminal_types=[Policy],
     name="fintech-audit",
 )
 PIPELINE.bind(
@@ -93,11 +95,7 @@ def build_resources() -> RuntimeResources:
 
 def build_app() -> CompiledPipeline:
     """The compiled app: one place for validation and the run budget."""
-    return PIPELINE.compile(
-        config=RunConfig(budget=Budget(max_runs=50)),
-        seeds=[Question],
-        terminal=[AuditAnswer],
-    )
+    return PIPELINE.compile(config=RunConfig(budget=Budget(max_runs=50)))
 
 
 async def run_pipeline() -> Context:

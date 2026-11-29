@@ -14,6 +14,7 @@ PIPELINE = Pipeline(
     seed_type=ReviewRequest,
     answer_type=ReviewReport,
     name="code-review",
+    allow_cycles=[ChangedFile, FileReview],
 )
 PIPELINE.bind(
     Agent("review", steps=STEPS),

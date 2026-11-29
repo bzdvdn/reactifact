@@ -18,7 +18,8 @@ chat = app.chat(store="sessions.db")   # app.pipeline + app.config + app.validat
 
 `app.chat()` также использует tracer, trace store и `override()`-подмены
 приложения; явный `config=` заменяет конфиг приложения целиком (и владеет своим
-store). Для сырого `Pipeline` `Chat`
+store). `Chat(..., trace_store=...)` заимствует уже существующий store и не
+закрывает его. Для сырого `Pipeline` `Chat`
 по умолчанию валидирует контракт (`validate=False` — escape hatch;
 `resource_types=` покрывает типизированные ресурсы из фабрики `resources=`).
 `Chat.describe(with_memory=True)` включает memory bindings чата;
@@ -240,7 +241,7 @@ assistant = PIPELINE.compile().chat(
 ```python
 # внутри шага
 human.ask("Approve this estimate?", kind="approval")
-# позже, из вашего API, когда человек отвечает:
+# позже, вне шага (из API/обработчика), когда человек отвечает:
 ctx.resume(question_id, "approved")   # эмитит update → агенты реагируют
 ```
 

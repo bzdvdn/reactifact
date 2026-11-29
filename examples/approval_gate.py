@@ -83,7 +83,11 @@ APPROVAL = Binding(
 )
 
 
-PIPELINE = Pipeline(seed_type=Request, answer_type=Deployment)
+PIPELINE = Pipeline(
+    seed_type=Request,
+    answer_type=Deployment,
+    allow_cycles=[PendingQuestion, ApprovalDecision],
+)
 PIPELINE.mount(APPROVAL)
 
 #: The runnable app; `Chat` is opened from it.

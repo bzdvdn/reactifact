@@ -40,7 +40,7 @@ from reactifact.providers import (
     LLMResponseChunk,
 )
 from reactifact.tools import tool
-from reactifact.tools.use import ToolAnswer
+from reactifact.tools.use import Observation, ToolAnswer
 
 REPO = Path(__file__).parent / "sample_repo"
 
@@ -100,9 +100,12 @@ RepoAgents = HITLLMAgent(
 RepoAgent = RepoAgents[0]
 
 #: The reusable definition and its runnable app.
-PIPELINE = Pipeline(name="repo", seed_type=Ticket, answer_type=ChangeReport).add(
-    [*RepoAgents]
-)
+PIPELINE = Pipeline(
+    name="repo",
+    seed_type=Ticket,
+    answer_type=ChangeReport,
+    allow_cycles=[PendingQuestion, Observation],
+).add([*RepoAgents])
 APP = PIPELINE.compile()
 
 

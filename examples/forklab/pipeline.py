@@ -34,13 +34,9 @@ def _new_context(llm: LLMProvider | None) -> Context:
 #: The runnable apps for each half of the flow.
 INVESTIGATE_APP = INVESTIGATE.compile(
     config=RunConfig(budget=Budget(max_runs=5)),
-    seeds=[Question, Strategy],
-    terminal=[Answer],
 )
 EVALUATE_APP = EVALUATE.compile(
     config=RunConfig(budget=Budget(max_runs=5)),
-    seeds=[Question, Evidence, Review],
-    terminal=[Answer],
 )
 
 

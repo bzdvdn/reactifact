@@ -225,15 +225,18 @@ def answer(
 STEPS = [compute_spend, compute_variance, answer]
 
 #: The reusable definition behind `reactifact demo` and `demo --web`.
-PIPELINE = Pipeline(name="demo", seed_type=Question, answer_type=Answer).add(STEPS)
+PIPELINE = Pipeline(
+    name="demo",
+    seed_type=Question,
+    answer_type=Answer,
+    extra_seed_types=[Table, Policy],
+).add(STEPS)
 
 
 def build_app(*, tracer: Any | None = None) -> CompiledPipeline:
     """Compile the demo pipeline; `tracer=` records it (used by `demo --web`)."""
     return PIPELINE.compile(
         config=RunConfig(budget=Budget(max_runs=20), tracer=tracer),
-        seeds=[Question, Table, Policy],
-        terminal=[Answer],
     )
 
 

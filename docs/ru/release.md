@@ -27,8 +27,9 @@ Changelog). При бампе версии:
 [migrating.md](migrating.md) для переноса с других фреймворков):
 
 - **0.30.0** — разделение `Agent`/`Step` завершено: шаги владеют `reads`,
-  `Agent` — чистая работа, `Binding` несёт `consumes`; `Flow`/`AgentBinding`/
-  `StagedPipeline` удалены, `Pipeline` — authoring-объект и определение, а
+  `Agent` — чистая работа, `Binding` несёт `consumes`; `StepGroup`/
+  `create_step_group`/`groups=` удалены, `Pipeline` — authoring-объект и
+  определение, а
   `Pipeline.compile()` возвращает приложение `CompiledPipeline`. `Chat`
   принимает `Pipeline` или `CompiledPipeline`; `Runtime` низкоуровневый и
   импортируется из `reactifact.runtime`. См.

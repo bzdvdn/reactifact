@@ -4,62 +4,49 @@ All notable changes to **reactifact** are documented here as releases are cut.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 [SemVer](https://semver.org/) with `rc` marks for pre-releases.
 
-## [Unreleased]
+## [0.30.0] — 2026-11-29
+
+0.30 closes the 0.x authoring surface: `Pipeline` is both the definition and
+the static contract, `CompiledPipeline` is the runnable app, `Chat` takes a
+pipeline, and `Runtime` stays the low-level engine.
 
 ### Breaking
 
-- **One authoring object: `Pipeline`.**  `Pipeline` owns the
-  wiring and the definition: `bind(agent, consumes=...)`,
-  `mount(agent|binding|step|source|sequence)`, `add(...)` (fluent mount),
-  `branch(...)`, and `stage(...)`. Its constructor takes metadata only
-  (`name`, `seed_type`, `seed_field`, `answer_type`); `steps=`, `agents=` and
-  `stages=` are removed. `PipelineFragment`/`pipeline_bindings()` replace
-  `FlowFragment`/`flow_bindings()`.
-- **`Agent` is pure work; `Binding` owns wiring.** `AgentBinding` is now
-  `Binding` (not an `Agent`): the agent owns steps/policy, the binding owns
-  `consumes`/triggers. `Pipeline.agents` is the pure agent list;
-  `Pipeline.bindings` is the scheduling wiring. `StagedPipeline` is removed;
-  stages are declared only with `pipeline.stage(...)`.
-- **`compile()` returns `CompiledPipeline`.** `Pipeline.compile()` validates,
-  freezes the wiring, and returns a runnable app; `app.pipeline` is the same
-  definition. `PipelineRunner` is now `CompiledPipeline` (a deprecated alias
-  remains in `reactifact.pipeline`). Runtime settings live in `RunConfig`.
+- **`Pipeline` is definition-only; `compile()` returns `CompiledPipeline`.**
+  In 0.25.1 `Pipeline` mixed authoring and execution. `Pipeline` now owns the
+  static contract and wiring (`bind`/`mount`/`add`/`branch`/`stage`);
+  `compile()` validates it and returns a runnable `CompiledPipeline`.
+  `Pipeline.run`/`arun`/`astream` and the runtime settings (`resources`,
+  `llm`, `budget`, `tracer`, `max_concurrency`, `isolate_errors`,
+  `on_agent_error`, `lifespan`, `traces`, `trace_sample`) move to
+  `CompiledPipeline`/`RunConfig`; `steps=`, `groups=` and direct execution on
+  `Pipeline` are gone. `Pipeline.validate`/`describe` remain on the definition,
+  and `CompiledPipeline` delegates them.
+- **`StepGroup` is now `Agent` + `Binding`.** `StepGroup`, `create_step_group`,
+  `groups=`, `StepGroupSpan`, `StepGroup.consumes` and the
+  `StepGroup.produces` alias are removed. A pure `Agent` owns steps/policy; a
+  `Binding` owns `consumes`/triggers; `Pipeline.bind`/`mount`/`add` creates
+  them.
 - **`Runtime` is low-level.** It is no longer a top-level export; import it
-  from `reactifact.runtime`. `Runtime(pipeline=...)` accepts a `Pipeline`, not
-  a `CompiledPipeline`; `Runtime(bindings=...)` takes explicit scheduling
-  units, and `Runtime(agents=/steps=...)` remains the raw shortcut.
-- **The turn strategy follows the definition.** `Pipeline.turn_schedule` and
-  `CompiledPipeline.turn_schedule` are read-only: staged when the pipeline has
-  stages, reactive otherwise. `RunConfig.schedule`/`RunConfig.turn_schedule`
-  and `compile(turn_schedule=...)` are removed; `Runtime(turn_schedule=...)`
-  remains the low-level override. `scheduler=` stays the adaptive
-  work-ordering policy.
-- **`Chat` accepts only a pipeline.** `Chat(pipeline=...)` takes a `Pipeline`
-  or `CompiledPipeline`; `agents=`, `steps=`, `seed_type=`, `seed_field=` and
-  `answer_type=` are removed — the pipeline owns agents, bindings and types.
-  `ChatAssistant` takes `pipeline=` or explicit `bindings=`, never raw
-  agents/steps; `quick.chat_agent(pipeline, ...)` follows the same rule.
-  `Chat(pipeline=app)` uses the app's config/validation/tracer/trace store;
-  a raw `Pipeline` validates by default (`validate=False` skips), and
-  `resource_types=` covers typed resources built by a `resources=` factory.
-- **Branch is routing, not exclusivity.** `Pipeline.branch` gates only the
-  `on` event. `branch_case` and `ambiguous_producer` are removed; several
-  agents may produce one artifact type. `Pipeline.branches` exposes `on`,
-  `cases`, `default` and per-case `outputs`; `describe()` and `mermaid()`
-  include them, and an unmatched key without a default records a
-  `branch_unmatched` decision. Branch binding names default to the case name.
-- **Step/Agent contract cleanup.** `Step.consumes`, `Agent.consumes`,
-  `@agent(consumes=...)`, `Read.wakes`, `Read.required` and the `Wakes`
-  annotation are gone: a step owns `reads`, wiring owns `consumes`, and a typed
-  input missing from an explicit `reads=` is read-only. `StepGroup`,
-  `create_step_group`, `StepGroupSpan`, `groups=`, `Route`/`RouteCase` and
-  `Pipeline(routes=...)` are removed.
+  from `reactifact.runtime`. `Runtime(pipeline=...)` takes a `Pipeline`;
+  explicit scheduling units go through `Runtime(bindings=...)`.
+  `Runtime(groups=...)` is gone; `Runtime(steps=/agents=...)` remain the raw
+  shortcuts.
+- **`Chat` takes a pipeline.** `Chat(steps=..., groups=..., seed_type=...,
+  answer_type=..., resources=..., llm=..., budget=..., tracer=...)` is replaced
+  by `Chat(pipeline=...)`; the pipeline owns the types/nodes and `RunConfig`
+  owns runtime settings. `ChatAssistant` takes `pipeline=` or explicit
+  `bindings=` and rejects `CompiledPipeline`; `quick.chat_agent(pipeline, ...)`
+  follows the same rule.
+- **`Step`/agent contract cleanup.** `Step.consumes`, `StepGroup.consumes`,
+  `@step(consumes=...)`, the `Wakes` annotation and `StepGroup.produces` are
+  gone; a step owns `reads`, wiring owns `consumes`, and typed inputs missing
+  from explicit `reads=` are read-only. `Route`/`RouteCase` move to the
+  pipeline branch API.
 - **Legacy aliases and lifecycle classes are gone.** Use
-  `Consume.on_create`/`on_update`/`on_stale`/`on_delete` and
-  `Read.on_create`/`on_update`/`on_stale`/`after_delete`; `OnCreate`,
+  `Consume.on_create`/`on_update`/`on_stale`/`on_delete`; `OnCreate`,
   `OnUpdate`, `OnDelete` and `OnStale` are no longer exported. `StepCall` is
-  `StepInvocation`; `Agent.produces`, `reactifact.commit.Read`, `ProduceRun`,
-  `RunTrace.group`, `consume=` on `TurnContextStep`/`ScopedCleanup`,
+  `StepInvocation`; `reactifact.commit.Read`, `ProduceRun`,
   `MemoryStore.remember_after_commit`/`remember_from`, and the
   `ReflectionLoop`/`PlanExecute` `.group()`/`.consumes()` aliases are removed.
 - **Tool-loop APIs changed.** `run_tool_loop(messages=..., on_tool_calls=...)`
@@ -84,14 +71,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   their resolved resources. `quick.chat_agent(app, ...)` merges `llm=`,
   `resources=`, `budget=` and `tracer=` into the app config instead of
   replacing it.
-- **Guardrail refusals in chat.** `Chat` turns a `GuardrailViolation` into a
-  terminal `{"reply": "Request refused by a guardrail: …", "waiting": false}`
-  instead of the generic fallback; `ChatAssistant` rejects a `CompiledPipeline`
-  (use `Chat(pipeline=app)`).
-- **`app = pipeline.compile()` is the canonical app path.** `app.run/arun`,
-  `app.chat()` and `app.runtime(context, ...)` cover one-shot runs, sessions and
-  the low-level engine; examples, docs and skills use it instead of building
-  `Runtime` by hand.
+- **Refusals in chat.** `Chat` turns a `GuardrailViolation`,
+  `AuthorizationError` or `QuotaExceeded` into a terminal
+  `{"reply": "Request refused…", "waiting": false}` instead of the generic
+  fallback. `Chat(trace_store=...)` borrows a caller-owned store, and
+  `quick.chat_agent(app, ...)` keeps sharing the app's trace store when it
+  only overrides budget/tracer.
 - **`Chat(pipeline=app)` / `app.chat()`.** Shares the app's validation, tracer
   and trace store; `Chat.describe(with_memory=...)` and
   `.validate(with_memory=...)` expose or exclude Chat-owned memory bindings.
@@ -103,10 +88,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 - **`reactifact.testing.run_bindings` / `arun_bindings`.** Run explicit
   bindings on a pre-seeded `Context` and return the used `Runtime`.
 - **`Runtime.decisions`.** Read-only explainability buffer for the current run.
-- **`Pipeline.branches`.** Branch metadata in
-  `ContractReport`/JSON/Markdown/HTML and branch subgraphs in mermaid.
-- **`Stage(wake=...)`.** `"turn"` (default) seeds from this turn's artifacts;
-  `"context"` also from long-lived context; `"events"` uses pending events.
+- **Stage and branch authoring.** `Pipeline.stage(...)` and
+  `Stage(wake=...)` add ordered barriers; the turn schedule is derived (staged
+  when stages exist, reactive otherwise). `Pipeline.branch(on=..., key=...,
+  cases=..., default=...)` gates routing, and branch metadata appears in
+  `ContractReport`/JSON/Markdown/HTML and mermaid. `Route`/`RouteCase` are
+  replaced by the branch API; multiple producers are normal, so
+  `ambiguous_producer` is gone.
 - **`SeedRequest` and `KeyedCleanup` recipes.** Request-to-artifact seeding and
   scratch-artifact cleanup addressed by `ArtifactKey`.
 - **Invocation identity and idempotency.** `Invocation` on runs/chat turns,
@@ -134,10 +122,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   `agents` is the pure work-unit list; `bindings` is the wiring that
   `Runtime`/`Chat` dispatch. `validate_contracts` and `describe_contracts`
   read bindings for wake contracts.
-- **Examples, templates and skills use the final model.** Pure agents,
-  `Binding`s, `Pipeline` wiring, `CompiledPipeline` and `RunConfig`; the
-  devops/repair/knowledge apps and the starter/daemon/FastAPI templates are
-  migrated.
+- **Examples, templates, docs and skills use the final model and canonical
+  app path.** Pure agents, `Binding`s, `Pipeline` wiring, `CompiledPipeline`
+  and `RunConfig`; `app = pipeline.compile()` with `app.run/chat/runtime`, and
+  `.bind()` for one-agent wiring. The devops/repair/knowledge apps and the
+  starter/daemon/FastAPI templates are migrated.
 - **`ChatAssistant` accepts `config=RunConfig(...)`** for resources, budget,
   tracing, concurrency and error policy; direct runtime keywords remain
   supported but cannot be combined with `config=`.

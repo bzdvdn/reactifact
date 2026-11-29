@@ -56,7 +56,7 @@ class Note(BaseModel):
 
 
 class MergeSignal(BaseModel):
-    """An event that starts the compose step after the merge."""
+    """The fan-in barrier: compose runs after this signal, not on a report."""
 
 
 @step(reads=UserMsg, produces=(K8sProblem, GitlabProblem, AnsibleProblem))
@@ -95,7 +95,7 @@ async def investigate_ansible(problem: AnsibleProblem) -> AnsibleReport:
 
 
 @step(
-    reads=(K8sReport, MergeSignal),
+    reads=(K8sReport, GitlabReport, AnsibleReport, MergeSignal),
     produces=ChatReply,
     provenance=SUPPORTED_BY,
 )
@@ -109,11 +109,30 @@ async def compose(
     )
 
 
-def _app(steps: list[Step]) -> CompiledPipeline:
+@step(reads=(K8sReport, GitlabReport, AnsibleReport), produces=MergeSignal)
+async def signal_merge() -> MergeSignal:
+    """Reactive fan-in: all reports exist → emit the merge barrier."""
+    return MergeSignal()
+
+
+def _app(
+    steps: list[Step],
+    *,
+    seeds: list[type[Any]] | None = None,
+) -> CompiledPipeline:
     return (
-        Pipeline(name="branch", seed_type=UserMsg)
+        Pipeline(
+            name="branch",
+            seed_type=UserMsg,
+            answer_type=ChatReply,
+            extra_seed_types=seeds or (),
+            # A dynamic slice: every artifact its steps produce is an output.
+            extra_terminal_types=[
+                produced for step in steps for produced in step.produces or ()
+            ],
+        )
         .add(steps)
-        .compile(config=RunConfig(budget=Budget(max_runs=10)), validate=False)
+        .compile(config=RunConfig(budget=Budget(max_runs=10)))
     )
 
 
@@ -125,7 +144,10 @@ def _run(
     branch: str,
     parent: str = "",
 ) -> str:
-    runtime = _app(steps).runtime(context, tracer=tracer, trace_scope="devops")
+    seeds = list(dict.fromkeys(type(a.data) for a in context.list_artifacts()))
+    runtime = _app(steps, seeds=seeds or [UserMsg]).runtime(
+        context, tracer=tracer, trace_scope="devops"
+    )
     runtime.run(request={"trace_metadata": {"branch": branch, "parent_run_id": parent}})
     return runtime.run_id
 
@@ -140,8 +162,10 @@ def reactive_scenario(tracer: Tracer) -> Context:
             investigate_k8s,
             investigate_gitlab,
             investigate_ansible,
+            signal_merge,
             compose,
-        ]
+        ],
+        seeds=[UserMsg],
     ).runtime(base, tracer=tracer, trace_scope="devops")
     runtime.run(request={"trace_metadata": {"branch": "reactive"}})
     return base

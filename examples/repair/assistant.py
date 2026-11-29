@@ -123,10 +123,6 @@ def build_assistant(
     """Compile `PIPELINE` and open its `Chat` with the repair hooks."""
     app = PIPELINE.compile(
         config=RunConfig(budget=Budget(max_runs=200), max_concurrency=2, tracer=tracer),
-        # Typed inputs supplied by the per-turn resources factory, not seeded
-        # artifacts; they count as validation seeds.
-        seeds=[UserMsg, Catalog, ImageRenderSettings],
-        terminal=[ChatReply],
     )
     return app.chat(
         store=store,

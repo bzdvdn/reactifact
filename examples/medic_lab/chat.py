@@ -94,9 +94,6 @@ def build_app(*, tracer: Any | None = None) -> CompiledPipeline:
             max_concurrency=6,
             tracer=tracer,
         ),
-        # A research pipeline consumes typed resources from sources; the
-        # console/web run is the contract check (seeded dynamically).
-        validate=False,
     )
 
 

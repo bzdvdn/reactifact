@@ -18,7 +18,18 @@ from ..agent import Agent, Binding, Step
 from .schedule import ReactiveSchedule, Schedule, Stage, StagedSchedule
 from .wiring import Branch, WiringMixin, _StageSpec
 
+
+def _contract_types(
+    primary: type[BaseModel] | None,
+    extra: Sequence[type | str],
+) -> tuple[type | str, ...]:
+    """Primary model first, then additional validation types (deduplicated)."""
+    values: list[type | str] = [primary] if primary is not None else []
+    return tuple(dict.fromkeys([*values, *extra]))
+
+
 if TYPE_CHECKING:
+    from ..budget import Budget
     from ..contracts.report import ContractReport
     from ..validate import ValidationReport
     from .config import RunConfig
@@ -49,6 +60,17 @@ class PipelineDefinition:
     seed_type: type[BaseModel] | None
     seed_field: str
     answer_type: type[BaseModel] | None
+    allow_cycles: bool | Sequence[type | str] = False
+
+    @property
+    def seed_types(self) -> tuple[type | str, ...]:
+        """All declared seeds: the primary ``seed_type`` plus extras."""
+        return _contract_types(self.seed_type, ())
+
+    @property
+    def terminal_types(self) -> tuple[type | str, ...]:
+        """All declared terminals: the primary ``answer_type`` plus extras."""
+        return _contract_types(self.answer_type, ())
 
     @property
     def steps(self) -> list[Step[Any]] | None:
@@ -73,27 +95,28 @@ class PipelineDefinition:
     def validate(
         self,
         *,
-        seeds: Sequence[type | str] = (),
-        terminal: Sequence[type | str] = (),
+        budget: Budget | None = None,
+        extra_seed_types: Sequence[type | str] = (),
+        extra_terminal_types: Sequence[type | str] = (),
     ) -> ValidationReport:
         """Static contract check for this pipeline (no run, no LLM).
 
-        `seed_type`/`answer_type` are used as the default seeds/terminal when
-        set; pass `seeds=`/`terminal=` to override them. The check reads
-        bindings (not pure agents), because the wake contract is wiring.
+        Seeds and terminal types live on the definition (`seed_type`,
+        `answer_type`, `extra_seed_types`, `extra_terminal_types`); the check
+        reads bindings, because the wake contract is wiring. ``budget``
+        suppresses cycle warnings, and ``allow_cycles`` (set on the pipeline)
+        declares expected loops explicitly.
         """
         from ..validate import validate_contracts
 
-        inferred_seeds: list[type | str] = list(seeds)
-        inferred_terminal: list[type | str] = list(terminal)
-        if not inferred_seeds and self.seed_type is not None:
-            inferred_seeds.append(self.seed_type)
-        if not inferred_terminal and self.answer_type is not None:
-            inferred_terminal.append(self.answer_type)
+        seeds = [*self.seed_types, *extra_seed_types]
+        terminal = [*self.terminal_types, *extra_terminal_types]
         return validate_contracts(
             bindings=self.bindings,
-            seeds=inferred_seeds,
-            terminal=inferred_terminal,
+            seeds=seeds,
+            terminal=terminal,
+            budget=budget,
+            allow_cycles=self.allow_cycles,
         )
 
     def describe(self) -> ContractReport:
@@ -153,8 +176,6 @@ class PipelineDefinition:
         config: RunConfig | None = None,
         validate: bool = True,
         strict: bool = False,
-        seeds: Sequence[type | str] = (),
-        terminal: Sequence[type | str] = (),
     ) -> CompiledPipeline:
         """Compile this definition into a runnable `CompiledPipeline` app.
 
@@ -172,8 +193,6 @@ class PipelineDefinition:
             config=config,
             validate=validate,
             strict=strict,
-            seeds=seeds,
-            terminal=terminal,
         )
 
 
@@ -200,6 +219,9 @@ class Pipeline(WiringMixin, PipelineDefinition):
         seed_type: type[BaseModel] | None = None,
         seed_field: str = "text",
         answer_type: type[BaseModel] | None = None,
+        extra_seed_types: Sequence[type | str] = (),
+        extra_terminal_types: Sequence[type | str] = (),
+        allow_cycles: bool | Sequence[type | str] = False,
     ):
         self._bindings: list[Binding] = []
         self._stages: list[_StageSpec] = []
@@ -210,6 +232,17 @@ class Pipeline(WiringMixin, PipelineDefinition):
         self.seed_type = seed_type
         self.seed_field = seed_field
         self.answer_type = answer_type
+        self._extra_seed_types = tuple(extra_seed_types)
+        self._extra_terminal_types = tuple(extra_terminal_types)
+        self.allow_cycles = allow_cycles
+
+    @property
+    def seed_types(self) -> tuple[type | str, ...]:
+        return _contract_types(self.seed_type, self._extra_seed_types)
+
+    @property
+    def terminal_types(self) -> tuple[type | str, ...]:
+        return _contract_types(self.answer_type, self._extra_terminal_types)
 
     @property
     def steps(self) -> list[Step[Any]] | None:
@@ -255,8 +288,6 @@ class Pipeline(WiringMixin, PipelineDefinition):
         config: RunConfig | None = None,
         validate: bool = True,
         strict: bool = False,
-        seeds: Sequence[type | str] = (),
-        terminal: Sequence[type | str] = (),
     ) -> CompiledPipeline:
         """Validate the wiring, freeze it, and return the runnable app."""
         if self._stages:
@@ -274,8 +305,6 @@ class Pipeline(WiringMixin, PipelineDefinition):
             config=config,
             validate=validate,
             strict=strict,
-            seeds=seeds,
-            terminal=terminal,
         )
         self._frozen = True
         return app
@@ -287,15 +316,15 @@ def _compile(
     config: RunConfig | None,
     validate: bool,
     strict: bool,
-    seeds: Sequence[type | str],
-    terminal: Sequence[type | str],
 ) -> CompiledPipeline:
     from ..validate import ValidationError
     from .runner import CompiledPipeline
 
     report: ValidationReport | None = None
     if validate:
-        report = pipeline.validate(seeds=seeds, terminal=terminal)
+        report = pipeline.validate(
+            budget=config.budget if config is not None else None,
+        )
         if strict and report.warnings:
             raise ValidationError(report)
         report.raise_for_errors()

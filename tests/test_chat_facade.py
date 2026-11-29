@@ -238,3 +238,19 @@ def test_chat_turns_a_guardrail_violation_into_a_refusal():
 
     assert payload["waiting"] is False
     assert "Request refused by a guardrail" in payload["reply"]
+
+
+def test_chat_turns_an_authorization_error_into_a_refusal():
+    from reactifact.authz import PermissionPolicy, Principal
+
+    resources = RuntimeResources(
+        principal=Principal(id="denied", capabilities=()),
+        authorizer=PermissionPolicy(grants={}),
+    )
+    chat = _chat([answer], resources=resources)
+
+    payload = asyncio.run(chat.invoke("hello", session_id="authz"))
+
+    assert payload["waiting"] is False
+    assert "Request refused" in payload["reply"]
+    assert "may not run" in payload["reply"]

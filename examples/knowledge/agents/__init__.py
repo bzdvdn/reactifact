@@ -9,6 +9,8 @@ from reactifact import Binding, Consume, Pipeline
 from reactifact.sources import SourceRef
 
 from ..models import (
+    Answer,
+    ChatReply,
     Evidence,
     ResearchTurn,
     Spreadsheet,
@@ -88,7 +90,12 @@ AGENTS = [
 ]
 
 #: The reusable definition: `PIPELINE.compile()` → `.run()`/`.chat()`.
-PIPELINE = Pipeline(name="knowledge", seed_type=UserQuery).add(AGENTS)
+PIPELINE = Pipeline(
+    name="knowledge",
+    seed_type=UserQuery,
+    answer_type=ChatReply,
+    extra_terminal_types=[Answer],
+).add(AGENTS)
 
 __all__ = [
     "AGENTS",

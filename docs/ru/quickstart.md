@@ -406,9 +406,9 @@ class OpsAgent(HITLLMAgent):
     consumes = [Consume(Ticket)]
 
 
-pipeline = Pipeline(seed_type=Ticket, name="ops")
+pipeline = Pipeline(seed_type=Ticket, answer_type=ToolAnswer, name="ops")
 pipeline.bind(OpsAgent(), consumes=[Consume(Ticket)])
-app = pipeline.compile(seeds=[Ticket], terminal=[ToolAnswer])
+app = pipeline.compile()
 
 
 async def main():

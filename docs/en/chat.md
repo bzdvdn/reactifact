@@ -16,7 +16,8 @@ chat = app.chat(store="sessions.db")   # app.pipeline + app.config + app.validat
 ```
 
 `app.chat()` shares the app's tracer, trace store and `override()` fakes; an
-explicit `config=` replaces the app config as a whole (and owns its own store). For a raw `Pipeline`, `Chat`
+explicit `config=` replaces the app config as a whole (and owns its own store).
+`Chat(..., trace_store=...)` borrows a store you already own and never closes it. For a raw `Pipeline`, `Chat`
 validates the contract by default (`validate=False` is the escape hatch;
 `resource_types=` covers typed resources built by a callable `resources=`
 factory). `Chat.describe(with_memory=True)` includes the Chat-owned memory
@@ -233,7 +234,7 @@ effect, and the answer is just another patch:
 ```python
 # inside a step
 human.ask("Approve this estimate?", kind="approval")
-# later, from your API, when the human answers:
+# later, from outside a step (your API/handler), when the human answers:
 ctx.resume(question_id, "approved")   # emits an update → agents react
 ```
 

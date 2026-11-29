@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from reactifact import (
     Agent,
     Binding,
+    Budget,
     Consume,
     Step,
     ValidationError,
@@ -230,3 +231,48 @@ def test_validate_contracts_rejects_wrong_types():
         validate_contracts(steps=[_producer()])
     with pytest.raises(TypeError, match="agents= accepts Agent"):
         validate_contracts(agents=[ProducerStep()])
+
+
+def test_cycle_with_a_bounded_budget_is_not_a_warning():
+    class CycleStep(Step):
+        reads = (Middle,)
+        produces = (Question,)
+
+        async def run(self, item: Middle) -> Question:
+            return Question(text=item.text)
+
+    report = validate_contracts(
+        agents=[_producer(), Agent("cycle", steps=[CycleStep()])],
+        seeds=[Question],
+        terminal=[Middle],
+        budget=Budget(max_runs=5),
+    )
+
+    assert not any(issue.code == "cycle" for issue in report.warnings)
+
+
+def test_allow_cycles_declares_expected_loops():
+    class CycleStep(Step):
+        reads = (Middle,)
+        produces = (Question,)
+
+        async def run(self, item: Middle) -> Question:
+            return Question(text=item.text)
+
+    agents = [_producer(), Agent("cycle", steps=[CycleStep()])]
+
+    partial = validate_contracts(
+        agents=agents,
+        seeds=[Question],
+        terminal=[Middle],
+        allow_cycles=[Question],
+    )
+    expected = validate_contracts(
+        agents=agents,
+        seeds=[Question],
+        terminal=[Middle],
+        allow_cycles=[Question, Middle],
+    )
+
+    assert any(issue.code == "cycle" for issue in partial.warnings)
+    assert not any(issue.code == "cycle" for issue in expected.warnings)

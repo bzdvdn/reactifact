@@ -58,14 +58,17 @@ binding = Binding(agent, consumes=[Consume(Question)])
 
 ## `Pipeline` — authoring-объект и определение
 
-`Pipeline.__init__` принимает только метаданные:
+`Pipeline.__init__` принимает статический контракт (не runtime-настройки):
 
 ```python
 pipeline = Pipeline(
     name="qa",
-    seed_type=Question,
+    seed_type=Question,          # primary-вход (Chat/HTTP/tool)
     seed_field="text",
-    answer_type=Answer,
+    answer_type=Answer,          # primary-выход
+    # extra_seed_types=[...],    # дополнительные входы для валидации
+    # extra_terminal_types=[...],# дополнительные допустимые финалы
+    # allow_cycles=[...],        # ожидаемые циклы
 )
 ```
 
@@ -85,26 +88,24 @@ with pipeline.stage("collect"):
 - `pipeline.agents` — чистый список `Agent`;
 - `pipeline.bindings` — проводка (`Binding`);
 - `pipeline.branches` — условные routing-группы и их возможные outputs;
-- `pipeline.stages` — объявленные стадии.
+- `pipeline.stages` — объявленные стадии;
+- `pipeline.seed_types` / `pipeline.terminal_types` — объединённые наборы
+  primary + extra.
 
-### `Flow` удалён
+### `StepGroup` становится `Agent` + `Binding`
 
-`Flow` слит с `Pipeline`. Замены:
+`StepGroup`, `create_step_group` и `groups=` удалены. `StepGroup` был сразу и
+wake-контрактом, и единицей работы; разделите его явно:
 
 | Было | Стало |
 | --- | --- |
-| `Flow(...)` | `Pipeline(...)` |
-| `flow.bind(...)` | `pipeline.bind(...)` |
-| `flow.mount(...)` | `pipeline.mount(...)` |
-| `flow.branch(...)` | `pipeline.branch(...)` |
-| `flow.stage(...)` | `pipeline.stage(...)` |
-| `flow.to_pipeline()` / `flow.compile()` | `pipeline` / `pipeline.compile()` |
-| `FlowFragment` / `flow_bindings()` | `PipelineFragment` / `pipeline_bindings()` |
-| `AgentBinding(...)` | `Binding(...)` |
-| `StagedPipeline(stages=[...])` | `Pipeline(...).stage(...)` |
+| `StepGroup(...)` / `create_step_group(...)` | `Agent(...)` + `Binding(...)` |
+| `groups=[...]` в `Pipeline`/`Runtime`/`Chat` | `Pipeline.bind`/`mount` (или `Runtime(bindings=...)`) |
+| `StepGroup.consumes` | `Binding(..., consumes=...)` |
+| `StepGroup.produces` (алиас steps) | `Agent(steps=[...])` |
 
-`StagedPipeline` удалён. `Stage` остаётся immutable-значением, которое отдают
-`pipeline.stages` и staged schedule.
+`Stage` (новое в 0.30) — immutable-значение из `pipeline.stages` и staged
+schedule.
 
 ## `compile()` возвращает `CompiledPipeline`
 
@@ -131,8 +132,7 @@ app.as_tool()
 `Pipeline.validate()`, `.describe()` и `.mermaid()` остаются на определении.
 `CompiledPipeline` делегирует их в `.pipeline`.
 
-`PipelineRunner` теперь `CompiledPipeline`; старое имя осталось только
-deprecated-алиасом в `reactifact.pipeline`.
+Тип приложения — `CompiledPipeline`.
 
 ## `RunConfig` и turn schedule
 

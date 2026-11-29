@@ -2,7 +2,7 @@
 
 from reactifact import Binding, Consume, Pipeline
 
-from ..models import Review, Strategy
+from ..models import Answer, Evidence, Question, Review, Strategy
 from .evaluate import evaluate
 from .investigate import investigate
 
@@ -26,7 +26,18 @@ InvestigateAgent = Binding(
 EvaluateAgent = Binding(evaluate, consumes=[Consume(Review)], name="evaluate")
 
 #: The two reusable definitions; each fork and the merged state run one.
-INVESTIGATE = Pipeline(name="forklab:investigate").add([InvestigateAgent])
-EVALUATE = Pipeline(name="forklab:evaluate").add([EvaluateAgent])
+INVESTIGATE = Pipeline(
+    name="forklab:investigate",
+    seed_type=Question,
+    answer_type=Answer,
+    extra_seed_types=[Strategy],
+    extra_terminal_types=[Evidence],
+).add([InvestigateAgent])
+EVALUATE = Pipeline(
+    name="forklab:evaluate",
+    seed_type=Question,
+    answer_type=Answer,
+    extra_seed_types=[Evidence, Review],
+).add([EvaluateAgent])
 
 __all__ = ["EVALUATE", "INVESTIGATE", "EvaluateAgent", "InvestigateAgent"]

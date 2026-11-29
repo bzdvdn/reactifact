@@ -71,9 +71,11 @@ class CompiledPipeline:
             self.trace_store = (
                 TraceStore(str(base.traces))
                 if isinstance(base.traces, (str, Path))
-                else base.traces
-                if not isinstance(base.traces, bool)
-                else TraceStore(":memory:")
+                else (
+                    base.traces
+                    if not isinstance(base.traces, bool)
+                    else TraceStore(":memory:")
+                )
             )
             if self.tracer is None:
                 from ..tracing import Tracer
@@ -107,6 +109,14 @@ class CompiledPipeline:
     @property
     def branches(self) -> tuple[Branch, ...]:
         return self.pipeline.branches
+
+    @property
+    def seed_types(self) -> tuple[type | str, ...]:
+        return self.pipeline.seed_types
+
+    @property
+    def terminal_types(self) -> tuple[type | str, ...]:
+        return self.pipeline.terminal_types
 
     @property
     def name(self) -> str:
@@ -149,10 +159,15 @@ class CompiledPipeline:
     def validate(
         self,
         *,
-        seeds: Sequence[type | str] = (),
-        terminal: Sequence[type | str] = (),
+        budget: Budget | None = None,
+        extra_seed_types: Sequence[type | str] = (),
+        extra_terminal_types: Sequence[type | str] = (),
     ) -> ValidationReport:
-        return self.pipeline.validate(seeds=seeds, terminal=terminal)
+        return self.pipeline.validate(
+            budget=budget or self.budget,
+            extra_seed_types=extra_seed_types,
+            extra_terminal_types=extra_terminal_types,
+        )
 
     def describe(self) -> ContractReport:
         return self.pipeline.describe()
@@ -525,7 +540,4 @@ class _PipelineTool(Tool):
         )
 
 
-#: Deprecated alias kept for the 0.30 -> 0.31 migration.
-PipelineRunner = CompiledPipeline
-
-__all__ = ["CompiledPipeline", "PipelineRunner"]
+__all__ = ["CompiledPipeline"]

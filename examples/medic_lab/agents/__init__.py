@@ -9,6 +9,7 @@ from ..models import (
     Evidence,
     Hypothesis,
     Question,
+    ResearchReport,
     SearchDone,
     TypedDoc,
 )
@@ -135,7 +136,11 @@ def medic_lab_agents() -> list[Binding]:
 
 
 #: The reusable definition behind the console and the web app.
-PIPELINE = Pipeline(name="medic-lab").add(medic_lab_agents())
+PIPELINE = Pipeline(
+    name="medic-lab",
+    seed_type=Question,
+    answer_type=ResearchReport,
+).add(medic_lab_agents())
 
 
 def medic_lab_scheduler() -> Scheduler:

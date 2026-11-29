@@ -6,12 +6,13 @@ reusable `PIPELINE`. Reactions stay artifact-driven: a problem/report artifact
 is created, and the bound agent runs.
 """
 
-from reactifact import Agent, Consume, Pipeline
+from reactifact import Agent, Consume, PendingAction, PendingQuestion, Pipeline
 from reactifact.llm_agent import HITLLMAgent
 
 from ..models import (
     AnsibleProblem,
     AnsibleReport,
+    ChatReply,
     GitlabProblem,
     GitlabReport,
     K8sProblem,
@@ -70,7 +71,12 @@ _AnsibleAgent = HITLLMAgent(
 )
 
 #: The devops wiring: one Pipeline owns every reaction in the app.
-_FLOW = Pipeline(seed_type=UserMsg, name="devops")
+_FLOW = Pipeline(
+    seed_type=UserMsg,
+    answer_type=ChatReply,
+    extra_terminal_types=[PendingAction, PendingQuestion],
+    name="devops",
+)
 Route = _FLOW.bind(route_problem, consumes=[Consume(UserMsg)])
 #: Each specialist is a fragment: a tool phase and a finish phase.
 K8sAgents = _FLOW.mount(_K8sAgent, consumes=[Consume(K8sProblem)])

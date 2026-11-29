@@ -36,10 +36,8 @@ from examples.outbox.dispatcher import (
 from examples.outbox.models import Order
 
 #: The runnable apps: one per pipeline shape.
-APP = PIPELINE.compile(seeds=[Order], terminal=["Receipt", "PendingAction"])
-DUPLICATE_APP = DUPLICATE_PIPELINE.compile(
-    seeds=[Order], terminal=["Receipt", "PendingAction"]
-)
+APP = PIPELINE.compile()
+DUPLICATE_APP = DUPLICATE_PIPELINE.compile()
 
 ACTION = "action:notify:42"
 

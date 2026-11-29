@@ -232,18 +232,26 @@ async def run_message(
             last = event.message
             yield ChatEvent(kind="status", session_id=session_id, message=event.message)
     except Exception as exc:
+        from .authz import AuthorizationError
         from .guardrails import GuardrailViolation
+        from .quota import QuotaExceeded
 
-        if isinstance(exc, GuardrailViolation):
+        if isinstance(exc, (GuardrailViolation, AuthorizationError, QuotaExceeded)):
             # A refusal is a terminal answer, not a crashed turn.
-            logger.warning("chat.run_message: guardrail refused the turn: %s", exc)
+            logger.warning(
+                "chat.run_message: %s refused the turn: %s",
+                type(exc).__name__,
+                exc,
+            )
+            prefix = (
+                "Request refused by a guardrail"
+                if isinstance(exc, GuardrailViolation)
+                else "Request refused"
+            )
             yield ChatEvent(
                 kind="message",
                 session_id=session_id,
-                payload={
-                    "reply": f"Request refused by a guardrail: {exc}",
-                    "waiting": False,
-                },
+                payload={"reply": f"{prefix}: {exc}", "waiting": False},
             )
             return
         # The runtime crashed — the context may be half-applied. Skip the reply
@@ -1090,9 +1098,11 @@ class Chat:
     `config=RunConfig(...)` supplies the same run settings as `CompiledPipeline`
     (resources, tracing, budget, concurrency, lifespan); a compiled app also
     contributes its validation and (unless `config=` overrides it) its tracer
-    and trace store. A raw `Pipeline` validates by default; `resource_types=`
-    covers typed resources from a callable `resources=` factory. `answer()`
-    returns the typed `answer_type` instead of the transport payload.
+    and trace store. `trace_store=` borrows an existing store (for example the
+    compiled app's) and never closes it. A raw `Pipeline` validates by default;
+    `resource_types=` covers typed resources from a callable `resources=`
+    factory. `answer()` returns the typed `answer_type` instead of the transport
+    payload.
     """
 
     def __init__(
@@ -1103,6 +1113,7 @@ class Chat:
         validate: bool = True,
         resource_types: Sequence[type] = (),
         store: SessionStore | str | Path | None = None,
+        trace_store: Any | None = None,
         seed_factory: Callable[[str, str, Mapping[str, Any]], BaseModel] | None = None,
         reply: Callable[[Context, str], dict[str, Any]] | ChatReply | None = None,
         session_state: Callable[[Context], dict[str, Any]] | None = None,
@@ -1155,8 +1166,8 @@ class Chat:
             if seed_type is not None:
                 validation_seeds.append(seed_type)
             validation = pipeline.validate(
-                seeds=validation_seeds,
-                terminal=[answer_type] if answer_type is not None else (),
+                extra_seed_types=validation_seeds,
+                budget=base.budget,
             )
             validation.raise_for_errors()
         pipeline_schedule = pipeline.turn_schedule
@@ -1217,7 +1228,15 @@ class Chat:
         self.trace_sample = trace_sample
         self.trace_store: Any = None
         self._owns_trace_store = True
-        if inherited_app_config and app_trace_store is not None:
+        if trace_store is not None:
+            # A caller-supplied store is borrowed: `close()` leaves it open.
+            self.trace_store = trace_store
+            self._owns_trace_store = False
+            if tracer is None and selected_traces:
+                from .tracing import Tracer
+
+                tracer = Tracer(store=trace_store, sample=trace_sample)
+        elif inherited_app_config and app_trace_store is not None:
             self.trace_store = app_trace_store
             self._owns_trace_store = False
         elif selected_traces:
@@ -1451,31 +1470,22 @@ class Chat:
             bindings.extend(self.assistant.memory_bindings())
         return normalize_bindings(bindings=bindings)
 
-    def validate(
-        self,
-        *,
-        seeds: Sequence[type | str] = (),
-        terminal: Sequence[type | str] = (),
-        with_memory: bool = True,
-    ) -> ValidationReport:
+    def validate(self, *, with_memory: bool = True) -> ValidationReport:
         """Static contract check for this chat (no run, no LLM).
 
-        `with_memory=True` includes the Chat-owned memory bindings that run in
-        the runtime; pass `False` for the pipeline/user wiring only.
+        Seeds/terminals come from the pipeline definition; `resource_types=`
+        adds typed resources, and `with_memory=True` includes the Chat-owned
+        memory bindings that run in the runtime. Pass `False` for the
+        pipeline/user wiring only.
         """
         from .validate import validate_contracts
 
-        inferred_seeds: list[type | str] = list(seeds)
-        inferred_terminal: list[type | str] = list(terminal)
-        if not inferred_seeds and self.seed_type is not None:
-            inferred_seeds.append(self.seed_type)
-        if not inferred_terminal and self.answer_type is not None:
-            inferred_terminal.append(self.answer_type)
-        inferred_seeds.extend(self.resource_types)
         return validate_contracts(
             bindings=self.effective_bindings(with_memory=with_memory),
-            seeds=inferred_seeds,
-            terminal=inferred_terminal,
+            seeds=[*self.pipeline.seed_types, *self.resource_types],
+            terminal=list(self.pipeline.terminal_types),
+            budget=self.assistant.budget,
+            allow_cycles=self.pipeline.allow_cycles,
         )
 
     def describe(self, *, with_memory: bool = True) -> ContractReport:

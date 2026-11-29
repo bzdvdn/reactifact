@@ -103,6 +103,7 @@ def chat_agent(
             replace(pipeline.config or RunConfig(), **overrides) if overrides else None
         )
         chat_resources = None
+        app_trace_store = pipeline.trace_store
     else:
         if resources is None:
             resources = RuntimeResources(llm=llm if llm is not None else from_env())
@@ -113,11 +114,13 @@ def chat_agent(
             settings["tracer"] = tracer
         config = RunConfig(**settings) if settings else None
         chat_resources = resources
+        app_trace_store = None
     return Chat(
         pipeline=pipeline,
         store=_as_store(store),
         reply=reply,
         resources=chat_resources,
+        trace_store=app_trace_store,
         config=config,
         dispatcher=dispatcher,
         on_dispatch_error=on_dispatch_error,
