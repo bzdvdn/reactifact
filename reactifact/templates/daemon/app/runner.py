@@ -4,7 +4,13 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from reactifact import Application, Budget, Pipeline, RunConfig
+from reactifact import (
+    Application,
+    Budget,
+    Pipeline,
+    RunConfig,
+    RuntimeResources,
+)
 
 from app.config import Settings
 from app.models import Report, Tick
@@ -44,7 +50,7 @@ def build_run_config(settings: Settings) -> RunConfig:
 async def run_once(settings: Settings, sequence: int) -> Report | None:
     config = build_run_config(settings)
     resources = config.resources
-    assert resources is not None
+    assert isinstance(resources, RuntimeResources)
     try:
         app = Application(build_pipeline(settings), config=config)
         result = await app.arun(

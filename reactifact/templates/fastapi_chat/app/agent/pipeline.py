@@ -32,7 +32,7 @@ _TRANSCRIPT = Transcript(
 )
 
 
-def build_answer_agent(*, timeout: float | None = None) -> Agent:
+def build_answer_agent(*, timeout: float | None = None) -> Binding:
     """The assistant's one agent, with an optional per-turn deadline."""
     return Binding(
         Agent("answer", steps=[answer], timeout=timeout),
@@ -61,7 +61,7 @@ def make_reply(fallback: str) -> Callable[[Any, str], dict[str, Any]]:
     return reply
 
 
-def build_pipeline(agents: Sequence[Agent]) -> Pipeline:
+def build_pipeline(agents: Sequence[Agent | Binding]) -> Pipeline:
     """The chat pipeline: seed/answer models plus the mounted agents."""
     return Pipeline(seed_type=UserQuery, answer_type=Answer).add([*agents])
 
@@ -70,7 +70,7 @@ def build_assistant(
     *,
     settings: Settings,
     store: SessionStore,
-    agents: Sequence[Agent],
+    agents: Sequence[Agent | Binding],
     config: RunConfig,
     memory: ChatMemory | None,
 ) -> Chat:
