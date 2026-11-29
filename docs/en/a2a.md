@@ -18,7 +18,7 @@ fields, `kind`-discriminated parts).
 ```python
 from reactifact.a2a import A2AClient, A2AAgentTool
 
-client = A2AClient("https://agent.example.com/a2a", headers={"x-api-key": "…"})
+client = A2AClient("https://agent.example.com/a2a", headers={"x-api-key": "..."})
 card = await client.fetch_agent_card()          # AgentCard
 task = await client.send("Summarise the incident")
 print(task.status.state, task.artifacts[0].parts[0].text)
@@ -49,7 +49,7 @@ translator = remote_agent(
     consumes=[Consume(Question)],
     output_type=Answer,          # built as Answer(text=reply)
 )
-Runtime(ctx, agents=[translator, …]).arun()
+Runtime(ctx, agents=[translator, ...]).arun()
 ```
 
 A remote task in `input-required` becomes a local `PendingQuestion`; a later

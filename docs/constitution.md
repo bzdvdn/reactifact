@@ -2781,8 +2781,8 @@ connectors**: application code on top of the `Source` API (typically under
 Implement:
 
 ```python
-Step.run(...) -> Model | None             # writes effects.*; runtime compiles
-# Effects(create/update/delete/link/upsert) -▶ Patch: the atomic change
+# Step.run(...) -> Model | None             writes effects.*; runtime compiles
+# Effects(create/update/delete/link/upsert) -> Patch: the atomic change
 # plus the thin Agent container: a list of Steps
 ```
 
@@ -3188,7 +3188,7 @@ strict, ruff, import-linter and the docs build are clean.
 | CLI, daemon, HTTP/MCP/A2A adapters | §23, §52-§53 | implemented — `reactifact run/dev/demo/check/new/daemon/trace/graph/contracts`; `Daemon` interval loop; `Application.router()/http()/as_tool()` and `Chat.http()`; MCP server/client and A2A interop (official SDK) |
 | Agent / Step / Consume contract | §10-§13, §63 | implemented — `Agent.steps` (the 0.x `Agent` name is gone); each `Step` declares `reads`/`produces` and typed `run()` inputs; the `Agent` owns `consumes`. `Annotated[T, When(...)]` conditions, explicit `consumes` plus automatic read-only inputs, a typed input missing from explicit `reads`/`Consume(..., wakes=False)`, `Scope(field, owner=Type, key=fn)`; `Consume(..., debounce=True)`; lifecycle `Consume.on_create`/`on_update`/`on_stale`/`on_delete`; `IdempotentConsume`, `CorrelatedConsume`/`JoinConsume`/`AbsentConsume` |
 | Reactive runtime, events, budget | §21-§24, §58 | implemented (subscriptions, outcomes, replan); opt-in per-agent error isolation (`Runtime(isolate_errors=True, on_agent_error=...)`) — default stays fail-loud (§69); `Budget` also caps `max_tokens`/`max_cost` via a tracer-independent `BudgetTracker`/`BudgetLLM` (streaming usage included, totals on `RunStats`, cost through an injected `Pricer`) |
-| Provider reliability (retries, HTTP client lifecycle) | §69 | implemented — `with_retry` (429/5xx/transport errors, exponential backoff, never on 4xx) on every provider's network call; `RuntimeResources.aclose()`, auto-closed per turn by `Chat` for a callable `resources=` |
+| Provider reliability (retries, HTTP client lifecycle) | §69 | implemented — `with_retry` (429/5xx/transport errors, exponential backoff, never on 4xx) on every provider's network call; `RuntimeResources.aclose()`, auto-closed per turn by `Chat` for a callable `RunConfig.resources` |
 | Tools / tool loop / HITL tool use | §46-§47, §60 | implemented (`tools`, `ToolUse`, `ToolUseHITL`) |
 | HITL (approvals, questions) | §60 | implemented — `human.ask`/`human.resume` with `PendingQuestion`, the approval recipe, `Chat(resume_pending=True)`, and `on_fail="ask"` in `Verify` |
 | Knowledge chat: Evidence → Claim → Verification → Answer | §16-§19, §34-§36 | implemented (`examples/knowledge`, English) |

@@ -89,7 +89,7 @@ A stage then reads:
 
 ```python
 return respond(self._ctx, msg.id, "Выберите вариант:\n" + previews,
-               updates={"stage": "design_choice", "design_options": options, ...},
+               updates={"stage": "design_choice", "design_options": options},
                images=[...])
 ```
 
@@ -111,7 +111,7 @@ whatever it changed into one commit.
 
 ```python
 async def run(self, call: StepInvocation) -> None:
-    if <guard>: return None
+    if guard: return None
     call.context.create(ChatReply(...), id=f"reply:{msg_id}")
     call.context.update("project:1", new_project)   # or context.patch(...)
     return None                                     # effects already applied

@@ -89,8 +89,8 @@ pipeline, and `Runtime` stays the low-level engine.
   `Chat` exposes read-only `budget`, `resources`, `turn_schedule`, `memory`
   and `memory_bindings`.
 - **`RuntimeResources.registered_types`.** Registered type keys are available
-  for validation; `Chat(resource_types=...)` covers callable `resources=`
-  factories.
+  for validation; `Chat(resource_types=...)` covers callable
+  `RunConfig.resources` factories.
 - **`ResourceContext` and `Application.daemon()`.** A resources factory
   receives `session_id`, the typed `CurrentRequest`, and the daemon tick;
   `await app.daemon(seed_source=...).serve()` is the documented scheduler path.
@@ -117,9 +117,9 @@ pipeline, and `Runtime` stays the low-level engine.
 - **Decision traces.** `RunTrace.decisions` records skipped guards/missing
   inputs, unmatched events, stage transitions, fallback and outcomes;
   `trace --why` and the dashboard render them.
-- **`reactifact.pipeline` package.** Definitions, config, runner and schedules
-  are split into focused modules; `reactifact.scheduler` remains the adaptive
-  work-ordering policy.
+- **`reactifact.pipeline` package.** Definitions, schedules and wiring are
+  split into focused modules; `Application` and `RunConfig` live at the
+  top level. `reactifact.scheduler` remains the adaptive work-ordering policy.
 - **High-level memory verbs.** `MemoryStore.remember`/`recall`/
   `remember_artifact` and post-commit `remember_later`.
 - **Keyword tool agents and class-style agents.** `LLMAgent`/`HITLLMAgent`
@@ -156,7 +156,7 @@ pipeline, and `Runtime` stays the low-level engine.
   chat keys are session-scoped and stale claims are fenced/reclaimable.
 - **Providers live in `RuntimeResources`.** `RunConfig` no longer has a
   separate `llm` field; app-wide providers go in `RunConfig.resources`, and a
-  `resources=` factory receives a `ResourceContext`.
+  `RunConfig.resources` factory receives a `ResourceContext`.
 - **Uncovered runtime agents run in a tail stage.** Bindings not named by a
   stage (including ChatMemory) run in a final `extras` stage; coverage is by
   name, and repeated staged runs stay quiescent.

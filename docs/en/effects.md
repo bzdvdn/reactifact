@@ -232,7 +232,7 @@ from reactifact import CALCULATED_FROM
 
 @step(produces=Variance, reads=Spend, provenance=CALCULATED_FROM)
 def compute_variance(spend: Spend) -> Variance:
-    return Variance(actual=spend.total, ...)
+    return Variance(actual=spend.total)
 ```
 
 `provenance=` links every artifact the step **actually resolved** (not the

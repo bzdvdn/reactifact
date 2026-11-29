@@ -30,9 +30,11 @@ Changelog). При бампе версии:
   `Agent` — чистая работа, `Binding` несёт `consumes`; `StepGroup`/
   `create_step_group`/`groups=` удалены, `Pipeline` — authoring-объект и
   определение, а
-  `Application(pipeline)` — runnable-приложение. `Chat`
-  принимает `Pipeline` или `Application`; `Runtime` низкоуровневый и
-  импортируется из `reactifact.runtime`. См.
+  `Application(pipeline)` — runnable-приложение; `RunConfig` владеет
+  runtime-настройками и ресурсами (включая фабрику `ResourceContext`), а
+  `app.daemon()` — путь для планировщика. `Chat` принимает `Pipeline` или
+  `Application`; `Runtime` низкоуровневый и импортируется из
+  `reactifact.runtime`. См.
   [migration-гайд 0.30](migration-0.30.md).
 - **0.25.0** — в основном аддитивная эргономика: `scope=` у `Step`/`@step`,
   `Unscoped()` для истории между ходами, рецепт `TurnContext`, side-effect-only
