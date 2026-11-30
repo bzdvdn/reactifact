@@ -1,0 +1,128 @@
+# Pipeline contract and wiring
+
+`Pipeline` is the declarative part of an app. It owns the typed contract and
+the wiring; `Application` owns execution.
+
+## Static contract
+
+```python
+pipeline = Pipeline(
+    name="qa",
+    seed_type=Question,              # primary input (Chat/HTTP/tool)
+    seed_field="text",               # field Chat uses for a user message
+    answer_type=Answer,              # primary terminal
+    extra_seed_types=[Evidence],     # additional valid inputs
+    extra_terminal_types=[Refusal],  # additional valid finals
+    allow_cycles=True,               # or a list of expected artifact types
+)
+```
+
+- `seed_type` / `answer_type` are the public contract used by `Chat`, HTTP,
+  `app.as_tool()` and `Pipeline.describe()`.
+- `extra_seed_types` / `extra_terminal_types` are validation-only; they let the
+  static check accept inputs/finals that are not the primary pair.
+- `allow_cycles=True` (or a list of types) suppresses expected-cycle warnings;
+  it does not create a loop.
+- `seed_field` is only for the chat/HTTP message wrapper; it is not a model
+  field rename.
+
+Call `pipeline.validate()` for a report; `Application(pipeline)` does it by
+default and freezes the wiring.
+
+## Wire agents
+
+```python
+pipeline.bind(Agent("answer", steps=[answer]), consumes=[Question])
+```
+
+- `bind(agent, consumes=...)` creates the `Binding`: the agent plus its wake
+  contract. Use it for one agent.
+- `mount(agent|binding|step|source|fragment, consumes=...)` adds any supported
+  unit; `add(...)` is the fluent form.
+- A `Binding` can be mounted directly when you already built it.
+- A pipeline fragment (tool loop, recipe) exposes `pipeline_bindings(...)`;
+  `mount` calls it.
+- Multiple bindings may consume the same type; several producers of one type
+  are normal.
+
+Step `reads` are inputs; binding `consumes` is the wake contract. A typed input
+missing from explicit `reads=` is a read-only input, not a wake reason.
+
+## Conditional routing
+
+```python
+billing = Binding(Agent("billing", steps=[billing_step]), consumes=[Route])
+technical = Binding(Agent("technical", steps=[technical_step]), consumes=[Route])
+general = Binding(Agent("general", steps=[general_step]), consumes=[Route])
+
+pipeline.branch(
+    on=Route,
+    key=lambda route: route.kind,
+    cases={"billing": billing, "technical": technical},
+    default="general",                 # case name, not an agent
+    names={"billing": "billing_path"}, # optional binding names
+)
+```
+
+`branch` gates only the `Route` event. It does not prove that only one case can
+produce a given artifact; exclusivity is a property of the case steps and their
+guards. `pipeline.branches` exposes the declared groups for introspection.
+
+## Ordered stages
+
+```python
+with pipeline.stage("collect"):
+    pipeline.bind(collector, consumes=Question)
+
+with pipeline.stage("answer"):
+    pipeline.bind(answerer, consumes=Evidence)
+```
+
+- A stage is a quiescence barrier: its bindings stay reactive, then the next
+  stage starts.
+- Once a pipeline has stages, all bindings must be inside stages; a flat
+  pipeline cannot be mixed with stages.
+- `Pipeline.stage(..., reopen=True)` allows a later event to re-enter an
+  earlier stage; `wake="context"` / `wake="events"` select the stage seed
+  semantics.
+- The turn schedule follows the definition: staged when stages exist,
+  reactive otherwise.
+
+## Validate and inspect
+
+```python
+report = pipeline.validate()
+if not report.ok:
+    raise RuntimeError(report.render())
+
+pipeline.describe()       # contract + seed/answer JSON Schemas
+pipeline.mermaid()        # declared topology
+```
+
+Typical contract errors:
+
+| Code | Meaning |
+| --- | --- |
+| `unknown_input` | a consumed type has no producer and is not a seed |
+| `dead_output` | a produced type is neither consumed nor terminal |
+| `never_scheduled` | a binding can never wake from the declared contract |
+| `unreachable` | an agent/step is not reachable from the seed set |
+| `cycle` | a loop is not bounded by a budget or `allow_cycles` |
+
+CLI equivalents: `reactifact validate <module>`, `reactifact graph <module>`,
+`reactifact contracts <module>`.
+
+## When to use what
+
+| Need | Use |
+| --- | --- |
+| one agent, one wake set | `pipeline.bind(agent, consumes=...)` |
+| reusable wiring or a recipe fragment | `pipeline.mount(...)` |
+| a step that outputs an artifact directly | `pipeline.add(step)` / `mount(step)` |
+| one of several cases by a field | `pipeline.branch(on=..., key=..., cases=...)` |
+| strict phases with barriers | `pipeline.stage(...)` |
+| several producers of one type | multiple bindings; no extra edges |
+| a loop | artifact cycle bounded by `Budget`; declare `allow_cycles` if expected |
+
+Do not call another agent/step directly. Declare a producer and a consumer; the
+runtime derives the order from the artifacts that exist.

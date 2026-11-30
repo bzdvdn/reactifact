@@ -55,9 +55,16 @@ hatch, not the ordinary style.
 import asyncio
 from pydantic import BaseModel
 from reactifact import (
-Application,
-        Agent, Application, Artifact, Binding, Consume, Context, Emit, Pipeline,
-    RuntimeResources, step,
+    Agent,
+    Application,
+    Artifact,
+    Binding,
+    Consume,
+    Context,
+    Emit,
+    Pipeline,
+    RuntimeResources,
+    step,
 )
 
 
@@ -267,6 +274,9 @@ Do not pick by habit — each tool answers a different question:
 | skip an expensive step before inputs are resolved | `Guard.idempotent(ArtifactKey)` |
 | do not wake the agent for an already-produced key | `IdempotentConsume(T, id_of=...)` / `Read.idempotent(...)` |
 | skip a step whose inputs are not all present yet | `Guard.ready(...)` (post) |
+
+Full guide: `references/ids-and-keys.md` — `field=` vs `id_of=`, singleton
+keys, `Read.idempotent`, `KeyedCleanup` and when not to key an artifact.
 
 ## Layout: agents first
 
@@ -492,4 +502,10 @@ of an artifact type; an agent that fires once per history artifact (missing
 
 - `references/consume.md` — every `Read` and `Consume` form with examples.
 - `references/effects.md` — every effect, ids, atomicity, HITL.
+- `references/ids-and-keys.md` — `ArtifactKey`, idempotent reads/guards,
+  cleanup and stable ids.
+- `reactifact/references/injection.md` — registering app services and injecting
+  them into steps or tools.
+- `reactifact/references/pipeline-wiring.md` — contract, branches, stages and
+  validation.
 - `docs/en/concepts.md`, `docs/en/effects.md`, `docs/en/scheduler-semantics.md`.

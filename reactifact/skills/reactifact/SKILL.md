@@ -1,6 +1,6 @@
 ---
 name: reactifact
-description: Build, extend, refactor, review or debug Python agents with reactifact, the artifact-driven reactive runtime. Use this whenever the user mentions reactifact, artifacts, a Context, Step/Consume, Effects, provenance, a reactive agent graph, or asks for an agent pipeline, recipe or multi-agent flow in Python — even when they do not name the framework. This is the entry point of the reactifact skill pack; it holds the mental model and routes to the focused skills (agents, llm, rag, testing, eval, observability, migration). Do not use it for generic Python questions that involve no agent pipeline.
+description: Build, extend, refactor, migrate/upgrade, review or debug Python agents with reactifact, the artifact-driven reactive runtime. Use this whenever the user mentions reactifact, artifacts, a Context, Step/Consume, Effects, provenance, a reactive agent graph, or asks for an agent pipeline, recipe or multi-agent flow in Python — even when they do not name the framework. This is the entry point of the reactifact skill pack; it holds the mental model and routes to the focused skills (agents, llm, rag, testing, eval, observability, migration). Do not use it for generic Python questions that involve no agent pipeline.
 ---
 
 # reactifact — the mental model and the working loop
@@ -75,6 +75,33 @@ transcript. Inside a step use `Conversation.add_effect(effects, ...)` (not
 `add`, which writes directly); `window=0` renders an empty window when you
 deliberately want no history.
 
+## Tools and typed services
+
+An external operation is a `@tool` (or a `Tool`/`FunctionTool` when you need
+full control); an LLM picks it in `LLMAgent`/`ToolUse`. A tool's plain-class
+parameter is **injected** from `RuntimeResources`, not sent to the model:
+
+```python
+# not-run: illustrative — K8sClient is your app type
+from reactifact import RuntimeResources, tool
+
+
+@tool
+async def get_pod(name: str, k8s: K8sClient) -> dict:
+    """Read one pod by name."""
+    return await k8s.get(name)
+
+
+resources = RuntimeResources()
+resources.register(K8sClient, K8sClient())
+```
+
+Use `Annotated[T, Inject()]` (or `Depends()`) only when the type is ambiguous;
+steps and tools otherwise resolve a plain class automatically. The same
+mechanism injects `CurrentRequest`, `Progress`, `Human` and `Outbox`. Full
+details: `reactifact/references/injection.md`; tool loops and HITL:
+`reactifact-llm/references/tools.md`.
+
 ## Canonical example
 
 The smallest end-to-end pipeline: seed a `Question`, a step reads it and
@@ -83,7 +110,7 @@ creates an `Answer`, the runtime runs to a fixpoint.
 ```python
 import asyncio
 from pydantic import BaseModel
-from reactifact import Agent, Application, Context, Pipeline, step
+from reactifact import Agent, Application, Context, Pipeline, RunConfig, step
 
 
 class Question(BaseModel):
@@ -101,7 +128,7 @@ async def answer(question: Question) -> Answer:
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 pipeline.bind(Agent("answerer", steps=[answer]), consumes=[Question])
-app = Application(pipeline)
+app = Application(pipeline, config=RunConfig(traces=True))
 
 ctx = Context()
 ctx.create(Question(text="hello"))
@@ -113,6 +140,11 @@ assert ctx.latest(Answer).data.text == "HELLO"
 `run()`/`run_context()` run to a fixpoint: they re-schedule steps whose consumed
 artifacts exist until nothing new is produced. `arun()`/`arun_context()` are the
 async variants; `astream()`/`astream_context()` stream the same run.
+
+The canonical app is `Pipeline` + `RunConfig` + `Application`. `RunConfig`
+owns resources, budget, tracing and concurrency; `Application` adds run, chat,
+HTTP, daemon, MCP/tool and test transports. See
+`references/application.md` before writing a full app.
 
 ## Choose the entry point
 
@@ -177,6 +209,12 @@ mutate state or call agents directly, and turn those into the model above —
 | --- | --- | --- |
 | Write/review steps, reads, effects, provenance | `reactifact-agents` | `reactifact-agents/references/consume.md`, `reactifact-agents/references/effects.md` |
 | Add an LLM step, structured output, tools, budget | `reactifact-llm` | `reactifact-llm/references/providers.md`, `reactifact-llm/references/tools.md` |
+| Assemble an app, transports, lifecycle | this skill | `reactifact/references/application.md` |
+| Wire branches, stages, validate the contract | this skill | `reactifact/references/pipeline-wiring.md` |
+| Stable artifact ids and idempotency | `reactifact-agents` | `reactifact-agents/references/ids-and-keys.md` |
+| Project layout and scaffolding | this skill | `reactifact/references/project-layout.md` |
+| Register/inject app services into steps or tools | this skill | `reactifact/references/injection.md` |
+| Upgrade an existing reactifact app | this skill | `reactifact/references/migration-0.30.md` |
 | Retrieve from files/CSV/web/knowledge, RAG, fan-out | `reactifact-rag` | `reactifact-rag/references/sources.md` |
 | Guardrails, authorization/scopes, per-tenant quota | this skill | `reactifact/references/trust-and-safety.md` |
 | Test/debug a pipeline deterministically | `reactifact-testing` | — |
@@ -214,6 +252,16 @@ Docs (when the skills are not enough): `docs/en/concepts.md`,
   `.version`, `.content_hash`). History lives in the context store.
 - **Context** — the queryable artifact graph (`latest`, `list_artifacts`,
   `related`, `relations`, `get`, `artifact_version`).
+- **Application** — the runnable app: `Pipeline` + `RunConfig`; owns
+  `run/arun/astream`, `chat`, HTTP, daemon, MCP/tool and test transports.
+- **RunConfig** — runtime settings and `resources` (a `RuntimeResources` or a
+  `ResourceContext` factory).
+- **RuntimeResources** — typed app dependencies: providers, clients, authz,
+  memory, sources.
+- **ArtifactKey** — a named stable id scheme (`answer:<query_id>`) shared by
+  guards, writes, idempotent reads and cleanup.
+- **Tool** — an external operation with a JSON schema; `@tool`, `FunctionTool`
+  or a `Tool` subclass.
 - **Step** — the unit of transformation: `reads`/`produces`, `run()` or a
   `@step` function; return a model for create-sugar or write `effects`.
 - **Agent** — the scheduling unit: owns `consumes` and an ordered list of
@@ -252,5 +300,13 @@ Docs (when the skills are not enough): `docs/en/concepts.md`,
 
 - `references/effects-and-state.md` — reading state, ids, provenance,
   multi-turn sessions, determinism.
+- `references/application.md` — application assembly, transports, lifecycle,
+  ownership, HITL and invocation identity.
+- `references/pipeline-wiring.md` — contract, bind/mount, branch, stage,
+  validation.
+- `references/project-layout.md` — generated app/daemon layout and CLI checks.
+- `references/injection.md` — typed resources, `Inject`/`Depends`, overrides
+  and ownership.
+- `references/migration-0.30.md` — 0.22/older → 0.30 migration checklist.
 - The focused skills above, and the bundled examples in `examples/`
   (`knowledge`, `repair`, `devops`, `forklab`, `fintech_audit`, `chat`).

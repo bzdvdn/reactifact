@@ -283,4 +283,7 @@ provider failover; both are ordinary `LLMProvider` wrappers.
 
 - `references/providers.md` — provider factories, caching, failover, replay.
 - `references/tools.md` — `@tool`, `Tool`, `ToolOutput`, `LLMAgent` internals.
+- `reactifact/references/injection.md` — typed services, `Inject`/`Depends`,
+  overrides and ownership.
+- `reactifact/references/migration-0.30.md` — moving an existing app to 0.30.
 - `docs/en/providers.md`, `docs/en/recipes.md`, `docs/en/api.md`.

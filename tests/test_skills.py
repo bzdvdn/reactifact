@@ -7,6 +7,7 @@ drift from the API.
 
 from __future__ import annotations
 
+import ast
 import importlib
 import re
 from pathlib import Path
@@ -58,6 +59,19 @@ def test_skills_are_present() -> None:
         "reactifact-observability",
         "reactifact-from-langchain",
     } <= names
+
+
+def test_skill_python_blocks_parse() -> None:
+    """All fenced Python snippets in skills and references are syntax-valid."""
+    problems: list[str] = []
+    for path in _MD_FILES:
+        text = path.read_text(encoding="utf-8")
+        for index, block in enumerate(_PY_BLOCK.findall(text), 1):
+            try:
+                ast.parse(block)
+            except SyntaxError as exc:
+                problems.append(f"{path.relative_to(SKILLS_DIR)}: block {index}: {exc}")
+    assert not problems, "\n".join(problems)
 
 
 @pytest.mark.parametrize("path", SKILL_FILES, ids=lambda p: p.parent.name)

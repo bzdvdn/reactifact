@@ -35,8 +35,14 @@ distinguishes chunks of one document and participates in `stable_id()`.
 import asyncio
 from pydantic import BaseModel
 from reactifact import (
-Application,
-        Agent, Application, Binding, Context, Effects, Pipeline, RuntimeResources, step,
+    Agent,
+    Application,
+    Binding,
+    Context,
+    Effects,
+    Pipeline,
+    RuntimeResources,
+    step,
 )
 from reactifact.recipes import fan_out_sources
 from reactifact.sources import Source, SourceRef

@@ -18,8 +18,14 @@ the same ground-truth-free metrics inside a run.
 import asyncio
 from pydantic import BaseModel
 from reactifact import (
-Application,
-        Agent, Application, Binding, Context, FakeLLM, Pipeline, RuntimeResources, step,
+    Agent,
+    Application,
+    Binding,
+    Context,
+    FakeLLM,
+    Pipeline,
+    RuntimeResources,
+    step,
 )
 from reactifact.eval import (
     Dataset, answer_present, evaluate, from_metric, judge_relevance,

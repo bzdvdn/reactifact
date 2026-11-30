@@ -59,8 +59,13 @@ def node(state):
 import asyncio
 from pydantic import BaseModel
 from reactifact import (
-Application,
-        Agent, Application, Binding, Context, Pipeline, RuntimeResources, step,
+    Agent,
+    Application,
+    Binding,
+    Context,
+    Pipeline,
+    RuntimeResources,
+    step,
 )
 
 

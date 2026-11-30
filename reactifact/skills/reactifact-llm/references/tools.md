@@ -49,6 +49,30 @@ async def get_pod(name: str, k8s: K8sClient) -> Pod:
 resources.register(K8sClient, K8sClient())
 ```
 
+### Progress for tool calls
+
+A tool can carry a localized progress template. The tool loop formats it with
+the call arguments and sends it through `Progress`:
+
+```python
+# not-run: illustrative
+@tool(progress="Looking at service {service}")
+async def get_service(service: str) -> dict:
+    """Read one service."""
+    ...
+```
+
+- `{name}` placeholders are filled from the model's tool arguments.
+- A missing/unknown placeholder falls back to `Calling tool '<name>'…`; it never
+  fails the call.
+- The formatted text goes through `RuntimeResources.redactor` before it reaches
+  the UI.
+- This applies to the tool loops (`ToolUse`/`NativeToolUse`/`LLMAgent`), not to
+  quiet direct `execute_tool(...)` calls.
+
+For a step-level status, inject `progress: Progress` and call
+`progress("...")`; see `reactifact/references/injection.md`.
+
 `retry=` retries an exception and a `ToolError(retryable=True)`; `timeout=`
 bounds one attempt. `Annotated[T, Inject()]` marks an ambiguous collaborator
 explicitly (a dataclass/protocol service), and `ToolUse` reports
@@ -69,13 +93,40 @@ ToolOutput(text="...", data={"rows": [...]}, error="")
 
 ## Driving a tool loop
 
-`LLMAgent` is the ready-made container. Set `system`, `tools`, and `consumes`;
-the model calls tools until it produces a final answer. `max_steps` caps the
+`LLMAgent` is the ready-made container. Set `system` and `tools`; put
+`consumes` on the `Binding`, not on the agent. The model calls tools until it
+produces a final answer. `max_steps` caps the
 loop, `temperature`/`max_tokens` override provider defaults, and
 `deferred_tool_groups` (list of `DeferredToolGroup`) keep a group of tools out
 of the first steps' schema and reveal them later — a simple two-stage toolset.
 This is JSON-mode `ToolUse` only: native/auto mode rejects deferred groups, and
 `ToolUseHITL`/`HITLLMAgent` do not support them.
+
+Wire the agent into an app through a `Pipeline` and `RunConfig`:
+
+```python
+# not-run: illustrative
+from reactifact import (
+    Application,
+    Binding,
+    Consume,
+    Pipeline,
+    RunConfig,
+    RuntimeResources,
+)
+from reactifact.llm_agent import LLMAgent
+
+resources = RuntimeResources(llm=from_env())
+resources.register(K8sClient, K8sClient())
+
+agent = Binding(
+    LLMAgent(system="Use search before answering.", tools=[search]),
+    consumes=[Consume(Question)],
+)
+pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+pipeline.mount(agent)  # or pipeline.bind(agent.agent, consumes=...)
+app = Application(pipeline, config=RunConfig(resources=resources))
+```
 
 `ToolUse` is the underlying blocking step (it produces `ToolAnswer`);
 `ToolUseHITL` is the reactive variant that can pause for a human and produces
@@ -88,17 +139,51 @@ with its internal tool step instead of replacing it.
 
 ```python
 # not-run: illustrative
+from reactifact import Binding, Consume
 from reactifact.llm_agent import HITLLMAgent
 
-class Assistant(HITLLMAgent):
-    system = "Ask a clarifying question when the request is ambiguous."
-    tools = [search]
-    consumes = [Consume(Question)]
+assistant = Binding(
+    HITLLMAgent(
+        system="Ask a clarifying question when the request is ambiguous.",
+        tools=[search],
+    ),
+    consumes=[Consume(Question)],
+)
 ```
 
 The model can emit `type:"ask"`, creating a `PendingQuestion`; the run pauses
 and resumes when a human answers (`ToolUseHITL` consumes the resolved question).
 This is the same `PendingQuestion` mechanism the destructive-tool gate uses.
+
+## Exposing tools over MCP
+
+`create_mcp_server` accepts both `@tool` functions and an app-as-tool. This is
+the bridge from a local agent to Claude Desktop or another MCP client:
+
+```python
+# not-run: illustrative — needs the optional mcp extra
+from reactifact.mcp import create_mcp_server
+
+server = create_mcp_server([search], name="my-app")
+await server.run_stdio_async()
+```
+
+A typed `Application` is also a tool; its MCP argument schema is the pipeline's
+`seed_type`, and the result is the latest `answer_type`:
+
+```python
+# not-run: illustrative
+from reactifact.mcp import create_mcp_server
+
+server = create_mcp_server(
+    [app.as_tool(name="ask", description="Ask the knowledge pipeline")],
+    name="my-app",
+)
+```
+
+`destructive=True` becomes the MCP destructive hint/signal; the same tool can
+be used in a local `LLMAgent` loop without MCP. `app.http()` remains the typed
+HTTP transport; MCP is a separate adapter over the same app.
 
 ## Testing tools
 
