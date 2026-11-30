@@ -64,6 +64,31 @@ pipeline.branch(
 )
 ```
 
+Cases may also be members of one `Enum`; the label in contracts/Mermaid is the
+enum's `.value`, and `key` may return either the member or its `.value`:
+
+```python
+# not-run: illustrative
+from enum import StrEnum
+
+class Kind(StrEnum):
+    BILLING = "billing"
+    TECHNICAL = "technical"
+
+pipeline.branch(
+    on=Route,
+    key=lambda route: route.kind,
+    cases={Kind.BILLING: billing, Kind.TECHNICAL: technical},
+    default=Kind.BILLING,
+)
+```
+
+Use an enum when the case set is a domain type shared by the producer and the
+routing table; the producer and branch then agree on one vocabulary. Small
+local flows can use plain strings. Do not mix strings and enum members in one
+`cases` mapping; labels always come from `.value`, and `default="billing"`
+still resolves to `Kind.BILLING`.
+
 `branch` gates only the `Route` event. It does not prove that only one case can
 produce a given artifact; exclusivity is a property of the case steps and their
 guards. `pipeline.branches` exposes the declared groups for introspection.

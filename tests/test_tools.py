@@ -1,5 +1,6 @@
 import asyncio
 
+import pytest
 from pydantic import BaseModel
 from reactifact import (
     Agent,
@@ -13,6 +14,7 @@ from reactifact import (
     StepInvocation,
     tool,
 )
+from reactifact.artifacts import ArtifactKey
 from reactifact.effects import Effects
 from reactifact.llm_agent import HITLLMAgent, LLMAgent
 from reactifact.providers import LLMProvider, LLMRequest, LLMResponse
@@ -93,6 +95,29 @@ def test_tool_decorator_builds_schema():
     assert "k8s" in t.description.lower()
     assert t.schema["required"] == ["resource"]
     assert t.schema["properties"]["resource"]["type"] == "string"
+
+
+def test_tool_use_writes_a_stable_answer_id():
+    calls.clear()
+    key = ArtifactKey(ToolAnswer, prefix="tool_answer", field="query_id")
+    ctx = Context(
+        resources=RuntimeResources(llm=ScriptedLLM(['{"type":"answer","text":"ok"}']))
+    )
+    ctx.create(K8sProblems(text="check"), id="q1")
+    runtime = Runtime(
+        ctx,
+        agents=[
+            Binding(
+                Agent("tool", steps=[ToolUse("tool", [], answer_id=key)]),
+                consumes=[Consume(K8sProblems)],
+            )
+        ],
+    )
+    asyncio.run(runtime.arun())
+
+    answer = ctx.latest(ToolAnswer)
+    assert answer is not None
+    assert answer.id == "tool_answer:q1"
 
 
 def test_single_agent_loop_and_report():
@@ -868,3 +893,128 @@ def test_approval_questions_do_not_consume_max_asks() -> None:
     ]
     assert [question.question for question in created] == ["What namespace?"]
     assert created[0].kind == "clarify"
+
+
+def test_json_tool_loop_reports_events_once():
+    calls.clear()
+    events: list[tuple[str, dict]] = []
+    ctx = Context(
+        resources=RuntimeResources(
+            llm=ScriptedLLM(
+                [
+                    '{"type":"tool_call","tool":"kubectl","args":{"resource":"pods"}}',
+                    '{"type":"answer","text":"done"}',
+                ]
+            )
+        )
+    )
+    ctx.create(K8sProblems(text="check"))
+    queue = ctx.subscribe()
+    runtime = Runtime(
+        ctx,
+        agents=[
+            Binding(
+                Agent(
+                    "tool",
+                    steps=[
+                        ToolUse(
+                            "k8s",
+                            [kubectl],
+                            on_event=lambda name, payload: events.append(
+                                (name, payload)
+                            ),
+                        )
+                    ],
+                ),
+                consumes=[Consume(K8sProblems)],
+            )
+        ],
+    )
+    asyncio.run(runtime.arun())
+    announcements = []
+    while not queue.empty():
+        announcements.append(queue.get_nowait())
+    ctx.unsubscribe(queue)
+
+    assert [name for name, _ in events] == [
+        "round_start",
+        "tool_call",
+        "tool_result",
+        "round_start",
+        "final",
+    ]
+    assert (
+        sum(
+            event.message.startswith("Calling tool 'kubectl'")
+            for event in announcements
+        )
+        == 1
+    )
+
+
+def test_tool_use_stable_answer_id_does_not_overwrite_on_repeat():
+    key = ArtifactKey(ToolAnswer, prefix="tool_answer", field="query_id")
+    ctx = Context(
+        resources=RuntimeResources(
+            llm=ScriptedLLM(
+                [
+                    '{"type":"answer","text":"first"}',
+                    '{"type":"answer","text":"second"}',
+                ]
+            )
+        )
+    )
+    question = ctx.create(K8sProblems(text="check"), id="q1")
+    runtime = Runtime(
+        ctx,
+        agents=[
+            Binding(
+                Agent("tool", steps=[ToolUse("tool", [], answer_id=key)]),
+                consumes=[Consume(K8sProblems)],
+            )
+        ],
+    )
+    asyncio.run(runtime.arun())
+    ctx.update(question.id, K8sProblems(text="check again"))
+    asyncio.run(runtime.arun())
+
+    answer = ctx.latest(ToolAnswer)
+    assert answer is not None
+    assert answer.id == "tool_answer:q1"
+    assert answer.data.text == "first"
+    assert answer.version == 0
+
+
+def test_tool_use_answer_id_of_and_both_rejected():
+    def answer_id_of(trigger, query_id):
+        return f"custom:{query_id}"
+
+    with pytest.raises(TypeError, match="not both"):
+        ToolUse(
+            "tool",
+            [],
+            answer_id="literal",
+            answer_id_of=answer_id_of,
+        )
+
+    ctx = Context(
+        resources=RuntimeResources(llm=ScriptedLLM(['{"type":"answer","text":"ok"}']))
+    )
+    ctx.create(K8sProblems(text="check"), id="q1")
+    runtime = Runtime(
+        ctx,
+        agents=[
+            Binding(
+                Agent(
+                    "tool",
+                    steps=[ToolUse("tool", [], answer_id_of=answer_id_of)],
+                ),
+                consumes=[Consume(K8sProblems)],
+            )
+        ],
+    )
+    asyncio.run(runtime.arun())
+
+    answer = ctx.latest(ToolAnswer)
+    assert answer is not None
+    assert answer.id == "custom:q1"

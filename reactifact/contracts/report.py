@@ -17,7 +17,10 @@ from pathlib import Path
 from typing import Any
 
 from ..agent import Agent, Binding, Step
+from ..branching.cases import case_label, case_matches
 from ..consume import Consume
+from ..read import ReadSpec
+from ..selector import describe_condition
 
 
 @dataclass(frozen=True)
@@ -51,6 +54,7 @@ class StepContract:
     priority: int = 0
     timeout: float | None = None
     retry: dict[str, Any] | None = None
+    reads: tuple[ReadSpec, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -307,9 +311,7 @@ def _consume_contract(value: Any) -> ConsumeContract:
             artifact=_type_name(value.artifact_type),
             kind=type(value).__name__,
             wakes=value.wakes,
-            condition=getattr(
-                condition, "__name__", repr(condition) if condition else ""
-            ),
+            condition=describe_condition(condition),
             debounce=value.debounce,
             include_subclasses=value.include_subclasses,
         )
@@ -351,6 +353,7 @@ def _step_contract(step: Step[Any]) -> StepContract:
         priority=int(getattr(step, "priority", 0) or 0),
         timeout=getattr(step, "timeout", None),
         retry=_retry_dict(getattr(step, "retry", None)),
+        reads=tuple(read.describe() for read in step.inputs),
     )
 
 
@@ -375,10 +378,10 @@ def _branch_contract(branch: Any) -> BranchContract:
     default = getattr(branch, "default", None)
     cases = tuple(
         BranchCaseContract(
-            case=case,
+            case=case_label(case),
             outputs=tuple(_type_name(item) for item in outputs.get(case, ())),
             bindings=tuple(getattr(binding, "name", "") for binding in case_bindings),
-            default=case == default,
+            default=default is not None and case_matches(case, default),
         )
         for case, case_bindings in (getattr(branch, "cases", {}) or {}).items()
     )
@@ -386,7 +389,7 @@ def _branch_contract(branch: Any) -> BranchContract:
         name=getattr(branch, "name", ""),
         on=_type_name(getattr(branch, "on", "")),
         cases=cases,
-        default=default,
+        default=case_label(default) if default is not None else None,
     )
 
 
@@ -619,6 +622,18 @@ def _join_consumes(consumes: Sequence[ConsumeContract]) -> str:
     return ", ".join(parts)
 
 
+def _read_dict(read: ReadSpec) -> dict[str, Any]:
+    return {
+        "artifact": read.artifact,
+        "kind": read.kind,
+        "events": list(read.events),
+        "condition": read.condition,
+        "condition_data": read.condition_data,
+        "include_subclasses": read.include_subclasses,
+        "read_only": read.read_only,
+    }
+
+
 def _group_dict(group: AgentContract) -> dict[str, Any]:
     return {
         "name": group.name,
@@ -633,6 +648,7 @@ def _group_dict(group: AgentContract) -> dict[str, Any]:
                 "consumes": [_consume_dict(item) for item in step.consumes],
                 "produces": list(step.produces),
                 "deletes": list(step.deletes),
+                "reads": [_read_dict(item) for item in step.reads],
                 "tools": [
                     {
                         "name": tool.name,

@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Chat, Pipeline, RunConfig, RuntimeResources, step
+from reactifact import Application, Chat, Pipeline, RunConfig, RuntimeResources, step
 
 
 class Question(BaseModel):
@@ -133,6 +133,17 @@ def test_chat_accepts_run_config_and_explicit_values_win():
     assert asyncio.run(explicit.answer("q")).text == "explicit:q"
 
 
+def test_chat_exposes_a_read_only_session_view():
+    chat = _chat([answer])
+    asyncio.run(chat.invoke("hello", session_id="inspect"))
+
+    session = asyncio.run(chat.session("inspect"))
+
+    assert session.session_id == "inspect"
+    assert session.context.latest(Answer) is not None
+    assert not hasattr(session, "save")
+
+
 def test_chat_answer_returns_the_typed_model():
     chat = _chat([answer])
     result = asyncio.run(chat.answer("hello", session_id="typed"))
@@ -158,6 +169,28 @@ def test_chat_traces_shortcut_records_runs():
         assert asyncio.run(chat.trace_store.query(limit=10))["items"]
     finally:
         chat.close()
+
+
+def test_app_lifespan_owns_chat_resources_without_async_with_chat():
+    @asynccontextmanager
+    async def lifespan():
+        resources = RuntimeResources()
+        resources.register(Svc, Svc("app"))
+        yield resources
+
+    pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+    pipeline.mount([via_service])
+    app = Application(pipeline, config=RunConfig(lifespan=lifespan))
+    chat = app.chat()
+
+    with pytest.raises(RuntimeError, match="Application with a lifespan"):
+        asyncio.run(chat.invoke("outside", session_id="no-app"))
+
+    async def run():
+        async with app:
+            return await chat.answer("inside", session_id="with-app")
+
+    assert asyncio.run(run()).text == "app:inside"
 
 
 def test_chat_lifespan_supplies_resources_once():

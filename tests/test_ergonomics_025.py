@@ -215,6 +215,60 @@ def test_turn_context_step_builds_window_previous_query_and_digest():
     ]
 
 
+def test_turn_context_exposes_query_id_and_previous_history():
+    context = Context()
+    context.create(Question(text="first"))
+    context.create(Answer(text="first answer"))
+    q2 = context.create(Question(text="second"))
+    builder = TurnContextStep(
+        Question,
+        assistant_type=Answer,
+        window=None,
+        include_current=False,
+    )
+    asyncio.run(Runtime(context, steps=[builder]).arun())
+
+    current = context.get(f"turn:{q2.id}")
+    assert current is not None
+    assert current.data.query_id == q2.id
+    assert [message.text for message in current.data.history] == [
+        "first",
+        "first answer",
+    ]
+    assert [message.text for message in current.data.previous_history] == [
+        "first",
+        "first answer",
+    ]
+
+
+def test_turn_context_step_supports_a_typed_payload():
+    class CustomContext(TurnContext):
+        prior_question: str = ""
+
+    def build(facts):
+        return CustomContext(
+            turn_id=facts.trigger.id,
+            query_id=facts.query_id,
+            query=facts.query,
+            prior_question=facts.previous_query or "",
+        )
+
+    context = Context()
+    context.create(Question(text="first"))
+    second = context.create(Question(text="second"))
+    builder = TurnContextStep[CustomContext](
+        Question,
+        artifact_type=CustomContext,
+        build=build,
+    )
+    asyncio.run(Runtime(context, steps=[builder]).arun())
+
+    current = context.get(f"turn:{second.id}")
+    assert current is not None
+    assert isinstance(current.data, CustomContext)
+    assert current.data.prior_question == "first"
+
+
 def test_turn_context_ignores_messages_after_its_trigger():
     context = Context()
     context.create(Question(text="first question"))

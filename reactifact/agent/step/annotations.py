@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from typing_extensions import TypeVar
 
 from ...artifacts import Artifact
+from ...selector import Condition, describe_condition
 
 TOut = TypeVar("TOut", bound=BaseModel, default=BaseModel)
 
@@ -58,6 +59,7 @@ class Scope:
     field: str
     owner: type[BaseModel] | None = None
     key: Callable[[BaseModel], Any] | None = None
+    aliases: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -69,7 +71,12 @@ class When:
     a typed `run()` parameter it becomes a `Consume(T, condition=...)`.
     """
 
-    predicate: Callable[[Any], bool]
+    predicate: Callable[[Any], bool] | Condition
 
     def __call__(self, artifact: Artifact[Any]) -> bool:
-        return self.predicate(artifact.data)
+        if isinstance(self.predicate, Condition):
+            return self.predicate(artifact)
+        return bool(self.predicate(artifact.data))
+
+    def describe(self) -> str:
+        return describe_condition(self.predicate)

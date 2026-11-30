@@ -104,6 +104,8 @@ client = app.test_client()              # isolated in-memory test app
 `app.chat()` shares the app validation, tracer, trace store and overrides.
 Chat-only hooks (`store`, `memory`, `reply`, `session_state`,
 `resume_pending`) stay on `Chat`; runtime settings stay in `RunConfig`.
+`await chat.session("u1")` returns a read-only `SessionView` with
+`.context`/`.checkpoints()` for tests; it does not call the resource factory.
 
 `app.as_tool()` requires `seed_type` and `answer_type`; `create_mcp_server` from
 `reactifact.mcp` can expose that tool over MCP (optional `mcp` extra).
@@ -119,6 +121,10 @@ await app.aclose()
 
 - `async with app` enters `RunConfig.lifespan` when configured and closes the
   trace store on exit.
+- A `Chat` created by `app.chat()` inherits the **Application** lifecycle: enter
+  `async with app` (or the FastAPI lifespan), not `async with chat`. A raw
+  `Chat(pipeline=...)` with its own `RunConfig.lifespan` still owns its own
+  `async with chat`.
 - `await app.aclose()` closes the trace store and resources the app owns.
 - Static resources passed by the caller are not closed implicitly; close them
   at real shutdown, or let a lifespan own them.

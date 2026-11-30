@@ -437,12 +437,51 @@ async def run(self, question: Question, history: ConversationHistory) -> ...:
 ```
 
 `history` is collected, validated and recorded as an input, but never wakes the
-step. `Consume(..., wakes=False)` remains for an explicit `reads` list with
-no typed param; when `reads` is derived from the signature,
-a typed input missing from explicit `reads` marks one read-only input. `triggers=` is still the
-right tool for the *imperative* style (an `Agent` subclass overriding
-`run()` directly, with no `reads` at all) — there's no `Consume` there to
-attach a condition to.
+step. `Consume(..., wakes=False)` remains for an explicit `reads` list with no
+typed param. When `reads` is derived from the signature, every typed artifact
+parameter is an input; the binding's `Consume` decides what actually wakes the
+agent. `triggers=` is still right for the *imperative* style (an `Agent`
+subclass overriding `run()` directly, with no `reads` at all) — there is no
+`Consume` there to attach a condition to.
+
+## Filtering inputs with conditions
+
+A `Read`/`Consume` condition decides **which artifacts are eligible**; it is
+not a run guard. Use it when an input type is too broad and the step should
+only see a subset:
+
+```python
+# not-run: illustrative
+from reactifact import Condition, Read, step
+
+active_policy = Condition.all_of(
+    Condition.not_equals("status", "draft"),
+    Condition.equals("kind", "policy"),
+)
+
+@step(reads=Read.where(Doc, active_policy), produces=Answer)
+async def answer(doc: Doc) -> Answer:
+    return Answer(text=doc.text)
+```
+
+For one equality, the shorter forms are enough:
+`Read.by_field(Doc, "kind", "policy")` / `Read.by_status(Doc, "ready")`, or
+`Annotated[Doc, When(...)]` on a typed parameter. `Consume.by_field` /
+`Consume.by_status` apply the same condition to the wake contract.
+
+Why conditions instead of `if` inside `run()`:
+
+- the runtime collects only matching artifacts, so the step body stays free of
+  filtering and `isinstance`/attribute checks;
+- a waking `Consume` does not fire for irrelevant values;
+- contracts and UIs can render the condition (`read.describe().condition`)
+  instead of showing an opaque lambda.
+
+`Condition` is an optional tree (`equals`, `not_equals`, `in_`, `not_in`,
+`exists`, `all_of`, `any_of`, `not_`); `Condition.predicate(fn, label=...)`
+wraps an escape-hatch callable. A `Guard` is different: it decides whether the
+step runs at all around input resolution (`Guard.idempotent`,
+`Guard.field`), while a condition decides which inputs match.
 
 ## Debouncing fan-out
 

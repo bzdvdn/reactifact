@@ -65,6 +65,25 @@ class Session:
         )
 
 
+class SessionView:
+    """Read-only view of a stored session for tests and diagnostics.
+
+    Exposes the loaded `Context` and checkpoint list, but not `save`, `delete`
+    or `fork`. The `Context` object itself is still queryable/mutable; treat it
+    as read-only when using this view.
+    """
+
+    __slots__ = ("session_id", "context", "loaded")
+
+    def __init__(self, session: Session):
+        self.session_id = session.session_id
+        self.context = session.context
+        self.loaded = session.loaded
+
+    def checkpoints(self) -> list[ContextCheckpoint]:
+        return self.context.checkpoints()
+
+
 class SessionStore:
     """Session store on top of KVBackend (session_id → Context).
 

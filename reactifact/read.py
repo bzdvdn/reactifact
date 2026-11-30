@@ -2,13 +2,27 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, Self
 
 from .artifacts import Artifact, ArtifactKey, ArtifactType
 from .consume.base import Consume
 from .context import Context
 from .events import EventType
-from .selector import Selector
+from .selector import Condition, Selector, describe_condition
+
+
+@dataclass(frozen=True)
+class ReadSpec:
+    """A stable, serializable description of one `Read` input."""
+
+    artifact: str
+    kind: str = "read"
+    events: tuple[str, ...] = ()
+    condition: str = ""
+    condition_data: dict[str, Any] | None = None
+    include_subclasses: bool = False
+    read_only: bool = False
 
 
 class Read(Selector):
@@ -56,6 +70,38 @@ class Read(Selector):
         if self._consume is not None:
             return self._consume.collect(context)
         return super().collect(context)
+
+    @property
+    def kind(self) -> str:
+        """`read`, `read_only`, `idempotent`, `join`, `correlated`, ..."""
+        return self.describe().kind
+
+    @property
+    def read_only(self) -> bool:
+        """Whether this input is collected without waking the agent."""
+        return not self.to_consume().wakes
+
+    def describe(self) -> ReadSpec:
+        """A stable description for contracts, UIs and diagnostics."""
+        consume = self.to_consume()
+        name = type(consume).__name__
+        if name == "Consume":
+            kind = "read" if consume.wakes else "read_only"
+        else:
+            kind = name.removesuffix("Consume").lower()
+        condition = self.condition or getattr(consume, "condition", None)
+        condition_data = (
+            condition.to_dict() if isinstance(condition, Condition) else None
+        )
+        return ReadSpec(
+            artifact=getattr(self.artifact_type, "__name__", str(self.artifact_type)),
+            kind=kind,
+            events=tuple(str(event) for event in self.event_types),
+            condition=describe_condition(condition),
+            condition_data=condition_data,
+            include_subclasses=self.include_subclasses,
+            read_only=not consume.wakes,
+        )
 
     @classmethod
     def from_consume(cls, consume: Consume) -> Self:
@@ -122,4 +168,4 @@ class Read(Selector):
         )
 
 
-__all__ = ["Read"]
+__all__ = ["Read", "ReadSpec"]

@@ -6,10 +6,11 @@ keep reappearing across agent codebases and the bundled examples:
 
 - `find` / `find_all` — pick the typed artifact(s) out of a produce's
   `inputs` without repeating `next(... isinstance ...)` — see `recipes.inputs`;
-- `EphemeralCleanup` / `PrefixedEphemeralCleanup` — delete a turn's/thread's
-  "scratch" artifacts once a terminal artifact exists for their shared
-  correlation key, instead of every app hand-rolling the same
-  `Step[Terminal]` subclass (§24, §42) — see `recipes.cleanup`;
+- `EphemeralCleanup` / `PrefixedEphemeralCleanup` / `ScopedCleanup` /
+  `KeyedCleanup` / `CleanupPlan` — delete a turn's/thread's "scratch"
+  artifacts once a terminal artifact exists, by type/scope or stable ids,
+  instead of every app hand-rolling the same `Step[Terminal]` subclass
+  (§24, §42) — see `recipes.cleanup`;
   `SeedIdentity` — per-request data (an authenticated user, a tenant id, ...)
   into a turn via a `contextvars.ContextVar` set right before
   `Chat.stream()`/`.invoke()`, written as an ordinary artifact
@@ -97,6 +98,8 @@ from .approval import (
     classify_approval,
 )
 from .cleanup import (
+    CleanupPlan,
+    CleanupStep,
     EphemeralCleanup,
     KeyedCleanup,
     PrefixedEphemeralCleanup,
@@ -162,6 +165,8 @@ __all__ = [
     # inputs, cleanup, identity
     "SeedIdentity",
     "SeedRequest",
+    "CleanupPlan",
+    "CleanupStep",
     "EphemeralCleanup",
     "KeyedCleanup",
     "PrefixedEphemeralCleanup",

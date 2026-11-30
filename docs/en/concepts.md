@@ -198,6 +198,13 @@ every other typed artifact parameter becomes read-only.
 `Consume(T, wakes=False)` is the explicit equivalent. `Latest[T]` remains an
 ad-hoc context query, not a declared input.
 
+A condition narrows which artifacts match an input:
+`Read.by_field`/`Read.by_status` for one equality, or a `Condition` tree inside
+`Read.where(...)`/`Read(..., condition=...)` for compound checks. Use
+`Consume.by_field`/`by_status` when the condition should also gate the wake.
+The runtime filters before calling `run()`, and `read.describe()` exposes the
+condition to contracts and UIs. See [patterns](patterns.md#filtering-inputs-with-conditions).
+
 `T` injects the data model, while `Artifact[T]` injects the handle (id, version,
 for `Edit`/links). Add `| None` to either form when the input may be absent:
 `Artifact[T] | None` gives the handle or `None`, not the data model.

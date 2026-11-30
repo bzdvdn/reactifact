@@ -70,6 +70,14 @@ Reusable agent shapes. Recipes are documented by example in [Recipes](../en/reci
 
 ## Cleanup
 
+### `CleanupPlan`
+
+::: reactifact.recipes.CleanupPlan
+
+### `CleanupStep`
+
+::: reactifact.recipes.CleanupStep
+
 ### `EphemeralCleanup`
 
 ::: reactifact.recipes.EphemeralCleanup

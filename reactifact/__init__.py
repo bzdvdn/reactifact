@@ -92,7 +92,7 @@ from .providers import (
     LLMResponseChunk,
     Message,
 )
-from .read import Read
+from .read import Read, ReadSpec
 from .request import CurrentRequest, current_request
 from .resources import (
     ResourceContext,
@@ -101,7 +101,8 @@ from .resources import (
     RuntimeResources,
 )
 from .runtime import RunResult
-from .session import Session, SessionStore
+from .selector import Condition
+from .session import Session, SessionStore, SessionView
 from .subflow import SubflowResult, run_subflow
 from .tools import FunctionTool, Tool, ToolError, ToolOutput, tool
 from .triggers import Trigger
@@ -164,7 +165,9 @@ __all__ = [
     "Patch",
     "Agent",
     "Binding",
+    "Condition",
     "Read",
+    "ReadSpec",
     "Application",
     "Pipeline",
     "PipelineDefinition",
@@ -205,6 +208,7 @@ __all__ = [
     "LLMResponseChunk",
     "Session",
     "SessionStore",
+    "SessionView",
     "Tool",
     "ToolError",
     "ToolOutput",

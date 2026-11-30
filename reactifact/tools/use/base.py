@@ -13,6 +13,7 @@ different LLM agents in one Runtime.
 
 from __future__ import annotations
 
+import inspect
 import json
 from collections.abc import Callable, Sequence
 from typing import Any, Literal
@@ -20,7 +21,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from ...agent import Step
-from ...artifacts import Artifact, ArtifactType
+from ...artifacts import Artifact, ArtifactKey, ArtifactType
 from ...context import Context
 from ...provenance import DERIVED_FROM
 from ..base import Tool
@@ -29,6 +30,8 @@ from ..runlog import execute_tool
 QueryIdOf = Callable[[Artifact[Any]], str]
 GoalOf = Callable[[Context, Artifact[Any] | None, str], str]
 ToolOutputRedactor = Callable[[Context, str, dict[str, Any], str], str]
+ToolEventHandler = Callable[[str, dict[str, Any]], Any]
+AnswerIdOf = Callable[[Artifact[Any] | None, str], str | None]
 
 
 class ToolAnswer(BaseModel):
@@ -104,7 +107,20 @@ class _ToolLoopBase(Step[ToolAnswer]):
         query_id_of: QueryIdOf | None = None,
         goal_of: GoalOf | None = None,
         tool_output_redactor: ToolOutputRedactor | None = None,
+        answer_id: str | ArtifactKey[ToolAnswer] | None = None,
+        answer_id_of: AnswerIdOf | None = None,
+        on_event: ToolEventHandler | None = None,
     ):
+        if answer_id is not None and answer_id_of is not None:
+            raise TypeError("pass answer_id= or answer_id_of=, not both")
+        if (
+            isinstance(answer_id, ArtifactKey)
+            and answer_id.artifact_type is not ToolAnswer
+        ):
+            raise TypeError("ToolUse answer_id must be an ArtifactKey[ToolAnswer]")
+        self.answer_id = answer_id
+        self.answer_id_of = answer_id_of
+        self.on_event = on_event
         self.name = name
         self.system = system
         self.tools = (
@@ -125,6 +141,34 @@ class _ToolLoopBase(Step[ToolAnswer]):
         if artifact is None:
             return ""
         return getattr(artifact.data, "text", "") or ""
+
+    async def _emit_event(self, name: str, payload: dict[str, Any]) -> None:
+        if self.on_event is None:
+            return
+        result = self.on_event(name, payload)
+        if inspect.isawaitable(result):
+            await result
+
+    def _answer_id(self, trigger: Artifact[Any] | None, query_id: str) -> str | None:
+        if self.answer_id_of is not None:
+            return self.answer_id_of(trigger, query_id)
+        if isinstance(self.answer_id, ArtifactKey):
+            return self.answer_id(query_id)
+        return self.answer_id
+
+    def _write_answer(
+        self,
+        effects: Any,
+        trigger: Artifact[Any] | None,
+        query_id: str,
+        text: str,
+    ) -> None:
+        data = ToolAnswer(agent=self.name, query_id=query_id, text=text)
+        answer_id = self._answer_id(trigger, query_id)
+        if answer_id is not None:
+            effects.create_once(data, id=answer_id)
+        else:
+            effects.create(data)
 
     def _redact_tool_output(
         self,

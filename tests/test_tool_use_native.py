@@ -115,6 +115,39 @@ def test_native_tool_progress_template_is_announced():
     assert any(event.message == "Looking up a" for event in events)
 
 
+def test_native_tool_progress_emits_on_event():
+    calls.clear()
+    events: list[tuple[str, dict]] = []
+    context = Context(
+        resources=RuntimeResources(
+            llm=ScriptedNativeLLM(
+                [_tool_call("search", '{"q": "a"}'), _answer("final")]
+            )
+        )
+    )
+    context.create(Question(text="goal"))
+    group = Binding(
+        Agent(
+            "tool",
+            steps=[
+                ToolUse(
+                    "use search",
+                    [search],
+                    mode="native",
+                    on_event=lambda name, payload: events.append((name, payload)),
+                )
+            ],
+        ),
+        consumes=[Consume(Question)],
+    )
+    asyncio.run(Runtime(context, agents=[group]).arun())
+
+    assert any(
+        name == "tool_call" and payload["message"] == "Looking up a"
+        for name, payload in events
+    )
+
+
 def test_deferred_groups_are_json_only():
     from reactifact.tools.use import DeferredToolGroup
 

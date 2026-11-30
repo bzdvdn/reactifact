@@ -8,15 +8,17 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from ...artifacts import Artifact
+from ...artifacts import Artifact, ArtifactKey
 from ...context import Context
 from ...effects import Effects
 from ...structured import structured_llm
 from ..base import Tool, tool_progress
 from .base import (
+    AnswerIdOf,
     GoalOf,
     QueryIdOf,
     ToolAnswer,
+    ToolEventHandler,
     ToolOutputRedactor,
     _FinalAnswer,
     _ToolLoopBase,
@@ -91,6 +93,9 @@ class ToolUse(_ToolLoopBase):
         goal_of: GoalOf | None = None,
         tool_output_redactor: ToolOutputRedactor | None = None,
         native_answer_ok: Callable[[str], bool] | None = None,
+        answer_id: str | ArtifactKey[ToolAnswer] | None = None,
+        answer_id_of: AnswerIdOf | None = None,
+        on_event: ToolEventHandler | None = None,
     ):
         if mode not in ("json", "native", "auto"):
             raise ValueError("ToolUse.mode must be 'json', 'native' or 'auto'")
@@ -103,6 +108,9 @@ class ToolUse(_ToolLoopBase):
             query_id_of=query_id_of,
             goal_of=goal_of,
             tool_output_redactor=tool_output_redactor,
+            answer_id=answer_id,
+            answer_id_of=answer_id_of,
+            on_event=on_event,
         )
         if mode != "json" and deferred_tool_groups:
             raise ValueError("DeferredToolGroup is only supported in JSON mode")
@@ -129,7 +137,7 @@ class ToolUse(_ToolLoopBase):
             accepts = self.native_answer_ok or _usable_native_text
             if self.mode == "auto" and not accepts(text):
                 text = await self._loop(context, goal)
-        effects.create(ToolAnswer(agent=self.name, query_id=query_id, text=text))
+        self._write_answer(effects, trigger, query_id, text)
         return None
 
     async def _native_loop(self, context: Context, goal: str) -> str:
@@ -156,6 +164,7 @@ class ToolUse(_ToolLoopBase):
                 redact_call if self.tool_output_redactor is not None else None
             ),
             parse_calls=parse_tool_calls_with_textual,
+            on_event=self.on_event,
         )
         return (result.text or "").strip()
 
@@ -176,7 +185,11 @@ class ToolUse(_ToolLoopBase):
         tracker = context.resources.budget_tracker
         executed = 0
         self.progress("Deciding next action…", kind="agent", agent=self.name)
-        for _ in range(self.max_steps):
+        for round_index in range(self.max_steps):
+            await self._emit_event(
+                "round_start",
+                {"round": round_index + 1, "message": "Deciding next action…"},
+            )
             if deadline is not None and time.monotonic() >= deadline:
                 break  # time budget exhausted — fall through to the forced answer
             if tracker is not None and tracker.exhausted(budget) is not None:
@@ -191,11 +204,16 @@ class ToolUse(_ToolLoopBase):
                 max_tokens=self.max_tokens,
             )
             if decision is None:
-                return "Could not reach a decision."
+                text = "Could not reach a decision."
+                await self._emit_event("final", {"text": text})
+                return text
             if decision.type == "answer":
+                await self._emit_event("final", {"text": decision.text})
                 return decision.text
             if not decision.tool:
-                return "Tool not specified."
+                text = "Tool not specified."
+                await self._emit_event("final", {"text": text})
+                return text
             if decision.tool == "load_tools" and self.deferred_tool_groups:
                 history.append(
                     await self._load_tool_group(loaded_groups, decision.args)
@@ -212,13 +230,22 @@ class ToolUse(_ToolLoopBase):
                 if tool is not None
                 else None
             )
-            self.progress(
-                progress_text or f"Calling tool '{decision.tool}'…",
-                kind="agent",
-                tool=decision.tool,
+            message = progress_text or f"Calling tool '{decision.tool}'…"
+            self.progress(message, kind="agent", tool=decision.tool)
+            await self._emit_event(
+                "tool_call",
+                {
+                    "tool": decision.tool,
+                    "args": decision.args,
+                    "message": message,
+                },
             )
             result = await self._run_tool(
                 available, decision.tool, decision.args, context=context
+            )
+            await self._emit_event(
+                "tool_result",
+                {"tool": decision.tool, "message": result},
             )
             executed += 1
             history.append(
@@ -237,8 +264,11 @@ class ToolUse(_ToolLoopBase):
             max_tokens=self.max_tokens,
         )
         if forced is not None and forced.text:
+            await self._emit_event("final", {"text": forced.text})
             return forced.text
-        return "Step limit reached; answer based on the available data."
+        text = "Step limit reached; answer based on the available data."
+        await self._emit_event("final", {"text": text})
+        return text
 
     def _available_tools(
         self, loaded_groups: dict[str, dict[str, Tool]]

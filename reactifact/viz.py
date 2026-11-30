@@ -20,6 +20,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
+from .branching.cases import case_label
 from .consume import Consume
 from .context import Context
 
@@ -75,7 +76,7 @@ def blueprint(
         on_name = getattr(on, "__name__", str(on))
         label = f"branch {getattr(branch, 'name', '')} · on {on_name}"
         if default is not None:
-            label += f" · default {default}"
+            label += f" · default {case_label(default)}"
         lines.append(f'    subgraph B{branch_index}["{_esc(label)}"]')
         for case_index, (case, members) in enumerate(
             (getattr(branch, "cases", {}) or {}).items()
@@ -85,7 +86,9 @@ def blueprint(
             ]
             if not case_ids:
                 continue
-            lines.append(f'      subgraph C{branch_index}_{case_index}["{_esc(case)}"]')
+            lines.append(
+                f'      subgraph C{branch_index}_{case_index}["{_esc(case_label(case))}"]'
+            )
             for aid in case_ids:
                 if aid in branch_group_ids:
                     continue

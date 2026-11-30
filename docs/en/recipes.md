@@ -630,6 +630,31 @@ Keys should share the terminal's correlation field (`query_id`) or be
 singleton keys. `KeyedCleanup` declares `produces=()` and the real
 `deletes=(...)`, so contracts stay honest.
 
+## `CleanupPlan` — scoped and keyed cleanup in one step
+
+When a turn has both arbitrary-id scratch artifacts and stable-key artifacts,
+`CleanupPlan` combines the two without two competing steps:
+
+```python
+from reactifact import ArtifactKey
+from reactifact.recipes import CleanupPlan
+from reactifact.tools.use import ToolAnswer
+
+AnswerKey = ArtifactKey(Answer, prefix="answer", field="query_id")
+ToolAnswerKey = ArtifactKey(ToolAnswer, prefix="tool_answer", field="query_id")
+
+cleanup = CleanupPlan(
+    AnswerKey,
+    scoped=(Evidence, ResearchTurn),
+    keyed=(ToolAnswerKey,),
+    scope="query_id",
+)
+```
+
+It declares the real `deletes=(...)` from both lists and runs one cleanup pass
+per terminal artifact. Use `ScopedCleanup`/`KeyedCleanup` separately only when
+you need one kind.
+
 ## `run_tool_loop` — a bounded native tool-calling loop (§46, §47)
 
 `reactifact.tools.native` deliberately ships one-turn helpers, not a loop.

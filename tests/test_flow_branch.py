@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from enum import StrEnum
 
 import pytest
 from pydantic import BaseModel
@@ -16,9 +17,11 @@ from reactifact import (
     Pipeline,
     Step,
 )
+from reactifact.contracts import describe_contracts
 from reactifact.runtime import Runtime
 from reactifact.tracing import Tracer
 from reactifact.validate import validate_contracts
+from reactifact.viz import blueprint
 
 
 class ResearchTurn(BaseModel):
@@ -281,3 +284,103 @@ def test_describe_includes_branch_metadata():
     assert "## Branches" in report.to_markdown()
     assert "subgraph B0" in report.to_mermaid()
     assert "subgraph B0" in flow.mermaid()
+
+
+class Domain(StrEnum):
+    RAG = "rag"
+    META = "meta"
+    OTHER = "other"
+
+
+class DomainTurn(BaseModel):
+    query_id: str
+    domain: Domain
+
+
+class _DomainCase(Step[Answer]):
+    reads = (DomainTurn,)
+
+    def __init__(self, prefix: str) -> None:
+        self.prefix = prefix
+        super().__init__()
+
+    async def run(self, turn: DomainTurn, effects) -> None:
+        effects.create(Answer(text=f"{self.prefix}:{turn.query_id}"))
+
+
+def _domain_group(prefix: str) -> Agent:
+    return Agent(name=prefix, steps=[_DomainCase(prefix)])
+
+
+def test_branch_accepts_enum_cases_and_labels_them_by_value():
+    flow = Pipeline(seed_type=DomainTurn, answer_type=Answer, name="qa")
+    bindings = flow.branch(
+        on=DomainTurn,
+        key=lambda turn: turn.domain,
+        cases={Domain.RAG: _domain_group("rag"), Domain.META: _domain_group("meta")},
+        default=Domain.RAG,
+    )
+
+    assert [binding.name for binding in bindings] == ["rag", "meta"]
+    (branch,) = flow.branches
+    assert branch.default is Domain.RAG
+
+    report = describe_contracts(bindings, branches=flow.branches)
+    contract = report.branches[0]
+    assert [case.case for case in contract.cases] == ["rag", "meta"]
+    assert contract.default == "rag"
+    assert [case.default for case in contract.cases] == [True, False]
+    assert '"case": "rag"' in report.to_json()
+    assert "rag" in report.to_html()
+
+    context = Context()
+    context.create(DomainTurn(query_id="q", domain=Domain.META))
+    asyncio.run(Runtime(context, bindings=flow.bindings).arun())
+    assert [a.data.text for a in context.list_artifacts(Answer)] == ["meta:q"]
+
+
+def test_branch_key_may_return_the_enum_value():
+    flow = Pipeline(seed_type=DomainTurn, answer_type=Answer, name="qa")
+    flow.branch(
+        on=DomainTurn,
+        key=lambda turn: turn.domain.value,
+        cases={Domain.RAG: _domain_group("rag")},
+    )
+
+    context = Context()
+    context.create(DomainTurn(query_id="q", domain=Domain.RAG))
+    asyncio.run(Runtime(context, bindings=flow.bindings).arun())
+    assert [a.data.text for a in context.list_artifacts(Answer)] == ["rag:q"]
+
+
+def test_branch_default_accepts_an_enum_value_and_names_use_it():
+    flow = Pipeline(seed_type=DomainTurn, answer_type=Answer, name="qa")
+    bindings = flow.branch(
+        on=DomainTurn,
+        key=lambda turn: turn.domain,
+        cases={Domain.RAG: _domain_group("rag"), Domain.META: _domain_group("meta")},
+        default="rag",
+        names={"rag": "retrieval"},
+    )
+
+    assert bindings[0].name == "retrieval"
+    assert flow.branches[0].default is Domain.RAG
+
+    context = Context()
+    context.create(DomainTurn(query_id="q", domain=Domain.OTHER))
+    asyncio.run(Runtime(context, bindings=flow.bindings).arun())
+    assert [a.data.text for a in context.list_artifacts(Answer)] == ["rag:q"]
+
+    graph = blueprint(flow.bindings, branches=flow.branches)
+    assert "retrieval" in graph
+    assert "default rag" in graph
+
+
+def test_branch_rejects_mixed_enum_case_types():
+    flow = Pipeline(seed_type=DomainTurn, answer_type=Answer, name="qa")
+    with pytest.raises(ValueError, match="do not mix"):
+        flow.branch(
+            on=DomainTurn,
+            key=lambda turn: turn.domain,
+            cases={Domain.RAG: _domain_group("rag"), "meta": _domain_group("meta")},
+        )

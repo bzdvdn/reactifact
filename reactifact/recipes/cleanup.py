@@ -115,7 +115,11 @@ class EphemeralCleanup(Step[TerminalT], Generic[TerminalT]):
         ]
 
 
-class ScopedCleanup(Step):
+class CleanupStep(Step[BaseModel]):
+    """Base for steps that only delete scratch artifacts (no creates)."""
+
+
+class ScopedCleanup(CleanupStep):
     """Constructor-style cleanup for artifacts that share a scope, not ids.
 
     The common chat shape: a terminal `Answer` carries `query_id`, every
@@ -162,7 +166,7 @@ class ScopedCleanup(Step):
         ]
 
 
-class KeyedCleanup(Step):
+class KeyedCleanup(CleanupStep):
     """Cleanup for scratch artifacts addressed by `ArtifactKey` ids.
 
     `ScopedCleanup` scans by artifact type and scope; this recipe knows the
@@ -210,6 +214,65 @@ class KeyedCleanup(Step):
         return drops
 
 
+class CleanupPlan(CleanupStep):
+    """Delete scoped and keyed scratch artifacts from one trigger.
+
+    Combines `ScopedCleanup` (types sharing a correlation field) and
+    `KeyedCleanup` (stable `ArtifactKey` ids) in a single step, so a terminal
+    artifact triggers one cleanup pass rather than two competing steps.
+    """
+
+    def __init__(
+        self,
+        terminal: ArtifactKey[Any] | type[BaseModel],
+        *,
+        scoped: Sequence[type[BaseModel]] = (),
+        keyed: Sequence[ArtifactKey[Any]] = (),
+        scope: Scope | str | None = None,
+        read: Read | Consume | None = None,
+        name: str = "cleanup-plan",
+    ) -> None:
+        self.terminal_type = (
+            terminal.artifact_type if isinstance(terminal, ArtifactKey) else terminal
+        )
+        self.scoped_types = tuple(scoped)
+        self.keyed_keys = tuple(keyed)
+        if not self.scoped_types and not self.keyed_keys:
+            raise ValueError("CleanupPlan needs scoped= or keyed= entries")
+        if self.scoped_types and scope is None:
+            raise ValueError("CleanupPlan scoped= entries need scope=")
+        super().__init__(
+            produces=(),
+            deletes=(
+                *self.scoped_types,
+                *(key.artifact_type for key in self.keyed_keys),
+            ),
+            reads=read or Read.on_create(self.terminal_type),
+            scope=scope,
+            name=name,
+        )
+
+    async def run(
+        self, context: Context, trigger: Artifact[Any] | None
+    ) -> list[Drop] | None:
+        if trigger is None:
+            return None
+        drops: list[Drop] = []
+        for artifact_type in self.scoped_types:
+            drops.extend(
+                Drop(artifact)
+                for artifact in self.related_all(artifact_type)
+                if artifact.id != trigger.id
+            )
+        for key in self.keyed_keys:
+            artifact_id = key.from_artifact(trigger)
+            if artifact_id is None or artifact_id == trigger.id:
+                continue
+            if context.get(artifact_id) is not None:
+                drops.append(Drop(artifact_id))
+        return drops or None
+
+
 class PrefixedEphemeralCleanup(EphemeralCleanup[TerminalT], Generic[TerminalT]):
     """`EphemeralCleanup` for the common id shape: every scratch artifact's
     id is `f"{prefix}:{correlation_id}"` for some fixed list of prefixes (the
@@ -225,6 +288,8 @@ class PrefixedEphemeralCleanup(EphemeralCleanup[TerminalT], Generic[TerminalT]):
 
 
 __all__ = [
+    "CleanupPlan",
+    "CleanupStep",
     "EphemeralCleanup",
     "KeyedCleanup",
     "PrefixedEphemeralCleanup",

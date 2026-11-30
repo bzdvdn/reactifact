@@ -102,6 +102,30 @@ of the first steps' schema and reveal them later — a simple two-stage toolset.
 This is JSON-mode `ToolUse` only: native/auto mode rejects deferred groups, and
 `ToolUseHITL`/`HITLLMAgent` do not support them.
 
+### Stable `ToolAnswer` ids
+
+By default `ToolUse` creates `ToolAnswer` with a generated id. For
+`KeyedCleanup` and idempotent retries, give the answer a stable address:
+
+```python
+from reactifact import ArtifactKey
+from reactifact.tools.use import ToolAnswer
+
+ToolAnswerKey = ArtifactKey(ToolAnswer, prefix="tool_answer", field="query_id")
+step = ToolUse(..., answer_id=ToolAnswerKey)
+# or custom:
+step = ToolUse(..., answer_id_of=lambda trigger, qid: f"tool_answer:{qid}")
+```
+
+`answer_id` accepts an `ArtifactKey[ToolAnswer]` or a literal string; passing
+both `answer_id` and `answer_id_of` raises `TypeError`. The write uses
+`create_once`, so a
+second run for the same `query_id` does not create a duplicate. To skip the
+loop as well, pair it with `Read.idempotent(ToolAnswerKey)` or a guard.
+
+`on_event(name, payload)` receives `round_start`, `tool_call`, `tool_result`
+and `final`; `@tool(progress="...")` remains the per-call status text.
+
 Wire the agent into an app through a `Pipeline` and `RunConfig`:
 
 ```python

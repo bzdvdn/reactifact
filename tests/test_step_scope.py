@@ -1,5 +1,6 @@
 import asyncio
 
+import pytest
 from pydantic import BaseModel
 from reactifact import Agent, Artifact, Consume, Context, Effects, Scope
 from reactifact.agent import Latest, Step
@@ -230,3 +231,35 @@ def test_scope_owner_matches_owner_artifact_by_id():
     answers = {a.data.query_id: a.data.text for a in context.list_artifacts(Answer)}
     assert answers[q1.id] == "one:h1"
     assert answers[q2.id] == "two:h2"
+
+
+class LegacyDoc(BaseModel):
+    turn_id: str
+    text: str
+
+
+class AliasScoped(Step):
+    reads = (Question, LegacyDoc)
+    produces = (Answer,)
+    scope = Scope("query_id", aliases=("turn_id",))
+
+    async def run(
+        self, question: Question, docs: list[LegacyDoc], effects: Effects
+    ) -> None:
+        effects.upsert(
+            Answer(query_id=question.query_id, text="+".join(d.text for d in docs)),
+            id=f"alias:{question.query_id}",
+        )
+
+
+def test_scope_alias_matches_a_renamed_correlation_field():
+    context = Context()
+    context.create(Question(query_id="q1", text="one"))
+    context.create(LegacyDoc(turn_id="q1", text="kept"))
+
+    with pytest.warns(UserWarning, match="using alias 'turn_id'"):
+        asyncio.run(Runtime(context, steps=[AliasScoped()]).arun())
+
+    answer = context.latest(Answer)
+    assert answer is not None
+    assert answer.data.text == "kept"

@@ -21,10 +21,17 @@ Changelog). При бампе версии:
 
 ## Обновление между версиями
 
-Для 0.30.0 есть [migration-гайд](migration-0.30.md); для 0.25.0 — [свой](migration-0.25.md); для 0.24.0 — [свой](migration-0.24.md); для 0.23.0 — [свой](migration-0.23.md); для 0.20.0 — [свой](migration-0.20.md). Источник истины
+Для 0.31.0 есть [migration-гайд](migration-0.31.md); для 0.30.0 — [свой](migration-0.30.md); для 0.25.0 — [свой](migration-0.25.md); для 0.24.0 — [свой](migration-0.24.md); для 0.23.0 — [свой](migration-0.23.md); для 0.20.0 — [свой](migration-0.20.md). Источник истины
 о том, что изменилось, — `CHANGELOG.md`; ломающие изменения помечены по правилу
 выше. Несколько изменений, о которых стоит знать при переходе (см. также
 [migrating.md](migrating.md) для переноса с других фреймворков):
+
+- **0.31.0** — аддитивные улучшения авторского слоя: `Read.describe()`/
+  `ReadSpec` и декларативные деревья `Condition`, enum-ключи в
+  `Pipeline.branch`, стабильные id `ToolAnswer` и `on_event` у `ToolUse`,
+  дополнения `TurnContext`, `CleanupPlan` и `Chat.session()` с read-only
+  `SessionView`. Контракты теперь отдают `reads` и читаемый текст условий.
+  См. [migration-гайд 0.31](migration-0.31.md).
 
 - **0.30.0** — разделение `Agent`/`Step` завершено: шаги владеют `reads`,
   `Agent` — чистая работа, `Binding` несёт `consumes`; `StepGroup`/
@@ -143,7 +150,7 @@ Changelog). При бампе версии:
 
 ```bash
 # 0) версия, которую режете (pyproject.toml и CHANGELOG совпадают)
-VERSION=0.30.0
+VERSION=0.31.0
 
 # 1) проверки
 .venv/bin/python -m pytest && .venv/bin/python -m mypy \

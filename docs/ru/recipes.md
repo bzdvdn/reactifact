@@ -633,6 +633,31 @@ cleanup = KeyedCleanup(
 (`query_id`), либо быть singleton-ключами. `KeyedCleanup` объявляет
 `produces=()` и реальные `deletes=(...)`, поэтому контракты остаются честными.
 
+## `CleanupPlan` — scoped и keyed cleanup одним шагом
+
+Когда у хода есть и scratch-артефакты с произвольными id, и артефакты со
+stable-ключами, `CleanupPlan` объединяет оба вида без двух конкурирующих шагов:
+
+```python
+from reactifact import ArtifactKey
+from reactifact.recipes import CleanupPlan
+from reactifact.tools.use import ToolAnswer
+
+AnswerKey = ArtifactKey(Answer, prefix="answer", field="query_id")
+ToolAnswerKey = ArtifactKey(ToolAnswer, prefix="tool_answer", field="query_id")
+
+cleanup = CleanupPlan(
+    AnswerKey,
+    scoped=(Evidence, ResearchTurn),
+    keyed=(ToolAnswerKey,),
+    scope="query_id",
+)
+```
+
+Шаг объявляет реальные `deletes=(...)` из обоих списков и делает один проход
+cleanup на терминальный артефакт. `ScopedCleanup`/`KeyedCleanup` оставляйте
+для случаев, когда нужен только один вид.
+
 ## `run_tool_loop` — ограниченный цикл native tool-calling (§46, §47)
 
 `reactifact.tools.native` намеренно даёт хелперы на один ход, а не цикл.

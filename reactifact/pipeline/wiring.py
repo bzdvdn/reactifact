@@ -9,11 +9,19 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from enum import Enum
 from typing import Any, Protocol, Self, cast, runtime_checkable
 
 from pydantic import BaseModel
 
 from ..agent import Agent, Binding, Step
+from ..branching.cases import (
+    Case,
+    case_label,
+    case_matches,
+    resolve_default,
+    validate_cases,
+)
 from ..consume import Consume
 from ..context import Context
 from ..events import Event
@@ -38,15 +46,16 @@ def _step_consumes(agent: Agent) -> list[Consume]:
 
 def _case_condition(
     key: Any,
-    case: str,
-    cases: Mapping[str, Any],
-    default: str | None,
+    case: Case,
+    cases: Mapping[Case, Any],
+    default: Case | None,
 ) -> Any:
     def matches(artifact: Any) -> bool:
         value = key(artifact.data)
         if default is not None and case == default:
-            return bool(value not in cases or value == case)
-        return bool(value == case)
+            known = any(case_matches(value, item) for item in cases)
+            return not known or case_matches(value, case)
+        return case_matches(value, case)
 
     return matches
 
@@ -69,11 +78,11 @@ class Branch:
     name: str
     on: type[BaseModel]
     key: Any
-    cases: Mapping[str, tuple[Binding, ...]]
-    default: str | None = None
+    cases: Mapping[Case, tuple[Binding, ...]]
+    default: Case | None = None
 
     @property
-    def outputs(self) -> Mapping[str, frozenset[type[Any]]]:
+    def outputs(self) -> Mapping[Case, frozenset[type[Any]]]:
         """Possible artifact types per case (conditional, not guaranteed)."""
         return {
             case: frozenset().union(*(_binding_outputs(b) for b in bindings))
@@ -94,9 +103,9 @@ class _BranchBinding(Binding):
         *,
         on: type[BaseModel],
         key: Any,
-        case: str,
-        cases: Mapping[str, Any],
-        default: str | None,
+        case: Case,
+        cases: Mapping[Case, Any],
+        default: Case | None,
         name: str,
         branch: str,
     ) -> None:
@@ -136,8 +145,9 @@ class _BranchBinding(Binding):
             self._branch_default is not None
             and self._branch_case == self._branch_default
         ):
-            return bool(value not in self._branch_cases or value == self._branch_case)
-        return bool(value == self._branch_case)
+            known = any(case_matches(value, item) for item in self._branch_cases)
+            return not known or case_matches(value, self._branch_case)
+        return case_matches(value, self._branch_case)
 
     def branch_unmatched(
         self, event: Event, context: Context | None
@@ -149,7 +159,8 @@ class _BranchBinding(Binding):
         if artifact is None:
             return None
         value = self._branch_key(artifact.data)
-        if self._branch_default is None and value not in self._branch_cases:
+        known = any(case_matches(value, item) for item in self._branch_cases)
+        if self._branch_default is None and not known:
             return self._branch_name, value
         return None
 
@@ -159,6 +170,24 @@ class _BranchBinding(Binding):
         if not self._branch_allows(event, context):
             return []
         return super().matching_triggers(event, context)
+
+
+def _case_name(
+    names: Mapping[Case, str] | None,
+    case: Case,
+    suffix: str,
+) -> str | None:
+    if not names:
+        return None
+    label = case_label(case)
+    candidates: list[Any] = [f"{label}{suffix}", label, f"{case}{suffix}", case]
+    if isinstance(case, Enum):
+        candidates.extend([f"{case.name}{suffix}", case.name])
+    for candidate in candidates:
+        value = names.get(candidate)
+        if value:
+            return value
+    return None
 
 
 @dataclass(slots=True)
@@ -397,28 +426,30 @@ class WiringMixin:
         *,
         on: type[BaseModel],
         key: Any,
-        cases: Mapping[str, Agent | Binding | Sequence[Agent | Binding]],
-        default: str | None = None,
-        names: Mapping[str, str] | None = None,
+        cases: Mapping[Case, Agent | Binding | Sequence[Agent | Binding]],
+        default: Case | None = None,
+        names: Mapping[Case, str] | None = None,
     ) -> list[Binding]:
         """Bind one or more agents to an artifact field value.
 
         `key` receives the artifact's data; each case becomes a conditional
         wake on `on`, so this is still a reaction, not a jump. The inner
         agent's other triggers keep working unchanged. `default` names the case
-        that also covers values not present in `cases`.
+        that also covers values not present in `cases`. Case keys may be
+        strings or members of one `Enum`; labels in contracts/UI use `.value`,
+        and `key` may return the member or its `.value`.
         """
         if not cases:
             raise ValueError("Pipeline.branch needs at least one case")
-        if default is not None and default not in cases:
-            raise ValueError("Pipeline.branch default must name one of cases")
+        validate_cases(cases)
+        default = resolve_default(default, cases)
 
         branch_name = self.name
         if any(item.name == branch_name for item in self._branches):
             branch_name = f"{self.name}:{len(self._branches) + 1}"
 
         bound: list[Binding] = []
-        by_case: dict[str, list[Binding]] = {}
+        by_case: dict[Case, list[Binding]] = {}
         for case, members in cases.items():
             if isinstance(members, (Agent, Binding)):
                 agents = [members]
@@ -431,14 +462,11 @@ class WiringMixin:
                 )
             if not agents:
                 raise ValueError(f"Pipeline.branch case {case!r} has no agents")
+            label = case_label(case)
             for index, agent in enumerate(agents):
                 suffix = f":{index}" if len(agents) > 1 else ""
-                default_name = case if len(agents) == 1 else f"{case}:{index}"
-                binding_name = (
-                    (names or {}).get(f"{case}{suffix}")
-                    or (names or {}).get(case)
-                    or default_name
-                )
+                default_name = label if len(agents) == 1 else f"{label}:{index}"
+                binding_name = _case_name(names, case, suffix) or default_name
                 binding = _BranchBinding(
                     agent,
                     on=on,

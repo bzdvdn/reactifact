@@ -4,6 +4,62 @@ All notable changes to **reactifact** are documented here as releases are cut.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 [SemVer](https://semver.org/) with `rc` marks for pre-releases.
 
+## [0.31.0] — 2026-11-30
+
+### Added
+
+- **Stable `ToolAnswer` ids.** `ToolUse`/`ToolUseHITL` accept
+  `answer_id=str | ArtifactKey[ToolAnswer]` and
+  `answer_id_of(trigger, query_id)`. The answer is written with
+  `create_once`, so a repeated run for the same turn does not create a
+  duplicate. Passing both parameters raises `TypeError`.
+- **Tool-loop event stream.** `on_event(name, payload)` reports
+  `round_start`, `tool_call`, `tool_result` and `final` in both the JSON and
+  native loops. Native progress still goes to `Context.announce`, and the
+  `@tool(progress=...)` status is emitted once, not twice.
+- **Turn context additions.** `TurnContext` gains `query_id` and
+  `previous_history`; `TurnContextStep(include_current=False)` excludes the
+  current message from `history`; `TurnContextStep[Payload]` is generic for a
+  domain payload.
+- **`Scope(..., aliases=(...))`.** Accepts a renamed correlation field (for
+  example `Scope("query_id", aliases=("turn_id",))`), with the primary field
+  taking precedence and a warning when the alias is used.
+- **Read introspection and declarative conditions.** `Read.describe()` returns
+  a structured `ReadSpec` (`kind`, `events`, `read_only`, `condition`,
+  `condition_data`); contracts expose the same read set per step and render
+  real condition text instead of `<lambda>`. `Read.by_field`/`by_status` now
+  build a `Condition` tree (`equals`, `in_`, `exists`, `all_of`, `any_of`,
+  `not_`) instead of an opaque lambda; plain callables and `where()` remain.
+- **Enum branch cases.** `Pipeline.branch` accepts `str` or members of one
+  `Enum` for `cases`/`default`; a key may return the member or its `.value`,
+  and contracts, JSON, HTML and Mermaid labels use `.value`.
+- **Cleanup composition.** `CleanupStep` is the typed delete-only base;
+  `CleanupPlan(terminal, scoped=(...), keyed=(...), scope=...)` combines
+  scoped and `ArtifactKey`-based cleanup in one step with honest `deletes=`.
+- **Read-only session inspection.** `await chat.session(id)` returns a
+  `SessionView` with `.context` and `.checkpoints()` for tests and
+  diagnostics, without invoking the per-turn resource factory.
+- **Application-owned lifespan.** A `Chat` created from
+  `app.chat()` inherits the `Application` lifecycle: enter `async with app`
+  (or the FastAPI lifespan), not `async with chat`. A raw `Chat` with its own
+  `RunConfig.lifespan` still owns its own context manager.
+
+### Changed
+
+- `StepContract` JSON now includes a `reads` array per step (the full input
+  set, including read-only inputs), and condition text renders as
+  `status == 'ready'` instead of `<lambda>`.
+- A `Chat` created by `app.chat()` follows the owning `Application` lifecycle;
+  `async with chat` still works, but `async with app` (or the FastAPI lifespan)
+  is the canonical form.
+- `TurnFacts.query_id` and `TurnFacts.previous_history` are appended with
+  defaults, so existing positional construction keeps working.
+
+### Fixed
+
+- `app.chat()` applies `Application.override()` resources to the inherited
+  runtime resources, matching `Application.run_context`.
+
 ## [0.30.0] — 2026-11-29
 
 0.30 closes the 0.x authoring surface: `Pipeline` is both the definition and

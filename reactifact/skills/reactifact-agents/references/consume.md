@@ -2,15 +2,24 @@
 
 Two contracts share the same selector fields but answer different questions:
 
-- **`Read`** — what a *step* needs as input (`required`, lifecycle event,
-  condition). It never wakes an agent.
+- **`Read`** — what a *step* needs as input (type, lifecycle event, condition).
+  It never wakes an agent by itself.
 - **`Consume`** — what wakes a binding (`Binding`/`Pipeline`). It also
   contributes the binding's inputs.
 
 Both accept `artifact_type`, `condition`, `event_types` and
-`include_subclasses`; `Read` adds `required`, `Consume` adds `wakes` and
-`debounce`. An artifact type, a `Read` or a `Consume` is accepted wherever a
-list is expected.
+`include_subclasses`; `Consume` adds `wakes` and `debounce`. An artifact type, a
+`Read` or a `Consume` is accepted wherever a list is expected.
+
+Choose deliberately:
+
+| Need | Use |
+| --- | --- |
+| collect an input but do not wake on it | typed param missing from `reads=`, or `Consume(T, wakes=False)` |
+| wake only when a value matches | `Consume.by_field`/`by_status` |
+| filter a step input | `Read.by_field`/`by_status`, `When(...)`, or `Read.where(T, Condition...)` |
+| require a stable target id to be absent | `Read.idempotent` / `IdempotentConsume` |
+| require several correlated artifacts | `Read.join` / `JoinConsume` |
 
 ## Step inputs: `Read`
 
@@ -21,13 +30,37 @@ list is expected.
 | `T | None` (typed param) | optional input; a missing artifact resolves to `None` |
 | `Read.on_create(T)` / `on_update` / `on_stale` | one lifecycle event |
 | `Read.after_delete(T)` | only delete read; take `event: Event`/`trigger`, never `T` |
-| `Read.by_status(T, "ready")` / `by_field(T, "kind", "x")` / `where(T, fn)` | condition |
+| `Read.by_status(T, "ready")` / `by_field(T, "kind", "x")` | one-field input condition |
+| `Read.where(T, Condition...)` | compound input condition |
 | `Read.idempotent(T, id_of=...)` | only while the derived target id is absent |
 | `Read.join(A, B, key=...)` | correlated group of inputs |
 | `Read.correlated(key=..., require=[...], forbid=[...])` | custom correlated group |
 `wakes` only controls whether an explicit read can feed a *derived* agent
 wake set; it never means "optional". Optional inputs come from the signature
-(`T | None`), and `Read.required` is a deprecated alias for `wakes`.
+(`T | None`). There is no `Read.required` flag: optionality lives in the
+annotation, and read-only means "collected without waking".
+
+`Read.by_field`/`by_status` build a declarative `Condition`, not an opaque
+lambda. `read.describe()` returns a `ReadSpec` with `kind`, `events`,
+`read_only`, `condition` and `condition_data`, which contracts and UIs can
+render. For a compound condition, compose the tree directly:
+
+```python
+# not-run: illustrative
+from reactifact import Condition, Read
+
+ready = Read(
+    Report,
+    condition=Condition.all_of(
+        Condition.equals("status", "ready"),
+        Condition.not_(Condition.in_("kind", ["draft", "tmp"])),
+        Condition.exists("reviewer"),
+    ),
+)
+
+ready.describe().condition    # "(status == 'ready') and (...)"
+Read.by_status(Report, "ready").describe().condition == "status == 'ready'"
+```
 
 
 ```python
@@ -104,8 +137,10 @@ The step-side equivalents are `Read.on_create`, `Read.on_update`,
 
 A step `scope` (class attribute or `@step(scope=...)`/`Step(..., scope=...)`)
 filters typed inputs to artifacts carrying the trigger's correlation value.
-`Annotated[T, Unscoped()]` opts one parameter out of that filter, which is how a
-step reads history across turns:
+`Scope("query_id", aliases=("turn_id",))` accepts a renamed field: the primary
+field wins, and the alias fallback emits a warning. `Annotated[T, Unscoped()]`
+opts one parameter out of that filter, which is how a step reads history across
+turns:
 
 ```python
 # not-run: illustrative

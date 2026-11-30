@@ -285,5 +285,5 @@ provider failover; both are ordinary `LLMProvider` wrappers.
 - `references/tools.md` — `@tool`, `Tool`, `ToolOutput`, `LLMAgent` internals.
 - `reactifact/references/injection.md` — typed services, `Inject`/`Depends`,
   overrides and ownership.
-- `reactifact/references/migration-0.30.md` — moving an existing app to 0.30.
+- `reactifact/references/migration-0.31.md` — 0.30 → 0.31 upgrades (Read conditions, stable tool-answer ids, events).
 - `docs/en/providers.md`, `docs/en/recipes.md`, `docs/en/api.md`.

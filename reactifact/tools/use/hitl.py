@@ -5,7 +5,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from ...artifacts import Artifact
+from ...artifacts import Artifact, ArtifactKey
 from ...context import Context
 from ...effects import Effects
 from ...events import Event
@@ -14,6 +14,7 @@ from ...interrupt import PendingQuestion
 from ...structured import structured_llm
 from ..base import Tool
 from .base import (
+    AnswerIdOf,
     GoalOf,
     Observation,
     QueryIdOf,
@@ -76,6 +77,8 @@ class ToolUseHITL(_ToolLoopBase):
         query_id_of: QueryIdOf | None = None,
         goal_of: GoalOf | None = None,
         tool_output_redactor: ToolOutputRedactor | None = None,
+        answer_id: str | ArtifactKey[ToolAnswer] | None = None,
+        answer_id_of: AnswerIdOf | None = None,
     ):
         super().__init__(
             system,
@@ -86,6 +89,8 @@ class ToolUseHITL(_ToolLoopBase):
             query_id_of=query_id_of,
             goal_of=goal_of,
             tool_output_redactor=tool_output_redactor,
+            answer_id=answer_id,
+            answer_id_of=answer_id_of,
         )
         self.max_steps = max_steps
         self.max_asks = max_asks
@@ -116,7 +121,9 @@ class ToolUseHITL(_ToolLoopBase):
             )
             return None
         if len(history) >= self.max_steps:
-            await self._forced_answer(context, qid, goal, history, effects)
+            await self._forced_answer(
+                context, qid, goal, history, effects, trigger=trigger
+            )
             return None
 
         decision = await structured_llm(
@@ -128,16 +135,18 @@ class ToolUseHITL(_ToolLoopBase):
             max_tokens=self.max_tokens,
         )
         if decision is None:
-            self._answer(qid, "Could not reach a decision.", effects)
+            self._answer(qid, "Could not reach a decision.", effects, trigger=trigger)
             return None
         if decision.type == "answer":
-            self._answer(qid, decision.text, effects)
+            self._answer(qid, decision.text, effects, trigger=trigger)
             return None
         if decision.type == "ask":
-            self._handle_ask(context, effects, qid, history, decision.text)
+            self._handle_ask(
+                context, effects, qid, history, decision.text, trigger=trigger
+            )
             return None
         if not decision.tool:
-            self._answer(qid, "Tool not specified.", effects)
+            self._answer(qid, "Tool not specified.", effects, trigger=trigger)
             return None
         if self._handle_destructive(context, effects, qid, history, decision):
             return None
@@ -227,9 +236,11 @@ class ToolUseHITL(_ToolLoopBase):
         qid: str,
         history: list[Observation],
         text: str,
+        *,
+        trigger: Artifact[Any] | None = None,
     ) -> None:
         if not text:
-            self._answer(qid, "Question not specified.", effects)
+            self._answer(qid, "Question not specified.", effects, trigger=trigger)
             return
         asked = [
             question
@@ -369,8 +380,15 @@ class ToolUseHITL(_ToolLoopBase):
         )
         self._observe(effects, qid, step, result)
 
-    def _answer(self, qid: str, text: str, effects: Effects) -> None:
-        effects.create(ToolAnswer(agent=self.name, query_id=qid, text=text))
+    def _answer(
+        self,
+        qid: str,
+        text: str,
+        effects: Effects,
+        *,
+        trigger: Artifact[Any] | None = None,
+    ) -> None:
+        self._write_answer(effects, trigger, qid, text)
 
     def _resolve(self, context: Context, event: Event | None) -> _Resume | None:
         """(query_id, kind, extra): start / continue / resume (human answer)."""
@@ -409,6 +427,7 @@ class ToolUseHITL(_ToolLoopBase):
         goal: str,
         history: list[Observation],
         effects: Effects,
+        trigger: Artifact[Any] | None = None,
     ) -> None:
         forced = await structured_llm(
             context.resources.llm,
@@ -424,7 +443,7 @@ class ToolUseHITL(_ToolLoopBase):
             if forced is not None and forced.text
             else "Step limit reached; answer based on the available data."
         )
-        self._answer(qid, text, effects)
+        self._answer(qid, text, effects, trigger=trigger)
 
     def _system_prompt(self) -> str:
         schemas = "\n".join(

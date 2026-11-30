@@ -66,3 +66,30 @@ def test_keyed_cleanup_contract_is_honest():
 def test_keyed_cleanup_requires_scratch_keys():
     with pytest.raises(ValueError, match="scratch key"):
         KeyedCleanup(AnswerKey, scratch_keys=[])
+
+
+def test_cleanup_plan_combines_scoped_and_keyed_scratch():
+    from reactifact.recipes.cleanup import CleanupPlan
+
+    class Loose(BaseModel):
+        query_id: str
+        text: str
+
+    context = Context()
+    context.create(Scratch(query_id="q1", text="keyed q1"), id=ScratchKey("q1"))
+    context.create(Scratch(query_id="q2", text="keyed q2"), id=ScratchKey("q2"))
+    context.create(Loose(query_id="q1", text="loose q1"))
+    context.create(Loose(query_id="q2", text="loose q2"))
+    context.create(Final(query_id="q1", text="final q1"), id=AnswerKey("q1"))
+
+    cleanup = CleanupPlan(
+        AnswerKey,
+        scoped=(Loose,),
+        keyed=(ScratchKey,),
+        scope="query_id",
+    )
+    asyncio.run(Runtime(context, steps=[cleanup]).arun())
+
+    assert context.get(ScratchKey("q1")) is None
+    assert context.get(ScratchKey("q2")) is not None
+    assert [a.data.query_id for a in context.list_artifacts(Loose)] == ["q2"]

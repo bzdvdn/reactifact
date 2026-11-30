@@ -53,11 +53,13 @@ do.
    `CurrentRequest`, `Progress`, `Human` and `Outbox` are injected by type.
    Use `@agent` for a one-function agent, or `Agent(steps=[...])` bound with
    `Binding(..., consumes=[...])` (or `Pipeline.bind`) for several.
-2. **`Consume` / `Read` lifecycle forms** for event-shaped work:
-   `Consume.on_create`/`on_update`/`on_stale`/`on_delete` on the agent;
+2. **`Consume` / `Read` lifecycle and condition forms** for event-shaped work:
+   `Consume.on_create`/`on_update`/`on_stale`/`on_delete` on the binding;
    `Read.on_create`/`on_update`/`on_stale`/`after_delete` on the step.
    `Read.idempotent`/`Read.join`/`Read.correlated` mirror the advanced
-   consume variants.
+   consume variants. Narrow which artifacts match with
+   `Read.by_field`/`by_status` (one equality) or a `Condition` tree in
+   `Read.where(...)`; `read.describe()` exposes the result to contracts.
 3. **A recipe** when the flow is a known pattern: `TurnContextStep` for a
    conversation window + digest, `Pipeline.branch` for
    mutually exclusive cases, `ApprovalGate`, `ReflectionLoop`, `PlanExecute`,
@@ -214,7 +216,7 @@ mutate state or call agents directly, and turn those into the model above —
 | Stable artifact ids and idempotency | `reactifact-agents` | `reactifact-agents/references/ids-and-keys.md` |
 | Project layout and scaffolding | this skill | `reactifact/references/project-layout.md` |
 | Register/inject app services into steps or tools | this skill | `reactifact/references/injection.md` |
-| Upgrade an existing reactifact app | this skill | `reactifact/references/migration-0.30.md` |
+| Upgrade an existing reactifact app | this skill | `reactifact/references/migration-0.31.md`, `reactifact/references/migration-0.30.md` |
 | Retrieve from files/CSV/web/knowledge, RAG, fan-out | `reactifact-rag` | `reactifact-rag/references/sources.md` |
 | Guardrails, authorization/scopes, per-tenant quota | this skill | `reactifact/references/trust-and-safety.md` |
 | Test/debug a pipeline deterministically | `reactifact-testing` | — |
@@ -264,10 +266,15 @@ Docs (when the skills are not enough): `docs/en/concepts.md`,
   or a `Tool` subclass.
 - **Step** — the unit of transformation: `reads`/`produces`, `run()` or a
   `@step` function; return a model for create-sugar or write `effects`.
-- **Agent** — the scheduling unit: owns `consumes` and an ordered list of
-  `steps`.
+- **Agent** — the pure work unit: an ordered list of `steps` plus policy
+  (retry, timeout, fallback, priority). It owns no wake contract; `Binding`
+  owns `consumes`.
 - **Read** — a step input (`Read(Question)`, `Read.on_create`,
-  `Read.after_delete`, `Read.idempotent`, ...). It never wakes the agent.
+  `Read.after_delete`, `Read.by_field`, `Read.idempotent`, ...). It never wakes
+  the agent. `read.describe()` returns a structured `ReadSpec`.
+- **Condition** — an optional predicate tree for a `Read`/`Consume`
+  (`Condition.equals`, `in_`, `exists`, `all_of`, `any_of`, `not_`); use it when
+  one field is not enough. Plain callables/`where()` still work.
 - **Consume** — the agent wake contract; lifecycle forms are
   `Consume.on_create`/`on_update`/`on_stale`/`on_delete`.
 - **Unscoped** — `Annotated[T, Unscoped()]` reads a type across every turn
@@ -307,6 +314,7 @@ Docs (when the skills are not enough): `docs/en/concepts.md`,
 - `references/project-layout.md` — generated app/daemon layout and CLI checks.
 - `references/injection.md` — typed resources, `Inject`/`Depends`, overrides
   and ownership.
+- `references/migration-0.31.md` — 0.30 → 0.31 additive upgrade checklist.
 - `references/migration-0.30.md` — 0.22/older → 0.30 migration checklist.
 - The focused skills above, and the bundled examples in `examples/`
   (`knowledge`, `repair`, `devops`, `forklab`, `fintech_audit`, `chat`).

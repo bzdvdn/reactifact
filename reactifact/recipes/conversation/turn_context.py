@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
-from typing import Any
+from dataclasses import dataclass, field
+from typing import Any, Generic, TypeVar, cast
 
 from pydantic import BaseModel, Field
 
@@ -16,6 +16,8 @@ from ...read import Read
 from ._common import _windowed
 from .models import ConversationMessage
 from .views import MessageSpec, Transcript
+
+PayloadT = TypeVar("PayloadT", bound=BaseModel)
 
 
 class TurnContext(BaseModel):
@@ -29,11 +31,13 @@ class TurnContext(BaseModel):
     """
 
     turn_id: str
+    query_id: str = ""
     query: str
     resolved_query: str = ""
     previous_query: str | None = None
     is_follow_up: bool = False
     history: list[ConversationMessage] = Field(default_factory=list)
+    previous_history: list[ConversationMessage] = Field(default_factory=list)
     digest: str = ""
 
 
@@ -95,9 +99,12 @@ class TurnFacts:
     history: list[ConversationMessage]
     digest: str
     is_follow_up: bool
+    # Appended with defaults so existing positional construction keeps working.
+    query_id: str = ""
+    previous_history: list[ConversationMessage] = field(default_factory=list)
 
 
-class TurnContextStep(Step[TurnContext]):
+class TurnContextStep(Step[PayloadT], Generic[PayloadT]):
     """Builds one `TurnContext` artifact per user turn.
 
     The step reads the user-message type, renders the conversation with
@@ -121,15 +128,16 @@ class TurnContextStep(Step[TurnContext]):
         assistant_type: type[BaseModel] | None = None,
         specs: list[MessageSpec] | None = None,
         digest_type: type[BaseModel] | None = None,
-        artifact_type: type[BaseModel] = TurnContext,
+        artifact_type: type[PayloadT] | None = None,
         digest_id: str = "digest",
         window: int | None = 12,
         render: Callable[[Any], str] | None = None,
         follow_up: Callable[[str, str | None], bool] | None = None,
         resolve: Callable[[str, str | None, bool], str] | None = None,
-        build: Callable[[TurnFacts], BaseModel] | None = None,
+        build: Callable[[TurnFacts], PayloadT] | None = None,
         read: Read | Consume | None = None,
         ensure: bool = False,
+        include_current: bool = True,
         name: str = "turn_context",
     ) -> None:
         if window is not None and window < 0:
@@ -137,11 +145,14 @@ class TurnContextStep(Step[TurnContext]):
         if not digest_id:
             raise ValueError("digest_id must be a non-empty string")
         super().__init__(
-            artifact_type,
+            cast(type[PayloadT], TurnContext)
+            if artifact_type is None
+            else artifact_type,
             reads=read or Read(user_type),
             name=name,
         )
         self.ensure = ensure
+        self.include_current = include_current
         self.user_type = user_type
         self.assistant_type = assistant_type
         self.specs = list(specs) if specs is not None else None
@@ -196,7 +207,9 @@ class TurnContextStep(Step[TurnContext]):
             ),
             None,
         )
-        window_entries = _windowed(entries[: current_index + 1], self.window)
+        current_end = current_index + (1 if self.include_current else 0)
+        window_entries = _windowed(entries[:current_end], self.window)
+        previous_entries = _windowed(entries[:current_index], self.window)
         history = [
             ConversationMessage(
                 role=entry.spec.role,
@@ -205,6 +218,15 @@ class TurnContextStep(Step[TurnContext]):
                 session_id=getattr(entry.artifact.data, "session_id", ""),
             )
             for entry in window_entries
+        ]
+        previous_history = [
+            ConversationMessage(
+                role=entry.spec.role,
+                text=entry.spec.text_of(entry.artifact.data),
+                turn=getattr(entry.artifact.data, "turn", 0),
+                session_id=getattr(entry.artifact.data, "session_id", ""),
+            )
+            for entry in previous_entries
         ]
         previous: str | None = (
             self.render(previous_artifact.data)
@@ -224,14 +246,17 @@ class TurnContextStep(Step[TurnContext]):
             if self._resolve is not None
             else query
         )
+        query_id = getattr(trigger.data, "query_id", "") or trigger.id
         facts = TurnFacts(
             trigger=trigger,
+            query_id=query_id,
             query=query,
             resolved_query=resolved,
             previous_query=previous,
             previous_artifact=previous_artifact,
             previous_answer=previous_answer,
             history=history,
+            previous_history=previous_history,
             digest=digest,
             is_follow_up=is_follow_up,
         )
@@ -240,11 +265,13 @@ class TurnContextStep(Step[TurnContext]):
             if self._build is not None
             else TurnContext(
                 turn_id=trigger.id,
+                query_id=query_id,
                 query=query,
                 resolved_query=resolved,
                 previous_query=previous,
                 is_follow_up=is_follow_up,
                 history=history,
+                previous_history=previous_history,
                 digest=digest,
             )
         )

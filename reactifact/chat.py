@@ -45,7 +45,7 @@ from .invocation import Invocation
 from .request import CurrentRequest, reset_request, set_request
 from .resources import ResourceContext, RuntimeResources
 from .runtime import Dispatcher, DispatchErrorHandler, Runtime
-from .session import Session, SessionStore
+from .session import Session, SessionStore, SessionView
 
 if TYPE_CHECKING:
     from .application import Application
@@ -1049,10 +1049,13 @@ class Chat:
         app_resources: RuntimeResources | None = None
         inherited_app_config = False
         app_overrides: Mapping[type[Any], Any] = {}
+        parent_app: Any | None = None
         from .application import Application
 
         if isinstance(pipeline, Application):
             app = pipeline
+            if config is None:
+                parent_app = app
             app_overrides = app.overrides
             if config is None:
                 config = app.config
@@ -1095,6 +1098,8 @@ class Chat:
         tracer = base.tracer
         trace_sample = base.trace_sample
         lifespan = base.lifespan
+        if parent_app is not None:
+            lifespan = None
         on_agent_error = base.on_agent_error
         selected_traces = base.traces
         isolate_errors = base.isolate_errors or False
@@ -1129,6 +1134,8 @@ class Chat:
         self._seed_factory = seed_factory
         self.resources = resources
         self._owns_resources = owns_resources
+        self._parent_app = parent_app
+        self._entered_parent = False
         self.trace_sample = trace_sample
         self.trace_store: Any = None
         self._owns_trace_store = True
@@ -1259,6 +1266,13 @@ class Chat:
         return payload
 
     async def __aenter__(self) -> Chat:
+        if self._parent_app is not None:
+            app = self._parent_app
+            if app.lifespan is not None and app._lifespan_cm is None:
+                await app.__aenter__()
+                self._entered_parent = True
+            self._sync_parent_resources()
+            return self
         if self.lifespan is not None:
             self._lifespan_cm = self.lifespan()
             self.resources = await self._lifespan_cm.__aenter__()
@@ -1267,6 +1281,11 @@ class Chat:
         return self
 
     async def __aexit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        if self._parent_app is not None:
+            if self._entered_parent:
+                await self._parent_app.__aexit__(exc_type, exc, tb)
+                self._entered_parent = False
+            return
         if self._lifespan_cm is not None:
             await self._lifespan_cm.__aexit__(exc_type, exc, tb)
             self._lifespan_cm = None
@@ -1281,7 +1300,29 @@ class Chat:
             resources, self._owns_resources = self.resources, False
             await resources.aclose()
 
+    def _sync_parent_resources(self) -> None:
+        if self._parent_app is None:
+            return
+        if self._parent_app._resources_factory is None:
+            resources = self._parent_app.resources
+            if self._parent_app.overrides:
+                resources = resources.with_overrides(self._parent_app.overrides)
+            self.resources = resources
+            self._engine._resources = resources
+
     def _check_lifespan(self) -> None:
+        self._sync_parent_resources()
+        if self._parent_app is not None:
+            if (
+                self._parent_app.lifespan is not None
+                and self._parent_app._lifespan_cm is None
+            ):
+                raise RuntimeError(
+                    "this Chat belongs to an Application with a lifespan; "
+                    "enter `async with app:` (or its FastAPI lifespan) "
+                    "before invoking it"
+                )
+            return
         if self.lifespan is not None and self._lifespan_cm is None:
             raise RuntimeError(
                 "this Chat has a lifespan; use `async with chat:` and "
@@ -1366,6 +1407,16 @@ class Chat:
                 f"Chat.answer: no {self.answer_type.__name__} in session {session_id!r}"
             )
         return artifact.data
+
+    async def session(self, session_id: str = "") -> SessionView:
+        """Read-only access to a session for tests and diagnostics.
+
+        Loads the session without invoking a per-turn resource factory; the
+        returned view exposes `context` and `checkpoints`, not `save`/`delete`.
+        """
+        self._check_lifespan()
+        session = await self._engine._open(session_id, build_resources=False)
+        return SessionView(session)
 
     async def history(self, session_id: str = "") -> dict[str, Any]:
         self._check_lifespan()

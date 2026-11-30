@@ -88,7 +88,7 @@ async def scout(question: Question) -> Evidence:
 
 @step(reads=Evidence, produces=Answer)
 async def answer(
-    question: Question,          # read-only: not in this step's explicit reads
+    question: Question,  # read-only: not in this step's explicit reads
     evidence: Artifact[Evidence],
 ) -> Emit:
     return Emit(
@@ -117,8 +117,8 @@ assert ctx.related(answer_artifact.id, "supported_by")  # provenance exists
 `question: Question` is not in `answer`'s `reads`; with an explicit `reads=`
 the typed artifact parameter is added as a **read-only input**. It feeds the
 step without waking it, so `answer` fires on `Evidence`, not on the bare
-`Question`. Use a typed input missing from explicit `reads` when the consume set is
-derived and the input must be spelled out as read-only.
+`Question`. Use a typed input missing from explicit `reads` when the input must
+be collected but must not wake the step.
 
 ## Scope and cross-turn history
 
@@ -141,8 +141,9 @@ is a read rather than a wake reason. `Latest[T]` composes the same way:
 ## Step reads vs binding consumes
 
 `Read` is a step input; `Consume` is the binding wake contract. Both share
-`artifact_type`/`condition`/`event_types`/`include_subclasses`; `Read` adds
-`required`, `Consume` adds `wakes`/`debounce`.
+`artifact_type`/`condition`/`event_types`/`include_subclasses`; `Consume` adds
+`wakes`/`debounce`. A `Read` describes what must exist; a `Consume` decides what
+starts a run.
 
 | Read form | Meaning |
 | --- | --- |
@@ -151,7 +152,8 @@ is a read rather than a wake reason. `Latest[T]` composes the same way:
 | `T | None` (typed param) | optional input; a missing artifact resolves to `None` |
 | `Read.on_create(T)` / `on_update` / `on_stale` | narrow the input to one lifecycle event |
 | `Read.after_delete(T)` | the only delete read; take `event: Event` or `trigger`, never `T` |
-| `Read.by_status(T, "ready")` / `Read.by_field(T, "kind", "x")` / `Read.where(T, fn)` | input condition |
+| `Read.by_status(T, "ready")` / `Read.by_field(T, "kind", "x")` | one-field input condition |
+| `Read.where(T, Condition...)` | compound input condition |
 | `Read.idempotent(T, id_of=...)` | only while the derived target id is absent |
 | `Read.join(A, B, key=...)` | a correlated group of inputs |
 | `Read.correlated(key=..., require=[...], forbid=[...])` | a custom correlated group |
@@ -176,7 +178,9 @@ read-only input.
 Typed-parameter annotations fine-tune either side: `Annotated[T, When(fn)]`
 conditions an input, a typed input missing from explicit `reads` marks a derived read-only
 input, `Annotated[T, Unscoped()]` reads across turns, and
-`Scope(field, owner=Type, key=fn)`/`scope=` correlates inputs.
+`Scope(field, owner=Type, key=fn, aliases=(...))`/`scope=` correlates inputs.
+`Read.by_field`/`by_status` build a declarative `Condition` (see
+`references/consume.md`); `read.describe()` exposes the structured `ReadSpec`.
 
 Full details and examples: `references/consume.md`.
 
