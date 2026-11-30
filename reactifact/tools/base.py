@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, overload
 
 from pydantic import BaseModel
 
+from ..di import from_key_of
 from ..policy import RetryPolicy
 from .contracts import ToolOutput
 from .runlog import _bound_resources, _execute_instrumented
@@ -133,6 +134,15 @@ class FunctionTool(Tool):
                 f"parameter {param!r}, but the tool is not running inside a "
                 "step; call it from a step or pass resources= to execute_tool()."
             )
+        key = from_key_of(annotation)
+        if key is not None:
+            try:
+                return resources.require(key)
+            except LookupError:
+                raise RuntimeError(
+                    f"@tool {tool_name!r} needs keyed resource {key!r} for "
+                    f"parameter {param!r}; register it on RuntimeResources."
+                ) from None
         service = resources.resolve(annotation)
         if service is None:
             raise RuntimeError(

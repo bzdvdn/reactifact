@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Agent, Artifact, Binding, Consume, Context
+from reactifact import Agent, Artifact, Binding, Consume, Context, RuntimeResources
 from reactifact.contracts import describe_contracts
 from reactifact.recipes import RollingDigestSummarizer, WindowPruner, WindowSummarizer
 from reactifact.runtime import Runtime
@@ -48,18 +48,18 @@ def _build_digest(text: str) -> Digest:
     return Digest(text=text)
 
 
-async def _offline_summarize(context: Context, history: str) -> str | None:
+async def _offline_summarize(resources: RuntimeResources, history: str) -> str | None:
     return None  # forces the fallback path, deterministic and offline
 
 
 async def _offline_digest(
-    context: Context, previous: str, stale: list[Artifact[Any]]
+    resources: RuntimeResources, previous: str, stale: list[Artifact[Any]]
 ) -> str | None:
     return None  # forces the fallback path, deterministic and offline
 
 
 async def _own_render_digest(
-    context: Context, previous: str, stale: list[Artifact[Any]]
+    resources: RuntimeResources, previous: str, stale: list[Artifact[Any]]
 ) -> str | None:
     # Stands in for a caller with its own role/content prompt builder — the
     # recipe hands over raw artifacts so this can inspect `.data` per type

@@ -21,11 +21,17 @@ entry when the version is bumped:
 
 ## Upgrading
 
-0.31.0 has a [migration guide](migration-0.31.md); 0.30.0 has [its own](migration-0.30.md); 0.25.0 has [its own](migration-0.25.md); 0.24.0 has [its own](migration-0.24.md); 0.23.0 has [its own](migration-0.23.md); 0.20.0 has [its own](migration-0.20.md). `CHANGELOG.md`
+0.32.0 has a [migration guide](migration-0.32.md); 0.31.0 has [its own](migration-0.31.md); 0.30.0 has [its own](migration-0.30.md); 0.25.0 has [its own](migration-0.25.md); 0.24.0 has [its own](migration-0.24.md); 0.23.0 has [its own](migration-0.23.md); 0.20.0 has [its own](migration-0.20.md). `CHANGELOG.md`
 remains the source of truth for what changed between versions, and breaking
 entries are marked per the rule above. A few changes worth knowing if you're
 crossing them (see also [migrating.md](migrating.md) for porting from other
 frameworks):
+
+- **0.32.0** — typed keyed DI (`ResourceKey` + `FromKey`), required-service
+  failures, staged event draining and `post_turn`, `TurnContextStep` id/cleanup,
+  resource-aware validation with staged diagnostics, and provider-only
+  `native_complete`. Memory callbacks now receive `RuntimeResources`. See the
+  [0.32 migration guide](migration-0.32.md).
 
 - **0.31.0** — additive authoring upgrades: `Read.describe()`/`ReadSpec` and
   declarative `Condition` trees, enum case keys in `Pipeline.branch`, stable
@@ -177,7 +183,7 @@ leaving pre-1.0 and shipping **1.0.0**:
 
 ```bash
 # 0) the version being cut (pyproject.toml and CHANGELOG agree on it)
-VERSION=0.31.0
+VERSION=0.32.0
 
 # 1) sanity
 .venv/bin/python -m pytest

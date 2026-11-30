@@ -14,7 +14,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, create_model
 
-from ..di import Inject
+from ..di import Inject, from_key_of
 
 #: Annotations that are data, never an injected collaborator. Everything else
 #: that is a plain class (a client, a protocol implementation) is resolved from
@@ -68,6 +68,8 @@ def _is_injected(annotation: Any) -> bool:
         isinstance(meta, Inject) for meta in get_args(annotation)[1:]
     ):
         return True
+    if from_key_of(annotation) is not None:
+        return True
     annotation = _annotation_kind(annotation)
     if annotation is Any or annotation is inspect.Parameter.empty:
         return False
@@ -99,7 +101,11 @@ def _args_model(fn: Any, injected: dict[str, Any] | None = None) -> type[BaseMod
             annotation = Any
         if _is_injected(annotation) or isinstance(param.default, Inject):
             if injected is not None:
-                injected[name] = _annotation_kind(annotation)
+                injected[name] = (
+                    annotation
+                    if from_key_of(annotation) is not None
+                    else _annotation_kind(annotation)
+                )
             continue
         if param.default is inspect.Parameter.empty:
             fields[name] = (annotation, ...)  # required argument

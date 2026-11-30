@@ -510,6 +510,67 @@ async def answer(doc: Doc) -> Answer:
 вообще, вокруг разрешения входов (`Guard.idempotent`, `Guard.field`), тогда как
 условие решает, какие входы подходят.
 
+## Keyed-ресурсы и typed DI
+
+Параметр обычного класса инжектится по типу. Этого достаточно, когда тип
+уникален; `ResourceKey` + `FromKey` нужны, когда:
+
+- один тип зарегистрирован дважды (primary/archive, два store);
+- у значения нет удобного инжектируемого типа (`list[...]`, callable, скаляр,
+  протокол без конкретной реализации).
+
+```python
+# not-run: illustrative
+from collections.abc import Callable
+from typing import Annotated
+
+from reactifact import FromKey, ResourceKey
+
+PRIMARY = ResourceKey[TokenBudget]("primary")
+ARCHIVE = ResourceKey[TokenBudget]("archive")
+PROVIDERS = ResourceKey[list[DocumentProvider]]("providers")
+FORMAT = ResourceKey[Callable[[str], str]]("format")
+
+Primary = Annotated[TokenBudget, FromKey(PRIMARY)]
+Providers = Annotated[list[DocumentProvider], FromKey(PROVIDERS)]
+Formatter = Annotated[Callable[[str], str], FromKey(FORMAT)]
+
+async def run(
+    self,
+    primary: Primary,
+    providers: Providers,
+    formatter: Formatter,
+) -> ...:
+    ...
+```
+
+Type-based injection остаётся дефолтом (`clock: Clock`). `FromKey` — только
+явный override; параметр является ресурсом, а не артефактом, поэтому не
+попадает в `reads`, контракты или JSON schema тула.
+
+Если шагу нужно несколько keyed-значений в одном теле, инжектируйте
+`RuntimeResources`:
+
+```python
+async def run(self, resources: RuntimeResources) -> ...:
+    primary = resources.require(PRIMARY)
+    providers = resources.require(PROVIDERS)
+```
+
+Регистрация — один раз:
+
+```python
+resources.register(PRIMARY, TokenBudget("primary", 1000))
+resources.register(ARCHIVE, TokenBudget("archive", 50))
+resources.register(PROVIDERS, [StaticProvider(...), ...])
+resources.register(FORMAT, format_brief)
+```
+
+Alias'ы `Annotated[...]` в модуле сокращают сигнатуры. Alias остаётся исходным
+типом; если два ресурса одного типа должны быть статически невзаимозаменяемы,
+дайте ролям разные `Protocol`/`NewType` типы или используйте typed bundle
+(см. injection reference).
+
 ## Дебаунс fan-out
 
 Шаг fan-out, создающий несколько артефактов одного типа в одном коммите

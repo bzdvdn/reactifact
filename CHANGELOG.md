@@ -4,6 +4,44 @@ All notable changes to **reactifact** are documented here as releases are cut.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 [SemVer](https://semver.org/) with `rc` marks for pre-releases.
 
+## [0.32.0] — 2026-11-30
+
+### Added
+
+- **Staged-turn event draining and a post-turn hook.** A completed staged turn
+  drops pending events no binding can consume; `RunConfig(
+  drain_unmatched_events=False)` keeps them for debugging.
+  `RunConfig(post_turn=...)` runs once after the schedule and before the final
+  save, replacing `reply`-hook cleanup.
+- **`TurnContextStep` ids and cleanup.** `id_prefix=`/`id_of=` customize the
+  per-turn artifact id; `cleanup(terminal, scope=...)` returns a ready
+  `CleanupPlan`; `scratch=True` lets validation warn about an uncleaned
+  per-turn artifact.
+- **Keyed typed DI.** `Annotated[T, FromKey(KEY)]` injects a `ResourceKey`
+  value in steps and tools (including `list[...]`, callables and scalars);
+  `RuntimeResources` itself is injectable for several keys in one body.
+  `FromKey` parameters are excluded from `reads` and tool JSON schemas.
+- **Validation resources and staged diagnostics.** `Pipeline.validate`/
+  `Application` accept `resource_types=` and auto-pick `RuntimeResources`
+  registered types. Staged definitions warn on backwards-only edges
+  (`staged_dead_edge`); `scratch=True` artifacts warn when uncleaned.
+- **Provider-only `native_complete`.** Accepts `Context`, `RuntimeResources`,
+  an `LLMProvider`, or `None`; only the provider is used.
+
+### Breaking
+
+- **Memory callbacks receive `RuntimeResources`.** `WindowSummarizer`,
+  `RollingDigestSummarizer`, `llm_summarizer`, `llm_digest_summarizer` and
+  `ChatMemory.summarize` no longer take `Context`; use `resources.llm` or
+  another registered value. `RuntimeResources` is injectable directly.
+
+### Changed
+
+- **Required services fail loudly.** A plain service parameter (`llm: LLMProvider`,
+  a client, a protocol) that is not registered now raises `MissingResourceError`
+  instead of falling through to the trigger artifact. `T | None` keeps the
+  honest optional-`None` behavior.
+
 ## [0.31.0] — 2026-11-30
 
 ### Added

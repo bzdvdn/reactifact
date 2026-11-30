@@ -200,7 +200,7 @@ assistant = Application(PIPELINE).chat(
         # message_types=[UserQuery, Answer],  # heterogeneous thread / marker base
         keep=20,                 # keep the last 20 raw messages (WindowPruner)
         # or, to condense instead of dropping:
-        # summarize=my_summarize,      # (ctx, previous_digest, stale) -> str | None
+        # summarize=my_summarize,      # (resources, previous_digest, stale) -> str | None
         # summary_type=Summary,        # the digest artifact (needs a `text` field,
         # build_summary=lambda t: Summary(text=t),   # or pass a builder)
         compact_commits=200,     # also bound the commit log (Context.compact)

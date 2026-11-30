@@ -247,7 +247,7 @@ The provider is scripted, so the demo is offline and deterministic.
 uv run python -m examples.repo_agent.main
 ```
 
-## `tour` — the framework primitives in seventeen small scenes
+## `tour` — the framework primitives in eighteen small scenes
 
 **What it shows:** the parts that are easy to miss when reading a full app:
 typed artifacts with `version_history` / `diff` / `compact`; typed inputs with
@@ -259,9 +259,10 @@ question resumed with a Pydantic model; checkpoints/forks; the typed
 `Runtime.astream_events` modes; an optimistic-write conflict resolved by a
 merge policy; and a subflow on an isolated Context with a parent-run trace link,
 plus a MapReduce fan-out/reduce, a peer-to-peer swarm handoff, tool
-record/replay via `Runtime.replay_run`, an A/B experiment with a winner, a static
-contract validation, namespaced long-term memory, and an offline knowledge
-pipeline with hybrid retrieval and metrics. Every scene is offline by
+record/replay via `Runtime.replay_run`, an A/B experiment with a winner,
+`ResourceKey` + `FromKey` typed DI, a static contract validation, namespaced
+long-term memory, and an offline knowledge pipeline with hybrid retrieval and
+metrics. Every scene is offline by
 default, and the `model` scene runs with a provider only when `--llm` is passed.
 
 ```bash
@@ -270,6 +271,7 @@ uv run python -m examples.tour.main --scene state   # versions + compaction
 uv run python -m examples.tour.main --scene durable --db /tmp/tour.sqlite3
 uv run python -m examples.tour.main --scene resilience
 uv run python -m examples.tour.main --scene hitl
+uv run python -m examples.tour.main --scene keyed_resources
 uv run python -m examples.tour.main --scene knowledge
 uv run python -m examples.tour.main --scene time_travel
 uv run python -m examples.tour.main --scene events

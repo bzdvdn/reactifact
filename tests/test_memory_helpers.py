@@ -51,7 +51,7 @@ def test_digest_summarizer_uses_transcript_and_structured_schema():
         render=_transcript().render,
         schema=DigestBody,
     )
-    result = asyncio.run(summarize(context, "old digest", stale))
+    result = asyncio.run(summarize(context.resources, "old digest", stale))
     assert result == "folded summary"
 
 
@@ -63,7 +63,7 @@ def test_digest_summarizer_falls_back_without_llm_and_truncates():
         render=_transcript().render,
         max_fallback_chars=40,
     )
-    result = asyncio.run(summarize(context, "previous", stale))
+    result = asyncio.run(summarize(context.resources, "previous", stale))
     assert result is not None
     assert len(result) <= 40
     assert "question" in result
@@ -78,7 +78,7 @@ def test_digest_summarizer_falls_back_on_blank_or_error():
         schema=DigestBody,
         fallback=lambda previous, history: f"{previous}|{history}",
     )
-    result = asyncio.run(summarize(context, "prev", stale))
+    result = asyncio.run(summarize(context.resources, "prev", stale))
     assert result == "prev|user: q"
 
 

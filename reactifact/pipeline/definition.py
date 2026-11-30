@@ -97,6 +97,7 @@ class PipelineDefinition:
         budget: Budget | None = None,
         extra_seed_types: Sequence[type | str] = (),
         extra_terminal_types: Sequence[type | str] = (),
+        resource_types: Sequence[type] = (),
     ) -> ValidationReport:
         """Static contract check for this pipeline (no run, no LLM).
 
@@ -108,7 +109,7 @@ class PipelineDefinition:
         """
         from ..validate import validate_contracts
 
-        seeds = [*self.seed_types, *extra_seed_types]
+        seeds = [*self.seed_types, *extra_seed_types, *resource_types]
         terminal = [*self.terminal_types, *extra_terminal_types]
         return validate_contracts(
             bindings=self.bindings,
@@ -166,6 +167,7 @@ class PipelineDefinition:
         budget: Budget | None = None,
         validate: bool = True,
         strict: bool = False,
+        resource_types: Sequence[type] = (),
     ) -> ValidationReport | None:
         """Check the wiring, validate and freeze it for an `Application`."""
         if not self.bindings:
@@ -174,7 +176,7 @@ class PipelineDefinition:
         if validate:
             from ..validate import ValidationError
 
-            report = self.validate(budget=budget)
+            report = self.validate(budget=budget, resource_types=resource_types)
             if strict and report.warnings:
                 raise ValidationError(report)
             report.raise_for_errors()
@@ -278,12 +280,38 @@ class Pipeline(WiringMixin, PipelineDefinition):
             return StagedSchedule(self.stages)
         return ReactiveSchedule()
 
+    def validate(
+        self,
+        *,
+        budget: Budget | None = None,
+        extra_seed_types: Sequence[type | str] = (),
+        extra_terminal_types: Sequence[type | str] = (),
+        resource_types: Sequence[type] = (),
+    ) -> ValidationReport:
+        from ..validate import _scratch_issues, _staged_issues
+
+        report = super().validate(
+            budget=budget,
+            extra_seed_types=extra_seed_types,
+            extra_terminal_types=extra_terminal_types,
+            resource_types=resource_types,
+        )
+        _staged_issues(
+            report,
+            self.stages,
+            terminal=[*self.terminal_types, *extra_terminal_types],
+            bindings=self.bindings,
+        )
+        _scratch_issues(report, self.bindings)
+        return report
+
     def _finalize(
         self,
         *,
         budget: Budget | None = None,
         validate: bool = True,
         strict: bool = False,
+        resource_types: Sequence[type] = (),
     ) -> ValidationReport | None:
         if self._stages:
             empty = [spec.name for spec in self._stages if not spec.bindings]
@@ -292,7 +320,12 @@ class Pipeline(WiringMixin, PipelineDefinition):
                     f"Pipeline {self.name!r}: stage(s) "
                     f"{', '.join(empty)} have no bindings"
                 )
-        return super()._finalize(budget=budget, validate=validate, strict=strict)
+        return super()._finalize(
+            budget=budget,
+            validate=validate,
+            strict=strict,
+            resource_types=resource_types,
+        )
 
 
 __all__ = [

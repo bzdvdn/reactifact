@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import copy
+import inspect
 import sys
 import time
 import uuid
@@ -153,6 +154,8 @@ class Runtime:
         session_save_policy: Literal["per_commit", "per_turn"] = "per_commit",
         dispatcher: Dispatcher | None = None,
         on_dispatch_error: DispatchErrorHandler | None = None,
+        drain_unmatched_events: bool = True,
+        post_turn: Callable[[Context], Any] | None = None,
         trace_scope: str = "",
         agents: list[Any] | None = None,
         steps: list[Any] | None = None,
@@ -225,6 +228,14 @@ class Runtime:
         # "turn" boundary) — only `arun()`/`astream()`'s own completion triggers
         # the deferred save.
         self.session_save_policy = session_save_policy
+        # Staged schedules intentionally leave events for later stages. Once
+        # every stage has run, an event no binding can consume is dead weight:
+        # drop it before the final save so it does not leak into the next turn
+        # or the checkpoint. `False` keeps the old behavior for debugging.
+        self.drain_unmatched_events = drain_unmatched_events
+        # Runs once per completed turn, after the schedule settles and after
+        # unmatched events are drained, but before the final per-turn save.
+        self.post_turn = post_turn
         # §69 "make illegal states visible" default: an agent's exception still
         # propagates out of arun()/astream() unless isolate_errors=True — opt in
         # to resilience explicitly rather than silently swallowing bugs.
@@ -748,6 +759,51 @@ class Runtime:
             self.context.log_commit(commit)
             self._trace.committed(commit)
 
+    def _drain_unmatched_events(self) -> int:
+        """Drop pending events no binding can consume in this runtime."""
+        if not self.drain_unmatched_events:
+            return 0
+        unmatched = [
+            event
+            for event in self.context.pending_events()
+            if not any(
+                binding.matching_triggers(event, self.context)
+                for binding in self.bindings
+            )
+        ]
+        if not unmatched:
+            return 0
+        self.context.consume_events(unmatched)
+        self._trace.decision(
+            build_decision(
+                "events_drained",
+                reason="no binding can consume these events after the turn",
+                detail={
+                    "count": str(len(unmatched)),
+                    "types": ", ".join(
+                        sorted(
+                            {
+                                getattr(
+                                    event.artifact_type,
+                                    "__name__",
+                                    str(event.artifact_type),
+                                )
+                                for event in unmatched
+                            }
+                        )
+                    ),
+                },
+            )
+        )
+        return len(unmatched)
+
+    async def _run_post_turn(self) -> None:
+        if self.post_turn is None:
+            return
+        result = self.post_turn(self.context)
+        if inspect.isawaitable(result):
+            await result
+
     def _has_pending_work(self) -> bool:
         """True while triggers or undispatched outbox actions remain (§42)."""
         return bool(self.context.pending_events()) or self._outbox.has_pending_actions()
@@ -1068,6 +1124,16 @@ class Runtime:
                         )
                     },
                 )
+        drained = 0
+        if self.outcome == RunOutcome.COMPLETED:
+            drained = self._drain_unmatched_events()
+        await self._run_post_turn()
+        if (
+            self.session is not None
+            and self.session_save_policy == "per_commit"
+            and (drained or self.post_turn is not None)
+        ):
+            await self.session.save()
         tracker = self._turn_budget.tracker
         self.last_stats = RunStats(
             runs=total_runs,

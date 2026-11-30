@@ -54,7 +54,7 @@ from .consume import Consume, IdempotentConsume
 from .context import Context, ProvenanceLink, View
 from .daemon import Daemon
 from .decisions import Decision
-from .di import Depends, Inject
+from .di import Depends, FromKey, Inject
 from .effects import Effects, Handle
 from .events import Event, EventType
 from .interaction import Human, Outbox, Progress
@@ -137,6 +137,7 @@ __all__ = [
     "Decision",
     "Delete",
     "Depends",
+    "FromKey",
     "EmbeddingProvider",
     "Effects",
     "Emit",

@@ -38,7 +38,8 @@ from typing import Any, cast
 from pydantic import BaseModel, Field
 
 from ..context import Context
-from ..providers import LLMRequest, LLMResponse, Message, Role
+from ..providers import LLMProvider, LLMRequest, LLMResponse, Message, Role
+from ..resources import RuntimeResources
 from .base import Tool
 
 logger = logging.getLogger(__name__)
@@ -242,8 +243,20 @@ def parse_tool_calls_with_textual(response: LLMResponse) -> list[ToolCall]:
     return parse_tool_calls(response) or parse_textual_tool_calls(response.text)
 
 
+def _llm_from(
+    source: Context | RuntimeResources | LLMProvider | None,
+) -> LLMProvider | None:
+    if source is None:
+        return None
+    if isinstance(source, Context):
+        return source.resources.llm
+    if isinstance(source, RuntimeResources):
+        return source.llm
+    return source
+
+
 async def native_complete(
-    context: Context,
+    source: Context | RuntimeResources | LLMProvider | None,
     *,
     messages: list[dict[str, Any]],
     tools: Sequence[Tool] | dict[str, Tool] = (),
@@ -270,13 +283,17 @@ async def native_complete(
     know this module's `extra` convention still sees a real conversation
     instead of an empty list.
 
+    `source` may be a `Context`, a `RuntimeResources`, an `LLMProvider`, or
+    `None`; only the provider is used. Pass a `Context` when it is already in
+    scope, or a provider/resources object from a typed dependency.
+
     Returns `None` if no provider is configured (§67 — the same honest
     no-provider fallback `structured_llm` uses) or the provider call itself
     raised (network/outage) — logged, not raised further. Bring your own
     history/retry/approval logic around this — see the module docstring
     for why that isn't this function's job.
     """
-    llm = context.resources.llm
+    llm = _llm_from(source)
     if llm is None:
         return None
     extra: dict[str, Any] = {"messages": messages}

@@ -1,6 +1,6 @@
 """tour — a compact feature tour of reactifact.
 
-Seventeen independent scenes, all runnable offline:
+Eighteen independent scenes, all runnable offline:
 
 - `state`      — typed artifacts, version history, diff, compaction;
 - `reactive`   — typed inputs, `Latest`, read-only typed inputs, debounced fan-out;
@@ -9,6 +9,7 @@ Seventeen independent scenes, all runnable offline:
                  deterministic fallback when no provider is configured;
 - `resilience` — agent retry policy and a per-step deadline;
 - `hitl`       — schema-backed question, typed `context.resume`;
+- `keyed_resources` — `ResourceKey` + `FromKey` typed DI for keyed values;
 - `knowledge`  — offline ingestion, hybrid retrieval and metrics;
 - `time_travel`— checkpoints, snapshot, session fork;
 - `events`     — typed `Runtime.astream_events` modes;
@@ -44,6 +45,7 @@ from .scenes import (
     run_events,
     run_experiment_scene,
     run_hitl,
+    run_keyed_resources,
     run_knowledge_scene,
     run_map_reduce_scene,
     run_memory_scene,
@@ -69,6 +71,7 @@ SCENES = (
     "model",
     "resilience",
     "hitl",
+    "keyed_resources",
     "knowledge",
     "time_travel",
     "events",
@@ -132,6 +135,11 @@ def _print_hitl(report: dict[str, Any]) -> None:
     print(f"  approved:             {report['approved']}")
     print(f"  note:                 {report['note']!r}")
     print(f"  final:                {report['final']}")
+
+
+def _print_keyed_resources(report: dict[str, Any]) -> None:
+    print("keyed_resources — ResourceKey + FromKey typed DI")
+    print(f"  brief:                {report['text']}")
 
 
 def _print_knowledge(report: dict[str, Any]) -> None:
@@ -251,6 +259,8 @@ async def _run(args: argparse.Namespace) -> int:
             _print_resilience(await run_resilience())
         if args.scene in ("all", "hitl"):
             _print_hitl(await run_hitl())
+        if args.scene in ("all", "keyed_resources"):
+            _print_keyed_resources(await run_keyed_resources())
         if args.scene in ("all", "knowledge"):
             _print_knowledge(await run_knowledge_scene())
         if args.scene in ("all", "time_travel"):

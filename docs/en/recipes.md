@@ -380,7 +380,7 @@ ChatAgent = Binding(
 )
 ```
 
-- `summarize(context, history) -> str | None` — your callback (or
+- `summarize(resources, history) -> str | None` — your callback (or
   `llm_summarizer(system=...)`, a thin wrapper over `llm_reply`); `None`
   triggers the recipe's `fallback` (default: a truncated-history string, never
   a crash).
@@ -456,7 +456,7 @@ ChatAgent = Binding(
   `[Question, FinalResponse]` when a conversation is two artifact types
   interleaved rather than one `Msg` model. They're merged and ordered by
   `order_key` before the window/trigger math runs.
-- `summarize(context, previous_digest_text, stale_artifacts) -> str | None`
+- `summarize(resources, previous_digest_text, stale_artifacts) -> str | None`
   gets the stale artifacts as a raw list, *not* a pre-rendered string — the
   recipe never flattens messages into text for you. That matters when you
   already have a role/content prompt builder, or the message types don't
@@ -511,7 +511,7 @@ memory = ChatMemory.from_transcript(
 ```
 
 The callback returns the previous digest when there is no new history, skips
-the LLM when `context.resources.llm is None`, and falls back to
+the LLM when `resources.llm is None`, and falls back to
 `previous + "\n" + history` (truncated) when the provider raises, returns
 `None`, or returns blank text. `fallback=` overrides that policy.
 

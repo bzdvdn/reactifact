@@ -28,6 +28,7 @@ from typing_extensions import TypeVar
 from ...artifacts import Artifact, ArtifactType
 from ...consume import Consume
 from ...context import Context
+from ...di import from_key_of
 from ...effects import Effects
 from ...patches import Patch
 from ...policy import RetryPolicy
@@ -332,6 +333,8 @@ class Step(Generic[TOut]):
             if name in skip:
                 continue
             annotation = hints.get(name, param.annotation)
+            if from_key_of(annotation) is not None:
+                continue
             when = None
             if get_origin(annotation) is Annotated:
                 args = get_args(annotation)
@@ -764,6 +767,8 @@ def _annotation_types(annotation: Any) -> tuple[list[type], bool, bool]:
     """(artifact types, is_list, optional) for a run() parameter annotation."""
     optional = False
     if annotation is inspect.Parameter.empty:
+        return [], False, False
+    if from_key_of(annotation) is not None:
         return [], False, False
     origin = get_origin(annotation)
     if origin is Annotated:

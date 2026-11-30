@@ -249,7 +249,7 @@ at-least-once-контракт и app-owned drain/retry-политика.
 uv run python -m examples.repo_agent.main
 ```
 
-## `tour` — примитивы фреймворка в семнадцати маленьких сценах
+## `tour` — примитивы фреймворка в восемнадцати маленьких сценах
 
 **Что показывает:** то, что легко пропустить в большом приложении:
 типизированные артефакты с `version_history` / `diff` / `compact`;
@@ -261,9 +261,9 @@ retry агента и per-step дедлайны; schema-backed HITL-вопрос
 optimistic-конфликт записи, разрешённый merge-политикой; subflow на изолированном
 Context с trace-ссылкой на родительский run; MapReduce fan-out/reduce,
 peer-to-peer swarm handoff, tool record/replay через `Runtime.replay_run`, A/B
-эксперимент с выбором победителя, статическую проверку контрактов и
-namespaced long-term memory и офлайн knowledge-пайплайн с hybrid-retrieval и
-метриками. Все сцены по умолчанию офлайн, а `model` идёт через
+эксперимент с выбором победителя, typed DI через `ResourceKey` + `FromKey`,
+статическую проверку контрактов, namespaced long-term memory и офлайн
+knowledge-пайплайн с hybrid-retrieval и метриками. Все сцены по умолчанию офлайн, а `model` идёт через
 провайдера только с `--llm`.
 
 ```bash
@@ -272,6 +272,7 @@ uv run python -m examples.tour.main --scene state   # версии + компа�
 uv run python -m examples.tour.main --scene durable --db /tmp/tour.sqlite3
 uv run python -m examples.tour.main --scene resilience
 uv run python -m examples.tour.main --scene hitl
+uv run python -m examples.tour.main --scene keyed_resources
 uv run python -m examples.tour.main --scene knowledge
 uv run python -m examples.tour.main --scene time_travel
 uv run python -m examples.tour.main --scene events

@@ -49,6 +49,31 @@ async def get_pod(name: str, k8s: K8sClient) -> Pod:
 resources.register(K8sClient, K8sClient())
 ```
 
+For a keyed value (same type twice, `list[...]`, `Callable`, a scalar), use
+`Annotated[T, FromKey(KEY)]`; it is also omitted from the schema and resolved
+from `RuntimeResources` by key:
+
+```python
+# not-run: illustrative
+from typing import Annotated
+from reactifact import FromKey
+
+@tool
+async def search(
+    query: str,
+    providers: Annotated[list[DocumentProvider], FromKey(DOCUMENT_PROVIDERS)],
+) -> str:
+    return "\n".join(provider.fetch(query) for provider in providers)
+```
+
+The step-side reference has the full `FromKey`/`RuntimeResources` guidance:
+`reactifact/references/injection.md`.
+
+For a custom native loop, `native_complete(source, ...)` accepts a `Context`,
+`RuntimeResources`, an `LLMProvider` or `None`; only the provider is used.
+`run_tool_loop` remains the multi-round wrapper when you need history, budget
+and announce/event streaming.
+
 ### Progress for tool calls
 
 A tool can carry a localized progress template. The tool loop formats it with

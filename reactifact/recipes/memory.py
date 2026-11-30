@@ -42,6 +42,7 @@ from ..consume import Consume
 from ..context import Context
 from ..prompts import PromptTemplate
 from ..read import Read
+from ..resources import RuntimeResources
 from ..structured import OnStructuredError, llm_reply
 
 MsgT = TypeVar("MsgT", bound=BaseModel)
@@ -127,7 +128,7 @@ class WindowSummarizer(Step[SummaryT], Generic[MsgT, SummaryT]):
         message_type: type[MsgT] | Sequence[type[MsgT]],
         artifact_type: type[SummaryT],
         *,
-        summarize: Callable[[Context, str], Awaitable[str | None]],
+        summarize: Callable[[RuntimeResources, str], Awaitable[str | None]],
         build: Callable[[int, str], SummaryT],
         window: int = 8,
         every: int = 4,
@@ -165,7 +166,7 @@ class WindowSummarizer(Step[SummaryT], Generic[MsgT, SummaryT]):
             return None  # this round's summary already exists (§42)
         recent = sorted(messages, key=self.order_key)[-self.window :]
         history = self.render(recent)
-        text = await self.summarize(context, history)
+        text = await self.summarize(context.resources, history)
         if text is None:
             text = self.fallback(history)
         return Emit(self.build(round_no, text), id=summary_id)
@@ -248,7 +249,7 @@ class RollingDigestSummarizer(Step[SummaryT], Generic[MsgT, SummaryT]):
         artifact_type: type[SummaryT],
         *,
         summarize: Callable[
-            [Context, str, list[Artifact[MsgT]]], Awaitable[str | None]
+            [RuntimeResources, str, list[Artifact[MsgT]]], Awaitable[str | None]
         ],
         build: Callable[[str], SummaryT],
         window: int = 8,
@@ -301,7 +302,7 @@ class RollingDigestSummarizer(Step[SummaryT], Generic[MsgT, SummaryT]):
             return None
         previous = context.get(self.digest_id)
         previous_text = self.digest_text(previous) if previous is not None else ""
-        text = await self.summarize(context, previous_text, stale)
+        text = await self.summarize(context.resources, previous_text, stale)
         if text is None:
             text = self.fallback(previous_text, stale)
         # `Emit` with an existing id refreshes it (§42/§43), so one instruction
@@ -319,14 +320,14 @@ def llm_summarizer(
     temperature: float | None = None,
     max_tokens: int | None = None,
     on_error: OnStructuredError | None = None,
-) -> Callable[[Context, str], Awaitable[str | None]]:
+) -> Callable[[RuntimeResources, str], Awaitable[str | None]]:
     """Builds a `WindowSummarizer(summarize=...)` callback from a system
     prompt, via `llm_reply` — the common case, no custom schema class needed.
     """
 
-    async def _summarize(context: Context, history: str) -> str | None:
+    async def _summarize(resources: RuntimeResources, history: str) -> str | None:
         return await llm_reply(
-            context.resources.llm,
+            resources.llm,
             system=system,
             user=history,
             attempts=attempts,
@@ -367,7 +368,7 @@ def llm_digest_summarizer(
     temperature: float | None = None,
     max_tokens: int | None = None,
     on_error: OnStructuredError | None = None,
-) -> Callable[[Context, str, list[Artifact[Any]]], Awaitable[str | None]]:
+) -> Callable[[RuntimeResources, str, list[Artifact[Any]]], Awaitable[str | None]]:
     """Builds a `RollingDigestSummarizer(summarize=...)` callback.
 
     The common case covers the whole "fold stale turns into a digest" loop:
@@ -389,13 +390,13 @@ def llm_digest_summarizer(
     )
 
     async def _summarize(
-        context: Context, previous: str, stale: list[Artifact[Any]]
+        resources: RuntimeResources, previous: str, stale: list[Artifact[Any]]
     ) -> str | None:
         history = render(stale)
         if not history:
             return fallback_fn(previous, "")
         fallback_text = fallback_fn(previous, history)
-        if context.resources.llm is None:
+        if resources.llm is None:
             return fallback_text
         if user is None:
             user_text = (
@@ -412,7 +413,7 @@ def llm_digest_summarizer(
             user_text = user
         try:
             if schema is not None:
-                body = await context.resources.llm.structured(
+                body = await resources.llm.structured(
                     schema,
                     system=_prompt_text(system),
                     user=user_text,
@@ -424,7 +425,7 @@ def llm_digest_summarizer(
                 text = extract(body) if body is not None else None
             else:
                 text = await llm_reply(
-                    context.resources.llm,
+                    resources.llm,
                     system=_prompt_text(system),
                     user=user_text,
                     attempts=attempts,

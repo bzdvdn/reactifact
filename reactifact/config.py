@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from pathlib import Path
@@ -10,6 +10,7 @@ from typing import Any
 
 from .agent import Agent
 from .budget import Budget
+from .context import Context
 from .events import Event
 from .resources import ResourcesFactory, RuntimeResources
 
@@ -41,6 +42,14 @@ class RunConfig:
     lifespan: Callable[[], AbstractAsyncContextManager[RuntimeResources]] | None = None
     traces: bool | str | Path | Any | None = None
     trace_sample: Any = None
+    #: Drop pending events that no binding can ever consume after a completed
+    #: turn (staged schedules leave them queued otherwise). The final save is
+    #: updated when `session_save_policy="per_commit"`.
+    drain_unmatched_events: bool = True
+    #: Called once after the turn runner settles (before the final session
+    #: save). A synchronous or async callback; use it for app-level cleanup
+    #: instead of abusing `ChatReply`/`reply`.
+    post_turn: Callable[[Context], Awaitable[None] | None] | None = None
 
 
 __all__ = ["RunConfig"]

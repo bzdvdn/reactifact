@@ -483,6 +483,66 @@ wraps an escape-hatch callable. A `Guard` is different: it decides whether the
 step runs at all around input resolution (`Guard.idempotent`,
 `Guard.field`), while a condition decides which inputs match.
 
+## Keyed resources and typed DI
+
+A plain class parameter is injected by type. That is enough when the type is
+unique; use `ResourceKey` + `FromKey` when it is not:
+
+- the same type is registered twice (primary/archive, two stores);
+- the value has no useful injectable type (`list[...]`, a callable, a scalar,
+  a protocol without a concrete implementation).
+
+```python
+# not-run: illustrative
+from collections.abc import Callable
+from typing import Annotated
+
+from reactifact import FromKey, ResourceKey
+
+PRIMARY = ResourceKey[TokenBudget]("primary")
+ARCHIVE = ResourceKey[TokenBudget]("archive")
+PROVIDERS = ResourceKey[list[DocumentProvider]]("providers")
+FORMAT = ResourceKey[Callable[[str], str]]("format")
+
+Primary = Annotated[TokenBudget, FromKey(PRIMARY)]
+Providers = Annotated[list[DocumentProvider], FromKey(PROVIDERS)]
+Formatter = Annotated[Callable[[str], str], FromKey(FORMAT)]
+
+async def run(
+    self,
+    primary: Primary,
+    providers: Providers,
+    formatter: Formatter,
+) -> ...:
+    ...
+```
+
+Type-based injection remains the default (`clock: Clock`). `FromKey` is only
+an explicit override; the parameter is a resource, not an artifact, so it
+never appears in `reads`, contracts or a tool's JSON schema.
+
+If a step needs several keyed values in one body, inject `RuntimeResources`:
+
+```python
+async def run(self, resources: RuntimeResources) -> ...:
+    primary = resources.require(PRIMARY)
+    providers = resources.require(PROVIDERS)
+```
+
+Register the values once:
+
+```python
+resources.register(PRIMARY, TokenBudget("primary", 1000))
+resources.register(ARCHIVE, TokenBudget("archive", 50))
+resources.register(PROVIDERS, [StaticProvider(...), ...])
+resources.register(FORMAT, format_brief)
+```
+
+Use `Annotated[...]` aliases in a module to keep signatures short. The alias is
+still the underlying type; if two same-type resources should be statically
+non-interchangeable, give their roles distinct `Protocol`/`NewType` types or
+use a typed dependency bundle (see the injection reference).
+
 ## Debouncing fan-out
 
 A fan-out step that creates several artifacts of one type in a single commit

@@ -12,9 +12,16 @@ the model's JSON schema.
 `Depends` is a subclass kept for FastAPI familiarity; prefer `Inject`, which
 describes what actually happens (a registered collaborator is injected, not a
 provider callable being invoked).
+
+Use `FromKey(KEY)` when the resource is registered under a `ResourceKey` — two
+instances of one type, or a value with no useful injectable type:
+
+    providers: Annotated[list[DocumentProvider], FromKey(DOCUMENT_PROVIDERS)]
 """
 
 from __future__ import annotations
+
+from typing import Annotated, Any, get_args, get_origin
 
 
 class Inject:
@@ -29,4 +36,30 @@ class Depends(Inject):
     __slots__ = ()
 
 
-__all__ = ["Depends", "Inject"]
+def from_key_of(annotation: Any) -> Any | None:
+    """The `ResourceKey` carried by `Annotated[T, FromKey(KEY)]`, if any."""
+    if get_origin(annotation) is not Annotated:
+        return None
+    for meta in get_args(annotation)[1:]:
+        if isinstance(meta, FromKey):
+            return meta.key
+    return None
+
+
+class FromKey:
+    """Marks `Annotated[T, FromKey(resource_key)]` as a keyed resource.
+
+    Use it when two resources share one type, or when the dependency has no
+    useful type of its own:
+
+        DOCUMENT_PROVIDERS = ResourceKey[list[DocumentProvider]]("providers")
+        providers: Annotated[list[DocumentProvider], FromKey(DOCUMENT_PROVIDERS)]
+    """
+
+    __slots__ = ("key",)
+
+    def __init__(self, key: Any):
+        self.key = key
+
+
+__all__ = ["Depends", "FromKey", "Inject"]

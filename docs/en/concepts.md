@@ -169,11 +169,17 @@ class EstimateStage(Step):
 `progress` is optional: it publishes an ephemeral UI status (`ProgressEvent`)
 without injecting the whole `Context`. Use it when a step only announces and
 then works with an LLM, tools or domain logic. The same resolver also injects
-other non-model parameters from `RuntimeResources`, including optional ones:
-`llm: LLMProvider | None` gives the configured provider or an honest `None`.
-An explicitly registered type wins over artifact resolution, so a pydantic
+other non-model parameters from `RuntimeResources`. A plain service annotation
+is **required** and raises `MissingResourceError` when the app did not register
+it: `llm: LLMProvider` is safe when the provider is guaranteed. Use
+`llm: LLMProvider | None` only when the step has an offline/fallback path; it
+returns `None` instead of failing. An explicitly registered type wins over
+artifact resolution, so a pydantic
 settings object (`resources.register(Settings, Settings(...))`) can be injected
-as a resource; unregistered pydantic models stay artifacts.
+as a resource; unregistered pydantic models stay artifacts. Keyed values
+(two instances of one type, a `list`, a `Callable`, a scalar) use
+`Annotated[T, FromKey(KEY)]`; see
+[patterns](patterns.md#keyed-resources-and-typed-di).
 
 A step's typed signature is its **read set**; an explicit `reads=` narrows it.
 A typed artifact parameter that is not in `reads` is added automatically as a
@@ -300,7 +306,11 @@ The per-turn strategy follows the definition: `StagedSchedule` when the
 pipeline declares stages, `ReactiveSchedule` otherwise. Bindings not named by any stage run in a final `extras` stage (coverage is by agent name); this is
 where Chat-owned memory agents land. A stage wakes on artifacts produced earlier
 in the same turn by default; `Stage(wake="context")` also seeds from long-lived context
-artifacts, and `Stage(wake="events")` relies on pending events only.
+artifacts, and `Stage(wake="events")` relies on pending events only. After a
+completed staged turn, pending events that no binding can consume are dropped
+before the final save; `RunConfig(drain_unmatched_events=False)` keeps them for
+debugging, and `RunConfig(post_turn=...)` runs a sync/async cleanup hook after
+the schedule and before the save.
 
 ## 6. Provenance
 

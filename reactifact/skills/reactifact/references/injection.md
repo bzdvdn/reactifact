@@ -79,6 +79,73 @@ An explicit registration wins over artifact resolution for that type. That is
 why a pydantic settings object can be a resource while a pydantic `Question`
 stays an artifact.
 
+## Keyed DI: `FromKey`
+
+A `ResourceKey` is a value, not a type, so a step cannot ask for it by
+annotation alone. Use `FromKey(KEY)` explicitly:
+
+```python
+# not-run: illustrative
+from collections.abc import Callable
+from typing import Annotated
+
+from reactifact import FromKey, ResourceKey
+
+PRIMARY = ResourceKey[TokenBudget]("primary")
+ARCHIVE = ResourceKey[TokenBudget]("archive")
+PROVIDERS = ResourceKey[list[DocumentProvider]]("providers")
+FORMAT = ResourceKey[Callable[[str], str]]("format")
+
+Primary = Annotated[TokenBudget, FromKey(PRIMARY)]
+Providers = Annotated[list[DocumentProvider], FromKey(PROVIDERS)]
+Formatter = Annotated[Callable[[str], str], FromKey(FORMAT)]
+
+async def run(
+    self,
+    primary: Primary,
+    providers: Providers,
+    formatter: Formatter,
+) -> ...:
+    ...
+```
+
+Use it when:
+
+- the same type is registered twice (primary/archive, two stores);
+- the value has no useful injectable type: `list[...]`, `Callable`, a protocol,
+  a scalar.
+
+`FromKey` parameters are resources, not artifacts:
+
+- they are not derived into `reads`/`consumes`;
+- they do not appear in contracts or a tool's JSON schema;
+- an optional annotation (`Annotated[T | None, FromKey(KEY)]`) returns `None`
+  when the key is absent; a required one raises `LookupError` at resolution.
+
+Type-based injection stays the default; `FromKey` is the explicit override.
+
+## Several keyed values: `RuntimeResources`
+
+When a step needs more than one keyed value, inject the resources object and
+use `require` in the body:
+
+```python
+# not-run: illustrative
+from reactifact import RuntimeResources, Step
+
+class Build(Step[Brief]):
+    reads = (Ticket,)
+
+    async def run(self, resources: RuntimeResources, ticket: Ticket) -> Brief:
+        primary = resources.require(PRIMARY)
+        providers = resources.require(PROVIDERS)
+        ...
+```
+
+`RuntimeResources` is injected by type like any other built-in collaborator.
+Prefer this for one-off/many-value access; prefer `FromKey` when the
+dependency should be explicit in the signature.
+
 ## Ambiguous types: `Inject` / `Depends`
 
 Some classes look ambiguous (a dataclass, a protocol, a scalar-like service).
@@ -117,6 +184,29 @@ These are injected by type without registration:
 
 Prefer `CurrentRequest` over a module-global contextvar, and `Progress` over
 printing from a step.
+
+## Required vs optional services
+
+A plain service annotation is **required**:
+
+```python
+async def run(self, llm: LLMProvider) -> Answer:
+    ...
+```
+
+If the provider is not registered, the step raises `MissingResourceError`
+before artifact resolution; it never receives a trigger artifact by accident.
+Use `LLMProvider | None` only when the step has an explicit no-provider path:
+
+```python
+async def run(self, llm: LLMProvider | None) -> Answer:
+    if llm is None:
+        return deterministic_answer(...)
+    ...
+```
+
+The same rule applies to `FromKey` and ordinary clients/protocols: required
+means early failure, `T | None` means an honest `None`.
 
 ## Overrides in tests
 

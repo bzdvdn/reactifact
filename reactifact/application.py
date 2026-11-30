@@ -61,14 +61,22 @@ class Application:
         *,
         validate: bool = True,
         strict: bool = False,
+        resource_types: Sequence[type] = (),
     ) -> None:
         base = config or RunConfig()
+        spec = base.resources
+        auto_resources = (
+            spec.registered_types if isinstance(spec, RuntimeResources) else ()
+        )
+        resolved_resource_types = tuple(
+            dict.fromkeys([*resource_types, *auto_resources])
+        )
         report = pipeline._finalize(
             budget=base.budget,
             validate=validate,
             strict=strict,
+            resource_types=resolved_resource_types,
         )
-        spec = base.resources
         self._resources_factory: ResourcesFactory | None = (
             spec if callable(spec) else None
         )
@@ -78,12 +86,15 @@ class Application:
         self._owns_resources = spec is None
         self.pipeline = pipeline
         self.config = config
+        self.resource_types = resolved_resource_types
         self.validation = report
         self.turn_schedule = pipeline.turn_schedule
         self.budget = base.budget
         self.max_concurrency = base.max_concurrency
         self.isolate_errors = base.isolate_errors or False
         self.on_agent_error = base.on_agent_error
+        self.drain_unmatched_events = base.drain_unmatched_events
+        self.post_turn = base.post_turn
         self.lifespan = base.lifespan
         self.trace_sample = base.trace_sample
         self.trace_store: Any = None
@@ -202,11 +213,14 @@ class Application:
         budget: Budget | None = None,
         extra_seed_types: Sequence[type | str] = (),
         extra_terminal_types: Sequence[type | str] = (),
+        resource_types: Sequence[type] = (),
     ) -> ValidationReport:
+        resources = tuple(dict.fromkeys([*self.resource_types, *resource_types]))
         return self.pipeline.validate(
             budget=budget or self.budget,
             extra_seed_types=extra_seed_types,
             extra_terminal_types=extra_terminal_types,
+            resource_types=resources,
         )
 
     def describe(self) -> ContractReport:
@@ -322,6 +336,8 @@ class Application:
             "max_concurrency": self.max_concurrency,
             "isolate_errors": self.isolate_errors,
             "on_agent_error": self.on_agent_error,
+            "drain_unmatched_events": self.drain_unmatched_events,
+            "post_turn": self.post_turn,
         }
         options.update(kwargs)
         return Runtime(context, pipeline=self.pipeline, **options)

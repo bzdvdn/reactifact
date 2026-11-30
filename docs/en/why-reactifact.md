@@ -85,6 +85,12 @@ That is the practical difference from stringly-typed agent state: there are no
 `state["some_key"]` lookups, no “which shape does the dict have today?”, and no
 runtime-only contract hidden behind `Any`.
 
+Inputs are inspectable too. `Read.by_field`/`Read.by_status` build a declarative
+`Condition` (`status == "ready"`), `Read.where(...)` composes a tree, and
+`read.describe()` returns a structured `ReadSpec`. Contracts and UIs render the
+condition instead of an opaque lambda, while the step body stays free of manual
+filtering.
+
 ## Injection, not globals
 
 Steps receive their collaborators by type: the configured provider, a catalog,
@@ -117,6 +123,26 @@ app.override(LLMProvider, FakeLLM())       # tests, local fakes
 It is the same idea as FastAPI dependencies, without making HTTP the centre of
 the design. Tools can mark an ambiguous collaborator with
 `Annotated[T, Inject()]` (or `Depends()`); steps normally need no marker at all.
+
+The same typed route covers values that are not unique by type: two instances of
+one class, a list of providers, a callable or a scalar. Give the value a
+`ResourceKey` and ask for it with `Annotated[T, FromKey(KEY)]` — no wrapper
+class is needed just to make it injectable:
+
+```python
+from typing import Annotated
+from reactifact import FromKey, ResourceKey
+
+PRIMARY = ResourceKey[Store]("primary")
+PROVIDERS = ResourceKey[list[DocumentProvider]]("providers")
+
+store: Annotated[Store, FromKey(PRIMARY)]
+providers: Annotated[list[DocumentProvider], FromKey(PROVIDERS)]
+```
+
+Plain type-based injection stays the default. A missing required service fails
+with `MissingResourceError` instead of silently receiving an artifact;
+`T | None` is an explicit optional dependency with an honest `None`.
 
 ## No `Command`
 

@@ -65,6 +65,8 @@ default. `validate=False` is for a deliberately partial/dynamic pipeline;
 | `max_concurrency` | runtime concurrency |
 | `isolate_errors` / `on_agent_error` | keep one agent failure from aborting the turn |
 | `lifespan` | async context manager yielding `RuntimeResources` |
+| `drain_unmatched_events` | drop pending events no binding can consume after a completed turn (default `True`); `False` keeps them for debugging |
+| `post_turn` | sync/async `(context)` hook after the schedule and before the final save — use it instead of abusing `reply` for cleanup |
 
 A static resource instance is caller-owned unless the app created it. A
 factory receives a `ResourceContext` (`session_id`, typed `request`, `tick`) and
@@ -130,9 +132,17 @@ await app.aclose()
   at real shutdown, or let a lifespan own them.
 - Per-run factory resources are closed by `Application` after the run; `Chat`
   closes per-turn factory resources after each turn.
+- A completed staged turn drains events that no binding can consume, then saves
+  the at-rest queue. `RunConfig(drain_unmatched_events=False)` keeps them for
+  debugging; `post_turn(context)` runs after the drain and before the save.
 
 `app.close()` only closes the trace store; use `await app.aclose()` for
 resources.
+
+`pipeline.validate()` also sees stages declared with `pipeline.stage(...)` and
+warns about a `staged_dead_edge` (produced/consumed only by an earlier stage
+without `reopen`) and `uncleaned_scratch` (`scratch=True` without a
+`CleanupPlan`/`deletes`).
 
 ## Overrides and invocation identity
 
@@ -182,7 +192,11 @@ report = pipeline.validate()
 if not report.ok:
     print(report.render())
 
+# Registered pydantic services are not artifact inputs:
+report = pipeline.validate(resource_types=[Settings])
+
 app = Application(pipeline)              # validates again by default
+app = Application(pipeline, resource_types=[Settings])
 app.validate()                           # delegates to the pipeline
 pipeline.describe()                      # contract + JSON Schemas
 pipeline.mermaid()                       # declared topology

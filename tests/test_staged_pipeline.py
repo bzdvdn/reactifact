@@ -44,6 +44,17 @@ class C(BaseModel):
     text: str
 
 
+class Unused(BaseModel):
+    text: str
+
+
+class ProduceUnused(Step[Unused]):
+    reads = (Seed,)
+
+    async def run(self, seed: Seed) -> Unused:
+        return Unused(text=seed.text)
+
+
 class MakeA(Step[A]):
     reads = (Seed,)
 
@@ -442,3 +453,129 @@ def test_tail_coverage_is_by_agent_name():
     asyncio.run(runtime.arun())
 
     assert len(runtime.context.list_artifacts(A)) == 1
+
+
+def test_staged_turn_drains_events_no_binding_consumes():
+    pipeline = Pipeline(seed_type=Seed, answer_type=Unused)
+    with pipeline.stage("produce"):
+        pipeline.bind(ProduceUnused(), consumes=[Consume(Seed)])
+
+    context = Context()
+    context.create(Seed(text="x"))
+    runtime = Runtime(context, pipeline=pipeline)
+    asyncio.run(runtime.arun())
+
+    assert len(context.list_artifacts(Unused)) == 1
+    assert context.pending_events() == []
+    assert runtime.outcome is RunOutcome.COMPLETED
+
+
+def test_staged_turn_can_keep_unmatched_events_for_debugging():
+    pipeline = Pipeline(seed_type=Seed, answer_type=Unused)
+    with pipeline.stage("produce"):
+        pipeline.bind(ProduceUnused(), consumes=[Consume(Seed)])
+
+    context = Context()
+    context.create(Seed(text="x"))
+    runtime = Runtime(context, pipeline=pipeline, drain_unmatched_events=False)
+    asyncio.run(runtime.arun())
+
+    assert [event.artifact_type for event in context.pending_events()] == [Unused]
+
+
+def test_staged_turn_saves_after_draining_unmatched_events():
+    async def _run() -> None:
+        pipeline = Pipeline(seed_type=Seed, answer_type=Unused)
+        with pipeline.stage("produce"):
+            pipeline.bind(ProduceUnused(), consumes=[Consume(Seed)])
+        store = SessionStore(InMemoryKVBackend())
+        session = await store.open("s", resources=RuntimeResources())
+        session.context.create(Seed(text="x"))
+        runtime = Runtime(session.context, session=session, pipeline=pipeline)
+        await runtime.arun()
+
+        loaded = await store.load_session("s")
+        assert loaded is not None
+        assert loaded.pending_events() == []
+
+    asyncio.run(_run())
+
+
+def test_post_turn_runs_once_after_the_schedule():
+    calls: list[int] = []
+
+    def post_turn(context: Context) -> None:
+        calls.append(len(context.pending_events()))
+
+    pipeline = _pipeline([Stage("one", [MakeA()])])
+    context = Context()
+    context.create(Seed(text="x"))
+    runtime = Runtime(context, pipeline=pipeline, post_turn=post_turn)
+    asyncio.run(runtime.arun())
+
+    assert calls == [0]
+
+
+def test_staged_validation_flags_an_edge_that_only_goes_backwards():
+    class UseB(Step[C]):
+        reads = (B,)
+
+        async def run(self, b: B) -> C:
+            return C(text=b.text)
+
+    pipeline = Pipeline(seed_type=Seed, answer_type=C)
+    with pipeline.stage("use"):
+        pipeline.bind(UseB(), consumes=[Consume(B)])
+    with pipeline.stage("produce"):
+        pipeline.bind(MakeA(), consumes=[Consume(Seed)])
+        pipeline.bind(MakeB(), consumes=[Consume(A)])
+
+    report = pipeline.validate()
+
+    issue = next(issue for issue in report.warnings if issue.code == "staged_dead_edge")
+    assert issue.artifact == "B"
+    assert "produce" in issue.agents
+
+
+def test_staged_validation_allows_a_backwards_edge_with_reopen():
+    class UseB(Step[C]):
+        reads = (B,)
+
+        async def run(self, b: B) -> C:
+            return C(text=b.text)
+
+    pipeline = Pipeline(seed_type=Seed, answer_type=C)
+    with pipeline.stage("use", reopen=True):
+        pipeline.bind(UseB(), consumes=[Consume(B)])
+    with pipeline.stage("produce"):
+        pipeline.bind(MakeA(), consumes=[Consume(Seed)])
+        pipeline.bind(MakeB(), consumes=[Consume(A)])
+
+    report = pipeline.validate()
+
+    assert not any(issue.code == "staged_dead_edge" for issue in report.warnings)
+
+
+def test_post_turn_changes_are_saved_with_per_commit():
+    async def _run() -> None:
+        pipeline = _pipeline([Stage("one", [MakeA()])])
+        store = SessionStore(InMemoryKVBackend())
+        session = await store.open("s", resources=RuntimeResources())
+        session.context.create(Seed(text="x"))
+
+        def post_turn(context: Context) -> None:
+            context.create(B(text="post"), id="post:1")
+
+        runtime = Runtime(
+            session.context,
+            session=session,
+            pipeline=pipeline,
+            post_turn=post_turn,
+        )
+        await runtime.arun()
+
+        loaded = await store.load_session("s")
+        assert loaded is not None
+        assert loaded.get("post:1") is not None
+
+    asyncio.run(_run())

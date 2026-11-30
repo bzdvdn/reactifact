@@ -226,6 +226,12 @@ resources.register(K8sClient, K8sClient())
 - use `Annotated[T, Inject()]` when the type would be ambiguous (a dataclass,
   a protocol, a scalar-looking service); `Inject` is exported from
   `reactifact` (`Depends` is a FastAPI-style alias);
+- for a keyed value (same type twice, `list[...]`, `Callable`, a scalar) use
+  `Annotated[T, FromKey(KEY)]`; `FromKey` is exported from `reactifact` and is
+  excluded from the tool schema;
+- a plain service annotation is required (`llm: LLMProvider`); if it is not
+  configured the step fails with `MissingResourceError`. Use
+  `LLMProvider | None` only when the step has a real offline fallback;
 - a pydantic return value lands in `ToolOutput.data` (the model still sees JSON);
 - `retry=` retries exceptions and `ToolError(retryable=True)`, `timeout=`
   bounds one attempt;
@@ -285,5 +291,5 @@ provider failover; both are ordinary `LLMProvider` wrappers.
 - `references/tools.md` — `@tool`, `Tool`, `ToolOutput`, `LLMAgent` internals.
 - `reactifact/references/injection.md` — typed services, `Inject`/`Depends`,
   overrides and ownership.
-- `reactifact/references/migration-0.31.md` — 0.30 → 0.31 upgrades (Read conditions, stable tool-answer ids, events).
+- `reactifact/references/migration-0.32.md` — 0.31 → 0.32 upgrades (keyed DI, required services, memory callbacks).
 - `docs/en/providers.md`, `docs/en/recipes.md`, `docs/en/api.md`.

@@ -1,4 +1,4 @@
-# tour — the framework primitives in seventeen small scenes
+# tour — the framework primitives in eighteen small scenes
 
 The domain examples show complete applications. This one is the compact
 counterpart: each scene isolates a primitive that is easy to miss when reading a
@@ -94,6 +94,7 @@ scene prints the offline brief rather than a fabricated answer.
 - `scenes/swarm.py` — peer handoff chain with a hop/cycle guard;
 - `scenes/replay.py` — tool call record/replay;
 - `scenes/experiment.py` — A/B variants + eval winner;
+- `scenes/keyed_resources.py` — `ResourceKey` + `FromKey` typed DI;
 - `scenes/validate.py` — static contract check;
 - `scenes/memory.py` — namespaced long-term memory;
 - `main.py` — argument parsing and terminal output;

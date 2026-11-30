@@ -381,7 +381,7 @@ ChatAgent = Binding(
 )
 ```
 
-- `summarize(context, history) -> str | None` — ваш колбэк (или
+- `summarize(resources, history) -> str | None` — ваш колбэк (или
   `llm_summarizer(system=...)` — тонкая обёртка над `llm_reply`); `None`
   запускает `fallback` рецепта (по умолчанию — обрезанная строка истории,
   никогда не падение).
@@ -457,7 +457,7 @@ ChatAgent = Binding(
   например `[Question, FinalResponse]`, если диалог собран из двух разных
   артефактов, а не одной модели `Msg`. Они объединяются и сортируются по
   `order_key` до того, как считаются window/trigger.
-- `summarize(context, previous_digest_text, stale_artifacts) -> str | None`
+- `summarize(resources, previous_digest_text, stale_artifacts) -> str | None`
   получает выпавшие сообщения как сырой список артефактов, а не готовую
   строку — рецепт сам ничего не сплющивает в текст. Это важно, если у вас
   уже есть свой построитель role/content-промпта, или типы сообщений не
@@ -513,7 +513,7 @@ memory = ChatMemory.from_transcript(
 ```
 
 Колбэк возвращает предыдущий дайджест, если новой истории нет, не вызывает
-LLM при `context.resources.llm is None`, и откатывается на
+LLM при `resources.llm is None`, и откатывается на
 `previous + "\n" + history` (обрезанный), если провайдер бросил исключение,
 вернул `None` или пустой текст. `fallback=` переопределяет это поведение.
 

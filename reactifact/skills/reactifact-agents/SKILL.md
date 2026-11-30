@@ -207,7 +207,10 @@ artifact already exists; `Emit` refreshes it.
 
 For outbound side effects use `outbox.act(...)`; never perform the external I/O
 inside the step. `TurnContextStep` (in `reactifact.recipes.conversation`) is the
-ready-made conversation artifact when several steps need the same window.
+ready-made conversation artifact when several steps need the same window;
+`id_prefix=`/`id_of(facts)` customize its per-turn id, `cleanup(terminal,
+scope=...)` returns a `CleanupPlan`, and `scratch=True` makes
+`Pipeline.validate()` warn when the per-turn artifact is never deleted.
 
 Side-effect-only steps declare no creates honestly:
 
@@ -222,8 +225,8 @@ async def cleanup(context: Context, effects: Effects) -> None:
 `@step(reads=Question, produces=())` is the function form. `deletes=` is
 declarative (contracts show it); the runtime does not gate deletes on it. For
 the common "delete this turn's scratch when the terminal artifact exists",
-reuse `ScopedCleanup` (by type/scope) or `KeyedCleanup` (by `ArtifactKey`
-ids) from `reactifact.recipes` instead of hand-writing the loop.
+reuse `ScopedCleanup`/`KeyedCleanup` or `CleanupPlan` (both) from
+`reactifact.recipes` instead of hand-writing the loop.
 
 For per-request identity, `SeedRequest` (from `reactifact.recipes`) writes a
 `CurrentRequest` value as an artifact; `SeedIdentity` is the `ContextVar`-based

@@ -4,18 +4,21 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Generic, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Generic, TypeVar, cast
 
 from pydantic import BaseModel, Field
 
-from ...agent import Emit, Ensure, Step
-from ...artifacts import Artifact
+from ...agent import Emit, Ensure, Scope, Step
+from ...artifacts import Artifact, ArtifactKey
 from ...consume import Consume
 from ...context import Context
 from ...read import Read
 from ._common import _windowed
 from .models import ConversationMessage
 from .views import MessageSpec, Transcript
+
+if TYPE_CHECKING:
+    from ..cleanup import CleanupPlan
 
 PayloadT = TypeVar("PayloadT", bound=BaseModel)
 
@@ -138,12 +141,17 @@ class TurnContextStep(Step[PayloadT], Generic[PayloadT]):
         read: Read | Consume | None = None,
         ensure: bool = False,
         include_current: bool = True,
+        id_prefix: str = "turn",
+        id_of: Callable[[TurnFacts], str] | None = None,
+        scratch: bool = False,
         name: str = "turn_context",
     ) -> None:
         if window is not None and window < 0:
             raise ValueError("window must be >= 0 or None")
         if not digest_id:
             raise ValueError("digest_id must be a non-empty string")
+        if not id_prefix:
+            raise ValueError("id_prefix must be a non-empty string")
         super().__init__(
             cast(type[PayloadT], TurnContext)
             if artifact_type is None
@@ -153,6 +161,11 @@ class TurnContextStep(Step[PayloadT], Generic[PayloadT]):
         )
         self.ensure = ensure
         self.include_current = include_current
+        self.id_prefix = id_prefix
+        self.id_of = id_of
+        #: Marks the per-turn artifact as scratch; `Pipeline.validate()` warns
+        #: when nothing deletes it. Pair it with `cleanup(...)`.
+        self.scratch = scratch
         self.user_type = user_type
         self.assistant_type = assistant_type
         self.specs = list(specs) if specs is not None else None
@@ -275,6 +288,39 @@ class TurnContextStep(Step[PayloadT], Generic[PayloadT]):
                 digest=digest,
             )
         )
+        artifact_id = (
+            self.id_of(facts)
+            if self.id_of is not None
+            else f"{self.id_prefix}:{trigger.id}"
+        )
+        if not artifact_id:
+            raise ValueError("TurnContextStep id_of returned an empty id")
         if self.ensure:
-            return Ensure(payload, id=f"turn:{trigger.id}")
-        return Emit(payload, id=f"turn:{trigger.id}")
+            return Ensure(payload, id=artifact_id)
+        return Emit(payload, id=artifact_id)
+
+    def cleanup(
+        self,
+        terminal: ArtifactKey[Any] | type[BaseModel],
+        *,
+        scope: Scope | str = "query_id",
+        name: str = "turn-context-cleanup",
+    ) -> CleanupPlan:
+        """A `CleanupPlan` that deletes this recipe's per-turn artifact.
+
+        `terminal` is the artifact that ends the turn (often an `ArtifactKey`).
+        `scope` must name the correlation field shared by the terminal and the
+        payload (default `query_id`). Use `scratch=True` on the step so
+        `Pipeline.validate()` checks that the cleanup exists.
+        """
+        from ..cleanup import CleanupPlan
+
+        payload_type = self.artifact_type
+        if payload_type is None:
+            raise TypeError("TurnContextStep has no artifact_type")
+        return CleanupPlan(
+            terminal,
+            scoped=(payload_type,),
+            scope=scope,
+            name=name,
+        )

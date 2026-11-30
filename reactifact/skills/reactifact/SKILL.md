@@ -99,9 +99,12 @@ resources.register(K8sClient, K8sClient())
 ```
 
 Use `Annotated[T, Inject()]` (or `Depends()`) only when the type is ambiguous;
-steps and tools otherwise resolve a plain class automatically. The same
-mechanism injects `CurrentRequest`, `Progress`, `Human` and `Outbox`. Full
-details: `reactifact/references/injection.md`; tool loops and HITL:
+steps and tools otherwise resolve a plain class automatically. For a keyed
+resource — the same type twice, or a `list`/`Callable`/scalar — use
+`Annotated[T, FromKey(KEY)]`; `RuntimeResources` itself is injectable when a
+step needs several keys in one body. The same mechanism injects
+`CurrentRequest`, `Progress`, `Human` and `Outbox`. Full details:
+`reactifact/references/injection.md`; tool loops and HITL:
 `reactifact-llm/references/tools.md`.
 
 ## Canonical example
@@ -216,7 +219,7 @@ mutate state or call agents directly, and turn those into the model above —
 | Stable artifact ids and idempotency | `reactifact-agents` | `reactifact-agents/references/ids-and-keys.md` |
 | Project layout and scaffolding | this skill | `reactifact/references/project-layout.md` |
 | Register/inject app services into steps or tools | this skill | `reactifact/references/injection.md` |
-| Upgrade an existing reactifact app | this skill | `reactifact/references/migration-0.31.md`, `reactifact/references/migration-0.30.md` |
+| Upgrade an existing reactifact app | this skill | `reactifact/references/migration-0.32.md`, `reactifact/references/migration-0.31.md` |
 | Retrieve from files/CSV/web/knowledge, RAG, fan-out | `reactifact-rag` | `reactifact-rag/references/sources.md` |
 | Guardrails, authorization/scopes, per-tenant quota | this skill | `reactifact/references/trust-and-safety.md` |
 | Test/debug a pipeline deterministically | `reactifact-testing` | — |
@@ -259,9 +262,12 @@ Docs (when the skills are not enough): `docs/en/concepts.md`,
 - **RunConfig** — runtime settings and `resources` (a `RuntimeResources` or a
   `ResourceContext` factory).
 - **RuntimeResources** — typed app dependencies: providers, clients, authz,
-  memory, sources.
+  memory, sources. Inject it directly when you need several keyed values; use
+  `ResourceKey` + `FromKey(KEY)` for typed keyed DI.
 - **ArtifactKey** — a named stable id scheme (`answer:<query_id>`) shared by
   guards, writes, idempotent reads and cleanup.
+- **ResourceKey** / **FromKey** — a typed key for duplicate resource types and
+  the explicit `Annotated[T, FromKey(KEY)]` marker that injects it.
 - **Tool** — an external operation with a JSON schema; `@tool`, `FunctionTool`
   or a `Tool` subclass.
 - **Step** — the unit of transformation: `reads`/`produces`, `run()` or a
@@ -314,6 +320,7 @@ Docs (when the skills are not enough): `docs/en/concepts.md`,
 - `references/project-layout.md` — generated app/daemon layout and CLI checks.
 - `references/injection.md` — typed resources, `Inject`/`Depends`, overrides
   and ownership.
+- `references/migration-0.32.md` — 0.31 → 0.32 upgrade checklist (keyed DI, required services, memory callbacks).
 - `references/migration-0.31.md` — 0.30 → 0.31 additive upgrade checklist.
 - `references/migration-0.30.md` — 0.22/older → 0.30 migration checklist.
 - The focused skills above, and the bundled examples in `examples/`

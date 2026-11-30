@@ -132,6 +132,18 @@ def test_native_complete_sends_messages_and_tools_via_extra():
     assert llm.last_extra["tools"][0]["function"]["name"] == "check_pods"
 
 
+def test_native_complete_accepts_resources_or_a_provider_directly():
+    llm = ScriptedRawLLM({"choices": [{"message": {"content": "ok"}}]})
+    resources = RuntimeResources(llm=llm)
+    messages = [{"role": "user", "content": "hi"}]
+
+    from_resources = asyncio.run(native_complete(resources, messages=messages))
+    from_provider = asyncio.run(native_complete(llm, messages=messages))
+
+    assert from_resources is not None and from_resources.text == "ok"
+    assert from_provider is not None and from_provider.text == "ok"
+
+
 def test_native_complete_also_populates_typed_messages_as_a_fallback():
     llm = ScriptedRawLLM({"choices": [{"message": {"content": "ok"}}]})
     ctx = Context(resources=RuntimeResources(llm=llm))

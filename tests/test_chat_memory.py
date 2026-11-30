@@ -108,7 +108,7 @@ def test_chat_memory_keep_requires_a_message_type():
 
 def test_chat_memory_summarize_requires_a_summary_type():
     with pytest.raises(ValueError, match="summary_type"):
-        _assistant(summarize=lambda ctx, previous, stale: None)
+        _assistant(summarize=lambda resources, previous, stale: None)
 
 
 def test_chat_memory_rejects_conflicting_message_fields():
@@ -128,7 +128,7 @@ def test_chat_memory_digest_defaults_to_a_text_summary_model():
         text: str
 
     assistant, _ = _assistant(
-        summarize=lambda ctx, previous, stale: None, summary_type=Summary
+        summarize=lambda resources, previous, stale: None, summary_type=Summary
     )
 
     agents = assistant.memory_bindings
@@ -146,7 +146,7 @@ def test_chat_memory_digest_window_above_default_trigger():
         text: str
 
     assistant, _ = _assistant(
-        summarize=lambda ctx, previous, stale: None,
+        summarize=lambda resources, previous, stale: None,
         summary_type=Summary,
         keep=20,
     )
@@ -162,7 +162,9 @@ def test_chat_memory_digest_requires_build_without_a_text_field():
         note: str
 
     with pytest.raises(ValueError, match="build_summary"):
-        _assistant(summarize=lambda ctx, previous, stale: None, summary_type=Summary)
+        _assistant(
+            summarize=lambda resources, previous, stale: None, summary_type=Summary
+        )
 
 
 class _UserMsg(BaseModel):

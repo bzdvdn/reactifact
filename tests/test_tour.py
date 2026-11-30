@@ -9,6 +9,7 @@ from examples.tour.scenes import (
     run_events,
     run_experiment_scene,
     run_hitl,
+    run_keyed_resources,
     run_knowledge_scene,
     run_map_reduce_scene,
     run_memory_scene,
@@ -203,3 +204,12 @@ def test_knowledge_scene_retrieves_and_scores() -> None:
     assert "refund.md" in report["hits"]
     assert report["score_kind"] == "rrf"
     assert report["recall"] == 1.0
+
+
+def test_keyed_resources_scene_uses_from_key_di() -> None:
+    report = asyncio.run(run_keyed_resources())
+
+    assert report["text"].startswith("09:41 primary:103/1000 => ")
+    assert "runbook:restart the worker" in report["text"]
+    assert "postmortem:OOMKilled" in report["text"]
+    assert report["text"].endswith("[archive:2/50]")

@@ -122,19 +122,30 @@ def _read_types(binding: Binding) -> set[str]:
     return types
 
 
+def _deleted_types(binding: Binding) -> set[str]:
+    return {
+        _name(artifact_type)
+        for step in binding.steps or ()
+        for artifact_type in (step.deletes or ())
+    }
+
+
+def _step_produced_types(step: Any) -> set[str]:
+    # A declaration of `produces=()` is side-effect-only (StatusMachine,
+    # cleanup, delete/link steps); its `artifact_type` is a target, not a
+    # create type.
+    if step.produces == ():
+        return set()
+    names = {_name(part) for part in (step.produces or ())}
+    if step.artifact_type is not None:
+        names.add(_name(step.artifact_type))
+    return names
+
+
 def _produced_types(binding: Binding) -> set[str]:
     names: set[str] = set()
     for step in binding.steps or ():
-        # A declaration of `produces=()` is side-effect-only (StatusMachine,
-        # cleanup, delete/link steps); its `artifact_type` is a target, not a
-        # create type.
-        if step.produces == ():
-            continue
-        for part in step.produces or ():
-            names.add(_name(part))
-        if step.artifact_type is not None:
-            names.add(_name(step.artifact_type))
-        names.update(_name(extra) for extra in (step.produces or ())[1:])
+        names.update(_step_produced_types(step))
     return names
 
 
@@ -173,6 +184,88 @@ def _cycle_types(
     for node in edges:
         visit(node, [])
     return cycles
+
+
+def _staged_issues(
+    report: ValidationReport,
+    stages: Iterable[Any],
+    *,
+    terminal: Iterable[type | str],
+    bindings: Iterable[Binding],
+) -> None:
+    """Stage-order checks that only a `Pipeline` definition can provide.
+
+    The canonical authoring path is `pipeline.stage(...)`; this helper is
+    called by `Pipeline.validate()`, never by user code.
+    """
+    stage_list = list(stages)
+    if not stage_list:
+        return
+    terminal_names = {_name(item) for item in terminal}
+    produced: dict[str, list[int]] = {}
+    consumed: dict[str, list[int]] = {}
+    reopen: set[int] = set()
+    for index, stage in enumerate(stage_list):
+        if getattr(stage, "reopen", False):
+            reopen.add(index)
+        for binding in getattr(stage, "bindings", ()) or ():
+            for artifact in _produced_types(binding):
+                produced.setdefault(artifact, []).append(index)
+            for artifact in _wake_types(binding):
+                consumed.setdefault(artifact, []).append(index)
+
+    for artifact, producer_indices in sorted(produced.items()):
+        if artifact in terminal_names:
+            continue
+        consumer_indices = consumed.get(artifact)
+        if not consumer_indices:
+            continue  # `dead_output` already reports this
+        for producer_index in producer_indices:
+            later = [index for index in consumer_indices if index >= producer_index]
+            earlier = [index for index in consumer_indices if index < producer_index]
+            if later or any(index in reopen for index in earlier):
+                continue
+            producer_stage = getattr(stage_list[producer_index], "name", "")
+            consumer_stages = ", ".join(
+                repr(getattr(stage_list[index], "name", ""))
+                for index in sorted(set(consumer_indices))
+            )
+            report.issues.append(
+                ValidationIssue(
+                    "warning",
+                    "staged_dead_edge",
+                    f"artifact type {artifact!r} is produced in stage "
+                    f"{producer_stage!r} but only consumed by earlier stage(s) "
+                    f"{consumer_stages}; add reopen=True or a later consumer",
+                    (producer_stage,),
+                    artifact,
+                )
+            )
+
+
+def _scratch_issues(report: ValidationReport, bindings: Iterable[Binding]) -> None:
+    """Warn about `scratch=True` artifacts that no step/cleanup deletes."""
+    binding_list = list(bindings)
+    deleted = {
+        artifact for binding in binding_list for artifact in _deleted_types(binding)
+    }
+    for binding in binding_list:
+        for step in binding.steps or ():
+            if not getattr(step, "scratch", False):
+                continue
+            for artifact in _step_produced_types(step):
+                if artifact in deleted:
+                    continue
+                report.issues.append(
+                    ValidationIssue(
+                        "warning",
+                        "uncleaned_scratch",
+                        f"scratch artifact type {artifact!r} is produced but "
+                        "nothing deletes it; add deletes=(...) or a CleanupPlan",
+                        (binding.name,),
+                        artifact,
+                    )
+                )
 
 
 def validate_contracts(

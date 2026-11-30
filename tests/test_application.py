@@ -54,6 +54,17 @@ class NeedsMissing(Step[Answer]):
         return Answer(text=f"{query.text}:{missing.text}")
 
 
+class Settings(BaseModel):
+    prefix: str = ""
+
+
+class NeedsSettings(Step[Answer]):
+    reads = (Query,)
+
+    async def run(self, query: Query, settings: Settings | None = None) -> Answer:
+        return Answer(text=f"{settings.prefix if settings else ''}{query.text}")
+
+
 def _pipeline(*, terminal: bool = True) -> Pipeline:
     pipeline = Pipeline(
         seed_type=Query,
@@ -604,3 +615,21 @@ def test_application_exposes_the_canonical_daemon():
 
     assert isinstance(daemon, Daemon)
     assert daemon.app is app
+
+
+def test_validation_understands_registered_pydantic_resources():
+    pipeline = Pipeline(seed_type=Query, answer_type=Answer)
+    pipeline.mount([NeedsSettings()])
+
+    with pytest.raises(ValidationError):
+        Application(pipeline)
+
+    report = pipeline.validate(resource_types=[Settings])
+    assert report.ok
+
+    resources = RuntimeResources()
+    resources.register(Settings, Settings(prefix="cfg:"))
+    app = Application(pipeline, config=RunConfig(resources=resources))
+    assert app.resource_types == (Settings,)
+    assert app.validation is not None and app.validation.ok
+    assert app.run(Query(text="x")).latest(Answer).data.text == "cfg:x"

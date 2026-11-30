@@ -12,11 +12,13 @@ from pydantic import BaseModel
 
 from ...artifacts import Artifact
 from ...context import Context
+from ...di import from_key_of
 from ...effects import Effects
 from ...events import Event
 from ...interaction import Human, Outbox, Progress
 from ...invocation import Invocation, current_invocation
 from ...request import CurrentRequest
+from ...resources import RuntimeResources
 from .annotations import Latest, Scope, Unscoped
 from .core import Step, _annotation_types, _scope_matches, _scope_value
 from .invocation import StepInvocation
@@ -112,6 +114,35 @@ def _is_unscoped(annotation: Any) -> bool:
     return any(isinstance(meta, Unscoped) for meta in get_args(annotation)[1:])
 
 
+def _annotation_optional(annotation: Any) -> bool:
+    stripped = _strip_annotated(annotation)
+    origin = get_origin(stripped)
+    return origin in (types.UnionType, Union) and type(None) in get_args(stripped)
+
+
+def _missing_service_type(annotation: Any) -> type[Any] | None:
+    """The service type a required parameter wanted but did not find.
+
+    Pydantic models are artifacts; `Artifact[...]`/`list[...]`/`Latest[...]`
+    are artifact shapes. Everything else that is a plain class is a service:
+    a protocol, client, provider, dataclass collaborator.
+    """
+    stripped = _strip_annotated(annotation)
+    origin = get_origin(stripped)
+    candidates = (
+        [arg for arg in get_args(stripped) if arg is not type(None)]
+        if origin in (types.UnionType, Union)
+        else [stripped]
+    )
+    for candidate in candidates:
+        if not isinstance(candidate, type):
+            continue
+        if issubclass(candidate, BaseModel):
+            continue
+        return candidate
+    return None
+
+
 def _resolve_service(call: StepInvocation, annotation: Any) -> Any | None:
     """Resolve a non-artifact service parameter (`LLMProvider`, `X | None`, …).
 
@@ -123,6 +154,14 @@ def _resolve_service(call: StepInvocation, annotation: Any) -> Any | None:
     the configured provider or honestly returns `None` — the same no-provider
     fallback the LLM helpers document.
     """
+    key = from_key_of(annotation)
+    if key is not None:
+        value = call.context.resources.get(key)
+        if value is not None:
+            return value
+        if _annotation_optional(annotation):
+            return None
+        return call.context.resources.require(key)
     origin = get_origin(annotation)
     if origin in (types.UnionType, Union):
         candidates = [
@@ -135,6 +174,8 @@ def _resolve_service(call: StepInvocation, annotation: Any) -> Any | None:
     for candidate in candidates:
         if not isinstance(candidate, type):
             continue
+        if candidate is RuntimeResources:
+            return call.context.resources
         registered = call.context.resources.get(candidate)
         if registered is not None:
             return registered
@@ -143,6 +184,36 @@ def _resolve_service(call: StepInvocation, annotation: Any) -> Any | None:
         if (service := call.context.resources.resolve(candidate)) is not None:
             return service
     return None
+
+
+class MissingResourceError(LookupError):
+    """A required service parameter has no registered resource.
+
+    Unlike `MissingInputError` (an artifact is not in the context yet), this
+    means the app never registered the collaborator. It is raised before the
+    resolver falls through to artifact lookup, so a plain `LLMProvider`
+    parameter can never silently receive the trigger artifact.
+    """
+
+    def __init__(
+        self,
+        parameter: str,
+        expected: type[Any],
+        *,
+        step_name: str = "",
+    ) -> None:
+        self.parameter = parameter
+        self.expected = expected
+        self.step_name = step_name
+        name = getattr(expected, "__name__", str(expected))
+        where = f" in step {step_name!r}" if step_name else ""
+        super().__init__(
+            f"Missing resource{where}: parameter {parameter!r} expects {name}, "
+            "but it is not registered on RuntimeResources. Register it "
+            "(resources.register(...)), inject RuntimeResources and call "
+            "require(...), or annotate the parameter as T | None for an "
+            "optional dependency."
+        )
 
 
 _MISSING = object()
@@ -373,13 +444,22 @@ def _resolve_arg(
     step_name: str = "",
 ) -> Any:
     """Resolve one parameter from collaborators, services or artifacts."""
+    raw_annotation = annotation
     unscoped = _is_unscoped(annotation)
     annotation = _strip_annotated(annotation)
     injected = _resolve_injected(name, annotation, call)
     if injected is not _MISSING:
         return injected
-    if (service := _resolve_service(call, annotation)) is not None:
+    # `FromKey` is an explicit resource binding: missing optional -> None,
+    # missing required -> LookupError. Never fall through to artifact lookup.
+    if from_key_of(raw_annotation) is not None:
+        return _resolve_service(call, raw_annotation)
+    if (service := _resolve_service(call, raw_annotation)) is not None:
         return service
+    if not _annotation_optional(raw_annotation):
+        missing = _missing_service_type(raw_annotation)
+        if missing is not None:
+            raise MissingResourceError(name, missing, step_name=step_name)
 
     if unscoped:
         scope = None

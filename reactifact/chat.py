@@ -415,7 +415,7 @@ class ChatMemory:
       (`WindowPruner`).
     - `summarize` + `summary_type`: instead of dropping the pruned messages,
       fold them into one growing digest (`RollingDigestSummarizer`) — the
-      callback is `(ctx, previous_digest_text, stale_artifacts) -> str | None`.
+      callback is `(resources, previous_digest_text, stale_artifacts) -> str | None`.
       `build_summary` builds the digest artifact from that text; it defaults to
       `summary_type(text=…)` when the model has a `text` field.
     - `compact_commits`: after each turn, `Context.compact(keep_commits=…)`
@@ -438,7 +438,9 @@ class ChatMemory:
     message_type: type[BaseModel] | Sequence[type[BaseModel]] | None = None
     message_types: Sequence[type[BaseModel]] | None = None
     keep: int | None = None
-    summarize: Callable[[Context, str, list[Any]], Awaitable[str | None]] | None = None
+    summarize: (
+        Callable[[RuntimeResources, str, list[Any]], Awaitable[str | None]] | None
+    ) = None
     summary_type: type[BaseModel] | None = None
     build_summary: Callable[[str], BaseModel] | None = None
     digest_id: str = "digest"
@@ -568,6 +570,8 @@ class _ChatEngine:
         dispatcher: Dispatcher | None = None,
         on_dispatch_error: DispatchErrorHandler | None = None,
         turn_schedule: Any = None,
+        drain_unmatched_events: bool = True,
+        post_turn: Callable[[Context], Any] | None = None,
     ):
         if bindings is None:
             raise TypeError("_ChatEngine requires bindings=")
@@ -592,6 +596,8 @@ class _ChatEngine:
         self._turn_schedule = turn_schedule
         self._dispatcher = dispatcher
         self._on_dispatch_error = on_dispatch_error
+        self._drain_unmatched_events = drain_unmatched_events
+        self._post_turn = post_turn
         # Serializes concurrent turns on the *same* session_id (a double
         # submit, a client retry): without this, two overlapping stream()
         # calls both load the same starting state and the later save() wins,
@@ -725,6 +731,8 @@ class _ChatEngine:
             dispatcher=self._dispatcher,
             on_dispatch_error=self._on_dispatch_error,
             turn_schedule=self._turn_schedule,
+            drain_unmatched_events=self._drain_unmatched_events,
+            post_turn=self._post_turn,
         )
 
     def _reply_payload(self, context: Context, message_id: str) -> dict[str, Any]:
@@ -1168,6 +1176,8 @@ class Chat:
             tracer = app_tracer
         self.tracer = tracer
         self.lifespan = lifespan
+        self.drain_unmatched_events = base.drain_unmatched_events
+        self.post_turn = base.post_turn
         self._lifespan_cm: AbstractAsyncContextManager[RuntimeResources] | None = None
         self.resume_pending = resume_pending
         create = create_message or (
@@ -1193,6 +1203,8 @@ class Chat:
             memory=memory,
             dispatcher=dispatcher,
             on_dispatch_error=on_dispatch_error,
+            drain_unmatched_events=base.drain_unmatched_events,
+            post_turn=base.post_turn,
         )
 
     def _seed(

@@ -207,7 +207,7 @@ assistant = Application(PIPELINE).chat(
         # message_types=[UserQuery, Answer],  # гетерогенный поток / marker-база
         keep=20,                 # держать последние 20 сырых сообщений (WindowPruner)
         # или, чтобы сжимать, а не отбрасывать:
-        # summarize=my_summarize,      # (ctx, previous_digest, stale) -> str | None
+        # summarize=my_summarize,      # (resources, previous_digest, stale) -> str | None
         # summary_type=Summary,        # артефакт дайджеста (нужно поле `text`,
         # build_summary=lambda t: Summary(text=t),   # либо свой builder)
         compact_commits=200,     # ещё и ограничить лог коммитов (Context.compact)

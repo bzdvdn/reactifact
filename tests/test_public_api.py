@@ -38,6 +38,7 @@ FROZEN: dict[str, frozenset[str]] = {
             "Decision",
             "Delete",
             "Depends",
+            "FromKey",
             "Effects",
             "Emit",
             "Ensure",

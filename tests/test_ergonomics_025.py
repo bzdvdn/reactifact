@@ -9,11 +9,13 @@ from pydantic import BaseModel
 from reactifact import (
     Agent,
     Artifact,
+    ArtifactKey,
     Consume,
     Context,
     CurrentRequest,
     Effects,
     Latest,
+    Pipeline,
     Step,
     StepInvocation,
     Unscoped,
@@ -415,3 +417,61 @@ def test_turn_context_build_receives_prior_artifacts_and_can_ensure():
     assert current.data.query == "second"
     assert current.data.prior_question == "first"
     assert current.data.prior_answer == "first answer"
+
+
+def test_turn_context_step_supports_custom_ids():
+    context = Context()
+    context.create(Question(text="first"))
+    prefixed = TurnContextStep(Question, id_prefix="ctx")
+    asyncio.run(Runtime(context, steps=[prefixed]).arun())
+    first = context.latest(TurnContext)
+    assert first is not None
+    assert first.id.startswith("ctx:")
+
+    context = Context()
+    question = context.create(Question(text="second"))
+    custom = TurnContextStep(
+        Question,
+        id_of=lambda facts: f"custom:{facts.query_id}",
+    )
+    asyncio.run(Runtime(context, steps=[custom]).arun())
+    assert context.get(f"custom:{question.id}") is not None
+
+
+def test_turn_context_cleanup_removes_the_per_turn_artifact():
+    from reactifact.recipes.cleanup import CleanupPlan
+
+    question = Question(text="q")
+    answer_key = ArtifactKey(Answer, prefix="answer", field="query_id")
+    step = TurnContextStep(Question, scratch=True)
+    cleanup = step.cleanup(answer_key, scope="query_id")
+    assert isinstance(cleanup, CleanupPlan)
+
+    context = Context()
+    question_art = context.create(question)
+    turn = context.create(
+        TurnContext(
+            turn_id=question_art.id,
+            query_id=question_art.id,
+            query="q",
+        )
+    )
+    context.create(
+        Answer(query_id=question_art.id, text="a"),
+        id=answer_key(question_art.id),
+    )
+    asyncio.run(Runtime(context, steps=[cleanup]).arun())
+
+    assert context.get(turn.id) is None
+
+
+def test_turn_context_scratch_without_cleanup_is_reported():
+    pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+    pipeline.bind(
+        TurnContextStep(Question, scratch=True),
+        consumes=[Consume(Question)],
+    )
+
+    report = pipeline.validate()
+
+    assert any(issue.code == "uncleaned_scratch" for issue in report.warnings)

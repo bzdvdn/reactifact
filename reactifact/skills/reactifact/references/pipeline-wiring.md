@@ -120,6 +120,9 @@ report = pipeline.validate()
 if not report.ok:
     raise RuntimeError(report.render())
 
+# Registered pydantic services are not artifact inputs:
+report = pipeline.validate(resource_types=[Settings])
+
 pipeline.describe()       # contract + seed/answer JSON Schemas
 pipeline.mermaid()        # declared topology
 ```
@@ -133,6 +136,8 @@ Typical contract errors:
 | `never_scheduled` | a binding can never wake from the declared contract |
 | `unreachable` | an agent/step is not reachable from the seed set |
 | `cycle` | a loop is not bounded by a budget or `allow_cycles` |
+| `staged_dead_edge` | a type is consumed only by an earlier stage without `reopen=True` |
+| `uncleaned_scratch` | a `scratch=True` artifact has no `deletes`/`CleanupPlan` |
 
 CLI equivalents: `reactifact validate <module>`, `reactifact graph <module>`,
 `reactifact contracts <module>`.
