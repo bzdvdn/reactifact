@@ -67,7 +67,7 @@ FinalT = TypeVar("FinalT", bound=BaseModel)
 
 class ReflectionLoop(Generic[TopicT, DraftT, ReviewT, FinalT], ABC):
     """Subclass with the four domain hooks; `produces()` gives the four
-    `Step`s to wire into a `Agent` (see module docstring)."""
+    `Step`s to wire into an `Agent` (see module docstring)."""
 
     topic_type: type[TopicT]
     draft_type: type[DraftT]

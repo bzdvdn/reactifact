@@ -93,7 +93,7 @@ def _types_of(specs: Iterable[Consume]) -> set[str]:
 def _wake_types(agent: Agent) -> set[str]:
     """Types that can wake the agent.
 
-    A agent's explicit `consumes` wins; a agent around a raw agent derives
+    An agent's explicit `consumes` wins; an agent around a raw agent derives
     the wake set from its steps' reads.
     """
     if agent.consumes:

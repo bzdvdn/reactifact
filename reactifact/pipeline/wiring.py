@@ -1,6 +1,6 @@
 """Reactive wiring for a `Pipeline`: agents, branches and stages.
 
-`Pipeline` mixes this in. A agent is a `Consume` on artifacts, never a direct
+`Pipeline` mixes this in. An agent is a `Consume` on artifacts, never a direct
 call to another agent; `branch` narrows only the entry event, and `stage` groups
 agents into quiescence barriers.
 """
@@ -92,7 +92,7 @@ class Branch:
 
 
 class _BranchAgent(Agent):
-    """A agent that gates only the branch's entry event.
+    """An agent that gates only the branch's entry event.
 
     Later events keep the inner agent's original triggers: the branch condition
     narrows `on`, not the whole agent.
@@ -219,8 +219,9 @@ class _StageScope:
             self.pipeline._with_stage(self.spec, self.pipeline.agent, *args, **kwargs),
         )
 
-    #: Compatibility alias for `_StageScope.agent`.
-    bind = agent
+    def bind(self, *args: Any, **kwargs: Any) -> Agent:
+        """Deprecated alias for `_StageScope.agent(...)`."""
+        return self.agent(*args, **kwargs)
 
     def mount(self, *args: Any, **kwargs: Any) -> list[Agent]:
         return cast(
@@ -389,8 +390,9 @@ class WiringMixin:
         )
         return self._add(agent)
 
-    #: Compatibility alias for `Pipeline.agent`.
-    bind = agent
+    def bind(self, *args: Any, **kwargs: Any) -> Agent:
+        """Deprecated alias for `Pipeline.agent(...)`; use `agent`."""
+        return self.agent(*args, **kwargs)
 
     def mount(
         self,

@@ -19,7 +19,7 @@ The shapes are *not* interchangeable:
   separate `WindowPruner` cannot do this: it deletes without folding first, so
   using it in place of this recipe loses content instead of condensing it.
 
-All are plain `Step`s — put them in a `Agent`'s `steps` list next to
+All are plain `Step`s — put them in an `Agent`'s `steps` list next to
 whatever else reacts to the message type.
 
 Domain owns *how* to summarize (the `summarize` callback) and *what* the

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Generic
+from typing import Annotated, Any, Generic, get_args, get_origin
 
 from pydantic import BaseModel
 from typing_extensions import TypeVar
@@ -16,13 +16,22 @@ TOut = TypeVar("TOut", bound=BaseModel, default=BaseModel)
 
 
 class Latest(Generic[TOut]):
-    """Typed run() parameter marker: read the latest same-scope artifact of T.
+    """Read the latest same-scope artifact without collecting it as an input.
 
-    Unlike a plain `T` parameter, `Latest[T]` is resolved straight from the
-    context (same `scope`) and does not need the type in `consumes` — it never
-    triggers the step. It is the declarative replacement for
-    `context.get(stage_id(...))` / `context.latest(T)` inside a step.
+    Two spellings are supported: the legacy `Latest[T]` generic and the
+    typing-friendly `Annotated[T, Latest()]` (which keeps the parameter type as
+    `T` for type checkers). Neither form needs the type in `consumes` and
+    neither triggers the step.
     """
+
+
+def is_latest_metadata(annotation: Any) -> bool:
+    """Whether an `Annotated[...]` carries a `Latest` marker."""
+    if get_origin(annotation) is not Annotated:
+        return False
+    return any(
+        isinstance(meta, Latest) or meta is Latest for meta in get_args(annotation)[1:]
+    )
 
 
 @dataclass(frozen=True, slots=True)

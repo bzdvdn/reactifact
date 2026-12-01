@@ -228,7 +228,7 @@ function filterContracts(){
     group.classList.toggle('hidden', !visible);
     if (visible) groupsShown += 1;
   });
-  count.textContent = q ? groupsShown + ' binding(s)' : '';
+  count.textContent = q ? groupsShown + ' agent(s)' : '';
 }
 search.addEventListener('input', filterContracts);
 renderGraph();

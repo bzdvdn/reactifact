@@ -3,7 +3,7 @@
 `A2AAgentTool` lets an *LLM* call a remote agent. This is the other half: a
 remote agent the **runtime schedules** — the analogue of LangGraph's
 `A2ARemoteGraph`. A `Step` consumes a typed input artifact, sends it to a
-remote A2A agent with `message/send`, and creates a typed output artifact from
+remote A2An agent with `message/send`, and creates a typed output artifact from
 the reply; provenance, budget, guardrails and eval all apply as for a local
 agent.
 
@@ -63,7 +63,7 @@ def _reply_text(result: Task | Message) -> str:
 
 
 class A2ARemoteProduce(Step[Any]):
-    """A `Step` that delegates its trigger to a remote A2A agent.
+    """A `Step` that delegates its trigger to a remote A2An agent.
 
     `output_type` is the artifact created from the reply (default builder calls
     `output_type(text=reply)`; pass `build_output` for anything else).
@@ -157,7 +157,7 @@ def remote_agent(
     headers: dict[str, str] | None = None,
     client: Any | None = None,
 ) -> Agent:
-    """Builds a `Agent` that runs a remote A2A agent as a scheduled node.
+    """Builds an `Agent` that runs a remote A2An agent as a scheduled node.
 
     `consumes` are the local artifact types that wake it; `output_type` is what
     it produces. A `PendingQuestion` resume is wired automatically (scoped by

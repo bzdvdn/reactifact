@@ -193,7 +193,7 @@ class PickStage(Step):
 
 `user` гейтит шаг на новом сообщении; `project` всё так же собирается,
 валидируется и попадает в provenance, но никогда не гейтит шаг.
-`Select.data_only()` — явная форма «читать, но не делать триггером». `Latest[T]`
+`Select.data_only()` — явная форма «читать, но не делать триггером». `Latest[T]` / `Annotated[T, Latest()]`
 остаётся разовым запросом к контексту, а не объявленным входом.
 
 Условие сужает, какие артефакты подходят входу:
@@ -364,7 +364,7 @@ Answer ──supported_by──► Claim ──derived_from──► Evidence �
 | Только одно lifecycle-событие | `Consume.on_create(Type)`, `Consume.on_update(Type)`, `Consume.on_delete(Type)`, `Consume.on_stale(Type)` |
 | Условный переход | `Consume.by_status(...)` / `Consume.by_field(...)`, `Annotated[T, Select.by_field(...)]` |
 | Читать без гейтинга / latest / scoped lookup | `Annotated[T, Select.data_only()]`, `Latest[T]`, `Scope(...)`, `scope=` у `Step`/`@step` |
-| История между ходами | `Annotated[list[Artifact[T]], Select.all().unscoped()]` / `Annotated[Latest[T], Select.all().unscoped()]` |
+| История между ходами | `Annotated[list[Artifact[T]], Select.all().unscoped()]` / `Annotated[T, Latest(), Unscoped()]` |
 | Периодический/join/absent/debounced | `Trigger`, `JoinConsume`, `AbsentConsume`, `debounce=True` |
 
 ### Потоки

@@ -206,7 +206,7 @@ def _task_reply_text(task: Task) -> str:
 
 
 class A2AAgentTool(Tool):
-    """A reactifact `Tool` that delegates to a remote A2A agent.
+    """A reactifact `Tool` that delegates to a remote A2An agent.
 
     The tool takes a single `message` string, sends it with `message/send`, and
     returns the reply text (the task's status message, else its artifacts) — so
@@ -230,7 +230,7 @@ class A2AAgentTool(Tool):
         )
         self.name = name
         self.description = description or (
-            f"Send a request to the A2A agent at {self.client.url} and get its reply."
+            f"Send a request to the A2An agent at {self.client.url} and get its reply."
         )
         self.schema = {
             "type": "object",

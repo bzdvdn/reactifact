@@ -19,7 +19,7 @@ from ..interaction import Progress
 from ..invocation import Invocation, current_invocation
 from ..request import CurrentRequest
 from ..resources import RuntimeResources
-from .annotations import Latest, Scope, Unscoped
+from .annotations import Latest, Scope, Unscoped, is_latest_metadata
 from .core import Step, _annotation_types, _scope_matches, _scope_value
 from .invocation import StepInvocation
 from .select import Select
@@ -392,6 +392,16 @@ def _resolve_latest(
     """Read a context query; a missing value is `None`, never an error."""
     args = get_args(annotation)
     inner = args[0] if args else Any
+    return _resolve_latest_annotation(call, inner, scope, scope_value, select)
+
+
+def _resolve_latest_annotation(
+    call: StepInvocation,
+    inner: Any,
+    scope: Scope | str | None,
+    scope_value: Any,
+    select: Select | None = None,
+) -> Any:
     handles = _handles_shape(inner)
     types_, is_list, _ = handles or _annotation_types(inner)
     artifacts = (
@@ -511,6 +521,16 @@ def _resolve_arg(
         scope = None
         scope_value = None
 
+    if is_latest_metadata(raw_annotation):
+        handles_shape = _handles_shape(annotation)
+        latest_is_list = (
+            handles_shape[1]
+            if handles_shape is not None
+            else _annotation_types(annotation)[1]
+        )
+        _check_select_mode(select, latest_is_list)
+        return _resolve_latest_annotation(call, annotation, scope, scope_value, select)
+
     shape = _handles_shape(annotation)
     if shape is not None:
         _check_select_mode(select, shape[1])
@@ -523,7 +543,6 @@ def _resolve_arg(
                 "Select.all() needs list[...]; Latest[...] is a single value"
             )
         return _resolve_latest(call, annotation, scope, scope_value, select)
-
     _check_select_mode(select, is_list)
     selected = _select(call, types_, is_list, optional, scope, scope_value, select)
     return _resolve_selected(call, name, selected, step_name, handles=False)

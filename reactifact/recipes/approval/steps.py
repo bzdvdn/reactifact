@@ -106,7 +106,7 @@ class ApprovalFlow(list[Step[Any]]):
         )
         pipeline = Pipeline().add([AskApproval(), *flow])
 
-    The result is a plain step list, not a `Agent`: the runtime still
+    The result is a plain step list, not an `Agent`: the runtime still
     derives scheduling from each step's `reads`. Pass `clarify=False` when
     the app handles ambiguous answers itself.
     """

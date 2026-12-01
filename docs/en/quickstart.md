@@ -256,7 +256,7 @@ async def classify(question: Question) -> Route:
     return Route(kind="billing" if "invoice" in question.text else "general")
 ```
 
-`classify` is a `Step`. A `Agent` owns the wake contract; when it needs a
+`classify` is a `Step`. An `Agent` owns the wake contract; when it needs a
 specific `Consume` (`by_field`, `debounce`, an approval event, …), mount the
 step with an explicit agent:
 

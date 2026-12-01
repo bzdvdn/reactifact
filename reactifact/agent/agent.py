@@ -203,7 +203,7 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
     )
 
     def __new__(cls, unit: Any = None, *args: Any, **kwargs: Any) -> Self:
-        # A agent is the group; wrapping another one clones it so callers can
+        # An agent is the group; wrapping another one clones it so callers can
         # override `consumes` without a second class (the pre-0.33 shape).
         if cls is Agent and isinstance(unit, Agent):
             clone = copy.copy(unit)

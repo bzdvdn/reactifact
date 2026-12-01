@@ -250,3 +250,50 @@ def test_invocation_parameter_name_is_free_when_annotated() -> None:
     asyncio.run(Runtime(context, steps=[answer]).arun())
 
     assert context.latest(Out).data.text == "Q"
+
+
+class AnnotatedLatestMetaStep(Step):
+    reads = (Question,)
+    produces = (Out,)
+
+    async def run(
+        self,
+        question: Question,
+        latest: Annotated[Doc, Latest()],
+    ) -> Out:
+        return Out(text=latest.text if latest else "none")
+
+
+def test_annotated_latest_metadata_keeps_the_parameter_type() -> None:
+    context = Context()
+    context.create(Question(text="q"))
+    context.create(Doc(text="doc"))
+
+    asyncio.run(Runtime(context, steps=[AnnotatedLatestMetaStep()]).arun())
+
+    assert context.latest(Out).data.text == "doc"
+    assert [spec.artifact for spec in AnnotatedLatestMetaStep().input_specs()] == [
+        "Question"
+    ]
+
+
+class AnnotatedLatestHandleStep(Step):
+    reads = (Question,)
+    produces = (Out,)
+
+    async def run(
+        self,
+        question: Question,
+        latest: Annotated[Artifact[Doc], Latest()],
+    ) -> Out:
+        return Out(text=latest.data.text if latest else "none")
+
+
+def test_annotated_latest_metadata_returns_artifact_handles() -> None:
+    context = Context()
+    context.create(Question(text="q"))
+    context.create(Doc(text="doc"))
+
+    asyncio.run(Runtime(context, steps=[AnnotatedLatestHandleStep()]).arun())
+
+    assert context.latest(Out).data.text == "doc"

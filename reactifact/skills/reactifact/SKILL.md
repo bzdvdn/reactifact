@@ -18,7 +18,7 @@ routing table below). Loading every skill wastes context and blurs the rules.
 **When not to use it.** A fixed A → B → C chain, a one-off script, or a single
 function call does not need a runtime: plain Python (or LangGraph) is simpler.
 reactifact earns its keep when state is shared across steps, must be auditable,
-or must be re-derived after a crash. Don't wrap every script in a `Agent`.
+or must be re-derived after a crash. Don't wrap every script in an `Agent`.
 
 ## The three invariants
 
@@ -51,7 +51,7 @@ hand-built `Patch`, or a custom imperative step when a typed step would do.
    and cross-turn history;
    `guard=` adds a pre/post run condition; `ArtifactKey` names a stable id;
    `CurrentRequest` and `Progress` are injected by type; `Ask`/`Act`/`Resume` are return-style instructions.
-   A `Agent` groups one or more steps with one wake contract and one policy;
+   An `Agent` groups one or more steps with one wake contract and one policy;
    mount it with `Pipeline.mount(...)`.
 2. **`Consume` / `Select` for event-shaped work.** `Consume` on the agent
    decides *when* the group wakes (`Consume.on_create`/`on_update`/`on_stale`/
@@ -196,7 +196,7 @@ do not skip ahead, because a wrong artifact model is expensive to unwind.
 3. **Implement the steps.** Effects or a returned model; deterministic logic in
    Python, the LLM only for reasoning. Exit when no step mutates and every
    answer links its evidence. → `reactifact-agents`, `reactifact-llm`
-4. **Wire and run.** Bundle steps into a `Agent`/`Pipeline`, call
+4. **Wire and run.** Bundle steps into an `Agent`/`Pipeline`, call
    `Application(pipeline)`, seed inputs, then `app.run(seed)` (or
    `app.run_context(ctx)` for a prepared context). Exit when the run reaches a
    fixpoint and produces the target artifact.

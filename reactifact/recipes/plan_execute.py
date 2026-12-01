@@ -63,7 +63,7 @@ FinalT = TypeVar("FinalT", bound=BaseModel)
 
 class PlanExecute(Generic[GoalT, StepT, ResultT, FinalT], ABC):
     """Subclass with the three domain hooks; `produces()` gives the three
-    `Step`s to wire into a `Agent` (see module docstring)."""
+    `Step`s to wire into an `Agent` (see module docstring)."""
 
     goal_type: type[GoalT]
     step_type: type[StepT]

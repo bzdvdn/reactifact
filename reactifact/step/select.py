@@ -46,7 +46,7 @@ class SelectSpec:
 class Select(Selector):
     """Input-selection metadata for `Annotated[T, Select...]`.
 
-    `Select` never wakes a agent by itself: the agent's `consumes` owns
+    `Select` never wakes an agent by itself: the agent's `consumes` owns
     waking. It only answers "which artifacts of this type should the parameter
     receive, and on which lifecycle events". The annotation supplies the type:
 

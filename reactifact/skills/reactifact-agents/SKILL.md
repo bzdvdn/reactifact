@@ -5,8 +5,8 @@ description: Author reactifact agents and steps deeply — Agent/Step/Select/Con
 
 # Authoring agents and steps in reactifact
 
-A `Agent` is a bundle of **steps** (the transformations it runs), one wake
-contract and one policy. `Step`s declare their `needs`/`produces`; a `Agent`
+An `Agent` is a bundle of **steps** (the transformations it runs), one wake
+contract and one policy. `Step`s declare their `needs`/`produces`; an `Agent`
 adds `consumes` and is mounted with `Pipeline.mount(agent)`. The agent owns
 the wake contract; the steps stay pure and reusable.
 
@@ -384,7 +384,7 @@ assert result.context.latest(Answer).data.text == "HELLO"
 
 - `Agent(steps=[...], consumes=[...], name=...)` owns the wake contract and
   the retry/timeout/fallback/priority policy shared by its steps.
-- `Pipeline.mount(...)` adds a `Agent`, a raw `Step`, a source or a fragment;
+- `Pipeline.mount(...)` adds an `Agent`, a raw `Step`, a source or a fragment;
   `pipeline.agents` is the wiring `Runtime` dispatches.
 - `Application(pipeline)` + `RunConfig` own resources/budget/tracing and run;
   `app.chat(...)` reuses both for a conversation.
@@ -392,7 +392,7 @@ assert result.context.latest(Answer).data.text == "HELLO"
   still schedules by artifact availability.
 
 For stateful class-oriented code, subclass `Step` and implement `run`; the
-instance carries the state and a `Agent` wraps it.
+instance carries the state and an `Agent` wraps it.
 
 ```python
 # not-run: illustrative

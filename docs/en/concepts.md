@@ -133,7 +133,7 @@ RepairFlow = pipeline
   several same-generation events into one run; `Consume.by_base(Base)` also
   wakes on subclasses. `JoinConsume`/`AbsentConsume` correlate across types —
   see [patterns](patterns.md).
-- Custom work belongs in a `Step` subclass; a `Agent` only groups steps and
+- Custom work belongs in a `Step` subclass; an `Agent` only groups steps and
   carries the policy. `Patch` remains the low-level transport the runtime
   compiles from effects.
 - The runtime wakes agents on events, respecting budget and concurrency.
@@ -191,7 +191,7 @@ class PickStage(Step):
 
 `user` gates the step on a new message; `project` is still collected, validated
 and recorded as an input, but it never gates the step. `Select.data_only()` is
-the explicit "read it, do not make it a trigger" form. `Latest[T]` remains an
+the explicit "read it, do not make it a trigger" form. `Latest[T]` / `Annotated[T, Latest()]` remain an
 ad-hoc context query, not a declared input.
 
 A condition narrows which artifacts match an input:
@@ -365,7 +365,7 @@ when the task actually needs it.
 | Only one lifecycle event | `Consume.on_create(Type)`, `Consume.on_update(Type)`, `Consume.on_delete(Type)`, `Consume.on_stale(Type)` |
 | Conditional edge | `Consume.by_status(...)` / `Consume.by_field(...)`, `Annotated[T, Select.by_field(...)]` |
 | Input without gating / latest / scoped lookup | `Annotated[T, Select.data_only()]`, `Latest[T]`, `Scope(...)`, `scope=` on `Step`/`@step` |
-| Cross-turn history | `Annotated[list[Artifact[T]], Select.all().unscoped()]` / `Annotated[Latest[T], Select.all().unscoped()]` |
+| Cross-turn history | `Annotated[list[Artifact[T]], Select.all().unscoped()]` / `Annotated[T, Latest(), Unscoped()]` |
 | Periodic/join/absent/debounced | `Trigger`, `JoinConsume`, `AbsentConsume`, `debounce=True` |
 
 ### Streams

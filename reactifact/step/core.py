@@ -36,7 +36,7 @@ from ..interrupt import PendingAction, PendingQuestion
 from ..patches import Patch
 from ..policy import RetryPolicy
 from ..provenance import DERIVED_FROM, RelationName
-from .annotations import Latest, Scope, When
+from .annotations import Latest, Scope, When, is_latest_metadata
 from .guard import Guard, normalize_guard
 from .invocation import (
     StepInvocation,
@@ -210,7 +210,7 @@ class Step(Generic[TOut]):
     `Create` against the union of `produces` across the group's steps.
 
     Inputs are the typed parameters of `run`/the `@step` function. Selection
-    metadata is attached with `Annotated[T, Select...]`; a agent's `consumes`
+    metadata is attached with `Annotated[T, Select...]`; an agent's `consumes`
     decides when the group wakes. `call.trigger` is the artifact behind the
     current event — guaranteed live for CREATED/UPDATED/STALE events; for a
     DELETED event it is `None` (use `call.event`).
@@ -340,6 +340,7 @@ class Step(Generic[TOut]):
                 continue
             select = None
             when = None
+            latest_meta = is_latest_metadata(annotation)
             if get_origin(annotation) is Annotated:
                 args = get_args(annotation)
                 annotation = args[0]
@@ -347,7 +348,7 @@ class Step(Generic[TOut]):
                     (meta for meta in args[1:] if isinstance(meta, Select)), None
                 )
                 when = next((meta for meta in args[1:] if isinstance(meta, When)), None)
-            if get_origin(annotation) is Latest:
+            if get_origin(annotation) is Latest or latest_meta:
                 continue
             if select is not None and select.deleted_type is not None:
                 specs.append(select.to_consume())
