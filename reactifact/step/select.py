@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Self, cast
@@ -45,7 +46,7 @@ class SelectSpec:
 class Select(Selector):
     """Input-selection metadata for `Annotated[T, Select...]`.
 
-    `Select` never wakes a binding by itself: the binding's `consumes` owns
+    `Select` never wakes a agent by itself: the agent's `consumes` owns
     waking. It only answers "which artifacts of this type should the parameter
     receive, and on which lifecycle events". The annotation supplies the type:
 
@@ -245,13 +246,18 @@ class Select(Selector):
     def to_consume(self, artifact_type: ArtifactType | None = None) -> Consume:
         """Build the runtime selection contract for one typed input."""
         if self.base_consume is not None:
-            return self.base_consume
+            if self.base_consume.cross_turn == self.cross_turn:
+                return self.base_consume
+            clone = copy.copy(self.base_consume)
+            clone.cross_turn = self.cross_turn
+            return clone
         if self.idempotent_key is not None:
             from ..consume import IdempotentConsume
 
             return IdempotentConsume(
                 self.idempotent_key.artifact_type,
                 id_of=self.idempotent_key.from_artifact,
+                cross_turn=self.cross_turn,
             )
         resolved = self.resolved_type(artifact_type)
         if resolved is None:
@@ -266,6 +272,7 @@ class Select(Selector):
                 condition=self.condition,
                 event_types=self.event_types,
                 include_subclasses=self.include_subclasses,
+                cross_turn=self.cross_turn,
             )
         return Consume(
             resolved,
@@ -273,6 +280,7 @@ class Select(Selector):
             event_types=self.event_types,
             include_subclasses=self.include_subclasses,
             wakes=self.gate,
+            cross_turn=self.cross_turn,
         )
 
     def collect(self, context: Any) -> list[Artifact[Any]]:
@@ -305,6 +313,7 @@ class Select(Selector):
                 id_of=consume.id_of,
                 base_consume=consume,
                 gate=consume.wakes,
+                cross_turn=consume.cross_turn,
                 deleted_type=deleted,
             )
         return cls(
@@ -314,6 +323,7 @@ class Select(Selector):
             include_subclasses=consume.include_subclasses,
             base_consume=consume,
             gate=consume.wakes,
+            cross_turn=consume.cross_turn,
             deleted_type=deleted,
         )
 

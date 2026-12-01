@@ -87,7 +87,6 @@ class AgentStart:
             self.kind,
             run_id=self.run_id,
             agent=self.agent,
-            binding=self.agent,
             event_type=self.event_type,
             event_artifact_id=self.event_artifact_id,
             reads=self.reads,
@@ -107,7 +106,6 @@ class AgentRetry:
             self.kind,
             run_id=self.run_id,
             agent=self.agent,
-            binding=self.agent,
             attempt=self.attempt,
             error=self.error,
         )
@@ -128,7 +126,6 @@ class AgentEnd:
             self.kind,
             run_id=self.run_id,
             agent=self.agent,
-            binding=self.agent,
             latency_ms=self.latency_ms,
             error=self.error,
             tools=self.tools,
@@ -275,7 +272,7 @@ class RunFailed:
 
 
 #: Every typed event `Runtime.astream_events` can yield.
-#: Aliases for the `binding` vocabulary.
+#: Aliases for the `agent` vocabulary.
 AgentStart = AgentStart
 AgentRetry = AgentRetry
 AgentEnd = AgentEnd

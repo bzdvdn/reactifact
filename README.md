@@ -23,7 +23,7 @@ built in, local-first, with three core dependencies and no API key.
 ## The three things that matter
 
 - **No graph to draw.** `@step` with typed inputs (`Question`) → `Answer` is the route; a
-  `Pipeline` mounts bindings on the artifacts that wake them, and `Pipeline.branch` handles
+  `Pipeline` mounts agents on the artifacts that wake them, and `Pipeline.branch` handles
   case routing without edges. The runtime derives execution from which
   artifacts exist — fan-out, joins, retries and loops are state changes, not
   edges you maintain.

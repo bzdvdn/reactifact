@@ -210,7 +210,7 @@ class Step(Generic[TOut]):
     `Create` against the union of `produces` across the group's steps.
 
     Inputs are the typed parameters of `run`/the `@step` function. Selection
-    metadata is attached with `Annotated[T, Select...]`; a binding's `consumes`
+    metadata is attached with `Annotated[T, Select...]`; a agent's `consumes`
     decides when the group wakes. `call.trigger` is the artifact behind the
     current event — guaranteed live for CREATED/UPDATED/STALE events; for a
     DELETED event it is `None` (use `call.event`).
@@ -590,7 +590,7 @@ class Step(Generic[TOut]):
         return tuple(select.describe() for select in self.inputs)
 
     def wake_specs(self) -> tuple[Consume, ...] | None:
-        """Runtime view of the step's inputs (collection, not binding wake)."""
+        """Runtime view of the step's inputs (collection, not agent wake)."""
         if not self.selects:
             return None
         return tuple(select.to_consume() for select in self.selects)

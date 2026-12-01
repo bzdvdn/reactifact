@@ -190,7 +190,7 @@ Typed resources are automatically seeds when `RunConfig.resources` is a concrete
 `RuntimeResources`; for a per-turn factory pass `resource_types=[...]`.
 `Chat.describe(with_memory=True)` includes the Chat-owned memory bindings;
 `with_memory=False` describes only the pipeline/user wiring. `Chat` exposes
-`budget`, `resources`, `turn_schedule`, `memory` and `memory_bindings`.
+`budget`, `resources`, `turn_schedule`, `memory` and `memory_agents`.
 
 ## Branch is routing, not exclusivity
 

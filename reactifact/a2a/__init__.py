@@ -11,7 +11,7 @@ never needs FastAPI.
   Card plus a JSON-RPC endpoint where a `Task` is a conversation and a HITL
   `PendingQuestion` maps to `input-required`.
 
-The JSON-RPC binding implements the A2A `0.3` wire shape (camelCase fields,
+The JSON-RPC agent implements the A2A `0.3` wire shape (camelCase fields,
 `kind`-discriminated parts).
 """
 

@@ -225,3 +225,16 @@ def test_data_only_with_a_condition_still_filters_the_parameter():
     asyncio.run(Runtime(context, steps=[take]).arun())
 
     assert context.latest(Answer).data.text == "go:policy-doc"
+
+
+def test_unscoped_survives_the_consume_round_trip():
+    select = Select.data_only().unscoped()
+    consume = select.to_consume(Doc)
+
+    assert consume.cross_turn is True
+    assert consume.wakes is False
+
+    round_trip = Select.from_consume(consume)
+    assert round_trip.cross_turn is True
+    assert round_trip.describe().unscoped is True
+    assert round_trip.describe().read_only is True

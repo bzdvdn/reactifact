@@ -40,6 +40,7 @@ class IdempotentConsume(Consume):
         wakes: bool | None = None,
         debounce: bool | None = None,
         include_subclasses: bool | None = None,
+        cross_turn: bool | None = None,
     ):
         if not callable(id_of):
             raise TypeError("IdempotentConsume id_of must be callable")
@@ -50,6 +51,7 @@ class IdempotentConsume(Consume):
             wakes=wakes,
             debounce=debounce,
             include_subclasses=include_subclasses,
+            cross_turn=cross_turn,
         )
         self.id_of = id_of
 
@@ -140,6 +142,7 @@ class CorrelatedConsume(Consume):
         ),
         wakes: bool = True,
         debounce: bool = False,
+        cross_turn: bool = False,
     ):
         if not require:
             raise ValueError(
@@ -155,7 +158,11 @@ class CorrelatedConsume(Consume):
         # `artifact_type` is nominally the first required type;
         # `to_triggers()`/`collect()` below never actually consult it.
         super().__init__(
-            self.require[0], event_types=event_types, wakes=wakes, debounce=debounce
+            self.require[0],
+            event_types=event_types,
+            wakes=wakes,
+            debounce=debounce,
+            cross_turn=cross_turn,
         )
 
     def _passes_require(self, part_type: ArtifactType, artifact: Artifact[Any]) -> bool:
@@ -194,7 +201,7 @@ class CorrelatedConsume(Consume):
         `part_type` is pinned to the value it was built for — a lambda
         defined directly inside the `to_triggers()` loop would instead see
         whatever `part_type` ends up as after the loop finishes (Python's
-        late-binding closures over a loop variable)."""
+        late-agent closures over a loop variable)."""
 
         def condition(artifact: Artifact[Any], context: Context) -> bool:
             return self._passes_require(part_type, artifact) and self._group_ready(

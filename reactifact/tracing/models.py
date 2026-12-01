@@ -145,7 +145,7 @@ class TraceLimits(BaseModel):
 
 
 class AgentSpan(BaseModel):
-    """A single binding execution within a run (§54)."""
+    """A single agent execution within a run (§54)."""
 
     agent: str
     event_type: str = ""

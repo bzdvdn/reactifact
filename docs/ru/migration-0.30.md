@@ -191,7 +191,7 @@ chat = app.chat()              # canonical: app.pipeline + app.config + app.vali
 `resource_types=[...]`.
 `Chat.describe(with_memory=True)` включает memory bindings чата;
 `with_memory=False` — только pipeline/user проводку. `Chat` отдаёт `budget`,
-`resources`, `turn_schedule`, `memory` и `memory_bindings`.
+`resources`, `turn_schedule`, `memory` и `memory_agents`.
 
 ## Branch — routing, не exclusivity
 

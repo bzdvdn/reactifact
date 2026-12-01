@@ -90,24 +90,24 @@ def _types_of(specs: Iterable[Consume]) -> set[str]:
     return names
 
 
-def _wake_types(binding: Agent) -> set[str]:
-    """Types that can wake the binding.
+def _wake_types(agent: Agent) -> set[str]:
+    """Types that can wake the agent.
 
-    A binding's explicit `consumes` wins; a binding around a raw agent derives
+    A agent's explicit `consumes` wins; a agent around a raw agent derives
     the wake set from its steps' reads.
     """
-    if binding.consumes:
-        return _types_of(consume for consume in binding.consumes if consume.wakes)
+    if agent.consumes:
+        return _types_of(consume for consume in agent.consumes if consume.wakes)
     return _types_of(
         consume
-        for step in binding.steps or ()
+        for step in agent.steps or ()
         for consume in (step.wake_specs() or ())
         if consume.wakes
     )
 
 
-def _read_types(binding: Agent) -> set[str]:
-    """Every type the binding reads, including read-only inputs.
+def _read_types(agent: Agent) -> set[str]:
+    """Every type the agent reads, including read-only inputs.
 
     Read-only step inputs (`Consume(..., wakes=False)`, or a typed param missing
     from explicit `reads`) are not part of the wake contract, but they are real
@@ -115,17 +115,17 @@ def _read_types(binding: Agent) -> set[str]:
     output.
     """
     types = _types_of(
-        consume for step in binding.steps or () for consume in (step.wake_specs() or ())
+        consume for step in agent.steps or () for consume in (step.wake_specs() or ())
     )
-    if binding.consumes:
-        types |= _types_of(binding.consumes)
+    if agent.consumes:
+        types |= _types_of(agent.consumes)
     return types
 
 
-def _deleted_types(binding: Agent) -> set[str]:
+def _deleted_types(agent: Agent) -> set[str]:
     return {
         _name(artifact_type)
-        for step in binding.steps or ()
+        for step in agent.steps or ()
         for artifact_type in (step.deletes or ())
     }
 
@@ -142,9 +142,9 @@ def _step_produced_types(step: Any) -> set[str]:
     return names
 
 
-def _produced_types(binding: Agent) -> set[str]:
+def _produced_types(agent: Agent) -> set[str]:
     names: set[str] = set()
-    for step in binding.steps or ():
+    for step in agent.steps or ():
         names.update(_step_produced_types(step))
     return names
 
@@ -208,10 +208,10 @@ def _staged_issues(
     for index, stage in enumerate(stage_list):
         if getattr(stage, "reopen", False):
             reopen.add(index)
-        for binding in getattr(stage, "agents", ()) or ():
-            for artifact in _produced_types(binding):
+        for agent in getattr(stage, "agents", ()) or ():
+            for artifact in _produced_types(agent):
                 produced.setdefault(artifact, []).append(index)
-            for artifact in _wake_types(binding):
+            for artifact in _wake_types(agent):
                 consumed.setdefault(artifact, []).append(index)
 
     for artifact, producer_indices in sorted(produced.items()):
@@ -245,12 +245,10 @@ def _staged_issues(
 
 def _scratch_issues(report: ValidationReport, agents: Iterable[Agent]) -> None:
     """Warn about `scratch=True` artifacts that no step/cleanup deletes."""
-    binding_list = list(agents)
-    deleted = {
-        artifact for binding in binding_list for artifact in _deleted_types(binding)
-    }
-    for binding in binding_list:
-        for step in binding.steps or ():
+    agent_list = list(agents)
+    deleted = {artifact for agent in agent_list for artifact in _deleted_types(agent)}
+    for agent in agent_list:
+        for step in agent.steps or ():
             if not getattr(step, "scratch", False):
                 continue
             for artifact in _step_produced_types(step):
@@ -262,7 +260,7 @@ def _scratch_issues(report: ValidationReport, agents: Iterable[Agent]) -> None:
                         "uncleaned_scratch",
                         f"scratch artifact type {artifact!r} is produced but "
                         "nothing deletes it; add deletes=(...) or a CleanupPlan",
-                        (binding.name,),
+                        (agent.name,),
                         artifact,
                     )
                 )

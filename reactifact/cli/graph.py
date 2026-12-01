@@ -1,4 +1,4 @@
-"""`reactifact graph` — static binding blueprint from a module path."""
+"""`reactifact graph` — static agent blueprint from a module path."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ def cmd_graph(args: argparse.Namespace) -> int:
 
 
 def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    p_graph = sub.add_parser("graph", help="static binding blueprint")
+    p_graph = sub.add_parser("graph", help="static agent blueprint")
     p_graph.add_argument(
         "agents",
         nargs="?",

@@ -30,7 +30,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 - **`Select` drives resolution, not only collection.** Per-parameter
   `Annotated[T, Select...]` conditions are applied when resolving the value;
   two parameters of the same type with different `by_field` conditions get
-  their own artifacts.
+  their own artifacts. `Select.unscoped()` survives the Consume round-trip,
+  so `describe()` and contracts report it.
+- **`Pipeline.agent` accepts a prebuilt Agent.** `pipeline.agent(agent)` adds
+  it as-is; `pipeline.bind` remains an alias.
 - **Step-level reachability warnings.** `validate_contracts` warns
   `step_unreachable` when a step's gated inputs cannot wake its agent.
 - **Clearer bare `Ensure`/`Emit` errors.** The error now names the generic form
@@ -49,12 +52,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   created type into `produces` (the returned handle is a no-op, not a second
   create).
 - **Return annotation as the output contract.** `produces=` is now optional: `@step` and `Step` infer it from `Answer`, `Answer | None`, `tuple[...]`, `Emit[Answer]`, `Ensure[Answer]`. `Edit`/`Drop`/`Relate` infer no creates. The return-style instructions are generic (`Emit[T]`, `Ensure[T]`, `Edit[T]`, `Drop[T]`); explicit `produces=` remains for effects-based/dynamic outputs.
-- **`ToolLoop` / `HITLToolLoop`.** The former `LLMAgent`/`HITLLMAgent` classes
-  moved to `reactifact.agent` with names that describe what they are; old
-  names remain import aliases.
+- **`ToolUseAgent` / `HITLToolAgent`.** The LLM tool loops now use Agent
+  names; `ToolLoop`/`HITLToolLoop` and `LLMAgent`/`HITLLMAgent` are gone.
 - **Canonical packages.** `reactifact.step` exports `Step`, `Select`,
-  `SelectSpec` and `step`; `reactifact.agent` exports `Agent`, `ToolLoop` and
-  `HITLToolLoop`.
+  `SelectSpec` and `step`; `reactifact.agent` exports `Agent`, `ToolUseAgent`
+  and `HITLToolAgent`.
 
 ### Breaking
 

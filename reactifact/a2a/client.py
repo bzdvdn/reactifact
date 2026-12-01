@@ -1,6 +1,6 @@
 """A2A client: call a remote Agent2Agent server, and expose one as a `Tool`.
 
-Speaks the JSON-RPC binding (v0.3 shape) over `httpx` — no extra dependency.
+Speaks the JSON-RPC agent (v0.3 shape) over `httpx` — no extra dependency.
 Two ways to consume a remote agent:
 
 - `A2AClient` — the low-level protocol surface (`fetch_agent_card`, `send`,

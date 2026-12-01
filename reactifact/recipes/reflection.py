@@ -167,7 +167,7 @@ class ReflectionLoop(Generic[TopicT, DraftT, ReviewT, FinalT], ABC):
     def pipeline_agents(
         self, *, name: str = "reflection", consumes: Any | None = None
     ) -> list[Any]:
-        """One binding per phase: draft → critic → rewrite → finalize."""
+        """One agent per phase: draft → critic → rewrite → finalize."""
         from ..agent import Agent
         from ..consume import Consume
 

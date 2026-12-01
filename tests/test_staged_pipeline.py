@@ -254,7 +254,7 @@ def test_stage_requires_agents():
     try:
         Stage("empty", [])
     except ValueError as exc:
-        assert "binding" in str(exc)
+        assert "agent" in str(exc)
     else:  # pragma: no cover
         raise AssertionError("expected ValueError")
 

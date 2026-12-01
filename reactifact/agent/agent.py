@@ -151,8 +151,8 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
     another `Agent` (cloned with overridden `consumes`) -- so
     `Runtime(steps=[...])` and imperative subclasses keep working.
 
-    If `run` is not overridden, the binding calls every step and lets the
-    runtime compile their effects into one commit. A failed binding may
+    If `run` is not overridden, the agent calls every step and lets the
+    runtime compile their effects into one commit. A failed agent may
     declare `fallback=` (one `Step`) and `fallback_on`/`fallback_skip`; it runs
     after retries in a fresh effects slot, so the failed attempt's effects
     never commit.
@@ -203,7 +203,7 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
     )
 
     def __new__(cls, unit: Any = None, *args: Any, **kwargs: Any) -> Self:
-        # A binding is the group; wrapping another one clones it so callers can
+        # A agent is the group; wrapping another one clones it so callers can
         # override `consumes` without a second class (the pre-0.33 shape).
         if cls is Agent and isinstance(unit, Agent):
             clone = copy.copy(unit)
@@ -317,7 +317,7 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
         elif self.triggers:
             self.triggers = list(self.triggers)
         elif self.steps:
-            # An unwrapped binding still wakes on its steps' reads.
+            # An unwrapped agent still wakes on its steps' reads.
             # `Pipeline.bind` replaces this with explicit `consumes`.
             self.triggers = self._generate_triggers_from_steps()
         else:
@@ -509,7 +509,7 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
         return [trigger for trigger in self.triggers if trigger.matches(event, context)]
 
     def collect_inputs(self, context: Context) -> list[Artifact[Any]]:
-        """Artifacts this binding consumes (or its steps' inputs when unwired)."""
+        """Artifacts this agent consumes (or its steps' inputs when unwired)."""
         consumes = getattr(self, "consumes", None)
         if consumes:
             inputs: list[Artifact[Any]] = []
@@ -530,13 +530,13 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
         return collected
 
     def agents(self) -> list[Agent]:
-        """The binding itself, for source expansion in `Pipeline`/`Runtime`."""
+        """The agent itself, for source expansion in `Pipeline`/`Runtime`."""
         return [self]
 
     def branch_unmatched(
         self, event: Event, context: Context | None
     ) -> tuple[str, Any] | None:
-        """No branch gate on a plain binding."""
+        """No branch gate on a plain agent."""
         return None
 
     async def run(self, event: Event, context: Context) -> Patch | None:
@@ -588,7 +588,7 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
     ) -> None:
         """Run the produces with an explicit input list.
 
-        `Agent` overrides the binding-level inputs (`consumes`) while
+        `Agent` overrides the agent-level inputs (`consumes`) while
         still delegating to the original agent's steps.
         """
         if not self.steps:

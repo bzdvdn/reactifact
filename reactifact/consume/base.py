@@ -65,12 +65,14 @@ class Consume(Selector):
         wakes: bool | None = None,
         debounce: bool | None = None,
         include_subclasses: bool | None = None,
+        cross_turn: bool | None = None,
     ):
         super().__init__(
             artifact_type,
             condition,
             event_types,
             include_subclasses=include_subclasses,
+            cross_turn=cross_turn,
         )
         self.wakes = wakes if wakes is not None else self.__class__.wakes
         self.debounce = debounce if debounce is not None else self.__class__.debounce

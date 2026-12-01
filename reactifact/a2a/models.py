@@ -1,4 +1,4 @@
-"""A2A wire models (Agent2Agent protocol, JSON-RPC binding, v0.3 shape).
+"""A2A wire models (Agent2Agent protocol, JSON-RPC agent, v0.3 shape).
 
 Pydantic mirrors of the A2A data model — `AgentCard`, `Message`/`Part`,
 `Task`/`TaskStatus`, `Artifact` — plus the JSON-RPC 2.0 envelopes and error

@@ -1,4 +1,4 @@
-"""Static binding contracts: the OpenAPI-shaped view of a reactifact graph."""
+"""Static agent contracts: the OpenAPI-shaped view of a reactifact graph."""
 
 from .report import (
     AgentContract,

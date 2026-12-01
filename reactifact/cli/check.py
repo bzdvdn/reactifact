@@ -83,7 +83,7 @@ def _units(obj: Any) -> tuple[list[Step[Any]], list[Any]]:
                 if not callable(source):
                     raise SystemExit(
                         "reactifact check: a list target may contain only "
-                        "Step/Agent instances or a binding source"
+                        "Step/Agent instances or a agent source"
                     )
                 expand = cast("Callable[[], Sequence[Any]]", source)
                 groups.extend(expand())

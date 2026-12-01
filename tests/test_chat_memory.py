@@ -98,7 +98,7 @@ def test_chat_memory_compacts_the_commit_history():
 def test_chat_memory_compaction_only_adds_no_message_group():
     assistant, _ = _assistant(compact_commits=1)
 
-    assert assistant.memory_bindings == []
+    assert assistant.memory_agents == []
 
 
 def test_chat_memory_keep_requires_a_message_type():
@@ -131,7 +131,7 @@ def test_chat_memory_digest_defaults_to_a_text_summary_model():
         summarize=lambda resources, previous, stale: None, summary_type=Summary
     )
 
-    agents = assistant.memory_bindings
+    agents = assistant.memory_agents
     assert len(agents) == 1
 
 
@@ -151,7 +151,7 @@ def test_chat_memory_digest_window_above_default_trigger():
         keep=20,
     )
 
-    agents = assistant.memory_bindings
+    agents = assistant.memory_agents
     assert len(agents) == 1
     assert agents[0].steps[0].window == 20
     assert agents[0].steps[0].trigger >= 20
@@ -234,7 +234,7 @@ def test_chat_assistant_exposes_public_runtime_properties():
     assert assistant.resources is not None
     assert assistant.turn_schedule is not None
     assert assistant.memory is not None
-    assert assistant.memory_bindings
+    assert assistant.memory_agents
 
 
 def test_chat_describe_can_include_or_exclude_memory():
@@ -247,10 +247,8 @@ def test_chat_describe_can_include_or_exclude_memory():
         store=SessionStore(InMemoryKVBackend()),
     )
 
-    assert chat.memory_bindings
-    assert len(chat.effective_bindings()) > len(
-        chat.effective_bindings(with_memory=False)
-    )
+    assert chat.memory_agents
+    assert len(chat.effective_agents()) > len(chat.effective_agents(with_memory=False))
     assert len(chat.describe().agents) > len(chat.describe(with_memory=False).agents)
 
 

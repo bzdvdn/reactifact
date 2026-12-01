@@ -43,7 +43,7 @@ class RunConfig:
     lifespan: Callable[[], AbstractAsyncContextManager[RuntimeResources]] | None = None
     traces: bool | str | Path | Any | None = None
     trace_sample: Any = None
-    #: Drop pending events that no binding can ever consume after a completed
+    #: Drop pending events that no agent can ever consume after a completed
     #: turn (staged schedules leave them queued otherwise). The final save is
     #: updated when `session_save_policy="per_commit"`.
     drain_unmatched_events: bool = True

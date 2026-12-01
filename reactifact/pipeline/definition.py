@@ -245,7 +245,7 @@ class Pipeline(WiringMixin, PipelineDefinition):
     @property
     def agents(self) -> list[Agent]:
         if self._stages:
-            return [binding for stage in self._stages for binding in stage.agents]
+            return [agent for stage in self._stages for agent in stage.agents]
         return _unique_agents(list(self._agents))
 
     @property

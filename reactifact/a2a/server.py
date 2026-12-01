@@ -7,7 +7,7 @@
 - `POST {prefix}/` — the JSON-RPC endpoint: `message/send`, `message/stream`,
   `tasks/get`, `tasks/cancel`.
 
-The protocol is the JSON-RPC binding (v0.3 shape) over `httpx`/FastAPI — no
+The protocol is the JSON-RPC agent (v0.3 shape) over `httpx`/FastAPI — no
 extra dependency (the server needs the existing `web` extra). Mapping to
 reactifact:
 

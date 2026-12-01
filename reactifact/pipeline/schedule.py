@@ -49,7 +49,7 @@ class Stage:
             agents=[unit for unit in units if not isinstance(unit, Step)],
         )
         if not resolved:
-            raise ValueError(f"Stage {name!r} needs at least one binding")
+            raise ValueError(f"Stage {name!r} needs at least one agent")
         object.__setattr__(self, "name", name)
         object.__setattr__(self, "agents", tuple(resolved))
         object.__setattr__(self, "reopen", reopen)

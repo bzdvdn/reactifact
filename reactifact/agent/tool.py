@@ -56,7 +56,7 @@ class _ToolUseAgentBase(Agent):
     ) -> None:
         """Build a tool group without subclassing.
 
-        Wake wiring is added by the binding's `consumes`; the tool phase and
+        Wake wiring is added by the agent's `consumes`; the tool phase and
         the finish phase become separate agents.
         """
         if system is not None:
@@ -77,7 +77,7 @@ class _ToolUseAgentBase(Agent):
         self.steps = [self.tool_step, *self.user_steps]
         super().__init__(name=name, **kwargs)
 
-    def _tool_binding_consumes(self, llm_name: str) -> list[Consume]:
+    def _tool_agent_consumes(self, llm_name: str) -> list[Consume]:
         return [*self._extra_consumes(llm_name)]
 
     def pipeline_agents(self, *, name: str, consumes: Any | None = None) -> list[Agent]:
@@ -107,7 +107,7 @@ class _ToolUseAgentBase(Agent):
         agents = [
             Agent(
                 tool_agent,
-                consumes=[*domain, *self._tool_binding_consumes(llm_name)],
+                consumes=[*domain, *self._tool_agent_consumes(llm_name)],
                 name=tool_agent.name,
             )
         ]

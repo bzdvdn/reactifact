@@ -152,7 +152,7 @@ class PlanExecute(Generic[GoalT, StepT, ResultT, FinalT], ABC):
     def pipeline_agents(
         self, *, name: str = "plan-execute", consumes: Any | None = None
     ) -> list[Any]:
-        """One binding per phase: plan → execute → finish."""
+        """One agent per phase: plan → execute → finish."""
         from ..agent import Agent
         from ..consume import Consume
 

@@ -654,7 +654,7 @@ class _ChatEngine:
                     await resources.aclose()
             raise
 
-    def memory_bindings(self) -> list[Agent]:
+    def memory_agents(self) -> list[Agent]:
         """The bounded-memory agent implied by `memory=`, or none."""
         memory = self._memory
         if memory is None:
@@ -718,7 +718,7 @@ class _ChatEngine:
     def _build_runtime(self, session: Session) -> Runtime:
         return Runtime(
             session.context,
-            agents=[*self._agents, *self.memory_bindings()],
+            agents=[*self._agents, *self.memory_agents()],
             session=session,
             budget=self._budget,
             max_concurrency=self._max_concurrency,
@@ -1435,15 +1435,15 @@ class Chat:
         return await self._engine.history(session_id=session_id)
 
     @property
-    def memory_bindings(self) -> list[Agent]:
+    def memory_agents(self) -> list[Agent]:
         """The Chat-owned memory agents (empty when `memory=` is unset)."""
-        return self._engine.memory_bindings()
+        return self._engine.memory_agents()
 
-    def effective_bindings(self, *, with_memory: bool = True) -> list[Agent]:
+    def effective_agents(self, *, with_memory: bool = True) -> list[Agent]:
         """The agents that actually run, optionally including Chat memory."""
         agents = list(self.agents)
         if with_memory:
-            agents.extend(self._engine.memory_bindings())
+            agents.extend(self._engine.memory_agents())
         return normalize_agents(agents=agents)
 
     def validate(self, *, with_memory: bool = True) -> ValidationReport:
@@ -1457,7 +1457,7 @@ class Chat:
         from .validate import validate_contracts
 
         return validate_contracts(
-            agents=self.effective_bindings(with_memory=with_memory),
+            agents=self.effective_agents(with_memory=with_memory),
             seeds=[*self.pipeline.seed_types, *self.resource_types],
             terminal=list(self.pipeline.terminal_types),
             budget=self._engine.budget,
@@ -1473,7 +1473,7 @@ class Chat:
         from .contracts.report import ContractReport, describe_contracts
 
         base = describe_contracts(
-            self.effective_bindings(with_memory=with_memory),
+            self.effective_agents(with_memory=with_memory),
             branches=self.pipeline.branches if self.pipeline is not None else (),
         )
         return ContractReport(

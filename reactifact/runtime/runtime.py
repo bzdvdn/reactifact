@@ -225,7 +225,7 @@ class Runtime:
         # the deferred save.
         self.session_save_policy = session_save_policy
         # Staged schedules intentionally leave events for later stages. Once
-        # every stage has run, an event no binding can consume is dead weight:
+        # every stage has run, an event no agent can consume is dead weight:
         # drop it before the final save so it does not leak into the next turn
         # or the checkpoint. `False` keeps the old behavior for debugging.
         self.drain_unmatched_events = drain_unmatched_events
@@ -505,11 +505,11 @@ class Runtime:
         # event is treated as non-debounced for that event — debouncing only
         # kicks in when nothing about the match demands immediacy.
         debounced: dict[Agent, tuple[Event, list[CommitRead]]] = {}
-        ordered_bindings = sorted(agents or self.agents, key=lambda b: b.priority)
+        ordered_agents = sorted(agents or self.agents, key=lambda b: b.priority)
         for event in batch:
             if self._budget_exhausted():
                 break
-            for agent in ordered_bindings:
+            for agent in ordered_agents:
                 if self._budget_exhausted():
                     break
                 triggers = agent.matching_triggers(event, self.context)
@@ -541,8 +541,8 @@ class Runtime:
             branch_hit = next(
                 (
                     unmatched
-                    for binding in ordered_bindings
-                    if (unmatched := binding.branch_unmatched(event, self.context))
+                    for agent in ordered_agents
+                    if (unmatched := agent.branch_unmatched(event, self.context))
                     is not None
                 ),
                 None,
@@ -756,15 +756,14 @@ class Runtime:
             self._trace.committed(commit)
 
     def _drain_unmatched_events(self) -> int:
-        """Drop pending events no binding can consume in this runtime."""
+        """Drop pending events no agent can consume in this runtime."""
         if not self.drain_unmatched_events:
             return 0
         unmatched = [
             event
             for event in self.context.pending_events()
             if not any(
-                binding.matching_triggers(event, self.context)
-                for binding in self.agents
+                agent.matching_triggers(event, self.context) for agent in self.agents
             )
         ]
         if not unmatched:
@@ -773,7 +772,7 @@ class Runtime:
         self._trace.decision(
             build_decision(
                 "events_drained",
-                reason="no binding can consume these events after the turn",
+                reason="no agent can consume these events after the turn",
                 detail={
                     "count": str(len(unmatched)),
                     "types": ", ".join(

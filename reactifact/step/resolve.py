@@ -496,7 +496,7 @@ def _resolve_arg(
     injected = _resolve_injected(name, annotation, call)
     if injected is not _MISSING:
         return injected
-    # `FromKey` is an explicit resource binding: missing optional -> None,
+    # `FromKey` is an explicit resource agent: missing optional -> None,
     # missing required -> LookupError. Never fall through to artifact lookup.
     if from_key_of(raw_annotation) is not None:
         return _resolve_service(call, raw_annotation)

@@ -6,7 +6,7 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Agent, Application, Pipeline, Step
+from reactifact import Agent, Application, Consume, Pipeline, Step
 from reactifact.pipeline import PipelineFragment
 
 
@@ -257,3 +257,17 @@ def test_binding_can_be_built_from_steps_and_mounted():
     assert Application(flow).run(Query(text="invoice")).latest(Answer).data.text == (
         "billing"
     )
+
+
+def test_pipeline_agent_accepts_a_prebuilt_agent():
+    pipeline = Pipeline(seed_type=Query, answer_type=Answer, name="prebuilt")
+    inner = Agent(
+        steps=[Classify()],
+        consumes=[Consume(Query)],
+        name="classify",
+    )
+
+    mounted = pipeline.agent(inner)
+
+    assert mounted.name == "classify"
+    assert [c.artifact_type for c in mounted.consumes] == [Query]

@@ -23,7 +23,7 @@ def cmd_contracts(args: argparse.Namespace) -> int:
 def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p_contracts = sub.add_parser(
         "contracts",
-        help="static binding contracts (consumes/produces/tools) as Markdown or JSON",
+        help="static agent contracts (consumes/produces/tools) as Markdown or JSON",
     )
     p_contracts.add_argument(
         "module",

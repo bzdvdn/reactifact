@@ -206,6 +206,8 @@ class Selector:
         EventType.ARTIFACT_UPDATED,
     )
     include_subclasses: bool = False
+    #: Read across turns instead of only within the step's scope.
+    cross_turn: bool = False
 
     def __init__(
         self,
@@ -214,6 +216,7 @@ class Selector:
         event_types: Sequence[EventType] | None = None,
         *,
         include_subclasses: bool | None = None,
+        cross_turn: bool | None = None,
     ) -> None:
         self.artifact_type = artifact_type or self.__class__.artifact_type
         if self.artifact_type is None:
@@ -231,6 +234,9 @@ class Selector:
             include_subclasses
             if include_subclasses is not None
             else self.__class__.include_subclasses
+        )
+        self.cross_turn = (
+            cross_turn if cross_turn is not None else self.__class__.cross_turn
         )
 
     def matches(self, artifact: Artifact[Any]) -> bool:
