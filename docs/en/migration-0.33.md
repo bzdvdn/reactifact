@@ -148,6 +148,11 @@ from reactifact.step import Select, SelectSpec, Step, step
 hatch: new code leaves the type out of `consumes` (or uses
 `Select.data_only()` for a step input) instead.
 
+`Select.data_only()` is still collected into the step's inputs (it just does
+not gate it). For a value the step only needs to read, without making it part
+of the input set, use `Latest[T]` instead; `Select.all().unscoped()` remains
+the explicit history form.
+
 ## Packages
 
 `reactifact.step` exports `Step`, `Select`, `SelectSpec` and `step`.

@@ -71,14 +71,14 @@ details{border-top:1px solid var(--border)}details:first-child{border-top:0}summ
 </header>
 <main>
   <div class="toolbar">
-    <label class="search"><span class="muted">⌕</span><input id="contract-search" type="search" placeholder="Filter bindings, steps, tools, artifact types…" autocomplete="off"/></label>
+    <label class="search"><span class="muted">⌕</span><input id="contract-search" type="search" placeholder="Filter agents, steps, tools, artifact types…" autocomplete="off"/></label>
     <span id="filter-count"></span>
     <span class="spacer"></span>
     <button class="icon-btn" id="collapse-all" type="button">Collapse all</button>
     <button class="icon-btn" id="copy-json" type="button">Copy JSON</button>
   </div>
   <section class="card">
-    <div class="card-head"><h2>Connection graph</h2><span class="hint">bindings → artifacts, from consumes/produces</span></div>
+    <div class="card-head"><h2>Connection graph</h2><span class="hint">agents → artifacts, from consumes/produces</span></div>
     <div class="graph" id="contracts-graph">
       <div class="graph-toolbar">
         <button class="gbtn" type="button" data-graph-zoom="-1" title="zoom out" aria-label="zoom out">−</button>
@@ -95,7 +95,7 @@ details{border-top:1px solid var(--border)}details:first-child{border-top:0}summ
     <details class="src"><summary>Mermaid source</summary><pre id="contracts-graph-src">__GRAPH__</pre></details>
   </section>
   <section class="card tree-card">
-    <div class="card-head"><h2>Contracts</h2><span class="hint">bindings → steps → tools</span></div>
+    <div class="card-head"><h2>Contracts</h2><span class="hint">agents → steps → tools</span></div>
     <div class="tree" id="contracts-groups">__GROUPS__</div>
   </section>
 </main>

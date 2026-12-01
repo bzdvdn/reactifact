@@ -274,8 +274,8 @@ class WiringMixin:
             self._current_stage.agents.append(agent)
         elif self._stages:
             raise ValueError(
-                f"Pipeline {self.name!r} uses stages; bind inside "
-                "pipeline.stage(...) instead of a flat pipeline.bind"
+                f"Pipeline {self.name!r} uses stages; add the agent inside "
+                "pipeline.stage(...) instead of a flat pipeline.agent"
             )
         else:
             self._agents.append(agent)

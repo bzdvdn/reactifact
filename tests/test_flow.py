@@ -271,3 +271,12 @@ def test_pipeline_agent_accepts_a_prebuilt_agent():
 
     assert mounted.name == "classify"
     assert [c.artifact_type for c in mounted.consumes] == [Query]
+
+
+def test_pipeline_bind_remains_a_compatibility_alias():
+    pipeline = Pipeline(seed_type=Query, answer_type=Answer, name="alias")
+
+    mounted = pipeline.bind(Classify(), consumes=Query)
+
+    assert mounted.name == "Classify"
+    assert mounted.consumes[0].artifact_type is Query

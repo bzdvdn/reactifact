@@ -148,6 +148,10 @@ from reactifact.step import Select, SelectSpec, Step, step
 hatch: новый код просто не включает тип в `consumes` (или использует
 `Select.data_only()` для входа шага).
 
+`Select.data_only()` по-прежнему собирается во входы шага (просто не гейтит).
+Если значение нужно только прочитать и не включать во входной набор,
+используйте `Latest[T]`; явная форма истории — `Select.all().unscoped()`.
+
 ## Пакеты
 
 `reactifact.step` экспортирует `Step`, `Select`, `SelectSpec` и `step`.
