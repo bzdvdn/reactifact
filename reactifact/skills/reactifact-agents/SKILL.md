@@ -1,18 +1,18 @@
 ---
 name: reactifact-agents
-description: Author reactifact bindings and steps deeply — Binding/Step/Select/Consume contracts, scope and cross-turn history, lifecycle forms (on_create, on_update, on_stale, after_delete), the advanced Select variants (idempotent, correlated, unscoped), Effects and return-style instructions, ids and idempotency, provenance links, side-effect-only steps, triggers, priority and concurrency. Use when writing or reviewing the Binding/Step/Select/effects layer of a reactifact pipeline, when wiring several bindings that must run in a particular order or only when a set of artifacts exists, or when a binding runs too often, too rarely, or produces duplicates. Not for model calls or prompts (`reactifact-llm`) or retrieval (`reactifact-rag`).
+description: Author reactifact agents and steps deeply — Agent/Step/Select/Consume contracts, scope and cross-turn history, lifecycle forms (on_create, on_update, on_stale, after_delete), the advanced Select variants (idempotent, correlated, unscoped), Effects and return-style instructions, ids and idempotency, provenance links, side-effect-only steps, triggers, priority and concurrency. Use when writing or reviewing the Agent/Step/Select/effects layer of a reactifact pipeline, when wiring several agents that must run in a particular order or only when a set of artifacts exists, or when an agent runs too often, too rarely, or produces duplicates. Not for model calls or prompts (`reactifact-llm`) or retrieval (`reactifact-rag`).
 ---
 
-# Authoring bindings and steps in reactifact
+# Authoring agents and steps in reactifact
 
-A `Binding` is a bundle of **steps** (the transformations it runs), one wake
-contract and one policy. `Step`s declare their `needs`/`produces`; a `Binding`
-adds `consumes` and is mounted with `Pipeline.mount(binding)`. The binding owns
+A `Agent` is a bundle of **steps** (the transformations it runs), one wake
+contract and one policy. `Step`s declare their `needs`/`produces`; a `Agent`
+adds `consumes` and is mounted with `Pipeline.mount(agent)`. The agent owns
 the wake contract; the steps stay pure and reusable.
 
 ```python
 # not-run: illustrative — answer/Question are defined below
-answerer = Binding(
+answerer = Agent(
     steps=[answer],
     consumes=[Consume(Question)],
     name="answerer",
@@ -20,14 +20,14 @@ answerer = Binding(
 ```
 
 `@step` is the one-function shortcut; `Step` subclasses are for several
-transformations or stateful class-oriented code. A binding wraps either form.
+transformations or stateful class-oriented code. An agent wraps either form.
 
 | You need | Use |
 | --- | --- |
 | one transformation with typed inputs | `@step` + a typed signature and return annotation |
-| several steps sharing policy or `self` state | `Binding(steps=[...], consumes=..., name=...)` |
+| several steps sharing policy or `self` state | `Agent(steps=[...], consumes=..., name=...)` |
 | typed app-level wiring and branches | `Pipeline(...).mount(...)` / `.branch(...)` |
-| many bindings with seed/answer models | `Pipeline(...)` + `.mount()` + `Application(pipeline)` |
+| many agents with seed/answer models | `Pipeline(...)` + `.mount()` + `Application(pipeline)` |
 | a conversation across turns | `app = Application(pipeline)` then `app.chat()` |
 
 ## A step reads its inputs and writes effects
@@ -36,12 +36,12 @@ A `@step` function declares its inputs with `Select` (or with typed parameters,
 which derive them) and returns the output. The same typed parameters work in a
 class step's `run()`: `T`, `Artifact[T]`, `list[T]`, `Latest[T]`, `Context`,
 `Effects`, `Progress`, `CurrentRequest`, `Event`. A `Select` never wakes an
-explicitly bound step — the binding's `consumes` is the wake contract.
+explicitly bound step — the agent's `consumes` is the wake contract.
 
 Plain annotations are the default: `T` is the latest same-scope artifact,
 `list[T]` is all of them, and `T | None` is optional. `Annotated[T, Select...]`
 narrows that selection (`by_field`, `by_status`, lifecycle, `idempotent`,
-`unscoped`). The binding's `consumes` alone decides when the group wakes.
+`unscoped`). The agent's `consumes` alone decides when the group wakes.
 
 Prefer a returned model, `Emit`/`Ensure`/`Edit`/`Drop`/`Relate`, or
 `self.progress(...)` over reaching for `Context`. Take `effects: Effects`
@@ -55,7 +55,7 @@ from pydantic import BaseModel
 from reactifact import (
     Application,
     Artifact,
-    Binding,
+    Agent,
     Consume,
     Context,
     Emit,
@@ -94,8 +94,8 @@ async def answer(
     )
 
 
-scout_flow = Binding(steps=[scout], consumes=[Consume(Question)], name="scout")
-answer_flow = Binding(steps=[answer], consumes=[Consume(Evidence)], name="answer")
+scout_flow = Agent(steps=[scout], consumes=[Consume(Question)], name="scout")
+answer_flow = Agent(steps=[answer], consumes=[Consume(Evidence)], name="answer")
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 pipeline.mount(scout_flow)
@@ -111,9 +111,9 @@ assert answer_artifact is not None
 assert ctx.related(answer_artifact.id, "supported_by")  # provenance exists
 ```
 
-`answer` is its own binding, so it wakes on `Evidence`, not on every `Question`.
+`answer` is its own agent, so it wakes on `Evidence`, not on every `Question`.
 It still reads the latest `Question` from the context as an ordinary typed
-input. A type that is not in the binding's `consumes` is an input without being
+input. A type that is not in the agent's `consumes` is an input without being
 a wake reason.
 
 ## Scope and cross-turn history
@@ -133,10 +133,10 @@ reads every Answer in the session, ignoring the step's scope. Use `list[Answer]`
 for data and `list[Artifact[Answer]]` for handles. `Latest[T]` composes the
 same way: `Annotated[Latest[Digest], Select.all().unscoped()]`.
 
-## Step inputs vs binding consumes
+## Step inputs vs agent consumes
 
 A step's inputs are its typed parameters. `Select` is annotation metadata that
-narrows which artifacts a parameter sees; `Consume` is the binding's wake
+narrows which artifacts a parameter sees; `Consume` is the agent's wake
 contract. They are deliberately separate: `consumes` decides when the group
 starts, `Select` decides what the step receives once it runs.
 
@@ -275,30 +275,30 @@ Do not pick by habit — each tool answers a different question:
 | --- | --- |
 | write once per key, even when the step legitimately re-wakes | `ArtifactKey` + `Ensure` (or `Emit(id=...)`) |
 | skip an expensive step before inputs are resolved | `Guard.idempotent(ArtifactKey)` |
-| do not wake the binding for an already-produced key | `IdempotentConsume(T, id_of=...)` / `Select.idempotent(...)` |
+| do not wake the agent for an already-produced key | `IdempotentConsume(T, id_of=...)` / `Select.idempotent(...)` |
 | skip a step whose inputs are not all present yet | `Guard.ready(...)` (post) |
 
 Full guide: `references/ids-and-keys.md` — `field=` vs `id_of=`, singleton
 keys, `Select.idempotent`, `KeyedCleanup` and when not to key an artifact.
 
-## Layout: bindings first
+## Layout: agents first
 
-Put public capabilities in `bindings/` (or keep `agents/` for continuity), one
-binding per file. A one-step binding wraps a `@step` function:
+Put public capabilities in `agents/` (or keep `agents/` for continuity), one
+agent per file. A one-step agent wraps a `@step` function:
 
 ```text
 app/
-  bindings/
-    router.py      # @step route + Binding(name="route", consumes=UserMsg)
-    answer.py      # @step answer + Binding(name="answer", consumes=Question)
+  agents/
+    router.py      # @step route + Agent(name="route", consumes=UserMsg)
+    answer.py      # @step answer + Agent(name="answer", consumes=Question)
   models.py
 ```
 
-Keep a `Step` subclass only when one binding genuinely has several stages,
+Keep a `Step` subclass only when one agent genuinely has several stages,
 shared state, or an imperative integration. The public import should still be
-the `Binding`, not the raw step.
+the `Agent`, not the raw step.
 
-Every `Binding` declares `consumes=`; that is the only wake contract. Each step
+Every `Agent` declares `consumes=`; that is the only wake contract. Each step
 owns typed inputs (`Annotated[T, Select...]` for non-default selection) and
 `produces`.
 
@@ -317,11 +317,11 @@ async def handle(
 For delete-only cleanup, annotate `event: Annotated[Event, Select.after_delete(Scratch)]`
 and take `event: Event` in `run()` — the deleted artifact has no data to read.
 
-For one function, prefer `@step` plus a binding:
+For one function, prefer `@step` plus an agent:
 
 ```python
 from pydantic import BaseModel
-from reactifact import Binding, Consume, step
+from reactifact import Agent, Consume, step
 
 
 class Question(BaseModel):
@@ -337,7 +337,7 @@ async def answer(question: Question) -> Answer:
     return Answer(text=question.text.upper())
 
 
-answer_flow = Binding(
+answer_flow = Agent(
     steps=[answer],
     consumes=[Consume(Question)],
     name="answer",
@@ -345,13 +345,13 @@ answer_flow = Binding(
 ```
 
 `answer_flow` wakes on `Question`. Mount it with
-`pipeline.mount(answer_flow)` or pass the binding list to `Runtime(bindings=...)`.
-Use an explicit `Binding(steps=[...])` when the work needs several steps or
+`pipeline.mount(answer_flow)` or pass the agent list to `Runtime(agents=...)`.
+Use an explicit `Agent(steps=[...])` when the work needs several steps or
 policy:
 
 ```python
 from pydantic import BaseModel
-from reactifact import Application, Binding, Consume, Pipeline, RetryPolicy, step
+from reactifact import Application, Agent, Consume, Pipeline, RetryPolicy, step
 
 
 class Question(BaseModel):
@@ -369,7 +369,7 @@ async def answer(question: Question) -> Answer:
 
 QA = Pipeline(name="qa", seed_type=Question, answer_type=Answer)
 QA.mount(
-    Binding(
+    Agent(
         steps=[answer],
         consumes=[Consume(Question)],
         name="answer",
@@ -382,17 +382,17 @@ result = Application(QA).run(Question(text="hello"))
 assert result.context.latest(Answer).data.text == "HELLO"
 ```
 
-- `Binding(steps=[...], consumes=[...], name=...)` owns the wake contract and
+- `Agent(steps=[...], consumes=[...], name=...)` owns the wake contract and
   the retry/timeout/fallback/priority policy shared by its steps.
-- `Pipeline.mount(...)` adds a `Binding`, a raw `Step`, a source or a fragment;
-  `pipeline.bindings` is the wiring `Runtime` dispatches.
+- `Pipeline.mount(...)` adds a `Agent`, a raw `Step`, a source or a fragment;
+  `pipeline.agents` is the wiring `Runtime` dispatches.
 - `Application(pipeline)` + `RunConfig` own resources/budget/tracing and run;
   `app.chat(...)` reuses both for a conversation.
-- A binding is a named scheduling unit, not an execution barrier: `Runtime`
+- An agent is a named scheduling unit, not an execution barrier: `Runtime`
   still schedules by artifact availability.
 
 For stateful class-oriented code, subclass `Step` and implement `run`; the
-instance carries the state and a `Binding` wraps it.
+instance carries the state and a `Agent` wraps it.
 
 ```python
 # not-run: illustrative
@@ -404,14 +404,14 @@ class AnswerStep(Step):
         return Answer(text=f"{self.model}: {question.text}")
 
 
-bound = Binding(
+bound = Agent(
     steps=[AnswerStep("m")],
     consumes=[Consume(Question)],
     name="answer",
 )
 ```
 
-Prefer `@step` + `Binding` for simple, stateless work; use a `Step` subclass
+Prefer `@step` + `Agent` for simple, stateless work; use a `Step` subclass
 when `self` state is genuinely needed.
 
 ## Scheduling and ordering
@@ -423,25 +423,25 @@ when `self` state is genuinely needed.
   **`concurrency_limit`** tune scheduling but should not carry correctness —
   the fixpoint does. `Step.priority` applies when steps are mounted directly
   on a pipeline (each becomes an implicit one-step agent) or passed as
-  `Runtime(steps=...)`; inside an explicit `Binding`, steps run in list order,
-  and `Binding.priority` orders bindings within a generation. Avoid relying on
+  `Runtime(steps=...)`; inside an explicit `Agent`, steps run in list order,
+  and `Agent.priority` orders agents within a generation. Avoid relying on
   intra-generation order; make the dependency an artifact instead.
 - **Conditional routing**: when one artifact field selects one of several
   downstream groups, use `Pipeline.branch(on=..., key=..., cases=...)`;
   `pipeline.branches` exposes each group and its possible outputs. Branch is
   routing, not a claim of producer exclusivity.
-- **Idempotency**: bindings may re-wake on an update. Use stable ids with
+- **Idempotency**: agents may re-wake on an update. Use stable ids with
   `create_once`/`upsert` (or return-style `Ensure`/`Emit`), or gate with
   `AbsentConsume`, so a second wake is a no-op rather than a duplicate.
 
-## Degradation at the binding boundary
+## Degradation at the agent boundary
 
-When a binding's main step can fail on an external dependency, declare a fallback
+When an agent's main step can fail on an external dependency, declare a fallback
 instead of copying try/except into the step:
 
 ```python
 # not-run: illustrative
-Binding(
+Agent(
     steps=[BuildAnswer()],
     consumes=[Consume(Answer)],
     name="answer_builder",
@@ -475,7 +475,7 @@ fallback = fallback_answer("Не удалось собрать ответ.")
 the artifact contract.
 
 `fallback=` runs once after retries, in a fresh effects slot; the failed
-attempt is discarded. It accepts a `Step`, not a binding. `fallback_on` /
+attempt is discarded. It accepts a `Step`, not an agent. `fallback_on` /
 `fallback_skip` keep authz, guardrail and artifact-conflict errors from being
 silently converted into a normal answer. `Chat(fallback_reply=...)` remains the
 last-resort transport fallback when even the fallback step cannot answer.

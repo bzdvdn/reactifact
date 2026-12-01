@@ -291,8 +291,14 @@ class WebSource(Source):
         timeout: float = 15.0,
         transport: Any | None = None,
         user_agent: str = DEFAULT_UA,
+        max_concurrency: int = 8,
     ):
+        if max_concurrency < 1:
+            raise ValueError("max_concurrency must be >= 1")
         super().__init__(source_id=source_id)
+        self.max_concurrency = max_concurrency
+        self._fetch_loop: asyncio.AbstractEventLoop | None = None
+        self._fetch_slots: asyncio.Semaphore | None = None
         self._urls: list[tuple[str, str]] = []
         self._cache: dict[str, tuple[str, str]] = {}  # url -> (title, text)
         self._timeout = timeout
@@ -332,18 +338,35 @@ class WebSource(Source):
         response.raise_for_status()
         return str(response.text)
 
+    def _slots(self) -> asyncio.Semaphore:
+        """The fetch semaphore for the running loop (recreated on loop change)."""
+        loop = asyncio.get_running_loop()
+        if self._fetch_slots is None or self._fetch_loop is not loop:
+            self._fetch_slots = asyncio.Semaphore(self.max_concurrency)
+            self._fetch_loop = loop
+        return self._fetch_slots
+
     async def _ensure(self, url: str, title: str = "") -> tuple[str, str]:
-        """Fetches and caches (title, text) for a URL if it is not cached yet."""
+        """Fetches and caches (title, text) for a URL if it is not cached yet.
+
+        Fetches are bounded by `max_concurrency`; the double check after
+        acquiring a slot means concurrent `asearch` calls for the same URL
+        fetch it once.
+        """
         if url not in self._cache:
-            html_text = await self._fetch(url)
-            page_title = title
-            if not page_title:
-                match = re.search(r"<title[^>]*>(.*?)</title>", html_text, re.S | re.I)
-                page_title = match.group(1).strip() if match else url
-            self._cache[url] = (
-                page_title,
-                _html_to_text(html_text),
-            )
+            async with self._slots():
+                if url not in self._cache:
+                    html_text = await self._fetch(url)
+                    page_title = title
+                    if not page_title:
+                        match = re.search(
+                            r"<title[^>]*>(.*?)</title>", html_text, re.S | re.I
+                        )
+                        page_title = match.group(1).strip() if match else url
+                    self._cache[url] = (
+                        page_title,
+                        _html_to_text(html_text),
+                    )
         return self._cache[url]
 
     def search(self, query: str, limit: int = 10) -> list[SourceRef]:

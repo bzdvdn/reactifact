@@ -6,8 +6,8 @@ import asyncio
 
 from pydantic import BaseModel
 from reactifact import (
+    Agent,
     Artifact,
-    Binding,
     Budget,
     Consume,
     Context,
@@ -44,7 +44,7 @@ class ChildStep(Step):
         return Answer(text=question.text.upper())
 
 
-class ChildAgent(Binding):
+class ChildAgent(Agent):
     def __init__(self) -> None:
         super().__init__(name="child", steps=[ChildStep()])
 
@@ -56,7 +56,7 @@ class ParentStep(Step):
     async def run(self, context: Context, trigger: Artifact[Question]) -> Final:
         result = await run_subflow(
             context,
-            agents=[Binding(ChildAgent(), consumes=[Consume(Question)])],
+            agents=[Agent(ChildAgent(), consumes=[Consume(Question)])],
             input=trigger,
             output_type=Answer,
             link="supported_by",
@@ -77,7 +77,7 @@ def test_subflow_returns_child_output_and_links_provenance():
     question = context.create(Question(text="hello"), id="question:1")
     runtime = Runtime(
         context,
-        agents=[Binding("parent", steps=[ParentStep()])],
+        agents=[Agent("parent", steps=[ParentStep()])],
         tracer=Tracer(),
     )
 
@@ -124,7 +124,7 @@ class LLMParentStep(Step):
     async def run(self, context: Context, trigger: Artifact[Question]) -> Final:
         result = await run_subflow(
             context,
-            agents=[Binding("child", steps=[LLMChildStep()])],
+            agents=[Agent("child", steps=[LLMChildStep()])],
             input=trigger,
             output_type=Answer,
         )
@@ -144,7 +144,7 @@ def test_subflow_adds_child_usage_to_parent_budget():
     context.create(Question(text="hello"), id="question:1")
     runtime = Runtime(
         context,
-        agents=[Binding("parent", steps=[LLMParentStep()])],
+        agents=[Agent("parent", steps=[LLMParentStep()])],
         budget=Budget(max_tokens=100),
         tracer=Tracer(),
     )
@@ -177,7 +177,7 @@ class BranchParentStep(Step):
     async def run(self, context: Context, trigger: Artifact[Question]) -> Final:
         result = await run_subflow(
             context,
-            agents=[Binding("child", steps=[ReadNoteStep()])],
+            agents=[Agent("child", steps=[ReadNoteStep()])],
             input=trigger,
             output_type=Answer,
             isolate=False,
@@ -198,7 +198,7 @@ def test_subflow_with_isolate_false_sees_parent_state():
     context.create(Question(text="go"), id="question:1")
     runtime = Runtime(
         context,
-        agents=[Binding("parent", steps=[BranchParentStep()])],
+        agents=[Agent("parent", steps=[BranchParentStep()])],
         tracer=Tracer(),
     )
 

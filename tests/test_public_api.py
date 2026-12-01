@@ -16,7 +16,7 @@ import pytest
 FROZEN: dict[str, frozenset[str]] = {
     "reactifact": frozenset(
         {
-            "Binding",
+            "Agent",
             "Select",
             "SelectSpec",
             "Unscoped",
@@ -134,12 +134,12 @@ FROZEN: dict[str, frozenset[str]] = {
             "JoinConsume",
         }
     ),
-    "reactifact.binding": frozenset(
+    "reactifact.agent": frozenset(
         {
-            "Binding",
-            "HITLToolLoop",
-            "ToolLoop",
-            "normalize_bindings",
+            "Agent",
+            "HITLToolAgent",
+            "ToolUseAgent",
+            "normalize_agents",
         }
     ),
     "reactifact.step": frozenset(

@@ -8,8 +8,8 @@ from typing import Annotated
 from pydantic import BaseModel
 from reactifact import (
     SUPPORTED_BY,
+    Agent,
     Artifact,
-    Binding,
     Budget,
     Consume,
     Context,
@@ -70,30 +70,30 @@ def edges(context: Context, artifact_type: type[BaseModel]) -> list[tuple[str, s
 
 
 def test_provenance_points_at_the_input_the_step_resolved():
-    context = run([Binding("a", steps=[auto])], [("in", 1)])
+    context = run([Agent("a", steps=[auto])], [("in", 1)])
     assert edges(context, Output) == [("derived_from", "in")]
 
 
 def test_provenance_off_by_default():
-    context = run([Binding("a", steps=[manual])], [("in", 1)])
+    context = run([Agent("a", steps=[manual])], [("in", 1)])
     assert edges(context, Output) == []
 
 
 def test_provenance_accepts_a_relation_constant():
-    context = run([Binding("a", steps=[named_relation])], [("in", 1)])
+    context = run([Agent("a", steps=[named_relation])], [("in", 1)])
     assert edges(context, Output) == [("supported_by", "in")]
 
 
 def test_provenance_uses_the_latest_match_not_every_input():
     context = run(
-        [Binding("a", steps=[auto])],
+        [Agent("a", steps=[auto])],
         [("old", 1), ("new", 2)],
     )
     assert edges(context, Output) == [("derived_from", "new")]
 
 
 def test_explicit_link_wins_over_provenance():
-    context = run([Binding("a", steps=[explicit])], [("in", 1)])
+    context = run([Agent("a", steps=[explicit])], [("in", 1)])
     assert edges(context, Output) == [("custom", "in")]
 
 
@@ -142,7 +142,7 @@ def test_provenance_skips_data_only_inputs_when_the_step_has_a_gate():
     context.create(Trigger(value=1), id="trigger")
     context.create(ContextDoc(text="context"), id="doc")
 
-    asyncio.run(Runtime(context, agents=[Binding("a", steps=[from_trigger])]).arun())
+    asyncio.run(Runtime(context, agents=[Agent("a", steps=[from_trigger])]).arun())
 
     assert edges(context, Answer) == [("derived_from", "trigger")]
 
@@ -152,13 +152,13 @@ def test_provenance_links_every_input_when_the_step_is_all_read_only():
     context.create(LeftDoc(text="left"), id="left")
     context.create(RightDoc(text="right"), id="right")
     context.create(Signal(), id="signal")
-    binding = Binding(
+    binding = Agent(
         steps=[compose_read_only],
         consumes=[Consume(Signal)],
         name="compose",
     )
 
-    asyncio.run(Runtime(context, bindings=[binding]).arun())
+    asyncio.run(Runtime(context, agents=[binding]).arun())
 
     assert edges(context, Answer) == [
         ("derived_from", "left"),

@@ -249,8 +249,8 @@ class Step(Generic[TOut]):
     #: Primary-output alias, kept for `Step[Foo]`/`@step(Foo)` and 0.1.x code.
     artifact_type: ArtifactType | None = None
     #: Hard per-step deadline, in seconds. The runtime cancels this step when
-    #: it passes; the agent then fails (and `Binding.retry`, if set, may retry
-    #: the whole agent). `Binding.timeout` remains the outer bound.
+    #: it passes; the agent then fails (and `Agent.retry`, if set, may retry
+    #: the whole agent). `Agent.timeout` remains the outer bound.
     timeout: float | None = None
     #: Scheduling priority within a generation (lower runs earlier), copied to
     #: the implicit group that `Runtime(steps=...)` creates.
@@ -264,7 +264,7 @@ class Step(Generic[TOut]):
     #: are allowed.
     provenance: RelationName | str | bool | None = None
     #: Retry policy for this step, copied to the implicit group created by
-    #: `Runtime(steps=...)`. `Binding` remains for shared retry across steps.
+    #: `Runtime(steps=...)`. `Agent` remains for shared retry across steps.
     retry: RetryPolicy | None = None
     #: Stable id for return-style creates: when true, a created model gets
     #: `type:trigger:content-hash` instead of a random id, so a re-trigger
@@ -414,6 +414,7 @@ class Step(Generic[TOut]):
         *,
         produces: ArtifactType | Sequence[ArtifactType] | None = None,
         deletes: ArtifactType | Sequence[ArtifactType] | None = None,
+        select: Select | Sequence[Select] | None = None,
         _inputs: (
             Select
             | Consume
@@ -446,7 +447,7 @@ class Step(Generic[TOut]):
         once: bool | None = None,
     ):
         removed_attrs = {
-            "consumes": "annotations + Binding(consumes=...)",
+            "consumes": "annotations + Agent(consumes=...)",
             "reacts_to": "Select.on_create/on_update/after_delete",
             "also_creates": "produces=(Primary, Extra)",
         }
@@ -467,10 +468,27 @@ class Step(Generic[TOut]):
         if resolved_produces is None and type(self).run is not Step.run:
             resolved_produces = infer_produces(type(self).run)
         if resolved_produces is None:
+            hint = ""
+            target = getattr(self, "_func", None)
+            if target is None and type(self).run is not Step.run:
+                target = type(self).run
+            if target is not None:
+                try:
+                    return_hint = get_type_hints(target, include_extras=True).get(
+                        "return", inspect.Parameter.empty
+                    )
+                except Exception:  # noqa: BLE001 — best-effort message only
+                    return_hint = inspect.Parameter.empty
+                if return_hint in (Emit, Ensure):
+                    hint = (
+                        f" Bare `{return_hint.__name__}` cannot infer `produces`; "
+                        f"annotate as `{return_hint.__name__}[Model]` or pass "
+                        "produces=..."
+                    )
             raise ValueError(
                 "produces must be provided (a type, a sequence of types, or "
                 "Step[Foo]) or inferred from run()'s return annotation; "
-                "use produces=() for a side-effect-only step"
+                "use produces=() for a side-effect-only step" + hint
             )
         self.produces = resolved_produces
         self.artifact_type = resolved_produces[0] if resolved_produces else None
@@ -481,10 +499,22 @@ class Step(Generic[TOut]):
             )
         self.deletes = resolved_deletes or ()
 
-        if reads is not None and needs is not None:
-            raise TypeError("Step takes one of reads=/needs=, not both")
+        supplied = [
+            value for value in (select, _inputs, reads, needs) if value is not None
+        ]
+        if len(supplied) > 1:
+            raise TypeError(
+                "Step takes one input contract: select= (canonical) or a legacy "
+                "_inputs=/reads=/needs=, not several"
+            )
         raw_inputs = (
-            _inputs if _inputs is not None else reads if reads is not None else needs
+            select
+            if select is not None
+            else _inputs
+            if _inputs is not None
+            else reads
+            if reads is not None
+            else needs
         )
         explicit = self._normalize_selects(raw_inputs)
         if explicit is None:

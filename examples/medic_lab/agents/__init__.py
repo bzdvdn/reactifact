@@ -1,6 +1,6 @@
 """medic-lab agents — thin containers, example-local (§48)."""
 
-from reactifact import Binding, Consume, PendingQuestion, Pipeline
+from reactifact import Agent, Consume, PendingQuestion, Pipeline
 from reactifact.scheduler import Scheduler, relation_balance_metric, uncertainty_policy
 from reactifact.sources import SourceRef
 
@@ -25,46 +25,46 @@ from ._stages import (
 from ._steer import Deepen, Reporter, Steer
 
 #: LLM-bound producers run at most two at a time (§66).
-GeneratorAgent = Binding(
+GeneratorAgent = Agent(
     steps=[Generator()],
     consumes=[Consume(Question)],
     name="generator",
     concurrency_limit=2,
 )
 
-InvestigatorAgent = Binding(
+InvestigatorAgent = Agent(
     steps=[Investigator()],
     consumes=[Consume.by_field(Hypothesis, "status", "open")],
     name="investigator",
 )
 
-ResolverAgent = Binding(
+ResolverAgent = Agent(
     steps=[Resolver()],
     consumes=[Consume(SourceRef)],
     name="resolver",
 )
 
-EvidenceAgent = Binding(
+EvidenceAgent = Agent(
     steps=[ExtractEvidence()],
     consumes=[Consume(TypedDoc)],
     name="evidence_extractor",
     concurrency_limit=2,  # LLM-bound producers (§66)
 )
 
-ClaimsAgent = Binding(
+ClaimsAgent = Agent(
     steps=[ClaimBuilder()],
     consumes=[Consume(Evidence)],
     name="claim_builder",
 )
 
-CrossCheckAgent = Binding(
+CrossCheckAgent = Agent(
     steps=[CrossChecker()],
     consumes=[Consume(Claim)],
     name="cross_checker",
     priority=50,
 )
 
-EvaluatorAgent = Binding(
+EvaluatorAgent = Agent(
     steps=[evaluate],
     consumes=[
         Consume(Hypothesis),
@@ -77,21 +77,21 @@ EvaluatorAgent = Binding(
     priority=100,
 )
 
-SteerAgent = Binding(
+SteerAgent = Agent(
     steps=[Steer()],
     consumes=[Consume(Hypothesis), Consume(Claim), Consume(Evidence)],
     name="steer",
     priority=100,
 )
 
-DeepenAgent = Binding(
+DeepenAgent = Agent(
     steps=[Deepen()],
     consumes=[Consume.by_field(PendingQuestion, "answered", True)],
     name="deepen",
     concurrency_limit=2,  # LLM-bound producers (§66)
 )
 
-ReporterAgent = Binding(
+ReporterAgent = Agent(
     steps=[Reporter()],
     consumes=[Consume(Hypothesis), Consume(PendingQuestion)],
     name="reporter",
@@ -100,7 +100,7 @@ ReporterAgent = Binding(
 )
 
 
-def medic_lab_agents() -> list[Binding]:
+def medic_lab_agents() -> list[Agent]:
     return [
         GeneratorAgent,
         InvestigatorAgent,

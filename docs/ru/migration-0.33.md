@@ -1,20 +1,20 @@
 # Переход на reactifact 0.33.0
 
-0.33 — релиз, который приводит модель авторинга в порядок. **`Binding` — это
+0.33 — релиз, который приводит модель авторинга в порядок. **`Agent` — это
 то, что вы пишете и монтируете**, входы шага берутся из его **типизированных
 параметров**, а метаданные `Select` в `Annotated[...]` решают, какие артефакты
-видит параметр. Старый слой `Agent`/`Need`/`Read` уходит из документированного
-API.
+видит параметр. Старого разделения на «чистую работу» и отдельную обёртку
+пробуждения больше нет: один `Agent` несёт шаги, `consumes` и политику.
 
-## `Binding` владеет контрактом пробуждения
+## `Agent` владеет контрактом пробуждения
 
-`Binding` принимает всё, что нужно группе — шаги, `consumes`, политику — и
-`consumes` обязателен:
+`Agent` принимает всё, что нужно группе — шаги, `consumes`, политику — и
+`consumes` обязателен в authoring-flow:
 
 ```python
-from reactifact import Binding, Consume
+from reactifact import Agent, Consume
 
-answer = Binding(
+answer = Agent(
     steps=[Scout(), Answerer()],
     consumes=[Consume(Question)],
     name="answer",
@@ -23,10 +23,9 @@ answer = Binding(
 pipeline.mount(answer)
 ```
 
-В каноническом flow больше нет класса `Agent` и `@agent`: группа — `Binding`.
-`pipeline.bind(step, consumes=...)` / `pipeline.bind(steps=[...], consumes=...)`
-создаёт `Binding` и добавляет его; `pipeline.mount(binding)` добавляет уже
-собранный binding или фрагмент. `pipeline.add` остаётся compatibility-алиасом.
+`pipeline.agent(step, consumes=...)` / `pipeline.agent(steps=[...], consumes=...)`
+создаёт `Agent` и добавляет его; `pipeline.mount(agent)` добавляет готовый
+agent или fragment. `pipeline.bind` остаётся алиасом.
 
 ## Входы шага — аннотации
 
@@ -143,7 +142,7 @@ from reactifact.step import Select, SelectSpec, Step, step
 
 ## `Consume` — единственный контракт пробуждения
 
-`Consume` на binding'е решает, когда стартует группа. Он сохраняет
+`Consume` на agent'е решает, когда стартует группа. Он сохраняет
 `Consume.by_field`/`by_status`, lifecycle-формы, `IdempotentConsume`,
 `JoinConsume` и `AbsentConsume`. `Consume(..., wakes=False)` — legacy escape
 hatch: новый код просто не включает тип в `consumes` (или использует
@@ -152,18 +151,14 @@ hatch: новый код просто не включает тип в `consumes`
 ## Пакеты
 
 `reactifact.step` экспортирует `Step`, `Select`, `SelectSpec` и `step`.
-`reactifact.binding` — `Binding`, `ToolLoop` и `HITLToolLoop`.
-`reactifact.agent` и `@agent` удалены. `Binding` берёт на себя бывшие
-обязанности `Agent` (шаги, retry, timeout, fallback, matching триггеров),
-поэтому второй группы в API больше нет.
+`reactifact.agent` экспортирует `Agent`, `ToolUseAgent` и `HITLToolAgent`. Канонический импорт — `from reactifact import Agent`; старый
+пакет `reactifact.agent` и декоратор `@agent` удалены.
 
-## Контракты называют единицу `Binding`
+## Контракты называют единицу `Agent`
 
-`ContractReport.bindings` — канонический вид; поле dataclass и JSON-ключ
-`agents` остаются deprecated-алиасами на один релиз, а `AgentContract` —
-алиас `BindingContract`. `describe_contracts(bindings=...)` и
-`create_contracts_router(bindings=...)` канонические; старый `agents=` ещё
-работает.
+`ContractReport.agents` — канонический вид; JSON-ключ — `agents`.
+`describe_contracts(agents=...)` и `create_contracts_router(agents=...)` —
+единственные варианты.
 
 ## `StructuredGenerateAgent` удалён
 

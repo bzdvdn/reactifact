@@ -3,8 +3,8 @@
 Two layers share selector fields but answer different questions:
 
 - **`Select`** — metadata in `Annotated[T, Select...]`: which artifacts a step
-  parameter sees and whether it gates the step. It never wakes a binding.
-- **`Consume`** — what wakes a binding (`Binding`/`Pipeline`) and what inputs
+  parameter sees and whether it gates the step. It never wakes an agent.
+- **`Consume`** — what wakes an agent (`Agent`/`Pipeline`) and what inputs
   it contributes.
 
 Choose deliberately:
@@ -12,10 +12,10 @@ Choose deliberately:
 | Need | Use |
 | --- | --- |
 | collect an input but do not gate the step | `Annotated[T, Select.data_only()]`, or leave the type out of `consumes` |
-| gate only when a value matches | `Consume.by_field`/`by_status` on the binding, `Select.by_field`/`by_status` on a step |
+| gate only when a value matches | `Consume.by_field`/`by_status` on the agent, `Select.by_field`/`by_status` on a step |
 | filter a step input | `Annotated[T, Select.by_field(...)]`, `Select.where(...)` |
 | require a stable target id to be absent | `Annotated[T, Select.idempotent(...)]` / `IdempotentConsume` |
-| require several correlated artifacts | `JoinConsume` on the binding |
+| require several correlated artifacts | `JoinConsume` on the agent |
 
 ## Step inputs: `Annotated[..., Select...]`
 
@@ -72,7 +72,7 @@ ready = Annotated[
 ]
 ```
 
-## Binding wake-ups: `Consume`
+## Agent wake-ups: `Consume`
 
 `Consume(T)` fires when a `T` is created or updated.
 
@@ -218,6 +218,6 @@ group; only a *sent* notification blocks it).
 Annotate `run()`/`@step` parameters directly: `Question`, `list[Question]`,
 `Question | None`, `Artifact[Question]`, `Latest[Question]`. Add
 `Annotated[T, Select...]` only when the default selection is not what you want
-(`by_field`, lifecycle, `idempotent`, `data_only`, `unscoped`). The binding's
+(`by_field`, lifecycle, `idempotent`, `data_only`, `unscoped`). The agent's
 `consumes` remains the only wake contract; a step parameter that is not in it is
 still an input, just not a wake reason.

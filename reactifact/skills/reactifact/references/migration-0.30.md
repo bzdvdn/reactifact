@@ -40,8 +40,8 @@ tracing and execution.
 | `Chat(resources=...)` | `RunConfig(resources=...)` on the app or `Chat` |
 | `Chat(llm=..., budget=..., tracer=...)` | `Chat(pipeline=..., config=RunConfig(...))` |
 | `ChatAssistant` | `Chat`; the engine is internal (`_ChatEngine`) |
-| `StepGroup` / `create_step_group` / `groups=` | `Agent(steps=[...])` + `Binding(..., consumes=[...])` |
-| `Step.consumes` / `@step(consumes=...)` | `Binding(..., consumes=[...])`; a step declares `reads` |
+| `StepGroup` / `create_step_group` / `groups=` | `Agent(steps=[...])` + `Agent(..., consumes=[...])` |
+| `Step.consumes` / `@step(consumes=...)` | `Agent(..., consumes=[...])`; a step declares `reads` |
 | `StepGroup.produces` | `Step.produces` / `@step(produces=...)` |
 | `Daemon(pipeline, config=...)` | `app.daemon(seed_source=..., interval=...)` |
 | `Runtime` from the top level | `from reactifact.runtime import Runtime` |
@@ -50,29 +50,29 @@ tracing and execution.
 The removed names fail loudly rather than being silently ignored; see the
 `Breaking` section of `migration-0.30.md` for the full list.
 
-## Agent + Binding
+## Agent + Agent
 
 Old code often put `consumes` on an agent. In 0.30 the wake contract is a
-`Binding`:
+`Agent`:
 
 ```python
 # old shape — do not use
-class Assistant(ToolLoop):
+class Assistant(ToolUseAgent):
     tools = [search]
     consumes = [Consume(Question)]
 ```
 
 ```python
-from reactifact import Binding, Consume
-from reactifact.llm_agent import ToolLoop
+from reactifact import Agent, Consume
+from reactifact.agent import ToolUseAgent
 
-assistant = Binding(
-    ToolLoop(system="Use search before answering.", tools=[search]),
+assistant = Agent(
+    ToolUseAgent(system="Use search before answering.", tools=[search]),
     consumes=[Consume(Question)],
 )
 ```
 
-The same split applies everywhere: `Agent` is pure work and policy; `Binding`
+The same split applies everywhere: `Agent` is pure work and policy; `Agent`
 owns `consumes`; `Pipeline.bind` / `mount` / `add` creates the binding.
 
 ## One config, one resources slot

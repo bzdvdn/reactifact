@@ -24,7 +24,7 @@ import os
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, cast
 
-from reactifact.binding import Binding
+from reactifact.agent import Agent
 
 from ..application import Application
 from ..budget import Budget
@@ -62,13 +62,13 @@ def _load_object(spec: str) -> Any:
 
 
 def _units(obj: Any) -> tuple[list[Step[Any]], list[Any]]:
-    """Splits a Pipeline/Step/Binding/list into steps and bindings."""
+    """Splits a Pipeline/Step/Agent/list into steps and agents."""
     if isinstance(obj, PipelineDefinition):
-        # A Pipeline already exposes its bindings in dispatch order.
-        return [], list(obj.bindings)
+        # A Pipeline already exposes its agents in dispatch order.
+        return [], list(obj.agents)
     if isinstance(obj, Step):
         return [obj], []
-    if isinstance(obj, Binding):
+    if isinstance(obj, Agent):
         return [], [obj]
     if isinstance(obj, (list, tuple)):
         steps: list[Step[Any]] = []
@@ -76,22 +76,20 @@ def _units(obj: Any) -> tuple[list[Step[Any]], list[Any]]:
         for item in obj:
             if isinstance(item, Step):
                 steps.append(item)
-            elif isinstance(item, Binding):
+            elif isinstance(item, Agent):
                 groups.append(item)
             else:
-                source = getattr(item, "bindings", None) or getattr(
-                    item, "agents", None
-                )
+                source = getattr(item, "agents", None) or getattr(item, "agents", None)
                 if not callable(source):
                     raise SystemExit(
                         "reactifact check: a list target may contain only "
-                        "Step/Binding instances or a binding source"
+                        "Step/Agent instances or a binding source"
                     )
                 expand = cast("Callable[[], Sequence[Any]]", source)
                 groups.extend(expand())
         return steps, groups
     raise SystemExit(
-        "reactifact check: expected a Pipeline, Step, Binding or a list of them, "
+        "reactifact check: expected a Pipeline, Step, Agent or a list of them, "
         f"got {type(obj).__name__}"
     )
 
@@ -332,7 +330,7 @@ def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None
         "--contracts",
         default=None,
         metavar="MODULE[:ATTR]",
-        help="check a Pipeline/Step/Binding/list instead of the positional target",
+        help="check a Pipeline/Step/Agent/list instead of the positional target",
     )
     p_check.add_argument(
         "--seed",

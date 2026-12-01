@@ -20,7 +20,7 @@ rather than an unbounded process-lifetime dict.
 
     identity_var: ContextVar[RequestIdentity | None] = ContextVar("request", default=None)
 
-    class UserAgent(Binding):
+    class UserAgent(Agent):
         consumes = [Consume(Question)]
         steps = [
             SeedIdentity(UserContext, identity_var, identity_id="user_context",
@@ -37,7 +37,7 @@ rather than an unbounded process-lifetime dict.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextvars import ContextVar
 from typing import Any, Generic, TypeVar
 
@@ -74,8 +74,7 @@ class SeedRequest(Step[IdentityT], Generic[IdentityT]):
         build: Callable[[Artifact[Any], CurrentRequest], IdentityT | None]
         | None = None,
         request_key: str | None = None,
-        needs: Any | None = None,
-        reads: Any | None = None,
+        select: Select | Sequence[Select] | None = None,
         scope: Scope | str | None = None,
         name: str = "seed-request",
     ) -> None:
@@ -87,14 +86,9 @@ class SeedRequest(Step[IdentityT], Generic[IdentityT]):
         self._build = build
         self._request_key = request_key
         self._id = id
-        if needs is not None and reads is not None:
-            raise TypeError("Pass needs= or reads=, not both")
-        resolved_needs = needs if needs is not None else reads
         super().__init__(
             artifact_type=identity_type,
-            needs=resolved_needs
-            if resolved_needs is not None
-            else Select.on_create(query_type),
+            select=select if select is not None else Select.on_create(query_type),
             scope=scope,
             name=name,
         )

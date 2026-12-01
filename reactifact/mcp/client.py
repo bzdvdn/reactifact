@@ -1,5 +1,5 @@
 """MCP client: turns tools exposed by an external MCP server into `Tool`s, so
-`ToolUse`/`ToolUseHITL`/`LLMAgent` call remote MCP tools the same way they
+`ToolUse`/`ToolUseHITL`/`ToolUseAgent` call remote MCP tools the same way they
 call local ones — no separate code path for "MCP tool" vs. `@tool`. Requires
 the `mcp` extra.
 """

@@ -21,7 +21,7 @@ Both containers are mutated in place (`tools[name] = wrapped` /
 `tools_list[index] = wrapped`) since `dict.__setitem__`/`list.__setitem__`
 share the same syntax — `FaultInstaller` restores by key either way.
 
-**Important caveat**: `_ToolLoopBase._run_tool` (`reactifact/tools/use`)
+**Important caveat**: `_ToolUseAgentBase._run_tool` (`reactifact/tools/use`)
 catches any exception raised by `Tool.execute` and turns it into a plain text
 string handed back to the LLM (`"Tool 'x' failed: ..."`) — it never
 propagates out of the produce. So a fault injected via `lab.fail(...)` does
@@ -44,7 +44,7 @@ from typing import TYPE_CHECKING, Any
 from reactifact.tools import Tool, ToolOutput
 
 if TYPE_CHECKING:
-    from reactifact.binding import Binding
+    from reactifact.agent import Agent
     from reactifact.resources import RuntimeResources
 
 
@@ -97,12 +97,12 @@ class ToolCallRecorder:
 
 
 def _iter_tool_dicts(
-    agents: Sequence[Binding],
+    agents: Sequence[Agent],
 ) -> Iterator[dict[str, Tool]]:
     """Yields every `dict[str, Tool]`-shaped mapping found on any agent step.
 
     Duck-typed (checks `.execute` on the values) rather than importing the
-    private `_ToolLoopBase` class, so it keeps working if that internal is
+    private `_ToolUseAgentBase` class, so it keeps working if that internal is
     renamed or restructured.
     """
     for agent in agents:
@@ -203,7 +203,7 @@ class FaultInstaller:
 
     def __init__(
         self,
-        agents: Sequence[Binding],
+        agents: Sequence[Agent],
         faults: list[ToolFault],
         recorder: ToolCallRecorder,
         resources: RuntimeResources | None = None,

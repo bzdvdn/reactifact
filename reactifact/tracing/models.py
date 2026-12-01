@@ -145,7 +145,7 @@ class TraceLimits(BaseModel):
 
 
 class AgentSpan(BaseModel):
-    """A single agent execution within a run (§54)."""
+    """A single binding execution within a run (§54)."""
 
     agent: str
     event_type: str = ""
@@ -168,6 +168,11 @@ class AgentSpan(BaseModel):
     latency_ms: float = 0.0
     error: str | None = None
     started_at: datetime | None = None
+
+
+#: Canonical aliases for the unified group's trace schema.
+AgentSpan = AgentSpan
+AgentContract = AgentContract
 
 
 class RunTrace(BaseModel):

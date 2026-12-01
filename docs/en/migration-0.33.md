@@ -1,19 +1,20 @@
 # Migrating to reactifact 0.33.0
 
-0.33 is the authoring-model cleanup release. **`Binding` is the unit you write
+0.33 is the authoring-model cleanup release. **`Agent` is the unit you write
 and mount**, a step's inputs come from its **typed parameters**, and `Select`
 metadata in `Annotated[...]` decides which artifacts a parameter sees. The old
-`Agent`, `Need` and `Read` authoring layer is gone from the documented API.
+split between a pure work group and a separate wake wrapper is gone: one
+`Agent` carries its steps, `consumes` and policy.
 
-## `Binding` owns the wake contract
+## `Agent` owns the wake contract
 
-A `Binding` now takes everything a group needs — steps, `consumes`, policy —
-and `consumes` is mandatory:
+An `Agent` takes everything a group needs — steps, `consumes`, policy — and
+`consumes` is mandatory in the authoring flow:
 
 ```python
-from reactifact import Binding, Consume
+from reactifact import Agent, Consume
 
-answer = Binding(
+answer = Agent(
     steps=[Scout(), Answerer()],
     consumes=[Consume(Question)],
     name="answer",
@@ -22,10 +23,9 @@ answer = Binding(
 pipeline.mount(answer)
 ```
 
-There is no `Agent` class and no `@agent`: `Binding` is the group.
-`pipeline.bind(step, consumes=...)` / `pipeline.bind(steps=[...], consumes=...)`
-creates a `Binding` and adds it; `pipeline.mount(binding)` adds an already-built
-binding or fragment. `pipeline.add` remains a compatibility alias for old code.
+`pipeline.agent(step, consumes=...)` / `pipeline.agent(steps=[...], consumes=...)`
+creates an `Agent` and adds it; `pipeline.mount(agent)` adds an already-built
+agent or fragment. `pipeline.bind` remains a compatibility alias.
 
 ## Step inputs are annotations
 
@@ -142,7 +142,7 @@ from reactifact.step import Select, SelectSpec, Step, step
 
 ## `Consume` is the only wake contract
 
-`Consume` on the binding decides when the group starts. It keeps
+`Consume` on the agent decides when the group starts. It keeps
 `Consume.by_field`/`by_status`, lifecycle forms, `IdempotentConsume`,
 `JoinConsume` and `AbsentConsume`. `Consume(..., wakes=False)` is a legacy escape
 hatch: new code leaves the type out of `consumes` (or uses
@@ -151,18 +151,14 @@ hatch: new code leaves the type out of `consumes` (or uses
 ## Packages
 
 `reactifact.step` exports `Step`, `Select`, `SelectSpec` and `step`.
-`reactifact.binding` exports `Binding`, `ToolLoop` and `HITLToolLoop`.
-`reactifact.agent` and `@agent` are removed. `Binding` owns the former
-`Agent` responsibilities (steps, retry, timeout, fallback, trigger matching),
-so there is no second group type to learn or wire.
+`reactifact.agent` exports `Agent`, `ToolUseAgent` and `HITLToolAgent`. `from reactifact import Agent` is the canonical import; the old
+`reactifact.agent` package and `@agent` decorator are gone.
 
-## Contracts name the unit `Binding`
+## Contracts name the unit `Agent`
 
-`ContractReport.bindings` is the canonical view; the dataclass field and JSON
-key `agents` remain as deprecated aliases for one release, and `AgentContract`
-is an alias of `BindingContract`. `describe_contracts(bindings=...)` and
-`create_contracts_router(bindings=...)` are canonical; the old `agents=`
-keyword still works.
+`ContractReport.agents` is the canonical view; the JSON key is `agents`.
+`describe_contracts(agents=...)` and `create_contracts_router(agents=...)` are the
+only spellings.
 
 ## `StructuredGenerateAgent` removed
 

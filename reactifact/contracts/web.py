@@ -14,11 +14,6 @@ if TYPE_CHECKING:
 
 
 def create_contracts_router(
-    bindings: (
-        Sequence[Any] | ContractReport | Callable[[], Sequence[Any] | ContractReport]
-    )
-    | None = None,
-    *,
     agents: (
         Sequence[Any] | ContractReport | Callable[[], Sequence[Any] | ContractReport]
     )
@@ -28,9 +23,9 @@ def create_contracts_router(
     username: str | None = None,
     password: str | None = None,
 ) -> APIRouter:
-    """Serve the static binding contracts as a FastAPI page + JSON + Markdown.
+    """Serve the static agent contracts as a FastAPI page + JSON + Markdown.
 
-    `bindings` is a sequence of `Binding`s, a ready `ContractReport` (e.g.
+    `agents` is a sequence of `Agent`s, a ready `ContractReport` (e.g.
     `Pipeline.describe()`), or a zero-arg callable returning either — for
     dynamic registries. Routes (relative to `prefix`): `/contracts` (HTML),
     `/api/contracts` (JSON, including seed/answer schemas when the report has
@@ -40,11 +35,9 @@ def create_contracts_router(
     can be sensitive. Pass `username`/`password` for HTTP Basic auth, the same
     way as the trace dashboard.
     """
-    if bindings is not None and agents is not None:
-        raise TypeError("create_contracts_router takes bindings= or agents=, not both")
-    source = bindings if bindings is not None else agents
+    source = agents
     if source is None:
-        raise TypeError("create_contracts_router requires bindings=")
+        raise TypeError("create_contracts_router requires agents=")
     require_extra("contracts.web.create_contracts_router", "fastapi", "web")
     from fastapi import APIRouter, Depends, HTTPException
     from fastapi.responses import HTMLResponse, JSONResponse, Response

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
-from reactifact import Application, Binding, Consume, FakeLLM, PendingQuestion, Pipeline
+from reactifact import Agent, Application, Consume, FakeLLM, PendingQuestion, Pipeline
 from reactifact.provenance import DERIVED_FROM
 from reactifact.recipes import (
     ApprovalDecision,
@@ -41,8 +41,8 @@ def _intent(
 
 def test_approval_flow_binds_as_an_agent_with_an_explicit_wake_set():
     flow = ApprovalFlow()
-    agent = Binding(
-        Binding("approval", steps=list(flow)),
+    agent = Agent(
+        Agent("approval", steps=list(flow)),
         consumes=[Consume(PendingQuestion), Consume(ApprovalDecision)],
     )
 

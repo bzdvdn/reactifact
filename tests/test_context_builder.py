@@ -1,7 +1,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Binding, Consume, Context, RuntimeResources, Step
+from reactifact import Agent, Consume, Context, RuntimeResources, Step
 from reactifact.context_builder import HeuristicTokenCounter, TokenBudgetContextBuilder
 from reactifact.runtime import Runtime
 
@@ -21,7 +21,7 @@ class RecordSeen(Step[Seen]):
         call.effects.create(Seen(texts=[i.data.text for i in call.inputs]))
 
 
-class Collector(Binding):
+class Collector(Agent):
     steps = [RecordSeen()]
 
 
@@ -39,7 +39,7 @@ class RecordItemsOnly(Step[Seen]):
         )
 
 
-class MarkerAwareCollector(Binding):
+class MarkerAwareCollector(Agent):
     steps = [RecordItemsOnly()]
 
 
@@ -53,7 +53,7 @@ def test_heuristic_counter_overestimates_and_is_never_zero_for_nonempty_text():
 
 def test_no_builder_keeps_every_matching_artifact():
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Binding(Collector(), consumes=[Consume(Item)])])
+    runtime = Runtime(ctx, agents=[Agent(Collector(), consumes=[Consume(Item)])])
     ctx.create(Item(text="a"))
     asyncio.run(runtime.arun())
     ctx.create(Item(text="b"))
@@ -66,7 +66,7 @@ def test_no_builder_keeps_every_matching_artifact():
 def test_token_budget_keeps_prefix_by_recency():
     builder = TokenBudgetContextBuilder(max_tokens=5)
     ctx = Context(resources=RuntimeResources(context_builder=builder))
-    runtime = Runtime(ctx, agents=[Binding(Collector(), consumes=[Consume(Item)])])
+    runtime = Runtime(ctx, agents=[Agent(Collector(), consumes=[Consume(Item)])])
 
     ctx.create(Item(text="x" * 50))
     asyncio.run(runtime.arun())
@@ -82,7 +82,7 @@ def test_token_budget_keeps_prefix_by_recency():
 def test_token_budget_never_drops_to_zero_inputs():
     builder = TokenBudgetContextBuilder(max_tokens=1)
     ctx = Context(resources=RuntimeResources(context_builder=builder))
-    runtime = Runtime(ctx, agents=[Binding(Collector(), consumes=[Consume(Item)])])
+    runtime = Runtime(ctx, agents=[Agent(Collector(), consumes=[Consume(Item)])])
 
     ctx.create(Item(text="a single item way over budget on its own"))
     asyncio.run(runtime.arun())
@@ -92,12 +92,12 @@ def test_token_budget_never_drops_to_zero_inputs():
 
 
 def test_provenance_reads_match_the_truncated_inputs():
-    """Runtime._collect_reads and Binding._collect_inputs must agree: the
+    """Runtime._collect_reads and Agent._collect_inputs must agree: the
     commit's recorded reads reflect what the builder actually let through,
     not the pre-truncation candidate set."""
     builder = TokenBudgetContextBuilder(max_tokens=5)
     ctx = Context(resources=RuntimeResources(context_builder=builder))
-    runtime = Runtime(ctx, agents=[Binding(Collector(), consumes=[Consume(Item)])])
+    runtime = Runtime(ctx, agents=[Agent(Collector(), consumes=[Consume(Item)])])
 
     ctx.create(Item(text="x" * 50))
     asyncio.run(runtime.arun())
@@ -119,7 +119,7 @@ def test_custom_rank_key_overrides_recency():
         rank_key=lambda a: -len(a.data.text),
     )
     ctx = Context(resources=RuntimeResources(context_builder=builder))
-    runtime = Runtime(ctx, agents=[Binding(Collector(), consumes=[Consume(Item)])])
+    runtime = Runtime(ctx, agents=[Agent(Collector(), consumes=[Consume(Item)])])
 
     ctx.create(Item(text="short"))
     asyncio.run(runtime.arun())
@@ -136,7 +136,7 @@ def test_exempt_types_never_cost_budget():
     runtime = Runtime(
         ctx,
         agents=[
-            Binding(MarkerAwareCollector(), consumes=[Consume(Item), Consume(Marker)])
+            Agent(MarkerAwareCollector(), consumes=[Consume(Item), Consume(Marker)])
         ],
     )
 
@@ -157,7 +157,7 @@ class Pinned(BaseModel):
     text: str
 
 
-class MinKeepCollector(Binding):
+class MinKeepCollector(Agent):
     steps = [RecordSeen()]
 
 
@@ -170,7 +170,7 @@ def test_min_keep_reserves_a_slot_for_a_low_volume_type():
     ctx = Context(resources=RuntimeResources(context_builder=builder))
     runtime = Runtime(
         ctx,
-        agents=[Binding(MinKeepCollector(), consumes=[Consume(Item), Consume(Pinned)])],
+        agents=[Agent(MinKeepCollector(), consumes=[Consume(Item), Consume(Pinned)])],
     )
 
     ctx.create(Pinned(text="pin"))
@@ -189,7 +189,7 @@ def test_without_min_keep_the_same_scenario_starves_the_low_volume_type():
     ctx = Context(resources=RuntimeResources(context_builder=builder))
     runtime = Runtime(
         ctx,
-        agents=[Binding(MinKeepCollector(), consumes=[Consume(Item), Consume(Pinned)])],
+        agents=[Agent(MinKeepCollector(), consumes=[Consume(Item), Consume(Pinned)])],
     )
 
     ctx.create(Pinned(text="pin"))
@@ -213,7 +213,7 @@ def test_exempt_marker_does_not_consume_the_at_least_one_guarantee():
     runtime = Runtime(
         ctx,
         agents=[
-            Binding(MarkerAwareCollector(), consumes=[Consume(Item), Consume(Marker)])
+            Agent(MarkerAwareCollector(), consumes=[Consume(Item), Consume(Marker)])
         ],
     )
 

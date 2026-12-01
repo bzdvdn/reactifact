@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 
-from reactifact.binding import Binding
+from reactifact.agent import Agent
 
 from .artifacts import Artifact
 from .budget import Budget
@@ -135,11 +135,7 @@ class Application:
         return self.pipeline.steps
 
     @property
-    def bindings(self) -> list[Any]:
-        return self.pipeline.bindings
-
-    @property
-    def agents(self) -> list[Binding]:
+    def agents(self) -> list[Agent]:
         return self.pipeline.agents
 
     @property

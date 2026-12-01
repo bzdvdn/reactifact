@@ -27,11 +27,11 @@ entries are marked per the rule above. A few changes worth knowing if you're
 crossing them (see also [migrating.md](migrating.md) for porting from other
 frameworks):
 
-- **0.33.0** — authoring-model cleanup: `Binding` is the group and requires
-  `consumes`, step inputs are typed parameters selected with
+- **0.33.0** — authoring-model cleanup: `Agent` is the single group and
+  requires `consumes` (the old `Agent` + `Agent` split is gone), step inputs are typed parameters selected with
   `Annotated[T, Select...]`, `Select.data_only()` marks non-gating inputs,
-  `Need`/`Read`/`Agent`/`@agent` leave the public authoring surface, and
-  `ToolLoop`/`HITLToolLoop` are the canonical tool-loop names. See the
+  `Need`/`Read`/`@agent` leave the public authoring surface, and
+  `ToolUseAgent`/`HITLToolAgent` are the canonical tool-loop names. See the
   [0.33 migration guide](migration-0.33.md).
 
 - **0.32.0** — typed keyed DI (`ResourceKey` + `FromKey`), required-service
@@ -48,7 +48,7 @@ frameworks):
   [0.31 migration guide](migration-0.31.md).
 
 - **0.30.0** — the `Agent`/`Step` split is complete: steps own `reads`, agents
-  are pure work, `Binding` owns `consumes`, `StepGroup`/`create_step_group`/
+  are pure work, `Agent` owns `consumes`, `StepGroup`/`create_step_group`/
   `groups=` are gone, `Pipeline` is the authoring object and definition, and
   `Application(pipeline)` is the runnable app; `RunConfig` owns runtime settings
   and resources (including a `ResourceContext` factory), and `app.daemon()` is

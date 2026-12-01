@@ -6,7 +6,7 @@ import asyncio
 
 from pydantic import BaseModel
 from reactifact import (
-    Binding,
+    Agent,
     Consume,
     Context,
     Guard,
@@ -60,9 +60,7 @@ def test_guard_denial_is_recorded_as_a_decision():
     context.create(Turn(query_id="q1", status="researching"))
     runtime = Runtime(
         context,
-        agents=[
-            Binding(Binding("answer", steps=[Guarded()]), consumes=[Consume(Turn)])
-        ],
+        agents=[Agent(Agent("answer", steps=[Guarded()]), consumes=[Consume(Turn)])],
         tracer=tracer,
     )
 
@@ -90,9 +88,7 @@ def test_missing_input_is_recorded_as_a_decision():
     runtime = Runtime(
         context,
         agents=[
-            Binding(
-                Binding("answer", steps=[NeedsEvidence()]), consumes=[Consume(Turn)]
-            )
+            Agent(Agent("answer", steps=[NeedsEvidence()]), consumes=[Consume(Turn)])
         ],
         tracer=tracer,
         isolate_errors=True,
@@ -134,17 +130,15 @@ def test_stage_enter_and_settle_are_recorded():
     context.create(Turn(query_id="q1"))
     runtime = Runtime(
         context,
-        agents=[
-            Binding(Binding("answer", steps=[MakeAnswer()]), consumes=[Consume(Turn)])
-        ],
+        agents=[Agent(Agent("answer", steps=[MakeAnswer()]), consumes=[Consume(Turn)])],
         tracer=tracer,
         turn_schedule=StagedSchedule(
             [
                 Stage(
                     "one",
                     [
-                        Binding(
-                            Binding("answer", steps=[MakeAnswer()]),
+                        Agent(
+                            Agent("answer", steps=[MakeAnswer()]),
                             consumes=[Consume(Turn)],
                         )
                     ],
@@ -207,9 +201,7 @@ def test_decision_text_goes_through_the_redactor():
     context.create(Turn(query_id="q1"))
     runtime = Runtime(
         context,
-        agents=[
-            Binding(Binding("answer", steps=[Guarded()]), consumes=[Consume(Turn)])
-        ],
+        agents=[Agent(Agent("answer", steps=[Guarded()]), consumes=[Consume(Turn)])],
         tracer=tracer,
     )
 
@@ -236,9 +228,7 @@ def test_decisions_are_counted_by_metrics_tracer():
     context.create(Turn(query_id="q1"))
     runtime = Runtime(
         context,
-        agents=[
-            Binding(Binding("answer", steps=[Guarded()]), consumes=[Consume(Turn)])
-        ],
+        agents=[Agent(Agent("answer", steps=[Guarded()]), consumes=[Consume(Turn)])],
         tracer=MetricsTracer(metrics),
     )
 

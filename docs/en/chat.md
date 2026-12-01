@@ -22,7 +22,7 @@ explicit `config=` replaces the app config as a whole (and owns its own store).
 validates the contract by default (`validate=False` is the escape hatch;
 `resource_types=` covers typed resources built by a callable `RunConfig.resources`
 factory). `Chat.describe(with_memory=True)` includes the Chat-owned memory
-bindings; pass `with_memory=False` for the pipeline/user wiring only.
+agents; pass `with_memory=False` for the pipeline/user wiring only.
 
 ## If you know LangGraph
 
@@ -46,7 +46,7 @@ keeps **typed, versioned artifacts** — so a turn's provenance, the ability to
 mounts it as SSE on your FastAPI app. Configure it with a `Pipeline` and hooks:
 
 ```python
-from reactifact import Binding, Consume, Pipeline, RuntimeResources, Application
+from reactifact import Agent, Consume, Pipeline, RuntimeResources, Application
 from reactifact.checkpoints import SQLiteKVBackend
 from reactifact.recipes.conversation import (
     ConversationMessage, conversation_state, create_turn,
@@ -55,7 +55,7 @@ from reactifact.session import SessionStore
 
 pipeline = Pipeline(seed_type=ConversationMessage)
 pipeline.mount(
-    Binding(
+    Agent(
         steps=[ANSWER],
         consumes=[Consume(ConversationMessage)],
         name="answer",

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from reactifact import Binding, Budget, Chat, RunConfig, SessionStore
+from reactifact import Agent, Budget, Chat, RunConfig, SessionStore
 from reactifact.chat import ChatMemory
 from reactifact.checkpoints import (
     FileKVBackend,
@@ -59,7 +59,7 @@ def build_chat_memory(settings: Settings) -> ChatMemory | None:
     )
 
 
-def build_agents(settings: Settings) -> list[Binding]:
+def build_agents(settings: Settings) -> list[Agent]:
     return [build_answer_agent(timeout=settings.agent_timeout_seconds)]
 
 

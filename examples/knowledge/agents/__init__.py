@@ -1,11 +1,11 @@
 """Demo-assistant agents — one public agent per capability.
 
 The runtime schedules by artifact availability; each public name is an
-`Binding` that states the wake contract, while the agent functions hold
+`Agent` that states the wake contract, while the agent functions hold
 the domain logic.
 """
 
-from reactifact import Binding, Consume, Pipeline
+from reactifact import Agent, Consume, Pipeline
 from reactifact.sources import SourceRef
 
 from ..models import (
@@ -24,15 +24,15 @@ from .planner import plan
 from .search import resolve_table, resolve_text, search_sources
 
 #: Router: greeting/direct → ChatReply, research → ResearchTurn.
-Planner = Binding(steps=[plan], consumes=[Consume(UserQuery)], name="planner")
+Planner = Agent(steps=[plan], consumes=[Consume(UserQuery)], name="planner")
 
 #: Fan-out over sources: refs → SourceRef + search-complete marker.
-SearchScout = Binding(
+SearchScout = Agent(
     steps=[search_sources], consumes=[Consume(ResearchTurn)], name="search_scout"
 )
 
 #: Lazy materialization of a text link into a typed document.
-Resolver = Binding(
+Resolver = Agent(
     steps=[resolve_text],
     consumes=[
         Consume(
@@ -44,7 +44,7 @@ Resolver = Binding(
 )
 
 #: Lazy materialization of a structured ref into a spreadsheet (§29).
-TableResolver = Binding(
+TableResolver = Agent(
     steps=[resolve_table],
     consumes=[
         Consume(
@@ -56,20 +56,20 @@ TableResolver = Binding(
 )
 
 #: Extracts key facts from a document.
-EvidenceBuilder = Binding(
+EvidenceBuilder = Agent(
     steps=[extract_evidence], consumes=[Consume(TypedDoc)], name="evidence_builder"
 )
 
 #: Verifies facts: builds claims with confidence and finds contradictions.
-Verifier = Binding(steps=[verify_claims], consumes=[Consume(Evidence)], name="verifier")
+Verifier = Agent(steps=[verify_claims], consumes=[Consume(Evidence)], name="verifier")
 
 #: Computes over the spreadsheet if the question asks for an aggregate.
-Calculator = Binding(
+Calculator = Agent(
     steps=[calculate_aggregate], consumes=[Consume(Spreadsheet)], name="calculator"
 )
 
 #: Assembles the answer once the turn becomes answerable (§17).
-AnswerBuilder = Binding(
+AnswerBuilder = Agent(
     steps=[build_answer],
     consumes=[Consume.by_field(ResearchTurn, "status", "answerable")],
     name="answer_builder",

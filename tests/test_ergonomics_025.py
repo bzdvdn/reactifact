@@ -15,12 +15,13 @@ from reactifact import (
     Effects,
     Latest,
     Pipeline,
+    Select,
     Step,
     StepInvocation,
     Unscoped,
     step,
 )
-from reactifact.binding import Binding
+from reactifact.agent import Agent
 from reactifact.recipes.conversation import TurnContext, TurnContextStep
 from reactifact.runtime import Runtime
 
@@ -142,7 +143,7 @@ def test_side_effect_only_step_allows_empty_produces_and_reports_deletes():
 
     from reactifact.contracts import describe_contracts
 
-    report = describe_contracts([Binding(steps=[Cleanup()])]).to_dict()
+    report = describe_contracts([Agent(steps=[Cleanup()])]).to_dict()
     step_contract = report["agents"][0]["steps"][0]
     assert step_contract["produces"] == []
     assert step_contract["deletes"] == ["Answer"]
@@ -282,7 +283,7 @@ def test_turn_context_ignores_messages_after_its_trigger():
         Question,
         assistant_type=Answer,
         window=None,
-        read=Consume(Question),
+        select=Select(Question),
     )
     asyncio.run(Runtime(context, steps=[builder]).arun())
 
@@ -405,7 +406,7 @@ def test_turn_context_build_receives_prior_artifacts_and_can_ensure():
         Question,
         assistant_type=Answer,
         artifact_type=CustomContext,
-        read=Consume.on_create(Question),
+        select=Select.on_create(Question),
         ensure=True,
         build=build,
     )
@@ -467,7 +468,7 @@ def test_turn_context_cleanup_removes_the_per_turn_artifact():
 
 def test_turn_context_scratch_without_cleanup_is_reported():
     pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-    pipeline.bind(
+    pipeline.agent(
         TurnContextStep(Question, scratch=True),
         consumes=[Consume(Question)],
     )
@@ -475,3 +476,27 @@ def test_turn_context_scratch_without_cleanup_is_reported():
     report = pipeline.validate()
 
     assert any(issue.code == "uncleaned_scratch" for issue in report.warnings)
+
+
+def test_recipes_take_select_instead_of_reads_needs_or_consumes():
+    import inspect
+
+    from reactifact.recipes.cleanup import CleanupPlan, EphemeralCleanup, ScopedCleanup
+    from reactifact.recipes.conversation import TurnContextStep
+    from reactifact.recipes.identity import SeedRequest
+    from reactifact.recipes.memory import RollingDigestSummarizer
+    from reactifact.recipes.status import StatusMachine
+
+    for recipe in (
+        TurnContextStep,
+        RollingDigestSummarizer,
+        SeedRequest,
+        StatusMachine,
+        EphemeralCleanup,
+        ScopedCleanup,
+        CleanupPlan,
+    ):
+        params = inspect.signature(recipe).parameters
+        assert "select" in params, recipe
+        for legacy in ("read", "reads", "needs", "consumes"):
+            assert legacy not in params, (recipe, legacy)

@@ -19,7 +19,7 @@ The shapes are *not* interchangeable:
   separate `WindowPruner` cannot do this: it deletes without folding first, so
   using it in place of this recipe loses content instead of condensing it.
 
-All are plain `Step`s — put them in a `Binding`'s `steps` list next to
+All are plain `Step`s — put them in a `Agent`'s `steps` list next to
 whatever else reacts to the message type.
 
 Domain owns *how* to summarize (the `summarize` callback) and *what* the
@@ -37,7 +37,6 @@ from typing import Any, Generic, TypeVar
 from pydantic import BaseModel
 
 from ..artifacts import Artifact
-from ..consume import Consume
 from ..context import Context
 from ..prompts import PromptTemplate
 from ..resources import RuntimeResources
@@ -258,20 +257,7 @@ class RollingDigestSummarizer(Step[SummaryT], Generic[MsgT, SummaryT]):
         digest_text: Callable[[Artifact[SummaryT]], str] = _default_digest_text,
         order_key: Callable[[Artifact[MsgT]], Any] = lambda a: a.created_at,
         digest_id: str = "digest",
-        needs: (
-            Select
-            | Consume
-            | type[BaseModel]
-            | Sequence[Select | Consume | type[BaseModel]]
-            | None
-        ) = None,
-        reads: (
-            Select
-            | Consume
-            | type[BaseModel]
-            | Sequence[Select | Consume | type[BaseModel]]
-            | None
-        ) = None,
+        select: Select | Sequence[Select] | None = None,
     ):
         if window < 0:
             raise ValueError("window must be >= 0")
@@ -282,13 +268,10 @@ class RollingDigestSummarizer(Step[SummaryT], Generic[MsgT, SummaryT]):
         if not digest_id:
             raise ValueError("digest_id must be a non-empty string")
         message_types = _message_types(message_type)
-        if needs is not None and reads is not None:
-            raise TypeError("Pass needs= or reads=, not both")
-        resolved_needs = needs if needs is not None else reads
         super().__init__(
             artifact_type=artifact_type,
             deletes=message_types,
-            needs=resolved_needs,
+            select=select,
         )
         self.message_types = message_types
         self.message_type = message_type

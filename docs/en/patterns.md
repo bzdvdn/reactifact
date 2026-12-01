@@ -17,14 +17,14 @@ each is concretely instantiated in `examples/`.
 
 Each row links to the fuller pattern below.
 
-## Bindings and applications
+## Agents and applications
 
-`Binding` is the everyday authoring unit and the runtime scheduling unit: a
+`Agent` is the everyday authoring unit and the runtime scheduling unit: a
 named set of steps behind one `consumes` contract and a retry/timeout/fallback/
 priority policy.
 
 ```python
-from reactifact import Binding, Consume, Pipeline, RetryPolicy, RunConfig, Step, Application
+from reactifact import Agent, Consume, Pipeline, RetryPolicy, RunConfig, Step, Application
 
 class Answerer(Step[Answer]):
     async def run(self, question: Question) -> Answer:
@@ -32,7 +32,7 @@ class Answerer(Step[Answer]):
 
 QA = Pipeline(name="qa", seed_type=Question, answer_type=Answer)
 QA.mount(
-    Binding(
+    Agent(
         steps=[Answerer()],
         consumes=[Consume(Question)],
         name="answer",
@@ -45,11 +45,11 @@ app = Application(QA, config=RunConfig(resources=resources))
 result = app.run(Question(text="hello"))
 ```
 
-- `Binding(steps=[...])` owns the steps and policy; it **is** the scheduling
+- `Agent(steps=[...])` owns the steps and policy; it **is** the scheduling
   unit. `Pipeline.mount` accepts it directly.
-- `Pipeline.bindings` is the wiring `Runtime` dispatches.
+- `Pipeline.agents` is the wiring `Runtime` dispatches.
 - `Application` + `RunConfig` own resources/budget/tracing and execution.
-- A binding is **not** an execution barrier: it is a named scheduling unit,
+- An agent is **not** an execution barrier: it is a named scheduling unit,
   not an ordering constraint. The runtime still schedules by artifact
   availability.
 
@@ -141,7 +141,7 @@ async def dispatch(context: Context, action: Artifact[PendingAction]) -> None:
 
 
 pipeline = Pipeline(seed_type=Order, answer_type=Receipt)
-pipeline.bind(Notify(), consumes=[Consume(Order)], name="notify")
+pipeline.agent(Notify(), consumes=[Consume(Order)], name="notify")
 app = Application(pipeline, validate=False)
 await app.runtime(ctx, dispatcher=dispatch).arun()
 ```
@@ -179,9 +179,9 @@ For "the model decides which tool to call" flows, use the built-in agents:
 
 ```python
 from reactifact import Consume
-from reactifact.binding import HITLToolLoop
+from reactifact.agent import HITLToolAgent
 
-class OpsFlow(HITLToolLoop):
+class OpsFlow(HITLToolAgent):
     name = "ops"
     system = "You run Kubernetes/GitLab/Ansible tasks."
     tools = [...]        # FunctionTool instances
@@ -192,14 +192,14 @@ class OpsFlow(HITLToolLoop):
 pipeline.mount(OpsFlow(), consumes=[Consume(Project)])
 ```
 
-- `ToolLoop` — blocking loop: the LLM emits `tool_call`, the runtime runs the
+- `ToolUseAgent` — blocking loop: the LLM emits `tool_call`, the runtime runs the
   tool, the observation feeds the next step. No human in the loop.
-- `HITLToolLoop` — same, plus the LLM can emit `ask`: a `PendingQuestion` is
+- `HITLToolAgent` — same, plus the LLM can emit `ask`: a `PendingQuestion` is
   created, the loop pauses, and the human's answer returns as
   `Observation(source="user")`. Tool *execution* itself is also gated by
   `ToolUseHITL`, so risky commands wait for a human click before running.
 
-The `devops` example is the canonical `HITLToolLoop` demo (LLM tool router +
+The `devops` example is the canonical `HITLToolAgent` demo (LLM tool router +
 approval for K8s/GitLab/Ansible mutations).
 
 ### Deferred tool groups: many tools without the context cost
@@ -209,8 +209,8 @@ their schemas would otherwise land in the system prompt on every step, most
 of them never called. `DeferredToolGroup` keeps a group's tools out of the
 prompt — only its name, description, and bare tool names show up in a
 compact catalog — until the LLM asks for it by calling the built-in
-`load_tools` tool. `ToolUse`/`ToolLoop` support it; `ToolUseHITL`/
-`HITLToolLoop` don't yet (see the class docstring for why):
+`load_tools` tool. `ToolUse`/`ToolUseAgent` support it; `ToolUseHITL`/
+`HITLToolAgent` don't yet (see the class docstring for why):
 
 ```python
 from reactifact.tools.use import DeferredToolGroup, ToolUse
@@ -322,7 +322,7 @@ puts that back where it belongs — on the class declaration:
 ```python
 from reactifact.consume import AbsentConsume, JoinConsume
 
-ApprovalGate = Binding(
+ApprovalGate = Agent(
     steps=[RecordApproval()],
     name="approval_gate",
     consumes=[
@@ -334,7 +334,7 @@ ApprovalGate = Binding(
     ],
 )
 
-TicketGate = Binding(
+TicketGate = Agent(
     steps=[FileTicket()],
     name="ticket_gate",
     consumes=[
@@ -440,7 +440,7 @@ async def run(self, question: Question, history: ConversationHistory) -> ...:
 `history` is collected, validated and recorded as an input, but never wakes the
 step. `Consume(..., wakes=False)` remains for an explicit `needs` list with no
 typed param. When `needs` is derived from the signature, every typed artifact
-parameter is an input; the binding's `Consume` decides what actually wakes the
+parameter is an input; the agent's `Consume` decides what actually wakes the
 group. `triggers=` is still right for a fully imperative step that assembles a
 `Patch` directly — there is no `Consume` there to attach a condition to.
 
@@ -610,11 +610,11 @@ await app.run(seed)          # or app.run_context(ctx) for prepared inputs
 - `max_runs`, `max_iterations`, `max_seconds`, tool-call caps — the runtime
   stops and reports `RunOutcome` (`completed` | `budget_exhausted` | …) with
   `RunStats`.
-- `Binding.concurrency_limit` (LLM-bound bindings default to a lower cap) + the
+- `Agent.concurrency_limit` (LLM-bound agents default to a lower cap) + the
   runtime's global `max_concurrency` keep provider rate limits happy — the
   `medic-lab` demo runs a hypothesis laboratory with a LLM-limit of 2 inside a
   global cap of 6.
-- By default one binding's exception propagates out of `arun()`/`astream()` and
+- By default one agent's exception propagates out of `arun()`/`astream()` and
   stops the whole run (§69 — fail loud, not silently). Opt into isolating it
   instead with `Runtime(isolate_errors=True, on_agent_error=...)`: that
   agent contributes no patch this generation, unrelated agents still make

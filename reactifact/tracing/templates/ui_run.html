@@ -69,7 +69,7 @@
             <button class="seg-btn" data-view="timeline">Waterfall</button>
           </div>
         </div>
-        <div class="card-body"><div class="hint" id="work-note"></div><div class="bindings" id="bindings"></div></div>
+        <div class="card-body"><div class="hint" id="work-note"></div><div class="agents" id="agents"></div></div>
       </div>
       <details class="card" id="decisions-card" style="display:none">
         <summary class="card-head"><span class="caret">▸</span><h2>Decisions</h2><span class="hint">why a step ran or was skipped</span></summary>
@@ -77,7 +77,7 @@
       </details>
       <div class="card" id="json-card" style="display:none"><div class="card-head"><h2>Raw JSON</h2></div><div class="card-body"><pre id="json-pre" class="json-pre"></pre></div></div>
       <div class="card">
-        <div class="card-head"><h2>Causal chain</h2><button class="btn sm" id="copy-mermaid"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span data-label>copy mermaid</span></button><span class="hint">runtime → binding → step → LLM/tool → commit</span></div>
+        <div class="card-head"><h2>Causal chain</h2><button class="btn sm" id="copy-mermaid"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span data-label>copy mermaid</span></button><span class="hint">runtime → agent → step → LLM/tool → commit</span></div>
         <div class="card-body">
           <div class="causal" id="causal"></div>
           <details class="src-block" id="mermaid-src"><summary>Mermaid source (export)</summary><pre id="mermaid-pre"></pre></details>
@@ -258,7 +258,7 @@ function artsBlock(arts){
 }
 
 let TRACE=null,VIEW='tree',FILTER='',CHIP_FILTER=null;
-const BINDING_CONTRACTS={};
+const AGENT_CONTRACTS={};
 function render(t){
   TRACE=t;
   document.title='Trace #'+t.id+' · reactifact';
@@ -391,10 +391,10 @@ function renderWork(){
   if(VIEW==='timeline')renderTimeline(filtered);else renderTree(filtered);
 }
 function renderTree(spans){
-  const el=document.getElementById('bindings');const byBinding={};
-  for(const s of spans){(byBinding[s.agent]=byBinding[s.agent]||[]).push(s);}
-  const keys=Object.keys(byBinding);
-  el.innerHTML=keys.length?keys.map(a=>bindingHtml(a,byBinding[a])).join(''):'<div class="empty">no spans match</div>';
+  const el=document.getElementById('agents');const byAgent={};
+  for(const s of spans){(byAgent[s.agent]=byAgent[s.agent]||[]).push(s);}
+  const keys=Object.keys(byAgent);
+  el.innerHTML=keys.length?keys.map(a=>agentHtml(a,byAgent[a])).join(''):'<div class="empty">no spans match</div>';
 }
 function focusSpan(idx){
   const target=document.querySelector('[data-span="'+idx+'"]');
@@ -467,7 +467,7 @@ function tlRow(e,total){
     '<div class="tl-track-wrap"><div class="tl-track"><div class="tl-bar '+e.cls+'" style="left:'+left+'%;width:'+width+'%" title="'+e.title+'"><span class="lbl">'+e.dur.toFixed(0)+' ms</span></div></div></div></div>';
 }
 function renderTimeline(spans){
-  const el=document.getElementById('bindings');
+  const el=document.getElementById('agents');
   if(!spans.length){el.innerHTML='<div class="empty">no spans match</div>';return;}
   const run=TRACE||{};const origin=new Date(run.started_at||Date.now()).getTime();
   const hasStart=spans.some(s=>s.started_at);let cursor=0;
@@ -519,8 +519,8 @@ function renderTimeline(spans){
   const legend='<div class="tl-legend"><span><i class="sw-span"></i>span</span><span><i class="sw-step"></i>step</span><span><i class="sw-llm"></i>llm</span><span><i class="sw-tool"></i>tool</span></div>';
   el.innerHTML='<div class="timeline">'+legend+'<div class="tl-axis">'+ticks+'</div>'+items.map(e=>tlRow(e,total)).join('')+'</div>';
 }
-function bindingHtml(binding,list){
-  const contract=contractOf(binding,list);BINDING_CONTRACTS[binding]=contract;
+function agentHtml(agent,list){
+  const contract=contractOf(agent,list);AGENT_CONTRACTS[agent]=contract;
   const actualConsumes=uniq(list.flatMap(s=>[s.event_artifact_type,...(s.reads||[]).map(r=>r.data_type)]));
   const actualProduces=uniq(list.flatMap(s=>(s.produces||[]).map(p=>p.name)));
   const actualTools=uniq(list.flatMap(s=>(s.tools||[]).map(t=>t.tool)));
@@ -534,12 +534,12 @@ function bindingHtml(binding,list){
   for(const s of list){writes+=(s.writes||[]).length;llm+=(s.llm_calls||[]).length;total+=Number(s.latency_ms||0);}
   const flow='<span class="contract-flow"><span class="cf-label">consumes</span>'+consumeChips+
     '<span class="arrow">→</span><span class="cf-label">steps</span>'+produceChips+'</span>';
-  return '<details class="binding" open><summary><span class="caret">▸</span><b>'+escapeHtml(binding)+'</b>'+
+  return '<details class="agent" open><summary><span class="caret">▸</span><b>'+escapeHtml(agent)+'</b>'+
     flow+
     '<span class="muted">'+list.length+' spans · '+(total/list.length).toFixed(1)+' ms avg</span>'+
     '<span class="stat">'+writes+' writes · '+llm+' llm'+(actualTools.length?' · '+actualTools.length+' tools':'')+'</span>'+
-    '<button class="btn sm" data-contract-binding="'+escapeHtml(binding)+'">contract</button></summary>'+
-    '<div class="binding-body">'+
+    '<button class="btn sm" data-contract-agent="'+escapeHtml(agent)+'">contract</button></summary>'+
+    '<div class="agent-body">'+
       (toolChips?'<div class="chips"><span class="cf-label">tools</span>'+toolChips+'</div>':'')+
       '<div class="spans">'+list.map(spanHtml).join('')+'</div></div></details>';
 }
@@ -758,7 +758,7 @@ function copyTo(btnId,text,label){
 document.getElementById('data-modal-close').addEventListener('click',closeDataModal);
 document.getElementById('data-modal').addEventListener('click',(e)=>{if(e.target.id==='data-modal')closeDataModal();});
 document.addEventListener('keydown',(e)=>{if(e.key==='Escape')closeDataModal();});
-document.getElementById('bindings').addEventListener('click',(e)=>{
+document.getElementById('agents').addEventListener('click',(e)=>{
   const chip=e.target.closest('[data-filter-kind]');
   if(chip){
     e.preventDefault();e.stopPropagation();
@@ -766,11 +766,11 @@ document.getElementById('bindings').addEventListener('click',(e)=>{
     CHIP_FILTER=(CHIP_FILTER&&CHIP_FILTER.kind===kind&&CHIP_FILTER.value===value)?null:{kind:kind,value:value};
     renderWork();return;
   }
-  const contractBtn=e.target.closest('[data-contract-binding]');
+  const contractBtn=e.target.closest('[data-contract-agent]');
   if(contractBtn){
     e.preventDefault();e.stopPropagation();
-    const a=contractBtn.getAttribute('data-contract-binding');
-    openDataModal('Contract: '+a,JSON.stringify(BINDING_CONTRACTS[a]||{},null,2));return;
+    const a=contractBtn.getAttribute('data-contract-agent');
+    openDataModal('Contract: '+a,JSON.stringify(AGENT_CONTRACTS[a]||{},null,2));return;
   }
   const el=e.target.closest('[data-art-key]');if(!el)return;
   const key=el.getAttribute('data-art-key');

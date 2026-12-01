@@ -1,7 +1,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Binding, Consume, Context, Step
+from reactifact import Agent, Consume, Context, Step
 from reactifact.budget import Budget
 from reactifact.runtime import Runtime
 
@@ -31,15 +31,15 @@ class RecordCollected(Step[Collected]):
         )
 
 
-class DebouncedCollector(Binding):
+class DebouncedCollector(Agent):
     steps = [RecordCollected()]
 
 
-class NonDebouncedCollector(Binding):
+class NonDebouncedCollector(Agent):
     steps = [RecordCollected()]
 
 
-class MixedAgent(Binding):
+class MixedAgent(Agent):
     """Evidence is debounced, Marker isn't — proves debounce is scoped to
     the `Consume` it's set on, not the whole agent."""
 
@@ -55,7 +55,7 @@ def test_debounce_collapses_multiple_events_into_one_run():
     runtime = Runtime(
         ctx,
         agents=[
-            Binding(DebouncedCollector(), consumes=[Consume(Evidence, debounce=True)])
+            Agent(DebouncedCollector(), consumes=[Consume(Evidence, debounce=True)])
         ],
     )
 
@@ -76,7 +76,7 @@ def test_without_debounce_each_event_runs_separately():
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[Binding(NonDebouncedCollector(), consumes=[Consume(Evidence)])],
+        agents=[Agent(NonDebouncedCollector(), consumes=[Consume(Evidence)])],
     )
 
     ctx.create(Evidence(text="a"))
@@ -92,7 +92,7 @@ def test_debounce_is_scoped_to_its_own_consume_not_the_whole_group():
     runtime = Runtime(
         ctx,
         agents=[
-            Binding(
+            Agent(
                 MixedAgent(),
                 consumes=[Consume(Evidence, debounce=True), Consume(Marker)],
             )
@@ -117,7 +117,7 @@ def test_debounced_run_counts_as_one_against_max_runs_budget():
     runtime = Runtime(
         ctx,
         agents=[
-            Binding(DebouncedCollector(), consumes=[Consume(Evidence, debounce=True)])
+            Agent(DebouncedCollector(), consumes=[Consume(Evidence, debounce=True)])
         ],
     )
 

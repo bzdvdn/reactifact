@@ -19,7 +19,7 @@ runtime.
 from pydantic import BaseModel
 from reactifact import (
     Application,
-    Binding,
+    Agent,
     LLMProvider,
     Pipeline,
     RunConfig,
@@ -40,14 +40,14 @@ async def answer(question: Question, llm: LLMProvider) -> Answer:
     return Answer(text=text or "")
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.bind(answer, consumes=Question, name="answer")
+pipeline.agent(answer, consumes=Question, name="answer")
 
 provider = from_env()
 app = Application(pipeline, config=RunConfig(resources=RuntimeResources(llm=provider), traces=True))
 result = app.run(Question(text="почему выросли расходы во Q2?"))
 ```
 
-`Pipeline` владеет определением: типизированным контрактом, bindings,
+`Pipeline` владеет определением: типизированным контрактом, agents,
 ветками и стадиями. `Application(pipeline)` валидирует определение и замораживает его; приложение
 запускает его, а `app.pipeline` остаётся доступным для
 интроспекции. Одно и то же приложение можно запускать по-разному:
@@ -152,7 +152,7 @@ Type-based injection остаётся дефолтом. Отсутствующи
 interrupt/resume API, когда путь не фиксирован. reactifact делает эти случаи
 данными:
 
-- binding просыпается на `Consume(Type)`;
+- agent просыпается на `Consume(Type)`;
 - `Pipeline.branch(on=..., key=..., cases=...)` направляет событие в один case;
 - `Pipeline.stage(...)` — явный барьер, только когда порядок действительно
   последовательный;
@@ -220,7 +220,7 @@ def answer(doc: Doc, effects: Effects) -> Answer:
 | скрипт или job | `@step` + `Pipeline` + `Application(pipeline).run()` |
 | HTTP-сервис | то же приложение + `app.http()` / `app.router()` |
 | разговор | то же приложение + `app.chat(store=...)` |
-| несколько шагов | `Binding` + `Pipeline.mount` |
+| несколько шагов | `Agent` + `Pipeline.mount` |
 | routing по полю | `Pipeline.branch(on=..., key=...)` |
 | строгий порядок | `Pipeline.stage(...)` |
 | RAG / tools | рецепты + `@tool` + типизированные источники |
@@ -241,7 +241,7 @@ runtime, отдельный сервис трейсов, eval-харнесс, в
 
 | Слой | Что уже есть |
 | --- | --- |
-| **Шаги и binding'и** | `Step`/`@step`, `Binding`, `Pipeline`; реактивное планирование, ветки, стадии |
+| **Шаги и agent'и** | `Step`/`@step`, `Agent`, `Pipeline`; реактивное планирование, ветки, стадии |
 | **Инструменты и interop** | `@tool`, tool loops, MCP client/server, A2A (опциональные extras) |
 | **Сессии и чат** | `SessionStore`, `Chat`, streaming/history, HITL-ходы |
 | **Трейсы и метрики** | `Tracer`/`TraceStore`, spans, reads/writes, LLM/tool-вызовы, дашборд, OTLP/Langfuse, metrics |

@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
+from typing import Annotated
 
 from pydantic import BaseModel
-from reactifact import RetryPolicy, Step, tool
-from reactifact.binding import Binding
+from reactifact import RetryPolicy, Select, Step, tool
+from reactifact.agent import Agent
 from reactifact.cli import main
 from reactifact.contracts import describe_contracts
 
@@ -36,7 +37,7 @@ class Answerer(Step):
         return Answer(text=question.text)
 
 
-GROUPS = [Binding("answer", steps=[Answerer()])]
+GROUPS = [Agent("answer", steps=[Answerer()])]
 
 
 def test_contract_report_has_steps_consumes_and_tools():
@@ -83,19 +84,18 @@ def test_contracts_cli(capsys):
     assert "`search`" in out
 
 
-def test_contract_report_exposes_binding_aliases():
-    from reactifact.contracts import AgentContract, BindingContract
+def test_read_contract_exposes_gate_and_read_only():
+    from reactifact import Agent, Consume, step
 
-    report = describe_contracts(bindings=GROUPS)
-    assert BindingContract is AgentContract
-    assert report.bindings == report.agents
-    payload = json.loads(report.to_json())
-    assert payload["bindings"] == payload["agents"]
-    assert payload["bindings"][0]["name"] == "answer"
+    @step(produces=Answer)
+    def make(
+        trigger: Question,
+        doc: Annotated[Answer, Select.data_only()],
+    ) -> Answer:
+        return Answer(text=f"{trigger.text}:{doc.text}")
 
-
-def test_describe_contracts_rejects_two_source_keywords():
-    import pytest
-
-    with pytest.raises(TypeError, match="not both"):
-        describe_contracts(GROUPS, bindings=GROUPS)
+    report = describe_contracts([Agent(steps=[make], consumes=[Consume(Question)])])
+    reads = report.to_dict()["agents"][0]["steps"][0]["reads"]
+    selected = next(item for item in reads if item["artifact"] == "Answer")
+    assert selected["gate"] is False
+    assert selected["read_only"] is True

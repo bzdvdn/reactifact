@@ -25,8 +25,8 @@ FORBIDDEN = {
     "legacy grouping API": re.compile(
         r"\b(?:StepGroup|create_step_group)\b|\bgroups\s*="
     ),
-    "legacy Binding.produces": re.compile(
-        r"\b(?:StepGroup|Binding)\.produces\b|produces\s*=\s*\["
+    "legacy Agent.produces": re.compile(
+        r"\b(?:StepGroup|Agent)\.produces\b|produces\s*=\s*\["
     ),
     "legacy Step kwargs": re.compile(r"\b(?:also_creates|reacts_to)\s*="),
     "legacy effects helpers": re.compile(r"\beffects\.(?:ask|resume|act)\s*\("),

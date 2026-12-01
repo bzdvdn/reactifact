@@ -19,7 +19,7 @@ an LLM, that's on your hooks.
         async def execute_step(self, context, step, history) -> StepResult: ...
         async def finish(self, context, goal, results) -> FinalAnswer: ...
 
-    flow = Binding(
+    flow = Agent(
         "plan-execute",
         consumes=[Consume(Goal), Consume(PlanStep), Consume(StepResult)],
         steps=MyPlan().produces(),
@@ -63,7 +63,7 @@ FinalT = TypeVar("FinalT", bound=BaseModel)
 
 class PlanExecute(Generic[GoalT, StepT, ResultT, FinalT], ABC):
     """Subclass with the three domain hooks; `produces()` gives the three
-    `Step`s to wire into a `Binding` (see module docstring)."""
+    `Step`s to wire into a `Agent` (see module docstring)."""
 
     goal_type: type[GoalT]
     step_type: type[StepT]
@@ -149,11 +149,11 @@ class PlanExecute(Generic[GoalT, StepT, ResultT, FinalT], ABC):
             Consume(self.result_type),
         ]
 
-    def pipeline_bindings(
+    def pipeline_agents(
         self, *, name: str = "plan-execute", consumes: Any | None = None
     ) -> list[Any]:
         """One binding per phase: plan → execute → finish."""
-        from ..binding import Binding
+        from ..agent import Agent
         from ..consume import Consume
 
         phases: list[tuple[str, Any, list[Any]]] = [
@@ -162,8 +162,8 @@ class PlanExecute(Generic[GoalT, StepT, ResultT, FinalT], ABC):
             ("finisher", _Finisher(self), [self.result_type]),
         ]
         return [
-            Binding(
-                Binding(f"{name}:{phase}", steps=[step]),
+            Agent(
+                Agent(f"{name}:{phase}", steps=[step]),
                 consumes=[Consume(artifact_type) for artifact_type in types],
             )
             for phase, step, types in phases
@@ -338,7 +338,7 @@ class _Finisher(Step[Any]):
         self.owner = owner
         super().__init__(
             artifact_type=owner.final_type,
-            reads=(
+            select=(
                 Select.idempotent(
                     owner.result_type,
                     id_of=lambda result: owner._final_id(

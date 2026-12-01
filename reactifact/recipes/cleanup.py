@@ -27,7 +27,6 @@ from typing import Any, Generic, TypeVar
 from pydantic import BaseModel
 
 from ..artifacts import Artifact, ArtifactKey, ArtifactType
-from ..consume import Consume
 from ..context import Context
 from ..step import Drop, Step
 from ..step.annotations import Scope
@@ -47,7 +46,7 @@ class EphemeralCleanup(Step[TerminalT], Generic[TerminalT]):
     was already cleaned up, is silently skipped, not an error).
 
     Never itself creates an artifact: `artifact_type` only names the terminal
-    type that triggers it. `reads=` defaults to `Select.on_create(terminal)`;
+    type that triggers it. `select=` defaults to `Select.on_create(terminal)`;
     pass `deletes=`/`scratch_types=`-style declarations when the contract
     should list the deleted types explicitly.
     """
@@ -58,41 +57,24 @@ class EphemeralCleanup(Step[TerminalT], Generic[TerminalT]):
         self,
         *,
         artifact_type: ArtifactType | None = None,
-        needs: (
-            Select
-            | Consume
-            | ArtifactType
-            | Sequence[Select | Consume | ArtifactType]
-            | None
-        ) = None,
-        reads: (
-            Select
-            | Consume
-            | ArtifactType
-            | Sequence[Select | Consume | ArtifactType]
-            | None
-        ) = None,
+        select: Select | Sequence[Select] | None = None,
         deletes: ArtifactType | Sequence[ArtifactType] | None = None,
         name: str | None = None,
     ) -> None:
         terminal = artifact_type or type(self).artifact_type
         if terminal is None:
             raise ValueError("EphemeralCleanup needs artifact_type=...")
-        if needs is not None and reads is not None:
-            raise TypeError("Pass needs= or reads=, not both")
-        resolved_needs = needs if needs is not None else reads
-        if resolved_needs is None:
-            resolved_needs = type(self).__dict__.get("needs")
-        if resolved_needs is None:
-            resolved_needs = type(self).__dict__.get("reads")
-        if resolved_needs is None:
-            resolved_needs = Select.on_create(terminal)
+        resolved = select
+        if resolved is None:
+            resolved = type(self).__dict__.get("selects")
+        if resolved is None:
+            resolved = Select.on_create(terminal)
         super().__init__(
             produces=(),
             deletes=deletes
             if deletes is not None
             else getattr(type(self), "deletes", None),
-            needs=resolved_needs,
+            select=resolved,
             name=name,
         )
         self.artifact_type = terminal
@@ -142,7 +124,7 @@ class ScopedCleanup(CleanupStep):
     `Answer`.
 
     `scope` is required (pass `None` explicitly for a deliberate global
-    cleanup); `read=` defaults to `Select.on_create(terminal_type)`.
+    cleanup); `select=` defaults to `Select.on_create(terminal_type)`.
     """
 
     def __init__(
@@ -151,7 +133,7 @@ class ScopedCleanup(CleanupStep):
         *,
         scratch_types: Sequence[type[BaseModel]],
         scope: Scope | str | None,
-        read: Select | Consume | None = None,
+        select: Select | Sequence[Select] | None = None,
         name: str = "cleanup",
     ) -> None:
         self.terminal_type = terminal_type
@@ -161,7 +143,7 @@ class ScopedCleanup(CleanupStep):
         super().__init__(
             produces=(),
             deletes=self.scratch_types,
-            reads=read or Select.on_create(terminal_type),
+            select=select or Select.on_create(terminal_type),
             scope=scope,
             name=name,
         )
@@ -196,7 +178,7 @@ class KeyedCleanup(CleanupStep):
         terminal_key: ArtifactKey[Any],
         *,
         scratch_keys: Sequence[ArtifactKey[Any]],
-        read: Select | Consume | None = None,
+        select: Select | Sequence[Select] | None = None,
         name: str = "keyed-cleanup",
     ) -> None:
         self.terminal_key = terminal_key
@@ -206,7 +188,7 @@ class KeyedCleanup(CleanupStep):
         super().__init__(
             produces=(),
             deletes=tuple(key.artifact_type for key in self.scratch_keys),
-            reads=read or Select.on_create(terminal_key.artifact_type),
+            select=select or Select.on_create(terminal_key.artifact_type),
             name=name,
         )
 
@@ -240,7 +222,7 @@ class CleanupPlan(CleanupStep):
         scoped: Sequence[type[BaseModel]] = (),
         keyed: Sequence[ArtifactKey[Any]] = (),
         scope: Scope | str | None = None,
-        read: Select | Consume | None = None,
+        select: Select | Sequence[Select] | None = None,
         name: str = "cleanup-plan",
     ) -> None:
         self.terminal_type = (
@@ -258,7 +240,7 @@ class CleanupPlan(CleanupStep):
                 *self.scoped_types,
                 *(key.artifact_type for key in self.keyed_keys),
             ),
-            reads=read or Select.on_create(self.terminal_type),
+            select=select or Select.on_create(self.terminal_type),
             scope=scope,
             name=name,
         )

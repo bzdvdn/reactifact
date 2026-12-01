@@ -9,7 +9,7 @@ from typing import Annotated
 import pytest
 from pydantic import BaseModel
 from reactifact import (
-    Binding,
+    Agent,
     Consume,
     Context,
     Depends,
@@ -196,7 +196,7 @@ def test_tool_use_passes_resources_to_injected_tools():
     class Ask(BaseModel):
         text: str
 
-    class Agent_(Binding):
+    class Agent_(Agent):
         steps = [
             ToolUse(
                 name="ops",
@@ -212,7 +212,7 @@ def test_tool_use_passes_resources_to_injected_tools():
     asyncio.run(
         Runtime(
             ctx,
-            agents=[Binding(Agent_(), consumes=[Consume(Ask), Consume(ToolAnswer)])],
+            agents=[Agent(Agent_(), consumes=[Consume(Ask), Consume(ToolAnswer)])],
         ).arun()
     )
 

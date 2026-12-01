@@ -5,11 +5,12 @@ from __future__ import annotations
 import pytest
 from pydantic import BaseModel
 from reactifact import (
-    Binding,
+    Agent,
     Budget,
     Consume,
     Step,
     ValidationError,
+    step,
     validate_contracts,
 )
 from reactifact.consume import JoinConsume
@@ -43,12 +44,12 @@ class ConsumerStep(Step):
         return Final(text=item.text)
 
 
-def _producer() -> Binding:
-    return Binding("producer", steps=[ProducerStep()])
+def _producer() -> Agent:
+    return Agent("producer", steps=[ProducerStep()])
 
 
-def _consumer() -> Binding:
-    return Binding("consumer", steps=[ConsumerStep()])
+def _consumer() -> Agent:
+    return Agent("consumer", steps=[ConsumerStep()])
 
 
 def test_valid_contracts_are_clean():
@@ -98,8 +99,8 @@ def test_read_only_step_input_keeps_an_artifact_alive():
         async def run(self, question: Question, middle: Middle) -> Final:
             return Final(text=f"{question.text}:{middle.text}")
 
-    reader = Binding(
-        Binding(
+    reader = Agent(
+        Agent(
             "reader",
             steps=[ReadsMiddle()],
         ),
@@ -123,8 +124,8 @@ def test_read_only_step_input_still_needs_a_producer():
         async def run(self, question: Question, middle: Middle) -> Final:
             return Final(text=f"{question.text}:{middle.text}")
 
-    reader = Binding(
-        Binding(
+    reader = Agent(
+        Agent(
             "reader",
             steps=[ReadsMissing()],
         ),
@@ -150,7 +151,7 @@ def test_never_scheduled_ignores_read_only_reads():
             return Final(text=question.text)
 
     report = validate_contracts(
-        agents=[Binding("readonly", steps=[ReadOnly()])],
+        agents=[Agent("readonly", steps=[ReadOnly()])],
         seeds=[Question],
         terminal=[Final],
     )
@@ -177,7 +178,7 @@ def test_cycle_without_budget_is_a_warning():
         async def run(self, item: Middle) -> Question:
             return Question(text=item.text)
 
-    cycle = Binding("cycle", steps=[CycleStep()])
+    cycle = Agent("cycle", steps=[CycleStep()])
     report = validate_contracts(
         agents=[_producer(), cycle],
         seeds=[Question],
@@ -195,7 +196,7 @@ def test_correlated_consume_requires_all_parts():
         async def run(self, item: Question) -> Final:
             return Final(text=item.text)
 
-    agent = Binding("join", steps=[Join()])
+    agent = Agent("join", steps=[Join()])
     report = validate_contracts(
         agents=[agent],
         seeds=[Question, Middle],
@@ -228,7 +229,7 @@ def test_validate_contracts_merges_steps_and_groups_in_order():
 def test_validate_contracts_rejects_wrong_types():
     with pytest.raises(TypeError, match="steps= accepts Step"):
         validate_contracts(steps=[_producer()])
-    with pytest.raises(TypeError, match="accepts a Binding"):
+    with pytest.raises(TypeError, match="accepts an Agent"):
         validate_contracts(agents=[ProducerStep()])
 
 
@@ -241,7 +242,7 @@ def test_cycle_with_a_bounded_budget_is_not_a_warning():
             return Question(text=item.text)
 
     report = validate_contracts(
-        agents=[_producer(), Binding("cycle", steps=[CycleStep()])],
+        agents=[_producer(), Agent("cycle", steps=[CycleStep()])],
         seeds=[Question],
         terminal=[Middle],
         budget=Budget(max_runs=5),
@@ -258,7 +259,7 @@ def test_allow_cycles_declares_expected_loops():
         async def run(self, item: Middle) -> Question:
             return Question(text=item.text)
 
-    agents = [_producer(), Binding("cycle", steps=[CycleStep()])]
+    agents = [_producer(), Agent("cycle", steps=[CycleStep()])]
 
     partial = validate_contracts(
         agents=agents,
@@ -275,3 +276,16 @@ def test_allow_cycles_declares_expected_loops():
 
     assert any(issue.code == "cycle" for issue in partial.warnings)
     assert not any(issue.code == "cycle" for issue in expected.warnings)
+
+
+def test_step_with_only_unwoken_gated_inputs_is_flagged():
+    @step(produces=Final)
+    def read_middle(middle: Middle) -> Final:
+        return Final(text=middle.text)
+
+    agent = Agent(steps=[read_middle], consumes=[Consume(Question)])
+    report = validate_contracts(
+        agents=[agent], seeds=[Question, Middle], terminal=[Final]
+    )
+
+    assert any(issue.code == "step_unreachable" for issue in report.warnings)

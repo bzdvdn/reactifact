@@ -1,7 +1,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Binding, Consume, Context, Step, step
+from reactifact import Agent, Consume, Context, Step, step
 from reactifact.runtime import Runtime
 
 
@@ -45,7 +45,7 @@ class DirectFinalize(Step[DraftAnswer]):
         )
 
 
-class FinalAgent(Binding):
+class FinalAgent(Agent):
     steps = [FinalizeWithDocuments(), DirectFinalize()]
 
 
@@ -54,7 +54,7 @@ def test_each_produce_only_runs_for_its_own_reacts_to_type():
     runtime = Runtime(
         ctx,
         agents=[
-            Binding(
+            Agent(
                 FinalAgent(),
                 consumes=[
                     Consume(ResolvedDocuments),
@@ -77,7 +77,7 @@ def test_the_other_reacts_to_type_runs_the_other_produce_only():
     runtime = Runtime(
         ctx,
         agents=[
-            Binding(
+            Agent(
                 FinalAgent(),
                 consumes=[
                     Consume(ResolvedDocuments),
@@ -105,7 +105,7 @@ class UnrestrictedRecorder(Step[DraftAnswer]):
         call.effects.create(DraftAnswer(query_id="q1", source="unrestricted"))
 
 
-class UnrestrictedAgent(Binding):
+class UnrestrictedAgent(Agent):
     steps = [UnrestrictedRecorder()]
 
 
@@ -114,7 +114,7 @@ def test_reacts_to_none_is_unrestricted_by_default():
     runtime = Runtime(
         ctx,
         agents=[
-            Binding(
+            Agent(
                 UnrestrictedAgent(),
                 consumes=[Consume(ResolvedDocuments), Consume(DecisionReply)],
             )
@@ -141,7 +141,7 @@ class SingleTypeReactor(Step[DraftAnswer]):
         call.effects.create(DraftAnswer(query_id="q1", source="single-type"))
 
 
-class SingleTypeAgent(Binding):
+class SingleTypeAgent(Agent):
     steps = [SingleTypeReactor()]
 
 
@@ -150,7 +150,7 @@ def test_consumes_accepts_a_bare_single_type_at_the_constructor():
     runtime = Runtime(
         ctx,
         agents=[
-            Binding(
+            Agent(
                 SingleTypeAgent(),
                 consumes=[Consume(ResolvedDocuments), Consume(DecisionReply)],
             )
@@ -171,7 +171,7 @@ def decorated_reactor(call):
     return DraftAnswer(query_id=call.trigger.data.query_id, source="decorated")
 
 
-class DecoratedAgent(Binding):
+class DecoratedAgent(Agent):
     steps = [decorated_reactor]
 
 
@@ -180,7 +180,7 @@ def test_produce_decorator_accepts_reacts_to():
     runtime = Runtime(
         ctx,
         agents=[
-            Binding(
+            Agent(
                 DecoratedAgent(),
                 consumes=[Consume(ResolvedDocuments), Consume(DecisionReply)],
             )

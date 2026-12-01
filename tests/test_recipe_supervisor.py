@@ -1,7 +1,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Binding, Consume, Context, PendingQuestion, Step, StepInvocation
+from reactifact import Agent, Consume, Context, PendingQuestion, Step, StepInvocation
 from reactifact.recipes import ApprovalGate, Router
 from reactifact.runtime import Runtime
 
@@ -78,23 +78,23 @@ class MyGate(ApprovalGate[SpecialistReport, FinalReply]):
 
 
 def test_router_and_gate_compose_as_bindings():
-    router = Binding(
-        Binding("router-agent", steps=[MyRouter().produce()]),
+    router = Agent(
+        Agent("router-agent", steps=[MyRouter().produce()]),
         consumes=[Consume(Request)],
     )
-    gate = Binding(
-        Binding("gate-agent", steps=[MyGate().produce()]),
+    gate = Agent(
+        Agent("gate-agent", steps=[MyGate().produce()]),
         consumes=[Consume(SpecialistReport), Consume(PendingQuestion)],
     )
 
-    assert isinstance(router, Binding) and router.name == "router-agent"
+    assert isinstance(router, Agent) and router.name == "router-agent"
     assert [consume.artifact_type for consume in router.consumes or ()] == [Request]
-    assert isinstance(gate, Binding) and gate.name == "gate-agent"
+    assert isinstance(gate, Agent) and gate.name == "gate-agent"
     assert gate.consumes
 
 
 def make_runtime(ctx: Context) -> Runtime:
-    class Flow(Binding):
+    class Flow(Agent):
         steps = [
             MyRouter().produce(),
             Specialist(),
@@ -105,7 +105,7 @@ def make_runtime(ctx: Context) -> Runtime:
     return Runtime(
         ctx,
         agents=[
-            Binding(
+            Agent(
                 Flow(),
                 consumes=[
                     Consume(Request),

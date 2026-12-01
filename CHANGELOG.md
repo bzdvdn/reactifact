@@ -13,13 +13,30 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   `Select.by_field`, `by_status`, `where`, `on_create`, `on_update`,
   `after_delete`, `idempotent`, `all`, `unscoped`, `data_only`.
   `Select.describe()` returns a `SelectSpec` for contracts and UIs.
-- **`Binding` as the group and scheduling unit.** `Binding(steps=[...],
+- **`Agent` as the group and scheduling unit.** `Agent(steps=[...],
   consumes=[...], name=..., retry=..., timeout=..., fallback=..., priority=...,
   concurrency_limit=..., capabilities=...)` carries the wake contract and the
   policy shared by its steps.
-- **`Pipeline.bind` for on-the-spot wiring.** `pipeline.bind(step, consumes=...)`
-  and `pipeline.bind(steps=[...], consumes=...)` create a `Binding` and add it;
-  `pipeline.mount(binding)` adds an already-built binding or fragment.
+- **`Pipeline.agent` for on-the-spot wiring.** `pipeline.agent(step, consumes=...)`
+  and `pipeline.agent(steps=[...], consumes=...)` create an `Agent` and add it;
+  `pipeline.mount(agent)` adds an already-built agent or fragment. `pipeline.bind`
+  remains an alias.
+- **`Select` contract fixes.** `Select.when(pred)` works from the class and an
+  instance; `Select.describe()` reports `gate`/`read_only`; `Select.mode`
+  (`all`/`latest`) is validated against the annotation instead of being ignored.
+- **Recipes take `select=`.** `TurnContextStep`, `RollingDigestSummarizer`,
+  `SeedRequest`, `StatusMachine` and the cleanup recipes accept `Select`
+  metadata directly instead of `read=`/`reads=`/`needs=`/`consumes=`.
+- **`Select` drives resolution, not only collection.** Per-parameter
+  `Annotated[T, Select...]` conditions are applied when resolving the value;
+  two parameters of the same type with different `by_field` conditions get
+  their own artifacts.
+- **Step-level reachability warnings.** `validate_contracts` warns
+  `step_unreachable` when a step's gated inputs cannot wake its agent.
+- **Clearer bare `Ensure`/`Emit` errors.** The error now names the generic form
+  (`Ensure[Model]`/`Emit[Model]`) instead of only saying `produces` is missing.
+- **`Step(reads=/needs=)` deprecated.** Use `select=` or typed parameters; the
+  compatibility spelling warns and will be removed.
 - **`Ask` / `Act` / `Resume` interaction instructions.** Return them from a
   step for HITL/outbox (`Ask` → `PendingQuestion`, `Act` → `PendingAction`,
   `Resume` → no creates). They live in `reactifact.interaction`, not top-level.
@@ -33,17 +50,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   create).
 - **Return annotation as the output contract.** `produces=` is now optional: `@step` and `Step` infer it from `Answer`, `Answer | None`, `tuple[...]`, `Emit[Answer]`, `Ensure[Answer]`. `Edit`/`Drop`/`Relate` infer no creates. The return-style instructions are generic (`Emit[T]`, `Ensure[T]`, `Edit[T]`, `Drop[T]`); explicit `produces=` remains for effects-based/dynamic outputs.
 - **`ToolLoop` / `HITLToolLoop`.** The former `LLMAgent`/`HITLLMAgent` classes
-  moved to `reactifact.binding` with names that describe what they are; old
+  moved to `reactifact.agent` with names that describe what they are; old
   names remain import aliases.
 - **Canonical packages.** `reactifact.step` exports `Step`, `Select`,
-  `SelectSpec` and `step`; `reactifact.binding` exports `Binding`, `ToolLoop`
-  and `HITLToolLoop`.
+  `SelectSpec` and `step`; `reactifact.agent` exports `Agent`, `ToolLoop` and
+  `HITLToolLoop`.
 
 ### Breaking
 
-- **`Binding` is the only group.** A binding owns its steps, policy and wake
-  contract. `Pipeline.bind` always requires `consumes=...`; the low-level
-  constructor derives triggers from steps when used as an internal unit.
+- **`Agent` is the only group.** An agent owns its
+  steps, policy and wake contract. `Pipeline.agent` always requires
+  `consumes=...`; the low-level constructor derives triggers from steps when
+  used as an internal unit.
 - **Step inputs are annotations.** `@step(reads=/needs=)`, `Step.reads` and
   `Step.needs` are no longer the authoring model. Use typed parameters and
   `Annotated[T, Select...]`; `Select.data_only()` marks a collected input that
@@ -51,10 +69,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 - **`Need`, `Read`, `NeedSpec` and `ReadSpec` were removed.** The compatibility
   modules `reactifact.need`, `reactifact.read` and `reactifact.step.need` are
   gone; import `Select`/`SelectSpec`.
-- **`Agent` and `@agent` were removed.** `Binding` owns the former `Agent`
-  responsibilities (steps, retry, timeout, fallback, trigger matching); the
-  `reactifact.agent` package is gone. `Binding(unit, consumes=...)` still
-  clones a prebuilt unit, but there is no second public group type.
+- **The old `Agent` + `Binding` split was removed.** One `Agent` now owns the
+  former responsibilities (steps, retry, timeout, fallback, trigger matching);
+  the old `reactifact.agent` package and `@agent` decorator are gone.
+  `Agent(unit, consumes=...)` clones a prebuilt unit, but there is no second
+  public group type.
 - **`Human` and `Outbox` were removed.** Use `Ask`/`Act`/`Resume` from
   `reactifact.interaction`; `Handle[T]` and `.apply()` cover the imperative
   handle-before-commit path.
@@ -63,15 +82,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 
 ### Changed
 
-- **Examples, docs and skills use `Binding` and `Select`.** Public examples no
-  longer show `Agent(...)`, `@agent` or `pipeline.bind(...)`; they construct
-  `Binding(steps=[...], consumes=[...], name=...)`, mount it with
-  `pipeline.mount(...)`, and use `Runtime(bindings=)`.
+- **Examples, docs and skills use `Agent` and `Select`.** Public examples
+  construct `Agent(steps=[...], consumes=[...], name=...)`, mount it with
+  `pipeline.mount(...)`, and use `Runtime(agents=)`.
 - **Recipe constructors accept `needs=`.** `StatusMachine`,
   `EphemeralCleanup`, `SeedRequest` and `RollingDigestSummarizer` take the
   canonical `needs=` keyword; `reads=` remains an alias.
 - **Trace and contract pages say “binding”.** The dashboard and contracts UI
-  labels now read bindings → steps → tools/artifacts. Internal `AgentSpan` /
+  labels now read agents → steps → tools/artifacts. Internal `AgentSpan` /
   `AgentContract` names stay for compatibility.
 
 ## [0.32.0] — 2026-11-30
@@ -79,7 +97,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 ### Added
 
 - **Staged-turn event draining and a post-turn hook.** A completed staged turn
-  drops pending events no binding can consume; `RunConfig(
+  drops pending events no agent can consume; `RunConfig(
   drain_unmatched_events=False)` keeps them for debugging.
   `RunConfig(post_turn=...)` runs once after the schedule and before the final
   save, replacing `reply`-hook cleanup.

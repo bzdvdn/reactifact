@@ -95,11 +95,11 @@ asyncio.run(serve())
 сохраняются, стриминг и history готовы.
 
 ```python
-from reactifact import Binding, Consume, Pipeline, Application
+from reactifact import Agent, Consume, Pipeline, Application
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 pipeline.mount(
-    Binding(steps=[search, answer], consumes=[Consume(Question)], name="answer")
+    Agent(steps=[search, answer], consumes=[Consume(Question)], name="answer")
 )
 
 app = Application(pipeline)
@@ -149,11 +149,11 @@ app = chat.http(
 запуск создаёт свежие `Context` + `Runtime`.
 
 ```python
-from reactifact import Binding, Consume, Pipeline, RunConfig, Application
+from reactifact import Agent, Consume, Pipeline, RunConfig, Application
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 pipeline.mount(
-    Binding(
+    Agent(
         steps=[compute_spend, compute_variance, answer],
         consumes=[Consume(Question)],
         name="audit",
@@ -182,7 +182,7 @@ def answer(question: Question, llm: LLMProvider) -> Answer: ...
 
 pipeline = Pipeline()
 pipeline.mount(
-    Binding(steps=[answer], consumes=[Consume(Question)], name="answer")
+    Agent(steps=[answer], consumes=[Consume(Question)], name="answer")
 )
 app = Application(pipeline, config=RunConfig(resources=RuntimeResources(llm=default_llm)))
 app.override(LLMProvider, FakeLLM())
@@ -220,13 +220,13 @@ client.close()
 стартует только когда текущая успокоилась:
 
 ```python
-from reactifact import Binding, Stage, Pipeline, Application
+from reactifact import Agent, Stage, Pipeline, Application
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 with pipeline.stage("collect"):
-    pipeline.bind(collect, consumes=[Question], name="collect")
+    pipeline.agent(collect, consumes=[Question], name="collect")
 with pipeline.stage("answer"):
-    pipeline.bind(answer, consumes=[Evidence], name="answer")
+    pipeline.agent(answer, consumes=[Evidence], name="answer")
 result = Application(pipeline).run(Question(text="..."))
 ```
 
@@ -252,14 +252,14 @@ async def classify(question: Question) -> Route:
     return Route(kind="billing" if "invoice" in question.text else "general")
 ```
 
-`classify` — это `Step`. Контракт пробуждения принадлежит `Binding`; когда
+`classify` — это `Step`. Контракт пробуждения принадлежит `Agent`; когда
 нужен конкретный `Consume` (`by_field`, `debounce`, событие approval, …),
-монтируйте шаг с явным binding'ом:
+монтируйте шаг с явным agent'ом:
 
 ```python
-from reactifact import Binding, Consume
+from reactifact import Agent, Consume
 
-AnswerFlow = Binding(
+AnswerFlow = Agent(
     steps=[Scout(), Answerer()],
     consumes=[Consume(Question), Consume(Evidence, debounce=True)],
     name="answer",
@@ -292,7 +292,7 @@ Web-адаптер опционален; когда нужен HTTP, он пол
 from reactifact import Application
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 pipeline.mount(
-    Binding(
+    Agent(
         steps=[extract, classify, answer],
         consumes=[Consume(Question)],
         name="answer",
@@ -344,7 +344,7 @@ text = await t.ask("is checkout-api healthy?")
 
 # 4) чат-ассистент с сессиями (provider через llm=; store=None → в памяти)
 chat_pipeline = Pipeline(seed_type=Question)
-chat_pipeline.mount(answer_agent)          # ваш Binding
+chat_pipeline.mount(answer_agent)          # ваш Agent
 assistant = chat_agent(chat_pipeline, llm=provider)
 ```
 
@@ -353,10 +353,10 @@ assistant = chat_agent(chat_pipeline, llm=provider)
 настроенный `.env` просто работает; передайте явно, чтобы выбрать модель/эндпоинт.
 
 Это **сахар над теми же примитивами**, а не второй фреймворк. У каждого объекта
-есть настоящий `Binding` и `Context` последнего запуска:
+есть настоящий `Agent` и `Context` последнего запуска:
 
 ```python
-qa.agent      # реактивный Binding — можно смонтировать в свой Runtime
+qa.agent      # реактивный Agent — можно смонтировать в свой Runtime
 qa.context    # артефакты/провенанс последнего ask()
 ```
 
@@ -390,7 +390,7 @@ qa = agent("Answer briefly.", AnswerBody, question_type=MyQuestion)  # нужн�
 
 ## 1. Tool-calling агент (с human-in-the-loop)
 
-`HITLToolLoop` сам собирает LLM + список `Tool` в реактивный цикл
+`HITLToolAgent` сам собирает LLM + список `Tool` в реактивный цикл
 ask/tool/answer — модель на каждом шаге решает: вызвать инструмент,
 задать пользователю уточняющий вопрос или ответить (§60). Никакой ручной
 ветки «если не хватает — спросить» в вашем коде нет:
@@ -400,7 +400,7 @@ import asyncio
 from pydantic import BaseModel
 
 from reactifact import Consume, Context, Pipeline, RuntimeResources, Application
-from reactifact.binding import HITLToolLoop
+from reactifact.agent import HITLToolAgent
 from reactifact.providers import from_env
 from reactifact.tools import tool
 from reactifact.tools.use import ToolAnswer
@@ -416,7 +416,7 @@ async def check_status(service: str) -> str:
     return f"{service}: healthy, 3 replicas, 12ms p50 latency"
 
 
-class OpsFlow(HITLToolLoop):
+class OpsFlow(HITLToolAgent):
     name = "ops"
     system = "You are an ops assistant. Use check_status to answer questions about services."
     tools = [check_status]
@@ -503,7 +503,7 @@ from pydantic import BaseModel
 
 from reactifact import (
     Artifact,
-    Binding,
+    Agent,
     Consume,
     Context,
     Pipeline,
@@ -547,9 +547,9 @@ def answer(context: Context, doc: Artifact[Doc]) -> Answer:
 
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.bind(search, consumes=[Consume(Question)], name="search")
-pipeline.bind(resolve, consumes=[Consume(SourceRef)], name="resolve")
-pipeline.bind(answer, consumes=[Consume(Doc)], name="answer")
+pipeline.agent(search, consumes=[Consume(Question)], name="search")
+pipeline.agent(resolve, consumes=[Consume(SourceRef)], name="resolve")
+pipeline.agent(answer, consumes=[Consume(Doc)], name="answer")
 app = Application(pipeline)
 
 
@@ -595,7 +595,7 @@ from pydantic import BaseModel
 
 from reactifact import (
     Artifact,
-    Binding,
+    Agent,
     Chat,
     Consume,
     Pipeline,
@@ -621,7 +621,7 @@ def echo(msg: Artifact[UserMsg]) -> Reply:
     return Reply(query_id=msg.id, text=f"you said: {msg.data.text}")
 
 
-echo_agent = Binding(steps=[echo], consumes=[Consume(UserMsg)], name="echo")
+echo_agent = Agent(steps=[echo], consumes=[Consume(UserMsg)], name="echo")
 
 
 def reply(ctx, msg_id):

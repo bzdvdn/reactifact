@@ -33,7 +33,7 @@ from .lab import Scenario, ScenarioLab, ScenarioReport, ScenarioResult, current_
 from .mock import ResourceFault
 from .record import Mode, mode_from_env
 from .registry import ScenarioCase, collect, scenario
-from .runtime import arun_bindings, run_bindings
+from .runtime import arun_agents, run_agents
 
 __all__ = [
     "ArtifactAssertions",
@@ -67,6 +67,6 @@ __all__ = [
     "prompt_hashes",
     "replay_resources",
     "scenario",
-    "arun_bindings",
-    "run_bindings",
+    "arun_agents",
+    "run_agents",
 ]

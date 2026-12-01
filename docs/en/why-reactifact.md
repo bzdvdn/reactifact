@@ -17,7 +17,7 @@ program:
 from pydantic import BaseModel
 from reactifact import (
     Application,
-    Binding,
+    Agent,
     LLMProvider,
     Pipeline,
     RunConfig,
@@ -38,14 +38,14 @@ async def answer(question: Question, llm: LLMProvider) -> Answer:
     return Answer(text=text or "")
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.bind(answer, consumes=Question, name="answer")
+pipeline.agent(answer, consumes=Question, name="answer")
 
 provider = from_env()
 app = Application(pipeline, config=RunConfig(resources=RuntimeResources(llm=provider), traces=True))
 result = app.run(Question(text="why did costs grow in Q2?"))
 ```
 
-`Pipeline` owns the definition: the typed contract, bindings, branches and
+`Pipeline` owns the definition: the typed contract, agents, branches and
 stages. `Application(pipeline)` validates that definition and freezes it; the app runs
 it and `app.pipeline` stays available for introspection. The
 same app can be driven in several ways:
@@ -150,7 +150,7 @@ A graph framework often reaches for `Command(goto=...)`, conditional edges or an
 interrupt/resume API when the path is not fixed. reactifact makes those cases
 data:
 
-- a binding wakes on `Consume(Type)`;
+- an agent wakes on `Consume(Type)`;
 - `Pipeline.branch(on=..., key=..., cases=...)` routes an event to one case;
 - `Pipeline.stage(...)` is an explicit barrier only when order is genuinely
   sequential;
@@ -218,7 +218,7 @@ primitives cover the small and the large case:
 | a script or job | `@step` + `Pipeline` + `Application(pipeline).run()` |
 | an HTTP service | the same app + `app.http()` / `app.router()` |
 | a conversation | the same app + `app.chat(store=...)` |
-| several steps | `Binding` + `Pipeline.mount` |
+| several steps | `Agent` + `Pipeline.mount` |
 | routing by a field | `Pipeline.branch(on=..., key=...)` |
 | strict ordering | `Pipeline.stage(...)` |
 | RAG / tools | recipes + `@tool` + typed sources |
@@ -227,7 +227,7 @@ primitives cover the small and the large case:
 | evaluation / operations | `ScenarioLab`, traces, metrics, online eval |
 
 There is no “simple mode” that later has to be replaced by an “advanced mode”.
-A one-step pipeline is still a pipeline; adding a binding, a branch or a session
+A one-step pipeline is still a pipeline; adding an agent, a branch or a session
 does not change the model.
 
 ## Everything in one place
@@ -238,7 +238,7 @@ thin app layer. reactifact ships the pieces as one library with one data model:
 
 | Layer | What is in the box |
 | --- | --- |
-| **Steps & bindings** | `Step`/`@step`, `Binding`, `Pipeline`; reactive scheduling, branches, stages |
+| **Steps & agents** | `Step`/`@step`, `Agent`, `Pipeline`; reactive scheduling, branches, stages |
 | **Tools & interop** | `@tool`, tool loops, MCP client/server, A2A (optional extras) |
 | **Sessions & chat** | `SessionStore`, `Chat`, streaming/history, HITL turns |
 | **Traces & metrics** | `Tracer`/`TraceStore`, spans, reads/writes, LLM/tool calls, dashboard, OTLP/Langfuse, metrics |

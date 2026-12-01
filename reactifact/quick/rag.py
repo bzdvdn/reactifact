@@ -9,8 +9,8 @@ from typing import Any, Generic, TypeVar, overload
 
 from pydantic import BaseModel
 
+from ..agent import Agent
 from ..artifacts import Artifact
-from ..binding import Binding
 from ..budget import Budget
 from ..consume import Consume
 from ..context import Context
@@ -313,18 +313,18 @@ class QuickRAG(Generic[TAnswer]):
         answer_builder = answer_factory or _default_answer_builder(
             answer_type, resolved_doc_locator
         )
-        self.agents: list[Binding] = [
-            Binding(
+        self.agents: list[Agent] = [
+            Agent(
                 steps=[_search_produce(limit, question_type)],
                 consumes=[Consume(question_type)],
                 name="search",
             ),
-            Binding(
+            Agent(
                 steps=[_resolve_produce(doc_type, doc_builder)],
                 consumes=[Consume(SourceRef)],
                 name="resolve",
             ),
-            Binding(
+            Agent(
                 steps=[
                     _answer_produce(
                         answer_system,

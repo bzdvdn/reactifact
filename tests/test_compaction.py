@@ -7,7 +7,7 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Binding, Budget, Consume, Context, Step, StepInvocation
+from reactifact import Agent, Budget, Consume, Context, Step, StepInvocation
 from reactifact.audit import context_hash
 from reactifact.runtime import Runtime
 
@@ -28,7 +28,7 @@ class Increment(Step[Number]):
         call.effects.create(Number(value=trigger.data.value + 1), id="counter")
 
 
-class IncrementAgent(Binding):
+class IncrementAgent(Agent):
     name = "increment"
     steps = [Increment()]
 
@@ -37,7 +37,7 @@ def _built(max_runs: int = 6) -> Context:
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[Binding(IncrementAgent(), consumes=[Consume(Number)])],
+        agents=[Agent(IncrementAgent(), consumes=[Consume(Number)])],
         budget=Budget(max_runs=max_runs),
     )
     ctx.create(Number(value=0))

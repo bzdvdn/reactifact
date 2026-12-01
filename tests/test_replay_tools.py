@@ -7,7 +7,7 @@ import asyncio
 import pytest
 from pydantic import BaseModel
 from reactifact import Context, RuntimeResources, Step, tool
-from reactifact.binding import Binding
+from reactifact.agent import Agent
 from reactifact.providers import FakeLLM, LLMRequest, Message
 from reactifact.replay import (
     RecordingToolRecorder,
@@ -88,14 +88,14 @@ def test_runtime_replay_run_replays_tools(tmp_path):
             resources=RuntimeResources(tool_recorder=RecordingToolRecorder(recording))
         )
         context.create(Question(text="tool"), id="question:1")
-        runtime = Runtime(context, agents=[Binding("agent", steps=[ToolStep()])])
+        runtime = Runtime(context, agents=[Agent("agent", steps=[ToolStep()])])
         await runtime.arun()
         return context.list_artifacts(Answer)[0].data.text
 
     async def replay():
         context = Context()
         context.create(Question(text="tool"), id="question:1")
-        runtime = Runtime(context, agents=[Binding("agent", steps=[ToolStep()])])
+        runtime = Runtime(context, agents=[Agent("agent", steps=[ToolStep()])])
         await runtime.replay_run(tool_recording=recording)
         return context.list_artifacts(Answer)[0].data.text
 
@@ -131,14 +131,14 @@ def test_runtime_replay_run_replays_llm(tmp_path):
             )
         )
         context.create(Question(text="question"), id="question:1")
-        runtime = Runtime(context, agents=[Binding("agent", steps=[LLMStep()])])
+        runtime = Runtime(context, agents=[Agent("agent", steps=[LLMStep()])])
         await runtime.arun()
         return context.list_artifacts(Answer)[0].data.text
 
     async def replay():
         context = Context(resources=RuntimeResources(llm=FakeLLM("live")))
         context.create(Question(text="question"), id="question:1")
-        runtime = Runtime(context, agents=[Binding("agent", steps=[LLMStep()])])
+        runtime = Runtime(context, agents=[Agent("agent", steps=[LLMStep()])])
         await runtime.replay_run(llm_recording=recording, model="fake")
         return context.list_artifacts(Answer)[0].data.text
 
@@ -177,7 +177,7 @@ def test_direct_tool_execute_is_traced():
     tracer = SpanTracer()
     runtime = Runtime(
         context,
-        agents=[Binding("agent", steps=[DirectStep()])],
+        agents=[Agent("agent", steps=[DirectStep()])],
         tracer=tracer,
     )
 
@@ -195,7 +195,7 @@ def test_execute_tool_does_not_double_trace():
     tracer = SpanTracer()
     runtime = Runtime(
         context,
-        agents=[Binding("agent", steps=[ToolStep()])],
+        agents=[Agent("agent", steps=[ToolStep()])],
         tracer=tracer,
     )
 
@@ -213,14 +213,14 @@ def test_direct_tool_execute_records_and_replays(tmp_path):
             resources=RuntimeResources(tool_recorder=RecordingToolRecorder(recording))
         )
         context.create(Question(text="direct"), id="question:1")
-        runtime = Runtime(context, agents=[Binding("agent", steps=[DirectStep()])])
+        runtime = Runtime(context, agents=[Agent("agent", steps=[DirectStep()])])
         await runtime.arun()
         return context.list_artifacts(Answer)[0].data.text
 
     async def replay():
         context = Context()
         context.create(Question(text="direct"), id="question:1")
-        runtime = Runtime(context, agents=[Binding("agent", steps=[DirectStep()])])
+        runtime = Runtime(context, agents=[Agent("agent", steps=[DirectStep()])])
         await runtime.replay_run(tool_recording=recording)
         return context.list_artifacts(Answer)[0].data.text
 

@@ -363,7 +363,7 @@ def build_summary(round_no: int, text: str) -> Summary:
     return Summary(round=round_no, text=text)
 
 
-ChatAgent = Binding(
+ChatAgent = Agent(
     steps=[
             WindowSummarizer(
                 Msg, Summary,
@@ -432,7 +432,7 @@ def build_digest(text: str) -> Digest:
     return Digest(text=text)
 
 
-ChatAgent = Binding(
+ChatAgent = Agent(
     steps=[
             RollingDigestSummarizer(
                 Msg, Digest,
@@ -590,7 +590,7 @@ cleanup = ScopedCleanup(
     read=Consume.on_create(Answer),  # default
 )
 
-# bindings=[Binding(steps=[cleanup], name="cleanup")]
+# agents=[Agent(steps=[cleanup], name="cleanup")]
 ```
 
 It declares `produces=()` and the real `deletes=(...)`, so contracts no longer
@@ -619,7 +619,7 @@ cleanup = KeyedCleanup(
     scratch_keys=[IntentKey, ContextKey],
 )
 
-# bindings=[Binding(steps=[cleanup], name="cleanup")]
+# agents=[Agent(steps=[cleanup], name="cleanup")]
 ```
 
 Keys should share the terminal's correlation field (`query_id`) or be
@@ -655,7 +655,7 @@ you need one kind.
 
 `reactifact.tools.native` deliberately ships one-turn helpers, not a loop.
 When you *do* want the loop — bounded rounds, parallel calls, a forced final
-answer — `run_tool_loop` is the opt-in recipe; it is not a reactive binding:
+answer — `run_tool_loop` is the opt-in recipe; it is not a reactive agent:
 
 ```python
 from reactifact.recipes import parse_tool_calls_with_textual, run_tool_loop
@@ -801,7 +801,7 @@ class MyPlan(PlanExecute[Goal, PlanStep, StepResult, FinalAnswer]):
         ...  # combine every step's result, in order
 
 
-FlowAgent = Binding(
+FlowAgent = Agent(
     steps=MyPlan().produces(),
     consumes=[Consume(Goal), Consume(PlanStep), Consume(StepResult)],
     name="plan_agent",
@@ -880,7 +880,7 @@ class MyGate(ApprovalGate[SpecialistReport, FinalReply]):
     async def on_reject(self, context, report, answer) -> FinalReply: ...
 
 
-GateAgent = Binding(
+GateAgent = Agent(
     steps=[MyRouter().produce(), Specialist(), MyGate().produce(),
            Step(PendingQuestion)],  # Router/ApprovalGate return Ask at runtime
     consumes=[Consume(Request), Consume(Task), Consume(SpecialistReport),
@@ -920,7 +920,7 @@ class MyLoop(ReflectionLoop[Topic, Draft, Review, Final]):
     async def finish(self, context, draft) -> Final: ...
 
 
-ReflectionAgent = Binding(
+ReflectionAgent = Agent(
     steps=MyLoop().produces(),
     consumes=[Consume(Topic), Consume(Draft), Consume(Review)],
     name="flow",

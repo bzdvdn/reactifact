@@ -1,7 +1,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Binding, Context, Step
+from reactifact import Agent, Context, Step
 from reactifact.consume import CorrelatedConsume
 from reactifact.runtime import Runtime
 
@@ -32,7 +32,7 @@ class RecordApproval(Step[Approval]):
         )
 
 
-class ApprovalGate(Binding):
+class ApprovalGate(Agent):
     """A case `JoinConsume`/`AbsentConsume` alone can't express: require
     BOTH a Report and an answered PendingQuestion, AND forbid an existing
     HelpdeskTicket for the same thread — combining "join" and "absent" in
@@ -46,7 +46,7 @@ def test_fires_when_required_present_and_forbidden_absent():
     runtime = Runtime(
         ctx,
         agents=[
-            Binding(
+            Agent(
                 ApprovalGate(),
                 consumes=[
                     CorrelatedConsume(
@@ -77,7 +77,7 @@ def test_does_not_fire_when_an_existing_ticket_forbids_it():
     runtime = Runtime(
         ctx,
         agents=[
-            Binding(
+            Agent(
                 ApprovalGate(),
                 consumes=[
                     CorrelatedConsume(
@@ -104,7 +104,7 @@ def test_unanswered_question_does_not_complete_the_group_even_without_a_ticket()
     runtime = Runtime(
         ctx,
         agents=[
-            Binding(
+            Agent(
                 ApprovalGate(),
                 consumes=[
                     CorrelatedConsume(

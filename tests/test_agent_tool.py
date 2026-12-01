@@ -1,8 +1,8 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Binding, Consume, Context, RuntimeResources, Step, StepInvocation
-from reactifact.llm_agent import HITLLMAgent, LLMAgent
+from reactifact import Agent, Consume, Context, RuntimeResources, Step, StepInvocation
+from reactifact.agent import HITLToolAgent, ToolUseAgent
 from reactifact.providers import LLMProvider, LLMRequest, LLMResponse
 from reactifact.runtime import Runtime
 from reactifact.tools.agent import AgentAsTool, SubTask
@@ -30,11 +30,11 @@ class MainReport(BaseModel):
 
 
 def sub_agent_factory():
-    class SubAgent(LLMAgent):
+    class SubAgent(ToolUseAgent):
         system = "Ты специалист-эксперт."
         tools = []
 
-    return Binding(SubAgent(), consumes=[Consume(SubTask)])
+    return Agent(SubAgent(), consumes=[Consume(SubTask)])
 
 
 def test_agent_as_tool_returns_sub_agent_final_answer():
@@ -63,7 +63,7 @@ def test_agent_as_tool_returns_sub_agent_final_answer():
                 return None
             call.effects.create(MainReport(text=a.data.text))
 
-    class MainAgent(LLMAgent):
+    class MainAgent(ToolUseAgent):
         system = "Делегируй специалисту при необходимости."
         tools = [delegate]
         steps = [BuildReport()]
@@ -71,7 +71,7 @@ def test_agent_as_tool_returns_sub_agent_final_answer():
     runtime = Runtime(
         ctx,
         agents=[
-            *MainAgent().pipeline_bindings(name="main", consumes=[Consume(Question)])
+            *MainAgent().pipeline_agents(name="main", consumes=[Consume(Question)])
         ],
     )
     ctx.create(Question(text="сколько будет?"))
@@ -87,7 +87,7 @@ def test_agent_as_tool_isolated_from_parent_history():
     seen_inputs = []
 
     def sub_factory():
-        class RecordingSubAgent(Binding):
+        class RecordingSubAgent(Agent):
             steps = []
 
             async def run(self, event, context):
@@ -101,7 +101,7 @@ def test_agent_as_tool_isolated_from_parent_history():
                     return None
                 return Patch().create(ToolAnswer(text=f"echo:{task.data.text}"))
 
-        return Binding(RecordingSubAgent(), consumes=[Consume(SubTask)])
+        return Agent(RecordingSubAgent(), consumes=[Consume(SubTask)])
 
     delegate = AgentAsTool(
         name="echo",
@@ -127,7 +127,7 @@ def test_agent_as_tool_isolated_from_parent_history():
                 return None
             call.effects.create(MainReport(text=a.data.text))
 
-    class MainAgent(LLMAgent):
+    class MainAgent(ToolUseAgent):
         system = "агент"
         tools = [delegate]
         steps = [BuildReport()]
@@ -135,7 +135,7 @@ def test_agent_as_tool_isolated_from_parent_history():
     runtime = Runtime(
         ctx,
         agents=[
-            *MainAgent().pipeline_bindings(name="main", consumes=[Consume(Question)])
+            *MainAgent().pipeline_agents(name="main", consumes=[Consume(Question)])
         ],
     )
     ctx.create(Question(text="parent question"))
@@ -151,11 +151,11 @@ def test_agent_as_tool_reports_unanswered_pending_question_instead_of_empty_text
     sub_llm = ScriptedLLM(['{"type":"ask","text":"Какой namespace?"}'])
 
     def hitl_sub_factory():
-        class SubAgent(HITLLMAgent):
+        class SubAgent(HITLToolAgent):
             system = "агент"
             tools = []
 
-        return Binding(SubAgent(), consumes=[Consume(SubTask)])
+        return Agent(SubAgent(), consumes=[Consume(SubTask)])
 
     delegate = AgentAsTool(
         name="ask_hitl",
@@ -181,7 +181,7 @@ def test_agent_as_tool_reports_unanswered_pending_question_instead_of_empty_text
                 return None
             call.effects.create(MainReport(text=a.data.text))
 
-    class MainAgent(LLMAgent):
+    class MainAgent(ToolUseAgent):
         system = "агент"
         tools = [delegate]
         steps = [BuildReport()]
@@ -189,7 +189,7 @@ def test_agent_as_tool_reports_unanswered_pending_question_instead_of_empty_text
     runtime = Runtime(
         ctx,
         agents=[
-            *MainAgent().pipeline_bindings(name="main", consumes=[Consume(Question)])
+            *MainAgent().pipeline_agents(name="main", consumes=[Consume(Question)])
         ],
     )
     ctx.create(Question(text="почисти под"))

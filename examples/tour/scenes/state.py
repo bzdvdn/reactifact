@@ -6,8 +6,8 @@ from typing import Annotated, Any, cast
 
 from pydantic import BaseModel
 from reactifact import (
+    Agent,
     Artifact,
-    Binding,
     Budget,
     Consume,
     Context,
@@ -54,8 +54,8 @@ async def run_state() -> dict[str, Any]:
     context.create(Seed(text="versioned artifacts"), id="seed:1")
     runtime = Runtime(
         context,
-        bindings=[
-            Binding(
+        agents=[
+            Agent(
                 steps=[StartDraft(), PolishDraft()],
                 consumes=[
                     Consume(Seed),

@@ -30,8 +30,8 @@ async def send_email(to: str, body: str) -> ToolOutput:
   A pydantic model return fills `ToolOutput.data` (and the model still sees its
   JSON); failure is `ToolOutput(error=...)` or an exception — not a crash.
 - `destructive=True` routes the call through HITL approval in
-  `ToolUseHITL`/`HITLToolLoop` (`PendingQuestion`), so a side effect waits for a
-  human. Blocking `ToolUse`/`ToolLoop` excludes destructive tools from the
+  `ToolUseHITL`/`HITLToolAgent` (`PendingQuestion`), so a side effect waits for a
+  human. Blocking `ToolUse`/`ToolUseAgent` excludes destructive tools from the
   model's tool set instead.
 
 ### Injected collaborators and policies
@@ -92,7 +92,7 @@ async def get_service(service: str) -> dict:
   fails the call.
 - The formatted text goes through `RuntimeResources.redactor` before it reaches
   the UI.
-- This applies to the tool loops (`ToolUse`/`NativeToolUse`/`ToolLoop`), not to
+- This applies to the tool loops (`ToolUse`/`NativeToolUse`/`ToolUseAgent`), not to
   quiet direct `execute_tool(...)` calls.
 
 For a step-level status, inject `progress: Progress` and call
@@ -118,14 +118,14 @@ ToolOutput(text="...", data={"rows": [...]}, error="")
 
 ## Driving a tool loop
 
-`ToolLoop` is the ready-made container. Set `system` and `tools`; put
-`consumes` on the `Binding`, not on the agent. The model calls tools until it
+`ToolUseAgent` is the ready-made container. Set `system` and `tools`; put
+`consumes` on the `Agent`, not on the agent. The model calls tools until it
 produces a final answer. `max_steps` caps the
 loop, `temperature`/`max_tokens` override provider defaults, and
 `deferred_tool_groups` (list of `DeferredToolGroup`) keep a group of tools out
 of the first steps' schema and reveal them later — a simple two-stage toolset.
 This is JSON-mode `ToolUse` only: native/auto mode rejects deferred groups, and
-`ToolUseHITL`/`HITLToolLoop` do not support them.
+`ToolUseHITL`/`HITLToolAgent` do not support them.
 
 ### Stable `ToolAnswer` ids
 
@@ -157,18 +157,18 @@ Wire the agent into an app through a `Pipeline` and `RunConfig`:
 # not-run: illustrative
 from reactifact import (
     Application,
-    Binding,
+    Agent,
     Consume,
     Pipeline,
     RunConfig,
     RuntimeResources,
 )
-from reactifact.llm_agent import ToolLoop
+from reactifact.agent import ToolUseAgent
 
 resources = RuntimeResources(llm=from_env())
 resources.register(K8sClient, K8sClient())
 
-flow = ToolLoop(system="Use search before answering.", tools=[search])
+flow = ToolUseAgent(system="Use search before answering.", tools=[search])
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 pipeline.mount(flow, consumes=[Consume(Question)])
 app = Application(pipeline, config=RunConfig(resources=resources))
@@ -177,7 +177,7 @@ app = Application(pipeline, config=RunConfig(resources=resources))
 `ToolUse` is the underlying blocking step (it produces `ToolAnswer`);
 `ToolUseHITL` is the reactive variant that can pause for a human and produces
 `ToolAnswer`/`Observation`/`PendingQuestion`. Their artifacts are ordinary
-types you can consume downstream. In an `ToolLoop`/`HITLToolLoop` subclass put
+types you can consume downstream. In an `ToolUseAgent`/`HITLToolAgent` subclass put
 steps that consume the final answer in `steps=[...]`; the container merges them
 with its internal tool step instead of replacing it.
 
@@ -185,11 +185,11 @@ with its internal tool step instead of replacing it.
 
 ```python
 # not-run: illustrative
-from reactifact import Binding, Consume
-from reactifact.llm_agent import HITLToolLoop
+from reactifact import Agent, Consume
+from reactifact.agent import HITLToolAgent
 
-assistant = Binding(
-    HITLToolLoop(
+assistant = Agent(
+    HITLToolAgent(
         system="Ask a clarifying question when the request is ambiguous.",
         tools=[search],
     ),
@@ -228,7 +228,7 @@ server = create_mcp_server(
 ```
 
 `destructive=True` becomes the MCP destructive hint/signal; the same tool can
-be used in a local `ToolLoop` loop without MCP. `app.http()` remains the typed
+be used in a local `ToolUseAgent` loop without MCP. `app.http()` remains the typed
 HTTP transport; MCP is a separate adapter over the same app.
 
 ## Testing tools

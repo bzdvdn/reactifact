@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 from reactifact import ArtifactKey, Condition, Consume, Context, EventType, Select, Step
-from reactifact.binding import Binding
+from reactifact.agent import Agent
 
 
 class Doc(BaseModel):
@@ -104,7 +104,7 @@ def test_step_and_contract_introspection_show_reads_and_conditions():
     step = Drafts()
     assert step.inputs[0].describe().condition == "status == 'ready'"
 
-    report = describe_contracts([Binding("drafts", steps=[step])])
+    report = describe_contracts([Agent("drafts", steps=[step])])
     contract = report.agents[0].steps[0]
     assert contract.reads[0].condition == "status == 'ready'"
     assert contract.consumes[0].condition == "status == 'ready'"

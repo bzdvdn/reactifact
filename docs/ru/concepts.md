@@ -98,23 +98,23 @@ async def run(self, effects: Effects) -> None:
 
 HITL — это `Ask(...)` → `PendingQuestion`, ответ через `Resume(...)` (см. [patterns](patterns.md)).
 
-## 4. Binding (группа)
+## 4. Agent (группа)
 
-Модель — это шаги. **`Binding`** — одна единица планирования: именованный
+Модель — это шаги. **`Agent`** — одна единица планирования: именованный
 набор шагов, которые делят контракт пробуждения (`consumes`) и операционную
 политику — retry, timeout, fallback, priority, лимит параллельности,
-capabilities. Движок может обернуть отдельный шаг в неявный binding из одного,
-поэтому в обычном случае контейнер не нужен; явный `Binding` — это то, как
+capabilities. Движок может обернуть отдельный шаг в неявный agent из одного,
+поэтому в обычном случае контейнер не нужен; явный `Agent` — это то, как
 несколько шагов делят один коммит и одну политику. `Application(pipeline)`
 валидирует контракт и замораживает определение; `Runtime` остаётся
 низкоуровневым движком одного хода, который используют адаптеры.
 
 ```python
-from reactifact import Binding, Consume, Pipeline
+from reactifact import Agent, Consume, Pipeline
 
 pipeline = Pipeline(seed_type=UserMsg, name="repair")
 pipeline.mount(
-    Binding(
+    Agent(
         steps=[collect, pick, plan, estimate, approval, assistant],
         consumes=[Consume(UserMsg), Consume(Project)],
         name="repair_flow",
@@ -129,17 +129,17 @@ RepairFlow = pipeline
   в том же tuple: `produces = (Primary, Extra)`; старое написание
   `also_creates=` удалено в 0.23, поэтому дополнительные типы указываются
   прямо в `produces`.
-- `consumes` binding'а — единственный контракт пробуждения; аннотации шага
+- `consumes` agent'а — единственный контракт пробуждения; аннотации шага
   сами по себе ничего не будят. `Annotated[T, Select.data_only()]` оставляет
   вход без гейтинга; `IdempotentConsume(T, id_of=...)` будит
   только пока производного id нет. `debounce=True` схлопывает несколько
   событий одного поколения в один запуск; `Consume.by_base(Base)` будит и на
   наследниках. `JoinConsume`/`AbsentConsume` коррелируют типы — см.
   [patterns](patterns.md).
-- Кастомная работа живёт в подклассе `Step`; `Binding` только группирует шаги
+- Кастомная работа живёт в подклассе `Step`; `Agent` только группирует шаги
   и несёт политику. `Patch` остаётся низкоуровневым транспортом, который
   runtime собирает из эффектов.
-- Runtime будит binding'и по событиям, соблюдая бюджет и параллельность.
+- Runtime будит agent'и по событиям, соблюдая бюджет и параллельность.
 
 ## 5. Step
 
@@ -231,36 +231,36 @@ def answer(evidence: Evidence) -> Answer:
 
 ## 5.0 Проводка над шагами: `Pipeline`
 
-`Step` содержит работу и типизированные нужды; `Binding` добавляет контракт
+`Step` содержит работу и типизированные нужды; `Agent` добавляет контракт
 пробуждения и политику. `Pipeline` объявляет, кто на какой артефакт реагирует;
 `Application(pipeline)` собирает runnable-приложение, а `app.pipeline` остаётся
 тем же определением:
 
 ```python
-from reactifact import Application, Binding
+from reactifact import Application, Agent
 pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="qa")
-pipeline.bind(classify, consumes=[Question], name="classify")
-pipeline.bind(answer, consumes=[Route], name="answer")
+pipeline.agent(classify, consumes=[Question], name="classify")
+pipeline.agent(answer, consumes=[Route], name="answer")
 app = Application(pipeline)
 app.pipeline  # то же определение Pipeline
 result = app.run(Question(text="..."))
 ```
 
-Binding — это `Consume` на событие артефакта, а не прямой вызов другого шага.
+Agent — это `Consume` на событие артефакта, а не прямой вызов другого шага.
 `pipeline.branch(on=TurnIntent, key=..., cases={...})` компилируется в
-`Consume(on, condition=...)`; `Binding` остаются переиспользуемыми.
+`Consume(on, condition=...)`; `Agent` остаются переиспользуемыми.
 
 Для упорядоченных барьеров используйте стадии; тогда у того же `Pipeline`
 появляются `.stages` и staged-стратегия хода:
 
 ```python
 with pipeline.stage("collect", wake="turn"):
-    pipeline.bind(collect, consumes=[Question], name="collect")
+    pipeline.agent(collect, consumes=[Question], name="collect")
 with pipeline.stage("answer", wake="context"):
-    pipeline.bind(answer, consumes=[Evidence], name="answer")
+    pipeline.agent(answer, consumes=[Evidence], name="answer")
 ```
 
-Смешивать нельзя: либо все binding'и внутри стадий, либо все плоские.
+Смешивать нельзя: либо все agent'и внутри стадий, либо все плоские.
 
 ## 5.1 Условия запуска (guards)
 

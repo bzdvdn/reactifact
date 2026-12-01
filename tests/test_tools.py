@@ -3,7 +3,7 @@ import asyncio
 import pytest
 from pydantic import BaseModel
 from reactifact import (
-    Binding,
+    Agent,
     Budget,
     Consume,
     Context,
@@ -13,9 +13,9 @@ from reactifact import (
     StepInvocation,
     tool,
 )
+from reactifact.agent import HITLToolAgent, ToolUseAgent
 from reactifact.artifacts import ArtifactKey
 from reactifact.effects import Effects
-from reactifact.llm_agent import HITLLMAgent, LLMAgent
 from reactifact.providers import LLMProvider, LLMRequest, LLMResponse
 from reactifact.runtime import Runtime
 from reactifact.tools import (
@@ -106,8 +106,8 @@ def test_tool_use_writes_a_stable_answer_id():
     runtime = Runtime(
         ctx,
         agents=[
-            Binding(
-                Binding("tool", steps=[ToolUse("tool", [], answer_id=key)]),
+            Agent(
+                Agent("tool", steps=[ToolUse("tool", [], answer_id=key)]),
                 consumes=[Consume(K8sProblems)],
             )
         ],
@@ -139,7 +139,7 @@ def test_single_agent_loop_and_report():
                 return None
             call.effects.create(K8sReport(text=a.data.text))
 
-    class K8sAgent(Binding):
+    class K8sAgent(Agent):
         steps = [
             ToolUse(
                 name="k8s",
@@ -152,7 +152,7 @@ def test_single_agent_loop_and_report():
     runtime = Runtime(
         ctx,
         agents=[
-            Binding(K8sAgent(), consumes=[Consume(K8sProblems), Consume(ToolAnswer)])
+            Agent(K8sAgent(), consumes=[Consume(K8sProblems), Consume(ToolAnswer)])
         ],
     )
     ctx.create(K8sProblems(text="проверь pods"))
@@ -208,7 +208,7 @@ def test_deferred_tool_group_loads_on_demand_once():
                 return None
             call.effects.create(K8sReport(text=a.data.text))
 
-    class DeferredAgent(Binding):
+    class DeferredAgent(Agent):
         steps = [
             ToolUse(
                 name="deferred",
@@ -223,9 +223,7 @@ def test_deferred_tool_group_loads_on_demand_once():
     runtime = Runtime(
         ctx,
         agents=[
-            Binding(
-                DeferredAgent(), consumes=[Consume(K8sProblems), Consume(ToolAnswer)]
-            )
+            Agent(DeferredAgent(), consumes=[Consume(K8sProblems), Consume(ToolAnswer)])
         ],
     )
     ctx.create(K8sProblems(text="go"))
@@ -272,7 +270,7 @@ def test_two_agents_do_not_crossfire():
                 return None
             call.effects.create(GitlabReport(text=a.data.text))
 
-    class K8sAgent(Binding):
+    class K8sAgent(Agent):
         steps = [
             ToolUse(
                 name="k8s",
@@ -282,7 +280,7 @@ def test_two_agents_do_not_crossfire():
             BuildK8sReport(),
         ]
 
-    class GitlabAgent(Binding):
+    class GitlabAgent(Agent):
         # reacts to GitlabProblems and AnsibleProblems; woken only by its own answers
         steps = [
             ToolUse(
@@ -296,7 +294,7 @@ def test_two_agents_do_not_crossfire():
     runtime = Runtime(
         ctx,
         agents=[
-            Binding(
+            Agent(
                 K8sAgent(),
                 consumes=[
                     Consume(K8sProblems),
@@ -305,7 +303,7 @@ def test_two_agents_do_not_crossfire():
                     ),  # only its own answers
                 ],
             ),
-            Binding(
+            Agent(
                 GitlabAgent(),
                 consumes=[
                     Consume(GitlabProblems),
@@ -355,14 +353,12 @@ def test_tool_failure_is_returned_to_llm():
                 return None
             call.effects.create(K8sReport(text=a.data.text))
 
-    class Agent1(Binding):
+    class Agent1(Agent):
         steps = [ToolUse("У тебя есть тул flaky.", [flaky]), BuildReport()]
 
     runtime = Runtime(
         ctx,
-        agents=[
-            Binding(Agent1(), consumes=[Consume(K8sProblems), Consume(ToolAnswer)])
-        ],
+        agents=[Agent(Agent1(), consumes=[Consume(K8sProblems), Consume(ToolAnswer)])],
     )
     ctx.create(K8sProblems(text="проверь"))
     asyncio.run(runtime.arun())
@@ -390,14 +386,12 @@ def test_budget_max_tool_calls_stops_loop():
                 return None
             call.effects.create(K8sReport(text=a.data.text))
 
-    class Agent1(Binding):
+    class Agent1(Agent):
         steps = [ToolUse("агент", [kubectl]), BuildReport()]
 
     runtime = Runtime(
         ctx,
-        agents=[
-            Binding(Agent1(), consumes=[Consume(K8sProblems), Consume(ToolAnswer)])
-        ],
+        agents=[Agent(Agent1(), consumes=[Consume(K8sProblems), Consume(ToolAnswer)])],
         budget=Budget(max_tool_calls=2),
     )
     ctx.create(K8sProblems(text="много"))
@@ -425,14 +419,12 @@ def test_unknown_tool_reported_to_llm():
                 return None
             call.effects.create(K8sReport(text=a.data.text))
 
-    class Agent1(Binding):
+    class Agent1(Agent):
         steps = [ToolUse("агент", [kubectl]), BuildReport()]
 
     runtime = Runtime(
         ctx,
-        agents=[
-            Binding(Agent1(), consumes=[Consume(K8sProblems), Consume(ToolAnswer)])
-        ],
+        agents=[Agent(Agent1(), consumes=[Consume(K8sProblems), Consume(ToolAnswer)])],
     )
     ctx.create(K8sProblems(text="х"))
     asyncio.run(runtime.arun())
@@ -446,23 +438,23 @@ class ChatReply(BaseModel):
 def test_llm_agent_without_wiring_is_pure():
     """A tool agent is pure: mounting adds the domain wake as a binding."""
 
-    class NoTrigger(LLMAgent):
+    class NoTrigger(ToolUseAgent):
         system = "агент"
         tools = [kubectl]
 
     agent = NoTrigger()
 
     assert agent.triggers == []
-    bindings = agent.pipeline_bindings(name="k8s", consumes=[Consume(K8sProblems)])
-    assert [binding.name for binding in bindings] == ["k8s:tool"]
+    agents = agent.pipeline_agents(name="k8s", consumes=[Consume(K8sProblems)])
+    assert [binding.name for binding in agents] == ["k8s:tool"]
 
 
 def test_llm_agent_merges_explicit_steps_with_the_tool_loop():
-    class ExplicitAgent(LLMAgent):
+    class ExplicitAgent(ToolUseAgent):
         system = "Use kubectl."
         tools = [kubectl]
 
-    agent = Binding(
+    agent = Agent(
         ExplicitAgent(steps=[Step(ChatReply)]), consumes=[Consume(K8sProblems)]
     )
 
@@ -484,7 +476,7 @@ def test_llm_agent_tools_only_no_produces():
     )
     ctx = Context(resources=RuntimeResources(llm=llm))
 
-    class HelperAgent(LLMAgent):
+    class HelperAgent(ToolUseAgent):
         system = "Ты эксперт по k8s. Используй tool kubectl."
         tools = [kubectl]
         # no produces — ToolAnswer itself is the result
@@ -502,14 +494,14 @@ def test_llm_agent_tools_only_no_produces():
                 return None
             call.effects.create(ChatReply(text=a.data.text))
 
-    class BaseChat(Binding):
+    class BaseChat(Agent):
         steps = [RenderFromBaseChat()]
 
     runtime = Runtime(
         ctx,
         agents=[
-            Binding(HelperAgent(), consumes=[Consume(K8sProblems)]),
-            Binding(
+            Agent(HelperAgent(), consumes=[Consume(K8sProblems)]),
+            Agent(
                 BaseChat(),
                 consumes=[Consume.by_field(ToolAnswer, "agent", "helperagent")],
             ),
@@ -544,14 +536,12 @@ def test_forced_answer_when_loop_hits_step_limit():
                 return None
             call.effects.create(K8sReport(text=a.data.text))
 
-    class Agent1(Binding):
+    class Agent1(Agent):
         steps = [ToolUse("агент", [kubectl], max_steps=2), BuildReport()]
 
     runtime = Runtime(
         ctx,
-        agents=[
-            Binding(Agent1(), consumes=[Consume(K8sProblems), Consume(ToolAnswer)])
-        ],
+        agents=[Agent(Agent1(), consumes=[Consume(K8sProblems), Consume(ToolAnswer)])],
     )
     ctx.create(K8sProblems(text="диагностируй"))
     asyncio.run(runtime.arun())
@@ -559,7 +549,7 @@ def test_forced_answer_when_loop_hits_step_limit():
 
 
 def test_hitl_agent_asks_clarifying_question_and_resumes():
-    """HITLLMAgent: the LLM asks for clarification (namespace) → the human answers → the loop continues."""
+    """HITLToolAgent: the LLM asks for clarification (namespace) → the human answers → the loop continues."""
     calls.clear()
     llm = ScriptedLLM(
         [
@@ -579,7 +569,7 @@ def test_hitl_agent_asks_clarifying_question_and_resumes():
                 return None
             call.effects.create(K8sReport(text=a.data.text))
 
-    class K8sAgent(HITLLMAgent):
+    class K8sAgent(HITLToolAgent):
         system = "Ты эксперт по k8s. Используй tool kubectl."
         tools = [kubectl]
         steps = [BuildReport()]
@@ -588,7 +578,7 @@ def test_hitl_agent_asks_clarifying_question_and_resumes():
     runtime = Runtime(
         ctx,
         agents=[
-            *K8sAgent().pipeline_bindings(name="k8s", consumes=[Consume(K8sProblems)])
+            *K8sAgent().pipeline_agents(name="k8s", consumes=[Consume(K8sProblems)])
         ],
     )
     ctx.create(K8sProblems(text="почему падает под?"))
@@ -639,7 +629,7 @@ def test_max_asks_caps_rephrased_clarifications():
                 return None
             call.effects.create(K8sReport(text=a.data.text))
 
-    class K8sAgent(HITLLMAgent):
+    class K8sAgent(HITLToolAgent):
         system = "агент"
         tools = [kubectl]
         steps = [BuildReport()]
@@ -648,7 +638,7 @@ def test_max_asks_caps_rephrased_clarifications():
     runtime = Runtime(
         ctx,
         agents=[
-            *K8sAgent().pipeline_bindings(name="k8s", consumes=[Consume(K8sProblems)])
+            *K8sAgent().pipeline_agents(name="k8s", consumes=[Consume(K8sProblems)])
         ],
     )
     ctx.create(K8sProblems(text="диагностируй"))
@@ -685,7 +675,7 @@ def test_hitl_destructive_tool_requires_approval_then_runs():
                 return None
             call.effects.create(K8sReport(text=a.data.text))
 
-    class K8sAgent(HITLLMAgent):
+    class K8sAgent(HITLToolAgent):
         system = "агент"
         tools = [delete_pod]
         steps = [BuildReport()]
@@ -693,7 +683,7 @@ def test_hitl_destructive_tool_requires_approval_then_runs():
     runtime = Runtime(
         ctx,
         agents=[
-            *K8sAgent().pipeline_bindings(name="k8s", consumes=[Consume(K8sProblems)])
+            *K8sAgent().pipeline_agents(name="k8s", consumes=[Consume(K8sProblems)])
         ],
     )
     ctx.create(K8sProblems(text="почисти под web-1"))
@@ -733,7 +723,7 @@ def test_hitl_destructive_tool_denied_is_not_executed():
                 return None
             call.effects.create(K8sReport(text=a.data.text))
 
-    class K8sAgent(HITLLMAgent):
+    class K8sAgent(HITLToolAgent):
         system = "агент"
         tools = [delete_pod]
         steps = [BuildReport()]
@@ -741,7 +731,7 @@ def test_hitl_destructive_tool_denied_is_not_executed():
     runtime = Runtime(
         ctx,
         agents=[
-            *K8sAgent().pipeline_bindings(name="k8s", consumes=[Consume(K8sProblems)])
+            *K8sAgent().pipeline_agents(name="k8s", consumes=[Consume(K8sProblems)])
         ],
     )
     ctx.create(K8sProblems(text="почисти под web-1"))
@@ -778,7 +768,7 @@ def test_max_approvals_caps_repeated_destructive_calls():
                 return None
             call.effects.create(K8sReport(text=a.data.text))
 
-    class K8sAgent(HITLLMAgent):
+    class K8sAgent(HITLToolAgent):
         system = "агент"
         tools = [delete_pod]
         steps = [BuildReport()]
@@ -787,7 +777,7 @@ def test_max_approvals_caps_repeated_destructive_calls():
     runtime = Runtime(
         ctx,
         agents=[
-            *K8sAgent().pipeline_bindings(name="k8s", consumes=[Consume(K8sProblems)])
+            *K8sAgent().pipeline_agents(name="k8s", consumes=[Consume(K8sProblems)])
         ],
     )
     ctx.create(K8sProblems(text="почисти поды"))
@@ -912,8 +902,8 @@ def test_json_tool_loop_reports_events_once():
     runtime = Runtime(
         ctx,
         agents=[
-            Binding(
-                Binding(
+            Agent(
+                Agent(
                     "tool",
                     steps=[
                         ToolUse(
@@ -967,8 +957,8 @@ def test_tool_use_stable_answer_id_does_not_overwrite_on_repeat():
     runtime = Runtime(
         ctx,
         agents=[
-            Binding(
-                Binding("tool", steps=[ToolUse("tool", [], answer_id=key)]),
+            Agent(
+                Agent("tool", steps=[ToolUse("tool", [], answer_id=key)]),
                 consumes=[Consume(K8sProblems)],
             )
         ],
@@ -1003,8 +993,8 @@ def test_tool_use_answer_id_of_and_both_rejected():
     runtime = Runtime(
         ctx,
         agents=[
-            Binding(
-                Binding(
+            Agent(
+                Agent(
                     "tool",
                     steps=[ToolUse("tool", [], answer_id_of=answer_id_of)],
                 ),

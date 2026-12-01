@@ -9,7 +9,6 @@ from typing import Any, Generic, TypeVar, cast, get_args, get_origin
 from pydantic import BaseModel
 
 from ..artifacts import Artifact, ArtifactType
-from ..consume import Consume
 from ..context import Context
 from ..step import Edit, Step
 from ..step.select import Select
@@ -107,20 +106,7 @@ class StatusMachine(Step[StatusT], Generic[StatusT]):
         *,
         next_status: NextStatus | None = None,
         terminal: Iterable[str] | None = None,
-        needs: Select
-        | Consume
-        | ArtifactType
-        | Sequence[Select | Consume | ArtifactType]
-        | None = None,
-        reads: Select
-        | Consume
-        | ArtifactType
-        | Sequence[Select | Consume | ArtifactType]
-        | None = None,
-        consumes: Consume
-        | ArtifactType
-        | Sequence[Consume | ArtifactType]
-        | None = None,
+        select: Select | Sequence[Select] | None = None,
         query_id_field: str = "query_id",
         status_field: str = "status",
         on_transition: TransitionHook | None = None,
@@ -139,19 +125,13 @@ class StatusMachine(Step[StatusT], Generic[StatusT]):
             if terminal is not None
             else frozenset(getattr(type(self), "terminal", ()))
         )
-        supplied = [value for value in (needs, reads, consumes) if value is not None]
-        if len(supplied) > 1:
-            raise TypeError("Pass only one of needs=, reads= or consumes=")
-        resolved_needs = (
-            needs if needs is not None else reads if reads is not None else consumes
-        )
         self.query_id_field = query_id_field
         self.status_field = status_field
         # A status machine updates its target; it does not create it. Keep
         # `artifact_type` for target selection and viz, but declare no creates.
         super().__init__(
             produces=(),
-            needs=resolved_needs,
+            select=select,
             name=name,
         )
         self.artifact_type = resolved
@@ -166,20 +146,7 @@ class StatusMachine(Step[StatusT], Generic[StatusT]):
         on_transition: TransitionHook | None = None,
         query_id_field: str = "query_id",
         status_field: str = "status",
-        needs: Select
-        | Consume
-        | ArtifactType
-        | Sequence[Select | Consume | ArtifactType]
-        | None = None,
-        reads: Select
-        | Consume
-        | ArtifactType
-        | Sequence[Select | Consume | ArtifactType]
-        | None = None,
-        consumes: Consume
-        | ArtifactType
-        | Sequence[Consume | ArtifactType]
-        | None = None,
+        select: Select | Sequence[Select] | None = None,
         name: str | None = None,
     ) -> StatusMachine[StatusT]:
         """Build a machine from pure callables instead of a subclass."""
@@ -190,8 +157,7 @@ class StatusMachine(Step[StatusT], Generic[StatusT]):
             on_transition=on_transition,
             query_id_field=query_id_field,
             status_field=status_field,
-            reads=reads,
-            consumes=consumes,
+            select=select,
             name=name,
         )
 

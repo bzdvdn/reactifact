@@ -96,11 +96,11 @@ it with `app.chat()` — seed/answer types come from the pipeline, sessions are
 persisted, and streaming/history are ready.
 
 ```python
-from reactifact import Binding, Consume, Pipeline, Application
+from reactifact import Agent, Consume, Pipeline, Application
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 pipeline.mount(
-    Binding(steps=[search, answer], consumes=[Consume(Question)], name="answer")
+    Agent(steps=[search, answer], consumes=[Consume(Question)], name="answer")
 )
 
 app = Application(pipeline)
@@ -152,11 +152,11 @@ serves it.
 exposes the definition as `app.pipeline`.
 
 ```python
-from reactifact import Binding, Consume, Pipeline, RunConfig, Application
+from reactifact import Agent, Consume, Pipeline, RunConfig, Application
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 pipeline.mount(
-    Binding(
+    Agent(
         steps=[compute_spend, compute_variance, answer],
         consumes=[Consume(Question)],
         name="audit",
@@ -185,7 +185,7 @@ def answer(question: Question, llm: LLMProvider) -> Answer: ...
 
 pipeline = Pipeline()
 pipeline.mount(
-    Binding(steps=[answer], consumes=[Consume(Question)], name="answer")
+    Agent(steps=[answer], consumes=[Consume(Question)], name="answer")
 )
 app = Application(pipeline, config=RunConfig(resources=RuntimeResources(llm=default_llm)))
 app.override(LLMProvider, FakeLLM())
@@ -217,19 +217,19 @@ client.close()
 
 ## Ordered stages
 
-A `Pipeline` is reactive: any binding whose inputs are ready runs. When the flow
+A `Pipeline` is reactive: any agent whose inputs are ready runs. When the flow
 must be genuinely sequential, `Pipeline` puts a quiescence barrier
-between stages — bindings inside a stage stay reactive, and the next stage starts
+between stages — agents inside a stage stay reactive, and the next stage starts
 only when the current one settles:
 
 ```python
-from reactifact import Binding, Stage, Pipeline, Application
+from reactifact import Agent, Stage, Pipeline, Application
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 with pipeline.stage("collect"):
-    pipeline.bind(collect, consumes=[Question], name="collect")
+    pipeline.agent(collect, consumes=[Question], name="collect")
 with pipeline.stage("answer"):
-    pipeline.bind(answer, consumes=[Evidence], name="answer")
+    pipeline.agent(answer, consumes=[Evidence], name="answer")
 app = Application(pipeline)
 result = app.run(Question(text="..."))
 ```
@@ -256,14 +256,14 @@ async def classify(question: Question) -> Route:
     return Route(kind="billing" if "invoice" in question.text else "general")
 ```
 
-`classify` is a `Step`. A `Binding` owns the wake contract; when it needs a
+`classify` is a `Step`. A `Agent` owns the wake contract; when it needs a
 specific `Consume` (`by_field`, `debounce`, an approval event, …), mount the
-step with an explicit binding:
+step with an explicit agent:
 
 ```python
-from reactifact import Binding, Consume
+from reactifact import Agent, Consume
 
-AnswerFlow = Binding(
+AnswerFlow = Agent(
     steps=[Scout(), Answerer()],
     consumes=[Consume(Question), Consume(Evidence, debounce=True)],
     name="answer",
@@ -296,7 +296,7 @@ pipeline:
 from reactifact import Application
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 pipeline.mount(
-    Binding(
+    Agent(
         steps=[extract, classify, answer],
         consumes=[Consume(Question)],
         name="answer",
@@ -321,7 +321,7 @@ existing app, use `app.include_router(app.router(prefix="/agent"))`.
 ## 0. The 80% on-ramp: `reactifact.quick`
 
 Most first tasks are one of four things. `reactifact.quick` wires each of them
-in a few lines, while still building **real reactive bindings** under the hood:
+in a few lines, while still building **real reactive agents** under the hood:
 
 ```python
 from pydantic import BaseModel
@@ -347,7 +347,7 @@ text = await t.ask("is checkout-api healthy?")
 
 # 4) a session-persisted chat assistant (store=None → in-memory)
 chat_pipeline = Pipeline(seed_type=Question)
-chat_pipeline.mount(answer_agent)          # your Binding
+chat_pipeline.mount(answer_agent)          # your Agent
 assistant = chat_agent(chat_pipeline, llm=provider)
 ```
 
@@ -356,10 +356,10 @@ Every entry point takes `llm=` — any `LLMProvider` (`from_env()`,
 configured `.env` just works; pass it explicitly to choose a model/endpoint.
 
 This is **sugar over the same primitives**, not a second framework. Every
-object exposes the real `Binding` and the `Context` the run produced:
+object exposes the real `Agent` and the `Context` the run produced:
 
 ```python
-qa.agent      # the reactive Binding — mount it on your own Runtime
+qa.agent      # the reactive Agent — mount it on your own Runtime
 qa.context    # the artifacts/provenance of the last ask()
 ```
 
@@ -393,7 +393,7 @@ Provenance is unaffected by the model shape: an answer is still linked
 
 ## 1. A tool-calling agent (with human-in-the-loop)
 
-`HITLToolLoop` wires an LLM + a `Tool` list into the reactive ask/tool/answer
+`HITLToolAgent` wires an LLM + a `Tool` list into the reactive ask/tool/answer
 loop for you — the model decides whether to call a tool, ask the user a
 clarifying question, or answer, one step at a time (§60). No manual "if
 missing, ask" branch anywhere in your own code:
@@ -403,7 +403,7 @@ import asyncio
 from pydantic import BaseModel
 
 from reactifact import Consume, Context, Pipeline, RuntimeResources, Application
-from reactifact.binding import HITLToolLoop
+from reactifact.agent import HITLToolAgent
 from reactifact.providers import from_env
 from reactifact.tools import tool
 from reactifact.tools.use import ToolAnswer
@@ -419,7 +419,7 @@ async def check_status(service: str) -> str:
     return f"{service}: healthy, 3 replicas, 12ms p50 latency"
 
 
-class OpsFlow(HITLToolLoop):
+class OpsFlow(HITLToolAgent):
     name = "ops"
     system = "You are an ops assistant. Use check_status to answer questions about services."
     tools = [check_status]
@@ -506,7 +506,7 @@ from pydantic import BaseModel
 
 from reactifact import (
     Artifact,
-    Binding,
+    Agent,
     Consume,
     Context,
     Pipeline,
@@ -550,9 +550,9 @@ def answer(context: Context, doc: Artifact[Doc]) -> Answer:
 
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.bind(search, consumes=[Consume(Question)], name="search")
-pipeline.bind(resolve, consumes=[Consume(SourceRef)], name="resolve")
-pipeline.bind(answer, consumes=[Consume(Doc)], name="answer")
+pipeline.agent(search, consumes=[Consume(Question)], name="search")
+pipeline.agent(resolve, consumes=[Consume(SourceRef)], name="resolve")
+pipeline.agent(answer, consumes=[Consume(Doc)], name="answer")
 app = Application(pipeline)
 
 
@@ -598,7 +598,7 @@ from pydantic import BaseModel
 
 from reactifact import (
     Artifact,
-    Binding,
+    Agent,
     Chat,
     Consume,
     Pipeline,
@@ -624,7 +624,7 @@ def echo(msg: Artifact[UserMsg]) -> Reply:
     return Reply(query_id=msg.id, text=f"you said: {msg.data.text}")
 
 
-echo_agent = Binding(steps=[echo], consumes=[Consume(UserMsg)], name="echo")
+echo_agent = Agent(steps=[echo], consumes=[Consume(UserMsg)], name="echo")
 
 
 def reply(ctx, msg_id):

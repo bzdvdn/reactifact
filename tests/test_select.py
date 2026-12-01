@@ -8,8 +8,8 @@ from typing import Annotated
 import pytest
 from pydantic import BaseModel
 from reactifact import (
+    Agent,
     ArtifactKey,
-    Binding,
     Consume,
     Context,
     Event,
@@ -45,7 +45,7 @@ def test_select_by_field_filters_the_parameter():
     ctx.create(Doc(kind="policy", text="policy"))
     runtime = Runtime(
         ctx,
-        bindings=[Binding(steps=[pick], consumes=[Consume(Doc)], name="pick")],
+        agents=[Agent(steps=[pick], consumes=[Consume(Doc)], name="pick")],
     )
     asyncio.run(runtime.arun())
 
@@ -65,7 +65,7 @@ def test_select_data_only_collects_without_gating():
     ctx.create(Trigger(text="go"))
     runtime = Runtime(
         ctx,
-        bindings=[Binding(steps=[answer], consumes=[Consume(Trigger)], name="answer")],
+        agents=[Agent(steps=[answer], consumes=[Consume(Trigger)], name="answer")],
     )
     asyncio.run(runtime.arun())
 
@@ -100,7 +100,7 @@ def test_pipeline_bind_requires_consumes():
 
     pipeline = Pipeline(seed_type=Trigger, answer_type=Answer)
     with pytest.raises(TypeError, match="consumes"):
-        pipeline.bind(answer)
+        pipeline.agent(answer)
 
 
 def test_data_only_input_is_still_validated_as_required():
@@ -113,14 +113,115 @@ def test_data_only_input_is_still_validated_as_required():
     ) -> Answer:
         return Answer(text=doc.text)
 
-    binding = Binding(
+    binding = Agent(
         steps=[make],
         consumes=[Consume(Trigger)],
         name="make",
     )
 
-    ok = validate_contracts(bindings=[binding], seeds=[Trigger, Doc], terminal=[Answer])
+    ok = validate_contracts(agents=[binding], seeds=[Trigger, Doc], terminal=[Answer])
     assert ok.ok
 
-    missing = validate_contracts(bindings=[binding], seeds=[Trigger], terminal=[Answer])
+    missing = validate_contracts(agents=[binding], seeds=[Trigger], terminal=[Answer])
     assert any(issue.code == "unknown_input" for issue in missing.issues)
+
+
+def test_when_is_callable_from_the_class_and_from_an_instance():
+    from typing import get_type_hints
+
+    predicate = lambda doc: doc.text == "ok"  # noqa: E731
+
+    def annotated(doc: Annotated[Doc, Select.when(predicate)]) -> None: ...
+
+    hints = get_type_hints(
+        annotated,
+        localns={"predicate": predicate, "Select": Select, "Doc": Doc},
+        include_extras=True,
+    )
+    metadata = hints["doc"].__metadata__
+    assert isinstance(metadata[0], Select)
+    assert metadata[0].condition is not None
+
+    instance = Select.by_field("text", "ok").when(predicate)
+    assert instance is not None
+    assert instance.artifact_type is None
+    assert instance.condition is not None
+
+
+def test_select_describe_reports_gate_and_read_only():
+    data_only = Select.data_only().describe()
+    assert data_only.gate is False
+    assert data_only.read_only is True
+    assert data_only.kind == "read_only"
+
+    plain = Select().describe()
+    assert plain.gate is True
+    assert plain.read_only is False
+    assert plain.kind == "read"
+
+
+def _run_mode_step(step_obj, seed):
+    context = Context()
+    context.create(seed(kind="x", text="hello"), id="seed")
+    asyncio.run(Runtime(context, steps=[step_obj]).arun())
+    return context
+
+
+def test_select_all_needs_a_list_annotation():
+    @step
+    def bad(seed: Annotated[Doc, Select.all()]) -> Answer:
+        return Answer(text=seed.text)
+
+    with pytest.raises(TypeError, match=r"Select\.all\(\) requires a list"):
+        _run_mode_step(bad, Doc)
+
+
+def test_select_latest_needs_a_scalar_annotation():
+    @step
+    def bad(seeds: Annotated[list[Doc], Select.latest()]) -> Answer:
+        return Answer(text=seeds[-1].text)
+
+    with pytest.raises(TypeError, match=r"Select\.latest\(\) requires a single"):
+        _run_mode_step(bad, Doc)
+
+
+def test_select_all_reads_every_match_on_a_list_annotation():
+    @step
+    def take(seeds: Annotated[list[Doc], Select.all()]) -> Answer:
+        return Answer(text="|".join(seed.text for seed in seeds))
+
+    context = _run_mode_step(take, Doc)
+    assert context.latest(Answer).data.text == "hello"
+
+
+def test_two_parameters_of_the_same_type_resolve_by_their_own_select():
+    @step
+    def take(
+        policy: Annotated[Doc, Select.by_field("kind", "policy")],
+        faq: Annotated[Doc, Select.by_field("kind", "faq")],
+    ) -> Answer:
+        return Answer(text=f"{policy.text}|{faq.text}")
+
+    context = Context()
+    context.create(Doc(kind="policy", text="policy-doc"))
+    context.create(Doc(kind="faq", text="faq-doc"))
+    asyncio.run(Runtime(context, steps=[take]).arun())
+
+    assert context.latest(Answer).data.text == "policy-doc|faq-doc"
+
+
+def test_data_only_with_a_condition_still_filters_the_parameter():
+    @step
+    def take(
+        trigger: Trigger,
+        policy: Annotated[Doc, Select.by_field("kind", "policy").read_only()],
+    ) -> Answer:
+        return Answer(text=f"{trigger.text}:{policy.text}")
+
+    context = Context()
+    context.create(Doc(kind="draft", text="draft-doc"))
+    context.create(Doc(kind="policy", text="policy-doc"))
+    context.create(Trigger(text="go"))
+    asyncio.run(Runtime(context, steps=[take]).arun())
+
+    assert context.latest(Answer).data.text == "go:policy-doc"

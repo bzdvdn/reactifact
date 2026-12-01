@@ -54,7 +54,7 @@ drain before shutdown.
 - `app.py` — the wiring: provider → `Tracer(TraceStore(...))` → the quick
   objects → the FastAPI routes. Replace the domain (prompts, `knowledge/`,
   tools), keep the edges.
-- `agents/` — the chat capability (`@step` + `Binding`) and its `CHAT_PIPELINE`; `app.py`
+- `agents/` — the chat capability (`@step` + `Agent`) and its `CHAT_PIPELINE`; `app.py`
   builds `Application(CHAT_PIPELINE, ...)` and opens the web chat with `app.chat(...)`.
 - `tools.py` — the `add` tool used by the tools case.
 - `models.py` — your wire/artifact models.
@@ -92,4 +92,4 @@ starter_app/
 - `examples/devops`, `examples/knowledge` — fuller apps on the same chat/trace
   contract, with HITL and richer agents.
 - `reactifact.quick` — `.agent`/`.context` on every object is the graduation
-  path from this app to hand-written typed `Binding`/`@step` code.
+  path from this app to hand-written typed `Agent`/`@step` code.

@@ -26,8 +26,8 @@ from typing import Annotated, Any
 from pydantic import BaseModel
 from reactifact import (
     SUPPORTED_BY,
+    Agent,
     Application,
-    Binding,
     Budget,
     Consume,
     Context,
@@ -122,19 +122,19 @@ async def signal_merge(
     return MergeSignal()
 
 
-Compose = Binding(
+Compose = Agent(
     steps=[compose],
     consumes=[Consume(MergeSignal)],
     name="compose",
 )
 
 
-def _group_steps(unit: Step | Binding) -> list[Step]:
-    return list(unit.steps or ()) if isinstance(unit, Binding) else [unit]
+def _group_steps(unit: Step | Agent) -> list[Step]:
+    return list(unit.steps or ()) if isinstance(unit, Agent) else [unit]
 
 
 def _app(
-    steps: list[Step | Binding],
+    steps: list[Step | Agent],
     *,
     seeds: list[type[Any]] | None = None,
 ) -> Application:
@@ -160,7 +160,7 @@ def _app(
 
 def _run(
     context: Context,
-    steps: list[Step | Binding],
+    steps: list[Step | Agent],
     tracer: Tracer,
     *,
     branch: str,

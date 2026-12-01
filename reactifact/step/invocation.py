@@ -79,7 +79,7 @@ class StepInvocation:
       `reacts_to` type, where `None` here *is* the event, not a gap).
       Without `reacts_to`, still resolved and passed whenever `event` isn't
       `None`, but purely as a convenience — there's no per-type contract to
-      enforce, so it's never a reason `Binding.execute()` skips the call.
+      enforce, so it's never a reason `Agent.execute()` skips the call.
     - `effects` — the produce-scoped `Effects` authoring surface (the same
       contextvar-backed slot as a class-style `Step`'s `effects` parameter;
       exposed here too since a `@step`-decorated function has no `self`

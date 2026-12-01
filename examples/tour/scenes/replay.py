@@ -8,7 +8,7 @@ from typing import Any
 
 from pydantic import BaseModel
 from reactifact import (
-    Binding,
+    Agent,
     Consume,
     Context,
     RuntimeResources,
@@ -51,9 +51,7 @@ async def _run_replay(directory: Path) -> dict[str, Any]:
     recorded_context.create(Question(text="replay me"), id="question:1")
     recorded_runtime = Runtime(
         recorded_context,
-        bindings=[
-            Binding(steps=[EchoStep()], consumes=[Consume(Question)], name="agent")
-        ],
+        agents=[Agent(steps=[EchoStep()], consumes=[Consume(Question)], name="agent")],
     )
     await recorded_runtime.arun()
     recorded = recorded_context.list_artifacts(Answer)[0].data.text
@@ -62,9 +60,7 @@ async def _run_replay(directory: Path) -> dict[str, Any]:
     replay_context.create(Question(text="replay me"), id="question:1")
     replay_runtime = Runtime(
         replay_context,
-        bindings=[
-            Binding(steps=[EchoStep()], consumes=[Consume(Question)], name="agent")
-        ],
+        agents=[Agent(steps=[EchoStep()], consumes=[Consume(Question)], name="agent")],
     )
     await replay_runtime.replay_run(tool_recording=recording)
     replayed = replay_context.list_artifacts(Answer)[0].data.text

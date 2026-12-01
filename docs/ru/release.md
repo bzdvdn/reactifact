@@ -26,11 +26,12 @@ Changelog). При бампе версии:
 выше. Несколько изменений, о которых стоит знать при переходе (см. также
 [migrating.md](migrating.md) для переноса с других фреймворков):
 
-- **0.33.0** — очистка модели авторинга: `Binding` — группа и обязательный
-  `consumes`, входы шага — типизированные параметры с `Annotated[T, Select...]`,
-  `Select.data_only()` помечает не-гейтящие входы, `Need`/`Read`/`Agent`/`@agent`
-  уходят из публичной модели авторинга, а `ToolLoop`/`HITLToolLoop` —
-  канонические имена tool-loop'ов. См. [гайд 0.33](migration-0.33.md).
+- **0.33.0** — очистка модели авторинга: `Agent` — единственная группа и
+  обязательный `consumes` (старого разделения `Agent` + `Agent` больше нет), входы шага — типизированные параметры с
+  `Annotated[T, Select...]`, `Select.data_only()` помечает не-гейтящие входы,
+  `Need`/`Read`/`@agent` уходят из публичной модели авторинга, а
+  `ToolUseAgent`/`HITLToolAgent` — канонические имена tool-loop'ов. См.
+  [гайд 0.33](migration-0.33.md).
 
 - **0.32.0** — типизированный keyed DI (`ResourceKey` + `FromKey`), ошибки
   обязательных сервисов, staged event draining и `post_turn`, id/cleanup у
@@ -46,7 +47,7 @@ Changelog). При бампе версии:
   См. [migration-гайд 0.31](migration-0.31.md).
 
 - **0.30.0** — разделение `Agent`/`Step` завершено: шаги владеют `reads`,
-  `Agent` — чистая работа, `Binding` несёт `consumes`; `StepGroup`/
+  `Agent` — чистая работа, `Agent` несёт `consumes`; `StepGroup`/
   `create_step_group`/`groups=` удалены, `Pipeline` — authoring-объект и
   определение, а
   `Application(pipeline)` — runnable-приложение; `RunConfig` владеет

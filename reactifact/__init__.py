@@ -25,9 +25,9 @@ of the names you see by default even though they were always cheap to import
 from importlib.metadata import PackageNotFoundError as _PackageNotFoundError
 from importlib.metadata import version as _distribution_version
 
+from .agent import Agent
 from .application import Application
 from .artifacts import Artifact, ArtifactConflict, ArtifactKey
-from .binding import Binding
 from .branching import MergeConflict
 from .budget import Budget, BudgetTracker, RunOutcome, RunStats
 from .chat import Chat
@@ -162,7 +162,7 @@ __all__ = [
     "InvocationStore",
     "current_invocation",
     "Patch",
-    "Binding",
+    "Agent",
     "Condition",
     "Select",
     "SelectSpec",

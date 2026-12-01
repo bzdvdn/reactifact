@@ -29,39 +29,39 @@ pipeline = Pipeline(
 Call `pipeline.validate()` for a report; `Application(pipeline)` does it by
 default and freezes the wiring.
 
-## Wire bindings
+## Wire agents
 
 ```python
-pipeline.bind(answer, consumes=[Question], name="answer")
+pipeline.agent(answer, consumes=[Question], name="answer")
 ```
 
 - `bind(step, consumes=...)` / `bind(steps=[...], consumes=...)` creates a
-  `Binding` and adds it.
-- `Binding(steps=[...], consumes=[...], name=...)` creates the scheduling unit
+  `Agent` and adds it.
+- `Agent(steps=[...], consumes=[...], name=...)` creates the scheduling unit
   when you need to keep/reuse it.
-- `mount(binding|fragment|sequence)` adds an already-built binding or fragment.
-- A pipeline fragment (tool loop, recipe) exposes `pipeline_bindings(...)`;
+- `mount(agent|fragment|sequence)` adds an already-built agent or fragment.
+- A pipeline fragment (tool loop, recipe) exposes `pipeline_agents(...)`;
   `mount` calls it.
-- Multiple bindings may consume the same type; several producers of one type
+- Multiple agents may consume the same type; several producers of one type
   are normal.
 
-Step annotations are inputs; binding `consumes` is the only wake contract.
+Step annotations are inputs; agent `consumes` is the only wake contract.
 `Annotated[T, Select.data_only()]` marks a typed input that is collected but
 never gates the step.
 
 ## Conditional routing
 
 ```python
-billing = Binding(steps=[billing_step], consumes=[Route], name="billing")
-technical = Binding(steps=[technical_step], consumes=[Route], name="technical")
-general = Binding(steps=[general_step], consumes=[Route], name="general")
+billing = Agent(steps=[billing_step], consumes=[Route], name="billing")
+technical = Agent(steps=[technical_step], consumes=[Route], name="technical")
+general = Agent(steps=[general_step], consumes=[Route], name="general")
 
 pipeline.branch(
     on=Route,
     key=lambda route: route.kind,
     cases={"billing": billing, "technical": technical},
     default="general",                 # case name, not an agent
-    names={"billing": "billing_path"}, # optional binding names
+    names={"billing": "billing_path"}, # optional agent names
 )
 ```
 
@@ -98,15 +98,15 @@ guards. `pipeline.branches` exposes the declared groups for introspection.
 
 ```python
 with pipeline.stage("collect"):
-    pipeline.mount(Binding(steps=[collector], consumes=[Question], name="collect"))
+    pipeline.mount(Agent(steps=[collector], consumes=[Question], name="collect"))
 
 with pipeline.stage("answer"):
-    pipeline.mount(Binding(steps=[answerer], consumes=[Evidence], name="answer"))
+    pipeline.mount(Agent(steps=[answerer], consumes=[Evidence], name="answer"))
 ```
 
-- A stage is a quiescence barrier: its bindings stay reactive, then the next
+- A stage is a quiescence barrier: its agents stay reactive, then the next
   stage starts.
-- Once a pipeline has stages, all bindings must be inside stages; a flat
+- Once a pipeline has stages, all agents must be inside stages; a flat
   pipeline cannot be mixed with stages.
 - `Pipeline.stage(..., reopen=True)` allows a later event to re-enter an
   earlier stage; `wake="context"` / `wake="events"` select the stage seed
@@ -134,7 +134,7 @@ Typical contract errors:
 | --- | --- |
 | `unknown_input` | a consumed type has no producer and is not a seed |
 | `dead_output` | a produced type is neither consumed nor terminal |
-| `never_scheduled` | a binding can never wake from the declared contract |
+| `never_scheduled` | an agent can never wake from the declared contract |
 | `unreachable` | an agent/step is not reachable from the seed set |
 | `cycle` | a loop is not bounded by a budget or `allow_cycles` |
 | `staged_dead_edge` | a type is consumed only by an earlier stage without `reopen=True` |
@@ -147,12 +147,12 @@ CLI equivalents: `reactifact validate <module>`, `reactifact graph <module>`,
 
 | Need | Use |
 | --- | --- |
-| one group, one wake set | `pipeline.mount(Binding(steps=[...], consumes=...))` |
+| one group, one wake set | `pipeline.mount(Agent(steps=[...], consumes=...))` |
 | reusable wiring or a recipe fragment | `pipeline.mount(...)` |
-| a step that outputs an artifact directly | `pipeline.mount(Binding(steps=[step], consumes=...))` |
+| a step that outputs an artifact directly | `pipeline.mount(Agent(steps=[step], consumes=...))` |
 | one of several cases by a field | `pipeline.branch(on=..., key=..., cases=...)` |
 | strict phases with barriers | `pipeline.stage(...)` |
-| several producers of one type | multiple bindings; no extra edges |
+| several producers of one type | multiple agents; no extra edges |
 | a loop | artifact cycle bounded by `Budget`; declare `allow_cycles` if expected |
 
 Do not call another agent/step directly. Declare a producer and a consumer; the

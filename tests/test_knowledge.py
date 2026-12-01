@@ -190,7 +190,7 @@ def test_multiturn_no_runaway_cascade():
         assert runtime.last_stats.outcome.value == "completed"
 
 
-# ---- Binding 5: verification of claims (§35, §36) ----
+# ---- Agent 5: verification of claims (§35, §36) ----
 
 
 def test_verification_produces_claims_with_provenance():
@@ -224,7 +224,7 @@ def test_claims_ranked_into_answer():
     assert any(type(a.data) is Claim for a in supported) or supported
 
 
-# ---- Binding 6: structured data (§29, §67) ----
+# ---- Agent 6: structured data (§29, §67) ----
 
 
 def test_csv_source_preserves_structure():
@@ -277,7 +277,7 @@ def test_non_calculation_question_ignores_table():
     assert "guide:auth.md" in answer.data.sources
 
 
-# ---- Binding 7: reliability — LLM provider outage (structured_llm on_error) ----
+# ---- Agent 7: reliability — LLM provider outage (structured_llm on_error) ----
 
 
 class AlwaysFailsLLM(LLMProvider):

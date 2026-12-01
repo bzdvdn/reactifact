@@ -7,8 +7,8 @@ import asyncio
 import pytest
 from pydantic import BaseModel
 from reactifact import (
+    Agent,
     Artifact,
-    Binding,
     Consume,
     Context,
     Emit,
@@ -29,8 +29,8 @@ class Answer(BaseModel):
     text: str
 
 
-def run(ctx: Context, binding: Binding) -> None:
-    asyncio.run(Runtime(ctx, bindings=[binding]).arun())
+def run(ctx: Context, binding: Agent) -> None:
+    asyncio.run(Runtime(ctx, agents=[binding]).arun())
 
 
 def test_pipeline_bind_accepts_a_step_and_returns_the_binding():
@@ -39,11 +39,11 @@ def test_pipeline_bind_accepts_a_step_and_returns_the_binding():
         return Answer(text=question.text)
 
     pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-    binding = pipeline.bind(answer, consumes=[Consume(Question)], name="answer")
+    binding = pipeline.agent(answer, consumes=[Consume(Question)], name="answer")
 
-    assert isinstance(binding, Binding)
+    assert isinstance(binding, Agent)
     assert binding.name == "answer"
-    assert pipeline.bindings == [binding]
+    assert pipeline.agents == [binding]
 
 
 def test_pipeline_bind_accepts_a_group():
@@ -56,14 +56,14 @@ def test_pipeline_bind_accepts_a_group():
         return Answer(text=answer.text.upper())
 
     pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-    binding = pipeline.bind(
+    binding = pipeline.agent(
         steps=[first, second],
         consumes=[Consume(Question), Consume(Answer)],
         name="flow",
     )
 
     assert binding.steps == [first, second]
-    assert pipeline.bindings == [binding]
+    assert pipeline.agents == [binding]
 
 
 def test_pipeline_bind_requires_consumes_for_a_step():
@@ -72,7 +72,7 @@ def test_pipeline_bind_requires_consumes_for_a_step():
         return Answer(text=question.text)
 
     with pytest.raises(TypeError, match="consumes"):
-        Pipeline().bind(answer)
+        Pipeline().agent(answer)
 
 
 def test_returned_handle_infers_its_created_type_and_is_not_recreated():
@@ -84,7 +84,7 @@ def test_returned_handle_infers_its_created_type_and_is_not_recreated():
 
     ctx = Context()
     ctx.create(Question(text="deploy"))
-    run(ctx, Binding(steps=[ask], consumes=[Consume(Question)], name="ask"))
+    run(ctx, Agent(steps=[ask], consumes=[Consume(Question)], name="ask"))
 
     assert ctx.has_pending_question()
     assert len(ctx.list_artifacts(PendingQuestion)) == 1
@@ -111,7 +111,7 @@ def test_handle_can_be_combined_with_other_return_instructions():
     ctx.create(Question(text="deploy"), id="q")
     run(
         ctx,
-        Binding(steps=[ask_and_reply], consumes=[Consume(Question)], name="ask"),
+        Agent(steps=[ask_and_reply], consumes=[Consume(Question)], name="ask"),
     )
 
     assert ctx.has_pending_question()

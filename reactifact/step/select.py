@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from typing import Any, Self
+from typing import Any, Self, cast
 
 from ..artifacts import Artifact, ArtifactKey, ArtifactType
 from ..consume.base import Consume
@@ -18,7 +18,7 @@ class SelectSpec:
     """A stable, serializable description of one selected input."""
 
     artifact: str
-    mode: str = "latest"
+    mode: str = "auto"
     events: tuple[str, ...] = ()
     condition: str = ""
     condition_data: dict[str, Any] | None = None
@@ -57,7 +57,7 @@ class Select(Selector):
 
     #: Internal/programmatic override; annotations normally supply the type.
     artifact_type: ArtifactType | None = None
-    mode: str = "latest"
+    mode: str = "auto"
     condition: Condition | Callable[[Artifact[Any]], bool] | None = None
     event_types: Sequence[EventType] = (
         EventType.ARTIFACT_CREATED,
@@ -128,14 +128,24 @@ class Select(Selector):
             **kwargs,
         )
 
-    def when(self, condition: Condition | Callable[[Any], bool]) -> Self:
+    def when(
+        self: Any,
+        condition: Condition | Callable[[Any], bool] | None = None,
+    ) -> Select:
         """Attach/replace the selection condition.
 
+        Works both as a constructor, `Select.when(pred)`, and on an existing
+        selection, `Select(...).when(pred)` (which keeps the base selection).
         A plain callable receives the artifact's `.data` (like `When`); pass a
         `Condition` for a declarative predicate over the artifact.
         """
+        if condition is None:
+            base = Select()
+            condition = cast("Condition | Callable[[Any], bool]", self)
+        else:
+            base = cast("Select", self)
         resolved = condition if isinstance(condition, Condition) else When(condition)
-        return replace(self, condition=resolved)
+        return replace(base, condition=resolved)
 
     # -- lifecycle --------------------------------------------------------- #
 
@@ -324,9 +334,8 @@ class Select(Selector):
             unscoped=self.cross_turn,
             idempotent=self.idempotent_key is not None or self.id_of is not None,
             after_delete=self.deleted_type is not None,
-            read_only=(
-                not self.base_consume.wakes if self.base_consume is not None else False
-            ),
+            read_only=not self.gate,
+            gate=self.gate,
         )
 
 

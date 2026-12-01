@@ -1,7 +1,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Binding, Context, Step
+from reactifact import Agent, Context, Step
 from reactifact.consume import AbsentConsume
 from reactifact.runtime import Runtime
 
@@ -27,7 +27,7 @@ class FileTicket(Step[Filed]):
             call.effects.create(Filed(thread_id=i.data.thread_id))
 
 
-class TicketGate(Binding):
+class TicketGate(Agent):
     steps = [FileTicket()]
 
 
@@ -36,7 +36,7 @@ def test_fires_when_no_blocking_ticket_exists():
     runtime = Runtime(
         ctx,
         agents=[
-            Binding(
+            Agent(
                 TicketGate(),
                 consumes=[
                     AbsentConsume(
@@ -60,7 +60,7 @@ def test_does_not_fire_when_a_ticket_already_exists_for_the_same_key():
     runtime = Runtime(
         ctx,
         agents=[
-            Binding(
+            Agent(
                 TicketGate(),
                 consumes=[
                     AbsentConsume(
@@ -83,7 +83,7 @@ def test_unrelated_ticket_key_does_not_block():
     runtime = Runtime(
         ctx,
         agents=[
-            Binding(
+            Agent(
                 TicketGate(),
                 consumes=[
                     AbsentConsume(
@@ -106,14 +106,14 @@ def test_unrelated_ticket_key_does_not_block():
 def test_absent_condition_narrows_what_counts_as_blocking():
     """A drafted-but-unsent ticket doesn't block; only a `sent` one does."""
 
-    class SentOnlyGate(Binding):
+    class SentOnlyGate(Agent):
         steps = [FileTicket()]
 
     ctx = Context()
     runtime = Runtime(
         ctx,
         agents=[
-            Binding(
+            Agent(
                 SentOnlyGate(),
                 consumes=[
                     AbsentConsume(
@@ -145,7 +145,7 @@ def test_collect_excludes_blocked_reports_even_when_the_agent_also_fires_for_oth
     runtime = Runtime(
         ctx,
         agents=[
-            Binding(
+            Agent(
                 TicketGate(),
                 consumes=[
                     AbsentConsume(

@@ -87,7 +87,7 @@ def test_from_key_params_are_not_artifact_inputs():
     assert [spec.artifact_type for spec in step.wake_specs() or ()] == [Query]
 
     pipeline = Pipeline(seed_type=Query, answer_type=Result)
-    pipeline.bind(step, consumes=[Query])
+    pipeline.agent(step, consumes=[Query])
     assert pipeline.validate().ok
 
 

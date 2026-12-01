@@ -1,9 +1,9 @@
 """Pipeline definitions: wiring plus the static contract.
 
-`Pipeline` is the authoring object and the definition: it owns bindings,
+`Pipeline` is the authoring object and the definition: it owns agents,
 branches, stages and seed/answer models. Construct `Application(pipeline)`
-to validate and freeze it and get a runnable app. `Binding` stays pure;
-`Binding` carries the `Consume` wiring. Runtime resources live in
+to validate and freeze it and get a runnable app. `Agent` stays pure;
+`Agent` carries the `Consume` wiring. Runtime resources live in
 `RunConfig`, not on the definition.
 """
 
@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 
-from ..binding import Binding
+from ..agent import Agent
 from ..step import Step
 from .schedule import ReactiveSchedule, Schedule, Stage, StagedSchedule
 from .wiring import Branch, WiringMixin, _StageSpec
@@ -36,10 +36,10 @@ if TYPE_CHECKING:
     from ..validate import ValidationReport
 
 
-def _unique_agents(agents: Sequence[Binding]) -> list[Binding]:
+def _unique_agents(agents: Sequence[Agent]) -> list[Agent]:
     """One entry per agent identity, preserving order."""
     seen: set[int] = set()
-    unique: list[Binding] = []
+    unique: list[Agent] = []
     for agent in agents:
         if id(agent) in seen:
             continue
@@ -77,18 +77,14 @@ class PipelineDefinition:
         raise NotImplementedError
 
     @property
-    def bindings(self) -> list[Binding]:
-        raise NotImplementedError
-
-    @property
-    def agents(self) -> list[Binding]:
+    def agents(self) -> list[Agent]:
         raise NotImplementedError
 
     @property
     def branches(self) -> tuple[Branch, ...]:
         raise NotImplementedError
 
-    def _reported_agents(self) -> list[Binding]:
+    def _reported_agents(self) -> list[Agent]:
         """Agents as they appear in contracts/traces (one entry each)."""
         return self.agents
 
@@ -104,7 +100,7 @@ class PipelineDefinition:
 
         Seeds and terminal types live on the definition (`seed_type`,
         `answer_type`, `extra_seed_types`, `extra_terminal_types`); the check
-        reads bindings, because the wake contract is wiring. ``budget``
+        reads agents, because the wake contract is wiring. ``budget``
         suppresses cycle warnings, and ``allow_cycles`` (set on the pipeline)
         declares expected loops explicitly.
         """
@@ -113,7 +109,7 @@ class PipelineDefinition:
         seeds = [*self.seed_types, *extra_seed_types, *resource_types]
         terminal = [*self.terminal_types, *extra_terminal_types]
         return validate_contracts(
-            bindings=self.bindings,
+            agents=self.agents,
             seeds=seeds,
             terminal=terminal,
             budget=budget,
@@ -129,7 +125,7 @@ class PipelineDefinition:
         """
         from ..contracts.report import ContractReport, describe_contracts
 
-        base = describe_contracts(self.bindings, branches=self.branches)
+        base = describe_contracts(self.agents, branches=self.branches)
         return ContractReport(
             agents=base.agents,
             branches=base.branches,
@@ -150,7 +146,7 @@ class PipelineDefinition:
         from ..viz import blueprint
 
         return blueprint(
-            self.bindings,
+            self.agents,
             with_stages=with_stages,
             title=self.name,
             branches=self.branches,
@@ -170,8 +166,8 @@ class PipelineDefinition:
         resource_types: Sequence[type] = (),
     ) -> ValidationReport | None:
         """Check the wiring, validate and freeze it for an `Application`."""
-        if not self.bindings:
-            raise ValueError(f"Pipeline {self.name!r} has no bindings")
+        if not self.agents:
+            raise ValueError(f"Pipeline {self.name!r} has no agents")
         report: ValidationReport | None = None
         if validate:
             from ..validate import ValidationError
@@ -199,7 +195,7 @@ class Pipeline(WiringMixin, PipelineDefinition):
 
     ```python
     pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-    pipeline.bind(agent, consumes=Question)
+    pipeline.agent(agent, consumes=Question)
 
     app = Application(pipeline, config=RunConfig(...))
     app.pipeline is pipeline
@@ -221,7 +217,7 @@ class Pipeline(WiringMixin, PipelineDefinition):
         extra_terminal_types: Sequence[type | str] = (),
         allow_cycles: bool | Sequence[type | str] = False,
     ):
-        self._bindings: list[Binding] = []
+        self._agents: list[Agent] = []
         self._stages: list[_StageSpec] = []
         self._branches: list[Branch] = []
         self._current_stage: _StageSpec | None = None
@@ -247,14 +243,10 @@ class Pipeline(WiringMixin, PipelineDefinition):
         return None
 
     @property
-    def bindings(self) -> list[Binding]:
+    def agents(self) -> list[Agent]:
         if self._stages:
-            return [binding for stage in self._stages for binding in stage.bindings]
-        return list(self._bindings)
-
-    @property
-    def agents(self) -> list[Binding]:
-        return _unique_agents(list(self.bindings))
+            return [binding for stage in self._stages for binding in stage.agents]
+        return _unique_agents(list(self._agents))
 
     @property
     def branches(self) -> tuple[Branch, ...]:
@@ -267,7 +259,7 @@ class Pipeline(WiringMixin, PipelineDefinition):
         return tuple(
             Stage(
                 spec.name,
-                spec.bindings,
+                spec.agents,
                 reopen=spec.reopen,
                 wake=spec.wake,
             )
@@ -300,9 +292,9 @@ class Pipeline(WiringMixin, PipelineDefinition):
             report,
             self.stages,
             terminal=[*self.terminal_types, *extra_terminal_types],
-            bindings=self.bindings,
+            agents=self.agents,
         )
-        _scratch_issues(report, self.bindings)
+        _scratch_issues(report, self.agents)
         return report
 
     def _finalize(
@@ -314,11 +306,11 @@ class Pipeline(WiringMixin, PipelineDefinition):
         resource_types: Sequence[type] = (),
     ) -> ValidationReport | None:
         if self._stages:
-            empty = [spec.name for spec in self._stages if not spec.bindings]
+            empty = [spec.name for spec in self._stages if not spec.agents]
             if empty:
                 raise ValueError(
                     f"Pipeline {self.name!r}: stage(s) "
-                    f"{', '.join(empty)} have no bindings"
+                    f"{', '.join(empty)} have no agents"
                 )
         return super()._finalize(
             budget=budget,

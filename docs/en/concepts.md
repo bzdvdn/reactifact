@@ -97,23 +97,23 @@ runtime compiles — atomicity is structural (§41).
 
 HITL is an `Ask(...)` → `PendingQuestion`, answered via `Resume(...)` (see [patterns](patterns.md)).
 
-## 4. Binding (the group)
+## 4. Agent (the group)
 
-Steps are the work. A **`Binding`** is one scheduling unit: a named set of
+Steps are the work. A **`Agent`** is one scheduling unit: a named set of
 steps that share a wake contract (`consumes`) and an operational policy —
 retry, timeout, fallback, priority, concurrency limit, capabilities. The
-engine can wrap a bare step in an implicit binding of one, so the common case
-needs no extra container; an explicit `Binding` is how several steps share one
+engine can wrap a bare step in an implicit agent of one, so the common case
+needs no extra container; an explicit `Agent` is how several steps share one
 commit and one policy. `Application(pipeline)` validates the contract and
 freezes the definition; `Runtime` remains the low-level per-turn engine used by
 adapters.
 
 ```python
-from reactifact import Binding, Consume, Pipeline
+from reactifact import Agent, Consume, Pipeline
 
 pipeline = Pipeline(seed_type=UserMsg, name="repair")
 pipeline.mount(
-    Binding(
+    Agent(
         steps=[collect, pick, plan, estimate, approval, assistant],
         consumes=[Consume(UserMsg), Consume(Project)],
         name="repair_flow",
@@ -126,17 +126,17 @@ RepairFlow = pipeline
   it until those artifacts exist; `produces` is the allowed create set. Put the primary output first and extra create-only types in the
   same tuple: `produces = (Primary, Extra)`; the old `also_creates=` spelling
   was removed in 0.23, so extra types belong in `produces` itself.
-- A binding's `consumes` is the only wake contract; step annotations never wake
+- An agent's `consumes` is the only wake contract; step annotations never wake
   anything on their own. `Annotated[T, Select.data_only()]` keeps an input
   without gating; `IdempotentConsume(T, id_of=...)`
   wakes only while the derived target id is absent. `debounce=True` collapses
   several same-generation events into one run; `Consume.by_base(Base)` also
   wakes on subclasses. `JoinConsume`/`AbsentConsume` correlate across types —
   see [patterns](patterns.md).
-- Custom work belongs in a `Step` subclass; a `Binding` only groups steps and
+- Custom work belongs in a `Step` subclass; a `Agent` only groups steps and
   carries the policy. `Patch` remains the low-level transport the runtime
   compiles from effects.
-- The runtime wakes bindings on events, respecting budget and concurrency.
+- The runtime wakes agents on events, respecting budget and concurrency.
 
 ## 5. Step
 
@@ -197,7 +197,7 @@ ad-hoc context query, not a declared input.
 A condition narrows which artifacts match an input:
 `Select.by_field`/`Select.by_status` for one equality, or a `Condition` tree inside
 `Select.where(...)` for compound checks. Use `Consume.by_field`/`by_status` when
-the condition should also gate the binding wake.
+the condition should also gate the agent wake.
 The runtime filters before calling `run()`, and `select.describe()` exposes the
 condition to contracts and UIs. See [patterns](patterns.md#filtering-inputs-with-conditions).
 
@@ -229,37 +229,37 @@ genuinely generative tasks and is wrapped with a schema + fallback.
 
 ## 5.0 Wiring above steps: `Pipeline`
 
-`Step` holds work and typed inputs; `Binding` adds the wake contract and
+`Step` holds work and typed inputs; `Agent` adds the wake contract and
 policy. A `Pipeline` declares who reacts to which artifact;
 `Application(pipeline)` builds a runnable app while `app.pipeline` stays the
 same definition:
 
 ```python
-from reactifact import Application, Binding
+from reactifact import Application, Agent
 pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="qa")
-pipeline.bind(classify, consumes=[Question], name="classify")
-pipeline.bind(answer, consumes=[Route], name="answer")
+pipeline.agent(classify, consumes=[Question], name="classify")
+pipeline.agent(answer, consumes=[Route], name="answer")
 pipeline.mount(tool_flow, consumes=[Question])  # fragment: tool + finish phases
 app = Application(pipeline)
 app.pipeline  # the Pipeline definition
 result = app.run(Question(text="..."))
 ```
 
-A binding is a `Consume` on an artifact event — never a direct call to another
-step. `Pipeline.mount` adds every binding a fragment returns; a tool loop is two
-bindings (`name:tool` + `name:finish`).
+An agent is a `Consume` on an artifact event — never a direct call to another
+step. `Pipeline.mount` adds every agent a fragment returns; a tool loop is two
+agents (`name:tool` + `name:finish`).
 
 For ordered barriers use stages; the same `Pipeline` then carries `.stages` and a staged turn schedule:
 
 ```python
 with pipeline.stage("collect", wake="turn"):
-    pipeline.bind(collect, consumes=[Question], name="collect")
+    pipeline.agent(collect, consumes=[Question], name="collect")
 with pipeline.stage("answer", wake="context"):
-    pipeline.bind(answer, consumes=[Evidence], name="answer")
+    pipeline.agent(answer, consumes=[Evidence], name="answer")
 ```
 
-Bindings cannot be mixed: either all are inside stages or all are flat. `pipeline.branch(on=TurnIntent, key=..., cases={...})` compiles to
-`Consume(on, condition=...)`; `Binding`s stay reusable.
+Agents cannot be mixed: either all are inside stages or all are flat. `pipeline.branch(on=TurnIntent, key=..., cases={...})` compiles to
+`Consume(on, condition=...)`; `Agent`s stay reusable.
 
 ## 5.1 Run conditions (guards)
 
@@ -282,8 +282,8 @@ places.
 
 ## 5.2 Ordered stages
 
-A `Pipeline` is reactive by default: every binding runs whenever its consumes
-match. `pipeline.stage(...)` adds **quiescence barriers**: bindings inside a
+A `Pipeline` is reactive by default: every agent runs whenever its consumes
+match. `pipeline.stage(...)` adds **quiescence barriers**: agents inside a
 stage stay reactive, and the next stage starts only when the current one
 settles. A later event can re-enter an earlier stage with `reopen=True`,
 bounded by the turn budget.
@@ -297,11 +297,11 @@ with pipeline.stage("answer"):
 ```
 
 The per-turn strategy follows the definition: `StagedSchedule` when the
-pipeline declares stages, `ReactiveSchedule` otherwise. Bindings not named by any stage run in a final `extras` stage (coverage is by agent name); this is
+pipeline declares stages, `ReactiveSchedule` otherwise. Agents not named by any stage run in a final `extras` stage (coverage is by agent name); this is
 where Chat-owned memory agents land. A stage wakes on artifacts produced earlier
 in the same turn by default; `Stage(wake="context")` also seeds from long-lived context
 artifacts, and `Stage(wake="events")` relies on pending events only. After a
-completed staged turn, pending events that no binding can consume are dropped
+completed staged turn, pending events that no agent can consume are dropped
 before the final save; `RunConfig(drain_unmatched_events=False)` keeps them for
 debugging, and `RunConfig(post_turn=...)` runs a sync/async cleanup hook after
 the schedule and before the save.

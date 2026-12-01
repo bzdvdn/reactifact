@@ -76,7 +76,7 @@ class _FinalAnswer(BaseModel):
     text: str = ""
 
 
-class _ToolLoopBase(Step[ToolAnswer]):
+class _ToolUseAgentBase(Step[ToolAnswer]):
     """Shared plumbing for `ToolUse`/`ToolUseHITL`: tool registry + `_run_tool`.
 
     Both loops offer the same tool set the same way and execute a tool call

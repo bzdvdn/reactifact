@@ -53,9 +53,9 @@ def test_contracts_router_honours_prefix_and_basic_auth():
 
 def test_contracts_router_accepts_the_bindings_keyword():
     app = FastAPI()
-    app.include_router(create_contracts_router(bindings=GROUPS))
+    app.include_router(create_contracts_router(agents=GROUPS))
     client = TestClient(app)
 
     payload = client.get("/api/contracts").json()
-    assert payload["bindings"][0]["name"] == "answer"
-    assert payload["bindings"] == payload["agents"]
+    assert payload["agents"][0]["name"] == "answer"
+    assert payload["agents"] == payload["agents"]

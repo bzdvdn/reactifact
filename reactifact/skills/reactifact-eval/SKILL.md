@@ -19,7 +19,7 @@ import asyncio
 from pydantic import BaseModel
 from reactifact import (
     Application,
-    Binding,
+    Agent,
     Context,
     FakeLLM,
     Pipeline,
@@ -45,8 +45,8 @@ async def answer(question: Question) -> Answer:
     return Answer(text=question.text.upper())
 
 
-AnswerBinding = Binding(steps=[answer], consumes=[Question], name="answer_agent")
-agent = AnswerBinding
+AnswerAgent = Agent(steps=[answer], consumes=[Question], name="answer_agent")
+agent = AnswerAgent
 app = Application(Pipeline(seed_type=Question, answer_type=Answer).add(agent))
 
 
@@ -202,10 +202,10 @@ self-scheduling:
 
 ```python
 # not-run: illustrative
-from reactifact import Binding, Consume
+from reactifact import Agent, Consume
 from reactifact.verify import Verify
 
-Answerer = Binding(
+Answerer = Agent(
     steps=[BuildAnswer(), Verify(Answer)],
     consumes=[Consume(Answer)],
     name="answerer",

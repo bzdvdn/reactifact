@@ -6,7 +6,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel
 from reactifact import (
-    Binding,
+    Agent,
     Consume,
     Context,
     PendingQuestion,
@@ -62,8 +62,8 @@ async def run_hitl() -> dict[str, Any]:
     context.create(RefundRequest(order_id="A-17", amount=4200), id="refund:1")
     runtime = Runtime(
         context,
-        bindings=[
-            Binding(
+        agents=[
+            Agent(
                 steps=[AskApproval(), Publish()],
                 consumes=[
                     Consume(RefundRequest),

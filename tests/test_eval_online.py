@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Binding, Consume, Context, FakeLLM, RuntimeResources, Step
+from reactifact import Agent, Consume, Context, FakeLLM, RuntimeResources, Step
 from reactifact.cli import main
 from reactifact.eval import (
     OnlineEvalConfig,
@@ -40,9 +40,7 @@ class Answerer(Step[Answer]):
 
 
 def _group():
-    return Binding(
-        Binding("answerer", steps=[Answerer()]), consumes=[Consume(Question)]
-    )
+    return Agent(Agent("answerer", steps=[Answerer()]), consumes=[Consume(Question)])
 
 
 def _run_once() -> Context:

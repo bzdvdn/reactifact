@@ -7,8 +7,8 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from ..agent import Agent
 from ..artifacts import Artifact
-from ..binding import Binding
 from ..budget import Budget
 from ..context import Context
 from ..providers import LLMProvider, from_env
@@ -21,12 +21,12 @@ from .models import Question
 
 async def _arun(
     context: Context,
-    bindings: Sequence[Binding],
+    agents: Sequence[Agent],
     *,
     budget: Budget | None,
     tracer: Any,
 ) -> None:
-    await Runtime(context, bindings=list(bindings), budget=budget, tracer=tracer).arun()
+    await Runtime(context, agents=list(agents), budget=budget, tracer=tracer).arun()
 
 
 def _default_resources(

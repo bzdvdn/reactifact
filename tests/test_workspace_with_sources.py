@@ -2,7 +2,7 @@ import asyncio
 
 from pydantic import BaseModel
 from reactifact import Context, EventType, Patch, RuntimeResources, Trigger
-from reactifact.binding import Binding
+from reactifact.agent import Agent
 from reactifact.runtime import Runtime
 from reactifact.sources import Source, SourceRef
 
@@ -19,7 +19,7 @@ class Doc(BaseModel):
     content: str
 
 
-class RefToDoc(Binding):
+class RefToDoc(Agent):
     def __init__(self):
         super().__init__(
             "ref_to_doc", triggers=[Trigger(EventType.ARTIFACT_CREATED, SourceRef)]

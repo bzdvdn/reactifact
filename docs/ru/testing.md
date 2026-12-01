@@ -164,10 +164,10 @@ dummy-шаги `Step(...)` не нужны. Передача класса мод
 самопланирующимся:
 
 ```python
-from reactifact import Binding, Consume, Context, RuntimeResources
+from reactifact import Agent, Consume, Context, RuntimeResources
 from reactifact.verify import Verify
 
-Answerer = Binding(
+Answerer = Agent(
     steps=[BuildAnswer(), Verify(Answer)],
     consumes=[Consume(Question)],
     name="answerer",
@@ -224,10 +224,10 @@ reactifact check my_app.pipeline:pipeline --scenarios examples.repair.scenarios
 корректность вычислений), а не проверки поведения, см. [Evaluation](eval.md).
 
 
-## Запуск явных bindings
+## Запуск явных agents
 
 ```python
-from reactifact.testing import run_bindings
+from reactifact.testing import run_agents
 
-runtime = run_bindings(ctx, [binding], budget=Budget(max_runs=10))
+runtime = run_agents(ctx, [agent], budget=Budget(max_runs=10))
 ```

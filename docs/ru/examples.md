@@ -105,7 +105,7 @@ uv run python ./examples/medic_lab/main.py    # uvicorn поднимается �
 
 ## `devops` — инструментальный агент с HITL
 
-**Что показывает:** `HITLToolLoop` + LLM-**роутер инструментов** (маршрутизация —
+**Что показывает:** `HITLToolAgent` + LLM-**роутер инструментов** (маршрутизация —
 отдельный структурный шаг, `StructuredLLM`), мутации Kubernetes/GitLab/Ansible с
 подтверждением человеком (каждая — необратимая операция, которую LLM не может
 выдумать сам); трейс-дашборд на `create_trace_router` и страница
@@ -238,7 +238,7 @@ at-least-once-контракт и app-owned drain/retry-политика.
 
 ## `repo_agent` — destructive-инструмент за одобрением
 
-**Что показывает:** `HITLToolLoop`-ассистент по крошечному репозиторию.
+**Что показывает:** `HITLToolAgent`-ассистент по крошечному репозиторию.
 `read_file` и `run_tests` выполняются сразу; `git_commit` объявлен
 `@tool(destructive=True)`, поэтому runtime превращает решение модели в
 `PendingQuestion(kind="approve")` и выполняет коммит только после

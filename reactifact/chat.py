@@ -33,8 +33,8 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel
 
+from .agent import Agent, normalize_agents
 from .artifacts import Artifact
-from .binding import Binding, normalize_bindings
 from .budget import Budget
 from .config import RunConfig
 from .consume import Consume
@@ -503,7 +503,7 @@ class _ChatEngine:
 
     `Chat` resolves the pipeline, `RunConfig` and resources once and passes the
     concrete values here. The engine owns sessions, per-session locks, the turn
-    loop, invocation claim/replay, memory bindings and history.
+    loop, invocation claim/replay, memory agents and history.
     `resources=` accepts a value or a callable (resolved per request, so a
     fresh `RuntimeResources` can replace providers).
 
@@ -550,7 +550,7 @@ class _ChatEngine:
         self,
         *,
         store: SessionStore,
-        bindings: Sequence[Binding],
+        agents: Sequence[Agent],
         user_message: type[BaseModel],
         reply: Callable[[Context, str], dict[str, Any]] | ChatReply,
         session_state: Callable[[Context], dict[str, Any]] | None = None,
@@ -562,7 +562,7 @@ class _ChatEngine:
         status_kinds: Sequence[str] = ("status",),
         fallback_reply: str = "No reply assembled.",
         isolate_errors: bool = False,
-        on_agent_error: Callable[[Binding, Event, BaseException], None] | None = None,
+        on_agent_error: Callable[[Agent, Event, BaseException], None] | None = None,
         session_save_policy: Literal["per_commit", "per_turn"] = "per_commit",
         memory: ChatMemory | None = None,
         dispatcher: Dispatcher | None = None,
@@ -571,10 +571,10 @@ class _ChatEngine:
         drain_unmatched_events: bool = True,
         post_turn: Callable[[Context], Any] | None = None,
     ):
-        if bindings is None:
-            raise TypeError("_ChatEngine requires bindings=")
+        if agents is None:
+            raise TypeError("_ChatEngine requires agents=")
         self.store = store
-        self._bindings = list(bindings)
+        self._agents = list(agents)
         self._user_message = user_message
         self._reply = reply
         self._session_state = session_state
@@ -654,7 +654,7 @@ class _ChatEngine:
                     await resources.aclose()
             raise
 
-    def memory_bindings(self) -> list[Binding]:
+    def memory_bindings(self) -> list[Agent]:
         """The bounded-memory agent implied by `memory=`, or none."""
         memory = self._memory
         if memory is None:
@@ -693,8 +693,8 @@ class _ChatEngine:
         else:
             return []  # compaction-only: no message-level memory agent
         return [
-            Binding(
-                Binding("memory", steps=[produce]),
+            Agent(
+                Agent("memory", steps=[produce]),
                 consumes=[Consume.by_base(t) for t in message_types],
             )
         ]
@@ -718,7 +718,7 @@ class _ChatEngine:
     def _build_runtime(self, session: Session) -> Runtime:
         return Runtime(
             session.context,
-            bindings=[*self._bindings, *self.memory_bindings()],
+            agents=[*self._agents, *self.memory_bindings()],
             session=session,
             budget=self._budget,
             max_concurrency=self._max_concurrency,
@@ -1073,7 +1073,7 @@ class Chat:
             if app._resources_factory is None:
                 app_resources = app.resources
             pipeline = app.pipeline
-        bindings = pipeline.bindings
+        agents = pipeline.agents
         seed_type = pipeline.seed_type
         seed_field = pipeline.seed_field
         answer_type = pipeline.answer_type
@@ -1130,7 +1130,7 @@ class Chat:
                 )
         self.steps = pipeline.steps
         self.agents = pipeline.agents
-        self.bindings = list(bindings)
+        self.agents = list(agents)
         self.pipeline = pipeline
         self.config = config
         self.validation = validation
@@ -1184,7 +1184,7 @@ class Chat:
             self._resume_or_create if resume_pending else self._create_message
         )
         self._engine = _ChatEngine(
-            bindings=self.bindings,
+            agents=self.agents,
             store=_as_store(store),
             user_message=seed_type,
             reply=reply or self._default_reply,
@@ -1435,29 +1435,29 @@ class Chat:
         return await self._engine.history(session_id=session_id)
 
     @property
-    def memory_bindings(self) -> list[Binding]:
-        """The Chat-owned memory bindings (empty when `memory=` is unset)."""
+    def memory_bindings(self) -> list[Agent]:
+        """The Chat-owned memory agents (empty when `memory=` is unset)."""
         return self._engine.memory_bindings()
 
-    def effective_bindings(self, *, with_memory: bool = True) -> list[Binding]:
-        """The bindings that actually run, optionally including Chat memory."""
-        bindings = list(self.bindings)
+    def effective_bindings(self, *, with_memory: bool = True) -> list[Agent]:
+        """The agents that actually run, optionally including Chat memory."""
+        agents = list(self.agents)
         if with_memory:
-            bindings.extend(self._engine.memory_bindings())
-        return normalize_bindings(bindings=bindings)
+            agents.extend(self._engine.memory_bindings())
+        return normalize_agents(agents=agents)
 
     def validate(self, *, with_memory: bool = True) -> ValidationReport:
         """Static contract check for this chat (no run, no LLM).
 
         Seeds/terminals come from the pipeline definition; `resource_types=`
         adds typed resources, and `with_memory=True` includes the Chat-owned
-        memory bindings that run in the runtime. Pass `False` for the
+        memory agents that run in the runtime. Pass `False` for the
         pipeline/user wiring only.
         """
         from .validate import validate_contracts
 
         return validate_contracts(
-            bindings=self.effective_bindings(with_memory=with_memory),
+            agents=self.effective_bindings(with_memory=with_memory),
             seeds=[*self.pipeline.seed_types, *self.resource_types],
             terminal=list(self.pipeline.terminal_types),
             budget=self._engine.budget,
@@ -1468,7 +1468,7 @@ class Chat:
         """The static contract plus seed/answer JSON Schemas.
 
         `with_memory=True` describes the effective chat contract, including the
-        Chat-owned memory bindings; `False` describes the pipeline/user wiring.
+        Chat-owned memory agents; `False` describes the pipeline/user wiring.
         """
         from .contracts.report import ContractReport, describe_contracts
 

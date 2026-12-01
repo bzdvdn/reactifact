@@ -1,13 +1,13 @@
 """Devops demo agents: a chat router, three LLM specialists, render and memory.
 
-Each public capability is one `Binding`; the app-level `Pipeline` at the bottom
-wires every binding to the artifacts that wake it and builds one reusable
+Each public capability is one `Agent`; the app-level `Pipeline` at the bottom
+wires every agent to the artifacts that wake it and builds one reusable
 `PIPELINE`. Reactions stay artifact-driven: a problem/report artifact is
 created, and the bound steps run.
 """
 
-from reactifact import Binding, Consume, PendingAction, PendingQuestion, Pipeline
-from reactifact.binding import HITLToolLoop
+from reactifact import Agent, Consume, PendingAction, PendingQuestion, Pipeline
+from reactifact.agent import HITLToolAgent
 
 from ..models import (
     AnsibleProblem,
@@ -38,7 +38,7 @@ def _announce_answer(answer: str) -> str:
 
 
 #: k8s diagnostics: read-only tools + an approval-gated restart.
-_K8sAgent = HITLToolLoop(
+_K8sAgent = HITLToolAgent(
     name="k8s",
     system=K8S_SYSTEM,
     tools=[kubectl_get, kubectl_restart],
@@ -49,7 +49,7 @@ _K8sAgent = HITLToolLoop(
 )
 
 #: GitLab problem triage: MR/commit search and CI pipeline status.
-_GitlabAgent = HITLToolLoop(
+_GitlabAgent = HITLToolAgent(
     name="gitlab",
     system=GITLAB_SYSTEM,
     tools=[gitlab_search, gitlab_pipeline],
@@ -60,7 +60,7 @@ _GitlabAgent = HITLToolLoop(
 )
 
 #: Ansible problem triage: playbook dry-run.
-_AnsibleAgent = HITLToolLoop(
+_AnsibleAgent = HITLToolAgent(
     name="ansible",
     system=ANSIBLE_SYSTEM,
     tools=[ansible_run],
@@ -70,40 +70,30 @@ _AnsibleAgent = HITLToolLoop(
     resume_announce=_announce_answer,
 )
 
-#: The devops wiring: one Pipeline owns every reaction in the app.
-_FLOW = Pipeline(
+#: The devops definition: one Pipeline owns every reaction in the app.
+PIPELINE = Pipeline(
     seed_type=UserMsg,
     answer_type=ChatReply,
     extra_terminal_types=[PendingAction, PendingQuestion],
     name="devops",
 )
-Route = Binding(steps=[route_problem], consumes=[Consume(UserMsg)], name="route")
-_FLOW.mount(Route)
+Route = PIPELINE.agent(route_problem, consumes=[Consume(UserMsg)], name="route")
 #: Each specialist is a fragment: a tool phase and a finish phase.
-K8sAgents = _FLOW.mount(_K8sAgent, consumes=[Consume(K8sProblem)])
-GitlabAgents = _FLOW.mount(_GitlabAgent, consumes=[Consume(GitlabProblem)])
-AnsibleAgents = _FLOW.mount(_AnsibleAgent, consumes=[Consume(AnsibleProblem)])
-Render = Binding(
-    steps=[render_reply],
+K8sAgents = PIPELINE.mount(_K8sAgent, consumes=[Consume(K8sProblem)])
+GitlabAgents = PIPELINE.mount(_GitlabAgent, consumes=[Consume(GitlabProblem)])
+AnsibleAgents = PIPELINE.mount(_AnsibleAgent, consumes=[Consume(AnsibleProblem)])
+Render = PIPELINE.agent(
+    render_reply,
     consumes=[Consume(K8sReport), Consume(GitlabReport), Consume(AnsibleReport)],
     name="render",
 )
-_FLOW.mount(Render)
-Memory = Binding(
-    steps=[remember_report],
+Memory = PIPELINE.agent(
+    remember_report,
     consumes=[Consume(K8sReport), Consume(GitlabReport), Consume(AnsibleReport)],
     name="memory",
 )
-_FLOW.mount(Memory)
-
-#: The reusable definition: `Application(PIPELINE).chat()` or `PIPELINE.bindings`.
-PIPELINE = _FLOW
-
-#: The runtime wiring transports share.
-BINDINGS = PIPELINE.bindings
 
 __all__ = [
-    "BINDINGS",
     "AnsibleAgents",
     "GITLAB_SYSTEM",
     "GitlabAgents",

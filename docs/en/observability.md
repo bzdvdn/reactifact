@@ -8,7 +8,7 @@ traces to Langfuse or Postgres.
 
 A `RunTrace` is one run of the runtime (until `astream`/`run` ends):
 
-- **Binding spans** (`AgentSpan`) — what each binding did: artifact reads and
+- **Agent spans** (`AgentSpan`) — what each agent did: artifact reads and
   writes, the key/value summary of the patch it produced, the consumed artifact
   type that triggered it (`event_artifact_type`), which produces actually ran
   (`produces`: name, authored operations, latency), and which tools it executed
@@ -21,14 +21,14 @@ A `RunTrace` is one run of the runtime (until `astream`/`run` ends):
   `RuntimeResources(record_tool_args=True)` to include them (scrubbed by
   `redactor=`). `Tool.execute` is instrumented on the class, so a direct call
   inside a step lands in the same `tools` list as `execute_tool`.
-- **Binding contract** (`BindingContract`, alias `AgentContract`) — the declared `consumes`/`produces`/
+- **Agent contract** (`AgentContract`, alias `AgentContract`) — the declared `consumes`/`produces`/
   `tools`/`priority`, plus the concrete `event_artifact_id`. The Work view
   renders explicit `consumes → produces` lists, mutes declared-but-not-run
   items, and a click on any chip filters the visible spans.
 - **LLM calls** (`LLMCall`) — prompts, responses (truncated), token usage,
   latency, and the step that made the call (`LLMCall.step`), so the waterfall
   nests it under that step.
-- **Timing and ordering** — the whole causal chain of a run, in order. Binding
+- **Timing and ordering** — the whole causal chain of a run, in order. Agent
   spans, steps (`StepRun.started_at`), LLM calls (`LLMCall.started_at`) and tools
   (`ToolRun.started_at`) carry wall-clock starts, so the timeline can place
   parallel work and nested calls without guessing.

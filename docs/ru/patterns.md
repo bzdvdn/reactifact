@@ -17,14 +17,14 @@
 
 Каждая строка ссылается на полный паттерн ниже.
 
-## Binding'и и приложения
+## Agent'и и приложения
 
-`Binding` — повседневная единица авторинга и единица планирования runtime:
+`Agent` — повседневная единица авторинга и единица планирования runtime:
 именованный набор шагов с общим контрактом `consumes` и политикой
 retry/timeout/fallback/priority.
 
 ```python
-from reactifact import Binding, Consume, Pipeline, RetryPolicy, RunConfig, Step, Application
+from reactifact import Agent, Consume, Pipeline, RetryPolicy, RunConfig, Step, Application
 
 class Answerer(Step[Answer]):
     async def run(self, question: Question) -> Answer:
@@ -32,7 +32,7 @@ class Answerer(Step[Answer]):
 
 QA = Pipeline(name="qa", seed_type=Question, answer_type=Answer)
 QA.mount(
-    Binding(
+    Agent(
         steps=[Answerer()],
         consumes=[Consume(Question)],
         name="answer",
@@ -45,13 +45,13 @@ app = Application(QA, config=RunConfig(resources=resources))
 result = app.run(Question(text="hello"))
 ```
 
-- `Binding(steps=[...])` владеет шагами и политикой и **сам** является
+- `Agent(steps=[...])` владеет шагами и политикой и **сам** является
   единицей планирования. `Pipeline.mount` принимает его напрямую.
 - Типизированные параметры шага описывают входы, `Step.produces` — выходы;
   `Annotated[Event, Select.after_delete(...)]` — event-only и не даёт данных артефакта.
-- `Pipeline.bindings` — проводка, которую запускает `Runtime`.
+- `Pipeline.agents` — проводка, которую запускает `Runtime`.
 - `Application` + `RunConfig` владеют ресурсами/бюджетом/tracing и выполняют прогон.
-- Binding **не** является барьером исполнения: это именованная единица
+- Agent **не** является барьером исполнения: это именованная единица
   планирования, а не ограничение порядка. Runtime по-прежнему планирует по доступности артефактов.
 
 ## HITL: человек как полноправный участник
@@ -143,7 +143,7 @@ async def dispatch(context: Context, action: Artifact[PendingAction]) -> None:
 
 
 pipeline = Pipeline(seed_type=Order, answer_type=Receipt)
-pipeline.bind(Notify(), consumes=[Consume(Order)], name="notify")
+pipeline.agent(Notify(), consumes=[Consume(Order)], name="notify")
 app = Application(pipeline, validate=False)
 await app.runtime(ctx, dispatcher=dispatch).arun()
 ```
@@ -183,9 +183,9 @@ Runtime дренирует каждый закоммиченный, но ещё 
 
 ```python
 from reactifact import Consume
-from reactifact.binding import HITLToolLoop
+from reactifact.agent import HITLToolAgent
 
-class OpsFlow(HITLToolLoop):
+class OpsFlow(HITLToolAgent):
     name = "ops"
     system = "You run Kubernetes/GitLab/Ansible tasks."
     tools = [...]        # экземпляры FunctionTool
@@ -196,14 +196,14 @@ class OpsFlow(HITLToolLoop):
 pipeline.mount(OpsFlow(), consumes=[Consume(Project)])
 ```
 
-- `ToolLoop` — блокирующий цикл: LLM отдаёт `tool_call`, runtime выполняет
+- `ToolUseAgent` — блокирующий цикл: LLM отдаёт `tool_call`, runtime выполняет
   инструмент, наблюдение идёт в следующий шаг. Человека в цикле нет.
-- `HITLToolLoop` — то же плюс модель может выдать `ask`: создаётся
+- `HITLToolAgent` — то же плюс модель может выдать `ask`: создаётся
   `PendingQuestion`, цикл останавливается, ответ человека возвращается как
   `Observation(source="user")`. Само *исполнение* инструмента также
   контролируется `ToolUseHITL`, поэтому рискованные команды ждут нажатия человека.
 
-Пример `devops` — каноническая демонстрация `HITLToolLoop` (LLM-роутер инструментов +
+Пример `devops` — каноническая демонстрация `HITLToolAgent` (LLM-роутер инструментов +
 одобрение мутаций K8s/GitLab/Ansible).
 
 ### Отложенные группы инструментов: много инструментов без нагрузки на контекст
@@ -213,8 +213,8 @@ pipeline.mount(OpsFlow(), consumes=[Consume(Project)])
 большинство из них ни разу не вызовут. `DeferredToolGroup` держит инструменты
 группы вне промпта — в компактном каталоге видны только имя, описание и
 голые имена инструментов — пока LLM не запросит группу явно через встроенный
-инструмент `load_tools`. `ToolUse`/`ToolLoop` это поддерживают; `ToolUseHITL`/
-`HITLToolLoop` — пока нет (см. докстринг класса, почему):
+инструмент `load_tools`. `ToolUse`/`ToolUseAgent` это поддерживают; `ToolUseHITL`/
+`HITLToolAgent` — пока нет (см. докстринг класса, почему):
 
 ```python
 from reactifact.tools.use import DeferredToolGroup, ToolUse
@@ -325,7 +325,7 @@ MyPlanPipeline = MyPlan().pipeline(seed_type=Goal)
 ```python
 from reactifact.consume import AbsentConsume, JoinConsume
 
-ApprovalGate = Binding(
+ApprovalGate = Agent(
     steps=[RecordApproval()],
     name="approval_gate",
     consumes=[
@@ -337,7 +337,7 @@ ApprovalGate = Binding(
     ],
 )
 
-TicketGate = Binding(
+TicketGate = Agent(
     steps=[FileTicket()],
     name="ticket_gate",
     consumes=[
@@ -428,7 +428,7 @@ deletion-reactive шагом, либо пометьте dependents stale сам�
 
 ## Чтение входа без пробуждения на нём
 
-Явный `needs` — это набор входов шага; `consumes` у `Binding` — контракт
+Явный `needs` — это набор входов шага; `consumes` у `Agent` — контракт
 пробуждения. Тип в типизированной подписи `run()`, которого нет в явном
 `needs`, собирается как read-only вход — «читай это, но не буди меня на этом».
 Повторяющийся случай: шаг должен запускаться при поступлении `Question`, но ему
@@ -445,7 +445,7 @@ async def run(self, question: Question, history: ConversationHistory) -> ...:
 `history` собирается, валидируется и попадает в provenance, но никогда не будит
 шаг. `Consume(..., wakes=False)` остаётся для явного списка `needs` без
 типизированного параметра. Если `needs` выводится из подписи, любой
-типизированный артефактный параметр становится входом, а `Consume` на binding
+типизированный артефактный параметр становится входом, а `Consume` на agent
 решает, что именно будит группу. `triggers=` — по-прежнему инструмент
 полностью императивного шага, который сам собирает `Patch`; там нет
 `Consume`, к которому можно привязать условие.
@@ -616,10 +616,10 @@ await app.run(seed)          # or app.run_context(ctx) for prepared inputs
 - `max_runs`, `max_iterations`, `max_seconds`, лимиты вызовов инструментов — runtime
   останавливается и сообщает `RunOutcome` (`completed` | `budget_exhausted` | …)
   вместе с `RunStats`.
-- `Binding.concurrency_limit` (у LLM-binding'ов по умолчанию ниже) + глобальный
+- `Agent.concurrency_limit` (у LLM-agent'ов по умолчанию ниже) + глобальный
   `max_concurrency` runtime держат лимиты провайдеров: демо `medic-lab` — лаборатория
   гипотез с лимитом LLM = 2 внутри глобального лимита 6.
-- По умолчанию исключение одного binding'а пробрасывается из `arun()`/`astream()`
+- По умолчанию исключение одного agent'а пробрасывается из `arun()`/`astream()`
   и останавливает весь запуск (§69 — падать громко, не молчать). Изолировать
   его можно через `Runtime(isolate_errors=True, on_agent_error=...)`: такой
   агент не даёт патча в этом поколении, остальные агенты всё равно

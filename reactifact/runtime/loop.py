@@ -25,7 +25,7 @@ def _stage_events(runtime: Runtime, stage: Stage) -> list[Event]:
         for event in runtime.context.pending_events()
         if any(
             binding.matching_triggers(event, runtime.context)
-            for binding in stage.bindings
+            for binding in stage.agents
         )
     ]
 
@@ -49,7 +49,7 @@ def _wake_events(
     pending_ids = {event.artifact_id for event in pending}
     events: list[Event] = []
     seen: set[tuple[str, type]] = set()
-    for binding in stage.bindings:
+    for binding in stage.agents:
         specs = binding.consumes
         if not specs:
             specs = [
@@ -138,11 +138,9 @@ async def _run_stage(
             # No stage agent matches the pending events; outbox work is not
             # stage-scoped, so drain it once and let the next stage start.
             if runtime._outbox.has_pending_actions():
-                total += await runtime._arun_once_impl(
-                    bindings=stage.bindings, events=[]
-                )
+                total += await runtime._arun_once_impl(agents=stage.agents, events=[])
             break
-        total += await runtime._arun_once_impl(bindings=stage.bindings, events=events)
+        total += await runtime._arun_once_impl(agents=stage.agents, events=events)
     runtime._trace.decision(
         build_decision("stage_settled", detail={"stage": stage.name})
     )
@@ -157,8 +155,8 @@ def _tail_stage(runtime: Runtime, stages: tuple[Stage, ...]) -> Stage | None:
     (e.g. `ChatMemory`) and adapter additions land here. Coverage is by name so
     a callable `agents=` factory returning fresh instances is not duplicated.
     """
-    covered = {binding.name for stage in stages for binding in stage.bindings}
-    extras = [binding for binding in runtime.bindings if binding.name not in covered]
+    covered = {binding.name for stage in stages for binding in stage.agents}
+    extras = [binding for binding in runtime.agents if binding.name not in covered]
     if not extras:
         return None
     used = {stage.name for stage in stages}
@@ -170,7 +168,7 @@ def _tail_stage(runtime: Runtime, stages: tuple[Stage, ...]) -> Stage | None:
         logger.warning(
             "agents are not covered by a stage; running them in the %r tail stage",
             name,
-            extra={"bindings": [binding.name for binding in extras]},
+            extra={"agents": [binding.name for binding in extras]},
         )
     return Stage(name, extras, wake="turn")
 

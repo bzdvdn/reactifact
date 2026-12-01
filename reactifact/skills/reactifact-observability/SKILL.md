@@ -50,7 +50,7 @@ text goes through `RuntimeResources.redactor`. A run that carried an
 
 ## Contracts page
 
-`create_contracts_router(bindings)` (`reactifact.contracts.web`) serves the
+`create_contracts_router(agents)` (`reactifact.contracts.web`) serves the
 declared surface as `/contracts` (HTML), `/api/contracts` (JSON) and
 `/contracts.md`; it is opt-in, supports Basic auth, and complements the trace
 dashboard. `reactifact contracts <module>` is the CLI form.
@@ -65,7 +65,7 @@ import asyncio
 from pydantic import BaseModel
 from reactifact import (
     Application,
-    Binding,
+    Agent,
     Context,
     Pipeline,
     RunConfig,
@@ -88,8 +88,8 @@ async def answer(question: Question) -> Answer:
     return Answer(text=question.text)
 
 
-AnswerBinding = Binding(steps=[answer], consumes=[Question], name="answer_agent")
-agent = AnswerBinding
+AnswerAgent = Agent(steps=[answer], consumes=[Question], name="answer_agent")
+agent = AnswerAgent
 
 metrics = Metrics()
 app = Application(

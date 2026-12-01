@@ -16,8 +16,8 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel
 from reactifact import (
+    Agent,
     Application,
-    Binding,
     Chat,
     Consume,
     PendingQuestion,
@@ -67,7 +67,7 @@ class DeployOnApproval(Step):
 
 
 #: Ask for approval, then let `ApprovalFlow` interpret the answer.
-APPROVAL = Binding(
+APPROVAL = Agent(
     steps=[
         AskApproval(),  # create the PendingQuestion
         *ApprovalFlow(

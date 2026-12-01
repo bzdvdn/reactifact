@@ -26,7 +26,7 @@ runtime writes like any other return value; the app passes
 `dispatcher=MemoryStore.dispatch` so the recipe performs the actual write
 after the generation commits:
 
-    @step(produces=PendingAction, reads=Report)
+    @step(produces=PendingAction)
     async def remember(report: Artifact[Report]) -> Ensure:
         return memory.remember_later(report, key=f"report:{report.id}", ...)
 """
@@ -462,7 +462,7 @@ class MemoryStore:
         Use it as a `@step` return value instead of wiring `Effects`/`Act`
         at the call site:
 
-            @step(produces=PendingAction, reads=Report)
+            @step(produces=PendingAction)
             async def remember(report: Artifact[Report]) -> Ensure:
                 return memory.remember_later(
                     report, key=f"report:{report.id}", source_session=session_id

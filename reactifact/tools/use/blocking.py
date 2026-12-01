@@ -21,7 +21,7 @@ from .base import (
     ToolEventHandler,
     ToolOutputRedactor,
     _FinalAnswer,
-    _ToolLoopBase,
+    _ToolUseAgentBase,
     _ToolUseStep,
 )
 
@@ -70,7 +70,7 @@ def _usable_native_text(text: str) -> bool:
     return bool(text.strip()) and not looks_like_tool_markup(text)
 
 
-class ToolUse(_ToolLoopBase):
+class ToolUse(_ToolUseAgentBase):
     """Blocking loop \"LLM decides → tool → … → answer\" in a single produce.
 
     Simple, no HITL: the LLM either calls a tool or answers. The logic lives here,

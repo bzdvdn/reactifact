@@ -33,7 +33,7 @@ reactifact с 0.1.x, используйте отдельный
 | subgraph / вложенный агент | `AgentAsTool` (изолированный вложенный рантайм) или `context.branch()` |
 | conditional router / supervisor | `Consume.condition` / `Consume.by_field`, или `recipes.Router` |
 | RAG-цепочка (retriever → prompt → LLM) | `Source` + `fan_out_sources` + `materialize_doc` + produces (`quick.rag` для простого случая) |
-| tool loop (`create_react_agent`) | `ToolLoop`/`ToolUse` (или `ToolUseHITL` для approval'ов), либо `reactifact.tools.native` / `recipes.run_tool_loop` |
+| tool loop (`create_react_agent`) | `ToolUseAgent`/`ToolUse` (или `ToolUseHITL` для approval'ов), либо `reactifact.tools.native` / `recipes.run_tool_loop` |
 | `MemorySaver` + summary-узел | артефакты `Msg` + `context.view` + `recipes.WindowSummarizer`/`RollingDigestSummarizer` |
 | callbacks / LangSmith / Langfuse | нативные трейсы (`reactifact.tracing`) + `redactor=`, экспорт в Langfuse/OTLP/Postgres |
 
@@ -57,7 +57,7 @@ graph.add_edge("classify", "answer")
 
 ```python
 from pydantic import BaseModel
-from reactifact import Binding, Artifact, Consume, Emit, step
+from reactifact import Agent, Artifact, Consume, Emit, step
 
 
 class Question(BaseModel):
@@ -85,8 +85,8 @@ def answer(route: Artifact[Route]) -> Emit:
     return Emit(Reply(text="…"), id=f"reply:{route.id}")
 
 
-classifier = Binding(steps=[classify], consumes=[Consume(Question)], name="classifier")
-answerer = Binding(steps=[answer], consumes=[Consume(Route)], name="answerer")
+classifier = Agent(steps=[classify], consumes=[Consume(Question)], name="classifier")
+answerer = Agent(steps=[answer], consumes=[Consume(Route)], name="answerer")
 ```
 
 `Emit` сохраняет явные id; возврат одной модели — короткая форма, когда
@@ -163,7 +163,7 @@ answer = await r.ask("what's the total gpu cost?")   # answer.text, answer.sourc
 
 ## 7. Tool-циклы
 
-- Модель сама решает, какой тул вызвать, шаг за шагом: `ToolLoop` / `HITLToolLoop`
+- Модель сама решает, какой тул вызвать, шаг за шагом: `ToolUseAgent` / `HITLToolAgent`
   (`examples/devops`).
 - OpenAI-нативные `tools`/`tool_calls`: `reactifact.tools.native`
   (композируемые функции) или `recipes.run_tool_loop` для ограниченного,

@@ -23,7 +23,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from .binding import Binding
+from .agent import Agent
 from .budget import Budget, RunStats
 from .context import Context
 from .eval.dataset import Dataset, Example
@@ -40,7 +40,7 @@ OnResult = Callable[[str, EvalResult], None]
 @dataclass(frozen=True)
 class ExperimentVariant:
     name: str
-    agents: Sequence[Binding]
+    agents: Sequence[Agent]
     description: str = ""
 
 
@@ -130,7 +130,7 @@ class Experiment:
         self,
         *,
         base: Context,
-        variants: Mapping[str, Sequence[Binding] | Binding | ExperimentVariant],
+        variants: Mapping[str, Sequence[Agent] | Agent | ExperimentVariant],
         dataset: Dataset | Iterable[Example | Mapping[str, Any]],
         seed: Seed,
         evaluators: Mapping[str, Evaluator] | Sequence[Evaluator],
@@ -154,7 +154,7 @@ class Experiment:
                         name=name,
                         agents=(
                             [value]
-                            if isinstance(value, (Binding, Binding))
+                            if isinstance(value, (Agent, Agent))
                             else list(value)
                         ),
                     )

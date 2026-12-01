@@ -125,3 +125,11 @@ def test_missing_return_and_produces_is_a_clear_error():
         @step
         def broken(question: Question):
             return Answer(text=question.text)
+
+
+def test_bare_ensure_names_the_generic_in_the_error():
+    with pytest.raises(TypeError, match=r"Bare `Ensure` cannot infer"):
+
+        @step
+        def broken(question: Question) -> Ensure:
+            return Ensure(Note(text=question.text), id="note:broken")

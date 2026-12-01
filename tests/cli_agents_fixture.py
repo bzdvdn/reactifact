@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 from reactifact import Step
-from reactifact.binding import Binding
+from reactifact.agent import Agent
 
 
 class In(BaseModel):
@@ -23,4 +23,4 @@ class Make(Step):
         return Out(text=item.text)
 
 
-GROUPS = [Binding("make", steps=[Make()])]
+GROUPS = [Agent("make", steps=[Make()])]

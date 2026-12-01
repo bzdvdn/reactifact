@@ -7,7 +7,7 @@ from enum import StrEnum
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Binding, Consume, Context, Event, EventType, Pipeline, Step
+from reactifact import Agent, Consume, Context, Event, EventType, Pipeline, Step
 from reactifact.contracts import describe_contracts
 from reactifact.runtime import Runtime
 from reactifact.tracing import Tracer
@@ -69,8 +69,8 @@ class _Case(Step[Answer]):
         effects.create(Answer(text=f"{self.prefix}:{turn.query_id}"))
 
 
-def _group(prefix: str) -> Binding:
-    return Binding(name=prefix, steps=[_Case(prefix)])
+def _group(prefix: str) -> Agent:
+    return Agent(name=prefix, steps=[_Case(prefix)])
 
 
 def _flow() -> Pipeline:
@@ -88,7 +88,7 @@ def test_branch_runs_only_the_matching_case():
     context.create(ResearchTurn(query_id="q1", domain="rag"))
     context.create(ResearchTurn(query_id="q2", domain="meta"))
 
-    asyncio.run(Runtime(context, bindings=_flow().bindings).arun())
+    asyncio.run(Runtime(context, agents=_flow().agents).arun())
 
     assert {a.data.text for a in context.list_artifacts(Answer)} == {
         "rag:q1",
@@ -98,13 +98,13 @@ def test_branch_runs_only_the_matching_case():
 
 def test_branch_exposes_its_cases_and_outputs():
     flow = Pipeline(seed_type=ResearchTurn, answer_type=Answer, name="qa")
-    bindings = flow.branch(
+    agents = flow.branch(
         on=ResearchTurn,
         key=lambda turn: turn.domain,
         cases={"rag": _group("rag"), "meta": _group("meta")},
     )
 
-    assert [binding.name for binding in bindings] == ["rag", "meta"]
+    assert [binding.name for binding in agents] == ["rag", "meta"]
     (branch,) = flow.branches
     assert branch.name == "qa"
     assert set(branch.cases) == {"rag", "meta"}
@@ -123,13 +123,13 @@ def test_branch_default_covers_unknown_values():
     context = Context()
     context.create(ResearchTurn(query_id="q", domain="other"))
 
-    asyncio.run(Runtime(context, bindings=flow.bindings).arun())
+    asyncio.run(Runtime(context, agents=flow.agents).arun())
 
     assert [a.data.text for a in context.list_artifacts(Answer)] == ["rag:q"]
 
 
 def test_branch_preserves_downstream_triggers():
-    agent = Binding(
+    agent = Agent(
         "pipeline",
         steps=[_SearchStep(), _ConsumeSearch()],
     )
@@ -142,13 +142,13 @@ def test_branch_preserves_downstream_triggers():
     context = Context()
     context.create(ResearchTurn(query_id="q1", domain="pipeline"))
 
-    asyncio.run(Runtime(context, bindings=flow.bindings).arun())
+    asyncio.run(Runtime(context, agents=flow.agents).arun())
 
     assert [a.data.text for a in context.list_artifacts(Answer)] == ["search:q1"]
 
 
 def test_multiple_producers_are_normal_in_a_reactive_graph():
-    report = validate_contracts(bindings=_flow().bindings)
+    report = validate_contracts(agents=_flow().agents)
     assert not any(issue.code == "ambiguous_producer" for issue in report.warnings)
 
     flow = Pipeline(seed_type=ResearchTurn, answer_type=Answer, name="qa")
@@ -157,7 +157,7 @@ def test_multiple_producers_are_normal_in_a_reactive_graph():
         key=lambda turn: turn.domain,
         cases={"rag": [_group("a"), _group("b")]},
     )
-    report = validate_contracts(bindings=flow.bindings)
+    report = validate_contracts(agents=flow.agents)
     assert not any(issue.code == "ambiguous_producer" for issue in report.warnings)
 
 
@@ -173,8 +173,8 @@ def test_branch_requires_a_known_default():
 
 def test_branch_preserves_group_metadata():
     fallback = _FallbackAnswer()
-    inner = Binding(
-        Binding(
+    inner = Agent(
+        Agent(
             "inner",
             steps=[_FailStep()],
             capabilities=("llm",),
@@ -207,8 +207,8 @@ def test_branch_preserves_group_metadata():
 
 
 def test_branch_keeps_fallback():
-    inner = Binding(
-        Binding("inner", steps=[_FailStep()], fallback=_FallbackAnswer()),
+    inner = Agent(
+        Agent("inner", steps=[_FailStep()], fallback=_FallbackAnswer()),
         consumes=[Consume(ResearchTurn)],
     )
     flow = Pipeline(seed_type=ResearchTurn, answer_type=Answer, name="qa")
@@ -220,7 +220,7 @@ def test_branch_keeps_fallback():
     context = Context()
     context.create(ResearchTurn(query_id="q1", domain="pipeline"))
 
-    asyncio.run(Runtime(context, bindings=flow.bindings).arun())
+    asyncio.run(Runtime(context, agents=flow.agents).arun())
 
     assert [a.data.text for a in context.list_artifacts(Answer)] == ["fallback"]
 
@@ -249,7 +249,7 @@ def test_runtime_records_branch_unmatched_decision():
     context = Context()
     context.create(ResearchTurn(query_id="q", domain="other"))
 
-    runtime = Runtime(context, bindings=flow.bindings, tracer=Tracer())
+    runtime = Runtime(context, agents=flow.agents, tracer=Tracer())
     asyncio.run(runtime.arun())
 
     assert any(decision.code == "branch_unmatched" for decision in runtime.decisions)
@@ -300,24 +300,24 @@ class _DomainCase(Step[Answer]):
         effects.create(Answer(text=f"{self.prefix}:{turn.query_id}"))
 
 
-def _domain_group(prefix: str) -> Binding:
-    return Binding(name=prefix, steps=[_DomainCase(prefix)])
+def _domain_group(prefix: str) -> Agent:
+    return Agent(name=prefix, steps=[_DomainCase(prefix)])
 
 
 def test_branch_accepts_enum_cases_and_labels_them_by_value():
     flow = Pipeline(seed_type=DomainTurn, answer_type=Answer, name="qa")
-    bindings = flow.branch(
+    agents = flow.branch(
         on=DomainTurn,
         key=lambda turn: turn.domain,
         cases={Domain.RAG: _domain_group("rag"), Domain.META: _domain_group("meta")},
         default=Domain.RAG,
     )
 
-    assert [binding.name for binding in bindings] == ["rag", "meta"]
+    assert [binding.name for binding in agents] == ["rag", "meta"]
     (branch,) = flow.branches
     assert branch.default is Domain.RAG
 
-    report = describe_contracts(bindings, branches=flow.branches)
+    report = describe_contracts(agents, branches=flow.branches)
     contract = report.branches[0]
     assert [case.case for case in contract.cases] == ["rag", "meta"]
     assert contract.default == "rag"
@@ -327,7 +327,7 @@ def test_branch_accepts_enum_cases_and_labels_them_by_value():
 
     context = Context()
     context.create(DomainTurn(query_id="q", domain=Domain.META))
-    asyncio.run(Runtime(context, bindings=flow.bindings).arun())
+    asyncio.run(Runtime(context, agents=flow.agents).arun())
     assert [a.data.text for a in context.list_artifacts(Answer)] == ["meta:q"]
 
 
@@ -341,13 +341,13 @@ def test_branch_key_may_return_the_enum_value():
 
     context = Context()
     context.create(DomainTurn(query_id="q", domain=Domain.RAG))
-    asyncio.run(Runtime(context, bindings=flow.bindings).arun())
+    asyncio.run(Runtime(context, agents=flow.agents).arun())
     assert [a.data.text for a in context.list_artifacts(Answer)] == ["rag:q"]
 
 
 def test_branch_default_accepts_an_enum_value_and_names_use_it():
     flow = Pipeline(seed_type=DomainTurn, answer_type=Answer, name="qa")
-    bindings = flow.branch(
+    agents = flow.branch(
         on=DomainTurn,
         key=lambda turn: turn.domain,
         cases={Domain.RAG: _domain_group("rag"), Domain.META: _domain_group("meta")},
@@ -355,15 +355,15 @@ def test_branch_default_accepts_an_enum_value_and_names_use_it():
         names={"rag": "retrieval"},
     )
 
-    assert bindings[0].name == "retrieval"
+    assert agents[0].name == "retrieval"
     assert flow.branches[0].default is Domain.RAG
 
     context = Context()
     context.create(DomainTurn(query_id="q", domain=Domain.OTHER))
-    asyncio.run(Runtime(context, bindings=flow.bindings).arun())
+    asyncio.run(Runtime(context, agents=flow.agents).arun())
     assert [a.data.text for a in context.list_artifacts(Answer)] == ["rag:q"]
 
-    graph = blueprint(flow.bindings, branches=flow.branches)
+    graph = blueprint(flow.agents, branches=flow.branches)
     assert "retrieval" in graph
     assert "default rag" in graph
 

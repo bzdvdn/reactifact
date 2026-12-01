@@ -1,7 +1,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Application, Binding, Consume, Context
+from reactifact import Agent, Application, Consume, Context
 from reactifact.recipes import ReflectionLoop
 from reactifact.runtime import Runtime
 
@@ -60,13 +60,13 @@ class MyLoop(ReflectionLoop[Topic, Draft, Review, Final]):
 
 
 def make_runtime(ctx: Context) -> Runtime:
-    class Flow(Binding):
+    class Flow(Agent):
         steps = MyLoop().produces()
 
     return Runtime(
         ctx,
         agents=[
-            Binding(Flow(), consumes=[Consume(Topic), Consume(Draft), Consume(Review)])
+            Agent(Flow(), consumes=[Consume(Topic), Consume(Draft), Consume(Review)])
         ],
     )
 
@@ -149,8 +149,8 @@ def test_from_funcs_builds_a_pipeline_without_subclassing():
         accept_at=0.8,
         max_rounds=2,
     )
-    bindings = loop.pipeline_bindings(name="reflection")
-    assert [binding.name for binding in bindings] == [
+    agents = loop.pipeline_agents(name="reflection")
+    assert [binding.name for binding in agents] == [
         "reflection:draft",
         "reflection:critic",
         "reflection:rewrite",

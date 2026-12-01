@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Binding, Consume, Context, RuntimeResources, Step
+from reactifact import Agent, Consume, Context, RuntimeResources, Step
 from reactifact.providers import (
     LLMProvider,
     LLMRequest,
@@ -93,7 +93,7 @@ class ToolStep(Step):
 def _runtime(step: Step, *, llm: LLMProvider | None = None) -> Runtime:
     context = Context(resources=RuntimeResources(llm=llm))
     context.create(Question(text="hi"))
-    return Runtime(context, agents=[Binding("agent", steps=[step])])
+    return Runtime(context, agents=[Agent("agent", steps=[step])])
 
 
 async def _collect(runtime: Runtime, **kwargs):
@@ -158,12 +158,12 @@ def test_debug_includes_tool_lifecycle():
 
 
 def test_run_failure_emits_terminal_event_and_reraises():
-    class Boom(Binding):
+    class Boom(Agent):
         async def run(self, event, context):
             raise RuntimeError("boom")
 
     runtime = _runtime(AnnounceStep())
-    runtime.agents = [Binding(Boom(), consumes=[Consume(Question)])]
+    runtime.agents = [Agent(Boom(), consumes=[Consume(Question)])]
 
     events = []
 

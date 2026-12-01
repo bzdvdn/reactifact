@@ -15,7 +15,7 @@ from reactifact.session import SessionStore
 def make_chat(
     *,
     store: SessionStore,
-    bindings: Sequence[Any] | None = None,
+    agents: Sequence[Any] | None = None,
     pipeline: Any | None = None,
     user_message: type[BaseModel] | None = None,
     reply: Any | Mapping[str, Any] | ChatReply,
@@ -31,7 +31,7 @@ def make_chat(
 ) -> Chat:
     """Build the public `Chat` from the old engine-style arguments.
 
-    Tests keep the low-level setup shape (`bindings=`, `user_message=`) while
+    Tests keep the low-level setup shape (`agents=`, `user_message=`) while
     the public `Chat` still requires a `Pipeline`. Runtime settings are folded
     into one `RunConfig`, matching the public API.
     """
@@ -53,10 +53,10 @@ def make_chat(
     if resources is not None:
         config = replace(config or RunConfig(), resources=resources)
     if pipeline is None:
-        if bindings is None or user_message is None:
-            raise TypeError("make_chat requires bindings= and user_message=")
+        if agents is None or user_message is None:
+            raise TypeError("make_chat requires agents= and user_message=")
         built = Pipeline(seed_type=user_message, answer_type=answer_type)
-        built.mount(list(bindings))
+        built.mount(list(agents))
         pipeline = built
         kwargs.setdefault("validate", False)
     return Chat(

@@ -1,14 +1,14 @@
 """reactifact.context_builder — Runtime-level policy for what goes into an
 agent's inputs (ranking/truncation), separate from the agent itself.
 
-An `Binding` only declares *which* artifact types/conditions it consumes
+An `Agent` only declares *which* artifact types/conditions it consumes
 (`Consume`); it says nothing about *how many* or *which* matching artifacts
 actually go into a produce call when there are more candidates than fit a
 prompt. That decision is a `Runtime`-level concern — set it once via
 `RuntimeResources(context_builder=...)` and every agent's
-`collect_inputs()` (`Binding._collect_inputs`, `agents.py`) routes through it,
+`collect_inputs()` (`Agent._collect_inputs`, `agents.py`) routes through it,
 so a builder set on the `Context` a `Runtime` was constructed with applies
-uniformly, without each `Binding` subclass reimplementing ranking/truncation.
+uniformly, without each `Agent` subclass reimplementing ranking/truncation.
 
 Two implementations ship here: `DefaultContextBuilder` (no-op — today's
 "every matching artifact, unranked" behavior) and `TokenBudgetContextBuilder`
@@ -42,7 +42,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from .artifacts import Artifact
 
 if TYPE_CHECKING:
-    from reactifact.binding import Binding
+    from reactifact.agent import Agent
 
     from .context import Context
 
@@ -93,7 +93,7 @@ class ContextBuilder(ABC):
     def build(
         self,
         context: Context,
-        agent: Binding,
+        agent: Agent,
         candidates: list[Artifact[Any]],
     ) -> list[Artifact[Any]]: ...
 
@@ -104,7 +104,7 @@ class DefaultContextBuilder(ContextBuilder):
     def build(
         self,
         context: Context,
-        agent: Binding,
+        agent: Agent,
         candidates: list[Artifact[Any]],
     ) -> list[Artifact[Any]]:
         return candidates
@@ -162,7 +162,7 @@ class TokenBudgetContextBuilder(ContextBuilder):
     def build(
         self,
         context: Context,
-        agent: Binding,
+        agent: Agent,
         candidates: list[Artifact[Any]],
     ) -> list[Artifact[Any]]:
         ranked = sorted(candidates, key=self.rank_key, reverse=True)

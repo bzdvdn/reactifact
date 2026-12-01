@@ -15,7 +15,7 @@ injectable, the whole pipeline runs with no network.
 
 ```python
 from pydantic import BaseModel
-from reactifact import Binding, step
+from reactifact import Agent, step
 from reactifact.testing import ScenarioLab
 
 
@@ -32,15 +32,15 @@ async def answer(question: Question) -> Answer:
     return Answer(text=question.text.upper())
 
 
-answerer = Binding(steps=[answer], consumes=[Question], name="answerer")
+answerer = Agent(steps=[answer], consumes=[Question], name="answerer")
 
 result = ScenarioLab([answerer]).run_sync(Question(text="hi"))
 
 result.artifacts(Answer).exists()          # an Answer was produced (returns its data)
-result.path.contains("answerer")           # the binding ran
+result.path.contains("answerer")           # the agent ran
 result.path.exact_sequence("answerer")     # ... exactly once, in this order
 result.tools.never_called("search")        # no tool was invoked
-assert result.errors.count() == 0          # no binding raised
+assert result.errors.count() == 0          # no agent raised
 ```
 
 Use `run(...)`/`turn(...)` (async) in async tests, `run_sync(...)`/

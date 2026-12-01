@@ -1,7 +1,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Binding, Consume, Context, Event, EventType, Step, step
+from reactifact import Agent, Consume, Context, Event, EventType, Step, step
 from reactifact.runtime import Runtime
 
 
@@ -65,14 +65,14 @@ class BestEffortReactor(Step[DraftAnswer]):
         call.effects.create(DraftAnswer(query_id="q", source=source))
 
 
-class FinalAgent(Binding):
+class FinalAgent(Agent):
     steps = [FinalizeWithDocuments()]
 
 
 def test_reacts_to_with_trigger_needs_no_guard():
     ctx = Context()
     runtime = Runtime(
-        ctx, agents=[Binding(FinalAgent(), consumes=[Consume(ResolvedDocuments)])]
+        ctx, agents=[Agent(FinalAgent(), consumes=[Consume(ResolvedDocuments)])]
     )
 
     ctx.create(ResolvedDocuments(query_id="q1", text="doc"))
@@ -84,7 +84,7 @@ def test_reacts_to_with_trigger_needs_no_guard():
     assert drafts[0].data.source == "documents"
 
 
-class TwoTypeAgent(Binding):
+class TwoTypeAgent(Agent):
     steps = [TwoTypeReactor()]
 
 
@@ -93,7 +93,7 @@ def test_reacts_to_with_several_types_resolves_whichever_fired():
     runtime = Runtime(
         ctx,
         agents=[
-            Binding(
+            Agent(
                 TwoTypeAgent(),
                 consumes=[Consume(ResolvedDocuments), Consume(DecisionReply)],
             )
@@ -109,7 +109,7 @@ def test_reacts_to_with_several_types_resolves_whichever_fired():
     assert drafts == {"q1": "ResolvedDocuments", "q2": "DecisionReply"}
 
 
-class BestEffortAgent(Binding):
+class BestEffortAgent(Agent):
     steps = [BestEffortReactor()]
 
 
@@ -117,7 +117,7 @@ def test_trigger_without_reacts_to_is_best_effort_not_gating():
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[Binding(BestEffortAgent(), consumes=[Consume(ResolvedDocuments)])],
+        agents=[Agent(BestEffortAgent(), consumes=[Consume(ResolvedDocuments)])],
     )
 
     ctx.create(ResolvedDocuments(query_id="q1", text="doc"))
@@ -144,7 +144,7 @@ class DeletionAware(Step[Marker]):
 # The remaining two cases — an agent run with no event at all (the
 # scheduler-driven path), and an event whose artifact was deleted earlier in
 # the same generation (the race `Trigger.matches()` documents) — are
-# exercised directly against `Binding._resolve_produce_call`. Both need a
+# exercised directly against `Agent._resolve_produce_call`. Both need a
 # `Context`/`Event` combination that a normal sequential `Runtime.arun()`
 # can't produce on its own (patches within one generation only apply once
 # every agent in it has finished), and neither needs the full effects/patch
@@ -156,7 +156,7 @@ def test_resolve_produce_call_trigger_is_none_without_event():
     with no specific triggering event) — nothing to resolve `trigger` from,
     but a produce with no `reacts_to` still runs."""
     ctx = Context()
-    runs, trigger = Binding._resolve_produce_call(BestEffortReactor(), None, ctx)
+    runs, trigger = Agent._resolve_produce_call(BestEffortReactor(), None, ctx)
     assert runs is True
     assert trigger is None
 
@@ -171,7 +171,7 @@ def test_resolve_produce_call_skips_when_the_artifact_was_deleted_meanwhile():
     ctx.delete(doc.id)
     stale_event = Event(EventType.ARTIFACT_CREATED, ResolvedDocuments, doc.id)
 
-    runs, trigger = Binding._resolve_produce_call(
+    runs, trigger = Agent._resolve_produce_call(
         FinalizeWithDocuments(), stale_event, ctx
     )
     assert runs is False
@@ -187,7 +187,7 @@ def test_resolve_produce_call_deleted_event_still_runs_with_trigger_none():
     ctx.delete(marker.id)
     deleted_event = Event(EventType.ARTIFACT_DELETED, Marker, marker.id)
 
-    runs, trigger = Binding._resolve_produce_call(DeletionAware(), deleted_event, ctx)
+    runs, trigger = Agent._resolve_produce_call(DeletionAware(), deleted_event, ctx)
     assert runs is True
     assert trigger is None
 
@@ -197,7 +197,7 @@ def decorated_with_trigger(call):
     return DraftAnswer(query_id=call.trigger.data.query_id, source="decorated")
 
 
-class DecoratedAgent(Binding):
+class DecoratedAgent(Agent):
     steps = [decorated_with_trigger]
 
 
@@ -205,7 +205,7 @@ def test_produce_decorator_accepts_trigger():
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[Binding(DecoratedAgent(), consumes=[Consume(ResolvedDocuments)])],
+        agents=[Agent(DecoratedAgent(), consumes=[Consume(ResolvedDocuments)])],
     )
 
     ctx.create(ResolvedDocuments(query_id="q1", text="doc"))

@@ -1,4 +1,4 @@
-"""`reactifact validate` — static contract check for a module's bindings."""
+"""`reactifact validate` — static contract check for a module's agents."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ def cmd_validate(args: argparse.Namespace) -> int:
 def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p_validate = sub.add_parser(
         "validate",
-        help="check consumes/produces contracts of a module's bindings",
+        help="check consumes/produces contracts of a module's agents",
     )
     p_validate.add_argument(
         "module",

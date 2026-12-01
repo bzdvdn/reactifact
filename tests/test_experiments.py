@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Binding, Consume, Context, Step
+from reactifact import Agent, Consume, Context, Step
 from reactifact.eval.dataset import Dataset
 from reactifact.experiments import Experiment
 
@@ -34,12 +34,12 @@ class LowerStep(Step):
         return Answer(text=question.text.lower())
 
 
-class UpperAgent(Binding):
+class UpperAgent(Agent):
     def __init__(self) -> None:
         super().__init__(name="upper", steps=[UpperStep()])
 
 
-class LowerAgent(Binding):
+class LowerAgent(Agent):
     def __init__(self) -> None:
         super().__init__(name="lower", steps=[LowerStep()])
 
@@ -66,8 +66,8 @@ def test_experiment_picks_the_higher_quality_variant():
     experiment = Experiment(
         base=base,
         variants={
-            "upper": [Binding(UpperAgent(), consumes=[Consume(Question)])],
-            "lower": [Binding(LowerAgent(), consumes=[Consume(Question)])],
+            "upper": [Agent(UpperAgent(), consumes=[Consume(Question)])],
+            "lower": [Agent(LowerAgent(), consumes=[Consume(Question)])],
         },
         dataset=dataset,
         seed=seed,
@@ -104,8 +104,8 @@ def test_experiment_metric_selects_the_ranking_key():
     experiment = Experiment(
         base=Context(),
         variants={
-            "upper": [Binding(UpperAgent(), consumes=[Consume(Question)])],
-            "lower": [Binding(LowerAgent(), consumes=[Consume(Question)])],
+            "upper": [Agent(UpperAgent(), consumes=[Consume(Question)])],
+            "lower": [Agent(LowerAgent(), consumes=[Consume(Question)])],
         },
         dataset=dataset,
         seed=seed,
@@ -130,7 +130,7 @@ def test_experiment_supports_async_seed_and_single_agent_variant():
     )
     experiment = Experiment(
         base=Context(),
-        variants={"upper": Binding(UpperAgent(), consumes=[Consume(Question)])},
+        variants={"upper": Agent(UpperAgent(), consumes=[Consume(Question)])},
         dataset=dataset,
         seed=async_seed,
         evaluators=[exact],

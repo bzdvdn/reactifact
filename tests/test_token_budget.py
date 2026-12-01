@@ -8,7 +8,7 @@ import asyncio
 import pytest
 from pydantic import BaseModel
 from reactifact import (
-    Binding,
+    Agent,
     Budget,
     Consume,
     Context,
@@ -61,7 +61,7 @@ class Chatty(Step[Number]):
         call.effects.create(Number(value=trigger.data.value + 1))
 
 
-class ChattyAgent(Binding):
+class ChattyAgent(Agent):
     name = "chatty"
     steps = [Chatty()]
 
@@ -97,7 +97,7 @@ class Streaming(Step[Number]):
         call.effects.create(Number(value=trigger.data.value + 1))
 
 
-class StreamingAgent(Binding):
+class StreamingAgent(Agent):
     name = "streaming"
     steps = [Streaming()]
 
@@ -107,7 +107,7 @@ def _price(model: str, prompt: int, completion: int) -> float:
 
 
 def _run(
-    agent: Binding,
+    agent: Agent,
     budget: Budget,
     llm: LLMProvider,
     *,
@@ -124,7 +124,7 @@ def test_max_tokens_stops_and_reports_usage_without_a_tracer():
     llm = UsageLLM(prompt=10, completion=5)  # 15 tokens per call
 
     runtime = _run(
-        Binding(ChattyAgent(), consumes=[Consume(Number)]),
+        Agent(ChattyAgent(), consumes=[Consume(Number)]),
         Budget(max_tokens=20),
         llm,
     )
@@ -143,7 +143,7 @@ def test_max_cost_uses_the_injected_pricer():
     llm = UsageLLM(prompt=10, completion=5)  # 15 tokens -> 0.015 per call
 
     runtime = _run(
-        Binding(ChattyAgent(), consumes=[Consume(Number)]),
+        Agent(ChattyAgent(), consumes=[Consume(Number)]),
         Budget(max_cost=0.02),
         llm,
         pricer=_price,
@@ -159,7 +159,7 @@ def test_max_cost_without_pricer_is_inert(caplog):
     llm = UsageLLM()
 
     runtime = _run(
-        Binding(ChattyAgent(), consumes=[Consume(Number)]),
+        Agent(ChattyAgent(), consumes=[Consume(Number)]),
         Budget(max_cost=0.001, max_runs=2),
         llm,
     )
@@ -175,7 +175,7 @@ def test_streaming_usage_counts_toward_the_token_budget():
     llm = StreamUsageLLM(prompt=7, completion=3)  # 10 tokens per streamed call
 
     runtime = _run(
-        Binding(StreamingAgent(), consumes=[Consume(Number)]),
+        Agent(StreamingAgent(), consumes=[Consume(Number)]),
         Budget(max_tokens=15),
         llm,
     )
@@ -191,7 +191,7 @@ def test_llm_wrapper_is_restored_after_the_turn():
     ctx = Context(resources=RuntimeResources(llm=llm))
     runtime = Runtime(
         ctx,
-        agents=[Binding(ChattyAgent(), consumes=[Consume(Number)])],
+        agents=[Agent(ChattyAgent(), consumes=[Consume(Number)])],
         budget=Budget(max_tokens=1),
     )
     ctx.create(Number(value=0))
@@ -211,12 +211,12 @@ def test_shared_resources_survive_concurrent_turns():
     ctx2 = Context(resources=shared)
     rt1 = Runtime(
         ctx1,
-        agents=[Binding(ChattyAgent(), consumes=[Consume(Number)])],
+        agents=[Agent(ChattyAgent(), consumes=[Consume(Number)])],
         budget=Budget(max_tokens=1),
     )
     rt2 = Runtime(
         ctx2,
-        agents=[Binding(ChattyAgent(), consumes=[Consume(Number)])],
+        agents=[Agent(ChattyAgent(), consumes=[Consume(Number)])],
         budget=Budget(max_tokens=1000, max_runs=2),
     )
     ctx1.create(Number(value=0))
@@ -242,7 +242,7 @@ def test_shared_resources_are_not_wrapped_by_tracing():
     ctx = Context(resources=shared)
     runtime = Runtime(
         ctx,
-        agents=[Binding(ChattyAgent(), consumes=[Consume(Number)])],
+        agents=[Agent(ChattyAgent(), consumes=[Consume(Number)])],
         budget=Budget(max_runs=1),
         tracer=Tracer(),
     )

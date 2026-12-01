@@ -44,9 +44,9 @@ is in how it's used, not its bare signature.
 
 ::: reactifact.ResourceContext
 
-### Binding
+### Agent
 
-::: reactifact.Binding
+::: reactifact.Agent
 
 ### Select
 

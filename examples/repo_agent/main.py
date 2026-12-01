@@ -33,7 +33,7 @@ from reactifact import (
     RuntimeResources,
     Step,
 )
-from reactifact.llm_agent import HITLLMAgent
+from reactifact.agent import HITLToolAgent
 from reactifact.providers import (
     LLMProvider,
     LLMRequest,
@@ -88,7 +88,7 @@ class BuildChangeReport(Step):
         return ChangeReport(summary=answer.text, commits=list(COMMITS))
 
 
-RepoAgents = HITLLMAgent(
+RepoAgents = HITLToolAgent(
     name="repo",
     system=(
         "You are a coding agent. Read files and run tests freely; commit only "
@@ -96,7 +96,7 @@ RepoAgents = HITLLMAgent(
     ),
     tools=[read_file, run_tests, git_commit],
     steps=[BuildChangeReport()],
-).pipeline_bindings(name="repo", consumes=[Consume(Ticket)])
+).pipeline_agents(name="repo", consumes=[Consume(Ticket)])
 RepoAgent = RepoAgents[0]
 
 #: The reusable definition and its runnable app.

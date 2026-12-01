@@ -33,7 +33,7 @@ async def run(
 Входы можно выбирать аннотациями: `Annotated[T, Select...]` сужает тип.
 `Select.data_only()` оставляет типизированный вход read-only (собирается, но
 не гейтит). Для `debounce`, кастомных `event_types` и `include_subclasses`
-используйте явный `Consume(...)` на binding'е.
+используйте явный `Consume(...)` на agent'е.
 
 `scope` коррелирует типизированные входы. `scope = "query_id"` — shorthand;
 если коррелируемый артефакт опознаётся по *id*, а не по полю данных, укажите

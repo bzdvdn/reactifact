@@ -14,7 +14,7 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Binding, Context
+from reactifact import Agent, Context
 from reactifact.checkpoints import FileKVBackend, SQLiteKVBackend
 from reactifact.cli import build_parser, main
 from reactifact.cli.common import load_agents, open_store
@@ -79,7 +79,7 @@ def test_open_store_picks_backend_by_extension(tmp_path):
 def test_load_agents_synthesizes_instances_from_a_module():
     agents = load_agents("examples.knowledge.agents")
     assert agents
-    assert all(isinstance(agent, (Binding, Binding)) for agent in agents)
+    assert all(isinstance(agent, (Agent, Agent)) for agent in agents)
 
 
 def test_load_agents_rejects_unknown_module():

@@ -23,7 +23,7 @@ store). `Chat(..., trace_store=...)` заимствует уже существ�
 закрывает его. Для сырого `Pipeline` `Chat`
 по умолчанию валидирует контракт (`validate=False` — escape hatch;
 `resource_types=` покрывает типизированные ресурсы из фабрики `RunConfig.resources`).
-`Chat.describe(with_memory=True)` включает memory bindings чата;
+`Chat.describe(with_memory=True)` включает memory agents чата;
 `with_memory=False` — только pipeline/user проводку.
 
 ## Если вы знаете LangGraph
@@ -48,7 +48,7 @@ store). `Chat(..., trace_store=...)` заимствует уже существ�
 монтирует его как SSE на вашем FastAPI-приложении. Настройка через `Pipeline` и хуки:
 
 ```python
-from reactifact import Binding, Consume, Pipeline, RuntimeResources, Application
+from reactifact import Agent, Consume, Pipeline, RuntimeResources, Application
 from reactifact.checkpoints import SQLiteKVBackend
 from reactifact.recipes.conversation import (
     ConversationMessage, conversation_state, create_turn,
@@ -57,7 +57,7 @@ from reactifact.session import SessionStore
 
 pipeline = Pipeline(seed_type=ConversationMessage)
 pipeline.mount(
-    Binding(
+    Agent(
         steps=[ANSWER],
         consumes=[Consume(ConversationMessage)],
         name="answer",

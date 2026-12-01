@@ -16,11 +16,11 @@ from ..tools.use import (
     ToolUse,
     ToolUseHITL,
 )
-from .binding import Binding
+from .agent import Agent
 
 
-class _ToolLoopBase(Binding):
-    """Shared constructor for `ToolLoop` and `HITLToolLoop`."""
+class _ToolUseAgentBase(Agent):
+    """Shared constructor for `ToolUseAgent` and `HITLToolAgent`."""
 
     system: str = ""
     tools: Sequence[Tool] | dict[str, Tool] = ()
@@ -57,7 +57,7 @@ class _ToolLoopBase(Binding):
         """Build a tool group without subclassing.
 
         Wake wiring is added by the binding's `consumes`; the tool phase and
-        the finish phase become separate bindings.
+        the finish phase become separate agents.
         """
         if system is not None:
             self.system = system
@@ -80,10 +80,8 @@ class _ToolLoopBase(Binding):
     def _tool_binding_consumes(self, llm_name: str) -> list[Consume]:
         return [*self._extra_consumes(llm_name)]
 
-    def pipeline_bindings(
-        self, *, name: str, consumes: Any | None = None
-    ) -> list[Binding]:
-        """Split the tool loop and the user's finish steps into bindings."""
+    def pipeline_agents(self, *, name: str, consumes: Any | None = None) -> list[Agent]:
+        """Split the tool loop and the user's finish steps into agents."""
         llm_name = (
             getattr(self, "llm_name", None)
             or self.name
@@ -96,7 +94,7 @@ class _ToolLoopBase(Binding):
                 f"{type(self).__name__} {display_name!r} is mounted without consumes; "
                 "pass consumes= to Pipeline.mount(...)"
             )
-        tool_agent = Binding(
+        tool_agent = Agent(
             f"{display_name}:tool",
             steps=[self.tool_step],
             priority=self.priority,
@@ -106,15 +104,15 @@ class _ToolLoopBase(Binding):
             concurrency_limit=self.concurrency_limit,
             capabilities=self.capabilities,
         )
-        bindings = [
-            Binding(
+        agents = [
+            Agent(
                 tool_agent,
                 consumes=[*domain, *self._tool_binding_consumes(llm_name)],
                 name=tool_agent.name,
             )
         ]
         if self.user_steps:
-            finish_agent = Binding(
+            finish_agent = Agent(
                 f"{display_name}:finish",
                 steps=self.user_steps,
                 priority=self.priority,
@@ -124,17 +122,17 @@ class _ToolLoopBase(Binding):
                 concurrency_limit=self.concurrency_limit,
                 capabilities=self.capabilities,
             )
-            bindings.append(
-                Binding(
+            agents.append(
+                Agent(
                     finish_agent,
                     consumes=[Consume.by_field(ToolAnswer, "agent", llm_name)],
                     name=finish_agent.name,
                 )
             )
-        return bindings
+        return agents
 
 
-class ToolLoop(_ToolLoopBase):
+class ToolUseAgent(_ToolUseAgentBase):
     """Ordinary LLM tool loop: blocking, no HITL."""
 
     deferred_tool_groups: Sequence[DeferredToolGroup] = ()
@@ -150,7 +148,7 @@ class ToolLoop(_ToolLoopBase):
         super().__init__(**kwargs)
 
 
-class HITLToolLoop(_ToolLoopBase):
+class HITLToolAgent(_ToolUseAgentBase):
     """HITL LLM tool loop: reactive, can ask a human."""
 
     max_asks: int = 2
@@ -196,4 +194,4 @@ class HITLToolLoop(_ToolLoopBase):
         )
 
 
-__all__ = ["HITLToolLoop", "ToolLoop"]
+__all__ = ["HITLToolAgent", "ToolUseAgent"]

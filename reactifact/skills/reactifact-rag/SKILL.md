@@ -36,7 +36,7 @@ import asyncio
 from pydantic import BaseModel
 from reactifact import (
     Application,
-    Binding,
+    Agent,
     Context,
     Effects,
     Pipeline,
@@ -97,7 +97,7 @@ ctx = Context(
     )
 )
 ctx.create(Question(text="gpu costs"))
-agent = Binding(steps=[scout], consumes=[Question], name="scout")
+agent = Agent(steps=[scout], consumes=[Question], name="scout")
 app = Application(Pipeline(seed_type=Question).add(agent), validate=False)
 app.run_context(ctx)
 
@@ -243,7 +243,7 @@ the hooks.
 | `WindowSummarizer` / `RollingDigestSummarizer` | periodic checkpoints / one growing digest (the bounded-window choice) |
 | `Conversation` / `Transcript` | multi-turn conversation as typed turns |
 | `TurnContext` / `TurnContextStep` | one artifact per turn: bounded history, digest, previous query, follow-up flag |
-| `run_tool_loop` | a plain tool-calling loop (no full `ToolLoop`) |
+| `run_tool_loop` | a plain tool-calling loop (no full `ToolUseAgent`) |
 | `find` / `find_all` | pick typed artifacts out of `inputs` |
 | `changed_fields` / `downstream_fields` | the "change → rebuild" model |
 

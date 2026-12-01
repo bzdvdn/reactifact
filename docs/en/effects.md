@@ -35,7 +35,7 @@ same effect set, just through a different surface (the function form has no
 Inputs can be selected inline: `Annotated[T, Select...]` narrows a type.
 `Select.data_only()` keeps a typed input read-only (collected, never a trigger).
 For `debounce`, custom event types, or subclass matching, use `Consume(...)`
-explicitly on the binding.
+explicitly on the agent.
 
 `scope` correlates typed inputs. `scope = "query_id"` is the shorthand; when a
 correlated artifact is identified by its *id* rather than a data field, name the

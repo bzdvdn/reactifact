@@ -42,7 +42,7 @@ reactifact demo --web
   tick); `new agent` writes a minimal one-file pipeline; `dev` boots an ASGI
   app with reload and prints the app/`/contracts`/`/traces` URLs; `demo --web`
   serves the no-key demo in a browser.
-- `graph` discovers module-level `Binding` (or legacy `Agent`) instances and
+- `graph` discovers module-level `Agent` (or legacy `Agent`) instances and
   takes a single one via `module:Attr`, then prints the
   blueprint. With `--check` it
   runs `validate_contracts` instead: unknown inputs are errors (exit 1), dead
@@ -58,7 +58,7 @@ reactifact demo --web
 ## In the dashboard
 
 Apps can also mount the same contracts as a page with
-`reactifact.contracts.web.create_contracts_router(bindings)` — `/contracts` (HTML), `/api/contracts`
+`reactifact.contracts.web.create_contracts_router(agents)` — `/contracts` (HTML), `/api/contracts`
 (JSON) and `/contracts.md` (Markdown). It is opt-in and supports Basic auth.
 
 The run page (`/traces/<run_id>`) renders the trace diagram live via Mermaid,

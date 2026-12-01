@@ -1,4 +1,4 @@
-"""`Binding` is the single group: steps, policy and the wake contract."""
+"""`Agent` is the single group: steps, policy and the wake contract."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import importlib.util
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Binding, Consume, Context, EventType, Select, Step, step
+from reactifact import Agent, Consume, Context, EventType, Select, Step, step
 from reactifact.runtime import Runtime
 
 
@@ -40,12 +40,13 @@ class LowerStep(Step):
         return Lower(text=question.text.lower())
 
 
-def test_agent_module_is_gone():
-    assert importlib.util.find_spec("reactifact.agent") is None
+def test_agent_module_is_the_canonical_package():
+    assert importlib.util.find_spec("reactifact.binding") is None
+    assert importlib.util.find_spec("reactifact.agent") is not None
 
 
 def test_unbound_binding_derives_its_trigger_set_from_steps():
-    binding = Binding("derived", steps=[UpperStep()])
+    binding = Agent("derived", steps=[UpperStep()])
 
     assert [trigger.artifact_type for trigger in binding.triggers] == [
         Question,
@@ -55,8 +56,8 @@ def test_unbound_binding_derives_its_trigger_set_from_steps():
 
 
 def test_binding_unit_clones_and_overrides_consumes():
-    base = Binding("derived-class", steps=[UpperStep()])
-    bound = Binding(base, consumes=[Consume(Question)])
+    base = Agent("derived-class", steps=[UpperStep()])
+    bound = Agent(base, consumes=[Consume(Question)])
 
     assert bound.name == "derived-class"
     assert [spec.artifact_type for spec in bound.consumes] == [Question]
@@ -68,7 +69,7 @@ def test_binding_unit_clones_and_overrides_consumes():
 
 
 def test_binding_accepts_a_single_step_unit():
-    binding = Binding(UpperStep())
+    binding = Agent(UpperStep())
 
     assert binding.name == "UpperStep"
     assert binding.steps == [binding.steps[0]]
@@ -103,10 +104,10 @@ def test_typed_parameters_are_automatic_reads():
 
 
 def test_authoring_package_layout():
-    binding_pkg = importlib.import_module("reactifact.binding")
+    binding_pkg = importlib.import_module("reactifact.agent")
     step_pkg = importlib.import_module("reactifact.step")
 
-    assert binding_pkg.Binding is Binding
+    assert binding_pkg.Agent is Agent
     assert step_pkg.Step is Step
     assert step_pkg.step is step
 
@@ -135,8 +136,8 @@ def test_read_after_delete_is_event_only():
 
 
 def test_binding_runs_its_steps_together():
-    binding = Binding(
-        Binding("shout", steps=[UpperStep(), LowerStep()]),
+    binding = Agent(
+        Agent("shout", steps=[UpperStep(), LowerStep()]),
         consumes=[Question],
     )
     context = Context()
@@ -149,7 +150,7 @@ def test_binding_runs_its_steps_together():
 
 
 def test_binding_subclass_can_declare_steps_as_methods():
-    class QABinding(Binding):
+    class QABinding(Agent):
         name = "qa"
 
         def __init__(self, suffix: str):
@@ -160,7 +161,7 @@ def test_binding_subclass_can_declare_steps_as_methods():
         async def upper(self, question: Question) -> Upper:
             return Upper(text=question.text.upper() + self.suffix)
 
-    phase = Binding(QABinding("!"), consumes=[Consume(Question)])
+    phase = Agent(QABinding("!"), consumes=[Consume(Question)])
 
     assert phase.steps is not None
     assert len(phase.steps) == 1

@@ -8,7 +8,7 @@ from typing import Any
 
 from reactifact import (
     Application,
-    Binding,
+    Agent,
     Chat,
     Consume,
     Pipeline,
@@ -31,9 +31,9 @@ _TRANSCRIPT = Transcript(
 )
 
 
-def build_answer_agent(*, timeout: float | None = None) -> Binding:
+def build_answer_agent(*, timeout: float | None = None) -> Agent:
     """The assistant's one agent, with an optional per-turn deadline."""
-    return Binding(
+    return Agent(
         steps=[answer],
         consumes=[Consume(UserQuery)],
         name="answer",
@@ -61,7 +61,7 @@ def make_reply(fallback: str) -> Callable[[Any, str], dict[str, Any]]:
     return reply
 
 
-def build_pipeline(agents: Sequence[Binding]) -> Pipeline:
+def build_pipeline(agents: Sequence[Agent]) -> Pipeline:
     """The chat pipeline: seed/answer models plus the mounted agents."""
     return Pipeline(seed_type=UserQuery, answer_type=Answer).add([*agents])
 
@@ -70,7 +70,7 @@ def build_assistant(
     *,
     settings: Settings,
     store: SessionStore,
-    agents: Sequence[Binding],
+    agents: Sequence[Agent],
     config: RunConfig,
     memory: ChatMemory | None,
 ) -> Chat:

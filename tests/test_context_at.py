@@ -2,7 +2,7 @@ import asyncio
 
 from pydantic import BaseModel
 from reactifact import Context, Effects
-from reactifact.binding import Binding
+from reactifact.agent import Agent
 from reactifact.runtime import Runtime
 from reactifact.step import Step
 
@@ -23,7 +23,7 @@ class Make(Step):
         effects.upsert(Out(text=a.text), id="out")
 
 
-class Flow(Binding):
+class Flow(Agent):
     steps = [Make()]
 
 

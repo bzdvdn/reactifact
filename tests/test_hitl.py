@@ -1,7 +1,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Binding, Consume, Context, Patch, SessionStore
+from reactifact import Agent, Consume, Context, Patch, SessionStore
 from reactifact.checkpoints import FileKVBackend
 from reactifact.interrupt import PendingQuestion
 from reactifact.runtime import Runtime
@@ -21,7 +21,7 @@ class Estimate(BaseModel):
     total: int
 
 
-class ApprovalGate(Binding):
+class ApprovalGate(Agent):
     """Requests budget approval and waits for a human answer."""
 
     steps = []
@@ -39,7 +39,7 @@ class ApprovalGate(Binding):
         )
 
 
-class Estimator(Binding):
+class Estimator(Agent):
     """Computes the estimate only after approval."""
 
     steps = []
@@ -59,8 +59,8 @@ def make_runtime(session):
     return Runtime(
         session.context,
         agents=[
-            Binding(ApprovalGate(), consumes=[Consume(Project)]),
-            Binding(
+            Agent(ApprovalGate(), consumes=[Consume(Project)]),
+            Agent(
                 Estimator(),
                 consumes=[
                     Consume.by_field(PendingQuestion, "answered", True),

@@ -44,7 +44,7 @@ reactifact demo --web
   `new agent` создаёт минимальный one-file pipeline; `dev` поднимает ASGI-апп
   с reload и печатает URL приложения/`/contracts`/`/traces`; `demo --web`
   показывает demo без ключей в браузере.
-- `graph` находит module-level `Binding` (или legacy `Agent`) или берёт один
+- `graph` находит module-level `Agent` (или legacy `Agent`) или берёт один
   через `module:Attr`, затем печатает blueprint. С `--check` вместо отрисовки
   запускает `validate_contracts`: неизвестные входы — errors (exit 1), dead
   outputs/unreachable/cycles — warnings; `--seed TYPE`/`--terminal TYPE` можно
@@ -59,7 +59,7 @@ reactifact demo --web
 ## В дашборде
 
 Приложение может смонтировать те же контракты как страницу через
-`reactifact.contracts.web.create_contracts_router(bindings)` — `/contracts` (HTML), `/api/contracts`
+`reactifact.contracts.web.create_contracts_router(agents)` — `/contracts` (HTML), `/api/contracts`
 (JSON) и `/contracts.md` (Markdown). Это opt-in, с поддержкой Basic auth.
 
 Страница запуска (`/traces/<run_id>`) рендерит диаграмму трассы вживую через

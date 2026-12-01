@@ -1,6 +1,6 @@
 """reactifact.tools.agent — a sub-agent as a `Tool` (delegation, §46).
 
-`AgentAsTool` lets an `LLMAgent`/`HITLLMAgent` loop call another agent as an
+`AgentAsTool` lets an `ToolUseAgent`/`HITLToolAgent` loop call another agent as an
 ordinary tool: "delegate to X" runs a fresh, isolated nested `Runtime` to
 completion and returns its final answer as the tool result. The delegating
 loop sees only the final text — not the sub-agent's own tool calls, retries,
@@ -34,7 +34,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from reactifact.binding import Binding
+from reactifact.agent import Agent
 
 from ..budget import Budget
 from ..context import Context
@@ -61,7 +61,7 @@ class AgentAsTool(Tool):
         *,
         name: str,
         description: str,
-        agent_factory: Callable[[], Binding],
+        agent_factory: Callable[[], Agent],
         resources: RuntimeResources,
         input_type: type[BaseModel] = SubTask,
         output_type: type[BaseModel] | None = None,

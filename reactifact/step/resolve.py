@@ -254,18 +254,33 @@ def _handles_shape(annotation: Any) -> tuple[list[type], bool, bool] | None:
     return None
 
 
+def _type_matches(
+    artifact: Artifact[Any], types_: list[type], select: Select | None
+) -> bool:
+    if select is not None and select.include_subclasses:
+        return any(isinstance(artifact.data, type_) for type_ in types_)
+    return type(artifact.data) in types_
+
+
+def _select_matches(select: Select | None, artifact: Artifact[Any]) -> bool:
+    return select is None or select.matches(artifact)
+
+
 def _scoped_inputs(
     call: StepInvocation,
     types_: list[type],
     scope: Scope | str | None,
     scope_value: Any,
+    select: Select | None = None,
 ) -> list[Artifact[Any]]:
     found: list[Artifact[Any]] = []
     seen: set[str] = set()
     for artifact in call.inputs:
-        if type(artifact.data) not in types_ or artifact.id in seen:
+        if not _type_matches(artifact, types_, select) or artifact.id in seen:
             continue
         if not _scope_matches(scope, scope_value, artifact):
+            continue
+        if not _select_matches(select, artifact):
             continue
         found.append(artifact)
         seen.add(artifact.id)
@@ -277,11 +292,14 @@ def _scoped_trigger(
     types_: list[type],
     scope: Scope | str | None,
     scope_value: Any,
+    select: Select | None = None,
 ) -> Artifact[Any] | None:
     trigger = call.trigger
-    if trigger is None or type(trigger.data) not in types_:
+    if trigger is None or not _type_matches(trigger, types_, select):
         return None
     if not _scope_matches(scope, scope_value, trigger):
+        return None
+    if not _select_matches(select, trigger):
         return None
     return trigger
 
@@ -328,13 +346,14 @@ def _select(
     optional: bool,
     scope: Scope | str | None,
     scope_value: Any,
+    select: Select | None = None,
 ) -> _Selection:
     return _Selection(
         types=types_,
         is_list=is_list,
         optional=optional,
-        trigger=_scoped_trigger(call, types_, scope, scope_value),
-        artifacts=_scoped_inputs(call, types_, scope, scope_value),
+        trigger=_scoped_trigger(call, types_, scope, scope_value, select),
+        artifacts=_scoped_inputs(call, types_, scope, scope_value, select),
     )
 
 
@@ -368,6 +387,7 @@ def _resolve_latest(
     annotation: Any,
     scope: Scope | str | None,
     scope_value: Any,
+    select: Select | None = None,
 ) -> Any:
     """Read a context query; a missing value is `None`, never an error."""
     args = get_args(annotation)
@@ -378,8 +398,9 @@ def _resolve_latest(
         [
             artifact
             for artifact in call.context.list_artifacts()
-            if type(artifact.data) in types_
+            if _type_matches(artifact, types_, select)
             and _scope_matches(scope, scope_value, artifact)
+            and _select_matches(select, artifact)
         ]
         if types_
         else []
@@ -434,6 +455,30 @@ def _resolve_injected(name: str, annotation: Any, call: StepInvocation) -> Any:
     return _MISSING
 
 
+def _select_meta(annotation: Any) -> Select | None:
+    if get_origin(annotation) is not Annotated:
+        return None
+    return next(
+        (meta for meta in get_args(annotation)[1:] if isinstance(meta, Select)),
+        None,
+    )
+
+
+def _check_select_mode(select: Select | None, is_list: bool) -> None:
+    if select is None or select.mode == "auto":
+        return
+    if select.mode == "all" and not is_list:
+        raise TypeError(
+            "Select.all() requires a list[...] annotation; use Select.latest() "
+            "or a plain T for a single value"
+        )
+    if select.mode == "latest" and is_list:
+        raise TypeError(
+            "Select.latest() requires a single-value annotation; use "
+            "Select.all() or a plain list[...] for every match"
+        )
+
+
 def _resolve_arg(
     name: str,
     annotation: Any,
@@ -445,6 +490,7 @@ def _resolve_arg(
 ) -> Any:
     """Resolve one parameter from collaborators, services or artifacts."""
     raw_annotation = annotation
+    select = _select_meta(raw_annotation)
     unscoped = _is_unscoped(annotation)
     annotation = _strip_annotated(annotation)
     injected = _resolve_injected(name, annotation, call)
@@ -467,12 +513,19 @@ def _resolve_arg(
 
     shape = _handles_shape(annotation)
     if shape is not None:
-        selected = _select(call, *shape, scope, scope_value)
+        _check_select_mode(select, shape[1])
+        selected = _select(call, *shape, scope, scope_value, select)
         return _resolve_selected(call, name, selected, step_name, handles=True)
+    types_, is_list, optional = _annotation_types(annotation)
     if get_origin(annotation) is Latest:
-        return _resolve_latest(call, annotation, scope, scope_value)
+        if select is not None and select.mode == "all":
+            raise TypeError(
+                "Select.all() needs list[...]; Latest[...] is a single value"
+            )
+        return _resolve_latest(call, annotation, scope, scope_value, select)
 
-    selected = _select(call, *_annotation_types(annotation), scope, scope_value)
+    _check_select_mode(select, is_list)
+    selected = _select(call, types_, is_list, optional, scope, scope_value, select)
     return _resolve_selected(call, name, selected, step_name, handles=False)
 
 

@@ -1,8 +1,8 @@
-"""Reactive wiring for a `Pipeline`: bindings, branches and stages.
+"""Reactive wiring for a `Pipeline`: agents, branches and stages.
 
 `Pipeline` mixes this in. A binding is a `Consume` on artifacts, never a direct
 call to another agent; `branch` narrows only the entry event, and `stage` groups
-bindings into quiescence barriers.
+agents into quiescence barriers.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from typing import Any, Protocol, Self, cast, runtime_checkable
 
 from pydantic import BaseModel
 
-from ..binding import Binding
+from ..agent import Agent
 from ..branching.cases import (
     Case,
     case_label,
@@ -31,14 +31,14 @@ from .schedule import WakeMode
 
 @runtime_checkable
 class PipelineFragment(Protocol):
-    """A reusable group of bindings (a tool loop, a recipe, a subflow)."""
+    """A reusable group of agents (a tool loop, a recipe, a subflow)."""
 
-    def pipeline_bindings(
+    def pipeline_agents(
         self, *, name: str, consumes: Any | None = None
-    ) -> Sequence[Binding]: ...
+    ) -> Sequence[Agent]: ...
 
 
-def _step_consumes(agent: Binding) -> list[Consume]:
+def _step_consumes(agent: Agent) -> list[Consume]:
     specs: list[Consume] = []
     for step in agent.steps or ():
         specs.extend(step.wake_specs() or ())
@@ -61,7 +61,7 @@ def _case_condition(
     return matches
 
 
-def _binding_outputs(binding: Binding) -> frozenset[type[Any]]:
+def _binding_outputs(binding: Agent) -> frozenset[type[Any]]:
     outputs: set[type[Any]] = set()
     for step in binding.steps or ():
         if step.produces == ():
@@ -74,24 +74,24 @@ def _binding_outputs(binding: Binding) -> frozenset[type[Any]]:
 
 @dataclass(frozen=True)
 class Branch:
-    """One conditional routing group: `on` + key/cases + its bindings."""
+    """One conditional routing group: `on` + key/cases + its agents."""
 
     name: str
     on: type[BaseModel]
     key: Any
-    cases: Mapping[Case, tuple[Binding, ...]]
+    cases: Mapping[Case, tuple[Agent, ...]]
     default: Case | None = None
 
     @property
     def outputs(self) -> Mapping[Case, frozenset[type[Any]]]:
         """Possible artifact types per case (conditional, not guaranteed)."""
         return {
-            case: frozenset().union(*(_binding_outputs(b) for b in bindings))
-            for case, bindings in self.cases.items()
+            case: frozenset().union(*(_binding_outputs(b) for b in agents))
+            for case, agents in self.cases.items()
         }
 
 
-class _BranchBinding(Binding):
+class _BranchBinding(Agent):
     """A binding that gates only the branch's entry event.
 
     Later events keep the inner agent's original triggers: the branch condition
@@ -100,7 +100,7 @@ class _BranchBinding(Binding):
 
     def __init__(
         self,
-        agent: Binding,
+        agent: Agent,
         *,
         on: type[BaseModel],
         key: Any,
@@ -194,7 +194,7 @@ class _StageSpec:
     name: str
     reopen: bool = False
     wake: WakeMode = "turn"
-    bindings: list[Binding] = field(default_factory=list)
+    agents: list[Agent] = field(default_factory=list)
 
 
 class _StageScope:
@@ -213,21 +213,21 @@ class _StageScope:
     def __exit__(self, *exc: Any) -> None:
         self.pipeline._current_stage = None
 
-    def bind(self, *args: Any, **kwargs: Any) -> Binding:
+    def agent(self, *args: Any, **kwargs: Any) -> Agent:
         return cast(
-            Binding,
-            self.pipeline._with_stage(self.spec, self.pipeline.bind, *args, **kwargs),
+            Agent,
+            self.pipeline._with_stage(self.spec, self.pipeline.agent, *args, **kwargs),
         )
 
-    def mount(self, *args: Any, **kwargs: Any) -> list[Binding]:
+    def mount(self, *args: Any, **kwargs: Any) -> list[Agent]:
         return cast(
-            list[Binding],
+            list[Agent],
             self.pipeline._with_stage(self.spec, self.pipeline.mount, *args, **kwargs),
         )
 
-    def branch(self, *args: Any, **kwargs: Any) -> list[Binding]:
+    def branch(self, *args: Any, **kwargs: Any) -> list[Agent]:
         return cast(
-            list[Binding],
+            list[Agent],
             self.pipeline._with_stage(self.spec, self.pipeline.branch, *args, **kwargs),
         )
 
@@ -236,21 +236,21 @@ class WiringMixin:
     """Mutable authoring surface shared by `Pipeline` and its stage scopes."""
 
     name: str
-    _bindings: list[Binding]
+    _agents: list[Agent]
     _stages: list[_StageSpec]
     _branches: list[Branch]
     _current_stage: _StageSpec | None
     _frozen: bool
 
     @property
-    def bindings(self) -> list[Binding]:
+    def agents(self) -> list[Agent]:
         """The wiring units, in order."""
         if self._stages:
-            return [binding for stage in self._stages for binding in stage.bindings]
-        return list(self._bindings)
+            return [binding for stage in self._stages for binding in stage.agents]
+        return list(self._agents)
 
-    def _all_bindings(self) -> list[Binding]:
-        return self.bindings
+    def _all_bindings(self) -> list[Agent]:
+        return self.agents
 
     def _check_mutable(self) -> None:
         if self._frozen:
@@ -259,23 +259,23 @@ class WiringMixin:
                 "build a new Pipeline to change the wiring"
             )
 
-    def _add(self, binding: Binding) -> Binding:
+    def _add(self, binding: Agent) -> Agent:
         self._check_mutable()
         existing = self._all_bindings()
         if any(item.name == binding.name for item in existing):
             raise ValueError(
                 f"Pipeline {self.name!r}: agent name {binding.name!r} is used "
-                "more than once; pass name= to distinguish bindings"
+                "more than once; pass name= to distinguish agents"
             )
         if self._current_stage is not None:
-            self._current_stage.bindings.append(binding)
+            self._current_stage.agents.append(binding)
         elif self._stages:
             raise ValueError(
                 f"Pipeline {self.name!r} uses stages; bind inside "
                 "pipeline.stage(...) instead of a flat pipeline.bind"
             )
         else:
-            self._bindings.append(binding)
+            self._agents.append(binding)
         return binding
 
     def _with_stage(
@@ -297,7 +297,7 @@ class WiringMixin:
     ) -> _StageScope:
         """Start a named stage; use it as a context manager.
 
-        All bindings must then be added inside stages. A stage is an execution
+        All agents must then be added inside stages. A stage is an execution
         barrier: it settles before the next one starts.
         """
         self._check_mutable()
@@ -311,18 +311,18 @@ class WiringMixin:
             raise ValueError(
                 f"Pipeline {self.name!r}: stage {name!r} is used more than once"
             )
-        if self._bindings:
+        if self._agents:
             raise ValueError(
-                f"Pipeline {self.name!r} already has flat bindings; use stages "
+                f"Pipeline {self.name!r} already has flat agents; use stages "
                 "from the start or use a flat pipeline without stages"
             )
         spec = _StageSpec(name=name, reopen=reopen, wake=wake)
         self._stages.append(spec)
         return _StageScope(self, spec)
 
-    def bind(
+    def agent(
         self,
-        unit: Binding | Step | Binding | None = None,
+        unit: Agent | Step | Agent | None = None,
         *,
         steps: Sequence[Step] | None = None,
         consumes: Any | None = None,
@@ -335,19 +335,19 @@ class WiringMixin:
         priority: int | None = None,
         concurrency_limit: int | None = None,
         capabilities: Sequence[str] | None = None,
-    ) -> Binding:
-        """Create a `Binding` and add it to the pipeline.
+    ) -> Agent:
+        """Create an `Agent` and add it to the pipeline.
 
         Pass one `Step` (or `steps=[...]`) plus `consumes=...`. A prebuilt
-        `Binding` can be passed without `consumes`; it is added as-is.
+        `Agent`/`Agent` can be passed without `consumes`; it is added as-is.
         """
         if (unit is None) == (steps is None):
-            raise TypeError("Pipeline.bind takes exactly one of unit= or steps=")
-        if unit is not None and isinstance(unit, Binding):
+            raise TypeError("Pipeline.agent takes exactly one of unit= or steps=")
+        if unit is not None and isinstance(unit, Agent):
             if steps is not None:
-                raise TypeError("Pipeline.bind takes one unit or steps=, not both")
+                raise TypeError("Pipeline.agent takes one unit or steps=, not both")
             return self._add(
-                Binding(
+                Agent(
                     unit,
                     consumes=consumes,
                     name=name,
@@ -365,17 +365,17 @@ class WiringMixin:
             steps_list = list(steps)
         elif isinstance(unit, Step):
             steps_list = [unit]
-        elif isinstance(unit, Binding):
+        elif isinstance(unit, Agent):
             if consumes is None:
-                raise TypeError("Pipeline.bind(binding, ...) requires consumes=")
-            return self._add(Binding(unit, consumes=consumes, name=name))
+                raise TypeError("Pipeline.agent(binding, ...) requires consumes=")
+            return self._add(Agent(unit, consumes=consumes, name=name))
         else:
-            raise TypeError("Pipeline.bind expects a Step, a Binding or steps=[...]")
+            raise TypeError("Pipeline.agent expects a Step, an Agent or steps=[...]")
         if not steps_list:
-            raise ValueError("Pipeline.bind needs at least one step")
+            raise ValueError("Pipeline.agent needs at least one step")
         if consumes is None:
-            raise TypeError("Pipeline.bind requires consumes=...")
-        binding = Binding(
+            raise TypeError("Pipeline.agent requires consumes=...")
+        binding = Agent(
             steps=steps_list,
             consumes=consumes,
             name=name or steps_list[0].name,
@@ -392,15 +392,15 @@ class WiringMixin:
 
     def mount(
         self,
-        unit: Binding | Step | PipelineFragment | Sequence[Any],
+        unit: Agent | Step | PipelineFragment | Sequence[Any],
         *,
         consumes: Any | None = None,
         name: str | None = None,
         prefix: str = "",
-    ) -> list[Binding]:
+    ) -> list[Agent]:
         """Mount an agent, step, binding, source, sequence or fragment."""
         if isinstance(unit, (list, tuple)):
-            sequence_mounted: list[Binding] = []
+            sequence_mounted: list[Agent] = []
             for item in cast("Sequence[Any]", unit):
                 sequence_mounted.extend(
                     self.mount(
@@ -412,40 +412,36 @@ class WiringMixin:
                 )
             return sequence_mounted
 
-        provider = getattr(unit, "pipeline_bindings", None)
+        provider = getattr(unit, "pipeline_agents", None)
         if callable(provider):
             unit_name = name or getattr(unit, "name", None) or type(unit).__name__
             resolved = provider(name=unit_name, consumes=consumes)
             if not isinstance(resolved, Sequence):
-                raise TypeError("pipeline_bindings() must return a sequence of Binding")
+                raise TypeError("pipeline_agents() must return a sequence of Agent")
             produced = list(resolved)
-        elif isinstance(unit, Binding):
+        elif isinstance(unit, Agent):
             produced = [unit]
         elif isinstance(unit, Step):
-            produced = [
-                Binding(steps=[unit], consumes=consumes, name=name or unit.name)
-            ]
+            produced = [Agent(steps=[unit], consumes=consumes, name=name or unit.name)]
         else:
-            source = getattr(unit, "bindings", None) or getattr(unit, "agents", None)
+            source = getattr(unit, "agents", None) or getattr(unit, "agents", None)
             if not callable(source):
                 raise TypeError(
-                    "Pipeline.mount expects Binding, Step, a sequence, "
-                    "or an object with .bindings()/pipeline_bindings()"
+                    "Pipeline.mount expects Agent, Step, a sequence, "
+                    "or an object with .agents()/pipeline_agents()"
                 )
             expanded = source()
             if not isinstance(expanded, Sequence):
                 raise TypeError(
-                    f"{type(unit).__name__}.bindings() must return a sequence "
-                    f"of bindings, got {type(expanded).__name__}"
+                    f"{type(unit).__name__}.agents() must return a sequence "
+                    f"of agents, got {type(expanded).__name__}"
                 )
-            produced = [
-                Binding(item, consumes=consumes, name=name) for item in expanded
-            ]
+            produced = [Agent(item, consumes=consumes, name=name) for item in expanded]
 
-        mounted: list[Binding] = []
+        mounted: list[Agent] = []
         for binding in produced:
             if prefix:
-                renamed = Binding(
+                renamed = Agent(
                     binding,
                     consumes=binding.consumes or None,
                     name=f"{prefix}:{binding.name}",
@@ -458,7 +454,7 @@ class WiringMixin:
 
     def add(
         self,
-        unit: Binding | Step | PipelineFragment | Sequence[Any],
+        unit: Agent | Step | PipelineFragment | Sequence[Any],
         *,
         consumes: Any | None = None,
         name: str | None = None,
@@ -473,10 +469,10 @@ class WiringMixin:
         *,
         on: type[BaseModel],
         key: Any,
-        cases: Mapping[Case, Binding | Sequence[Binding]],
+        cases: Mapping[Case, Agent | Sequence[Agent]],
         default: Case | None = None,
         names: Mapping[Case, str] | None = None,
-    ) -> list[Binding]:
+    ) -> list[Agent]:
         """Bind one or more agents to an artifact field value.
 
         `key` receives the artifact's data; each case becomes a conditional
@@ -495,16 +491,16 @@ class WiringMixin:
         if any(item.name == branch_name for item in self._branches):
             branch_name = f"{self.name}:{len(self._branches) + 1}"
 
-        bound: list[Binding] = []
-        by_case: dict[Case, list[Binding]] = {}
+        bound: list[Agent] = []
+        by_case: dict[Case, list[Agent]] = {}
         for case, members in cases.items():
-            if isinstance(members, (Binding, Binding)):
+            if isinstance(members, (Agent, Agent)):
                 agents = [members]
             elif isinstance(members, Sequence):
                 agents = list(members)
             else:
                 raise TypeError(
-                    f"Pipeline.branch case {case!r} expects a Binding, Binding "
+                    f"Pipeline.branch case {case!r} expects a Agent, Agent "
                     "or a sequence of them"
                 )
             if not agents:

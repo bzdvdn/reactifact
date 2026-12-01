@@ -21,7 +21,7 @@ from .base import (
     ToolAnswer,
     ToolOutputRedactor,
     _FinalAnswer,
-    _ToolLoopBase,
+    _ToolUseAgentBase,
     _ToolUseStepHITL,
 )
 
@@ -33,7 +33,7 @@ class _Resume:
     extra: str = ""
 
 
-class ToolUseHITL(_ToolLoopBase):
+class ToolUseHITL(_ToolUseAgentBase):
     """Reactive loop: step by step, can ask the human (HITL, §60).
 
     The LLM may answer (`answer`), call a tool (`tool_call`, result goes into an

@@ -1,7 +1,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Binding, Consume, Context, Patch
+from reactifact import Agent, Consume, Context, Patch
 from reactifact.events import EventType
 from reactifact.runtime import Runtime
 
@@ -19,7 +19,7 @@ class StalenessNotice(BaseModel):
     watched_id: str
 
 
-class Summarizer(Binding):
+class Summarizer(Agent):
     """Deterministic derived artifact: dependencies are visible through reads."""
 
     steps = []
@@ -35,13 +35,13 @@ class Summarizer(Binding):
 
 def build_doc_pipeline():
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Binding(Summarizer(), consumes=[Consume(Document)])])
+    runtime = Runtime(ctx, agents=[Agent(Summarizer(), consumes=[Consume(Document)])])
     doc = ctx.create(Document(title="T", content="hello world"))
     asyncio.run(runtime.arun())
     return ctx, runtime, doc
 
 
-class StaleWatcher(Binding):
+class StaleWatcher(Agent):
     """Reacts specifically to ARTIFACT_STALE — proves staleness is a live event,
     not just a `stale_artifacts()` poll."""
 
@@ -102,7 +102,7 @@ async def _test_staleness_survives_session_restart(tmp_path):
     session = await store.open("inval", resources=RuntimeResources())
     runtime = Runtime(
         session.context,
-        agents=[Binding(Summarizer(), consumes=[Consume(Document)])],
+        agents=[Agent(Summarizer(), consumes=[Consume(Document)])],
         session=session,
     )
 
@@ -125,8 +125,8 @@ def test_stale_event_is_reactive():
     runtime = Runtime(
         ctx,
         agents=[
-            Binding(Summarizer(), consumes=[Consume(Document)]),
-            Binding(
+            Agent(Summarizer(), consumes=[Consume(Document)]),
+            Agent(
                 StaleWatcher(),
                 consumes=[
                     Consume(DerivedSummary, event_types=[EventType.ARTIFACT_STALE])

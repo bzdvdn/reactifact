@@ -7,7 +7,7 @@ import asyncio
 import pytest
 from pydantic import BaseModel
 from reactifact import Context, Effects, Step
-from reactifact.binding import Binding
+from reactifact.agent import Agent
 from reactifact.recipes.swarm import (
     Handoff,
     SwarmCycle,
@@ -49,7 +49,7 @@ class BillingStep(Step):
 
 
 def _agent(name: str, step: Step):
-    return Binding(name, steps=[step])
+    return Agent(name, steps=[step])
 
 
 def test_swarm_hands_off_and_records_provenance():

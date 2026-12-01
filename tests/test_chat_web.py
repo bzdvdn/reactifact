@@ -5,7 +5,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
-from reactifact import Binding, Budget, Chat, Consume, RunConfig, SessionStore, step
+from reactifact import Agent, Budget, Chat, Consume, RunConfig, SessionStore, step
 from reactifact.chat import ChatConfigError
 from reactifact.checkpoints import FileKVBackend, InMemoryKVBackend, SQLiteKVBackend
 from reactifact.web import create_chat_router
@@ -28,7 +28,7 @@ async def make_answer(call):
 
 
 ASSISTANT_PROD = step(A)(make_answer)
-ANSWER_AGENT = Binding(Binding("a", steps=[ASSISTANT_PROD]), consumes=[Consume(Q)])
+ANSWER_AGENT = Agent(Agent("a", steps=[ASSISTANT_PROD]), consumes=[Consume(Q)])
 
 
 def make_assistant(tmp_path: str) -> Chat:
@@ -40,7 +40,7 @@ def make_assistant(tmp_path: str) -> Chat:
 
     return make_chat(
         store=store,
-        bindings=[ANSWER_AGENT],
+        agents=[ANSWER_AGENT],
         user_message=Q,
         reply=reply,
         max_concurrency=1,
@@ -80,7 +80,7 @@ def test_history_keeps_every_user_message_with_append_backend(tmp_path):
 
     assistant = make_chat(
         store=store,
-        bindings=[ANSWER_AGENT],
+        agents=[ANSWER_AGENT],
         user_message=Q,
         reply=reply,
         max_concurrency=1,
@@ -205,11 +205,11 @@ def test_web_router_request_factory_forwards_per_turn_context(tmp_path):
         return None
 
     prod = step(A)(capture)
-    agent = Binding(Binding("cap", steps=[prod]), consumes=[Consume(Q)])
+    agent = Agent(Agent("cap", steps=[prod]), consumes=[Consume(Q)])
     store = SessionStore(FileKVBackend(os.path.join(tmp_path, "sess")))
     assistant = make_chat(
         store=store,
-        bindings=[agent],
+        agents=[agent],
         user_message=Q,
         reply=lambda ctx, msg_id: {"reply": "ok", "waiting": False},
         max_concurrency=1,
@@ -245,11 +245,11 @@ def test_web_router_async_request_factory_is_awaited(tmp_path):
         return None
 
     prod = step(A)(capture)
-    agent = Binding(Binding("cap", steps=[prod]), consumes=[Consume(Q)])
+    agent = Agent(Agent("cap", steps=[prod]), consumes=[Consume(Q)])
     store = SessionStore(FileKVBackend(os.path.join(tmp_path, "sess")))
     assistant = make_chat(
         store=store,
-        bindings=[agent],
+        agents=[agent],
         user_message=Q,
         reply=lambda ctx, msg_id: {"reply": "ok", "waiting": False},
         max_concurrency=1,
@@ -283,11 +283,11 @@ def test_web_router_without_request_factory_has_no_request(tmp_path):
         return None
 
     prod = step(A)(capture)
-    agent = Binding(Binding("cap", steps=[prod]), consumes=[Consume(Q)])
+    agent = Agent(Agent("cap", steps=[prod]), consumes=[Consume(Q)])
     store = SessionStore(FileKVBackend(os.path.join(tmp_path, "sess")))
     assistant = make_chat(
         store=store,
-        bindings=[agent],
+        agents=[agent],
         user_message=Q,
         reply=lambda ctx, msg_id: {"reply": "ok", "waiting": False},
         max_concurrency=1,
@@ -327,14 +327,14 @@ def test_disconnect_cancels_the_running_turn(tmp_path):
                 state["cancelled"] = True
                 raise
 
-    class SlowAgent(Binding):
+    class SlowAgent(Agent):
         name = "slow"
         steps = [Slow()]
 
     store = SessionStore(FileKVBackend(os.path.join(str(tmp_path), "sess")))
     assistant = make_chat(
         store=store,
-        bindings=[Binding(SlowAgent(), consumes=[Consume(Q)])],
+        agents=[Agent(SlowAgent(), consumes=[Consume(Q)])],
         user_message=Q,
         reply=lambda ctx, mid: {"reply": "done", "waiting": False},
         max_concurrency=1,
@@ -386,12 +386,12 @@ def test_web_extra_error_is_readable(tmp_path, monkeypatch):
     async def _m(call):
         return None
 
-    agent = Binding(Binding("a", steps=[step(_Q)(_m)]), consumes=[Consume(_Q)])
+    agent = Agent(Agent("a", steps=[step(_Q)(_m)]), consumes=[Consume(_Q)])
     with pytest.raises(ImportError, match=r"reactifact\[web\]"):
         create_chat_router(
             make_chat(
                 store=None,
-                bindings=[agent],
+                agents=[agent],
                 user_message=_Q,
                 reply=lambda ctx, mid: {},
             )
@@ -407,14 +407,14 @@ def test_runtime_crash_degrades_to_fallback_message(tmp_path, caplog):
         async def run(self, call):
             raise RuntimeError("boom inside the agent")
 
-    class BoomAgent(Binding):
+    class BoomAgent(Agent):
         name = "boom"
         steps = [Boom()]
 
     store = SessionStore(FileKVBackend(os.path.join(str(tmp_path), "sess")))
     assistant = make_chat(
         store=store,
-        bindings=[Binding(BoomAgent(), consumes=[Consume(Q)])],
+        agents=[Agent(BoomAgent(), consumes=[Consume(Q)])],
         user_message=Q,
         reply=lambda ctx, mid: {"reply": "should not reach", "waiting": False},
         max_concurrency=1,
@@ -439,7 +439,7 @@ def test_reply_hook_crash_degrades_to_fallback(tmp_path, caplog):
     store = SessionStore(FileKVBackend(os.path.join(str(tmp_path), "sess")))
     assistant = make_chat(
         store=store,
-        bindings=[ANSWER_AGENT],
+        agents=[ANSWER_AGENT],
         user_message=Q,
         reply=boom_reply,
         max_concurrency=1,
@@ -503,7 +503,7 @@ def test_callable_resources_closed_after_each_turn(tmp_path):
     store = SessionStore(FileKVBackend(os.path.join(str(tmp_path), "sess")))
     assistant = make_chat(
         store=store,
-        bindings=[ANSWER_AGENT],
+        agents=[ANSWER_AGENT],
         user_message=Q,
         reply=lambda ctx, mid: {"reply": "ok", "waiting": False},
         resources=fresh_resources,
@@ -539,7 +539,7 @@ def test_callable_resources_closed_when_session_open_fails(tmp_path):
 
     assistant = make_chat(
         store=BoomStore(),
-        bindings=[ANSWER_AGENT],
+        agents=[ANSWER_AGENT],
         user_message=Q,
         reply=lambda ctx, mid: {"reply": "never", "waiting": False},
         resources=fresh_resources,
@@ -565,7 +565,7 @@ def test_shared_resources_instance_not_closed(tmp_path):
     store = SessionStore(FileKVBackend(os.path.join(str(tmp_path), "sess")))
     assistant = make_chat(
         store=store,
-        bindings=[ANSWER_AGENT],
+        agents=[ANSWER_AGENT],
         user_message=Q,
         reply=lambda ctx, mid: {"reply": "ok", "waiting": False},
         resources=shared,
@@ -590,7 +590,7 @@ def test_history_does_not_build_per_turn_resources(tmp_path):
     store = SessionStore(FileKVBackend(os.path.join(str(tmp_path), "sess")))
     assistant = make_chat(
         store=store,
-        bindings=[ANSWER_AGENT],
+        agents=[ANSWER_AGENT],
         user_message=Q,
         reply=lambda ctx, mid: {"reply": "ok", "waiting": False},
         resources=fresh_resources,
@@ -620,7 +620,7 @@ def test_session_open_crash_degrades_to_fallback(tmp_path, caplog):
 
     assistant = make_chat(
         store=BoomStore(),
-        bindings=[ANSWER_AGENT],
+        agents=[ANSWER_AGENT],
         user_message=Q,
         reply=lambda ctx, mid: {"reply": "never", "waiting": False},
         max_concurrency=1,
@@ -640,7 +640,7 @@ def test_configuration_error_is_not_hidden_as_fallback(tmp_path):
 
     assistant = _ChatEngine(
         store=SessionStore(FileKVBackend(os.path.join(str(tmp_path), "sess"))),
-        bindings=[object()],
+        agents=[object()],
         user_message=Q,
         reply=lambda ctx, mid: {"reply": "never", "waiting": False},
     )
@@ -653,7 +653,7 @@ def test_chat_assistant_accepts_run_config(tmp_path):
     config = RunConfig(budget=Budget(max_runs=3), max_concurrency=2)
     assistant = make_chat(
         store=SessionStore(FileKVBackend(os.path.join(str(tmp_path), "sess"))),
-        bindings=[ANSWER_AGENT],
+        agents=[ANSWER_AGENT],
         user_message=Q,
         reply=lambda ctx, mid: {"reply": "never", "waiting": False},
         config=config,
@@ -680,7 +680,7 @@ def test_typed_transcript_keeps_dialog_order_after_append_reload(tmp_path):
 
         return make_chat(
             store=SessionStore(SQLiteKVBackend(str(db))),
-            bindings=[ANSWER_AGENT],
+            agents=[ANSWER_AGENT],
             user_message=Q,
             reply=reply,
             session_state=lambda ctx: transcript.state(ctx),

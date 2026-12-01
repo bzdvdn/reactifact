@@ -6,9 +6,9 @@ from typing import Any
 
 from pydantic import BaseModel
 from reactifact import (
+    Agent,
     Artifact,
     ArtifactConflict,
-    Binding,
     Consume,
     Context,
     Effects,
@@ -52,9 +52,9 @@ async def run_conflicts() -> dict[str, Any]:
     context.create(Trigger(text="go"), id="trigger:1")
     runtime = Runtime(
         context,
-        bindings=[
-            Binding(steps=[Writer("a")], consumes=[Consume(Trigger)], name="writer-a"),
-            Binding(steps=[Writer("b")], consumes=[Consume(Trigger)], name="writer-b"),
+        agents=[
+            Agent(steps=[Writer("a")], consumes=[Consume(Trigger)], name="writer-a"),
+            Agent(steps=[Writer("b")], consumes=[Consume(Trigger)], name="writer-b"),
         ],
         max_concurrency=2,
     )

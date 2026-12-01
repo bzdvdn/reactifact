@@ -11,7 +11,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
-from ..binding import Binding, normalize_bindings
+from ..agent import Agent, normalize_agents
+from ..step import Step
 
 if TYPE_CHECKING:
     from ..runtime import Runtime
@@ -27,14 +28,14 @@ class Stage:
     """
 
     name: str
-    bindings: tuple[Binding, ...]
+    agents: tuple[Agent, ...]
     reopen: bool
     wake: WakeMode
 
     def __init__(
         self,
         name: str,
-        bindings: Sequence[Binding | Any],
+        agents: Sequence[Agent | Any],
         reopen: bool = False,
         wake: WakeMode = "turn",
     ) -> None:
@@ -42,18 +43,17 @@ class Stage:
             raise ValueError("Stage.name must be a non-empty string")
         if wake not in ("turn", "context", "events"):
             raise ValueError("Stage.wake must be 'turn', 'context' or 'events'")
-        resolved = normalize_bindings(bindings=list(bindings))
+        units = list(agents)
+        resolved = normalize_agents(
+            steps=[unit for unit in units if isinstance(unit, Step)],
+            agents=[unit for unit in units if not isinstance(unit, Step)],
+        )
         if not resolved:
             raise ValueError(f"Stage {name!r} needs at least one binding")
         object.__setattr__(self, "name", name)
-        object.__setattr__(self, "bindings", tuple(resolved))
+        object.__setattr__(self, "agents", tuple(resolved))
         object.__setattr__(self, "reopen", reopen)
         object.__setattr__(self, "wake", wake)
-
-    @property
-    def agents(self) -> tuple[Binding, ...]:
-        """The bindings in this stage."""
-        return tuple(self.bindings)
 
 
 #: How a stage seeds its first generation.

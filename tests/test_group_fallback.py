@@ -1,4 +1,4 @@
-"""Binding fallback after retries, with atomic effects replacement."""
+"""Agent fallback after retries, with atomic effects replacement."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import asyncio
 import pytest
 from pydantic import BaseModel
 from reactifact import Consume, Context, Effects, RetryPolicy, Step
-from reactifact.binding import Binding
+from reactifact.agent import Agent
 from reactifact.runtime import Runtime
 
 
@@ -53,7 +53,7 @@ def _run(group, *, isolate_errors: bool = False) -> Context:
 
 def test_fallback_runs_after_failure_and_discards_partial_effects():
     context = _run(
-        Binding(
+        Agent(
             "answer_builder",
             steps=[FailingStep()],
             fallback=FallbackAnswer(),
@@ -66,7 +66,7 @@ def test_fallback_runs_after_failure_and_discards_partial_effects():
 def test_fallback_runs_only_after_retries_are_exhausted():
     step = FailingStep()
     context = _run(
-        Binding(
+        Agent(
             "answer_builder",
             steps=[step],
             retry=RetryPolicy(max_attempts=2),
@@ -90,7 +90,7 @@ def test_fallback_does_not_swallow_authorization_errors():
     errors: list[BaseException] = []
     context = Context()
     context.create(Question(text="go"))
-    group = Binding(
+    group = Agent(
         "denied",
         steps=[Denied()],
         fallback=FallbackAnswer(),
@@ -117,7 +117,7 @@ def test_fallback_failure_propagates_without_isolation():
 
     with pytest.raises(RuntimeError, match="fallback broke"):
         _run(
-            Binding(
+            Agent(
                 "answer_builder",
                 steps=[FailingStep()],
                 fallback=BrokenFallback(),

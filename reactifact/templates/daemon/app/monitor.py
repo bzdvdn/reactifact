@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from reactifact import Artifact, Binding, Consume, Ensure, LLMProvider, step
+from reactifact import Artifact, Agent, Consume, Ensure, LLMProvider, step
 from reactifact.structured import structured_llm
 
 from app.models import Report, ReportBody, Tick
@@ -29,9 +29,9 @@ async def monitor(tick: Artifact[Tick], llm: LLMProvider | None) -> Ensure[Repor
     )
 
 
-def monitor_agent(*, timeout: float | None = None) -> Binding:
+def monitor_agent(*, timeout: float | None = None) -> Agent:
     """The daemon's agent, with an optional per-tick deadline."""
-    return Binding(
+    return Agent(
         steps=[monitor],
         consumes=[Consume(Tick)],
         name="monitor",

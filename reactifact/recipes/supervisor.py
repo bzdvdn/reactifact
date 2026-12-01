@@ -38,7 +38,7 @@ to fill them in — the recipe stamps the real values on every create.
         async def on_approve(self, context, report) -> FinalReply: ...
         async def on_reject(self, context, report, answer) -> FinalReply: ...
 
-    class MySupervisor(Binding):
+    class MySupervisor(Agent):
         consumes = [Consume(Request), Consume(Task), Consume(SpecialistReport),
                     Consume(PendingQuestion)]
         steps = [MyRouter().produce(), Specialist(), MyGate().produce(),
@@ -159,7 +159,7 @@ class _RouteStep(Step[Any]):
         self.owner = owner
         super().__init__(
             artifact_type=owner.task_type,
-            reads=(
+            select=(
                 Select.idempotent(
                     owner.request_type,
                     id_of=lambda request: f"task:{request.id}",

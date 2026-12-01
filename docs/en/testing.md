@@ -31,24 +31,24 @@ plain (non-async) pytest tests:
 result = lab.run_sync(Seed(n=21))          # asyncio.run(lab.run(...))
 ```
 
-## Running explicit bindings
+## Running explicit agents
 
-When a test already has a seeded `Context`, use `run_bindings` instead of
+When a test already has a seeded `Context`, use `run_agents` instead of
 building a `Pipeline` just to run it. It returns the `Runtime`, so the test can
 inspect the context, outcome and run stats:
 
 ```python
-from reactifact import Binding, Consume
-from reactifact.testing import run_bindings
+from reactifact import Agent, Consume
+from reactifact.testing import run_agents
 
-binding = Binding(answer_agent, consumes=[Consume(Question)])
-runtime = run_bindings(ctx, [binding], budget=Budget(max_runs=10))
+agent = Agent(answer_agent, consumes=[Consume(Question)])
+runtime = run_agents(ctx, [agent], budget=Budget(max_runs=10))
 
 assert ctx.latest(Answer).exists()
 assert runtime.last_stats is not None
 ```
 
-`arun_bindings` is the async form. `Runtime` remains available as
+`arun_agents` is the async form. `Runtime` remains available as
 `reactifact.runtime.Runtime` for full control.
 
 ## Assertion groups
@@ -183,10 +183,10 @@ needs no dummy `Step(...)` entries. Passing the model class makes it
 self-scheduling:
 
 ```python
-from reactifact import Binding, Consume, Context, RuntimeResources
+from reactifact import Agent, Consume, Context, RuntimeResources
 from reactifact.verify import Verify
 
-Answerer = Binding(
+Answerer = Agent(
     steps=[BuildAnswer(), Verify(Answer)],
     consumes=[Consume(Question)],
     name="answerer",
@@ -196,7 +196,7 @@ ctx = Context(resources=RuntimeResources(verification_threshold=0.8))
 ```
 
 `Verify("Answer")` keeps the by-name mode for callers that do not import the
-domain model; then the containing binding supplies `Consume(Answer)`.
+domain model; then the containing agent supplies `Consume(Answer)`.
 `Verify(threshold=...)` overrides the resource-wide bar;
 `required_metrics=("provenance_grounded",)` fails regardless of the weighted
 average; `on_fail="ask"` (default) raises a HITL

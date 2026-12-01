@@ -88,9 +88,7 @@ def create_app(db=None, llm=None, store_dir: str | None = None) -> FastAPI:
     )
     app.include_router(create_chat_router(assistant))
     app.include_router(
-        create_contracts_router(
-            assistant.pipeline.bindings, title="repair-ai contracts"
-        )
+        create_contracts_router(assistant.pipeline.agents, title="repair-ai contracts")
     )
 
     @app.get("/api/runs/{session_id}/estimate.csv")

@@ -22,10 +22,10 @@ from reactifact import (
     Step,
     ValidationError,
 )
-from reactifact.binding import Binding
+from reactifact.agent import Agent
 from reactifact.providers import FakeLLM, LLMProvider
 from reactifact.runtime import Runtime
-from reactifact.testing import run_bindings
+from reactifact.testing import run_agents
 
 
 class Query(BaseModel):
@@ -89,7 +89,7 @@ def test_pipeline_builds_a_runnable_app():
 
 def test_pipeline_wiring_builds_an_app():
     flow = Pipeline(seed_type=Query, answer_type=Answer, name="echo")
-    flow.bind(Binding("echo", steps=[Echo()]), consumes=Query)
+    flow.agent(Agent("echo", steps=[Echo()]), consumes=Query)
 
     app = Application(flow)
 
@@ -177,7 +177,7 @@ def test_application_shares_the_definition_and_freezes_it():
 
     assert app.pipeline is pipeline
     with pytest.raises(RuntimeError, match="frozen"):
-        pipeline.bind(Echo(), consumes=Query)
+        pipeline.agent(Echo(), consumes=Query)
 
 
 def test_pipeline_has_no_compile_method():
@@ -189,7 +189,7 @@ def test_stages_live_on_the_same_pipeline_object():
 
     pipeline = Pipeline(seed_type=Query, answer_type=Answer, name="staged")
     with pipeline.stage("collect"):
-        pipeline.bind(Binding("echo", steps=[Echo()]), consumes=Query)
+        pipeline.agent(Agent("echo", steps=[Echo()]), consumes=Query)
 
     assert [stage.name for stage in pipeline.stages] == ["collect"]
     assert isinstance(pipeline.turn_schedule, StagedSchedule)
@@ -217,19 +217,19 @@ def test_runtime_rejects_an_application_but_chat_accepts_it():
 
 def test_pipeline_init_is_metadata_only():
     with pytest.raises(TypeError):
-        Pipeline(agents=[Binding("echo", steps=[Echo()])])
+        Pipeline(agents=[Agent("echo", steps=[Echo()])])
     with pytest.raises(TypeError):
         Pipeline(steps=[Echo()])
 
 
 def test_pipeline_exposes_one_binding_per_unit():
     pipeline = Pipeline(seed_type=Query, answer_type=Answer)
-    binding = pipeline.bind(Binding("echo", steps=[Echo()]), consumes=Query)
+    binding = pipeline.agent(Agent("echo", steps=[Echo()]), consumes=Query)
 
-    assert pipeline.bindings == [binding]
+    assert pipeline.agents == [binding]
     assert pipeline.agents == [binding]
     assert binding.consumes[0].artifact_type is Query
-    assert pipeline.add(Binding("echo2", steps=[Echo()])) is pipeline
+    assert pipeline.add(Agent("echo2", steps=[Echo()])) is pipeline
 
 
 def test_application_derives_the_turn_schedule_from_stages():
@@ -239,20 +239,20 @@ def test_application_derives_the_turn_schedule_from_stages():
 
     staged = Pipeline(seed_type=Query, answer_type=Answer)
     with staged.stage("echo"):
-        staged.mount(Binding("echo", steps=[Echo()]))
+        staged.mount(Agent("echo", steps=[Echo()]))
     assert isinstance(staged.turn_schedule, StagedSchedule)
     assert isinstance(Application(staged).turn_schedule, StagedSchedule)
 
 
 def test_runtime_accepts_explicit_bindings():
     pipeline = Pipeline(seed_type=Query, answer_type=Answer)
-    binding = pipeline.bind(Binding("echo", steps=[Echo()]), consumes=Query)
+    binding = pipeline.agent(Agent("echo", steps=[Echo()]), consumes=Query)
     context = Context()
     context.create(Query(text="hello"))
 
-    runtime = Runtime(context, bindings=[binding])
+    runtime = Runtime(context, agents=[binding])
 
-    assert runtime.bindings == [binding]
+    assert runtime.agents == [binding]
     assert runtime.agents == [binding]
     asyncio.run(runtime.arun())
     assert context.latest(Answer).data.text == "HELLO"
@@ -280,14 +280,14 @@ def test_chat_uses_an_applications_config_and_validation():
     assert chat.validation is app.validation
 
 
-def test_run_bindings_runs_explicit_bindings_on_a_context():
+def test_run_agents_runs_explicit_bindings_on_a_context():
     pipeline = _pipeline()
     context = Context()
     context.create(Query(text="hello"))
 
-    runtime = run_bindings(context, list(pipeline.bindings))
+    runtime = run_agents(context, list(pipeline.agents))
 
-    assert runtime.bindings == pipeline.bindings
+    assert runtime.agents == pipeline.agents
     assert context.latest(Answer).data.text == "HELLO"
 
 
@@ -315,14 +315,14 @@ def test_chat_uses_registered_resource_types_as_validation_seeds():
     assert chat.validation.ok
 
 
-def test_run_bindings_accepts_a_single_binding():
+def test_run_agents_accepts_a_single_binding():
     pipeline = _pipeline()
     context = Context()
     context.create(Query(text="hello"))
 
-    runtime = run_bindings(context, pipeline.bindings[0])
+    runtime = run_agents(context, pipeline.agents[0])
 
-    assert runtime.bindings == [pipeline.bindings[0]]
+    assert runtime.agents == [pipeline.agents[0]]
     assert context.latest(Answer).data.text == "HELLO"
 
 
@@ -334,7 +334,7 @@ def test_app_runtime_binds_the_config_to_an_existing_context():
     runtime = app.runtime(context)
 
     assert runtime.context is context
-    assert runtime.bindings == app.bindings
+    assert runtime.agents == app.agents
     assert runtime.max_concurrency == 2
     asyncio.run(runtime.arun())
     assert context.latest(Answer).data.text == "HELLO"

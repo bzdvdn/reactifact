@@ -1,4 +1,4 @@
-"""`Binding`/structured `Pipeline`/`Application` authoring layer."""
+"""`Agent`/structured `Pipeline`/`Application` authoring layer."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ import asyncio
 import pytest
 from pydantic import BaseModel
 from reactifact import (
+    Agent,
     Application,
-    Binding,
     Chat,
     Consume,
     Context,
@@ -36,8 +36,8 @@ class Answerer(Step[Answer]):
 
 def test_agent_with_steps_becomes_one_binding():
     retry = RetryPolicy(max_attempts=2)
-    agent = Binding(
-        Binding(
+    agent = Agent(
+        Agent(
             "main",
             steps=[Answerer()],
             retry=retry,
@@ -48,7 +48,7 @@ def test_agent_with_steps_becomes_one_binding():
         consumes=[Consume(Question)],
     )
 
-    assert agent.bindings() == [agent]
+    assert agent.agents() == [agent]
     assert agent.name == "main"
     assert agent.consumes[0].artifact_type is Question
     assert agent.retry is retry
@@ -59,14 +59,14 @@ def test_agent_with_steps_becomes_one_binding():
 
 def test_agent_rejects_empty_steps():
     with pytest.raises(ValueError, match="at least one step"):
-        Binding("bad", steps=[])
+        Agent("bad", steps=[])
 
 
 class _Source:
     """A minimal binding source: the interface Pipeline/Runtime expand."""
 
-    def bindings(self) -> list[Binding]:
-        return [Binding("qa:main", steps=[Answerer()])]
+    def agents(self) -> list[Agent]:
+        return [Agent("qa:main", steps=[Answerer()])]
 
 
 def test_pipeline_expands_agents_and_agent_sources():
@@ -75,7 +75,7 @@ def test_pipeline_expands_agents_and_agent_sources():
         seed_type=Question,
         answer_type=Answer,
     )
-    pipeline.mount([Binding("main", steps=[Answerer()]), _Source()])
+    pipeline.mount([Agent("main", steps=[Answerer()]), _Source()])
 
     assert pipeline.name == "qa"
     assert pipeline.steps is None
@@ -94,12 +94,12 @@ def test_agent_source_expands_in_runtime():
 
 
 def test_pipeline_rejects_objects_without_bindings():
-    with pytest.raises(TypeError, match=r"\.bindings\(\)"):
+    with pytest.raises(TypeError, match=r"\.agents\(\)"):
         Pipeline().add([object()])
 
 
 def test_pipeline_requires_a_structure():
-    with pytest.raises(ValueError, match="has no bindings"):
+    with pytest.raises(ValueError, match="has no agents"):
         Application(Pipeline())
 
 
@@ -109,7 +109,7 @@ def test_application_runs_a_structured_pipeline():
         seed_type=Question,
         answer_type=Answer,
     )
-    pipeline.mount(Binding("main", steps=[Answerer()]))
+    pipeline.mount(Agent("main", steps=[Answerer()]))
     runner = Application(pipeline)
 
     result = runner.run(Question(text="hello"))
@@ -121,7 +121,7 @@ def test_application_runs_a_structured_pipeline():
 
 
 def test_application_does_not_change_pipeline_running():
-    group = Binding("group", steps=[Answerer()])
+    group = Agent("group", steps=[Answerer()])
     pipeline = Pipeline(seed_type=Question, answer_type=Answer).add([group])
     runner = Application(pipeline)
 
@@ -133,7 +133,7 @@ def test_application_does_not_change_pipeline_running():
 
 
 def test_runtime_accepts_agents():
-    agent = Binding("main", steps=[Answerer()])
+    agent = Agent("main", steps=[Answerer()])
     context = Context()
     context.create(Question(text="hello"))
 
@@ -144,7 +144,7 @@ def test_runtime_accepts_agents():
 
 def test_chat_accepts_a_pipeline_without_answer_type():
     pipeline = Pipeline(seed_type=Question)
-    pipeline.mount(Binding("main", steps=[Answerer()]))
+    pipeline.mount(Agent("main", steps=[Answerer()]))
     chat = Chat(pipeline=pipeline)
 
     assert asyncio.run(chat.invoke("hello", session_id="s1"))["reply"] == "HELLO"
@@ -154,10 +154,10 @@ def test_chat_accepts_a_pipeline_without_answer_type():
 
 
 def test_tool_agent_constructor_takes_keywords():
-    from reactifact.llm_agent import HITLLMAgent
+    from reactifact.agent import HITLToolAgent
 
-    agent = Binding(
-        HITLLMAgent(
+    agent = Agent(
+        HITLToolAgent(
             name="qa",
             system="answer briefly",
             tools=[],
@@ -170,7 +170,7 @@ def test_tool_agent_constructor_takes_keywords():
         consumes=[Consume(Question)],
     )
 
-    assert isinstance(agent, Binding)
+    assert isinstance(agent, Agent)
     assert agent.name == "qa"
     assert agent.system == "answer briefly"
     assert agent.max_steps == 3
@@ -186,7 +186,7 @@ def test_chat_accepts_a_pipeline():
         seed_type=Question,
         answer_type=Answer,
     )
-    pipeline.mount(Binding("main", steps=[Answerer()]))
+    pipeline.mount(Agent("main", steps=[Answerer()]))
     chat = Chat(pipeline=pipeline)
 
     reply = asyncio.run(chat.invoke("hello", session_id="s1"))

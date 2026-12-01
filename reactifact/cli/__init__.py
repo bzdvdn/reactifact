@@ -10,7 +10,7 @@ Subcommands:
     doctor   check app settings and common boundaries
     graph    static group blueprint from a module path ("pkg.mod:Attr")
     contracts static consumes/produces/tools contracts (Markdown or JSON)
-    validate static contract check of a module's bindings
+    validate static contract check of a module's agents
     context  live provenance graph from a saved session (KV backend)
     trace    run diagram from a trace store (SQLite)
     replay   deterministic state replay of a saved session
@@ -68,7 +68,7 @@ from . import (
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="reactifact",
-        description="Inspect & visualize reactifact bindings, contexts and traces as Mermaid.",
+        description="Inspect & visualize reactifact agents, contexts and traces as Mermaid.",
     )
     parser.add_argument(
         "-V",
@@ -112,7 +112,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command is None:
         print(
-            f"reactifact {__version__} — inspect & visualize bindings, contexts and"
+            f"reactifact {__version__} — inspect & visualize agents, contexts and"
             " traces as Mermaid.\n"
         )
         print("Start here:")
@@ -131,7 +131,7 @@ def main(argv: list[str] | None = None) -> int:
         print("  reactifact contracts <module>  static contracts (md/json)")
         print("  reactifact check <pipeline>    contracts + scenarios + evals\n")
         print("Inspect a run:")
-        print("  reactifact graph   <module:Binding> static blueprint")
+        print("  reactifact graph   <module:Agent> static blueprint")
         print("  reactifact trace   <trace.db>       run diagram\n")
         print("Advanced:")
         print("  reactifact context <sessions.sqlite3>  live provenance graph")

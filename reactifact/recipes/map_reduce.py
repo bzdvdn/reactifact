@@ -25,7 +25,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from reactifact.binding import Binding
+from reactifact.agent import Agent
 
 from ..artifacts import Artifact
 from ..budget import RunStats
@@ -90,7 +90,7 @@ async def _maybe_await(value: Any) -> Any:
 
 
 class MapWorker(Step):
-    reads = (MapTask,)
+    selects = (MapTask,)
     produces = (MapResult,)
 
     def __init__(self, fn: MapFn, *, on_error: Literal["fail_fast", "collect"]):
@@ -127,7 +127,7 @@ class ReduceStep(Step):
         self.plan_id = plan_id
         self.key = key
         super().__init__(
-            reads=(
+            select=(
                 Select.idempotent(
                     MapResult,
                     id_of=lambda _: f"map-reduced:{key}",
@@ -218,8 +218,8 @@ async def map_reduce(
     child_runtime = Runtime(
         child,
         agents=[
-            Binding(f"{name}-map", steps=[MapWorker(map_fn, on_error=on_error)]),
-            Binding(
+            Agent(f"{name}-map", steps=[MapWorker(map_fn, on_error=on_error)]),
+            Agent(
                 f"{name}-reduce",
                 steps=[ReduceStep(reduce_fn, plan_id=plan.id, key=key)],
             ),

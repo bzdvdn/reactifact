@@ -2,7 +2,7 @@ import asyncio
 import contextlib
 
 from pydantic import BaseModel
-from reactifact import Binding, Consume, Context, Patch
+from reactifact import Agent, Consume, Context, Patch
 from reactifact.runtime import Runtime
 from reactifact.streaming import EventHub, ProgressEvent
 
@@ -15,20 +15,20 @@ class Done(BaseModel):
     text: str
 
 
-class Announcer(Binding):
+class Announcer(Agent):
     async def run(self, event, context):
         context.announce("Думаю над вопросом...", kind="status", source="brain")
         context.announce("Найдено 3 соответствия", kind="status")
         return Patch().create(Done(text="ok"))
 
 
-class Slow(Binding):
+class Slow(Agent):
     async def run(self, event, context):
         await asyncio.sleep(30)  # stays running while the consumer goes away
         return Patch().create(Done(text="ok"))
 
 
-class Stubborn(Binding):
+class Stubborn(Agent):
     async def run(self, event, context):
         try:
             await asyncio.sleep(30)
@@ -43,7 +43,7 @@ async def collect_events(runtime):
 
 def test_astream_yields_status_and_run_end():
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Binding(Announcer(), consumes=[Consume(UserMsg)])])
+    runtime = Runtime(ctx, agents=[Agent(Announcer(), consumes=[Consume(UserMsg)])])
     ctx.create(UserMsg(text="привет"))
 
     events = asyncio.run(collect_events(runtime))
@@ -73,9 +73,7 @@ def test_astream_leaves_no_pending_tasks_after_consuming():
 
     async def run():
         ctx = Context()
-        runtime = Runtime(
-            ctx, agents=[Binding(Announcer(), consumes=[Consume(UserMsg)])]
-        )
+        runtime = Runtime(ctx, agents=[Agent(Announcer(), consumes=[Consume(UserMsg)])])
         ctx.create(UserMsg(text="привет"))
         async for _ in runtime.astream():
             pass
@@ -91,7 +89,7 @@ def test_astream_close_while_waiting_leaves_no_pending_tasks():
 
     async def run():
         ctx = Context()
-        runtime = Runtime(ctx, agents=[Binding(Slow(), consumes=[Consume(UserMsg)])])
+        runtime = Runtime(ctx, agents=[Agent(Slow(), consumes=[Consume(UserMsg)])])
         ctx.create(UserMsg(text="привет"))
         agen = runtime.astream()
         assert (await agen.__anext__()).kind == "run_start"
@@ -142,9 +140,7 @@ def test_astream_close_is_bounded_when_runner_ignores_cancel(monkeypatch):
 
     async def run():
         ctx = Context()
-        runtime = Runtime(
-            ctx, agents=[Binding(Stubborn(), consumes=[Consume(UserMsg)])]
-        )
+        runtime = Runtime(ctx, agents=[Agent(Stubborn(), consumes=[Consume(UserMsg)])])
         ctx.create(UserMsg(text="привет"))
         agen = runtime.astream()
         assert (await agen.__anext__()).kind == "run_start"

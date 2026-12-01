@@ -1,7 +1,7 @@
 """Tools: the \"function + schema\" contract for LLM agents (§46–47, §68).
 
 `@tool` turns an async function into a `FunctionTool` (name, description and JSON
-argument schema are derived from the signature). Tool usage — see `llm_agent.LLMAgent`:
+argument schema are derived from the signature). Tool usage — see `reactifact.agent.ToolUseAgent`:
 the \"which tool and with which arguments\" decision loop is driven by the LLM, the
 framework executes.
 
@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 class Tool(ABC):
     """Contract for an external operation: \"Do this operation\" (§46).
 
-    For an LLM agent (`LLMAgent`) a tool must provide a JSON schema of its
+    For an LLM agent (`ToolUseAgent`) a tool must provide a JSON schema of its
     arguments (`schema`), from which the model picks the operation and arguments.
     `@tool` builds it from the signature automatically.
     """

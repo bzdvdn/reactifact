@@ -11,7 +11,7 @@ from contextlib import contextmanager
 import pytest
 from pydantic import BaseModel
 from reactifact import (
-    Binding,
+    Agent,
     Consume,
     Context,
     Patch,
@@ -125,7 +125,7 @@ class _Answer(BaseModel):
     text: str
 
 
-class _Echo(Binding):
+class _Echo(Agent):
     steps = []
 
     async def run(self, event, context):
@@ -138,7 +138,7 @@ def test_runtime_emits_correlated_run_logs():
         context.create(_Question(text="hi"))
         asyncio.run(
             Runtime(
-                context, agents=[Binding(_Echo(), consumes=[Consume(_Question)])]
+                context, agents=[Agent(_Echo(), consumes=[Consume(_Question)])]
             ).arun()
         )
 

@@ -1,12 +1,12 @@
 """The outbox demo: one agent normally, two for the same-generation case."""
 
-from reactifact import Binding, Consume, Pipeline
+from reactifact import Agent, Consume, Pipeline
 
 from ..models import Order, Receipt
 from .order import process_order
 
-order = Binding(steps=[process_order], consumes=[Consume(Order)], name="order")
-mirror = Binding(steps=[process_order], consumes=[Consume(Order)], name="mirror")
+order = Agent(steps=[process_order], consumes=[Consume(Order)], name="order")
+mirror = Agent(steps=[process_order], consumes=[Consume(Order)], name="mirror")
 
 AGENTS = [order]
 DUPLICATE_AGENTS = [order, mirror]

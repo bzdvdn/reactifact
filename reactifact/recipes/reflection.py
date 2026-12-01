@@ -22,7 +22,7 @@ round, as an audit trail the loop itself never re-reads past the latest one.
         async def rewrite(self, context, draft, feedback) -> Draft: ...
         async def finish(self, context, draft) -> Final: ...
 
-    flow = Binding(
+    flow = Agent(
         "reflection",
         consumes=[Consume(Topic), Consume(Draft), Consume(Review)],
         steps=MyLoop().produces(),
@@ -67,7 +67,7 @@ FinalT = TypeVar("FinalT", bound=BaseModel)
 
 class ReflectionLoop(Generic[TopicT, DraftT, ReviewT, FinalT], ABC):
     """Subclass with the four domain hooks; `produces()` gives the four
-    `Step`s to wire into a `Binding` (see module docstring)."""
+    `Step`s to wire into a `Agent` (see module docstring)."""
 
     topic_type: type[TopicT]
     draft_type: type[DraftT]
@@ -164,11 +164,11 @@ class ReflectionLoop(Generic[TopicT, DraftT, ReviewT, FinalT], ABC):
             Consume(self.review_type),
         ]
 
-    def pipeline_bindings(
+    def pipeline_agents(
         self, *, name: str = "reflection", consumes: Any | None = None
     ) -> list[Any]:
         """One binding per phase: draft → critic → rewrite → finalize."""
-        from ..binding import Binding
+        from ..agent import Agent
         from ..consume import Consume
 
         phases: list[tuple[str, Any, Any]] = [
@@ -178,8 +178,8 @@ class ReflectionLoop(Generic[TopicT, DraftT, ReviewT, FinalT], ABC):
             ("finalize", _Finalize(self), self.draft_type),
         ]
         return [
-            Binding(
-                Binding(f"{name}:{phase}", steps=[step]),
+            Agent(
+                Agent(f"{name}:{phase}", steps=[step]),
                 consumes=[Consume(artifact_type)],
             )
             for phase, step, artifact_type in phases
@@ -298,7 +298,7 @@ class _Draft(Step[Any]):
         self.owner = owner
         super().__init__(
             artifact_type=owner.draft_type,
-            reads=(
+            select=(
                 Select.idempotent(
                     owner.topic_type,
                     id_of=lambda topic: owner._draft_id(topic.id),
@@ -340,7 +340,7 @@ class _Critic(Step[Any]):
         self.owner = owner
         super().__init__(
             artifact_type=owner.review_type,
-            reads=(
+            select=(
                 Select.idempotent(
                     owner.draft_type,
                     id_of=lambda draft: owner._review_id(
@@ -397,7 +397,7 @@ class _Rewrite(Step[Any]):
         self.owner = owner
         super().__init__(
             artifact_type=owner.draft_type,
-            reads=(
+            select=(
                 Select.join(
                     owner.draft_type,
                     owner.review_type,
@@ -443,7 +443,7 @@ class _Finalize(Step[Any]):
         self.owner = owner
         super().__init__(
             artifact_type=owner.final_type,
-            reads=(
+            select=(
                 Select.idempotent(
                     owner.draft_type,
                     id_of=lambda draft: owner._final_id(

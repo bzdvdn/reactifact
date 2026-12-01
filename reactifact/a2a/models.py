@@ -7,7 +7,7 @@ models so both the client and the server speak one shape.
 
 Field names follow the JSON wire form (camelCase, `kind` discriminators), so
 `model_dump()`/`model_validate()` are the JSON-RPC payloads directly. The
-protocol version implemented is `0.3`; the newer proto/REST bindings rename
+protocol version implemented is `0.3`; the newer proto/REST agents rename
 fields (`supportedInterfaces`, `TASK_STATE_*`) — out of scope here.
 """
 

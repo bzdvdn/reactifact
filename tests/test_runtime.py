@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Binding, Consume, Context, EventType, Patch, Step, Trigger
+from reactifact import Agent, Consume, Context, EventType, Patch, Step, Trigger
 from reactifact.runtime import Runtime
 
 
@@ -10,7 +10,7 @@ class Number(BaseModel):
     value: int
 
 
-class Doubler(Binding):
+class Doubler(Agent):
     def __init__(self):
         super().__init__(
             name="doubler", triggers=[Trigger(EventType.ARTIFACT_CREATED, Number)]
@@ -24,7 +24,7 @@ class Doubler(Binding):
         return Patch().update(artifact.id, Number(value=new_value))
 
 
-class Logger(Binding):
+class Logger(Agent):
     def __init__(self):
         super().__init__(
             name="logger", triggers=[Trigger(EventType.ARTIFACT_UPDATED, Number)]
@@ -37,7 +37,7 @@ class Logger(Binding):
         return None
 
 
-class ThresholdAgent(Binding):
+class ThresholdAgent(Agent):
     def __init__(self):
         super().__init__(
             name="threshold_agent",
@@ -58,7 +58,7 @@ class Marker(BaseModel):
     pass
 
 
-class AsyncDoubler(Binding):
+class AsyncDoubler(Agent):
     def __init__(self):
         super().__init__(
             name="async_doubler", triggers=[Trigger(EventType.ARTIFACT_CREATED, Number)]
@@ -121,14 +121,14 @@ def test_produces_validation_rejects_unknown_type():
     class Output(BaseModel):
         text: str
 
-    class BadAgent(Binding):
+    class BadAgent(Agent):
         name = "bad_agent"
         steps = [Step(Output)]  # only Output declared
 
         async def run(self, event, context):
             return Patch().create(WrongOutput(text="wrong"))
 
-    runtime.register(Binding(BadAgent(), consumes=[Consume(Input)]))
+    runtime.register(Agent(BadAgent(), consumes=[Consume(Input)]))
     ctx.create(Input(text="hello"))
 
     with pytest.raises(ValueError):

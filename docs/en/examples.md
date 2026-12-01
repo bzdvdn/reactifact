@@ -105,7 +105,7 @@ uv run python ./examples/medic_lab/main.py    # serves uvicorn automatically
 
 ## `devops` — HITL tool agent (ops assistant)
 
-**What it shows:** `HITLToolLoop` + LLM **tool router** (routing is a separate
+**What it shows:** `HITLToolAgent` + LLM **tool router** (routing is a separate
 structured step, `StructuredLLM`), HITL-approved mutations for Kubernetes,
 GitLab, Ansible (each is a fateful operation the LLM cannot dream up on its
 own); trace dashboard with the `create_trace_router` UI and a `/contracts`
@@ -237,7 +237,7 @@ at-least-once contract and the app-owned drain/retry policy.
 
 ## `repo_agent` — a destructive tool behind approval
 
-**What it shows:** a `HITLToolLoop` coding assistant over a tiny repository.
+**What it shows:** a `HITLToolAgent` coding assistant over a tiny repository.
 `read_file` and `run_tests` run immediately; `git_commit` is
 `@tool(destructive=True)`, so the runtime turns the model's decision into a
 `PendingQuestion(kind="approve")` and executes only after `context.resume(...)`.

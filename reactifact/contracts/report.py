@@ -1,9 +1,9 @@
-"""Static contracts for bindings: steps, consumes/produces and tools.
+"""Static contracts for agents: steps, consumes/produces and tools.
 
 This is the OpenAPI-shaped view of a reactifact graph: not a run trace, but the
 declared surface a module exposes. It is intentionally read-only and
 deterministic — `reactifact contracts <module>` renders Markdown/JSON from the
-same `Binding` objects the runtime uses, so docs cannot drift from code.
+same `Agent` objects the runtime uses, so docs cannot drift from code.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ..binding import Binding
+from ..agent import Agent
 from ..branching.cases import case_label, case_matches
 from ..consume import Consume
 from ..selector import describe_condition
@@ -59,7 +59,7 @@ class StepContract:
 
 
 @dataclass(frozen=True)
-class BindingContract:
+class AgentContract:
     name: str
     kind: str
     consumes: tuple[ConsumeContract, ...] = ()
@@ -68,15 +68,11 @@ class BindingContract:
     steps: tuple[StepContract, ...] = ()
 
 
-#: Backward-compatible name for the pre-0.33 contract type.
-AgentContract = BindingContract
-
-
 @dataclass(frozen=True)
 class BranchCaseContract:
     case: str
     outputs: tuple[str, ...] = ()
-    bindings: tuple[str, ...] = ()
+    agents: tuple[str, ...] = ()
     default: bool = False
 
 
@@ -90,29 +86,23 @@ class BranchContract:
 
 @dataclass(frozen=True)
 class ContractReport:
-    """The declared contract of one or more `Binding`s.
+    """The declared contract of one or more `Agent`s.
 
     `seed_schema` / `answer_schema` are optional JSON Schemas attached by
     `Pipeline.describe()`; a plain `describe_contracts()` call leaves them
     `None`, so existing callers and pages are unchanged.
 
-    `bindings` is the canonical view; the `agents` field and JSON key remain as
-    deprecated aliases for pre-0.33 consumers.
+    The dataclass field and JSON key are `agents`.
     """
 
-    agents: tuple[BindingContract, ...] = ()
+    agents: tuple[AgentContract, ...] = ()
     seed_schema: dict[str, Any] | None = None
     answer_schema: dict[str, Any] | None = None
     branches: tuple[BranchContract, ...] = ()
 
-    @property
-    def bindings(self) -> tuple[BindingContract, ...]:
-        """The declared bindings (alias for the legacy `agents` field)."""
-        return self.agents
-
     def to_dict(self) -> dict[str, Any]:
-        groups = [_group_dict(group) for group in self.bindings]
-        payload: dict[str, Any] = {"bindings": groups, "agents": groups}
+        groups = [_group_dict(group) for group in self.agents]
+        payload: dict[str, Any] = {"agents": groups}
         if self.seed_schema is not None:
             payload["seed"] = self.seed_schema
         if self.answer_schema is not None:
@@ -142,11 +132,9 @@ class ContractReport:
             )
 
         group_names = {
-            f"G{index}": group.name for index, group in enumerate(self.bindings)
+            f"G{index}": group.name for index, group in enumerate(self.agents)
         }
-        group_ids = {
-            group.name: f"G{index}" for index, group in enumerate(self.bindings)
-        }
+        group_ids = {group.name: f"G{index}" for index, group in enumerate(self.agents)}
         branch_group_ids: set[str] = set()
         for branch_index, branch in enumerate(self.branches):
             label = f"branch {branch.name} · on {branch.on}"
@@ -155,7 +143,7 @@ class ContractReport:
             lines.append(f'    subgraph B{branch_index}["{_mermaid_escape(label)}"]')
             for case_index, case in enumerate(branch.cases):
                 case_ids = [
-                    group_ids[name] for name in case.bindings if name in group_ids
+                    group_ids[name] for name in case.agents if name in group_ids
                 ]
                 if not case_ids:
                     continue
@@ -175,7 +163,7 @@ class ContractReport:
             lines.append("    end")
 
         groups_seen = 0
-        for index, group in enumerate(self.bindings):
+        for index, group in enumerate(self.agents):
             if at_node_limit():
                 truncated = True
                 break
@@ -220,18 +208,18 @@ class ContractReport:
 
     def to_html(self, *, title: str = "reactifact contracts") -> str:
         """A self-contained HTML page (no external CSS/JS, dark-mode aware)."""
-        groups = "".join(_group_html(group) for group in self.bindings)
+        groups = "".join(_group_html(group) for group in self.agents)
         if not groups:
-            groups = '<p class="empty">No bindings.</p>'
+            groups = '<p class="empty">No agents.</p>'
         template_dir = Path(__file__).resolve().parent / "templates"
         template = (template_dir / "contracts.html").read_text(encoding="utf-8")
         favicon = base64.b64encode((template_dir / "favicon.svg").read_bytes()).decode(
             "ascii"
         )
-        steps = sum(len(group.steps) for group in self.bindings)
-        tools = sum(len(step.tools) for group in self.bindings for step in group.steps)
+        steps = sum(len(group.steps) for group in self.agents)
+        tools = sum(len(step.tools) for group in self.agents for step in group.steps)
         summary = (
-            f"<span><b>{len(self.bindings)}</b> bindings</span>"
+            f"<span><b>{len(self.agents)}</b> agents</span>"
             f"<span><b>{steps}</b> steps</span>"
             f"<span><b>{tools}</b> tools</span>"
         )
@@ -255,16 +243,16 @@ class ContractReport:
                 lines.append(f"### `{branch.name}` (on `{branch.on}`{default})")
                 for case in branch.cases:
                     outputs = ", ".join(f"`{name}`" for name in case.outputs)
-                    bindings = ", ".join(f"`{name}`" for name in case.bindings)
+                    agents = ", ".join(f"`{name}`" for name in case.agents)
                     detail = f" → {outputs}" if outputs else ""
-                    if bindings:
-                        detail += f" [{bindings}]"
+                    if agents:
+                        detail += f" [{agents}]"
                     lines.append(f"- `{case.case}`{detail}")
                 lines.append("")
-        if not self.bindings:
-            lines.append("_No bindings._")
+        if not self.agents:
+            lines.append("_No agents._")
             return "\n".join(lines) + "\n"
-        for group in self.bindings:
+        for group in self.agents:
             lines.extend(
                 [
                     f"## `{group.name}` ({group.kind})",
@@ -371,13 +359,13 @@ def _step_contract(step: Step[Any]) -> StepContract:
     )
 
 
-def _group_contract(group: Binding) -> BindingContract:
+def _group_contract(group: Agent) -> AgentContract:
     steps = tuple(
         _step_contract(step) for step in (getattr(group, "steps", None) or ())
     )
     produces = tuple(dict.fromkeys(name for step in steps for name in step.produces))
     deletes = tuple(dict.fromkeys(name for step in steps for name in step.deletes))
-    return BindingContract(
+    return AgentContract(
         name=getattr(group, "name", "") or type(group).__name__,
         kind=type(group).__name__,
         consumes=_consumes(getattr(group, "consumes", None)),
@@ -394,10 +382,10 @@ def _branch_contract(branch: Any) -> BranchContract:
         BranchCaseContract(
             case=case_label(case),
             outputs=tuple(_type_name(item) for item in outputs.get(case, ())),
-            bindings=tuple(getattr(binding, "name", "") for binding in case_bindings),
+            agents=tuple(getattr(agent, "name", "") for agent in case_agents),
             default=default is not None and case_matches(case, default),
         )
-        for case, case_bindings in (getattr(branch, "cases", {}) or {}).items()
+        for case, case_agents in (getattr(branch, "cases", {}) or {}).items()
     )
     return BranchContract(
         name=getattr(branch, "name", ""),
@@ -408,20 +396,13 @@ def _branch_contract(branch: Any) -> BranchContract:
 
 
 def describe_contracts(
-    agents: Sequence[Binding] | None = None,
+    agents: Sequence[Agent] | None = None,
     *,
     branches: Sequence[Any] = (),
-    bindings: Sequence[Binding] | None = None,
 ) -> ContractReport:
-    """Describe the declared surface of `bindings` (no run, no LLM).
-
-    `agents=` is the pre-0.33 positional spelling; `bindings=` is canonical.
-    """
-    if agents is not None and bindings is not None:
-        raise TypeError("describe_contracts takes agents= or bindings=, not both")
-    groups = bindings if bindings is not None else agents
+    """Describe the declared surface of `agents` (no run, no LLM)."""
     return ContractReport(
-        agents=tuple(_group_contract(group) for group in groups or ()),
+        agents=tuple(_group_contract(group) for group in agents or ()),
         branches=tuple(_branch_contract(branch) for branch in branches),
     )
 
@@ -472,7 +453,7 @@ def _branch_dict(branch: BranchContract) -> dict[str, Any]:
             {
                 "case": case.case,
                 "outputs": list(case.outputs),
-                "bindings": list(case.bindings),
+                "agents": list(case.agents),
                 "default": case.default,
             }
             for case in branch.cases
@@ -501,7 +482,7 @@ def _branches_html(branches: Sequence[BranchContract]) -> str:
     return "".join(rows)
 
 
-def _group_html(group: BindingContract) -> str:
+def _group_html(group: AgentContract) -> str:
     group_id = f"group-{_slug(group.name)}"
     steps = "".join(_step_html(step, group_id) for step in group.steps)
     if not steps:
@@ -654,10 +635,12 @@ def _read_dict(read: SelectSpec) -> dict[str, Any]:
         "unscoped": read.unscoped,
         "idempotent": read.idempotent,
         "after_delete": read.after_delete,
+        "read_only": read.read_only,
+        "gate": read.gate,
     }
 
 
-def _group_dict(group: BindingContract) -> dict[str, Any]:
+def _group_dict(group: AgentContract) -> dict[str, Any]:
     return {
         "name": group.name,
         "kind": group.kind,
@@ -705,7 +688,6 @@ def _consume_dict(consume: ConsumeContract) -> dict[str, Any]:
 
 __all__ = [
     "AgentContract",
-    "BindingContract",
     "ConsumeContract",
     "ContractReport",
     "StepContract",

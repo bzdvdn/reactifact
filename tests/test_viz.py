@@ -6,7 +6,7 @@ from typing import Annotated
 
 from pydantic import BaseModel
 from reactifact import (
-    Binding,
+    Agent,
     Consume,
     Context,
     Patch,
@@ -59,7 +59,7 @@ class AdvanceTurn(StatusMachine[Turn]):
         return "done"
 
 
-class DiagramAgent(Binding):
+class DiagramAgent(Agent):
     name = "diagram"
     steps = [Echo(), AdvanceTurn()]
 
@@ -72,13 +72,13 @@ class FanOutStep(Step):
         return Answer(text=question.text)
 
 
-class StepDiagramAgent(Binding):
+class StepDiagramAgent(Agent):
     name = "stepy"
     steps = [FanOutStep()]
 
 
 def test_blueprint_renders_agents_consumes_and_produces():
-    diagram = blueprint([Binding(DiagramAgent(), consumes=[Consume(Question)])])
+    diagram = blueprint([Agent(DiagramAgent(), consumes=[Consume(Question)])])
     assert diagram.startswith("flowchart LR")
     assert "diagram" in diagram
     assert "Consume" in diagram
@@ -106,7 +106,7 @@ def test_blueprint_uses_a_function_step_name_not_the_internal_class():
         return Answer(text=question.text)
 
     diagram = blueprint(
-        [Binding(Binding("fn", steps=[echo_step]), consumes=[Consume(Question)])]
+        [Agent(Agent("fn", steps=[echo_step]), consumes=[Consume(Question)])]
     )
 
     assert "echo_step" in diagram
@@ -253,7 +253,7 @@ def make(t: Trigger, doc: Annotated[Doc, Select.data_only()]) -> Out:
 
 def test_pipeline_mermaid_uses_binding_consumes_not_data_only_step_inputs():
     pipeline = Pipeline(seed_type=Trigger, answer_type=Out, name="viz")
-    pipeline.mount(Binding(steps=[make], consumes=[Consume(Trigger)], name="make"))
+    pipeline.mount(Agent(steps=[make], consumes=[Consume(Trigger)], name="make"))
 
     diagram = pipeline.mermaid()
 

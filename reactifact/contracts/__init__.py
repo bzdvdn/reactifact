@@ -2,7 +2,6 @@
 
 from .report import (
     AgentContract,
-    BindingContract,
     ConsumeContract,
     ContractReport,
     StepContract,
@@ -12,7 +11,6 @@ from .report import (
 
 __all__ = [
     "AgentContract",
-    "BindingContract",
     "ConsumeContract",
     "ContractReport",
     "StepContract",

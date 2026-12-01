@@ -16,7 +16,7 @@ import time
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Binding, Consume, ResourceKey, RuntimeResources, step, tool
+from reactifact import Agent, Consume, ResourceKey, RuntimeResources, step, tool
 from reactifact.providers import LLMProvider, LLMRequest, LLMResponse
 from reactifact.testing import ScenarioError, ScenarioLab
 from reactifact.testing.mock import ResourceFault, ResourceFaultInstaller, _FailingProxy
@@ -261,7 +261,7 @@ async def kubectl(resource: str) -> str:
     return f"status {resource}: ok"
 
 
-class K8sAgent(Binding):
+class K8sAgent(Agent):
     name = "k8s"
     steps = [ToolUse(name="k8s", system="Use the kubectl tool.", tools=[kubectl])]
 
@@ -291,7 +291,7 @@ def test_fail_resource_llm_triggers_the_honest_fallback():
     of crashing or hanging.
     """
     lab = ScenarioLab(
-        [Binding(K8sAgent(), consumes=[Consume(Problem), Consume(ToolAnswer)])],
+        [Agent(K8sAgent(), consumes=[Consume(Problem), Consume(ToolAnswer)])],
         resources=_resources,
     )
     lab.fail_resource("llm", ConnectionError("model unreachable"))
@@ -305,7 +305,7 @@ def test_fail_resource_llm_triggers_the_honest_fallback():
 
 def test_fail_resource_llm_recovers_once_times_is_exhausted():
     lab = ScenarioLab(
-        [Binding(K8sAgent(), consumes=[Consume(Problem), Consume(ToolAnswer)])],
+        [Agent(K8sAgent(), consumes=[Consume(Problem), Consume(ToolAnswer)])],
         resources=lambda: RuntimeResources(
             llm=ScriptedLLM(['{"type":"answer","text":"pods: all good"}'])
         ),
@@ -321,7 +321,7 @@ def test_fail_resource_llm_recovers_once_times_is_exhausted():
 
 def test_fail_resource_is_one_shot_and_restores_the_llm():
     lab = ScenarioLab(
-        [Binding(K8sAgent(), consumes=[Consume(Problem), Consume(ToolAnswer)])],
+        [Agent(K8sAgent(), consumes=[Consume(Problem), Consume(ToolAnswer)])],
         resources=_resources,
     )
     lab.fail_resource("llm", ConnectionError("model unreachable"))
@@ -371,7 +371,7 @@ async def use_catalog(call):
     return None
 
 
-class CatalogAgent(Binding):
+class CatalogAgent(Agent):
     name = "catalog"
     steps = [use_catalog]
 
@@ -381,7 +381,7 @@ def test_fail_resource_by_typed_key_end_to_end():
     resources.register(CATALOG_KEY, FakeResource())
 
     lab = ScenarioLab(
-        [Binding(CatalogAgent(), consumes=[Consume(Problem)])], resources=resources
+        [Agent(CatalogAgent(), consumes=[Consume(Problem)])], resources=resources
     )
     lab.fail_resource(CATALOG_KEY, RuntimeError("catalog down"))
 
@@ -395,7 +395,7 @@ def test_fail_resource_by_typed_key_end_to_end():
 def test_fail_resource_rejects_an_unregistered_typed_key():
     resources = RuntimeResources()
     lab = ScenarioLab(
-        [Binding(CatalogAgent(), consumes=[Consume(Problem)])], resources=resources
+        [Agent(CatalogAgent(), consumes=[Consume(Problem)])], resources=resources
     )
     lab.fail_resource(CATALOG_KEY, RuntimeError("boom"))
 
@@ -408,7 +408,7 @@ def test_stub_resource_by_typed_key_returns_value_end_to_end():
     real = FakeResource()
     resources.register(CATALOG_KEY, real)
     lab = ScenarioLab(
-        [Binding(CatalogAgent(), consumes=[Consume(Problem)])], resources=resources
+        [Agent(CatalogAgent(), consumes=[Consume(Problem)])], resources=resources
     )
     lab.stub_resource(CATALOG_KEY, returns="stubbed catalog")
 

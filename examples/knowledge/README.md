@@ -22,7 +22,7 @@ knowledge/
 ├── eval.py            # offline retrieval metrics (no API key)
 ├── web.py            # FastAPI/SSE app + traces + /knowledge status
 ├── models.py         # artifact types (Question, Evidence, Claim, Answer, …)
-├── agents/           # one public Binding per capability
+├── agents/           # one public Agent per capability
 │   ├── __init__.py   #   AGENTS + the shared PIPELINE
 │   ├── common.py     #   routing regexes, chat memory, claim/verdict helpers
 │   ├── planner.py    #   greeting / direct reply vs research

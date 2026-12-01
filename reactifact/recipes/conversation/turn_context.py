@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Generic, TypeVar, cast
 
 from pydantic import BaseModel, Field
 
 from ...artifacts import Artifact, ArtifactKey
-from ...consume import Consume
 from ...context import Context
 from ...step import Emit, Ensure, Scope, Step
 from ...step.select import Select
@@ -119,9 +118,9 @@ class TurnContextStep(Step[PayloadT], Generic[PayloadT]):
     (`looks_like_follow_up`) and never calls an LLM. `build` receives
     `TurnFacts` and returns the artifact payload (default: `TurnContext`), so a
     domain context can add prior-domain/routing fields without carrying
-    `Context`. `read=` defaults to `Consume(user_type)`; pass
-    `Consume.on_create(user_type)` for one artifact per turn, and `ensure=True` to use
-    `Ensure` instead of `Emit` (idempotent create).
+    `Context`. `select=` defaults to `Select(user_type)`; pass
+    `Select.on_create(user_type)` for one artifact per turn, and `ensure=True` to
+    use `Ensure` instead of `Emit` (idempotent create).
     """
 
     def __init__(
@@ -138,7 +137,7 @@ class TurnContextStep(Step[PayloadT], Generic[PayloadT]):
         follow_up: Callable[[str, str | None], bool] | None = None,
         resolve: Callable[[str, str | None, bool], str] | None = None,
         build: Callable[[TurnFacts], PayloadT] | None = None,
-        read: Select | Consume | None = None,
+        select: Select | Sequence[Select] | None = None,
         ensure: bool = False,
         include_current: bool = True,
         id_prefix: str = "turn",
@@ -156,7 +155,7 @@ class TurnContextStep(Step[PayloadT], Generic[PayloadT]):
             cast(type[PayloadT], TurnContext)
             if artifact_type is None
             else artifact_type,
-            reads=read or Select(user_type),
+            select=select or Select(user_type),
             name=name,
         )
         self.ensure = ensure

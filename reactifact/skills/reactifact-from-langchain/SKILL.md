@@ -14,11 +14,11 @@ and the graph grows.
 
 | LangChain / LangGraph | reactifact |
 | --- | --- |
-| `StateGraph`, `add_node`, `add_edge` | `Binding(steps=[...], consumes=[...])` (or a `Pipeline`) — the binding states the wake set; step `needs`/`produces` hold the data contract |
+| `StateGraph`, `add_node`, `add_edge` | `Agent(steps=[...], consumes=[...])` (or a `Pipeline`) — the agent states the wake set; step `needs`/`produces` hold the data contract |
 | mutable state dict + reducers | typed `BaseModel` artifacts in a `Context` |
-| `RunnableLambda` / a chain step | a `Step` (a binding's transformation) |
+| `RunnableLambda` / a chain step | a `Step` (an agent's transformation) |
 | `@tool` / `Tool` | `reactifact.tools.tool` / `Tool` / `FunctionTool` |
-| tool-calling loop (`AgentExecutor`) | `ToolLoop` (system + tools) plus `steps=[...]` to turn the final `ToolAnswer` into domain artifacts, or `ToolUse` / `NativeToolUse` |
+| tool-calling loop (`AgentExecutor`) | `ToolUseAgent` (system + tools) plus `steps=[...]` to turn the final `ToolAnswer` into domain artifacts, or `ToolUse` / `NativeToolUse` |
 | `MemorySaver` / checkpointer | `Session` + a checkpoint/KV store |
 | `messages: list[...]` as memory | artifacts (`Question`/`Answer`/…) across turns, or `ChatMemory` |
 | conditional edges | `Consume.by_status(...)` / `by_field(...)`, absent-consume gates; `Pipeline.branch(...)` when exactly one branch must run |
@@ -60,7 +60,7 @@ import asyncio
 from pydantic import BaseModel
 from reactifact import (
     Application,
-    Binding,
+    Agent,
     Context,
     Pipeline,
     RuntimeResources,
@@ -81,8 +81,8 @@ async def answer(question: Question) -> Answer:
     return Answer(text=question.text.upper())
 
 
-AnswerBinding = Binding(steps=[answer], consumes=[Question], name="answer_agent")
-agent = AnswerBinding
+AnswerAgent = Agent(steps=[answer], consumes=[Question], name="answer_agent")
+agent = AnswerAgent
 app = Application(Pipeline(seed_type=Question, answer_type=Answer).add(agent))
 ctx = Context(resources=RuntimeResources())
 ctx.create(Question(text="hello"))

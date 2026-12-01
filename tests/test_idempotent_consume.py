@@ -3,7 +3,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Binding, Consume, Context, Emit, Step
+from reactifact import Agent, Consume, Context, Emit, Step
 from reactifact.consume import IdempotentConsume
 from reactifact.runtime import Runtime
 
@@ -27,16 +27,14 @@ class MakeDraft(Step[Draft]):
         return Emit(Draft(text=topic.data.text), id=f"draft:{topic.id}")
 
 
-class Flow(Binding):
+class Flow(Agent):
     steps = [MakeDraft()]
 
 
 def test_fires_while_the_target_is_absent():
     ctx = Context()
     topic = ctx.create(Topic(text="first"), id="topic:1")
-    asyncio.run(
-        Runtime(ctx, agents=[Binding(Flow(), consumes=[Consume(Topic)])]).arun()
-    )
+    asyncio.run(Runtime(ctx, agents=[Agent(Flow(), consumes=[Consume(Topic)])]).arun())
 
     drafts = ctx.list_artifacts(Draft)
     assert len(drafts) == 1
@@ -47,7 +45,7 @@ def test_fires_while_the_target_is_absent():
 def test_does_not_fire_once_the_target_exists():
     ctx = Context()
     ctx.create(Topic(text="first"), id="topic:1")
-    runtime = Runtime(ctx, agents=[Binding(Flow(), consumes=[Consume(Topic)])])
+    runtime = Runtime(ctx, agents=[Agent(Flow(), consumes=[Consume(Topic)])])
     asyncio.run(runtime.arun())
 
     first = ctx.list_artifacts(Draft)[0]
@@ -74,13 +72,13 @@ def test_id_of_none_never_fires():
         async def run(self, call):
             return Emit(Draft(text="never"), id="draft:never")
 
-    class SkipFlow(Binding):
+    class SkipFlow(Agent):
         steps = [Skip()]
 
     ctx = Context()
     ctx.create(Topic(text="x"), id="topic:1")
     asyncio.run(
-        Runtime(ctx, agents=[Binding(SkipFlow(), consumes=[Consume(Topic)])]).arun()
+        Runtime(ctx, agents=[Agent(SkipFlow(), consumes=[Consume(Topic)])]).arun()
     )
 
     assert ctx.list_artifacts(Draft) == []
@@ -112,7 +110,7 @@ def test_condition_narrows_the_trigger():
             assert topic is not None
             return Emit(Draft(text=topic.data.text), id=f"draft:{topic.id}")
 
-    class ConditionalFlow(Binding):
+    class ConditionalFlow(Agent):
         steps = [Conditional()]
 
     ctx = Context()
@@ -120,7 +118,7 @@ def test_condition_narrows_the_trigger():
     ctx.create(Topic(text="go"), id="topic:go")
     asyncio.run(
         Runtime(
-            ctx, agents=[Binding(ConditionalFlow(), consumes=[Consume(Topic)])]
+            ctx, agents=[Agent(ConditionalFlow(), consumes=[Consume(Topic)])]
         ).arun()
     )
 

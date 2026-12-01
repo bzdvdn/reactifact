@@ -14,8 +14,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
-from ..binding import Binding, normalize_bindings
-from ..binding.binding import begin_produce_runs, end_produce_runs, produce_runs
+from ..agent import Agent, normalize_agents
+from ..agent.agent import begin_produce_runs, end_produce_runs, produce_runs
 from ..budget import Budget, BudgetTracker, RunOutcome, RunStats
 from ..commit import Commit, CommitRead
 from ..context import Context
@@ -68,7 +68,7 @@ from .patch import PatchApplicator
 logger = get_logger("reactifact.runtime")
 
 
-def _producer_index(groups: list[Binding]) -> dict[str, set[str]]:
+def _producer_index(groups: list[Agent]) -> dict[str, set[str]]:
     """Artifact type name -> group names that produce it."""
     index: dict[str, set[str]] = {}
     for group in groups:
@@ -79,13 +79,13 @@ def _producer_index(groups: list[Binding]) -> dict[str, set[str]]:
 
 
 #: A scheduled patch with its trigger reads and (optional) trace span.
-PatchWork = tuple[Patch, Binding, list[CommitRead], AgentSpan | None]
+PatchWork = tuple[Patch, Agent, list[CommitRead], AgentSpan | None]
 #: One agent execution result: patch (if any), the agent/event/reads that
 #: produced it, latency, the exception if the produce raised and
 #: `isolate_errors` was set, and the produces that ran (name/ops/latency).
 AgentResult = tuple[
     Patch | None,
-    Binding,
+    Agent,
     Event,
     list[CommitRead],
     float,
@@ -149,7 +149,7 @@ class Runtime:
         tracer: Tracer | list[Tracer] | None = None,
         scheduler: Scheduler | None = None,
         isolate_errors: bool = False,
-        on_agent_error: Callable[[Binding, Event, BaseException], None] | None = None,
+        on_agent_error: Callable[[Agent, Event, BaseException], None] | None = None,
         session_save_policy: Literal["per_commit", "per_turn"] = "per_commit",
         dispatcher: Dispatcher | None = None,
         on_dispatch_error: DispatchErrorHandler | None = None,
@@ -158,7 +158,6 @@ class Runtime:
         trace_scope: str = "",
         agents: list[Any] | None = None,
         steps: list[Any] | None = None,
-        bindings: list[Any] | None = None,
         pipeline: Any | None = None,
         turn_schedule: Schedule | None = None,
         schedule: Schedule | None = None,
@@ -171,11 +170,11 @@ class Runtime:
                     "Runtime(pipeline=...) takes a Pipeline definition, not a "
                     "Application; pass app.pipeline"
                 )
-            if agents is not None or steps is not None or bindings is not None:
+            if agents is not None or steps is not None or agents is not None:
                 raise TypeError(
-                    "Runtime takes pipeline= or agents=/steps=/bindings=, not both"
+                    "Runtime takes pipeline= or agents=/steps=/agents=, not both"
                 )
-            bindings = list(pipeline.bindings)
+            agents = list(pipeline.agents)
             if turn_schedule is None and schedule is None:
                 turn_schedule = pipeline.turn_schedule
         if schedule is not None:
@@ -188,10 +187,8 @@ class Runtime:
                 turn_schedule = schedule
         self.context = context
         #: The scheduling units. `steps=` wraps each step in an implicit
-        #: agent of one; `agents=` wraps raw agents; `bindings=` is explicit.
-        self.bindings = normalize_bindings(
-            steps=steps, agents=agents, bindings=bindings
-        )
+        #: agent of one; `agents=` wraps raw agents; `agents=` is explicit.
+        self._agents = normalize_agents(steps=steps, agents=agents)
         self.max_concurrency = max_concurrency
         self.session = session
         self.budget = budget
@@ -254,7 +251,7 @@ class Runtime:
         # live there — Runtime just calls into it at a few points below.
         self._trace = RunTracer(context, self.tracer)
         self.outcome: RunOutcome = RunOutcome.COMPLETED
-        #: The bindings this runtime dispatches (`agents` is a pure view).
+        #: The agents this runtime dispatches (`agents` is a pure view).
         self.last_stats: RunStats | None = None
         self._turn_budget = TurnBudget()
         self._turn_started = False
@@ -315,16 +312,16 @@ class Runtime:
         self._in_turn = False
 
     def register(self, unit: Any) -> None:
-        self.bindings.extend(normalize_bindings(bindings=[unit]))
+        self._agents.extend(normalize_agents(agents=[unit]))
 
     @property
-    def agents(self) -> list[Binding]:
-        """The pure work units behind this runtime's bindings."""
-        return list(self.bindings)
+    def agents(self) -> list[Agent]:
+        """The work units this runtime dispatches."""
+        return self._agents
 
     @agents.setter
     def agents(self, units: Sequence[Any]) -> None:
-        self.bindings = normalize_bindings(agents=list(units))
+        self._agents = normalize_agents(agents=list(units))
 
     @property
     def decisions(self) -> list[Decision]:
@@ -474,7 +471,7 @@ class Runtime:
         self,
         budget: Budget | None = None,
         *,
-        bindings: Sequence[Binding] | None = None,
+        agents: Sequence[Agent] | None = None,
         events: Sequence[Event] | None = None,
     ) -> int:
         if not self._turn_started:
@@ -496,7 +493,7 @@ class Runtime:
 
         # Collect work (event, agent), accounting for priority: agents with lower
         # values run earlier, "finishers" last.
-        work: list[tuple[Binding, Event, list[CommitRead]]] = []
+        work: list[tuple[Agent, Event, list[CommitRead]]] = []
         # An agent whose *every* matching trigger for a given event asks for
         # `debounce` gets collapsed to at most one run per generation here —
         # the last matching event in this batch wins, replacing any earlier
@@ -507,8 +504,8 @@ class Runtime:
         # mix of debounced and non-debounced matching triggers for the same
         # event is treated as non-debounced for that event — debouncing only
         # kicks in when nothing about the match demands immediacy.
-        debounced: dict[Binding, tuple[Event, list[CommitRead]]] = {}
-        ordered_bindings = sorted(bindings or self.bindings, key=lambda b: b.priority)
+        debounced: dict[Agent, tuple[Event, list[CommitRead]]] = {}
+        ordered_bindings = sorted(agents or self.agents, key=lambda b: b.priority)
         for event in batch:
             if self._budget_exhausted():
                 break
@@ -618,7 +615,7 @@ class Runtime:
         return runs
 
     async def _dispatch(
-        self, work: list[tuple[Binding, Event, list[CommitRead]]]
+        self, work: list[tuple[Agent, Event, list[CommitRead]]]
     ) -> list[AgentResult]:
         """Runs the generation's workers.
 
@@ -646,18 +643,18 @@ class Runtime:
         )
         limit_semaphores = {limit: asyncio.Semaphore(limit) for limit in limiters}
 
-        async def _worker(item: tuple[Binding, Event, list[CommitRead]]) -> AgentResult:
+        async def _worker(item: tuple[Agent, Event, list[CommitRead]]) -> AgentResult:
             agent = item[0]
             acquired: list[asyncio.Semaphore] = []
             tier = agent.concurrency_limit
-            if tier is not None and tier > 0:
-                acquired.append(limit_semaphores[tier])
             if global_semaphore is not None:
                 acquired.append(global_semaphore)
+            if tier is not None and tier > 0:
+                acquired.append(limit_semaphores[tier])
             for semaphore in acquired:
                 await semaphore.acquire()
             try:
-                return await self._execute(item, None)
+                return await self._execute(item)
             finally:
                 for semaphore in reversed(acquired):
                     semaphore.release()
@@ -767,7 +764,7 @@ class Runtime:
             for event in self.context.pending_events()
             if not any(
                 binding.matching_triggers(event, self.context)
-                for binding in self.bindings
+                for binding in self.agents
             )
         ]
         if not unmatched:
@@ -826,7 +823,7 @@ class Runtime:
         finally:
             self._exit_turn()
 
-    def _collect_reads(self, agent: Binding, event: Event) -> list[CommitRead]:
+    def _collect_reads(self, agent: Agent, event: Event) -> list[CommitRead]:
         """Records consumed artifacts: the trigger event + inputs per consumes.
 
         This is the actual link of an agent to its ancestors (git-like provenance),
@@ -846,8 +843,7 @@ class Runtime:
 
     async def _execute(
         self,
-        item: tuple[Binding, Event, list[CommitRead]],
-        semaphore: asyncio.Semaphore | None = None,
+        item: tuple[Agent, Event, list[CommitRead]],
     ) -> AgentResult:
         """Runs a single agent (parallel section of a generation).
 
@@ -876,12 +872,6 @@ class Runtime:
         max_attempts = policy.max_attempts if policy is not None else 1
         timeout = agent.timeout
 
-        async def _invoke() -> Patch | None:
-            if semaphore is not None:
-                async with semaphore:
-                    return await agent.run(event, self.context)
-            return await agent.run(event, self.context)
-
         patch: Patch | None = None
         slot: Effects | None = None
         runs: list[tuple[str, int, float, datetime]] = []
@@ -908,9 +898,9 @@ class Runtime:
                 try:
                     if timeout is not None:
                         async with asyncio.timeout(timeout):
-                            attempt_patch = await _invoke()
+                            attempt_patch = await agent.run(event, self.context)
                     else:
-                        attempt_patch = await _invoke()
+                        attempt_patch = await agent.run(event, self.context)
                     attempt_slot = current_effects()
                 except Exception as exc:
                     attempt_error = exc
@@ -1027,7 +1017,7 @@ class Runtime:
         latency = (time.monotonic() - started) * 1000
         if error is not None:
             if isinstance(error, MissingInputError):
-                error.annotate(_producer_index(self.bindings))
+                error.annotate(_producer_index(self.agents))
             logger.warning(
                 "agent failed",
                 extra={
@@ -1039,7 +1029,7 @@ class Runtime:
             if not self.isolate_errors:
                 raise error
             logger.warning(
-                "Binding %r raised %r; isolated (isolate_errors=True)",
+                "Agent %r raised %r; isolated (isolate_errors=True)",
                 agent.name,
                 error,
             )
@@ -1108,7 +1098,7 @@ class Runtime:
             # trigger batch is not consumed, so a resume re-dispatches it.
             #
             # Only *this* timeout is the turn deadline: an agent/tool timeout
-            # (`Binding.timeout`) is an ordinary error and must propagate, not be
+            # (`Agent.timeout`) is an ordinary error and must propagate, not be
             # misreported as `budget_time_exceeded`.
             try:
                 async with asyncio.timeout(remaining):
@@ -1231,18 +1221,18 @@ class Runtime:
         if self._no_runs_warned:
             return
         self._no_runs_warned = True
-        if not self.bindings:
+        if not self.agents:
             return
         consumed = sorted(
             {
                 c.artifact_type.__name__
-                for agent in self.bindings
+                for agent in self.agents
                 for c in (getattr(agent, "consumes", None) or [])
                 if c.artifact_type is not None
             }
         )
         hint = (
-            f" None of the {len(self.bindings)} agents ran — nothing consumed the"
+            f" None of the {len(self.agents)} agents ran — nothing consumed the"
             " artifacts present."
         )
         if consumed:

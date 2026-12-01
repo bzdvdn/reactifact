@@ -82,7 +82,7 @@ tool. Web and MCP are adapters, not the core.
 from reactifact import Application, Pipeline, RunConfig
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="qa")
-pipeline.bind(steps=[...], consumes=[Question], name="answer")
+pipeline.agent(steps=[...], consumes=[Question], name="answer")
 app = Application(pipeline, config=RunConfig(traces=True))
 
 app.pipeline                             # the Pipeline definition
@@ -125,7 +125,7 @@ def approve(question: Question) -> Ask:
 
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.bind(approve, consumes=[Consume(Question)], name="approve")
+pipeline.agent(approve, consumes=[Consume(Question)], name="approve")
 
 
 async def main() -> None:
@@ -188,7 +188,7 @@ def answer(question: Question) -> Answer:
     return Answer(text=f"you asked: {question.text}")
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="qa")
-pipeline.bind(answer, consumes=[Question], name="answer")
+pipeline.agent(answer, consumes=[Question], name="answer")
 app = Application(pipeline)
 
 result = app.run(
@@ -327,7 +327,7 @@ No YAML pipeline, CLI or plugin registry. See
 ## In the box
 
 - **Typed contracts** — `@step`, `Consume`, `When`, `Scope`, joins and
-  correlation; `Pipeline.bind`/`Binding` own reactions, `Pipeline.branch` owns
+  correlation; `Pipeline.agent`/`Agent` own reactions, `Pipeline.branch` owns
   mutually exclusive cases, and `validate_contracts` catches missing producers
   before a run.
 - **Atomic state** — `Context` with git-like commits, `diff`, `rollback`,

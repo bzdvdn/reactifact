@@ -21,7 +21,7 @@ from .policy import ApprovalPolicy
 class InterpretApproval(Step):
     """Turn one answered approval question into an `ApprovalDecision`."""
 
-    reads = (
+    selects = (
         Select.idempotent(
             PendingQuestion,
             id_of=lambda question: f"approval:{question.id}",
@@ -65,7 +65,7 @@ class ClarifyApproval(Step):
     buttons. One round only; a still-ambiguous answer stays ambiguous.
     """
 
-    reads = (ApprovalDecision,)
+    selects = (ApprovalDecision,)
     produces = (PendingQuestion,)
     question_text = (
         "I couldn't read that as a clear approval. "
@@ -106,7 +106,7 @@ class ApprovalFlow(list[Step[Any]]):
         )
         pipeline = Pipeline().add([AskApproval(), *flow])
 
-    The result is a plain step list, not a `Binding`: the runtime still
+    The result is a plain step list, not a `Agent`: the runtime still
     derives scheduling from each step's `reads`. Pass `clarify=False` when
     the app handles ambiguous answers itself.
     """

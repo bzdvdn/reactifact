@@ -274,7 +274,7 @@ body = await structured_llm(llm, schema=AnswerBody, user=text, temperature=0.0)
 ```
 
 Порядок разрешения: **вызов → провайдер → поле не отправляется**. То же
-касается `llm_reply`, `ToolUse`, `ToolLoop`/`HITLToolLoop` (атрибуты класса
+касается `llm_reply`, `ToolUse`, `ToolUseAgent`/`HITLToolAgent` (атрибуты класса
 `temperature`/`max_tokens`, `None` = дефолт провайдера) и image-провайдера
 (дефолты `n`/`size`/`quality` в конструкторе, переопределение на вызове через
 `generate(prompt, size=...)`). Anthropic всегда отправляет `max_tokens` (этого

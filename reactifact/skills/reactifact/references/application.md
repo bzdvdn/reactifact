@@ -37,7 +37,7 @@ def answer(question: Question) -> Answer:
 
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.mount(Binding(steps=[answer], consumes=Question, name="answer"))
+pipeline.mount(Agent(steps=[answer], consumes=Question, name="answer"))
 
 resources = RuntimeResources()
 # resources.register(Catalog, Catalog(...))  # see injection.md
@@ -64,7 +64,7 @@ default. `validate=False` is for a deliberately partial/dynamic pipeline;
 | `max_concurrency` | runtime concurrency |
 | `isolate_errors` / `on_agent_error` | keep one agent failure from aborting the turn |
 | `lifespan` | async context manager yielding `RuntimeResources` |
-| `drain_unmatched_events` | drop pending events no binding can consume after a completed turn (default `True`); `False` keeps them for debugging |
+| `drain_unmatched_events` | drop pending events no agent can consume after a completed turn (default `True`); `False` keeps them for debugging |
 | `post_turn` | sync/async `(context)` hook after the schedule and before the final save — use it instead of abusing `reply` for cleanup |
 
 A static resource instance is caller-owned unless the app created it. A
@@ -131,7 +131,7 @@ await app.aclose()
   at real shutdown, or let a lifespan own them.
 - Per-run factory resources are closed by `Application` after the run; `Chat`
   closes per-turn factory resources after each turn.
-- A completed staged turn drains events that no binding can consume, then saves
+- A completed staged turn drains events that no agent can consume, then saves
   the at-rest queue. `RunConfig(drain_unmatched_events=False)` keeps them for
   debugging; `post_turn(context)` runs after the drain and before the save.
 

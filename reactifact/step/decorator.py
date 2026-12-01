@@ -6,6 +6,7 @@ from collections.abc import Callable, Sequence
 from typing import (
     Any,
     cast,
+    get_type_hints,
     overload,
 )
 
@@ -14,7 +15,7 @@ from ..consume import Consume
 from ..policy import RetryPolicy
 from ..provenance import DERIVED_FROM, RelationName
 from .annotations import Scope
-from .core import Step, infer_produces, return_uses_change_instruction
+from .core import Emit, Ensure, Step, infer_produces, return_uses_change_instruction
 from .guard import Guard
 from .invocation import StepInvocation
 from .resolve import invoke_step
@@ -133,10 +134,21 @@ def step(
         ):
             chosen_provenance = DERIVED_FROM
         if final_produces is None:
+            hint = ""
+            try:
+                return_hint = get_type_hints(func, include_extras=True).get("return")
+            except Exception:  # noqa: BLE001 — best-effort message only
+                return_hint = None
+            if return_hint in (Emit, Ensure):
+                hint = (
+                    f" Bare `{return_hint.__name__}` cannot infer `produces`; "
+                    f"annotate as `{return_hint.__name__}[Model]` or pass "
+                    "produces=..."
+                )
             raise TypeError(
                 f"@step({func.__name__!r}) needs produces=... or a return "
                 "annotation naming a pydantic model / tuple / list / "
-                "Emit[T] / Ensure[T] (Edit/Drop/Relate infer no creates)"
+                "Emit[T] / Ensure[T] (Edit/Drop/Relate infer no creates)" + hint
             )
 
         class _FunctionStep(Step[Any]):

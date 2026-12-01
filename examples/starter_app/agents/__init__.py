@@ -1,6 +1,6 @@
 """Starter-app agents: the chat capability and its reusable pipeline."""
 
-from reactifact import Binding, Consume, Pipeline
+from reactifact import Agent, Consume, Pipeline
 from reactifact.quick import Question
 
 from ..models import ChatReply
@@ -13,7 +13,7 @@ CHAT_PIPELINE = Pipeline(
     name="starter-chat",
 )
 CHAT_PIPELINE.mount(
-    Binding(steps=[chat_reply], consumes=[Consume(Question)], name="chat")
+    Agent(steps=[chat_reply], consumes=[Consume(Question)], name="chat")
 )
 
 __all__ = ["CHAT_PIPELINE", "OFFLINE_REPLY", "chat_reply"]

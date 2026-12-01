@@ -103,3 +103,38 @@ def test_html_to_text_strips_boilerplate_landmarks():
     assert "Related links sidebar" not in text
     assert "Copyright footer text" not in text
     assert "noise" not in text
+
+
+def test_asearch_bounds_fetches_and_deduplicates_concurrent_fetches():
+    from collections import Counter
+
+    calls: Counter[str] = Counter()
+    active = 0
+    peak = 0
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal active, peak
+        url = str(request.url)
+        calls[url] += 1
+        active += 1
+        peak = max(peak, active)
+        await asyncio.sleep(0.01)
+        active -= 1
+        return httpx.Response(200, text=f"<html><title>{url}</title><p>page</p></html>")
+
+    urls = [f"https://example.org/p{i}" for i in range(8)]
+    src = WebSource(
+        urls=urls,
+        transport=httpx.MockTransport(handler),
+        max_concurrency=2,
+    )
+
+    async def run() -> None:
+        await asyncio.gather(src.asearch("page"), src.asearch("page"))
+
+    asyncio.run(run())
+
+    assert peak <= 2
+    assert peak == 2
+    assert set(calls) == set(urls)
+    assert all(count == 1 for count in calls.values())

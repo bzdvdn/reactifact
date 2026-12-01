@@ -7,13 +7,13 @@ speaks it in both directions — **call** a remote agent, or **serve** your own 
 with no extra dependency (the client uses `httpx`, the server FastAPI from the
 existing `web` extra, imported lazily).
 
-The JSON-RPC binding implemented here is the A2A `0.3` wire shape (camelCase
+The JSON-RPC agent implemented here is the A2A `0.3` wire shape (camelCase
 fields, `kind`-discriminated parts).
 
 ## Call a remote agent
 
 `A2AClient` is the protocol surface; `A2AAgentTool` wraps it as a reactifact
-`Tool`, so an `ToolLoop` can delegate to a remote agent like any other tool:
+`Tool`, so an `ToolUseAgent` can delegate to a remote agent like any other tool:
 
 ```python
 from reactifact.a2a import A2AClient, A2AAgentTool
@@ -24,7 +24,7 @@ task = await client.send("Summarise the incident")
 print(task.status.state, task.artifacts[0].parts[0].text)
 
 researcher = A2AAgentTool(client, name="researcher")
-# lead = Binding(steps=[...researcher...], consumes=[...])
+# lead = Agent(steps=[...researcher...], consumes=[...])
 ```
 
 `A2AClient` also exposes `stream(message)` (an async iterator of task/message
@@ -68,7 +68,7 @@ from fastapi import FastAPI
 from reactifact.a2a import create_a2a_router
 
 app = FastAPI()
-app.include_router(create_a2a_router(PIPELINE.bindings, name="ops-agent"))
+app.include_router(create_a2a_router(PIPELINE.agents, name="ops-agent"))
 ```
 
 It serves `GET /.well-known/agent-card.json` (and the legacy `/.well-known/agent.json`)
@@ -95,7 +95,7 @@ def reply(ctx, seed_id):
     answer = ctx.latest(Answer)
     return answer.data.text if answer else ""
 
-app.include_router(create_a2a_router(PIPELINE.bindings, create_message=create_message, reply=reply))
+app.include_router(create_a2a_router(PIPELINE.agents, create_message=create_message, reply=reply))
 ```
 
 ## Interop
@@ -111,8 +111,8 @@ nothing else.
 
 Implemented: Agent Card, `message/send`, `message/stream` (SSE), `tasks/get`,
 `tasks/cancel`, the `input-required` ↔ `PendingQuestion` mapping, and the
-JSON-RPC binding `0.3`. Out of scope: push-notification config, `tasks/resubscribe`,
-authenticated extended card, the gRPC and HTTP+JSON (REST) bindings, and any
+JSON-RPC agent `0.3`. Out of scope: push-notification config, `tasks/resubscribe`,
+authenticated extended card, the gRPC and HTTP+JSON (REST) agents, and any
 `securitySchemes` (put auth in front of the router). Tasks are kept **in-process**
 (like `reactifact.chat`) — persist the `Context` with a `Session` yourself for
 durability.

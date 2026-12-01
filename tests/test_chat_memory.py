@@ -7,7 +7,7 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Binding, Chat, Pipeline, Step, StepInvocation
+from reactifact import Agent, Chat, Pipeline, Step, StepInvocation
 from reactifact.chat import ChatMemory
 from reactifact.checkpoints import InMemoryKVBackend
 from reactifact.consume import Consume
@@ -37,8 +37,8 @@ class _Echo(Step[ConversationMessage]):
 
 
 def _echo_group():
-    return Binding(
-        Binding(
+    return Agent(
+        Agent(
             "echo",
             steps=[_Echo()],
         ),
@@ -64,7 +64,7 @@ def _assistant(**memory_kwargs) -> tuple[Chat, SessionStore]:
     )
     assistant = make_chat(
         store=store,
-        bindings=[_echo_group()],
+        agents=[_echo_group()],
         user_message=ConversationMessage,
         reply=_reply,
         create_message=create_turn,
@@ -195,9 +195,9 @@ def _hetero_assistant(keep: int) -> tuple[Chat, SessionStore]:
     store = SessionStore(InMemoryKVBackend())
     assistant = make_chat(
         store=store,
-        bindings=[
-            Binding(
-                Binding(
+        agents=[
+            Agent(
+                Agent(
                     "bot",
                     steps=[_Bot()],
                 ),

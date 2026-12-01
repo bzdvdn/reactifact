@@ -6,8 +6,8 @@ from typing import Any, cast
 
 from pydantic import BaseModel
 from reactifact import (
+    Agent,
     Artifact,
-    Binding,
     Budget,
     Consume,
     Context,
@@ -73,8 +73,8 @@ async def run_reactive() -> dict[str, Any]:
     context.create(Policy(max_facts=3), id="policy:1")
     runtime = Runtime(
         context,
-        bindings=[
-            Binding(
+        agents=[
+            Agent(
                 steps=[FanOutFacts(), CollectFacts()],
                 consumes=[Consume(Topic), Consume(Fact, debounce=True)],
                 name="reactive",

@@ -54,7 +54,7 @@ def blueprint(
 
     For every unit renders its `consumes` (input edge) and `produces`
     (create edge; a `lifecycle` edge for `StatusMachine`-style produces).
-    `branches` groups case bindings into labelled subgraphs.
+    `branches` groups case agents into labelled subgraphs.
     """
     lines: list[str] = ["flowchart LR"]
     lines.append(f'    subgraph SG["{_esc(title)}"]')
