@@ -23,8 +23,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from ..agent import Agent, Binding
 from ..artifacts import Artifact
+from ..binding import Binding
 from ..budget import RunStats
 from ..context import Context
 from ..subflow import run_subflow
@@ -81,7 +81,7 @@ def _final_of(
 
 async def swarm(
     parent: Context,
-    agents: Mapping[str, Agent | Binding] | None = None,
+    agents: Mapping[str, Binding] | None = None,
     *,
     start: str,
     input: BaseModel | Artifact[Any],

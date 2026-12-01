@@ -5,7 +5,6 @@ from pathlib import Path
 
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     ArtifactKey,
     Binding,
     Consume,
@@ -67,7 +66,7 @@ def test_fan_out_sources_builds_owner_tagged_refs(tmp_path):
             call.effects.create(Job(query_id="job1", text="scouted"), id="marker:job1")
             return None
 
-    class Engine(Agent):
+    class Engine(Binding):
         steps = [Scout(), Step(Job)]
 
     ctx = Context(resources=RuntimeResources(sources={"papers": build_pages(tmp_path)}))
@@ -116,7 +115,7 @@ def test_materialize_doc_builds_doc_with_provenance(tmp_path):
             )
             return None
 
-    class Engine(Agent):
+    class Engine(Binding):
         steps = [Scout(), Resolver()]
 
     ctx = Context(resources=RuntimeResources(sources={"papers": build_pages(tmp_path)}))
@@ -153,7 +152,7 @@ class Survey(StatusMachine[Job]):
         return "done" if jobs and any(j.data.text for j in jobs) else None
 
 
-class Engine(Agent):
+class Engine(Binding):
     steps = [Fill(), Survey()]
 
 
@@ -221,7 +220,7 @@ class Cleanup(PrefixedEphemeralCleanup[Final]):
         return terminal_artifact_id[len("final:") :]
 
 
-class CleanupEngine(Agent):
+class CleanupEngine(Binding):
     steps = [MakeScratch(), MakeFinal(), Cleanup()]
 
 
@@ -289,7 +288,7 @@ def test_seed_identity_writes_the_contextvar_value_as_an_artifact():
 
     identity_var: ContextVar[UserContext | None] = ContextVar("identity", default=None)
 
-    class IdentityAgent(Agent):
+    class IdentityAgent(Binding):
         steps = [SeedIdentity(UserContext, identity_var, identity_id="user_context")]
 
     ctx = Context()
@@ -309,7 +308,7 @@ def test_seed_identity_writes_the_contextvar_value_as_an_artifact():
 
 
 def test_seed_request_reads_a_request_key_and_writes_a_fixed_id():
-    class IdentityAgent(Agent):
+    class IdentityAgent(Binding):
         steps = [
             SeedRequest(
                 UserContext,
@@ -355,7 +354,7 @@ def test_seed_request_build_can_key_by_query_and_apply_a_fallback():
             query_id=query.id,
         )
 
-    class IdentityAgent(Agent):
+    class IdentityAgent(Binding):
         steps = [
             SeedRequest(
                 TurnUser,
@@ -404,7 +403,7 @@ def test_seed_identity_extracts_from_a_richer_envelope():
         "identity", default=None
     )
 
-    class IdentityAgent(Agent):
+    class IdentityAgent(Binding):
         steps = [
             SeedIdentity(
                 UserContext,
@@ -437,7 +436,7 @@ def test_seed_identity_uses_the_fallback_when_the_contextvar_is_unset():
 
     identity_var: ContextVar[UserContext | None] = ContextVar("identity", default=None)
 
-    class IdentityAgent(Agent):
+    class IdentityAgent(Binding):
         steps = [
             SeedIdentity(
                 UserContext,
@@ -465,7 +464,7 @@ def test_seed_identity_skips_the_write_when_unset_and_no_fallback():
 
     identity_var: ContextVar[UserContext | None] = ContextVar("identity", default=None)
 
-    class IdentityAgent(Agent):
+    class IdentityAgent(Binding):
         steps = [SeedIdentity(UserContext, identity_var, identity_id="user_context")]
 
     ctx = Context()
@@ -700,7 +699,7 @@ def test_status_machine_from_funcs_and_state_status():
         next_status=lambda state: "done" if state.status == "pending" else None,
         on_transition=lambda ctx, key, old, new: transitions.append((key, old, new)),
     )
-    group = Binding(Agent("status", steps=[machine]), consumes=[Consume(Job)])
+    group = Binding(Binding("status", steps=[machine]), consumes=[Consume(Job)])
     ctx = Context()
     ctx.create(Job(query_id="func", status="pending"))
     asyncio.run(Runtime(ctx, agents=[group]).arun())
@@ -717,7 +716,7 @@ def test_status_machine_builds_an_agent_with_explicit_consumes():
         reads=Job,
     )
 
-    agent = Binding(Agent("status-agent", steps=[machine]), consumes=[Consume(Job)])
+    agent = Binding(Binding("status-agent", steps=[machine]), consumes=[Consume(Job)])
 
     assert agent.name == "status-agent"
     assert agent.steps == [machine]
@@ -731,7 +730,7 @@ def test_status_machine_advances_the_latest_target_for_a_key():
             "done" if state.target.data.text == "newest" else None
         ),
     )
-    group = Binding(Agent("status", steps=[machine]), consumes=[Consume(Job)])
+    group = Binding(Binding("status", steps=[machine]), consumes=[Consume(Job)])
     ctx = Context()
     first = ctx.create(Job(query_id="same", status="pending", text="old"))
     second = ctx.create(Job(query_id="same", status="pending", text="newest"))
@@ -757,7 +756,7 @@ def test_status_machine_scopes_inputs_through_owner_key():
             return "done" if state.any(Marker) else None
 
     group = Binding(
-        Agent(
+        Binding(
             "keyed-status",
             steps=[KeyedMachine()],
         ),

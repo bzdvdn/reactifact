@@ -1,7 +1,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Application, Binding, Consume, Context
+from reactifact import Application, Binding, Consume, Context
 from reactifact.recipes import ReflectionLoop
 from reactifact.runtime import Runtime
 
@@ -60,7 +60,7 @@ class MyLoop(ReflectionLoop[Topic, Draft, Review, Final]):
 
 
 def make_runtime(ctx: Context) -> Runtime:
-    class Flow(Agent):
+    class Flow(Binding):
         steps = MyLoop().produces()
 
     return Runtime(

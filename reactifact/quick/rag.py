@@ -9,8 +9,8 @@ from typing import Any, Generic, TypeVar, overload
 
 from pydantic import BaseModel
 
-from ..agent import Agent, Binding, Step
 from ..artifacts import Artifact
+from ..binding import Binding
 from ..budget import Budget
 from ..consume import Consume
 from ..context import Context
@@ -19,6 +19,7 @@ from ..providers import LLMProvider
 from ..recipes import fan_out_sources, find_all, keyword_score, materialize_doc
 from ..resources import RuntimeResources
 from ..sources import CSVSource, FileSystemSource, Source, SourceRef
+from ..step import Step
 from ..structured import llm_reply
 from ._shared import _arun, _default_resources, _question_of, _text_of
 from .models import Answer, Doc, Question
@@ -145,7 +146,7 @@ def _default_answer_builder(
 
 class _SearchStep(Step[Any]):
     def __init__(self, limit: int, question_type: type[BaseModel]) -> None:
-        super().__init__(produces=SourceRef, reads=[question_type])
+        super().__init__(produces=SourceRef, needs=[question_type])
         self.limit = limit
         self.question_type = question_type
 
@@ -172,7 +173,7 @@ def _search_produce(limit: int, question_type: type[BaseModel]) -> Step[Any]:
 
 class _ResolveStep(Step[Any]):
     def __init__(self, doc_type: type[BaseModel], doc_builder: DocBuilder) -> None:
-        super().__init__(produces=doc_type, reads=[SourceRef])
+        super().__init__(produces=doc_type, needs=[SourceRef])
         self.doc_builder = doc_builder
 
     async def run(self, context: Context, trigger: Artifact[SourceRef]) -> None:
@@ -197,7 +198,7 @@ class _AnswerStep(Step[Any]):
     ) -> None:
         super().__init__(
             produces=answer_type,
-            reads=[Consume(doc_type), Consume(question_type, wakes=False)],
+            needs=[Consume(doc_type), Consume(question_type, wakes=False)],
         )
         self.system = system
         self.question_type = question_type
@@ -314,29 +315,29 @@ class QuickRAG(Generic[TAnswer]):
         )
         self.agents: list[Binding] = [
             Binding(
-                Agent("search", steps=[_search_produce(limit, question_type)]),
+                steps=[_search_produce(limit, question_type)],
                 consumes=[Consume(question_type)],
+                name="search",
             ),
             Binding(
-                Agent("resolve", steps=[_resolve_produce(doc_type, doc_builder)]),
+                steps=[_resolve_produce(doc_type, doc_builder)],
                 consumes=[Consume(SourceRef)],
+                name="resolve",
             ),
             Binding(
-                Agent(
-                    "answer",
-                    steps=[
-                        _answer_produce(
-                            answer_system,
-                            question_type=question_type,
-                            doc_type=doc_type,
-                            answer_type=answer_type,
-                            answer_builder=answer_builder,
-                            doc_text=resolved_doc_text,
-                            doc_locator=resolved_doc_locator,
-                        )
-                    ],
-                ),
+                steps=[
+                    _answer_produce(
+                        answer_system,
+                        question_type=question_type,
+                        doc_type=doc_type,
+                        answer_type=answer_type,
+                        answer_builder=answer_builder,
+                        doc_text=resolved_doc_text,
+                        doc_locator=resolved_doc_locator,
+                    )
+                ],
                 consumes=[Consume(doc_type), Consume(question_type, wakes=False)],
+                name="answer",
             ),
         ]
 

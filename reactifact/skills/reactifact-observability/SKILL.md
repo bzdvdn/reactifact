@@ -24,7 +24,7 @@ await app.run_context(ctx)
 ```
 
 A `RunTrace` holds `outcome`, `duration_ms`, and one `AgentSpan` per agent run
-with its `reads`/`writes` (`ArtifactRef`: `data_type`, `op_type`, truncated
+with its `needs`/`writes` (`ArtifactRef`: `data_type`, `op_type`, truncated
 `data`), `relations` (`RelationRef`), `llm_calls` (`LLMCall`: provider, model,
 tokens, latency, `prompt_hash`, error) and `error`. `store.query(session_id=…,
 outcome=…, tags=…, q=…)` reads runs back; `store.tag_runs(...)` /
@@ -50,7 +50,7 @@ text goes through `RuntimeResources.redactor`. A run that carried an
 
 ## Contracts page
 
-`create_contracts_router(agents)` (`reactifact.contracts.web`) serves the
+`create_contracts_router(bindings)` (`reactifact.contracts.web`) serves the
 declared surface as `/contracts` (HTML), `/api/contracts` (JSON) and
 `/contracts.md`; it is opt-in, supports Basic auth, and complements the trace
 dashboard. `reactifact contracts <module>` is the CLI form.
@@ -64,7 +64,6 @@ from the same tracing hook, so one `Runtime` gives both traces and metrics:
 import asyncio
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Application,
     Binding,
     Context,
@@ -84,13 +83,13 @@ class Answer(BaseModel):
     text: str
 
 
-@step(reads=Question, produces=Answer)
+@step(produces=Answer)
 async def answer(question: Question) -> Answer:
     return Answer(text=question.text)
 
 
-AnswerAgent = Binding(Agent("answer_agent", steps=[answer]), consumes=[Question])
-agent = AnswerAgent
+AnswerBinding = Binding(steps=[answer], consumes=[Question], name="answer_agent")
+agent = AnswerBinding
 
 metrics = Metrics()
 app = Application(

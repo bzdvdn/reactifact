@@ -13,69 +13,46 @@
 | Возвращай `None` при отсутствии модели / неудачном парсинге, показывай честный fallback | Подставляй «уверенно звучащий» канонический ответ при сбое LLM-вызова | Детерминированная работа остаётся детерминированной; сбой генерации должен быть виден, а не замаскирован |
 | Держи `next_status`/скоринг чистыми функциями `(state) -> ...` | Подмешивай LLM-вызовы или побочные эффекты в `StatusMachine.next_status` | Чистые функции тестируются без runtime |
 | Используй `Runtime(isolate_errors=True, on_agent_error=...)` только когда осознанно решил, что частичный прогресс приемлем | Ставь `isolate_errors` по умолчанию, чтобы заглушить исключения | По умолчанию — fail-loud (§69); изоляция ошибок — явное продуктовое решение, а не страховка |
-| Записывай внешний side effect через `outbox.act(...)`, а I/O делай в `Runtime(dispatcher=...)` | Отправляй письмо / дёргай webhook прямо в `run()` | Намерение — закоммиченное состояние: replay, retry и merge не могут пере-отправить его (§42) |
+| Записывай внешний side effect через `Act(...)`, а I/O делай в `Runtime(dispatcher=...)` | Отправляй письмо / дёргай webhook прямо в `run()` | Намерение — закоммиченное состояние: replay, retry и merge не могут пере-отправить его (§42) |
 
 Каждая строка ссылается на полный паттерн ниже.
 
-## Агенты и приложения
+## Binding'и и приложения
 
-`Agent` — повседневная единица авторинга и единица планирования runtime:
+`Binding` — повседневная единица авторинга и единица планирования runtime:
 именованный набор шагов с общим контрактом `consumes` и политикой
 retry/timeout/fallback/priority.
 
 ```python
-from reactifact import Agent, Consume, Pipeline, RetryPolicy, RunConfig, Step, Application
+from reactifact import Binding, Consume, Pipeline, RetryPolicy, RunConfig, Step, Application
 
 class Answerer(Step[Answer]):
     async def run(self, question: Question) -> Answer:
         return Answer(text=question.text.upper())
 
 QA = Pipeline(name="qa", seed_type=Question, answer_type=Answer)
-QA.bind(
-    Agent(
-        "answer",
+QA.mount(
+    Binding(
         steps=[Answerer()],
+        consumes=[Consume(Question)],
+        name="answer",
         retry=RetryPolicy(max_attempts=2),
         timeout=30,
-    ),
-    consumes=[Consume(Question)],
+    )
 )
 
 app = Application(QA, config=RunConfig(resources=resources))
 result = app.run(Question(text="hello"))
 ```
 
-- `Agent(steps=[...])` владеет шагами и политикой, а
-  `Binding(agent, consumes=[...])` — пробуждением;
-  он **сам** является единицей планирования. `Pipeline` принимает его
-  напрямую.
-- `Step.reads` описывает входы (`Read`/типы), `Step.produces` — выходы;
-  `Read.after_delete` — event-only и не даёт данных артефакта.
-- `Pipeline` хранит bindings: `pipeline.agents` — чистые единицы работы, а `pipeline.bindings` — проводка, которую запускает `Runtime`.
+- `Binding(steps=[...])` владеет шагами и политикой и **сам** является
+  единицей планирования. `Pipeline.mount` принимает его напрямую.
+- Типизированные параметры шага описывают входы, `Step.produces` — выходы;
+  `Annotated[Event, Select.after_delete(...)]` — event-only и не даёт данных артефакта.
+- `Pipeline.bindings` — проводка, которую запускает `Runtime`.
 - `Application` + `RunConfig` владеют ресурсами/бюджетом/tracing и выполняют прогон.
-- Агент **не** является барьером исполнения: это именованная единица
+- Binding **не** является барьером исполнения: это именованная единица
   планирования, а не ограничение порядка. Runtime по-прежнему планирует по доступности артефактов.
-
-Для stateful-кода в class-style `Agent` можно наследовать, а `@step` вешать на
-его методы:
-
-```python
-class AnswerAgent(Agent):
-    name = "answer"
-    consumes = [Consume(Question)]
-
-    def __init__(self, model: str):
-        self.model = model
-        super().__init__()
-
-    @step(produces=Answer)
-    async def answer(self, question: Question) -> Answer:
-        return Answer(text=f"{self.model}: {question.text}")
-```
-
-Метод — это объявление шага, а не вызываемый метод; runtime биндит его к
-инстансу. Для простых stateless-агентов предпочитайте `Agent(steps=[...])` или
-`@agent`.
 
 ## HITL: человек как полноправный участник
 
@@ -90,15 +67,16 @@ class PendingQuestion(BaseModel):
     resolution_schema: dict | None = None   # опциональная JSON Schema для формы
 ```
 
-Шаг создаёт его через `human.ask(...)`, а ответ человека приходит
-через `human.resume(...)` (эффект, помечающий `PendingQuestion` отвеченным,
+Шаг возвращает `Ask(...)`, а ответ приходит через `Resume(...)`
+(инструкция, помечающая `PendingQuestion` отвеченным,
 §60):
 
 ```python
-human.ask("Утвердить смету?", kind="approval")
+from reactifact.interaction import Ask, Resume
+
+return Ask("Утвердить смету?", kind="approval")
 # ... web/UI видит ожидающий вопрос и показывает состояние «ожидание» ...
-human.resume(question_artifact, "да")
-return None
+return Resume(question_artifact, "да")
 ```
 
 Если UI нужен типизированный ответ, передай Pydantic-модель в `schema=` и
@@ -110,10 +88,10 @@ class RefundApproval(BaseModel):
     approved: bool
     note: str = ""
 
-human.ask("Утвердить возврат?", kind="approve", schema=RefundApproval)
+return Ask("Утвердить возврат?", kind="approve", schema=RefundApproval)
 # ...
-human.resume(question_artifact, RefundApproval(approved=True, note="ok"))
-# или: human.resume(question_artifact, {"approved": True})
+return Resume(question_artifact, RefundApproval(approved=True, note="ok"))
+# или: return Resume(question_artifact, {"approved": True})
 ```
 
 Читать обратно: `question.data.approved()` / `question.data.answer_text()`
@@ -128,7 +106,7 @@ human.resume(question_artifact, RefundApproval(approved=True, note="ok"))
 нового сообщения), затем **реагировать на ответ** следующим событием.
 
 Для пересобираемого вопроса (`f"steer:{qid}:{round}"`, как в steering-вопросе
-`medic-lab`) передайте `id=` в `human.ask(...)`, чтобы гард
+`medic-lab`) передайте `id=` в `Ask(...)`, чтобы гард
 (`if context.get(id) is not None: return None`) не давал шагу спрашивать
 снова, пока вопрос ещё не отвечен — тот же идиом идемпотентности, что и у
 `effects.create_once`.
@@ -142,23 +120,21 @@ human.resume(question_artifact, RefundApproval(approved=True, note="ok"))
 ![Outbox: шаг записывает PendingAction (без I/O), runtime коммитит его, и только после коммита dispatcher один раз вызывает внешний мир на стабильный id. Replay, retry и merge пересобирают состояние из цепочки коммитов и ничего не пересылают.](../img/outbox-flow.svg)
 
 ```python
-from reactifact import Artifact, Effects, Outbox, PendingAction, Pipeline, Step, Application
+from reactifact import Artifact, Consume, Emit, PendingAction, Pipeline, Step, Application
+from reactifact.interaction import Act
 
 
 class Notify(Step):
-    reads = (Order,)
-    produces = (Receipt, PendingAction)  # outbox.act создаёт PendingAction
-
-    async def run(
-        self, order: Artifact[Order], effects: Effects, outbox: Outbox
-    ) -> None:
+    async def run(self, order: Artifact[Order]) -> tuple[Emit[Receipt], Act]:
         # стабильный ключ из содержания -> идемпотентные перезапуски и merge
-        outbox.act(
-            "notify",
-            key=f"notify:{order.data.id}:email",
-            payload={"to": order.data.email, "order": order.data.id},
+        return (
+            Emit(Receipt(order_id=order.data.id), id=f"receipt:{order.data.id}"),
+            Act(
+                "notify",
+                key=f"notify:{order.data.id}:email",
+                payload={"to": order.data.email, "order": order.data.id},
+            ),
         )
-        effects.create(Receipt(order_id=order.data.id), id=f"receipt:{order.data.id}")
 
 
 async def dispatch(context: Context, action: Artifact[PendingAction]) -> None:
@@ -166,7 +142,8 @@ async def dispatch(context: Context, action: Artifact[PendingAction]) -> None:
         await send_email(action.data.payload, idempotency_key=action.data.idempotency_key)
 
 
-pipeline = Pipeline(seed_type=Order, answer_type=Receipt).add([Notify()])
+pipeline = Pipeline(seed_type=Order, answer_type=Receipt)
+pipeline.bind(Notify(), consumes=[Consume(Order)], name="notify")
 app = Application(pipeline, validate=False)
 await app.runtime(ctx, dispatcher=dispatch).arun()
 ```
@@ -182,7 +159,7 @@ Runtime дренирует каждый закоммиченный, но ещё 
 - **Replay** реконструирует состояние, не запуская runtime, поэтому никогда не
   пере-отправляет; CLI `replay` печатает счётчики `dispatched / pending /
   failed`.
-- **Retry** пересобирает тот же id, поэтому `outbox.act` возвращает `None` —
+- **Retry** пересобирает тот же id, поэтому `Act(...).apply()` возвращает `None` —
   второго намерения нет. Два produce в одной генерации (snapshot isolation)
   оба не видят намерения, но outbox дедуплицирует на drain.
 - **Ветки**, независимо пришедшие к одному действию, делят id и merge'атся в
@@ -206,26 +183,27 @@ Runtime дренирует каждый закоммиченный, но ещё 
 
 ```python
 from reactifact import Consume
-from reactifact.llm_agent import HITLLMAgent
+from reactifact.binding import HITLToolLoop
 
-class OpsAgent(HITLLMAgent):
+class OpsFlow(HITLToolLoop):
     name = "ops"
     system = "You run Kubernetes/GitLab/Ansible tasks."
     tools = [...]        # экземпляры FunctionTool
     max_steps = 8
     max_asks = 2
-    consumes = [Consume(Project)]
-    steps = [BuildReport()]  # ваш шаг: reads ToolAnswer -> Report
+    steps = [BuildReport()]  # ваш шаг: типизированный ToolAnswer -> Report
+
+pipeline.mount(OpsFlow(), consumes=[Consume(Project)])
 ```
 
-- `LLMAgent` — блокирующий цикл: LLM отдаёт `tool_call`, runtime выполняет
+- `ToolLoop` — блокирующий цикл: LLM отдаёт `tool_call`, runtime выполняет
   инструмент, наблюдение идёт в следующий шаг. Человека в цикле нет.
-- `HITLLMAgent` — то же плюс модель может выдать `ask`: создаётся
+- `HITLToolLoop` — то же плюс модель может выдать `ask`: создаётся
   `PendingQuestion`, цикл останавливается, ответ человека возвращается как
   `Observation(source="user")`. Само *исполнение* инструмента также
   контролируется `ToolUseHITL`, поэтому рискованные команды ждут нажатия человека.
 
-Пример `devops` — каноническая демонстрация `HITLLMAgent` (LLM-роутер инструментов +
+Пример `devops` — каноническая демонстрация `HITLToolLoop` (LLM-роутер инструментов +
 одобрение мутаций K8s/GitLab/Ansible).
 
 ### Отложенные группы инструментов: много инструментов без нагрузки на контекст
@@ -235,8 +213,8 @@ class OpsAgent(HITLLMAgent):
 большинство из них ни разу не вызовут. `DeferredToolGroup` держит инструменты
 группы вне промпта — в компактном каталоге видны только имя, описание и
 голые имена инструментов — пока LLM не запросит группу явно через встроенный
-инструмент `load_tools`. `ToolUse`/`LLMAgent` это поддерживают; `ToolUseHITL`/
-`HITLLMAgent` — пока нет (см. докстринг класса, почему):
+инструмент `load_tools`. `ToolUse`/`ToolLoop` это поддерживают; `ToolUseHITL`/
+`HITLToolLoop` — пока нет (см. докстринг класса, почему):
 
 ```python
 from reactifact.tools.use import DeferredToolGroup, ToolUse
@@ -306,9 +284,8 @@ body = await structured_llm(llm, schema=AnswerBody, user=text, on_error=alert_if
 Для переиспользуемой пары используйте `PromptPair(SYSTEM, USER).render(...)`:
 его `.as_kwargs()` вместе с текстами передаёт и hash промпта.
 
-`StructuredGenerateAgent` — декларативная обёртка: переопределите
-`build_prompt(inputs)`, опционально `fallback(inputs)`, объявите `schema` — чтение
-и запись провенанса запишутся за вас.
+Оборачивайте это в `Step`: вызовите `structured_llm`, затем верните модель или
+`Ensure(..., id=...)`; входы и провенанс шаг записывает явно.
 
 ## Plan-and-execute: план, затем шаг за шагом
 
@@ -349,7 +326,8 @@ MyPlanPipeline = MyPlan().pipeline(seed_type=Goal)
 from reactifact.consume import AbsentConsume, JoinConsume
 
 ApprovalGate = Binding(
-    Agent("approval_gate", steps=[RecordApproval()]),
+    steps=[RecordApproval()],
+    name="approval_gate",
     consumes=[
         JoinConsume(
             Report, PendingQuestion,
@@ -360,7 +338,8 @@ ApprovalGate = Binding(
 )
 
 TicketGate = Binding(
-    Agent("ticket_gate", steps=[FileTicket()]),
+    steps=[FileTicket()],
+    name="ticket_gate",
     consumes=[
         AbsentConsume(Report, absent_type=HelpdeskTicket, key=lambda d: d.thread_id),
     ],
@@ -401,7 +380,7 @@ class DirectFinalize(Step):
 ```
 
 Для условий используйте `Consume.by_field`/`by_status` или
-`Annotated[T, When(...)]` на шаге. Runtime пропускает шаг для событий вне
+`Annotated[T, Select...]` на шаге. Runtime пропускает шаг для событий вне
 контракта, поэтому тело не нуждается в type guard. Исключение — DELETED-событие
 для потребляемого типа: `trigger` там `None` (данных уже нет); используйте
 `inv.event`/`event: Event`.
@@ -449,9 +428,9 @@ deletion-reactive шагом, либо пометьте dependents stale сам�
 
 ## Чтение входа без пробуждения на нём
 
-Явный `reads` — это набор входов шага; `consumes` у `Binding` — контракт
+Явный `needs` — это набор входов шага; `consumes` у `Binding` — контракт
 пробуждения. Тип в типизированной подписи `run()`, которого нет в явном
-`reads`, собирается как read-only вход — «читай это, но не буди меня на этом».
+`needs`, собирается как read-only вход — «читай это, но не буди меня на этом».
 Повторяющийся случай: шаг должен запускаться при поступлении `Question`, но ему
 также нужна `ConversationHistory` как вход — без перезапуска на каждый артефакт
 истории:
@@ -464,36 +443,36 @@ async def run(self, question: Question, history: ConversationHistory) -> ...:
 ```
 
 `history` собирается, валидируется и попадает в provenance, но никогда не будит
-шаг. `Consume(..., wakes=False)` остаётся для явного списка `reads` без
-типизированного параметра. Если `reads` выводится из подписи, любой
+шаг. `Consume(..., wakes=False)` остаётся для явного списка `needs` без
+типизированного параметра. Если `needs` выводится из подписи, любой
 типизированный артефактный параметр становится входом, а `Consume` на binding
-решает, что именно будит агента. `triggers=` — по-прежнему инструмент
-*императивного* стиля (подкласс `Agent`, переопределяющий `run()` напрямую,
-вообще без `reads`), где нет `Consume`, к которому можно привязать условие.
+решает, что именно будит группу. `triggers=` — по-прежнему инструмент
+полностью императивного шага, который сам собирает `Patch`; там нет
+`Consume`, к которому можно привязать условие.
 
 ## Фильтрация входов условиями
 
-Условие `Read`/`Consume` решает, **какие артефакты подходят**, а не запускать
+Условие `Select`/`Consume` решает, **какие артефакты подходят**, а не запускать
 ли шаг вообще. Оно нужно, когда тип входа слишком широкий и шаг должен видеть
 только часть:
 
 ```python
 # not-run: illustrative
-from reactifact import Condition, Read, step
+from reactifact import Condition, Select, step
 
 active_policy = Condition.all_of(
     Condition.not_equals("status", "draft"),
     Condition.equals("kind", "policy"),
 )
 
-@step(reads=Read.where(Doc, active_policy), produces=Answer)
-async def answer(doc: Doc) -> Answer:
+@step
+async def answer(doc: Annotated[Doc, Select.where(active_policy)]) -> Answer:
     return Answer(text=doc.text)
 ```
 
 Для одного равенства хватает коротких форм:
-`Read.by_field(Doc, "kind", "policy")` / `Read.by_status(Doc, "ready")` или
-`Annotated[Doc, When(...)]` на типизированном параметре. `Consume.by_field` /
+`Annotated[Doc, Select.by_field("kind", "policy")]` / `Annotated[Doc, Select.by_status("ready")]` или
+`Annotated[Doc, Select...]` на типизированном параметре. `Consume.by_field` /
 `Consume.by_status` применяют то же условие к контракту пробуждения.
 
 Зачем условие вместо `if` внутри `run()`:
@@ -501,7 +480,7 @@ async def answer(doc: Doc) -> Answer:
 - рантайм собирает только подходящие артефакты, и тело шага не занимается
   фильтрацией и проверками атрибутов;
 - пробуждающий `Consume` не срабатывает на нерелевантные значения;
-- контракты и UI могут показать условие (`read.describe().condition`), а не
+- контракты и UI могут показать условие (`select.describe().condition`), а не
   непрозрачную lambda.
 
 `Condition` — опциональное дерево (`equals`, `not_equals`, `in_`, `not_in`,
@@ -546,7 +525,7 @@ async def run(
 
 Type-based injection остаётся дефолтом (`clock: Clock`). `FromKey` — только
 явный override; параметр является ресурсом, а не артефактом, поэтому не
-попадает в `reads`, контракты или JSON schema тула.
+попадает в `needs`, контракты или JSON schema тула.
 
 Если шагу нужно несколько keyed-значений в одном теле, инжектируйте
 `RuntimeResources`:
@@ -637,10 +616,10 @@ await app.run(seed)          # or app.run_context(ctx) for prepared inputs
 - `max_runs`, `max_iterations`, `max_seconds`, лимиты вызовов инструментов — runtime
   останавливается и сообщает `RunOutcome` (`completed` | `budget_exhausted` | …)
   вместе с `RunStats`.
-- `Agent.concurrency_limit` (у LLM-агентов по умолчанию ниже) + глобальный
+- `Binding.concurrency_limit` (у LLM-binding'ов по умолчанию ниже) + глобальный
   `max_concurrency` runtime держат лимиты провайдеров: демо `medic-lab` — лаборатория
   гипотез с лимитом LLM = 2 внутри глобального лимита 6.
-- По умолчанию исключение одного агента пробрасывается из `arun()`/`astream()`
+- По умолчанию исключение одного binding'а пробрасывается из `arun()`/`astream()`
   и останавливает весь запуск (§69 — падать громко, не молчать). Изолировать
   его можно через `Runtime(isolate_errors=True, on_agent_error=...)`: такой
   агент не даёт патча в этом поколении, остальные агенты всё равно

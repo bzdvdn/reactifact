@@ -8,7 +8,6 @@ import asyncio
 import pytest
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Binding,
     Budget,
     Consume,
@@ -62,7 +61,7 @@ class Chatty(Step[Number]):
         call.effects.create(Number(value=trigger.data.value + 1))
 
 
-class ChattyAgent(Agent):
+class ChattyAgent(Binding):
     name = "chatty"
     steps = [Chatty()]
 
@@ -98,7 +97,7 @@ class Streaming(Step[Number]):
         call.effects.create(Number(value=trigger.data.value + 1))
 
 
-class StreamingAgent(Agent):
+class StreamingAgent(Binding):
     name = "streaming"
     steps = [Streaming()]
 
@@ -108,7 +107,7 @@ def _price(model: str, prompt: int, completion: int) -> float:
 
 
 def _run(
-    agent: Agent,
+    agent: Binding,
     budget: Budget,
     llm: LLMProvider,
     *,

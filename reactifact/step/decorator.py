@@ -2,69 +2,23 @@
 
 from __future__ import annotations
 
-import types
 from collections.abc import Callable, Sequence
 from typing import (
-    Annotated,
     Any,
-    Union,
     cast,
-    get_args,
-    get_origin,
-    get_type_hints,
     overload,
 )
 
-from pydantic import BaseModel
-
-from ...artifacts import ArtifactType
-from ...consume import Consume
-from ...policy import RetryPolicy
-from ...provenance import DERIVED_FROM, RelationName
-from ...read import Read
+from ..artifacts import ArtifactType
+from ..consume import Consume
+from ..policy import RetryPolicy
+from ..provenance import DERIVED_FROM, RelationName
 from .annotations import Scope
-from .core import Step
+from .core import Step, infer_produces, return_uses_change_instruction
 from .guard import Guard
 from .invocation import StepInvocation
 from .resolve import invoke_step
-
-
-def _return_types(annotation: Any) -> tuple[type[BaseModel], ...] | None:
-    """Artifact types declared by a return annotation, or None if unclear."""
-    origin = get_origin(annotation)
-    if origin is Annotated:
-        return _return_types(get_args(annotation)[0])
-    if origin in (tuple, list):
-        found: list[type[BaseModel]] = []
-        for part in get_args(annotation):
-            if part is Ellipsis:
-                continue
-            nested = _return_types(part)
-            if nested is None:
-                return None
-            found.extend(nested)
-        return tuple(dict.fromkeys(found)) or None
-    if origin in (types.UnionType, Union):
-        found = []
-        for part in get_args(annotation):
-            if part is type(None):
-                continue
-            nested = _return_types(part)
-            if nested is None:
-                return None
-            found.extend(nested)
-        return tuple(dict.fromkeys(found)) or None
-    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
-        return (annotation,)
-    return None
-
-
-def _infer_produces(func: Callable[..., Any]) -> tuple[type[BaseModel], ...] | None:
-    try:
-        hints = get_type_hints(func, include_extras=True)
-    except Exception:  # noqa: BLE001 — forward refs: require explicit produces
-        return None
-    return _return_types(hints.get("return"))
+from .select import Select
 
 
 @overload
@@ -77,10 +31,15 @@ def step(
     *,
     produces: ArtifactType | Sequence[ArtifactType] | None = None,
     deletes: ArtifactType | Sequence[ArtifactType] | None = None,
-    reads: Read
+    reads: Select
     | Consume
     | ArtifactType
-    | Sequence[Read | Consume | ArtifactType]
+    | Sequence[Select | Consume | ArtifactType]
+    | None = None,
+    needs: Select
+    | Consume
+    | ArtifactType
+    | Sequence[Select | Consume | ArtifactType]
     | None = None,
     guard: Guard | Sequence[Guard] | Callable[..., Any] | None = None,
     timeout: float | None = None,
@@ -99,10 +58,15 @@ def step(
     *,
     produces: ArtifactType | Sequence[ArtifactType] | None = None,
     deletes: ArtifactType | Sequence[ArtifactType] | None = None,
-    reads: Read
+    reads: Select
     | Consume
     | ArtifactType
-    | Sequence[Read | Consume | ArtifactType]
+    | Sequence[Select | Consume | ArtifactType]
+    | None = None,
+    needs: Select
+    | Consume
+    | ArtifactType
+    | Sequence[Select | Consume | ArtifactType]
     | None = None,
     guard: Guard | Sequence[Guard] | Callable[..., Any] | None = None,
     timeout: float | None = None,
@@ -118,15 +82,16 @@ def step(
 
     The canonical spellings:
 
-        @step(produces=Answer, reads=Question)
+        @step(produces=Answer)
         def answer(question: Question) -> Answer: ...
 
-        @step(produces=(Answer,), reads=(Question,))
+        @step(produces=(Answer,))
         async def answer(inv: StepInvocation) -> None: ...
 
     `artifact_type` is the 0.1.x spelling kept for compatibility (the same as a
     one-element `produces`).
-    — put extra creates in `produces` and inputs in `reads`.
+    — put extra creates in `produces`; inputs come from the typed signature,
+    with `Annotated[T, Select...]` for non-default selection.
 
     The function may take a typed signature (the canonical form) or one
     low-level `inv: StepInvocation` (any annotated name) — parameter annotations are artifact types (`T`, `list[T]`,
@@ -156,17 +121,22 @@ def step(
     )
 
     def decorator(func: Callable[..., Any]) -> Step[Any]:
-        inferred_produces = _infer_produces(func) if inferred else None
+        inferred_produces = infer_produces(func) if inferred else None
         final_produces = (
             resolved_produces if resolved_produces is not None else inferred_produces
         )
         chosen_provenance = provenance
-        if chosen_provenance is None and inferred_produces is not None:
+        if (
+            chosen_provenance is None
+            and inferred_produces is not None
+            and not return_uses_change_instruction(func)
+        ):
             chosen_provenance = DERIVED_FROM
         if final_produces is None:
             raise TypeError(
                 f"@step({func.__name__!r}) needs produces=... or a return "
-                "annotation naming a pydantic model (or tuple/list of them)"
+                "annotation naming a pydantic model / tuple / list / "
+                "Emit[T] / Ensure[T] (Edit/Drop/Relate infer no creates)"
             )
 
         class _FunctionStep(Step[Any]):
@@ -178,7 +148,7 @@ def step(
         instance = _FunctionStep(
             produces=final_produces,
             deletes=deletes,
-            reads=reads,
+            _inputs=reads if reads is not None else needs,
             guard=guard,
             timeout=timeout,
             provenance=chosen_provenance,
@@ -187,17 +157,18 @@ def step(
             concurrency_limit=concurrency_limit,
             name=name,
             retry=retry,
-            once=once if once is not None else (inferred_produces is not None),
+            once=once if once is not None else bool(inferred_produces),
         )
         # Keep the function for `Step.name` (a readable trace/log label).
         instance._func = func
         existing = instance.wake_specs()
-        if existing is None:
-            resolved_consumes = Step._derive_consumes(func)
-        else:
+        resolved_consumes: tuple[Any, ...] | None
+        if existing is not None:
             resolved_consumes = Step._merge_read_only_consumes(existing, func)
-        instance.reads = (
-            tuple(Read.from_consume(consume) for consume in resolved_consumes)
+        else:
+            resolved_consumes = Step._derive_consumes(func)
+        instance.selects = (
+            tuple(Select.from_consume(consume) for consume in resolved_consumes)
             if resolved_consumes is not None
             else None
         )

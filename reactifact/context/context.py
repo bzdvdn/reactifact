@@ -17,7 +17,7 @@ from ..checkpoints import CheckpointBackend, FileBackend, KVBackend
 from ..commit import Commit, ContextCheckpoint
 from ..commit_log import CommitLog
 from ..events import Event, EventType
-from ..interrupt import PendingAction, PendingQuestion
+from ..interrupt import PendingAction, PendingQuestion, QuestionKind
 from ..patches import (
     Create,
     Delete,
@@ -500,7 +500,7 @@ class Context:
     def interrupt(
         self,
         question: str,
-        kind: str = "general",
+        kind: str = QuestionKind.GENERAL,
         notes: dict[str, Any] | None = None,
         schema: dict[str, Any] | type | None = None,
     ) -> Artifact[PendingQuestion]:

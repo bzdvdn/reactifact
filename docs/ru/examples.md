@@ -105,7 +105,7 @@ uv run python ./examples/medic_lab/main.py    # uvicorn поднимается �
 
 ## `devops` — инструментальный агент с HITL
 
-**Что показывает:** `HITLLMAgent` + LLM-**роутер инструментов** (маршрутизация —
+**Что показывает:** `HITLToolLoop` + LLM-**роутер инструментов** (маршрутизация —
 отдельный структурный шаг, `StructuredLLM`), мутации Kubernetes/GitLab/Ansible с
 подтверждением человеком (каждая — необратимая операция, которую LLM не может
 выдумать сам); трейс-дашборд на `create_trace_router` и страница
@@ -224,7 +224,7 @@ uv run python -m examples.fintech_audit.main
 ## `outbox` — внешние эффекты как закоммиченное состояние
 
 **Что показывает:** контракт outbox в семи детерминированных кейсах: шаг
-записывает `outbox.act(...)` вместо I/O; runtime приложения (`app.runtime(ctx, dispatcher=...)`) отправляет
+записывает `Act(...)` вместо I/O; runtime приложения (`app.runtime(ctx, dispatcher=...)`) отправляет
 после коммита; повторная деривация, дубли в одном поколении, слитые ветки,
 replay, failure→retry и app-owned retry-wrapper сохраняют одну доставку.
 Без LLM и сети; фейковый dispatcher делает счётчик видимым.
@@ -238,7 +238,7 @@ at-least-once-контракт и app-owned drain/retry-политика.
 
 ## `repo_agent` — destructive-инструмент за одобрением
 
-**Что показывает:** `HITLLMAgent`-ассистент по крошечному репозиторию.
+**Что показывает:** `HITLToolLoop`-ассистент по крошечному репозиторию.
 `read_file` и `run_tests` выполняются сразу; `git_commit` объявлен
 `@tool(destructive=True)`, поэтому runtime превращает решение модели в
 `PendingQuestion(kind="approve")` и выполняет коммит только после

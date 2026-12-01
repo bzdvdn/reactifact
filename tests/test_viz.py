@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Binding,
     Consume,
     Context,
     Patch,
+    Pipeline,
     RuntimeResources,
+    Select,
     Step,
     StepInvocation,
     step,
@@ -56,7 +59,7 @@ class AdvanceTurn(StatusMachine[Turn]):
         return "done"
 
 
-class DiagramAgent(Agent):
+class DiagramAgent(Binding):
     name = "diagram"
     steps = [Echo(), AdvanceTurn()]
 
@@ -69,7 +72,7 @@ class FanOutStep(Step):
         return Answer(text=question.text)
 
 
-class StepDiagramAgent(Agent):
+class StepDiagramAgent(Binding):
     name = "stepy"
     steps = [FanOutStep()]
 
@@ -103,7 +106,7 @@ def test_blueprint_uses_a_function_step_name_not_the_internal_class():
         return Answer(text=question.text)
 
     diagram = blueprint(
-        [Binding(Agent("fn", steps=[echo_step]), consumes=[Consume(Question)])]
+        [Binding(Binding("fn", steps=[echo_step]), consumes=[Consume(Question)])]
     )
 
     assert "echo_step" in diagram
@@ -229,3 +232,30 @@ def test_trace_provenance_empty_is_graceful():
     diagram = trace_provenance_to_mermaid(trace)
     assert diagram.startswith("flowchart TD")
     assert "no provenance recorded" in diagram
+
+
+class Trigger(BaseModel):
+    text: str
+
+
+class Doc(BaseModel):
+    text: str
+
+
+class Out(BaseModel):
+    text: str
+
+
+@step
+def make(t: Trigger, doc: Annotated[Doc, Select.data_only()]) -> Out:
+    return Out(text=f"{t.text}:{doc.text}")
+
+
+def test_pipeline_mermaid_uses_binding_consumes_not_data_only_step_inputs():
+    pipeline = Pipeline(seed_type=Trigger, answer_type=Out, name="viz")
+    pipeline.mount(Binding(steps=[make], consumes=[Consume(Trigger)], name="make"))
+
+    diagram = pipeline.mermaid()
+
+    assert "Trigger" in diagram
+    assert "Doc" not in diagram

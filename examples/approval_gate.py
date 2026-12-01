@@ -12,21 +12,21 @@ domain code: it decides what "approve" means for this app.
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+from typing import Annotated, Any
 
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Application,
     Binding,
     Chat,
     Consume,
-    Human,
     PendingQuestion,
     Pipeline,
-    Read,
+    Select,
     Step,
 )
+from reactifact.interaction import Ask
+from reactifact.interrupt import QuestionKind
 from reactifact.recipes import ApprovalDecision, ApprovalFlow
 
 
@@ -42,27 +42,24 @@ class Deployment(BaseModel):
 class AskApproval(Step):
     """Ask a human to confirm the request."""
 
-    reads = (Request,)
-    produces = (PendingQuestion,)
-
-    async def run(self, request: Request, human: Human) -> None:
-        human.ask(
+    async def run(self, request: Request) -> Ask:
+        return Ask(
             f"Deploy {request.text!r} to production?",
-            kind="approval",
+            kind=QuestionKind.APPROVAL,
             notes={"request": request.text},
         )
-        return None
 
 
 class DeployOnApproval(Step):
     """Domain example: only an explicit `approve` runs the action."""
 
     # Wait for the decision; Request is only a read-only input.
-    reads = (Read(ApprovalDecision),)
     produces = (Deployment,)
 
     async def run(
-        self, decision: ApprovalDecision, request: Request
+        self,
+        decision: Annotated[ApprovalDecision, Select.on_create()],
+        request: Annotated[Request, Select.data_only()],
     ) -> Deployment | None:
         if not decision.allows():
             return None
@@ -71,16 +68,14 @@ class DeployOnApproval(Step):
 
 #: Ask for approval, then let `ApprovalFlow` interpret the answer.
 APPROVAL = Binding(
-    Agent(
-        "approval",
-        steps=[
-            AskApproval(),  # create the PendingQuestion
-            *ApprovalFlow(
-                steps=[DeployOnApproval()],  # domain action
-            ),
-        ],
-    ),
+    steps=[
+        AskApproval(),  # create the PendingQuestion
+        *ApprovalFlow(
+            steps=[DeployOnApproval()],  # domain action
+        ),
+    ],
     consumes=[Consume(Request), Consume(PendingQuestion), Consume(ApprovalDecision)],
+    name="approval",
 )
 
 

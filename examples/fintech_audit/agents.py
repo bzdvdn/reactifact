@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from reactifact import Artifact, Context, Emit, Ensure, When, step
+from reactifact import Artifact, Context, Emit, Ensure, Select, step
 from reactifact.recipes import fan_out_sources
 from reactifact.sources import SourceRef
 
@@ -27,13 +27,15 @@ from examples.fintech_audit.models import (
 POLICY_THRESHOLD = 0.10
 
 
-@step(produces=SourceRef, reads=Question)
+@step(produces=SourceRef)
 async def search_sources(context: Context, question: Artifact[Question]) -> None:
     await fan_out_sources(context, question.data.text, owner_id=question.id, limit=5)
 
 
-@step(produces=(Table, Policy), reads=SourceRef)
-async def materialize(context: Context, ref: Artifact[SourceRef]) -> Emit | None:
+@step
+async def materialize(
+    context: Context, ref: Artifact[SourceRef]
+) -> Emit[Table | Policy] | None:
     """Resolves a `SourceRef` into a `Table` (CSV) or a `Policy` (Markdown)."""
     source = context.resources.get_source(ref.data.source_id)
     if source is None:
@@ -74,11 +76,11 @@ def _budget_for(table: Table, category: str) -> float | None:
     return None
 
 
-@step(produces=Spend, reads=(Table,))
+@step
 async def compute_spend(
-    table: Artifact[Table],
-    question: Artifact[Question],
-) -> Ensure | None:
+    table: Annotated[Artifact[Table], Select.on_create()],
+    question: Annotated[Artifact[Question], Select.data_only()],
+) -> Ensure[Spend] | None:
     """Sums `cloud` spend by month — deterministic arithmetic, not a model."""
     if not table.data.locator.endswith("transactions.csv"):
         return None
@@ -101,18 +103,15 @@ async def compute_spend(
     )
 
 
-@step(
-    produces=Variance,
-    reads=(Spend,),
-)
+@step
 async def compute_variance(
     spend: Artifact[Spend],
-    question: Artifact[Question],
+    question: Annotated[Artifact[Question], Select.data_only()],
     budget_table: Annotated[
         Artifact[Table],
-        When(lambda table: table.locator.endswith("budget.csv")),
+        Select().when(lambda table: table.locator.endswith("budget.csv")).read_only(),
     ],
-) -> Ensure | None:
+) -> Ensure[Variance] | None:
     """Actual vs budget, and whether the variance crosses the policy line."""
     budget = _budget_for(budget_table.data, spend.data.category)
     if budget is None:
@@ -160,12 +159,12 @@ def _citations(context: Context, variance: Artifact[Variance]) -> list[str]:
     return locators
 
 
-@step(produces=AuditAnswer, reads=(Variance,))
+@step
 async def answer(
     context: Context,
-    variance: Artifact[Variance],
-    question: Artifact[Question],
-) -> Ensure:
+    variance: Annotated[Artifact[Variance], Select.on_create()],
+    question: Annotated[Artifact[Question], Select.data_only()],
+) -> Ensure[AuditAnswer]:
     """States the computed figures in prose, citing the sources it rests on."""
     v = variance.data
     verdict = "exceeds" if not v.within_policy else "is within"

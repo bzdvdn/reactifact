@@ -22,8 +22,8 @@ built in, local-first, with three core dependencies and no API key.
 
 ## The three things that matter
 
-- **No graph to draw.** `@step(reads=Question) -> Answer` is the route; a
-  `Pipeline` binds agents to the artifacts that wake them, and `Pipeline.branch` handles
+- **No graph to draw.** `@step` with typed inputs (`Question`) → `Answer` is the route; a
+  `Pipeline` mounts bindings on the artifacts that wake them, and `Pipeline.branch` handles
   case routing without edges. The runtime derives execution from which
   artifacts exist — fan-out, joins, retries and loops are state changes, not
   edges you maintain.
@@ -79,10 +79,10 @@ The same typed pipeline runs as a library, CLI, HTTP service, daemon or MCP
 tool. Web and MCP are adapters, not the core.
 
 ```python
-from reactifact import Agent, Application, Pipeline, RunConfig
+from reactifact import Application, Pipeline, RunConfig
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="qa")
-pipeline.bind(Agent("answer", steps=[...]), consumes=[Question])
+pipeline.bind(steps=[...], consumes=[Question], name="answer")
 app = Application(pipeline, config=RunConfig(traces=True))
 
 app.pipeline                             # the Pipeline definition
@@ -115,16 +115,17 @@ Approval is a `PendingQuestion`, not a separate service. Ask from a step, let
 ```python
 import asyncio
 
-from reactifact import Application, Human, PendingQuestion, Pipeline, step
+from reactifact import Application, Consume, Pipeline, step
+from reactifact.interaction import Ask
 
 
-@step(reads=Question, produces=PendingQuestion)
-def approve(question: Question, human: Human) -> None:
-    human.ask("Deploy to production?", kind="approval")
+@step
+def approve(question: Question) -> Ask:
+    return Ask("Deploy to production?", kind="approval")
 
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.mount([approve])          # plus the rest of the pipeline
+pipeline.bind(approve, consumes=[Consume(Question)], name="approve")
 
 
 async def main() -> None:
@@ -174,7 +175,7 @@ remain for callers that prefer a free function.
 
 ```python
 from pydantic import BaseModel
-from reactifact import Agent, Application, Pipeline, step
+from reactifact import Application, Pipeline, step
 
 class Question(BaseModel):
     text: str
@@ -182,12 +183,12 @@ class Question(BaseModel):
 class Answer(BaseModel):
     text: str
 
-@step                                     # reads/produces inferred from the signature
+@step                                     # inputs and produces inferred from the signature
 def answer(question: Question) -> Answer:
     return Answer(text=f"you asked: {question.text}")
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="qa")
-pipeline.bind(Agent("answer", steps=[answer]), consumes=[Question])
+pipeline.bind(answer, consumes=[Question], name="answer")
 app = Application(pipeline)
 
 result = app.run(
@@ -333,7 +334,7 @@ No YAML pipeline, CLI or plugin registry. See
   `branch`, three-way `merge`; artifacts are versioned by content hash.
 - **Provenance** — `Answer —supported_by→ Claim —derived_from→ Evidence —
   extracted_from→ Doc`; walk it with `context.related(...)`.
-- **HITL and outbox** — `human.ask(...)` → `PendingQuestion`; `outbox.act(...)`
+- **HITL and outbox** — `Ask(...)` → `PendingQuestion`; `Act(...)`
   → `PendingAction`, delivered once after commit by the app runtime (`app.runtime(ctx, dispatcher=...)`).
 - **Traces and replay** — SQLite trace store + dashboard, portable
   Markdown/HTML/JSON reports, `ReplayLLM`, deterministic `context_hash`.

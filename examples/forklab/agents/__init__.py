@@ -8,7 +8,7 @@ from .investigate import investigate
 
 #: Each fork gets its own one-function agent.
 InvestigateAgent = Binding(
-    investigate,
+    steps=[investigate],
     consumes=[
         Consume(
             Strategy,
@@ -23,7 +23,7 @@ InvestigateAgent = Binding(
 )
 
 #: Runs on the merged context and produces the final Answer.
-EvaluateAgent = Binding(evaluate, consumes=[Consume(Review)], name="evaluate")
+EvaluateAgent = Binding(steps=[evaluate], consumes=[Consume(Review)], name="evaluate")
 
 #: The two reusable definitions; each fork and the merged state run one.
 INVESTIGATE = Pipeline(
@@ -32,12 +32,14 @@ INVESTIGATE = Pipeline(
     answer_type=Answer,
     extra_seed_types=[Strategy],
     extra_terminal_types=[Evidence],
-).add([InvestigateAgent])
+)
+INVESTIGATE.mount([InvestigateAgent])
 EVALUATE = Pipeline(
     name="forklab:evaluate",
     seed_type=Question,
     answer_type=Answer,
     extra_seed_types=[Evidence, Review],
-).add([EvaluateAgent])
+)
+EVALUATE.mount([EvaluateAgent])
 
 __all__ = ["EVALUATE", "INVESTIGATE", "EvaluateAgent", "InvestigateAgent"]

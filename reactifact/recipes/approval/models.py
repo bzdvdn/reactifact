@@ -6,8 +6,10 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from ...interrupt import QuestionKind
+
 #: Existing apps use both spellings; new code should use "approval".
-APPROVAL_KINDS = frozenset({"approval", "approve"})
+APPROVAL_KINDS = frozenset({QuestionKind.APPROVAL, QuestionKind.APPROVE})
 
 ApprovalChoice = Literal["approve", "reject", "conditional", "ambiguous"]
 

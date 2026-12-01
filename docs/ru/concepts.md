@@ -92,69 +92,64 @@ async def run(self, effects: Effects) -> None:
 | `Link` | соединить `source →rel→ target` (провенанс) |
 | `Unlink` | убрать связь |
 
-`Patch` (контейнер) собирает рантайм и escape-хук `Agent.run`; эффекты
+`Patch` (контейнер) собирает рантайм; эффекты
 сочетаются *внутри* одного produce, поэтому ничего не применяется до компиляции
 рантаймом — атомарность структурная (§41).
 
-HITL — это `human.ask(...)` → `PendingQuestion`, ответ через
-`human.resume(...)` (см. [patterns](patterns.md)).
+HITL — это `Ask(...)` → `PendingQuestion`, ответ через `Resume(...)` (см. [patterns](patterns.md)).
 
-## 4. Agent (опциональный контейнер)
+## 4. Binding (группа)
 
-Модель — это шаги. **`Pipeline(...).add([...])`** оборачивает каждый шаг в
-неявного агента из одного, так что в обычном случае контейнер не нужен вовсе.
-**`Agent`** — необязательный контейнер для шагов, которым нужно что-то
-общее: один триггер, retry-политика, timeout, priority, лимит параллельности
-или один атомарный коммит. Движок оборачивает каждый шаг в неявного агента из одного. `Application(pipeline)`
-валидирует контракт и замораживает определение; `Runtime` остаётся низкоуровневым движком одного
-хода, который используют адаптеры.
+Модель — это шаги. **`Binding`** — одна единица планирования: именованный
+набор шагов, которые делят контракт пробуждения (`consumes`) и операционную
+политику — retry, timeout, fallback, priority, лимит параллельности,
+capabilities. Движок может обернуть отдельный шаг в неявный binding из одного,
+поэтому в обычном случае контейнер не нужен; явный `Binding` — это то, как
+несколько шагов делят один коммит и одну политику. `Application(pipeline)`
+валидирует контракт и замораживает определение; `Runtime` остаётся
+низкоуровневым движком одного хода, который используют адаптеры.
 
 ```python
-from reactifact import Agent, Consume, Pipeline
+from reactifact import Binding, Consume, Pipeline
 
 pipeline = Pipeline(seed_type=UserMsg, name="repair")
-pipeline.bind(
-    Agent("repair_flow", steps=[collect, pick, plan, estimate, approval, assistant]),
-    consumes=[Consume(UserMsg), Consume(Project)],
+pipeline.mount(
+    Binding(
+        steps=[collect, pick, plan, estimate, approval, assistant],
+        consumes=[Consume(UserMsg), Consume(Project)],
+        name="repair_flow",
+    )
 )
 RepairFlow = pipeline
 ```
 
-- `steps` — экземпляры шагов. `reads` шага питает его типизированные входы и
-  не даёт шагу выполниться, пока этих артефактов нет; `produces` — разрешённый набор
+- `steps` — экземпляры шагов. Типизированные входы питают шаг и не дают ему
+  выполниться, пока нужных артефактов нет; `produces` — разрешённый набор
   Create-типов. Основной output идёт первым, дополнительные create-only типы —
   в том же tuple: `produces = (Primary, Extra)`; старое написание
   `also_creates=` удалено в 0.23, поэтому дополнительные типы указываются
   прямо в `produces`.
-- `consumes` binding'а — контракт пробуждения; `reads` шага сам по себе
-  ничего не будит. Голый `Agent` без binding'а просыпается на объединение
-  `reads` своих шагов. Типизированные артефактные параметры, которых нет в
-  явном `reads=`, автоматически добавляются как read-only входы. `Consume(..., wakes=False)`
-  оставляет вход без пробуждения; `IdempotentConsume(T, id_of=...)` будит
+- `consumes` binding'а — единственный контракт пробуждения; аннотации шага
+  сами по себе ничего не будят. `Annotated[T, Select.data_only()]` оставляет
+  вход без гейтинга; `IdempotentConsume(T, id_of=...)` будит
   только пока производного id нет. `debounce=True` схлопывает несколько
   событий одного поколения в один запуск; `Consume.by_base(Base)` будит и на
   наследниках. `JoinConsume`/`AbsentConsume` коррелируют типы — см.
   [patterns](patterns.md).
-- Подкласс `Agent`, переопределяющий `run(event, context)` напрямую, — это
-  imperative escape hatch; декларативный код держит контракты на шагах и
-  binding'ах.
-- Runtime будит агентов по событиям, соблюдая бюджет и параллельность.
-
-`Agent.run(event, context) -> Patch | None` остаётся низкоуровневым escape
-hatch для ручной сборки `Patch`; это не третий повседневный стиль.
-Алиасы `Agent`/`create_agent` удалены в 0.24; используйте `Agent(...)`.
+- Кастомная работа живёт в подклассе `Step`; `Binding` только группирует шаги
+  и несёт политику. `Patch` остаётся низкоуровневым транспортом, который
+  runtime собирает из эффектов.
+- Runtime будит binding'и по событиям, соблюдая бюджет и параллельность.
 
 ## 5. Step
 
-`Step` — место, где происходит работа. Класс-шаг объявляет
-`consumes`/`produces` и получает типизированные входы плюс `effects: Effects` в
-`run()`:
+`Step` — место, где происходит работа. Класс-шаг получает типизированные
+входы плюс `effects: Effects` в `run()`; входы задаются аннотациями:
 
 ```python
 from reactifact import Artifact, Effects, Progress, Step
 
 class EstimateStage(Step):
-    reads = (Project,)
     produces = (Project,)
 
     async def run(
@@ -182,36 +177,31 @@ pydantic-настройки (`resources.register(Settings, Settings(...))`) мо
 артефактами. Keyed-значения (два инстанса одного типа, `list`, `Callable`,
 скаляр) берите через `Annotated[T, FromKey(KEY)]`; см. [patterns](patterns.md).
 
-Явный `reads` — это **набор входов** шага; типизированная подпись добавляет
-остальные чтения. Типизированный артефактный параметр, которого нет в
-`reads`, автоматически добавляется как read-only вход
-(`Consume(T, wakes=False)`):
+Типизированная подпись шага — это его **набор входов**. Обычных аннотаций
+достаточно для частого случая; `Annotated[T, Select...]` сужает, какие
+артефакты видит параметр, и решает, гейтит ли он шаг:
 
 ```python
 class PickStage(Step):
-    reads = (UserMsg,)          # только новое сообщение даёт вход
-
     async def run(
         self,
-        user: Artifact[UserMsg],
-        project: Artifact[Project],  # read-only: собирается, но не будит
+        user: Annotated[Artifact[UserMsg], Select.on_create()],
+        project: Annotated[Artifact[Project], Select.data_only()],
     ) -> Any:
         ...
 ```
 
-`project` по-прежнему собирается, валидируется и попадает в provenance — он
-просто никогда не будит шаг сам по себе. Если `reads` не задан, типизированная
-подпись выводит его чтения. Чтобы сделать один вход read-only, перечислите
-будящие типы в `reads=`; остальные типизированные артефактные параметры станут
-read-only. `Consume(T, wakes=False)` — явный эквивалент. `Latest[T]` остаётся
-разовым запросом к контексту, а не объявленным входом.
+`user` гейтит шаг на новом сообщении; `project` всё так же собирается,
+валидируется и попадает в provenance, но никогда не гейтит шаг.
+`Select.data_only()` — явная форма «читать, но не делать триггером». `Latest[T]`
+остаётся разовым запросом к контексту, а не объявленным входом.
 
 Условие сужает, какие артефакты подходят входу:
-`Read.by_field`/`Read.by_status` для одного равенства или дерево `Condition`
-внутри `Read.where(...)`/`Read(..., condition=...)` для составных проверок.
+`Select.by_field`/`Select.by_status` для одного равенства или дерево `Condition`
+внутри `Select.where(...)` для составных проверок.
 `Consume.by_field`/`by_status` используйте, когда условие должно также
 управлять пробуждением. Рантайм фильтрует до вызова `run()`, а
-`read.describe()` отдаёт условие контрактам и UI. См.
+`select.describe()` отдаёт условие контрактам и UI. См.
 [patterns](patterns.md).
 
 `T` инжектит модель данных, а `Artifact[T]` — handle (id, версия, для `Edit`/
@@ -221,7 +211,7 @@ read-only. `Consume(T, wakes=False)` — явный эквивалент. `Lates
 Функциональная форма принимает те же типизированные параметры:
 
 ```python
-@step(produces=Answer, reads=Evidence)
+@step
 def answer(evidence: Evidence) -> Answer:
     return Answer(text=evidence.text)
 ```
@@ -230,41 +220,44 @@ def answer(evidence: Evidence) -> Answer:
 принимает один `inv: StepInvocation` — это низкоуровневая форма.
 
 Возврат модели — create-сахар; `effects.*` — для update, link, HITL и
-дополнительных create. `produces` валидирует каждый Create-тип, включая
+дополнительных create. Return-аннотация — это дефолтный `produces`;
+`produces=` нужен только когда effects создают типы динамически (`-> None`)
+или вывод невозможен (`-> Patch`, голый `Emit`/`Ensure`). `produces` валидирует каждый Create-тип, включая
 созданные эффектами. См. [effects](effects.md) и [patterns](patterns.md).
 
 Соглашение: **сначала детерминизм** (§67). Право на запуск решают
-`reads`/`When` шага, а не ручное ребро графа; LLM применяется только к
+типизированные входы и `Select` шага, а не ручное ребро графа; LLM применяется только к
 генеративным задачам и оборачивается схемой + фолбэком.
 
-## 5.0 Проводка над агентами: `Pipeline`
+## 5.0 Проводка над шагами: `Pipeline`
 
-`Agent`/`Step` содержат работу и типизированные нужды. `Pipeline` объявляет, кто
-на какой артефакт реагирует; `Application(pipeline)` собирает runnable-приложение, а
-`app.pipeline` остаётся тем же определением:
+`Step` содержит работу и типизированные нужды; `Binding` добавляет контракт
+пробуждения и политику. `Pipeline` объявляет, кто на какой артефакт реагирует;
+`Application(pipeline)` собирает runnable-приложение, а `app.pipeline` остаётся
+тем же определением:
 
 ```python
-from reactifact import Application
+from reactifact import Application, Binding
 pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="qa")
-pipeline.bind(classify, consumes=Question)
-pipeline.bind(answer, consumes=Route)
+pipeline.bind(classify, consumes=[Question], name="classify")
+pipeline.bind(answer, consumes=[Route], name="answer")
 app = Application(pipeline)
 app.pipeline  # то же определение Pipeline
 result = app.run(Question(text="..."))
 ```
 
-Binding — это `Consume` на событие артефакта, а не прямой вызов другого агента.
+Binding — это `Consume` на событие артефакта, а не прямой вызов другого шага.
 `pipeline.branch(on=TurnIntent, key=..., cases={...})` компилируется в
-`Consume(on, condition=...)`; `Agent` остаются чистыми и переиспользуемыми.
+`Consume(on, condition=...)`; `Binding` остаются переиспользуемыми.
 
 Для упорядоченных барьеров используйте стадии; тогда у того же `Pipeline`
 появляются `.stages` и staged-стратегия хода:
 
 ```python
 with pipeline.stage("collect", wake="turn"):
-    pipeline.bind(collect, consumes=Question)
+    pipeline.bind(collect, consumes=[Question], name="collect")
 with pipeline.stage("answer", wake="context"):
-    pipeline.bind(answer, consumes=Evidence)
+    pipeline.bind(answer, consumes=[Evidence], name="answer")
 ```
 
 Смешивать нельзя: либо все binding'и внутри стадий, либо все плоские.
@@ -279,12 +272,12 @@ with pipeline.stage("answer", wake="context"):
 `Guard.has`). Отказ записывает decision `skipped_guard` и шаг не выполняет.
 
 ```python
-@step(reads=Question, produces=Answer, guard=Guard.idempotent(AnswerKey))
-def answer(question: Question) -> Ensure:
+@step(guard=Guard.idempotent(AnswerKey))
+def answer(question: Question) -> Ensure[Answer]:
     return Ensure(Answer(...), id=AnswerKey(question.query_id))
 ```
 
-`ArtifactKey` даёт стабильной id имя, чтобы guard, запись и `Read.idempotent`
+`ArtifactKey` даёт стабильной id имя, чтобы guard, запись и `Select.idempotent`
 целились в один артефакт, а не собирали `f"answer:{id}"` в трёх местах.
 
 ## 5.2 Упорядоченные стадии
@@ -359,9 +352,9 @@ Answer ──supported_by──► Claim ──derived_from──► Evidence �
 
 | Что нужно | Что использовать | Заметка |
 | --- | --- | --- |
-| Одно типизированное преобразование | `@step(produces=..., reads=...)` | верните модель или используйте `inv.effects` для update/link |
+| Одно типизированное преобразование | `@step` + a return annotation | верните модель или используйте `inv.effects` для update/link |
 | Типизированные входы, несколько эффектов, HITL | класс `Step` с `run(..., effects: Effects)` | полная форма; см. [Effects](effects.md) |
-| Ручная сборка операций / императивный агент | `Patch`, `Agent.run(event, context)` | escape hatch, не повседневный стиль |
+| Ручная сборка операций | `Patch` / `Effects` в своём `Step` | escape hatch, не повседневный стиль |
 
 ### Планирование
 
@@ -369,9 +362,9 @@ Answer ──supported_by──► Claim ──derived_from──► Evidence �
 | --- | --- |
 | Реакция на тип | `Consume(Type)` |
 | Только одно lifecycle-событие | `Consume.on_create(Type)`, `Consume.on_update(Type)`, `Consume.on_delete(Type)`, `Consume.on_stale(Type)` |
-| Условный переход | `Consume.by_status(...)` / `Consume.by_field(...)`, `Annotated[T, When(...)]` |
-| Читать без пробуждения / latest / scoped lookup | типизированный параметр, которого нет в явном `reads` (автоматически), `Consume(..., wakes=False)`, `Latest[T]`, `Scope(...)`, `scope=` у `Step`/`@step` |
-| История между ходами | `Annotated[list[Artifact[T]], Unscoped()]` / `Annotated[Latest[T], Unscoped()]`  |
+| Условный переход | `Consume.by_status(...)` / `Consume.by_field(...)`, `Annotated[T, Select.by_field(...)]` |
+| Читать без гейтинга / latest / scoped lookup | `Annotated[T, Select.data_only()]`, `Latest[T]`, `Scope(...)`, `scope=` у `Step`/`@step` |
+| История между ходами | `Annotated[list[Artifact[T]], Select.all().unscoped()]` / `Annotated[Latest[T], Select.all().unscoped()]` |
 | Периодический/join/absent/debounced | `Trigger`, `JoinConsume`, `AbsentConsume`, `debounce=True` |
 
 ### Потоки

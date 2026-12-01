@@ -32,7 +32,7 @@ URLs.
 | --- | --- |
 | `FastAPI()` / `APIRouter` | `Application(pipeline)` / `Pipeline` |
 | pydantic request/response models | artifacts + `seed_type`/`answer_type` |
-| typed endpoint signature | `@step(reads=..., produces=...)` |
+| typed endpoint signature | `@step` + return annotation |
 | `Depends` / dependency overrides | typed params from `RuntimeResources` / `app.override(...)` |
 | `TestClient` | `app.test_client()` / `Chat.test_client()` |
 | HTTP request → handler | state change → matching steps |
@@ -117,7 +117,7 @@ async def run(self, doc: Document, turn: Turn, effects: Effects) -> Answer:
 Because handles are objects, not ids, one statement can reference the artifact
 created by another — and because the runtime owns the compilation, you never
 assemble a `Patch` by hand. Human-in-the-loop is just another effect
-(`human.ask(...)`). See [Why reactifact](why-reactifact.md) for the full argument,
+(`Ask(...)`). See [Why reactifact](why-reactifact.md) for the full argument,
 and [The step contract](effects.md) for details.
 
 ## Why artifacts instead of messages?
@@ -170,13 +170,13 @@ DOCS = {
 }
 
 
-@step(produces=Evidence, reads=Question)
+@step
 def find_evidence(question: Question) -> Evidence | None:
     hit = next((v for k, v in DOCS.items() if k in question.text.lower()), None)
     return Evidence(text=hit) if hit is not None else None
 
 
-@step(produces=Answer, reads=Evidence)
+@step
 def answer_from_evidence(evidence: Artifact[Evidence]) -> Emit:
     return Emit(Answer(text=evidence.data.text), links=(("supported_by", evidence),))
 
@@ -213,7 +213,7 @@ it's trimmed from.
   graph, why determinism, why versioned state.
 - [Comparison](comparison.md) — reactifact vs LangGraph/CrewAI, feature by
   feature, and when *not* to use reactifact.
-- [Concepts](concepts.md) — Context, Artifact, Patch, Step, Agent.
+- [Concepts](concepts.md) — Context, Artifact, Patch, Step, Binding.
 
 **Build with it**
 

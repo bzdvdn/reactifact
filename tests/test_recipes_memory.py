@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Agent, Artifact, Binding, Consume, Context, RuntimeResources
+from reactifact import Artifact, Binding, Consume, Context, RuntimeResources
 from reactifact.contracts import describe_contracts
 from reactifact.recipes import RollingDigestSummarizer, WindowPruner, WindowSummarizer
 from reactifact.runtime import Runtime
@@ -68,9 +68,9 @@ async def _own_render_digest(
     return f"{previous};{','.join(parts)}" if previous else ",".join(parts)
 
 
-def _flow(*, window: int = 4, every: int = 2) -> Agent:
+def _flow(*, window: int = 4, every: int = 2) -> Binding:
     return Binding(
-        Agent(
+        Binding(
             "memory",
             steps=[
                 WindowSummarizer(
@@ -87,9 +87,9 @@ def _flow(*, window: int = 4, every: int = 2) -> Agent:
     )
 
 
-def _prune_flow(*, keep: int = 4) -> Agent:
+def _prune_flow(*, keep: int = 4) -> Binding:
     return Binding(
-        Agent(
+        Binding(
             "prune",
             steps=[WindowPruner(Msg, keep=keep)],
         ),
@@ -168,7 +168,7 @@ def test_pruner_alone_bounds_messages_without_a_summarizer():
     async def _arun() -> Context:
         ctx = Context()
         agent = Binding(
-            Agent("prune-only", steps=[WindowPruner(Msg, keep=2)]),
+            Binding("prune-only", steps=[WindowPruner(Msg, keep=2)]),
             consumes=[Consume(Msg)],
         )
         runtime = Runtime(ctx, agents=[agent])
@@ -249,9 +249,9 @@ def test_memory_configuration_is_validated():
         WindowPruner([Msg, "not-a-type"], keep=1)  # type: ignore[list-item]
 
 
-def _digest_flow(*, window: int = 4, trigger: int = 6) -> Agent:
+def _digest_flow(*, window: int = 4, trigger: int = 6) -> Binding:
     return Binding(
-        Agent(
+        Binding(
             "digest",
             steps=[
                 RollingDigestSummarizer(
@@ -312,7 +312,7 @@ def test_digest_merges_multiple_message_types_and_calls_own_render():
     async def _arun() -> Context:
         ctx = Context()
         agent = Binding(
-            Agent(
+            Binding(
                 "digest-multi",
                 steps=[
                     RollingDigestSummarizer(
@@ -350,7 +350,7 @@ def test_pruner_bounds_multiple_message_types():
     async def _arun() -> Context:
         ctx = Context()
         agent = Binding(
-            Agent(
+            Binding(
                 "prune-multi",
                 steps=[WindowPruner([Question, FinalResponse], keep=4)],
             ),
@@ -374,7 +374,7 @@ def test_summarizer_merges_multiple_message_types():
     async def _arun() -> Context:
         ctx = Context()
         agent = Binding(
-            Agent(
+            Binding(
                 "summarize-multi",
                 steps=[
                     WindowSummarizer(

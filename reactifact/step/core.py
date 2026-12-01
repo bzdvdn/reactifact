@@ -25,15 +25,17 @@ from typing import (
 from pydantic import BaseModel
 from typing_extensions import TypeVar
 
-from ...artifacts import Artifact, ArtifactType
-from ...consume import Consume
-from ...context import Context
-from ...di import from_key_of
-from ...effects import Effects
-from ...patches import Patch
-from ...policy import RetryPolicy
-from ...provenance import DERIVED_FROM, RelationName
-from ...read import Read
+from ..artifacts import Artifact, ArtifactType
+from ..consume import Consume
+from ..context import Context
+from ..di import from_key_of
+from ..effects import Effects, Handle
+from ..events import Event
+from ..interaction import Act, Ask, Resume
+from ..interrupt import PendingAction, PendingQuestion
+from ..patches import Patch
+from ..policy import RetryPolicy
+from ..provenance import DERIVED_FROM, RelationName
 from .annotations import Latest, Scope, When
 from .guard import Guard, normalize_guard
 from .invocation import (
@@ -41,12 +43,15 @@ from .invocation import (
     current_step_context,
     current_step_invocation,
 )
+from .select import Select
 
 if TYPE_CHECKING:
-    from ...interaction import Progress
-    from ...request import CurrentRequest
+    from ..interaction import Progress
+    from ..request import CurrentRequest
 
 TOut = TypeVar("TOut", bound=BaseModel, default=BaseModel)
+_T = TypeVar("_T", bound=BaseModel, default=Any)
+_S = TypeVar("_S", bound=BaseModel, default=Any)
 
 
 def _normalize_provenance(
@@ -107,7 +112,7 @@ def _scope_matches(
 
 
 @dataclass(frozen=True)
-class Emit:
+class Emit(Generic[_T]):
     """A return-style instruction: create `data` with an explicit id and links.
 
     `@step` functions can return a model, but then the runtime picks the id.
@@ -122,13 +127,13 @@ class Emit:
     when an existing artifact should be left untouched instead.
     """
 
-    data: Any
+    data: _T
     id: str | None = None
     links: tuple[tuple[str, Any], ...] = ()
 
 
 @dataclass(frozen=True)
-class Ensure:
+class Ensure(Generic[_T]):
     """A return-style idempotent create: create only if the id is absent.
 
     `Ensure(Model(...), id="answer:42")` mirrors `Effects.create_once`;
@@ -138,7 +143,7 @@ class Ensure:
     exists, the instruction is a no-op (no new version, no links).
     """
 
-    data: Any
+    data: _T
     id: str | None = None
     source: Any = None
     prefix: str | None = None
@@ -149,7 +154,7 @@ class Ensure:
             raise ValueError("Ensure needs exactly one of id= or source=")
 
 
-class Edit:
+class Edit(Generic[_T]):
     """A return-style update: change fields of an existing artifact.
 
     `Edit(ticket, status="closed")` compiles to `effects.update(...)`, so a
@@ -160,7 +165,7 @@ class Edit:
 
     def __init__(
         self,
-        artifact: Artifact[Any] | str,
+        artifact: Artifact[_T] | str,
         *,
         expected_version: int | None = None,
         **fields: Any,
@@ -170,21 +175,23 @@ class Edit:
         self.fields = fields
 
 
-class Drop:
+class Drop(Generic[_T]):
     """A return-style delete: remove an artifact."""
 
     __slots__ = ("artifact",)
 
-    def __init__(self, artifact: Artifact[Any] | str):
+    def __init__(self, artifact: Artifact[_T] | str):
         self.artifact = artifact
 
 
-class Relate:
+class Relate(Generic[_S, _T]):
     """A return-style link: `source —relation→ target`."""
 
     __slots__ = ("source", "relation", "target")
 
-    def __init__(self, source: Any, relation: str, target: Any):
+    def __init__(
+        self, source: Artifact[_S] | str, relation: str, target: Artifact[_T] | str
+    ):
         self.source = source
         self.relation = relation
         self.target = target
@@ -202,14 +209,11 @@ class Step(Generic[TOut]):
     constructor / `@step`). `Runtime._validate_patch_types` checks every
     `Create` against the union of `produces` across the group's steps.
 
-    `reads` is the step's input set: the runtime calls the step when those
-    artifacts exist and feeds them as typed inputs. A binding's `consumes`
-    decides when the agent wakes; a raw agent derives that wake set from its
-    steps' reads. `Consume` conditions and `wakes=False` still refine reads when
-    needed. `call.trigger`
-    is the artifact behind the current event — guaranteed live for
-    CREATED/UPDATED/STALE events once `reads` is declared; for a DELETED event
-    it is `None` (use `call.event`), which is the event, not a race.
+    Inputs are the typed parameters of `run`/the `@step` function. Selection
+    metadata is attached with `Annotated[T, Select...]`; a binding's `consumes`
+    decides when the group wakes. `call.trigger` is the artifact behind the
+    current event — guaranteed live for CREATED/UPDATED/STALE events; for a
+    DELETED event it is `None` (use `call.event`).
     """
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
@@ -231,9 +235,9 @@ class Step(Generic[TOut]):
     #: Declarative delete contract for side-effect-only steps. Contracts show
     #: it; the runtime does not gate deletes on it.
     deletes: tuple[ArtifactType, ...] = ()
-    #: Input contract: the artifacts this step reads. The runtime gates the
-    #: step on their availability and collects them into `StepInvocation.inputs`.
-    reads: tuple[Any, ...] | None = None
+    #: Derived input contract. Public code declares inputs with annotations:
+    #: `policy: Annotated[Doc, Select.by_field(...)]`.
+    selects: tuple[Any, ...] | None = None
     #: Dynamic run condition, evaluated `pre` (before input resolution) and
     #: `post` (after inputs are collected). A denied guard skips the step
     #: without running it or reporting missing inputs.
@@ -245,8 +249,8 @@ class Step(Generic[TOut]):
     #: Primary-output alias, kept for `Step[Foo]`/`@step(Foo)` and 0.1.x code.
     artifact_type: ArtifactType | None = None
     #: Hard per-step deadline, in seconds. The runtime cancels this step when
-    #: it passes; the agent then fails (and `Agent.retry`, if set, may retry
-    #: the whole agent). `Agent.timeout` remains the outer bound.
+    #: it passes; the agent then fails (and `Binding.retry`, if set, may retry
+    #: the whole agent). `Binding.timeout` remains the outer bound.
     timeout: float | None = None
     #: Scheduling priority within a generation (lower runs earlier), copied to
     #: the implicit group that `Runtime(steps=...)` creates.
@@ -260,7 +264,7 @@ class Step(Generic[TOut]):
     #: are allowed.
     provenance: RelationName | str | bool | None = None
     #: Retry policy for this step, copied to the implicit group created by
-    #: `Runtime(steps=...)`. `Agent` remains for shared retry across steps.
+    #: `Runtime(steps=...)`. `Binding` remains for shared retry across steps.
     retry: RetryPolicy | None = None
     #: Stable id for return-style creates: when true, a created model gets
     #: `type:trigger:content-hash` instead of a random id, so a re-trigger
@@ -294,18 +298,19 @@ class Step(Generic[TOut]):
         return tuple(_as_consume(item) for item in items)
 
     @staticmethod
-    def _normalize_reads(value: Any) -> tuple[Consume, ...] | None:
-        """Normalize `Read`/type/`Annotated`/legacy `Consume` into Consume specs."""
+    def _normalize_selects(value: Any) -> tuple[Consume, ...] | None:
+        """Normalize `Select`/type/`Annotated`/`Consume` into runtime specs."""
         if value is None:
             return None
-        if isinstance(value, (Read, Consume, type)) or get_origin(value) is Annotated:
+        if isinstance(value, (Select, Consume, type)) or get_origin(value) is Annotated:
             items: Sequence[Any] = (value,)
         else:
             items = value
         specs: list[Consume] = []
         for item in items:
-            if isinstance(item, Read):
-                specs.append(item.to_consume())
+            to_consume = getattr(item, "to_consume", None)
+            if to_consume is not None:
+                specs.append(to_consume())
             else:
                 specs.append(_as_consume(item))
         return tuple(specs)
@@ -324,8 +329,6 @@ class Step(Generic[TOut]):
             "step_call",
             "context",
             "effects",
-            "event",
-            "trigger",
             "inputs",
         }
         specs: list[Consume] = []
@@ -335,31 +338,43 @@ class Step(Generic[TOut]):
             annotation = hints.get(name, param.annotation)
             if from_key_of(annotation) is not None:
                 continue
+            select = None
             when = None
             if get_origin(annotation) is Annotated:
                 args = get_args(annotation)
                 annotation = args[0]
+                select = next(
+                    (meta for meta in args[1:] if isinstance(meta, Select)), None
+                )
                 when = next((meta for meta in args[1:] if isinstance(meta, When)), None)
             if get_origin(annotation) is Latest:
                 continue
+            if select is not None and select.deleted_type is not None:
+                specs.append(select.to_consume())
+                continue
+            if annotation is Event:
+                continue
             types_, _, _ = _annotation_types(annotation)
             for artifact_type in types_:
-                specs.append(Consume(artifact_type, condition=when))
+                if select is not None:
+                    specs.append(select.to_consume(artifact_type))
+                else:
+                    specs.append(Consume(artifact_type, condition=when))
         return tuple(specs) or None
+
+    def _class_input_attr(self, name: str) -> Any:
+        for cls in type(self).__mro__:
+            if cls is Step:
+                break
+            if name in cls.__dict__:
+                return cls.__dict__[name]
+        return None
 
     @staticmethod
     def _merge_read_only_consumes(
         existing: tuple[Consume, ...], target: Callable[..., Any]
     ) -> tuple[Consume, ...]:
-        """Add typed artifact params missing from explicit `reads`.
-
-        An explicit `reads` narrows the input set; the typed signature may name
-        more inputs. A type in `run()`/the function but absent from `reads`
-        becomes `Consume(T, wakes=False)` (preserving `When`), so reads need no
-        `wakes=False` boilerplate. Types already covered by an
-        explicit `Consume` are skipped — `Context.list_artifacts` is
-        subclass-inclusive, so an explicit superclass already collects them.
-        """
+        """Add typed artifact params missing from an explicit input list."""
         derived = Step._derive_consumes(target)
         if not derived:
             return existing
@@ -374,7 +389,11 @@ class Step(Generic[TOut]):
             artifact_type = spec.artifact_type
             if artifact_type is None or artifact_type in seen:
                 continue
-            if any(issubclass(artifact_type, covered_type) for covered_type in covered):
+            if any(
+                isinstance(covered_type, type)
+                and issubclass(artifact_type, covered_type)
+                for covered_type in covered
+            ):
                 continue
             seen.add(artifact_type)
             extras.append(
@@ -395,11 +414,25 @@ class Step(Generic[TOut]):
         *,
         produces: ArtifactType | Sequence[ArtifactType] | None = None,
         deletes: ArtifactType | Sequence[ArtifactType] | None = None,
-        reads: (
-            Read
+        _inputs: (
+            Select
             | Consume
             | ArtifactType
-            | Sequence[Read | Consume | ArtifactType]
+            | Sequence[Select | Consume | ArtifactType]
+            | None
+        ) = None,
+        reads: (
+            Select
+            | Consume
+            | ArtifactType
+            | Sequence[Select | Consume | ArtifactType]
+            | None
+        ) = None,
+        needs: (
+            Select
+            | Consume
+            | ArtifactType
+            | Sequence[Select | Consume | ArtifactType]
             | None
         ) = None,
         guard: Guard | Sequence[Guard] | Callable[..., Any] | None = None,
@@ -413,8 +446,8 @@ class Step(Generic[TOut]):
         once: bool | None = None,
     ):
         removed_attrs = {
-            "consumes": "Step.reads + Binding(consumes=...)",
-            "reacts_to": "Read.on_create/on_update/on_stale",
+            "consumes": "annotations + Binding(consumes=...)",
+            "reacts_to": "Select.on_create/on_update/after_delete",
             "also_creates": "produces=(Primary, Extra)",
         }
         for attr, replacement in removed_attrs.items():
@@ -431,10 +464,13 @@ class Step(Generic[TOut]):
         legacy_type = artifact_type or self.__class__.artifact_type
         if resolved_produces is None and legacy_type is not None:
             resolved_produces = (legacy_type,)
+        if resolved_produces is None and type(self).run is not Step.run:
+            resolved_produces = infer_produces(type(self).run)
         if resolved_produces is None:
             raise ValueError(
                 "produces must be provided (a type, a sequence of types, or "
-                "Step[Foo]); use produces=() for a side-effect-only step"
+                "Step[Foo]) or inferred from run()'s return annotation; "
+                "use produces=() for a side-effect-only step"
             )
         self.produces = resolved_produces
         self.artifact_type = resolved_produces[0] if resolved_produces else None
@@ -445,22 +481,31 @@ class Step(Generic[TOut]):
             )
         self.deletes = resolved_deletes or ()
 
-        resolved_consumes = self._normalize_reads(reads)
-        if resolved_consumes is None:
-            resolved_consumes = self._normalize_reads(
-                getattr(self.__class__, "reads", None)
+        if reads is not None and needs is not None:
+            raise TypeError("Step takes one of reads=/needs=, not both")
+        raw_inputs = (
+            _inputs if _inputs is not None else reads if reads is not None else needs
+        )
+        explicit = self._normalize_selects(raw_inputs)
+        if explicit is None:
+            explicit = self._normalize_selects(self._class_input_attr("selects"))
+        if explicit is None:
+            explicit = self._normalize_selects(self._class_input_attr("reads"))
+        if explicit is None:
+            explicit = self._normalize_selects(self._class_input_attr("needs"))
+        resolved_consumes: tuple[Consume, ...] | None
+        if explicit is not None:
+            resolved_consumes = (
+                self._merge_read_only_consumes(explicit, type(self).run)
+                if type(self).run is not Step.run
+                else explicit
             )
-        if resolved_consumes is None:
-            if type(self).run is not Step.run:
-                resolved_consumes = self._derive_consumes(type(self).run)
         elif type(self).run is not Step.run:
-            # Explicit reads = the input set; the typed signature adds any
-            # remaining typed params as read-only inputs.
-            resolved_consumes = self._merge_read_only_consumes(
-                resolved_consumes, type(self).run
-            )
-        self.reads = (
-            tuple(Read.from_consume(consume) for consume in resolved_consumes)
+            resolved_consumes = self._derive_consumes(type(self).run)
+        else:
+            resolved_consumes = None
+        self.selects = (
+            tuple(Select.from_consume(consume) for consume in resolved_consumes)
             if resolved_consumes is not None
             else None
         )
@@ -506,41 +551,43 @@ class Step(Generic[TOut]):
             raise TypeError("Step.once must be a bool")
 
     @property
-    def inputs(self) -> tuple[Read, ...]:
-        """The public input contract: one `Read` per artifact type."""
-        raw = self.reads if self.reads is not None else getattr(self, "reads", None)
-        return tuple(raw or ())
+    def inputs(self) -> tuple[Select, ...]:
+        """The public input contract: one `Select` per artifact type."""
+        return tuple(self.selects or ())
+
+    def input_specs(self) -> tuple[Any, ...]:
+        """Stable descriptions of the step's inputs (contracts/UIs)."""
+        return tuple(select.describe() for select in self.inputs)
 
     def wake_specs(self) -> tuple[Consume, ...] | None:
-        """The wake view of `reads` (what a derived agent would wake on).
+        """Runtime view of the step's inputs (collection, not binding wake)."""
+        if not self.selects:
+            return None
+        return tuple(select.to_consume() for select in self.selects)
 
-        Step inputs are `Read`s; `Consume` is only the runtime view used to
-        derive triggers when an `Agent` has no explicit binding. A read-only
-        input is collected but never contributes a trigger.
-        """
-        raw = (
-            self.reads
-            if self.reads is not None
-            else getattr(self.__class__, "reads", None)
-        )
-        return self._normalize_reads(raw)
+    def gate_specs(self) -> tuple[Consume, ...] | None:
+        """Inputs that also gate this step on their event type."""
+        gated = [select for select in (self.selects or ()) if select.gate]
+        if not gated:
+            return None
+        return tuple(select.to_consume() for select in gated)
+
+    def __getattr__(self, name: str) -> Any:
+        if name == "reads":
+            return tuple(self.selects or ())
+        raise AttributeError(name)
 
     def read_specs(self) -> tuple[Consume, ...] | None:
-        """Deprecated alias for `wake_specs()` (0.31)."""
+        """Deprecated alias for `Step.wake_specs()`."""
         warnings.warn(
-            "Step.read_specs() is the wake view; use Step.wake_specs()",
+            "Step.read_specs() is deprecated; use Step.wake_specs()",
             DeprecationWarning,
             stacklevel=2,
         )
         return self.wake_specs()
 
     def bind(self, owner: Any) -> Step[Any]:
-        """Bind a `@step`-decorated method to its `Agent` instance.
-
-        A method step is declared at class level, so its function still has an
-        unbound `self`. The agent clones the step per instance and the runtime
-        passes that owner as the first positional argument.
-        """
+        """Bind a `@step`-decorated method to its owning instance."""
         clone = copy.copy(self)
         if getattr(self, "_func", None) is not None:
             clone._owner = owner
@@ -577,7 +624,7 @@ class Step(Generic[TOut]):
         The same data as `StepInvocation.request` / `current_request()`, as a small
         read-only `CurrentRequest` mapping. Empty outside a request.
         """
-        from ...request import current_request
+        from ..request import current_request
 
         return current_request()
 
@@ -589,7 +636,7 @@ class Step(Generic[TOut]):
         custom `ToolUse` subclass) without adding a `progress` parameter:
         `self.progress("Planning…")`.
         """
-        from ...interaction import Progress
+        from ..interaction import Progress
 
         return Progress(self.context.announce)
 
@@ -700,6 +747,12 @@ class Step(Generic[TOut]):
         """
         if result is None:
             return
+        if isinstance(result, Handle):
+            # The handle already points at an effect written by the step.
+            return
+        if isinstance(result, (Ask, Act, Resume)):
+            result.apply(effects)
+            return
         if isinstance(result, Emit):
             handle = effects.create(result.data, id=result.id)
             for relation, target in result.links:
@@ -751,16 +804,122 @@ class Step(Generic[TOut]):
 
 
 def _as_consume(item: Any) -> Consume:
-    """Normalize type/Consume/Annotated[T, When(...)] into Consume."""
+    """Normalize type/Select/Consume/Annotated[T, Select] into Consume."""
+    if isinstance(item, Select) or hasattr(item, "to_consume"):
+        return cast(Consume, item.to_consume())
     origin = get_origin(item)
     if origin is Annotated:
         args = get_args(item)
         base = args[0]
+        select = next((meta for meta in args[1:] if isinstance(meta, Select)), None)
         when = next((meta for meta in args[1:] if isinstance(meta, When)), None)
+        if select is not None:
+            types_, _, _ = _annotation_types(base)
+            return select.to_consume(types_[0] if types_ else base)
         return Consume(base, condition=when)
     if isinstance(item, Consume):
         return item
     return Consume(item)
+
+
+def _return_types(annotation: Any) -> tuple[type[BaseModel], ...] | None:
+    """Artifact types created by a return annotation, or None if unclear.
+
+    `()` means "this instruction creates nothing" (`Edit`/`Drop`/`Relate`);
+    None means "cannot infer statically" (`Patch`, `None`, bare `Emit`/`Ensure`).
+    """
+    if annotation is inspect.Parameter.empty or annotation is Any:
+        return None
+    if annotation is type(None):
+        return None
+    origin = get_origin(annotation)
+    if origin is Annotated:
+        return _return_types(get_args(annotation)[0])
+    if origin in (types.UnionType, Union):
+        found: list[type[BaseModel]] = []
+        for part in get_args(annotation):
+            if part is type(None):
+                continue
+            nested = _return_types(part)
+            if nested is None:
+                return None
+            found.extend(nested)
+        return tuple(dict.fromkeys(found))
+    if origin in (tuple, list, set, frozenset):
+        found = []
+        for part in get_args(annotation):
+            if part is Ellipsis:
+                continue
+            nested = _return_types(part)
+            if nested is None:
+                return None
+            found.extend(nested)
+        return tuple(dict.fromkeys(found))
+    if origin in (Emit, Ensure):
+        args = get_args(annotation)
+        return _return_types(args[0]) if args else None
+    if origin is Handle:
+        args = get_args(annotation)
+        return _return_types(args[0]) if args else None
+    if origin in (Edit, Drop, Relate):
+        return ()
+    if annotation is Ask:
+        return (PendingQuestion,)
+    if annotation is Act:
+        return (PendingAction,)
+    if annotation is Resume:
+        return ()
+    if isinstance(annotation, type):
+        if issubclass(annotation, (Edit, Drop, Relate)):
+            return ()
+        if annotation in (Emit, Ensure, Handle, Patch):
+            return None
+        if issubclass(annotation, BaseModel):
+            return (annotation,)
+    return None
+
+
+def infer_produces(target: Callable[..., Any]) -> tuple[type[BaseModel], ...] | None:
+    """Infer the create contract from a step function/method return annotation."""
+    try:
+        hints = get_type_hints(target, include_extras=True)
+        signature = inspect.signature(target)
+    except Exception:  # noqa: BLE001 — unresolved annotations need explicit produces
+        return None
+    return _return_types(hints.get("return", signature.return_annotation))
+
+
+def _annotation_has_change_instruction(annotation: Any) -> bool:
+    origin = get_origin(annotation)
+    if origin is Annotated:
+        return _annotation_has_change_instruction(get_args(annotation)[0])
+    if origin in (types.UnionType, Union):
+        return any(
+            _annotation_has_change_instruction(part) for part in get_args(annotation)
+        )
+    if origin in (list, tuple, set, frozenset):
+        return any(
+            _annotation_has_change_instruction(part) for part in get_args(annotation)
+        )
+    if origin in (Emit, Ensure, Edit, Drop, Relate, Handle):
+        return True
+    if annotation in (Ask, Act, Resume):
+        return True
+    return isinstance(annotation, type) and issubclass(
+        annotation, (Emit, Ensure, Edit, Drop, Relate, Handle)
+    )
+
+
+def return_uses_change_instruction(target: Callable[..., Any]) -> bool:
+    """Whether the return annotation names a return-style change instruction."""
+    try:
+        hints = get_type_hints(target, include_extras=True)
+        signature = inspect.signature(target)
+    except Exception:  # noqa: BLE001 — unresolved annotations: keep the default
+        return False
+    return _annotation_has_change_instruction(
+        hints.get("return", signature.return_annotation)
+    )
 
 
 def _annotation_types(annotation: Any) -> tuple[list[type], bool, bool]:

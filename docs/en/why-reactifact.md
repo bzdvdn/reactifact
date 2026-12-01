@@ -16,8 +16,8 @@ program:
 ```python
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Application,
+    Binding,
     LLMProvider,
     Pipeline,
     RunConfig,
@@ -32,13 +32,13 @@ class Question(BaseModel):
 class Answer(BaseModel):
     text: str
 
-@step(reads=Question, produces=Answer)
+@step
 async def answer(question: Question, llm: LLMProvider) -> Answer:
     text = await llm.reply(user=question.text)
     return Answer(text=text or "")
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.bind(Agent("answer", steps=[answer]), consumes=Question)
+pipeline.bind(answer, consumes=Question, name="answer")
 
 provider = from_env()
 app = Application(pipeline, config=RunConfig(resources=RuntimeResources(llm=provider), traces=True))
@@ -67,7 +67,7 @@ A step declares what it reads and produces; its parameters and return value are
 ordinary Python/pydantic models:
 
 ```python
-@step(reads=(Question, Table, Policy), produces=Answer)
+@step
 def answer(
     question: Question,
     table: Artifact[Table],
@@ -85,20 +85,20 @@ That is the practical difference from stringly-typed agent state: there are no
 `state["some_key"]` lookups, no “which shape does the dict have today?”, and no
 runtime-only contract hidden behind `Any`.
 
-Inputs are inspectable too. `Read.by_field`/`Read.by_status` build a declarative
-`Condition` (`status == "ready"`), `Read.where(...)` composes a tree, and
-`read.describe()` returns a structured `ReadSpec`. Contracts and UIs render the
+Inputs are inspectable too. `Select.by_field`/`Select.by_status` build a declarative
+`Condition` (`status == "ready"`), `Select.where(...)` composes a tree, and
+`select.describe()` returns a structured `SelectSpec`. Contracts and UIs render the
 condition instead of an opaque lambda, while the step body stays free of manual
 filtering.
 
 ## Injection, not globals
 
 Steps receive their collaborators by type: the configured provider, a catalog,
-a client, `Human`, `Outbox`, `Progress`, `CurrentRequest`. You register them
+a client, `Progress`, `CurrentRequest`. `Ask`/`Act`/`Resume` are return-style instructions, not injected. You register them
 once on `RuntimeResources`; tests replace them without monkeypatching:
 
 ```python
-@step(reads=Question, produces=Answer)
+@step
 async def answer(
     question: Question,
     llm: LLMProvider,
@@ -154,7 +154,7 @@ data:
 - `Pipeline.branch(on=..., key=..., cases=...)` routes an event to one case;
 - `Pipeline.stage(...)` is an explicit barrier only when order is genuinely
   sequential;
-- a human pause is a `PendingQuestion` artifact — `human.ask(...)` inside a
+- a human pause is a `PendingQuestion` artifact — `Ask(...)` inside a
   step, then `ctx.resume(question_id, answer)` from the API (or the next `Chat`
   turn with `resume_pending=True`);
 - a loop is an artifact cycle bounded by `Budget` (and declared with
@@ -197,15 +197,15 @@ writes an `Effects` handle; the runtime compiles the whole set into one atomic
 patch — all of it lands, or none of it does.
 
 ```python
-@step(reads=Doc, produces=Answer)
+@step
 def answer(doc: Doc, effects: Effects) -> Answer:
     evidence = effects.create(Evidence(text=doc.text))
     answer = effects.create(Answer(text=doc.text), links=(("supported_by", evidence),))
     return answer
 ```
 
-`human.ask(...)`, `outbox.act(...)` and progress announcements are effects too.
-Because the patch is committed with its reads/writes/relations, replay and
+`Ask(...)`, `Act(...)` and progress announcements are effects too.
+Because the patch is committed with its needs/writes/relations, replay and
 provenance do not depend on a separate logging layer.
 
 ## One model, any size
@@ -218,16 +218,16 @@ primitives cover the small and the large case:
 | a script or job | `@step` + `Pipeline` + `Application(pipeline).run()` |
 | an HTTP service | the same app + `app.http()` / `app.router()` |
 | a conversation | the same app + `app.chat(store=...)` |
-| several agents | `Agent` + `Binding` + `Pipeline.bind`/`mount` |
+| several steps | `Binding` + `Pipeline.mount` |
 | routing by a field | `Pipeline.branch(on=..., key=...)` |
 | strict ordering | `Pipeline.stage(...)` |
 | RAG / tools | recipes + `@tool` + typed sources |
-| human approval | `human.ask` + `PendingQuestion` |
+| human approval | `Ask` + `PendingQuestion` |
 | long-lived sessions | `SessionStore` + replay |
 | evaluation / operations | `ScenarioLab`, traces, metrics, online eval |
 
 There is no “simple mode” that later has to be replaced by an “advanced mode”.
-A one-step pipeline is still a pipeline; adding an agent, a branch or a session
+A one-step pipeline is still a pipeline; adding a binding, a branch or a session
 does not change the model.
 
 ## Everything in one place
@@ -238,7 +238,7 @@ thin app layer. reactifact ships the pieces as one library with one data model:
 
 | Layer | What is in the box |
 | --- | --- |
-| **Agents** | `Step`/`@step`, `Agent`, `Binding`, `Pipeline`; reactive scheduling, branches, stages |
+| **Steps & bindings** | `Step`/`@step`, `Binding`, `Pipeline`; reactive scheduling, branches, stages |
 | **Tools & interop** | `@tool`, tool loops, MCP client/server, A2A (optional extras) |
 | **Sessions & chat** | `SessionStore`, `Chat`, streaming/history, HITL turns |
 | **Traces & metrics** | `Tracer`/`TraceStore`, spans, reads/writes, LLM/tool calls, dashboard, OTLP/Langfuse, metrics |

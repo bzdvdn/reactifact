@@ -2,9 +2,10 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Agent, Artifact, Consume, Context, Effects, Scope
-from reactifact.agent import Latest, Step
+from reactifact import Artifact, Consume, Context, Effects, Scope
+from reactifact.binding import Binding
 from reactifact.runtime import Runtime
+from reactifact.step import Latest, Step
 
 
 class Question(BaseModel):
@@ -34,7 +35,7 @@ class Compose(Step):
         )
 
 
-class ComposeAgent(Agent):
+class ComposeAgent(Binding):
     steps = [Compose()]
 
 
@@ -68,7 +69,7 @@ class Related(Step):
         )
 
 
-class RelatedAgent(Agent):
+class RelatedAgent(Binding):
     steps = [Related()]
 
 
@@ -114,7 +115,7 @@ def test_latest_and_call_scope_are_correlated_to_the_trigger():
     context.create(Doc(query_id="q1", text="c"))
 
     asyncio.run(
-        Runtime(context, agents=[Agent(name="extract", steps=[Extract()])]).arun()
+        Runtime(context, agents=[Binding(name="extract", steps=[Extract()])]).arun()
     )
 
     answers = {a.data.query_id: a.data.text for a in context.list_artifacts(Answer)}
@@ -141,7 +142,7 @@ class CursorStep(Step):
 def test_call_cursor_exposes_input_versions():
     context = Context()
     question = context.create(Question(query_id="q1", text="one"))
-    runtime = Runtime(context, agents=[Agent(name="cursor", steps=[CursorStep()])])
+    runtime = Runtime(context, agents=[Binding(name="cursor", steps=[CursorStep()])])
 
     asyncio.run(runtime.arun())
     assert context.get("cursor-answer").data.text == "0"
@@ -172,7 +173,7 @@ class CollectDocs(Step):
         )
 
 
-class CollectAgent(Agent):
+class CollectAgent(Binding):
     steps = [CollectDocs()]
 
 
@@ -215,7 +216,7 @@ class OwnerScoped(Step):
         )
 
 
-class OwnerScopedAgent(Agent):
+class OwnerScopedAgent(Binding):
     steps = [OwnerScoped()]
 
 

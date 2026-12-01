@@ -34,7 +34,8 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from ..agent import Agent
+from reactifact.binding import Binding
+
 from ..budget import Budget
 from ..context import Context
 from ..resources import RuntimeResources
@@ -60,7 +61,7 @@ class AgentAsTool(Tool):
         *,
         name: str,
         description: str,
-        agent_factory: Callable[[], Agent],
+        agent_factory: Callable[[], Binding],
         resources: RuntimeResources,
         input_type: type[BaseModel] = SubTask,
         output_type: type[BaseModel] | None = None,

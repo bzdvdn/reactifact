@@ -121,8 +121,8 @@ ambient-состояние рантайма. Передайте сессию и�
 ```python
 from reactifact import Artifact, Ensure, PendingAction, step, Application
 
-@step(produces=PendingAction, reads=Report)
-async def remember(report: Artifact[Report]) -> Ensure:
+@step
+async def remember(report: Artifact[Report]) -> Ensure[PendingAction]:
     return memory.remember_later(
         report,
         key=f"incident:{report.id}",
@@ -266,13 +266,13 @@ machine = StatusMachine.from_funcs(
 ```
 
 Конструктор принимает те же опции:
-`StatusMachine(artifact_type=..., next_status=..., terminal=..., reads=...)`.
+`StatusMachine(artifact_type=..., next_status=..., terminal=..., needs=...)`.
 
 Механика (всё унаследовано от `Step`):
 
 - Generic `StatusMachine[ResearchTurn]` задаёт `artifact_type`; явный
   `artifact_type` тоже работает.
-- Выполняется, когда есть его `reads`; `reads=` сужает набор входов.
+- Выполняется, когда есть его `needs`; `needs=` сужает набор входов.
   Событие сопоставляется с жизненным циклом через `owner_key(artifact)` (по
   умолчанию читает `query_id_field` данных артефакта с фолбэком на его `id`).
   Переопределите `owner_key`, если домен использует другой ключ; входы
@@ -341,7 +341,7 @@ turn_context = TurnContextStep(
 follow-up — поэтому доменный контекст может нести
 `prior_domain`/`routing_text` без чтения `Context`. `read=Consume.on_create` — один
 артефакт на ход; `ensure=True` делает повторный запуск no-op. Комбинируйте с
-`Annotated[..., Unscoped()]`, когда другому шагу тоже нужна полная история.
+`Annotated[..., Select.all().unscoped()]`, когда другому шагу тоже нужна полная история.
 
 ## `WindowSummarizer` — периодические чекпоинты диалога (§27, §37)
 
@@ -365,9 +365,7 @@ def build_summary(round_no: int, text: str) -> Summary:
 
 
 ChatAgent = Binding(
-    Agent(
-        "chat",
-        steps=[
+    steps=[
             WindowSummarizer(
                 Msg, Summary,
                 summarize=llm_summarizer("Сожми недавний диалог в короткую заметку-память."),
@@ -376,8 +374,8 @@ ChatAgent = Binding(
                 every=4,    # новый чекпоинт каждые N сообщений
             ),
         ],
-    ),
     consumes=[Consume(Msg)],
+    name="chat",
 )
 ```
 
@@ -436,20 +434,18 @@ def build_digest(text: str) -> Digest:
 
 
 ChatAgent = Binding(
-    Agent(
-        "chat",
-        steps=[
+    steps=[
             RollingDigestSummarizer(
                 Msg, Digest,
                 summarize=llm_digest_summarizer("Fold the new messages into the running memory note."),
                 build=build_digest,
                 window=8,    # сколько сообщений остаются сырыми
                 trigger=12,  # порог длины диалога, после которого сворачиваем
-                reads=Consume(Msg),  # явный read-контракт
+                needs=Consume(Msg),  # явный read-контракт
             ),
         ],
-    ),
     consumes=[Consume(Msg)],
+    name="chat",
 )
 ```
 
@@ -553,7 +549,7 @@ case-subgraph'ы. Несколько producers одного артефакта �
 stable id:
 
 ```python
-from reactifact import Read
+from reactifact import Select
 from reactifact.recipes import SeedRequest
 
 seed = SeedRequest(
@@ -570,13 +566,13 @@ seed = SeedRequest(
     UserQuery,
     id=UserContextKey,
     build=build_user_context,  # (query, request) -> UserContext | None
-    reads=Read.on_create(UserQuery),
+    needs=Select.on_create(UserQuery),
 )
 ```
 
 `build` и `request_key` взаимоисключающие. `id` принимает фиксированную строку,
 `ArtifactKey` (вызывается с `query.id`) или `(query) -> str`. `reads` по
-умолчанию — `Read.on_create(query_type)`.
+умолчанию — `Select.on_create(query_type)`.
 
 ## `ScopedCleanup` — удалить scratch хода по scope
 
@@ -597,13 +593,13 @@ cleanup = ScopedCleanup(
     read=Consume.on_create(Answer),  # дефолт
 )
 
-# agents=[Agent("cleanup", steps=[cleanup])]
+# bindings=[Binding(steps=[cleanup], name="cleanup")]
 ```
 
 Он объявляет `produces=()` и реальные `deletes=(...)`, поэтому контракты
 больше не утверждают, что cleanup создаёт `Answer`. `EphemeralCleanup` и
-`PrefixedEphemeralCleanup` также принимают `reads=`/`deletes=`; по умолчанию
-read — `Read.on_create(artifact_type)`. `related_all(type)`
+`PrefixedEphemeralCleanup` также принимают `needs=`/`deletes=`; по умолчанию
+read — `Select.on_create(artifact_type)`. `related_all(type)`
 фильтруется по ключу терминального артефакта; scratch-тип вне этого scope
 остаётся. `scope` обязателен (передайте `None` явно для намеренной глобальной
 очистки).
@@ -626,7 +622,7 @@ cleanup = KeyedCleanup(
     scratch_keys=[IntentKey, ContextKey],
 )
 
-# agents=[Agent("cleanup", steps=[cleanup])]
+# bindings=[Binding(steps=[cleanup], name="cleanup")]
 ```
 
 Ключи должны использовать то же поле корреляции, что и терминальный
@@ -663,7 +659,7 @@ cleanup на терминальный артефакт. `ScopedCleanup`/`KeyedCl
 `reactifact.tools.native` намеренно даёт хелперы на один ход, а не цикл.
 Когда цикл всё-таки нужен — ограниченные раунды, параллельные вызовы,
 форсированный финальный ответ — `run_tool_loop` это opt-in рецепт, а не
-реактивный `Agent`:
+реактивный binding:
 
 ```python
 from reactifact.recipes import parse_tool_calls_with_textual, run_tool_loop
@@ -811,8 +807,9 @@ class MyPlan(PlanExecute[Goal, PlanStep, StepResult, FinalAnswer]):
 
 
 FlowAgent = Binding(
-    Agent("plan_agent", steps=MyPlan().produces()),
+    steps=MyPlan().produces(),
     consumes=[Consume(Goal), Consume(PlanStep), Consume(StepResult)],
+    name="plan_agent",
 )
 ```
 
@@ -889,13 +886,11 @@ class MyGate(ApprovalGate[SpecialistReport, FinalReply]):
 
 
 GateAgent = Binding(
-    Agent(
-        "flow",
-        steps=[MyRouter().produce(), Specialist(), MyGate().produce(),
-               Step(PendingQuestion)],  # Router/ApprovalGate зовут human.ask в runtime
-    ),
+    steps=[MyRouter().produce(), Specialist(), MyGate().produce(),
+           Step(PendingQuestion)],  # Router/ApprovalGate возвращают Ask в runtime
     consumes=[Consume(Request), Consume(Task), Consume(SpecialistReport),
               Consume(PendingQuestion)],
+    name="flow",
 )
 ```
 
@@ -931,8 +926,9 @@ class MyLoop(ReflectionLoop[Topic, Draft, Review, Final]):
 
 
 ReflectionAgent = Binding(
-    Agent("flow", steps=MyLoop().produces()),
+    steps=MyLoop().produces(),
     consumes=[Consume(Topic), Consume(Draft), Consume(Review)],
+    name="flow",
 )
 ```
 

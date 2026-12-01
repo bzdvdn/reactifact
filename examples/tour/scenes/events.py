@@ -7,7 +7,6 @@ from typing import Any
 
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Binding,
     Consume,
     Context,
@@ -60,7 +59,6 @@ async def echo_tool(text: str) -> str:
 
 
 class EchoStep(Step):
-    reads = (Question,)
     produces = (Answer,)
 
     async def run(
@@ -88,8 +86,8 @@ async def run_events() -> dict[str, Any]:
     context.create(Question(text="hi"), id="question:1")
     runtime = Runtime(
         context,
-        agents=[
-            Binding(Agent("events", steps=[EchoStep()]), consumes=[Consume(Question)])
+        bindings=[
+            Binding(steps=[EchoStep()], consumes=[Consume(Question)], name="events")
         ],
     )
 

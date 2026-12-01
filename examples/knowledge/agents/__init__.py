@@ -24,16 +24,16 @@ from .planner import plan
 from .search import resolve_table, resolve_text, search_sources
 
 #: Router: greeting/direct → ChatReply, research → ResearchTurn.
-Planner = Binding(plan, consumes=[Consume(UserQuery)], name="planner")
+Planner = Binding(steps=[plan], consumes=[Consume(UserQuery)], name="planner")
 
 #: Fan-out over sources: refs → SourceRef + search-complete marker.
 SearchScout = Binding(
-    search_sources, consumes=[Consume(ResearchTurn)], name="search_scout"
+    steps=[search_sources], consumes=[Consume(ResearchTurn)], name="search_scout"
 )
 
 #: Lazy materialization of a text link into a typed document.
 Resolver = Binding(
-    resolve_text,
+    steps=[resolve_text],
     consumes=[
         Consume(
             SourceRef,
@@ -45,7 +45,7 @@ Resolver = Binding(
 
 #: Lazy materialization of a structured ref into a spreadsheet (§29).
 TableResolver = Binding(
-    resolve_table,
+    steps=[resolve_table],
     consumes=[
         Consume(
             SourceRef,
@@ -57,20 +57,20 @@ TableResolver = Binding(
 
 #: Extracts key facts from a document.
 EvidenceBuilder = Binding(
-    extract_evidence, consumes=[Consume(TypedDoc)], name="evidence_builder"
+    steps=[extract_evidence], consumes=[Consume(TypedDoc)], name="evidence_builder"
 )
 
 #: Verifies facts: builds claims with confidence and finds contradictions.
-Verifier = Binding(verify_claims, consumes=[Consume(Evidence)], name="verifier")
+Verifier = Binding(steps=[verify_claims], consumes=[Consume(Evidence)], name="verifier")
 
 #: Computes over the spreadsheet if the question asks for an aggregate.
 Calculator = Binding(
-    calculate_aggregate, consumes=[Consume(Spreadsheet)], name="calculator"
+    steps=[calculate_aggregate], consumes=[Consume(Spreadsheet)], name="calculator"
 )
 
 #: Assembles the answer once the turn becomes answerable (§17).
 AnswerBuilder = Binding(
-    build_answer,
+    steps=[build_answer],
     consumes=[Consume.by_field(ResearchTurn, "status", "answerable")],
     name="answer_builder",
 )
@@ -95,7 +95,8 @@ PIPELINE = Pipeline(
     seed_type=UserQuery,
     answer_type=ChatReply,
     extra_terminal_types=[Answer],
-).add(AGENTS)
+)
+PIPELINE.mount(AGENTS)
 
 __all__ = [
     "AGENTS",

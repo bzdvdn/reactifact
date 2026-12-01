@@ -17,21 +17,21 @@ pip install "reactifact[mcp]"
 
 `mcp_stdio_tools`/`mcp_http_tools` подключаются к MCP-серверу и отдают его
 инструменты как `list[Tool]` — тот же контракт `Tool`, что уже принимают
-`ToolUse`/`LLMAgent`, поэтому удалённый MCP-инструмент и локальная функция с
+`ToolUse`/`ToolLoop`, поэтому удалённый MCP-инструмент и локальная функция с
 `@tool` взаимозаменяемы:
 
 ```python
-from reactifact import Agent, Binding, Consume
+from reactifact import Binding, Consume
 from reactifact.mcp import mcp_stdio_tools
 from reactifact.tools.use import ToolUse
 
 async with mcp_stdio_tools(
     "npx", ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]
 ) as tools:
-    fs_agent = Agent(
-        "fs",
-        consumes=[Consume(Question)],
+    fs_agent = Binding(
         steps=[ToolUse("Отвечай на вопросы о файлах в /tmp.", tools)],
+        consumes=[Consume(Question)],
+        name="fs",
     )
     # tools (и fs_agent) работают, пока открыт блок `async with`
 ```
@@ -149,7 +149,7 @@ app.mount("/mcp", server.streamable_http_app())
 - **Инструменты никак не изолируются публикацией через MCP.** Любой `Tool`,
   переданный в `create_mcp_server`, так же вызываем — и так же способен
   мутировать состояние — как внутри вашего собственного цикла
-  `ToolUse`/`LLMAgent`. Если инструмент может писать в базу или дёргать
+  `ToolUse`/`ToolLoop`. Если инструмент может писать в базу или дёргать
   платный API, MCP-клиент, способный его вызвать, может сделать то же самое
   — ровно как локальный tool-calling агент; MCP это транспорт, не граница
   прав.
@@ -158,7 +158,7 @@ app.mount("/mcp", server.streamable_http_app())
 `Context`, который готовы отдать целиком в read-only, и только те `Tool`,
 которые готовы разрешить вызывать любому подключённому MCP-клиенту. Для
 деструктивных инструментов используйте тот же гейт, что и для локального
-`HITLLMAgent` (`ToolUseHITL`, §60), если перед мутирующим вызовом нужно
+`HITLToolLoop` (`ToolUseHITL`, §60), если перед мутирующим вызовом нужно
 подтверждение человека.
 
 ## Ошибки: `ToolOutput.error` → MCP `is_error`

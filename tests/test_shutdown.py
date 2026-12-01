@@ -5,7 +5,6 @@ import contextlib
 
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Binding,
     Budget,
     Consume,
@@ -38,7 +37,7 @@ def _ctx_with_question() -> Context:
 def test_hard_deadline_cancels_a_hung_agent_and_keeps_the_batch():
     started = asyncio.Event()
 
-    class Hang(Agent):
+    class Hang(Binding):
         steps = []
 
         async def run(self, event, context):
@@ -67,14 +66,14 @@ def test_hard_deadline_cancels_a_hung_agent_and_keeps_the_batch():
 def test_request_stop_ends_at_the_next_boundary():
     holder: dict[str, Runtime] = {}
 
-    class First(Agent):
+    class First(Binding):
         steps = []
 
         async def run(self, event, context):
             holder["runtime"].request_stop()  # stop after this generation
             return Patch().create(Step1(text="one"))
 
-    class Second(Agent):
+    class Second(Binding):
         steps = []
 
         async def run(self, event, context):
@@ -103,7 +102,7 @@ def test_request_stop_ends_at_the_next_boundary():
 def test_registry_tracks_and_clears_in_flight_runs():
     started = asyncio.Event()
 
-    class Slow(Agent):
+    class Slow(Binding):
         steps = []
 
         async def run(self, event, context):
@@ -131,7 +130,7 @@ def test_registry_tracks_and_clears_in_flight_runs():
 def test_cancel_run_cancels_a_specific_turn():
     started = asyncio.Event()
 
-    class Hang(Agent):
+    class Hang(Binding):
         steps = []
 
         async def run(self, event, context):
@@ -159,7 +158,7 @@ def test_cancel_run_cancels_a_specific_turn():
 def test_ashutdown_waits_for_the_turn_to_finish():
     started = asyncio.Event()
 
-    class Slow(Agent):
+    class Slow(Binding):
         steps = []
 
         async def run(self, event, context):
@@ -188,7 +187,7 @@ def test_ashutdown_waits_for_the_turn_to_finish():
 def test_ashutdown_timeout_force_cancels():
     started = asyncio.Event()
 
-    class Hang(Agent):
+    class Hang(Binding):
         steps = []
 
         async def run(self, event, context):

@@ -4,7 +4,7 @@ import asyncio
 import json
 
 from pydantic import BaseModel
-from reactifact import Agent, Binding, Consume, Context, Patch, RuntimeResources
+from reactifact import Binding, Consume, Context, Patch, RuntimeResources
 from reactifact.runtime import Runtime
 from reactifact.tracing import RunTrace, TraceColumn, TraceLimits, Tracer, TraceStore
 from reactifact.tracing.columns import SpanArtifacts, extract_columns
@@ -128,7 +128,7 @@ class Answer(BaseModel):
     sources: list[dict]
 
 
-class Producer(Agent):
+class Producer(Binding):
     name = "producer"
 
     async def run(self, event, context):
@@ -317,7 +317,7 @@ class BigAnswer(BaseModel):
     deep: dict[str, str]
 
 
-class BigProducer(Agent):
+class BigProducer(Binding):
     name = "producer"
 
     async def run(self, event, context):

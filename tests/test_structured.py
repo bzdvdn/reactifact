@@ -2,10 +2,8 @@ import asyncio
 import json
 
 from pydantic import BaseModel
-from reactifact import Binding, Consume, Context, RuntimeResources
-from reactifact.llm_agent import StructuredGenerateAgent
+from reactifact import Context, RuntimeResources
 from reactifact.providers import LLMProvider, LLMRequest, LLMResponse
-from reactifact.runtime import Runtime
 from reactifact.structured import (
     chat_complete,
     chat_complete_full,
@@ -69,66 +67,6 @@ def test_structured_llm_returns_none_on_all_failures():
         structured_llm(ctx.resources.llm, schema=Summary, user="итог", attempts=2)
     )
     assert result is None
-
-
-class Report(BaseModel):
-    title: str
-    body: str
-
-
-class Article(BaseModel):
-    content: str
-
-
-class ReportGenerator(StructuredGenerateAgent):
-    name = "report_generator"
-    schema = Report
-
-    def build_prompt(self, inputs):
-        return f"Сделай отчёт о статье: {inputs[0].data.content}"
-
-    def fallback(self, inputs):
-        return Report(title="fallback", body=inputs[0].data.content[:50])
-
-
-def test_structured_generate_agent_requires_a_schema():
-    import pytest
-
-    with pytest.raises(ValueError, match="schema"):
-        StructuredGenerateAgent()
-
-
-def test_structured_generate_agent_uses_llm():
-    llm = ScriptedLLM(['{"title": "Т", "body": "Б"}'])
-    ctx = Context(resources=RuntimeResources(llm=llm))
-    runtime = Runtime(
-        ctx,
-        agents=[Binding(ReportGenerator(), consumes=[Consume(Article)])],
-    )
-    ctx.create(Article(content="статья про отчёты"))
-    asyncio.run(runtime.arun())
-
-    reports = ctx.list_artifacts(Report)
-    assert len(reports) == 1
-    assert reports[0].data.title == "Т"
-    assert reports[0].id.startswith("report:")
-    commit = ctx.history()[-1]
-    assert commit.author == "report_generator"
-
-
-def test_structured_generate_fallback_on_llm_failure():
-    llm = ScriptedLLM(["не валидный json", "тоже не валидный"])
-    ctx = Context(resources=RuntimeResources(llm=llm))
-    runtime = Runtime(
-        ctx,
-        agents=[Binding(ReportGenerator(), consumes=[Consume(Article)])],
-    )
-    ctx.create(Article(content="очень длинная статья"))
-    asyncio.run(runtime.arun())
-
-    reports = ctx.list_artifacts(Report)
-    assert len(reports) == 1
-    assert reports[0].data.title == "fallback"
 
 
 def test_structured_llm_without_llm_returns_none():

@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from reactifact import Artifact, Context, Emit
-from reactifact.agent import agent
+from reactifact import Artifact, Context, Emit, step
 from reactifact.recipes import fan_out_sources, materialize_doc
 from reactifact.sources import SourceRef
 
@@ -11,7 +10,7 @@ from ..models import ResearchTurn, SearchDone, Spreadsheet, TypedDoc
 from .common import SCOUT_LIMIT
 
 
-@agent(
+@step(
     name="search_scout",
     produces=(SourceRef, SearchDone),
     scope="query_id",
@@ -44,7 +43,7 @@ async def search_sources(
     return Emit(SearchDone(query_id=turn.query_id), id=f"scouted:{turn.query_id}")
 
 
-@agent(
+@step(
     name="resolver",
     produces=TypedDoc,
 )
@@ -74,14 +73,11 @@ async def resolve_text(context: Context, ref_artifact: Artifact[SourceRef]) -> N
     return None
 
 
-@agent(
-    name="table_resolver",
-    produces=Spreadsheet,
-)
+@step(name="table_resolver")
 async def resolve_table(
     context: Context,
     ref_artifact: Artifact[SourceRef],
-) -> Emit | None:
+) -> Emit[Spreadsheet] | None:
     """Spreadsheet: structured data stays structured, not text (§29)."""
     ref = ref_artifact.data
     source = context.resources.get_source(ref.source_id)

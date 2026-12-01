@@ -7,7 +7,7 @@ from __future__ import annotations
 import importlib
 from typing import TYPE_CHECKING, Any
 
-from ..agent import Agent
+from ..binding import Binding
 from ..pipeline import Pipeline
 
 #: Where `reactifact run` writes traces and `reactifact trace` reads them.
@@ -42,7 +42,7 @@ def load_pipeline(spec: str) -> Pipeline:
     return value
 
 
-def load_agents(spec: str) -> list[Agent]:
+def load_agents(spec: str) -> list[Binding]:
     module_name, has_attr, attr = spec.partition(":")
     try:
         module = importlib.import_module(module_name)
@@ -54,36 +54,36 @@ def load_agents(spec: str) -> list[Agent]:
         ) from exc
     if has_attr:
         obj = getattr(module, attr)
-        if isinstance(obj, Agent):
+        if isinstance(obj, Binding):
             return [obj]
         if isinstance(obj, (list, tuple)):
             if not obj:
                 raise SystemExit(f"{spec!r} resolved to an empty list")
-            agents = [o for o in obj if isinstance(o, Agent)]
+            agents = [o for o in obj if isinstance(o, Binding)]
             if len(agents) != len(obj):
                 raise SystemExit(
-                    f"{spec!r} must resolve to an Agent or a list of agents"
+                    f"{spec!r} must resolve to a Binding or a list of them"
                 )
             return agents
-        raise SystemExit(f"expected an Agent or list[Agent] at {spec!r}")
+        raise SystemExit(f"expected a Binding or list at {spec!r}")
 
-    agents = [value for value in vars(module).values() if isinstance(value, Agent)]
+    agents = [value for value in vars(module).values() if isinstance(value, Binding)]
     if not agents:
         # The demos instantiate their agents inline — synthesize the blueprint
-        # from every Agent subclass defined in the module (stateless containers).
+        # from every Binding subclass defined in the module (stateless containers).
         classes = [
             value
             for _name, value in sorted(vars(module).items())
             if isinstance(value, type)
-            and issubclass(value, Agent)
-            and value is not Agent
+            and issubclass(value, Binding)
+            and value is not Binding
             and value.__module__ == module_name
         ]
         agents = [cls() for cls in classes]
     if not agents:
         raise SystemExit(
-            f"no Agent instances or subclasses found in {module_name!r}; "
-            'use the "module:Attr" form'
+            f"no Binding instances or Binding subclasses found in "
+            f'{module_name!r}; use the "module:Attr" form'
         )
     return agents
 

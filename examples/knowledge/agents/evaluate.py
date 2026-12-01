@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from reactifact import Agent, Artifact, Binding, Consume, Context, Emit
-from reactifact.agent import agent
+from reactifact import Artifact, Binding, Consume, Context, Emit, Select, step
 from reactifact.recipes import StatusMachine, StatusState, match_skills
 from reactifact.sources import SourceRef
 from reactifact.structured import structured_llm
@@ -35,16 +34,16 @@ def _log_llm_outage(reason: str, exc: BaseException | None) -> None:
 class EvaluateTurn(StatusMachine[ResearchTurn]):
     """Moves the turn's status when state changes (deterministic, §24, §69)."""
 
-    reads = (
-        ResearchTurn,
-        SourceRef,
-        TypedDoc,
-        Evidence,
-        Claim,
-        Spreadsheet,
-        Calculation,
-        SearchDone,
-        Answer,
+    selects = (
+        Select(ResearchTurn),
+        Select(SourceRef),
+        Select(TypedDoc),
+        Select(Evidence),
+        Select(Claim),
+        Select(Spreadsheet),
+        Select(Calculation),
+        Select(SearchDone),
+        Select(Answer),
     )
     produces = (ResearchTurn,)
     terminal = frozenset({"answered", "insufficient"})
@@ -70,11 +69,7 @@ class EvaluateTurn(StatusMachine[ResearchTurn]):
 
 #: Deterministic turn overseer: one agent around the status-machine step.
 ProgressEvaluator = Binding(
-    Agent(
-        "progress_evaluator",
-        steps=[EvaluateTurn()],
-        priority=100,
-    ),
+    steps=[EvaluateTurn()],
     consumes=[
         Consume(ResearchTurn),
         Consume(SourceRef),
@@ -86,10 +81,12 @@ ProgressEvaluator = Binding(
         Consume(SearchDone),
         Consume(Answer),
     ],
+    name="progress_evaluator",
+    priority=100,
 )
 
 
-@agent(
+@step(
     name="answer_builder",
     produces=Answer,
     scope="query_id",

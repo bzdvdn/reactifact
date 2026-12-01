@@ -11,8 +11,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
-from ..agent import Agent
-from ..agent.binding import Binding, normalize_bindings
+from ..binding import Binding, normalize_bindings
 
 if TYPE_CHECKING:
     from ..runtime import Runtime
@@ -35,7 +34,7 @@ class Stage:
     def __init__(
         self,
         name: str,
-        bindings: Sequence[Binding | Agent | Any],
+        bindings: Sequence[Binding | Any],
         reopen: bool = False,
         wake: WakeMode = "turn",
     ) -> None:
@@ -52,9 +51,9 @@ class Stage:
         object.__setattr__(self, "wake", wake)
 
     @property
-    def agents(self) -> tuple[Agent, ...]:
-        """The pure agents in this stage (bindings carry the wiring)."""
-        return tuple(binding.agent for binding in self.bindings)
+    def agents(self) -> tuple[Binding, ...]:
+        """The bindings in this stage."""
+        return tuple(self.bindings)
 
 
 #: How a stage seeds its first generation.

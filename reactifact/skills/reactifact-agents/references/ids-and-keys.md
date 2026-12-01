@@ -32,7 +32,7 @@ from reactifact import ArtifactKey, Ensure, step
 AnswerKey = ArtifactKey(Answer, prefix="answer", field="query_id")
 
 
-@step(reads=Question, produces=Answer)
+@step(produces=Answer)
 def answer(question: Question) -> Ensure:
     return Ensure(Answer(query_id=question.id, text=...),
                   id=AnswerKey(question.id))
@@ -48,23 +48,24 @@ Pass the key itself when the API should derive the target from the trigger:
 
 ```python
 # not-run: illustrative — Topic/Draft are your models
-from reactifact import Read, step
+from typing import Annotated
+from reactifact import Select, step
 
 DraftKey = ArtifactKey(Topic, prefix="draft", field="id")
 
 
-@step(reads=Read.idempotent(DraftKey), produces=Draft)
-def draft(topic: Topic) -> Draft:
+@step
+def draft(topic: Annotated[Topic, Select.idempotent(DraftKey)]) -> Draft:
     ...
 
 
-@step(reads=Question, produces=Answer, guard=Guard.idempotent(AnswerKey))
-def guarded_answer(question: Question) -> Ensure:
+@step(guard=Guard.idempotent(AnswerKey))
+def guarded_answer(question: Question) -> Ensure[Answer]:
     return Ensure(Answer(query_id=question.id, text=...),
                   id=AnswerKey(question.id))
 ```
 
-`Read.idempotent(DraftKey)` and `Guard.idempotent(AnswerKey)` both call
+`Select.idempotent(DraftKey)` and `Guard.idempotent(AnswerKey)` both call
 `key.from_artifact(...)` on the triggering artifact. This is the same scheme as
 the write, so a re-wake becomes a no-op instead of a duplicate.
 

@@ -38,12 +38,12 @@ Keep the boundaries:
 
 ```python
 # app/pipeline.py
-from reactifact import Agent, Pipeline
+from reactifact import Binding, Pipeline
 from app.agents.answer import answer
 from app.models import Answer, Question
 
 PIPELINE = Pipeline(seed_type=Question, answer_type=Answer)
-PIPELINE.bind(Agent("answer", steps=[answer]), consumes=Question)
+PIPELINE.mount(Binding(steps=[answer], consumes=Question, name="answer"))
 ```
 
 ```python

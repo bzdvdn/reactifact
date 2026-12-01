@@ -6,7 +6,8 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Agent, ArtifactKey, Context
+from reactifact import ArtifactKey, Context
+from reactifact.binding import Binding
 from reactifact.contracts import describe_contracts
 from reactifact.recipes.cleanup import KeyedCleanup
 from reactifact.runtime import Runtime
@@ -56,7 +57,7 @@ def test_keyed_cleanup_supports_singleton_scratch_keys():
 
 def test_keyed_cleanup_contract_is_honest():
     cleanup = KeyedCleanup(AnswerKey, scratch_keys=[ScratchKey])
-    report = describe_contracts([Agent(steps=[cleanup])]).to_dict()
+    report = describe_contracts([Binding(steps=[cleanup])]).to_dict()
     step = report["agents"][0]["steps"][0]
 
     assert step["produces"] == []

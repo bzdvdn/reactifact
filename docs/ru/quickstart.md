@@ -95,10 +95,12 @@ asyncio.run(serve())
 сохраняются, стриминг и history готовы.
 
 ```python
-from reactifact import Agent, Consume, Pipeline, Application
+from reactifact import Binding, Consume, Pipeline, Application
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.bind(Agent("answer", steps=[search, answer]), consumes=[Consume(Question)])
+pipeline.mount(
+    Binding(steps=[search, answer], consumes=[Consume(Question)], name="answer")
+)
 
 app = Application(pipeline)
 chat = app.chat(store="sessions.db")
@@ -147,12 +149,15 @@ app = chat.http(
 запуск создаёт свежие `Context` + `Runtime`.
 
 ```python
-from reactifact import Agent, Consume, Pipeline, RunConfig, Application
+from reactifact import Binding, Consume, Pipeline, RunConfig, Application
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.bind(
-    Agent("audit", steps=[compute_spend, compute_variance, answer]),
-    consumes=[Consume(Question)],
+pipeline.mount(
+    Binding(
+        steps=[compute_spend, compute_variance, answer],
+        consumes=[Consume(Question)],
+        name="audit",
+    )
 )
 app = Application(pipeline)
 result = app.run(Question(text="какая дисперсия за Q2?"))
@@ -172,11 +177,13 @@ Async-варианты — `arun(seed)` и `astream(seed)`; для подгот�
 
 ```python
 from reactifact import Application, RunConfig, RuntimeResources
-@step(reads=Question)
+@step()
 def answer(question: Question, llm: LLMProvider) -> Answer: ...
 
 pipeline = Pipeline()
-pipeline.bind(Agent("answer", steps=[answer]), consumes=[Consume(Question)])
+pipeline.mount(
+    Binding(steps=[answer], consumes=[Consume(Question)], name="answer")
+)
 app = Application(pipeline, config=RunConfig(resources=RuntimeResources(llm=default_llm)))
 app.override(LLMProvider, FakeLLM())
 ```
@@ -213,51 +220,49 @@ client.close()
 стартует только когда текущая успокоилась:
 
 ```python
-from reactifact import Agent, Binding, Stage, Pipeline, Application
+from reactifact import Binding, Stage, Pipeline, Application
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 with pipeline.stage("collect"):
-    pipeline.bind(Agent("collect", steps=[collect]), consumes=[Question])
+    pipeline.bind(collect, consumes=[Question], name="collect")
 with pipeline.stage("answer"):
-    pipeline.bind(Agent("answer", steps=[answer]), consumes=[Evidence])
+    pipeline.bind(answer, consumes=[Evidence], name="answer")
 result = Application(pipeline).run(Question(text="..."))
 ```
 
 `Stage(reopen=True)` позволяет позднему событию вернуться в предыдущую
 стадию; стратегия выводится из стадий и общая для `Chat` и `Daemon`.
 
-## Маленькие агенты: `@agent`
+## Маленькие шаги: `@step`
 
 Для одной функции декоратор — короткий путь. Типизированные параметры — это
-чтение функции, аннотация возврата — её `produces`:
+нужды шага, аннотация возврата — его `produces`:
 
 ```python
 from pydantic import BaseModel
-from reactifact.agent import agent
+from reactifact import step
 
 
 class Route(BaseModel):
     kind: str
 
 
-@agent
+@step
 async def classify(question: Question) -> Route:
     return Route(kind="billing" if "invoice" in question.text else "general")
 ```
 
-`classify` — это `Agent`; монтируйте его в `Pipeline` или `Runtime` как любой
-другой. Импортируйте декоратор из пакета `reactifact.agent`: сам `reactifact.agent`
-и есть пакет, поэтому `from reactifact import agent` даёт модуль, а не декоратор.
-Когда условию пробуждения нужен конкретный `Consume` (`by_field`, `debounce`,
-событие approval, …), привяжите агента явно через `Binding`/`Pipeline`. Если
-работы несколько шагов — используйте явную форму:
+`classify` — это `Step`. Контракт пробуждения принадлежит `Binding`; когда
+нужен конкретный `Consume` (`by_field`, `debounce`, событие approval, …),
+монтируйте шаг с явным binding'ом:
 
 ```python
-from reactifact import Agent, Binding, Consume
+from reactifact import Binding, Consume
 
-answer = Binding(
-    Agent("answer", steps=[Scout(), Answerer()]),
+AnswerFlow = Binding(
+    steps=[Scout(), Answerer()],
     consumes=[Consume(Question), Consume(Evidence, debounce=True)],
+    name="answer",
 )
 ```
 
@@ -286,9 +291,12 @@ Web-адаптер опционален; когда нужен HTTP, он пол
 ```python
 from reactifact import Application
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.bind(
-    Agent("answer", steps=[extract, classify, answer]),
-    consumes=[Consume(Question)],
+pipeline.mount(
+    Binding(
+        steps=[extract, classify, answer],
+        consumes=[Consume(Question)],
+        name="answer",
+    )
 )
 
 app = Application(pipeline, config=RunConfig(traces=True))
@@ -336,7 +344,7 @@ text = await t.ask("is checkout-api healthy?")
 
 # 4) чат-ассистент с сессиями (provider через llm=; store=None → в памяти)
 chat_pipeline = Pipeline(seed_type=Question)
-chat_pipeline.mount(answer_agent)          # ваш Agent/Binding
+chat_pipeline.mount(answer_agent)          # ваш Binding
 assistant = chat_agent(chat_pipeline, llm=provider)
 ```
 
@@ -345,10 +353,10 @@ assistant = chat_agent(chat_pipeline, llm=provider)
 настроенный `.env` просто работает; передайте явно, чтобы выбрать модель/эндпоинт.
 
 Это **сахар над теми же примитивами**, а не второй фреймворк. У каждого объекта
-есть настоящий `Agent` и `Context` последнего запуска:
+есть настоящий `Binding` и `Context` последнего запуска:
 
 ```python
-qa.agent      # реактивный Agent — можно смонтировать в свой Runtime
+qa.agent      # реактивный Binding — можно смонтировать в свой Runtime
 qa.context    # артефакты/провенанс последнего ask()
 ```
 
@@ -382,7 +390,7 @@ qa = agent("Answer briefly.", AnswerBody, question_type=MyQuestion)  # нужн�
 
 ## 1. Tool-calling агент (с human-in-the-loop)
 
-`HITLLMAgent` сам собирает LLM + список `Tool` в реактивный цикл
+`HITLToolLoop` сам собирает LLM + список `Tool` в реактивный цикл
 ask/tool/answer — модель на каждом шаге решает: вызвать инструмент,
 задать пользователю уточняющий вопрос или ответить (§60). Никакой ручной
 ветки «если не хватает — спросить» в вашем коде нет:
@@ -392,7 +400,7 @@ import asyncio
 from pydantic import BaseModel
 
 from reactifact import Consume, Context, Pipeline, RuntimeResources, Application
-from reactifact.llm_agent import HITLLMAgent
+from reactifact.binding import HITLToolLoop
 from reactifact.providers import from_env
 from reactifact.tools import tool
 from reactifact.tools.use import ToolAnswer
@@ -408,15 +416,14 @@ async def check_status(service: str) -> str:
     return f"{service}: healthy, 3 replicas, 12ms p50 latency"
 
 
-class OpsAgent(HITLLMAgent):
+class OpsFlow(HITLToolLoop):
     name = "ops"
     system = "You are an ops assistant. Use check_status to answer questions about services."
     tools = [check_status]
-    consumes = [Consume(Ticket)]
 
 
 pipeline = Pipeline(seed_type=Ticket, answer_type=ToolAnswer, name="ops")
-pipeline.bind(OpsAgent(), consumes=[Consume(Ticket)])
+pipeline.mount(OpsFlow(), consumes=[Consume(Ticket)])
 app = Application(pipeline)
 
 
@@ -494,7 +501,16 @@ resources.register(K8sClient, K8sClient())
 import asyncio
 from pydantic import BaseModel
 
-from reactifact import Agent, Artifact, Consume, Context, Pipeline, RuntimeResources, step, Application
+from reactifact import (
+    Artifact,
+    Binding,
+    Consume,
+    Context,
+    Pipeline,
+    RuntimeResources,
+    step,
+    Application,
+)
 from reactifact.recipes import fan_out_sources, materialize_doc, find, keyword_score
 from reactifact.sources import FileSystemSource, SourceRef
 
@@ -512,28 +528,28 @@ class Answer(BaseModel):
     sources: list[str] = []
 
 
-@step(produces=SourceRef, reads=Question)
+@step(produces=SourceRef)
 async def search(context: Context, question: Artifact[Question]) -> None:
     await fan_out_sources(
         context, question.data.text, owner_id=question.id, limit=3
     )
 
 
-@step(produces=Doc, reads=SourceRef)
+@step(produces=Doc)
 async def resolve(context: Context, ref: Artifact[SourceRef]) -> None:
     await materialize_doc(context, ref, lambda ctx, ref, content: Doc(text=content))
 
 
-@step(produces=Answer, reads=Doc)
+@step
 def answer(context: Context, doc: Artifact[Doc]) -> Answer:
     sources = context.related(doc.id, "materialized_from")
     return Answer(text=doc.data.text.strip(), sources=[s.data.locator for s in sources])
 
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.bind(Agent("search", steps=[search]), consumes=[Consume(Question)])
-pipeline.bind(Agent("resolve", steps=[resolve]), consumes=[Consume(SourceRef)])
-pipeline.bind(Agent("answer", steps=[answer]), consumes=[Consume(Doc)])
+pipeline.bind(search, consumes=[Consume(Question)], name="search")
+pipeline.bind(resolve, consumes=[Consume(SourceRef)], name="resolve")
+pipeline.bind(answer, consumes=[Consume(Doc)], name="answer")
 app = Application(pipeline)
 
 
@@ -578,9 +594,14 @@ import asyncio
 from pydantic import BaseModel
 
 from reactifact import (
-Application,
-        Agent, Artifact, Binding, Chat, Consume, Pipeline, RuntimeResources,
-    SessionStore, step,
+    Artifact,
+    Binding,
+    Chat,
+    Consume,
+    Pipeline,
+    RuntimeResources,
+    SessionStore,
+    step,
 )
 from reactifact.checkpoints import FileKVBackend
 
@@ -595,12 +616,12 @@ class Reply(BaseModel):
     text: str
 
 
-@step(produces=Reply, reads=UserMsg)
+@step
 def echo(msg: Artifact[UserMsg]) -> Reply:
     return Reply(query_id=msg.id, text=f"you said: {msg.data.text}")
 
 
-echo_agent = Binding(Agent("echo", steps=[echo]), consumes=[Consume(UserMsg)])
+echo_agent = Binding(steps=[echo], consumes=[Consume(UserMsg)], name="echo")
 
 
 def reply(ctx, msg_id):

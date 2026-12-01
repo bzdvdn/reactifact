@@ -2,8 +2,16 @@
 
 from __future__ import annotations
 
-from reactifact import Artifact, Context, Edit, Emit, LLMProvider, Progress, Relate
-from reactifact.agent import agent
+from reactifact import (
+    Artifact,
+    Context,
+    Edit,
+    Emit,
+    LLMProvider,
+    Progress,
+    Relate,
+    step,
+)
 from reactifact.structured import structured_llm
 
 from ..models import AnswerBody, Claim, Evidence, TypedDoc
@@ -17,12 +25,12 @@ from .common import (
 )
 
 
-@agent(name="evidence_builder", produces=Evidence)
+@step(name="evidence_builder")
 async def extract_evidence(
     doc_artifact: Artifact[TypedDoc],
     progress: Progress,
     llm: LLMProvider | None,
-) -> Emit:
+) -> Emit[Evidence]:
     """A key fact from the document (schema → fact, §18)."""
     doc = doc_artifact.data
     progress(f"Extracting key facts from «{doc.path}»...", path=doc.path)
@@ -56,16 +64,15 @@ def _similarity(a: str, b: str) -> float:
     return len(ta & tb) / min(len(ta), len(tb))
 
 
-@agent(
+@step(
     name="verifier",
-    produces=Claim,
     scope="query_id",
 )
 async def verify_claims(
     context: Context,
     evidence_art: Artifact[Evidence],
     claims: list[Artifact[Claim]],
-) -> list[Emit | Relate | Edit]:
+) -> list[Emit[Claim] | Relate | Edit]:
     """Builds verifiable claims from a fact and computes their confirmation (§35)."""
     evidence = evidence_art.data
     doc = source_doc_of(context, evidence_art)

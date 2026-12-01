@@ -9,7 +9,7 @@ this file exists so the *specification* cannot silently drift from the code.
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Binding, Consume, Context, Patch
+from reactifact import Binding, Consume, Context, Patch
 from reactifact.budget import RunOutcome
 from reactifact.events import EventType
 from reactifact.runtime import Runtime
@@ -29,7 +29,7 @@ class Other(BaseModel):
 def test_commit_order_is_work_order_under_parallel_dispatch():
     """Lower `priority` commits first even when it finishes last."""
 
-    class Slow(Agent):
+    class Slow(Binding):
         name = "slow"
         priority = 0
 
@@ -37,7 +37,7 @@ def test_commit_order_is_work_order_under_parallel_dispatch():
             await asyncio.sleep(0.05)  # finishes after Fast
             return Patch().create(Other(text="slow"))
 
-    class Fast(Agent):
+    class Fast(Binding):
         name = "fast"
         priority = 1
 
@@ -95,7 +95,7 @@ def test_events_are_derived_from_commits_in_fifo_order():
 
 
 def test_no_matching_agent_is_quiescence_zero_runs_and_completed():
-    class ConsumesOther(Agent):
+    class ConsumesOther(Binding):
         async def run(self, event, context):
             return None
 

@@ -7,9 +7,9 @@ import asyncio
 import pytest
 from pydantic import BaseModel
 from reactifact import Context, RuntimeResources, Step
-from reactifact.agent.step.resolve import MissingResourceError
 from reactifact.providers import FakeLLM, LLMProvider
 from reactifact.runtime import Runtime
+from reactifact.step.resolve import MissingResourceError
 
 
 class Question(BaseModel):

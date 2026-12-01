@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Agent, Binding, Consume, Context, RuntimeResources, Step
+from reactifact import Binding, Consume, Context, RuntimeResources, Step
 from reactifact.authz import (
     Access,
     AuthorizationError,
@@ -32,7 +32,7 @@ class Rewrite(Step[Note]):
 def _run(resources):
     ctx = Context(resources=resources)
     ctx.create(Question(text="hi"))
-    agent = Binding(Agent("rewrite", steps=[Rewrite()]), consumes=[Consume(Question)])
+    agent = Binding(Binding("rewrite", steps=[Rewrite()]), consumes=[Consume(Question)])
     asyncio.run(Runtime(ctx, agents=[agent]).arun())
     return ctx
 
@@ -151,6 +151,6 @@ def test_access_is_injectable_into_a_step():
     )
     context = Context(resources=resources)
     context.create(Question(text="hi"))
-    agent = Agent("rewrite", steps=[Probe()])
+    agent = Binding("rewrite", steps=[Probe()])
     asyncio.run(Runtime(context, agents=[agent]).arun())
     assert context.latest(Note).data.text == "yes"

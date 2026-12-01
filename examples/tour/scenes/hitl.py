@@ -2,19 +2,19 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Binding,
     Consume,
     Context,
-    Human,
     PendingQuestion,
-    Read,
+    Select,
     Step,
 )
+from reactifact.interaction import Ask
+from reactifact.interrupt import QuestionKind
 from reactifact.runtime import Runtime
 
 
@@ -33,13 +33,10 @@ class Decision(BaseModel):
 
 
 class AskApproval(Step):
-    reads = (RefundRequest,)
-    produces = (PendingQuestion,)
-
-    async def run(self, request: RefundRequest, human: Human) -> None:
-        human.ask(
+    async def run(self, request: RefundRequest) -> Ask:
+        return Ask(
             f"Approve refund of {request.amount} for {request.order_id}?",
-            kind="approve",
+            kind=QuestionKind.APPROVE,
             schema=Approval,
             notes={"order_id": request.order_id},
             id="approval:refund",
@@ -47,10 +44,12 @@ class AskApproval(Step):
 
 
 class Publish(Step):
-    reads = (Read.by_field(PendingQuestion, "answered", True),)
     produces = (Decision,)
 
-    async def run(self, question: PendingQuestion) -> Decision:
+    async def run(
+        self,
+        question: Annotated[PendingQuestion, Select.by_field("answered", True)],
+    ) -> Decision:
         state = "approved" if question.approved() else "rejected"
         note = (
             question.resolution_data.get("note", "") if question.resolution_data else ""
@@ -63,16 +62,14 @@ async def run_hitl() -> dict[str, Any]:
     context.create(RefundRequest(order_id="A-17", amount=4200), id="refund:1")
     runtime = Runtime(
         context,
-        agents=[
+        bindings=[
             Binding(
-                Agent(
-                    "refunds",
-                    steps=[AskApproval(), Publish()],
-                ),
+                steps=[AskApproval(), Publish()],
                 consumes=[
                     Consume(RefundRequest),
                     Consume.by_field(PendingQuestion, "answered", True),
                 ],
+                name="refunds",
             )
         ],
     )

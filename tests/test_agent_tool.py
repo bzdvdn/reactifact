@@ -1,15 +1,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import (
-    Agent,
-    Binding,
-    Consume,
-    Context,
-    RuntimeResources,
-    Step,
-    StepInvocation,
-)
+from reactifact import Binding, Consume, Context, RuntimeResources, Step, StepInvocation
 from reactifact.llm_agent import HITLLMAgent, LLMAgent
 from reactifact.providers import LLMProvider, LLMRequest, LLMResponse
 from reactifact.runtime import Runtime
@@ -95,7 +87,7 @@ def test_agent_as_tool_isolated_from_parent_history():
     seen_inputs = []
 
     def sub_factory():
-        class RecordingSubAgent(Agent):
+        class RecordingSubAgent(Binding):
             steps = []
 
             async def run(self, event, context):

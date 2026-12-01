@@ -6,7 +6,6 @@ from typing import Any
 
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Artifact,
     Binding,
     Budget,
@@ -29,16 +28,16 @@ class TourBrief(BaseModel):
     text: str
 
 
-@step(produces=TourBrief, reads=TourFacts)
+@step
 async def write_brief(
-    context: Context,
     facts: Artifact[TourFacts],
-) -> Emit:
+    llm: LLMProvider | None,
+) -> Emit[TourBrief]:
     prompt = "Summarize these framework tour facts in one sentence:\n" + "\n".join(
         f"- {line}" for line in facts.data.lines
     )
     text = await llm_reply(
-        context.resources.llm,
+        llm,
         system="You are a precise technical writer. Reply with one sentence.",
         user=prompt,
     )
@@ -61,8 +60,8 @@ async def run_model(provider: LLMProvider | None) -> dict[str, Any]:
     )
     runtime = Runtime(
         context,
-        agents=[
-            Binding(Agent("model", steps=[write_brief]), consumes=[Consume(TourFacts)])
+        bindings=[
+            Binding(steps=[write_brief], consumes=[Consume(TourFacts)], name="model")
         ],
         budget=Budget(max_runs=10),
     )

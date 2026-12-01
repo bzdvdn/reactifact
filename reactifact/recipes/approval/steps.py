@@ -5,14 +5,14 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from ...agent import Emit, Step
 from ...artifacts import Artifact
 from ...context import Context
-from ...interaction import Human
-from ...interrupt import PendingQuestion
+from ...interaction import Ask
+from ...interrupt import PendingQuestion, QuestionKind
 from ...provenance import DERIVED_FROM
 from ...providers import LLMProvider
-from ...read import Read
+from ...step import Emit, Step
+from ...step.select import Select
 from .classify import classify_approval
 from .models import APPROVAL_KINDS, Approval, ApprovalDecision
 from .policy import ApprovalPolicy
@@ -22,7 +22,7 @@ class InterpretApproval(Step):
     """Turn one answered approval question into an `ApprovalDecision`."""
 
     reads = (
-        Read.idempotent(
+        Select.idempotent(
             PendingQuestion,
             id_of=lambda question: f"approval:{question.id}",
             condition=lambda question: (
@@ -76,8 +76,7 @@ class ClarifyApproval(Step):
         self,
         context: Context,
         decision: ApprovalDecision,
-        human: Human,
-    ) -> None:
+    ) -> Ask | None:
         if decision.decision not in {"ambiguous", "conditional"}:
             return None
         if decision.question_id.startswith("clarify:"):
@@ -87,14 +86,13 @@ class ClarifyApproval(Step):
         # the guard is semantic, not just an idempotency check.
         if context.get(follow_id) is not None:
             return None
-        human.ask(
+        return Ask(
             self.question_text,
-            kind="approval",
+            kind=QuestionKind.APPROVAL,
             schema=Approval,
             id=follow_id,
             notes={"approval_of": decision.question_id},
         )
-        return None
 
 
 class ApprovalFlow(list[Step[Any]]):
@@ -108,7 +106,7 @@ class ApprovalFlow(list[Step[Any]]):
         )
         pipeline = Pipeline().add([AskApproval(), *flow])
 
-    The result is a plain step list, not a `Agent`: the runtime still
+    The result is a plain step list, not a `Binding`: the runtime still
     derives scheduling from each step's `reads`. Pass `clarify=False` when
     the app handles ambiguous answers itself.
     """

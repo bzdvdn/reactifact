@@ -35,7 +35,6 @@ distinguishes chunks of one document and participates in `stable_id()`.
 import asyncio
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Application,
     Binding,
     Context,
@@ -84,7 +83,7 @@ class MemorySource(Source):
         return self._docs[int(ref.locator)]
 
 
-@step(reads=Question, produces=(Note, SourceRef))
+@step(produces=(Note, SourceRef))
 async def scout(context: Context, question: Question, effects: Effects) -> None:
     # fan_out_sources also writes SourceRef artifacts into the same effects.
     refs = await fan_out_sources(context, question.text, owner_id="q1")
@@ -98,7 +97,7 @@ ctx = Context(
     )
 )
 ctx.create(Question(text="gpu costs"))
-agent = Binding(Agent("scout", steps=[scout]), consumes=[Question])
+agent = Binding(steps=[scout], consumes=[Question], name="scout")
 app = Application(Pipeline(seed_type=Question).add(agent), validate=False)
 app.run_context(ctx)
 
@@ -119,7 +118,7 @@ from reactifact import Artifact, Context, Emit, step
 from reactifact.recipes import materialize_doc
 
 
-@step(reads=SourceRef, produces=Answer)
+@step(produces=Answer)
 async def answer(
     context: Context,
     ref: Artifact[SourceRef],
@@ -244,14 +243,14 @@ the hooks.
 | `WindowSummarizer` / `RollingDigestSummarizer` | periodic checkpoints / one growing digest (the bounded-window choice) |
 | `Conversation` / `Transcript` | multi-turn conversation as typed turns |
 | `TurnContext` / `TurnContextStep` | one artifact per turn: bounded history, digest, previous query, follow-up flag |
-| `run_tool_loop` | a plain tool-calling loop (no full `LLMAgent`) |
+| `run_tool_loop` | a plain tool-calling loop (no full `ToolLoop`) |
 | `find` / `find_all` | pick typed artifacts out of `inputs` |
 | `changed_fields` / `downstream_fields` | the "change → rebuild" model |
 
 Import them from `reactifact.recipes`. Deterministic helpers only — no hidden
 LLM calls. For multi-turn RAG, `TurnContextStep` is the primitive: downstream
 steps consume `TurnContext` instead of taking `Context` and rebuilding history;
-use `Unscoped()` on a step-scoped history read when a step needs every turn.
+use `Select.all().unscoped()` on a step-scoped history read when a step needs every turn.
 
 ## Where to look
 

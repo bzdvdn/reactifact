@@ -2,9 +2,10 @@ import asyncio
 from typing import Annotated
 
 from pydantic import BaseModel
-from reactifact import Agent, Artifact, Consume, Context, Effects, When, step
-from reactifact.agent import Step
+from reactifact import Artifact, Consume, Context, Effects, When, step
+from reactifact.binding import Binding
 from reactifact.runtime import Runtime
+from reactifact.step import Step
 
 
 class Ticket(BaseModel):
@@ -27,7 +28,7 @@ class PickOpen(Step):
         effects.upsert(Out(text=ticket.text), id=f"out:{ticket.text}")
 
 
-class PickAgent(Agent):
+class PickAgent(Binding):
     steps = [PickOpen()]
 
 
@@ -50,7 +51,7 @@ class DeclaredConsume(Step):
         effects.upsert(Out(text=ticket.text), id=f"declared:{ticket.text}")
 
 
-class DeclaredAgent(Agent):
+class DeclaredAgent(Binding):
     steps = [DeclaredConsume()]
 
 
@@ -92,7 +93,7 @@ def test_explicit_reads_make_extra_typed_params_read_only():
     context.create(History(text="h"))
 
     asyncio.run(
-        Runtime(context, agents=[Agent(name="with-history", steps=[step])]).arun()
+        Runtime(context, agents=[Binding(name="with-history", steps=[step])]).arun()
     )
     assert context.latest(Out).data.text == "q:h"
 
@@ -109,7 +110,7 @@ def test_step_decorator_accepts_typed_parameters():
 
     context = Context()
     context.create(Ticket(status="open", text="hello"))
-    asyncio.run(Runtime(context, agents=[Agent(name="typed", steps=[step])]).arun())
+    asyncio.run(Runtime(context, agents=[Binding(name="typed", steps=[step])]).arun())
     assert context.latest(Out).data.text == "typed:hello"
 
 
@@ -137,12 +138,12 @@ def test_explicit_consumes_adds_missing_typed_params_as_reads():
     context = Context()
     context.create(Ticket(status="open", text="q"))
     history = context.create(History(text="h"))
-    asyncio.run(Runtime(context, agents=[Agent(name="reads", steps=[step])]).arun())
+    asyncio.run(Runtime(context, agents=[Binding(name="reads", steps=[step])]).arun())
     assert context.latest(Out).data.text == "q:h"
 
     # A read-only input never wakes the step on its own.
     context.update(history.id, History(text="h2"))
-    asyncio.run(Runtime(context, agents=[Agent(name="reads", steps=[step])]).arun())
+    asyncio.run(Runtime(context, agents=[Binding(name="reads", steps=[step])]).arun())
     assert context.latest(Out).data.text == "q:h"
 
 
@@ -166,7 +167,7 @@ def test_function_step_explicit_consumes_adds_reads():
     context.create(Ticket(status="open", text="q"))
     context.create(History(text="h"))
     asyncio.run(
-        Runtime(context, agents=[Agent(name="fn", steps=[read_history])]).arun()
+        Runtime(context, agents=[Binding(name="fn", steps=[read_history])]).arun()
     )
     assert context.latest(Out).data.text == "fn:q:h"
     assert runs == ["h"]
@@ -196,7 +197,7 @@ def test_explicit_consumes_preserves_when_on_auto_reads():
     context.create(Ticket(status="open", text="q"))
     context.create(History(text="no"))
     context.create(History(text="yes"))
-    asyncio.run(Runtime(context, agents=[Agent(name="when", steps=[step])]).arun())
+    asyncio.run(Runtime(context, agents=[Binding(name="when", steps=[step])]).arun())
     assert context.latest(Out).data.text == "yes"
 
 
@@ -245,7 +246,7 @@ def test_explicit_superclass_does_not_duplicate_a_typed_subclass():
     context = Context()
     context.create(Ticket(status="open", text="q"))
     context.create(Child(text="c"))
-    asyncio.run(Runtime(context, agents=[Agent(name="covered", steps=[step])]).arun())
+    asyncio.run(Runtime(context, agents=[Binding(name="covered", steps=[step])]).arun())
     assert context.latest(Out).data.text == "c"
 
 
@@ -272,7 +273,9 @@ def test_artifact_params_derive_consumes():
     context = Context()
     context.create(Ticket(status="open", text="q"))
     context.create(History(text="h"))
-    asyncio.run(Runtime(context, agents=[Agent(name="artifact", steps=[step])]).arun())
+    asyncio.run(
+        Runtime(context, agents=[Binding(name="artifact", steps=[step])]).arun()
+    )
     assert context.latest(Out).data.text == "q:h"
 
 
@@ -305,7 +308,7 @@ def test_optional_artifact_handle_is_none_when_absent():
 
     context = Context()
     context.create(Ticket(status="open", text="q"))
-    asyncio.run(Runtime(context, agents=[Agent(name="opt", steps=[step])]).arun())
+    asyncio.run(Runtime(context, agents=[Binding(name="opt", steps=[step])]).arun())
     assert context.latest(Out).data.text == "none"
 
 
@@ -316,7 +319,7 @@ def test_optional_artifact_handle_returns_the_artifact():
 
     asyncio.run(
         Runtime(
-            context, agents=[Agent(name="opt", steps=[ReadsOptionalArtifact()])]
+            context, agents=[Binding(name="opt", steps=[ReadsOptionalArtifact()])]
         ).arun()
     )
 

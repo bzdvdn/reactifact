@@ -1,7 +1,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Binding, Context, Step
+from reactifact import Binding, Context, Step
 from reactifact.consume import JoinConsume
 from reactifact.runtime import Runtime
 
@@ -29,7 +29,7 @@ class RecordApproval(Step[Approval]):
         )
 
 
-class ApprovalGate(Agent):
+class ApprovalGate(Binding):
     steps = [RecordApproval()]
 
 

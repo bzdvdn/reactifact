@@ -6,13 +6,14 @@ from typing import Any, Generic, TypeVar
 
 from pydantic import BaseModel
 
-from ..agent import Agent, Binding, Step
 from ..artifacts import Artifact
+from ..binding import Binding
 from ..budget import Budget
 from ..consume import Consume
 from ..context import Context
 from ..effects import Effects
 from ..providers import LLMProvider
+from ..step import Step
 from ..structured import structured_llm
 from ._shared import _arun, _default_resources, _question_of, _text_of
 from .models import Question
@@ -31,7 +32,7 @@ class _StructuredStep(Step[Any]):
         temperature: float | None,
         max_tokens: int | None,
     ) -> None:
-        super().__init__(produces=schema, reads=[question_type])
+        super().__init__(produces=schema, needs=[question_type])
         self.schema = schema
         self.system = system
         self.question_type = question_type
@@ -83,7 +84,7 @@ def _structured_produce(
 
 
 class QuickAgent(Generic[TSchema]):
-    """One LLM call → one typed artifact, as a real reactive `Agent`.
+    """One LLM call → one typed artifact, as a real reactive `Binding`.
 
     Built by `agent(...)`. `ask()` is the convenience path (fresh `Context`,
     create the `Question`, run, return the model); `.agent` and `.context` are
@@ -114,20 +115,18 @@ class QuickAgent(Generic[TSchema]):
         # replaces it, but callers (and type checkers) never see a `None`.
         self.context: Context = Context(resources=self.resources)
         self.agent = Binding(
-            Agent(
-                name,
-                steps=[
-                    _structured_produce(
-                        schema,
-                        system,
-                        question_type,
-                        attempts=attempts,
-                        temperature=temperature,
-                        max_tokens=max_tokens,
-                    )
-                ],
-            ),
+            steps=[
+                _structured_produce(
+                    schema,
+                    system,
+                    question_type,
+                    attempts=attempts,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                )
+            ],
             consumes=[Consume(question_type)],
+            name=name,
         )
 
     async def ask(self, text: str, *, context: Context | None = None) -> TSchema | None:
@@ -156,7 +155,7 @@ def agent(
     """A one-shot structured agent: `system` prompt + pydantic `schema`.
 
     Equivalent to the hand-written `structured_llm` pattern, but materialized as
-    a reactive `Agent` (so it composes, traces, and re-runs on state like any
+    a reactive `Binding` (so it composes, traces, and re-runs on state like any
     other). Returns `None` from `.ask()` on the same honest-failure contract the
     rest of reactifact uses (no provider / provider error / unparseable reply).
 

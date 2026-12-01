@@ -1,7 +1,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Binding, Consume, Context, Patch
+from reactifact import Binding, Consume, Context, Patch
 from reactifact.events import EventType
 from reactifact.runtime import Runtime
 
@@ -19,7 +19,7 @@ class StalenessNotice(BaseModel):
     watched_id: str
 
 
-class Summarizer(Agent):
+class Summarizer(Binding):
     """Deterministic derived artifact: dependencies are visible through reads."""
 
     steps = []
@@ -41,7 +41,7 @@ def build_doc_pipeline():
     return ctx, runtime, doc
 
 
-class StaleWatcher(Agent):
+class StaleWatcher(Binding):
     """Reacts specifically to ARTIFACT_STALE — proves staleness is a live event,
     not just a `stale_artifacts()` poll."""
 

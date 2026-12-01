@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from reactifact import Artifact, LLMProvider, Progress
-from reactifact.agent import agent
+from reactifact import Artifact, LLMProvider, Progress, step
 from reactifact.structured import structured_llm
 
 from ..models import AnswerBody, ChatReply, ResearchTurn, UserQuery
@@ -14,10 +13,7 @@ from .common import GREETING_RE, GREETING_TEXT, RESEARCH_RE
 logger = logging.getLogger(__name__)
 
 
-@agent(
-    name="planner",
-    produces=(ChatReply, ResearchTurn),
-)
+@step(name="planner")
 async def plan(
     query: Artifact[UserQuery],
     progress: Progress,

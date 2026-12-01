@@ -44,25 +44,21 @@ is in how it's used, not its bare signature.
 
 ::: reactifact.ResourceContext
 
-### Agent
+### Binding
 
-::: reactifact.Agent
+::: reactifact.Binding
 
-### Read
+### Select
 
-::: reactifact.Read
+::: reactifact.Select
 
 ### Step
 
 ::: reactifact.Step
 
-### @agent
-
-::: reactifact.agent
-
 ### @step
 
-::: reactifact.agent.step
+::: reactifact.step
 
 ### Consume
 

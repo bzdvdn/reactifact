@@ -19,7 +19,7 @@ The shapes are *not* interchangeable:
   separate `WindowPruner` cannot do this: it deletes without folding first, so
   using it in place of this recipe loses content instead of condensing it.
 
-All are plain `Step`s — put them in a `Agent`'s `steps` list next to
+All are plain `Step`s — put them in a `Binding`'s `steps` list next to
 whatever else reacts to the message type.
 
 Domain owns *how* to summarize (the `summarize` callback) and *what* the
@@ -36,13 +36,13 @@ from typing import Any, Generic, TypeVar
 
 from pydantic import BaseModel
 
-from ..agent import Drop, Emit, Step
 from ..artifacts import Artifact
 from ..consume import Consume
 from ..context import Context
 from ..prompts import PromptTemplate
-from ..read import Read
 from ..resources import RuntimeResources
+from ..step import Drop, Emit, Step
+from ..step.select import Select
 from ..structured import OnStructuredError, llm_reply
 
 MsgT = TypeVar("MsgT", bound=BaseModel)
@@ -161,7 +161,7 @@ class WindowSummarizer(Step[SummaryT], Generic[MsgT, SummaryT]):
             return None
         summary_id = self.id_of(round_no)
         # The id is derived from the message count, not from one trigger
-        # artifact; Read.idempotent cannot gate on a count.
+        # artifact; Select.idempotent cannot gate on a count.
         if context.get(summary_id) is not None:
             return None  # this round's summary already exists (§42)
         recent = sorted(messages, key=self.order_key)[-self.window :]
@@ -258,11 +258,18 @@ class RollingDigestSummarizer(Step[SummaryT], Generic[MsgT, SummaryT]):
         digest_text: Callable[[Artifact[SummaryT]], str] = _default_digest_text,
         order_key: Callable[[Artifact[MsgT]], Any] = lambda a: a.created_at,
         digest_id: str = "digest",
-        reads: (
-            Read
+        needs: (
+            Select
             | Consume
             | type[BaseModel]
-            | Sequence[Read | Consume | type[BaseModel]]
+            | Sequence[Select | Consume | type[BaseModel]]
+            | None
+        ) = None,
+        reads: (
+            Select
+            | Consume
+            | type[BaseModel]
+            | Sequence[Select | Consume | type[BaseModel]]
             | None
         ) = None,
     ):
@@ -275,10 +282,13 @@ class RollingDigestSummarizer(Step[SummaryT], Generic[MsgT, SummaryT]):
         if not digest_id:
             raise ValueError("digest_id must be a non-empty string")
         message_types = _message_types(message_type)
+        if needs is not None and reads is not None:
+            raise TypeError("Pass needs= or reads=, not both")
+        resolved_needs = needs if needs is not None else reads
         super().__init__(
             artifact_type=artifact_type,
             deletes=message_types,
-            reads=reads,
+            needs=resolved_needs,
         )
         self.message_types = message_types
         self.message_type = message_type

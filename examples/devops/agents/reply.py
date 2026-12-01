@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-from reactifact.agent import agent
+from reactifact import step
 from reactifact.provenance import SUPPORTED_BY
 
 from ..models import AnsibleReport, ChatReply, GitlabReport, K8sReport
 
 
-@agent(
+@step(
     name="render",
-    produces=ChatReply,
     scope="query_id",
     provenance=SUPPORTED_BY,
 )

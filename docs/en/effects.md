@@ -9,21 +9,21 @@ step:
 > transport.**
 
 ```python
-from reactifact import Artifact, Effects, Human
+from reactifact import Artifact, Effects
+from reactifact.interaction import Ask
 
 async def run(
     self,
     doc: Artifact[Document],
     turn: Artifact[Turn],
     effects: Effects,
-    human: Human,
-) -> None:
+) -> Ask:
     evidence = effects.create(Evidence(...), id="evidence:q1")
     answer = effects.create(Answer(...), id="answer:q1")
     evidence.link("extracted_from", doc)
     answer.link("supported_by", evidence)
     effects.update(turn, status="answered")
-    human.ask("Approve the estimate?", kind="approval")   # HITL (§60)
+    return Ask("Approve the estimate?", kind="approval")   # HITL (§60)
 ```
 
 A class step that writes effects declares an `effects: Effects` parameter in
@@ -32,11 +32,10 @@ one `StepInvocation` argument (conventionally `inv`) and writes `inv.effects`; b
 same effect set, just through a different surface (the function form has no
 `self`).
 
-Inputs can be selected inline: `Annotated[T, When(...)]` conditions a type. An
-explicit `reads` is the input contract, so typed artifact params not listed there
-are read-only inputs automatically. A typed input missing from explicit `reads=`
-is read-only. For `debounce`,
-custom event types, or subclass matching, use `Consume(...)` explicitly.
+Inputs can be selected inline: `Annotated[T, Select...]` narrows a type.
+`Select.data_only()` keeps a typed input read-only (collected, never a trigger).
+For `debounce`, custom event types, or subclass matching, use `Consume(...)`
+explicitly on the binding.
 
 `scope` correlates typed inputs. `scope = "query_id"` is the shorthand; when a
 correlated artifact is identified by its *id* rather than a data field, name the
@@ -118,26 +117,30 @@ logical entity, §42/§43); `upsert` is the explicit name for that:
 effects.upsert(Summary(...), id=f"summary:{doc_id}")
 ```
 
-## Human and outbox are not effects
+## Ask, Act and Resume are instructions
 
-`Effects` is the data-write surface. Two non-data collaborators are injected
-next to it:
+`Effects` is the data-write surface. `Ask`, `Act` and `Resume` are return-style
+instructions from `reactifact.interaction`:
 
-- `Human.ask(...)` / `Human.resume(...)` — HITL, backed by `PendingQuestion`;
-- `Outbox.act(...)` — outbound side-effect intent, backed by `PendingAction`.
+- `Ask(...)` — HITL, creates a `PendingQuestion`;
+- `Act(...)` — outbound side-effect intent, creates a `PendingAction`;
+- `Resume(question, answer)` — records the answer on an existing question.
 
 ```python
-@step(produces=PendingAction, reads=Ticket)
-def notify(ticket: Ticket, outbox: Outbox) -> None:
-    outbox.act("notify", key=f"notify:{ticket.id}", payload={"to": ticket.email})
+from reactifact.interaction import Act
+
+@step
+def notify(ticket: Ticket) -> Act:
+    return Act("notify", key=f"notify:{ticket.id}", payload={"to": ticket.email})
 ```
 
-`Outbox.act` creates a `PendingAction` under the stable id `action:{key}` (a
-retry or a branch that reaches the same action produces no second one). The step
-must **not** do the I/O; pass `Runtime(dispatcher=...)` and the runtime calls it
-once per committed intent, recording `dispatched`/`failed`. See
+`Act` creates a `PendingAction` under the stable id `action:{key}` (a retry or a
+branch that reaches the same action produces no second one). The step must
+**not** do the I/O; pass `Runtime(dispatcher=...)` and the runtime calls it once
+per committed intent, recording `dispatched`/`failed`. Call `.apply()` when the
+step needs the resulting `Handle` before commit. See
 [patterns — Outbox](patterns.md#outbox-external-side-effects) and
-[durability](durability.md). `Effects.ask/resume/act` were removed; use `Human`/`Outbox`.
+[durability](durability.md).
 
 ## Progress is neither data nor an effect
 
@@ -145,7 +148,7 @@ once per committed intent, recording `dispatched`/`failed`. See
 signal:
 
 ```python
-@step(produces=Answer, reads=Question)
+@step
 async def answer(question: Question, progress: Progress, llm: LLMProvider | None) -> Answer:
     progress("Считаю…", count=3)
     ...
@@ -184,11 +187,11 @@ not "about ids".
 
 ## Where `Patch` still shows up
 
-- **`Agent.run`** — the escape hatch for custom agents that assemble a
-  change-set by hand.
+- **A custom `Step` that returns a `Patch`** — the escape hatch for a
+  change-set that cannot be expressed as typed inputs and effects.
 - **Recipes** (`fan_out_sources`, `materialize_doc`) write into the slot;
   return-style steps such as `StatusMachine` return an `Edit` instead. The
-  tool loop (`ToolUse`/`ToolUseHITL`) and HITL (`human.ask`) are interaction,
+  tool loop (`ToolUse`/`ToolUseHITL`) and HITL (`Ask`) are interaction,
   not direct data writes.
 - **Tests and advanced assembly** may still build a `Patch`; ordinary steps
   should not need it.
@@ -209,7 +212,7 @@ A decorated function receives one `StepInvocation` and uses `inv.effects`:
 ```python
 from reactifact import StepInvocation, step
 
-@step(produces=Answer, reads=Question)
+@step(produces=Answer)
 async def answer_turn(inv: StepInvocation) -> None:
     question = inv.trigger
     answer = inv.effects.create(
@@ -230,7 +233,7 @@ case short without hiding the edges:
 ```python
 from reactifact import CALCULATED_FROM
 
-@step(produces=Variance, reads=Spend, provenance=CALCULATED_FROM)
+@step(provenance=CALCULATED_FROM)
 def compute_variance(spend: Spend) -> Variance:
     return Variance(actual=spend.total)
 ```
@@ -259,5 +262,5 @@ answers/claims; compute steps are `CALCULATED_FROM` or `DERIVED_FROM`.
 
 The subclass and `@step` function are the two canonical styles — pick subclass
 when the step has logic worth naming as a class, `@step` for a short one-off.
-Overriding `Agent.run(self, event, context) -> Patch` remains a low-level
-escape hatch, not an everyday authoring style.
+Returning a `Patch` from a custom `Step.run` remains a low-level escape
+hatch, not an everyday authoring style.

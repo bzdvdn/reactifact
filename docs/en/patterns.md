@@ -13,45 +13,45 @@ each is concretely instantiated in `examples/`.
 | Return `None` on missing model / failed parse, then show an honest fallback | Substitute a canned "confident-sounding" answer when the LLM call fails | Deterministic work stays deterministic; generative failure must be visible, not papered over |
 | Keep `next_status`/scoring functions pure `(state) -> ...` | Mix LLM calls or side effects into a `StatusMachine.next_status` | Pure functions are unit-testable without a runtime |
 | Use `Runtime(isolate_errors=True, on_agent_error=...)` only when you've decided partial progress is acceptable | Reach for `isolate_errors` as a default to silence exceptions | Default is fail-loud (§69) — isolating errors is an explicit product decision, not a safety net |
-| Record an outbound side effect with `outbox.act(...)`, do the I/O in `Runtime(dispatcher=...)` | Send an email / call a webhook directly inside `run()` | The intent is committed state — replay, retries and merges cannot re-send it (§42) |
+| Record an outbound side effect with `Act(...)`, do the I/O in `Runtime(dispatcher=...)` | Send an email / call a webhook directly inside `run()` | The intent is committed state — replay, retries and merges cannot re-send it (§42) |
 
 Each row links to the fuller pattern below.
 
-## Agents and applications
+## Bindings and applications
 
-`Agent` is the everyday authoring unit and the runtime scheduling unit: a named
-set of steps behind one `consumes` contract and a retry/timeout/fallback/priority
-policy.
+`Binding` is the everyday authoring unit and the runtime scheduling unit: a
+named set of steps behind one `consumes` contract and a retry/timeout/fallback/
+priority policy.
 
 ```python
-from reactifact import Agent, Consume, Pipeline, RetryPolicy, RunConfig, Step, Application
+from reactifact import Binding, Consume, Pipeline, RetryPolicy, RunConfig, Step, Application
 
 class Answerer(Step[Answer]):
     async def run(self, question: Question) -> Answer:
         return Answer(text=question.text.upper())
 
 QA = Pipeline(name="qa", seed_type=Question, answer_type=Answer)
-QA.bind(
-    Agent(
-        "answer",
+QA.mount(
+    Binding(
         steps=[Answerer()],
+        consumes=[Consume(Question)],
+        name="answer",
         retry=RetryPolicy(max_attempts=2),
         timeout=30,
-    ),
-    consumes=[Consume(Question)],
+    )
 )
 
 app = Application(QA, config=RunConfig(resources=resources))
 result = app.run(Question(text="hello"))
 ```
 
-- `Agent(steps=[...])` owns the steps and policy; it **is** the scheduling
-  unit. `Pipeline` accepts it directly.
-- `Pipeline` stores bindings: `pipeline.agents` is the pure work-unit list and
-  `pipeline.bindings` is the wiring `Runtime` dispatches.
+- `Binding(steps=[...])` owns the steps and policy; it **is** the scheduling
+  unit. `Pipeline.mount` accepts it directly.
+- `Pipeline.bindings` is the wiring `Runtime` dispatches.
 - `Application` + `RunConfig` own resources/budget/tracing and execution.
-- An agent is **not** an execution barrier: it is a named scheduling unit, not
-  an ordering constraint. The runtime still schedules by artifact availability.
+- A binding is **not** an execution barrier: it is a named scheduling unit,
+  not an ordering constraint. The runtime still schedules by artifact
+  availability.
 
 ## HITL: humans as first-class participants
 
@@ -66,15 +66,15 @@ class PendingQuestion(BaseModel):
     resolution_schema: dict | None = None   # optional JSON Schema for a form
 ```
 
-A step creates one with `human.ask(...)`, and the human's answer
-comes back through `human.resume(...)` (an effect that marks the
-`PendingQuestion` answered, §60):
+A step returns `Ask(...)`, and the answer comes back through `Resume(...)`
+(an instruction that marks the `PendingQuestion` answered, §60):
 
 ```python
-human.ask("Approve the estimate?", kind="approval")
+from reactifact.interaction import Ask, Resume
+
+return Ask("Approve the estimate?", kind="approval")
 # ... the web/UI sees a pending question and shows a waiting state ...
-human.resume(question_artifact, "да")
-return None
+return Resume(question_artifact, "да")
 ```
 
 When the UI needs a typed answer, pass a Pydantic model as `schema=` and
@@ -86,10 +86,10 @@ class RefundApproval(BaseModel):
     approved: bool
     note: str = ""
 
-human.ask("Approve the refund?", kind="approve", schema=RefundApproval)
+return Ask("Approve the refund?", kind="approve", schema=RefundApproval)
 # ...
-human.resume(question_artifact, RefundApproval(approved=True, note="ok"))
-# or: human.resume(question_artifact, {"approved": True})
+return Resume(question_artifact, RefundApproval(approved=True, note="ok"))
+# or: return Resume(question_artifact, {"approved": True})
 ```
 
 Read it back with `question.data.approved()` / `question.data.answer_text()`
@@ -104,7 +104,7 @@ creates the approval `PendingQuestion` the moment it becomes eligible, without
 waiting for a user message), then **react to the answer** on the next event.
 
 For a re-derivable question (`f"steer:{qid}:{round}"`, `medic-lab`'s steering
-ask), pass `id=` to `human.ask(...)` so a guard
+ask), pass `id=` to `Ask(...)` so a guard
 (`if context.get(id) is not None: return None`) can stop the step from
 asking again while the question is still unanswered — the same idempotency
 idiom as `effects.create_once`.
@@ -118,23 +118,21 @@ after the intent is committed:
 ![The outbox: a step records a PendingAction (no I/O), the runtime commits it, and only after the commit a dispatcher calls the world once per stable id. Replay, retry and merge rebuild state from the commit chain and never re-send.](../img/outbox-flow.svg)
 
 ```python
-from reactifact import Artifact, Effects, Outbox, PendingAction, Pipeline, Step, Application
+from reactifact import Artifact, Consume, Emit, PendingAction, Pipeline, Step, Application
+from reactifact.interaction import Act
 
 
 class Notify(Step):
-    reads = (Order,)
-    produces = (Receipt, PendingAction)  # outbox.act creates a PendingAction
-
-    async def run(
-        self, order: Artifact[Order], effects: Effects, outbox: Outbox
-    ) -> None:
+    async def run(self, order: Artifact[Order]) -> tuple[Emit[Receipt], Act]:
         # stable, content-derived key -> idempotent re-runs and merges
-        outbox.act(
-            "notify",
-            key=f"notify:{order.data.id}:email",
-            payload={"to": order.data.email, "order": order.data.id},
+        return (
+            Emit(Receipt(order_id=order.data.id), id=f"receipt:{order.data.id}"),
+            Act(
+                "notify",
+                key=f"notify:{order.data.id}:email",
+                payload={"to": order.data.email, "order": order.data.id},
+            ),
         )
-        effects.create(Receipt(order_id=order.data.id), id=f"receipt:{order.data.id}")
 
 
 async def dispatch(context: Context, action: Artifact[PendingAction]) -> None:
@@ -142,7 +140,8 @@ async def dispatch(context: Context, action: Artifact[PendingAction]) -> None:
         await send_email(action.data.payload, idempotency_key=action.data.idempotency_key)
 
 
-pipeline = Pipeline(seed_type=Order, answer_type=Receipt).add([Notify()])
+pipeline = Pipeline(seed_type=Order, answer_type=Receipt)
+pipeline.bind(Notify(), consumes=[Consume(Order)], name="notify")
 app = Application(pipeline, validate=False)
 await app.runtime(ctx, dispatcher=dispatch).arun()
 ```
@@ -157,7 +156,7 @@ Why it holds up:
 
 - **Replay** reconstructs state without running the runtime, so it never
   re-sends; the `replay` CLI reports `dispatched / pending / failed` counts.
-- **Retries** re-derive the same id, so `outbox.act` returns `None` — no second
+- **Retries** re-derive the same id, so `Act(...).apply()` returns `None` — no second
   intent. Two produces in one generation (snapshot isolation) both see nothing,
   but the outbox dedupes at drain.
 - **Branches** that independently reach the same action share the id and merge
@@ -180,26 +179,27 @@ For "the model decides which tool to call" flows, use the built-in agents:
 
 ```python
 from reactifact import Consume
-from reactifact.llm_agent import HITLLMAgent
+from reactifact.binding import HITLToolLoop
 
-class OpsAgent(HITLLMAgent):
+class OpsFlow(HITLToolLoop):
     name = "ops"
     system = "You run Kubernetes/GitLab/Ansible tasks."
     tools = [...]        # FunctionTool instances
     max_steps = 8
     max_asks = 2
-    consumes = [Consume(Project)]
-    steps = [BuildReport()]  # your step: reads ToolAnswer -> Report
+    steps = [BuildReport()]  # your step: typed ToolAnswer -> Report
+
+pipeline.mount(OpsFlow(), consumes=[Consume(Project)])
 ```
 
-- `LLMAgent` — blocking loop: the LLM emits `tool_call`, the runtime runs the
+- `ToolLoop` — blocking loop: the LLM emits `tool_call`, the runtime runs the
   tool, the observation feeds the next step. No human in the loop.
-- `HITLLMAgent` — same, plus the LLM can emit `ask`: a `PendingQuestion` is
+- `HITLToolLoop` — same, plus the LLM can emit `ask`: a `PendingQuestion` is
   created, the loop pauses, and the human's answer returns as
   `Observation(source="user")`. Tool *execution* itself is also gated by
   `ToolUseHITL`, so risky commands wait for a human click before running.
 
-The `devops` example is the canonical `HITLLMAgent` demo (LLM tool router +
+The `devops` example is the canonical `HITLToolLoop` demo (LLM tool router +
 approval for K8s/GitLab/Ansible mutations).
 
 ### Deferred tool groups: many tools without the context cost
@@ -209,8 +209,8 @@ their schemas would otherwise land in the system prompt on every step, most
 of them never called. `DeferredToolGroup` keeps a group's tools out of the
 prompt — only its name, description, and bare tool names show up in a
 compact catalog — until the LLM asks for it by calling the built-in
-`load_tools` tool. `ToolUse`/`LLMAgent` support it; `ToolUseHITL`/
-`HITLLMAgent` don't yet (see the class docstring for why):
+`load_tools` tool. `ToolUse`/`ToolLoop` support it; `ToolUseHITL`/
+`HITLToolLoop` don't yet (see the class docstring for why):
 
 ```python
 from reactifact.tools.use import DeferredToolGroup, ToolUse
@@ -280,9 +280,8 @@ variables, a `KeyError` on missing vars, and model-attribute fields
 For a reusable pair use `PromptPair(SYSTEM, USER).render(...)`, whose
 `.as_kwargs()` also passes the prompt hash.
 
-`StructuredGenerateAgent` is the declarative wrapper: override
-`build_prompt(inputs)`, optionally `fallback(inputs)`, declare `schema` — and
-the reading/writing provenance is recorded for you.
+Wrap this in a `Step`: call `structured_llm`, then return the model or an
+`Ensure(..., id=...)`; the step records inputs and provenance explicitly.
 
 ## Plan-and-execute: draft once, run one step at a time
 
@@ -324,7 +323,8 @@ puts that back where it belongs — on the class declaration:
 from reactifact.consume import AbsentConsume, JoinConsume
 
 ApprovalGate = Binding(
-    Agent("approval_gate", steps=[RecordApproval()]),
+    steps=[RecordApproval()],
+    name="approval_gate",
     consumes=[
         JoinConsume(
             Report, PendingQuestion,
@@ -335,7 +335,8 @@ ApprovalGate = Binding(
 )
 
 TicketGate = Binding(
-    Agent("ticket_gate", steps=[FileTicket()]),
+    steps=[FileTicket()],
+    name="ticket_gate",
     consumes=[
         AbsentConsume(Report, absent_type=HelpdeskTicket, key=lambda d: d.thread_id),
     ],
@@ -376,7 +377,7 @@ class DirectFinalize(Step):
 ```
 
 For conditional selectors, use `Consume.by_field`/`by_status` or
-`Annotated[T, When(...)]` on the step. The runtime skips the step entirely for
+`Annotated[T, Select...]` on the step. The runtime skips the step entirely for
 events outside its contract, so the body needs no type guard. A DELETED event on
 the step's own consumed type is the one exception: `trigger` is `None` there
 (the data is gone); use `inv.event`/`event: Event` when reacting to deletions.
@@ -423,8 +424,8 @@ the deletion contract until the core grows delete→stale invalidation.
 
 ## Reading input without waking up on it
 
-An explicit `reads` is the step's input set; the typed `run()` signature adds
-any remaining reads. A type in the signature but not in `reads` is collected as a read-only
+An explicit `needs` is the step's input set; the typed `run()` signature adds
+any remaining reads. A type in the signature but not in `needs` is collected as a read-only
 input — "read this, don't wake up on it." The recurring case: an agent that
 should run when a `Question` arrives but also wants `ConversationHistory` as
 input, without re-running once per history artifact:
@@ -437,36 +438,36 @@ async def run(self, question: Question, history: ConversationHistory) -> ...:
 ```
 
 `history` is collected, validated and recorded as an input, but never wakes the
-step. `Consume(..., wakes=False)` remains for an explicit `reads` list with no
-typed param. When `reads` is derived from the signature, every typed artifact
+step. `Consume(..., wakes=False)` remains for an explicit `needs` list with no
+typed param. When `needs` is derived from the signature, every typed artifact
 parameter is an input; the binding's `Consume` decides what actually wakes the
-agent. `triggers=` is still right for the *imperative* style (an `Agent`
-subclass overriding `run()` directly, with no `reads` at all) — there is no
-`Consume` there to attach a condition to.
+group. `triggers=` is still right for a fully imperative step that assembles a
+`Patch` directly — there is no `Consume` there to attach a condition to.
 
 ## Filtering inputs with conditions
 
-A `Read`/`Consume` condition decides **which artifacts are eligible**; it is
+A `Select`/`Consume` condition decides **which artifacts are eligible**; it is
 not a run guard. Use it when an input type is too broad and the step should
 only see a subset:
 
 ```python
 # not-run: illustrative
-from reactifact import Condition, Read, step
+from typing import Annotated
+from reactifact import Condition, Select, step
 
 active_policy = Condition.all_of(
     Condition.not_equals("status", "draft"),
     Condition.equals("kind", "policy"),
 )
 
-@step(reads=Read.where(Doc, active_policy), produces=Answer)
-async def answer(doc: Doc) -> Answer:
+@step
+async def answer(doc: Annotated[Doc, Select.where(active_policy)]) -> Answer:
     return Answer(text=doc.text)
 ```
 
 For one equality, the shorter forms are enough:
-`Read.by_field(Doc, "kind", "policy")` / `Read.by_status(Doc, "ready")`, or
-`Annotated[Doc, When(...)]` on a typed parameter. `Consume.by_field` /
+`Annotated[Doc, Select.by_field("kind", "policy")]` / `Annotated[Doc, Select.by_status("ready")]`, or
+`Annotated[Doc, Select...]` on a typed parameter. `Consume.by_field` /
 `Consume.by_status` apply the same condition to the wake contract.
 
 Why conditions instead of `if` inside `run()`:
@@ -474,7 +475,7 @@ Why conditions instead of `if` inside `run()`:
 - the runtime collects only matching artifacts, so the step body stays free of
   filtering and `isinstance`/attribute checks;
 - a waking `Consume` does not fire for irrelevant values;
-- contracts and UIs can render the condition (`read.describe().condition`)
+- contracts and UIs can render the condition (`select.describe().condition`)
   instead of showing an opaque lambda.
 
 `Condition` is an optional tree (`equals`, `not_equals`, `in_`, `not_in`,
@@ -519,7 +520,7 @@ async def run(
 
 Type-based injection remains the default (`clock: Clock`). `FromKey` is only
 an explicit override; the parameter is a resource, not an artifact, so it
-never appears in `reads`, contracts or a tool's JSON schema.
+never appears in `needs`, contracts or a tool's JSON schema.
 
 If a step needs several keyed values in one body, inject `RuntimeResources`:
 
@@ -609,11 +610,11 @@ await app.run(seed)          # or app.run_context(ctx) for prepared inputs
 - `max_runs`, `max_iterations`, `max_seconds`, tool-call caps — the runtime
   stops and reports `RunOutcome` (`completed` | `budget_exhausted` | …) with
   `RunStats`.
-- `Agent.concurrency_limit` (LLM-bound agents default to a lower cap) + the
+- `Binding.concurrency_limit` (LLM-bound bindings default to a lower cap) + the
   runtime's global `max_concurrency` keep provider rate limits happy — the
   `medic-lab` demo runs a hypothesis laboratory with a LLM-limit of 2 inside a
   global cap of 6.
-- By default one agent's exception propagates out of `arun()`/`astream()` and
+- By default one binding's exception propagates out of `arun()`/`astream()` and
   stops the whole run (§69 — fail loud, not silently). Opt into isolating it
   instead with `Runtime(isolate_errors=True, on_agent_error=...)`: that
   agent contributes no patch this generation, unrelated agents still make

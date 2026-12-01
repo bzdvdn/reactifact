@@ -70,8 +70,8 @@ examples/forklab/
   prompts.py         PromptPair-based wording/synthesis — every call knows the topic + question
   agents/
     __init__.py      InvestigateAgent (per fork) · EvaluateAgent (on merged)
-    investigate.py   one @agent — deterministic pick + LLM wording
-    evaluate.py      one @agent — deterministic ranking/links, LLM/fallback synthesis
+    investigate.py   one @step + Binding — deterministic pick + LLM wording
+    evaluate.py      one @step + Binding — deterministic ranking/links, LLM/fallback synthesis
   pipeline.py        application orchestration (fork → run → merge → Review → evaluate)
   main.py            CLI entry — arguments + printing only
   web.py             FastAPI/SSE app streaming the pipeline + merged graph

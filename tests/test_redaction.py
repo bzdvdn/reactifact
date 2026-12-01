@@ -61,10 +61,8 @@ def _run_with(redactor) -> tuple[Context, CapturingTracer]:
         _ = body
         return None
 
-    from reactifact import Agent
-
     agent = Binding(
-        Agent("contact", steps=[make_contact]), consumes=[Consume(Question)]
+        Binding("contact", steps=[make_contact]), consumes=[Consume(Question)]
     )
     resources = RuntimeResources(
         llm=ScriptedLLM(['{"text":"reply to reply@secret.com"}']),

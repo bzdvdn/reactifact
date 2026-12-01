@@ -29,18 +29,18 @@ from reactifact.guardrails import GuardrailViolation
 from reactifact.metrics import Metrics
 
 #: Only the router: the safety demo is about the guardrail, not the full flow.
-ROUTE_APP = Application(
-    Pipeline(
-        name="safety",
-        seed_type=UserMsg,
-        extra_terminal_types=[
-            "K8sProblem",
-            "GitlabProblem",
-            "AnsibleProblem",
-            "ChatReply",
-        ],
-    ).add(Route)
+_ROUTE_PIPELINE = Pipeline(
+    name="safety",
+    seed_type=UserMsg,
+    extra_terminal_types=[
+        "K8sProblem",
+        "GitlabProblem",
+        "AnsibleProblem",
+        "ChatReply",
+    ],
 )
+_ROUTE_PIPELINE.mount(Route)
+ROUTE_APP = Application(_ROUTE_PIPELINE)
 
 
 def _show(label: str, value: str) -> None:

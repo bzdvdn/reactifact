@@ -2,14 +2,7 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import (
-    Agent,
-    Binding,
-    Consume,
-    Context,
-    PendingQuestion,
-    RuntimeResources,
-)
+from reactifact import Binding, Consume, Context, PendingQuestion, RuntimeResources
 from reactifact.eval import answer_present
 from reactifact.runtime import Runtime
 from reactifact.verify import (
@@ -30,7 +23,7 @@ class Evidence(BaseModel):
 
 
 def make_runtime(ctx: Context, **verify_kwargs) -> Runtime:
-    class VerifierGroup(Agent):
+    class VerifierGroup(Binding):
         steps = [Verify(**verify_kwargs)]
 
     return Runtime(ctx, agents=[Binding(VerifierGroup(), consumes=[Consume(Answer)])])

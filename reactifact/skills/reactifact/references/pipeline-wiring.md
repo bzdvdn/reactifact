@@ -29,31 +29,32 @@ pipeline = Pipeline(
 Call `pipeline.validate()` for a report; `Application(pipeline)` does it by
 default and freezes the wiring.
 
-## Wire agents
+## Wire bindings
 
 ```python
-pipeline.bind(Agent("answer", steps=[answer]), consumes=[Question])
+pipeline.bind(answer, consumes=[Question], name="answer")
 ```
 
-- `bind(agent, consumes=...)` creates the `Binding`: the agent plus its wake
-  contract. Use it for one agent.
-- `mount(agent|binding|step|source|fragment, consumes=...)` adds any supported
-  unit; `add(...)` is the fluent form.
-- A `Binding` can be mounted directly when you already built it.
+- `bind(step, consumes=...)` / `bind(steps=[...], consumes=...)` creates a
+  `Binding` and adds it.
+- `Binding(steps=[...], consumes=[...], name=...)` creates the scheduling unit
+  when you need to keep/reuse it.
+- `mount(binding|fragment|sequence)` adds an already-built binding or fragment.
 - A pipeline fragment (tool loop, recipe) exposes `pipeline_bindings(...)`;
   `mount` calls it.
 - Multiple bindings may consume the same type; several producers of one type
   are normal.
 
-Step `reads` are inputs; binding `consumes` is the wake contract. A typed input
-missing from explicit `reads=` is a read-only input, not a wake reason.
+Step annotations are inputs; binding `consumes` is the only wake contract.
+`Annotated[T, Select.data_only()]` marks a typed input that is collected but
+never gates the step.
 
 ## Conditional routing
 
 ```python
-billing = Binding(Agent("billing", steps=[billing_step]), consumes=[Route])
-technical = Binding(Agent("technical", steps=[technical_step]), consumes=[Route])
-general = Binding(Agent("general", steps=[general_step]), consumes=[Route])
+billing = Binding(steps=[billing_step], consumes=[Route], name="billing")
+technical = Binding(steps=[technical_step], consumes=[Route], name="technical")
+general = Binding(steps=[general_step], consumes=[Route], name="general")
 
 pipeline.branch(
     on=Route,
@@ -97,10 +98,10 @@ guards. `pipeline.branches` exposes the declared groups for introspection.
 
 ```python
 with pipeline.stage("collect"):
-    pipeline.bind(collector, consumes=Question)
+    pipeline.mount(Binding(steps=[collector], consumes=[Question], name="collect"))
 
 with pipeline.stage("answer"):
-    pipeline.bind(answerer, consumes=Evidence)
+    pipeline.mount(Binding(steps=[answerer], consumes=[Evidence], name="answer"))
 ```
 
 - A stage is a quiescence barrier: its bindings stay reactive, then the next
@@ -146,9 +147,9 @@ CLI equivalents: `reactifact validate <module>`, `reactifact graph <module>`,
 
 | Need | Use |
 | --- | --- |
-| one agent, one wake set | `pipeline.bind(agent, consumes=...)` |
+| one group, one wake set | `pipeline.mount(Binding(steps=[...], consumes=...))` |
 | reusable wiring or a recipe fragment | `pipeline.mount(...)` |
-| a step that outputs an artifact directly | `pipeline.add(step)` / `mount(step)` |
+| a step that outputs an artifact directly | `pipeline.mount(Binding(steps=[step], consumes=...))` |
 | one of several cases by a field | `pipeline.branch(on=..., key=..., cases=...)` |
 | strict phases with barriers | `pipeline.stage(...)` |
 | several producers of one type | multiple bindings; no extra edges |

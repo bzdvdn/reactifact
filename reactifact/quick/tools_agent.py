@@ -7,11 +7,11 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from ..agent import Agent, Binding
+from ..binding import Binding
+from ..binding.tool import HITLToolLoop, ToolLoop
 from ..budget import Budget
 from ..consume import Consume
 from ..context import Context
-from ..llm_agent import HITLLMAgent, LLMAgent
 from ..providers import LLMProvider
 from ..tools import Tool
 from ..tools.use import ToolAnswer
@@ -19,7 +19,7 @@ from ._shared import _arun, _default_resources
 from .models import Question
 
 
-class _QuickLLMAgent(LLMAgent):
+class _QuickLLMAgent(ToolLoop):
     def __init__(
         self,
         *,
@@ -40,7 +40,7 @@ class _QuickLLMAgent(LLMAgent):
         super().__init__(name=name)
 
 
-class _QuickHITLLMAgent(HITLLMAgent):
+class _QuickHITLLMAgent(HITLToolLoop):
     def __init__(
         self,
         *,
@@ -67,8 +67,8 @@ class QuickToolsAgent:
     """An LLM + tools agent, built by `tools_agent(...)`.
 
     `.ask()` runs one turn and returns the final text (or `None` when no
-    provider/reply); `.agent` is the underlying `LLMAgent`/`HITLLMAgent`, so it
-    mounts on your own `Runtime` unchanged.
+    provider/reply); `.agent` is the resulting `Binding`, so it mounts on your own `Runtime`
+    unchanged.
     """
 
     def __init__(
@@ -89,7 +89,7 @@ class QuickToolsAgent:
     ):
         self.question_type = question_type
         if human:
-            self.agent: Agent | Binding = _QuickHITLLMAgent(
+            tool_agent: ToolLoop | HITLToolLoop = _QuickHITLLMAgent(
                 name=name,
                 system=system,
                 tools=tools,
@@ -100,7 +100,7 @@ class QuickToolsAgent:
                 max_tokens=max_tokens,
             )
         else:
-            self.agent = _QuickLLMAgent(
+            tool_agent = _QuickLLMAgent(
                 name=name,
                 system=system,
                 tools=tools,
@@ -111,8 +111,7 @@ class QuickToolsAgent:
             )
         # The tool loop is a fragment: mount its tool phase with the question
         # as the wake artifact (HITL additionally wakes on observations).
-        assert isinstance(self.agent, (LLMAgent, HITLLMAgent))
-        self.agent = self.agent.pipeline_bindings(
+        self.agent: Binding = tool_agent.pipeline_bindings(
             name=name, consumes=[Consume(question_type)]
         )[0]
         self.resources = _default_resources(llm=llm)
@@ -145,8 +144,8 @@ def tools_agent(
     budget: Budget | None = None,
     tracer: Any = None,
 ) -> QuickToolsAgent:
-    """An LLM agent with tools: `human=False` → blocking `LLMAgent`,
-    `human=True` → the reactive `HITLLMAgent` that can ask clarifying questions.
+    """An LLM agent with tools: `human=False` → blocking `ToolLoop`,
+    `human=True` → the reactive `HITLToolLoop` that can ask clarifying questions.
 
     `.ask(text)` is the convenience path; `.agent` is the real agent for use in
     your own `Runtime`/`Chat`. Pass `question_type=` for a domain input

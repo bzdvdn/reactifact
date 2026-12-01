@@ -45,9 +45,9 @@ from urllib.parse import quote
 
 from pydantic import BaseModel, Field
 
-from ..agent import Ensure
 from ..checkpoints import KVBackend
 from ..interrupt import PendingAction
+from ..step import Ensure
 from .text import keyword_score
 
 if TYPE_CHECKING:
@@ -459,7 +459,7 @@ class MemoryStore:
     ) -> Ensure:
         """Return an `Ensure(PendingAction)` for a post-commit memory write.
 
-        Use it as a `@step` return value instead of wiring `Effects`/`Outbox`
+        Use it as a `@step` return value instead of wiring `Effects`/`Act`
         at the call site:
 
             @step(produces=PendingAction, reads=Report)

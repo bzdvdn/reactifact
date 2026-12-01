@@ -64,7 +64,7 @@ def blueprint(
     agent_ids = {id(agent): f"A{i}" for i, agent in enumerate(agents)}
     labels: dict[str, str] = {}
     for i, agent in enumerate(agents):
-        steps = list(agent.steps or ())
+        steps: list[Any] = list(agent.steps or ())
         agent_label = agent.name or f"agent{i}"
         if with_stages and steps:
             agent_label += "<br/>" + " · ".join(step.name for step in steps)
@@ -103,8 +103,10 @@ def blueprint(
             lines.append(f'        {aid}["{_esc(labels[aid])}"]')
 
         consumes: list[Consume] = list(getattr(agent, "consumes", None) or ())
-        for step in steps:
-            consumes.extend(step.wake_specs() or ())
+        if not consumes:
+            for step in steps:
+                specs: list[Consume] = list(step.wake_specs() or ())
+                consumes.extend(consume for consume in specs if consume.wakes)
         seen_types: set[str] = set()
         for consume in consumes:
             tname = getattr(consume, "artifact_type", None)

@@ -2,22 +2,24 @@
 
 from __future__ import annotations
 
-from reactifact import Artifact, Context, Emit, Progress
-from reactifact.agent import agent
+from typing import Annotated
+
+from reactifact import Artifact, Emit, LLMProvider, Progress, Select, step
 from reactifact.structured import structured_llm
 
-from ..models import Answer, AnswerBody, Evidence, Question, Review
+from ..models import Answer, AnswerBody, Evidence, Question
 from ..prompts import synthesis_prompt
 
 TOPN = 3
 
 
-@agent(reads=Review, produces=Answer)
+@step
 async def evaluate(
-    context: Context,
-    evidences: list[Artifact[Evidence]],
+    evidences: Annotated[list[Artifact[Evidence]], Select.all().read_only()],
+    question: Annotated[Question | None, Select.data_only()],
+    llm: LLMProvider | None,
     progress: Progress,
-) -> Emit | None:
+) -> Emit[Answer] | None:
     """Deterministic ranking + links; LLM wording on top of the merged state."""
     if not evidences:
         return None
@@ -29,19 +31,17 @@ async def evaluate(
         f"- [{evidence.data.branch} / score {evidence.data.score:g}] {evidence.data.text}"
         for evidence in ranked
     )
-    if context.resources.llm is None or not top:
+    if llm is None or not top:
         # Deterministic fallback (§59): the strongest findings, verbatim.
         text = "\n".join(f"[{e.data.branch}] {e.data.text}" for e in top)
     else:
-        questions = context.list_artifacts(Question)
-        question = questions[0].data if questions else None
         rendered = synthesis_prompt(
             topic=question.topic if question else "unknown",
             question=question.text if question else "unknown",
             facts=facts,
         )
         body = await structured_llm(
-            context.resources.llm,
+            llm,
             schema=AnswerBody,
             **rendered.as_kwargs(),
         )

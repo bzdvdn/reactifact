@@ -7,7 +7,6 @@ from typing import Annotated
 
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Artifact,
     ArtifactKey,
     Consume,
@@ -21,6 +20,7 @@ from reactifact import (
     Unscoped,
     step,
 )
+from reactifact.binding import Binding
 from reactifact.recipes.conversation import TurnContext, TurnContextStep
 from reactifact.runtime import Runtime
 
@@ -142,7 +142,7 @@ def test_side_effect_only_step_allows_empty_produces_and_reports_deletes():
 
     from reactifact.contracts import describe_contracts
 
-    report = describe_contracts([Agent(steps=[Cleanup()])]).to_dict()
+    report = describe_contracts([Binding(steps=[Cleanup()])]).to_dict()
     step_contract = report["agents"][0]["steps"][0]
     assert step_contract["produces"] == []
     assert step_contract["deletes"] == ["Answer"]

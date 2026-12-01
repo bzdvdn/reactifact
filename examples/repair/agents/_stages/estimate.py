@@ -11,7 +11,7 @@ from ...services.catalog import Catalog
 from ...services.estimate import build_estimate, qa_budget_warning
 
 
-@step(reads=Project, produces=Project)
+@step(produces=Project)
 async def estimate_stage(
     project: Artifact[Project],
     catalog: Catalog,

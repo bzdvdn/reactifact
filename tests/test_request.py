@@ -3,7 +3,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Binding, Consume, Context, current_request, step
+from reactifact import Binding, Consume, Context, current_request, step
 from reactifact.runtime import Runtime
 
 
@@ -25,7 +25,7 @@ def test_call_request_is_available_inside_produces():
         call.effects.create(Out(text="ok"))
         return None
 
-    agent = Binding(Agent("a", steps=[p]), consumes=[Consume(In)])
+    agent = Binding(Binding("a", steps=[p]), consumes=[Consume(In)])
     ctx = Context()
     runtime = Runtime(ctx, agents=[agent])
     ctx.create(In(text="hi"))
@@ -44,7 +44,7 @@ def test_request_is_empty_when_not_passed_and_reset_after():
         call.effects.create(Out(text="ok"))
         return None
 
-    agent = Binding(Agent("a", steps=[p]), consumes=[Consume(In)])
+    agent = Binding(Binding("a", steps=[p]), consumes=[Consume(In)])
     ctx = Context()
     runtime = Runtime(ctx, agents=[agent])
     ctx.create(In(text="hi"))
@@ -69,7 +69,7 @@ def test_chat_invoke_passes_request_to_produces(tmp_path):
         call.effects.create(Out(text="ok"))
         return None
 
-    agent = Binding(Agent("a", steps=[p]), consumes=[Consume(In)])
+    agent = Binding(Binding("a", steps=[p]), consumes=[Consume(In)])
     assistant = make_chat(
         store=SessionStore(FileKVBackend(str(tmp_path / "sessions"))),
         bindings=[agent],

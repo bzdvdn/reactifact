@@ -27,6 +27,13 @@ entries are marked per the rule above. A few changes worth knowing if you're
 crossing them (see also [migrating.md](migrating.md) for porting from other
 frameworks):
 
+- **0.33.0** — authoring-model cleanup: `Binding` is the group and requires
+  `consumes`, step inputs are typed parameters selected with
+  `Annotated[T, Select...]`, `Select.data_only()` marks non-gating inputs,
+  `Need`/`Read`/`Agent`/`@agent` leave the public authoring surface, and
+  `ToolLoop`/`HITLToolLoop` are the canonical tool-loop names. See the
+  [0.33 migration guide](migration-0.33.md).
+
 - **0.32.0** — typed keyed DI (`ResourceKey` + `FromKey`), required-service
   failures, staged event draining and `post_turn`, `TurnContextStep` id/cleanup,
   resource-aware validation with staged diagnostics, and provider-only

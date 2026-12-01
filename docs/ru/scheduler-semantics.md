@@ -55,7 +55,7 @@
 
 4. **Order.** Не-debounced работа собирается в порядке `(порядок событий ×
    приоритет агента)`; debounced-записи добавляются после, затем весь список
-   **стабильно сортируется по `Agent.priority`** (по возрастанию). То есть
+   **стабильно сортируется по `Binding.priority`** (по возрастанию). То есть
    `priority` — внешний ключ упорядочивания, а при равенстве сохраняется
    порядок вставки.
 
@@ -140,7 +140,7 @@
 - **Сериализованный коммит.** Патчи применяются только после того, как все
   воркеры поколения завершились — поколение это барьер.
 - **Ограниченный параллелизм.** `Runtime.max_concurrency` ограничивает глобально;
-  `Agent.concurrency_limit` — отдельного агента (удобно тормозить LLM-bound
+  `Binding.concurrency_limit` — отдельного агента (удобно тормозить LLM-bound
   produces отдельно от дешёвого I/O).
 - **Изолированные слоты эффектов.** Один слот `Effects` на produce (contextvar,
   который пушит рантайм) — параллельные produces не наблюдают незакоммиченные
@@ -157,7 +157,7 @@
 | `max_runs` | обрезка работы + цикл матчинга в `_arun_once_impl` | `budget_runs_exceeded` |
 | `max_seconds` | жёсткий дедлайн хода: цикл поколений идёт под `asyncio.timeout(...)`, поэтому генерация в полёте отменяется; также публикуется в `resources.budget_deadline` для tool-циклов | `budget_time_exceeded` |
 | `max_iterations` | граница цикла `_arun_impl` | `iterations_exhausted` |
-| `max_tool_calls` | tool-циклы (`ToolUse`/`LLMAgent`), не ядро рантайма | цикл останавливается, честный ответ |
+| `max_tool_calls` | tool-циклы (`ToolUse`/`ToolLoop`), не ядро рантайма | цикл останавливается, честный ответ |
 | `max_tokens` | `_budget_exhausted()` между поколениями + tool-циклы (через `resources.budget_tracker`); считается из usage каждого ответа LLM, независимо от трейсера | `budget_tokens_exceeded` |
 | `max_cost` | то же, из `RuntimeResources(pricer=…)` | `budget_cost_exceeded` (инертен без pricer) |
 
@@ -243,7 +243,7 @@
 | Понятие | Код | Конституция |
 | --- | --- | --- |
 | Цикл поколений | `reactifact/runtime/runtime.py` `_arun_once_impl`, `_arun_impl` | §21, §23, §24 |
-| Матчинг | `reactifact/triggers.py` `Trigger.matches`, `reactifact/agent/agent.py` `matching_triggers` | §22 |
+| Матчинг | `reactifact/triggers.py` `Trigger.matches`, `reactifact/binding/binding.py` `matching_triggers` | §22 |
 | Debounce / порядок / обрезка бюджета | `reactifact/runtime/runtime.py` `_arun_once_impl` | §24, §58 |
 | Политика планирования | `reactifact/scheduler.py` `Scheduler` | §26 |
 | Конкурентность | `reactifact/runtime/runtime.py` `_dispatch` | §42, §58 |

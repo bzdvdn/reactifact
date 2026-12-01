@@ -8,21 +8,21 @@
 > рантайма.**
 
 ```python
-from reactifact import Artifact, Effects, Human
+from reactifact import Artifact, Effects
+from reactifact.interaction import Ask
 
 async def run(
     self,
     doc: Artifact[Document],
     turn: Artifact[Turn],
     effects: Effects,
-    human: Human,
-) -> None:
+) -> Ask:
     evidence = effects.create(Evidence(...), id="evidence:q1")
     answer = effects.create(Answer(...), id="answer:q1")
     evidence.link("extracted_from", doc)
     answer.link("supported_by", evidence)
     effects.update(turn, status="answered")
-    human.ask("Утвердить смету?", kind="approval")   # HITL (§60)
+    return Ask("Утвердить смету?", kind="approval")   # HITL (§60)
 ```
 
 Класс-шаг, который пишет эффекты, объявляет `effects: Effects` в `run()` —
@@ -30,12 +30,10 @@ async def run(
 аргумент `StepInvocation` (по соглашению `inv`) и пишет через `inv.effects`; это один и тот же
 набор эффектов, просто разные поверхности (у функции нет `self`).
 
-Входы можно выбирать аннотациями: `Annotated[T, When(...)]` задаёт условие.
-Явный `reads` — это контракт входов, поэтому типизированные артефактные
-параметры, которых там нет, автоматически становятся read-only входами.
-Типизированный параметр, отсутствующий в явном `reads=`, читается как read-only.
-Для `debounce`,
-кастомных `event_types` и `include_subclasses` используйте явный `Consume(...)`.
+Входы можно выбирать аннотациями: `Annotated[T, Select...]` сужает тип.
+`Select.data_only()` оставляет типизированный вход read-only (собирается, но
+не гейтит). Для `debounce`, кастомных `event_types` и `include_subclasses`
+используйте явный `Consume(...)` на binding'е.
 
 `scope` коррелирует типизированные входы. `scope = "query_id"` — shorthand;
 если коррелируемый артефакт опознаётся по *id*, а не по полю данных, укажите
@@ -109,26 +107,29 @@ if handle is None:
 effects.upsert(Summary(...), id=f"summary:{doc_id}")
 ```
 
-## Human и outbox — не effects
+## Ask, Act и Resume — инструкции
 
-`Effects` — поверхность записи данных. Рядом инжектируются два не-данных
-коллаборатора:
+`Effects` — поверхность записи данных. `Ask`, `Act` и `Resume` — return-style
+инструкции из `reactifact.interaction`:
 
-- `Human.ask(...)` / `Human.resume(...)` — HITL на базе `PendingQuestion`;
-- `Outbox.act(...)` — намерение внешнего side effect на базе `PendingAction`.
+- `Ask(...)` — HITL, создаёт `PendingQuestion`;
+- `Act(...)` — намерение внешнего side effect, создаёт `PendingAction`;
+- `Resume(question, answer)` — записывает ответ в существующий вопрос.
 
 ```python
-@step(produces=PendingAction, reads=Ticket)
-def notify(ticket: Ticket, outbox: Outbox) -> None:
-    outbox.act("notify", key=f"notify:{ticket.id}", payload={"to": ticket.email})
+from reactifact.interaction import Act
+
+@step
+def notify(ticket: Ticket) -> Act:
+    return Act("notify", key=f"notify:{ticket.id}", payload={"to": ticket.email})
 ```
 
-`Outbox.act` создаёт `PendingAction` под стабильным id `action:{key}` (retry или
+`Act` создаёт `PendingAction` под стабильным id `action:{key}` (retry или
 ветка, дошедшая до того же действия, не создаёт второе). Шаг **не** выполняет
 I/O сам: передайте `Runtime(dispatcher=...)`, и runtime вызовет его один раз на
-закоммиченное намерение, записав `dispatched`/`failed`. См.
+закоммиченное намерение, записав `dispatched`/`failed`. Вызывайте `.apply()`,
+когда шагу нужен `Handle` до коммита. См.
 [patterns — Outbox](patterns.md#outbox-side-effects) и [durability](durability.md).
-`Effects.ask/resume/act` удалены; используйте `Human`/`Outbox`.
 
 ## Progress — не данные и не эффект
 
@@ -136,7 +137,7 @@ I/O сам: передайте `Runtime(dispatcher=...)`, и runtime вызов�
 UI-сигнал:
 
 ```python
-@step(produces=Answer, reads=Question)
+@step
 async def answer(question: Question, progress: Progress, llm: LLMProvider | None) -> Answer:
     progress("Считаю…", count=3)
     ...
@@ -175,11 +176,11 @@ status-артефактом (`recipes.status.StatusMachine`).
 
 ## Где ещё встречается `Patch`
 
-- **`Agent.run`** — escape hatch для кастомных агентов, собирающих change-set
-  вручную.
+- **Свой `Step`, возвращающий `Patch`** — escape hatch для change-set,
+  который нельзя выразить типизированными входами и эффектами.
 - **Рецепты** (`fan_out_sources`, `materialize_doc`) пишут в слот;
   return-style шаги вроде `StatusMachine` возвращают `Edit`. Tool loop
-  (`ToolUse`/`ToolUseHITL`) и HITL (`human.ask`) — это взаимодействие, а не
+  (`ToolUse`/`ToolUseHITL`) и HITL (`Ask`) — это взаимодействие, а не
   прямая запись данных.
 - **Тесты и продвинутая сборка** могут строить `Patch`; обычным шагам он не
   нужен.
@@ -200,7 +201,7 @@ guard → decide → describe (effects) → return None
 ```python
 from reactifact import StepInvocation, step
 
-@step(produces=Answer, reads=Question)
+@step(produces=Answer)
 async def answer_turn(inv: StepInvocation) -> None:
     question = inv.trigger
     answer = inv.effects.create(
@@ -220,7 +221,7 @@ async def answer_turn(inv: StepInvocation) -> None:
 ```python
 from reactifact import CALCULATED_FROM
 
-@step(produces=Variance, reads=Spend, provenance=CALCULATED_FROM)
+@step(provenance=CALCULATED_FROM)
 def compute_variance(spend: Spend) -> Variance:
     return Variance(actual=spend.total)
 ```
@@ -249,5 +250,5 @@ for link in context.why(answer):   # обход в ширину по исход�
 
 Подкласс и функция `@step` — два канонических стиля: подкласс, когда у шага
 есть логика, достойная имени, `@step` — для короткой разовой операции.
-Переопределение `Agent.run(self, event, context) -> Patch` остаётся
-низкоуровневым escape hatch, а не повседневным стилем.
+Возврат `Patch` из своего `Step.run` остаётся низкоуровневым escape hatch,
+а не повседневным стилем.

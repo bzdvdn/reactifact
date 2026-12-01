@@ -1,7 +1,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Binding, Consume, Context, Step
+from reactifact import Binding, Consume, Context, Step
 from reactifact.budget import Budget
 from reactifact.runtime import Runtime
 
@@ -31,15 +31,15 @@ class RecordCollected(Step[Collected]):
         )
 
 
-class DebouncedCollector(Agent):
+class DebouncedCollector(Binding):
     steps = [RecordCollected()]
 
 
-class NonDebouncedCollector(Agent):
+class NonDebouncedCollector(Binding):
     steps = [RecordCollected()]
 
 
-class MixedAgent(Agent):
+class MixedAgent(Binding):
     """Evidence is debounced, Marker isn't — proves debounce is scoped to
     the `Consume` it's set on, not the whole agent."""
 

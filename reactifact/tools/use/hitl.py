@@ -9,8 +9,8 @@ from ...artifacts import Artifact, ArtifactKey
 from ...context import Context
 from ...effects import Effects
 from ...events import Event
-from ...interaction import Human
-from ...interrupt import PendingQuestion
+from ...interaction import Ask
+from ...interrupt import PendingQuestion, QuestionKind
 from ...structured import structured_llm
 from ..base import Tool
 from .base import (
@@ -42,7 +42,7 @@ class ToolUseHITL(_ToolLoopBase):
 
     Destructive tools are offered to the LLM (unlike `ToolUse`, which excludes
     them entirely) but never executed straight away: a `tool_call` targeting a
-    destructive tool creates a `PendingQuestion(kind="approve")` instead, and
+    destructive tool creates a `PendingQuestion(kind=QuestionKind.APPROVE)` instead, and
     the call only runs once a human resolves it with an affirmative answer
     (`max_approvals` bounds how many times one conversation can ask).
 
@@ -244,7 +244,7 @@ class ToolUseHITL(_ToolLoopBase):
             return
         asked = [
             question
-            for question in self._pending(context, qid, kind="clarify")
+            for question in self._pending(context, qid, kind=QuestionKind.CLARIFY)
             if question.data.question == text
         ]
         step = len(history) + 1
@@ -262,7 +262,7 @@ class ToolUseHITL(_ToolLoopBase):
                 ),
             )
             return
-        if len(self._pending(context, qid, kind="clarify")) >= self.max_asks:
+        if len(self._pending(context, qid, kind=QuestionKind.CLARIFY)) >= self.max_asks:
             self._observe(
                 effects,
                 qid,
@@ -275,11 +275,11 @@ class ToolUseHITL(_ToolLoopBase):
                 ),
             )
             return
-        Human(effects).ask(
+        Ask(
             text,
-            kind="clarify",
+            kind=QuestionKind.CLARIFY,
             notes={"query_id": qid, "agent": self.name},
-        )
+        ).apply(effects)
 
     def _handle_destructive(
         self,
@@ -295,7 +295,7 @@ class ToolUseHITL(_ToolLoopBase):
         step = len(history) + 1
         prior = [
             question
-            for question in self._pending(context, qid, kind="approve")
+            for question in self._pending(context, qid, kind=QuestionKind.APPROVE)
             if question.data.notes.get("tool_id") == decision.tool
             and question.data.notes.get("args") == decision.args
         ]
@@ -314,7 +314,10 @@ class ToolUseHITL(_ToolLoopBase):
             )
             self._observe(effects, qid, step, text)
             return True
-        if len(self._pending(context, qid, kind="approve")) >= self.max_approvals:
+        if (
+            len(self._pending(context, qid, kind=QuestionKind.APPROVE))
+            >= self.max_approvals
+        ):
             self._observe(
                 effects,
                 qid,
@@ -325,17 +328,17 @@ class ToolUseHITL(_ToolLoopBase):
                 ),
             )
             return True
-        Human(effects).ask(
+        Ask(
             f"Approve running destructive tool '{decision.tool}' with args "
             f"{json.dumps(decision.args, ensure_ascii=False)}? (yes/no)",
-            kind="approve",
+            kind=QuestionKind.APPROVE,
             notes={
                 "query_id": qid,
                 "agent": self.name,
                 "tool_id": decision.tool,
                 "args": decision.args,
             },
-        )
+        ).apply(effects)
         return True
 
     async def _handle_tool_call(

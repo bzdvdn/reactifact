@@ -123,8 +123,8 @@ instruction from a step; the recipe owns the action payload and the dispatcher:
 ```python
 from reactifact import Artifact, Ensure, PendingAction, step, Application
 
-@step(produces=PendingAction, reads=Report)
-async def remember(report: Artifact[Report]) -> Ensure:
+@step
+async def remember(report: Artifact[Report]) -> Ensure[PendingAction]:
     return memory.remember_later(
         report,
         key=f"incident:{report.id}",
@@ -268,13 +268,13 @@ machine = StatusMachine.from_funcs(
 ```
 
 The constructor form takes the same options:
-`StatusMachine(artifact_type=..., next_status=..., terminal=..., reads=...)`.
+`StatusMachine(artifact_type=..., next_status=..., terminal=..., needs=...)`.
 
 Mechanics (all inherited from `Step`):
 
 - The generic `StatusMachine[ResearchTurn]` supplies `artifact_type`; an
   explicit `artifact_type` still works.
-- Runs when its `reads` exist; pass `reads=` to narrow them. The
+- Runs when its `needs` exist; pass `needs=` to narrow them. The
   event maps to a lifecycle via `owner_key(artifact)` (by default it reads
   `query_id_field` of the artifact data, falling back to its `id`). Override
   `owner_key` when a domain uses a different key; `StatusState.inputs` is
@@ -341,7 +341,7 @@ current/previous query, previous artifact/answer, history, digest and follow-up
 flag — so a domain context can carry `prior_domain`/`routing_text` without
 reading `Context`. `read=Consume.on_create` makes it one artifact per turn;
 `ensure=True` makes a re-run a no-op. Combine with
-`Annotated[..., Unscoped()]` when another step also needs full history.
+`Annotated[..., Select.all().unscoped()]` when another step also needs full history.
 
 ## `WindowSummarizer` — periodic conversation checkpoints (§27, §37)
 
@@ -364,9 +364,7 @@ def build_summary(round_no: int, text: str) -> Summary:
 
 
 ChatAgent = Binding(
-    Agent(
-        "chat",
-        steps=[
+    steps=[
             WindowSummarizer(
                 Msg, Summary,
                 summarize=llm_summarizer("Condense the recent conversation into a short memory note."),
@@ -375,8 +373,8 @@ ChatAgent = Binding(
                 every=4,    # produce a new checkpoint every N messages
             ),
         ],
-    ),
     consumes=[Consume(Msg)],
+    name="chat",
 )
 ```
 
@@ -435,20 +433,18 @@ def build_digest(text: str) -> Digest:
 
 
 ChatAgent = Binding(
-    Agent(
-        "chat",
-        steps=[
+    steps=[
             RollingDigestSummarizer(
                 Msg, Digest,
                 summarize=llm_digest_summarizer("Fold the new messages into the running memory note."),
                 build=build_digest,
                 window=8,    # messages kept raw
                 trigger=12,  # fold once the conversation passes this length
-                reads=Consume(Msg),  # explicit read contract
+                needs=Consume(Msg),  # explicit read contract
             ),
         ],
-    ),
     consumes=[Consume(Msg)],
+    name="chat",
 )
 ```
 
@@ -550,7 +546,7 @@ The web layer passes per-request data through `Runtime.arun(request=...)`;
 this recipe writes the typed value as an ordinary artifact with a stable id:
 
 ```python
-from reactifact import Read
+from reactifact import Select
 from reactifact.recipes import SeedRequest
 
 seed = SeedRequest(
@@ -567,13 +563,13 @@ seed = SeedRequest(
     UserQuery,
     id=UserContextKey,
     build=build_user_context,  # (query, request) -> UserContext | None
-    reads=Read.on_create(UserQuery),
+    needs=Select.on_create(UserQuery),
 )
 ```
 
 `build` and `request_key` are mutually exclusive. `id` accepts a fixed string,
 an `ArtifactKey` (called with `query.id`) or `(query) -> str`. `reads` defaults
-to `Read.on_create(query_type)`.
+to `Select.on_create(query_type)`.
 
 ## `ScopedCleanup` — drop a turn's scratch by scope
 
@@ -594,13 +590,13 @@ cleanup = ScopedCleanup(
     read=Consume.on_create(Answer),  # default
 )
 
-# agents=[Agent("cleanup", steps=[cleanup])]
+# bindings=[Binding(steps=[cleanup], name="cleanup")]
 ```
 
 It declares `produces=()` and the real `deletes=(...)`, so contracts no longer
 claim the cleanup creates an `Answer`. `EphemeralCleanup` and
-`PrefixedEphemeralCleanup` also accept `reads=`/`deletes=`; their default read
-is `Read.on_create(artifact_type)`. The `related_all(type)` lookup is scoped
+`PrefixedEphemeralCleanup` also accept `needs=`/`deletes=`; their default need
+is `Select.on_create(artifact_type)`. The `related_all(type)` lookup is scoped
 by the terminal's key; a scratch type produced outside that scope is left
 alone. `scope` is required (pass `None` explicitly for a deliberate global
 cleanup).
@@ -623,7 +619,7 @@ cleanup = KeyedCleanup(
     scratch_keys=[IntentKey, ContextKey],
 )
 
-# agents=[Agent("cleanup", steps=[cleanup])]
+# bindings=[Binding(steps=[cleanup], name="cleanup")]
 ```
 
 Keys should share the terminal's correlation field (`query_id`) or be
@@ -659,7 +655,7 @@ you need one kind.
 
 `reactifact.tools.native` deliberately ships one-turn helpers, not a loop.
 When you *do* want the loop — bounded rounds, parallel calls, a forced final
-answer — `run_tool_loop` is the opt-in recipe; it is not a reactive `Agent`:
+answer — `run_tool_loop` is the opt-in recipe; it is not a reactive binding:
 
 ```python
 from reactifact.recipes import parse_tool_calls_with_textual, run_tool_loop
@@ -806,8 +802,9 @@ class MyPlan(PlanExecute[Goal, PlanStep, StepResult, FinalAnswer]):
 
 
 FlowAgent = Binding(
-    Agent("plan_agent", steps=MyPlan().produces()),
+    steps=MyPlan().produces(),
     consumes=[Consume(Goal), Consume(PlanStep), Consume(StepResult)],
+    name="plan_agent",
 )
 ```
 
@@ -884,13 +881,11 @@ class MyGate(ApprovalGate[SpecialistReport, FinalReply]):
 
 
 GateAgent = Binding(
-    Agent(
-        "flow",
-        steps=[MyRouter().produce(), Specialist(), MyGate().produce(),
-               Step(PendingQuestion)],  # Router/ApprovalGate call human.ask at runtime
-    ),
+    steps=[MyRouter().produce(), Specialist(), MyGate().produce(),
+           Step(PendingQuestion)],  # Router/ApprovalGate return Ask at runtime
     consumes=[Consume(Request), Consume(Task), Consume(SpecialistReport),
               Consume(PendingQuestion)],
+    name="flow",
 )
 ```
 
@@ -926,8 +921,9 @@ class MyLoop(ReflectionLoop[Topic, Draft, Review, Final]):
 
 
 ReflectionAgent = Binding(
-    Agent("flow", steps=MyLoop().produces()),
+    steps=MyLoop().produces(),
     consumes=[Consume(Topic), Consume(Draft), Consume(Review)],
+    name="flow",
 )
 ```
 

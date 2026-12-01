@@ -1,18 +1,10 @@
-"""`Read` introspection and the declarative condition tree."""
+"""`Select` introspection and the declarative condition tree."""
 
 from __future__ import annotations
 
 from pydantic import BaseModel
-from reactifact import (
-    Agent,
-    ArtifactKey,
-    Condition,
-    Consume,
-    Context,
-    EventType,
-    Read,
-    Step,
-)
+from reactifact import ArtifactKey, Condition, Consume, Context, EventType, Select, Step
+from reactifact.binding import Binding
 
 
 class Doc(BaseModel):
@@ -28,7 +20,7 @@ class Answer(BaseModel):
 
 
 def test_by_field_condition_is_structured_and_describable():
-    read = Read.by_field(Doc, "status", "ready")
+    read = Select.by_field(Doc, "status", "ready")
 
     assert isinstance(read.condition, Condition)
     assert read.condition.describe() == "status == 'ready'"
@@ -50,7 +42,7 @@ def test_by_field_condition_is_structured_and_describable():
 
 
 def test_condition_tree_filters_artifacts():
-    read = Read(
+    read = Select(
         Doc,
         condition=Condition.all_of(
             Condition.equals("status", "ready"),
@@ -73,7 +65,7 @@ def test_condition_tree_filters_artifacts():
 
 
 def test_where_wraps_an_opaque_predicate():
-    read = Read.where(
+    read = Select.where(
         Doc, Condition.predicate(lambda a: a.data.score > 0, label="score > 0")
     )
     context = Context()
@@ -87,21 +79,21 @@ def test_where_wraps_an_opaque_predicate():
 def test_read_spec_reports_advanced_and_read_only_forms():
     key = ArtifactKey(Answer, prefix="answer", field="query_id")
 
-    idempotent = Read.idempotent(key).describe()
+    idempotent = Select.idempotent(key).describe()
     assert idempotent.kind == "idempotent"
     assert idempotent.artifact == "Answer"
 
-    deleted = Read.after_delete(Doc).describe()
+    deleted = Select.after_delete(Doc).describe()
     assert deleted.events == (EventType.ARTIFACT_DELETED.value,)
 
-    read_only = Read.from_consume(Consume(Doc, wakes=False)).describe()
+    read_only = Select.from_consume(Consume(Doc, wakes=False)).describe()
     assert read_only.kind == "read_only"
     assert read_only.read_only is True
 
 
 def test_step_and_contract_introspection_show_reads_and_conditions():
     class Drafts(Step):
-        reads = (Read.by_field(Doc, "status", "ready"),)
+        reads = (Select.by_field(Doc, "status", "ready"),)
         produces = (Answer,)
 
         async def run(self, doc: Doc) -> Answer:
@@ -112,7 +104,7 @@ def test_step_and_contract_introspection_show_reads_and_conditions():
     step = Drafts()
     assert step.inputs[0].describe().condition == "status == 'ready'"
 
-    report = describe_contracts([Agent("drafts", steps=[step])])
+    report = describe_contracts([Binding("drafts", steps=[step])])
     contract = report.agents[0].steps[0]
     assert contract.reads[0].condition == "status == 'ready'"
     assert contract.consumes[0].condition == "status == 'ready'"

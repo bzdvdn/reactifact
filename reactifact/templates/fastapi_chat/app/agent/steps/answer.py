@@ -9,11 +9,11 @@ from app.agent.prompts import ANSWER_SYSTEM
 from app.models import Answer, AnswerBody, UserQuery
 
 
-@step(produces=Answer, reads=UserQuery)
+@step
 async def answer(
     query: Artifact[UserQuery],
     llm: LLMProvider | None,
-) -> Ensure | None:
+) -> Ensure[Answer] | None:
     """Turn a non-empty query into one idempotent answer.
 
     The typed signature is the whole contract: `Artifact[UserQuery]` is the

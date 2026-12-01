@@ -1,7 +1,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Application, Binding, Consume, Context
+from reactifact import Application, Binding, Consume, Context
 from reactifact.recipes import PlanExecute
 from reactifact.runtime import Runtime
 
@@ -49,7 +49,7 @@ class Flow(PlanExecute[Goal, PlanStep, StepResult, FinalAnswer]):
 
 
 def make_runtime(ctx: Context) -> Runtime:
-    class FlowAgent(Agent):
+    class FlowAgent(Binding):
         steps = Flow().produces()
 
     return Runtime(

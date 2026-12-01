@@ -94,18 +94,18 @@ def build_evaluator(
 
 
 #: Only the router: this demo is about scoring the served run.
-ROUTE_APP = Application(
-    Pipeline(
-        name="online-eval",
-        seed_type=UserMsg,
-        extra_terminal_types=[
-            "K8sProblem",
-            "GitlabProblem",
-            "AnsibleProblem",
-            "ChatReply",
-        ],
-    ).add(Route)
+_ROUTE_PIPELINE = Pipeline(
+    name="online-eval",
+    seed_type=UserMsg,
+    extra_terminal_types=[
+        "K8sProblem",
+        "GitlabProblem",
+        "AnsibleProblem",
+        "ChatReply",
+    ],
 )
+_ROUTE_PIPELINE.mount(Route)
+ROUTE_APP = Application(_ROUTE_PIPELINE)
 
 
 def _run_offline(store: TraceStore, text: str) -> None:

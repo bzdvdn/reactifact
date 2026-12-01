@@ -1,9 +1,9 @@
-"""Static contracts for agents: steps, consumes/produces and tools.
+"""Static contracts for bindings: steps, consumes/produces and tools.
 
 This is the OpenAPI-shaped view of a reactifact graph: not a run trace, but the
 declared surface a module exposes. It is intentionally read-only and
 deterministic — `reactifact contracts <module>` renders Markdown/JSON from the
-same `Agent` objects the runtime uses, so docs cannot drift from code.
+same `Binding` objects the runtime uses, so docs cannot drift from code.
 """
 
 from __future__ import annotations
@@ -16,11 +16,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ..agent import Agent, Binding, Step
+from ..binding import Binding
 from ..branching.cases import case_label, case_matches
 from ..consume import Consume
-from ..read import ReadSpec
 from ..selector import describe_condition
+from ..step import Step
+from ..step.select import SelectSpec
 
 
 @dataclass(frozen=True)
@@ -54,17 +55,21 @@ class StepContract:
     priority: int = 0
     timeout: float | None = None
     retry: dict[str, Any] | None = None
-    reads: tuple[ReadSpec, ...] = ()
+    reads: tuple[SelectSpec, ...] = ()
 
 
 @dataclass(frozen=True)
-class AgentContract:
+class BindingContract:
     name: str
     kind: str
     consumes: tuple[ConsumeContract, ...] = ()
     produces: tuple[str, ...] = ()
     deletes: tuple[str, ...] = ()
     steps: tuple[StepContract, ...] = ()
+
+
+#: Backward-compatible name for the pre-0.33 contract type.
+AgentContract = BindingContract
 
 
 @dataclass(frozen=True)
@@ -85,22 +90,29 @@ class BranchContract:
 
 @dataclass(frozen=True)
 class ContractReport:
-    """The declared contract of one or more `Agent`s.
+    """The declared contract of one or more `Binding`s.
 
     `seed_schema` / `answer_schema` are optional JSON Schemas attached by
-    `Pipeline.describe()`; the agent-only `describe_contracts()` leaves them
+    `Pipeline.describe()`; a plain `describe_contracts()` call leaves them
     `None`, so existing callers and pages are unchanged.
+
+    `bindings` is the canonical view; the `agents` field and JSON key remain as
+    deprecated aliases for pre-0.33 consumers.
     """
 
-    agents: tuple[AgentContract, ...] = ()
+    agents: tuple[BindingContract, ...] = ()
     seed_schema: dict[str, Any] | None = None
     answer_schema: dict[str, Any] | None = None
     branches: tuple[BranchContract, ...] = ()
 
+    @property
+    def bindings(self) -> tuple[BindingContract, ...]:
+        """The declared bindings (alias for the legacy `agents` field)."""
+        return self.agents
+
     def to_dict(self) -> dict[str, Any]:
-        payload: dict[str, Any] = {
-            "agents": [_group_dict(group) for group in self.agents]
-        }
+        groups = [_group_dict(group) for group in self.bindings]
+        payload: dict[str, Any] = {"bindings": groups, "agents": groups}
         if self.seed_schema is not None:
             payload["seed"] = self.seed_schema
         if self.answer_schema is not None:
@@ -130,9 +142,11 @@ class ContractReport:
             )
 
         group_names = {
-            f"G{index}": group.name for index, group in enumerate(self.agents)
+            f"G{index}": group.name for index, group in enumerate(self.bindings)
         }
-        group_ids = {group.name: f"G{index}" for index, group in enumerate(self.agents)}
+        group_ids = {
+            group.name: f"G{index}" for index, group in enumerate(self.bindings)
+        }
         branch_group_ids: set[str] = set()
         for branch_index, branch in enumerate(self.branches):
             label = f"branch {branch.name} · on {branch.on}"
@@ -161,7 +175,7 @@ class ContractReport:
             lines.append("    end")
 
         groups_seen = 0
-        for index, group in enumerate(self.agents):
+        for index, group in enumerate(self.bindings):
             if at_node_limit():
                 truncated = True
                 break
@@ -206,18 +220,18 @@ class ContractReport:
 
     def to_html(self, *, title: str = "reactifact contracts") -> str:
         """A self-contained HTML page (no external CSS/JS, dark-mode aware)."""
-        groups = "".join(_group_html(group) for group in self.agents)
+        groups = "".join(_group_html(group) for group in self.bindings)
         if not groups:
-            groups = '<p class="empty">No agents.</p>'
+            groups = '<p class="empty">No bindings.</p>'
         template_dir = Path(__file__).resolve().parent / "templates"
         template = (template_dir / "contracts.html").read_text(encoding="utf-8")
         favicon = base64.b64encode((template_dir / "favicon.svg").read_bytes()).decode(
             "ascii"
         )
-        steps = sum(len(group.steps) for group in self.agents)
-        tools = sum(len(step.tools) for group in self.agents for step in group.steps)
+        steps = sum(len(group.steps) for group in self.bindings)
+        tools = sum(len(step.tools) for group in self.bindings for step in group.steps)
         summary = (
-            f"<span><b>{len(self.agents)}</b> agents</span>"
+            f"<span><b>{len(self.bindings)}</b> bindings</span>"
             f"<span><b>{steps}</b> steps</span>"
             f"<span><b>{tools}</b> tools</span>"
         )
@@ -247,10 +261,10 @@ class ContractReport:
                         detail += f" [{bindings}]"
                     lines.append(f"- `{case.case}`{detail}")
                 lines.append("")
-        if not self.agents:
-            lines.append("_No agents._")
+        if not self.bindings:
+            lines.append("_No bindings._")
             return "\n".join(lines) + "\n"
-        for group in self.agents:
+        for group in self.bindings:
             lines.extend(
                 [
                     f"## `{group.name}` ({group.kind})",
@@ -357,13 +371,13 @@ def _step_contract(step: Step[Any]) -> StepContract:
     )
 
 
-def _group_contract(group: Agent | Binding) -> AgentContract:
+def _group_contract(group: Binding) -> BindingContract:
     steps = tuple(
         _step_contract(step) for step in (getattr(group, "steps", None) or ())
     )
     produces = tuple(dict.fromkeys(name for step in steps for name in step.produces))
     deletes = tuple(dict.fromkeys(name for step in steps for name in step.deletes))
-    return AgentContract(
+    return BindingContract(
         name=getattr(group, "name", "") or type(group).__name__,
         kind=type(group).__name__,
         consumes=_consumes(getattr(group, "consumes", None)),
@@ -394,13 +408,20 @@ def _branch_contract(branch: Any) -> BranchContract:
 
 
 def describe_contracts(
-    agents: Sequence[Agent | Binding] | None = None,
+    agents: Sequence[Binding] | None = None,
     *,
     branches: Sequence[Any] = (),
+    bindings: Sequence[Binding] | None = None,
 ) -> ContractReport:
-    """Describe the declared surface of `agents` (no run, no LLM)."""
+    """Describe the declared surface of `bindings` (no run, no LLM).
+
+    `agents=` is the pre-0.33 positional spelling; `bindings=` is canonical.
+    """
+    if agents is not None and bindings is not None:
+        raise TypeError("describe_contracts takes agents= or bindings=, not both")
+    groups = bindings if bindings is not None else agents
     return ContractReport(
-        agents=tuple(_group_contract(group) for group in agents or ()),
+        agents=tuple(_group_contract(group) for group in groups or ()),
         branches=tuple(_branch_contract(branch) for branch in branches),
     )
 
@@ -480,7 +501,7 @@ def _branches_html(branches: Sequence[BranchContract]) -> str:
     return "".join(rows)
 
 
-def _group_html(group: AgentContract) -> str:
+def _group_html(group: BindingContract) -> str:
     group_id = f"group-{_slug(group.name)}"
     steps = "".join(_step_html(step, group_id) for step in group.steps)
     if not steps:
@@ -622,19 +643,21 @@ def _join_consumes(consumes: Sequence[ConsumeContract]) -> str:
     return ", ".join(parts)
 
 
-def _read_dict(read: ReadSpec) -> dict[str, Any]:
+def _read_dict(read: SelectSpec) -> dict[str, Any]:
     return {
         "artifact": read.artifact,
-        "kind": read.kind,
+        "mode": read.mode,
         "events": list(read.events),
         "condition": read.condition,
         "condition_data": read.condition_data,
         "include_subclasses": read.include_subclasses,
-        "read_only": read.read_only,
+        "unscoped": read.unscoped,
+        "idempotent": read.idempotent,
+        "after_delete": read.after_delete,
     }
 
 
-def _group_dict(group: AgentContract) -> dict[str, Any]:
+def _group_dict(group: BindingContract) -> dict[str, Any]:
     return {
         "name": group.name,
         "kind": group.kind,
@@ -681,9 +704,10 @@ def _consume_dict(consume: ConsumeContract) -> dict[str, Any]:
 
 
 __all__ = [
+    "AgentContract",
+    "BindingContract",
     "ConsumeContract",
     "ContractReport",
-    "AgentContract",
     "StepContract",
     "ToolContract",
     "describe_contracts",

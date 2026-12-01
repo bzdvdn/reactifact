@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from reactifact import Artifact, LLMProvider, Progress
-from reactifact.agent import agent
+from reactifact import Artifact, LLMProvider, Progress, step
 from reactifact.authz import Access
 from reactifact.recipes import MemoryStore
 
@@ -21,10 +20,7 @@ from .common import HELP_TEXT, route_target
 logger = logging.getLogger(__name__)
 
 
-@agent(
-    name="route",
-    produces=(K8sProblem, GitlabProblem, AnsibleProblem, ChatReply),
-)
+@step(name="route")
 async def route_problem(
     msg: Artifact[UserMsg],
     access: Access,

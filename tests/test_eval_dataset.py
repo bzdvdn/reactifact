@@ -282,11 +282,11 @@ class Bump(Step[Number]):
 
 
 def test_evaluate_with_scenario_lab_target():
-    from reactifact import Agent, Consume
+    from reactifact import Consume
     from reactifact.eval import trajectory_match
     from reactifact.testing import ScenarioLab
 
-    agent = Binding(Agent("bump", steps=[Bump()]), consumes=[Consume(Number)])
+    agent = Binding(Binding("bump", steps=[Bump()]), consumes=[Consume(Number)])
     lab = ScenarioLab([agent])
     ds = Dataset.from_list(
         [

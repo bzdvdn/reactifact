@@ -8,7 +8,6 @@ from typing import Any
 
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Binding,
     Consume,
     Context,
@@ -35,7 +34,6 @@ async def echo(text: str) -> str:
 
 
 class EchoStep(Step):
-    reads = (Question,)
     produces = (Answer,)
 
     async def run(self, question: Question) -> Answer:
@@ -53,8 +51,8 @@ async def _run_replay(directory: Path) -> dict[str, Any]:
     recorded_context.create(Question(text="replay me"), id="question:1")
     recorded_runtime = Runtime(
         recorded_context,
-        agents=[
-            Binding(Agent("agent", steps=[EchoStep()]), consumes=[Consume(Question)])
+        bindings=[
+            Binding(steps=[EchoStep()], consumes=[Consume(Question)], name="agent")
         ],
     )
     await recorded_runtime.arun()
@@ -64,8 +62,8 @@ async def _run_replay(directory: Path) -> dict[str, Any]:
     replay_context.create(Question(text="replay me"), id="question:1")
     replay_runtime = Runtime(
         replay_context,
-        agents=[
-            Binding(Agent("agent", steps=[EchoStep()]), consumes=[Consume(Question)])
+        bindings=[
+            Binding(steps=[EchoStep()], consumes=[Consume(Question)], name="agent")
         ],
     )
     await replay_runtime.replay_run(tool_recording=recording)

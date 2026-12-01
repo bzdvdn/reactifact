@@ -8,15 +8,7 @@ import time
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
-from reactifact import (
-    Agent,
-    Application,
-    Binding,
-    Consume,
-    Pipeline,
-    SessionStore,
-    step,
-)
+from reactifact import Application, Binding, Consume, Pipeline, SessionStore, step
 from reactifact.checkpoints import InMemoryKVBackend
 from reactifact.web import create_pipeline_router
 
@@ -51,7 +43,7 @@ def _runner() -> Application:
         name="qa",
     )
     pipeline.mount(
-        Binding(Agent("answer", steps=[answer]), consumes=[Consume(Question)])
+        Binding(Binding("answer", steps=[answer]), consumes=[Consume(Question)])
     )
     return Application(pipeline)
 

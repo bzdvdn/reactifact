@@ -12,7 +12,8 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 
-from .agent import Agent, Step
+from reactifact.binding import Binding
+
 from .artifacts import Artifact
 from .budget import Budget
 from .config import RunConfig
@@ -24,6 +25,7 @@ from .policy import RetryPolicy
 from .request import CurrentRequest
 from .resources import ResourceContext, ResourcesFactory, RuntimeResources
 from .runtime import RunResult, Runtime
+from .step import Step
 from .tools import Tool, ToolError, ToolOutput
 
 if TYPE_CHECKING:
@@ -137,7 +139,7 @@ class Application:
         return self.pipeline.bindings
 
     @property
-    def agents(self) -> list[Agent]:
+    def agents(self) -> list[Binding]:
         return self.pipeline.agents
 
     @property

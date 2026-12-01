@@ -46,7 +46,7 @@
 | --- | --- |
 | `FastAPI()` / `APIRouter` | `Application(pipeline)` / `Pipeline` |
 | pydantic-модели request/response | артефакты + `seed_type`/`answer_type` |
-| типизированная сигнатура endpoint'а | `@step(reads=..., produces=...)` |
+| типизированная сигнатура endpoint'а | `@step` + return annotation |
 | `Depends` / overrides зависимостей | типизированные параметры из `RuntimeResources` / `app.override(...)` |
 | `TestClient` | `app.test_client()` / `Chat.test_client()` |
 | HTTP-запрос → handler | изменение состояния → подходящие шаги |
@@ -120,7 +120,7 @@ async def run(self, doc: Document, turn: Turn, effects: Effects) -> Answer:
 Поскольку handle — это объекты, а не id, одно выражение может ссылаться на
 артефакт, созданный другим. А так как компиляцией владеет runtime, ручной
 сборки `Patch` не бывает. Участие человека — просто ещё один эффект
-(`human.ask(...)`). Подробнее — в [Почему reactifact](why-reactifact.md) и в
+(`Ask(...)`). Подробнее — в [Почему reactifact](why-reactifact.md) и в
 [контракте шага](effects.md).
 
 ## Почему артефакты вместо сообщений?
@@ -174,13 +174,13 @@ DOCS = {
 }
 
 
-@step(produces=Evidence, reads=Question)
+@step
 def find_evidence(question: Question) -> Evidence | None:
     hit = next((v for k, v in DOCS.items() if k in question.text.lower()), None)
     return Evidence(text=hit) if hit is not None else None
 
 
-@step(produces=Answer, reads=Evidence)
+@step
 def answer_from_evidence(evidence: Artifact[Evidence]) -> Emit:
     return Emit(Answer(text=evidence.data.text), links=(("supported_by", evidence),))
 
@@ -217,7 +217,7 @@ print("supported_by:", evidence.data.text)  # провенанс, который
   без графа, почему детерминизм, почему версионируемое состояние.
 - [Сравнение](comparison.md) — reactifact vs LangGraph/CrewAI по пунктам, и когда
   reactifact *не* стоит использовать.
-- [Concepts](concepts.md) — Context, Artifact, Patch, Step, Agent.
+- [Concepts](concepts.md) — Context, Artifact, Patch, Step, Binding.
 
 **Строить на этом**
 

@@ -30,8 +30,8 @@ async def send_email(to: str, body: str) -> ToolOutput:
   A pydantic model return fills `ToolOutput.data` (and the model still sees its
   JSON); failure is `ToolOutput(error=...)` or an exception — not a crash.
 - `destructive=True` routes the call through HITL approval in
-  `ToolUseHITL`/`HITLLMAgent` (`PendingQuestion`), so a side effect waits for a
-  human. Blocking `ToolUse`/`LLMAgent` excludes destructive tools from the
+  `ToolUseHITL`/`HITLToolLoop` (`PendingQuestion`), so a side effect waits for a
+  human. Blocking `ToolUse`/`ToolLoop` excludes destructive tools from the
   model's tool set instead.
 
 ### Injected collaborators and policies
@@ -83,7 +83,7 @@ the call arguments and sends it through `Progress`:
 # not-run: illustrative
 @tool(progress="Looking at service {service}")
 async def get_service(service: str) -> dict:
-    """Read one service."""
+    """Need one service."""
     ...
 ```
 
@@ -92,7 +92,7 @@ async def get_service(service: str) -> dict:
   fails the call.
 - The formatted text goes through `RuntimeResources.redactor` before it reaches
   the UI.
-- This applies to the tool loops (`ToolUse`/`NativeToolUse`/`LLMAgent`), not to
+- This applies to the tool loops (`ToolUse`/`NativeToolUse`/`ToolLoop`), not to
   quiet direct `execute_tool(...)` calls.
 
 For a step-level status, inject `progress: Progress` and call
@@ -118,14 +118,14 @@ ToolOutput(text="...", data={"rows": [...]}, error="")
 
 ## Driving a tool loop
 
-`LLMAgent` is the ready-made container. Set `system` and `tools`; put
+`ToolLoop` is the ready-made container. Set `system` and `tools`; put
 `consumes` on the `Binding`, not on the agent. The model calls tools until it
 produces a final answer. `max_steps` caps the
 loop, `temperature`/`max_tokens` override provider defaults, and
 `deferred_tool_groups` (list of `DeferredToolGroup`) keep a group of tools out
 of the first steps' schema and reveal them later — a simple two-stage toolset.
 This is JSON-mode `ToolUse` only: native/auto mode rejects deferred groups, and
-`ToolUseHITL`/`HITLLMAgent` do not support them.
+`ToolUseHITL`/`HITLToolLoop` do not support them.
 
 ### Stable `ToolAnswer` ids
 
@@ -146,7 +146,7 @@ step = ToolUse(..., answer_id_of=lambda trigger, qid: f"tool_answer:{qid}")
 both `answer_id` and `answer_id_of` raises `TypeError`. The write uses
 `create_once`, so a
 second run for the same `query_id` does not create a duplicate. To skip the
-loop as well, pair it with `Read.idempotent(ToolAnswerKey)` or a guard.
+loop as well, pair it with `Select.idempotent(ToolAnswerKey)` or a guard.
 
 `on_event(name, payload)` receives `round_start`, `tool_call`, `tool_result`
 and `final`; `@tool(progress="...")` remains the per-call status text.
@@ -163,24 +163,21 @@ from reactifact import (
     RunConfig,
     RuntimeResources,
 )
-from reactifact.llm_agent import LLMAgent
+from reactifact.llm_agent import ToolLoop
 
 resources = RuntimeResources(llm=from_env())
 resources.register(K8sClient, K8sClient())
 
-agent = Binding(
-    LLMAgent(system="Use search before answering.", tools=[search]),
-    consumes=[Consume(Question)],
-)
+flow = ToolLoop(system="Use search before answering.", tools=[search])
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.mount(agent)  # or pipeline.bind(agent.agent, consumes=...)
+pipeline.mount(flow, consumes=[Consume(Question)])
 app = Application(pipeline, config=RunConfig(resources=resources))
 ```
 
 `ToolUse` is the underlying blocking step (it produces `ToolAnswer`);
 `ToolUseHITL` is the reactive variant that can pause for a human and produces
 `ToolAnswer`/`Observation`/`PendingQuestion`. Their artifacts are ordinary
-types you can consume downstream. In an `LLMAgent`/`HITLLMAgent` subclass put
+types you can consume downstream. In an `ToolLoop`/`HITLToolLoop` subclass put
 steps that consume the final answer in `steps=[...]`; the container merges them
 with its internal tool step instead of replacing it.
 
@@ -189,10 +186,10 @@ with its internal tool step instead of replacing it.
 ```python
 # not-run: illustrative
 from reactifact import Binding, Consume
-from reactifact.llm_agent import HITLLMAgent
+from reactifact.llm_agent import HITLToolLoop
 
 assistant = Binding(
-    HITLLMAgent(
+    HITLToolLoop(
         system="Ask a clarifying question when the request is ambiguous.",
         tools=[search],
     ),
@@ -231,7 +228,7 @@ server = create_mcp_server(
 ```
 
 `destructive=True` becomes the MCP destructive hint/signal; the same tool can
-be used in a local `LLMAgent` loop without MCP. `app.http()` remains the typed
+be used in a local `ToolLoop` loop without MCP. `app.http()` remains the typed
 HTTP transport; MCP is a separate adapter over the same app.
 
 ## Testing tools

@@ -16,7 +16,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from .agent.binding import Binding, normalize_bindings
+from .binding import Binding, normalize_bindings
 from .budget import Budget
 from .consume import Consume, CorrelatedConsume
 
@@ -281,7 +281,7 @@ def validate_contracts(
     """Checks artifact-contract reachability without running anything.
 
     Mirrors `Runtime`: `steps=` accepts raw `Step`s (each is wrapped in an
-    implicit agent of one), `agents=` accepts raw `Agent`s, and `bindings=`
+    implicit agent of one), `agents=` accepts raw `Binding`s, and `bindings=`
     accepts scheduling units (wiring included). They can be passed together.
 
     - consumed type with no producer and not in `seeds` → **error**

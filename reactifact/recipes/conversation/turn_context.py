@@ -8,11 +8,11 @@ from typing import TYPE_CHECKING, Any, Generic, TypeVar, cast
 
 from pydantic import BaseModel, Field
 
-from ...agent import Emit, Ensure, Scope, Step
 from ...artifacts import Artifact, ArtifactKey
 from ...consume import Consume
 from ...context import Context
-from ...read import Read
+from ...step import Emit, Ensure, Scope, Step
+from ...step.select import Select
 from ._common import _windowed
 from .models import ConversationMessage
 from .views import MessageSpec, Transcript
@@ -138,7 +138,7 @@ class TurnContextStep(Step[PayloadT], Generic[PayloadT]):
         follow_up: Callable[[str, str | None], bool] | None = None,
         resolve: Callable[[str, str | None, bool], str] | None = None,
         build: Callable[[TurnFacts], PayloadT] | None = None,
-        read: Read | Consume | None = None,
+        read: Select | Consume | None = None,
         ensure: bool = False,
         include_current: bool = True,
         id_prefix: str = "turn",
@@ -156,7 +156,7 @@ class TurnContextStep(Step[PayloadT], Generic[PayloadT]):
             cast(type[PayloadT], TurnContext)
             if artifact_type is None
             else artifact_type,
-            reads=read or Read(user_type),
+            reads=read or Select(user_type),
             name=name,
         )
         self.ensure = ensure

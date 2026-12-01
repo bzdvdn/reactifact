@@ -25,12 +25,14 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from ..agent import Agent, Emit, Step
+from reactifact.binding import Binding
+
 from ..artifacts import Artifact
 from ..budget import RunStats
 from ..context import Context
-from ..read import Read
 from ..runtime import Runtime
+from ..step import Emit, Step
+from ..step.select import Select
 
 MapFn = Any  # (item, index) -> model/mapping, sync or async
 ReduceFn = Any  # (successful_payloads) -> model/mapping, sync or async
@@ -126,7 +128,7 @@ class ReduceStep(Step):
         self.key = key
         super().__init__(
             reads=(
-                Read.idempotent(
+                Select.idempotent(
                     MapResult,
                     id_of=lambda _: f"map-reduced:{key}",
                     debounce=True,
@@ -216,8 +218,8 @@ async def map_reduce(
     child_runtime = Runtime(
         child,
         agents=[
-            Agent(f"{name}-map", steps=[MapWorker(map_fn, on_error=on_error)]),
-            Agent(
+            Binding(f"{name}-map", steps=[MapWorker(map_fn, on_error=on_error)]),
+            Binding(
                 f"{name}-reduce",
                 steps=[ReduceStep(reduce_fn, plan_id=plan.id, key=key)],
             ),

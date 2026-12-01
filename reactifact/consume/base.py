@@ -18,17 +18,17 @@ class Consume(Selector):
     or passed to the constructor.
 
     `wakes` (default `True`): whether this `Consume` also contributes to the
-    agent's `triggers` (`Agent.matches()` — does the agent run at all).
+    agent's `triggers` (`Binding.matches()` — does the agent run at all).
     `False` means "read this as input, but don't wake up on it" — e.g. an
     agent that should run when a `Question` arrives but also wants the
     existing `ConversationHistory` as input, without re-running once per
     history artifact. For the *declarative* style (`consumes`/`produces`,
     the common case), this covers the one real reason to decouple "what
-    wakes me" from "what I read" without reaching for `Agent`'s separate
+    wakes me" from "what I read" without reaching for `Binding`'s separate
     `triggers=` override. `triggers=` itself still exists and is not
-    deprecated — it's the only option for the *imperative* style (an `Agent`
+    deprecated — it's the only option for the *imperative* style (an `Binding`
     subclass that overrides `run()` directly and has no `consumes` at all to
-    attach a condition to; see `Agent.triggers`'s own docstring).
+    attach a condition to; see `Binding.triggers`'s own docstring).
 
     `include_subclasses` (default `False`): wake on artifacts whose type is a
     subclass of `artifact_type`, not only the exact type — the declarative
@@ -94,7 +94,7 @@ class Consume(Selector):
         """Converts into a list of triggers for automatic reaction.
 
         Empty when `wakes=False` — this `Consume` still feeds
-        `Agent._collect_inputs()`, it just never causes `Agent.matches()`
+        `Binding._collect_inputs()`, it just never causes `Binding.matches()`
         to fire on its own.
         """
         if not self.wakes:

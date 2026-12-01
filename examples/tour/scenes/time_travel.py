@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel
-from reactifact import Agent, Binding, Consume, SessionStore, Step
+from reactifact import Binding, Consume, SessionStore, Step
 from reactifact.checkpoints import FileKVBackend
 from reactifact.runtime import Runtime
 
@@ -21,7 +21,6 @@ class Done(BaseModel):
 
 
 class Finish(Step):
-    reads = (Job,)
     produces = (Done,)
 
     async def run(self, job: Job) -> Done:
@@ -33,7 +32,7 @@ async def _run_time_travel(directory: Path) -> dict[str, Any]:
     session = await store.open("time-travel")
     runtime = Runtime(
         session.context,
-        agents=[Binding(Agent("finish", steps=[Finish()]), consumes=[Consume(Job)])],
+        bindings=[Binding(steps=[Finish()], consumes=[Consume(Job)], name="finish")],
         session=session,
     )
 

@@ -1,7 +1,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Binding, Consume, Context, RuntimeResources, Step
+from reactifact import Binding, Consume, Context, RuntimeResources, Step
 from reactifact.context_builder import HeuristicTokenCounter, TokenBudgetContextBuilder
 from reactifact.runtime import Runtime
 
@@ -21,7 +21,7 @@ class RecordSeen(Step[Seen]):
         call.effects.create(Seen(texts=[i.data.text for i in call.inputs]))
 
 
-class Collector(Agent):
+class Collector(Binding):
     steps = [RecordSeen()]
 
 
@@ -39,7 +39,7 @@ class RecordItemsOnly(Step[Seen]):
         )
 
 
-class MarkerAwareCollector(Agent):
+class MarkerAwareCollector(Binding):
     steps = [RecordItemsOnly()]
 
 
@@ -92,7 +92,7 @@ def test_token_budget_never_drops_to_zero_inputs():
 
 
 def test_provenance_reads_match_the_truncated_inputs():
-    """Runtime._collect_reads and Agent._collect_inputs must agree: the
+    """Runtime._collect_reads and Binding._collect_inputs must agree: the
     commit's recorded reads reflect what the builder actually let through,
     not the pre-truncation candidate set."""
     builder = TokenBudgetContextBuilder(max_tokens=5)
@@ -157,7 +157,7 @@ class Pinned(BaseModel):
     text: str
 
 
-class MinKeepCollector(Agent):
+class MinKeepCollector(Binding):
     steps = [RecordSeen()]
 
 

@@ -13,7 +13,7 @@
 ## Вызвать удалённого агента
 
 `A2AClient` — сам протокол; `A2AAgentTool` оборачивает его в reactifact-`Tool`,
-поэтому `LLMAgent` может делегировать удалённому агенту как обычному
+поэтому `ToolLoop` может делегировать удалённому агенту как обычному
 инструменту:
 
 ```python
@@ -25,7 +25,7 @@ task = await client.send("Summarise the incident")
 print(task.status.state, task.artifacts[0].parts[0].text)
 
 researcher = A2AAgentTool(client, name="researcher")
-# agent = Agent("lead", steps=[...researcher...])
+# lead = Binding(steps=[...researcher...], consumes=[...])
 ```
 
 Ещё у `A2AClient` есть `stream(message)` (асинхронный итератор событий

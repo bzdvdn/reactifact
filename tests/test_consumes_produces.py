@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Agent, Binding, Consume, Context, Patch, Step
+from reactifact import Binding, Consume, Context, Patch, Step
 from reactifact.runtime import Runtime
 
 
@@ -15,7 +15,7 @@ class Output(BaseModel):
 
 
 # --- Imperative agent (as before, run is overridden) ---
-class SimpleAgent(Agent):
+class SimpleAgent(Binding):
     steps = [Step(Output)]
 
     async def run(self, event, context):
@@ -84,7 +84,7 @@ class UndeclaredMultiCreateProduce(Step[Output]):
 
 
 def test_also_creates_widens_the_agents_allowed_create_types():
-    class MultiAgent(Agent):
+    class MultiAgent(Binding):
         steps = [MultiCreateProduce()]
 
     ctx = Context()
@@ -97,7 +97,7 @@ def test_also_creates_widens_the_agents_allowed_create_types():
 
 
 def test_create_of_an_undeclared_type_is_rejected_even_without_also_creates():
-    class UndeclaredMultiAgent(Agent):
+    class UndeclaredMultiAgent(Binding):
         steps = [UndeclaredMultiCreateProduce()]
 
     ctx = Context()
@@ -125,14 +125,14 @@ class RecordMixed(Step[Output]):
         )
 
 
-class MixedAgent(Agent):
+class MixedAgent(Binding):
     steps = [RecordMixed()]
 
 
 def test_consume_wakes_false_feeds_inputs_without_triggering():
     """For the declarative style (`consumes`/`produces`), `Consume(wakes=False)`
     decouples "what wakes me" from "what I read" without reaching for
-    `Agent`'s separate `triggers=` override (still there, but meant for the
+    `Binding`'s separate `triggers=` override (still there, but meant for the
     imperative `run()`-override style with no `consumes` at all)."""
     ctx = Context()
     runtime = Runtime(
@@ -182,7 +182,7 @@ class MarkerChildB(MarkerBase):
     pass
 
 
-class BaseRecorder(Agent):
+class BaseRecorder(Binding):
     steps = [Step(Output)]
 
     async def run(self, event, context):
@@ -220,7 +220,7 @@ def test_exact_consume_does_not_wake_on_subclasses():
 
 
 def test_consume_by_base_reads_all_subclass_artifacts():
-    class Collector(Agent):
+    class Collector(Binding):
         steps = [Step(Output)]
 
         async def run(self, event, context):

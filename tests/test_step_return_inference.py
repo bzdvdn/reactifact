@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import pytest
 from pydantic import BaseModel
-from reactifact import DERIVED_FROM, Context, step
+from reactifact import DERIVED_FROM, Artifact, Context, Drop, Edit, Emit, Ensure, step
 from reactifact.runtime import Runtime
 
 
@@ -77,3 +78,50 @@ def test_inferred_step_links_its_inputs_by_default():
     answer = context.latest(Answer)
     assert answer is not None
     assert [a.id for a in context.related(answer.id, DERIVED_FROM)] == ["q"]
+
+
+# --- return-style instructions --------------------------------------------- #
+
+
+def test_emit_and_ensure_infer_their_created_type():
+    @step
+    def emit_answer(question: Question) -> Emit[Answer]:
+        return Emit(Answer(text=question.text), id="answer:emit")
+
+    @step
+    def ensure_note(question: Question) -> Ensure[Note]:
+        return Ensure(Note(text=question.text), id="note:ensure")
+
+    assert emit_answer.produces == (Answer,)
+    assert ensure_note.produces == (Note,)
+
+
+def test_edit_and_drop_infer_no_creates():
+    @step
+    def edit_question(question: Artifact[Question]) -> Edit:
+        return Edit(question, text="changed")
+
+    @step
+    def drop_question(question: Artifact[Question]) -> Drop:
+        return Drop(question)
+
+    assert edit_question.produces == ()
+    assert drop_question.produces == ()
+
+
+def test_class_step_infers_produces_from_run_return_annotation():
+    from reactifact import Step
+
+    class InferredStep(Step):
+        async def run(self, question: Question) -> Answer:
+            return Answer(text=question.text)
+
+    assert InferredStep().produces == (Answer,)
+
+
+def test_missing_return_and_produces_is_a_clear_error():
+    with pytest.raises(TypeError, match="produces"):
+
+        @step
+        def broken(question: Question):
+            return Answer(text=question.text)

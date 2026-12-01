@@ -6,16 +6,15 @@ from typing import Any
 
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
+    Artifact,
     ArtifactConflict,
     Binding,
     Consume,
     Context,
+    Effects,
     MergeConflict,
-    Read,
     Step,
 )
-from reactifact.effects import current_effects
 from reactifact.runtime import Runtime
 
 
@@ -28,17 +27,18 @@ class Trigger(BaseModel):
 
 
 class Writer(Step):
-    reads = (Read(Trigger),)
     produces = (Note,)
 
     def __init__(self, text: str):
         self.text = text
+        super().__init__()
 
-    async def run(self, trigger: Trigger, context: Context) -> None:
-        note = context.get("note:1")
-        assert note is not None
-        effects = current_effects()
-        assert effects is not None
+    async def run(
+        self,
+        trigger: Trigger,
+        note: Artifact[Note],
+        effects: Effects,
+    ) -> None:
         effects.update(
             note,
             expected_version=note.version,
@@ -52,13 +52,9 @@ async def run_conflicts() -> dict[str, Any]:
     context.create(Trigger(text="go"), id="trigger:1")
     runtime = Runtime(
         context,
-        agents=[
-            Binding(
-                Agent("writer-a", steps=[Writer("a")]), consumes=[Consume(Trigger)]
-            ),
-            Binding(
-                Agent("writer-b", steps=[Writer("b")]), consumes=[Consume(Trigger)]
-            ),
+        bindings=[
+            Binding(steps=[Writer("a")], consumes=[Consume(Trigger)], name="writer-a"),
+            Binding(steps=[Writer("b")], consumes=[Consume(Trigger)], name="writer-b"),
         ],
         max_concurrency=2,
     )

@@ -11,7 +11,7 @@ route does", so it isn't a recipe here):
 - `ApprovalGate` — ask a human to sign off on a report before finalizing it
   (§60 HITL). Tracks the *whole* history of a thread's approval questions,
   not just the unanswered ones, so re-entry after a rejection doesn't spawn
-  a duplicate question chain. Uses `kind="approve"` — the same vocabulary
+  a duplicate question chain. Uses `kind=QuestionKind.APPROVE` — the same vocabulary
   `reactifact.tools.use`'s destructive-tool gate and `verify.py`'s `Verify` already
   use, so one control-plane UI built for "approve" requests handles all
   three, instead of each recipe inventing its own `kind` string.
@@ -38,15 +38,15 @@ to fill them in — the recipe stamps the real values on every create.
         async def on_approve(self, context, report) -> FinalReply: ...
         async def on_reject(self, context, report, answer) -> FinalReply: ...
 
-    class MySupervisor(Agent):
+    class MySupervisor(Binding):
         consumes = [Consume(Request), Consume(Task), Consume(SpecialistReport),
                     Consume(PendingQuestion)]
         steps = [MyRouter().produce(), Specialist(), MyGate().produce(),
-                 Step(PendingQuestion)]  # Router/ApprovalGate call human.ask
+                 Step(PendingQuestion)]  # Router/ApprovalGate return Ask
 
 The `PendingQuestion` entry is an inert placeholder: none of the real steps
 above is uniquely the one that creates it — `Router`/`ApprovalGate` create it
-through `human.ask(...)` inside their own HITL machinery at runtime. When a
+through `Ask(...)` inside their own HITL machinery at runtime. When a
 *single* step's body writes an extra type (`Emit(Bar(...))`), declare that type
 in the step's `produces` tuple directly instead of adding a placeholder here.
 """
@@ -58,12 +58,12 @@ from typing import Any, Generic, TypeVar
 
 from pydantic import BaseModel
 
-from ..agent import Emit, Step
 from ..artifacts import Artifact
 from ..context import Context
-from ..interaction import Human
-from ..interrupt import PendingQuestion
-from ..read import Read
+from ..interaction import Ask
+from ..interrupt import PendingQuestion, QuestionKind
+from ..step import Emit, Step
+from ..step.select import Select
 
 RequestT = TypeVar("RequestT", bound=BaseModel)
 TaskT = TypeVar("TaskT", bound=BaseModel)
@@ -160,7 +160,7 @@ class _RouteStep(Step[Any]):
         super().__init__(
             artifact_type=owner.task_type,
             reads=(
-                Read.idempotent(
+                Select.idempotent(
                     owner.request_type,
                     id_of=lambda request: f"task:{request.id}",
                 ),
@@ -189,14 +189,13 @@ class _RouteStep(Step[Any]):
 class _ApprovalStep(Step[Any]):
     def __init__(self, owner: ApprovalGate[Any, Any]):
         self.owner = owner
-        super().__init__(artifact_type=owner.final_type)
+        super().__init__(produces=(owner.final_type, PendingQuestion))
 
     async def run(
         self,
         context: Context,
-        human: Human,
         trigger: Artifact[Any] | None,
-    ) -> Emit | None:
+    ) -> Ask | Emit | None:
         owner = self.owner
         artifact = trigger
         if artifact is None:
@@ -220,12 +219,11 @@ class _ApprovalStep(Step[Any]):
             if q.data.kind == "approve" and q.data.notes.get("thread") == thread_id
         ]
         if not thread_questions:
-            human.ask(
+            return Ask(
                 owner.approval_question(context, report),
-                kind="approve",
+                kind=QuestionKind.APPROVE,
                 notes={"thread": thread_id},
             )
-            return None
         if any(not q.data.answered for q in thread_questions):
             return None  # still waiting for the human
 

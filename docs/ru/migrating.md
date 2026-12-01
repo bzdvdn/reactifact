@@ -29,11 +29,11 @@ reactifact с 0.1.x, используйте отдельный
 | общий `TypedDict`/dict state, мутируемый узлами | типизированные версионируемые `Artifact`'ы в `Context` |
 | reducer (`Annotated[list, add]`) | `effects.create/update/link(...)`, компилируемые в один атомарный `Patch` |
 | checkpointer / thread state | `Context` (git-подобный), `Session`/`SessionStore`, `context.branch()`/`merge()` |
-| `interrupt()` / `Command(resume=...)` | `human.ask(...)` → `PendingQuestion`, ответ через `human.resume(...)` |
+| `interrupt()` / `Command(resume=...)` | `Ask(...)` → `PendingQuestion`, ответ через `Resume(...)` |
 | subgraph / вложенный агент | `AgentAsTool` (изолированный вложенный рантайм) или `context.branch()` |
 | conditional router / supervisor | `Consume.condition` / `Consume.by_field`, или `recipes.Router` |
 | RAG-цепочка (retriever → prompt → LLM) | `Source` + `fan_out_sources` + `materialize_doc` + produces (`quick.rag` для простого случая) |
-| tool loop (`create_react_agent`) | `LLMAgent`/`ToolUse` (или `ToolUseHITL` для approval'ов), либо `reactifact.tools.native` / `recipes.run_tool_loop` |
+| tool loop (`create_react_agent`) | `ToolLoop`/`ToolUse` (или `ToolUseHITL` для approval'ов), либо `reactifact.tools.native` / `recipes.run_tool_loop` |
 | `MemorySaver` + summary-узел | артефакты `Msg` + `context.view` + `recipes.WindowSummarizer`/`RollingDigestSummarizer` |
 | callbacks / LangSmith / Langfuse | нативные трейсы (`reactifact.tracing`) + `redactor=`, экспорт в Langfuse/OTLP/Postgres |
 
@@ -57,7 +57,7 @@ graph.add_edge("classify", "answer")
 
 ```python
 from pydantic import BaseModel
-from reactifact import Agent, Binding, Artifact, Consume, Emit, step
+from reactifact import Binding, Artifact, Consume, Emit, step
 
 
 class Question(BaseModel):
@@ -73,20 +73,20 @@ class Reply(BaseModel):
     text: str
 
 
-@step(reads=Question, produces=Route)
+@step
 def classify(question: Artifact[Question]) -> Emit:
     kind = "billing" if "invoice" in question.data.text.lower() else "general"
     return Emit(Route(thread_id=question.id, kind=kind), id=f"route:{question.id}")
 
 
-@step(reads=Route, produces=Reply)
+@step
 def answer(route: Artifact[Route]) -> Emit:
     # этот шаг запускается, потому что создан Route
     return Emit(Reply(text="…"), id=f"reply:{route.id}")
 
 
-classifier = Binding(Agent("classifier", steps=[classify]), consumes=[Consume(Question)])
-answerer = Binding(Agent("answerer", steps=[answer]), consumes=[Consume(Route)])
+classifier = Binding(steps=[classify], consumes=[Consume(Question)], name="classifier")
+answerer = Binding(steps=[answer], consumes=[Consume(Route)], name="answerer")
 ```
 
 `Emit` сохраняет явные id; возврат одной модели — короткая форма, когда
@@ -137,7 +137,7 @@ fact.link("extracted_from", doc)
 
 ```python
 # спросить
-human.ask("Approve the refund?", kind="approve", id=f"approve:{qid}")
+return Ask("Approve the refund?", kind="approve", id=f"approve:{qid}")
 # ответить (из HTTP-хендлера / CLI)
 context.resume(question.id, "yes")
 ```
@@ -163,7 +163,7 @@ answer = await r.ask("what's the total gpu cost?")   # answer.text, answer.sourc
 
 ## 7. Tool-циклы
 
-- Модель сама решает, какой тул вызвать, шаг за шагом: `LLMAgent` / `HITLLMAgent`
+- Модель сама решает, какой тул вызвать, шаг за шагом: `ToolLoop` / `HITLToolLoop`
   (`examples/devops`).
 - OpenAI-нативные `tools`/`tool_calls`: `reactifact.tools.native`
   (композируемые функции) или `recipes.run_tool_loop` для ограниченного,
@@ -207,7 +207,7 @@ answer = await r.ask("what's the total gpu cost?")   # answer.text, answer.sourc
 - [ ] Вызовы модели идут через `structured_llm`/`llm_reply` и возвращают `None`
       при сбое — вызывающий показывает честный фолбэк, не фейковый ответ.
 - [ ] Для продакшн-прогонов задан `Budget`.
-- [ ] Человеческие шаги — `human.ask`/`resume`, не особый случай.
+- [ ] Человеческие шаги возвращают `Ask`/`Resume`, не особый случай.
 - [ ] Сессии — через `SessionStore`; ресурсы собираются на loop
       (`RuntimeResources.scope`).
 - [ ] Трейсинг подключён (`Tracer(store=...)`), и `redactor=` задан, если данные

@@ -1,7 +1,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Binding, Consume, Context, Patch, SessionStore
+from reactifact import Binding, Consume, Context, Patch, SessionStore
 from reactifact.checkpoints import FileKVBackend, SQLiteKVBackend
 from reactifact.runtime import Runtime
 
@@ -14,7 +14,7 @@ class Answer(BaseModel):
     text: str
 
 
-class SimpleAnswerer(Agent):
+class SimpleAnswerer(Binding):
     steps = []
 
     async def run(self, event, context):
@@ -161,7 +161,7 @@ class Echoed(BaseModel):
     text: str
 
 
-class Echo(Agent):
+class Echo(Binding):
     """Reacts to `Answer` — chains a second commit within the same `arun()`
     turn, so per_commit vs. per_turn save counts actually differ."""
 

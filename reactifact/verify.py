@@ -12,7 +12,7 @@ default) make sense here; the ground-truth ones (`answer_coverage`,
 
 On failure, `Verify` escalates rather than silently passing or blocking: by
 default (`on_fail="ask"`) into the same HITL approve flow the destructive-tool
-gate uses (`PendingQuestion(kind="approve")`, `reactifact.tools.use`);
+gate uses (`PendingQuestion(kind=QuestionKind.APPROVE)`, `reactifact.tools.use`);
 `on_fail="retry"` creates a `VerificationFailed` marker instead, for an agent
 that regenerates to consume.
 
@@ -30,12 +30,12 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from .agent import Emit, Step
 from .artifacts import Artifact
 from .context import Context
 from .eval import MetricFn, core_metrics
-from .interaction import Human
-from .interrupt import PendingQuestion
+from .interaction import Ask
+from .interrupt import PendingQuestion, QuestionKind
+from .step import Emit, Step
 
 #: Used when neither the agent nor `RuntimeResources.verification_threshold` sets one.
 DEFAULT_THRESHOLD = 0.7
@@ -141,9 +141,8 @@ class Verify(Step):
     async def run(
         self,
         context: Context,
-        human: Human,
         trigger: Artifact[Any] | None,
-    ) -> Emit | list[Emit] | None:
+    ) -> Emit | list[Emit] | tuple[Emit, Ask] | None:
         answer = trigger
         if answer is None or not self._matches(answer.data):
             return None
@@ -203,9 +202,9 @@ class Verify(Step):
             reason += f"; required failed: {', '.join(required_failed)}"
         if skipped:
             reason += f"; skipped: {', '.join(skipped)}"
-        human.ask(
+        return result, Ask(
             self.question.format(reason=reason),
-            kind="approve",
+            kind=QuestionKind.APPROVE,
             id=f"verification-approval:{answer.id}:{answer_version}",
             notes={
                 "answer_id": answer.id,
@@ -215,7 +214,6 @@ class Verify(Step):
                 "skipped": skipped,
             },
         )
-        return result
 
 
 __all__ = [

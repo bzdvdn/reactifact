@@ -61,15 +61,16 @@ A link is a first-class provenance edge (see
 
 ```python
 # not-run: illustrative
-from reactifact import Human
+from reactifact.interaction import Ask
 
-async def run(trigger: Artifact[Any], human: Human) -> None:
-    human.ask("Approve this report?", kind="approve")
+@step
+def ask(trigger: Artifact[Any]) -> Ask:
+    return Ask("Approve this report?", kind="approve")
 ```
 
-`human.ask` emits a `PendingQuestion` and pauses the flow; an agent consumes the
-resolved question and calls `human.resume`. `reactifact.recipes.ApprovalGate`
-wraps the common "sign off before finalizing" shape.
+`Ask` emits a `PendingQuestion` and pauses the flow; a step that consumes the
+resolved question returns `Resume(question, answer)`. `Ask.apply()` is available
+when the step needs the resulting `Handle[PendingQuestion]` before commit.
 
 ## Outbound side effects (outbox)
 
@@ -78,17 +79,18 @@ the intent; a `Runtime(dispatcher=...)` performs it once after the commit:
 
 ```python
 # not-run: illustrative
-from reactifact import Outbox
+from reactifact.interaction import Act
 
-async def run(trigger: Artifact[Any], outbox: Outbox) -> None:
-    outbox.act(
+@step
+def notify(trigger: Artifact[Any]) -> Act:
+    return Act(
         "notify",
         key=f"notify:{order_id}:email",
         payload={"to": email},
     )
 ```
 
-`act` writes a `PendingAction` under the stable id `action:{key}` (so retries and
+`Act` writes a `PendingAction` under the stable id `action:{key}` (so retries and
 merges never create a second one), and returns `None` if it already exists. The
 dispatcher gets `(context, action)`; mark it done by having the runtime record
 `dispatched` (or have the dispatcher raise — the action is marked `failed`).

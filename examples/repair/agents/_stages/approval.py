@@ -6,15 +6,15 @@ from typing import Any
 
 from reactifact import (
     Artifact,
-    Context,
     Edit,
     Emit,
-    Human,
     LLMProvider,
     PendingQuestion,
     Progress,
     step,
 )
+from reactifact.interaction import Ask, Resume
+from reactifact.interrupt import QuestionKind
 from reactifact.recipes import changed_fields
 
 from ...models import ChatReply, Project, UserMsg
@@ -30,12 +30,11 @@ from ..common import (
 )
 
 
-@step(reads=(UserMsg, Project), produces=(Project, ChatReply, PendingQuestion))
+@step(produces=(Project, ChatReply, PendingQuestion))
 async def approval_stage(
-    context: Context,
-    human: Human,
     user: Artifact[UserMsg] | None,
     project: Artifact[Project] | None,
+    pending_questions: list[Artifact[PendingQuestion]],
     progress: Progress,
     llm: LLMProvider | None,
 ) -> Any:
@@ -43,25 +42,28 @@ async def approval_stage(
     if user is None or project is None or project.data.stage != "final_approval":
         return None
     data = project.data
-    pending = [p for p in context.pending_questions() if p.data.kind == "approval"]
+    pending = [
+        p
+        for p in pending_questions
+        if p.data.kind == "approval" and not p.data.answered
+    ]
     if not pending:
         # entering the stage: ask the question immediately, without waiting
         # for a new message
         if user.id != data.handled_msg:
-            human.ask(_approval_text(data), kind="approval")
             return (
                 Edit(project, handled_msg=user.id),
                 Emit(
                     _reply(
                         user.id,
                         _approval_text(data),
-                        kind="approval",
+                        kind=QuestionKind.APPROVAL,
                     ),
                     id=f"reply:{user.id}",
                 ),
+                Ask(_approval_text(data), kind=QuestionKind.APPROVAL),
             )
-        human.ask(_approval_text(data), kind="approval")
-        return None
+        return Ask(_approval_text(data), kind=QuestionKind.APPROVAL)
 
     # the user answered the approval question
     if user.id == data.handled_msg:
@@ -69,9 +71,10 @@ async def approval_stage(
     question_art = pending[0]
     answer = user.data.text.strip()
     progress("Думаю…")
-    human.resume(question_art, answer)
+    resumed = Resume(question_art, answer)
     if _APPROVE_RE.match(answer):
         return (
+            resumed,
             Edit(
                 project,
                 approved=True,
@@ -106,7 +109,7 @@ async def approval_stage(
     )
     # no separate reply: the rebuild will pass and ApprovalStage will show
     # the updated proposal again (the same user.id gets overwritten by it).
-    return Edit(project, **updates)
+    return resumed, Edit(project, **updates)
 
 
 __all__ = ["approval_stage"]

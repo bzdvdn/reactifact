@@ -3,7 +3,6 @@ import asyncio
 import pytest
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Binding,
     Budget,
     Consume,
@@ -108,7 +107,7 @@ def test_tool_use_writes_a_stable_answer_id():
         ctx,
         agents=[
             Binding(
-                Agent("tool", steps=[ToolUse("tool", [], answer_id=key)]),
+                Binding("tool", steps=[ToolUse("tool", [], answer_id=key)]),
                 consumes=[Consume(K8sProblems)],
             )
         ],
@@ -140,7 +139,7 @@ def test_single_agent_loop_and_report():
                 return None
             call.effects.create(K8sReport(text=a.data.text))
 
-    class K8sAgent(Agent):
+    class K8sAgent(Binding):
         steps = [
             ToolUse(
                 name="k8s",
@@ -209,7 +208,7 @@ def test_deferred_tool_group_loads_on_demand_once():
                 return None
             call.effects.create(K8sReport(text=a.data.text))
 
-    class DeferredAgent(Agent):
+    class DeferredAgent(Binding):
         steps = [
             ToolUse(
                 name="deferred",
@@ -273,7 +272,7 @@ def test_two_agents_do_not_crossfire():
                 return None
             call.effects.create(GitlabReport(text=a.data.text))
 
-    class K8sAgent(Agent):
+    class K8sAgent(Binding):
         steps = [
             ToolUse(
                 name="k8s",
@@ -283,7 +282,7 @@ def test_two_agents_do_not_crossfire():
             BuildK8sReport(),
         ]
 
-    class GitlabAgent(Agent):
+    class GitlabAgent(Binding):
         # reacts to GitlabProblems and AnsibleProblems; woken only by its own answers
         steps = [
             ToolUse(
@@ -356,7 +355,7 @@ def test_tool_failure_is_returned_to_llm():
                 return None
             call.effects.create(K8sReport(text=a.data.text))
 
-    class Agent1(Agent):
+    class Agent1(Binding):
         steps = [ToolUse("У тебя есть тул flaky.", [flaky]), BuildReport()]
 
     runtime = Runtime(
@@ -391,7 +390,7 @@ def test_budget_max_tool_calls_stops_loop():
                 return None
             call.effects.create(K8sReport(text=a.data.text))
 
-    class Agent1(Agent):
+    class Agent1(Binding):
         steps = [ToolUse("агент", [kubectl]), BuildReport()]
 
     runtime = Runtime(
@@ -426,7 +425,7 @@ def test_unknown_tool_reported_to_llm():
                 return None
             call.effects.create(K8sReport(text=a.data.text))
 
-    class Agent1(Agent):
+    class Agent1(Binding):
         steps = [ToolUse("агент", [kubectl]), BuildReport()]
 
     runtime = Runtime(
@@ -503,7 +502,7 @@ def test_llm_agent_tools_only_no_produces():
                 return None
             call.effects.create(ChatReply(text=a.data.text))
 
-    class BaseChat(Agent):
+    class BaseChat(Binding):
         steps = [RenderFromBaseChat()]
 
     runtime = Runtime(
@@ -545,7 +544,7 @@ def test_forced_answer_when_loop_hits_step_limit():
                 return None
             call.effects.create(K8sReport(text=a.data.text))
 
-    class Agent1(Agent):
+    class Agent1(Binding):
         steps = [ToolUse("агент", [kubectl], max_steps=2), BuildReport()]
 
     runtime = Runtime(
@@ -914,7 +913,7 @@ def test_json_tool_loop_reports_events_once():
         ctx,
         agents=[
             Binding(
-                Agent(
+                Binding(
                     "tool",
                     steps=[
                         ToolUse(
@@ -969,7 +968,7 @@ def test_tool_use_stable_answer_id_does_not_overwrite_on_repeat():
         ctx,
         agents=[
             Binding(
-                Agent("tool", steps=[ToolUse("tool", [], answer_id=key)]),
+                Binding("tool", steps=[ToolUse("tool", [], answer_id=key)]),
                 consumes=[Consume(K8sProblems)],
             )
         ],
@@ -1005,7 +1004,7 @@ def test_tool_use_answer_id_of_and_both_rejected():
         ctx,
         agents=[
             Binding(
-                Agent(
+                Binding(
                     "tool",
                     steps=[ToolUse("tool", [], answer_id_of=answer_id_of)],
                 ),

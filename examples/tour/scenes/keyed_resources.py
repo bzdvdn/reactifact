@@ -20,7 +20,15 @@ from dataclasses import dataclass
 from typing import Annotated, Any, Protocol
 
 from pydantic import BaseModel
-from reactifact import Context, FromKey, ResourceKey, RuntimeResources, Step
+from reactifact import (
+    Binding,
+    Consume,
+    Context,
+    FromKey,
+    ResourceKey,
+    RuntimeResources,
+    Step,
+)
 from reactifact.runtime import Runtime
 
 #: Two budgets of the same runtime class: only the key disambiguates them.
@@ -81,8 +89,6 @@ BriefFormat = Annotated[Callable[[str, str], str], FromKey(BRIEF_FORMAT)]
 
 
 class BuildBrief(Step[Brief]):
-    reads = (Ticket,)
-
     async def run(
         self,
         ticket: Ticket,
@@ -117,7 +123,12 @@ def build_resources() -> RuntimeResources:
 async def run_keyed_resources() -> dict[str, Any]:
     ctx = Context(resources=build_resources())
     ctx.create(Ticket(topic="worker restart"))
-    await Runtime(ctx, steps=[BuildBrief()]).arun()
+    await Runtime(
+        ctx,
+        bindings=[
+            Binding(steps=[BuildBrief()], consumes=[Consume(Ticket)], name="brief")
+        ],
+    ).arun()
     brief = ctx.latest(Brief)
     assert brief is not None
     return {"text": brief.data.text}

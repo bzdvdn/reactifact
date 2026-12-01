@@ -6,7 +6,6 @@ from typing import Annotated, Any, cast
 
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Artifact,
     Binding,
     Budget,
@@ -14,8 +13,8 @@ from reactifact import (
     Context,
     Edit,
     Emit,
+    Select,
     Step,
-    When,
 )
 from reactifact.runtime import Runtime
 
@@ -30,7 +29,6 @@ class Draft(BaseModel):
 
 
 class StartDraft(Step):
-    reads = (Seed,)
     produces = (Draft,)
 
     async def run(self, seed: Seed) -> Emit:
@@ -38,10 +36,12 @@ class StartDraft(Step):
 
 
 class PolishDraft(Step):
-    reads = (Annotated[Draft, When(lambda draft: draft.revision < 2)],)
     produces = (Draft,)
 
-    async def run(self, draft: Artifact[Draft]) -> Edit:
+    async def run(
+        self,
+        draft: Annotated[Artifact[Draft], Select().when(lambda d: d.revision < 2)],
+    ) -> Edit:
         return Edit(
             draft,
             text=draft.data.text + "!",
@@ -54,12 +54,9 @@ async def run_state() -> dict[str, Any]:
     context.create(Seed(text="versioned artifacts"), id="seed:1")
     runtime = Runtime(
         context,
-        agents=[
+        bindings=[
             Binding(
-                Agent(
-                    "state",
-                    steps=[StartDraft(), PolishDraft()],
-                ),
+                steps=[StartDraft(), PolishDraft()],
                 consumes=[
                     Consume(Seed),
                     Consume(
@@ -67,6 +64,7 @@ async def run_state() -> dict[str, Any]:
                         condition=lambda artifact: artifact.data.revision < 2,
                     ),
                 ],
+                name="state",
             )
         ],
         budget=Budget(max_runs=20),

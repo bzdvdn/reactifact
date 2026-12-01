@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from ..agent import Binding
 from ..artifacts import ArtifactConflict, artifact_content_hash
+from ..binding import Binding
 from ..commit import Commit, Write
 from ..context import Context
 from ..guardrails import GuardrailViolation
@@ -38,7 +38,7 @@ class PatchApplicator:
         for op in patch.operations:
             if isinstance(op, Create) and type(op.data) not in allowed_types:
                 raise ValueError(
-                    f"Agent '{group.name}' created artifact of type "
+                    f"Binding '{group.name}' created artifact of type "
                     f"{type(op.data).__name__}, which is not declared in "
                     f"produces: {[t.__name__ for t in allowed_types]}. Declare "
                     "it via the step's `produces=(...)` (or by `produces` itself)."

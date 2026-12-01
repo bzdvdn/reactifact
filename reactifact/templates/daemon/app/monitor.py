@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-from reactifact import Agent, Artifact, Binding, Consume, Ensure, LLMProvider, step
+from reactifact import Artifact, Binding, Consume, Ensure, LLMProvider, step
 from reactifact.structured import structured_llm
 
 from app.models import Report, ReportBody, Tick
 from app.prompts import MONITOR_SYSTEM
 
 
-@step(reads=Tick, produces=Report)
-async def monitor(tick: Artifact[Tick], llm: LLMProvider | None) -> Ensure:
+@step
+async def monitor(tick: Artifact[Tick], llm: LLMProvider | None) -> Ensure[Report]:
     """One honest status note per tick (offline-safe)."""
     if llm is None:
         text = f"tick {tick.data.sequence}: no LLM configured"
@@ -32,9 +32,10 @@ async def monitor(tick: Artifact[Tick], llm: LLMProvider | None) -> Ensure:
 def monitor_agent(*, timeout: float | None = None) -> Binding:
     """The daemon's agent, with an optional per-tick deadline."""
     return Binding(
-        Agent("monitor", steps=[monitor], timeout=timeout),
+        steps=[monitor],
         consumes=[Consume(Tick)],
         name="monitor",
+        timeout=timeout,
     )
 
 

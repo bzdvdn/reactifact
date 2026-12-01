@@ -1,4 +1,4 @@
-"""Human/Outbox/Progress collaborators keep data writes and UI signals typed."""
+"""Ask/Act/Progress keep data writes and UI signals typed."""
 
 from __future__ import annotations
 
@@ -10,10 +10,7 @@ from reactifact import (
     Application,
     Context,
     FakeLLM,
-    Human,
     LLMProvider,
-    Outbox,
-    PendingAction,
     PendingQuestion,
     Pipeline,
     Progress,
@@ -21,6 +18,7 @@ from reactifact import (
     Step,
     step,
 )
+from reactifact.interaction import Act, Ask
 from reactifact.runtime import Runtime
 from reactifact.streaming import ProgressEvent
 
@@ -38,19 +36,19 @@ class Answer(BaseModel):
     text: str
 
 
-@step(produces=PendingQuestion, reads=Ticket)
-def approve(ticket: Ticket, human: Human) -> None:
-    human.ask("Approve?", schema=Approval, id=f"approve:{ticket.id}")
+@step(reads=Ticket)
+def approve(ticket: Ticket) -> Ask:
+    return Ask("Approve?", schema=Approval, id=f"approve:{ticket.id}")
 
 
-@step(produces=PendingAction, reads=Ticket)
-def notify(ticket: Ticket, outbox: Outbox) -> None:
-    outbox.act("notify", key=f"notify:{ticket.id}", payload={"id": ticket.id})
+@step(reads=Ticket)
+def notify(ticket: Ticket) -> Act:
+    return Act("notify", key=f"notify:{ticket.id}", payload={"id": ticket.id})
 
 
-@step(produces=PendingQuestion, reads=Ticket)
+@step(reads=Ticket, produces=PendingQuestion)
 async def approve_call(call) -> None:
-    call.human.ask("Approve?", schema=Approval, id=f"call:{call.trigger.id}")
+    Ask("Approve?", schema=Approval, id=f"call:{call.trigger.id}").apply(call.effects)
 
 
 @step(produces=Answer, reads=Ticket)
@@ -66,7 +64,7 @@ async def answer_call(call) -> Answer:
     return Answer(text=call.trigger.data.text)
 
 
-def test_human_creates_a_pending_question():
+def test_ask_creates_a_pending_question():
     result = Application(Pipeline().add([approve]), validate=False).run(
         Ticket(id="42", text="refund")
     )
@@ -75,7 +73,7 @@ def test_human_creates_a_pending_question():
     assert questions[0].data.resolution_schema
 
 
-def test_outbox_records_a_pending_action():
+def test_act_records_a_pending_action():
     result = Application(Pipeline().add([notify]), validate=False).run(
         Ticket(id="7", text="x")
     )
@@ -84,7 +82,7 @@ def test_outbox_records_a_pending_action():
     assert actions[0].data.idempotency_key == "notify:7"
 
 
-def test_stepcall_exposes_human():
+def test_stepcall_applies_ask():
     result = Application(Pipeline().add([approve_call]), validate=False).run(
         Ticket(id="9", text="x")
     )
@@ -205,3 +203,17 @@ def test_registered_pydantic_model_wins_over_an_artifact() -> None:
     asyncio.run(Runtime(context, steps=[ConsumesPrefsArtifact()]).arun())
 
     assert context.list_artifacts(Answer)[0].data.text == "/resource"
+
+
+def test_question_kind_constants_name_framework_values():
+    from reactifact.interrupt import QuestionKind
+    from reactifact.recipes.approval import APPROVAL_KINDS
+
+    assert QuestionKind.GENERAL == "general"
+    assert QuestionKind.APPROVAL == "approval"
+    assert QuestionKind.APPROVE == "approve"
+    assert QuestionKind.CLARIFY == "clarify"
+    assert {QuestionKind.APPROVAL, QuestionKind.APPROVE} == APPROVAL_KINDS
+    assert QuestionKind.APPROVAL in APPROVAL_KINDS
+    assert "approve" in APPROVAL_KINDS
+    assert Ask("Deploy?").kind == QuestionKind.GENERAL

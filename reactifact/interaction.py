@@ -1,86 +1,93 @@
-"""Non-data collaborators injected into steps.
+"""Non-data collaborators and return-style interaction instructions.
 
-`Effects` stays the low-level write surface. `Human` and `Outbox` are the
-high-level collaborators for the two things that are not data writes:
+`Effects` stays the low-level write surface. `Ask`, `Act` and `Resume` are the
+high-level instructions for the two things that are not data writes:
 
-* `Human.ask(...)` poses a question to a person and creates a
-  `PendingQuestion`; `Human.resume(...)` records the answer.
-* `Outbox.act(...)` records an outbound side-effect intent for the dispatcher.
+* `Ask(...)` poses a question to a person and creates a `PendingQuestion`.
+* `Act(...)` records an outbound side-effect intent for the dispatcher.
+* `Resume(...)` records the answer on an existing `PendingQuestion`.
 
-Both are thin views over the current step's `Effects`, so they still compile
-into the same atomic patch. `Progress` is the third channel — an ephemeral
-UI signal that is neither data nor an effect:
-
-* `progress("Считаю смету…", count=3)` publishes a `ProgressEvent` right away.
-
-It is a thin view over `Context.announce`, so subscribers, stream kinds and
-`Chat` de-duplication behave exactly as before. Because it is injected, a step
-that only announces and then calls an LLM/tools does not need `Context` at all.
+They can be returned from a step (the runtime applies them) or applied
+explicitly with `.apply()` when the step needs the resulting `Handle` before
+commit. `Progress` is the third channel — an ephemeral UI signal that is
+neither data nor an effect.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
-from .effects import Effects, Handle
-from .interrupt import PendingAction, PendingQuestion, schema_json
+from .effects import Effects, Handle, current_effects
+from .interrupt import PendingAction, PendingQuestion, QuestionKind, schema_json
 
 
-class Human:
-    """HITL collaborator: ask a person, record the answer."""
+def _active(effects: Effects | None) -> Effects:
+    target = effects if effects is not None else current_effects()
+    if target is None:
+        raise RuntimeError(
+            "interaction instructions can only be applied inside a running step; "
+            "return the instruction from the step or call .apply() there"
+        )
+    return target
 
-    __slots__ = ("_effects",)
 
-    def __init__(self, effects: Effects):
-        self._effects = effects
+@dataclass(frozen=True)
+class Ask:
+    """Create a `PendingQuestion`; return it from a step or call `.apply()`."""
 
-    def ask(
-        self,
-        question: str,
-        *,
-        kind: str = "general",
-        notes: dict[str, Any] | None = None,
-        schema: Mapping[str, Any] | type | None = None,
-        id: str | None = None,
-    ) -> Handle:
-        """Creates a `PendingQuestion`; the answer arrives via `resume(...)`."""
-        return self._effects.create(
+    question: str
+    kind: str = QuestionKind.GENERAL
+    notes: Mapping[str, Any] | None = None
+    schema: Mapping[str, Any] | type | None = None
+    id: str | None = None
+
+    def apply(self, effects: Effects | None = None) -> Handle[PendingQuestion]:
+        """Apply this instruction to the current (or given) effect slot."""
+        target = _active(effects)
+        return target.create(
             PendingQuestion(
-                question=question,
-                kind=kind,
-                notes=dict(notes or {}),
-                resolution_schema=schema_json(schema),
+                question=self.question,
+                kind=self.kind,
+                notes=dict(self.notes or {}),
+                resolution_schema=schema_json(self.schema),
             ),
-            id=id,
+            id=self.id,
         )
 
-    def resume(self, question: Any, answer: Any) -> Effects:
-        """Records the human answer on a `PendingQuestion`."""
-        return self._effects._resume(question, answer)
 
+@dataclass(frozen=True)
+class Act:
+    """Record a `PendingAction`; return it from a step or call `.apply()`."""
 
-class Outbox:
-    """Outbound side-effect collaborator: record intent, never perform I/O."""
+    kind: str
+    key: str
+    payload: Mapping[str, Any] | None = None
+    id: str | None = None
 
-    __slots__ = ("_effects",)
-
-    def __init__(self, effects: Effects):
-        self._effects = effects
-
-    def act(
-        self,
-        kind: str,
-        *,
-        key: str,
-        payload: dict[str, Any] | None = None,
-        id: str | None = None,
-    ) -> Handle | None:
-        """Records a `PendingAction` for `Runtime(dispatcher=...)`."""
+    def apply(self, effects: Effects | None = None) -> Handle[PendingAction] | None:
+        """Apply this instruction to the current (or given) effect slot."""
+        target = _active(effects)
         data = PendingAction(
-            kind=kind, idempotency_key=key, payload=dict(payload or {})
+            kind=self.kind,
+            idempotency_key=self.key,
+            payload=dict(self.payload or {}),
         )
-        return self._effects.create_once(data, id=id or f"action:{key}")
+        return target.create_once(data, id=self.id or f"action:{self.key}")
+
+
+@dataclass(frozen=True)
+class Resume:
+    """Record a human answer on an existing `PendingQuestion`."""
+
+    question: Any
+    answer: Any
+
+    def apply(self, effects: Effects | None = None) -> None:
+        """Apply this instruction to the current (or given) effect slot."""
+        target = _active(effects)
+        target._resume(self.question, self.answer)
 
 
 class Progress:
@@ -94,8 +101,8 @@ class Progress:
             return Edit(project, estimate=estimate)
 
     It is a thin view over `Context.announce`: immediate, synchronous and a
-    no-op without subscribers. `kind` defaults to `"status"` (the kind chat
-    UIs forward); `**data` is the payload attached to the `ProgressEvent`.
+    no-op without subscribers. `kind` defaults to `"status"`; `**data` is the
+    payload attached to the `ProgressEvent`.
 
     This channel is not state: announcements are never committed or replayed.
     When a status must survive, be queried or show up in the run's receipt,
@@ -104,11 +111,11 @@ class Progress:
 
     __slots__ = ("_emit",)
 
-    def __init__(self, emit: Callable[..., None]) -> None:
+    def __init__(self, emit: Any) -> None:
         self._emit = emit
 
     def __call__(self, message: str, *, kind: str = "status", **data: Any) -> None:
         self._emit(message, kind=kind, **data)
 
 
-__all__ = ["Human", "Outbox", "Progress"]
+__all__ = ["Act", "Ask", "Progress", "Resume"]

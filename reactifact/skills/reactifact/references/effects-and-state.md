@@ -1,6 +1,6 @@
 # Effects, state and provenance
 
-Reference material for the `reactifact` skill. Read it when a step needs to
+Reference material for the `reactifact` skill. Need it when a step needs to
 read more than its trigger, when ids matter, or when wiring multi-turn state.
 
 ## Reading state
@@ -22,7 +22,7 @@ inside a step:
 from reactifact import Artifact, Context, Emit, step
 
 
-@step(reads=(Question, Evidence), produces=Answer)
+@step(produces=Answer)
 async def build_answer(
     context: Context,
     question: Artifact[Question],
@@ -113,8 +113,8 @@ afterwards — see the `reactifact-testing` and `reactifact-eval` skills.
 ## Outbound side effects
 
 State changes replay; the *world* does not. Never send an email or call a
-webhook inside a step — inject `outbox: Outbox` and record it with
-`outbox.act(kind, key=..., payload=...)`, then let `Runtime(dispatcher=...)`
-perform it once after the commit. The stable id
+webhook inside a step — return `Act(kind, key=..., payload=...)` from
+`reactifact.interaction`, then let `Runtime(dispatcher=...)` perform it once
+after the commit. The stable id
 (`action:{key}`) makes retries and merged branches converge on one action, and
 state replay never re-sends it.

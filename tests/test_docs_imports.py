@@ -1,7 +1,7 @@
 """README and current docs import only real, public reactifact names.
 
 Migration pages are excluded on purpose: they show removed APIs (``Produce``,
-``Agent``) next to their replacements.
+``Binding``) next to their replacements.
 """
 
 from __future__ import annotations

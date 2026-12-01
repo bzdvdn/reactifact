@@ -3,7 +3,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Binding, Consume, Context, Emit, Step
+from reactifact import Binding, Consume, Context, Emit, Step
 from reactifact.consume import IdempotentConsume
 from reactifact.runtime import Runtime
 
@@ -27,7 +27,7 @@ class MakeDraft(Step[Draft]):
         return Emit(Draft(text=topic.data.text), id=f"draft:{topic.id}")
 
 
-class Flow(Agent):
+class Flow(Binding):
     steps = [MakeDraft()]
 
 
@@ -74,7 +74,7 @@ def test_id_of_none_never_fires():
         async def run(self, call):
             return Emit(Draft(text="never"), id="draft:never")
 
-    class SkipFlow(Agent):
+    class SkipFlow(Binding):
         steps = [Skip()]
 
     ctx = Context()
@@ -112,7 +112,7 @@ def test_condition_narrows_the_trigger():
             assert topic is not None
             return Emit(Draft(text=topic.data.text), id=f"draft:{topic.id}")
 
-    class ConditionalFlow(Agent):
+    class ConditionalFlow(Binding):
         steps = [Conditional()]
 
     ctx = Context()

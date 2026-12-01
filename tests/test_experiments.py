@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Binding, Consume, Context, Step
+from reactifact import Binding, Consume, Context, Step
 from reactifact.eval.dataset import Dataset
 from reactifact.experiments import Experiment
 
@@ -34,12 +34,12 @@ class LowerStep(Step):
         return Answer(text=question.text.lower())
 
 
-class UpperAgent(Agent):
+class UpperAgent(Binding):
     def __init__(self) -> None:
         super().__init__(name="upper", steps=[UpperStep()])
 
 
-class LowerAgent(Agent):
+class LowerAgent(Binding):
     def __init__(self) -> None:
         super().__init__(name="lower", steps=[LowerStep()])
 

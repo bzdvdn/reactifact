@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 
 from pydantic import BaseModel
-from reactifact import Agent, RetryPolicy, Step, tool
+from reactifact import RetryPolicy, Step, tool
+from reactifact.binding import Binding
 from reactifact.cli import main
 from reactifact.contracts import describe_contracts
 
@@ -35,7 +36,7 @@ class Answerer(Step):
         return Answer(text=question.text)
 
 
-GROUPS = [Agent("answer", steps=[Answerer()])]
+GROUPS = [Binding("answer", steps=[Answerer()])]
 
 
 def test_contract_report_has_steps_consumes_and_tools():
@@ -80,3 +81,21 @@ def test_contracts_cli(capsys):
     out = capsys.readouterr().out
     assert "## `answer`" in out
     assert "`search`" in out
+
+
+def test_contract_report_exposes_binding_aliases():
+    from reactifact.contracts import AgentContract, BindingContract
+
+    report = describe_contracts(bindings=GROUPS)
+    assert BindingContract is AgentContract
+    assert report.bindings == report.agents
+    payload = json.loads(report.to_json())
+    assert payload["bindings"] == payload["agents"]
+    assert payload["bindings"][0]["name"] == "answer"
+
+
+def test_describe_contracts_rejects_two_source_keywords():
+    import pytest
+
+    with pytest.raises(TypeError, match="not both"):
+        describe_contracts(GROUPS, bindings=GROUPS)

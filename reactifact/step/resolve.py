@@ -10,18 +10,19 @@ from typing import Annotated, Any, Union, get_args, get_origin, get_type_hints
 
 from pydantic import BaseModel
 
-from ...artifacts import Artifact
-from ...context import Context
-from ...di import from_key_of
-from ...effects import Effects
-from ...events import Event
-from ...interaction import Human, Outbox, Progress
-from ...invocation import Invocation, current_invocation
-from ...request import CurrentRequest
-from ...resources import RuntimeResources
+from ..artifacts import Artifact
+from ..context import Context
+from ..di import from_key_of
+from ..effects import Effects
+from ..events import Event
+from ..interaction import Progress
+from ..invocation import Invocation, current_invocation
+from ..request import CurrentRequest
+from ..resources import RuntimeResources
 from .annotations import Latest, Scope, Unscoped
 from .core import Step, _annotation_types, _scope_matches, _scope_value
 from .invocation import StepInvocation
+from .select import Select
 
 
 def _resolved_hints(target: Callable[..., Any]) -> dict[str, Any]:
@@ -111,7 +112,10 @@ def _is_unscoped(annotation: Any) -> bool:
     """Whether `Annotated[..., Unscoped()]` asks to ignore the step's scope."""
     if get_origin(annotation) is not Annotated:
         return False
-    return any(isinstance(meta, Unscoped) for meta in get_args(annotation)[1:])
+    return any(
+        isinstance(meta, Unscoped) or (isinstance(meta, Select) and meta.cross_turn)
+        for meta in get_args(annotation)[1:]
+    )
 
 
 def _annotation_optional(annotation: Any) -> bool:
@@ -411,10 +415,6 @@ def _resolve_injected(name: str, annotation: Any, call: StepInvocation) -> Any:
         return call.context
     if base is Effects or (untyped and name == "effects"):
         return call.effects
-    if base is Human or (untyped and name == "human"):
-        return Human(call.effects)
-    if base is Outbox or (untyped and name == "outbox"):
-        return Outbox(call.effects)
     if base is Progress or (untyped and name == "progress"):
         return Progress(call.context.announce)
     if base is CurrentRequest or (untyped and name == "request"):
@@ -425,7 +425,7 @@ def _resolve_injected(name: str, annotation: Any, call: StepInvocation) -> Any:
         return call.event
     # `trigger`/`inputs` are reserved pseudo-parameters: steps often annotate
     # them as `Artifact[Any] | None` / a list, so keep the name fallback.
-    if name == "trigger":
+    if name == "trigger" and (untyped or get_origin(base) is Artifact):
         if call.trigger is not None:
             _use(call, call.trigger)
         return call.trigger
@@ -491,8 +491,8 @@ async def invoke_step(step: Step[Any], call: StepInvocation) -> Any:
     signature is Celery-style: parameters may be artifact data (`T`,
     `list[T]`, `T | None`), artifact handles (`Artifact[T]`,
     `list[Artifact[T]]`, `Artifact[T] | None`), `Latest[T]` context queries or
-    collaborators (`Context`, `Effects`, `Progress`, `Human`, `Outbox`,
-    `Event`, plus runtime services). `Annotated[...]` wrappers are unwrapped.
+    collaborators (`Context`, `Effects`, `Progress`, `Event`, plus runtime
+    services). `Annotated[...]` wrappers are unwrapped.
     `trigger` and `inputs` are reserved names: they always receive the event
     artifact and this call's input list.
     """

@@ -8,7 +8,7 @@ import asyncio
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
-from reactifact import Agent, Binding, Consume, Context, Step, StepInvocation
+from reactifact import Binding, Consume, Context, Step, StepInvocation
 from reactifact.metrics import Metrics, MetricsTracer, create_metrics_router
 from reactifact.resources import RuntimeResources
 from reactifact.runtime import Runtime
@@ -192,7 +192,9 @@ class Bump(Step[Number]):
 
 
 def test_metrics_tracer_runs_inside_a_runtime():
-    agent: Agent = Binding(Agent("bump", steps=[Bump()]), consumes=[Consume(Number)])
+    agent: Binding = Binding(
+        Binding("bump", steps=[Bump()]), consumes=[Consume(Number)]
+    )
     metrics = Metrics()
     ctx = Context(resources=RuntimeResources(metrics=metrics))
     ctx.create(Number(value=0))

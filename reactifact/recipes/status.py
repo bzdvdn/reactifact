@@ -8,11 +8,11 @@ from typing import Any, Generic, TypeVar, cast, get_args, get_origin
 
 from pydantic import BaseModel
 
-from ..agent import Edit, Step
 from ..artifacts import Artifact, ArtifactType
 from ..consume import Consume
 from ..context import Context
-from ..read import Read
+from ..step import Edit, Step
+from ..step.select import Select
 
 StatusT = TypeVar("StatusT", bound=BaseModel)
 T = TypeVar("T", bound=BaseModel)
@@ -107,10 +107,15 @@ class StatusMachine(Step[StatusT], Generic[StatusT]):
         *,
         next_status: NextStatus | None = None,
         terminal: Iterable[str] | None = None,
-        reads: Read
+        needs: Select
         | Consume
         | ArtifactType
-        | Sequence[Read | Consume | ArtifactType]
+        | Sequence[Select | Consume | ArtifactType]
+        | None = None,
+        reads: Select
+        | Consume
+        | ArtifactType
+        | Sequence[Select | Consume | ArtifactType]
         | None = None,
         consumes: Consume
         | ArtifactType
@@ -134,15 +139,19 @@ class StatusMachine(Step[StatusT], Generic[StatusT]):
             if terminal is not None
             else frozenset(getattr(type(self), "terminal", ()))
         )
-        if reads is not None and consumes is not None:
-            raise TypeError("Pass only one of reads= or consumes=")
+        supplied = [value for value in (needs, reads, consumes) if value is not None]
+        if len(supplied) > 1:
+            raise TypeError("Pass only one of needs=, reads= or consumes=")
+        resolved_needs = (
+            needs if needs is not None else reads if reads is not None else consumes
+        )
         self.query_id_field = query_id_field
         self.status_field = status_field
         # A status machine updates its target; it does not create it. Keep
         # `artifact_type` for target selection and viz, but declare no creates.
         super().__init__(
             produces=(),
-            reads=reads if reads is not None else consumes,
+            needs=resolved_needs,
             name=name,
         )
         self.artifact_type = resolved
@@ -157,10 +166,15 @@ class StatusMachine(Step[StatusT], Generic[StatusT]):
         on_transition: TransitionHook | None = None,
         query_id_field: str = "query_id",
         status_field: str = "status",
-        reads: Read
+        needs: Select
         | Consume
         | ArtifactType
-        | Sequence[Read | Consume | ArtifactType]
+        | Sequence[Select | Consume | ArtifactType]
+        | None = None,
+        reads: Select
+        | Consume
+        | ArtifactType
+        | Sequence[Select | Consume | ArtifactType]
         | None = None,
         consumes: Consume
         | ArtifactType

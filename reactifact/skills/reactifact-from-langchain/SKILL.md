@@ -14,11 +14,11 @@ and the graph grows.
 
 | LangChain / LangGraph | reactifact |
 | --- | --- |
-| `StateGraph`, `add_node`, `add_edge` | `Agent(steps=[...])` + `Binding(..., consumes=[...])` (or a `Pipeline`) — the binding states the wake set; step `reads`/`produces` hold the data contract |
+| `StateGraph`, `add_node`, `add_edge` | `Binding(steps=[...], consumes=[...])` (or a `Pipeline`) — the binding states the wake set; step `needs`/`produces` hold the data contract |
 | mutable state dict + reducers | typed `BaseModel` artifacts in a `Context` |
-| `RunnableLambda` / a chain step | a `Step` (an agent's transformation) |
+| `RunnableLambda` / a chain step | a `Step` (a binding's transformation) |
 | `@tool` / `Tool` | `reactifact.tools.tool` / `Tool` / `FunctionTool` |
-| tool-calling loop (`AgentExecutor`) | `LLMAgent` (system + tools) plus `steps=[...]` to turn the final `ToolAnswer` into domain artifacts, or `ToolUse` / `NativeToolUse` |
+| tool-calling loop (`AgentExecutor`) | `ToolLoop` (system + tools) plus `steps=[...]` to turn the final `ToolAnswer` into domain artifacts, or `ToolUse` / `NativeToolUse` |
 | `MemorySaver` / checkpointer | `Session` + a checkpoint/KV store |
 | `messages: list[...]` as memory | artifacts (`Question`/`Answer`/…) across turns, or `ChatMemory` |
 | conditional edges | `Consume.by_status(...)` / `by_field(...)`, absent-consume gates; `Pipeline.branch(...)` when exactly one branch must run |
@@ -31,12 +31,12 @@ and the graph grows.
 1. **Name the state.** Every key the graph's state dict carries becomes a
    `BaseModel` artifact type.
 2. **Turn each node into a step.** The node's read-set becomes the step's
-   `reads` (or typed parameters); what it wrote becomes a returned model or
+   `needs` (or typed parameters); what it wrote becomes a returned model or
    `effects.create/update/link(...)`. A node that only computes a value still
    has that value become an artifact, never a plain return value to the caller.
 3. **Drop the edges.** You rarely declare transitions — an agent wakes when its
    `consumes` fire. Use `Consume.by_status`/`by_field` for a conditional edge,
-   and `Read` for inputs a step needs without waking the agent again.
+   and `Select` for inputs a step needs without waking the agent again.
 4. **Replace mutation with effects or a returned model.** Any `state["k"] = v`
    becomes a returned model, `effects.create(...)`, or `Edit(artifact, field=v)`.
 5. **Replace messages with artifacts.** Conversation turns are `Question` →
@@ -59,7 +59,6 @@ def node(state):
 import asyncio
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Application,
     Binding,
     Context,
@@ -77,13 +76,13 @@ class Answer(BaseModel):
     text: str
 
 
-@step(reads=Question, produces=Answer)
+@step(produces=Answer)
 async def answer(question: Question) -> Answer:
     return Answer(text=question.text.upper())
 
 
-AnswerAgent = Binding(Agent("answer_agent", steps=[answer]), consumes=[Question])
-agent = AnswerAgent
+AnswerBinding = Binding(steps=[answer], consumes=[Question], name="answer_agent")
+agent = AnswerBinding
 app = Application(Pipeline(seed_type=Question, answer_type=Answer).add(agent))
 ctx = Context(resources=RuntimeResources())
 ctx.create(Question(text="hello"))

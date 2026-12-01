@@ -16,8 +16,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from reactifact import Application, Chat, Consume, Pipeline
-from reactifact.agent import agent
+from reactifact import Application, Binding, Chat, Consume, Pipeline, step
 from reactifact.chat import ChatMemory
 from reactifact.checkpoints import InMemoryKVBackend
 from reactifact.context import Context
@@ -28,7 +27,7 @@ KEEP = 4  # ChatMemory keeps the last N messages
 SESSION_ID = "demo"
 
 
-@agent()
+@step()
 async def echo(message: ConversationMessage) -> ConversationMessage:
     """A deterministic stand-in for a real assistant (no LLM)."""
     return ConversationMessage(
@@ -44,10 +43,12 @@ PIPELINE = Pipeline(
     name="chat",
     allow_cycles=[ConversationMessage],
 )
-PIPELINE.bind(
-    echo,
-    consumes=[Consume.by_field(ConversationMessage, "role", "user")],
-    name="echo",
+PIPELINE.mount(
+    Binding(
+        steps=[echo],
+        consumes=[Consume.by_field(ConversationMessage, "role", "user")],
+        name="echo",
+    )
 )
 
 

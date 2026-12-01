@@ -1,6 +1,6 @@
 """Small decision records for explainable reactive execution.
 
-`Agent`/`Runtime` emit these while a run executes; `RunTracer` collects them
+`Binding`/`Runtime` emit these while a run executes; `RunTracer` collects them
 into `RunTrace.decisions`. They answer "why didn't this step run?" without
 turning every non-match into a full span.
 """

@@ -1,6 +1,6 @@
 """medic-lab agents — thin containers, example-local (§48)."""
 
-from reactifact import Agent, Binding, Consume, PendingQuestion, Pipeline
+from reactifact import Binding, Consume, PendingQuestion, Pipeline
 from reactifact.scheduler import Scheduler, relation_balance_metric, uncertainty_policy
 from reactifact.sources import SourceRef
 
@@ -26,62 +26,46 @@ from ._steer import Deepen, Reporter, Steer
 
 #: LLM-bound producers run at most two at a time (§66).
 GeneratorAgent = Binding(
-    Agent(
-        "generator",
-        steps=[Generator()],
-        concurrency_limit=2,
-    ),
+    steps=[Generator()],
     consumes=[Consume(Question)],
+    name="generator",
+    concurrency_limit=2,
 )
 
 InvestigatorAgent = Binding(
-    Agent(
-        "investigator",
-        steps=[Investigator()],
-    ),
+    steps=[Investigator()],
     consumes=[Consume.by_field(Hypothesis, "status", "open")],
+    name="investigator",
 )
 
 ResolverAgent = Binding(
-    Agent(
-        "resolver",
-        steps=[Resolver()],
-    ),
+    steps=[Resolver()],
     consumes=[Consume(SourceRef)],
+    name="resolver",
 )
 
 EvidenceAgent = Binding(
-    Agent(
-        "evidence_extractor",
-        steps=[ExtractEvidence()],
-        concurrency_limit=2,  # LLM-bound producers (§66)
-    ),
+    steps=[ExtractEvidence()],
     consumes=[Consume(TypedDoc)],
+    name="evidence_extractor",
+    concurrency_limit=2,  # LLM-bound producers (§66)
 )
 
 ClaimsAgent = Binding(
-    Agent(
-        "claim_builder",
-        steps=[ClaimBuilder()],
-    ),
+    steps=[ClaimBuilder()],
     consumes=[Consume(Evidence)],
+    name="claim_builder",
 )
 
 CrossCheckAgent = Binding(
-    Agent(
-        "cross_checker",
-        steps=[CrossChecker()],
-        priority=50,
-    ),
+    steps=[CrossChecker()],
     consumes=[Consume(Claim)],
+    name="cross_checker",
+    priority=50,
 )
 
 EvaluatorAgent = Binding(
-    Agent(
-        "evaluator",
-        steps=[evaluate],
-        priority=100,
-    ),
+    steps=[evaluate],
     consumes=[
         Consume(Hypothesis),
         Consume(Evidence),
@@ -89,34 +73,30 @@ EvaluatorAgent = Binding(
         Consume(TypedDoc),
         Consume(SearchDone),
     ],
+    name="evaluator",
+    priority=100,
 )
 
 SteerAgent = Binding(
-    Agent(
-        "steer",
-        steps=[Steer()],
-        priority=100,
-    ),
+    steps=[Steer()],
     consumes=[Consume(Hypothesis), Consume(Claim), Consume(Evidence)],
+    name="steer",
+    priority=100,
 )
 
 DeepenAgent = Binding(
-    Agent(
-        "deepen",
-        steps=[Deepen()],
-        concurrency_limit=2,  # LLM-bound producers (§66)
-    ),
+    steps=[Deepen()],
     consumes=[Consume.by_field(PendingQuestion, "answered", True)],
+    name="deepen",
+    concurrency_limit=2,  # LLM-bound producers (§66)
 )
 
 ReporterAgent = Binding(
-    Agent(
-        "reporter",
-        steps=[Reporter()],
-        concurrency_limit=2,  # LLM-bound producers (§66)
-        priority=100,
-    ),
+    steps=[Reporter()],
     consumes=[Consume(Hypothesis), Consume(PendingQuestion)],
+    name="reporter",
+    concurrency_limit=2,  # LLM-bound producers (§66)
+    priority=100,
 )
 
 
@@ -140,7 +120,8 @@ PIPELINE = Pipeline(
     name="medic-lab",
     seed_type=Question,
     answer_type=ResearchReport,
-).add(medic_lab_agents())
+)
+PIPELINE.mount(medic_lab_agents())
 
 
 def medic_lab_scheduler() -> Scheduler:

@@ -18,8 +18,8 @@ runtime.
 ```python
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Application,
+    Binding,
     LLMProvider,
     Pipeline,
     RunConfig,
@@ -34,13 +34,13 @@ class Question(BaseModel):
 class Answer(BaseModel):
     text: str
 
-@step(reads=Question, produces=Answer)
+@step
 async def answer(question: Question, llm: LLMProvider) -> Answer:
     text = await llm.reply(user=question.text)
     return Answer(text=text or "")
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.bind(Agent("answer", steps=[answer]), consumes=Question)
+pipeline.bind(answer, consumes=Question, name="answer")
 
 provider = from_env()
 app = Application(pipeline, config=RunConfig(resources=RuntimeResources(llm=provider), traces=True))
@@ -69,7 +69,7 @@ await chat.invoke("а в следующем месяце?", session_id="u1")
 обычные Python/pydantic-модели:
 
 ```python
-@step(reads=(Question, Table, Policy), produces=Answer)
+@step
 def answer(
     question: Question,
     table: Artifact[Table],
@@ -87,20 +87,20 @@ Runtime проверяет результат по `produces`, коммитит 
 `state["some_key"]`, нет вопроса «какая сегодня форма у dict?» и нет
 контракта, спрятанного за `Any` и видимого только в рантайме.
 
-Входы тоже интроспектируемы. `Read.by_field`/`Read.by_status` строят
-декларативный `Condition` (`status == "ready"`), `Read.where(...)` собирает
-дерево, а `read.describe()` возвращает структурный `ReadSpec`. Контракты и UI
+Входы тоже интроспектируемы. `Select.by_field`/`Select.by_status` строят
+декларативный `Condition` (`status == "ready"`), `Select.where(...)` собирает
+дерево, а `select.describe()` возвращает структурный `SelectSpec`. Контракты и UI
 показывают условие, а не непрозрачную lambda, а тело шага остаётся без ручной
 фильтрации.
 
 ## Injection, а не глобалы
 
 Шаги получают зависимости по типу: настроенный провайдер, каталог, клиент,
-`Human`, `Outbox`, `Progress`, `CurrentRequest`. Вы регистрируете их один раз
+`Progress`, `CurrentRequest`. `Ask`/`Act`/`Resume` — return-style инструкции, не инжектируемые. Вы регистрируете их один раз
 в `RuntimeResources`; тесты подменяют их без monkeypatching:
 
 ```python
-@step(reads=Question, produces=Answer)
+@step
 async def answer(
     question: Question,
     llm: LLMProvider,
@@ -156,7 +156,7 @@ interrupt/resume API, когда путь не фиксирован. reactifact 
 - `Pipeline.branch(on=..., key=..., cases=...)` направляет событие в один case;
 - `Pipeline.stage(...)` — явный барьер, только когда порядок действительно
   последовательный;
-- пауза для человека — артефакт `PendingQuestion`: `human.ask(...)` внутри
+- пауза для человека — артефакт `PendingQuestion`: `Ask(...)` внутри
   шага, затем `ctx.resume(question_id, answer)` из API (или следующий ход
   `Chat` с `resume_pending=True`);
 - цикл — цикл артефактов, ограниченный `Budget` (и объявленный через
@@ -199,14 +199,14 @@ reactifact хранит `Context` из **типизированных артеф
 патч — либо применяется всё, либо ничего.
 
 ```python
-@step(reads=Doc, produces=Answer)
+@step
 def answer(doc: Doc, effects: Effects) -> Answer:
     evidence = effects.create(Evidence(text=doc.text))
     answer = effects.create(Answer(text=doc.text), links=(("supported_by", evidence),))
     return answer
 ```
 
-`human.ask(...)`, `outbox.act(...)` и progress-сообщения — тоже эффекты.
+`Ask(...)`, `Act(...)` и progress-сообщения — тоже эффекты.
 Патч коммитится вместе с reads/writes/relations, поэтому replay и провенанс
 не зависят от отдельного слоя логирования.
 
@@ -220,11 +220,11 @@ def answer(doc: Doc, effects: Effects) -> Answer:
 | скрипт или job | `@step` + `Pipeline` + `Application(pipeline).run()` |
 | HTTP-сервис | то же приложение + `app.http()` / `app.router()` |
 | разговор | то же приложение + `app.chat(store=...)` |
-| несколько агентов | `Agent` + `Binding` + `Pipeline.bind`/`mount` |
+| несколько шагов | `Binding` + `Pipeline.mount` |
 | routing по полю | `Pipeline.branch(on=..., key=...)` |
 | строгий порядок | `Pipeline.stage(...)` |
 | RAG / tools | рецепты + `@tool` + типизированные источники |
-| подтверждение человеком | `human.ask` + `PendingQuestion` |
+| подтверждение человеком | `Ask` + `PendingQuestion` |
 | долгие сессии | `SessionStore` + replay |
 | оценка / эксплуатация | `ScenarioLab`, traces, metrics, online eval |
 
@@ -241,7 +241,7 @@ runtime, отдельный сервис трейсов, eval-харнесс, в
 
 | Слой | Что уже есть |
 | --- | --- |
-| **Агенты** | `Step`/`@step`, `Agent`, `Binding`, `Pipeline`; реактивное планирование, ветки, стадии |
+| **Шаги и binding'и** | `Step`/`@step`, `Binding`, `Pipeline`; реактивное планирование, ветки, стадии |
 | **Инструменты и interop** | `@tool`, tool loops, MCP client/server, A2A (опциональные extras) |
 | **Сессии и чат** | `SessionStore`, `Chat`, streaming/history, HITL-ходы |
 | **Трейсы и метрики** | `Tracer`/`TraceStore`, spans, reads/writes, LLM/tool-вызовы, дашборд, OTLP/Langfuse, metrics |

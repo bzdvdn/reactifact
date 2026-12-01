@@ -6,7 +6,7 @@ import asyncio
 from collections.abc import AsyncIterator
 
 from pydantic import BaseModel
-from reactifact import Agent, Binding, Consume, Context, RuntimeResources, tool
+from reactifact import Binding, Consume, Context, RuntimeResources, tool
 from reactifact.providers import LLMProvider, LLMRequest, LLMResponse, LLMResponseChunk
 from reactifact.runtime import Runtime
 from reactifact.tools.use import NativeToolUse, ToolAnswer, ToolUse
@@ -65,7 +65,7 @@ async def search(q: str) -> str:
 def _run(tool_step: ToolUse, bodies: list[dict], question: Question) -> Context:
     context = Context(resources=RuntimeResources(llm=ScriptedNativeLLM(bodies)))
     context.create(question)
-    group = Binding(Agent("tool", steps=[tool_step]), consumes=[Consume(Question)])
+    group = Binding(Binding("tool", steps=[tool_step]), consumes=[Consume(Question)])
     asyncio.run(Runtime(context, agents=[group]).arun())
     return context
 
@@ -101,7 +101,7 @@ def test_native_tool_progress_template_is_announced():
     context.create(Question(text="goal"))
     queue = context.subscribe()
     group = Binding(
-        Agent(
+        Binding(
             "tool",
             steps=[ToolUse("use search", [search], mode="native")],
         ),
@@ -127,7 +127,7 @@ def test_native_tool_progress_emits_on_event():
     )
     context.create(Question(text="goal"))
     group = Binding(
-        Agent(
+        Binding(
             "tool",
             steps=[
                 ToolUse(

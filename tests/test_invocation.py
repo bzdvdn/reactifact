@@ -8,7 +8,6 @@ import time
 import pytest
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Application,
     Artifact,
     Binding,
@@ -72,7 +71,7 @@ def test_invocation_is_injected_into_steps_and_results():
 
     pipeline = Pipeline(seed_type=Q, answer_type=A)
     pipeline.mount(
-        Binding(Agent("remember", steps=[Remember()]), consumes=[Consume(Q)])
+        Binding(Binding("remember", steps=[Remember()]), consumes=[Consume(Q)])
     )
     inv = Invocation.new()
     result = Application(pipeline, config=RunConfig(resources=RuntimeResources())).run(
@@ -107,7 +106,7 @@ def _assistant() -> tuple[Chat, SessionStore]:
         store=store,
         bindings=[
             Binding(
-                Agent(
+                Binding(
                     "answerer",
                     steps=[Answerer()],
                 ),
@@ -208,7 +207,7 @@ def test_chat_passes_the_invocation_into_steps():
     assistant = make_chat(
         store=store,
         bindings=[
-            Binding(Agent("remember", steps=[Remember()]), consumes=[Consume(Q)])
+            Binding(Binding("remember", steps=[Remember()]), consumes=[Consume(Q)])
         ],
         user_message=Q,
         reply=lambda context, msg_id: {
@@ -338,7 +337,7 @@ def test_invocation_is_recorded_on_the_run_trace():
     sink = Sink()
     pipeline = Pipeline(seed_type=Q, answer_type=A)
     pipeline.mount(
-        Binding(Agent("answerer", steps=[Answerer()]), consumes=[Consume(Q)])
+        Binding(Binding("answerer", steps=[Answerer()]), consumes=[Consume(Q)])
     )
     inv = Invocation.new(
         idempotency_key="trace-key", scope="tenant-1", metadata={"ui": "web"}
@@ -379,7 +378,7 @@ def test_trace_store_roundtrips_invocation_fields(tmp_path):
     store = TraceStore(str(tmp_path / "traces.db"))
     pipeline = Pipeline(seed_type=Q, answer_type=A)
     pipeline.mount(
-        Binding(Agent("answerer", steps=[Answerer()]), consumes=[Consume(Q)])
+        Binding(Binding("answerer", steps=[Answerer()]), consumes=[Consume(Q)])
     )
     inv = Invocation.new(idempotency_key="persisted-key", scope="tenant-2")
     result = Application(
@@ -411,7 +410,7 @@ def test_invocation_metrics_count_claims_and_replays():
     assistant = make_chat(
         store=store,
         bindings=[
-            Binding(Agent("answerer", steps=[Answerer()]), consumes=[Consume(Q)])
+            Binding(Binding("answerer", steps=[Answerer()]), consumes=[Consume(Q)])
         ],
         user_message=Q,
         reply=reply,

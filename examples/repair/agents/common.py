@@ -11,8 +11,7 @@ import logging
 import re
 from typing import Any
 
-from reactifact import LLMProvider, Progress
-from reactifact.context import Context
+from reactifact import Artifact, LLMProvider, Progress
 from reactifact.recipes import (
     changed_fields,
     downstream_fields,
@@ -153,17 +152,20 @@ def _assistant_context(project: Project) -> str:
     return f"{head}.\nПлан:\n{lines}\n{tail}"
 
 
-def _conversation_text(context: Context, current_msg_id: str, limit: int = 10) -> str:
+def _conversation_text(
+    history: list[Artifact[Any]],
+    current_msg_id: str,
+    limit: int = 10,
+) -> str:
     """Conversation history up to the current message — chat memory (§27).
 
-    Retrieved via `context.view`: type (UserMsg|ChatReply), excluding the current
-    message, the last `limit` records. Formatting — tailored to the prompt.
+    The step receives `history` as a typed input; the current message is
+    excluded here, and only the last `limit` records are rendered.
     """
-    view = context.view(
-        (UserMsg, ChatReply),
-        condition=lambda a: a.id != current_msg_id,
+    ordered = sorted(
+        (artifact for artifact in history if artifact.id != current_msg_id),
+        key=lambda artifact: artifact.created_at,
     )
-    ordered = sorted(view.artifacts, key=lambda a: a.created_at)
     recent = ordered[-limit:]
     if not recent:
         return ""

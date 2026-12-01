@@ -14,10 +14,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
-from ..agent import Agent
-from ..agent.agent import begin_produce_runs, end_produce_runs, produce_runs
-from ..agent.binding import Binding, normalize_bindings
-from ..agent.step.resolve import MissingInputError
+from ..binding import Binding, normalize_bindings
+from ..binding.binding import begin_produce_runs, end_produce_runs, produce_runs
 from ..budget import Budget, BudgetTracker, RunOutcome, RunStats
 from ..commit import Commit, CommitRead
 from ..context import Context
@@ -37,6 +35,7 @@ from ..request import current_request, reset_request, set_request
 from ..resources import RuntimeResources
 from ..scheduler import Scheduler
 from ..session import Session
+from ..step.resolve import MissingInputError
 from ..streaming import (
     RUN_EVENT_MODES,
     CustomEvent,
@@ -150,7 +149,7 @@ class Runtime:
         tracer: Tracer | list[Tracer] | None = None,
         scheduler: Scheduler | None = None,
         isolate_errors: bool = False,
-        on_agent_error: Callable[[Agent, Event, BaseException], None] | None = None,
+        on_agent_error: Callable[[Binding, Event, BaseException], None] | None = None,
         session_save_policy: Literal["per_commit", "per_turn"] = "per_commit",
         dispatcher: Dispatcher | None = None,
         on_dispatch_error: DispatchErrorHandler | None = None,
@@ -319,9 +318,9 @@ class Runtime:
         self.bindings.extend(normalize_bindings(bindings=[unit]))
 
     @property
-    def agents(self) -> list[Agent]:
+    def agents(self) -> list[Binding]:
         """The pure work units behind this runtime's bindings."""
-        return [binding.agent for binding in self.bindings]
+        return list(self.bindings)
 
     @agents.setter
     def agents(self, units: Sequence[Any]) -> None:
@@ -1012,7 +1011,7 @@ class Runtime:
                     extra={"agent": agent.name, "error": repr(error)},
                 )
                 if self.on_agent_error is not None:
-                    self.on_agent_error(agent.agent, event, error)
+                    self.on_agent_error(agent, event, error)
                 error = None
             else:
                 logger.warning(
@@ -1040,12 +1039,12 @@ class Runtime:
             if not self.isolate_errors:
                 raise error
             logger.warning(
-                "Agent %r raised %r; isolated (isolate_errors=True)",
+                "Binding %r raised %r; isolated (isolate_errors=True)",
                 agent.name,
                 error,
             )
             if self.on_agent_error is not None:
-                self.on_agent_error(agent.agent, event, error)
+                self.on_agent_error(agent, event, error)
             return None, agent, event, reads, latency, error, runs, tools
         logger.debug(
             "agent finished",
@@ -1109,7 +1108,7 @@ class Runtime:
             # trigger batch is not consumed, so a resume re-dispatches it.
             #
             # Only *this* timeout is the turn deadline: an agent/tool timeout
-            # (`Agent.timeout`) is an ordinary error and must propagate, not be
+            # (`Binding.timeout`) is an ordinary error and must propagate, not be
             # misreported as `budget_time_exceeded`.
             try:
                 async with asyncio.timeout(remaining):

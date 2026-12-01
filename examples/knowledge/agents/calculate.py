@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import re
 
-from reactifact import Artifact, Emit, Progress
-from reactifact.agent import agent
+from reactifact import Artifact, Emit, Progress, step
 
 from ..models import Calculation, ResearchTurn, Spreadsheet
 from .common import interesting_column_re
@@ -59,16 +58,15 @@ def numeric_column(sheet: Spreadsheet) -> tuple[str | None, list[float]]:
     return chosen, values
 
 
-@agent(
+@step(
     name="calculator",
-    produces=Calculation,
     scope="query_id",
 )
 async def calculate_aggregate(
     sheet_art: Artifact[Spreadsheet],
     turn: ResearchTurn,
     progress: Progress,
-) -> Emit | None:
+) -> Emit[Calculation] | None:
     """Computes over the spreadsheet if asked for an aggregate (§29, §67)."""
     sheet = sheet_art.data
     func = aggregate_intent(turn.text)

@@ -4,7 +4,6 @@ import asyncio
 
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Binding,
     Budget,
     Consume,
@@ -43,7 +42,7 @@ class Pass(Step[Note]):
         return None
 
 
-class PassAgent(Agent):
+class PassAgent(Binding):
     name = "pass"
     steps = [Pass()]
 

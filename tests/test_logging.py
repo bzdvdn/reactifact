@@ -11,7 +11,6 @@ from contextlib import contextmanager
 import pytest
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Binding,
     Consume,
     Context,
@@ -126,7 +125,7 @@ class _Answer(BaseModel):
     text: str
 
 
-class _Echo(Agent):
+class _Echo(Binding):
     steps = []
 
     async def run(self, event, context):

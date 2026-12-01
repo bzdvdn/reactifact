@@ -12,7 +12,6 @@ import asyncio
 
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Binding,
     Consume,
     Patch,
@@ -91,7 +90,7 @@ class BuildReport(Step[Report]):
         return None
 
 
-class K8sAgent(Agent):
+class K8sAgent(Binding):
     name = "k8s"
     steps = [
         ToolUse(name="k8s", system="Use the kubectl tool.", tools=[kubectl]),
@@ -335,7 +334,7 @@ async def run_dynamic_tools(call: StepInvocation) -> None:
     return None
 
 
-class DynamicToolsAgent(Agent):
+class DynamicToolsAgent(Binding):
     name = "dynamic"
     steps = [run_dynamic_tools]
 

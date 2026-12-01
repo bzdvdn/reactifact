@@ -3,9 +3,26 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from datetime import datetime
+from enum import StrEnum
 from typing import Any, ClassVar, Literal, cast
 
 from pydantic import BaseModel, Field
+
+
+class QuestionKind(StrEnum):
+    """The `PendingQuestion.kind` values the framework itself produces.
+
+    `kind` stays an open string: an application can pass its own vocabulary
+    (`"refund"`, `"steer"`). These constants name the values reactifact emits
+    or recognises, so framework code and user code agree without magic
+    strings. `APPROVE` is the legacy spelling of `APPROVAL`; both are accepted
+    wherever an approval is expected.
+    """
+
+    GENERAL = "general"
+    APPROVAL = "approval"
+    APPROVE = "approve"
+    CLARIFY = "clarify"
 
 
 def schema_json(schema: Mapping[str, Any] | type | None) -> dict[str, Any] | None:
@@ -47,7 +64,7 @@ class PendingQuestion(BaseModel):
     """Artifact awaiting a human response (HITL, constitution §60).
 
     Created by an agent (or directly) to block a step until user input.
-    A human answer is recorded via `human.resume(question, answer)` (§60),
+    A human answer is recorded via `Resume(question, answer)` (§60),
     after which agents subscribed to `PendingQuestion(answered=True)` continue.
 
     `resolution` stays the legacy textual answer. When the question declares a
@@ -57,7 +74,7 @@ class PendingQuestion(BaseModel):
     """
 
     question: str
-    kind: str = "general"
+    kind: str = QuestionKind.GENERAL
     notes: dict[str, Any] = Field(default_factory=dict)
     answered: bool = False
     resolution: str | None = None
@@ -110,14 +127,14 @@ class PendingAction(BaseModel):
 
     A produce must not perform external I/O itself — send a notification, call
     a webhook, deploy. It records the *intent* here via
-    `outbox.act(kind=..., payload=..., key=...)`; the runtime dispatches
+    `Act(kind, key=..., payload=...)`; the runtime dispatches
     it (through `Runtime(dispatcher=...)`) once the intent is **committed**.
     That split is what makes the environment effect safe under replay/retry:
 
     - replay reconstructs the record without running produces, so it never
       re-sends;
     - a retried produce re-derives the same stable id (`action:{key}`), so
-      `outbox.act` returns `None` and no second intent is created;
+      `Act(...).apply()` returns `None` and no second intent is created;
     - two branches that independently reach the same action share one id and
       merge to a single intent (equal data is a no-op, §40).
 

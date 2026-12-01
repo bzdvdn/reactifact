@@ -92,67 +92,61 @@ The **compiled operations** (`reactifact.operations`):
 | `Link` | connect `source →rel→ target` (provenance) |
 | `Unlink` | remove a relation |
 
-`Patch` (the container) is built by the runtime and by the `Agent.run` escape
-hatch; effects compose *within* one produce, so nothing is applied until the
+`Patch` (the container) is built by the runtime; effects compose *within* one produce, so nothing is applied until the
 runtime compiles — atomicity is structural (§41).
 
-HITL is an `human.ask(...)` → `PendingQuestion`, answered via
-`human.resume(...)` (see [patterns](patterns.md)).
+HITL is an `Ask(...)` → `PendingQuestion`, answered via `Resume(...)` (see [patterns](patterns.md)).
 
-## 4. Agent (optional container)
+## 4. Binding (the group)
 
-Steps are the model. The engine wraps each step in an implicit agent of one,
-so the common case needs no container at all. A
-**`Agent`** is the optional container for steps that must share something
-operational: one trigger, retry policy, timeout, priority, concurrency limit, or
-one atomic commit. `Application(pipeline)` validates the contract and freezes the
-definition; `Runtime`
-remains the low-level per-turn engine used by adapters.
+Steps are the work. A **`Binding`** is one scheduling unit: a named set of
+steps that share a wake contract (`consumes`) and an operational policy —
+retry, timeout, fallback, priority, concurrency limit, capabilities. The
+engine can wrap a bare step in an implicit binding of one, so the common case
+needs no extra container; an explicit `Binding` is how several steps share one
+commit and one policy. `Application(pipeline)` validates the contract and
+freezes the definition; `Runtime` remains the low-level per-turn engine used by
+adapters.
 
 ```python
-from reactifact import Agent, Consume, Pipeline
+from reactifact import Binding, Consume, Pipeline
 
 pipeline = Pipeline(seed_type=UserMsg, name="repair")
-pipeline.bind(
-    Agent("repair_flow", steps=[collect, pick, plan, estimate, approval, assistant]),
-    consumes=[Consume(UserMsg), Consume(Project)],
+pipeline.mount(
+    Binding(
+        steps=[collect, pick, plan, estimate, approval, assistant],
+        consumes=[Consume(UserMsg), Consume(Project)],
+        name="repair_flow",
+    )
 )
 RepairFlow = pipeline
 ```
 
-- `steps` — the unit-of-work instances. A step's `reads` feeds its
-  typed inputs and gates it until those artifacts exist; `produces` is the allowed
-  create set. Put the primary output first and extra create-only types in the
+- `steps` — the unit-of-work instances. A step's typed inputs feed it and gate
+  it until those artifacts exist; `produces` is the allowed create set. Put the primary output first and extra create-only types in the
   same tuple: `produces = (Primary, Extra)`; the old `also_creates=` spelling
   was removed in 0.23, so extra types belong in `produces` itself.
-- A binding's `consumes` is the wake contract; a step's `reads` never wakes
-  anything on its own. A raw `Agent` without a binding wakes on the union of
-  its steps' reads. Typed artifact params missing from an explicit `reads=`
-  are added as read-only inputs automatically. `Consume(..., wakes=False)` keeps an explicit
-  input without waking; `IdempotentConsume(T, id_of=...)` wakes only while the
-  derived target id is absent. `debounce=True` collapses several same-generation
-  events into one run; `Consume.by_base(Base)` also wakes on subclasses.
-  `JoinConsume`/`AbsentConsume` correlate across types — see
-  [patterns](patterns.md).
-- An `Agent` subclass overriding `run(event, context)` directly is the
-  imperative escape hatch; declarative code keeps contracts on steps and
-  bindings.
-- The runtime wakes agents on events, respecting budget and concurrency.
-
-`Agent.run(event, context) -> Patch | None` remains the low-level escape
-hatch for hand-assembling a `Patch`; it is not a third everyday style.
-The 0.x `Agent`/`create_agent` aliases are removed in 0.24; use `Agent(...)`.
+- A binding's `consumes` is the only wake contract; step annotations never wake
+  anything on their own. `Annotated[T, Select.data_only()]` keeps an input
+  without gating; `IdempotentConsume(T, id_of=...)`
+  wakes only while the derived target id is absent. `debounce=True` collapses
+  several same-generation events into one run; `Consume.by_base(Base)` also
+  wakes on subclasses. `JoinConsume`/`AbsentConsume` correlate across types —
+  see [patterns](patterns.md).
+- Custom work belongs in a `Step` subclass; a `Binding` only groups steps and
+  carries the policy. `Patch` remains the low-level transport the runtime
+  compiles from effects.
+- The runtime wakes bindings on events, respecting budget and concurrency.
 
 ## 5. Step
 
-`Step` is where the work happens. A class step declares `reads`/`produces`
-and receives typed inputs plus `effects: Effects` in `run()`:
+`Step` is where the work happens. A class step declares `produces` and
+receives typed inputs plus `effects: Effects` in `run()`:
 
 ```python
 from reactifact import Artifact, Effects, Progress, Step
 
 class EstimateStage(Step):
-    reads = (Project,)
     produces = (Project,)
 
     async def run(
@@ -181,34 +175,30 @@ as a resource; unregistered pydantic models stay artifacts. Keyed values
 `Annotated[T, FromKey(KEY)]`; see
 [patterns](patterns.md#keyed-resources-and-typed-di).
 
-A step's typed signature is its **read set**; an explicit `reads=` narrows it.
-A typed artifact parameter that is not in `reads` is added automatically as a
-read-only input:
+A step's typed signature is its **input set**. Plain annotations are enough for
+the common case; `Annotated[T, Select...]` narrows which artifacts a parameter
+sees and whether it also gates the step:
 
 ```python
 class PickStage(Step):
-    reads = (UserMsg,)          # only a new message satisfies it
-
     async def run(
         self,
-        user: Artifact[UserMsg],
-        project: Artifact[Project],  # read-only: collected, never wakes
+        user: Annotated[Artifact[UserMsg], Select.on_create()],
+        project: Annotated[Artifact[Project], Select.data_only()],
     ) -> Any:
         ...
 ```
 
-`project` is still collected, validated and recorded as an input — it just never
-wakes the step on its own. If `reads` is omitted, the typed signature derives
-its reads. To make one typed input read-only, list the waking types in `reads=`;
-every other typed artifact parameter becomes read-only.
-`Consume(T, wakes=False)` is the explicit equivalent. `Latest[T]` remains an
+`user` gates the step on a new message; `project` is still collected, validated
+and recorded as an input, but it never gates the step. `Select.data_only()` is
+the explicit "read it, do not make it a trigger" form. `Latest[T]` remains an
 ad-hoc context query, not a declared input.
 
 A condition narrows which artifacts match an input:
-`Read.by_field`/`Read.by_status` for one equality, or a `Condition` tree inside
-`Read.where(...)`/`Read(..., condition=...)` for compound checks. Use
-`Consume.by_field`/`by_status` when the condition should also gate the wake.
-The runtime filters before calling `run()`, and `read.describe()` exposes the
+`Select.by_field`/`Select.by_status` for one equality, or a `Condition` tree inside
+`Select.where(...)` for compound checks. Use `Consume.by_field`/`by_status` when
+the condition should also gate the binding wake.
+The runtime filters before calling `run()`, and `select.describe()` exposes the
 condition to contracts and UIs. See [patterns](patterns.md#filtering-inputs-with-conditions).
 
 `T` injects the data model, while `Artifact[T]` injects the handle (id, version,
@@ -218,7 +208,7 @@ for `Edit`/links). Add `| None` to either form when the input may be absent:
 The function form takes the same typed parameters:
 
 ```python
-@step(produces=Answer, reads=Evidence)
+@step
 def answer(evidence: Evidence) -> Answer:
     return Answer(text=evidence.text)
 ```
@@ -227,45 +217,49 @@ A step that needs the trigger id, the raw event, the per-turn request or the
 effect slot takes one `inv: StepInvocation` instead — the low-level form.
 
 Returning a model is create-sugar; `effects.*` is for updates, links, HITL and
-extra creates. `produces` validates every create type, including effect-created
-ones. See [effects](effects.md) and [patterns](patterns.md).
+extra creates. The return annotation is the default `produces`; pass
+`produces=` only when effects create types dynamically (`-> None`) or the
+output cannot be inferred (`-> Patch`, bare `Emit`/`Ensure`). `produces`
+validates every create type, including effect-created ones. See
+[effects](effects.md) and [patterns](patterns.md).
 
 Convention: **determinism first** (§67). Eligibility is decided by the step's
-`reads`/`When` selectors, not by a manual graph edge; LLM use is reserved for
+typed inputs and `Select` metadata, not by a manual graph edge; LLM use is reserved for
 genuinely generative tasks and is wrapped with a schema + fallback.
 
-## 5.0 Wiring above agents: `Pipeline`
+## 5.0 Wiring above steps: `Pipeline`
 
-`Agent`/`Step` hold work and typed needs. A `Pipeline` declares who reacts to
-which artifact; `Application(pipeline)` builds a runnable app while `app.pipeline` stays
-the same definition:
+`Step` holds work and typed inputs; `Binding` adds the wake contract and
+policy. A `Pipeline` declares who reacts to which artifact;
+`Application(pipeline)` builds a runnable app while `app.pipeline` stays the
+same definition:
 
 ```python
-from reactifact import Application
+from reactifact import Application, Binding
 pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="qa")
-pipeline.bind(classify, consumes=Question)
-pipeline.bind(answer, consumes=Route)
-pipeline.mount(tool_agent, consumes=Question)  # a PipelineFragment: tool + finish phases
+pipeline.bind(classify, consumes=[Question], name="classify")
+pipeline.bind(answer, consumes=[Route], name="answer")
+pipeline.mount(tool_flow, consumes=[Question])  # fragment: tool + finish phases
 app = Application(pipeline)
 app.pipeline  # the Pipeline definition
 result = app.run(Question(text="..."))
 ```
 
 A binding is a `Consume` on an artifact event — never a direct call to another
-agent. `Pipeline.mount` adds every binding a fragment returns; a tool loop is two
+step. `Pipeline.mount` adds every binding a fragment returns; a tool loop is two
 bindings (`name:tool` + `name:finish`).
 
 For ordered barriers use stages; the same `Pipeline` then carries `.stages` and a staged turn schedule:
 
 ```python
 with pipeline.stage("collect", wake="turn"):
-    pipeline.bind(collect, consumes=Question)
+    pipeline.bind(collect, consumes=[Question], name="collect")
 with pipeline.stage("answer", wake="context"):
-    pipeline.bind(answer, consumes=Evidence)
+    pipeline.bind(answer, consumes=[Evidence], name="answer")
 ```
 
 Bindings cannot be mixed: either all are inside stages or all are flat. `pipeline.branch(on=TurnIntent, key=..., cases={...})` compiles to
-`Consume(on, condition=...)`; `Agent`s stay pure and reusable.
+`Consume(on, condition=...)`; `Binding`s stay reusable.
 
 ## 5.1 Run conditions (guards)
 
@@ -277,12 +271,12 @@ can inspect `inputs` (`Guard.ready`, `Guard.has`). A denial records a
 `skipped_guard` decision and runs no step.
 
 ```python
-@step(reads=Question, produces=Answer, guard=Guard.idempotent(AnswerKey))
-def answer(question: Question) -> Ensure:
+@step(guard=Guard.idempotent(AnswerKey))
+def answer(question: Question) -> Ensure[Answer]:
     return Ensure(Answer(...), id=AnswerKey(question.query_id))
 ```
 
-`ArtifactKey` names a stable id so the guard, the write and `Read.idempotent`
+`ArtifactKey` names a stable id so the guard, the write and `Select.idempotent`
 all target the same artifact instead of rebuilding `f"answer:{id}"` in three
 places.
 
@@ -359,9 +353,9 @@ when the task actually needs it.
 
 | Need | Use | Notes |
 | --- | --- | --- |
-| One typed transformation | `@step(produces=..., reads=...)` | return the produced model, or use `inv.effects` for updates/links |
+| One typed transformation | `@step` + a return annotation | return the produced model, or use `inv.effects` for updates/links |
 | Typed inputs, several effects, HITL | class `Step` with `run(..., effects: Effects)` | the full form; see [Effects](effects.md) |
-| Hand-assembled operations / imperative agent | `Patch`, `Agent.run(event, context)` | escape hatch, not the everyday style |
+| Hand-assembled operations | `Patch` / `Effects` inside a custom `Step` | escape hatch, not the everyday style |
 
 ### Scheduling
 
@@ -369,9 +363,9 @@ when the task actually needs it.
 | --- | --- |
 | React to a type | `Consume(Type)` |
 | Only one lifecycle event | `Consume.on_create(Type)`, `Consume.on_update(Type)`, `Consume.on_delete(Type)`, `Consume.on_stale(Type)` |
-| Conditional edge | `Consume.by_status(...)` / `Consume.by_field(...)`, `Annotated[T, When(...)]` |
-| Read without waking / latest / scoped lookup | a typed param missing from explicit `reads` (automatic), `Consume(..., wakes=False)`, `Latest[T]`, `Scope(...)`, `scope=` on `Step`/`@step` |
-| Cross-turn history | `Annotated[list[Artifact[T]], Unscoped()]` / `Annotated[Latest[T], Unscoped()]` (omit it from explicit `reads=`) |
+| Conditional edge | `Consume.by_status(...)` / `Consume.by_field(...)`, `Annotated[T, Select.by_field(...)]` |
+| Input without gating / latest / scoped lookup | `Annotated[T, Select.data_only()]`, `Latest[T]`, `Scope(...)`, `scope=` on `Step`/`@step` |
+| Cross-turn history | `Annotated[list[Artifact[T]], Select.all().unscoped()]` / `Annotated[Latest[T], Select.all().unscoped()]` |
 | Periodic/join/absent/debounced | `Trigger`, `JoinConsume`, `AbsentConsume`, `debounce=True` |
 
 ### Streams

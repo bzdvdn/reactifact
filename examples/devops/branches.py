@@ -21,19 +21,22 @@ from __future__ import annotations
 import asyncio
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 from pydantic import BaseModel
 from reactifact import (
     SUPPORTED_BY,
     Application,
+    Binding,
     Budget,
+    Consume,
     Context,
     Emit,
     MergeConflict,
     Pipeline,
     RunConfig,
     RuntimeResources,
+    Select,
     Step,
     step,
 )
@@ -59,8 +62,10 @@ class MergeSignal(BaseModel):
     """The fan-in barrier: compose runs after this signal, not on a report."""
 
 
-@step(reads=UserMsg, produces=(K8sProblem, GitlabProblem, AnsibleProblem))
-async def plan(msg: UserMsg) -> list[Emit]:
+@step
+async def plan(
+    msg: UserMsg,
+) -> list[Emit[K8sProblem | GitlabProblem | AnsibleProblem]]:
     """One question → three independent problem artifacts."""
     qid = f"q:{msg.text[:12]}"
     return [
@@ -70,7 +75,7 @@ async def plan(msg: UserMsg) -> list[Emit]:
     ]
 
 
-@step(reads=K8sProblem, produces=K8sReport)
+@step
 async def investigate_k8s(problem: K8sProblem) -> K8sReport:
     return K8sReport(
         query_id=problem.query_id,
@@ -78,7 +83,7 @@ async def investigate_k8s(problem: K8sProblem) -> K8sReport:
     )
 
 
-@step(reads=GitlabProblem, produces=GitlabReport)
+@step
 async def investigate_gitlab(problem: GitlabProblem) -> GitlabReport:
     return GitlabReport(
         query_id=problem.query_id,
@@ -86,7 +91,7 @@ async def investigate_gitlab(problem: GitlabProblem) -> GitlabReport:
     )
 
 
-@step(reads=AnsibleProblem, produces=AnsibleReport)
+@step
 async def investigate_ansible(problem: AnsibleProblem) -> AnsibleReport:
     return AnsibleReport(
         query_id=problem.query_id,
@@ -94,13 +99,11 @@ async def investigate_ansible(problem: AnsibleProblem) -> AnsibleReport:
     )
 
 
-@step(
-    reads=(K8sReport, GitlabReport, AnsibleReport, MergeSignal),
-    produces=ChatReply,
-    provenance=SUPPORTED_BY,
-)
+@step(provenance=SUPPORTED_BY)
 async def compose(
-    k8s: K8sReport, gitlab: GitlabReport, ansible: AnsibleReport
+    k8s: Annotated[K8sReport, Select.data_only()],
+    gitlab: Annotated[GitlabReport, Select.data_only()],
+    ansible: Annotated[AnsibleReport, Select.data_only()],
 ) -> ChatReply:
     """After merge: all three reports are in one context, compose the reply."""
     return ChatReply(
@@ -109,35 +112,55 @@ async def compose(
     )
 
 
-@step(reads=(K8sReport, GitlabReport, AnsibleReport), produces=MergeSignal)
-async def signal_merge() -> MergeSignal:
+@step
+async def signal_merge(
+    k8s: K8sReport,
+    gitlab: GitlabReport,
+    ansible: AnsibleReport,
+) -> MergeSignal:
     """Reactive fan-in: all reports exist → emit the merge barrier."""
     return MergeSignal()
 
 
+Compose = Binding(
+    steps=[compose],
+    consumes=[Consume(MergeSignal)],
+    name="compose",
+)
+
+
+def _group_steps(unit: Step | Binding) -> list[Step]:
+    return list(unit.steps or ()) if isinstance(unit, Binding) else [unit]
+
+
 def _app(
-    steps: list[Step],
+    steps: list[Step | Binding],
     *,
     seeds: list[type[Any]] | None = None,
 ) -> Application:
+    pipeline = Pipeline(
+        name="branch",
+        seed_type=UserMsg,
+        answer_type=ChatReply,
+        extra_seed_types=seeds or (),
+        # A dynamic slice: every artifact its steps produce is an output.
+        extra_terminal_types=[
+            produced
+            for unit in steps
+            for step in _group_steps(unit)
+            for produced in step.produces or ()
+        ],
+    )
+    pipeline.mount(steps)
     return Application(
-        Pipeline(
-            name="branch",
-            seed_type=UserMsg,
-            answer_type=ChatReply,
-            extra_seed_types=seeds or (),
-            # A dynamic slice: every artifact its steps produce is an output.
-            extra_terminal_types=[
-                produced for step in steps for produced in step.produces or ()
-            ],
-        ).add(steps),
+        pipeline,
         config=RunConfig(budget=Budget(max_runs=10)),
     )
 
 
 def _run(
     context: Context,
-    steps: list[Step],
+    steps: list[Step | Binding],
     tracer: Tracer,
     *,
     branch: str,
@@ -162,7 +185,7 @@ def reactive_scenario(tracer: Tracer) -> Context:
             investigate_gitlab,
             investigate_ansible,
             signal_merge,
-            compose,
+            Compose,
         ],
         seeds=[UserMsg],
     ).runtime(base, tracer=tracer, trace_scope="devops")
@@ -198,7 +221,7 @@ def clean_scenario(tracer: Tracer) -> tuple[Context, str]:
     for name, fork in forks:
         base.merge(fork, message=f"merge {name}")
     base.create(MergeSignal())
-    _run(base, [compose], tracer, branch="compose", parent=base_run)
+    _run(base, [Compose], tracer, branch="compose", parent=base_run)
     return base, base_run
 
 

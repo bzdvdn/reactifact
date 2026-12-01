@@ -19,7 +19,7 @@ an LLM, that's on your hooks.
         async def execute_step(self, context, step, history) -> StepResult: ...
         async def finish(self, context, goal, results) -> FinalAnswer: ...
 
-    flow = Agent(
+    flow = Binding(
         "plan-execute",
         consumes=[Consume(Goal), Consume(PlanStep), Consume(StepResult)],
         steps=MyPlan().produces(),
@@ -45,11 +45,11 @@ from typing import TYPE_CHECKING, Any, Generic, TypeVar, cast
 
 from pydantic import BaseModel
 
-from ..agent import Agent, Emit, Step
 from ..artifacts import Artifact
 from ..consume import Consume
 from ..context import Context
-from ..read import Read
+from ..step import Emit, Step
+from ..step.select import Select
 from .inputs import correlation_id_of
 
 if TYPE_CHECKING:
@@ -63,7 +63,7 @@ FinalT = TypeVar("FinalT", bound=BaseModel)
 
 class PlanExecute(Generic[GoalT, StepT, ResultT, FinalT], ABC):
     """Subclass with the three domain hooks; `produces()` gives the three
-    `Step`s to wire into a `Agent` (see module docstring)."""
+    `Step`s to wire into a `Binding` (see module docstring)."""
 
     goal_type: type[GoalT]
     step_type: type[StepT]
@@ -153,7 +153,7 @@ class PlanExecute(Generic[GoalT, StepT, ResultT, FinalT], ABC):
         self, *, name: str = "plan-execute", consumes: Any | None = None
     ) -> list[Any]:
         """One binding per phase: plan → execute → finish."""
-        from ..agent import Binding
+        from ..binding import Binding
         from ..consume import Consume
 
         phases: list[tuple[str, Any, list[Any]]] = [
@@ -163,7 +163,7 @@ class PlanExecute(Generic[GoalT, StepT, ResultT, FinalT], ABC):
         ]
         return [
             Binding(
-                Agent(f"{name}:{phase}", steps=[step]),
+                Binding(f"{name}:{phase}", steps=[step]),
                 consumes=[Consume(artifact_type) for artifact_type in types],
             )
             for phase, step, types in phases
@@ -277,7 +277,7 @@ class _Planner(Step[Any]):
         goal = trigger
         if goal is None or not isinstance(goal.data, owner.goal_type):
             return None
-        # A plan is a set of Step artifacts, not one derived id: Read.idempotent
+        # A plan is a set of Step artifacts, not one derived id: Select.idempotent
         # cannot express "no steps for this goal", so the guard stays explicit.
         if owner._ordered_steps(context, goal.id):
             return None  # already planned (§42)
@@ -339,7 +339,7 @@ class _Finisher(Step[Any]):
         super().__init__(
             artifact_type=owner.final_type,
             reads=(
-                Read.idempotent(
+                Select.idempotent(
                     owner.result_type,
                     id_of=lambda result: owner._final_id(
                         getattr(result.data, owner.goal_field)

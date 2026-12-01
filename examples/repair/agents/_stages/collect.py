@@ -15,7 +15,7 @@ from ..common import _extract_info, _reply
 from ..design import _make_design_options
 
 
-@step(reads=(UserMsg, Project), produces=(Project, ChatReply))
+@step(produces=(Project, ChatReply))
 async def collect_stage(
     user: Artifact[UserMsg] | None,
     project: Artifact[Project] | None,

@@ -57,17 +57,17 @@ Old code often put `consumes` on an agent. In 0.30 the wake contract is a
 
 ```python
 # old shape — do not use
-class Assistant(LLMAgent):
+class Assistant(ToolLoop):
     tools = [search]
     consumes = [Consume(Question)]
 ```
 
 ```python
 from reactifact import Binding, Consume
-from reactifact.llm_agent import LLMAgent
+from reactifact.llm_agent import ToolLoop
 
 assistant = Binding(
-    LLMAgent(system="Use search before answering.", tools=[search]),
+    ToolLoop(system="Use search before answering.", tools=[search]),
     consumes=[Consume(Question)],
 )
 ```

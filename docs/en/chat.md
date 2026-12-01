@@ -31,7 +31,7 @@ bindings; pass `with_memory=False` for the pipeline/user wiring only.
 | `thread_id` + checkpointer | `session_id` + `SessionStore` (`FileKVBackend` / `SQLiteKVBackend` / `PostgreSQLKVBackend`) |
 | `MessagesState` + `add_messages` reducer | `Conversation` / `ConversationMessage` (`recipes.conversation`); state is typed artifacts, versioned per change |
 | `graph.invoke(input, config)` | `Chat.stream()/invoke()`, or `run_message()` for a custom loop |
-| `interrupt()` / `Command(resume=…)` | `human.ask(...)` → `PendingQuestion` → `human.resume(...)` |
+| `interrupt()` / `Command(resume=…)` | `Ask(...)` → `PendingQuestion` → `Resume(...)` |
 | `get_state_history` / resume a checkpoint | `context.history()` / `context.checkout(v)` / `context.branch()` / `reactifact replay` |
 | bound the transcript / summarize | `ChatMemory` → `WindowPruner` / `RollingDigestSummarizer`; `Context.compact` for history |
 | `store` (long-term, cross-thread memory) | `MemoryStore` recipe (namespaced facts, TTL, `forget_source`); `SessionStore` remains conversation history — see [Recipes](recipes.md#memorystore-namespaced-long-term-memory-27) |
@@ -46,7 +46,7 @@ keeps **typed, versioned artifacts** — so a turn's provenance, the ability to
 mounts it as SSE on your FastAPI app. Configure it with a `Pipeline` and hooks:
 
 ```python
-from reactifact import Agent, Consume, Pipeline, RuntimeResources, Application
+from reactifact import Binding, Consume, Pipeline, RuntimeResources, Application
 from reactifact.checkpoints import SQLiteKVBackend
 from reactifact.recipes.conversation import (
     ConversationMessage, conversation_state, create_turn,
@@ -54,7 +54,13 @@ from reactifact.recipes.conversation import (
 from reactifact.session import SessionStore
 
 pipeline = Pipeline(seed_type=ConversationMessage)
-pipeline.bind(Agent("answer", steps=[ANSWER]), consumes=[Consume(ConversationMessage)])
+pipeline.mount(
+    Binding(
+        steps=[ANSWER],
+        consumes=[Consume(ConversationMessage)],
+        name="answer",
+    )
+)
 
 from reactifact import RunConfig
 
@@ -125,7 +131,7 @@ from the user artifact the chat layer creates (it carries `session_id`).
 `RuntimeResources` instance is still attached for a custom `session_state`.
 
 **Outbound side effects.** If an agent in the chat records an intent with
-`outbox.act(...)`, pass `dispatcher=` (and optionally `on_dispatch_error=`) —
+`Act(...)`, pass `dispatcher=` (and optionally `on_dispatch_error=`) —
 they go straight to the `Runtime` the assistant builds per turn, so committed
 actions are delivered once, after each generation's commit, exactly as in a
 non-chat run:
@@ -244,7 +250,7 @@ effect, and the answer is just another patch:
 
 ```python
 # inside a step
-human.ask("Approve this estimate?", kind="approval")
+return Ask("Approve this estimate?", kind="approval")
 # later, from outside a step (your API/handler), when the human answers:
 ctx.resume(question_id, "approved")   # emits an update → agents react
 ```

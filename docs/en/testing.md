@@ -183,19 +183,20 @@ needs no dummy `Step(...)` entries. Passing the model class makes it
 self-scheduling:
 
 ```python
-from reactifact import Agent, Binding, Consume, Context, RuntimeResources
+from reactifact import Binding, Consume, Context, RuntimeResources
 from reactifact.verify import Verify
 
 Answerer = Binding(
-    Agent("answerer", steps=[BuildAnswer(), Verify(Answer)]),
+    steps=[BuildAnswer(), Verify(Answer)],
     consumes=[Consume(Question)],
+    name="answerer",
 )
 
 ctx = Context(resources=RuntimeResources(verification_threshold=0.8))
 ```
 
 `Verify("Answer")` keeps the by-name mode for callers that do not import the
-domain model; then the containing agent supplies `Consume(Answer)`.
+domain model; then the containing binding supplies `Consume(Answer)`.
 `Verify(threshold=...)` overrides the resource-wide bar;
 `required_metrics=("provenance_grounded",)` fails regardless of the weighted
 average; `on_fail="ask"` (default) raises a HITL

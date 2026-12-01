@@ -1,7 +1,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Binding, Consume, Context, Step, step
+from reactifact import Binding, Consume, Context, Step, step
 from reactifact.runtime import Runtime
 
 
@@ -45,7 +45,7 @@ class DirectFinalize(Step[DraftAnswer]):
         )
 
 
-class FinalAgent(Agent):
+class FinalAgent(Binding):
     steps = [FinalizeWithDocuments(), DirectFinalize()]
 
 
@@ -105,7 +105,7 @@ class UnrestrictedRecorder(Step[DraftAnswer]):
         call.effects.create(DraftAnswer(query_id="q1", source="unrestricted"))
 
 
-class UnrestrictedAgent(Agent):
+class UnrestrictedAgent(Binding):
     steps = [UnrestrictedRecorder()]
 
 
@@ -141,7 +141,7 @@ class SingleTypeReactor(Step[DraftAnswer]):
         call.effects.create(DraftAnswer(query_id="q1", source="single-type"))
 
 
-class SingleTypeAgent(Agent):
+class SingleTypeAgent(Binding):
     steps = [SingleTypeReactor()]
 
 
@@ -171,7 +171,7 @@ def decorated_reactor(call):
     return DraftAnswer(query_id=call.trigger.data.query_id, source="decorated")
 
 
-class DecoratedAgent(Agent):
+class DecoratedAgent(Binding):
     steps = [decorated_reactor]
 
 

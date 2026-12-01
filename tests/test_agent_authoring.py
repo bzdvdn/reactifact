@@ -1,4 +1,4 @@
-"""`Agent`/structured `Pipeline`/`Application` authoring layer."""
+"""`Binding`/structured `Pipeline`/`Application` authoring layer."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ import asyncio
 import pytest
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Application,
     Binding,
     Chat,
@@ -38,7 +37,7 @@ class Answerer(Step[Answer]):
 def test_agent_with_steps_becomes_one_binding():
     retry = RetryPolicy(max_attempts=2)
     agent = Binding(
-        Agent(
+        Binding(
             "main",
             steps=[Answerer()],
             retry=retry,
@@ -49,10 +48,7 @@ def test_agent_with_steps_becomes_one_binding():
         consumes=[Consume(Question)],
     )
 
-    (group,) = agent.agents()
-
-    assert agent.agents()[0] is group
-    assert group is agent.agent
+    assert agent.bindings() == [agent]
     assert agent.name == "main"
     assert agent.consumes[0].artifact_type is Question
     assert agent.retry is retry
@@ -63,14 +59,14 @@ def test_agent_with_steps_becomes_one_binding():
 
 def test_agent_rejects_empty_steps():
     with pytest.raises(ValueError, match="at least one step"):
-        Agent("bad", steps=[])
+        Binding("bad", steps=[])
 
 
 class _Source:
-    """A minimal AgentSource: the interface Pipeline/Runtime expand."""
+    """A minimal binding source: the interface Pipeline/Runtime expand."""
 
-    def agents(self) -> list[Agent]:
-        return [Agent("qa:main", steps=[Answerer()])]
+    def bindings(self) -> list[Binding]:
+        return [Binding("qa:main", steps=[Answerer()])]
 
 
 def test_pipeline_expands_agents_and_agent_sources():
@@ -79,7 +75,7 @@ def test_pipeline_expands_agents_and_agent_sources():
         seed_type=Question,
         answer_type=Answer,
     )
-    pipeline.mount([Agent("main", steps=[Answerer()]), _Source()])
+    pipeline.mount([Binding("main", steps=[Answerer()]), _Source()])
 
     assert pipeline.name == "qa"
     assert pipeline.steps is None
@@ -97,8 +93,8 @@ def test_agent_source_expands_in_runtime():
     assert context.latest(Answer).data.text == "HELLO"
 
 
-def test_pipeline_rejects_objects_without_agents():
-    with pytest.raises(TypeError, match=r"\.agents\(\)"):
+def test_pipeline_rejects_objects_without_bindings():
+    with pytest.raises(TypeError, match=r"\.bindings\(\)"):
         Pipeline().add([object()])
 
 
@@ -113,7 +109,7 @@ def test_application_runs_a_structured_pipeline():
         seed_type=Question,
         answer_type=Answer,
     )
-    pipeline.mount(Agent("main", steps=[Answerer()]))
+    pipeline.mount(Binding("main", steps=[Answerer()]))
     runner = Application(pipeline)
 
     result = runner.run(Question(text="hello"))
@@ -125,7 +121,7 @@ def test_application_runs_a_structured_pipeline():
 
 
 def test_application_does_not_change_pipeline_running():
-    group = Agent("group", steps=[Answerer()])
+    group = Binding("group", steps=[Answerer()])
     pipeline = Pipeline(seed_type=Question, answer_type=Answer).add([group])
     runner = Application(pipeline)
 
@@ -137,7 +133,7 @@ def test_application_does_not_change_pipeline_running():
 
 
 def test_runtime_accepts_agents():
-    agent = Agent("main", steps=[Answerer()])
+    agent = Binding("main", steps=[Answerer()])
     context = Context()
     context.create(Question(text="hello"))
 
@@ -148,7 +144,7 @@ def test_runtime_accepts_agents():
 
 def test_chat_accepts_a_pipeline_without_answer_type():
     pipeline = Pipeline(seed_type=Question)
-    pipeline.mount(Agent("main", steps=[Answerer()]))
+    pipeline.mount(Binding("main", steps=[Answerer()]))
     chat = Chat(pipeline=pipeline)
 
     assert asyncio.run(chat.invoke("hello", session_id="s1"))["reply"] == "HELLO"
@@ -190,7 +186,7 @@ def test_chat_accepts_a_pipeline():
         seed_type=Question,
         answer_type=Answer,
     )
-    pipeline.mount(Agent("main", steps=[Answerer()]))
+    pipeline.mount(Binding("main", steps=[Answerer()]))
     chat = Chat(pipeline=pipeline)
 
     reply = asyncio.run(chat.invoke("hello", session_id="s1"))

@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Annotated
-
 from pydantic import BaseModel
-from reactifact import Artifact, Context, Edit, Emit, Relate, Scope, Step, When
+from reactifact import Artifact, Context, Edit, Emit, Relate, Scope, Step
 from reactifact.recipes import fan_out_sources, materialize_doc
 from reactifact.sources import SourceRef
 from reactifact.structured import StructuredLLM
@@ -53,7 +51,6 @@ class Generator(Step):
     the deterministic set below stands in (§67).
     """
 
-    reads = (Question,)
     produces = (Hypothesis,)
     #: Deterministic fallback (the demo's own topic).
     STATEMENTS = (
@@ -123,7 +120,6 @@ class Generator(Step):
 class Investigator(Step):
     """Per-hypothesis channel: search sources tagged with the hypothesis."""
 
-    reads = (Annotated[Hypothesis, When(lambda hyp: hyp.status == "open")],)
     produces = (SourceRef, SearchDone)
     scope = Scope("question_id", owner=Question, key=scope_key)
 
@@ -184,7 +180,6 @@ class Investigator(Step):
 class Resolver(Step):
     """Lazy materialization: a ref → page text (Reference → Artifact, §6)."""
 
-    reads = (SourceRef,)
     produces = (TypedDoc,)
 
     async def run(self, context: Context, ref_art: Artifact[SourceRef]) -> None:
@@ -217,7 +212,6 @@ class ExtractEvidence(Step):
     Deterministic — the model only summarises (§67), it never scores.
     """
 
-    reads = (TypedDoc,)
     produces = (Evidence,)
 
     async def run(self, context: Context, doc_art: Artifact[TypedDoc]) -> Emit:
@@ -248,7 +242,6 @@ class ExtractEvidence(Step):
 class ClaimBuilder(Step):
     """Evidence → claims with confidence against the page (§35)."""
 
-    reads = (Evidence,)
     produces = (Claim,)
 
     async def run(self, context: Context, ev_art: Artifact[Evidence]) -> list[Emit]:
@@ -284,7 +277,6 @@ class ClaimBuilder(Step):
 class CrossChecker(Step):
     """Cross-hypothesis contradictions (§36): similar wording, opposite polarity."""
 
-    reads = (Claim,)
     produces = (Claim,)
 
     async def run(self, context: Context, claim_art: Artifact[Claim]) -> list[Relate]:

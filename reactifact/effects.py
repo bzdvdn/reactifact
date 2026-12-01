@@ -25,7 +25,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from contextvars import ContextVar, Token
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Generic
+
+from typing_extensions import TypeVar
 
 from .patches import (
     Create,
@@ -42,8 +44,10 @@ if TYPE_CHECKING:
     from .artifacts import Artifact
     from .context import Context
 
+_T = TypeVar("_T", default=Any)
 
-class Handle:
+
+class Handle(Generic[_T]):
     """A patch-local handle for a *planned* artifact — link/unlink without ids (§38).
 
     Returned by `Effects.create`; the id is pinned, so the handle is a valid
@@ -53,24 +57,26 @@ class Handle:
 
     __slots__ = ("_effects", "id", "_data")
 
-    def __init__(self, effects: Effects, artifact_id: str, data: Any):
+    def __init__(self, effects: Effects, artifact_id: str, data: _T):
         self._effects = effects
         self.id = artifact_id
         self._data = data
 
-    def link(self, relation: str, target: Any) -> Handle:
+    def link(self, relation: str, target: Any) -> Handle[_T]:
         """Appends `Link` from this planned artifact to `target` (id/Artifact/Handle)."""
         self._effects.link(self.id, relation, _id_of(target))
         return self
 
-    def unlink(self, relation: str | None = None, target: Any | None = None) -> Handle:
+    def unlink(
+        self, relation: str | None = None, target: Any | None = None
+    ) -> Handle[_T]:
         self._effects.unlink(
             self.id, relation, _id_of(target) if target is not None else None
         )
         return self
 
     @property
-    def data(self) -> Any:
+    def data(self) -> _T:
         """The planned payload, for recipes that link a handle before commit."""
         return self._data
 
@@ -99,7 +105,7 @@ class Effects:
         self.operations.append(op)
         return self
 
-    def create(self, data: Any, *, id: str | None = None) -> Handle:
+    def create(self, data: _T, *, id: str | None = None) -> Handle[_T]:
         """Plans a new artifact; returns a linkable/updatable handle (§38).
 
         If `id` names an artifact that already exists when this effect is
@@ -119,7 +125,7 @@ class Effects:
         self.operations.append(Create(data, id=id))
         return Handle(self, id, data)
 
-    def create_once(self, data: Any, *, id: str) -> Handle | None:
+    def create_once(self, data: _T, *, id: str) -> Handle[_T] | None:
         """Idempotent create (§42): `None` if `id` already exists in the
         context, otherwise the same as `create(data, id=id)`.
 
@@ -141,10 +147,10 @@ class Effects:
     def create_once_from(
         self,
         source: Artifact[Any] | Handle | str,
-        data: Any,
+        data: _T,
         *,
         prefix: str | None = None,
-    ) -> Handle | None:
+    ) -> Handle[_T] | None:
         """Idempotent create whose id is derived from another artifact (§42).
 
         Folds the single most common way a re-derivable id is built by hand —
@@ -165,7 +171,7 @@ class Effects:
         artifact_id = f"{prefix or type(data).__name__.lower()}:{source_id}"
         return self.create_once(data, id=artifact_id)
 
-    def upsert(self, data: Any, *, id: str) -> Handle:
+    def upsert(self, data: _T, *, id: str) -> Handle[_T]:
         """Explicit create-or-refresh: same effect as `create(data, id=id)`.
 
         Purely a call-site name: identical to `create(..., id=...)`, but says

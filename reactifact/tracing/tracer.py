@@ -42,7 +42,8 @@ from .sampling import Sample, keep_trace
 from .store import TraceSink, TraceStore
 
 if TYPE_CHECKING:
-    from ..agent import Agent, Binding
+    from reactifact.binding import Binding
+
     from ..commit import Commit, CommitRead, Write
     from ..context import Context
     from ..events import Event
@@ -180,13 +181,13 @@ class Tracer:
         return False
 
     def on_agent_start(
-        self, agent: Agent | Binding, event: Event, reads: list[CommitRead]
+        self, agent: Binding, event: Event, reads: list[CommitRead]
     ) -> None:
         """Called before an agent's `run()` (after authorization)."""
         pass
 
     def on_agent_retry(
-        self, agent: Agent | Binding, attempt: int, error: BaseException
+        self, agent: Binding, attempt: int, error: BaseException
     ) -> None:
         """Called after a failed attempt when the agent will be retried."""
         pass
@@ -434,7 +435,7 @@ class CompositeTracer:
         )
 
     def on_agent_start(
-        self, agent: Agent | Binding, event: Event, reads: list[CommitRead]
+        self, agent: Binding, event: Event, reads: list[CommitRead]
     ) -> None:
         for tracer in self.tracers:
             try:
@@ -443,7 +444,7 @@ class CompositeTracer:
                 _swallow_tracing_error(f"{type(tracer).__name__}.on_agent_start", exc)
 
     def on_agent_retry(
-        self, agent: Agent | Binding, attempt: int, error: BaseException
+        self, agent: Binding, attempt: int, error: BaseException
     ) -> None:
         for tracer in self.tracers:
             try:
@@ -772,7 +773,7 @@ class RunTracer:
             _swallow_tracing_error("on_generation_start", exc)
 
     def agent_started(
-        self, agent: Agent | Binding, event: Event, reads: list[CommitRead]
+        self, agent: Binding, event: Event, reads: list[CommitRead]
     ) -> None:
         if self.tracer is None:
             return
@@ -781,9 +782,7 @@ class RunTracer:
         except Exception as exc:  # noqa: BLE001 — best-effort observability
             _swallow_tracing_error("on_agent_start", exc)
 
-    def agent_retried(
-        self, agent: Agent | Binding, attempt: int, error: BaseException
-    ) -> None:
+    def agent_retried(self, agent: Binding, attempt: int, error: BaseException) -> None:
         if self.tracer is None:
             return
         try:
@@ -817,7 +816,7 @@ class RunTracer:
 
     def record_span(
         self,
-        agent: Agent | Binding,
+        agent: Binding,
         event: Event,
         reads: list[CommitRead],
         latency_ms: float,

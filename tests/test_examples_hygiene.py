@@ -25,41 +25,14 @@ FORBIDDEN = {
     "legacy grouping API": re.compile(
         r"\b(?:StepGroup|create_step_group)\b|\bgroups\s*="
     ),
-    "legacy Agent.produces": re.compile(
-        r"\b(?:StepGroup|Agent)\.produces\b|produces\s*=\s*\["
+    "legacy Binding.produces": re.compile(
+        r"\b(?:StepGroup|Binding)\.produces\b|produces\s*=\s*\["
     ),
     "legacy Step kwargs": re.compile(r"\b(?:also_creates|reacts_to)\s*="),
     "legacy effects helpers": re.compile(r"\beffects\.(?:ask|resume|act)\s*\("),
     "direct state mutation": re.compile(r"\bcontext\.state\b|\bartifact\.update\s*\("),
     "legacy StepInvocation": re.compile(r"\bStepInvocation\b"),
 }
-
-
-def test_examples_do_not_pass_consumes_to_agent() -> None:
-    """Wiring lives in `Binding`/`Flow`, never in `Agent(consumes=...)`."""
-    problems: list[str] = []
-    for path in sorted([*EXAMPLES.rglob("*.py"), *TEMPLATES.rglob("*.py")]):
-        if "__pycache__" in path.parts:
-            continue
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Call):
-                continue
-            func = node.func
-            name = (
-                func.id
-                if isinstance(func, ast.Name)
-                else func.attr
-                if isinstance(func, ast.Attribute)
-                else ""
-            )
-            if name not in {"Agent", "HITLLMAgent", "LLMAgent"}:
-                continue
-            if any(keyword.arg == "consumes" for keyword in node.keywords):
-                problems.append(f"{path.relative_to(ROOT)}:{node.lineno}: {name}")
-    assert not problems, "Agent(consumes=...) is removed; use Binding/Flow:\n" + (
-        "\n".join(problems)
-    )
 
 
 def test_examples_construct_chat_from_a_pipeline() -> None:

@@ -16,10 +16,9 @@ import pytest
 FROZEN: dict[str, frozenset[str]] = {
     "reactifact": frozenset(
         {
-            "Agent",
             "Binding",
-            "Read",
-            "ReadSpec",
+            "Select",
+            "SelectSpec",
             "Unscoped",
             "Artifact",
             "ArtifactConflict",
@@ -54,12 +53,10 @@ FROZEN: dict[str, frozenset[str]] = {
             "FakeLLM",
             "FunctionTool",
             "Handle",
-            "Outbox",
             "Inject",
             "Invocation",
             "InvocationStore",
             "current_invocation",
-            "Human",
             "LLMProvider",
             "LLMRequest",
             "LLMResponse",
@@ -137,31 +134,18 @@ FROZEN: dict[str, frozenset[str]] = {
             "JoinConsume",
         }
     ),
-    "reactifact.agent": frozenset(
+    "reactifact.binding": frozenset(
         {
-            "Agent",
             "Binding",
-            "AgentSource",
-            "Read",
-            "Drop",
-            "Edit",
-            "Emit",
-            "Ensure",
-            "Guard",
-            "GuardResult",
-            "Latest",
-            "Relate",
-            "Scope",
-            "Step",
-            "StepInvocation",
-            "Unscoped",
-            "When",
-            "agent",
+            "HITLToolLoop",
+            "ToolLoop",
+            "normalize_bindings",
         }
     ),
-    "reactifact.agent.step": frozenset(
+    "reactifact.step": frozenset(
         {
-            "Read",
+            "Select",
+            "SelectSpec",
             "Drop",
             "Edit",
             "Emit",
@@ -473,3 +457,10 @@ def test_every_export_exists(module_name: str) -> None:
     module = importlib.import_module(module_name)
     missing = [name for name in module.__all__ if not hasattr(module, name)]
     assert not missing, f"{module_name}.__all__ lists missing names: {missing}"
+
+
+def test_select_is_the_canonical_input_contract():
+    from reactifact.step.select import Select, SelectSpec
+
+    assert Select.by_field("kind", "policy").describe().condition == "kind == 'policy'"
+    assert isinstance(SelectSpec("Doc"), SelectSpec)

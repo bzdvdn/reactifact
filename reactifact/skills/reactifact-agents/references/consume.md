@@ -1,93 +1,78 @@
-# Reads and consumes reference
+# Inputs and consumes reference
 
-Two contracts share the same selector fields but answer different questions:
+Two layers share selector fields but answer different questions:
 
-- **`Read`** — what a *step* needs as input (type, lifecycle event, condition).
-  It never wakes an agent by itself.
-- **`Consume`** — what wakes a binding (`Binding`/`Pipeline`). It also
-  contributes the binding's inputs.
-
-Both accept `artifact_type`, `condition`, `event_types` and
-`include_subclasses`; `Consume` adds `wakes` and `debounce`. An artifact type, a
-`Read` or a `Consume` is accepted wherever a list is expected.
+- **`Select`** — metadata in `Annotated[T, Select...]`: which artifacts a step
+  parameter sees and whether it gates the step. It never wakes a binding.
+- **`Consume`** — what wakes a binding (`Binding`/`Pipeline`) and what inputs
+  it contributes.
 
 Choose deliberately:
 
 | Need | Use |
 | --- | --- |
-| collect an input but do not wake on it | typed param missing from `reads=`, or `Consume(T, wakes=False)` |
-| wake only when a value matches | `Consume.by_field`/`by_status` |
-| filter a step input | `Read.by_field`/`by_status`, `When(...)`, or `Read.where(T, Condition...)` |
-| require a stable target id to be absent | `Read.idempotent` / `IdempotentConsume` |
-| require several correlated artifacts | `Read.join` / `JoinConsume` |
+| collect an input but do not gate the step | `Annotated[T, Select.data_only()]`, or leave the type out of `consumes` |
+| gate only when a value matches | `Consume.by_field`/`by_status` on the binding, `Select.by_field`/`by_status` on a step |
+| filter a step input | `Annotated[T, Select.by_field(...)]`, `Select.where(...)` |
+| require a stable target id to be absent | `Annotated[T, Select.idempotent(...)]` / `IdempotentConsume` |
+| require several correlated artifacts | `JoinConsume` on the binding |
 
-## Step inputs: `Read`
+## Step inputs: `Annotated[..., Select...]`
 
 | Form | Meaning |
 | --- | --- |
-| `Read(T)` | required input; a missing artifact is a `MissingInputError` |
-| `Consume(T, wakes=False)` | read-only input: never wakes a derived agent on its own |
-| `T | None` (typed param) | optional input; a missing artifact resolves to `None` |
-| `Read.on_create(T)` / `on_update` / `on_stale` | one lifecycle event |
-| `Read.after_delete(T)` | only delete read; take `event: Event`/`trigger`, never `T` |
-| `Read.by_status(T, "ready")` / `by_field(T, "kind", "x")` | one-field input condition |
-| `Read.where(T, Condition...)` | compound input condition |
-| `Read.idempotent(T, id_of=...)` | only while the derived target id is absent |
-| `Read.join(A, B, key=...)` | correlated group of inputs |
-| `Read.correlated(key=..., require=[...], forbid=[...])` | custom correlated group |
-`wakes` only controls whether an explicit read can feed a *derived* agent
-wake set; it never means "optional". Optional inputs come from the signature
-(`T | None`). There is no `Read.required` flag: optionality lives in the
-annotation, and read-only means "collected without waking".
+| `param: T` | required input; a missing artifact is a `MissingInputError` |
+| `param: T | None` | optional input; a missing artifact resolves to `None` |
+| `param: list[T]` | every matching same-scope artifact |
+| `Annotated[T, Select.data_only()]` | collected, but never gates the step |
+| `Annotated[T, Select.on_create()]` / `on_update()` | one lifecycle event |
+| `Annotated[Event, Select.after_delete(T)]` | the delete read; take `event: Event` |
+| `Annotated[T, Select.by_status("ready")]` / `by_field("kind", "x")` | one-field input condition |
+| `Annotated[T, Select.where(...)]` | compound input condition |
+| `Annotated[T, Select.idempotent(T, id_of=...)]` | only while the derived target id is absent |
+| `Annotated[list[Artifact[T]], Select.all().unscoped()]` | cross-turn history |
 
-`Read.by_field`/`by_status` build a declarative `Condition`, not an opaque
-lambda. `read.describe()` returns a `ReadSpec` with `kind`, `events`,
-`read_only`, `condition` and `condition_data`, which contracts and UIs can
-render. For a compound condition, compose the tree directly:
+Optionality comes from the annotation (`T | None`); `Select` is not an
+optionality flag. `Select.by_field`/`by_status` build a declarative `Condition`,
+not an opaque lambda. `select.describe()` returns a `SelectSpec` with `mode`,
+`events`, `unscoped`, `idempotent`, `after_delete`, `condition` and
+`condition_data`, which contracts and UIs can render.
 
 ```python
 # not-run: illustrative
-from reactifact import Condition, Read
+from typing import Annotated
+from reactifact import Condition, Event, Select, step
 
-ready = Read(
+@step(produces=Answer)
+async def handle(
+    query: Annotated[Query, Select.on_create()],
+    evidence: Evidence | None = None,
+) -> Answer: ...
+
+@step(produces=())
+async def after_scratch_deleted(
+    event: Annotated[Event, Select.after_delete(Scratch)],
+) -> None: ...
+```
+
+For a compound condition:
+
+```python
+# not-run: illustrative
+from typing import Annotated
+from reactifact import Condition, Select
+
+ready = Annotated[
     Report,
-    condition=Condition.all_of(
+    Select.where(
         Condition.equals("status", "ready"),
         Condition.not_(Condition.in_("kind", ["draft", "tmp"])),
         Condition.exists("reviewer"),
     ),
-)
-
-ready.describe().condition    # "(status == 'ready') and (...)"
-Read.by_status(Report, "ready").describe().condition == "status == 'ready'"
+]
 ```
 
-
-```python
-# not-run: illustrative
-from reactifact import Read, step
-
-@step(
-    reads=(
-        Read.on_create(Query),
-        Read(Evidence),
-    ),
-    produces=Answer,
-)
-async def handle(query: Query, evidence: Evidence | None = None) -> Answer: ...
-```
-
-For delete-only work, `Read.after_delete(Scratch)` is the one delete read:
-
-```python
-# not-run: illustrative
-from reactifact import Event, Read, step
-
-@step(reads=Read.after_delete(Scratch), produces=())
-async def after_scratch_deleted(event: Event) -> None: ...
-```
-
-## Agent wake-ups: `Consume`
+## Binding wake-ups: `Consume`
 
 `Consume(T)` fires when a `T` is created or updated.
 
@@ -112,7 +97,7 @@ consumes = [
 ```
 
 `debounce=True` collapses many same-generation events into one run — a fan-out
-creating five `Evidence` artifacts wakes once. Read `context.list_artifacts(T)`
+creating five `Evidence` artifacts wakes once. Need `context.list_artifacts(T)`
 for the full set rather than relying on `trigger` for "what changed".
 
 ## Lifecycle forms
@@ -130,15 +115,15 @@ Consume.on_delete(T)   # deleted; use event/trigger, the data is gone
 Consume.on_stale(T)    # a recorded dependency got a newer version
 ```
 
-The step-side equivalents are `Read.on_create`, `Read.on_update`,
-`Read.on_stale` and `Read.after_delete`.
+The step-side equivalents are `Select.on_create`, `Select.on_update`,
+`Select.on_stale` and `Select.after_delete`.
 
 ## Scope and history
 
 A step `scope` (class attribute or `@step(scope=...)`/`Step(..., scope=...)`)
 filters typed inputs to artifacts carrying the trigger's correlation value.
 `Scope("query_id", aliases=("turn_id",))` accepts a renamed field: the primary
-field wins, and the alias fallback emits a warning. `Annotated[T, Unscoped()]`
+field wins, and the alias fallback emits a warning. `Annotated[T, Select.all().unscoped()]`
 opts one parameter out of that filter, which is how a step reads history across
 turns:
 
@@ -146,14 +131,14 @@ turns:
 # not-run: illustrative
 from typing import Annotated
 from reactifact import Artifact
-from reactifact.agent import Latest, Unscoped
+from reactifact import Latest, Unscoped
 
 async def run(
     question: Question,
-    answers: Annotated[list[Artifact[Answer]], Unscoped()],
-    digest: Annotated[Latest[Digest], Unscoped()],
+    answers: Annotated[list[Artifact[Answer]], Select.all().unscoped()],
+    digest: Annotated[Latest[Digest], Select.all().unscoped()],
     # read history without waking on every Answer:
-    # Annotated[list[Artifact[Answer]], Unscoped()]
+    # Annotated[list[Artifact[Answer]], Select.all().unscoped()]
 ) -> None: ...
 ```
 
@@ -161,17 +146,17 @@ Use `list[T]` for data, `list[Artifact[T]]` for handles.
 
 ## Joining several artifacts
 
-`Read.join(...)` (step input) and `JoinConsume(...)` (agent wake) fire once
+`Select.join(...)` (step input) and `JoinConsume(...)` (agent wake) fire once
 artifacts of every listed type exist sharing a correlation key, and feed all of
 them as inputs:
 
 ```python
 # not-run: illustrative
-from reactifact import Read
+from reactifact import Select
 from reactifact.consume import JoinConsume
 
 # step input
-Read.join(
+Select.join(
     Report,
     PendingQuestion,
     key=lambda d: d.thread_id,
@@ -209,14 +194,14 @@ not re-fire it).
 
 ## Both at once
 
-`Read.correlated(...)`/`CorrelatedConsume` unifies the two: fire when every
+`Select.correlated(...)`/`CorrelatedConsume` unifies the two: fire when every
 `require` type is present for a key **and** no `forbid` type is:
 
 ```python
 # not-run: illustrative
-from reactifact import Read
+from reactifact import Select
 
-Read.correlated(
+Select.correlated(
     key=lambda d: d.thread_id,
     require=[Report, PendingQuestion],
     require_conditions={PendingQuestion: lambda d: d.answered},
@@ -230,9 +215,9 @@ group; only a *sent* notification blocks it).
 
 ## Typed-parameter sugar
 
-Instead of spelling `Read` objects, annotate `run()`/`@step` parameters:
-`Question`, `list[Question]`, `Question | None`, `Artifact[Question]`,
-`Latest[Question]`, `Annotated[T, When(fn)]`, a typed input missing from explicit `reads`,
-`Annotated[T, Unscoped()]`. With an explicit `reads=`, typed params missing from
-it are added as read-only inputs automatically. Use `Read` objects when the
-event/required/condition semantics are not obvious from the annotation.
+Annotate `run()`/`@step` parameters directly: `Question`, `list[Question]`,
+`Question | None`, `Artifact[Question]`, `Latest[Question]`. Add
+`Annotated[T, Select...]` only when the default selection is not what you want
+(`by_field`, lifecycle, `idempotent`, `data_only`, `unscoped`). The binding's
+`consumes` remains the only wake contract; a step parameter that is not in it is
+still an input, just not a wake reason.

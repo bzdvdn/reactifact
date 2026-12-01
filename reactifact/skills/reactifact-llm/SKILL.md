@@ -1,6 +1,6 @@
 ---
 name: reactifact-llm
-description: Add and shape LLM steps in reactifact — configure a provider, get structured output into a typed artifact, use the LLMAgent/HITL tool loops, write prompts, and bound token/cost with a Budget. Use whenever a reactifact pipeline needs a model call, structured generation, tool calling, a system prompt, retries on bad JSON, or a per-turn token/cost limit, or when an LLM step is flaky, hallucinating, or over budget. Not for retrieval (`reactifact-rag`) or step/consume wiring (`reactifact-agents`).
+description: Add and shape LLM steps in reactifact — configure a provider, get structured output into a typed artifact, use the ToolLoop/HITL tool loops, write prompts, and bound token/cost with a Budget. Use whenever a reactifact pipeline needs a model call, structured generation, tool calling, a system prompt, retries on bad JSON, or a per-turn token/cost limit, or when an LLM step is flaky, hallucinating, or over budget. Not for retrieval (`reactifact-rag`) or step/consume wiring (`reactifact-agents`).
 ---
 
 # LLM steps in reactifact
@@ -54,41 +54,33 @@ assert result is not None and result.label == "positive"
   `llm_reply(llm, ...)` are the function equivalents — they no longer take a
   `Context`.
 
-## Structured agent = generate → artifact
+## Structured generation in a Step
 
-`StructuredGenerateAgent` is the one-liner agent for "LLM → schema → artifact".
-Declare `schema`, override `build_prompt(inputs)`; the generated model is
-created as an artifact (so it is versioned, traced and consumable downstream):
+Call `structured_llm` inside a normal `Step`; return the model or an `Ensure`
+with a stable id. The step declares the input and output contract, and
+provenance is recorded explicitly:
 
 ```python
 # not-run: illustrative — define Question/Sentiment for real
-from reactifact import Binding, Consume
-from reactifact.llm_agent import StructuredGenerateAgent
+from reactifact import Ensure, LLMProvider, step
+from reactifact.structured import structured_llm
 
 
-class Classify(StructuredGenerateAgent):
-    name = "classify"
-    schema = Sentiment
-
-    def build_prompt(self, inputs):
-        question = inputs[0].data
-        return f"Classify the sentiment of: {question.text}"
-
-
-agent = Binding(Classify(), consumes=[Consume(Question)])
+@step(produces=Sentiment)
+async def classify(question: Question, llm: LLMProvider) -> Ensure | None:
+    result = await structured_llm(
+        llm,
+        schema=Sentiment,
+        user=f"Classify the sentiment of: {question.text}",
+    )
+    if result is None:
+        return None
+    return Ensure(result, id=f"sentiment:{question.id}")
 ```
-
-`schema` is required: constructing the agent without one raises `ValueError`.
-Each run stores the result under a stable id derived from the trigger, so a
-re-run refreshes the artifact instead of creating a duplicate.
-
-Override `fallback(inputs) -> schema | None` for a deterministic path when the
-provider is offline or the model keeps failing — this is how an LLM step stays
-testable and never blocks a run.
 
 ## Tool calling
 
-`LLMAgent` runs a tool loop: it reads the provider, lets the model choose tools,
+`ToolLoop` runs a tool loop: it reads the provider, lets the model choose tools,
 executes them, and finally produces a `ToolAnswer`. Add `steps=[...]`
 (merged with the internal tool step) to consume that answer and create domain
 artifacts. Tools come from the `@tool` decorator over an `async def` (the JSON
@@ -97,7 +89,7 @@ schema is derived from the signature):
 ```python
 # not-run: illustrative
 from reactifact import Binding, Consume
-from reactifact.llm_agent import LLMAgent
+from reactifact.llm_agent import ToolLoop
 from reactifact.tools import tool
 
 
@@ -108,7 +100,7 @@ async def search(query: str) -> str:
 
 
 agent = Binding(
-    LLMAgent(
+    ToolLoop(
         name="researcher",
         system="Use search before answering.",
         tools=[search],
@@ -124,8 +116,8 @@ and the finish phase become separate bindings, so `consumes` stays on the
 binding, never on the agent.
 
 Mark a tool `destructive=True` to route it through the HITL approval gate
-(`HITLLMAgent`/`ToolUseHITL`); blocking `LLMAgent`/`ToolUse` does not offer
-destructive tools to the model at all. `HITLLMAgent` also lets the model ask
+(`HITLToolLoop`/`ToolUseHITL`); blocking `ToolLoop`/`ToolUse` does not offer
+destructive tools to the model at all. `HITLToolLoop` also lets the model ask
 clarifying questions (`PendingQuestion`) instead of guessing. Details and the
 full tool contract: `references/tools.md`.
 
@@ -144,7 +136,7 @@ passes it through the redactor:
 # not-run: illustrative
 @tool(progress="Смотрю настройки {service}")
 async def kb_values(service: str) -> str:
-    """Read deployment values."""
+    """Need deployment values."""
     ...
 ```
 
@@ -212,7 +204,7 @@ class Pod(BaseModel):
 
 @tool(retry=RetryPolicy(max_attempts=3, backoff=0.5), timeout=10)
 async def get_pod(name: str, k8s: K8sClient) -> Pod:
-    """Read one pod; `k8s` comes from RuntimeResources."""
+    """Need one pod; `k8s` comes from RuntimeResources."""
     return Pod(name=await k8s.get(name))
 
 
@@ -288,7 +280,7 @@ provider failover; both are ordinary `LLMProvider` wrappers.
 ## Where to look
 
 - `references/providers.md` — provider factories, caching, failover, replay.
-- `references/tools.md` — `@tool`, `Tool`, `ToolOutput`, `LLMAgent` internals.
+- `references/tools.md` — `@tool`, `Tool`, `ToolOutput`, `ToolLoop` internals.
 - `reactifact/references/injection.md` — typed services, `Inject`/`Depends`,
   overrides and ownership.
 - `reactifact/references/migration-0.32.md` — 0.31 → 0.32 upgrades (keyed DI, required services, memory callbacks).

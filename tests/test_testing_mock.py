@@ -16,15 +16,7 @@ import time
 
 import pytest
 from pydantic import BaseModel
-from reactifact import (
-    Agent,
-    Binding,
-    Consume,
-    ResourceKey,
-    RuntimeResources,
-    step,
-    tool,
-)
+from reactifact import Binding, Consume, ResourceKey, RuntimeResources, step, tool
 from reactifact.providers import LLMProvider, LLMRequest, LLMResponse
 from reactifact.testing import ScenarioError, ScenarioLab
 from reactifact.testing.mock import ResourceFault, ResourceFaultInstaller, _FailingProxy
@@ -269,7 +261,7 @@ async def kubectl(resource: str) -> str:
     return f"status {resource}: ok"
 
 
-class K8sAgent(Agent):
+class K8sAgent(Binding):
     name = "k8s"
     steps = [ToolUse(name="k8s", system="Use the kubectl tool.", tools=[kubectl])]
 
@@ -379,7 +371,7 @@ async def use_catalog(call):
     return None
 
 
-class CatalogAgent(Agent):
+class CatalogAgent(Binding):
     name = "catalog"
     steps = [use_catalog]
 

@@ -1,7 +1,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Binding, Consume, Context, Patch
+from reactifact import Binding, Consume, Context, Patch
 from reactifact.patches import Link, Relation, Unlink, operation_from_dict
 from reactifact.runtime import Runtime
 
@@ -14,7 +14,7 @@ class Evidence(BaseModel):
     content: str
 
 
-class Linker(Agent):
+class Linker(Binding):
     async def run(self, event, context):
         claim = context.get(event.artifact_id)
         evidence = context.create(Evidence(content=claim.data.statement))

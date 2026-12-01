@@ -17,7 +17,7 @@ agent.
     )
 
 When the remote task comes back `input-required`, the produce raises a
-`PendingQuestion` (`human.ask`); a later `context.resume(...)` continues the
+`PendingQuestion` (`Ask`); a later `context.resume(...)` continues the
 same remote task (the task id is carried in the question's `notes`) and lands
 the final artifact.
 """
@@ -27,13 +27,14 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from ..agent import Agent, Binding, Step
 from ..artifacts import Artifact
+from ..binding import Binding
 from ..consume import Consume
 from ..context import Context
 from ..effects import Effects
-from ..interaction import Human
-from ..interrupt import PendingQuestion
+from ..interaction import Ask
+from ..interrupt import PendingQuestion, QuestionKind
+from ..step import Step
 from .client import A2AClient
 from .models import Message, Task
 
@@ -130,16 +131,16 @@ class A2ARemoteProduce(Step[Any]):
                 else "The remote agent needs more input."
             )
             input_id = data.notes.get("a2a_input_id", "") if resuming else trigger.id
-            Human(effects).ask(
+            Ask(
                 question,
-                kind="clarify",
+                kind=QuestionKind.CLARIFY,
                 notes={
                     "a2a_agent": self._name,
                     "a2a_task_id": result.id,
                     "a2a_context_id": result.contextId,
                     "a2a_input_id": input_id,
                 },
-            )
+            ).apply(effects)
             return
         effects.create(self._build_output(_reply_text(result), source))
 
@@ -156,7 +157,7 @@ def remote_agent(
     headers: dict[str, str] | None = None,
     client: Any | None = None,
 ) -> Binding:
-    """Builds a `Agent` that runs a remote A2A agent as a scheduled node.
+    """Builds a `Binding` that runs a remote A2A agent as a scheduled node.
 
     `consumes` are the local artifact types that wake it; `output_type` is what
     it produces. A `PendingQuestion` resume is wired automatically (scoped by
@@ -180,7 +181,7 @@ def remote_agent(
         ),
     )
     return Binding(
-        Agent(name, steps=[produce]),
+        Binding(name, steps=[produce]),
         consumes=[*consumes, resume],
         name=name,
     )

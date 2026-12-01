@@ -6,7 +6,7 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Agent, Binding, Consume, Patch, SessionStore
+from reactifact import Binding, Consume, Patch, SessionStore
 from reactifact.checkpoints import FileKVBackend
 from reactifact.commit import ContextCheckpoint
 from reactifact.replay import replay_context
@@ -21,7 +21,7 @@ class Answer(BaseModel):
     text: str
 
 
-class Answerer(Agent):
+class Answerer(Binding):
     async def run(self, event, context):
         question = context.get(event.artifact_id)
         if question is None:

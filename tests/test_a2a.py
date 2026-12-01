@@ -10,7 +10,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
-from reactifact import Agent, Binding, Consume, Context, RuntimeResources, Step
+from reactifact import Binding, Consume, Context, RuntimeResources, Step
 from reactifact.a2a import (
     A2AAgentTool,
     A2AClient,
@@ -24,6 +24,7 @@ from reactifact.a2a import (
     remote_agent,
 )
 from reactifact.a2a.models import JSONRPCRequest, UserMessage
+from reactifact.interaction import Ask
 from reactifact.interrupt import PendingQuestion
 from reactifact.runtime import Runtime
 
@@ -62,11 +63,11 @@ class AskOrAnswer(Step[Answer]):
             if data.answered:
                 call.effects.create(Answer(text=f"resolved: {data.resolution}"))
             return
-        call.human.ask("What value?", kind="clarify")
+        Ask("What value?", kind="clarify").apply(call.effects)
 
 
 def _echo_group():
-    return Binding(Agent("echo", steps=[Echo()]), consumes=[Consume(UserMessage)])
+    return Binding(Binding("echo", steps=[Echo()]), consumes=[Consume(UserMessage)])
 
 
 def _app(agents):
@@ -186,7 +187,7 @@ def test_server_stream_cancels_run_when_the_client_disconnects():
     from reactifact.a2a.models import MessageSendParams
     from reactifact.a2a.server import _A2AServer, default_create_message, default_reply
 
-    slow = Binding(Agent("slow", steps=[Slow()]), consumes=[Consume(UserMessage)])
+    slow = Binding(Binding("slow", steps=[Slow()]), consumes=[Consume(UserMessage)])
     server = _A2AServer(
         [slow],
         context_factory=Context,
@@ -215,7 +216,7 @@ def test_server_stream_cancels_run_when_the_client_disconnects():
 
 def test_hitl_input_required_then_resume():
     agent = Binding(
-        Agent(
+        Binding(
             "asker",
             steps=[AskOrAnswer()],
         ),
@@ -371,7 +372,7 @@ def test_remote_agent_runs_as_a_local_node():
 
 def test_remote_agent_maps_input_required_to_hitl():
     asker = Binding(
-        Agent(
+        Binding(
             "asker",
             steps=[AskOrAnswer()],
         ),

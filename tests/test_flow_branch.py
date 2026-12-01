@@ -7,16 +7,7 @@ from enum import StrEnum
 
 import pytest
 from pydantic import BaseModel
-from reactifact import (
-    Agent,
-    Binding,
-    Consume,
-    Context,
-    Event,
-    EventType,
-    Pipeline,
-    Step,
-)
+from reactifact import Binding, Consume, Context, Event, EventType, Pipeline, Step
 from reactifact.contracts import describe_contracts
 from reactifact.runtime import Runtime
 from reactifact.tracing import Tracer
@@ -78,8 +69,8 @@ class _Case(Step[Answer]):
         effects.create(Answer(text=f"{self.prefix}:{turn.query_id}"))
 
 
-def _group(prefix: str) -> Agent:
-    return Agent(name=prefix, steps=[_Case(prefix)])
+def _group(prefix: str) -> Binding:
+    return Binding(name=prefix, steps=[_Case(prefix)])
 
 
 def _flow() -> Pipeline:
@@ -138,7 +129,7 @@ def test_branch_default_covers_unknown_values():
 
 
 def test_branch_preserves_downstream_triggers():
-    agent = Agent(
+    agent = Binding(
         "pipeline",
         steps=[_SearchStep(), _ConsumeSearch()],
     )
@@ -183,7 +174,7 @@ def test_branch_requires_a_known_default():
 def test_branch_preserves_group_metadata():
     fallback = _FallbackAnswer()
     inner = Binding(
-        Agent(
+        Binding(
             "inner",
             steps=[_FailStep()],
             capabilities=("llm",),
@@ -200,7 +191,8 @@ def test_branch_preserves_group_metadata():
         cases={"pipeline": inner},
     )
 
-    assert routed.agent is inner.agent
+    assert routed is not inner
+    assert routed.steps == inner.steps
     assert routed.name == "pipeline"
     assert routed.capabilities == inner.capabilities
     assert routed.concurrency_limit == inner.concurrency_limit
@@ -216,7 +208,7 @@ def test_branch_preserves_group_metadata():
 
 def test_branch_keeps_fallback():
     inner = Binding(
-        Agent("inner", steps=[_FailStep()], fallback=_FallbackAnswer()),
+        Binding("inner", steps=[_FailStep()], fallback=_FallbackAnswer()),
         consumes=[Consume(ResearchTurn)],
     )
     flow = Pipeline(seed_type=ResearchTurn, answer_type=Answer, name="qa")
@@ -308,8 +300,8 @@ class _DomainCase(Step[Answer]):
         effects.create(Answer(text=f"{self.prefix}:{turn.query_id}"))
 
 
-def _domain_group(prefix: str) -> Agent:
-    return Agent(name=prefix, steps=[_DomainCase(prefix)])
+def _domain_group(prefix: str) -> Binding:
+    return Binding(name=prefix, steps=[_DomainCase(prefix)])
 
 
 def test_branch_accepts_enum_cases_and_labels_them_by_value():

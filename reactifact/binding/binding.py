@@ -1,12 +1,23 @@
+"""`Binding`: the single authoring and scheduling group.
+
+A `Binding` owns its steps, its policy (retry/timeout/fallback) and the
+artifacts that wake it (`Consume`). `Pipeline.bind(...)` always requires an
+explicit `consumes=...`; the low-level constructor can also clone another
+binding or wrap a single step, which is what `Runtime(steps=...)` and
+imperative subclasses need.
+"""
+
 from __future__ import annotations
 
 import asyncio
+import copy
 import time
 from abc import ABC
 from collections.abc import Callable, Sequence
 from contextvars import ContextVar, Token
 from datetime import UTC, datetime
-from typing import Any, Protocol, cast
+from types import FunctionType
+from typing import Any, Self, cast
 
 from ..artifacts import Artifact, ArtifactConflict
 from ..authz import AuthorizationError
@@ -19,28 +30,24 @@ from ..invocation import current_invocation
 from ..patches import Create, Link, Patch
 from ..policy import RetryPolicy
 from ..provenance import DERIVED_FROM
-from ..tools import reset_current_produce, set_current_produce
-from ..triggers import Trigger
-from .step.core import Step, _scope_matches, _scope_value
-from .step.invocation import (
+from ..step.core import Step, _scope_matches, _scope_value
+from ..step.invocation import (
     StepInvocation,
     reset_step_context,
     reset_step_invocation,
     set_step_context,
     set_step_invocation,
 )
-from .step.resolve import invoke_step
+from ..step.resolve import invoke_step
+from ..tools import reset_current_produce, set_current_produce
+from ..triggers import Trigger
 
 #: Per-task log of the produces that ran for the current agent execution:
 #: ``(produce_class_name, operations_authored, latency_ms, started_at)``. ``Runtime._execute``
-#: opens it (and later records the span), ``Agent.execute`` appends — a
-#: contextvar so concurrent executions sharing one ``Agent`` instance never race.
+#: opens it (and later records the span), ``Binding.execute`` appends — a
+#: contextvar so concurrent executions sharing one ``Binding`` instance never race.
 _produce_runs: ContextVar[list[tuple[str, int, float, datetime]] | None] = ContextVar(
     "reactifact_produce_runs", default=None
-)
-#: Inputs a binding supplies while its inner agent runs a custom `run()`.
-_bound_inputs: ContextVar[dict[int, list[Artifact[Any]]] | None] = ContextVar(
-    "reactifact_bound_inputs", default=None
 )
 
 
@@ -58,18 +65,57 @@ def end_produce_runs(token: Token[Any]) -> None:
     _produce_runs.reset(token)
 
 
+def _is_gated_input(step: Step[Any], artifact: Artifact[Any]) -> bool:
+    """Whether `artifact` is an input that gates this step (wake-eligible)."""
+    for consume in step.gate_specs() or ():
+        artifact_type = consume.artifact_type
+        if artifact_type is None:
+            continue
+        if consume.include_subclasses:
+            type_matches = isinstance(artifact.data, artifact_type)
+        else:
+            type_matches = type(artifact.data) is artifact_type
+        if type_matches and consume.matches(artifact):
+            return True
+    return False
+
+
+def _provenance_inputs(step: Step[Any], call: StepInvocation) -> list[Artifact[Any]]:
+    """The resolved inputs provenance may point at.
+
+    A step that declares gating inputs (`Select` with `gate=True`, the default)
+    is linked to what actually caused it to run: the trigger plus those gated
+    inputs. `Select.data_only()`/read-only inputs are ambient context there and
+    need an explicit `link`/`Relate` to appear in the graph.
+
+    A step whose inputs are *all* read-only (a fan-in/compose step woken by a
+    separate `Consume`) has no gating input to narrow to, so every resolved
+    input is its data dependency.
+    """
+    gated = step.gate_specs() or ()
+    if not gated:
+        return list(call.used)
+    inputs: list[Artifact[Any]] = []
+    trigger_id = call.trigger.id if call.trigger is not None else None
+    for artifact in call.used:
+        if artifact.id == trigger_id or _is_gated_input(step, artifact):
+            inputs.append(artifact)
+    return inputs
+
+
 def _apply_provenance(
     step: Step[Any],
     call: StepInvocation,
     slot: Effects,
     start: int,
 ) -> None:
-    """Links artifacts this step created to the inputs it actually resolved.
+    """Links artifacts this step created to the inputs that woke it.
 
     Declared via ``@step(provenance=...)``; the relation points from the new
-    artifact to each input, matching the direction of
-    ``calculated_from``/``supported_by``. An explicit link between the same
-    pair is left alone, so hand-written provenance always wins.
+    artifact to each gating input (and the trigger), matching the direction of
+    ``calculated_from``/``supported_by``. Read-only inputs are skipped: they
+    are context, not cause. An explicit link between the same pair is left
+    alone, so hand-written provenance always wins.
     """
     if not call.used or not step.provenance:
         return
@@ -82,31 +128,34 @@ def _apply_provenance(
     ]
     if not created:
         return
+    inputs = _provenance_inputs(step, call)
     explicit = {
         (op.artifact_id, op.target_id) for op in operations if isinstance(op, Link)
     }
     for op in created:
         source_id = op.id or op.artifact_id
         assert source_id is not None
-        for artifact in call.used:
+        for artifact in inputs:
             if artifact.id == source_id or (source_id, artifact.id) in explicit:
                 continue
             slot.operations.append(Link(source_id, relation, artifact.id))
 
 
-class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() has a default
-    """A group of steps sharing trigger, retry and timeout.
+class Binding(ABC):  # noqa: B024 — interface without abstract methods, run() has a default
+    """A group of steps plus the artifacts that wake it.
 
-    Steps are the model; an `Agent` is the operational unit that answers
-    "wake these together, retry them together, trace them under one name".
-    `Agent(...)` builds one without subclassing; `Binding` adds the wake
-    contract when a `Pipeline` wires it.
+    `Binding` is the single group type: steps, policy (retry/timeout/fallback)
+    and the `Consume` wake contract live on one object. `Pipeline.bind(...)`
+    creates one from a step or `steps=[...]` and always requires
+    `consumes=...`. The constructor also accepts a single unit -- a `Step` or
+    another `Binding` (cloned with overridden `consumes`) -- so
+    `Runtime(steps=[...])` and imperative subclasses keep working.
 
-    If `run` is not overridden, the group collects its steps' reads and calls
-    every step, merging the patches into one commit.
-    A failed group may declare `fallback=` (one `Step`) and
-    `fallback_on`/`fallback_skip`; it runs after retries in a fresh effects
-    slot, so the failed attempt's effects never commit.
+    If `run` is not overridden, the binding calls every step and lets the
+    runtime compile their effects into one commit. A failed binding may
+    declare `fallback=` (one `Step`) and `fallback_on`/`fallback_skip`; it runs
+    after retries in a fresh effects slot, so the failed attempt's effects
+    never commit.
     """
 
     name: str = ""
@@ -114,7 +163,7 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
     steps: Sequence[Step[Any]] | None = None
     #: Declarative capability labels (§25), consumed by the adaptive policy.
     capabilities: tuple[str, ...] = ()
-    #: Explicit trigger override — for the *imperative* style (`Agent`
+    #: Explicit trigger override — for the *imperative* style (`Binding`
     #: subclass overriding `run()` directly, no `consumes`/`steps` at all,
     #: see `run()`'s own docstring). That style never calls
     #: `_collect_inputs()`, so `Consume` has nothing to attach to; `triggers`
@@ -153,13 +202,25 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
         ArtifactConflict,
     )
 
+    def __new__(cls, unit: Any = None, *args: Any, **kwargs: Any) -> Self:
+        # A binding is the group; wrapping another one clones it so callers can
+        # override `consumes` without a second class (the pre-0.33 shape).
+        if cls is Binding and isinstance(unit, Binding):
+            clone = copy.copy(unit)
+            if type(clone) is not Binding:
+                clone.__class__ = Binding
+            return cast("Self", clone)
+        return super().__new__(cls)
+
     def __init__(
         self,
-        name: str | None = None,
+        unit: str | Step[Any] | Binding | None = None,
         triggers: list[Trigger] | None = None,
         priority: int | None = None,
         *,
+        name: str | None = None,
         steps: Sequence[Step[Any]] | None = None,
+        consumes: Any | None = None,
         wakes: bool | Callable[[Event, Context | None], bool] | None = None,
         retry: RetryPolicy | None = None,
         timeout: float | None = None,
@@ -167,8 +228,46 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
         fallback_on: Sequence[type[BaseException]] | None = None,
         fallback_skip: Sequence[type[BaseException]] | None = None,
         concurrency_limit: int | None = None,
-        capabilities: tuple[str, ...] | None = None,
-    ):
+        capabilities: Sequence[str] | None = None,
+    ) -> None:
+        if isinstance(unit, Binding) and unit is not self:
+            self._adopt(
+                unit,
+                name=name,
+                triggers=triggers,
+                priority=priority,
+                steps=steps,
+                consumes=consumes,
+                wakes=wakes,
+                retry=retry,
+                timeout=timeout,
+                fallback=fallback,
+                fallback_on=fallback_on,
+                fallback_skip=fallback_skip,
+                concurrency_limit=concurrency_limit,
+                capabilities=(
+                    tuple(capabilities) if capabilities is not None else None
+                ),
+            )
+            return
+        if isinstance(unit, str):
+            if name is not None and name != unit:
+                raise TypeError("Binding got a positional name and name=")
+            name = unit
+            unit = None
+        if isinstance(unit, Step):
+            if steps is not None:
+                raise TypeError("Binding takes one step unit or steps=, not both")
+            steps = [unit]
+            if name is None:
+                name = unit.name or None
+            unit = None
+        if unit is not None:
+            raise TypeError(
+                "Binding unit must be a Step, another Binding or None; "
+                f"got {type(unit).__name__}"
+            )
+
         self.name = name or self.name or self.__class__.__name__
 
         self.priority = (
@@ -181,13 +280,13 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
             timeout if timeout is not None else getattr(self.__class__, "timeout", None)
         )
         if self.retry is not None and not isinstance(self.retry, RetryPolicy):
-            raise TypeError("Agent.retry must be a RetryPolicy or None")
+            raise TypeError("Binding.retry must be a RetryPolicy or None")
         if self.timeout is not None and self.timeout <= 0:
-            raise ValueError("Agent.timeout must be > 0")
+            raise ValueError("Binding.timeout must be > 0")
 
         declared_steps: list[Step[Any]] = []
-        for base in reversed(type(self).__mro__):
-            for attr, value in vars(base).items():
+        for base_cls in reversed(type(self).__mro__):
+            for attr, value in vars(base_cls).items():
                 if isinstance(value, Step) and getattr(type(self), attr, None) is value:
                     step_value = cast("Step[Any]", value)
                     bound = step_value.bind(self)
@@ -205,16 +304,16 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
         self.steps = list(resolved) if resolved is not None else None
         if declared_steps:
             self.steps = [*declared_steps, *(self.steps or [])]
-        if self.steps is not None and not self.steps and type(self).run is Agent.run:
-            raise ValueError("Agent requires at least one step")
+        if self.steps is not None and not self.steps and type(self).run is Binding.run:
+            raise ValueError("Binding requires at least one step")
 
         if triggers is not None:
             self.triggers = list(triggers)
         elif self.triggers:
             self.triggers = list(self.triggers)
         elif self.steps:
-            # An unbound agent still wakes on its steps' reads. `Pipeline.bind`
-            # replaces this with the binding's explicit `consumes`.
+            # An unwrapped binding still wakes on its steps' reads.
+            # `Pipeline.bind` replaces this with explicit `consumes`.
             self.triggers = self._generate_triggers_from_steps()
         else:
             self.triggers = []
@@ -239,7 +338,7 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
             else getattr(self.__class__, "fallback_step", None)
         )
         if self.fallback_step is not None and not isinstance(self.fallback_step, Step):
-            raise TypeError("Agent.fallback must be a Step or None")
+            raise TypeError("Binding.fallback must be a Step or None")
         self.fallback_on = tuple(
             fallback_on
             if fallback_on is not None
@@ -256,9 +355,90 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
         )
         self._validate_contracts()
 
-    def agents(self) -> list[Agent]:
-        """The agent itself, for `AgentSource`/`Pipeline` expansion."""
-        return [self]
+        declared_consumes = (
+            consumes
+            if consumes is not None
+            else getattr(self.__class__, "consumes", ())
+        )
+        specs = (
+            Step._normalize_consumes(declared_consumes) if declared_consumes else None
+        )
+        if specs:
+            self.consumes = list(specs)
+            self.triggers = [
+                trigger for consume in specs for trigger in consume.to_triggers()
+            ]
+        else:
+            self.consumes = []
+
+    def _adopt(
+        self,
+        source: Binding,
+        *,
+        name: str | None,
+        triggers: list[Trigger] | None,
+        priority: int | None,
+        steps: Sequence[Step[Any]] | None,
+        consumes: Any | None,
+        wakes: bool | Callable[[Event, Context | None], bool] | None,
+        retry: RetryPolicy | None,
+        timeout: float | None,
+        fallback: Step[Any] | None,
+        fallback_on: Sequence[type[BaseException]] | None,
+        fallback_skip: Sequence[type[BaseException]] | None,
+        concurrency_limit: int | None,
+        capabilities: tuple[str, ...] | None,
+    ) -> None:
+        """Clone `source` (same subclass, same `run`) and apply overrides."""
+        if steps is not None:
+            raise TypeError(
+                "Binding(unit, steps=...) is ambiguous: put the steps on the unit"
+            )
+        for attr, value in vars(source).items():
+            setattr(self, attr, value)
+        original_type = type(source)
+        if original_type is not Binding:
+            for base in reversed(original_type.__mro__):
+                if base in (Binding, object):
+                    continue
+                for attr, value in vars(base).items():
+                    if attr.startswith("__"):
+                        continue
+                    if isinstance(value, Step):
+                        setattr(self, attr, value.bind(self))
+                    elif isinstance(value, (FunctionType, staticmethod, classmethod)):
+                        setattr(self, attr, value.__get__(self, Binding))
+        if name is not None:
+            self.name = name
+        if priority is not None:
+            self.priority = priority
+        if retry is not None:
+            self.retry = retry
+        if timeout is not None:
+            self.timeout = timeout
+        if wakes is not None:
+            self.wakes = wakes
+        if concurrency_limit is not None:
+            self.concurrency_limit = concurrency_limit
+        if capabilities is not None:
+            self.capabilities = tuple(capabilities)
+        if fallback is not None:
+            self.fallback_step = fallback
+        if fallback_on is not None:
+            self.fallback_on = tuple(fallback_on)
+        if fallback_skip is not None:
+            self.fallback_skip = tuple(fallback_skip)
+        if consumes is not None:
+            specs = Step._normalize_consumes(consumes) or ()
+            if not specs:
+                raise ValueError("Binding requires at least one Consume")
+            self.consumes = list(specs)
+            self.triggers = [
+                trigger for consume in specs for trigger in consume.to_triggers()
+            ]
+        elif triggers is not None:
+            self.triggers = list(triggers)
+        self._validate_contracts()
 
     def should_fallback(self, error: BaseException) -> bool:
         """Whether `error` may be degraded through `fallback`."""
@@ -277,7 +457,7 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
         """
         if self.fallback_step is None:
             return None
-        fallback_group = Agent(
+        fallback_group = Binding(
             name=f"{self.name}:fallback",
             steps=[self.fallback_step],
         )
@@ -296,12 +476,12 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
             for p in self.steps:
                 if not isinstance(p, Step):
                     raise TypeError(
-                        f"Agent {self.name!r}: steps must contain Step "
+                        f"Binding {self.name!r}: steps must contain Step "
                         f"instances, got {type(p)}"
                     )
         if self.fallback_step is not None and not isinstance(self.fallback_step, Step):
             raise TypeError(
-                f"Agent {self.name!r}: fallback must be a Step, "
+                f"Binding {self.name!r}: fallback must be a Step, "
                 f"got {type(self.fallback_step)}"
             )
 
@@ -324,24 +504,35 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
         return [trigger for trigger in self.triggers if trigger.matches(event, context)]
 
     def collect_inputs(self, context: Context) -> list[Artifact[Any]]:
-        """Public access to the consumed artifacts.
-
-        Used by the runtime to record the reads linkage (provenance) on run.
-        When the agent has no explicit `consumes`, this is the union of its
-        steps' own `consumes`.
-        """
-        bound = _bound_inputs.get()
-        if bound is not None and id(self) in bound:
-            return bound[id(self)]
-        inputs: list[Artifact[Any]] = []
+        """Artifacts this binding consumes (or its steps' inputs when unwired)."""
+        consumes = getattr(self, "consumes", None)
+        if consumes:
+            inputs: list[Artifact[Any]] = []
+            for consume in consumes:
+                inputs.extend(consume.collect(context))
+            builder = context.resources.context_builder
+            if builder is not None:
+                inputs = builder.build(context, self, inputs)
+            return inputs
+        collected: list[Artifact[Any]] = []
         seen: set[str] = set()
         for step in self.steps or ():
             for artifact in step.collect_inputs(context):
                 if artifact.id in seen:
                     continue
                 seen.add(artifact.id)
-                inputs.append(artifact)
-        return inputs
+                collected.append(artifact)
+        return collected
+
+    def bindings(self) -> list[Binding]:
+        """The binding itself, for source expansion in `Pipeline`/`Runtime`."""
+        return [self]
+
+    def branch_unmatched(
+        self, event: Event, context: Context | None
+    ) -> tuple[str, Any] | None:
+        """No branch gate on a plain binding."""
+        return None
 
     async def run(self, event: Event, context: Context) -> Patch | None:
         """Default: runs `self.steps` via `execute()` (the effects-first
@@ -377,7 +568,7 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
         and return None; the *runtime* compiles the effect slot into one
         atomic patch. This method
         only *runs* the produces — it does not build a patch. (`run` remains the
-        group-level escape hatch for custom Agent subclasses that assemble a
+        group-level escape hatch for custom Binding subclasses that assemble a
         change-set by hand; the runtime merges its result after the effects.)
         """
         if not self.steps:
@@ -415,7 +606,7 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
                         detail={"guard": decision.code, "phase": "pre"},
                     )
                     continue
-            step_inputs = p.collect_inputs(context) if p.reads else inputs
+            step_inputs = p.collect_inputs(context) if p.selects else inputs
             scope_value = _scope_value(p.scope, trigger)
             cursor_artifacts = (
                 [*step_inputs, trigger] if trigger is not None else step_inputs
@@ -519,7 +710,7 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
         not a race, so the produce still runs with `trigger=None` —
         deletion-reacting code is expected to handle that itself.
         """
-        reads = p.wake_specs()
+        reads = p.gate_specs()
         if event is None:
             return (reads is None), None
         if reads is not None:
@@ -539,74 +730,62 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
             return False, None
         return True, trigger
 
-
-class AgentSource(Protocol):
-    """An object that expands into concrete agents.
-
-    An `AgentSource` exposes `.agents()` and returns concrete agents, so a
-    routing object can be passed directly instead of being spread by hand.
-    """
-
-    def agents(self) -> Sequence[Agent]: ...
+    def __repr__(self) -> str:
+        return f"Binding({self.name!r}, consumes={self.consumes!r})"
 
 
-def normalize_units(
+def normalize_bindings(
     *,
-    steps: list[Any] | None = None,
-    agents: list[Any] | None = None,
-) -> list[Agent]:
-    """Normalizes the constructor keywords into dispatch units.
+    steps: Sequence[Any] | None = None,
+    agents: Sequence[Any] | None = None,
+    bindings: Sequence[Any] | None = None,
+) -> list[Binding]:
+    """Normalize `steps`/`agents`/`bindings` into scheduling units.
 
-    `steps=` accepts only `Step` and wraps each in an `Agent` of one, copying
-    `priority`/`concurrency_limit`; `agents=` accepts an `Agent` or an
-    `AgentSource` (anything with `.agents()`), expanded eagerly and in order. Result order is steps, then agents.
+    A raw step becomes a binding of one. `agents=`/`bindings=` accept a
+    `Binding` or an object exposing `.bindings()` (`.agents()` is accepted
+    for older sources) and expand it eagerly, in order.
     """
-    declared_agents = agents
+    result: list[Binding] = []
 
-    def check_agents(items: list[Any], keyword: str) -> list[Agent]:
-        checked: list[Agent] = []
-        for item in items:
-            if isinstance(item, Agent):
-                checked.append(item)
-                continue
-            if isinstance(item, Step):
+    def add_unit(unit: Any, *, allow_step: bool) -> None:
+        if isinstance(unit, Binding):
+            result.append(unit)
+            return
+        if isinstance(unit, Step):
+            if not allow_step:
                 raise TypeError(
-                    f"{keyword}= accepts Agent or an AgentSource, "
-                    "not Step; pass raw steps to steps=[...] instead"
+                    "agents=/bindings= accepts a Binding or a source, not Step; "
+                    "pass raw steps to steps=[...] instead"
                 )
-            source = getattr(item, "agents", None)
-            if not callable(source):
-                raise TypeError(
-                    f"{keyword}= expects Agent or an object with .agents(), "
-                    f"got {type(item).__name__}"
-                )
-            expand = cast("Callable[[], Sequence[Any]]", source)
-            produced = list(expand())
-            for agent in produced:
-                if not isinstance(agent, Agent):
-                    raise TypeError(
-                        f"{keyword}= source {type(item).__name__}.agents() "
-                        f"must return Agents, got {type(agent).__name__}"
-                    )
-            checked.extend(produced)
-        return checked
+            result.append(Binding(unit))
+            return
+        source = getattr(unit, "bindings", None) or getattr(unit, "agents", None)
+        if not callable(source):
+            raise TypeError(
+                "agents=/bindings= expects a Binding or an object with "
+                f".bindings(), got {type(unit).__name__}"
+            )
+        expanded = source()
+        if not isinstance(expanded, Sequence):
+            raise TypeError(
+                f"{type(unit).__name__}.bindings() must return a sequence of "
+                f"bindings, got {type(expanded).__name__}"
+            )
+        for item in expanded:
+            add_unit(item, allow_step=False)
 
-    merged: list[Agent] = []
-    if steps is not None:
-        for item in steps:
-            if isinstance(item, Agent):
-                raise TypeError(
-                    "steps= accepts Step, not Agent; pass agents=[...] "
-                    "for explicit agents"
-                )
-            if not isinstance(item, Step):
-                raise TypeError(
-                    f"steps= expects Step instances, got {type(item).__name__}"
-                )
-            group = Agent(name=item.name, steps=[item], priority=item.priority)
-            group.concurrency_limit = item.concurrency_limit
-            group.retry = item.retry
-            merged.append(group)
-    if declared_agents is not None:
-        merged.extend(check_agents(declared_agents, "agents"))
-    return merged
+    for step in steps or ():
+        if isinstance(step, Binding):
+            raise TypeError(
+                "steps= accepts Step, not Binding; pass bindings=/agents= instead"
+            )
+        add_unit(step, allow_step=True)
+    for agent in agents or ():
+        add_unit(agent, allow_step=False)
+    for binding in bindings or ():
+        add_unit(binding, allow_step=True)
+    return result
+
+
+__all__ = ["Binding", "normalize_bindings"]

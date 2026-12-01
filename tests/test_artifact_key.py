@@ -1,4 +1,4 @@
-"""Typed artifact keys: one stable id scheme for Ensure/Read/cleanup."""
+"""Typed artifact keys: one stable id scheme for Ensure/Select/cleanup."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ from reactifact import (
     ArtifactKey,
     Context,
     Ensure,
-    Read,
     RuntimeResources,
+    Select,
     Step,
 )
 
@@ -82,7 +82,7 @@ def test_ensure_accepts_a_bound_key():
 
 def test_read_idempotent_accepts_an_artifact_key():
     class Write(Step[Answer]):
-        reads = (Read.idempotent(AnswerKey),)
+        reads = (Select.idempotent(AnswerKey),)
 
         async def run(self, question: Question) -> Answer:
             return Answer(query_id="q1", text=question.text)

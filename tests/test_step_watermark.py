@@ -1,9 +1,10 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Context, Event, EventType
-from reactifact.agent import Step
+from reactifact import Context, Event, EventType
+from reactifact.binding import Binding
 from reactifact.effects import Effects, reset_effects, set_effects
+from reactifact.step import Step
 
 
 class A(BaseModel):
@@ -30,7 +31,7 @@ class StepAB(Step):
         return Out(text=f"{a.text}:{b.text}")
 
 
-class Flow(Agent):
+class Flow(Binding):
     steps = [StepAB()]
 
 

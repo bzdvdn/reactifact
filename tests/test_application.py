@@ -10,7 +10,6 @@ from typing import Any
 import pytest
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Application,
     Chat,
     Context,
@@ -23,6 +22,7 @@ from reactifact import (
     Step,
     ValidationError,
 )
+from reactifact.binding import Binding
 from reactifact.providers import FakeLLM, LLMProvider
 from reactifact.runtime import Runtime
 from reactifact.testing import run_bindings
@@ -89,7 +89,7 @@ def test_pipeline_builds_a_runnable_app():
 
 def test_pipeline_wiring_builds_an_app():
     flow = Pipeline(seed_type=Query, answer_type=Answer, name="echo")
-    flow.bind(Agent("echo", steps=[Echo()]), consumes=Query)
+    flow.bind(Binding("echo", steps=[Echo()]), consumes=Query)
 
     app = Application(flow)
 
@@ -189,7 +189,7 @@ def test_stages_live_on_the_same_pipeline_object():
 
     pipeline = Pipeline(seed_type=Query, answer_type=Answer, name="staged")
     with pipeline.stage("collect"):
-        pipeline.bind(Agent("echo", steps=[Echo()]), consumes=Query)
+        pipeline.bind(Binding("echo", steps=[Echo()]), consumes=Query)
 
     assert [stage.name for stage in pipeline.stages] == ["collect"]
     assert isinstance(pipeline.turn_schedule, StagedSchedule)
@@ -217,19 +217,19 @@ def test_runtime_rejects_an_application_but_chat_accepts_it():
 
 def test_pipeline_init_is_metadata_only():
     with pytest.raises(TypeError):
-        Pipeline(agents=[Agent("echo", steps=[Echo()])])
+        Pipeline(agents=[Binding("echo", steps=[Echo()])])
     with pytest.raises(TypeError):
         Pipeline(steps=[Echo()])
 
 
-def test_pipeline_exposes_pure_agents_and_wiring_bindings():
+def test_pipeline_exposes_one_binding_per_unit():
     pipeline = Pipeline(seed_type=Query, answer_type=Answer)
-    binding = pipeline.bind(Agent("echo", steps=[Echo()]), consumes=Query)
+    binding = pipeline.bind(Binding("echo", steps=[Echo()]), consumes=Query)
 
     assert pipeline.bindings == [binding]
-    assert pipeline.agents == [binding.agent]
-    assert not isinstance(binding, Agent)
-    assert pipeline.add(Agent("echo2", steps=[Echo()])) is pipeline
+    assert pipeline.agents == [binding]
+    assert binding.consumes[0].artifact_type is Query
+    assert pipeline.add(Binding("echo2", steps=[Echo()])) is pipeline
 
 
 def test_application_derives_the_turn_schedule_from_stages():
@@ -239,21 +239,21 @@ def test_application_derives_the_turn_schedule_from_stages():
 
     staged = Pipeline(seed_type=Query, answer_type=Answer)
     with staged.stage("echo"):
-        staged.mount(Agent("echo", steps=[Echo()]))
+        staged.mount(Binding("echo", steps=[Echo()]))
     assert isinstance(staged.turn_schedule, StagedSchedule)
     assert isinstance(Application(staged).turn_schedule, StagedSchedule)
 
 
 def test_runtime_accepts_explicit_bindings():
     pipeline = Pipeline(seed_type=Query, answer_type=Answer)
-    binding = pipeline.bind(Agent("echo", steps=[Echo()]), consumes=Query)
+    binding = pipeline.bind(Binding("echo", steps=[Echo()]), consumes=Query)
     context = Context()
     context.create(Query(text="hello"))
 
     runtime = Runtime(context, bindings=[binding])
 
     assert runtime.bindings == [binding]
-    assert runtime.agents == [binding.agent]
+    assert runtime.agents == [binding]
     asyncio.run(runtime.arun())
     assert context.latest(Answer).data.text == "HELLO"
 

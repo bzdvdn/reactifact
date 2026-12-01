@@ -1,7 +1,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Binding, Context, Step
+from reactifact import Binding, Context, Step
 from reactifact.consume import AbsentConsume
 from reactifact.runtime import Runtime
 
@@ -27,7 +27,7 @@ class FileTicket(Step[Filed]):
             call.effects.create(Filed(thread_id=i.data.thread_id))
 
 
-class TicketGate(Agent):
+class TicketGate(Binding):
     steps = [FileTicket()]
 
 
@@ -106,7 +106,7 @@ def test_unrelated_ticket_key_does_not_block():
 def test_absent_condition_narrows_what_counts_as_blocking():
     """A drafted-but-unsent ticket doesn't block; only a `sent` one does."""
 
-    class SentOnlyGate(Agent):
+    class SentOnlyGate(Binding):
         steps = [FileTicket()]
 
     ctx = Context()

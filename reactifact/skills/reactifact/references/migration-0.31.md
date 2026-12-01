@@ -14,11 +14,11 @@ The full guide is `docs/en/migration-0.31.md`.
 ## Adopt the new Read forms only where they clarify code
 
 ```python
-from reactifact import Condition, Read
+from reactifact import Condition, Select
 
-read = Read.by_field(Doc, "kind", "policy")       # one equality
-read = Read.by_status(Doc, "ready")               # one equality on status
-read = Read.where(                                # compound check
+read = Select.by_field(Doc, "kind", "policy")       # one equality
+read = Select.by_status(Doc, "ready")               # one equality on status
+read = Select.where(                                # compound check
     Doc,
     Condition.all_of(
         Condition.not_equals("status", "draft"),
@@ -27,7 +27,7 @@ read = Read.where(                                # compound check
 )
 ```
 
-- `read.describe()` returns a `ReadSpec` with `kind`, `events`, `read_only`,
+- `select.describe()` returns a `SelectSpec` with `kind`, `events`, `read_only`,
   `condition` and `condition_data`.
 - `StepContract.reads` now appears in contract JSON; condition strings are
   readable (`status == 'ready'`) instead of `<lambda>`.

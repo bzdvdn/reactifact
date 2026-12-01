@@ -2,7 +2,7 @@ import asyncio
 import contextlib
 
 from pydantic import BaseModel
-from reactifact import Agent, Binding, Consume, Context, Patch
+from reactifact import Binding, Consume, Context, Patch
 from reactifact.runtime import Runtime
 from reactifact.streaming import EventHub, ProgressEvent
 
@@ -15,20 +15,20 @@ class Done(BaseModel):
     text: str
 
 
-class Announcer(Agent):
+class Announcer(Binding):
     async def run(self, event, context):
         context.announce("Думаю над вопросом...", kind="status", source="brain")
         context.announce("Найдено 3 соответствия", kind="status")
         return Patch().create(Done(text="ok"))
 
 
-class Slow(Agent):
+class Slow(Binding):
     async def run(self, event, context):
         await asyncio.sleep(30)  # stays running while the consumer goes away
         return Patch().create(Done(text="ok"))
 
 
-class Stubborn(Agent):
+class Stubborn(Binding):
     async def run(self, event, context):
         try:
             await asyncio.sleep(30)

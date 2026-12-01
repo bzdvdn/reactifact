@@ -26,8 +26,8 @@ if __package__ in (None, ""):  # run as a script — add the repo root to sys.pa
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from reactifact import (
-    Agent,
     Application,
+    Binding,
     Budget,
     Consume,
     Context,
@@ -64,15 +64,18 @@ PIPELINE = Pipeline(
     extra_terminal_types=[Policy],
     name="fintech-audit",
 )
-PIPELINE.bind(
-    Agent("audit", steps=STEPS),
-    consumes=[
-        Consume(Question),
-        Consume(SourceRef),
-        Consume(Table),
-        Consume(Spend),
-        Consume(Variance),
-    ],
+PIPELINE.mount(
+    Binding(
+        steps=STEPS,
+        consumes=[
+            Consume(Question),
+            Consume(SourceRef),
+            Consume(Table),
+            Consume(Spend),
+            Consume(Variance),
+        ],
+        name="audit",
+    )
 )
 
 DATA = Path(__file__).parent / "data"

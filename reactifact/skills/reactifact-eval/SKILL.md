@@ -18,7 +18,6 @@ the same ground-truth-free metrics inside a run.
 import asyncio
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Application,
     Binding,
     Context,
@@ -41,13 +40,13 @@ class Answer(BaseModel):
     text: str
 
 
-@step(reads=Question, produces=Answer)
+@step(produces=Answer)
 async def answer(question: Question) -> Answer:
     return Answer(text=question.text.upper())
 
 
-AnswerAgent = Binding(Agent("answer_agent", steps=[answer]), consumes=[Question])
-agent = AnswerAgent
+AnswerBinding = Binding(steps=[answer], consumes=[Question], name="answer_agent")
+agent = AnswerBinding
 app = Application(Pipeline(seed_type=Question, answer_type=Answer).add(agent))
 
 
@@ -203,12 +202,13 @@ self-scheduling:
 
 ```python
 # not-run: illustrative
-from reactifact import Agent, Binding, Consume
+from reactifact import Binding, Consume
 from reactifact.verify import Verify
 
 Answerer = Binding(
-    Agent("answerer", steps=[BuildAnswer(), Verify(Answer)]),
+    steps=[BuildAnswer(), Verify(Answer)],
     consumes=[Consume(Answer)],
+    name="answerer",
 )
 ```
 

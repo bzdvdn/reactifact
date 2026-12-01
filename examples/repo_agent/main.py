@@ -2,7 +2,7 @@
 
 Safe tools (`read_file`, `run_tests`) run immediately, but `git_commit` is
 `@tool(destructive=True)`: the model may decide to call it, while the runtime
-turns that decision into a `PendingQuestion(kind="approve")` and executes the
+turns that decision into a `PendingQuestion(kind=QuestionKind.APPROVE)` and executes the
 commit only after a human approves. A denied call never runs.
 
 Offline: a scripted provider stands in for the model, and the tools are local
@@ -82,7 +82,6 @@ class ChangeReport(BaseModel):
 
 
 class BuildChangeReport(Step):
-    reads = (ToolAnswer,)
     produces = (ChangeReport,)
 
     async def run(self, answer: ToolAnswer) -> ChangeReport:
@@ -106,7 +105,8 @@ PIPELINE = Pipeline(
     seed_type=Ticket,
     answer_type=ChangeReport,
     allow_cycles=[PendingQuestion, Observation],
-).add([*RepoAgents])
+)
+PIPELINE.mount([*RepoAgents])
 APP = Application(PIPELINE)
 
 

@@ -1,7 +1,8 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Budget, Context, EventType, Patch, RunOutcome, Trigger
+from reactifact import Budget, Context, EventType, Patch, RunOutcome, Trigger
+from reactifact.binding import Binding
 from reactifact.runtime import Runtime
 
 
@@ -9,7 +10,7 @@ class Number(BaseModel):
     value: int
 
 
-class Ripper(Agent):
+class Ripper(Binding):
     """An agent that chains: each step doubles the value and spawns a new one."""
 
     def __init__(self):
@@ -67,7 +68,7 @@ def test_budget_per_turn_reset():
 
 def test_budget_time_exceeded():
 
-    class Slow(Agent):
+    class Slow(Binding):
         def __init__(self):
             super().__init__(
                 name="slow", triggers=[Trigger(EventType.ARTIFACT_CREATED, Number)]
@@ -86,7 +87,7 @@ def test_budget_time_exceeded():
 
 
 def test_run_stats_completed():
-    class Doubler(Agent):
+    class Doubler(Binding):
         def __init__(self):
             super().__init__(
                 name="doubler",

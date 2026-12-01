@@ -64,8 +64,10 @@ def added_lines(patch: str) -> Iterator[tuple[int, str]]:
             new_line += 1
 
 
-@step(reads=ReviewRequest, produces=ChangedFile)
-async def parse_diff(request: Artifact[ReviewRequest]) -> list[Emit]:
+@step
+async def parse_diff(
+    request: Artifact[ReviewRequest],
+) -> list[Emit[ChangedFile]]:
     return [
         Emit(
             ChangedFile(request_id=request.id, path=path, patch=patch),

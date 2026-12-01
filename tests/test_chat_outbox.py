@@ -5,10 +5,11 @@ from __future__ import annotations
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Binding, PendingAction, Step, StepInvocation
+from reactifact import Binding, PendingAction, Step, StepInvocation
 from reactifact.checkpoints import InMemoryKVBackend
 from reactifact.consume import Consume
 from reactifact.context import Context
+from reactifact.interaction import Act
 from reactifact.session import SessionStore
 
 from tests._chat_helpers import make_chat
@@ -29,9 +30,9 @@ class _Notifier(Step[_Reply]):
         msg = call.trigger
         if msg is None:
             return
-        call.outbox.act(
+        Act(
             "notify", key=f"notify:{msg.data.text}", payload={"text": msg.data.text}
-        )
+        ).apply(call.effects)
         call.effects.create(_Reply(text=f"noted: {msg.data.text}"), id="reply:1")
 
 
@@ -50,7 +51,7 @@ def test_chat_assistant_runs_the_outbox_dispatcher():
     assistant = make_chat(
         store=store,
         bindings=[
-            Binding(Agent("notify", steps=[_Notifier()]), consumes=[Consume(_Msg)])
+            Binding(Binding("notify", steps=[_Notifier()]), consumes=[Consume(_Msg)])
         ],
         user_message=_Msg,
         reply=_reply,

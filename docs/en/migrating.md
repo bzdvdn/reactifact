@@ -28,11 +28,11 @@ itself from 0.1.x, use the dedicated
 | a shared `TypedDict`/dict state, mutated by nodes | typed, versioned `Artifact`s in the `Context` |
 | reducer (`Annotated[list, add]`) | `effects.create/update/link(...)` compiled into one atomic `Patch` |
 | checkpointer / thread state | `Context` (git-like), `Session`/`SessionStore`, `context.branch()`/`merge()` |
-| `interrupt()` / `Command(resume=...)` | `human.ask(...)` → `PendingQuestion`, answered with `human.resume(...)` |
+| `interrupt()` / `Command(resume=...)` | `Ask(...)` → `PendingQuestion`, answered with `Resume(...)` |
 | subgraph / nested agent | `AgentAsTool` (isolated nested runtime) or `context.branch()` |
 | conditional router / supervisor | `Consume.condition` / `Consume.by_field`, or `recipes.Router` |
 | RAG chain (retriever → prompt → LLM) | `Source` + `fan_out_sources` + `materialize_doc` + produces (`quick.rag` for the simple case) |
-| tool loop (`create_react_agent`) | `LLMAgent`/`ToolUse` (or `ToolUseHITL` for approvals), or `reactifact.tools.native` / `recipes.run_tool_loop` |
+| tool loop (`create_react_agent`) | `ToolLoop`/`ToolUse` (or `ToolUseHITL` for approvals), or `reactifact.tools.native` / `recipes.run_tool_loop` |
 | `MemorySaver` + summary node | `Msg` artifacts + `context.view` + `recipes.WindowSummarizer`/`RollingDigestSummarizer` |
 | callbacks / LangSmith / Langfuse | native traces (`reactifact.tracing`) + `redactor=`, export to Langfuse/OTLP/Postgres |
 
@@ -56,7 +56,7 @@ produces, and an agent declares what wakes it:
 
 ```python
 from pydantic import BaseModel
-from reactifact import Agent, Binding, Artifact, Consume, Emit, step
+from reactifact import Binding, Artifact, Consume, Emit, step
 
 
 class Question(BaseModel):
@@ -72,20 +72,20 @@ class Reply(BaseModel):
     text: str
 
 
-@step(reads=Question, produces=Route)
+@step
 def classify(question: Artifact[Question]) -> Emit:
     kind = "billing" if "invoice" in question.data.text.lower() else "general"
     return Emit(Route(thread_id=question.id, kind=kind), id=f"route:{question.id}")
 
 
-@step(reads=Route, produces=Reply)
+@step
 def answer(route: Artifact[Route]) -> Emit:
     # this step runs because a Route was created
     return Emit(Reply(text="…"), id=f"reply:{route.id}")
 
 
-classifier = Binding(Agent("classifier", steps=[classify]), consumes=[Consume(Question)])
-answerer = Binding(Agent("answerer", steps=[answer]), consumes=[Consume(Route)])
+classifier = Binding(steps=[classify], consumes=[Consume(Question)], name="classifier")
+answerer = Binding(steps=[answer], consumes=[Consume(Route)], name="answerer")
 ```
 
 `Emit` keeps the ids explicit; returning the model alone is the shorter form
@@ -133,8 +133,8 @@ made concrete.
 ## 5. Interrupts → human-in-the-loop
 
 ```python
-# ask
-human.ask("Approve the refund?", kind="approve", id=f"approve:{qid}")
+# ask (return from the step)
+return Ask("Approve the refund?", kind="approve", id=f"approve:{qid}")
 # resume (from your HTTP handler / CLI)
 context.resume(question.id, "yes")
 ```
@@ -160,7 +160,7 @@ not a hardcoded chain — swap the source, keep the agents.
 
 ## 7. Tool loops
 
-- Model decides which tool, one step at a time: `LLMAgent` / `HITLLMAgent`
+- Model decides which tool, one step at a time: `ToolLoop` / `HITLToolLoop`
   (`examples/devops`).
 - OpenAI-native `tools`/`tool_calls`: `reactifact.tools.native`
   (composable functions), or `recipes.run_tool_loop` for a bounded, parallel,
@@ -203,7 +203,7 @@ not a hardcoded chain — swap the source, keep the agents.
 - [ ] Model calls go through `structured_llm`/`llm_reply` and return `None` on
       failure — the caller shows an honest fallback, never a fake answer.
 - [ ] A `Budget` is set for production runs.
-- [ ] Human steps are `human.ask`/`resume`, not a special case.
+- [ ] Human steps return `Ask`/`Resume`, not a special case.
 - [ ] Sessions use `SessionStore`; resources are built per loop
       (`RuntimeResources.scope`).
 - [ ] Tracing is wired (`Tracer(store=...)`), and `redactor=` is set if data is

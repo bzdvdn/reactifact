@@ -9,16 +9,15 @@ import asyncio
 import pytest
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Binding,
     Consume,
     Context,
     MergeConflict,
-    Outbox,
     PendingAction,
     RuntimeResources,
 )
-from reactifact.effects import Effects, current_effects
+from reactifact.effects import Effects
+from reactifact.interaction import Act
 from reactifact.replay import replay_summary
 from reactifact.runtime import Runtime
 
@@ -27,19 +26,15 @@ class Doc(BaseModel):
     text: str
 
 
-class Notifier(Agent):
+class Notifier(Binding):
     async def run(self, event, context):
-        Outbox(current_effects()).act(
-            "notify", key="order:1", payload={"to": "ops@example.com"}
-        )
+        Act("notify", key="order:1", payload={"to": "ops@example.com"}).apply()
         return None
 
 
-class TwinNotifier(Agent):
+class TwinNotifier(Binding):
     async def run(self, event, context):
-        Outbox(current_effects()).act(
-            "notify", key="order:1", payload={"to": "ops@example.com"}
-        )
+        Act("notify", key="order:1", payload={"to": "ops@example.com"}).apply()
         return None
 
 
@@ -53,14 +48,14 @@ def _recording_dispatcher(calls: list[str]):
 def test_act_records_a_pending_action_and_is_idempotent():
     ctx = Context(resources=RuntimeResources())
     effects = Effects(ctx)
-    handle = Outbox(effects).act("notify", key="order:1", payload={"to": "x"})
+    handle = Act("notify", key="order:1", payload={"to": "x"}).apply(effects)
     assert handle is not None
     assert handle.id == "action:order:1"
 
     ctx.create(
         PendingAction(kind="notify", idempotency_key="order:1"), id="action:order:1"
     )
-    assert Outbox(effects).act("notify", key="order:1") is None
+    assert Act("notify", key="order:1").apply(effects) is None
 
 
 def test_dispatcher_runs_once_and_marks_dispatched():

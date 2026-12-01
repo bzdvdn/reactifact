@@ -9,17 +9,15 @@ entry pointing at a report version that never existed.
 
 from __future__ import annotations
 
-from reactifact import Artifact, Ensure, PendingAction, Scope
-from reactifact.agent import agent
+from reactifact import Artifact, Ensure, PendingAction, Scope, step
 from reactifact.provenance import DERIVED_FROM
 from reactifact.recipes import MemoryStore
 
 from ..models import AnsibleReport, GitlabReport, K8sReport, UserMsg
 
 
-@agent(
+@step(
     name="memory",
-    produces=PendingAction,
     provenance=DERIVED_FROM,
     priority=10,
     # `report.query_id` is the source UserMsg artifact id; scope makes the
@@ -30,7 +28,7 @@ async def remember_report(
     report: Artifact[K8sReport | GitlabReport | AnsibleReport],
     user: Artifact[UserMsg] | None,
     memory: MemoryStore,
-) -> Ensure | None:
+) -> Ensure[PendingAction] | None:
     """Report → committed `PendingAction` with summary + source session."""
     text = getattr(report.data, "text", "") or ""
     if not text.strip():

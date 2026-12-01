@@ -3,15 +3,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import (
-    Agent,
-    Binding,
-    Consume,
-    Context,
-    Patch,
-    Step,
-    StepInvocation,
-)
+from reactifact import Binding, Consume, Context, Patch, Step, StepInvocation
 from reactifact.runtime import Runtime
 
 
@@ -26,7 +18,7 @@ class Explode(Step[Trigger]):
         raise RuntimeError("boom inside the agent")
 
 
-class ExplodeAgent(Agent):
+class ExplodeAgent(Binding):
     name = "explode"
     steps = [Explode()]
 
@@ -77,7 +69,7 @@ class Survive(Step[Ok]):
         return None
 
 
-class SurviveAgent(Agent):
+class SurviveAgent(Binding):
     name = "survive"
     steps = [Survive()]
 
@@ -141,7 +133,7 @@ class Flaky(Step[Done]):
         call.effects.create(Done())
 
 
-class FlakyAgent(Agent):
+class FlakyAgent(Binding):
     name = "flaky"
     steps = [Flaky()]
 

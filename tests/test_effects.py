@@ -4,16 +4,15 @@ import asyncio
 
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Binding,
     Consume,
     Context,
-    Human,
     RuntimeResources,
     Step,
     StepInvocation,
 )
 from reactifact.effects import Effects, Handle, current_effects
+from reactifact.interaction import Ask, Resume
 from reactifact.patches import Create, Link, Update
 from reactifact.runtime import Runtime
 
@@ -114,7 +113,7 @@ def test_upsert_refreshes_existing_artifact_via_runtime():
             call.effects.upsert(Note(text="v2"), id="note:1")
             return None
 
-    class Refresher(Agent):
+    class Refresher(Binding):
         steps = [Refresh()]
 
     ctx = Context(resources=RuntimeResources())
@@ -135,12 +134,11 @@ def test_current_effects_none_outside_produce():
 
 def test_effects_resume_answers_pending_question():
     from reactifact import PendingQuestion
-    from reactifact.effects import current_effects
 
-    class Resumer(Agent):
+    class Resumer(Binding):
         async def run(self, event, context):
             question = context.list_artifacts(PendingQuestion)[0]
-            Human(current_effects()).resume(question, "да")
+            Resume(question, "да").apply()
             return None
 
     ctx = Context(resources=RuntimeResources())
@@ -162,7 +160,7 @@ def test_effects_ask_stores_typed_schema():
         note: str = ""
 
     effects = Effects(Context(resources=RuntimeResources()))
-    Human(effects).ask("Approve?", schema=Approval)
+    Ask("Approve?", schema=Approval).apply(effects)
 
     op = effects.operations[0]
     assert isinstance(op, Create)
@@ -171,18 +169,15 @@ def test_effects_ask_stores_typed_schema():
 
 def test_effects_resume_accepts_typed_answer():
     from reactifact import PendingQuestion
-    from reactifact.effects import current_effects
 
     class Approval(BaseModel):
         approved: bool
         note: str = ""
 
-    class TypedResumer(Agent):
+    class TypedResumer(Binding):
         async def run(self, event, context):
             question = context.list_artifacts(PendingQuestion)[0]
-            Human(current_effects()).resume(
-                question, Approval(approved=True, note="looks good")
-            )
+            Resume(question, Approval(approved=True, note="looks good")).apply()
             return None
 
     ctx = Context(resources=RuntimeResources())
@@ -214,7 +209,7 @@ class Greeting(Step[Note]):
         return None
 
 
-class Greeter(Agent):
+class Greeter(Binding):
     steps = [Greeting()]
 
 

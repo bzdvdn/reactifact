@@ -33,9 +33,8 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel
 
-from .agent import Agent, Binding
-from .agent.binding import normalize_bindings
 from .artifacts import Artifact
+from .binding import Binding, normalize_bindings
 from .budget import Budget
 from .config import RunConfig
 from .consume import Consume
@@ -54,7 +53,6 @@ if TYPE_CHECKING:
     from .validate import ValidationReport
 
 logger = logging.getLogger("reactifact.chat")
-
 
 #: The three frame kinds of the canonical chat (start / progress / terminal).
 ChatEventKind = Literal["session", "status", "message"]
@@ -526,7 +524,7 @@ class _ChatEngine:
     `Runtime.__init__`'s own docstring for the trade-off).
 
     `dispatcher=` (and `on_dispatch_error=`) also passes straight through to
-    `Runtime`: give an agent that uses `outbox.act(...)` a way to actually send
+    `Runtime`: give an agent that uses `Act(...)` a way to actually send
     its outbound side effects from a chat turn, with the same once-per-stable-id
     delivery `Runtime(dispatcher=...)` provides. Without it, a chat turn that
     records a `PendingAction` leaves it `pending` (the runtime warns) for someone
@@ -564,7 +562,7 @@ class _ChatEngine:
         status_kinds: Sequence[str] = ("status",),
         fallback_reply: str = "No reply assembled.",
         isolate_errors: bool = False,
-        on_agent_error: Callable[[Agent, Event, BaseException], None] | None = None,
+        on_agent_error: Callable[[Binding, Event, BaseException], None] | None = None,
         session_save_policy: Literal["per_commit", "per_turn"] = "per_commit",
         memory: ChatMemory | None = None,
         dispatcher: Dispatcher | None = None,
@@ -696,7 +694,7 @@ class _ChatEngine:
             return []  # compaction-only: no message-level memory agent
         return [
             Binding(
-                Agent("memory", steps=[produce]),
+                Binding("memory", steps=[produce]),
                 consumes=[Consume.by_base(t) for t in message_types],
             )
         ]
@@ -1121,8 +1119,10 @@ class Chat:
                 factory = resources
 
                 @wraps(factory)
-                def resources(*args: Any, **kwargs: Any) -> RuntimeResources:
+                def _wrapped_resources(*args: Any, **kwargs: Any) -> RuntimeResources:
                     return factory(*args, **kwargs).with_overrides(app_overrides)
+
+                resources = _wrapped_resources
 
             else:
                 resources = (resources or RuntimeResources()).with_overrides(

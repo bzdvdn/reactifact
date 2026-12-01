@@ -14,7 +14,7 @@ from typing import Any, Protocol, Self, cast, runtime_checkable
 
 from pydantic import BaseModel
 
-from ..agent import Agent, Binding, Step
+from ..binding import Binding
 from ..branching.cases import (
     Case,
     case_label,
@@ -25,6 +25,7 @@ from ..branching.cases import (
 from ..consume import Consume
 from ..context import Context
 from ..events import Event
+from ..step import Step
 from .schedule import WakeMode
 
 
@@ -37,7 +38,7 @@ class PipelineFragment(Protocol):
     ) -> Sequence[Binding]: ...
 
 
-def _step_consumes(agent: Agent) -> list[Consume]:
+def _step_consumes(agent: Binding) -> list[Consume]:
     specs: list[Consume] = []
     for step in agent.steps or ():
         specs.extend(step.wake_specs() or ())
@@ -99,7 +100,7 @@ class _BranchBinding(Binding):
 
     def __init__(
         self,
-        agent: Agent | Binding,
+        agent: Binding,
         *,
         on: type[BaseModel],
         key: Any,
@@ -109,10 +110,8 @@ class _BranchBinding(Binding):
         name: str,
         branch: str,
     ) -> None:
-        inner = agent.agent if isinstance(agent, Binding) else agent
-        consumed: Sequence[Consume] = (
-            agent.consumes if isinstance(agent, Binding) else _step_consumes(agent)
-        )
+        inner = agent
+        consumed: Sequence[Consume] = agent.consumes or _step_consumes(inner)
         base = [spec for spec in consumed if spec.artifact_type is not on]
         condition = _case_condition(key, case, cases, default)
         branch_consume = Consume(on, condition=condition)
@@ -323,22 +322,77 @@ class WiringMixin:
 
     def bind(
         self,
-        unit: Agent | Step,
+        unit: Binding | Step | Binding | None = None,
         *,
-        consumes: Any,
+        steps: Sequence[Step] | None = None,
+        consumes: Any | None = None,
         name: str | None = None,
+        retry: Any = None,
+        timeout: float | None = None,
+        fallback: Step | None = None,
+        fallback_on: Sequence[type[BaseException]] | None = None,
+        fallback_skip: Sequence[type[BaseException]] | None = None,
+        priority: int | None = None,
+        concurrency_limit: int | None = None,
+        capabilities: Sequence[str] | None = None,
     ) -> Binding:
-        """Bind one `Agent` or `Step` to the artifacts in `consumes`."""
-        agent = (
-            Agent(name=name or unit.name, steps=[unit])
-            if isinstance(unit, Step)
-            else unit
+        """Create a `Binding` and add it to the pipeline.
+
+        Pass one `Step` (or `steps=[...]`) plus `consumes=...`. A prebuilt
+        `Binding` can be passed without `consumes`; it is added as-is.
+        """
+        if (unit is None) == (steps is None):
+            raise TypeError("Pipeline.bind takes exactly one of unit= or steps=")
+        if unit is not None and isinstance(unit, Binding):
+            if steps is not None:
+                raise TypeError("Pipeline.bind takes one unit or steps=, not both")
+            return self._add(
+                Binding(
+                    unit,
+                    consumes=consumes,
+                    name=name,
+                    retry=retry,
+                    timeout=timeout,
+                    fallback=fallback,
+                    fallback_on=fallback_on,
+                    fallback_skip=fallback_skip,
+                    priority=priority,
+                    concurrency_limit=concurrency_limit,
+                    capabilities=capabilities,
+                )
+            )
+        if steps is not None:
+            steps_list = list(steps)
+        elif isinstance(unit, Step):
+            steps_list = [unit]
+        elif isinstance(unit, Binding):
+            if consumes is None:
+                raise TypeError("Pipeline.bind(binding, ...) requires consumes=")
+            return self._add(Binding(unit, consumes=consumes, name=name))
+        else:
+            raise TypeError("Pipeline.bind expects a Step, a Binding or steps=[...]")
+        if not steps_list:
+            raise ValueError("Pipeline.bind needs at least one step")
+        if consumes is None:
+            raise TypeError("Pipeline.bind requires consumes=...")
+        binding = Binding(
+            steps=steps_list,
+            consumes=consumes,
+            name=name or steps_list[0].name,
+            retry=retry,
+            timeout=timeout,
+            fallback=fallback,
+            fallback_on=fallback_on,
+            fallback_skip=fallback_skip,
+            priority=priority,
+            concurrency_limit=concurrency_limit,
+            capabilities=capabilities,
         )
-        return self._add(Binding(agent, consumes=consumes, name=name))
+        return self._add(binding)
 
     def mount(
         self,
-        unit: Agent | Step | Binding | PipelineFragment | Sequence[Any],
+        unit: Binding | Step | PipelineFragment | Sequence[Any],
         *,
         consumes: Any | None = None,
         name: str | None = None,
@@ -368,38 +422,31 @@ class WiringMixin:
         elif isinstance(unit, Binding):
             produced = [unit]
         elif isinstance(unit, Step):
-            agent = Agent(name=name or unit.name, steps=[unit])
             produced = [
-                Binding(agent, consumes=consumes, name=name)
-                if consumes is not None
-                else Binding.from_agent(agent, name=name)
-            ]
-        elif isinstance(unit, Agent):
-            produced = [
-                Binding(unit, consumes=consumes, name=name)
-                if consumes is not None
-                else Binding.from_agent(unit, name=name)
+                Binding(steps=[unit], consumes=consumes, name=name or unit.name)
             ]
         else:
-            source = getattr(unit, "agents", None)
+            source = getattr(unit, "bindings", None) or getattr(unit, "agents", None)
             if not callable(source):
                 raise TypeError(
-                    "Pipeline.mount expects Agent, Step, Binding, a sequence, "
-                    "or an object with .agents()/pipeline_bindings()"
+                    "Pipeline.mount expects Binding, Step, a sequence, "
+                    "or an object with .bindings()/pipeline_bindings()"
                 )
-            source_agents = cast("Sequence[Any]", source())
+            expanded = source()
+            if not isinstance(expanded, Sequence):
+                raise TypeError(
+                    f"{type(unit).__name__}.bindings() must return a sequence "
+                    f"of bindings, got {type(expanded).__name__}"
+                )
             produced = [
-                Binding(agent, consumes=consumes, name=name)
-                if consumes is not None
-                else Binding.from_agent(agent, name=name)
-                for agent in source_agents
+                Binding(item, consumes=consumes, name=name) for item in expanded
             ]
 
         mounted: list[Binding] = []
         for binding in produced:
             if prefix:
                 renamed = Binding(
-                    binding.agent,
+                    binding,
                     consumes=binding.consumes or None,
                     name=f"{prefix}:{binding.name}",
                     triggers=binding.triggers if not binding.consumes else None,
@@ -411,7 +458,7 @@ class WiringMixin:
 
     def add(
         self,
-        unit: Agent | Step | Binding | PipelineFragment | Sequence[Any],
+        unit: Binding | Step | PipelineFragment | Sequence[Any],
         *,
         consumes: Any | None = None,
         name: str | None = None,
@@ -426,7 +473,7 @@ class WiringMixin:
         *,
         on: type[BaseModel],
         key: Any,
-        cases: Mapping[Case, Agent | Binding | Sequence[Agent | Binding]],
+        cases: Mapping[Case, Binding | Sequence[Binding]],
         default: Case | None = None,
         names: Mapping[Case, str] | None = None,
     ) -> list[Binding]:
@@ -451,13 +498,13 @@ class WiringMixin:
         bound: list[Binding] = []
         by_case: dict[Case, list[Binding]] = {}
         for case, members in cases.items():
-            if isinstance(members, (Agent, Binding)):
+            if isinstance(members, (Binding, Binding)):
                 agents = [members]
             elif isinstance(members, Sequence):
                 agents = list(members)
             else:
                 raise TypeError(
-                    f"Pipeline.branch case {case!r} expects an Agent, Binding "
+                    f"Pipeline.branch case {case!r} expects a Binding, Binding "
                     "or a sequence of them"
                 )
             if not agents:

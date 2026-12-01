@@ -39,7 +39,7 @@ won't show up as one.
 
 - `reactifact trace <path/to/traces.db> [run_id]` renders the run as a Mermaid
   diagram (`trace_to_mermaid`, defaults to the latest run) — each agent's span
-  shows its reads/writes, and any raised exception is inlined right on the
+  shows its needs/writes, and any raised exception is inlined right on the
   node (`⚠ <message>`), so this is the fastest way to see *which* agent
   actually erred versus *which* legitimately declined to act.
 - If nothing errored and the span shows no writes, the guard inside your

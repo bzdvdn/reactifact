@@ -6,13 +6,20 @@ import re
 from typing import Annotated, Any
 
 from pydantic import BaseModel
-from reactifact import Artifact, Context, Edit, Emit, Human, Scope, Step, When
+from reactifact import (
+    Artifact,
+    Context,
+    Edit,
+    Emit,
+    Scope,
+    Select,
+    Step,
+)
+from reactifact.interaction import Ask
 from reactifact.interrupt import PendingQuestion
 from reactifact.structured import StructuredLLM
 
 from ..models import (
-    Claim,
-    Evidence,
     Hypothesis,
     HypothesisRank,
     Question,
@@ -72,16 +79,14 @@ class Steer(Step):
     no new events.
     """
 
-    reads = (Hypothesis, Claim, Evidence)
     produces = (PendingQuestion,)
     scope = Scope("question_id", owner=Question, key=scope_key)
 
     async def run(
         self,
         context: Context,
-        question: Artifact[Question],
-        human: Human,
-    ) -> None:
+        question: Annotated[Artifact[Question], Select.data_only()],
+    ) -> Ask | None:
         question_id = question.id
         if context.list_artifacts(ResearchReport):
             return None
@@ -93,7 +98,7 @@ class Steer(Step):
         steer_id = f"steer:{question_id}:{question.data.depth}"
         if context.get(steer_id) is not None:
             return None  # same round already steering (idempotent, §42)
-        human.ask(
+        return Ask(
             "All hypotheses have been evaluated. Deepen one, "
             "or stop for the final report?\n\n"
             f"{_ranking_block(context, question_id)}\n\n"
@@ -103,13 +108,11 @@ class Steer(Step):
             notes={"question_id": question_id},
             id=steer_id,
         )
-        return None
 
 
 class Deepen(Step):
     """Human answer: deepen hypothesis N (reopens its channel) or stop."""
 
-    reads = (Annotated[PendingQuestion, When(lambda q: q.answered)],)
     produces = (PendingQuestion,)
 
     async def run(
@@ -181,18 +184,14 @@ class Deepen(Step):
 class Reporter(Step):
     """Builds the report when the human stops or the depth budget is exhausted."""
 
-    reads = (
-        Hypothesis,
-        PendingQuestion,
-    )
     produces = (ResearchReport,)
     scope = Scope("question_id", owner=Question, key=scope_key)
 
     async def run(
         self,
         context: Context,
-        question: Artifact[Question],
-    ) -> Emit | None:
+        question: Annotated[Artifact[Question], Select.data_only()],
+    ) -> Emit[ResearchReport] | None:
         question_id = question.id
         if context.list_artifacts(ResearchReport):
             return None

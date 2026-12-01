@@ -68,7 +68,7 @@ async def _make_plan(
     return result.steps
 
 
-@step(reads=Project, produces=Project)
+@step(produces=Project)
 async def plan_stage(
     project: Artifact[Project],
     progress: Progress,

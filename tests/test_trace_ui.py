@@ -36,7 +36,9 @@ def test_artifact_preview_opens_the_full_data_modal():
 def test_work_ui_has_contract_flow_and_chip_filters():
     html = _ui_run_html()
     assert "contract-flow" in html
-    assert "data-contract-agent" in html
+    assert "data-contract-binding" in html
+    assert 'id="bindings"' in html
+    assert "BINDING_CONTRACTS" in html
     assert "data-filter-kind" in html
     assert "Consumes / inputs" in html
     assert "Outputs / writes" in html

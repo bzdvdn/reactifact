@@ -23,9 +23,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from ...artifacts import Artifact, ArtifactKey
-from ...context import Context
-from ...events import Event, EventType
+from ..artifacts import Artifact, ArtifactKey
+from ..context import Context
+from ..events import Event, EventType
 from .invocation import StepInvocation
 
 

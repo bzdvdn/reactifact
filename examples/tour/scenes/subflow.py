@@ -6,7 +6,6 @@ from typing import Any
 
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Artifact,
     Binding,
     Consume,
@@ -35,7 +34,6 @@ class Final(BaseModel):
 
 
 class ChildStep(Step):
-    reads = (Question,)
     produces = (Answer,)
 
     async def run(self, question: Question) -> Answer:
@@ -43,7 +41,6 @@ class ChildStep(Step):
 
 
 class ParentStep(Step):
-    reads = (Question,)
     produces = (Final,)
 
     async def run(self, context: Context, trigger: Artifact[Question]) -> Final:
@@ -51,7 +48,9 @@ class ParentStep(Step):
             context,
             agents=[
                 Binding(
-                    Agent("child", steps=[ChildStep()]), consumes=[Consume(Question)]
+                    steps=[ChildStep()],
+                    consumes=[Consume(Question)],
+                    name="child",
                 )
             ],
             input=trigger,
@@ -74,8 +73,8 @@ async def run_subflow_scene() -> dict[str, Any]:
     context.create(Question(text="hello from subflow"), id="question:1")
     runtime = Runtime(
         context,
-        agents=[
-            Binding(Agent("parent", steps=[ParentStep()]), consumes=[Consume(Question)])
+        bindings=[
+            Binding(steps=[ParentStep()], consumes=[Consume(Question)], name="parent")
         ],
         tracer=Tracer(),
     )

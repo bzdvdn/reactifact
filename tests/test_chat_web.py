@@ -5,16 +5,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
-from reactifact import (
-    Agent,
-    Binding,
-    Budget,
-    Chat,
-    Consume,
-    RunConfig,
-    SessionStore,
-    step,
-)
+from reactifact import Binding, Budget, Chat, Consume, RunConfig, SessionStore, step
 from reactifact.chat import ChatConfigError
 from reactifact.checkpoints import FileKVBackend, InMemoryKVBackend, SQLiteKVBackend
 from reactifact.web import create_chat_router
@@ -37,7 +28,7 @@ async def make_answer(call):
 
 
 ASSISTANT_PROD = step(A)(make_answer)
-ANSWER_AGENT = Binding(Agent("a", steps=[ASSISTANT_PROD]), consumes=[Consume(Q)])
+ANSWER_AGENT = Binding(Binding("a", steps=[ASSISTANT_PROD]), consumes=[Consume(Q)])
 
 
 def make_assistant(tmp_path: str) -> Chat:
@@ -214,7 +205,7 @@ def test_web_router_request_factory_forwards_per_turn_context(tmp_path):
         return None
 
     prod = step(A)(capture)
-    agent = Binding(Agent("cap", steps=[prod]), consumes=[Consume(Q)])
+    agent = Binding(Binding("cap", steps=[prod]), consumes=[Consume(Q)])
     store = SessionStore(FileKVBackend(os.path.join(tmp_path, "sess")))
     assistant = make_chat(
         store=store,
@@ -254,7 +245,7 @@ def test_web_router_async_request_factory_is_awaited(tmp_path):
         return None
 
     prod = step(A)(capture)
-    agent = Binding(Agent("cap", steps=[prod]), consumes=[Consume(Q)])
+    agent = Binding(Binding("cap", steps=[prod]), consumes=[Consume(Q)])
     store = SessionStore(FileKVBackend(os.path.join(tmp_path, "sess")))
     assistant = make_chat(
         store=store,
@@ -292,7 +283,7 @@ def test_web_router_without_request_factory_has_no_request(tmp_path):
         return None
 
     prod = step(A)(capture)
-    agent = Binding(Agent("cap", steps=[prod]), consumes=[Consume(Q)])
+    agent = Binding(Binding("cap", steps=[prod]), consumes=[Consume(Q)])
     store = SessionStore(FileKVBackend(os.path.join(tmp_path, "sess")))
     assistant = make_chat(
         store=store,
@@ -323,7 +314,7 @@ def test_disconnect_cancels_the_running_turn(tmp_path):
     """
     import contextlib
 
-    from reactifact import Agent, Step
+    from reactifact import Step
 
     state = {"started": False, "cancelled": False}
 
@@ -336,7 +327,7 @@ def test_disconnect_cancels_the_running_turn(tmp_path):
                 state["cancelled"] = True
                 raise
 
-    class SlowAgent(Agent):
+    class SlowAgent(Binding):
         name = "slow"
         steps = [Slow()]
 
@@ -384,7 +375,7 @@ def test_web_extra_error_is_readable(tmp_path, monkeypatch):
     for mod in [m for m in sys.modules if m == "fastapi" or m.startswith("fastapi.")]:
         monkeypatch.delitem(sys.modules, mod)
     monkeypatch.setattr(builtins, "__import__", blocked)
-    from reactifact import Agent, Consume, step
+    from reactifact import Consume, step
 
     from tests._chat_helpers import make_chat
 
@@ -395,7 +386,7 @@ def test_web_extra_error_is_readable(tmp_path, monkeypatch):
     async def _m(call):
         return None
 
-    agent = Binding(Agent("a", steps=[step(_Q)(_m)]), consumes=[Consume(_Q)])
+    agent = Binding(Binding("a", steps=[step(_Q)(_m)]), consumes=[Consume(_Q)])
     with pytest.raises(ImportError, match=r"reactifact\[web\]"):
         create_chat_router(
             make_chat(
@@ -410,13 +401,13 @@ def test_web_extra_error_is_readable(tmp_path, monkeypatch):
 def test_runtime_crash_degrades_to_fallback_message(tmp_path, caplog):
     """A crashing produce must not escape as an exception from stream()."""
 
-    from reactifact import Agent, Step
+    from reactifact import Step
 
     class Boom(Step[A]):
         async def run(self, call):
             raise RuntimeError("boom inside the agent")
 
-    class BoomAgent(Agent):
+    class BoomAgent(Binding):
         name = "boom"
         steps = [Boom()]
 

@@ -3,7 +3,7 @@
 A `Budget` bounds the whole turn; this bounds one agent execution. The
 runtime applies it in `Runtime._execute`:
 
-    class Researcher(Agent):
+    class Researcher(Binding):
         consumes = [Consume(Question)]
         steps = [Search(), Answer()]
         retry = RetryPolicy(max_attempts=3, backoff=0.5)
@@ -11,7 +11,7 @@ runtime applies it in `Runtime._execute`:
 
 Retries re-run the agent from a fresh `Effects` slot, so a failed attempt's
 effects are discarded and only the successful patch commits. External side
-effects still belong in the outbox (`outbox.act`) — a retry must not send
+effects still belong in the outbox (`Act`) — a retry must not send
 twice.
 """
 
@@ -30,7 +30,7 @@ class RetryPolicy:
     enough that a programming error is not retried.
 
     `CancelledError` is never retried (it is not an `Exception`); a timeout
-    raised by `Agent.timeout` is an `Exception` and is retried only when
+    raised by `Binding.timeout` is an `Exception` and is retried only when
     `retry_on` includes `TimeoutError` (the default `(Exception,)` does).
 
     `max_attempts` bounds the retries; actual token/cost/time spend is still

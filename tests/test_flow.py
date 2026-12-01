@@ -1,4 +1,4 @@
-"""`Pipeline` wiring: pure agents plus artifact-driven bindings."""
+"""`Pipeline` wiring: bindings and their artifact-driven wake sets."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Agent, Application, Binding, Pipeline, Step
+from reactifact import Application, Binding, Pipeline, Step
 from reactifact.pipeline import PipelineFragment
 
 
@@ -38,13 +38,13 @@ class AnswerFor(Step[Answer]):
 
 def test_flow_binds_and_builds_a_pipeline():
     flow = Pipeline(seed_type=Query, answer_type=Answer, name="qa")
-    classify = flow.bind(Agent("classify", steps=[Classify()]), consumes=Query)
-    flow.bind(Agent("answer", steps=[AnswerFor()]), consumes=Classified)
+    classify = flow.bind(Binding("classify", steps=[Classify()]), consumes=Query)
+    flow.bind(Binding("answer", steps=[AnswerFor()]), consumes=Classified)
 
     app = Application(flow)
 
     assert app.bindings == [classify, app.bindings[1]]
-    assert app.agents == [classify.agent, app.agents[1]]
+    assert app.agents == [classify, app.agents[1]]
     assert app.pipeline is not None
     result = app.run(Query(text="invoice 42"))
     assert result.latest(Answer).data.text == "billing"
@@ -52,13 +52,13 @@ def test_flow_binds_and_builds_a_pipeline():
 
 def test_flow_branch_is_a_reaction_condition():
     flow = Pipeline(seed_type=Query, answer_type=Answer, name="branched")
-    classify = flow.bind(Agent("classify", steps=[Classify()]), consumes=Query)
+    classify = flow.bind(Binding("classify", steps=[Classify()]), consumes=Query)
 
     def key(classified: Classified) -> str:
         return classified.kind
 
-    fast = Agent("fast", steps=[AnswerFor()])
-    general = Agent("general", steps=[AnswerFor()])
+    fast = Binding("fast", steps=[AnswerFor()])
+    general = Binding("general", steps=[AnswerFor()])
     bindings = flow.branch(
         on=Classified, key=key, cases={"billing": fast, "general": general}
     )
@@ -69,9 +69,9 @@ def test_flow_branch_is_a_reaction_condition():
 
 def test_flow_rejects_duplicate_agent_names():
     flow = Pipeline(seed_type=Query, answer_type=Answer)
-    flow.bind(Agent("same", steps=[Classify()]), consumes=Query)
+    flow.bind(Binding("same", steps=[Classify()]), consumes=Query)
     with pytest.raises(ValueError, match="used more than once"):
-        flow.bind(Agent("same", steps=[AnswerFor()]), consumes=Classified)
+        flow.bind(Binding("same", steps=[AnswerFor()]), consumes=Classified)
 
 
 def test_flow_requires_bindings():
@@ -82,7 +82,7 @@ def test_flow_requires_bindings():
 def test_binding_delegates_to_the_original_agent():
     seen: list[str] = []
 
-    class Stateful(Agent):
+    class Stateful(Binding):
         def __init__(self, label: str):
             self.label = label
             super().__init__("stateful", steps=[])
@@ -107,13 +107,13 @@ def test_branch_only_wakes_the_matching_case():
             return Answer(text=f"{self.tag}:{classified.kind}")
 
     flow = Pipeline(seed_type=Query, answer_type=Answer, name="branching")
-    flow.bind(Agent("classify", steps=[Classify()]), consumes=Query)
+    flow.bind(Binding("classify", steps=[Classify()]), consumes=Query)
     flow.branch(
         on=Classified,
         key=lambda classified: classified.kind,
         cases={
-            "billing": Agent("billing", steps=[TaggedAnswer("billing")]),
-            "general": Agent("general", steps=[TaggedAnswer("general")]),
+            "billing": Binding("billing", steps=[TaggedAnswer("billing")]),
+            "general": Binding("general", steps=[TaggedAnswer("general")]),
         },
     )
 
@@ -130,12 +130,12 @@ class _Fragment:
     ) -> list[Binding]:
         return [
             Binding(
-                Agent(f"{name}:classify", steps=[Classify()]),
+                Binding(f"{name}:classify", steps=[Classify()]),
                 consumes=[Query],
                 name=f"{name}:classify",
             ),
             Binding(
-                Agent(f"{name}:answer", steps=[AnswerFor()]),
+                Binding(f"{name}:answer", steps=[AnswerFor()]),
                 consumes=[Classified],
                 name=f"{name}:answer",
             ),
@@ -162,7 +162,7 @@ def test_flow_mount_composes_a_fragment():
 
 def test_flow_mount_prefixes_names_and_rejects_duplicates():
     flow = Pipeline(seed_type=Query, answer_type=Answer)
-    mount = Agent("answer", steps=[AnswerFor()])
+    mount = Binding("answer", steps=[AnswerFor()])
     renamed = flow.mount(mount, consumes=Classified, prefix="sub")
     assert [binding.name for binding in renamed] == ["sub:answer"]
 
@@ -184,9 +184,9 @@ def test_flow_stage_builds_a_staged_pipeline():
 
     flow = Pipeline(seed_type=Query, answer_type=Answer, name="staged")
     with flow.stage("collect", wake="turn"):
-        flow.bind(Agent("classify", steps=[Classify()]), consumes=Query)
+        flow.bind(Binding("classify", steps=[Classify()]), consumes=Query)
     with flow.stage("answer", wake="context"):
-        flow.bind(Agent("answer", steps=[AnswerFor()]), consumes=Classified)
+        flow.bind(Binding("answer", steps=[AnswerFor()]), consumes=Classified)
 
     pipeline = flow
 
@@ -199,9 +199,9 @@ def test_flow_stage_builds_a_staged_pipeline():
 def test_flow_stage_supports_direct_bind_and_mount():
     flow = Pipeline(seed_type=Query, answer_type=Answer, name="staged")
     collect = flow.stage("collect")
-    collect.bind(Agent("classify", steps=[Classify()]), consumes=Query)
+    collect.bind(Binding("classify", steps=[Classify()]), consumes=Query)
     answer = flow.stage("answer")
-    answer.mount(Agent("answer", steps=[AnswerFor()]), consumes=Classified)
+    answer.mount(Binding("answer", steps=[AnswerFor()]), consumes=Classified)
 
     pipeline = flow
 
@@ -210,23 +210,23 @@ def test_flow_stage_supports_direct_bind_and_mount():
 
 def test_flow_stage_rejects_mixing_with_flat_bindings():
     flow = Pipeline(seed_type=Query)
-    flow.bind(Agent("classify", steps=[Classify()]), consumes=Query)
+    flow.bind(Binding("classify", steps=[Classify()]), consumes=Query)
 
     with pytest.raises(ValueError, match="flat bindings"):
         flow.stage("collect")
 
     staged = Pipeline(seed_type=Query)
     with staged.stage("collect"):
-        staged.bind(Agent("classify", steps=[Classify()]), consumes=Query)
+        staged.bind(Binding("classify", steps=[Classify()]), consumes=Query)
 
     with pytest.raises(ValueError, match="uses stages"):
-        staged.bind(Agent("answer", steps=[AnswerFor()]), consumes=Classified)
+        staged.bind(Binding("answer", steps=[AnswerFor()]), consumes=Classified)
 
 
 def test_flow_stage_rejects_empty_stage_and_duplicate_names():
     flow = Pipeline(seed_type=Query)
     with flow.stage("collect"):
-        flow.bind(Agent("classify", steps=[Classify()]), consumes=Query)
+        flow.bind(Binding("classify", steps=[Classify()]), consumes=Query)
     with flow.stage("empty"):
         pass
 
@@ -235,6 +235,25 @@ def test_flow_stage_rejects_empty_stage_and_duplicate_names():
 
     duplicate = Pipeline(seed_type=Query)
     with duplicate.stage("collect"):
-        duplicate.bind(Agent("classify", steps=[Classify()]), consumes=Query)
+        duplicate.bind(Binding("classify", steps=[Classify()]), consumes=Query)
     with pytest.raises(ValueError, match="used more than once"):
         duplicate.stage("collect")
+
+
+def test_binding_can_be_built_from_steps_and_mounted():
+    flow = Pipeline(seed_type=Query, answer_type=Answer, name="qa")
+    group = Binding(
+        steps=[Classify(), AnswerFor()],
+        consumes=[Query, Classified],
+        name="group",
+        timeout=5,
+    )
+
+    flow.mount(group)
+
+    assert flow.bindings == [group]
+    assert group.timeout == 5
+    assert [step.name for step in group.steps] == ["Classify", "AnswerFor"]
+    assert Application(flow).run(Query(text="invoice")).latest(Answer).data.text == (
+        "billing"
+    )

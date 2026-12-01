@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 
-from reactifact import Artifact, Edit, Emit, LLMProvider, Progress, step
+from reactifact import Artifact, Edit, Emit, LLMProvider, Progress, Select, step
 
 from ...models import ChatReply, Project, UserMsg
 from ...services.images import ImageRenderSettings
@@ -12,10 +12,10 @@ from ..common import _parse_pick, _reply, _wants_more_options
 from .redesign import _handle_style_change, _regenerate_options
 
 
-@step(reads=UserMsg, produces=(Project, ChatReply))
+@step(produces=(Project, ChatReply))
 async def pick_stage(
     user: Artifact[UserMsg] | None,
-    project: Artifact[Project] | None,
+    project: Annotated[Artifact[Project] | None, Select.data_only()],
     progress: Progress,
     llm: LLMProvider | None,
     previews: ImageRenderSettings,

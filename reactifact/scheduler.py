@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING, Any
 from .interrupt import PendingQuestion
 
 if TYPE_CHECKING:
-    from .agent import Binding
+    from .binding import Binding
     from .context import Context
     from .events import Event
 

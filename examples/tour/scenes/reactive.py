@@ -6,7 +6,6 @@ from typing import Any, cast
 
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Artifact,
     Binding,
     Budget,
@@ -14,7 +13,6 @@ from reactifact import (
     Context,
     Emit,
     Latest,
-    Read,
     Step,
 )
 from reactifact.runtime import Runtime
@@ -40,7 +38,6 @@ class Digest(BaseModel):
 
 
 class FanOutFacts(Step):
-    reads = (Topic,)
     produces = (Fact,)
 
     async def run(self, topic: Topic) -> list[Emit]:
@@ -52,7 +49,6 @@ class FanOutFacts(Step):
 
 
 class CollectFacts(Step):
-    reads = (Read(Fact),)
     produces = (Digest,)
 
     async def run(
@@ -77,13 +73,11 @@ async def run_reactive() -> dict[str, Any]:
     context.create(Policy(max_facts=3), id="policy:1")
     runtime = Runtime(
         context,
-        agents=[
+        bindings=[
             Binding(
-                Agent(
-                    "reactive",
-                    steps=[FanOutFacts(), CollectFacts()],
-                ),
+                steps=[FanOutFacts(), CollectFacts()],
                 consumes=[Consume(Topic), Consume(Fact, debounce=True)],
+                name="reactive",
             )
         ],
         budget=Budget(max_runs=20),

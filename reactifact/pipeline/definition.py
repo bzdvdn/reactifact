@@ -2,7 +2,7 @@
 
 `Pipeline` is the authoring object and the definition: it owns bindings,
 branches, stages and seed/answer models. Construct `Application(pipeline)`
-to validate and freeze it and get a runnable app. `Agent` stays pure;
+to validate and freeze it and get a runnable app. `Binding` stays pure;
 `Binding` carries the `Consume` wiring. Runtime resources live in
 `RunConfig`, not on the definition.
 """
@@ -15,7 +15,8 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 
-from ..agent import Agent, Binding, Step
+from ..binding import Binding
+from ..step import Step
 from .schedule import ReactiveSchedule, Schedule, Stage, StagedSchedule
 from .wiring import Branch, WiringMixin, _StageSpec
 
@@ -35,10 +36,10 @@ if TYPE_CHECKING:
     from ..validate import ValidationReport
 
 
-def _unique_agents(agents: Sequence[Agent]) -> list[Agent]:
+def _unique_agents(agents: Sequence[Binding]) -> list[Binding]:
     """One entry per agent identity, preserving order."""
     seen: set[int] = set()
-    unique: list[Agent] = []
+    unique: list[Binding] = []
     for agent in agents:
         if id(agent) in seen:
             continue
@@ -80,14 +81,14 @@ class PipelineDefinition:
         raise NotImplementedError
 
     @property
-    def agents(self) -> list[Agent]:
+    def agents(self) -> list[Binding]:
         raise NotImplementedError
 
     @property
     def branches(self) -> tuple[Branch, ...]:
         raise NotImplementedError
 
-    def _reported_agents(self) -> list[Agent]:
+    def _reported_agents(self) -> list[Binding]:
         """Agents as they appear in contracts/traces (one entry each)."""
         return self.agents
 
@@ -148,9 +149,8 @@ class PipelineDefinition:
         """Render this pipeline's declared agents as a Mermaid flowchart."""
         from ..viz import blueprint
 
-        units = self.bindings if self.branches else self._reported_agents()
         return blueprint(
-            units,
+            self.bindings,
             with_stages=with_stages,
             title=self.name,
             branches=self.branches,
@@ -253,8 +253,8 @@ class Pipeline(WiringMixin, PipelineDefinition):
         return list(self._bindings)
 
     @property
-    def agents(self) -> list[Agent]:
-        return _unique_agents([binding.agent for binding in self.bindings])
+    def agents(self) -> list[Binding]:
+        return _unique_agents(list(self.bindings))
 
     @property
     def branches(self) -> tuple[Branch, ...]:

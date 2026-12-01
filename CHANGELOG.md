@@ -4,6 +4,76 @@ All notable changes to **reactifact** are documented here as releases are cut.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 [SemVer](https://semver.org/) with `rc` marks for pre-releases.
 
+## [0.33.0] — 2026-12-01
+
+### Added
+
+- **`Select` as input-selection metadata.** `Annotated[T, Select...]` decides
+  which artifacts a step parameter sees and whether it gates the step:
+  `Select.by_field`, `by_status`, `where`, `on_create`, `on_update`,
+  `after_delete`, `idempotent`, `all`, `unscoped`, `data_only`.
+  `Select.describe()` returns a `SelectSpec` for contracts and UIs.
+- **`Binding` as the group and scheduling unit.** `Binding(steps=[...],
+  consumes=[...], name=..., retry=..., timeout=..., fallback=..., priority=...,
+  concurrency_limit=..., capabilities=...)` carries the wake contract and the
+  policy shared by its steps.
+- **`Pipeline.bind` for on-the-spot wiring.** `pipeline.bind(step, consumes=...)`
+  and `pipeline.bind(steps=[...], consumes=...)` create a `Binding` and add it;
+  `pipeline.mount(binding)` adds an already-built binding or fragment.
+- **`Ask` / `Act` / `Resume` interaction instructions.** Return them from a
+  step for HITL/outbox (`Ask` → `PendingQuestion`, `Act` → `PendingAction`,
+  `Resume` → no creates). They live in `reactifact.interaction`, not top-level.
+- **`QuestionKind` constants.** Framework-defined `PendingQuestion.kind` values
+  (`general`, `approval`, `approve`, `clarify`) live in
+  `reactifact.interrupt.QuestionKind`; applications may still pass their own
+  strings.
+- **Returnable `Handle[T]`.** `Effects.create`, `Ask.apply()` and
+  `Act.apply()` return typed handles; returning one from a step infers its
+  created type into `produces` (the returned handle is a no-op, not a second
+  create).
+- **Return annotation as the output contract.** `produces=` is now optional: `@step` and `Step` infer it from `Answer`, `Answer | None`, `tuple[...]`, `Emit[Answer]`, `Ensure[Answer]`. `Edit`/`Drop`/`Relate` infer no creates. The return-style instructions are generic (`Emit[T]`, `Ensure[T]`, `Edit[T]`, `Drop[T]`); explicit `produces=` remains for effects-based/dynamic outputs.
+- **`ToolLoop` / `HITLToolLoop`.** The former `LLMAgent`/`HITLLMAgent` classes
+  moved to `reactifact.binding` with names that describe what they are; old
+  names remain import aliases.
+- **Canonical packages.** `reactifact.step` exports `Step`, `Select`,
+  `SelectSpec` and `step`; `reactifact.binding` exports `Binding`, `ToolLoop`
+  and `HITLToolLoop`.
+
+### Breaking
+
+- **`Binding` is the only group.** A binding owns its steps, policy and wake
+  contract. `Pipeline.bind` always requires `consumes=...`; the low-level
+  constructor derives triggers from steps when used as an internal unit.
+- **Step inputs are annotations.** `@step(reads=/needs=)`, `Step.reads` and
+  `Step.needs` are no longer the authoring model. Use typed parameters and
+  `Annotated[T, Select...]`; `Select.data_only()` marks a collected input that
+  never gates the step.
+- **`Need`, `Read`, `NeedSpec` and `ReadSpec` were removed.** The compatibility
+  modules `reactifact.need`, `reactifact.read` and `reactifact.step.need` are
+  gone; import `Select`/`SelectSpec`.
+- **`Agent` and `@agent` were removed.** `Binding` owns the former `Agent`
+  responsibilities (steps, retry, timeout, fallback, trigger matching); the
+  `reactifact.agent` package is gone. `Binding(unit, consumes=...)` still
+  clones a prebuilt unit, but there is no second public group type.
+- **`Human` and `Outbox` were removed.** Use `Ask`/`Act`/`Resume` from
+  `reactifact.interaction`; `Handle[T]` and `.apply()` cover the imperative
+  handle-before-commit path.
+- **`StructuredGenerateAgent` was removed.** Use `structured_llm` inside a
+  normal `@step` and return the model or an `Ensure` with a stable id.
+
+### Changed
+
+- **Examples, docs and skills use `Binding` and `Select`.** Public examples no
+  longer show `Agent(...)`, `@agent` or `pipeline.bind(...)`; they construct
+  `Binding(steps=[...], consumes=[...], name=...)`, mount it with
+  `pipeline.mount(...)`, and use `Runtime(bindings=)`.
+- **Recipe constructors accept `needs=`.** `StatusMachine`,
+  `EphemeralCleanup`, `SeedRequest` and `RollingDigestSummarizer` take the
+  canonical `needs=` keyword; `reads=` remains an alias.
+- **Trace and contract pages say “binding”.** The dashboard and contracts UI
+  labels now read bindings → steps → tools/artifacts. Internal `AgentSpan` /
+  `AgentContract` names stay for compatibility.
+
 ## [0.32.0] — 2026-11-30
 
 ### Added

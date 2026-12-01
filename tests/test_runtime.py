@@ -2,16 +2,7 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import (
-    Agent,
-    Binding,
-    Consume,
-    Context,
-    EventType,
-    Patch,
-    Step,
-    Trigger,
-)
+from reactifact import Binding, Consume, Context, EventType, Patch, Step, Trigger
 from reactifact.runtime import Runtime
 
 
@@ -19,7 +10,7 @@ class Number(BaseModel):
     value: int
 
 
-class Doubler(Agent):
+class Doubler(Binding):
     def __init__(self):
         super().__init__(
             name="doubler", triggers=[Trigger(EventType.ARTIFACT_CREATED, Number)]
@@ -33,7 +24,7 @@ class Doubler(Agent):
         return Patch().update(artifact.id, Number(value=new_value))
 
 
-class Logger(Agent):
+class Logger(Binding):
     def __init__(self):
         super().__init__(
             name="logger", triggers=[Trigger(EventType.ARTIFACT_UPDATED, Number)]
@@ -46,7 +37,7 @@ class Logger(Agent):
         return None
 
 
-class ThresholdAgent(Agent):
+class ThresholdAgent(Binding):
     def __init__(self):
         super().__init__(
             name="threshold_agent",
@@ -67,7 +58,7 @@ class Marker(BaseModel):
     pass
 
 
-class AsyncDoubler(Agent):
+class AsyncDoubler(Binding):
     def __init__(self):
         super().__init__(
             name="async_doubler", triggers=[Trigger(EventType.ARTIFACT_CREATED, Number)]
@@ -130,7 +121,7 @@ def test_produces_validation_rejects_unknown_type():
     class Output(BaseModel):
         text: str
 
-    class BadAgent(Agent):
+    class BadAgent(Binding):
         name = "bad_agent"
         steps = [Step(Output)]  # only Output declared
 

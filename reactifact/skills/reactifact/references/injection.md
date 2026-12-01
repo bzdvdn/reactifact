@@ -28,7 +28,7 @@ class Catalog:
         return 42.0
 
 
-@step(reads=Question, produces=Answer)
+@step(produces=Answer)
 def answer(question: Question, catalog: Catalog) -> Answer:
     return Answer(text=f"{question.text}: {catalog.price(question.text)}")
 
@@ -50,7 +50,7 @@ from reactifact import RuntimeResources, tool
 
 @tool
 async def get_pod(name: str, k8s: K8sClient) -> dict:
-    """Read one pod by name; `k8s` is injected, not a model argument."""
+    """Need one pod by name; `k8s` is injected, not a model argument."""
     return await k8s.get(name)
 
 
@@ -117,7 +117,7 @@ Use it when:
 
 `FromKey` parameters are resources, not artifacts:
 
-- they are not derived into `reads`/`consumes`;
+- they are not derived into `needs`/`consumes`;
 - they do not appear in contracts or a tool's JSON schema;
 - an optional annotation (`Annotated[T | None, FromKey(KEY)]`) returns `None`
   when the key is absent; a required one raises `LookupError` at resolution.
@@ -157,7 +157,7 @@ from typing import Annotated
 from reactifact import Inject
 
 
-@step(reads=Question, produces=Answer)
+@step(produces=Answer)
 def answer(
     question: Question,
     settings: Annotated[Settings, Inject()],
@@ -178,12 +178,11 @@ These are injected by type without registration:
 | --- | --- |
 | `request: CurrentRequest` | the turn's read-only request mapping |
 | `progress: Progress` | ephemeral status announcements |
-| `human: Human` | ask/resume a human (`PendingQuestion`) |
-| `outbox: Outbox` | record outbound side effects for post-commit delivery |
 | `context: Context` | the artifact graph, when a typed input is not enough |
 
 Prefer `CurrentRequest` over a module-global contextvar, and `Progress` over
-printing from a step.
+printing from a step. HITL/outbox are not injected: return `Ask`/`Resume`/`Act`
+from `reactifact.interaction`.
 
 ## Required vs optional services
 

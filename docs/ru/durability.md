@@ -78,8 +78,8 @@ await app.runtime(session.context, session=session).arun()
 from reactifact import Artifact, Emit, step
 
 
-@step(produces=Summary, reads=Msg)
-def summarize(doc: Artifact[Msg]) -> Emit:
+@step
+def summarize(doc: Artifact[Msg]) -> Emit[Summary]:
     # Stable id делает повтор идемпотентным: повторное создание вернёт тот же
     # артефакт и не породит второго события.
     return Emit(Summary(text=...), id=f"summary:{doc.data.url}")
@@ -92,7 +92,7 @@ def summarize(doc: Artifact[Msg]) -> Emit:
 
 - **Внешние side effects внутри шага.** Письмо, запись файла или вызов
   стороннего API, сделанные *напрямую* в шаге, могут повториться при retry.
-  Так делать не нужно — пишите намерение: `outbox.act(kind=..., key=...,
+  Так делать не нужно — пишите намерение: `Act(kind, key=...,
   payload=...)` создаёт `PendingAction`, а `Runtime(dispatcher=...)` выполняет
   его один раз после коммита намерения (см. паттерн outbox в
   [паттернах](patterns.md#outbox-side-effects)). Сам I/O фреймворк

@@ -15,7 +15,6 @@ dependency bag.
 ```python
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Application,
     Pipeline,
     RunConfig,
@@ -32,13 +31,13 @@ class Answer(BaseModel):
     text: str
 
 
-@step(reads=Question, produces=Answer)
+@step(produces=Answer)
 def answer(question: Question) -> Answer:
     return Answer(text=question.text)
 
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.bind(Agent("answer", steps=[answer]), consumes=Question)
+pipeline.mount(Binding(steps=[answer], consumes=Question, name="answer"))
 
 resources = RuntimeResources()
 # resources.register(Catalog, Catalog(...))  # see injection.md
@@ -167,8 +166,8 @@ different body gets `422`.
 
 ## HITL
 
-Inside a step, `human.ask(...)` creates a `PendingQuestion` and pauses. Outside
-the step, resume it explicitly:
+Inside a step, return `Ask(...)` to create a `PendingQuestion` and pause.
+Outside the step, resume it explicitly:
 
 ```python
 ctx.resume(question_id, "yes")

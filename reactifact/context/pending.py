@@ -9,6 +9,7 @@ from ..artifacts import Artifact
 from ..interrupt import (
     PendingAction,
     PendingQuestion,
+    QuestionKind,
     answer_payload,
     schema_json,
 )
@@ -20,7 +21,7 @@ if TYPE_CHECKING:
 def interrupt(
     context: Context,
     question: str,
-    kind: str = "general",
+    kind: str = QuestionKind.GENERAL,
     notes: dict[str, object] | None = None,
     schema: dict[str, Any] | type | None = None,
 ) -> Artifact[PendingQuestion]:

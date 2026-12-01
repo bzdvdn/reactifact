@@ -5,7 +5,8 @@ from __future__ import annotations
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Chat, Consume, Human, PendingQuestion, Pipeline, step
+from reactifact import Chat, Consume, PendingQuestion, Pipeline, step
+from reactifact.interaction import Ask
 
 
 class Query(BaseModel):
@@ -18,8 +19,8 @@ class Reply(BaseModel):
 
 
 @step(reads=Query, produces=PendingQuestion)
-def ask(query: Query, human: Human) -> None:
-    human.ask("Deploy to production?", kind="approval")
+def ask(query: Query) -> Ask:
+    return Ask("Deploy to production?", kind="approval")
 
 
 @step(

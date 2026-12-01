@@ -1,7 +1,8 @@
-"""Static agent contracts: the OpenAPI-shaped view of a reactifact graph."""
+"""Static binding contracts: the OpenAPI-shaped view of a reactifact graph."""
 
 from .report import (
     AgentContract,
+    BindingContract,
     ConsumeContract,
     ContractReport,
     StepContract,
@@ -10,9 +11,10 @@ from .report import (
 )
 
 __all__ = [
+    "AgentContract",
+    "BindingContract",
     "ConsumeContract",
     "ContractReport",
-    "AgentContract",
     "StepContract",
     "ToolContract",
     "describe_contracts",

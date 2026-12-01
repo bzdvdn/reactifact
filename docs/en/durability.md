@@ -76,8 +76,8 @@ Give steps a **stable id** so a re-run upserts instead of duplicating
 from reactifact import Artifact, Emit, step
 
 
-@step(produces=Summary, reads=Msg)
-def summarize(doc: Artifact[Msg]) -> Emit:
+@step
+def summarize(doc: Artifact[Msg]) -> Emit[Summary]:
     # A stable id makes the re-run idempotent: creating it twice returns the
     # same artifact and emits no second event.
     return Emit(Summary(text=...), id=f"summary:{doc.data.url}")
@@ -90,7 +90,7 @@ def summarize(doc: Artifact[Msg]) -> Emit:
 
 - **External side effects inside a step.** An email, a file write, or a
   third-party API call made *directly* in a step can be repeated by a retry.
-  Do not do that — record an intent instead: `outbox.act(kind=..., key=...,
+  Do not do that — record an intent instead: `Act(kind, key=...,
   payload=...)` writes a `PendingAction` and `Runtime(dispatcher=...)` performs
   it once after the intent commits (see the outbox pattern in
   [Patterns](patterns.md#outbox-external-side-effects)). The framework still

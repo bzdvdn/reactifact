@@ -33,7 +33,7 @@ store). `Chat(..., trace_store=...)` заимствует уже существ�
 | `thread_id` + checkpointer | `session_id` + `SessionStore` (`FileKVBackend` / `SQLiteKVBackend` / `PostgreSQLKVBackend`) |
 | `MessagesState` + reducer `add_messages` | `Conversation` / `ConversationMessage` (`recipes.conversation`); состояние — типизированные артефакты, версионируемые на каждое изменение |
 | `graph.invoke(input, config)` | `Chat.stream()/invoke()` или `run_message()` для своего цикла |
-| `interrupt()` / `Command(resume=…)` | `human.ask(...)` → `PendingQuestion` → `human.resume(...)` |
+| `interrupt()` / `Command(resume=…)` | `Ask(...)` → `PendingQuestion` → `Resume(...)` |
 | `get_state_history` / resume с checkpoint | `context.history()` / `context.checkout(v)` / `context.branch()` / `reactifact replay` |
 | ограничить транскрипт / суммаризовать | `ChatMemory` → `WindowPruner` / `RollingDigestSummarizer`; `Context.compact` для истории |
 | `store` (долговременная память между потоками) | рецепт `MemoryStore` (namespaced-факты, TTL, `forget_source`); `SessionStore` остаётся историей разговора — см. [Рецепты](recipes.md#memorystore-namespaced-long-term-memory-27) |
@@ -48,7 +48,7 @@ store). `Chat(..., trace_store=...)` заимствует уже существ�
 монтирует его как SSE на вашем FastAPI-приложении. Настройка через `Pipeline` и хуки:
 
 ```python
-from reactifact import Agent, Consume, Pipeline, RuntimeResources, Application
+from reactifact import Binding, Consume, Pipeline, RuntimeResources, Application
 from reactifact.checkpoints import SQLiteKVBackend
 from reactifact.recipes.conversation import (
     ConversationMessage, conversation_state, create_turn,
@@ -56,7 +56,13 @@ from reactifact.recipes.conversation import (
 from reactifact.session import SessionStore
 
 pipeline = Pipeline(seed_type=ConversationMessage)
-pipeline.bind(Agent("answer", steps=[ANSWER]), consumes=[Consume(ConversationMessage)])
+pipeline.mount(
+    Binding(
+        steps=[ANSWER],
+        consumes=[Consume(ConversationMessage)],
+        name="answer",
+    )
+)
 
 from reactifact import RunConfig
 
@@ -128,7 +134,7 @@ app = Application(pipeline, config=config)
 `RuntimeResources` по-прежнему прикрепляется для кастомного `session_state`.
 
 **Внешние side effects.** Если агент в чате записывает намерение через
-`outbox.act(...)`, передайте `dispatcher=` (и, при желании,
+`Act(...)`, передайте `dispatcher=` (и, при желании,
 `on_dispatch_error=`) — они уходят прямо в `Runtime`, который ассистент собирает
 на каждый ход, так что закоммиченные действия доставляются один раз, после
 коммита генерации, ровно как в обычном прогоне:
@@ -251,7 +257,7 @@ assistant = Application(PIPELINE).chat(
 
 ```python
 # внутри шага
-human.ask("Approve this estimate?", kind="approval")
+return Ask("Approve this estimate?", kind="approval")
 # позже, вне шага (из API/обработчика), когда человек отвечает:
 ctx.resume(question_id, "approved")   # эмитит update → агенты реагируют
 ```

@@ -44,7 +44,7 @@ from typing import TYPE_CHECKING, Any
 from reactifact.tools import Tool, ToolOutput
 
 if TYPE_CHECKING:
-    from reactifact.agent import Agent, Binding
+    from reactifact.binding import Binding
     from reactifact.resources import RuntimeResources
 
 
@@ -97,7 +97,7 @@ class ToolCallRecorder:
 
 
 def _iter_tool_dicts(
-    agents: Sequence[Agent | Binding],
+    agents: Sequence[Binding],
 ) -> Iterator[dict[str, Tool]]:
     """Yields every `dict[str, Tool]`-shaped mapping found on any agent step.
 
@@ -203,7 +203,7 @@ class FaultInstaller:
 
     def __init__(
         self,
-        agents: Sequence[Agent | Binding],
+        agents: Sequence[Binding],
         faults: list[ToolFault],
         recorder: ToolCallRecorder,
         resources: RuntimeResources | None = None,

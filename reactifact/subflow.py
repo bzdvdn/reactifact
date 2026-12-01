@@ -8,8 +8,8 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from .agent import Agent, Binding
 from .artifacts import Artifact
+from .binding import Binding
 from .budget import Budget, RunStats
 from .context import Context
 from .runtime import Runtime
@@ -31,7 +31,7 @@ class SubflowResult:
 async def run_subflow(
     parent: Context,
     *,
-    agents: Agent | Binding | Sequence[Agent | Binding] | None = None,
+    agents: Binding | Sequence[Binding] | None = None,
     input: BaseModel | Artifact[Any],
     output_type: type[BaseModel] | None = None,
     isolate: bool = True,
@@ -45,7 +45,7 @@ async def run_subflow(
 ) -> SubflowResult:
     """Runs `agents` on a child Context and returns its state and outputs.
 
-    `agents=` is one `Agent` or a sequence.
+    `agents=` is one `Binding` or a sequence.
 
     `isolate=True` starts from an empty Context (just the seeded input);
     `isolate=False` starts from a `parent.branch()` so the child sees the
@@ -61,7 +61,7 @@ async def run_subflow(
     resolved = agents
     if resolved is None:
         raise TypeError("run_subflow requires agents=")
-    group_list = [resolved] if isinstance(resolved, Agent) else list(resolved)
+    group_list = [resolved] if isinstance(resolved, Binding) else list(resolved)
     parent_versions = {
         artifact.id: artifact.version for artifact in parent.list_artifacts()
     }

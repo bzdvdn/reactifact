@@ -21,7 +21,7 @@ Langfuse или Postgres.
   умолчанию не пишутся — включите `RuntimeResources(record_tool_args=True)`
   (вычищаются `redactor=`). `Tool.execute` инструментируется на классе, поэтому
   прямой вызов внутри шага попадает в тот же `tools`, что и `execute_tool`.
-- **Контракт агента** (`AgentContract`) — объявленные `consumes`/`produces`/
+- **Контракт binding** (`BindingContract`, алиас `AgentContract`) — объявленные `consumes`/`produces`/
   `tools`/`priority` и конкретный `event_artifact_id`. В Work-view видны
   отдельные списки `consumes → produces`: элементы, которые объявлены, но не
   запускались, показаны приглушённо; клик по чипу оставляет только спаны,
