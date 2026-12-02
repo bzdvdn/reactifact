@@ -12,7 +12,7 @@ Or directly:
 from __future__ import annotations
 
 from pydantic import BaseModel
-from reactifact import Application, Agent, Consume, Pipeline, step
+from reactifact import Agent, Application, Consume, Pipeline, step
 
 
 class Question(BaseModel):

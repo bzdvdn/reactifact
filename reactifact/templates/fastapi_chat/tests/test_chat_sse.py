@@ -62,10 +62,9 @@ def test_contracts_page_requires_auth(client, auth_headers):
 
 
 def test_lifespan_closes_the_trace_store(settings, monkeypatch):
+    from app.main import create_app
     from fastapi.testclient import TestClient
     from reactifact.tracing import TraceStore
-
-    from app.main import create_app
 
     closed: list[bool] = []
     original = TraceStore.close

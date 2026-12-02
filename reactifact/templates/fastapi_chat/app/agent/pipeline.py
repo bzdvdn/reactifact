@@ -7,8 +7,8 @@ from dataclasses import replace
 from typing import Any
 
 from reactifact import (
-    Application,
     Agent,
+    Application,
     Chat,
     Consume,
     Pipeline,
