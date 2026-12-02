@@ -248,7 +248,7 @@ def make(t: Trigger, doc: Doc) -> Out:
     return Out(text=f"{t.text}:{doc.text}")
 
 
-def test_pipeline_mermaid_uses_binding_consumes_not_step_reads():
+def test_pipeline_mermaid_uses_agent_consumes_not_step_reads():
     pipeline = Pipeline(seed_type=Trigger, answer_type=Out, name="viz")
     pipeline.mount(Agent(steps=[make], consumes=[Consume(Trigger)], name="make"))
 

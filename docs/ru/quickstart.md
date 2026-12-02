@@ -33,7 +33,7 @@ uv run reactifact trace
 
 ```bash
 uv run reactifact demo            # ~3 секунды; --plain отключает цвет
-uv run reactifact demo --web      # тот же ответ, provenance, contracts + traces
+uv run --with "reactifact[web]" reactifact demo --web  # + FastAPI/uvicorn
 ```
 
 Это та же форма из трёх `@step`, которую вы напишете ниже; весь исходник —

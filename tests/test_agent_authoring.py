@@ -35,7 +35,7 @@ class Answerer(Step):
         return Answer(text=question.text.upper())
 
 
-def test_agent_with_steps_becomes_one_binding():
+def test_agent_with_steps_becomes_one_agent():
     retry = RetryPolicy(max_attempts=2)
     agent = Agent(
         Agent(
@@ -65,7 +65,7 @@ def test_agent_rejects_empty_steps():
 
 
 class _Source:
-    """A minimal binding source: the interface Pipeline/Runtime expand."""
+    """A minimal agent source: the interface Pipeline/Runtime expand."""
 
     def agents(self) -> list[Agent]:
         return [Agent("qa:main", steps=[Answerer()], consumes=[Consume(Question)])]
@@ -117,7 +117,7 @@ def test_pipeline_mount_still_accepts_a_raw_step():
     assert [agent.name for agent in pipeline.agents] == ["Answerer"]
 
 
-def test_pipeline_rejects_objects_without_bindings():
+def test_pipeline_rejects_objects_without_agents():
     with pytest.raises(TypeError, match=r"\.agents\(\)"):
         Pipeline().add([object()])
 

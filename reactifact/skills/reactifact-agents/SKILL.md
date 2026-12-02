@@ -6,8 +6,8 @@ description: Author reactifact agents and steps deeply — Agent/Step/Select/Con
 # Authoring agents and steps in reactifact
 
 An `Agent` is a bundle of **steps** (the transformations it runs), one wake
-contract and one policy. `Step`s declare their `needs`/`produces`; an `Agent`
-adds `consumes` and is mounted with `Pipeline.mount(agent)`. The agent owns
+contract and one policy. `Step`s declare their typed inputs and `produces`; an
+`Agent` adds `consumes` and is mounted with `Pipeline.mount(agent)`. The agent owns
 the wake contract; the steps stay pure and reusable.
 
 ```python
@@ -405,7 +405,7 @@ class AnswerStep(Step):
         return Answer(text=f"{self.model}: {question.text}")
 
 
-bound = Agent(
+answerer = Agent(
     steps=[AnswerStep("m")],
     consumes=[Consume(Question)],
     name="answer",
@@ -444,7 +444,7 @@ instead of copying try/except into the step:
 # not-run: illustrative
 Agent(
     steps=[BuildAnswer()],
-    consumes=[Consume(Answer)],
+    consumes=[Consume(Question)],
     name="answer_builder",
     fallback=FallbackAnswer("Не удалось собрать ответ."),
     fallback_on=(ConnectionError, TimeoutError),

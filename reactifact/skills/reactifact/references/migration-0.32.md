@@ -2,6 +2,9 @@
 
 0.32 removes no public symbol. The full guide is `docs/en/migration-0.32.md`.
 
+This is a historical checklist. For the current authoring model see
+`migration-0.33.md` (`Agent` owns `consumes`; `Select` replaces `Read`).
+
 ## Breaking: memory callbacks
 
 `WindowSummarizer`, `RollingDigestSummarizer`, `llm_summarizer`,

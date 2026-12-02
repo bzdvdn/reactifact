@@ -27,10 +27,11 @@ pipeline.mount(answer)
 creates an `Agent` and adds it; `pipeline.mount(agent)` adds an already-built
 agent or fragment.
 
+`Select`/`SelectSpec` are new in 0.33; 0.32 used `Read`/`ReadSpec`.
+
 ## Step inputs are annotations
 
-`@step(reads=...)`, `@step(needs=...)`, `Step.reads` and `Step.needs` are gone
-from the documented authoring model. Declare inputs on `run`/the function:
+`@step(reads=...)`, `@step(needs=...)`, `Step.reads` and `Step.needs` are legacy aliases; typed parameters and `select=` are canonical. Declare inputs on `run`/the function:
 
 ```python
 # before
@@ -63,9 +64,8 @@ async def after_delete(
 ```
 
 `Select.by_status`, `Select.where`, `Select.on_create`, `Select.on_update`,
-`Select.after_delete` and `Select.idempotent` replace the old `Need`/`Read`
-forms. `Select.data_only()`/`.read_only()` were removed; set `Step.on` and
-leave the parameter plain.
+`Select.after_delete` and `Select.idempotent` replace the old `Read`
+forms. Set `Step.on` and leave the parameter plain.
 
 ## `Step[T]` was removed
 
@@ -149,10 +149,9 @@ non-trigger parameter is an ambient read, not a cause, so it is not linked
 automatically; add an explicit `link`/`Relate` (or `Emit(links=...)`) when it is
 real evidence. A step with no gating inputs links every resolved input.
 
-## `Need`, `Read`, `NeedSpec` and `ReadSpec` are gone
+## `Read` and `ReadSpec` are gone
 
-`reactifact/need.py`, `reactifact/read.py` and `reactifact/step/need.py` were
-removed. Import `Select`/`SelectSpec` instead:
+`reactifact/read.py` was removed. Import `Select`/`SelectSpec` instead:
 
 ```python
 from reactifact.step import Select, SelectSpec, Step, step
@@ -168,9 +167,8 @@ from reactifact.step import Select, SelectSpec, Step, step
 hatch: new code leaves the type out of `consumes` and sets `Step.on` for the
 step's own reaction.
 
-`Select.data_only()` was removed; set `Step.on` and leave the parameter
-plain. For a value the step only needs to read without making it part of the
-input set, use `Annotated[T, Latest()]`; `Select.all().unscoped()` remains the
+Set `Step.on` and leave the parameter plain. For a value the step only needs
+to read without making it part of the input set, use `Annotated[T, Latest()]`; `Select.all().unscoped()` remains the
 explicit history form.
 
 ## `Step.on`: filters without per-parameter annotations
@@ -189,7 +187,7 @@ class PolicyStep(Step):
 ```
 
 `doc` is the triggering `Doc`; `turn` is a latest read because its type is not
-the trigger. `Select.data_only()`/`.read_only()` were removed; use `Step.on`. When the type needs a condition or lifecycle, use `Select[T]`:
+the trigger. Set `Step.on`; when the type needs a condition or lifecycle, use `Select[T]`:
 
 ```python
 on = Select[Doc].by_field("kind", "policy")
@@ -244,8 +242,26 @@ remain available. `Select` on a parameter is now only about *which* artifact to
 read, not about waking the step.
 
 `Latest[T]` was removed; use the typing-friendly `Annotated[T, Latest()]` for
-an ambient read. `Select.data_only()`/`.read_only()` were removed; new code
-uses `on` plus plain reads.
+an ambient read. New code uses `on` plus plain reads.
+
+## Pipeline wiring
+
+`pipeline.bind` is gone. Use `pipeline.agent(...)` to create an agent or
+`pipeline.mount(...)` for an existing `Agent`/fragment. Mounting a prebuilt
+`Agent(steps=...)` without `consumes=` is a `TypeError`: the wake contract is
+explicit in pipeline authoring. Raw `Step` entries may still derive triggers,
+and the low-level `Runtime(steps=...)`/`Agent(steps=...)` constructor keeps the
+old derivation.
+
+## ScenarioLab takes an Application
+
+`ScenarioLab(application)` is the only form now. Put resources, budget and
+concurrency on `Application`/`RunConfig`; the lab keeps `mode=`, recording,
+isolation and fault injection. The pytest `scenario_lab` fixture takes an
+`Application` too.
+
+`RunConfig.resources` accepts a zero-argument test factory
+(`lambda: RuntimeResources()`) as well as the `ResourceContext` form.
 
 ## Packages
 
@@ -276,5 +292,5 @@ async def classify(question: Question, llm: LLMProvider) -> Ensure | None:
 ## What did not change
 
 - `Context`, artifacts, effects, provenance and the runtime protocol.
-- `Pipeline`/`Application`/`RunConfig`, chat, HTTP, daemon and MCP transports.
+- `Application`/`RunConfig` execution settings, chat, HTTP, daemon and MCP transports.
 - `Pipeline.branch`, `Pipeline.stage` and `Application.chat`.

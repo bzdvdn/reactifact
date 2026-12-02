@@ -4,122 +4,88 @@ All notable changes to **reactifact** are documented here as releases are cut.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 [SemVer](https://semver.org/) with `rc` marks for pre-releases.
 
-## [0.33.0] — 2026-12-01
+## [0.33.0] — 2026-12-02
 
 ### Added
 
-- **`Select` as input-selection metadata.** `Annotated[T, Select...]` decides
-  which artifacts a step parameter sees: `Select.by_field`, `by_status`,
-  `where`, `on_create`, `on_update`, `after_delete`, `idempotent`, `all`,
-  `unscoped`. `Select.describe()` returns a `SelectSpec` for contracts and UIs;
-  `Step.on` owns the reaction, so a step parameter no longer gates by itself.
-- **`Agent` as the group and scheduling unit.** `Agent(steps=[...],
-  consumes=[...], name=..., retry=..., timeout=..., fallback=..., priority=...,
-  concurrency_limit=..., capabilities=...)` carries the wake contract and the
-  policy shared by its steps.
-- **`Pipeline.agent` for on-the-spot wiring.** `pipeline.agent(step, consumes=...)`
-  and `pipeline.agent(steps=[...], consumes=...)` create an `Agent` and add it;
-  `pipeline.mount(agent)` adds an already-built agent or fragment.
-- **`Select` contract fixes.** `Select.when(pred)` works from the class and an
-  instance; `Select.describe()` reports `gate`/`read_only`; `Select.mode`
-  (`all`/`latest`) is validated against the annotation instead of being ignored.
-- **Recipes take `select=`.** `TurnContextStep`, `RollingDigestSummarizer`,
-  `SeedRequest`, `StatusMachine` and the cleanup recipes accept `Select`
-  metadata directly instead of `read=`/`reads=`/`needs=`/`consumes=`.
-- **`Select` drives resolution, not only collection.** Per-parameter
-  `Annotated[T, Select...]` conditions are applied when resolving the value;
-  two parameters of the same type with different `by_field` conditions get
-  their own artifacts. `Select.unscoped()` survives the Consume round-trip,
-  so `describe()` and contracts report it.
-- **`Pipeline.agent` accepts a prebuilt Agent.** `pipeline.agent(agent)` adds
-  it as-is.
-- **`Pipeline.mount` requires an explicit wake contract.** Mounting a prebuilt
-  `Agent(steps=...)` without `consumes=` is a `TypeError`; raw `Step` entries
-  still derive their triggers.
-- **`pipeline.bind` removed.** Use `agent`/`mount`.
-- **Step contracts expose `on`.** `StepContract.on` separates the step's own
-  reaction filter from its reads/consumes.
-- **Zero-arg resources factories.** `RunConfig.resources` accepts
+- **`Step.on` as the step reaction contract.** `on = Model` is the canonical
+  form; `on = Select[T]` adds a condition/lifecycle, a tuple is OR, and
+  `Join(...)` is an AND across correlated types. Other typed parameters are
+  ordinary reads.
+- **`Select` is new in 0.33** (it replaces the 0.32 `Need`/`Read` surface).
+- **`Select[T]` for standalone filters.** `Select[Doc]` is equivalent to
+  `on = Doc`; `Select[Doc].by_field(...)`, `.on_create()` and `.when(...)`
+  narrow the reaction. `Select` on a parameter only chooses which artifact the
+  parameter reads.
+- **`Join(...)` for correlated AND.** `Join(Select[A]..., Select[B]...,
+  key=...)` waits for every part of one key and resolves joined typed
+  parameters from that trigger group.
+- **`Agent.as_units()`.** The expansion form used by `Runtime` and
+  `Pipeline.mount`; `Agent.agents()` remains a compatibility alias.
+- **`StepContract.on`.** Contracts, JSON, HTML and Markdown now show a step's
+  own reaction separately from its reads/consumes.
+- **Zero-arg resource factories.** `RunConfig.resources` accepts
   `lambda: RuntimeResources()` as well as the `ResourceContext` form.
-- **`Agent.as_units()`** is the expansion name; `Agent.agents()` remains as a
-  compatibility alias.
-- **`Step.on` for step-level filters.** `Agent.consumes` is the wake
-  contract; `Step.on = Doc` is the canonical per-step reaction, `Select[Doc]`
-  adds a condition/lifecycle, and typed parameters are ordinary reads (no extra
-  annotations needed). `Join(...)` is the AND across artifact types,
-  correlated by key.
-- **`Select.data_only()`/`.read_only()` removed.** Set `Step.on` and leave the
-  parameter plain; `Annotated[T, Latest()]` remains the ambient read.
-- **`ScenarioLab` takes an `Application`.** The app owns the pipeline,
-  resources, budget and concurrency; the lab keeps `mode=`/record-replay and
-  fault injection. The `scenario_lab` pytest fixture has the same signature.
-- **`Step[T]` removed.** Use `class X(Step)` with `produces=(Foo,)` or
-  `run() -> Foo`; `Step(Foo)` and `@step(Foo)` remain.
-- **Legacy `Latest[T]` removed.** Use `Annotated[T, Latest()]`, which keeps
-  the parameter type as `T` for type checkers.
-- **Trace columns keep the newest session question.** A run with several spans
-  re-reads older messages; duplicated refs are now de-duplicated before the
-  column index is applied, so `scope="session"` still selects the newest
-  message as of that run.
-- **Step-level reachability warnings.** `validate_contracts` warns
-  `step_unreachable` when a step's gated inputs cannot wake its agent.
-- **Clearer bare `Ensure`/`Emit` errors.** The error now names the generic form
-  (`Ensure[Model]`/`Emit[Model]`) instead of only saying `produces` is missing.
-- **`Step(reads=/needs=)` deprecated.** Use `select=` or typed parameters; the
-  compatibility spelling warns and will be removed.
-- **`Ask` / `Act` / `Resume` interaction instructions.** Return them from a
-  step for HITL/outbox (`Ask` → `PendingQuestion`, `Act` → `PendingAction`,
-  `Resume` → no creates). They live in `reactifact.interaction`, not top-level.
-- **`QuestionKind` constants.** Framework-defined `PendingQuestion.kind` values
-  (`general`, `approval`, `approve`, `clarify`) live in
-  `reactifact.interrupt.QuestionKind`; applications may still pass their own
-  strings.
-- **Returnable `Handle[T]`.** `Effects.create`, `Ask.apply()` and
-  `Act.apply()` return typed handles; returning one from a step infers its
-  created type into `produces` (the returned handle is a no-op, not a second
-  create).
-- **Return annotation as the output contract.** `produces=` is now optional: `@step` and `Step` infer it from `Answer`, `Answer | None`, `tuple[...]`, `Emit[Answer]`, `Ensure[Answer]`. `Edit`/`Drop`/`Relate` infer no creates. The return-style instructions are generic (`Emit[T]`, `Ensure[T]`, `Edit[T]`, `Drop[T]`); explicit `produces=` remains for effects-based/dynamic outputs.
-- **`ToolUseAgent` / `HITLToolAgent`.** The LLM tool loops now use Agent
-  names; `ToolLoop`/`HITLToolLoop` and `LLMAgent`/`HITLLMAgent` are gone.
-- **Canonical packages.** `reactifact.step` exports `Step`, `Select`,
-  `SelectSpec` and `step`; `reactifact.agent` exports `Agent`, `ToolUseAgent`
-  and `HITLToolAgent`.
-
-### Breaking
-
-- **`Agent` is the only group.** An agent owns its
-  steps, policy and wake contract. `Pipeline.agent` always requires
-  `consumes=...`; the low-level constructor derives triggers from steps when
-  used as an internal unit.
-- **Step inputs are annotations.** `@step(reads=/needs=)`, `Step.reads` and
-  `Step.needs` are no longer the authoring model. Use typed parameters;
-  `Step.on = Model` declares the step reaction, and `Annotated[T, Select...]`
-  only chooses which artifact a parameter reads.
-- **`Need`, `Read`, `NeedSpec` and `ReadSpec` were removed.** The compatibility
-  modules `reactifact.need`, `reactifact.read` and `reactifact.step.need` are
-  gone; import `Select`/`SelectSpec`.
-- **The old `Agent` + `Binding` split was removed.** One `Agent` now owns the
-  former responsibilities (steps, retry, timeout, fallback, trigger matching);
-  the old `reactifact.agent` package and `@agent` decorator are gone.
-  `Agent(unit, consumes=...)` clones a prebuilt unit, but there is no second
-  public group type.
-- **`Human` and `Outbox` were removed.** Use `Ask`/`Act`/`Resume` from
-  `reactifact.interaction`; `Handle[T]` and `.apply()` cover the imperative
-  handle-before-commit path.
-- **`StructuredGenerateAgent` was removed.** Use `structured_llm` inside a
-  normal `@step` and return the model or an `Ensure` with a stable id.
+- **`ScenarioLab(Application)`.** The app owns pipeline, stages, resources,
+  budget and concurrency; the lab keeps `mode=`/record-replay, isolation and
+  fault injection. `scenario_lab` takes an `Application` too.
+- **Interaction instructions.** `Ask`/`Act`/`Resume` create HITL/outbox
+  artifacts from a step; `QuestionKind` names the framework-defined question
+  kinds; returned `Handle[T]` values infer their created type.
 
 ### Changed
 
-- **Examples, docs and skills use `Agent` and `Select`.** Public examples
-  construct `Agent(steps=[...], consumes=[...], name=...)`, mount it with
-  `pipeline.mount(...)`, and use `Runtime(agents=)`.
-- **Recipe constructors accept `needs=`.** `StatusMachine`,
-  `EphemeralCleanup`, `SeedRequest` and `RollingDigestSummarizer` take the
-  canonical `needs=` keyword; `reads=` remains an alias.
-- **Trace and contract pages say “binding”.** The dashboard and contracts UI
-  labels now read agents → steps → tools/artifacts. Internal `AgentSpan` /
-  `AgentContract` names stay for compatibility.
+- **Typed inputs are the authoring model.** `produces` is inferred from the
+  return annotation (`T`, `T | None`, tuples, `Emit[T]`, `Ensure[T]`);
+  `Edit`/`Drop`/`Relate` infer no creates. `Step(Foo)`/`@step(Foo)` remain for
+  programmatic/decorator output declarations, not as the preferred class form.
+- **Recipe constructors use `select=`.** `TurnContextStep`,
+  `RollingDigestSummarizer`, `SeedRequest`, `StatusMachine` and cleanup
+  recipes take `Select` metadata directly; legacy `reads=`/`needs=` spellings
+  remain compatibility aliases where supported.
+- **Contracts and traces name agents.** UI labels and ContractReport use
+  agents/steps; `AgentSpan`/`AgentContract` remain the trace schema names.
+- **Trace columns keep the newest session question.** A multi-span run may
+  re-read older messages; duplicate refs are de-duplicated before the column
+  index is applied, so `scope="session"` selects the newest message as of that
+  run.
+
+### Breaking
+
+- **`Step[T]` removed.** Use `class X(Step)` with `produces=(Foo,)` or
+  `run() -> Foo`.
+- **`Latest[T]` removed.** Use the typing-friendly `Annotated[T, Latest()]`;
+  plain typed reads plus `Step.on` cover the common ambient case.
+- **`Read` / `ReadSpec` replaced by `Select` / `SelectSpec`.** `Step.on` owns
+  the reaction, typed parameters are reads, and `Annotated[T, Latest()]` is the
+  non-input ambient read.
+- **`Binding` is gone.** `Agent` is the single group: it owns steps, policy and
+  `consumes`. The old `reactifact.agent` package and `@agent` decorator are
+  gone; import `Agent` from `reactifact` or `reactifact.agent`.
+- **`pipeline.bind` removed.** Use `Pipeline.agent(...)` or
+  `Pipeline.mount(...)`.
+- **`Pipeline.mount(Agent(steps=...))` requires `consumes=`.** Raw `Step`
+  attachments may still derive triggers; trigger derivation remains available
+  for the low-level `Runtime(steps=...)`/`Agent(steps=...)` constructor.
+- **`Step(reads=/needs=)` compatibility forms are legacy.** Typed parameters
+  and `select=` are the canonical input declaration.
+- **Tool loops use Agent names.** `ToolUseAgent` and `HITLToolAgent` replace
+  `LLMAgent`/`HITLLMAgent`; `reactifact.llm_agent` is gone.
+- **`ScenarioLab` no longer accepts agents/resources/budget directly.** Build
+  an `Application` with `RunConfig` first.
+
+### Fixed
+
+- **Session-scoped trace questions on multi-span runs.** Duplicate artifact
+  refs no longer make `Question` fall back to an older message in the same
+  turn.
+- **Repair example trace columns.** The `Question` column now shows the latest
+  message as of each run instead of the session's first message.
+
+### Removed
+
+- `Step[T]`, `Latest[T]`, `Read`, `ReadSpec`, `pipeline.bind`, `Binding`,
+  `LLMAgent`, `HITLLMAgent`, `StructuredGenerateAgent`, `Human`, `Outbox`.
 
 ## [0.32.0] — 2026-11-30
 

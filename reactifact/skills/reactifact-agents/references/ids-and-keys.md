@@ -49,7 +49,9 @@ Pass the key itself when the API should derive the target from the trigger:
 ```python
 # not-run: illustrative — Topic/Draft are your models
 from typing import Annotated
-from reactifact import Select, step
+from reactifact import Guard, Select, step
+
+AnswerKey = ArtifactKey(Answer, prefix="answer", field="query_id")
 
 DraftKey = ArtifactKey(Topic, prefix="draft", field="id")
 

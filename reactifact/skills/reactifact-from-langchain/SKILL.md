@@ -14,7 +14,7 @@ and the graph grows.
 
 | LangChain / LangGraph | reactifact |
 | --- | --- |
-| `StateGraph`, `add_node`, `add_edge` | `Agent(steps=[...], consumes=[...])` (or a `Pipeline`) — the agent states the wake set; step `needs`/`produces` hold the data contract |
+| `StateGraph`, `add_node`, `add_edge` | `Agent(steps=[...], consumes=[...])` (or a `Pipeline`) — the agent states the wake set; step typed inputs/`produces` hold the data contract |
 | mutable state dict + reducers | typed `BaseModel` artifacts in a `Context` |
 | `RunnableLambda` / a chain step | a `Step` (an agent's transformation) |
 | `@tool` / `Tool` | `reactifact.tools.tool` / `Tool` / `FunctionTool` |
@@ -31,7 +31,7 @@ and the graph grows.
 1. **Name the state.** Every key the graph's state dict carries becomes a
    `BaseModel` artifact type.
 2. **Turn each node into a step.** The node's read-set becomes the step's
-   `needs` (or typed parameters); what it wrote becomes a returned model or
+   typed parameters; what it wrote becomes a returned model or
    `effects.create/update/link(...)`. A node that only computes a value still
    has that value become an artifact, never a plain return value to the caller.
 3. **Drop the edges.** You rarely declare transitions — an agent wakes when its

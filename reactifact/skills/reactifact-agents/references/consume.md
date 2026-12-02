@@ -130,8 +130,7 @@ turns:
 ```python
 # not-run: illustrative
 from typing import Annotated
-from reactifact import Artifact
-from reactifact import Latest, Unscoped
+from reactifact import Artifact, Latest, Select, Unscoped
 
 async def run(
     question: Question,

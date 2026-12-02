@@ -45,17 +45,17 @@ def test_agent_module_is_the_canonical_package():
     assert importlib.util.find_spec("reactifact.agent") is not None
 
 
-def test_unbound_binding_derives_its_trigger_set_from_steps():
-    binding = Agent("derived", steps=[UpperStep()])
+def test_unbound_agent_derives_its_trigger_set_from_steps():
+    agent = Agent("derived", steps=[UpperStep()])
 
-    assert [trigger.artifact_type for trigger in binding.triggers] == [
+    assert [trigger.artifact_type for trigger in agent.triggers] == [
         Question,
         Question,
     ]
-    assert binding.consumes == []
+    assert agent.consumes == []
 
 
-def test_binding_unit_clones_and_overrides_consumes():
+def test_agent_unit_clones_and_overrides_consumes():
     base = Agent("derived-class", steps=[UpperStep()])
     bound = Agent(base, consumes=[Consume(Question)])
 
@@ -68,15 +68,15 @@ def test_binding_unit_clones_and_overrides_consumes():
     assert bound.steps == base.steps
 
 
-def test_binding_accepts_a_single_step_unit():
-    binding = Agent(UpperStep())
+def test_agent_accepts_a_single_step_unit():
+    agent = Agent(UpperStep())
 
-    assert binding.name == "UpperStep"
-    assert binding.steps == [binding.steps[0]]
-    assert binding.triggers
+    assert agent.name == "UpperStep"
+    assert agent.steps == [agent.steps[0]]
+    assert agent.triggers
 
 
-def test_step_reads_are_the_input_contract():
+def test_step_reads_compatibility_alias():
     @step(produces=Upper, reads=Question)
     def upper(question: Question) -> Upper:
         return Upper(text=question.text.upper())
@@ -104,10 +104,10 @@ def test_typed_parameters_are_automatic_reads():
 
 
 def test_authoring_package_layout():
-    binding_pkg = importlib.import_module("reactifact.agent")
+    agent_pkg = importlib.import_module("reactifact.agent")
     step_pkg = importlib.import_module("reactifact.step")
 
-    assert binding_pkg.Agent is Agent
+    assert agent_pkg.Agent is Agent
     assert step_pkg.Step is Step
     assert step_pkg.step is step
 
@@ -135,22 +135,22 @@ def test_read_after_delete_is_event_only():
     assert read.collect(Context()) == []
 
 
-def test_binding_runs_its_steps_together():
-    binding = Agent(
+def test_agent_runs_its_steps_together():
+    agent = Agent(
         Agent("shout", steps=[UpperStep(), LowerStep()]),
         consumes=[Question],
     )
     context = Context()
     context.create(Question(text="Hello"))
 
-    asyncio.run(Runtime(context, agents=[binding]).arun())
+    asyncio.run(Runtime(context, agents=[agent]).arun())
 
     assert context.latest(Upper).data.text == "HELLO"
     assert context.latest(Lower).data.text == "hello"
 
 
-def test_binding_subclass_can_declare_steps_as_methods():
-    class QABinding(Agent):
+def test_agent_subclass_can_declare_steps_as_methods():
+    class QAAgent(Agent):
         name = "qa"
 
         def __init__(self, suffix: str):
@@ -161,7 +161,7 @@ def test_binding_subclass_can_declare_steps_as_methods():
         async def upper(self, question: Question) -> Upper:
             return Upper(text=question.text.upper() + self.suffix)
 
-    phase = Agent(QABinding("!"), consumes=[Consume(Question)])
+    phase = Agent(QAAgent("!"), consumes=[Consume(Question)])
 
     assert phase.steps is not None
     assert len(phase.steps) == 1

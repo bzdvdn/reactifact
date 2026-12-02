@@ -24,7 +24,7 @@ await app.run_context(ctx)
 ```
 
 A `RunTrace` holds `outcome`, `duration_ms`, and one `AgentSpan` per agent run
-with its `needs`/`writes` (`ArtifactRef`: `data_type`, `op_type`, truncated
+with its `reads`/`writes` (`ArtifactRef`: `data_type`, `op_type`, truncated
 `data`), `relations` (`RelationRef`), `llm_calls` (`LLMCall`: provider, model,
 tokens, latency, `prompt_hash`, error) and `error`. `store.query(session_id=…,
 outcome=…, tags=…, q=…)` reads runs back; `store.tag_runs(...)` /

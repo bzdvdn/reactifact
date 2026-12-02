@@ -88,7 +88,7 @@ schema is derived from the signature):
 
 ```python
 # not-run: illustrative
-from reactifact import Agent, Consume
+from reactifact import Consume, Pipeline
 from reactifact.agent import ToolUseAgent
 from reactifact.tools import tool
 
@@ -99,21 +99,20 @@ async def search(query: str) -> str:
     return lookup(query)
 
 
-agent = Agent(
-    ToolUseAgent(
-        name="researcher",
-        system="Use search before answering.",
-        tools=[search],
-    ),
-    consumes=[Consume(Question)],
+flow = ToolUseAgent(
+    name="researcher",
+    system="Use search before answering.",
+    tools=[search],
 )
+pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+pipeline.mount(flow, consumes=[Consume(Question)])
 ```
 
 Configure the agent by keyword — `system`, `tools`, `steps` for the final
-answer, `max_steps`, and the sampling options. When the agent has final
-`steps`, mount it with `pipeline_agents(...)`/`Pipeline.mount(...)`: the tool phase
-and the finish phase become separate agents, so `consumes` stays on the
-agent, never on the agent.
+answer, `max_steps`, and the sampling options. When the tool loop has final
+`steps`, mount it with `Pipeline.mount(flow, consumes=...)`: the tool phase and
+the finish phase become separate agents, so `consumes` stays on the mounted
+tool agent, never on the finish steps.
 
 Mark a tool `destructive=True` to route it through the HITL approval gate
 (`HITLToolAgent`/`ToolUseHITL`); blocking `ToolUseAgent`/`ToolUse` does not offer

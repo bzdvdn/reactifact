@@ -436,7 +436,7 @@ class ChatReply(BaseModel):
 
 
 def test_llm_agent_without_wiring_is_pure():
-    """A tool agent is pure: mounting adds the domain wake as a binding."""
+    """A tool agent is pure: mounting adds the domain wake as an agent."""
 
     class NoTrigger(ToolUseAgent):
         system = "агент"
@@ -446,7 +446,7 @@ def test_llm_agent_without_wiring_is_pure():
 
     assert agent.triggers == []
     agents = agent.pipeline_agents(name="k8s", consumes=[Consume(K8sProblems)])
-    assert [binding.name for binding in agents] == ["k8s:tool"]
+    assert [agent.name for agent in agents] == ["k8s:tool"]
 
 
 def test_llm_agent_merges_explicit_steps_with_the_tool_loop():

@@ -198,8 +198,7 @@ class PickStage(Step):
 `on = Select[UserMsg].by_field(...)` — условие. `Annotated[T, Select...]`
 остаётся только для выбора, *какой* артефакт видит параметр.
 `Annotated[T, Latest()]` — разовый запрос к контексту, а не объявленный вход.
-`Select.data_only()`/`.read_only()` удалены; для не-гейтящего входа используйте
-`Step.on` и обычные reads.
+Для не-гейтящего входа используйте `Step.on` и обычные reads.
 
 Условие сужает, какие артефакты подходят входу:
 `Select.by_field`/`Select.by_status` для одного равенства или дерево `Condition`

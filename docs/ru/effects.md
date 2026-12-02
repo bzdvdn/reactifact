@@ -32,7 +32,7 @@ async def run(
 
 `Step.on = Model` будит шаг; все остальные типизированные входы — reads.
 `Annotated[T, Select...]` остаётся только для выбора, какой артефакт видит
-параметр. `Select.data_only()`/`.read_only()` удалены. Для `debounce`,
+параметр. Для не-гейтящего входа используйте `Step.on` и обычные reads. Для `debounce`,
 кастомных `event_types` и `include_subclasses` используйте явный
 `Consume(...)` на agent'е.
 

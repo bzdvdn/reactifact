@@ -1,6 +1,6 @@
 """`reactifact demo` — one auditable answer in a few seconds, no API key.
 
-The demo is deliberately self-contained: four small pydantic models, three
+The demo is deliberately self-contained: a handful of pydantic models, three
 steps, and inline data. It exists to make the framework's central claim
 *observable* before the reader installs anything:
 
@@ -20,7 +20,7 @@ import io
 import os
 import sys
 import textwrap
-from typing import Any
+from typing import Annotated, Any
 
 from pydantic import BaseModel, Field
 
@@ -29,11 +29,10 @@ from .artifacts import Artifact
 from .audit import context_hash
 from .budget import Budget
 from .config import RunConfig
-from .consume import Consume
 from .context import Context
-from .effects import Effects
 from .pipeline import Pipeline
-from .step import step
+from .selector import Condition
+from .step import Ensure, Select, step
 
 QUESTION = "What is the Q2 cloud spend variance, and does policy require approval?"
 THRESHOLD = 0.10
@@ -100,20 +99,15 @@ def _cell(table: Table, row: list[str], column: str) -> str | None:
     return row[index] if index < len(row) else None
 
 
-def _is_budget_table(table: Artifact[Table]) -> bool:
-    return table.data.locator.endswith("budget.csv")
-
-
-@step(produces=Spend, reads=(Table, Consume(Question, wakes=False)))
+@step(
+    produces=Spend,
+    on=Select[Table].where(Condition.equals("locator", "transactions.csv")),
+)
 def compute_spend(
     table: Artifact[Table],
     question: Artifact[Question],
-    effects: Effects,
-) -> None:
+) -> Ensure[Spend]:
     """Sum cloud spend by month — deterministic arithmetic, not a model."""
-    if not table.data.locator.endswith("transactions.csv"):
-        return None
-
     total = 0.0
     by_month: dict[str, float] = {}
     for row in table.data.rows:
@@ -127,28 +121,21 @@ def compute_spend(
         total += value
         by_month[month] = by_month.get(month, 0.0) + value
 
-    handle = effects.create_once_from(
-        question, Spend(category="cloud", total=total, by_month=by_month)
+    return Ensure(
+        Spend(category="cloud", total=total, by_month=by_month),
+        source=question,
+        links=(("calculated_from", table),),
     )
-    if handle is not None:
-        handle.link("calculated_from", table)
-    return None
 
 
-@step(
-    produces=Variance,
-    reads=(
-        Spend,
-        Consume(Question, wakes=False),
-        Consume(Table, condition=_is_budget_table, wakes=False),
-    ),
-)
+@step(produces=Variance, on=Spend)
 def compute_variance(
     spend: Artifact[Spend],
     question: Artifact[Question],
-    budget_table: Artifact[Table],
-    effects: Effects,
-) -> None:
+    budget_table: Annotated[
+        Artifact[Table], Select.where(Condition.equals("locator", "budget.csv"))
+    ],
+) -> Ensure[Variance] | None:
     """Actual vs budget, and the policy verdict — again, plain Python."""
     budget: float | None = None
     for row in budget_table.data.rows:
@@ -161,8 +148,7 @@ def compute_variance(
 
     actual = spend.data.total
     pct = (actual - budget) / budget if budget else 0.0
-    handle = effects.create_once_from(
-        question,
+    return Ensure(
         Variance(
             category=spend.data.category,
             actual=actual,
@@ -171,11 +157,12 @@ def compute_variance(
             threshold=THRESHOLD,
             within_policy=abs(pct) <= THRESHOLD,
         ),
+        source=question,
+        links=(
+            ("calculated_from", spend),
+            ("calculated_from", budget_table),
+        ),
     )
-    if handle is not None:
-        handle.link("calculated_from", spend)
-        handle.link("calculated_from", budget_table)
-    return None
 
 
 def _citations(context: Context, variance: Artifact[Variance]) -> list[str]:
@@ -187,13 +174,12 @@ def _citations(context: Context, variance: Artifact[Variance]) -> list[str]:
     return locators
 
 
-@step(produces=Answer, reads=(Variance, Consume(Question, wakes=False)))
+@step(produces=Answer, on=Variance)
 def answer(
     context: Context,
     variance: Artifact[Variance],
     question: Artifact[Question],
-    effects: Effects,
-) -> None:
+) -> Ensure[Answer]:
     """State the computed figures and link the answer to what supports them."""
     v = variance.data
     verdict = "exceeds" if not v.within_policy else "is within"
@@ -205,25 +191,25 @@ def answer(
     if not v.within_policy:
         text += " CFO approval is required before the quarter is closed."
 
-    handle = effects.create_once_from(
-        question,
+    supported: list[Artifact[Any]] = [
+        variance,
+        *context.related(variance.id, "calculated_from"),
+    ]
+    policy = context.latest(Policy)
+    if policy is not None:
+        supported.append(policy)
+    return Ensure(
         Answer(
             text=text,
             figures={"actual": v.actual, "budget": v.budget, "pct": v.pct},
             citations=_citations(context, variance),
         ),
+        source=question,
+        links=tuple(("supported_by", artifact) for artifact in supported),
     )
-    if handle is not None:
-        handle.link("supported_by", variance)
-        for artifact in context.related(variance.id, "calculated_from"):
-            handle.link("supported_by", artifact)
-        policy = context.latest(Policy)
-        if policy is not None:
-            handle.link("supported_by", policy)
-    return None
 
 
-#: The whole pipeline: three steps, no wiring between them by name.
+#: The three steps in dependency order; the pipeline wires each wake type.
 STEPS = [compute_spend, compute_variance, answer]
 
 #: The reusable definition behind `reactifact demo` and `demo --web`.
@@ -232,7 +218,10 @@ PIPELINE = Pipeline(
     seed_type=Question,
     answer_type=Answer,
     extra_seed_types=[Table, Policy],
-).add(STEPS)
+)
+PIPELINE.agent(compute_spend, consumes=[Table], name="compute_spend")
+PIPELINE.agent(compute_variance, consumes=[Spend], name="compute_variance")
+PIPELINE.agent(answer, consumes=[Variance], name="answer")
 
 
 def build_app(*, tracer: Any | None = None) -> Application:

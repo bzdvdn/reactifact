@@ -268,13 +268,13 @@ machine = StatusMachine.from_funcs(
 ```
 
 The constructor form takes the same options:
-`StatusMachine(artifact_type=..., next_status=..., terminal=..., needs=...)`.
+`StatusMachine(artifact_type=..., next_status=..., terminal=..., select=...)`.
 
 Mechanics (all inherited from `Step`):
 
 - The generic `StatusMachine[ResearchTurn]` supplies `artifact_type`; an
   explicit `artifact_type` still works.
-- Runs when its `needs` exist; pass `needs=` to narrow them. The
+- Runs when its inputs exist; pass `select=` to narrow them. The
   event maps to a lifecycle via `owner_key(artifact)` (by default it reads
   `query_id_field` of the artifact data, falling back to its `id`). Override
   `owner_key` when a domain uses a different key; `StatusState.inputs` is
@@ -305,6 +305,7 @@ bounded history, rolling digest and a follow-up flag. Downstream steps consume
 `TurnContext` and never reconstruct the conversation themselves.
 
 ```python
+from reactifact import Select
 from reactifact.recipes.conversation import TurnFacts, TurnContextStep
 
 def build_dialogue(facts: TurnFacts) -> DialogueContext:
@@ -325,7 +326,7 @@ turn_context = TurnContextStep(
     digest_type=Digest,         # optional; reads digest_id="digest"
     artifact_type=DialogueContext,  # custom build target
     window=12,
-    read=Consume.on_create(UserQuery),    # or a plain Consume
+    select=Select.on_create(UserQuery),  # or a plain Select
     ensure=True,                    # idempotent per turn
     follow_up=my_follow_up,         # optional; deterministic default
     build=build_dialogue,           # turns TurnFacts into your artifact
@@ -339,7 +340,7 @@ The step emits `TurnContext` (or `artifact_type=`) with id `turn:{trigger.id}`;
 keeps the `turn`/`session_id` fields. `TurnFacts` includes the trigger,
 current/previous query, previous artifact/answer, history, digest and follow-up
 flag — so a domain context can carry `prior_domain`/`routing_text` without
-reading `Context`. `read=Consume.on_create` makes it one artifact per turn;
+reading `Context`. `select=Select.on_create` makes it one artifact per turn;
 `ensure=True` makes a re-run a no-op. Combine with
 `Annotated[..., Select.all().unscoped()]` when another step also needs full history.
 
@@ -421,6 +422,7 @@ conversation passes `trigger` messages, it folds everything older than
 folded messages itself:
 
 ```python
+from reactifact import Select
 from reactifact.recipes import RollingDigestSummarizer, llm_digest_summarizer
 
 
@@ -440,7 +442,7 @@ ChatAgent = Agent(
                 build=build_digest,
                 window=8,    # messages kept raw
                 trigger=12,  # fold once the conversation passes this length
-                needs=Consume(Msg),  # explicit read contract
+                select=Select(Msg),  # explicit read contract
             ),
         ],
     consumes=[Consume(Msg)],
@@ -563,12 +565,12 @@ seed = SeedRequest(
     UserQuery,
     id=UserContextKey,
     build=build_user_context,  # (query, request) -> UserContext | None
-    needs=Select.on_create(UserQuery),
+    select=Select.on_create(UserQuery),
 )
 ```
 
 `build` and `request_key` are mutually exclusive. `id` accepts a fixed string,
-an `ArtifactKey` (called with `query.id`) or `(query) -> str`. `reads` defaults
+an `ArtifactKey` (called with `query.id`) or `(query) -> str`. `select` defaults
 to `Select.on_create(query_type)`.
 
 ## `ScopedCleanup` — drop a turn's scratch by scope
@@ -580,14 +582,14 @@ scratch artifact in that scope, leaving other turns untouched. In the example,
 `Answer` is the app's terminal artifact type.
 
 ```python
-from reactifact import Consume
+from reactifact import Select
 from reactifact.recipes.cleanup import ScopedCleanup
 
 cleanup = ScopedCleanup(
     Answer,
     scratch_types=(DialogueContext, TurnIntent, ResearchTurn, Evidence),
     scope="query_id",          # or a Scope(...)
-    read=Consume.on_create(Answer),  # default
+    select=Select.on_create(Answer),  # default
 )
 
 # agents=[Agent(steps=[cleanup], name="cleanup")]
@@ -595,8 +597,8 @@ cleanup = ScopedCleanup(
 
 It declares `produces=()` and the real `deletes=(...)`, so contracts no longer
 claim the cleanup creates an `Answer`. `EphemeralCleanup` and
-`PrefixedEphemeralCleanup` also accept `needs=`/`deletes=`; their default need
-is `Select.on_create(artifact_type)`. The `related_all(type)` lookup is scoped
+`PrefixedEphemeralCleanup` also accept `select=`/`deletes=`; their default
+selection is `Select.on_create(artifact_type)`. The `related_all(type)` lookup is scoped
 by the terminal's key; a scratch type produced outside that scope is left
 alone. `scope` is required (pass `None` explicitly for a deliberate global
 cleanup).

@@ -83,8 +83,8 @@ def _pipeline(stages: list[Stage]) -> Pipeline:
     pipeline = Pipeline(seed_type=Seed, answer_type=C)
     for stage in stages:
         with pipeline.stage(stage.name, reopen=stage.reopen, wake=stage.wake):
-            for binding in stage.agents:
-                pipeline.mount(binding)
+            for agent in stage.agents:
+                pipeline.mount(agent)
     return pipeline
 
 
@@ -247,7 +247,7 @@ def test_chat_uses_the_pipeline_schedule():
     assert payload["reply"] == "b:a:hello"
 
 
-def test_pipeline_requires_bindings_to_build():
+def test_pipeline_requires_agents_to_build():
     try:
         Application(Pipeline())
     except ValueError as exc:
@@ -462,7 +462,7 @@ def test_tail_coverage_is_by_agent_name():
     assert len(runtime.context.list_artifacts(A)) == 1
 
 
-def test_staged_turn_drains_events_no_binding_consumes():
+def test_staged_turn_drains_events_no_agent_consumes():
     pipeline = Pipeline(seed_type=Seed, answer_type=Unused)
     with pipeline.stage("produce"):
         pipeline.agent(ProduceUnused(), consumes=[Consume(Seed)])

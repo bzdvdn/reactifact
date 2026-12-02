@@ -15,6 +15,7 @@ dependency bag.
 ```python
 from pydantic import BaseModel
 from reactifact import (
+    Agent,
     Application,
     Pipeline,
     RunConfig,

@@ -117,7 +117,7 @@ Use it when:
 
 `FromKey` parameters are resources, not artifacts:
 
-- they are not derived into `needs`/`consumes`;
+- they are not derived into typed inputs/`consumes`;
 - they do not appear in contracts or a tool's JSON schema;
 - an optional annotation (`Annotated[T | None, FromKey(KEY)]`) returns `None`
   when the key is absent; a required one raises `LookupError` at resolution.
@@ -134,8 +134,6 @@ use `require` in the body:
 from reactifact import RuntimeResources, Step
 
 class Build(Step):
-    reads = (Ticket,)
-
     async def run(self, resources: RuntimeResources, ticket: Ticket) -> Brief:
         primary = resources.require(PRIMARY)
         providers = resources.require(PROVIDERS)

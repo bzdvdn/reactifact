@@ -361,7 +361,7 @@ run for a `DecisionReply` event.
 
 ```python
 class FinalizeWithDocuments(Step):
-    reads = (ResolvedDocuments,)
+    on = ResolvedDocuments
     produces = (DraftAnswer,)
 
     async def run(self, docs: Artifact[ResolvedDocuments]) -> DraftAnswer:
@@ -369,7 +369,7 @@ class FinalizeWithDocuments(Step):
 
 
 class DirectFinalize(Step):
-    reads = (DecisionReply,)
+    on = DecisionReply
     produces = (DraftAnswer,)
 
     async def run(self, reply: Artifact[DecisionReply]) -> DraftAnswer:
@@ -388,12 +388,10 @@ the step's own consumed type is the one exception: `trigger` is `None` there
 artifact disappears includes the event type explicitly:
 
 ```python
-from reactifact import Artifact, Consume, Context, Effects, Event, EventType, Step
+from reactifact import Artifact, Context, Effects, Event, Select, Step
 
 class ResetPlan(Step):
-    reads = (
-        Consume(PlanStep, event_types=(EventType.ARTIFACT_DELETED,)),
-    )
+    on = Select[PlanStep].after_delete()
     produces = (Project,)
 
     async def run(
@@ -424,25 +422,29 @@ the deletion contract until the core grows delete→stale invalidation.
 
 ## Reading input without waking up on it
 
-An explicit `needs` is the step's input set; the typed `run()` signature adds
-any remaining reads. A type in the signature but not in `needs` is collected as a read-only
-input — "read this, don't wake up on it." The recurring case: an agent that
-should run when a `Question` arrives but also wants `ConversationHistory` as
-input, without re-running once per history artifact:
+`Step.on` declares the step's reaction; every other typed parameter is a read.
+The recurring case: an agent runs when a `Question` arrives but also wants
+`ConversationHistory` as input, without re-running once per history artifact:
 
 ```python
-reads = (Question,)
+class Reply(Step):
+    on = Question
+    produces = (Answer,)
 
-async def run(self, question: Question, history: ConversationHistory) -> ...:
-    ...
+    async def run(
+        self,
+        question: Question,
+        history: ConversationHistory,
+    ) -> Answer:
+        ...
 ```
 
 `history` is collected, validated and recorded as an input, but never wakes the
-step. `Consume(..., wakes=False)` remains for an explicit `needs` list with no
-typed param. When `needs` is derived from the signature, every typed artifact
-parameter is an input; the agent's `Consume` decides what actually wakes the
-group. `triggers=` is still right for a fully imperative step that assembles a
-`Patch` directly — there is no `Consume` there to attach a condition to.
+step. `Consume(..., wakes=False)` remains for a legacy explicit input list with
+no typed parameter. The agent's `Consume` decides what wakes the group;
+`Step.on` only narrows which of those events this step handles. `triggers=` is
+still right for a fully imperative step that assembles a `Patch` directly —
+there is no `Consume` there to attach a condition to.
 
 ## Filtering inputs with conditions
 
@@ -520,7 +522,7 @@ async def run(
 
 Type-based injection remains the default (`clock: Clock`). `FromKey` is only
 an explicit override; the parameter is a resource, not an artifact, so it
-never appears in `needs`, contracts or a tool's JSON schema.
+never appears in reads, contracts or a tool's JSON schema.
 
 If a step needs several keyed values in one body, inject `RuntimeResources`:
 

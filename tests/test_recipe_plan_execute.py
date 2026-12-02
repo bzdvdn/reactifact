@@ -133,7 +133,7 @@ def test_from_funcs_builds_a_pipeline_without_subclassing():
         ),
     )
     agents = flow.pipeline_agents(name="plan-execute")
-    assert [binding.name for binding in agents] == [
+    assert [agent.name for agent in agents] == [
         "plan-execute:planner",
         "plan-execute:executor",
         "plan-execute:finisher",

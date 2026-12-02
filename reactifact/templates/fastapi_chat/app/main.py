@@ -40,7 +40,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             yield
         finally:
-            await store.backend.aclose()
+            try:
+                await assistant.aclose()
+            finally:
+                try:
+                    trace_store.close()
+                finally:
+                    await store.backend.aclose()
 
     app = FastAPI(title="reactifact fastapi chat", lifespan=lifespan)
     app.state.settings = settings

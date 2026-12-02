@@ -71,7 +71,11 @@ def test_examples_construct_chat_from_a_pipeline() -> None:
 
 def test_examples_do_not_teach_removed_or_legacy_api() -> None:
     problems: list[str] = []
-    paths = [*EXAMPLES.rglob("*.py"), *EXAMPLES.rglob("*.ipynb")]
+    paths = [
+        *EXAMPLES.rglob("*.py"),
+        *EXAMPLES.rglob("*.ipynb"),
+        *TEMPLATES.rglob("*.py"),
+    ]
     for path in sorted(paths):
         if "__pycache__" in path.parts:
             continue

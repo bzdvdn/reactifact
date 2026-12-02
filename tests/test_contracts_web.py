@@ -51,7 +51,7 @@ def test_contracts_router_honours_prefix_and_basic_auth():
     assert client.get("/ai/contracts.md", auth=auth).text.startswith("# reactifact")
 
 
-def test_contracts_router_accepts_the_bindings_keyword():
+def test_contracts_router_accepts_the_agents_keyword():
     app = FastAPI()
     app.include_router(create_contracts_router(agents=GROUPS))
     client = TestClient(app)

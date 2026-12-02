@@ -21,18 +21,18 @@ entry when the version is bumped:
 
 ## Upgrading
 
-0.32.0 has a [migration guide](migration-0.32.md); 0.31.0 has [its own](migration-0.31.md); 0.30.0 has [its own](migration-0.30.md); 0.25.0 has [its own](migration-0.25.md); 0.24.0 has [its own](migration-0.24.md); 0.23.0 has [its own](migration-0.23.md); 0.20.0 has [its own](migration-0.20.md). `CHANGELOG.md`
+0.33.0 has a [migration guide](migration-0.33.md); 0.31.0 has [its own](migration-0.31.md); 0.30.0 has [its own](migration-0.30.md); 0.25.0 has [its own](migration-0.25.md); 0.24.0 has [its own](migration-0.24.md); 0.23.0 has [its own](migration-0.23.md); 0.20.0 has [its own](migration-0.20.md). `CHANGELOG.md`
 remains the source of truth for what changed between versions, and breaking
 entries are marked per the rule above. A few changes worth knowing if you're
 crossing them (see also [migrating.md](migrating.md) for porting from other
 frameworks):
 
 - **0.33.0** — authoring-model cleanup: `Agent` is the single group and
-  requires `consumes` (the old `Agent` + `Agent` split is gone), step inputs are typed parameters, `Step.on = Model`
-  (or `Select[T]`) declares a step's reaction while other parameters are reads,
-  `Select.data_only()`/`.read_only()` were removed,
-  `Need`/`Read`/`@agent` leave the public authoring surface, and
-  `ToolUseAgent`/`HITLToolAgent` are the canonical tool-loop names. See the
+  requires `consumes`; `Step.on` (with `Select[T]`/`Join`) is the step reaction,
+  typed parameters are reads, and `Step[T]`/`Latest[T]` are gone.
+  `Select`/`SelectSpec` replace the old `Read` surface,
+  `ScenarioLab` takes an `Application`, and `ToolUseAgent`/`HITLToolAgent` are
+  the canonical tool-loop names. See the
   [0.33 migration guide](migration-0.33.md).
 
 - **0.32.0** — typed keyed DI (`ResourceKey` + `FromKey`), required-service
@@ -191,7 +191,7 @@ leaving pre-1.0 and shipping **1.0.0**:
 
 ```bash
 # 0) the version being cut (pyproject.toml and CHANGELOG agree on it)
-VERSION=0.32.0
+VERSION=0.33.0
 
 # 1) sanity
 .venv/bin/python -m pytest

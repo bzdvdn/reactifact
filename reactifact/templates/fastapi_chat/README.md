@@ -108,8 +108,8 @@ by reusing its client id. The template's tests cover exactly that case.
 ## Resource ownership
 
 `build_resources` creates per-turn `RuntimeResources` (a fresh LLM per turn).
-`Chat` closes `llm`/`embedder` after the turn. Everything else
-(DB/Qdrant/custom clients) is app-owned and belongs in `lifespan`, not in
+`Chat` closes `llm`/`embedder` after the turn. The trace store and session backend are app-owned and are closed by
+`lifespan`; other DB/Qdrant/custom clients belong there too, not in
 `build_resources`.
 
 The template is single-process by design: if you add an in-process refresh or

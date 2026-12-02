@@ -1,4 +1,4 @@
-"""`Pipeline.bind` and returnable `Handle[T]` inference."""
+"""`Pipeline.agent` and returnable `Handle[T]` inference."""
 
 from __future__ import annotations
 
@@ -29,24 +29,24 @@ class Answer(BaseModel):
     text: str
 
 
-def run(ctx: Context, binding: Agent) -> None:
-    asyncio.run(Runtime(ctx, agents=[binding]).arun())
+def run(ctx: Context, agent: Agent) -> None:
+    asyncio.run(Runtime(ctx, agents=[agent]).arun())
 
 
-def test_pipeline_bind_accepts_a_step_and_returns_the_binding():
+def test_pipeline_agent_accepts_a_step_and_returns_the_agent():
     @step
     def answer(question: Question) -> Answer:
         return Answer(text=question.text)
 
     pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-    binding = pipeline.agent(answer, consumes=[Consume(Question)], name="answer")
+    agent = pipeline.agent(answer, consumes=[Consume(Question)], name="answer")
 
-    assert isinstance(binding, Agent)
-    assert binding.name == "answer"
-    assert pipeline.agents == [binding]
+    assert isinstance(agent, Agent)
+    assert agent.name == "answer"
+    assert pipeline.agents == [agent]
 
 
-def test_pipeline_bind_accepts_a_group():
+def test_pipeline_agent_accepts_a_group():
     @step
     def first(question: Question) -> Answer:
         return Answer(text=question.text)
@@ -56,17 +56,17 @@ def test_pipeline_bind_accepts_a_group():
         return Answer(text=answer.text.upper())
 
     pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-    binding = pipeline.agent(
+    agent = pipeline.agent(
         steps=[first, second],
         consumes=[Consume(Question), Consume(Answer)],
         name="flow",
     )
 
-    assert binding.steps == [first, second]
-    assert pipeline.agents == [binding]
+    assert agent.steps == [first, second]
+    assert pipeline.agents == [agent]
 
 
-def test_pipeline_bind_requires_consumes_for_a_step():
+def test_pipeline_agent_requires_consumes_for_a_step():
     @step
     def answer(question: Question) -> Answer:
         return Answer(text=question.text)

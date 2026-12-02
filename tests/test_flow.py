@@ -38,7 +38,7 @@ class AnswerFor(Step):
         return Answer(text=classified.kind)
 
 
-def test_flow_binds_and_builds_a_pipeline():
+def test_flow_wires_and_builds_a_pipeline():
     flow = Pipeline(seed_type=Query, answer_type=Answer, name="qa")
     classify = flow.agent(Agent("classify", steps=[Classify()]), consumes=Query)
     flow.agent(Agent("answer", steps=[AnswerFor()]), consumes=Classified)
@@ -65,7 +65,7 @@ def test_flow_branch_is_a_reaction_condition():
         on=Classified, key=key, cases={"billing": fast, "general": general}
     )
 
-    assert [binding.name for binding in agents] == ["billing", "general"]
+    assert [agent.name for agent in agents] == ["billing", "general"]
     assert all(classified is not None for classified in (classify, *agents))
 
 
@@ -76,12 +76,12 @@ def test_flow_rejects_duplicate_agent_names():
         flow.agent(Agent("same", steps=[AnswerFor()]), consumes=Classified)
 
 
-def test_flow_requires_bindings():
+def test_flow_requires_agents():
     with pytest.raises(ValueError, match="has no agents"):
         Application(Pipeline())
 
 
-def test_binding_delegates_to_the_original_agent():
+def test_agent_delegates_to_the_original_agent():
     seen: list[str] = []
 
     class Stateful(Agent):
@@ -154,11 +154,11 @@ def test_flow_mount_composes_a_fragment():
     assert fragment.pipeline_agents(name="x", consumes=Query)
 
     mounted = flow.mount(fragment, name="inner")
-    assert [binding.name for binding in mounted] == [
+    assert [agent.name for agent in mounted] == [
         "inner:classify",
         "inner:answer",
     ]
-    assert [binding.name for binding in flow.agents] == [
+    assert [agent.name for agent in flow.agents] == [
         "inner:classify",
         "inner:answer",
     ]
@@ -168,7 +168,7 @@ def test_flow_mount_prefixes_names_and_rejects_duplicates():
     flow = Pipeline(seed_type=Query, answer_type=Answer)
     mount = Agent("answer", steps=[AnswerFor()])
     renamed = flow.mount(mount, consumes=Classified, prefix="sub")
-    assert [binding.name for binding in renamed] == ["sub:answer"]
+    assert [agent.name for agent in renamed] == ["sub:answer"]
 
     with pytest.raises(ValueError, match="used more than once"):
         flow.mount(_Fragment(), name="inner")
@@ -179,7 +179,7 @@ def test_flow_mount_accepts_a_step():
     flow = Pipeline(seed_type=Query, answer_type=Answer)
     mounted = flow.mount(Classify(), consumes=Query)
 
-    assert [binding.name for binding in mounted] == ["Classify"]
+    assert [agent.name for agent in mounted] == ["Classify"]
     result = Application(flow).run(Query(text="invoice 42"))
     assert result.latest(Classified).data.kind == "billing"
 
@@ -212,7 +212,7 @@ def test_flow_stage_supports_direct_bind_and_mount():
     assert [agent.name for agent in pipeline.agents] == ["classify", "answer"]
 
 
-def test_flow_stage_rejects_mixing_with_flat_bindings():
+def test_flow_stage_rejects_mixing_with_flat_agents():
     flow = Pipeline(seed_type=Query)
     flow.agent(Agent("classify", steps=[Classify()]), consumes=Query)
 
@@ -244,7 +244,7 @@ def test_flow_stage_rejects_empty_stage_and_duplicate_names():
         duplicate.stage("collect")
 
 
-def test_binding_can_be_built_from_steps_and_mounted():
+def test_agent_can_be_built_from_steps_and_mounted():
     flow = Pipeline(seed_type=Query, answer_type=Answer, name="qa")
     group = Agent(
         steps=[Classify(), AnswerFor()],

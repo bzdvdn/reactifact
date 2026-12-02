@@ -27,10 +27,11 @@ pipeline.mount(answer)
 создаёт `Agent` и добавляет его; `pipeline.mount(agent)` добавляет готовый
 agent или fragment.
 
+`Select`/`SelectSpec` — новые в 0.33; в 0.32 использовались `Read`/`ReadSpec`.
+
 ## Входы шага — аннотации
 
-`@step(reads=...)`, `@step(needs=...)`, `Step.reads` и `Step.needs` уходят из
-документированной модели авторинга. Объявляйте входы на `run`/функции:
+`@step(reads=...)`, `@step(needs=...)`, `Step.reads` и `Step.needs` — legacy-алиасы; канон — типизированные параметры и `select=`. Объявляйте входы на `run`/функции:
 
 ```python
 # было
@@ -63,9 +64,8 @@ async def after_delete(
 ```
 
 `Select.by_status`, `Select.where`, `Select.on_create`, `Select.on_update`,
-`Select.after_delete` и `Select.idempotent` заменяют старые формы
-`Need`/`Read`. `Select.data_only()`/`.read_only()` удалены: задайте `Step.on`,
-а параметр оставьте обычным.
+`Select.after_delete` и `Select.idempotent` заменяют старые формы `Read`.
+Задайте `Step.on`, а параметр оставьте обычным.
 
 ## `Step[T]` удалён
 
@@ -151,10 +151,9 @@ tuple/list.
 `Emit(links=...)`), если это настоящее evidence. Шаг без гейтящих входов
 линкует все разрешённые входы.
 
-## `Need`, `Read`, `NeedSpec` и `ReadSpec` удалены
+## `Read` и `ReadSpec` удалены
 
-`reactifact/need.py`, `reactifact/read.py` и `reactifact/step/need.py` удалены.
-Импортируйте `Select`/`SelectSpec`:
+`reactifact/read.py` удалён. Импортируйте `Select`/`SelectSpec`:
 
 ```python
 from reactifact.step import Select, SelectSpec, Step, step
@@ -170,7 +169,7 @@ from reactifact.step import Select, SelectSpec, Step, step
 hatch: новый код не включает тип в `consumes` и задаёт `Step.on` для
 реакции шага.
 
-`Select.data_only()` удалён: задайте `Step.on`, а параметр оставьте обычным. Если значение нужно только прочитать и не включать во входной набор,
+Задайте `Step.on`, а параметр оставьте обычным. Если значение нужно только прочитать и не включать во входной набор,
 используйте `Annotated[T, Latest()]`; явная форма истории — `Select.all().unscoped()`.
 
 ## `Step.on`: фильтры без аннотаций на параметрах
@@ -188,7 +187,7 @@ class PolicyStep(Step):
 ```
 
 `doc` — это сработавший `Doc`; `turn` — latest-read, потому что его тип не
-trigger. `Select.data_only()`/`.read_only()` удалены; используйте `Step.on`.
+trigger. Используйте `Step.on`.
 Если типу нужен фильтр или lifecycle, используйте `Select[T]`:
 
 ```python
@@ -243,8 +242,26 @@ class ApprovalStep(Step):
 артефакт прочитать, а не за пробуждение шага.
 
 `Latest[T]` удалён; используйте typing-friendly `Annotated[T, Latest()]` для
-ambient read. `Select.data_only()`/`.read_only()` удалены; новый код
-использует `on` + обычные reads.
+ambient read. Новый код использует `on` + обычные reads.
+
+## Проводка Pipeline
+
+`pipeline.bind` удалён. Используйте `pipeline.agent(...)` для создания agent'а
+или `pipeline.mount(...)` для готового `Agent`/фрагмента. `mount` готового
+`Agent(steps=...)` без `consumes=` — это `TypeError`: wake-контракт в
+pipeline-авторинге явный. Сырые `Step` по-прежнему могут выводить triggers, а
+низкоуровневый конструктор `Runtime(steps=...)`/`Agent(steps=...)` сохраняет
+старое поведение.
+
+## ScenarioLab принимает Application
+
+`ScenarioLab(application)` — единственная форма. Ресурсы, бюджет и
+concurrency живут в `Application`/`RunConfig`; lab оставляет `mode=`, запись,
+изоляцию и инъекцию сбоев. Pytest-фикстура `scenario_lab` тоже принимает
+`Application`.
+
+`RunConfig.resources` принимает zero-argument тестовую фабрику
+(`lambda: RuntimeResources()`) наряду с формой `ResourceContext`.
 
 ## Пакеты
 
@@ -275,5 +292,5 @@ async def classify(question: Question, llm: LLMProvider) -> Ensure | None:
 ## Что не изменилось
 
 - `Context`, артефакты, эффекты, провенанс и протокол runtime.
-- `Pipeline`/`Application`/`RunConfig`, chat, HTTP, daemon и MCP-транспорты.
+- Исполнение `Application`/`RunConfig`, chat, HTTP, daemon и MCP-транспорты.
 - `Pipeline.branch`, `Pipeline.stage` и `Application.chat`.

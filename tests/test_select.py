@@ -108,16 +108,16 @@ def test_read_input_is_still_validated_as_required():
     def make(trigger: Trigger, doc: Doc) -> Answer:
         return Answer(text=doc.text)
 
-    binding = Agent(
+    agent = Agent(
         steps=[make],
         consumes=[Consume(Trigger)],
         name="make",
     )
 
-    ok = validate_contracts(agents=[binding], seeds=[Trigger, Doc], terminal=[Answer])
+    ok = validate_contracts(agents=[agent], seeds=[Trigger, Doc], terminal=[Answer])
     assert ok.ok
 
-    missing = validate_contracts(agents=[binding], seeds=[Trigger], terminal=[Answer])
+    missing = validate_contracts(agents=[agent], seeds=[Trigger], terminal=[Answer])
     assert any(issue.code == "unknown_input" for issue in missing.issues)
 
 

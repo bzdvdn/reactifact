@@ -226,13 +226,13 @@ def test_pipeline_init_is_metadata_only():
         Pipeline(steps=[Echo()])
 
 
-def test_pipeline_exposes_one_binding_per_unit():
+def test_pipeline_exposes_one_agent_per_unit():
     pipeline = Pipeline(seed_type=Query, answer_type=Answer)
-    binding = pipeline.agent(Agent("echo", steps=[Echo()]), consumes=Query)
+    agent = pipeline.agent(Agent("echo", steps=[Echo()]), consumes=Query)
 
-    assert pipeline.agents == [binding]
-    assert pipeline.agents == [binding]
-    assert binding.consumes[0].artifact_type is Query
+    assert pipeline.agents == [agent]
+    assert pipeline.agents == [agent]
+    assert agent.consumes[0].artifact_type is Query
     assert (
         pipeline.add(Agent("echo2", steps=[Echo()], consumes=[Consume(Query)]))
         is pipeline
@@ -251,16 +251,16 @@ def test_application_derives_the_turn_schedule_from_stages():
     assert isinstance(Application(staged).turn_schedule, StagedSchedule)
 
 
-def test_runtime_accepts_explicit_bindings():
+def test_runtime_accepts_explicit_agents():
     pipeline = Pipeline(seed_type=Query, answer_type=Answer)
-    binding = pipeline.agent(Agent("echo", steps=[Echo()]), consumes=Query)
+    agent = pipeline.agent(Agent("echo", steps=[Echo()]), consumes=Query)
     context = Context()
     context.create(Query(text="hello"))
 
-    runtime = Runtime(context, agents=[binding])
+    runtime = Runtime(context, agents=[agent])
 
-    assert runtime.agents == [binding]
-    assert runtime.agents == [binding]
+    assert runtime.agents == [agent]
+    assert runtime.agents == [agent]
     asyncio.run(runtime.arun())
     assert context.latest(Answer).data.text == "HELLO"
 
@@ -287,7 +287,7 @@ def test_chat_uses_an_applications_config_and_validation():
     assert chat.validation is app.validation
 
 
-def test_run_agents_runs_explicit_bindings_on_a_context():
+def test_run_agents_runs_explicit_agents_on_a_context():
     pipeline = _pipeline()
     context = Context()
     context.create(Query(text="hello"))
@@ -322,7 +322,7 @@ def test_chat_uses_registered_resource_types_as_validation_seeds():
     assert chat.validation.ok
 
 
-def test_run_agents_accepts_a_single_binding():
+def test_run_agents_accepts_a_single_agent():
     pipeline = _pipeline()
     context = Context()
     context.create(Query(text="hello"))

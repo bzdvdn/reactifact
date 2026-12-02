@@ -266,13 +266,13 @@ machine = StatusMachine.from_funcs(
 ```
 
 Конструктор принимает те же опции:
-`StatusMachine(artifact_type=..., next_status=..., terminal=..., needs=...)`.
+`StatusMachine(artifact_type=..., next_status=..., terminal=..., select=...)`.
 
 Механика (всё унаследовано от `Step`):
 
 - Generic `StatusMachine[ResearchTurn]` задаёт `artifact_type`; явный
   `artifact_type` тоже работает.
-- Выполняется, когда есть его `needs`; `needs=` сужает набор входов.
+- Выполняется, когда есть его входы; `select=` сужает набор.
   Событие сопоставляется с жизненным циклом через `owner_key(artifact)` (по
   умолчанию читает `query_id_field` данных артефакта с фолбэком на его `id`).
   Переопределите `owner_key`, если домен использует другой ключ; входы
@@ -305,6 +305,7 @@ machine = StatusMachine.from_funcs(
 `TurnContext` и не собирают разговор заново.
 
 ```python
+from reactifact import Select
 from reactifact.recipes.conversation import TurnFacts, TurnContextStep
 
 def build_dialogue(facts: TurnFacts) -> DialogueContext:
@@ -325,7 +326,7 @@ turn_context = TurnContextStep(
     digest_type=Digest,         # опционально; читает digest_id="digest"
     artifact_type=DialogueContext,  # цель custom build
     window=12,
-    read=Consume.on_create(UserQuery),    # или обычный Consume
+    select=Select.on_create(UserQuery),  # или обычный Select
     ensure=True,                    # идемпотентно на ход
     follow_up=my_follow_up,         # опционально; детерминированный дефолт
     build=build_dialogue,           # TurnFacts -> ваш артефакт
@@ -339,7 +340,7 @@ turn_context = TurnContextStep(
 сохраняет поля `turn`/`session_id`. `TurnFacts` содержит trigger,
 текущий/предыдущий запрос, предыдущие artifact/answer, историю, digest и
 follow-up — поэтому доменный контекст может нести
-`prior_domain`/`routing_text` без чтения `Context`. `read=Consume.on_create` — один
+`prior_domain`/`routing_text` без чтения `Context`. `select=Select.on_create` — один
 артефакт на ход; `ensure=True` делает повторный запуск no-op. Комбинируйте с
 `Annotated[..., Select.all().unscoped()]`, когда другому шагу тоже нужна полная история.
 
@@ -422,6 +423,7 @@ steps = [WindowPruner(Msg, keep=8)]
 сообщения рецепт удаляет самостоятельно:
 
 ```python
+from reactifact import Select
 from reactifact.recipes import RollingDigestSummarizer, llm_digest_summarizer
 
 
@@ -441,7 +443,7 @@ ChatAgent = Agent(
                 build=build_digest,
                 window=8,    # сколько сообщений остаются сырыми
                 trigger=12,  # порог длины диалога, после которого сворачиваем
-                needs=Consume(Msg),  # явный read-контракт
+                select=Select(Msg),  # явный read-контракт
             ),
         ],
     consumes=[Consume(Msg)],
@@ -566,7 +568,7 @@ seed = SeedRequest(
     UserQuery,
     id=UserContextKey,
     build=build_user_context,  # (query, request) -> UserContext | None
-    needs=Select.on_create(UserQuery),
+    select=Select.on_create(UserQuery),
 )
 ```
 
@@ -583,14 +585,14 @@ scratch-артефакты этого scope, не трогая другие хо
 терминальный тип приложения.
 
 ```python
-from reactifact import Consume
+from reactifact import Select
 from reactifact.recipes.cleanup import ScopedCleanup
 
 cleanup = ScopedCleanup(
     Answer,
     scratch_types=(DialogueContext, TurnIntent, ResearchTurn, Evidence),
     scope="query_id",          # или Scope(...)
-    read=Consume.on_create(Answer),  # дефолт
+    select=Select.on_create(Answer),  # дефолт
 )
 
 # agents=[Agent(steps=[cleanup], name="cleanup")]
@@ -598,8 +600,8 @@ cleanup = ScopedCleanup(
 
 Он объявляет `produces=()` и реальные `deletes=(...)`, поэтому контракты
 больше не утверждают, что cleanup создаёт `Answer`. `EphemeralCleanup` и
-`PrefixedEphemeralCleanup` также принимают `needs=`/`deletes=`; по умолчанию
-read — `Select.on_create(artifact_type)`. `related_all(type)`
+`PrefixedEphemeralCleanup` также принимают `select=`/`deletes=`; по умолчанию
+selection — `Select.on_create(artifact_type)`. `related_all(type)`
 фильтруется по ключу терминального артефакта; scratch-тип вне этого scope
 остаётся. `scope` обязателен (передайте `None` явно для намеренной глобальной
 очистки).

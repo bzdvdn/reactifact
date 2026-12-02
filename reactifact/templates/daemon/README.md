@@ -38,8 +38,9 @@ app/
   the current tick and exits.
 - One process owns one tick at a time; scale by running separate daemons with a
   queue/lease, not by adding threads to this loop.
-- `RuntimeResources.aclose()` closes the per-tick LLM after each tick. Shared
-  DB/Qdrant clients, if you add them, belong in process startup/shutdown.
+- `Application.aclose()` closes the trace store opened by `traces=`;
+  `RuntimeResources.aclose()` closes the per-tick LLM. Shared DB/Qdrant clients,
+  if you add them, belong in process startup/shutdown.
 - `APP_RUN_ONCE=true` is the smoke-test/one-shot mode; no infinite loop.
 - Traces go to `APP_TRACE_PATH` when tracing is enabled.
 

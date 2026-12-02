@@ -35,7 +35,7 @@ default and freezes the wiring.
 pipeline.agent(answer, consumes=[Question], name="answer")
 ```
 
-- `bind(step, consumes=...)` / `bind(steps=[...], consumes=...)` creates a
+- `agent(step, consumes=...)` / `agent(steps=[...], consumes=...)` creates an
   `Agent` and adds it.
 - `Agent(steps=[...], consumes=[...], name=...)` creates the scheduling unit
   when you need to keep/reuse it.
@@ -47,7 +47,7 @@ pipeline.agent(answer, consumes=[Question], name="answer")
 
 Step annotations are inputs; agent `consumes` is the wake contract for the
 group, and `Step.on = Model` narrows which events a step handles. Other typed
-parameters are plain reads. `Select.data_only()`/`.read_only()` were removed.
+parameters are plain reads; `Select` only chooses which artifact a parameter reads.
 
 ## Conditional routing
 

@@ -4,6 +4,10 @@
 the remaining group-era aliases. Migrate in the order below: pipeline →
 application → chat → tools/DI → tests.
 
+This is a historical checklist. For a current app use
+`migration-0.33.md`: `Agent` carries `consumes`, and a step's inputs are its
+typed parameters.
+
 If you are coming from 0.22, read the official migration guides in order:
 `docs/en/migration-0.23.md`, `migration-0.24.md`, `migration-0.25.md`, then
 `migration-0.30.md`. This reference is the coding checklist; the migration
@@ -41,7 +45,7 @@ tracing and execution.
 | `Chat(llm=..., budget=..., tracer=...)` | `Chat(pipeline=..., config=RunConfig(...))` |
 | `ChatAssistant` | `Chat`; the engine is internal (`_ChatEngine`) |
 | `StepGroup` / `create_step_group` / `groups=` | `Agent(steps=[...])` + `Agent(..., consumes=[...])` |
-| `Step.consumes` / `@step(consumes=...)` | `Agent(..., consumes=[...])`; a step declares `reads` |
+| `Step.consumes` / `@step(consumes=...)` | `Agent(..., consumes=[...])`; a step declares typed inputs (0.30 called them `reads`) |
 | `StepGroup.produces` | `Step.produces` / `@step(produces=...)` |
 | `Daemon(pipeline, config=...)` | `app.daemon(seed_source=..., interval=...)` |
 | `Runtime` from the top level | `from reactifact.runtime import Runtime` |
@@ -50,10 +54,10 @@ tracing and execution.
 The removed names fail loudly rather than being silently ignored; see the
 `Breaking` section of `migration-0.30.md` for the full list.
 
-## Agent + Agent
+## Agent owns `consumes`
 
-Old code often put `consumes` on an agent. In 0.30 the wake contract is a
-`Agent`:
+Old code often put `consumes` on a step. In 0.30 the wake contract belonged to
+a wrapper around the work; 0.33 merged that into one `Agent`:
 
 ```python
 # old shape — do not use
@@ -72,8 +76,10 @@ assistant = Agent(
 )
 ```
 
-The same split applies everywhere: `Agent` is pure work and policy; `Agent`
-owns `consumes`; `Pipeline.bind` / `mount` / `add` creates the binding.
+In 0.33 `Agent` is the single authoring unit: it carries the steps, the
+`consumes` contract and policy. `pipeline.agent(...)` builds one;
+`pipeline.mount(...)` adds an existing one. The 0.30 `Binding` name and
+`pipeline.bind` are gone.
 
 ## One config, one resources slot
 

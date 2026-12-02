@@ -196,8 +196,7 @@ form; `on = Select[UserMsg].on_create()` adds lifecycle, and `on =
 Select[UserMsg].by_field(...)` adds a condition. `Annotated[T, Select...]`
 remains only for choosing *which* artifact a parameter sees.
 `Annotated[T, Latest()]` is an ad-hoc context query, not a declared input.
-`Select.data_only()`/`.read_only()` were removed; use `Step.on` plus plain reads
-for a non-gating input.
+Use `Step.on` plus plain reads for a non-gating input.
 
 A condition narrows which artifacts match an input:
 `Select.by_field`/`Select.by_status` for one equality, or a `Condition` tree inside

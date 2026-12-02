@@ -51,11 +51,16 @@ async def run_once(settings: Settings, sequence: int) -> Report | None:
     config = build_run_config(settings)
     resources = config.resources
     assert isinstance(resources, RuntimeResources)
+    app: Application | None = None
     try:
         app = Application(build_pipeline(settings), config=config)
         result = await app.arun(Tick(sequence=sequence, at=datetime.now(UTC)))
     finally:
-        await resources.aclose()
+        try:
+            if app is not None:
+                await app.aclose()  # closes the trace store opened by `traces=`
+        finally:
+            await resources.aclose()
     report = result.latest(Report)
     return report.data if report is not None else None
 

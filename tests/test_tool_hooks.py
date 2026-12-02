@@ -39,7 +39,7 @@ async def leak() -> str:
     return "secret data"
 
 
-def _binding(step: ToolUse | ToolUseHITL) -> Agent:
+def _agent(step: ToolUse | ToolUseHITL) -> Agent:
     return Agent(Agent("tool", steps=[step]), consumes=[Consume(Turn)])
 
 
@@ -59,7 +59,7 @@ def test_tool_use_query_id_and_goal_hooks():
         query_id_of=lambda artifact: artifact.data.query_id,
         goal_of=goal,
     )
-    asyncio.run(Runtime(context, agents=[_binding(step)]).arun())
+    asyncio.run(Runtime(context, agents=[_agent(step)]).arun())
 
     answer = context.latest(ToolAnswer)
     assert answer is not None
@@ -135,7 +135,7 @@ def test_hitl_tool_output_redactor_runs():
         [leak],
         query_id_of=lambda artifact: artifact.data.query_id,
     )
-    asyncio.run(Runtime(context, agents=[_binding(step)]).arun())
+    asyncio.run(Runtime(context, agents=[_agent(step)]).arun())
 
     observations = context.list_artifacts(Observation)
     assert observations
@@ -159,7 +159,7 @@ def test_native_answer_ok_can_force_json_fallback():
         query_id_of=lambda artifact: artifact.data.query_id,
         native_answer_ok=lambda text: False,
     )
-    asyncio.run(Runtime(context, agents=[_binding(step)]).arun())
+    asyncio.run(Runtime(context, agents=[_agent(step)]).arun())
 
     answer = context.latest(ToolAnswer)
     assert answer is not None

@@ -59,3 +59,23 @@ def test_contracts_page_requires_auth(client, auth_headers):
     assert "reactifact contracts" in response.text
     assert client.get("/api/contracts").status_code == 401
     assert client.get("/api/contracts", headers=auth_headers).json()["agents"]
+
+
+def test_lifespan_closes_the_trace_store(settings, monkeypatch):
+    from fastapi.testclient import TestClient
+    from reactifact.tracing import TraceStore
+
+    from app.main import create_app
+
+    closed: list[bool] = []
+    original = TraceStore.close
+
+    def close(self) -> None:
+        closed.append(True)
+        original(self)
+
+    monkeypatch.setattr(TraceStore, "close", close)
+    with TestClient(create_app(settings)) as client:
+        assert client.get("/health").json() == {"status": "ok"}
+
+    assert closed

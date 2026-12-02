@@ -34,7 +34,7 @@ is the bundled demo:
 
 ```bash
 uv run reactifact demo            # ~3 seconds; --plain disables colour
-uv run reactifact demo --web      # same answer, provenance, contracts + traces
+uv run --with "reactifact[web]" reactifact demo --web  # + FastAPI/uvicorn
 ```
 
 It is the same three-`@step` shape you'll write below, and the whole source is

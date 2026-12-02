@@ -4,14 +4,19 @@
 This checklist is the short path for an agent updating code or reviewing a diff.
 The full guide is `docs/en/migration-0.31.md`.
 
+This is a historical checklist. For a current app use `migration-0.33.md`.
+The `Read` API below was renamed to `Select` in 0.33, and `Binding` became
+`Agent`.
+
 ## Keep the 0.30 structure
 
 `Step.reads`/`produces`, `Agent` as pure work, `Binding.consumes`,
 `Pipeline` as the definition, `Application` as the runnable app, and
-`RunConfig` for resources all stay the same. Do not reintroduce
+`RunConfig` for resources all stay the same in 0.31. (0.33 later merges the
+wake contract into `Agent` and renames `Read` to `Select`.) Do not reintroduce
 `Step.consumes`, `StepGroup`, or direct agent calls.
 
-## Adopt the new Read forms only where they clarify code
+## Input selection: `Select` (called `Read` in 0.31)
 
 ```python
 from reactifact import Condition, Select

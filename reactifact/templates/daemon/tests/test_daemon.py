@@ -39,3 +39,21 @@ def test_provider_preset_and_model_are_settings():
     settings = Settings(llm_provider="groq", llm_model="llama-3.3-70b")
     assert settings.llm_base_url == "https://api.groq.com/openai/v1"
     assert settings.llm_api_key_env == "GROQ_API_KEY"
+
+
+def test_run_once_closes_the_trace_store(settings, monkeypatch):
+    import asyncio
+
+    from reactifact.tracing import TraceStore
+
+    closed: list[bool] = []
+    original = TraceStore.close
+
+    def close(self) -> None:
+        closed.append(True)
+        original(self)
+
+    monkeypatch.setattr(TraceStore, "close", close)
+    asyncio.run(run_once(settings, 8))
+
+    assert closed

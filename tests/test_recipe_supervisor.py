@@ -77,7 +77,7 @@ class MyGate(ApprovalGate[SpecialistReport, FinalReply]):
         return FinalReply(text="Rejected: please refine the request and try again.")
 
 
-def test_router_and_gate_compose_as_bindings():
+def test_router_and_gate_compose_as_agents():
     router = Agent(
         Agent("router-agent", steps=[MyRouter().produce()]),
         consumes=[Consume(Request)],

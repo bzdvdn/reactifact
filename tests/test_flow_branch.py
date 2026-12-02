@@ -106,7 +106,7 @@ def test_branch_exposes_its_cases_and_outputs():
         cases={"rag": _group("rag"), "meta": _group("meta")},
     )
 
-    assert [binding.name for binding in agents] == ["rag", "meta"]
+    assert [agent.name for agent in agents] == ["rag", "meta"]
     (branch,) = flow.branches
     assert branch.name == "qa"
     assert set(branch.cases) == {"rag", "meta"}
@@ -229,7 +229,7 @@ def test_branch_keeps_fallback():
 
 def test_branch_reports_values_without_a_case_or_default():
     flow = Pipeline(seed_type=ResearchTurn, answer_type=Answer, name="qa")
-    (binding, _) = flow.branch(
+    (agent, _) = flow.branch(
         on=ResearchTurn,
         key=lambda turn: turn.domain,
         cases={"rag": _group("rag"), "meta": _group("meta")},
@@ -238,7 +238,7 @@ def test_branch_reports_values_without_a_case_or_default():
     artifact = context.create(ResearchTurn(query_id="q", domain="other"))
     event = Event(EventType.ARTIFACT_CREATED, ResearchTurn, artifact.id)
 
-    assert binding.branch_unmatched(event, context) == ("qa", "other")
+    assert agent.branch_unmatched(event, context) == ("qa", "other")
 
 
 def test_runtime_records_branch_unmatched_decision():
@@ -316,7 +316,7 @@ def test_branch_accepts_enum_cases_and_labels_them_by_value():
         default=Domain.RAG,
     )
 
-    assert [binding.name for binding in agents] == ["rag", "meta"]
+    assert [agent.name for agent in agents] == ["rag", "meta"]
     (branch,) = flow.branches
     assert branch.default is Domain.RAG
 

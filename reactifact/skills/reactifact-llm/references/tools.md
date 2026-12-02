@@ -118,9 +118,9 @@ ToolOutput(text="...", data={"rows": [...]}, error="")
 
 ## Driving a tool loop
 
-`ToolUseAgent` is the ready-made container. Set `system` and `tools`; put
-`consumes` on the `Agent`, not on the agent. The model calls tools until it
-produces a final answer. `max_steps` caps the
+`ToolUseAgent` is the ready-made container. Set `system` and `tools`; pass
+`consumes` to `Pipeline.mount(flow, consumes=...)`, not to the finish steps.
+The model calls tools until it produces a final answer. `max_steps` caps the
 loop, `temperature`/`max_tokens` override provider defaults, and
 `deferred_tool_groups` (list of `DeferredToolGroup`) keep a group of tools out
 of the first steps' schema and reveal them later — a simple two-stage toolset.
@@ -185,16 +185,14 @@ with its internal tool step instead of replacing it.
 
 ```python
 # not-run: illustrative
-from reactifact import Agent, Consume
+from reactifact import Consume, Pipeline
 from reactifact.agent import HITLToolAgent
 
-assistant = Agent(
-    HITLToolAgent(
-        system="Ask a clarifying question when the request is ambiguous.",
-        tools=[search],
-    ),
-    consumes=[Consume(Question)],
+assistant = HITLToolAgent(
+    system="Ask a clarifying question when the request is ambiguous.",
+    tools=[search],
 )
+pipeline.mount(assistant, consumes=[Consume(Question)])
 ```
 
 The model can emit `type:"ask"`, creating a `PendingQuestion`; the run pauses

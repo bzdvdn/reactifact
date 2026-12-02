@@ -34,7 +34,7 @@ same effect set, just through a different surface (the function form has no
 
 `Step.on = Model` wakes the step; every other typed input is a read.
 `Annotated[T, Select...]` remains only to choose which artifact a parameter
-sees. `Select.data_only()`/`.read_only()` were removed. For `debounce`,
+sees. Use `Step.on` and plain reads for a non-gating input. For `debounce`,
 custom event types, or subclass matching, use `Consume(...)` explicitly on the
 agent.
 

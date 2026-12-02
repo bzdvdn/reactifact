@@ -87,7 +87,8 @@ reactifact contracts app.pipeline:PIPELINE
 reactifact check app.pipeline:PIPELINE
 ```
 
-`reactifact dev app.main:app` serves a FastAPI app, `reactifact new app` creates
+`reactifact dev app.main:create_app` serves the generated FastAPI app (or
+just `reactifact dev` in the project root), `reactifact new app` creates
 the FastAPI/chat template, and `reactifact new daemon` creates the scheduled
 worker. Use `reactifact doctor` for environment/config diagnostics.
 

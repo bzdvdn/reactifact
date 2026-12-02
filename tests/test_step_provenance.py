@@ -153,13 +153,13 @@ def test_provenance_links_every_input_when_the_step_is_all_read_only():
     context.create(LeftDoc(text="left"), id="left")
     context.create(RightDoc(text="right"), id="right")
     context.create(Signal(), id="signal")
-    binding = Agent(
+    agent = Agent(
         steps=[compose_read_only],
         consumes=[Consume(Signal)],
         name="compose",
     )
 
-    asyncio.run(Runtime(context, agents=[binding]).arun())
+    asyncio.run(Runtime(context, agents=[agent]).arun())
 
     assert edges(context, Answer) == [
         ("derived_from", "left"),

@@ -7,7 +7,7 @@ description: Build, extend, refactor, migrate/upgrade, review or debug Python ag
 
 reactifact is a reactive runtime over **typed, versioned, provenance-aware
 artifacts**. There is no imperative orchestration and no mutable state dict. A
-step declares the artifacts it reads (`needs`) and may produce
+step declares its typed inputs and may produce an artifact
 (`produces`); it writes changes as **effects**; the runtime compiles a turn's
 effects into one atomic patch and loops until nothing new can run. The graph of
 artifacts *is* the program state.
@@ -212,14 +212,14 @@ mutate state or call agents directly, and turn those into the model above —
 
 | Task | Skill | Key reference |
 | --- | --- | --- |
-| Write/review steps, needs, effects, provenance | `reactifact-agents` | `reactifact-agents/references/consume.md`, `reactifact-agents/references/effects.md` |
+| Write/review steps, inputs, effects, provenance | `reactifact-agents` | `reactifact-agents/references/consume.md`, `reactifact-agents/references/effects.md` |
 | Add an LLM step, structured output, tools, budget | `reactifact-llm` | `reactifact-llm/references/providers.md`, `reactifact-llm/references/tools.md` |
 | Assemble an app, transports, lifecycle | this skill | `reactifact/references/application.md` |
 | Wire branches, stages, validate the contract | this skill | `reactifact/references/pipeline-wiring.md` |
 | Stable artifact ids and idempotency | `reactifact-agents` | `reactifact-agents/references/ids-and-keys.md` |
 | Project layout and scaffolding | this skill | `reactifact/references/project-layout.md` |
 | Register/inject app services into steps or tools | this skill | `reactifact/references/injection.md` |
-| Upgrade an existing reactifact app | this skill | `reactifact/references/migration-0.32.md`, `reactifact/references/migration-0.31.md` |
+| Upgrade an existing reactifact app | this skill | `reactifact/references/migration-0.33.md`, `reactifact/references/migration-0.32.md` |
 | Retrieve from files/CSV/web/knowledge, RAG, fan-out | `reactifact-rag` | `reactifact-rag/references/sources.md` |
 | Guardrails, authorization/scopes, per-tenant quota | this skill | `reactifact/references/trust-and-safety.md` |
 | Test/debug a pipeline deterministically | `reactifact-testing` | — |
@@ -242,7 +242,7 @@ Docs (when the skills are not enough): `docs/en/concepts.md`,
 | --- | --- |
 | `context.state["x"] = v`, or mutating `artifact.data` | return a model/`Emit`, or `effects.create/update(...)` |
 | treating a step's return value as a function result | return the model/`Emit` — the runtime commits it as an artifact; downstream steps read it |
-| calling another step directly | declare an agent's `consumes` and step `needs`/`produces`; let the runtime schedule |
+| calling another step directly | declare an agent's `consumes`; give the step typed inputs and `produces`; let the runtime schedule |
 | a fresh `Runtime` per request with an empty context | seed the context; keep one session across turns |
 | state in a module global or a plain dict | make it an artifact (typed, versioned, traced) |
 | free-text answer with no links | create source artifacts and `link("supported_by")` |
@@ -270,8 +270,8 @@ Docs (when the skills are not enough): `docs/en/concepts.md`,
   the explicit `Annotated[T, FromKey(KEY)]` marker that injects it.
 - **Tool** — an external operation with a JSON schema; `@tool`, `FunctionTool`
   or a `Tool` subclass.
-- **Step** — the unit of transformation: `needs`/`produces`, `run()` or a
-  `@step` function; return a model for create-sugar or write `effects`.
+- **Step** — the unit of transformation: typed inputs and `produces`, `run()`
+  or a `@step` function; return a model for create-sugar or write `effects`.
 - **Agent** — the group and scheduling unit: an ordered list of `steps` plus
   policy (retry, timeout, fallback, priority) and the `consumes` wake contract.
 - **Select** — input-selection metadata in `Annotated[T, Select...]`
@@ -318,11 +318,13 @@ Docs (when the skills are not enough): `docs/en/concepts.md`,
   multi-turn sessions, determinism.
 - `references/application.md` — application assembly, transports, lifecycle,
   ownership, HITL and invocation identity.
-- `references/pipeline-wiring.md` — contract, bind/mount, branch, stage,
-  validation.
+- `references/pipeline-wiring.md` — contract, agent/mount wiring, branch,
+  stage, validation.
 - `references/project-layout.md` — generated app/daemon layout and CLI checks.
 - `references/injection.md` — typed resources, `Inject`/`Depends`, overrides
   and ownership.
+- `references/migration-0.33.md` — 0.32 → 0.33 upgrade checklist (Agent owns
+  `consumes`, typed inputs, `Select`, `Step.on`, removals).
 - `references/migration-0.32.md` — 0.31 → 0.32 upgrade checklist (keyed DI, required services, memory callbacks).
 - `references/migration-0.31.md` — 0.30 → 0.31 additive upgrade checklist.
 - `references/migration-0.30.md` — 0.22/older → 0.30 migration checklist.

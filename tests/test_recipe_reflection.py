@@ -150,7 +150,7 @@ def test_from_funcs_builds_a_pipeline_without_subclassing():
         max_rounds=2,
     )
     agents = loop.pipeline_agents(name="reflection")
-    assert [binding.name for binding in agents] == [
+    assert [agent.name for agent in agents] == [
         "reflection:draft",
         "reflection:critic",
         "reflection:rewrite",

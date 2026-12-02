@@ -364,7 +364,7 @@ forbid=...)` — берите `CorrelatedConsume` напрямую, когда �
 
 ```python
 class FinalizeWithDocuments(Step):
-    reads = (ResolvedDocuments,)
+    on = ResolvedDocuments
     produces = (DraftAnswer,)
 
     async def run(self, docs: Artifact[ResolvedDocuments]) -> DraftAnswer:
@@ -372,7 +372,7 @@ class FinalizeWithDocuments(Step):
 
 
 class DirectFinalize(Step):
-    reads = (DecisionReply,)
+    on = DecisionReply
     produces = (DraftAnswer,)
 
     async def run(self, reply: Artifact[DecisionReply]) -> DraftAnswer:
@@ -391,12 +391,10 @@ class DirectFinalize(Step):
 артефакта, явно включает тип события:
 
 ```python
-from reactifact import Artifact, Consume, Context, Effects, Event, EventType, Step
+from reactifact import Artifact, Context, Effects, Event, Select, Step
 
 class ResetPlan(Step):
-    reads = (
-        Consume(PlanStep, event_types=(EventType.ARTIFACT_DELETED,)),
-    )
+    on = Select[PlanStep].after_delete()
     produces = (Project,)
 
     async def run(
@@ -428,27 +426,30 @@ deletion-reactive шагом, либо пометьте dependents stale сам�
 
 ## Чтение входа без пробуждения на нём
 
-Явный `needs` — это набор входов шага; `consumes` у `Agent` — контракт
-пробуждения. Тип в типизированной подписи `run()`, которого нет в явном
-`needs`, собирается как read-only вход — «читай это, но не буди меня на этом».
-Повторяющийся случай: шаг должен запускаться при поступлении `Question`, но ему
-также нужна `ConversationHistory` как вход — без перезапуска на каждый артефакт
-истории:
+`Step.on` объявляет реакцию шага; все остальные типизированные параметры —
+обычные reads. Повторяющийся случай: шаг должен запускаться при поступлении
+`Question`, но ему также нужна `ConversationHistory` как вход — без
+перезапуска на каждый артефакт истории:
 
 ```python
-reads = (Question,)
+class Reply(Step):
+    on = Question
+    produces = (Answer,)
 
-async def run(self, question: Question, history: ConversationHistory) -> ...:
-    ...
+    async def run(
+        self,
+        question: Question,
+        history: ConversationHistory,
+    ) -> Answer:
+        ...
 ```
 
-`history` собирается, валидируется и попадает в provenance, но никогда не будит
-шаг. `Consume(..., wakes=False)` остаётся для явного списка `needs` без
-типизированного параметра. Если `needs` выводится из подписи, любой
-типизированный артефактный параметр становится входом, а `Consume` на agent
-решает, что именно будит группу. `triggers=` — по-прежнему инструмент
-полностью императивного шага, который сам собирает `Patch`; там нет
-`Consume`, к которому можно привязать условие.
+`history` собирается, валидируется и попадает в provenance, но никогда не
+будит шаг. `Consume(..., wakes=False)` остаётся для legacy-списка входов без
+типизированного параметра. `Consume` на agent решает, что будит группу;
+`Step.on` сужает, какие из этих событий обрабатывает шаг. `triggers=` —
+по-прежнему инструмент полностью императивного шага, который сам собирает
+`Patch`; там нет `Consume`, к которому можно привязать условие.
 
 ## Фильтрация входов условиями
 
@@ -525,7 +526,7 @@ async def run(
 
 Type-based injection остаётся дефолтом (`clock: Clock`). `FromKey` — только
 явный override; параметр является ресурсом, а не артефактом, поэтому не
-попадает в `needs`, контракты или JSON schema тула.
+попадает в reads, контракты или JSON schema тула.
 
 Если шагу нужно несколько keyed-значений в одном теле, инжектируйте
 `RuntimeResources`:

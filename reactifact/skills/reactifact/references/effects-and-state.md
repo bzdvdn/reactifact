@@ -75,7 +75,7 @@ messages. Keep the same `Context`/`Session` across turns so later turns see
 everything earlier ones produced:
 
 ```python
-from reactifact import Application
+from reactifact import Application, SessionStore
 # not-run: illustrative
 from reactifact.checkpoints import InMemoryKVBackend
 
