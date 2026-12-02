@@ -79,6 +79,23 @@ def test_traces_with_repair_columns(tmp_path):
     assert "Fields" in client.get("/traces/" + top["id"]).text
 
 
+def test_traces_show_each_turns_question(tmp_path):
+    app = create_app(llm=EmptyLLM(), store_dir=str(tmp_path))
+    client = TestClient(app)
+
+    for message in ("привет", "нужно отремонтировать комнату 18 кв м"):
+        with client.stream(
+            "POST",
+            "/api/chat/stream",
+            json={"message": message, "session_id": "multi"},
+        ) as response:
+            "".join(response.iter_text())
+
+    rows = client.get("/api/traces").json()["items"]
+    newest = next(row for row in rows if row["session_id"] == "multi")
+    assert newest["fields"]["Question"].startswith("нужно отремонтировать")
+
+
 def test_runs_routes(tmp_path):
     app = create_app(llm=EmptyLLM(), store_dir=str(tmp_path))
     client = TestClient(app)

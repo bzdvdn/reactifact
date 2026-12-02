@@ -61,7 +61,7 @@ NextStatus = Callable[[StatusState[Any]], str | None]
 TransitionHook = Callable[[Context, str, str, str], None]
 
 
-class StatusMachine(Step[StatusT], Generic[StatusT]):
+class StatusMachine(Step, Generic[StatusT]):
     """Deterministic `status` lifecycle for an artifact type (§67).
 
     Build one either with a constructor callback:

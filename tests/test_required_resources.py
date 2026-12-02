@@ -24,21 +24,24 @@ class Settings(BaseModel):
     prefix: str = ""
 
 
-class UsesLLM(Step[Answer]):
+class UsesLLM(Step):
+    produces = (Answer,)
     reads = (Question,)
 
     async def run(self, question: Question, llm: LLMProvider) -> Answer:
         return Answer(text=type(llm).__name__)
 
 
-class UsesOptionalLLM(Step[Answer]):
+class UsesOptionalLLM(Step):
+    produces = (Answer,)
     reads = (Question,)
 
     async def run(self, question: Question, llm: LLMProvider | None) -> Answer:
         return Answer(text=type(llm).__name__ if llm is not None else "none")
 
 
-class UsesOptionalSettings(Step[Answer]):
+class UsesOptionalSettings(Step):
+    produces = (Answer,)
     reads = (Question,)
 
     async def run(self, question: Question, settings: Settings | None) -> Answer:

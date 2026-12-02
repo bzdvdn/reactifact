@@ -19,7 +19,7 @@ class Filed(BaseModel):
     thread_id: str
 
 
-class FileTicket(Step[Filed]):
+class FileTicket(Step):
     artifact_type = Filed
 
     async def run(self, call):

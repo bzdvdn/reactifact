@@ -101,7 +101,7 @@ def _default_digest_text(artifact: Artifact[Any]) -> str:
     return str(getattr(artifact.data, "text", artifact.data))
 
 
-class WindowSummarizer(Step[SummaryT], Generic[MsgT, SummaryT]):
+class WindowSummarizer(Step, Generic[MsgT, SummaryT]):
     """Condenses the recent window of `message_type` artifacts into a summary
     artifact every `every` messages (§27).
 
@@ -171,7 +171,7 @@ class WindowSummarizer(Step[SummaryT], Generic[MsgT, SummaryT]):
         return Emit(self.build(round_no, text), id=summary_id)
 
 
-class WindowPruner(Step[MsgT], Generic[MsgT]):
+class WindowPruner(Step, Generic[MsgT]):
     """Deletes `message_type` artifacts older than `keep` (ordered by
     `order_key`, default `created_at`). Standalone-useful for bounding how
     many raw messages a context keeps.
@@ -215,7 +215,7 @@ class WindowPruner(Step[MsgT], Generic[MsgT]):
         return [Drop(message.id) for message in old]
 
 
-class RollingDigestSummarizer(Step[SummaryT], Generic[MsgT, SummaryT]):
+class RollingDigestSummarizer(Step, Generic[MsgT, SummaryT]):
     """Folds everything older than `window` into one growing digest, once the
     conversation exceeds `trigger` messages (§27, §37).
 

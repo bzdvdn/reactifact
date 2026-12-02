@@ -57,9 +57,6 @@ def create_app(db=None, llm=None, store_dir: str | None = None) -> FastAPI:
     app.include_router(
         create_trace_router(
             trace_store,
-            # The same configurable columns as devops, tuned to the repair flow:
-            # the user's question (session-scoped), the stage this run reached,
-            # a pending HITL approval question, and the session's final reply.
             columns=[
                 TraceColumn(
                     label="Question",

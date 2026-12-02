@@ -88,7 +88,9 @@ Providers = Annotated[list[DocProvider], FromKey(DOCUMENT_PROVIDERS)]
 BriefFormat = Annotated[Callable[[str, str], str], FromKey(BRIEF_FORMAT)]
 
 
-class BuildBrief(Step[Brief]):
+class BuildBrief(Step):
+    produces = (Brief,)
+
     async def run(
         self,
         ticket: Ticket,

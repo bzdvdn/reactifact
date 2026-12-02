@@ -227,7 +227,7 @@ group; only a *sent* notification blocks it).
 ## Typed-parameter sugar
 
 Annotate `run()`/`@step` parameters directly: `Question`, `list[Question]`,
-`Question | None`, `Artifact[Question]`, `Latest[Question]`. Add
+`Question | None`, `Artifact[Question]`, `Annotated[Question, Latest()]`. Add
 `Annotated[T, Select...]` only when the default selection is not what you want
 (`by_field`, lifecycle, `idempotent`, `unscoped`). The agent's
 `consumes` remains the only wake contract; a step parameter that is not in it is

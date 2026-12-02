@@ -101,7 +101,7 @@ class Router(Generic[RequestT, TaskT], ABC):
         `thread_field`/`route_field` are stamped afterwards regardless."""
         return self.task_type()
 
-    def produce(self) -> Step[Any]:
+    def produce(self) -> Step:
         return _RouteStep(self)
 
 
@@ -129,7 +129,7 @@ class ApprovalGate(Generic[ReportT, FinalT], ABC):
     def is_yes(self, answer: str) -> bool:
         return answer.strip().lower() in _YES
 
-    def produce(self) -> Step[Any]:
+    def produce(self) -> Step:
         return _ApprovalStep(self)
 
     def _final_id(self, thread_id: str) -> str:
@@ -154,7 +154,7 @@ class ApprovalGate(Generic[ReportT, FinalT], ABC):
         return None
 
 
-class _RouteStep(Step[Any]):
+class _RouteStep(Step):
     def __init__(self, owner: Router[Any, Any]):
         self.owner = owner
         super().__init__(
@@ -186,7 +186,7 @@ class _RouteStep(Step[Any]):
         )
 
 
-class _ApprovalStep(Step[Any]):
+class _ApprovalStep(Step):
     def __init__(self, owner: ApprovalGate[Any, Any]):
         self.owner = owner
         super().__init__(produces=(owner.final_type, PendingQuestion))

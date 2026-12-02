@@ -138,7 +138,7 @@ class PlanExecute(Generic[GoalT, StepT, ResultT, FinalT], ABC):
             index_field=index_field,
         )
 
-    def produces(self) -> list[Step[Any]]:
+    def produces(self) -> list[Step]:
         return [_Planner(self), _Executor(self), _Finisher(self)]
 
     def reads(self) -> list[Consume]:
@@ -265,7 +265,7 @@ class _FuncPlanExecute(PlanExecute[GoalT, StepT, ResultT, FinalT]):
         return cast("FinalT", result)
 
 
-class _Planner(Step[Any]):
+class _Planner(Step):
     def __init__(self, owner: PlanExecute[Any, Any, Any, Any]):
         self.owner = owner
         super().__init__(artifact_type=owner.step_type)
@@ -294,7 +294,7 @@ class _Planner(Step[Any]):
         ]
 
 
-class _Executor(Step[Any]):
+class _Executor(Step):
     # Deliberately imperative: it must wake on both Step and StepResult events
     # (to advance one step per generation), which a single per-step Consume
     # cannot express.
@@ -333,7 +333,7 @@ class _Executor(Step[Any]):
         return None
 
 
-class _Finisher(Step[Any]):
+class _Finisher(Step):
     def __init__(self, owner: PlanExecute[Any, Any, Any, Any]):
         self.owner = owner
         super().__init__(

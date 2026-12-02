@@ -30,7 +30,7 @@ from .select import Select
 
 
 @overload
-def step(__func: Callable[..., Any], /) -> Step[Any]: ...
+def step(__func: Callable[..., Any], /) -> Step: ...
 
 
 @overload
@@ -59,7 +59,7 @@ def step(
     name: str | None = None,
     retry: RetryPolicy | None = None,
     once: bool | None = None,
-) -> Callable[[Callable[..., Any]], Step[Any]]: ...
+) -> Callable[[Callable[..., Any]], Step]: ...
 
 
 def step(
@@ -87,7 +87,7 @@ def step(
     name: str | None = None,
     retry: RetryPolicy | None = None,
     once: bool | None = None,
-) -> Step[Any] | Callable[[Callable[..., Any]], Step[Any]]:
+) -> Step | Callable[[Callable[..., Any]], Step]:
     """Decorator to create a Step from a function.
 
     The canonical spellings:
@@ -105,7 +105,7 @@ def step(
 
     The function may take a typed signature (the canonical form) or one
     low-level `inv: StepInvocation` (any annotated name) — parameter annotations are artifact types (`T`, `list[T]`,
-    `Optional[T]`, `Artifact[T]`, `Latest[T]`), plus `Context`, `Effects`,
+    `Optional[T]`, `Artifact[T]`, `Annotated[T, Latest()]`), plus `Context`, `Effects`,
     `Event`, `inputs`, `trigger`. A single `call` keeps
     `.context`/`.inputs`/`.event`/`.trigger`/`.effects`:
 
@@ -130,7 +130,7 @@ def step(
         produces if produces is not None else cast(ArtifactType | None, artifact_type)
     )
 
-    def decorator(func: Callable[..., Any]) -> Step[Any]:
+    def decorator(func: Callable[..., Any]) -> Step:
         inferred_produces = infer_produces(func) if inferred else None
         final_produces = (
             resolved_produces if resolved_produces is not None else inferred_produces
@@ -160,7 +160,7 @@ def step(
                 "Emit[T] / Ensure[T] (Edit/Drop/Relate infer no creates)" + hint
             )
 
-        class _FunctionStep(Step[Any]):
+        class _FunctionStep(Step):
             _func: Callable[..., Any]
 
             async def run(self, call: StepInvocation) -> Any:

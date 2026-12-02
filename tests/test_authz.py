@@ -22,7 +22,7 @@ class Note(BaseModel):
     text: str
 
 
-class Rewrite(Step[Note]):
+class Rewrite(Step):
     artifact_type = Note
 
     async def run(self, call):

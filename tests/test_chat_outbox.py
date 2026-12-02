@@ -23,7 +23,7 @@ class _Reply(BaseModel):
     text: str
 
 
-class _Notifier(Step[_Reply]):
+class _Notifier(Step):
     produces = (_Reply, PendingAction)
 
     async def run(self, call: StepInvocation) -> None:

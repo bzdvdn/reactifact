@@ -66,7 +66,7 @@ def end_produce_runs(token: Token[Any]) -> None:
     _produce_runs.reset(token)
 
 
-def _is_gated_input(step: Step[Any], artifact: Artifact[Any]) -> bool:
+def _is_gated_input(step: Step, artifact: Artifact[Any]) -> bool:
     """Whether `artifact` is an input that gates this step (wake-eligible)."""
     for consume in step.gate_specs() or ():
         if isinstance(consume, CorrelatedConsume):
@@ -89,7 +89,7 @@ def _is_gated_input(step: Step[Any], artifact: Artifact[Any]) -> bool:
     return False
 
 
-def _provenance_inputs(step: Step[Any], call: StepInvocation) -> list[Artifact[Any]]:
+def _provenance_inputs(step: Step, call: StepInvocation) -> list[Artifact[Any]]:
     """The resolved inputs provenance may point at.
 
     A step that declares gating inputs (`Select` with `gate=True`, the default,
@@ -113,7 +113,7 @@ def _provenance_inputs(step: Step[Any], call: StepInvocation) -> list[Artifact[A
 
 
 def _apply_provenance(
-    step: Step[Any],
+    step: Step,
     call: StepInvocation,
     slot: Effects,
     start: int,
@@ -169,7 +169,7 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
 
     name: str = ""
     #: The steps this agent runs.
-    steps: Sequence[Step[Any]] | None = None
+    steps: Sequence[Step] | None = None
     #: Declarative capability labels (§25), consumed by the adaptive policy.
     capabilities: tuple[str, ...] = ()
     #: Explicit trigger override — for the *imperative* style (`Agent`
@@ -201,7 +201,7 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
     #: Optional fallback step run after the group's retries are exhausted.
     #: It writes into a fresh effects slot; the failed attempt's effects are
     #: already discarded by the runtime.
-    fallback_step: Step[Any] | None = None
+    fallback_step: Step | None = None
     #: Exception types that may trigger `fallback_step`.
     fallback_on: tuple[type[BaseException], ...] = (Exception,)
     #: Exception types that must never be degraded to a fallback artifact.
@@ -223,17 +223,17 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
 
     def __init__(
         self,
-        unit: str | Step[Any] | Agent | None = None,
+        unit: str | Step | Agent | None = None,
         triggers: list[Trigger] | None = None,
         priority: int | None = None,
         *,
         name: str | None = None,
-        steps: Sequence[Step[Any]] | None = None,
+        steps: Sequence[Step] | None = None,
         consumes: Any | None = None,
         wakes: bool | Callable[[Event, Context | None], bool] | None = None,
         retry: RetryPolicy | None = None,
         timeout: float | None = None,
-        fallback: Step[Any] | None = None,
+        fallback: Step | None = None,
         fallback_on: Sequence[type[BaseException]] | None = None,
         fallback_skip: Sequence[type[BaseException]] | None = None,
         concurrency_limit: int | None = None,
@@ -293,17 +293,17 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
         if self.timeout is not None and self.timeout <= 0:
             raise ValueError("Agent.timeout must be > 0")
 
-        declared_steps: list[Step[Any]] = []
+        declared_steps: list[Step] = []
         for base_cls in reversed(type(self).__mro__):
             for attr, value in vars(base_cls).items():
                 if isinstance(value, Step) and getattr(type(self), attr, None) is value:
-                    step_value = cast("Step[Any]", value)
+                    step_value = cast("Step", value)
                     bound = step_value.bind(self)
                     setattr(self, attr, bound)
                     declared_steps.append(bound)
 
         existing_steps = self.__dict__.get("steps")
-        resolved: Sequence[Step[Any]] | None
+        resolved: Sequence[Step] | None
         if steps is not None:
             resolved = steps
         elif existing_steps is not None:
@@ -392,12 +392,12 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
         name: str | None,
         triggers: list[Trigger] | None,
         priority: int | None,
-        steps: Sequence[Step[Any]] | None,
+        steps: Sequence[Step] | None,
         consumes: Any | None,
         wakes: bool | Callable[[Event, Context | None], bool] | None,
         retry: RetryPolicy | None,
         timeout: float | None,
-        fallback: Step[Any] | None,
+        fallback: Step | None,
         fallback_on: Sequence[type[BaseException]] | None,
         fallback_skip: Sequence[type[BaseException]] | None,
         concurrency_limit: int | None,
@@ -564,7 +564,7 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
 
     @staticmethod
     def _input_cursor(
-        step: Step[Any],
+        step: Step,
         artifacts: list[Artifact[Any]],
         scope_value: Any,
     ) -> dict[type, dict[str, int]]:
@@ -711,7 +711,7 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
 
     @staticmethod
     def _resolve_produce_call(
-        p: Step[Any], event: Event | None, context: Context
+        p: Step, event: Event | None, context: Context
     ) -> tuple[bool, Artifact[Any] | None]:
         """Whether to call `p.run()` for `event`, and the triggering
         artifact to put on the `StepInvocation.trigger` field (see `Step`'s

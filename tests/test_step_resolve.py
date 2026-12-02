@@ -80,7 +80,7 @@ class AnnotatedLatestStep(Step):
     async def run(
         self,
         question: Question,
-        latest: Latest[Doc],
+        latest: Annotated[Doc, Latest()],
     ) -> Out:
         return Out(text=latest.text if latest else "none")
 
@@ -102,7 +102,7 @@ class LatestUnionStep(Step):
     async def run(
         self,
         question: Question,
-        latest: Latest[Doc | Note],
+        latest: Annotated[Doc | Note, Latest()],
     ) -> Out:
         return Out(text=f"{type(latest).__name__}:{latest.text}" if latest else "none")
 
@@ -125,7 +125,7 @@ class LatestHandleStep(Step):
     async def run(
         self,
         question: Question,
-        latest: Latest[Artifact[Doc]],
+        latest: Annotated[Artifact[Doc], Latest()],
     ) -> Out:
         assert isinstance(latest, Artifact)
         return Out(text=latest.data.text)
@@ -145,7 +145,7 @@ class LatestMissingStep(Step):
     reads = (Question,)
     produces = (Out,)
 
-    async def run(self, question: Question, latest: Latest[Doc]) -> Out:
+    async def run(self, question: Question, latest: Annotated[Doc, Latest()]) -> Out:
         return Out(text=latest.text if latest else "none")
 
 
@@ -297,3 +297,8 @@ def test_annotated_latest_metadata_returns_artifact_handles() -> None:
     asyncio.run(Runtime(context, steps=[AnnotatedLatestHandleStep()]).arun())
 
     assert context.latest(Out).data.text == "doc"
+
+
+def test_latest_is_a_marker_not_a_generic():
+    with pytest.raises(TypeError, match="not subscriptable"):
+        Latest[Doc]  # type: ignore[index]

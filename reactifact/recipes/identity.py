@@ -52,7 +52,7 @@ from ..step.select import Select
 IdentityT = TypeVar("IdentityT", bound=BaseModel)
 
 
-class SeedRequest(Step[IdentityT], Generic[IdentityT]):
+class SeedRequest(Step, Generic[IdentityT]):
     """Seed an artifact from the current turn's ``CurrentRequest``.
 
     The common app pattern: the web layer puts a typed value into
@@ -116,7 +116,7 @@ class SeedRequest(Step[IdentityT], Generic[IdentityT]):
         return Ensure(data, id=self._id_for(query))
 
 
-class SeedIdentity(Step[IdentityT], Generic[IdentityT]):
+class SeedIdentity(Step, Generic[IdentityT]):
     """Writes `identity_var`'s current value as an `identity_type` artifact
     (id `identity_id`) once per turn.
 

@@ -23,7 +23,7 @@ class Answer(BaseModel):
     text: str
 
 
-class FailingStep(Step[Answer]):
+class FailingStep(Step):
     reads = (Consume(Question),)
     produces = (Answer,)
 
@@ -37,7 +37,7 @@ class FailingStep(Step[Answer]):
         raise RuntimeError(f"boom {self.attempts}")
 
 
-class FallbackAnswer(Step[Answer]):
+class FallbackAnswer(Step):
     produces = (Answer,)
 
     async def run(self, effects: Effects) -> None:
@@ -81,7 +81,8 @@ def test_fallback_runs_only_after_retries_are_exhausted():
 def test_fallback_does_not_swallow_authorization_errors():
     from reactifact.authz import AuthorizationError
 
-    class Denied(Step[Answer]):
+    class Denied(Step):
+        produces = (Answer,)
         reads = (Consume(Question),)
 
         async def run(self) -> None:
@@ -109,7 +110,7 @@ def test_fallback_does_not_swallow_authorization_errors():
 
 
 def test_fallback_failure_propagates_without_isolation():
-    class BrokenFallback(Step[Answer]):
+    class BrokenFallback(Step):
         produces = (Answer,)
 
         async def run(self) -> None:

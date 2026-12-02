@@ -27,7 +27,8 @@ class Answer(BaseModel):
     text: str
 
 
-class Answerer(Step[Answer]):
+class Answerer(Step):
+    produces = (Answer,)
     reads = (Consume(Question),)
 
     async def run(self, question: Question) -> Answer:

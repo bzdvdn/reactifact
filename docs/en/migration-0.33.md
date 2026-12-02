@@ -67,6 +67,25 @@ async def after_delete(
 forms. `Select.data_only()`/`.read_only()` were removed; set `Step.on` and
 leave the parameter plain.
 
+## `Step[T]` was removed
+
+Use the constructor-free class form with `produces` or a return annotation:
+
+```python
+class Build(Step):
+    produces = (Report,)
+
+class Compose(Step):
+    async def run(...) -> Answer: ...
+```
+
+`Step(Foo)` and `@step(Foo)` remain for the constructor/decorator form.
+Recipe bases such as `StatusMachine[Model]`, `TurnContextStep[Payload]` and
+`WindowSummarizer[M, S]` stay generic; only `Step[Foo]` is gone.
+
+`Latest[T]` was also removed; ambient reads use `Annotated[T, Latest()]`, which
+keeps the parameter type as `T` for type checkers.
+
 ## `produces` follows the return annotation
 
 `produces=` is optional now. `@step` and `Step` infer it from the return
@@ -222,9 +241,9 @@ the lower-level forms, `JoinConsume`, `AbsentConsume` and `CorrelatedConsume`
 remain available. `Select` on a parameter is now only about *which* artifact to
 read, not about waking the step.
 
-`Latest[T]` remains supported for existing code.
-`Select.data_only()`/`.read_only()` were removed; new code uses `on` plus plain
-reads, and `Annotated[T, Latest()]` is the canonical ambient read.
+`Latest[T]` was removed; use the typing-friendly `Annotated[T, Latest()]` for
+an ambient read. `Select.data_only()`/`.read_only()` were removed; new code
+uses `on` plus plain reads.
 
 ## Packages
 

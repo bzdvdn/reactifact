@@ -18,7 +18,7 @@ class Collected(BaseModel):
     texts: list[str]
 
 
-class RecordCollected(Step[Collected]):
+class RecordCollected(Step):
     artifact_type = Collected
 
     async def run(self, call):

@@ -37,14 +37,14 @@ class Answer(BaseModel):
     text: str
 
 
-class Echo(Step[Answer]):
+class Echo(Step):
     artifact_type = Answer
 
     async def run(self, call):
         call.effects.create(Answer(text=call.trigger.data.text.upper()))
 
 
-class Slow(Step[Answer]):
+class Slow(Step):
     artifact_type = Answer
 
     async def run(self, call):
@@ -52,7 +52,7 @@ class Slow(Step[Answer]):
         call.effects.create(Answer(text="slow"))
 
 
-class AskOrAnswer(Step[Answer]):
+class AskOrAnswer(Step):
     """First a PendingQuestion (input-required), then an Answer once resumed."""
 
     produces = (Answer, PendingQuestion)

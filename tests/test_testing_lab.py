@@ -80,7 +80,7 @@ class UsageLLM(LLMProvider):
         yield LLMResponse(text="")
 
 
-class BuildReport(Step[Report]):
+class BuildReport(Step):
     artifact_type = Report
 
     async def run(self, call: StepInvocation) -> Patch | None:

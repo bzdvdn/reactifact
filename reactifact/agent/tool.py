@@ -31,7 +31,7 @@ class _ToolUseAgentBase(Agent):
     def _extra_consumes(self, llm_name: str) -> tuple[Consume, ...]:
         return ()
 
-    def _make_tool_step(self, llm_name: str) -> Step[Any]:
+    def _make_tool_step(self, llm_name: str) -> Step:
         return ToolUse(
             name=llm_name,
             system=self.system,
@@ -46,7 +46,7 @@ class _ToolUseAgentBase(Agent):
         self,
         *,
         name: str | None = None,
-        steps: Sequence[Step[Any]] | None = None,
+        steps: Sequence[Step] | None = None,
         system: str | None = None,
         tools: Sequence[Tool] | dict[str, Tool] | None = None,
         max_steps: int | None = None,
@@ -180,7 +180,7 @@ class HITLToolAgent(_ToolUseAgentBase):
             ),
         )
 
-    def _make_tool_step(self, llm_name: str) -> Step[Any]:
+    def _make_tool_step(self, llm_name: str) -> Step:
         return ToolUseHITL(
             name=llm_name,
             system=self.system,

@@ -133,7 +133,7 @@ use `require` in the body:
 # not-run: illustrative
 from reactifact import RuntimeResources, Step
 
-class Build(Step[Brief]):
+class Build(Step):
     reads = (Ticket,)
 
     async def run(self, resources: RuntimeResources, ticket: Ticket) -> Brief:

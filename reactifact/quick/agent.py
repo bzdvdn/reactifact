@@ -21,7 +21,7 @@ from .models import Question
 TSchema = TypeVar("TSchema", bound=BaseModel)
 
 
-class _StructuredStep(Step[Any]):
+class _StructuredStep(Step):
     def __init__(
         self,
         schema: type[BaseModel],
@@ -72,7 +72,7 @@ def _structured_produce(
     attempts: int,
     temperature: float | None,
     max_tokens: int | None,
-) -> Step[Any]:
+) -> Step:
     return _StructuredStep(
         schema,
         system,

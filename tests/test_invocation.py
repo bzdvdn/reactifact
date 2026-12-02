@@ -42,7 +42,8 @@ class A(BaseModel):
     text: str
 
 
-class Answerer(Step[A]):
+class Answerer(Step):
+    produces = (A,)
     reads = (Q,)
 
     async def run(self, question: Artifact[Q]) -> A:
@@ -62,7 +63,8 @@ def test_invocation_is_generic_metadata():
 def test_invocation_is_injected_into_steps_and_results():
     seen: list[str] = []
 
-    class Remember(Step[A]):
+    class Remember(Step):
+        produces = (A,)
         reads = (Q,)
 
         async def run(self, question: Q, invocation: Invocation) -> A:
@@ -194,7 +196,8 @@ def test_store_claim_is_single_owner():
 def test_chat_passes_the_invocation_into_steps():
     seen: list[str] = []
 
-    class Remember(Step[A]):
+    class Remember(Step):
+        produces = (A,)
         reads = (Q,)
 
         async def run(self, question: Artifact[Q], invocation: Invocation) -> A:

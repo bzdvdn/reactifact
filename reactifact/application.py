@@ -131,7 +131,7 @@ class Application:
         return self.turn_schedule
 
     @property
-    def steps(self) -> Sequence[Step[Any]] | None:
+    def steps(self) -> Sequence[Step] | None:
         return self.pipeline.steps
 
     @property

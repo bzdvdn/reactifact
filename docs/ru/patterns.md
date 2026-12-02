@@ -26,7 +26,7 @@ retry/timeout/fallback/priority.
 ```python
 from reactifact import Agent, Consume, Pipeline, RetryPolicy, RunConfig, Step, Application
 
-class Answerer(Step[Answer]):
+class Answerer(Step):
     async def run(self, question: Question) -> Answer:
         return Answer(text=question.text.upper())
 

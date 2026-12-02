@@ -87,7 +87,8 @@ def test_function_step_accepts_scope_and_unscoped_history():
 
 
 def test_step_constructor_accepts_scope():
-    class Compose(Step[Answer]):
+    class Compose(Step):
+        produces = (Answer,)
         reads = (Question, Doc)
         deletes = ()
 
@@ -163,7 +164,8 @@ def test_decorated_side_effect_step_can_declare_empty_produces():
 
 
 def test_step_progress_property_publishes_events():
-    class ProgressStep(Step[Answer]):
+    class ProgressStep(Step):
+        produces = (Answer,)
         reads = (Question,)
 
         async def run(self, question: Question) -> Answer:
@@ -259,7 +261,7 @@ def test_turn_context_step_supports_a_typed_payload():
     context = Context()
     context.create(Question(text="first"))
     second = context.create(Question(text="second"))
-    builder = TurnContextStep[CustomContext](
+    builder = TurnContextStep(
         Question,
         artifact_type=CustomContext,
         build=build,

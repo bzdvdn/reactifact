@@ -33,7 +33,7 @@ class Sentiment(BaseModel):
     label: str
 
 
-class Classify(Step[Sentiment]):
+class Classify(Step):
     artifact_type = Sentiment
 
     async def run(self, call):

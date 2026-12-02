@@ -14,7 +14,7 @@ class Seen(BaseModel):
     texts: list[str]
 
 
-class RecordSeen(Step[Seen]):
+class RecordSeen(Step):
     artifact_type = Seen
 
     async def run(self, call):
@@ -30,7 +30,7 @@ class Marker(BaseModel):
     `exempt_types` is for."""
 
 
-class RecordItemsOnly(Step[Seen]):
+class RecordItemsOnly(Step):
     artifact_type = Seen
 
     async def run(self, call):

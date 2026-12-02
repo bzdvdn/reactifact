@@ -44,7 +44,7 @@ class MyRouter(Router[Request, Task]):
         return "quality"
 
 
-class Specialist(Step[SpecialistReport]):
+class Specialist(Step):
     artifact_type = SpecialistReport
 
     async def run(self, call: StepInvocation):

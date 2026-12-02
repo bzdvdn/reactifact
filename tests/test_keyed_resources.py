@@ -46,7 +46,8 @@ Config = Annotated[Settings, FromKey(SETTINGS)]
 OptionalMissing = Annotated[str | None, FromKey(MISSING)]
 
 
-class Build(Step[Result]):
+class Build(Step):
+    produces = (Result,)
     reads = (Query,)
 
     async def run(
@@ -94,7 +95,8 @@ def test_from_key_params_are_not_artifact_inputs():
 def test_from_key_optional_missing_returns_none():
     seen: list[str | None] = []
 
-    class OptionalBuild(Step[Result]):
+    class OptionalBuild(Step):
+        produces = (Result,)
         reads = (Query,)
 
         async def run(self, query: Query, value: OptionalMissing) -> Result:
@@ -109,7 +111,8 @@ def test_from_key_optional_missing_returns_none():
 
 
 def test_from_key_required_missing_is_loud():
-    class RequiredBuild(Step[Result]):
+    class RequiredBuild(Step):
+        produces = (Result,)
         reads = (Query,)
 
         async def run(self, query: Query, value: Primary) -> Result:

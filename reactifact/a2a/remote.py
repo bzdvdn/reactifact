@@ -62,7 +62,7 @@ def _reply_text(result: Task | Message) -> str:
     return "\n".join(part.as_text() for a in result.artifacts for part in a.parts)
 
 
-class A2ARemoteProduce(Step[Any]):
+class A2ARemoteProduce(Step):
     """A `Step` that delegates its trigger to a remote A2An agent.
 
     `output_type` is the artifact created from the reply (default builder calls

@@ -11,7 +11,7 @@ class Trigger(BaseModel):
     pass
 
 
-class Explode(Step[Trigger]):
+class Explode(Step):
     artifact_type = Trigger
 
     async def run(self, call: StepInvocation) -> Patch | None:
@@ -55,7 +55,7 @@ class Ok(BaseModel):
     n: int = 1
 
 
-class Survive(Step[Ok]):
+class Survive(Step):
     artifact_type = Ok
 
     async def run(self, call: StepInvocation):
@@ -117,7 +117,7 @@ class Done(BaseModel):
 _attempts = {"n": 0}
 
 
-class Flaky(Step[Done]):
+class Flaky(Step):
     artifact_type = Done
 
     async def run(self, call: StepInvocation):

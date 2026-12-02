@@ -105,7 +105,8 @@ def test_custom_guard_returns_bool_or_result():
     assert asyncio.run(denied.pre(context, None, turn)).allowed is False
 
 
-class AnswerStep(Step[Answer]):
+class AnswerStep(Step):
+    produces = (Answer,)
     reads = (Turn, Evidence)
     guard = Guard.idempotent(AnswerKey)
 
@@ -141,7 +142,8 @@ def test_pre_guard_does_not_hide_a_real_missing_input():
         asyncio.run(runtime.arun())
 
 
-class NeedsEvidence(Step[Answer]):
+class NeedsEvidence(Step):
+    produces = (Answer,)
     reads = (Turn, Evidence)
     guard = Guard.ready(Evidence)
 

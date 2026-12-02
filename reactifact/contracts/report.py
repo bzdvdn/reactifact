@@ -348,7 +348,7 @@ def _tool_contracts(tools: Any) -> tuple[ToolContract, ...]:
     return tuple(result)
 
 
-def _step_contract(step: Step[Any]) -> StepContract:
+def _step_contract(step: Step) -> StepContract:
     produces = getattr(step, "produces", None) or ()
     return StepContract(
         name=getattr(step, "name", "") or type(step).__name__,

@@ -4,24 +4,20 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Annotated, Any, Generic, get_args, get_origin
+from typing import Annotated, Any, get_args, get_origin
 
 from pydantic import BaseModel
-from typing_extensions import TypeVar
 
 from ..artifacts import Artifact
 from ..selector import Condition, describe_condition
 
-TOut = TypeVar("TOut", bound=BaseModel, default=BaseModel)
 
-
-class Latest(Generic[TOut]):
+class Latest:
     """Read the latest same-scope artifact without collecting it as an input.
 
-    Two spellings are supported: the legacy `Latest[T]` generic and the
-    typing-friendly `Annotated[T, Latest()]` (which keeps the parameter type as
-    `T` for type checkers). Neither form needs the type in `consumes` and
-    neither triggers the step.
+    Use it as metadata: `Annotated[T, Latest()]`. This keeps the parameter type
+    as `T` for type checkers; neither this marker nor the parameter is added to
+    the step's inputs or triggers.
     """
 
 

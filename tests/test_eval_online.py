@@ -32,7 +32,7 @@ class Answer(BaseModel):
     sources: list[str] = []
 
 
-class Answerer(Step[Answer]):
+class Answerer(Step):
     artifact_type = Answer
 
     async def run(self, call):

@@ -23,21 +23,24 @@ class Deleted(BaseModel):
     text: str
 
 
-class OnCreateStep(Step[Created]):
+class OnCreateStep(Step):
+    produces = (Created,)
     reads = (Consume.on_create(Item),)
 
     async def run(self, item: Item) -> Created:
         return Created(text=item.text)
 
 
-class OnUpdateStep(Step[Updated]):
+class OnUpdateStep(Step):
+    produces = (Updated,)
     reads = (Consume.on_update(Item),)
 
     async def run(self, item: Item) -> Updated:
         return Updated(text=item.text)
 
 
-class OnDeleteStep(Step[Deleted]):
+class OnDeleteStep(Step):
+    produces = (Deleted,)
     reads = (Consume.on_delete(Item),)
 
     async def run(self, event) -> Deleted:

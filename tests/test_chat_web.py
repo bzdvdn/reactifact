@@ -318,7 +318,9 @@ def test_disconnect_cancels_the_running_turn(tmp_path):
 
     state = {"started": False, "cancelled": False}
 
-    class Slow(Step[A]):
+    class Slow(Step):
+        produces = (A,)
+
         async def run(self, call):
             state["started"] = True
             try:
@@ -403,7 +405,9 @@ def test_runtime_crash_degrades_to_fallback_message(tmp_path, caplog):
 
     from reactifact import Step
 
-    class Boom(Step[A]):
+    class Boom(Step):
+        produces = (A,)
+
         async def run(self, call):
             raise RuntimeError("boom inside the agent")
 

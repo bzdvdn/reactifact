@@ -36,7 +36,7 @@ from ..interrupt import PendingAction, PendingQuestion
 from ..patches import Patch
 from ..policy import RetryPolicy
 from ..provenance import DERIVED_FROM, RelationName
-from .annotations import Latest, Scope, When, is_latest_metadata
+from .annotations import Scope, When, is_latest_metadata
 from .guard import Guard, normalize_guard
 from .invocation import (
     StepInvocation,
@@ -49,7 +49,6 @@ if TYPE_CHECKING:
     from ..interaction import Progress
     from ..request import CurrentRequest
 
-TOut = TypeVar("TOut", bound=BaseModel, default=BaseModel)
 _T = TypeVar("_T", bound=BaseModel, default=Any)
 _S = TypeVar("_S", bound=BaseModel, default=Any)
 
@@ -197,12 +196,14 @@ class Relate(Generic[_S, _T]):
         self.target = target
 
 
-class Step(Generic[TOut]):
+class Step:
     """Describes the produced artifact type and how it is created.
 
-    `artifact_type` is auto-derived from the generic when a subclass is written
-    as `class X(Step[Foo])` — write it explicitly only to override or when
-    the class has no generic (e.g. programmatic `Step(Foo)`).
+    Declare the output with `produces = (Primary, Extra)` or via the return
+    annotation of `run()`; the constructor forms `Step(Foo)` and
+    `@step(Foo)` remain. `produces=()` is the target-only form (no creates).
+    The first entry of `produces` is the primary output used by
+    contracts/traces.
 
     A step that creates more than one artifact type declares all of them in
     `produces`: `produces = (Primary, Extra)` (or the same tuple in the
@@ -215,17 +216,6 @@ class Step(Generic[TOut]):
     current event — guaranteed live for CREATED/UPDATED/STALE events; for a
     DELETED event it is `None` (use `call.event`).
     """
-
-    def __init_subclass__(cls, **kwargs: Any) -> None:
-        super().__init_subclass__(**kwargs)
-        if "artifact_type" in cls.__dict__ or cls.artifact_type is not None:
-            return
-        for base in getattr(cls, "__orig_bases__", ()):
-            if get_origin(base) is Step:
-                args = get_args(base)
-                if args and isinstance(args[0], type):
-                    cls.artifact_type = args[0]
-                    return
 
     #: Output contract: the artifact types this step may create. The first is
     #: the primary output (used for `.name`, provenance and traces); the rest
@@ -251,7 +241,7 @@ class Step(Generic[TOut]):
     #: `scope = Scope("question_id", owner=Question)`. When set, typed inputs
     #: and `related()` are restricted to artifacts in the trigger's scope.
     scope: Scope | str | None = None
-    #: Primary-output alias, kept for `Step[Foo]`/`@step(Foo)` and 0.1.x code.
+    #: Primary-output alias, used by `Step(Foo)`/`@step(Foo)` and 0.1.x code.
     artifact_type: ArtifactType | None = None
     #: Hard per-step deadline, in seconds. The runtime cancels this step when
     #: it passes; the agent then fails (and `Agent.retry`, if set, may retry
@@ -384,7 +374,7 @@ class Step(Generic[TOut]):
                     (meta for meta in args[1:] if isinstance(meta, Select)), None
                 )
                 when = next((meta for meta in args[1:] if isinstance(meta, When)), None)
-            if get_origin(annotation) is Latest or latest_meta:
+            if latest_meta:
                 continue
             if select is not None and select.deleted_type is not None:
                 specs.append(select.to_consume())
@@ -525,11 +515,11 @@ class Step(Generic[TOut]):
                     )
             raise ValueError(
                 "produces must be provided (a type, a sequence of types, or "
-                "Step[Foo]) or inferred from run()'s return annotation; "
+                "Step(Foo)) or inferred from run()'s return annotation; "
                 "use produces=() for a side-effect-only step" + hint
             )
         self.produces = resolved_produces
-        self.artifact_type = resolved_produces[0] if resolved_produces else None
+        self.artifact_type = resolved_produces[0] if resolved_produces else legacy_type
         resolved_deletes = self._normalize_types(deletes)
         if resolved_deletes is None:
             resolved_deletes = self._normalize_types(
@@ -671,12 +661,12 @@ class Step(Generic[TOut]):
         )
         return self.wake_specs()
 
-    def bind(self, owner: Any) -> Step[Any]:
+    def bind(self, owner: Any) -> Step:
         """Bind a `@step`-decorated method to its owning instance."""
         clone = copy.copy(self)
         if getattr(self, "_func", None) is not None:
             clone._owner = owner
-        return cast("Step[Any]", clone)
+        return clone
 
     def collect_inputs(self, context: Context) -> list[Artifact[Any]]:
         """Artifacts this step reads, in declaration order."""
@@ -802,7 +792,7 @@ class Step(Generic[TOut]):
         if func is not None:
             return str(getattr(func, "__name__", cls))
         artifact = getattr(self.artifact_type, "__name__", "")
-        return f"Step[{artifact}]" if artifact else cls
+        return "Step" if artifact else cls
 
     @name.setter
     def name(self, value: str) -> None:

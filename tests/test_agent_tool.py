@@ -54,7 +54,7 @@ def test_agent_as_tool_returns_sub_agent_final_answer():
     )
     ctx = Context(resources=RuntimeResources(llm=main_llm))
 
-    class BuildReport(Step[MainReport]):
+    class BuildReport(Step):
         artifact_type = MainReport
 
         async def run(self, call: StepInvocation):
@@ -118,7 +118,7 @@ def test_agent_as_tool_isolated_from_parent_history():
     )
     ctx = Context(resources=RuntimeResources(llm=main_llm))
 
-    class BuildReport(Step[MainReport]):
+    class BuildReport(Step):
         artifact_type = MainReport
 
         async def run(self, call: StepInvocation):
@@ -172,7 +172,7 @@ def test_agent_as_tool_reports_unanswered_pending_question_instead_of_empty_text
     )
     ctx = Context(resources=RuntimeResources(llm=main_llm))
 
-    class BuildReport(Step[MainReport]):
+    class BuildReport(Step):
         artifact_type = MainReport
 
         async def run(self, call: StepInvocation):

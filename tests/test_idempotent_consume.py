@@ -16,7 +16,7 @@ class Draft(BaseModel):
     text: str
 
 
-class MakeDraft(Step[Draft]):
+class MakeDraft(Step):
     artifact_type = Draft
     reads = (IdempotentConsume(Topic, id_of=lambda topic: f"draft:{topic.id}"),)
 
@@ -60,7 +60,7 @@ def test_does_not_fire_once_the_target_exists():
 
 
 def test_id_of_none_never_fires():
-    class Skip(Step[Draft]):
+    class Skip(Step):
         artifact_type = Draft
         reads = (
             IdempotentConsume(
@@ -95,7 +95,7 @@ def test_wakes_false_has_no_triggers():
 
 
 def test_condition_narrows_the_trigger():
-    class Conditional(Step[Draft]):
+    class Conditional(Step):
         artifact_type = Draft
         reads = (
             IdempotentConsume(

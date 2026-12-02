@@ -46,7 +46,7 @@ class UsageLLM(LLMProvider):
         yield LLMResponseChunk(text="x")
 
 
-class Chatty(Step[Number]):
+class Chatty(Step):
     """Calls the LLM once per run, then chains a new Number."""
 
     artifact_type = Number
@@ -83,7 +83,7 @@ class StreamUsageLLM(LLMProvider):
         yield LLMResponseChunk(text="llo", usage=dict(self.usage))
 
 
-class Streaming(Step[Number]):
+class Streaming(Step):
     artifact_type = Number
 
     async def run(self, call: StepInvocation) -> None:

@@ -275,7 +275,7 @@ class Number(BaseModel):
     value: int
 
 
-class Bump(Step[Number]):
+class Bump(Step):
     artifact_type = Number
 
     async def run(self, call):

@@ -106,7 +106,7 @@ class TurnFacts:
     previous_history: list[ConversationMessage] = field(default_factory=list)
 
 
-class TurnContextStep(Step[PayloadT], Generic[PayloadT]):
+class TurnContextStep(Step, Generic[PayloadT]):
     """Builds one `TurnContext` artifact per user turn.
 
     The step reads the user-message type, renders the conversation with

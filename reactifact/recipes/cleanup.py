@@ -6,7 +6,7 @@ read again once a terminal artifact exists for that key, and exist only to
 keep each stage's output typed and inspectable in between. Left alone,
 `Context` (and anything that checkpoints it wholesale, e.g. `SessionStore`)
 grows without bound as more turns/threads accumulate. Every app that has hit
-this has hand-rolled the same `Step[Terminal]` subclass: react to the
+this has hand-rolled the same `Step` subclass: react to the
 terminal artifact, recover its correlation key, delete each scratch id if
 present. `EphemeralCleanup` (and `PrefixedEphemeralCleanup` for the common
 `f"{prefix}:{key}"` id shape, §42's own stable-id idiom) is that subclass,
@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from abc import abstractmethod
 from collections.abc import Sequence
-from typing import Any, Generic, TypeVar
+from typing import Any, Generic, TypeVar, get_args, get_origin
 
 from pydantic import BaseModel
 
@@ -35,7 +35,7 @@ from ..step.select import Select
 TerminalT = TypeVar("TerminalT", bound=BaseModel)
 
 
-class EphemeralCleanup(Step[TerminalT], Generic[TerminalT]):
+class EphemeralCleanup(Step, Generic[TerminalT]):
     """Deletes a set of "scratch" artifacts once a terminal artifact exists
     for their shared correlation key.
 
@@ -52,6 +52,19 @@ class EphemeralCleanup(Step[TerminalT], Generic[TerminalT]):
     """
 
     artifact_type: ArtifactType | None = None
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        if cls.artifact_type is not None:
+            return
+        for base in getattr(cls, "__orig_bases__", ()):
+            origin = get_origin(base)
+            if not (isinstance(origin, type) and issubclass(origin, EphemeralCleanup)):
+                continue
+            args = get_args(base)
+            if args and isinstance(args[0], type):
+                cls.artifact_type = args[0]
+                return
 
     def __init__(
         self,
@@ -108,7 +121,7 @@ class EphemeralCleanup(Step[TerminalT], Generic[TerminalT]):
         ]
 
 
-class CleanupStep(Step[BaseModel]):
+class CleanupStep(Step):
     """Base for steps that only delete scratch artifacts (no creates)."""
 
 

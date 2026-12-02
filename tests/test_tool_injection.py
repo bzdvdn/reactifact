@@ -66,7 +66,7 @@ def test_injection_works_inside_a_step_without_explicit_resources():
     class Answer(BaseModel):
         text: str
 
-    class ToolStep(Step[Answer]):
+    class ToolStep(Step):
         artifact_type = Answer
         reads = [Consume(Question)]
 

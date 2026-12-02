@@ -32,7 +32,7 @@ class Seed(BaseModel):
     text: str
 
 
-class Pass(Step[Note]):
+class Pass(Step):
     artifact_type = Note
 
     async def run(self, call: StepInvocation):

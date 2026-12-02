@@ -27,7 +27,7 @@ class Answer(BaseModel):
     text: str
 
 
-class Echo(Step[Answer]):
+class Echo(Step):
     artifact_type = Answer
 
     async def run(self, call):

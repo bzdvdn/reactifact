@@ -1,4 +1,5 @@
 import asyncio
+from typing import Annotated
 
 import pytest
 from pydantic import BaseModel
@@ -97,7 +98,7 @@ class Extract(Step):
         self,
         call,
         question: Question,
-        latest: Latest[Doc],
+        latest: Annotated[Doc, Latest()],
     ) -> Answer:
         assert call.scope == question.query_id
         return Answer(

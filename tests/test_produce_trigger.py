@@ -24,7 +24,7 @@ class DraftAnswer(BaseModel):
     source: str
 
 
-class FinalizeWithDocuments(Step[DraftAnswer]):
+class FinalizeWithDocuments(Step):
     """`reacts_to` set: `call.trigger` is guaranteed to be the live,
     correctly-typed artifact — no guard at all."""
 
@@ -39,7 +39,7 @@ class FinalizeWithDocuments(Step[DraftAnswer]):
         )
 
 
-class TwoTypeReactor(Step[DraftAnswer]):
+class TwoTypeReactor(Step):
     """`reacts_to` lists two types — `call.trigger` is whichever one actually
     fired, resolved per call, not a union collapsed at declaration time."""
 
@@ -53,7 +53,7 @@ class TwoTypeReactor(Step[DraftAnswer]):
         call.effects.create(DraftAnswer(query_id=trigger.data.query_id, source=kind))
 
 
-class BestEffortReactor(Step[DraftAnswer]):
+class BestEffortReactor(Step):
     """No `reacts_to` — `call.trigger` is still resolved on a best-effort
     basis, but never gates whether `produce()` runs at all."""
 
@@ -128,7 +128,7 @@ def test_trigger_without_reacts_to_is_best_effort_not_gating():
     assert drafts[0].data.source == "ResolvedDocuments"
 
 
-class DeletionAware(Step[Marker]):
+class DeletionAware(Step):
     """A produce reacting to its own type's DELETED event: `call.trigger` is
     correctly `None` there (that *is* the event) — declared only to prove
     `_resolve_produce_call` still says "run" for it, not exercised through a

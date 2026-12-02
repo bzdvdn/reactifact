@@ -67,6 +67,25 @@ async def after_delete(
 `Need`/`Read`. `Select.data_only()`/`.read_only()` удалены: задайте `Step.on`,
 а параметр оставьте обычным.
 
+## `Step[T]` удалён
+
+Используйте обычную форму с `produces` или return-аннотацией:
+
+```python
+class Build(Step):
+    produces = (Report,)
+
+class Compose(Step):
+    async def run(...) -> Answer: ...
+```
+
+`Step(Foo)` и `@step(Foo)` остаются для конструкторной/декораторной формы.
+Generic-рецепты (`StatusMachine[Model]`, `TurnContextStep[Payload]`,
+`WindowSummarizer[M, S]`) остаются generic; удалён только `Step[Foo]`.
+
+`Latest[T]` тоже удалён; ambient reads используют `Annotated[T, Latest()]`,
+который сохраняет тип параметра как `T` для type checkers.
+
 ## `produces` следует из return-аннотации
 
 `produces=` теперь необязателен. `@step` и `Step` выводят его из
@@ -220,9 +239,9 @@ class ApprovalStep(Step):
 доступными. `Select` на параметре теперь отвечает только за то, *какой*
 артефакт прочитать, а не за пробуждение шага.
 
-`Latest[T]` остаётся для совместимости. `Select.data_only()`/`.read_only()`
-удалены; новый код использует `on` + обычные reads, а `Annotated[T, Latest()]`
-— канонический ambient read.
+`Latest[T]` удалён; используйте typing-friendly `Annotated[T, Latest()]` для
+ambient read. `Select.data_only()`/`.read_only()` удалены; новый код
+использует `on` + обычные reads.
 
 ## Пакеты
 

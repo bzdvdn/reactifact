@@ -23,7 +23,7 @@ class Approval(BaseModel):
     parts: list[str]
 
 
-class RecordApproval(Step[Approval]):
+class RecordApproval(Step):
     artifact_type = Approval
 
     async def run(self, call):

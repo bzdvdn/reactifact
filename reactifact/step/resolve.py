@@ -20,7 +20,7 @@ from ..interaction import Progress
 from ..invocation import Invocation, current_invocation
 from ..request import CurrentRequest
 from ..resources import RuntimeResources
-from .annotations import Latest, Scope, Unscoped, is_latest_metadata
+from .annotations import Scope, Unscoped, is_latest_metadata
 from .core import Step, _annotation_types, _scope_matches, _scope_value
 from .invocation import StepInvocation
 from .select import Select
@@ -128,7 +128,7 @@ def _annotation_optional(annotation: Any) -> bool:
 def _missing_service_type(annotation: Any) -> type[Any] | None:
     """The service type a required parameter wanted but did not find.
 
-    Pydantic models are artifacts; `Artifact[...]`/`list[...]`/`Latest[...]`
+    Pydantic models are artifacts; `Artifact[...]`/`list[...]`/`Annotated[T, Latest()]`
     are artifact shapes. Everything else that is a plain class is a service:
     a protocol, client, provider, dataclass collaborator.
     """
@@ -438,19 +438,6 @@ def _resolve_selected(
     raise _missing(call, name, selected.types, step_name)
 
 
-def _resolve_latest(
-    call: StepInvocation,
-    annotation: Any,
-    scope: Scope | str | None,
-    scope_value: Any,
-    select: Select | None = None,
-) -> Any:
-    """Read a context query; a missing value is `None`, never an error."""
-    args = get_args(annotation)
-    inner = args[0] if args else Any
-    return _resolve_latest_annotation(call, inner, scope, scope_value, select)
-
-
 def _resolve_latest_annotation(
     call: StepInvocation,
     inner: Any,
@@ -608,12 +595,6 @@ def _resolve_arg(
         selected = _select(call, *shape, scope, scope_value, select)
         return _resolve_selected(call, name, selected, step_name, handles=True)
     types_, is_list, optional = _annotation_types(annotation)
-    if get_origin(annotation) is Latest:
-        if select is not None and select.mode == "all":
-            raise TypeError(
-                "Select.all() needs list[...]; Latest[...] is a single value"
-            )
-        return _resolve_latest(call, annotation, scope, scope_value, select)
     _check_select_mode(select, is_list)
     selected = _select(call, types_, is_list, optional, scope, scope_value, select)
     return _resolve_selected(call, name, selected, step_name, handles=False)
@@ -626,14 +607,14 @@ async def _call_target(target: Callable[..., Any], *args: Any, **kwargs: Any) ->
     return result
 
 
-async def invoke_step(step: Step[Any], call: StepInvocation) -> Any:
+async def invoke_step(step: Step, call: StepInvocation) -> Any:
     """Calls a step's run/function with either a `StepInvocation` or typed inputs.
 
     A single annotated `StepInvocation` parameter (any name) is the low-level
     form; unannotated `call`/`step_call` is the legacy path. Any other
     signature is Celery-style: parameters may be artifact data (`T`,
     `list[T]`, `T | None`), artifact handles (`Artifact[T]`,
-    `list[Artifact[T]]`, `Artifact[T] | None`), `Latest[T]` context queries or
+    `list[Artifact[T]]`, `Artifact[T] | None`), `Annotated[T, Latest()]` context queries or
     collaborators (`Context`, `Effects`, `Progress`, `Event`, plus runtime
     services). `Annotated[...]` wrappers are unwrapped.
     `trigger` and `inputs` are reserved names: they always receive the event

@@ -47,28 +47,32 @@ class Unused(BaseModel):
     text: str
 
 
-class ProduceUnused(Step[Unused]):
+class ProduceUnused(Step):
+    produces = (Unused,)
     reads = (Seed,)
 
     async def run(self, seed: Seed) -> Unused:
         return Unused(text=seed.text)
 
 
-class MakeA(Step[A]):
+class MakeA(Step):
+    produces = (A,)
     reads = (Seed,)
 
     async def run(self, seed: Seed) -> A:
         return A(text=f"a:{seed.text}")
 
 
-class MakeB(Step[B]):
+class MakeB(Step):
+    produces = (B,)
     reads = (A,)
 
     async def run(self, a: A) -> B:
         return B(text=f"b:{a.text}")
 
 
-class MakeC(Step[C]):
+class MakeC(Step):
+    produces = (C,)
     reads = (B,)
 
     async def run(self, b: B) -> C:
@@ -146,7 +150,8 @@ def test_staged_runner_runs_each_stage_to_completion():
 def test_later_stage_sees_an_artifact_whose_event_was_consumed_earlier():
     """The wake pass covers artifacts created before the stage started."""
 
-    class AlsoConsumesA(Step[C]):
+    class AlsoConsumesA(Step):
+        produces = (C,)
         reads = (A,)
 
         async def run(self, a: A) -> C:
@@ -181,7 +186,8 @@ def test_later_stage_sees_an_artifact_whose_event_was_consumed_earlier():
 
 
 def test_reopen_lets_a_later_stage_feed_an_earlier_one():
-    class FeedBack(Step[C]):
+    class FeedBack(Step):
+        produces = (C,)
         reads = (B,)
 
         async def run(self, b: B) -> C:
@@ -300,7 +306,8 @@ def test_stage_wake_context_can_see_a_long_lived_artifact():
     class Settings(BaseModel):
         text: str
 
-    class MakeFromSettings(Step[A]):
+    class MakeFromSettings(Step):
+        produces = (A,)
         reads = (Settings,)
 
         async def run(self, settings: Artifact[Settings]) -> A:
@@ -334,7 +341,8 @@ def test_stage_wake_context_can_see_a_long_lived_artifact():
 
 
 def test_stage_wake_events_skips_the_synthetic_pass():
-    class AlsoConsumesA(Step[C]):
+    class AlsoConsumesA(Step):
+        produces = (C,)
         reads = (A,)
 
         async def run(self, a: A) -> C:
@@ -383,7 +391,8 @@ def test_runtime_agents_outside_stages_run_in_a_tail_stage():
 
 
 def test_tail_stage_name_does_not_collide_with_a_user_stage():
-    class FromA(Step[C]):
+    class FromA(Step):
+        produces = (C,)
         reads = (A,)
 
         async def run(self, a: A) -> C:
@@ -515,7 +524,8 @@ def test_post_turn_runs_once_after_the_schedule():
 
 
 def test_staged_validation_flags_an_edge_that_only_goes_backwards():
-    class UseB(Step[C]):
+    class UseB(Step):
+        produces = (C,)
         reads = (B,)
 
         async def run(self, b: B) -> C:
@@ -536,7 +546,8 @@ def test_staged_validation_flags_an_edge_that_only_goes_backwards():
 
 
 def test_staged_validation_allows_a_backwards_edge_with_reopen():
-    class UseB(Step[C]):
+    class UseB(Step):
+        produces = (C,)
         reads = (B,)
 
         async def run(self, b: B) -> C:

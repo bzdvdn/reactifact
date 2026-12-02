@@ -144,7 +144,7 @@ def _default_answer_builder(
     return build
 
 
-class _SearchStep(Step[Any]):
+class _SearchStep(Step):
     def __init__(self, limit: int, question_type: type[BaseModel]) -> None:
         super().__init__(produces=SourceRef, needs=[question_type])
         self.limit = limit
@@ -167,11 +167,11 @@ class _SearchStep(Step[Any]):
         )
 
 
-def _search_produce(limit: int, question_type: type[BaseModel]) -> Step[Any]:
+def _search_produce(limit: int, question_type: type[BaseModel]) -> Step:
     return _SearchStep(limit, question_type)
 
 
-class _ResolveStep(Step[Any]):
+class _ResolveStep(Step):
     def __init__(self, doc_type: type[BaseModel], doc_builder: DocBuilder) -> None:
         super().__init__(produces=doc_type, needs=[SourceRef])
         self.doc_builder = doc_builder
@@ -180,11 +180,11 @@ class _ResolveStep(Step[Any]):
         await materialize_doc(context, trigger, self.doc_builder)
 
 
-def _resolve_produce(doc_type: type[BaseModel], doc_builder: DocBuilder) -> Step[Any]:
+def _resolve_produce(doc_type: type[BaseModel], doc_builder: DocBuilder) -> Step:
     return _ResolveStep(doc_type, doc_builder)
 
 
-class _AnswerStep(Step[Any]):
+class _AnswerStep(Step):
     def __init__(
         self,
         system: str,
@@ -246,7 +246,7 @@ def _answer_produce(
     answer_builder: AnswerBuilder,
     doc_text: Callable[[BaseModel], str],
     doc_locator: Callable[[BaseModel], str],
-) -> Step[Any]:
+) -> Step:
     return _AnswerStep(
         system,
         question_type=question_type,

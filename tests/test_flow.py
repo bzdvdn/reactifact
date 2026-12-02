@@ -22,14 +22,16 @@ class Answer(BaseModel):
     text: str
 
 
-class Classify(Step[Classified]):
+class Classify(Step):
+    produces = (Classified,)
     reads = (Query,)
 
     async def run(self, query: Query) -> Classified:
         return Classified(kind="billing" if "invoice" in query.text else "general")
 
 
-class AnswerFor(Step[Answer]):
+class AnswerFor(Step):
+    produces = (Answer,)
     reads = (Classified,)
 
     async def run(self, classified: Classified) -> Answer:
@@ -99,7 +101,9 @@ def test_binding_delegates_to_the_original_agent():
 
 
 def test_branch_only_wakes_the_matching_case():
-    class TaggedAnswer(Step[Answer]):
+    class TaggedAnswer(Step):
+        produces = (Answer,)
+
         def __init__(self, tag: str) -> None:
             self.tag = tag
 

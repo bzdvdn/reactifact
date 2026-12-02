@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from pydantic import BaseModel
 
@@ -73,7 +73,7 @@ class PipelineDefinition:
         return _contract_types(self.answer_type, ())
 
     @property
-    def steps(self) -> list[Step[Any]] | None:
+    def steps(self) -> list[Step] | None:
         raise NotImplementedError
 
     @property
@@ -239,7 +239,7 @@ class Pipeline(WiringMixin, PipelineDefinition):
         return _contract_types(self.answer_type, self._extra_terminal_types)
 
     @property
-    def steps(self) -> list[Step[Any]] | None:
+    def steps(self) -> list[Step] | None:
         return None
 
     @property

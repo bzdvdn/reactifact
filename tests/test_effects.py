@@ -106,7 +106,7 @@ def test_effects_upsert_is_explicit_create_or_refresh():
 
 
 def test_upsert_refreshes_existing_artifact_via_runtime():
-    class Refresh(Step[Note]):
+    class Refresh(Step):
         artifact_type = Note
 
         async def run(self, call: StepInvocation):
@@ -199,7 +199,7 @@ def test_effects_resume_accepts_typed_answer():
     assert updated.data.answer_text() == "yes"
 
 
-class Greeting(Step[Note]):
+class Greeting(Step):
     artifact_type = Note
 
     async def run(self, call: StepInvocation):

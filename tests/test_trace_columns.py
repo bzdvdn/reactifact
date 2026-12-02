@@ -297,6 +297,62 @@ def test_session_question_is_the_latest_message_so_far(tmp_path):
     assert items["r3"]["fields"]["Q"] == "m3"
 
 
+def test_session_question_ignores_older_reads_in_later_spans(tmp_path):
+    """A run may have several spans; a later span can read an older message
+    after the current trigger. The session-scoped question is still the newest
+    message read up to that run."""
+    from datetime import UTC, datetime, timedelta
+
+    from reactifact.tracing import AgentSpan
+
+    store = TraceStore(str(tmp_path / "chat.db"), max_runs=None)
+    base = datetime(2026, 1, 1, tzinfo=UTC)
+
+    def span(*texts: str, lead: bool = False) -> AgentSpan:
+        reads = [_ref("UserMsg", {"text": text}) for text in texts]
+        if lead:
+            reads.insert(0, _ref("Project", {"stage": "collect"}))
+        return AgentSpan(agent="flow", event_type="e", reads=reads)
+
+    run(
+        store.export(
+            RunTrace(
+                id="r1",
+                session_id="s",
+                started_at=base,
+                spans=[span("m1")],
+            )
+        )
+    )
+    run(
+        store.export(
+            RunTrace(
+                id="r2",
+                session_id="s",
+                started_at=base + timedelta(seconds=1),
+                spans=[
+                    span("m2", "m1"),
+                    span("m1", "m2", lead=True),
+                ],
+            )
+        )
+    )
+
+    col = [
+        TraceColumn(
+            label="Q",
+            agent="flow",
+            type="UserMsg",
+            field="text",
+            direction="read",
+            scope="session",
+        )
+    ]
+    items = {i["id"]: i for i in run(store.query(columns=col))["items"]}
+    assert items["r1"]["fields"]["Q"] == "m1"
+    assert items["r2"]["fields"]["Q"] == "m2"
+
+
 def test_store_query_computes_configured_fields(tmp_path):
     store = _seed(tmp_path)
     cols = [

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
 
 from ...artifacts import Artifact
 from ...context import Context
@@ -95,7 +94,7 @@ class ClarifyApproval(Step):
         )
 
 
-class ApprovalFlow(list[Step[Any]]):
+class ApprovalFlow(list[Step]):
     """The approval machinery as a ready step list.
 
     `ApprovalFlow` hides `InterpretApproval` and `ClarifyApproval`:
@@ -115,10 +114,10 @@ class ApprovalFlow(list[Step[Any]]):
         self,
         *,
         policy: ApprovalPolicy | None = None,
-        steps: Sequence[Step[Any]] = (),
+        steps: Sequence[Step] = (),
         clarify: bool = True,
     ):
-        built: list[Step[Any]] = [InterpretApproval(policy=policy)]
+        built: list[Step] = [InterpretApproval(policy=policy)]
         if clarify:
             built.append(ClarifyApproval())
         built.extend(steps)

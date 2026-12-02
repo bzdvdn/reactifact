@@ -130,7 +130,7 @@ def test_single_agent_loop_and_report():
     )
     ctx = Context(resources=RuntimeResources(llm=llm))
 
-    class BuildReport(Step[K8sReport]):
+    class BuildReport(Step):
         artifact_type = K8sReport
 
         async def run(self, call: StepInvocation):
@@ -199,7 +199,7 @@ def test_deferred_tool_group_loads_on_demand_once():
     )
     ctx = Context(resources=RuntimeResources(llm=llm))
 
-    class BuildReport(Step[K8sReport]):
+    class BuildReport(Step):
         artifact_type = K8sReport
 
         async def run(self, call: StepInvocation):
@@ -250,7 +250,7 @@ def test_two_agents_do_not_crossfire():
     )
     ctx = Context(resources=RuntimeResources(llm=llm))
 
-    class BuildK8sReport(Step[K8sReport]):
+    class BuildK8sReport(Step):
         artifact_type = K8sReport
 
         async def run(self, call: StepInvocation):
@@ -260,7 +260,7 @@ def test_two_agents_do_not_crossfire():
                 return None
             call.effects.create(K8sReport(text=a.data.text))
 
-    class BuildGitlabReport(Step[GitlabReport]):
+    class BuildGitlabReport(Step):
         artifact_type = GitlabReport
 
         async def run(self, call: StepInvocation):
@@ -344,7 +344,7 @@ def test_tool_failure_is_returned_to_llm():
     )
     ctx = Context(resources=RuntimeResources(llm=llm))
 
-    class BuildReport(Step[K8sReport]):
+    class BuildReport(Step):
         artifact_type = K8sReport
 
         async def run(self, call: StepInvocation):
@@ -377,7 +377,7 @@ def test_budget_max_tool_calls_stops_loop():
     )
     ctx = Context(resources=RuntimeResources(llm=llm))
 
-    class BuildReport(Step[K8sReport]):
+    class BuildReport(Step):
         artifact_type = K8sReport
 
         async def run(self, call: StepInvocation):
@@ -410,7 +410,7 @@ def test_unknown_tool_reported_to_llm():
     )
     ctx = Context(resources=RuntimeResources(llm=llm))
 
-    class BuildReport(Step[K8sReport]):
+    class BuildReport(Step):
         artifact_type = K8sReport
 
         async def run(self, call: StepInvocation):
@@ -481,7 +481,7 @@ def test_llm_agent_tools_only_no_produces():
         tools = [kubectl]
         # no produces — ToolAnswer itself is the result
 
-    class RenderFromBaseChat(Step[ChatReply]):
+    class RenderFromBaseChat(Step):
         artifact_type = ChatReply
 
         async def run(self, call: StepInvocation):
@@ -527,7 +527,7 @@ def test_forced_answer_when_loop_hits_step_limit():
     )
     ctx = Context(resources=RuntimeResources(llm=llm))
 
-    class BuildReport(Step[K8sReport]):
+    class BuildReport(Step):
         artifact_type = K8sReport
 
         async def run(self, call: StepInvocation):
@@ -560,7 +560,7 @@ def test_hitl_agent_asks_clarifying_question_and_resumes():
     )
     ctx = Context(resources=RuntimeResources(llm=llm))
 
-    class BuildReport(Step[K8sReport]):
+    class BuildReport(Step):
         artifact_type = K8sReport
 
         async def run(self, call: StepInvocation):
@@ -620,7 +620,7 @@ def test_max_asks_caps_rephrased_clarifications():
     )
     ctx = Context(resources=RuntimeResources(llm=llm))
 
-    class BuildReport(Step[K8sReport]):
+    class BuildReport(Step):
         artifact_type = K8sReport
 
         async def run(self, call: StepInvocation):
@@ -666,7 +666,7 @@ def test_hitl_destructive_tool_requires_approval_then_runs():
     )
     ctx = Context(resources=RuntimeResources(llm=llm))
 
-    class BuildReport(Step[K8sReport]):
+    class BuildReport(Step):
         artifact_type = K8sReport
 
         async def run(self, call: StepInvocation):
@@ -714,7 +714,7 @@ def test_hitl_destructive_tool_denied_is_not_executed():
     )
     ctx = Context(resources=RuntimeResources(llm=llm))
 
-    class BuildReport(Step[K8sReport]):
+    class BuildReport(Step):
         artifact_type = K8sReport
 
         async def run(self, call: StepInvocation):
@@ -759,7 +759,7 @@ def test_max_approvals_caps_repeated_destructive_calls():
     )
     ctx = Context(resources=RuntimeResources(llm=llm))
 
-    class BuildReport(Step[K8sReport]):
+    class BuildReport(Step):
         artifact_type = K8sReport
 
         async def run(self, call: StepInvocation):

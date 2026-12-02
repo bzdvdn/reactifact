@@ -21,7 +21,7 @@ from reactifact.session import SessionStore
 from tests._chat_helpers import make_chat
 
 
-class _Echo(Step[ConversationMessage]):
+class _Echo(Step):
     artifact_type = ConversationMessage
 
     async def run(self, call: StepInvocation) -> None:
@@ -177,7 +177,7 @@ class _BotMsg(BaseModel):
     session_id: str = ""
 
 
-class _Bot(Step[_BotMsg]):
+class _Bot(Step):
     artifact_type = _BotMsg
 
     async def run(self, call: StepInvocation) -> None:

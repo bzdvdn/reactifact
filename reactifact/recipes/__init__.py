@@ -9,7 +9,7 @@ keep reappearing across agent codebases and the bundled examples:
 - `EphemeralCleanup` / `PrefixedEphemeralCleanup` / `ScopedCleanup` /
   `KeyedCleanup` / `CleanupPlan` — delete a turn's/thread's "scratch"
   artifacts once a terminal artifact exists, by type/scope or stable ids,
-  instead of every app hand-rolling the same `Step[Terminal]` subclass
+  instead of every app hand-rolling the same `Step` subclass
   (§24, §42) — see `recipes.cleanup`;
   `SeedIdentity` — per-request data (an authenticated user, a tenant id, ...)
   into a turn via a `contextvars.ContextVar` set right before

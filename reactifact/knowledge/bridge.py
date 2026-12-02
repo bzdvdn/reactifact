@@ -222,8 +222,10 @@ class IngestReportArtifact(BaseModel):
     embed_cache_misses: int = 0
 
 
-class IngestStep(Step[IngestReportArtifact]):
+class IngestStep(Step):
     """Runs a `KnowledgePipeline` as a reactifact step."""
+
+    produces = (IngestReportArtifact,)
 
     def __init__(self, pipeline: KnowledgePipeline) -> None:
         super().__init__(produces=IngestReportArtifact, reads=(IngestRequest,))

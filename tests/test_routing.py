@@ -135,7 +135,7 @@ class Answer(BaseModel):
     text: str
 
 
-class Ask(Step[Answer]):
+class Ask(Step):
     artifact_type = Answer
 
     async def run(self, call: StepInvocation) -> None:

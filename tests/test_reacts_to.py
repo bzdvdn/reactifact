@@ -21,7 +21,7 @@ class DraftAnswer(BaseModel):
     source: str
 
 
-class FinalizeWithDocuments(Step[DraftAnswer]):
+class FinalizeWithDocuments(Step):
     """Same output type as DirectFinalize below, but reacts only to
     ResolvedDocuments — the exact case that rules out reusing
     `artifact_type` for both directions."""
@@ -35,7 +35,7 @@ class FinalizeWithDocuments(Step[DraftAnswer]):
         )
 
 
-class DirectFinalize(Step[DraftAnswer]):
+class DirectFinalize(Step):
     artifact_type = DraftAnswer
     reads = (DecisionReply,)
 
@@ -95,7 +95,7 @@ def test_the_other_reacts_to_type_runs_the_other_produce_only():
     assert drafts[0].data.source == "direct"
 
 
-class UnrestrictedRecorder(Step[DraftAnswer]):
+class UnrestrictedRecorder(Step):
     """No `reacts_to` at all — must run on every matching event, unchanged
     from pre-`reacts_to` behavior."""
 
@@ -129,7 +129,7 @@ def test_reacts_to_none_is_unrestricted_by_default():
     assert len(ctx.list_artifacts(DraftAnswer)) == 2
 
 
-class SingleTypeReactor(Step[DraftAnswer]):
+class SingleTypeReactor(Step):
     """`consumes=` passed as a bare single type at the constructor call site."""
 
     artifact_type = DraftAnswer

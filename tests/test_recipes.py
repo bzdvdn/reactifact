@@ -54,7 +54,7 @@ def build_pages(tmp_path) -> FileSystemSource:
 def test_fan_out_sources_builds_owner_tagged_refs(tmp_path):
     """fan_out_sources writes idempotent refs into the produce's effects slot."""
 
-    class Scout(Step[SourceRef]):
+    class Scout(Step):
         artifact_type = SourceRef
 
         async def run(self, call: StepInvocation):
@@ -87,7 +87,7 @@ def test_fan_out_sources_builds_owner_tagged_refs(tmp_path):
 def test_materialize_doc_builds_doc_with_provenance(tmp_path):
     """materialize_doc creates the doc + link in effects (resolved_from, §34)."""
 
-    class Scout(Step[SourceRef]):
+    class Scout(Step):
         artifact_type = SourceRef
 
         async def run(self, call: StepInvocation):
@@ -96,7 +96,7 @@ def test_materialize_doc_builds_doc_with_provenance(tmp_path):
             )
             return None
 
-    class Resolver(Step[Doc]):
+    class Resolver(Step):
         artifact_type = Doc
 
         async def run(self, call: StepInvocation):
@@ -134,7 +134,7 @@ def test_materialize_doc_builds_doc_with_provenance(tmp_path):
     assert len(ctx.related(doc.id, relation="resolved_from")) == 1
 
 
-class Fill(Step[Job]):
+class Fill(Step):
     artifact_type = Job
 
     async def run(self, call: StepInvocation):
@@ -184,7 +184,7 @@ class Final(BaseModel):
     text: str = ""
 
 
-class MakeScratch(Step[Scratch]):
+class MakeScratch(Step):
     artifact_type = Scratch
 
     async def run(self, call: StepInvocation):
@@ -197,7 +197,7 @@ class MakeScratch(Step[Scratch]):
         )
 
 
-class MakeFinal(Step[Final]):
+class MakeFinal(Step):
     artifact_type = Final
 
     async def run(self, call: StepInvocation):
@@ -580,7 +580,7 @@ def test_downstream_fields_reset_inclusive_suffix():
 def test_fan_out_sources_as_artifacts_then_materialize_doc(tmp_path):
     """`as_artifacts=True` gives handles that materialize_doc can link directly."""
 
-    class ScoutResolve(Step[SourceRef]):
+    class ScoutResolve(Step):
         produces = (SourceRef, Doc)
         reads = (Consume(Job),)
 
@@ -627,7 +627,7 @@ class CountingSource(Source):
 def test_materialize_doc_reuses_an_existing_document():
     source = CountingSource()
 
-    class First(Step[Doc]):
+    class First(Step):
         produces = (SourceRef, Doc)
         reads = (Consume(Job),)
 
@@ -642,7 +642,7 @@ def test_materialize_doc_reuses_an_existing_document():
             )
             return None
 
-    class Again(Step[Doc]):
+    class Again(Step):
         produces = (SourceRef, Doc)
         reads = (Consume(Doc),)
 
@@ -668,7 +668,7 @@ def test_materialize_doc_reuses_an_existing_document():
 def test_materialize_doc_reports_a_missing_source():
     errors: list[tuple[SourceRef, BaseException | None]] = []
 
-    class Missing(Step[Doc]):
+    class Missing(Step):
         produces = (Doc,)
         reads = (Consume(Job),)
 

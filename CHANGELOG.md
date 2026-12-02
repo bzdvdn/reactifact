@@ -44,6 +44,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 - **`ScenarioLab` takes an `Application`.** The app owns the pipeline,
   resources, budget and concurrency; the lab keeps `mode=`/record-replay and
   fault injection. The `scenario_lab` pytest fixture has the same signature.
+- **`Step[T]` removed.** Use `class X(Step)` with `produces=(Foo,)` or
+  `run() -> Foo`; `Step(Foo)` and `@step(Foo)` remain.
+- **Legacy `Latest[T]` removed.** Use `Annotated[T, Latest()]`, which keeps
+  the parameter type as `T` for type checkers.
+- **Trace columns keep the newest session question.** A run with several spans
+  re-reads older messages; duplicated refs are now de-duplicated before the
+  column index is applied, so `scope="session"` still selects the newest
+  message as of that run.
 - **Step-level reachability warnings.** `validate_contracts` warns
   `step_unreachable` when a step's gated inputs cannot wake its agent.
 - **Clearer bare `Ensure`/`Emit` errors.** The error now names the generic form

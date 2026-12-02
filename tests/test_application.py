@@ -40,14 +40,16 @@ class Missing(BaseModel):
     text: str
 
 
-class Echo(Step[Answer]):
+class Echo(Step):
+    produces = (Answer,)
     reads = (Query,)
 
     async def run(self, query: Query) -> Answer:
         return Answer(text=query.text.upper())
 
 
-class NeedsMissing(Step[Answer]):
+class NeedsMissing(Step):
+    produces = (Answer,)
     reads = (Query, Missing)
 
     async def run(self, query: Query, missing: Missing) -> Answer:
@@ -58,7 +60,8 @@ class Settings(BaseModel):
     prefix: str = ""
 
 
-class NeedsSettings(Step[Answer]):
+class NeedsSettings(Step):
+    produces = (Answer,)
     reads = (Query,)
 
     async def run(self, query: Query, settings: Settings | None = None) -> Answer:
@@ -371,7 +374,8 @@ def test_app_arun_context_runs_a_prepared_context():
     assert result.latest(Answer).data.text == "HELLO"
 
 
-class WhoLLM(Step[Answer]):
+class WhoLLM(Step):
+    produces = (Answer,)
     reads = (Query,)
 
     async def run(self, query: Query, llm: LLMProvider | None) -> Answer:
@@ -509,7 +513,8 @@ def test_chat_borrows_a_caller_supplied_trace_store():
 def test_application_passes_the_config_budget_to_cycle_validation():
     from reactifact import Budget
 
-    class Back(Step[Query]):
+    class Back(Step):
+        produces = (Query,)
         reads = (Answer,)
 
         async def run(self, answer: Answer) -> Query:
@@ -543,7 +548,8 @@ def test_pipeline_owns_extra_contract_types():
 
 
 def test_pipeline_owns_allow_cycles():
-    class Back(Step[Query]):
+    class Back(Step):
+        produces = (Query,)
         reads = (Answer,)
 
         async def run(self, answer: Answer) -> Query:

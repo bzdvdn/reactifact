@@ -153,7 +153,7 @@ class ReflectionLoop(Generic[TopicT, DraftT, ReviewT, FinalT], ABC):
             options=options,
         )
 
-    def produces(self) -> list[Step[Any]]:
+    def produces(self) -> list[Step]:
         return [_Draft(self), _Critic(self), _Rewrite(self), _Finalize(self)]
 
     def reads(self) -> list[Consume]:
@@ -293,7 +293,7 @@ class _FuncReflection(ReflectionLoop[TopicT, DraftT, ReviewT, FinalT]):
         return cast("FinalT", result)
 
 
-class _Draft(Step[Any]):
+class _Draft(Step):
     def __init__(self, owner: ReflectionLoop[Any, Any, Any, Any]):
         self.owner = owner
         super().__init__(
@@ -335,7 +335,7 @@ class _Draft(Step[Any]):
         )
 
 
-class _Critic(Step[Any]):
+class _Critic(Step):
     def __init__(self, owner: ReflectionLoop[Any, Any, Any, Any]):
         self.owner = owner
         super().__init__(
@@ -392,7 +392,7 @@ class _Critic(Step[Any]):
         return results
 
 
-class _Rewrite(Step[Any]):
+class _Rewrite(Step):
     def __init__(self, owner: ReflectionLoop[Any, Any, Any, Any]):
         self.owner = owner
         super().__init__(
@@ -438,7 +438,7 @@ class _Rewrite(Step[Any]):
         return Edit(draft, **update_fields)
 
 
-class _Finalize(Step[Any]):
+class _Finalize(Step):
     def __init__(self, owner: ReflectionLoop[Any, Any, Any, Any]):
         self.owner = owner
         super().__init__(

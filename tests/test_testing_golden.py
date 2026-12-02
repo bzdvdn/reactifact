@@ -84,7 +84,7 @@ class Out(BaseModel):
     value: int
 
 
-class Doubler(Step[Out]):
+class Doubler(Step):
     artifact_type = Out
 
     async def run(self, call: StepInvocation) -> None:

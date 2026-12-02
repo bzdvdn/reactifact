@@ -28,7 +28,7 @@ class SearchDone(BaseModel):
     text: str
 
 
-class _SearchStep(Step[SearchDone]):
+class _SearchStep(Step):
     reads = (ResearchTurn,)
     produces = (SearchDone,)
 
@@ -36,7 +36,7 @@ class _SearchStep(Step[SearchDone]):
         return SearchDone(text=f"search:{turn.query_id}")
 
 
-class _ConsumeSearch(Step[Answer]):
+class _ConsumeSearch(Step):
     reads = (SearchDone,)
     produces = (Answer,)
 
@@ -44,21 +44,23 @@ class _ConsumeSearch(Step[Answer]):
         return Answer(text=done.text)
 
 
-class _FailStep(Step[Answer]):
+class _FailStep(Step):
+    produces = (Answer,)
     reads = (ResearchTurn,)
 
     async def run(self, turn: ResearchTurn) -> Answer:
         raise ValueError("boom")
 
 
-class _FallbackAnswer(Step[Answer]):
+class _FallbackAnswer(Step):
     produces = (Answer,)
 
     async def run(self) -> Answer:
         return Answer(text="fallback")
 
 
-class _Case(Step[Answer]):
+class _Case(Step):
+    produces = (Answer,)
     reads = (ResearchTurn,)
 
     def __init__(self, prefix: str) -> None:
@@ -289,7 +291,8 @@ class DomainTurn(BaseModel):
     domain: Domain
 
 
-class _DomainCase(Step[Answer]):
+class _DomainCase(Step):
+    produces = (Answer,)
     reads = (DomainTurn,)
 
     def __init__(self, prefix: str) -> None:

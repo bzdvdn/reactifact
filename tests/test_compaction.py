@@ -16,7 +16,7 @@ class Number(BaseModel):
     value: int
 
 
-class Increment(Step[Number]):
+class Increment(Step):
     """Updates one stable artifact each run, so commits and history both grow."""
 
     artifact_type = Number

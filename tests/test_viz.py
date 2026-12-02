@@ -42,7 +42,7 @@ class Turn(BaseModel):
     status: str = "new"
 
 
-class Echo(Step[Answer]):
+class Echo(Step):
     artifact_type = Answer
 
     async def run(self, call: StepInvocation):

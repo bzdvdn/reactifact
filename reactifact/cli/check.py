@@ -61,7 +61,7 @@ def _load_object(spec: str) -> Any:
     )
 
 
-def _units(obj: Any) -> tuple[list[Step[Any]], list[Any]]:
+def _units(obj: Any) -> tuple[list[Step], list[Any]]:
     """Splits a Pipeline/Step/Agent/list into steps and agents."""
     if isinstance(obj, PipelineDefinition):
         # A Pipeline already exposes its agents in dispatch order.
@@ -71,7 +71,7 @@ def _units(obj: Any) -> tuple[list[Step[Any]], list[Any]]:
     if isinstance(obj, Agent):
         return [], [obj]
     if isinstance(obj, (list, tuple)):
-        steps: list[Step[Any]] = []
+        steps: list[Step] = []
         groups: list[Any] = []
         for item in obj:
             if isinstance(item, Step):

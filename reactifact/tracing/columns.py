@@ -79,6 +79,7 @@ def _candidates(
     """Artifacts across `spans` matching the column's agent/type/direction."""
     want = column.type_name()
     found: list[ArtifactRef] = []
+    seen: set[tuple[str, int, str | None]] = set()
     for span in spans:
         if column.agent is not None and span.agent != column.agent:
             continue
@@ -93,7 +94,14 @@ def _candidates(
             refs = reads
         else:
             refs = [*reads, *span.writes]
-        found.extend(ref for ref in refs if want is None or ref.data_type == want)
+        for ref in refs:
+            if want is not None and ref.data_type != want:
+                continue
+            key = (ref.artifact_id, ref.version, ref.data)
+            if key in seen:
+                continue
+            seen.add(key)
+            found.append(ref)
     return found
 
 

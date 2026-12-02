@@ -20,7 +20,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from ...artifacts import Artifact, ArtifactKey, ArtifactType
+from ...artifacts import Artifact, ArtifactKey
 from ...context import Context
 from ...provenance import DERIVED_FROM
 from ...step import Step
@@ -76,7 +76,7 @@ class _FinalAnswer(BaseModel):
     text: str = ""
 
 
-class _ToolUseAgentBase(Step[ToolAnswer]):
+class _ToolUseAgentBase(Step):
     """Shared plumbing for `ToolUse`/`ToolUseHITL`: tool registry + `_run_tool`.
 
     Both loops offer the same tool set the same way and execute a tool call
@@ -93,7 +93,6 @@ class _ToolUseAgentBase(Step[ToolAnswer]):
     """
 
     artifact_type = ToolAnswer
-    produces: tuple[ArtifactType, ...] | None = (ToolAnswer,)
     provenance = DERIVED_FROM
 
     def __init__(

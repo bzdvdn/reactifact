@@ -58,7 +58,7 @@ class Extra(BaseModel):
     text: str
 
 
-class MultiCreateProduce(Step[Output]):
+class MultiCreateProduce(Step):
     """A single produce whose body legitimately writes two artifact types —
     the case `also_creates` exists for."""
 
@@ -71,7 +71,7 @@ class MultiCreateProduce(Step[Output]):
         call.effects.create(Extra(text=call.inputs[0].data.text.lower()))
 
 
-class UndeclaredMultiCreateProduce(Step[Output]):
+class UndeclaredMultiCreateProduce(Step):
     """Same body, but `Extra` is never declared — must be rejected."""
 
     artifact_type = Output
@@ -116,7 +116,7 @@ class Passive(BaseModel):
     text: str
 
 
-class RecordMixed(Step[Output]):
+class RecordMixed(Step):
     artifact_type = Output
 
     async def run(self, call):
