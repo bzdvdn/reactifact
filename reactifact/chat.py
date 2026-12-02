@@ -29,7 +29,7 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppres
 from dataclasses import dataclass
 from functools import wraps
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from pydantic import BaseModel
 
@@ -1116,7 +1116,7 @@ class Chat:
             resources = RuntimeResources()
         if app_overrides:
             if callable(resources):
-                factory = resources
+                factory = cast("Callable[..., RuntimeResources]", resources)
 
                 @wraps(factory)
                 def _wrapped_resources(*args: Any, **kwargs: Any) -> RuntimeResources:

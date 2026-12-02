@@ -48,6 +48,7 @@ class ToolContract:
 class StepContract:
     name: str
     kind: str
+    on: tuple[ConsumeContract, ...] = ()
     consumes: tuple[ConsumeContract, ...] = ()
     produces: tuple[str, ...] = ()
     deletes: tuple[str, ...] = ()
@@ -263,6 +264,8 @@ class ContractReport:
                 lines.append(f"- consumes: {_join_consumes(group.consumes)}")
             for step in group.steps:
                 lines.append(f"### `{step.name}` ({step.kind})")
+                if step.on:
+                    lines.append(f"- on: {_join_consumes(step.on)}")
                 if step.consumes:
                     lines.append(f"- consumes: {_join_consumes(step.consumes)}")
                 if step.produces:
@@ -353,6 +356,7 @@ def _step_contract(step: Step) -> StepContract:
     return StepContract(
         name=getattr(step, "name", "") or type(step).__name__,
         kind=type(step).__name__,
+        on=_consumes(step.on),
         consumes=_consumes(step.gate_specs() or step.wake_specs()),
         produces=tuple(_type_name(item) for item in produces),
         deletes=tuple(
@@ -535,6 +539,7 @@ def _group_html(group: AgentContract) -> str:
 
 
 def _step_html(step: StepContract, group_id: str = "group") -> str:
+    on = [item.artifact for item in step.on]
     consumes = [
         item.artifact + ("" if item.wakes else " · read-only") for item in step.consumes
     ]
@@ -553,9 +558,10 @@ def _step_html(step: StepContract, group_id: str = "group") -> str:
         else ""
     )
     io = ""
-    if consumes or step.produces or step.deletes:
+    if on or consumes or step.produces or step.deletes:
         io = (
             '<div class="tree-io">'
+            + _io_block("on", on)
             + _io_block("consumes", consumes)
             + _io_block("produces", list(step.produces))
             + _io_block("deletes", list(step.deletes))
@@ -596,6 +602,7 @@ def _step_html(step: StepContract, group_id: str = "group") -> str:
     search = _search_attr(
         step.name,
         step.kind,
+        *on,
         *consumes,
         *step.produces,
         *step.deletes,
@@ -658,6 +665,7 @@ def _group_dict(group: AgentContract) -> dict[str, Any]:
             {
                 "name": step.name,
                 "kind": step.kind,
+                "on": [_consume_dict(item) for item in step.on],
                 "consumes": [_consume_dict(item) for item in step.consumes],
                 "produces": list(step.produces),
                 "deletes": list(step.deletes),

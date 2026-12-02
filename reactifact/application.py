@@ -23,7 +23,12 @@ from .pipeline.definition import PipelineDefinition
 from .pipeline.wiring import Branch
 from .policy import RetryPolicy
 from .request import CurrentRequest
-from .resources import ResourceContext, ResourcesFactory, RuntimeResources
+from .resources import (
+    ResourceContext,
+    ResourcesFactory,
+    RuntimeResources,
+    call_resources_factory,
+)
 from .runtime import RunResult, Runtime
 from .step import Step
 from .tools import Tool, ToolError, ToolOutput
@@ -391,7 +396,9 @@ class Application:
         self._require_lifespan()
         owned: RuntimeResources | None = None
         if self._resources_factory is not None:
-            owned = self._resources_factory(self._resource_context(request, tick=tick))
+            owned = call_resources_factory(
+                self._resources_factory, self._resource_context(request, tick=tick)
+            )
             resources = owned
         else:
             resources = self.resources or RuntimeResources()

@@ -514,7 +514,9 @@ def test_post_turn_runs_once_after_the_schedule():
     def post_turn(context: Context) -> None:
         calls.append(len(context.pending_events()))
 
-    pipeline = _pipeline([Stage("one", [MakeA()])])
+    pipeline = _pipeline(
+        [Stage("one", [Agent(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)])])]
+    )
     context = Context()
     context.create(Seed(text="x"))
     runtime = Runtime(context, pipeline=pipeline, post_turn=post_turn)
@@ -567,7 +569,14 @@ def test_staged_validation_allows_a_backwards_edge_with_reopen():
 
 def test_post_turn_changes_are_saved_with_per_commit():
     async def _run() -> None:
-        pipeline = _pipeline([Stage("one", [MakeA()])])
+        pipeline = _pipeline(
+            [
+                Stage(
+                    "one",
+                    [Agent(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)])],
+                )
+            ]
+        )
         store = SessionStore(InMemoryKVBackend())
         session = await store.open("s", resources=RuntimeResources())
         session.context.create(Seed(text="x"))

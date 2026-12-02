@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from reactifact import (
     Application,
     Chat,
+    Consume,
     Context,
     Pipeline,
     ReactiveSchedule,
@@ -232,7 +233,10 @@ def test_pipeline_exposes_one_binding_per_unit():
     assert pipeline.agents == [binding]
     assert pipeline.agents == [binding]
     assert binding.consumes[0].artifact_type is Query
-    assert pipeline.add(Agent("echo2", steps=[Echo()])) is pipeline
+    assert (
+        pipeline.add(Agent("echo2", steps=[Echo()], consumes=[Consume(Query)]))
+        is pipeline
+    )
 
 
 def test_application_derives_the_turn_schedule_from_stages():
@@ -242,7 +246,7 @@ def test_application_derives_the_turn_schedule_from_stages():
 
     staged = Pipeline(seed_type=Query, answer_type=Answer)
     with staged.stage("echo"):
-        staged.mount(Agent("echo", steps=[Echo()]))
+        staged.mount(Agent("echo", steps=[Echo()], consumes=[Consume(Query)]))
     assert isinstance(staged.turn_schedule, StagedSchedule)
     assert isinstance(Application(staged).turn_schedule, StagedSchedule)
 
@@ -610,6 +614,19 @@ def test_application_closes_a_per_run_resources_factory():
 
     assert closer.closed == 1
     assert seen and isinstance(seen[0].request, object)
+
+
+def test_application_accepts_a_zero_arg_resources_factory():
+    calls: list[int] = []
+
+    def factory() -> RuntimeResources:
+        calls.append(1)
+        return RuntimeResources()
+
+    app = Application(_pipeline(), config=RunConfig(resources=factory))
+    app.run(Query(text="hello"))
+
+    assert calls == [1]
 
 
 def test_application_exposes_the_canonical_daemon():

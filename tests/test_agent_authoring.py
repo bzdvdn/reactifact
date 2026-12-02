@@ -49,7 +49,8 @@ def test_agent_with_steps_becomes_one_binding():
         consumes=[Consume(Question)],
     )
 
-    assert agent.agents() == [agent]
+    assert agent.as_units() == [agent]
+    assert agent.agents() == [agent]  # compatibility alias
     assert agent.name == "main"
     assert agent.consumes[0].artifact_type is Question
     assert agent.retry is retry
@@ -67,7 +68,7 @@ class _Source:
     """A minimal binding source: the interface Pipeline/Runtime expand."""
 
     def agents(self) -> list[Agent]:
-        return [Agent("qa:main", steps=[Answerer()])]
+        return [Agent("qa:main", steps=[Answerer()], consumes=[Consume(Question)])]
 
 
 def test_pipeline_expands_agents_and_agent_sources():
@@ -76,7 +77,12 @@ def test_pipeline_expands_agents_and_agent_sources():
         seed_type=Question,
         answer_type=Answer,
     )
-    pipeline.mount([Agent("main", steps=[Answerer()]), _Source()])
+    pipeline.mount(
+        [
+            Agent("main", steps=[Answerer()], consumes=[Consume(Question)]),
+            _Source(),
+        ]
+    )
 
     assert pipeline.name == "qa"
     assert pipeline.steps is None
@@ -92,6 +98,23 @@ def test_agent_source_expands_in_runtime():
     asyncio.run(Runtime(context, agents=[_Source()]).arun())
 
     assert context.latest(Answer).data.text == "HELLO"
+
+
+def test_pipeline_mount_requires_consumes_for_a_prebuilt_agent():
+    pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+
+    with pytest.raises(TypeError, match="has no consumes"):
+        pipeline.mount(Agent("main", steps=[Answerer()]))
+
+    pipeline.mount(Agent("main", steps=[Answerer()]), consumes=Question)
+    assert [agent.name for agent in pipeline.agents] == ["main"]
+
+
+def test_pipeline_mount_still_accepts_a_raw_step():
+    pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+    pipeline.mount(Answerer())
+
+    assert [agent.name for agent in pipeline.agents] == ["Answerer"]
 
 
 def test_pipeline_rejects_objects_without_bindings():
@@ -110,7 +133,7 @@ def test_application_runs_a_structured_pipeline():
         seed_type=Question,
         answer_type=Answer,
     )
-    pipeline.mount(Agent("main", steps=[Answerer()]))
+    pipeline.mount(Agent("main", steps=[Answerer()], consumes=[Consume(Question)]))
     runner = Application(pipeline)
 
     result = runner.run(Question(text="hello"))
@@ -122,7 +145,7 @@ def test_application_runs_a_structured_pipeline():
 
 
 def test_application_does_not_change_pipeline_running():
-    group = Agent("group", steps=[Answerer()])
+    group = Agent("group", steps=[Answerer()], consumes=[Consume(Question)])
     pipeline = Pipeline(seed_type=Question, answer_type=Answer).add([group])
     runner = Application(pipeline)
 
@@ -145,7 +168,7 @@ def test_runtime_accepts_agents():
 
 def test_chat_accepts_a_pipeline_without_answer_type():
     pipeline = Pipeline(seed_type=Question)
-    pipeline.mount(Agent("main", steps=[Answerer()]))
+    pipeline.mount(Agent("main", steps=[Answerer()], consumes=[Consume(Question)]))
     chat = Chat(pipeline=pipeline)
 
     assert asyncio.run(chat.invoke("hello", session_id="s1"))["reply"] == "HELLO"
@@ -187,7 +210,7 @@ def test_chat_accepts_a_pipeline():
         seed_type=Question,
         answer_type=Answer,
     )
-    pipeline.mount(Agent("main", steps=[Answerer()]))
+    pipeline.mount(Agent("main", steps=[Answerer()], consumes=[Consume(Question)]))
     chat = Chat(pipeline=pipeline)
 
     reply = asyncio.run(chat.invoke("hello", session_id="s1"))

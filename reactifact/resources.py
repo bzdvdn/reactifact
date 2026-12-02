@@ -413,7 +413,33 @@ class RuntimeResources:
 
 #: Builds the resources for one run/turn/session. The scope is supplied by
 #: `Application`, `Chat` or `Daemon`; the factory should build a fresh instance.
-ResourcesFactory = Callable[[ResourceContext], RuntimeResources]
+#: A zero-argument factory is also accepted for simple/test apps.
+ResourcesFactory = (
+    Callable[[ResourceContext], RuntimeResources] | Callable[[], RuntimeResources]
+)
+
+
+def call_resources_factory(
+    factory: ResourcesFactory, context: ResourceContext
+) -> RuntimeResources:
+    """Call a context-aware or zero-argument resources factory."""
+    callable_factory = cast("Callable[..., RuntimeResources]", factory)
+    try:
+        parameters = list(inspect.signature(factory).parameters.values())
+    except (TypeError, ValueError):
+        return callable_factory(context)
+    takes_context = any(
+        parameter.annotation is ResourceContext
+        or parameter.annotation == "ResourceContext"
+        or parameter.name in {"context", "resource_context"}
+        for parameter in parameters
+    ) or any(
+        parameter.default is inspect.Parameter.empty
+        and parameter.kind
+        in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+        for parameter in parameters
+    )
+    return callable_factory(context) if takes_context else callable_factory()
 
 
 class ResourceScope(AbstractAsyncContextManager["RuntimeResources"]):

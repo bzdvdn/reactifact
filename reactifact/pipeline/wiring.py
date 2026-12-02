@@ -45,6 +45,16 @@ def _step_consumes(agent: Agent) -> list[Consume]:
     return specs
 
 
+def _require_mount_consumes(agent: Agent, *, source: str) -> None:
+    """Reject a mounted step group with no explicit wake contract."""
+    if agent.steps and not agent.consumes:
+        raise TypeError(
+            f"Pipeline.mount: {source} has no consumes=...; pass the wake "
+            "contract explicitly. Trigger derivation is only for the low-level "
+            "Runtime(steps=...)/Agent constructor, not for pipeline authoring."
+        )
+
+
 def _case_condition(
     key: Any,
     case: Case,
@@ -219,10 +229,6 @@ class _StageScope:
             self.pipeline._with_stage(self.spec, self.pipeline.agent, *args, **kwargs),
         )
 
-    def bind(self, *args: Any, **kwargs: Any) -> Agent:
-        """Deprecated alias for `_StageScope.agent(...)`."""
-        return self.agent(*args, **kwargs)
-
     def mount(self, *args: Any, **kwargs: Any) -> list[Agent]:
         return cast(
             list[Agent],
@@ -350,21 +356,21 @@ class WiringMixin:
         if unit is not None and isinstance(unit, Agent):
             if steps is not None:
                 raise TypeError("Pipeline.agent takes one unit or steps=, not both")
-            return self._add(
-                Agent(
-                    unit,
-                    consumes=consumes,
-                    name=name,
-                    retry=retry,
-                    timeout=timeout,
-                    fallback=fallback,
-                    fallback_on=fallback_on,
-                    fallback_skip=fallback_skip,
-                    priority=priority,
-                    concurrency_limit=concurrency_limit,
-                    capabilities=capabilities,
-                )
+            created = Agent(
+                unit,
+                consumes=consumes,
+                name=name,
+                retry=retry,
+                timeout=timeout,
+                fallback=fallback,
+                fallback_on=fallback_on,
+                fallback_skip=fallback_skip,
+                priority=priority,
+                concurrency_limit=concurrency_limit,
+                capabilities=capabilities,
             )
+            _require_mount_consumes(created, source=f"agent {created.name!r}")
+            return self._add(created)
         if steps is not None:
             steps_list = list(steps)
         elif isinstance(unit, Step):
@@ -390,10 +396,6 @@ class WiringMixin:
         )
         return self._add(agent)
 
-    def bind(self, *args: Any, **kwargs: Any) -> Agent:
-        """Deprecated alias for `Pipeline.agent(...)`; use `agent`."""
-        return self.agent(*args, **kwargs)
-
     def mount(
         self,
         unit: Agent | Step | PipelineFragment | Sequence[Any],
@@ -416,6 +418,7 @@ class WiringMixin:
                 )
             return sequence_mounted
 
+        auto_wired = False
         provider = getattr(unit, "pipeline_agents", None)
         if callable(provider):
             unit_name = name or getattr(unit, "name", None) or type(unit).__name__
@@ -424,26 +427,36 @@ class WiringMixin:
                 raise TypeError("pipeline_agents() must return a sequence of Agent")
             produced = list(resolved)
         elif isinstance(unit, Agent):
-            produced = [unit]
+            produced = [
+                Agent(unit, consumes=consumes, name=name)
+                if consumes is not None or name is not None
+                else unit
+            ]
         elif isinstance(unit, Step):
             produced = [Agent(steps=[unit], consumes=consumes, name=name or unit.name)]
+            auto_wired = True
         else:
-            source = getattr(unit, "agents", None) or getattr(unit, "agents", None)
+            source = getattr(unit, "as_units", None) or getattr(unit, "agents", None)
             if not callable(source):
                 raise TypeError(
                     "Pipeline.mount expects Agent, Step, a sequence, "
-                    "or an object with .agents()/pipeline_agents()"
+                    "or an object with .as_units()/.agents()/pipeline_agents()"
                 )
             expanded = source()
             if not isinstance(expanded, Sequence):
                 raise TypeError(
-                    f"{type(unit).__name__}.agents() must return a sequence "
+                    f"{type(unit).__name__}.as_units() must return a sequence "
                     f"of agents, got {type(expanded).__name__}"
                 )
             produced = [Agent(item, consumes=consumes, name=name) for item in expanded]
 
         mounted: list[Agent] = []
         for agent in produced:
+            if not auto_wired:
+                _require_mount_consumes(
+                    agent,
+                    source=f"agent {getattr(agent, 'name', type(agent).__name__)!r}",
+                )
             if prefix:
                 renamed = Agent(
                     agent,

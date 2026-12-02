@@ -25,7 +25,7 @@ pipeline.mount(answer)
 
 `pipeline.agent(step, consumes=...)` / `pipeline.agent(steps=[...], consumes=...)`
 creates an `Agent` and adds it; `pipeline.mount(agent)` adds an already-built
-agent or fragment. `pipeline.bind` remains a compatibility alias.
+agent or fragment.
 
 ## Step inputs are annotations
 
@@ -79,7 +79,9 @@ class Compose(Step):
     async def run(...) -> Answer: ...
 ```
 
-`Step(Foo)` and `@step(Foo)` remain for the constructor/decorator form.
+`Step(Foo)` and `@step(Foo)` remain for the constructor/decorator form: use
+them when declaring the output programmatically, not as the recommended class
+authoring style. For a class, prefer `produces=(Foo,)` or `run() -> Foo`.
 Recipe bases such as `StatusMachine[Model]`, `TurnContextStep[Payload]` and
 `WindowSummarizer[M, S]` stay generic; only `Step[Foo]` is gone.
 

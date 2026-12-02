@@ -19,8 +19,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   policy shared by its steps.
 - **`Pipeline.agent` for on-the-spot wiring.** `pipeline.agent(step, consumes=...)`
   and `pipeline.agent(steps=[...], consumes=...)` create an `Agent` and add it;
-  `pipeline.mount(agent)` adds an already-built agent or fragment. `pipeline.bind`
-  remains an alias.
+  `pipeline.mount(agent)` adds an already-built agent or fragment.
 - **`Select` contract fixes.** `Select.when(pred)` works from the class and an
   instance; `Select.describe()` reports `gate`/`read_only`; `Select.mode`
   (`all`/`latest`) is validated against the annotation instead of being ignored.
@@ -33,7 +32,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   their own artifacts. `Select.unscoped()` survives the Consume round-trip,
   so `describe()` and contracts report it.
 - **`Pipeline.agent` accepts a prebuilt Agent.** `pipeline.agent(agent)` adds
-  it as-is; `pipeline.bind` remains an alias.
+  it as-is.
+- **`Pipeline.mount` requires an explicit wake contract.** Mounting a prebuilt
+  `Agent(steps=...)` without `consumes=` is a `TypeError`; raw `Step` entries
+  still derive their triggers.
+- **`pipeline.bind` removed.** Use `agent`/`mount`.
+- **Step contracts expose `on`.** `StepContract.on` separates the step's own
+  reaction filter from its reads/consumes.
+- **Zero-arg resources factories.** `RunConfig.resources` accepts
+  `lambda: RuntimeResources()` as well as the `ResourceContext` form.
+- **`Agent.as_units()`** is the expansion name; `Agent.agents()` remains as a
+  compatibility alias.
 - **`Step.on` for step-level filters.** `Agent.consumes` is the wake
   contract; `Step.on = Doc` is the canonical per-step reaction, `Select[Doc]`
   adds a condition/lifecycle, and typed parameters are ordinary reads (no extra

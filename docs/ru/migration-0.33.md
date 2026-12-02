@@ -25,7 +25,7 @@ pipeline.mount(answer)
 
 `pipeline.agent(step, consumes=...)` / `pipeline.agent(steps=[...], consumes=...)`
 создаёт `Agent` и добавляет его; `pipeline.mount(agent)` добавляет готовый
-agent или fragment. `pipeline.bind` остаётся алиасом.
+agent или fragment.
 
 ## Входы шага — аннотации
 
@@ -79,9 +79,12 @@ class Compose(Step):
     async def run(...) -> Answer: ...
 ```
 
-`Step(Foo)` и `@step(Foo)` остаются для конструкторной/декораторной формы.
-Generic-рецепты (`StatusMachine[Model]`, `TurnContextStep[Payload]`,
-`WindowSummarizer[M, S]`) остаются generic; удалён только `Step[Foo]`.
+`Step(Foo)` и `@step(Foo)` остаются для конструкторной/декораторной формы:
+используйте их для программного объявления output'а, а не как рекомендуемый
+стиль class-step. Для класса предпочитайте `produces=(Foo,)` или
+`run() -> Foo`. Generic-рецепты (`StatusMachine[Model]`,
+`TurnContextStep[Payload]`, `WindowSummarizer[M, S]`) остаются generic; удалён
+только `Step[Foo]`.
 
 `Latest[T]` тоже удалён; ambient reads используют `Annotated[T, Latest()]`,
 который сохраняет тип параметра как `T` для type checkers.

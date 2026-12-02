@@ -47,7 +47,7 @@ def test_scenario_lab_fixture_builds_a_lab(pytester: Pytester) -> None:
                 pass
 
         pipeline = Pipeline(name="noop")
-        pipeline.mount([Agent(steps=[Noop()])])
+        pipeline.mount([Noop()])
         application = Application(pipeline, validate=False)
 
         def test_factory(scenario_lab):

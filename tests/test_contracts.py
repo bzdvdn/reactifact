@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 from pydantic import BaseModel
-from reactifact import RetryPolicy, Step, tool
+from reactifact import RetryPolicy, Select, Step, tool
 from reactifact.agent import Agent
 from reactifact.cli import main
 from reactifact.contracts import describe_contracts
@@ -95,3 +95,19 @@ def test_read_contract_exposes_gate_and_read_only():
     selected = next(item for item in reads if item["artifact"] == "Answer")
     assert selected["gate"] is False
     assert selected["read_only"] is True
+
+
+def test_step_contract_exposes_its_own_reaction():
+    from reactifact import Agent, step
+
+    @step(produces=Answer, on=Select[Question].by_field("text", "hello"))
+    def make(trigger: Question) -> Answer:
+        return Answer(text=trigger.text)
+
+    report = describe_contracts([Agent(steps=[make])])
+    step = report.agents[0].steps[0]
+    assert [item.artifact for item in step.on] == ["Question"]
+    assert step.on[0].condition == "text == 'hello'"
+    payload = report.to_dict()["agents"][0]["steps"][0]
+    assert payload["on"][0]["artifact"] == "Question"
+    assert "- on: `Question` when text == 'hello'" in report.to_markdown()

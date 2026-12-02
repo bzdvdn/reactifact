@@ -539,9 +539,13 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
                 collected.append(artifact)
         return collected
 
-    def agents(self) -> list[Agent]:
+    def as_units(self) -> list[Agent]:
         """The agent itself, for source expansion in `Pipeline`/`Runtime`."""
         return [self]
+
+    def agents(self) -> list[Agent]:
+        """Deprecated alias for `as_units()`; use `as_units()`."""
+        return self.as_units()
 
     def branch_unmatched(
         self, event: Event, context: Context | None
@@ -769,7 +773,8 @@ def normalize_agents(
     """Normalize `steps`/`agents` into scheduling units.
 
     A raw step becomes an agent of one. `agents=` accepts an `Agent` or an
-    object exposing `.agents()` and expands it eagerly, in order.
+    object exposing `.as_units()` (or the legacy `.agents()`) and expands it
+    eagerly, in order.
     """
     result: list[Agent] = []
 
@@ -785,16 +790,16 @@ def normalize_agents(
                 )
             result.append(Agent(unit))
             return
-        source = getattr(unit, "agents", None)
+        source = getattr(unit, "as_units", None) or getattr(unit, "agents", None)
         if not callable(source):
             raise TypeError(
-                "agents= expects an Agent or an object with .agents(), "
+                "agents= expects an Agent or an object with .as_units()/.agents(), "
                 f"got {type(unit).__name__}"
             )
         expanded = source()
         if not isinstance(expanded, Sequence):
             raise TypeError(
-                f"{type(unit).__name__}.agents() must return a sequence of "
+                f"{type(unit).__name__}.as_units() must return a sequence of "
                 f"agents, got {type(expanded).__name__}"
             )
         for item in expanded:

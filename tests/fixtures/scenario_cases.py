@@ -32,7 +32,7 @@ async def fails() -> None:
 @scenario("fixture: fails after a run")
 async def fails_after_run() -> None:
     """Runs a `ScenarioLab` then fails, so the CLI can show the run state."""
-    from reactifact import Agent, Application, Pipeline, Step
+    from reactifact import Application, Pipeline, Step
     from reactifact.testing import ScenarioLab
 
     class Noop(Step):
@@ -42,7 +42,7 @@ async def fails_after_run() -> None:
             pass
 
     pipeline = Pipeline(name="noop")
-    pipeline.mount([Agent(steps=[Noop()])])
+    pipeline.mount([Noop()])
     result = await ScenarioLab(Application(pipeline, validate=False)).run()
     result.artifacts(Answer).exists()  # nothing produced it -> AssertionFailure
 

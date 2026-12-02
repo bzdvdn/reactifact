@@ -25,12 +25,11 @@ from __future__ import annotations
 
 import asyncio
 import copy
-import inspect
 from collections.abc import Callable, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, TypeVar, cast
+from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
@@ -41,7 +40,12 @@ from reactifact.budget import RunStats
 from reactifact.config import RunConfig
 from reactifact.context import Context
 from reactifact.pricing import Pricer, cost_of
-from reactifact.resources import ResourceContext, ResourceKey, RuntimeResources
+from reactifact.resources import (
+    ResourceContext,
+    ResourceKey,
+    RuntimeResources,
+    call_resources_factory,
+)
 from reactifact.streaming import ProgressEvent, QueueEvent
 from reactifact.tools import ToolOutput
 from reactifact.tracing.models import RunTrace
@@ -507,26 +511,7 @@ class ScenarioLab:
         config = self._app.config or RunConfig()
         spec = config.resources
         if callable(spec):
-            try:
-                parameters = list(inspect.signature(spec).parameters.values())
-            except (TypeError, ValueError):
-                parameters = []
-            takes_context = any(
-                parameter.annotation is ResourceContext
-                or parameter.annotation == "ResourceContext"
-                or parameter.name in {"context", "resource_context"}
-                for parameter in parameters
-            ) or any(
-                parameter.default is inspect.Parameter.empty
-                and parameter.kind
-                in (
-                    inspect.Parameter.POSITIONAL_ONLY,
-                    inspect.Parameter.POSITIONAL_OR_KEYWORD,
-                )
-                for parameter in parameters
-            )
-            factory = cast("Callable[..., RuntimeResources]", spec)
-            spec = factory(ResourceContext()) if takes_context else factory()
+            spec = call_resources_factory(spec, ResourceContext())
         resources = copy.copy(spec or self._app.resources or RuntimeResources())
         resources.llm = wrap_llm(
             resources.llm, mode=self._mode, recording_path=self._recording_path
