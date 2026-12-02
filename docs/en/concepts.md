@@ -127,8 +127,8 @@ RepairFlow = pipeline
   same tuple: `produces = (Primary, Extra)`; the old `also_creates=` spelling
   was removed in 0.23, so extra types belong in `produces` itself.
 - An agent's `consumes` is the only wake contract; step annotations never wake
-  anything on their own. `Annotated[T, Select.data_only()]` keeps an input
-  without gating; `IdempotentConsume(T, id_of=...)`
+  anything on their own. `Step.on` declares the events a step handles; its other
+  typed parameters are reads. `IdempotentConsume(T, id_of=...)`
   wakes only while the derived target id is absent. `debounce=True` collapses
   several same-generation events into one run; `Consume.by_base(Base)` also
   wakes on subclasses. `JoinConsume`/`AbsentConsume` correlate across types —
@@ -175,24 +175,29 @@ as a resource; unregistered pydantic models stay artifacts. Keyed values
 `Annotated[T, FromKey(KEY)]`; see
 [patterns](patterns.md#keyed-resources-and-typed-di).
 
-A step's typed signature is its **input set**. Plain annotations are enough for
-the common case; `Annotated[T, Select...]` narrows which artifacts a parameter
-sees and whether it also gates the step:
+A step's typed signature is its **input set**. `Step.on` declares what wakes the
+step; every other typed parameter is a read:
 
 ```python
 class PickStage(Step):
+    on = UserMsg
+
     async def run(
         self,
-        user: Annotated[Artifact[UserMsg], Select.on_create()],
-        project: Annotated[Artifact[Project], Select.data_only()],
+        user: Artifact[UserMsg],
+        project: Artifact[Project],
     ) -> Any:
         ...
 ```
 
-`user` gates the step on a new message; `project` is still collected, validated
-and recorded as an input, but it never gates the step. `Select.data_only()` is
-the explicit "read it, do not make it a trigger" form. `Latest[T]` / `Annotated[T, Latest()]` remain an
-ad-hoc context query, not a declared input.
+`user` is the triggering artifact; `project` is still collected, validated and
+recorded as an input, but does not gate the step. `on = UserMsg` is the common
+form; `on = Select[UserMsg].on_create()` adds lifecycle, and `on =
+Select[UserMsg].by_field(...)` adds a condition. `Annotated[T, Select...]`
+remains only for choosing *which* artifact a parameter sees.
+`Annotated[T, Latest()]` is an ad-hoc context query, not a declared input.
+`Select.data_only()`/`.read_only()` were removed; use `Step.on` plus plain reads
+for a non-gating input.
 
 A condition narrows which artifacts match an input:
 `Select.by_field`/`Select.by_status` for one equality, or a `Condition` tree inside
@@ -364,7 +369,7 @@ when the task actually needs it.
 | React to a type | `Consume(Type)` |
 | Only one lifecycle event | `Consume.on_create(Type)`, `Consume.on_update(Type)`, `Consume.on_delete(Type)`, `Consume.on_stale(Type)` |
 | Conditional edge | `Consume.by_status(...)` / `Consume.by_field(...)`, `Annotated[T, Select.by_field(...)]` |
-| Input without gating / latest / scoped lookup | `Annotated[T, Select.data_only()]`, `Latest[T]`, `Scope(...)`, `scope=` on `Step`/`@step` |
+| Step reaction / input without gating / latest / scoped lookup | `Step.on = Model` (or `Select[T]...`), `Annotated[T, Latest()]`, `Scope(...)`, `scope=` on `Step`/`@step` |
 | Cross-turn history | `Annotated[list[Artifact[T]], Select.all().unscoped()]` / `Annotated[T, Latest(), Unscoped()]` |
 | Periodic/join/absent/debounced | `Trigger`, `JoinConsume`, `AbsentConsume`, `debounce=True` |
 

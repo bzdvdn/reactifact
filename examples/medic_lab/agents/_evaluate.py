@@ -5,9 +5,9 @@ The lexicons decide the numbers, the model never does (§67, §68).
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Any
 
-from reactifact import Artifact, Context, Edit, Scope, Select, step
+from reactifact import Artifact, Context, Edit, Scope, step
 from reactifact.sources import SourceRef
 
 from ..models import (
@@ -116,12 +116,13 @@ def evaluate_hypothesis(
 
 
 @step(
+    on=(Hypothesis, Evidence, Claim, TypedDoc, SearchDone),
     produces=Hypothesis,
     scope=Scope("question_id", owner=Question, key=scope_key),
 )
 async def evaluate(
     context: Context,
-    question: Annotated[Artifact[Question], Select.data_only()],
+    question: Artifact[Question],
 ) -> list[Edit]:
     """Deterministic scorer; re-runs as each channel round materializes."""
     question_id = question.id

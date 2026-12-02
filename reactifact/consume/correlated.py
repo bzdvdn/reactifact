@@ -194,6 +194,15 @@ class CorrelatedConsume(Consume):
             return False
         return not self._blocked(k, context)
 
+    def group_for(
+        self, context: Context, key: Any
+    ) -> dict[ArtifactType, Artifact[Any]]:
+        """The complete, unblocked group for `key` (empty if not ready)."""
+        group = self._groups(context).get(key, {})
+        if len(group) != len(self.require) or self._blocked(key, context):
+            return {}
+        return group
+
     def _make_condition(
         self, part_type: ArtifactType
     ) -> Callable[[Artifact[Any], Context], bool]:

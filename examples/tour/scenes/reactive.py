@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import Annotated, Any
 
 from pydantic import BaseModel
 from reactifact import (
@@ -55,11 +55,11 @@ class CollectFacts(Step):
         self,
         facts: list[Artifact[Fact]],
         policy: Policy,
-        topic: Latest[Topic],
+        topic: Annotated[Topic, Latest()],
     ) -> Emit:
         return Emit(
             Digest(
-                topic=cast(Topic, topic).name,
+                topic=topic.name,
                 facts=[fact.data.text for fact in facts],
                 max_facts=policy.max_facts,
             ),

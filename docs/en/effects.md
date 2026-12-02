@@ -32,10 +32,11 @@ one `StepInvocation` argument (conventionally `inv`) and writes `inv.effects`; b
 same effect set, just through a different surface (the function form has no
 `self`).
 
-Inputs can be selected inline: `Annotated[T, Select...]` narrows a type.
-`Select.data_only()` keeps a typed input read-only (collected, never a trigger).
-For `debounce`, custom event types, or subclass matching, use `Consume(...)`
-explicitly on the agent.
+`Step.on = Model` wakes the step; every other typed input is a read.
+`Annotated[T, Select...]` remains only to choose which artifact a parameter
+sees. `Select.data_only()`/`.read_only()` were removed. For `debounce`,
+custom event types, or subclass matching, use `Consume(...)` explicitly on the
+agent.
 
 `scope` correlates typed inputs. `scope = "query_id"` is the shorthand; when a
 correlated artifact is identified by its *id* rather than a data field, name the

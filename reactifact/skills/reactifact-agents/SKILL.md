@@ -34,7 +34,7 @@ transformations or stateful class-oriented code. An agent wraps either form.
 
 A `@step` function declares its inputs with `Select` (or with typed parameters,
 which derive them) and returns the output. The same typed parameters work in a
-class step's `run()`: `T`, `Artifact[T]`, `list[T]`, `Latest[T]`, `Context`,
+class step's `run()`: `T`, `Artifact[T]`, `list[T]`, `Annotated[T, Latest()]`, `Context`,
 `Effects`, `Progress`, `CurrentRequest`, `Event`. A `Select` never wakes an
 explicitly bound step — the agent's `consumes` is the wake contract.
 
@@ -130,22 +130,23 @@ async def compose(question: Question, doc: Doc) -> Answer:
 
 History is the exception: `Annotated[list[Artifact[Answer]], Select.all().unscoped()]`
 reads every Answer in the session, ignoring the step's scope. Use `list[Answer]`
-for data and `list[Artifact[Answer]]` for handles. `Latest[T]` composes the
-same way: `Annotated[Latest[Digest], Select.all().unscoped()]`.
+for data and `list[Artifact[Answer]]` for handles. `Annotated[T, Latest()]` composes the
+same way: `Annotated[Digest, Latest(), Unscoped()]`.
 
 ## Step inputs vs agent consumes
 
 A step's inputs are its typed parameters. `Select` is annotation metadata that
 narrows which artifacts a parameter sees; `Consume` is the agent's wake
 contract. They are deliberately separate: `consumes` decides when the group
-starts, `Select` decides what the step receives once it runs.
+starts, `Step.on` narrows which events a step handles, and `Select` decides what
+a parameter receives once the step runs.
 
 | Input form | Meaning |
 | --- | --- |
 | `question: Question` | latest same-scope artifact, required |
 | `question: Question | None` | optional; absent resolves to `None` |
 | `docs: list[Doc]` | all same-scope artifacts |
-| `Annotated[Doc, Select.data_only()]` | collected, but never a per-step gate |
+| `on = Doc` (or `Select[Doc]`) | step reaction: any Doc event; other params are reads |
 | `Annotated[Doc, Select.by_field("kind", "policy")]` | one-field filter |
 | `Annotated[Doc, Select.by_status("ready")]` | `status == "ready"` |
 | `Annotated[Doc, Select.where(...)]` | compound condition |
@@ -492,7 +493,7 @@ when the task is genuinely imperative:
   context builder already computes).
 
 If you reach for `Context` to read a known artifact type, check first whether
-`Annotated[T, ...]`, `Latest[T]`, `Select.all().unscoped()` or a `JoinConsume` expresses the
+`Annotated[T, ...]`, `Annotated[T, Latest()]`, `Select.all().unscoped()` or a `JoinConsume` expresses the
 same intent. If you reach for `effects.create` in a short step, check whether a
 returned model/`Emit` is enough.
 

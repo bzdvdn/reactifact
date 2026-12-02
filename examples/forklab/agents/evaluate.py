@@ -2,21 +2,19 @@
 
 from __future__ import annotations
 
-from typing import Annotated
-
-from reactifact import Artifact, Emit, LLMProvider, Progress, Select, step
+from reactifact import Artifact, Emit, LLMProvider, Progress, step
 from reactifact.structured import structured_llm
 
-from ..models import Answer, AnswerBody, Evidence, Question
+from ..models import Answer, AnswerBody, Evidence, Question, Review
 from ..prompts import synthesis_prompt
 
 TOPN = 3
 
 
-@step
+@step(on=Review)
 async def evaluate(
-    evidences: Annotated[list[Artifact[Evidence]], Select.all().read_only()],
-    question: Annotated[Question | None, Select.data_only()],
+    evidences: list[Artifact[Evidence]],
+    question: Question | None,
     llm: LLMProvider | None,
     progress: Progress,
 ) -> Emit[Answer] | None:

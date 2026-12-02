@@ -301,7 +301,7 @@ def test_latest_unscoped_reads_across_turns():
     @step(reads=Question, produces=Answer, scope="query_id")
     def read_latest(
         question: Question,
-        digest: Annotated[Latest[Digest], Unscoped()],
+        digest: Annotated[Digest, Latest(), Unscoped()],
     ) -> Answer:
         return Answer(
             query_id=question.query_id,

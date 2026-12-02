@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Annotated
 
 from pydantic import BaseModel
 from reactifact import (
@@ -14,7 +13,6 @@ from reactifact import (
     Consume,
     Context,
     Effects,
-    Select,
     step,
 )
 from reactifact.runtime import Runtime
@@ -121,23 +119,26 @@ class Answer(BaseModel):
     value: int
 
 
-@step(provenance=True)
+@step(provenance=True, on=Trigger)
 def from_trigger(
     trigger: Trigger,
-    doc: Annotated[ContextDoc, Select.data_only()],
+    doc: ContextDoc,
 ) -> Answer:
     return Answer(value=trigger.value)
 
 
-@step(provenance=True)
+@step(
+    provenance=True,
+    reads=(Consume(LeftDoc, wakes=False), Consume(RightDoc, wakes=False)),
+)
 def compose_read_only(
-    left: Annotated[LeftDoc, Select.data_only()],
-    right: Annotated[RightDoc, Select.data_only()],
+    left: LeftDoc,
+    right: RightDoc,
 ) -> Answer:
     return Answer(value=len(left.text) + len(right.text))
 
 
-def test_provenance_skips_data_only_inputs_when_the_step_has_a_gate():
+def test_provenance_skips_read_inputs_when_the_step_has_a_gate():
     context = Context()
     context.create(Trigger(value=1), id="trigger")
     context.create(ContextDoc(text="context"), id="doc")

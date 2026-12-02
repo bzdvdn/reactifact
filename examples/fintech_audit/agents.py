@@ -76,10 +76,10 @@ def _budget_for(table: Table, category: str) -> float | None:
     return None
 
 
-@step
+@step(on=Select[Table].on_create())
 async def compute_spend(
-    table: Annotated[Artifact[Table], Select.on_create()],
-    question: Annotated[Artifact[Question], Select.data_only()],
+    table: Artifact[Table],
+    question: Artifact[Question],
 ) -> Ensure[Spend] | None:
     """Sums `cloud` spend by month — deterministic arithmetic, not a model."""
     if not table.data.locator.endswith("transactions.csv"):
@@ -103,13 +103,13 @@ async def compute_spend(
     )
 
 
-@step
+@step(on=Spend)
 async def compute_variance(
     spend: Artifact[Spend],
-    question: Annotated[Artifact[Question], Select.data_only()],
+    question: Artifact[Question],
     budget_table: Annotated[
         Artifact[Table],
-        Select().when(lambda table: table.locator.endswith("budget.csv")).read_only(),
+        Select().when(lambda table: table.locator.endswith("budget.csv")),
     ],
 ) -> Ensure[Variance] | None:
     """Actual vs budget, and whether the variance crosses the policy line."""
@@ -159,11 +159,11 @@ def _citations(context: Context, variance: Artifact[Variance]) -> list[str]:
     return locators
 
 
-@step
+@step(on=Select[Variance].on_create())
 async def answer(
     context: Context,
-    variance: Annotated[Artifact[Variance], Select.on_create()],
-    question: Annotated[Artifact[Question], Select.data_only()],
+    variance: Artifact[Variance],
+    question: Artifact[Question],
 ) -> Ensure[AuditAnswer]:
     """States the computed figures in prose, citing the sources it rests on."""
     v = variance.data

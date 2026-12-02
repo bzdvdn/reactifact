@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Any
 
 from reactifact import (
     Artifact,
@@ -10,7 +10,6 @@ from reactifact import (
     Emit,
     LLMProvider,
     Progress,
-    Select,
     step,
 )
 from reactifact.structured import llm_reply
@@ -19,10 +18,10 @@ from ...models import ChatReply, Project, UserMsg
 from ..common import _assistant_context, _conversation_text, _reply
 
 
-@step(produces=(Project, ChatReply))
+@step(on=UserMsg, produces=(Project, ChatReply))
 async def assistant_stage(
     user: Artifact[UserMsg] | None,
-    project: Annotated[Artifact[Project] | None, Select.data_only()],
+    project: Artifact[Project] | None,
     history: list[Artifact[UserMsg | ChatReply]],
     progress: Progress,
     llm: LLMProvider | None,

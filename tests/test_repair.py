@@ -721,6 +721,8 @@ def test_read_only_stages_do_not_wake_on_project():
     from examples.repair.agents import assistant_stage, pick_stage
 
     for stage in (pick_stage, assistant_stage):
-        specs = {spec.artifact_type: spec.wakes for spec in stage.wake_specs() or ()}
-        assert specs[UserMsg] is True
-        assert specs[Project] is False
+        gates = {spec.artifact_type: spec.wakes for spec in stage.gate_specs() or ()}
+        reads = {spec.artifact_type: spec.wakes for spec in stage.wake_specs() or ()}
+        assert gates[UserMsg] is True
+        assert Project in reads
+        assert reads[Project] is False

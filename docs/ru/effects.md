@@ -30,10 +30,11 @@ async def run(
 аргумент `StepInvocation` (по соглашению `inv`) и пишет через `inv.effects`; это один и тот же
 набор эффектов, просто разные поверхности (у функции нет `self`).
 
-Входы можно выбирать аннотациями: `Annotated[T, Select...]` сужает тип.
-`Select.data_only()` оставляет типизированный вход read-only (собирается, но
-не гейтит). Для `debounce`, кастомных `event_types` и `include_subclasses`
-используйте явный `Consume(...)` на agent'е.
+`Step.on = Model` будит шаг; все остальные типизированные входы — reads.
+`Annotated[T, Select...]` остаётся только для выбора, какой артефакт видит
+параметр. `Select.data_only()`/`.read_only()` удалены. Для `debounce`,
+кастомных `event_types` и `include_subclasses` используйте явный
+`Consume(...)` на agent'е.
 
 `scope` коррелирует типизированные входы. `scope = "query_id"` — shorthand;
 если коррелируемый артефакт опознаётся по *id*, а не по полю данных, укажите

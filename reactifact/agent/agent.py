@@ -21,6 +21,7 @@ from typing import Any, Self, cast
 
 from ..artifacts import Artifact, ArtifactConflict
 from ..authz import AuthorizationError
+from ..consume import CorrelatedConsume
 from ..context import Context
 from ..decisions import record_decision
 from ..effects import Effects, current_effects
@@ -68,6 +69,14 @@ def end_produce_runs(token: Token[Any]) -> None:
 def _is_gated_input(step: Step[Any], artifact: Artifact[Any]) -> bool:
     """Whether `artifact` is an input that gates this step (wake-eligible)."""
     for consume in step.gate_specs() or ():
+        if isinstance(consume, CorrelatedConsume):
+            part_type = type(artifact.data)
+            if part_type not in consume.require:
+                continue
+            condition = consume.require_conditions.get(part_type)
+            if condition is None or condition(artifact.data):
+                return True
+            continue
         artifact_type = consume.artifact_type
         if artifact_type is None:
             continue
@@ -83,10 +92,10 @@ def _is_gated_input(step: Step[Any], artifact: Artifact[Any]) -> bool:
 def _provenance_inputs(step: Step[Any], call: StepInvocation) -> list[Artifact[Any]]:
     """The resolved inputs provenance may point at.
 
-    A step that declares gating inputs (`Select` with `gate=True`, the default)
-    is linked to what actually caused it to run: the trigger plus those gated
-    inputs. `Select.data_only()`/read-only inputs are ambient context there and
-    need an explicit `link`/`Relate` to appear in the graph.
+    A step that declares gating inputs (`Select` with `gate=True`, the default,
+    or `Step.on`) is linked to what actually caused it to run: the trigger plus
+    those gated inputs. With `Step.on`, every other typed parameter is ambient
+    context and needs an explicit `link`/`Relate` to appear in the graph.
 
     A step whose inputs are *all* read-only (a fan-in/compose step woken by a
     separate `Consume`) has no gating input to narrow to, so every resolved
@@ -469,10 +478,11 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
         await fallback_group.execute(context, event)
 
     def _generate_triggers_from_steps(self) -> list[Trigger]:
-        """Derive the fallback wake set from the steps' read contracts."""
+        """Derive the fallback wake set from the steps' gate contracts."""
         result: list[Trigger] = []
         for step in self.steps or ():
-            for consume in step.wake_specs() or ():
+            specs = step.gate_specs() or step.wake_specs() or ()
+            for consume in specs:
                 result.extend(consume.to_triggers())
         return result
 
@@ -612,6 +622,18 @@ class Agent(ABC):  # noqa: B024 — interface without abstract methods, run() ha
                     )
                     continue
             step_inputs = p.collect_inputs(context) if p.selects else inputs
+            join = p.join_spec(type(trigger.data)) if trigger is not None else None
+            if join is not None and trigger is not None:
+                group = join.group_for(context, join.key(trigger.data))
+                if group:
+                    step_inputs = [
+                        *group.values(),
+                        *(
+                            artifact
+                            for artifact in step_inputs
+                            if type(artifact.data) not in join.require
+                        ),
+                    ]
             scope_value = _scope_value(p.scope, trigger)
             cursor_artifacts = (
                 [*step_inputs, trigger] if trigger is not None else step_inputs

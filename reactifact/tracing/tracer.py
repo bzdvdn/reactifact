@@ -23,6 +23,7 @@ from collections.abc import AsyncIterator, Callable, Iterable
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+from ..consume import CorrelatedConsume
 from ..decisions import Decision
 from ..invocation import Invocation
 from ..patches import Create, Link, Unlink, Update
@@ -844,11 +845,18 @@ class RunTracer:
                 llm_calls = llm_calls[: self._max_llm]
             if self._max_refs is not None and tools is not None:
                 tools = tools[: self._max_refs]
+            declared_consumes = getattr(agent, "consumes", None) or []
             consumes = [
-                getattr(c.artifact_type, "__name__", str(c.artifact_type))
-                for c in (getattr(agent, "consumes", None) or [])
-                if c.artifact_type is not None
+                part.__name__
+                for c in declared_consumes
+                if isinstance(c, CorrelatedConsume)
+                for part in c.require
             ]
+            consumes.extend(
+                getattr(c.artifact_type, "__name__", str(c.artifact_type))
+                for c in declared_consumes
+                if not isinstance(c, CorrelatedConsume) and c.artifact_type is not None
+            )
             produces_declared = [
                 getattr(p, "name", type(p).__name__) for p in (agent.steps or [])
             ]

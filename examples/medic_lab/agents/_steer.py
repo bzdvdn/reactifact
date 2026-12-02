@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Annotated, Any
+from typing import Any
 
 from pydantic import BaseModel
 from reactifact import (
@@ -12,7 +12,6 @@ from reactifact import (
     Edit,
     Emit,
     Scope,
-    Select,
     Step,
 )
 from reactifact.interaction import Ask
@@ -20,6 +19,8 @@ from reactifact.interrupt import PendingQuestion
 from reactifact.structured import StructuredLLM
 
 from ..models import (
+    Claim,
+    Evidence,
     Hypothesis,
     HypothesisRank,
     Question,
@@ -79,13 +80,14 @@ class Steer(Step):
     no new events.
     """
 
+    on = (Hypothesis, Claim, Evidence)
     produces = (PendingQuestion,)
     scope = Scope("question_id", owner=Question, key=scope_key)
 
     async def run(
         self,
         context: Context,
-        question: Annotated[Artifact[Question], Select.data_only()],
+        question: Artifact[Question],
     ) -> Ask | None:
         question_id = question.id
         if context.list_artifacts(ResearchReport):
@@ -184,13 +186,14 @@ class Deepen(Step):
 class Reporter(Step):
     """Builds the report when the human stops or the depth budget is exhausted."""
 
+    on = (Hypothesis, PendingQuestion)
     produces = (ResearchReport,)
     scope = Scope("question_id", owner=Question, key=scope_key)
 
     async def run(
         self,
         context: Context,
-        question: Annotated[Artifact[Question], Select.data_only()],
+        question: Artifact[Question],
     ) -> Emit[ResearchReport] | None:
         question_id = question.id
         if context.list_artifacts(ResearchReport):

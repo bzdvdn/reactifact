@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated
-
-from reactifact import Artifact, Emit, LLMProvider, Progress, Select, step
+from reactifact import Artifact, Emit, LLMProvider, Progress, step
 from reactifact.structured import structured_llm
 
 from ..models import Evidence, EvidenceBody, Question, Strategy
@@ -48,10 +46,10 @@ async def _wording(
     return body.text if body is not None else snippet
 
 
-@step
+@step(on=Strategy)
 async def investigate(
     strategy: Artifact[Strategy],
-    question: Annotated[Question | None, Select.data_only()],
+    question: Question | None,
     llm: LLMProvider | None,
     progress: Progress,
 ) -> list[Emit[Evidence]] | Emit[Evidence] | None:

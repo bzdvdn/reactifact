@@ -26,7 +26,7 @@ from pydantic import BaseModel
 from typing_extensions import TypeVar
 
 from ..artifacts import Artifact, ArtifactType
-from ..consume import Consume
+from ..consume import Consume, CorrelatedConsume
 from ..context import Context
 from ..di import from_key_of
 from ..effects import Effects, Handle
@@ -43,7 +43,7 @@ from .invocation import (
     current_step_context,
     current_step_invocation,
 )
-from .select import Select
+from .select import Select, _TypedSelect
 
 if TYPE_CHECKING:
     from ..interaction import Progress
@@ -238,6 +238,11 @@ class Step(Generic[TOut]):
     #: Derived input contract. Public code declares inputs with annotations:
     #: `policy: Annotated[Doc, Select.by_field(...)]`.
     selects: tuple[Any, ...] | None = None
+    #: Optional step-level reaction contract. `on = Doc` runs the step on any
+    #: Doc event in its agent's wake set; `Select[Doc]` adds a condition or
+    #: lifecycle (`Select[Doc].by_field(...)`, `.on_create()`). All typed
+    #: parameters are then reads, not gates.
+    on: Any = None
     #: Dynamic run condition, evaluated `pre` (before input resolution) and
     #: `post` (after inputs are collected). A denied guard skips the step
     #: without running it or reporting missing inputs.
@@ -291,7 +296,10 @@ class Step(Generic[TOut]):
     ) -> tuple[Consume, ...] | None:
         if value is None:
             return None
-        if isinstance(value, (Consume, type)) or get_origin(value) is Annotated:
+        if (
+            isinstance(value, (Consume, _TypedSelect, type))
+            or get_origin(value) is Annotated
+        ):
             items: Sequence[Any] = (value,)
         else:
             items = value
@@ -302,7 +310,10 @@ class Step(Generic[TOut]):
         """Normalize `Select`/type/`Annotated`/`Consume` into runtime specs."""
         if value is None:
             return None
-        if isinstance(value, (Select, Consume, type)) or get_origin(value) is Annotated:
+        if (
+            isinstance(value, (Select, Consume, _TypedSelect, type))
+            or get_origin(value) is Annotated
+        ):
             items: Sequence[Any] = (value,)
         else:
             items = value
@@ -314,6 +325,31 @@ class Step(Generic[TOut]):
             else:
                 specs.append(_as_consume(item))
         return tuple(specs)
+
+    @staticmethod
+    def _normalize_on(value: Any) -> tuple[Consume, ...] | None:
+        """Normalize `on=`; a standalone `Select` must name its type."""
+        if value is None:
+            return None
+        if (
+            isinstance(value, (Select, Consume, _TypedSelect, type))
+            or get_origin(value) is Annotated
+        ):
+            items: Sequence[Any] = (value,)
+        else:
+            items = value
+        specs: list[Consume] = []
+        for item in items:
+            if isinstance(item, Select):
+                if item.artifact_type is None:
+                    raise TypeError(
+                        "Step.on needs an explicit artifact type: "
+                        "use Select[Doc].by_field(...) or Consume(Doc, ...)"
+                    )
+                specs.append(item.to_consume())
+            else:
+                specs.append(_as_consume(item))
+        return tuple(specs) or None
 
     @staticmethod
     def _derive_consumes(target: Callable[..., Any]) -> tuple[Consume, ...] | None:
@@ -415,6 +451,7 @@ class Step(Generic[TOut]):
         *,
         produces: ArtifactType | Sequence[ArtifactType] | None = None,
         deletes: ArtifactType | Sequence[ArtifactType] | None = None,
+        on: Select | Consume | ArtifactType | Sequence[Any] | None = None,
         select: Select | Sequence[Select] | None = None,
         _inputs: (
             Select
@@ -535,6 +572,12 @@ class Step(Generic[TOut]):
             resolved_consumes = self._derive_consumes(type(self).run)
         else:
             resolved_consumes = None
+        raw_on = on if on is not None else getattr(self.__class__, "on", None)
+        self.on = self._normalize_on(raw_on)
+        if self.on and resolved_consumes:
+            resolved_consumes = tuple(
+                _read_only_consume(consume) for consume in resolved_consumes
+            )
         self.selects = (
             tuple(Select.from_consume(consume) for consume in resolved_consumes)
             if resolved_consumes is not None
@@ -597,11 +640,22 @@ class Step(Generic[TOut]):
         return tuple(select.to_consume() for select in self.selects)
 
     def gate_specs(self) -> tuple[Consume, ...] | None:
-        """Inputs that also gate this step on their event type."""
+        """Events that gate this step: `on=`, or its gated inputs."""
+        if self.on:
+            return cast("tuple[Consume, ...]", self.on)
         gated = [select for select in (self.selects or ()) if select.gate]
         if not gated:
             return None
         return tuple(select.to_consume() for select in gated)
+
+    def join_spec(self, artifact_type: type | None = None) -> CorrelatedConsume | None:
+        """The correlated AND contract in `on` (optionally for one part type)."""
+        for consume in self.gate_specs() or ():
+            if not isinstance(consume, CorrelatedConsume):
+                continue
+            if artifact_type is None or artifact_type in consume.require:
+                return consume
+        return None
 
     def __getattr__(self, name: str) -> Any:
         if name == "reads":
@@ -832,6 +886,12 @@ class Step(Generic[TOut]):
                 self._apply_result(item, effects, call)
         else:
             effects.create(result, id=self._return_id(result, call))
+
+
+def _read_only_consume(consume: Consume) -> Consume:
+    clone = copy.copy(consume)
+    clone.wakes = False
+    return clone
 
 
 def _as_consume(item: Any) -> Consume:

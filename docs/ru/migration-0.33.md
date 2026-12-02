@@ -34,7 +34,7 @@ agent или fragment. `pipeline.bind` остаётся алиасом.
 
 ```python
 # было
-@step(needs=Question, produces=Answer)
+@step(reads=Question, produces=Answer)
 async def answer(question: Question) -> Answer: ...
 
 # стало
@@ -62,10 +62,10 @@ async def after_delete(
 ) -> None: ...
 ```
 
-`Select.data_only()` помечает типизированный вход, который собирается, но не
-гейтит шаг (старый «read-only input»). `Select.by_status`, `Select.where`,
-`Select.on_create`, `Select.on_update`, `Select.after_delete` и
-`Select.idempotent` заменяют старые формы `Need`/`Read`.
+`Select.by_status`, `Select.where`, `Select.on_create`, `Select.on_update`,
+`Select.after_delete` и `Select.idempotent` заменяют старые формы
+`Need`/`Read`. `Select.data_only()`/`.read_only()` удалены: задайте `Step.on`,
+а параметр оставьте обычным.
 
 ## `produces` следует из return-аннотации
 
@@ -123,11 +123,11 @@ tuple/list.
 ## Авто-provenance следует за гейтящими входами
 
 `@step(provenance=...)` линкует созданные артефакты к входам, которые реально
-разбудили шаг: trigger плюс гейтящие `Select`-входы. `Select.data_only()` —
-окружающий контекст, а не причина, поэтому автоматически не линкуется; добавьте
-явный `link`/`Relate` (или `Emit(links=...)`), если это настоящее evidence. Шаг,
-у которого *все* входы read-only (fan-in/compose, разбуженный отдельным
-`Consume`), линкует все разрешённые входы.
+разбудили шаг: trigger плюс гейтящие `Select`-входы. При `Step.on` каждый
+не-триггерный параметр — окружающий контекст, а не причина, поэтому
+автоматически не линкуется; добавьте явный `link`/`Relate` (или
+`Emit(links=...)`), если это настоящее evidence. Шаг без гейтящих входов
+линкует все разрешённые входы.
 
 ## `Need`, `Read`, `NeedSpec` и `ReadSpec` удалены
 
@@ -145,16 +145,88 @@ from reactifact.step import Select, SelectSpec, Step, step
 `Consume` на agent'е решает, когда стартует группа. Он сохраняет
 `Consume.by_field`/`by_status`, lifecycle-формы, `IdempotentConsume`,
 `JoinConsume` и `AbsentConsume`. `Consume(..., wakes=False)` — legacy escape
-hatch: новый код просто не включает тип в `consumes` (или использует
-`Select.data_only()` для входа шага).
+hatch: новый код не включает тип в `consumes` и задаёт `Step.on` для
+реакции шага.
 
-`Select.data_only()` по-прежнему собирается во входы шага (просто не гейтит).
-Если значение нужно только прочитать и не включать во входной набор,
-используйте `Latest[T]`; явная форма истории — `Select.all().unscoped()`.
+`Select.data_only()` удалён: задайте `Step.on`, а параметр оставьте обычным. Если значение нужно только прочитать и не включать во входной набор,
+используйте `Annotated[T, Latest()]`; явная форма истории — `Select.all().unscoped()`.
+
+## `Step.on`: фильтры без аннотаций на параметрах
+
+`Agent.consumes` решает, что будит агента. Шаг может сузить это до
+подмножества через фильтр реакции на уровне шага. Канон — сам тип артефакта:
+
+```python
+class PolicyStep(Step):
+    on = Doc
+    produces = (PolicyReply,)
+
+    async def run(self, doc: Doc, turn: TurnContext | None) -> PolicyReply:
+        ...
+```
+
+`doc` — это сработавший `Doc`; `turn` — latest-read, потому что его тип не
+trigger. `Select.data_only()`/`.read_only()` удалены; используйте `Step.on`.
+Если типу нужен фильтр или lifecycle, используйте `Select[T]`:
+
+```python
+on = Select[Doc].by_field("kind", "policy")
+on = Select[Doc].on_create()        # то же, что Doc, но только create
+```
+
+`Select[Doc]` без фильтра эквивалентен `on = Doc`. Безымянный
+`Select.by_field(...)` в `on` отклоняется: укажите тип или `Select[Doc]`.
+
+`on` принимает кортеж, когда шаг реагирует на несколько фильтров. Разные типы
+объединяются в один wake-set через OR, поэтому один шаг может независимо
+обрезать события `Doc` и `Turn`:
+
+```python
+class PolicyTurnStep(Step):
+    on = (
+        Select[Doc].by_field("kind", "policy"),
+        Select[Turn].by_field("kind", "user"),
+    )
+
+    async def run(self, doc: Doc | None, turn: TurnContext | None) -> PolicyReply:
+        ...
+```
+
+Любое событие, подходящее под один из фильтров, будит шаг; незаполненные
+параметры читаются как latest (или `None` для `T | None`). Для AND внутри
+одного типа используйте `.where(...)`, для OR — несколько `Select` в кортеже.
+
+`Join(...)` — это AND разных типов: шаг запускается, только когда для одного
+ключа корреляции существуют все части.
+
+```python
+class ApprovalStep(Step):
+    on = Join(
+        Select[Report].by_field("kind", "report"),
+        Select[Question].by_field("kind", "question"),
+        key=lambda data: data.thread_id,
+    )
+    produces = (Approval,)
+
+    async def run(self, report: Report, question: Question) -> Approval:
+        ...
+```
+
+`Join` возвращает `CorrelatedConsume`, поэтому `Step.on` принимает его
+напрямую. Типизированные параметры, чей тип входит в join, резолвятся из той
+же группы, которая разбудила шаг; остальные остаются latest-read. Для joined-
+параметров `scope=` не нужен. Кортеж в `on` по-прежнему OR; `Join` — это AND.
+Низкоуровневые `JoinConsume`, `AbsentConsume` и `CorrelatedConsume` остаются
+доступными. `Select` на параметре теперь отвечает только за то, *какой*
+артефакт прочитать, а не за пробуждение шага.
+
+`Latest[T]` остаётся для совместимости. `Select.data_only()`/`.read_only()`
+удалены; новый код использует `on` + обычные reads, а `Annotated[T, Latest()]`
+— канонический ambient read.
 
 ## Пакеты
 
-`reactifact.step` экспортирует `Step`, `Select`, `SelectSpec` и `step`.
+`reactifact.step` экспортирует `Step`, `Select`, `SelectSpec`, `Join` и `step`.
 `reactifact.agent` экспортирует `Agent`, `ToolUseAgent` и `HITLToolAgent`. Канонический импорт — `from reactifact import Agent`; старый
 пакет `reactifact.agent` и декоратор `@agent` удалены.
 

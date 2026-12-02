@@ -278,6 +278,9 @@ Docs (when the skills are not enough): `docs/en/concepts.md`,
   (`Select.by_field`, `Select.where`, `Select.on_create`, `Select.after_delete`,
   `Select.idempotent`, `Select.all().unscoped()`, ...). It never wakes the
   agent. `select.describe()` returns a structured `SelectSpec`.
+- **Join** — `Join(Select[A].by_field(...), Select[B].by_field(...), key=...)`
+  is the `Step.on` AND across artifact types; it fires only when every part
+  exists for one key, and joined typed parameters resolve from that group.
 - **Condition** — an optional predicate tree for a `Select`/`Consume`
   (`Condition.equals`, `in_`, `exists`, `all_of`, `any_of`, `not_`); use it when
   one field is not enough. Plain callables/`where()` still work.

@@ -12,7 +12,7 @@ domain code: it decides what "approve" means for this app.
 from __future__ import annotations
 
 import asyncio
-from typing import Annotated, Any
+from typing import Any
 
 from pydantic import BaseModel
 from reactifact import (
@@ -53,13 +53,12 @@ class AskApproval(Step):
 class DeployOnApproval(Step):
     """Domain example: only an explicit `approve` runs the action."""
 
-    # Wait for the decision; Request is only a read-only input.
+    # Wait for the decision; Request is only a read.
+    on = Select[ApprovalDecision].on_create()
     produces = (Deployment,)
 
     async def run(
-        self,
-        decision: Annotated[ApprovalDecision, Select.on_create()],
-        request: Annotated[Request, Select.data_only()],
+        self, decision: ApprovalDecision, request: Request
     ) -> Deployment | None:
         if not decision.allows():
             return None

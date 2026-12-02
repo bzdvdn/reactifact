@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import json
-from typing import Annotated
 
 from pydantic import BaseModel
-from reactifact import RetryPolicy, Select, Step, tool
+from reactifact import RetryPolicy, Step, tool
 from reactifact.agent import Agent
 from reactifact.cli import main
 from reactifact.contracts import describe_contracts
@@ -87,11 +86,8 @@ def test_contracts_cli(capsys):
 def test_read_contract_exposes_gate_and_read_only():
     from reactifact import Agent, Consume, step
 
-    @step(produces=Answer)
-    def make(
-        trigger: Question,
-        doc: Annotated[Answer, Select.data_only()],
-    ) -> Answer:
+    @step(produces=Answer, on=Question)
+    def make(trigger: Question, doc: Answer) -> Answer:
         return Answer(text=f"{trigger.text}:{doc.text}")
 
     report = describe_contracts([Agent(steps=[make], consumes=[Consume(Question)])])

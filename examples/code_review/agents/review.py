@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import re
-from typing import Annotated
 
-from reactifact import Artifact, Ensure, LLMProvider, Scope, Select, step
+from reactifact import Artifact, Ensure, LLMProvider, Scope, step
 from reactifact.structured import structured_llm
 
 from ..models import ChangedFile, FileReview, Finding, ReviewBody, ReviewRequest
@@ -82,11 +81,12 @@ def _dedupe(findings: list[Finding]) -> list[Finding]:
 
 
 @step(
+    on=ChangedFile,
     scope=Scope("request_id", owner=ReviewRequest),
 )
 async def review_file(
     file: Artifact[ChangedFile],
-    request: Annotated[Artifact[ReviewRequest], Select.data_only()],
+    request: Artifact[ReviewRequest],
     llm: LLMProvider | None,
 ) -> Ensure[FileReview]:
     findings = _deterministic(file.data.path, file.data.patch)

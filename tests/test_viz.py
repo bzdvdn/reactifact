@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Annotated
-
 from pydantic import BaseModel
 from reactifact import (
     Agent,
@@ -12,7 +10,6 @@ from reactifact import (
     Patch,
     Pipeline,
     RuntimeResources,
-    Select,
     Step,
     StepInvocation,
     step,
@@ -246,12 +243,12 @@ class Out(BaseModel):
     text: str
 
 
-@step
-def make(t: Trigger, doc: Annotated[Doc, Select.data_only()]) -> Out:
+@step(on=Trigger)
+def make(t: Trigger, doc: Doc) -> Out:
     return Out(text=f"{t.text}:{doc.text}")
 
 
-def test_pipeline_mermaid_uses_binding_consumes_not_data_only_step_inputs():
+def test_pipeline_mermaid_uses_binding_consumes_not_step_reads():
     pipeline = Pipeline(seed_type=Trigger, answer_type=Out, name="viz")
     pipeline.mount(Agent(steps=[make], consumes=[Consume(Trigger)], name="make"))
 

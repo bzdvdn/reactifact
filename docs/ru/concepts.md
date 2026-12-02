@@ -130,8 +130,8 @@ RepairFlow = pipeline
   `also_creates=` удалено в 0.23, поэтому дополнительные типы указываются
   прямо в `produces`.
 - `consumes` agent'а — единственный контракт пробуждения; аннотации шага
-  сами по себе ничего не будят. `Annotated[T, Select.data_only()]` оставляет
-  вход без гейтинга; `IdempotentConsume(T, id_of=...)` будит
+  сами по себе ничего не будят. `Step.on` объявляет события шага; остальные
+  типизированные параметры — reads. `IdempotentConsume(T, id_of=...)` будит
   только пока производного id нет. `debounce=True` схлопывает несколько
   событий одного поколения в один запуск; `Consume.by_base(Base)` будит и на
   наследниках. `JoinConsume`/`AbsentConsume` коррелируют типы — см.
@@ -177,24 +177,29 @@ pydantic-настройки (`resources.register(Settings, Settings(...))`) мо
 артефактами. Keyed-значения (два инстанса одного типа, `list`, `Callable`,
 скаляр) берите через `Annotated[T, FromKey(KEY)]`; см. [patterns](patterns.md).
 
-Типизированная подпись шага — это его **набор входов**. Обычных аннотаций
-достаточно для частого случая; `Annotated[T, Select...]` сужает, какие
-артефакты видит параметр, и решает, гейтит ли он шаг:
+Типизированная подпись шага — это его **набор входов**. `Step.on` объявляет,
+что будит шаг; все остальные типизированные параметры — reads:
 
 ```python
 class PickStage(Step):
+    on = UserMsg
+
     async def run(
         self,
-        user: Annotated[Artifact[UserMsg], Select.on_create()],
-        project: Annotated[Artifact[Project], Select.data_only()],
+        user: Artifact[UserMsg],
+        project: Artifact[Project],
     ) -> Any:
         ...
 ```
 
-`user` гейтит шаг на новом сообщении; `project` всё так же собирается,
-валидируется и попадает в provenance, но никогда не гейтит шаг.
-`Select.data_only()` — явная форма «читать, но не делать триггером». `Latest[T]` / `Annotated[T, Latest()]`
-остаётся разовым запросом к контексту, а не объявленным входом.
+`user` — сработавший артефакт; `project` всё так же собирается, валидируется
+и попадает в provenance, но не гейтит шаг. `on = UserMsg` — обычная форма;
+`on = Select[UserMsg].on_create()` добавляет lifecycle, а
+`on = Select[UserMsg].by_field(...)` — условие. `Annotated[T, Select...]`
+остаётся только для выбора, *какой* артефакт видит параметр.
+`Annotated[T, Latest()]` — разовый запрос к контексту, а не объявленный вход.
+`Select.data_only()`/`.read_only()` удалены; для не-гейтящего входа используйте
+`Step.on` и обычные reads.
 
 Условие сужает, какие артефакты подходят входу:
 `Select.by_field`/`Select.by_status` для одного равенства или дерево `Condition`
@@ -363,7 +368,7 @@ Answer ──supported_by──► Claim ──derived_from──► Evidence �
 | Реакция на тип | `Consume(Type)` |
 | Только одно lifecycle-событие | `Consume.on_create(Type)`, `Consume.on_update(Type)`, `Consume.on_delete(Type)`, `Consume.on_stale(Type)` |
 | Условный переход | `Consume.by_status(...)` / `Consume.by_field(...)`, `Annotated[T, Select.by_field(...)]` |
-| Читать без гейтинга / latest / scoped lookup | `Annotated[T, Select.data_only()]`, `Latest[T]`, `Scope(...)`, `scope=` у `Step`/`@step` |
+| Реакция шага / чтение без гейтинга / latest / scoped lookup | `Step.on = Model` (или `Select[T]...`), `Annotated[T, Latest()]`, `Scope(...)`, `scope=` у `Step`/`@step` |
 | История между ходами | `Annotated[list[Artifact[T]], Select.all().unscoped()]` / `Annotated[T, Latest(), Unscoped()]` |
 | Периодический/join/absent/debounced | `Trigger`, `JoinConsume`, `AbsentConsume`, `debounce=True` |
 

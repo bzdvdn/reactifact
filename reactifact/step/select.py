@@ -5,10 +5,13 @@ from __future__ import annotations
 import copy
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from typing import Any, Self, cast
+from typing import Any, Generic, Self, cast
+
+from typing_extensions import TypeVar
 
 from ..artifacts import Artifact, ArtifactKey, ArtifactType
 from ..consume.base import Consume
+from ..consume.correlated import CorrelatedConsume
 from ..events import EventType
 from ..selector import Condition, Selector, describe_condition
 from .annotations import When
@@ -42,8 +45,59 @@ class SelectSpec:
         return "read"
 
 
+class _TypedSelect:
+    """`Select[T]` builder: binds the artifact type once for `on=` filters."""
+
+    __slots__ = ("artifact_type",)
+
+    def __init__(self, artifact_type: ArtifactType) -> None:
+        self.artifact_type = artifact_type
+
+    def by_field(self, field: str, value: Any) -> Select:
+        return Select.by_field(self.artifact_type, field, value)
+
+    def by_status(self, value: Any) -> Select:
+        return Select.by_status(self.artifact_type, value)
+
+    def where(self, *conditions: Any) -> Select:
+        return Select.where(self.artifact_type, *conditions)
+
+    def when(self, condition: Condition | Callable[[Any], bool]) -> Select:
+        resolved = condition if isinstance(condition, Condition) else When(condition)
+        return Select(artifact_type=self.artifact_type, condition=resolved)
+
+    def latest(self) -> Select:
+        return Select.latest(self.artifact_type)
+
+    def all(self) -> Select:
+        return Select.all(self.artifact_type)
+
+    def on_create(self) -> Select:
+        return Select.on_create(self.artifact_type)
+
+    def on_update(self) -> Select:
+        return Select.on_update(self.artifact_type)
+
+    def after_delete(self) -> Select:
+        return Select.after_delete(self.artifact_type)
+
+    def to_select(self) -> Select:
+        """The plain `Select` for this type (the `.latest()` default)."""
+        return Select(artifact_type=self.artifact_type)
+
+    def to_consume(self) -> Consume:
+        """The wake/read contract for a bare `Select[T]`."""
+        return Consume(self.artifact_type)
+
+    def __repr__(self) -> str:
+        return f"Select[{self.artifact_type.__name__}]"
+
+
+_T = TypeVar("_T", default=Any)
+
+
 @dataclass(frozen=True)
-class Select(Selector):
+class Select(Selector, Generic[_T]):
     """Input-selection metadata for `Annotated[T, Select...]`.
 
     `Select` never wakes an agent by itself: the agent's `consumes` owns
@@ -54,6 +108,11 @@ class Select(Selector):
 
     A plain annotation keeps the default: latest same-scope artifact for a
     single value, every same-scope artifact for `list[T]`.
+
+    `Select[T]` binds the artifact type for a standalone filter such as a
+    `Step.on` declaration:
+
+        on = Select[Doc].by_field("kind", "policy")
     """
 
     #: Internal/programmatic override; annotations normally supply the type.
@@ -73,17 +132,21 @@ class Select(Selector):
     gate: bool = True
     base_consume: Consume | None = None
 
+    @classmethod
+    def __class_getitem__(cls, artifact_type: ArtifactType) -> _TypedSelect:
+        return _TypedSelect(artifact_type)
+
     # -- selection mode ---------------------------------------------------- #
 
     @classmethod
-    def latest(cls) -> Self:
+    def latest(cls, artifact_type: ArtifactType | None = None) -> Self:
         """The latest matching artifact (the default for a scalar input)."""
-        return cls(mode="latest")
+        return cls(artifact_type=artifact_type, mode="latest")
 
     @classmethod
-    def all(cls) -> Self:
+    def all(cls, artifact_type: ArtifactType | None = None) -> Self:
         """Every matching artifact (the default for `list[...]`)."""
-        return cls(mode="all")
+        return cls(artifact_type=artifact_type, mode="all")
 
     # -- conditions -------------------------------------------------------- #
 
@@ -202,15 +265,6 @@ class Select(Selector):
             else:
                 consume = IdempotentConsume(artifact_type, id_of=id_of, **kwargs)
         return cls.from_consume(consume)
-
-    @classmethod
-    def data_only(cls) -> Self:
-        """A data input that never acts as a per-step trigger."""
-        return cls(gate=False)
-
-    def read_only(self) -> Self:
-        """Keep this selection but never let it gate the step."""
-        return replace(self, gate=False)
 
     def unscoped(self) -> Self:
         """Read the type across every turn, not only the step's scope."""
@@ -349,6 +403,82 @@ class Select(Selector):
         )
 
 
+def _data_condition(
+    condition: Condition | Callable[[Artifact[Any]], bool],
+) -> Callable[[Any], bool]:
+    """Turn an artifact condition into a `CorrelatedConsume` data predicate."""
+    if isinstance(condition, When):
+        predicate = condition.predicate
+        if isinstance(predicate, Condition):
+            return lambda data: predicate(Artifact(data))
+        return predicate
+    if isinstance(condition, Condition):
+        return lambda data: condition(Artifact(data))
+    return lambda data: bool(condition(Artifact(data)))
+
+
+def Join(
+    *parts: Select | ArtifactType,
+    key: Callable[[Any], Any],
+    event_types: Sequence[EventType] | None = None,
+    debounce: bool = False,
+) -> CorrelatedConsume:
+    """AND across artifact types: wait until every part exists for one key.
+
+    `on = Join(Select[Doc].by_field(...), Select[Turn].by_field(...),
+    key=lambda d: d.thread_id)` gates a step on a correlated group: it runs
+    only when every part is present for the same key. Each `Select` contributes
+    its type and condition; a bare type contributes just the type.
+
+    This is a `CorrelatedConsume`, so `Step.on` accepts it directly. Use it for
+    an AND across types; a tuple in `on` stays OR.
+    """
+    if len(parts) < 2:
+        raise ValueError("Join needs at least two artifact types")
+    require: list[ArtifactType] = []
+    conditions: dict[ArtifactType, Callable[[Any], bool]] = {}
+    shared_events: tuple[EventType, ...] | None = None
+    for part in parts:
+        if isinstance(part, Select):
+            if part.artifact_type is None:
+                raise TypeError(
+                    "Join parts need an explicit artifact type: "
+                    "use Select[Doc].by_field(...) or pass the type"
+                )
+            artifact_type = part.artifact_type
+            if part.condition is not None:
+                conditions[artifact_type] = _data_condition(part.condition)
+            part_events = tuple(part.event_types)
+            if shared_events is None:
+                shared_events = part_events
+            elif shared_events != part_events:
+                raise TypeError(
+                    "Join parts must agree on event_types; pass event_types= "
+                    "explicitly or align the Select lifecycle"
+                )
+        elif isinstance(part, _TypedSelect):
+            artifact_type = part.artifact_type
+        elif isinstance(part, type):
+            artifact_type = part
+        else:
+            raise TypeError(
+                "Join parts must be Select, Select[T] or ArtifactType, got "
+                f"{type(part).__name__}"
+            )
+        if artifact_type in require:
+            raise ValueError(f"Join has a duplicate part: {artifact_type.__name__}")
+        require.append(artifact_type)
+    return CorrelatedConsume(
+        key=key,
+        require=require,
+        require_conditions=conditions or None,
+        event_types=event_types
+        or shared_events
+        or (EventType.ARTIFACT_CREATED, EventType.ARTIFACT_UPDATED),
+        debounce=debounce,
+    )
+
+
 def _split_field_args(args: tuple[Any, ...]) -> tuple[Any, str, Any]:
     if len(args) == 3:
         return args[0], args[1], args[2]
@@ -357,4 +487,4 @@ def _split_field_args(args: tuple[Any, ...]) -> tuple[Any, str, Any]:
     raise TypeError("Select.by_field takes (field, value) or (type, field, value)")
 
 
-__all__ = ["Select", "SelectSpec"]
+__all__ = ["Join", "Select", "SelectSpec"]

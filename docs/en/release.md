@@ -28,8 +28,9 @@ crossing them (see also [migrating.md](migrating.md) for porting from other
 frameworks):
 
 - **0.33.0** — authoring-model cleanup: `Agent` is the single group and
-  requires `consumes` (the old `Agent` + `Agent` split is gone), step inputs are typed parameters selected with
-  `Annotated[T, Select...]`, `Select.data_only()` marks non-gating inputs,
+  requires `consumes` (the old `Agent` + `Agent` split is gone), step inputs are typed parameters, `Step.on = Model`
+  (or `Select[T]`) declares a step's reaction while other parameters are reads,
+  `Select.data_only()`/`.read_only()` were removed,
   `Need`/`Read`/`@agent` leave the public authoring surface, and
   `ToolUseAgent`/`HITLToolAgent` are the canonical tool-loop names. See the
   [0.33 migration guide](migration-0.33.md).

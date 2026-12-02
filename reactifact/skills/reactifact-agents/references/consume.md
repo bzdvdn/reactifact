@@ -11,7 +11,7 @@ Choose deliberately:
 
 | Need | Use |
 | --- | --- |
-| collect an input but do not gate the step | `Annotated[T, Select.data_only()]`, or leave the type out of `consumes` |
+| wake a step on one type, read the rest | `on = T` (or `Select[T]...`); every other parameter is a read |
 | gate only when a value matches | `Consume.by_field`/`by_status` on the agent, `Select.by_field`/`by_status` on a step |
 | filter a step input | `Annotated[T, Select.by_field(...)]`, `Select.where(...)` |
 | require a stable target id to be absent | `Annotated[T, Select.idempotent(...)]` / `IdempotentConsume` |
@@ -24,7 +24,7 @@ Choose deliberately:
 | `param: T` | required input; a missing artifact is a `MissingInputError` |
 | `param: T | None` | optional input; a missing artifact resolves to `None` |
 | `param: list[T]` | every matching same-scope artifact |
-| `Annotated[T, Select.data_only()]` | collected, but never gates the step |
+| `Step.on = T` | the step wakes on `T`; `param: U` is then a plain read |
 | `Annotated[T, Select.on_create()]` / `on_update()` | one lifecycle event |
 | `Annotated[Event, Select.after_delete(T)]` | the delete read; take `event: Event` |
 | `Annotated[T, Select.by_status("ready")]` / `by_field("kind", "x")` | one-field input condition |
@@ -136,7 +136,7 @@ from reactifact import Latest, Unscoped
 async def run(
     question: Question,
     answers: Annotated[list[Artifact[Answer]], Select.all().unscoped()],
-    digest: Annotated[Latest[Digest], Select.all().unscoped()],
+    digest: Annotated[Digest, Latest(), Unscoped()],
     # read history without waking on every Answer:
     # Annotated[list[Artifact[Answer]], Select.all().unscoped()]
 ) -> None: ...
@@ -146,14 +146,25 @@ Use `list[T]` for data, `list[Artifact[T]]` for handles.
 
 ## Joining several artifacts
 
-`Select.join(...)` (step input) and `JoinConsume(...)` (agent wake) fire once
-artifacts of every listed type exist sharing a correlation key, and feed all of
-them as inputs:
+`Join(...)` (a step-level `on` AND), `Select.join(...)` (step input) and
+`JoinConsume(...)` (agent wake) fire once artifacts of every listed type exist
+sharing a correlation key, and feed all of them as inputs:
 
 ```python
 # not-run: illustrative
-from reactifact import Select
+from reactifact import Join, Select
 from reactifact.consume import JoinConsume
+
+# step-level AND: waits for both types of one key
+class Approval(Step):
+    on = Join(
+        Select[Report].by_field("kind", "report"),
+        Select[PendingQuestion].by_field("answered", True),
+        key=lambda d: d.thread_id,
+    )
+
+    async def run(self, report: Report, question: PendingQuestion) -> ...:
+        ...
 
 # step input
 Select.join(
@@ -218,6 +229,6 @@ group; only a *sent* notification blocks it).
 Annotate `run()`/`@step` parameters directly: `Question`, `list[Question]`,
 `Question | None`, `Artifact[Question]`, `Latest[Question]`. Add
 `Annotated[T, Select...]` only when the default selection is not what you want
-(`by_field`, lifecycle, `idempotent`, `data_only`, `unscoped`). The agent's
+(`by_field`, lifecycle, `idempotent`, `unscoped`). The agent's
 `consumes` remains the only wake contract; a step parameter that is not in it is
 still an input, just not a wake reason.

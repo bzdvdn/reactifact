@@ -18,7 +18,7 @@ from typing import Any
 
 from ..agent import Agent
 from ..branching.cases import case_label, case_matches
-from ..consume import Consume
+from ..consume import Consume, CorrelatedConsume
 from ..selector import describe_condition
 from ..step import Step
 from ..step.select import SelectSpec
@@ -307,6 +307,13 @@ def _retry_dict(policy: Any) -> dict[str, Any] | None:
 
 
 def _consume_contract(value: Any) -> ConsumeContract:
+    if isinstance(value, CorrelatedConsume):
+        return ConsumeContract(
+            artifact=" & ".join(_type_name(part) for part in value.require),
+            kind=type(value).__name__,
+            wakes=value.wakes,
+            debounce=value.debounce,
+        )
     if isinstance(value, Consume):
         condition = value.condition
         return ConsumeContract(
@@ -346,7 +353,7 @@ def _step_contract(step: Step[Any]) -> StepContract:
     return StepContract(
         name=getattr(step, "name", "") or type(step).__name__,
         kind=type(step).__name__,
-        consumes=_consumes(step.wake_specs()),
+        consumes=_consumes(step.gate_specs() or step.wake_specs()),
         produces=tuple(_type_name(item) for item in produces),
         deletes=tuple(
             _type_name(item) for item in (getattr(step, "deletes", None) or ())

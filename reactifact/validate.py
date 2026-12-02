@@ -101,7 +101,7 @@ def _wake_types(agent: Agent) -> set[str]:
     return _types_of(
         consume
         for step in agent.steps or ()
-        for consume in (step.wake_specs() or ())
+        for consume in (step.gate_specs() or step.wake_specs() or ())
         if consume.wakes
     )
 
@@ -343,11 +343,7 @@ def validate_contracts(
             )
         if wakes:
             for step in agent.steps or ():
-                gated = {
-                    _name(consume.artifact_type)
-                    for consume in (step.gate_specs() or ())
-                    if consume.artifact_type is not None
-                }
+                gated = _types_of(step.gate_specs() or ())
                 if gated and not (gated & wakes):
                     report.issues.append(
                         ValidationIssue(

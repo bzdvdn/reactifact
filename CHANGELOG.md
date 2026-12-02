@@ -9,10 +9,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 ### Added
 
 - **`Select` as input-selection metadata.** `Annotated[T, Select...]` decides
-  which artifacts a step parameter sees and whether it gates the step:
-  `Select.by_field`, `by_status`, `where`, `on_create`, `on_update`,
-  `after_delete`, `idempotent`, `all`, `unscoped`, `data_only`.
-  `Select.describe()` returns a `SelectSpec` for contracts and UIs.
+  which artifacts a step parameter sees: `Select.by_field`, `by_status`,
+  `where`, `on_create`, `on_update`, `after_delete`, `idempotent`, `all`,
+  `unscoped`. `Select.describe()` returns a `SelectSpec` for contracts and UIs;
+  `Step.on` owns the reaction, so a step parameter no longer gates by itself.
 - **`Agent` as the group and scheduling unit.** `Agent(steps=[...],
   consumes=[...], name=..., retry=..., timeout=..., fallback=..., priority=...,
   concurrency_limit=..., capabilities=...)` carries the wake contract and the
@@ -34,6 +34,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   so `describe()` and contracts report it.
 - **`Pipeline.agent` accepts a prebuilt Agent.** `pipeline.agent(agent)` adds
   it as-is; `pipeline.bind` remains an alias.
+- **`Step.on` for step-level filters.** `Agent.consumes` is the wake
+  contract; `Step.on = Doc` is the canonical per-step reaction, `Select[Doc]`
+  adds a condition/lifecycle, and typed parameters are ordinary reads (no extra
+  annotations needed). `Join(...)` is the AND across artifact types,
+  correlated by key.
+- **`Select.data_only()`/`.read_only()` removed.** Set `Step.on` and leave the
+  parameter plain; `Annotated[T, Latest()]` remains the ambient read.
 - **Step-level reachability warnings.** `validate_contracts` warns
   `step_unreachable` when a step's gated inputs cannot wake its agent.
 - **Clearer bare `Ensure`/`Emit` errors.** The error now names the generic form
@@ -65,9 +72,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   `consumes=...`; the low-level constructor derives triggers from steps when
   used as an internal unit.
 - **Step inputs are annotations.** `@step(reads=/needs=)`, `Step.reads` and
-  `Step.needs` are no longer the authoring model. Use typed parameters and
-  `Annotated[T, Select...]`; `Select.data_only()` marks a collected input that
-  never gates the step.
+  `Step.needs` are no longer the authoring model. Use typed parameters;
+  `Step.on = Model` declares the step reaction, and `Annotated[T, Select...]`
+  only chooses which artifact a parameter reads.
 - **`Need`, `Read`, `NeedSpec` and `ReadSpec` were removed.** The compatibility
   modules `reactifact.need`, `reactifact.read` and `reactifact.step.need` are
   gone; import `Select`/`SelectSpec`.

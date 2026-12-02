@@ -11,6 +11,7 @@ from typing import Annotated, Any, Union, get_args, get_origin, get_type_hints
 from pydantic import BaseModel
 
 from ..artifacts import Artifact
+from ..consume import CorrelatedConsume
 from ..context import Context
 from ..di import from_key_of
 from ..effects import Effects
@@ -266,6 +267,61 @@ def _select_matches(select: Select | None, artifact: Artifact[Any]) -> bool:
     return select is None or select.matches(artifact)
 
 
+def _resolve_joined(
+    call: StepInvocation,
+    name: str,
+    annotation: Any,
+    scope: Scope | str | None,
+    scope_value: Any,
+    select: Select | None,
+    join: CorrelatedConsume,
+    step_name: str,
+) -> Any:
+    """Resolve one parameter from the correlated group that woke the step."""
+    if call.trigger is None:
+        return _MISSING
+    group = join.group_for(call.context, join.key(call.trigger.data))
+    if not group:
+        return _MISSING
+    shape = _handles_shape(annotation)
+    if shape is not None:
+        types_, is_list, optional = shape
+    else:
+        types_, is_list, optional = _annotation_types(annotation)
+    if not types_:
+        return _MISSING
+    _check_select_mode(select, is_list)
+    found: list[Artifact[Any]] = []
+    for artifact_type in types_:
+        artifact = group.get(artifact_type)
+        if artifact is None and select is not None and select.include_subclasses:
+            artifact = next(
+                (
+                    item
+                    for item in group.values()
+                    if isinstance(item.data, artifact_type)
+                ),
+                None,
+            )
+        if artifact is None:
+            continue
+        if not _scope_matches(scope, scope_value, artifact):
+            continue
+        if not _select_matches(select, artifact):
+            continue
+        found.append(artifact)
+    if not found:
+        if optional:
+            return None
+        raise _missing(call, name, types_, step_name)
+    if is_list:
+        _use(call, *found)
+        return found if shape is not None else [artifact.data for artifact in found]
+    chosen = found[-1]
+    _use(call, chosen)
+    return chosen if shape is not None else chosen.data
+
+
 def _scoped_inputs(
     call: StepInvocation,
     types_: list[type],
@@ -497,6 +553,7 @@ def _resolve_arg(
     scope_value: Any = None,
     *,
     step_name: str = "",
+    join: CorrelatedConsume | None = None,
 ) -> Any:
     """Resolve one parameter from collaborators, services or artifacts."""
     raw_annotation = annotation
@@ -530,6 +587,20 @@ def _resolve_arg(
         )
         _check_select_mode(select, latest_is_list)
         return _resolve_latest_annotation(call, annotation, scope, scope_value, select)
+
+    if join is not None:
+        joined = _resolve_joined(
+            call,
+            name,
+            annotation,
+            scope,
+            scope_value,
+            select,
+            join,
+            step_name,
+        )
+        if joined is not _MISSING:
+            return joined
 
     shape = _handles_shape(annotation)
     if shape is not None:
@@ -591,6 +662,7 @@ async def invoke_step(step: Step[Any], call: StepInvocation) -> Any:
     scope_value = call.scope
     if scope_value is None:
         scope_value = _scope_value(scope, call.trigger)
+    join = step.join_spec(type(call.trigger.data)) if call.trigger is not None else None
     kwargs = {
         param.name: _resolve_arg(
             param.name,
@@ -599,6 +671,7 @@ async def invoke_step(step: Step[Any], call: StepInvocation) -> Any:
             scope,
             scope_value,
             step_name=step.name,
+            join=join,
         )
         for param in params
     }

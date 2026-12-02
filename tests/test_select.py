@@ -15,6 +15,7 @@ from reactifact import (
     Event,
     Pipeline,
     Select,
+    Step,
     step,
 )
 from reactifact.runtime import Runtime
@@ -52,12 +53,9 @@ def test_select_by_field_filters_the_parameter():
     assert ctx.latest(Answer).data.text == "policy"
 
 
-def test_select_data_only_collects_without_gating():
-    @step(produces=Answer)
-    async def answer(
-        trigger: Trigger,
-        doc: Annotated[Doc, Select.data_only()],
-    ) -> Answer:
+def test_step_on_collects_reads_without_gating():
+    @step(produces=Answer, on=Trigger)
+    async def answer(trigger: Trigger, doc: Doc) -> Answer:
         return Answer(text=f"{trigger.text}:{doc.text}")
 
     ctx = Context()
@@ -103,14 +101,11 @@ def test_pipeline_bind_requires_consumes():
         pipeline.agent(answer)
 
 
-def test_data_only_input_is_still_validated_as_required():
+def test_read_input_is_still_validated_as_required():
     from reactifact import validate_contracts
 
-    @step
-    def make(
-        trigger: Trigger,
-        doc: Annotated[Doc, Select.data_only()],
-    ) -> Answer:
+    @step(on=Trigger)
+    def make(trigger: Trigger, doc: Doc) -> Answer:
         return Answer(text=doc.text)
 
     binding = Agent(
@@ -149,10 +144,10 @@ def test_when_is_callable_from_the_class_and_from_an_instance():
 
 
 def test_select_describe_reports_gate_and_read_only():
-    data_only = Select.data_only().describe()
-    assert data_only.gate is False
-    assert data_only.read_only is True
-    assert data_only.kind == "read_only"
+    read_only = Select.from_consume(Consume(Doc, wakes=False)).describe()
+    assert read_only.gate is False
+    assert read_only.read_only is True
+    assert read_only.kind == "read_only"
 
     plain = Select().describe()
     assert plain.gate is True
@@ -210,11 +205,11 @@ def test_two_parameters_of_the_same_type_resolve_by_their_own_select():
     assert context.latest(Answer).data.text == "policy-doc|faq-doc"
 
 
-def test_data_only_with_a_condition_still_filters_the_parameter():
-    @step
+def test_on_read_with_a_condition_still_filters_the_parameter():
+    @step(on=Trigger)
     def take(
         trigger: Trigger,
-        policy: Annotated[Doc, Select.by_field("kind", "policy").read_only()],
+        policy: Annotated[Doc, Select.by_field("kind", "policy")],
     ) -> Answer:
         return Answer(text=f"{trigger.text}:{policy.text}")
 
@@ -228,7 +223,7 @@ def test_data_only_with_a_condition_still_filters_the_parameter():
 
 
 def test_unscoped_survives_the_consume_round_trip():
-    select = Select.data_only().unscoped()
+    select = Select.from_consume(Consume(Doc, wakes=False)).unscoped()
     consume = select.to_consume(Doc)
 
     assert consume.cross_turn is True
@@ -238,3 +233,145 @@ def test_unscoped_survives_the_consume_round_trip():
     assert round_trip.cross_turn is True
     assert round_trip.describe().unscoped is True
     assert round_trip.describe().read_only is True
+
+
+class Marker(BaseModel):
+    text: str
+
+
+class PolicyOut(BaseModel):
+    text: str
+
+
+class FaqOut(BaseModel):
+    text: str
+
+
+class PolicyStep(Step):
+    on = Select[Doc].by_field("kind", "policy")
+    produces = (PolicyOut,)
+
+    async def run(self, doc: Doc, marker: Marker | None) -> PolicyOut:
+        return PolicyOut(text=f"policy:{doc.text}:{marker.text if marker else ''}")
+
+
+class FaqStep(Step):
+    on = Select[Doc].by_field("kind", "faq")
+    produces = (FaqOut,)
+
+    async def run(self, doc: Doc, marker: Marker | None) -> FaqOut:
+        return FaqOut(text=f"faq:{doc.text}:{marker.text if marker else ''}")
+
+
+def test_step_on_filters_steps_inside_one_agent():
+    agent = Agent(steps=[PolicyStep(), FaqStep()], consumes=[Consume(Doc)])
+    context = Context()
+    context.create(Doc(kind="policy", text="p"), id="policy")
+    context.create(Doc(kind="faq", text="f"), id="faq")
+    context.create(Marker(text="m"), id="marker")
+
+    asyncio.run(Runtime(context, agents=[agent]).arun())
+
+    assert [a.data.text for a in context.list_artifacts(PolicyOut)] == ["policy:p:m"]
+    assert [a.data.text for a in context.list_artifacts(FaqOut)] == ["faq:f:m"]
+
+
+def test_step_on_drives_low_level_runtime_triggers():
+    context = Context()
+    context.create(Doc(kind="faq", text="f"), id="faq")
+
+    asyncio.run(Runtime(context, steps=[PolicyStep()]).arun())
+
+    assert context.list_artifacts(PolicyOut) == []
+
+
+def test_step_on_requires_an_explicit_type():
+    class TypelessOn(Step):
+        on = Select.by_field("kind", "policy")
+        produces = (PolicyOut,)
+
+        async def run(self, doc: Doc) -> PolicyOut:
+            return PolicyOut(text=doc.text)
+
+    with pytest.raises(TypeError, match="explicit artifact type"):
+        TypelessOn()
+
+
+def test_typed_select_builder_binds_the_artifact_type():
+    assert Select[Doc].by_field("kind", "policy").artifact_type is Doc
+    assert Select[Doc].by_status("ready").artifact_type is Doc
+    assert Select[Doc].latest().artifact_type is Doc
+    assert Select[Doc].all().artifact_type is Doc
+    assert Select[Doc].on_create().artifact_type is Doc
+    assert Select[Doc].when(lambda data: True).artifact_type is Doc
+    assert Select[Doc].latest().unscoped().cross_turn is True
+    assert repr(Select[Doc]) == "Select[Doc]"
+
+
+class Question(BaseModel):
+    kind: str
+    text: str
+
+
+class PinnedNote(BaseModel):
+    kind: str
+    text: str
+
+
+class CombinedOut(BaseModel):
+    text: str
+
+
+class CombinedStep(Step):
+    on = (
+        Select[Question].by_field("kind", "user"),
+        Select[PinnedNote].by_field("kind", "pinned"),
+    )
+    produces = (CombinedOut,)
+
+    async def run(
+        self,
+        question: Question | None,
+        note: PinnedNote | None,
+    ) -> CombinedOut:
+        asked = question.text if question is not None else "-"
+        pinned = note.text if note is not None else "-"
+        return CombinedOut(text=f"{asked}:{pinned}")
+
+
+def test_step_on_combines_filters_for_different_types():
+    question_context = Context()
+    question_context.create(Question(kind="user", text="q"))
+    asyncio.run(
+        Runtime(question_context, agents=[Agent(steps=[CombinedStep()])]).arun()
+    )
+    assert [a.data.text for a in question_context.list_artifacts(CombinedOut)] == [
+        "q:-"
+    ]
+
+    note_context = Context()
+    note_context.create(PinnedNote(kind="pinned", text="n"))
+    asyncio.run(Runtime(note_context, agents=[Agent(steps=[CombinedStep()])]).arun())
+    assert [a.data.text for a in note_context.list_artifacts(CombinedOut)] == ["-:n"]
+
+
+def test_step_on_combines_conditions_for_the_same_type():
+    class EitherKindStep(Step):
+        on = (
+            Select[Doc].by_field("kind", "policy"),
+            Select[Doc].by_field("kind", "faq"),
+        )
+        produces = (CombinedOut,)
+
+        async def run(self, doc: Doc) -> CombinedOut:
+            return CombinedOut(text=doc.text)
+
+    faq_context = Context()
+    faq_context.create(Doc(kind="faq", text="f"))
+    asyncio.run(Runtime(faq_context, agents=[Agent(steps=[EitherKindStep()])]).arun())
+    assert [a.data.text for a in faq_context.list_artifacts(CombinedOut)] == ["f"]
+
+    draft_context = Context()
+    draft_context.create(Doc(kind="draft", text="d"))
+    asyncio.run(Runtime(draft_context, agents=[Agent(steps=[EitherKindStep()])]).arun())
+    assert draft_context.list_artifacts(CombinedOut) == []

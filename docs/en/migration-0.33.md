@@ -62,10 +62,10 @@ async def after_delete(
 ) -> None: ...
 ```
 
-`Select.data_only()` marks a typed input that is collected but never gates the
-step (the old "read-only input"). `Select.by_status`, `Select.where`,
-`Select.on_create`, `Select.on_update`, `Select.after_delete` and
-`Select.idempotent` replace the old `Need`/`Read` forms.
+`Select.by_status`, `Select.where`, `Select.on_create`, `Select.on_update`,
+`Select.after_delete` and `Select.idempotent` replace the old `Need`/`Read`
+forms. `Select.data_only()`/`.read_only()` were removed; set `Step.on` and
+leave the parameter plain.
 
 ## `produces` follows the return annotation
 
@@ -123,11 +123,10 @@ tuple/list.
 ## Auto-provenance follows gating inputs
 
 `@step(provenance=...)` links created artifacts to the inputs that actually
-woke the step: its trigger plus gated `Select` inputs. A `Select.data_only()`
-input is ambient context, not a cause, so it is not linked automatically; add
-an explicit `link`/`Relate` (or `Emit(links=...)`) when it is real evidence. A
-step whose inputs are *all* read-only (a fan-in/compose step woken by a separate
-`Consume`) links every resolved input.
+woke the step: its trigger plus gated `Select` inputs. With `Step.on`, every
+non-trigger parameter is an ambient read, not a cause, so it is not linked
+automatically; add an explicit `link`/`Relate` (or `Emit(links=...)`) when it is
+real evidence. A step with no gating inputs links every resolved input.
 
 ## `Need`, `Read`, `NeedSpec` and `ReadSpec` are gone
 
@@ -145,17 +144,91 @@ from reactifact.step import Select, SelectSpec, Step, step
 `Consume` on the agent decides when the group starts. It keeps
 `Consume.by_field`/`by_status`, lifecycle forms, `IdempotentConsume`,
 `JoinConsume` and `AbsentConsume`. `Consume(..., wakes=False)` is a legacy escape
-hatch: new code leaves the type out of `consumes` (or uses
-`Select.data_only()` for a step input) instead.
+hatch: new code leaves the type out of `consumes` and sets `Step.on` for the
+step's own reaction.
 
-`Select.data_only()` is still collected into the step's inputs (it just does
-not gate it). For a value the step only needs to read, without making it part
-of the input set, use `Latest[T]` instead; `Select.all().unscoped()` remains
-the explicit history form.
+`Select.data_only()` was removed; set `Step.on` and leave the parameter
+plain. For a value the step only needs to read without making it part of the
+input set, use `Annotated[T, Latest()]`; `Select.all().unscoped()` remains the
+explicit history form.
+
+## `Step.on`: filters without per-parameter annotations
+
+`Agent.consumes` decides what wakes the agent. A step can narrow that to a
+subset with a step-level reaction filter. The canonical form is the artifact
+type itself:
+
+```python
+class PolicyStep(Step):
+    on = Doc
+    produces = (PolicyReply,)
+
+    async def run(self, doc: Doc, turn: TurnContext | None) -> PolicyReply:
+        ...
+```
+
+`doc` is the triggering `Doc`; `turn` is a latest read because its type is not
+the trigger. `Select.data_only()`/`.read_only()` were removed; use `Step.on`. When the type needs a condition or lifecycle, use `Select[T]`:
+
+```python
+on = Select[Doc].by_field("kind", "policy")
+on = Select[Doc].on_create()        # same as Doc, but create-only
+```
+
+`Select[Doc]` alone is equivalent to `on = Doc`. A bare
+`Select.by_field(...)` in `on` is rejected: name the type, or use `Select[Doc]`.
+
+`on` accepts a tuple when a step reacts to several filters. Different types
+are OR-ed into one wake set, so one step can cut `Doc` and `Turn` events
+independently:
+
+```python
+class PolicyTurnStep(Step):
+    on = (
+        Select[Doc].by_field("kind", "policy"),
+        Select[Turn].by_field("kind", "user"),
+    )
+
+    async def run(self, doc: Doc | None, turn: TurnContext | None) -> PolicyReply:
+        ...
+```
+
+Every event matching either filter wakes the step; unsupplied parameters are
+read as latest values (or `None` for `T | None`). Use a `.where(...)` condition
+for an AND within one type, or put several `Select` filters into the tuple for
+an OR.
+
+`Join(...)` is the AND across types: the step runs only once every part exists
+for the same correlation key.
+
+```python
+class ApprovalStep(Step):
+    on = Join(
+        Select[Report].by_field("kind", "report"),
+        Select[Question].by_field("kind", "question"),
+        key=lambda data: data.thread_id,
+    )
+    produces = (Approval,)
+
+    async def run(self, report: Report, question: Question) -> Approval:
+        ...
+```
+
+`Join` returns a `CorrelatedConsume`, so `Step.on` accepts it directly. Typed
+parameters whose type is one of the joined parts resolve from the same group
+that triggered the step; other parameters remain latest reads. No `scope=` is
+needed for the joined parts. A tuple in `on` stays OR; `Join` is the AND. For
+the lower-level forms, `JoinConsume`, `AbsentConsume` and `CorrelatedConsume`
+remain available. `Select` on a parameter is now only about *which* artifact to
+read, not about waking the step.
+
+`Latest[T]` remains supported for existing code.
+`Select.data_only()`/`.read_only()` were removed; new code uses `on` plus plain
+reads, and `Annotated[T, Latest()]` is the canonical ambient read.
 
 ## Packages
 
-`reactifact.step` exports `Step`, `Select`, `SelectSpec` and `step`.
+`reactifact.step` exports `Step`, `Select`, `SelectSpec`, `Join` and `step`.
 `reactifact.agent` exports `Agent`, `ToolUseAgent` and `HITLToolAgent`. `from reactifact import Agent` is the canonical import; the old
 `reactifact.agent` package and `@agent` decorator are gone.
 

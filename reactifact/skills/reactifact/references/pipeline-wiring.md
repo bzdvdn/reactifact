@@ -45,9 +45,9 @@ pipeline.agent(answer, consumes=[Question], name="answer")
 - Multiple agents may consume the same type; several producers of one type
   are normal.
 
-Step annotations are inputs; agent `consumes` is the only wake contract.
-`Annotated[T, Select.data_only()]` marks a typed input that is collected but
-never gates the step.
+Step annotations are inputs; agent `consumes` is the wake contract for the
+group, and `Step.on = Model` narrows which events a step handles. Other typed
+parameters are plain reads. `Select.data_only()`/`.read_only()` were removed.
 
 ## Conditional routing
 

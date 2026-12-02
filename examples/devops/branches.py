@@ -21,13 +21,13 @@ from __future__ import annotations
 import asyncio
 import tempfile
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Any
 
 from pydantic import BaseModel
 from reactifact import (
-    SUPPORTED_BY,
     Agent,
     Application,
+    Artifact,
     Budget,
     Consume,
     Context,
@@ -36,7 +36,6 @@ from reactifact import (
     Pipeline,
     RunConfig,
     RuntimeResources,
-    Select,
     Step,
     step,
 )
@@ -99,16 +98,23 @@ async def investigate_ansible(problem: AnsibleProblem) -> AnsibleReport:
     )
 
 
-@step(provenance=SUPPORTED_BY)
+@step(on=MergeSignal)
 async def compose(
-    k8s: Annotated[K8sReport, Select.data_only()],
-    gitlab: Annotated[GitlabReport, Select.data_only()],
-    ansible: Annotated[AnsibleReport, Select.data_only()],
-) -> ChatReply:
+    k8s: Artifact[K8sReport],
+    gitlab: Artifact[GitlabReport],
+    ansible: Artifact[AnsibleReport],
+) -> Emit[ChatReply]:
     """After merge: all three reports are in one context, compose the reply."""
-    return ChatReply(
-        query_id=k8s.query_id,
-        text="\n".join([k8s.text, gitlab.text, ansible.text]),
+    return Emit(
+        ChatReply(
+            query_id=k8s.data.query_id,
+            text="\n".join([k8s.data.text, gitlab.data.text, ansible.data.text]),
+        ),
+        links=(
+            ("supported_by", k8s),
+            ("supported_by", gitlab),
+            ("supported_by", ansible),
+        ),
     )
 
 
