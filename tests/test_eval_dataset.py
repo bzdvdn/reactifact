@@ -22,6 +22,8 @@ from reactifact.eval import (
     summary_pass_rate,
 )
 
+from tests._scenario_helpers import scenario_lab
+
 
 class Answer(BaseModel):
     text: str
@@ -284,10 +286,9 @@ class Bump(Step[Number]):
 def test_evaluate_with_scenario_lab_target():
     from reactifact import Consume
     from reactifact.eval import trajectory_match
-    from reactifact.testing import ScenarioLab
 
     agent = Agent(Agent("bump", steps=[Bump()]), consumes=[Consume(Number)])
-    lab = ScenarioLab([agent])
+    lab = scenario_lab([agent])
     ds = Dataset.from_list(
         [
             {

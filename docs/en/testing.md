@@ -6,9 +6,17 @@ artifacts, run the agents, assert on what happened**. It is separate from
 recording — but it plugs into `pytest` when you want it to.
 
 ```python
+from reactifact import Application, Pipeline, RunConfig
 from reactifact.testing import ScenarioLab
 
-lab = ScenarioLab([my_agent], resources=lambda: build_resources())
+pipeline = Pipeline(name="refunds")
+pipeline.mount([my_agent])
+app = Application(
+    pipeline,
+    config=RunConfig(resources=lambda: build_resources()),
+    validate=False,
+)
+lab = ScenarioLab(app)
 result = await lab.run(Question(text="what's the refund policy?"))
 
 result.artifacts(Answer).exists()
@@ -140,7 +148,7 @@ abort the run — the agent sees it like a real transient failure and may retry.
   `ReplayMiss` instead of guessing (§59).
 
 ```python
-lab = ScenarioLab(agents, resources=resources,
+lab = ScenarioLab(app,
                   mode=mode_from_env(),              # live/record/replay
                   recording_path="scenarios/data/calls.jsonl")
 ```
@@ -220,7 +228,7 @@ It also provides a `scenario_lab` factory fixture that defaults `mode=` to
 
 ```python
 def test_refund_policy(scenario_lab):
-    lab = scenario_lab([my_agent], resources=build_resources)
+    lab = scenario_lab(app)
     result = lab.run_sync(Question(text="refund policy?"))
     result.artifacts(Answer).contains("14 days")
 ```

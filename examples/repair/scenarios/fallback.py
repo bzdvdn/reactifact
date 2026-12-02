@@ -10,9 +10,10 @@ a resource instead of a tool.
 
 from __future__ import annotations
 
+from reactifact import Application, RunConfig
 from reactifact.testing import ScenarioLab, scenario
 
-from ..agents import RepairFlow
+from ..agents import PIPELINE
 from ..models import ChatReply, PlanStep, Project, UserMsg
 from ._common import ModelStub, resources
 
@@ -20,7 +21,12 @@ from ._common import ModelStub, resources
 @scenario("repair: assistant falls back to the plan when the model is down")
 async def assistant_falls_back_when_model_is_down() -> None:
     lab = ScenarioLab(
-        [RepairFlow], resources=lambda: resources(ModelStub("stub-model"))
+        Application(
+            PIPELINE,
+            config=RunConfig(
+                resources=lambda _context: resources(ModelStub("stub-model"))
+            ),
+        )
     )
     lab.fail_resource("llm", ConnectionError("model unreachable"))
 

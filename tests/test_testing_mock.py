@@ -18,9 +18,11 @@ import pytest
 from pydantic import BaseModel
 from reactifact import Agent, Consume, ResourceKey, RuntimeResources, step, tool
 from reactifact.providers import LLMProvider, LLMRequest, LLMResponse
-from reactifact.testing import ScenarioError, ScenarioLab
+from reactifact.testing import ScenarioError
 from reactifact.testing.mock import ResourceFault, ResourceFaultInstaller, _FailingProxy
 from reactifact.tools.use import ToolAnswer, ToolUse
+
+from tests._scenario_helpers import scenario_lab
 
 
 def run(coro):
@@ -290,7 +292,7 @@ def test_fail_resource_llm_triggers_the_honest_fallback():
     reach a decision and answers with its own honest fallback text instead
     of crashing or hanging.
     """
-    lab = ScenarioLab(
+    lab = scenario_lab(
         [Agent(K8sAgent(), consumes=[Consume(Problem), Consume(ToolAnswer)])],
         resources=_resources,
     )
@@ -304,7 +306,7 @@ def test_fail_resource_llm_triggers_the_honest_fallback():
 
 
 def test_fail_resource_llm_recovers_once_times_is_exhausted():
-    lab = ScenarioLab(
+    lab = scenario_lab(
         [Agent(K8sAgent(), consumes=[Consume(Problem), Consume(ToolAnswer)])],
         resources=lambda: RuntimeResources(
             llm=ScriptedLLM(['{"type":"answer","text":"pods: all good"}'])
@@ -320,7 +322,7 @@ def test_fail_resource_llm_recovers_once_times_is_exhausted():
 
 
 def test_fail_resource_is_one_shot_and_restores_the_llm():
-    lab = ScenarioLab(
+    lab = scenario_lab(
         [Agent(K8sAgent(), consumes=[Consume(Problem), Consume(ToolAnswer)])],
         resources=_resources,
     )
@@ -380,7 +382,7 @@ def test_fail_resource_by_typed_key_end_to_end():
     resources = RuntimeResources(llm=ScriptedLLM([]))
     resources.register(CATALOG_KEY, FakeResource())
 
-    lab = ScenarioLab(
+    lab = scenario_lab(
         [Agent(CatalogAgent(), consumes=[Consume(Problem)])], resources=resources
     )
     lab.fail_resource(CATALOG_KEY, RuntimeError("catalog down"))
@@ -394,7 +396,7 @@ def test_fail_resource_by_typed_key_end_to_end():
 
 def test_fail_resource_rejects_an_unregistered_typed_key():
     resources = RuntimeResources()
-    lab = ScenarioLab(
+    lab = scenario_lab(
         [Agent(CatalogAgent(), consumes=[Consume(Problem)])], resources=resources
     )
     lab.fail_resource(CATALOG_KEY, RuntimeError("boom"))
@@ -407,7 +409,7 @@ def test_stub_resource_by_typed_key_returns_value_end_to_end():
     resources = RuntimeResources(llm=ScriptedLLM([]))
     real = FakeResource()
     resources.register(CATALOG_KEY, real)
-    lab = ScenarioLab(
+    lab = scenario_lab(
         [Agent(CatalogAgent(), consumes=[Consume(Problem)])], resources=resources
     )
     lab.stub_resource(CATALOG_KEY, returns="stubbed catalog")

@@ -6,9 +6,17 @@
 реплеить запись — но при желании встраивается в `pytest`.
 
 ```python
+from reactifact import Application, Pipeline, RunConfig
 from reactifact.testing import ScenarioLab
 
-lab = ScenarioLab([my_agent], resources=lambda: build_resources())
+pipeline = Pipeline(name="refunds")
+pipeline.mount([my_agent])
+app = Application(
+    pipeline,
+    config=RunConfig(resources=lambda: build_resources()),
+    validate=False,
+)
+lab = ScenarioLab(app)
 result = await lab.run(Question(text="what's the refund policy?"))
 
 result.artifacts(Answer).exists()
@@ -120,7 +128,7 @@ lab.stub_resource("catalog", side_effect=[{"sku": "A1"}, KeyError("missing")])
   а не отвечает догадкой (§59).
 
 ```python
-lab = ScenarioLab(agents, resources=resources,
+lab = ScenarioLab(app,
                   mode=mode_from_env(),              # live/record/replay
                   recording_path="scenarios/data/calls.jsonl")
 ```
@@ -201,7 +209,7 @@ pytest_plugins = ["reactifact.testing.pytest_plugin"]
 
 ```python
 def test_refund_policy(scenario_lab):
-    lab = scenario_lab([my_agent], resources=build_resources)
+    lab = scenario_lab(app)
     result = lab.run_sync(Question(text="refund policy?"))
     result.artifacts(Answer).contains("14 days")
 ```

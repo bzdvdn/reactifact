@@ -15,7 +15,7 @@ injectable, the whole pipeline runs with no network.
 
 ```python
 from pydantic import BaseModel
-from reactifact import Agent, step
+from reactifact import Agent, Application, Pipeline, step
 from reactifact.testing import ScenarioLab
 
 
@@ -33,8 +33,11 @@ async def answer(question: Question) -> Answer:
 
 
 answerer = Agent(steps=[answer], consumes=[Question], name="answerer")
+pipeline = Pipeline(name="answerer")
+pipeline.mount([answerer])
+application = Application(pipeline, validate=False)
 
-result = ScenarioLab([answerer]).run_sync(Question(text="hi"))
+result = ScenarioLab(application).run_sync(Question(text="hi"))
 
 result.artifacts(Answer).exists()          # an Answer was produced (returns its data)
 result.path.contains("answerer")           # the agent ran
@@ -79,8 +82,8 @@ relation graph, the agent path, tool/LLM calls and errors as one string.
 Queue one-shot faults for the next run — no monkeypatching:
 
 ```python
-# not-run: illustrative — reuse the agent defined above
-lab = ScenarioLab([agent])
+# not-run: illustrative — `application` wraps the pipeline under test
+lab = ScenarioLab(application)
 lab.fail("search", TimeoutError("boom"), times=1)     # tool raises once
 lab.stub_tool("search", text="cached result")          # tool returns a canned value
 lab.fail_resource("llm", ConnectionError("offline"))   # the LLM resource fails

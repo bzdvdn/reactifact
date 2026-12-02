@@ -11,9 +11,10 @@ It does two things:
 - runs `async def` scenario tests via `asyncio.run` — no `pytest-asyncio`
   needed — and turns a `ScenarioSkip` into `pytest.skip`, so a scenario that
   opts out (no API key, no recorded fixture) reports SKIP instead of ERROR;
-- provides a `scenario_lab` factory fixture that builds a `ScenarioLab` with
-  the ambient `$REACTIFACT_SCENARIO_MODE`, the same switch `reactifact
-  scenario --mode` sets — so the same test runs live, records, or replays.
+- provides a `scenario_lab` factory fixture that wraps an `Application` in a
+  `ScenarioLab` with the ambient `$REACTIFACT_SCENARIO_MODE`, the same switch
+  `reactifact scenario --mode` sets — so the same test runs live, records, or
+  replays.
 """
 
 from __future__ import annotations
@@ -32,18 +33,18 @@ from .record import Mode, mode_from_env
 
 @pytest.fixture
 def scenario_lab() -> Callable[..., ScenarioLab]:
-    """A factory: `scenario_lab(agents, **kwargs) -> ScenarioLab`.
+    """A factory: `scenario_lab(application, **kwargs) -> ScenarioLab`.
 
     Defaults `mode=` to `$REACTIFACT_SCENARIO_MODE` (live/record/replay), so a
     scenario behaves the same under pytest as under the `reactifact scenario`
     CLI. Any `ScenarioLab` argument can be overridden per call.
     """
 
-    def make(agents: Any, **kwargs: Any) -> ScenarioLab:
+    def make(application: Any, **kwargs: Any) -> ScenarioLab:
         if "mode" not in kwargs:
             mode: Mode = mode_from_env()
             kwargs["mode"] = mode
-        return ScenarioLab(agents, **kwargs)
+        return ScenarioLab(application, **kwargs)
 
     return make
 

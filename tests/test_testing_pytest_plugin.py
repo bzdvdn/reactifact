@@ -37,8 +37,21 @@ def test_scenario_lab_fixture_builds_a_lab(pytester: Pytester) -> None:
     _enable(pytester)
     pytester.makepyfile(
         test_fixture="""
+        from reactifact import Agent, Application, Pipeline, Step
+        from reactifact.testing import ScenarioLab
+
+        class Noop(Step):
+            produces = ()
+
+            async def run(self) -> None:
+                pass
+
+        pipeline = Pipeline(name="noop")
+        pipeline.mount([Agent(steps=[Noop()])])
+        application = Application(pipeline, validate=False)
+
         def test_factory(scenario_lab):
-            result = scenario_lab([]).run_sync()
+            result = scenario_lab(application).run_sync()
             assert result.report.turns == 1
         """
     )

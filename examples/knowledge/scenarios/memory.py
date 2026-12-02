@@ -12,9 +12,10 @@ real turns — the exact call `BuildAnswer` makes for the second question.
 
 from __future__ import annotations
 
+from reactifact import Application, RunConfig
 from reactifact.testing import ScenarioLab, scenario
 
-from ..agents import AGENTS
+from ..agents import PIPELINE
 from ..agents.common import conversation_text
 from ..models import Answer, Calculation, UserQuery
 from ._common import GPU_COST_QUESTION, resources
@@ -24,7 +25,9 @@ FOLLOW_UP_QUESTION = "how do I set up billing alerts for that?"
 
 @scenario("knowledge: chat memory carries over to a follow-up question (multi-turn)")
 async def follow_up_sees_prior_conversation() -> None:
-    lab = ScenarioLab(list(AGENTS), resources=resources)
+    lab = ScenarioLab(
+        Application(PIPELINE, config=RunConfig(resources=lambda _context: resources()))
+    )
     convo = lab.scenario()
 
     # turn 1: the flagship deterministic question

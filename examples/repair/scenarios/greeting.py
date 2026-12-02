@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+from reactifact import Application, RunConfig
 from reactifact.testing import ScenarioLab, scenario
 
-from ..agents import RepairFlow
+from ..agents import PIPELINE
 from ..models import ChatReply, UserMsg
 from ._common import resources
 
 
 @scenario("repair: greeting fast-path skips the model")
 async def greeting_skips_the_model() -> None:
-    lab = ScenarioLab([RepairFlow], resources=resources)
+    lab = ScenarioLab(
+        Application(PIPELINE, config=RunConfig(resources=lambda _context: resources()))
+    )
 
     result = await lab.run(UserMsg(text="привет"))
 

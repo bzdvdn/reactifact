@@ -7,9 +7,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from reactifact import Application, RunConfig
 from reactifact.testing import ScenarioLab, ScenarioSkip, mode_from_env, scenario
 
-from ..agents import AGENTS
+from ..agents import PIPELINE
 from ..assistant import build_llm
 from ..models import Answer, UserQuery
 from ._common import (
@@ -46,8 +47,9 @@ async def research_answer_against_the_model() -> None:
         )
 
     lab = ScenarioLab(
-        list(AGENTS),
-        resources=lambda: resources(llm),
+        Application(
+            PIPELINE, config=RunConfig(resources=lambda _context: resources(llm))
+        ),
         mode=mode,
         recording_path=FIXTURE,
     )

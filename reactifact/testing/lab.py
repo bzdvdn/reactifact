@@ -3,10 +3,11 @@
 Ties `fault.py` (tool fault injection + call recording), `mock.py` (fault
 injection for any other resource — the LLM, the embedder, a source),
 `record.py` (record/replay LLM wrapping) and `assertions.py` (chained
-assertions) into one "seed some artifacts, run the agents, assert on what
-happened" call:
+assertions) into one "seed some artifacts, run the application, assert on what
+happened" call. The application owns the pipeline, resources, budget and
+concurrency:
 
-    lab = ScenarioLab([my_agent], resources=lambda: build_resources())
+    lab = ScenarioLab(application)
     lab.fail("search", TimeoutError("boom"), times=1)
     lab.fail_resource("llm", ConnectionError("model unreachable"))
     result = await lab.run(Question(text="..."))
@@ -23,21 +24,24 @@ into the next.
 from __future__ import annotations
 
 import asyncio
+import copy
+import inspect
 from collections.abc import Callable, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
 from pydantic import BaseModel
 
 from reactifact.agent import Agent
+from reactifact.application import Application
 from reactifact.audit import context_hash
-from reactifact.budget import Budget, RunStats
+from reactifact.budget import RunStats
+from reactifact.config import RunConfig
 from reactifact.context import Context
 from reactifact.pricing import Pricer, cost_of
-from reactifact.resources import ResourceKey, RuntimeResources
-from reactifact.runtime import Runtime
+from reactifact.resources import ResourceContext, ResourceKey, RuntimeResources
 from reactifact.streaming import ProgressEvent, QueueEvent
 from reactifact.tools import ToolOutput
 from reactifact.tracing.models import RunTrace
@@ -350,7 +354,12 @@ def _render_explain(
 
 
 class ScenarioLab:
-    """Runs `agents` against seeded artifacts, once per `run()` call.
+    """Runs an `Application` against seeded artifacts, once per `run()` call.
+
+    The application owns the pipeline, resources, budget and concurrency; the
+    lab only adds test-side concerns (`mode=`, `recording_path=`,
+    `isolate_errors=`, tool/resource faults). A fresh `Context` is built for
+    each `run()`, so scenarios never share state.
 
     `mode` controls the LLM behind `resources.llm` (see `reactifact.testing.record`):
     - `"live"` (default): the real provider, unchanged.
@@ -368,19 +377,14 @@ class ScenarioLab:
 
     def __init__(
         self,
-        agents: list[Agent],
+        application: Application,
         *,
-        resources: RuntimeResources | Callable[[], RuntimeResources] | None = None,
-        budget: Budget | None = None,
-        max_concurrency: int | None = None,
         isolate_errors: bool = True,
         mode: Mode = "live",
         recording_path: str | Path = "scenario_calls.jsonl",
     ) -> None:
-        self._agents = agents
-        self._resources = resources
-        self._budget = budget
-        self._max_concurrency = max_concurrency
+        self._app = application
+        self._agents = list(application.pipeline.agents)
         self._isolate_errors = isolate_errors
         self._mode: Mode = mode
         self._recording_path = Path(recording_path)
@@ -500,8 +504,30 @@ class ScenarioLab:
         )
 
     def _build_resources(self) -> RuntimeResources:
-        resources = self._resources() if callable(self._resources) else self._resources
-        resources = resources or RuntimeResources()
+        config = self._app.config or RunConfig()
+        spec = config.resources
+        if callable(spec):
+            try:
+                parameters = list(inspect.signature(spec).parameters.values())
+            except (TypeError, ValueError):
+                parameters = []
+            takes_context = any(
+                parameter.annotation is ResourceContext
+                or parameter.annotation == "ResourceContext"
+                or parameter.name in {"context", "resource_context"}
+                for parameter in parameters
+            ) or any(
+                parameter.default is inspect.Parameter.empty
+                and parameter.kind
+                in (
+                    inspect.Parameter.POSITIONAL_ONLY,
+                    inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                )
+                for parameter in parameters
+            )
+            factory = cast("Callable[..., RuntimeResources]", spec)
+            spec = factory(ResourceContext()) if takes_context else factory()
+        resources = copy.copy(spec or self._app.resources or RuntimeResources())
         resources.llm = wrap_llm(
             resources.llm, mode=self._mode, recording_path=self._recording_path
         )
@@ -515,11 +541,10 @@ class ScenarioLab:
         for data in seed:
             context.create(data)
         return await _execute_turn(
+            application=self._app,
             agents=self._agents,
             faults=self._take_faults(),
             resource_faults=self._take_resource_faults(),
-            budget=self._budget,
-            max_concurrency=self._max_concurrency,
             isolate_errors=self._isolate_errors,
             context=context,
             max_iterations=max_iterations,
@@ -541,9 +566,8 @@ class ScenarioLab:
         """
         context = Context(resources=self._build_resources())
         return Scenario(
+            application=self._app,
             agents=self._agents,
-            budget=self._budget,
-            max_concurrency=self._max_concurrency,
             isolate_errors=self._isolate_errors,
             take_faults=self._take_faults,
             take_resource_faults=self._take_resource_faults,
@@ -564,11 +588,10 @@ class ScenarioLab:
 
 async def _execute_turn(
     *,
+    application: Application,
     agents: Sequence[Agent],
     faults: list[ToolFault],
     resource_faults: list[ResourceFault],
-    budget: Budget | None,
-    max_concurrency: int | None,
     isolate_errors: bool,
     context: Context,
     max_iterations: int,
@@ -580,11 +603,8 @@ async def _execute_turn(
     """
     recorder = ToolCallRecorder()
     tracer = _CapturingTracer()
-    runtime = Runtime(
+    runtime = application.runtime(
         context,
-        agents=list(agents),
-        budget=budget,
-        max_concurrency=max_concurrency,
         tracer=tracer,
         isolate_errors=isolate_errors,
     )
@@ -632,17 +652,15 @@ class Scenario:
     def __init__(
         self,
         *,
+        application: Application,
         agents: Sequence[Agent],
-        budget: Budget | None,
-        max_concurrency: int | None,
         isolate_errors: bool,
         take_faults: Callable[[], list[ToolFault]],
         take_resource_faults: Callable[[], list[ResourceFault]],
         context: Context,
     ) -> None:
+        self._app = application
         self._agents = agents
-        self._budget = budget
-        self._max_concurrency = max_concurrency
         self._isolate_errors = isolate_errors
         self._take_faults = take_faults
         self._take_resource_faults = take_resource_faults
@@ -655,11 +673,10 @@ class Scenario:
         for data in seed:
             self.context.create(data)
         result = await _execute_turn(
+            application=self._app,
             agents=self._agents,
             faults=self._take_faults(),
             resource_faults=self._take_resource_faults(),
-            budget=self._budget,
-            max_concurrency=self._max_concurrency,
             isolate_errors=self._isolate_errors,
             context=self.context,
             max_iterations=max_iterations,

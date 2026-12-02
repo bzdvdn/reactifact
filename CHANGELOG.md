@@ -41,6 +41,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   correlated by key.
 - **`Select.data_only()`/`.read_only()` removed.** Set `Step.on` and leave the
   parameter plain; `Annotated[T, Latest()]` remains the ambient read.
+- **`ScenarioLab` takes an `Application`.** The app owns the pipeline,
+  resources, budget and concurrency; the lab keeps `mode=`/record-replay and
+  fault injection. The `scenario_lab` pytest fixture has the same signature.
 - **Step-level reachability warnings.** `validate_contracts` warns
   `step_unreachable` when a step's gated inputs cannot wake its agent.
 - **Clearer bare `Ensure`/`Emit` errors.** The error now names the generic form
