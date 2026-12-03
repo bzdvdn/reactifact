@@ -27,6 +27,9 @@ entries are marked per the rule above. A few changes worth knowing if you're
 crossing them (see also [migrating.md](migrating.md) for porting from other
 frameworks):
 
+- **0.33.1** — packaging-only patch: include the traces favicon in the
+  wheel so `/traces/assets/favicon.svg` works in an installed distribution.
+
 - **0.33.0** — authoring-model cleanup: `Agent` is the single group and
   requires `consumes`; `Step.on` (with `Select[T]`/`Join`) is the step reaction,
   typed parameters are reads, and `Step[T]`/`Latest[T]` are gone.
@@ -191,7 +194,7 @@ leaving pre-1.0 and shipping **1.0.0**:
 
 ```bash
 # 0) the version being cut (pyproject.toml and CHANGELOG agree on it)
-VERSION=0.33.0
+VERSION=0.33.1
 
 # 1) sanity
 .venv/bin/python -m pytest

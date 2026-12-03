@@ -92,7 +92,8 @@ jobs:
             reactifact/knowledge/extract/pdf.py \
             reactifact/knowledge/extract/docx.py \
             reactifact/eval/retrieval.py \
-            reactifact/skills/reactifact-rag/SKILL.md; do
+            reactifact/skills/reactifact-rag/SKILL.md \
+            reactifact/tracing/templates/favicon.svg; do
             if ! unzip -Z1 dist/reactifact-*.whl | grep -q "^$path$"; then
               echo "missing from wheel: $path"; exit 1
             fi

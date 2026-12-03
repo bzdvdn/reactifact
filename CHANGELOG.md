@@ -4,6 +4,14 @@ All notable changes to **reactifact** are documented here as releases are cut.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 [SemVer](https://semver.org/) with `rc` marks for pre-releases.
 
+## [0.33.1] — 2026-12-03
+
+### Fixed
+
+- **Traces favicon in the wheel.** `reactifact/tracing/templates/favicon.svg`
+  is now included in package data, so `/traces/assets/favicon.svg` no longer
+  raises `FileNotFoundError` in an installed distribution.
+
 ## [0.33.0] — 2026-12-02
 
 ### Added
