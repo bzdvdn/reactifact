@@ -5,22 +5,31 @@ reactifact is pre-1.0, one maintainer. This page is the honest current state of
 [CHANGELOG.md](https://github.com/bzdvdn/reactifact/blob/master/CHANGELOG.md)
 for what's already shipped, release by release.
 
+_Last reviewed: 2026-12-03._
+
 ## Now
 
-- **Finish the Step-era API.** The reactive core is being consolidated around
-  `Step`/`@step`, step-owned `consumes`/`produces`, explicit `effects:
-  Effects`, typed inputs (`Artifact[T]`, `list[Artifact[T]]`,
-  `Annotated[T, When(...)]`, `Latest[T]`) and `Agent.steps`. 0.24 removed
-  the last 0.x `Agent` aliases; the goal is one obvious way to write a unit of
-  work.
-- **Content-addressed artifact state.** `Artifact` is a frozen handle over an
-  append-only `ArtifactStore`; `Context.artifact_version` /
+- **Stabilize the 0.33 authoring model.** 0.33 shipped `Agent` as the single
+  group, typed inputs, `Step.on`/`Select`, and return-style
+  `Ensure`/`Emit`/`Edit`/`Drop`/`Relate`. Remaining work is closing migration,
+  docs and skill gaps, collecting feedback, and freezing the vocabulary before
+  1.0. No new authoring constructs unless a migration gap proves one is needed.
+- **Finish the artifact-state compatibility edges.** `Artifact` is a frozen
+  handle over an append-only `ArtifactStore`; `Context.artifact_version` /
   `version_history` / `find_versions` are canonical, persistence is v2
   (`blobs` + version index + commit `data_ref`), and compaction is
   authoritative. Remaining work is closing compatibility edges and docs.
+- **Keep the design docs current.** `docs/constitution.md` is now marked
+  historical; the current model is documented in [Concepts](en/concepts.md),
+  [Why reactifact](en/why-reactifact.md) and [API](en/api.md). Accepted
+  decisions since the 0.25 constitution are recorded in
+  [Architecture decisions](decisions/README.md): derived graph, Agent-owned
+  wake contract, `Select` vs `Consume`, return-style first, and the
+  single-process boundary.
 - **Keep the example set small.** The repo keeps the reference applications
   (`devops`, `knowledge`, `forklab`, `repair`, `medic_lab`, `fintech_audit`,
-  `starter_app`, `chat`) instead of maintaining every historical pattern demo.
+  `starter_app`, `chat`, `approval_gate`) instead of maintaining every
+  historical pattern demo.
 - **MCP hardening** (more transport coverage, more real-server testing) before
   adding new integration surfaces.
 

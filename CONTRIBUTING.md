@@ -38,13 +38,22 @@ Run the same gates CI and the release process run:
 
 ## Design principles
 
-New code should be consistent with [docs/constitution.md](docs/constitution.md) —
-the project's design rationale and invariants (state over execution, artifacts
-over strings, provenance, determinism where possible). If a change conflicts
-with a stated principle, say so in the PR description rather than silently
-working around it.
+New code should follow the current model:
+
+- [docs/en/concepts.md](docs/en/concepts.md) — the operative overview;
+- [docs/en/why-reactifact.md](docs/en/why-reactifact.md) — the design argument;
+- [docs/en/api.md](docs/en/api.md) — the public surface and stability rules;
+- [docs/decisions/README.md](docs/decisions/README.md) — accepted architecture
+  decisions and the record format.
+
+`docs/constitution.md` is a **historical design document** from the 0.25 era.
+Its code samples are not current API; use it for the original rationale, not
+for authoring guidance. If a change conflicts with a stated principle, say so in
+the PR description rather than silently working around it.
 
 ## Scope
 
 Domain-specific connectors (GitLab, Confluence, S3, etc.) belong in
-`examples/`, not in `reactifact/` core — see docs/constitution.md §61.
+`examples/`, not in `reactifact/` core — see
+[docs/en/why-reactifact.md](docs/en/why-reactifact.md) and the historical
+rationale in [docs/constitution.md](docs/constitution.md) §61.

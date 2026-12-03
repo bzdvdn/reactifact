@@ -1,7 +1,10 @@
 # Концепции
 
-Полное обоснование дизайна — в [constitution.md](../constitution.md) (на английском). Эта
-страница — рабочий обзор шести строительных блоков и их взаимодействия.
+Эта страница — актуальный рабочий обзор шести строительных блоков и их
+взаимодействия. Исходное обоснование дизайна — в историческом
+[constitution.md](../constitution.md) (эпоха 0.25, на английском); он полезен для
+понимания замысла, но не для актуальных примеров API. Принятые решения собраны в
+[Architecture decisions](../decisions/README.md).
 
 ## 1. Context
 
@@ -66,11 +69,23 @@ class Evidence(BaseModel):
 
 ## 3. Effects и Patch
 
-Авторская поверхность — слот **effects** (см. [Контракт шага](effects.md),
-§24): шаг пишет `create/update/delete/link/upsert` и возвращает `None`. Класс-шаг
-объявляет `effects: Effects` в `run()`; функция `@step` использует
-`inv.effects`. Рантайм компилирует набор эффектов в один атомарный
-**`Patch`** — скомпилированный транспорт.
+Обычная авторская поверхность — return-style инструкция: `Ensure`
+(идемпотентное создание), `Emit` (upsert), `Edit`, `Drop` или `Relate`.
+Рантайм компилирует инструкцию в один атомарный **`Patch`** — скомпилированный
+транспорт.
+
+```python
+from reactifact import Ensure, step
+
+@step
+def answer(question: Question) -> Ensure[Answer]:
+    return Ensure(Answer(...), source=question)
+```
+
+Для пакета условных записей или когда нужен handle до коммита, инжектите
+`effects: Effects` и используйте `create/update/delete/link/upsert` напрямую.
+Класс-шаг объявляет `effects` в `run()`; функция `@step` тоже может его
+принимать.
 
 ```python
 from reactifact import Effects

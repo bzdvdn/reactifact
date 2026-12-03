@@ -1,13 +1,19 @@
 # Constitution of the Artifact-Driven Agent Runtime
 
-> **Status:** Foundational design document, aligned with `reactifact` 0.25.1
-> **Version:** 0.3
+> **Status:** Historical design document from the 0.25 era. It records the
+> original rationale, not the current API. Code samples may use removed APIs
+> such as `reads`, `Latest[T]` or the old `Agent` split.
+>
+> **Current model:** [Concepts](en/concepts.md) for the operative overview,
+> [Why reactifact](en/why-reactifact.md) for the design argument, and
+> [API](en/api.md) for the current public surface.
+>
+> **Version:** 0.3 (historical)
 > **Purpose:** Define the architectural philosophy, invariants, terminology, design rules, examples, and decision criteria for a new agent framework based on evolving typed artifacts and context rather than explicit execution graphs.
 >
 > **Terminology:** this document uses *agent* for the conceptual state
-> transformer. In the public API the container is `Agent` (a group of `Step`s
-> that share triggers/retry/timeout and `consumes`); `Agent` remains an alias.
-> The old separate `Agent` + `Agent` split was removed in 0.33.
+> transformer. In the current API the container is `Agent` (a group of `Step`s
+> that share triggers/retry/timeout and `consumes`).
 
 ---
 

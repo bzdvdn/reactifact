@@ -1,8 +1,10 @@
 # Concepts
 
-The full design rationale lives in
-[constitution.md](../constitution.md). This page is the operative overview:
-the six building blocks and how they interact.
+This page is the current, operative overview of the six building blocks and how
+they interact. The original design rationale lives in the historical
+[constitution.md](../constitution.md) (0.25 era), which is useful for intent but
+not for current API snippets. Accepted decisions are collected in
+[Architecture decisions](../decisions/README.md).
 
 ## 1. Context
 
@@ -65,12 +67,22 @@ Rules of thumb:
 
 ## 3. Effects & Patch
 
-The authoring surface is the **effects** slot (see
-[The step contract](effects.md), §24): a step writes
-`create/update/delete/link/upsert` and returns `None`. A class-style step declares
-`effects: Effects` in `run()`; a `@step` function uses
-`inv.effects`. The runtime compiles the effect set into one atomic
-**`Patch`** — its compiled transport.
+The common authoring surface is a return-style instruction: `Ensure`
+(idempotent create), `Emit` (upsert), `Edit`, `Drop` or `Relate`. The runtime
+compiles the instruction into one atomic **`Patch`** — its compiled transport.
+
+```python
+from reactifact import Ensure, step
+
+@step
+def answer(question: Question) -> Ensure[Answer]:
+    return Ensure(Answer(...), source=question)
+```
+
+For a batch of conditional writes, or when you need a handle before commit,
+inject `effects: Effects` and use `create/update/delete/link/upsert` directly.
+A class-style step declares `effects` in `run()`; a `@step` function can take it
+too.
 
 ```python
 from reactifact import Effects

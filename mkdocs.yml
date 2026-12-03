@@ -146,5 +146,12 @@ nav:
       - Patch model: en/design-notes/patches.md
   - Project:
       - Roadmap: roadmap.md
-      - Constitution: constitution.md
+      - Architecture decisions:
+          - Overview: decisions/README.md
+          - Derived graph: decisions/0001-derived-graph.md
+          - Agent wake contract: decisions/0002-agent-owns-wake-contract.md
+          - Select vs Consume: decisions/0003-select-vs-consume.md
+          - Return-style first: decisions/0004-return-style-first.md
+          - Single-process boundary: decisions/0005-single-process-boundary.md
+      - Constitution (historical): constitution.md
       - Release process: en/release.md

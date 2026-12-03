@@ -461,7 +461,10 @@ Then read [Quickstart](docs/en/quickstart.md) or [Concepts](docs/en/concepts.md)
   than drawn, why determinism, why provenance.
 - [Comparison](docs/en/comparison.md) — reactifact vs LangGraph/CrewAI, feature
   by feature, and when *not* to use reactifact.
-- [docs/constitution.md](docs/constitution.md) — the design rationale and invariants.
+- [docs/decisions/README.md](docs/decisions/README.md) — accepted architecture
+  decisions and the rationale behind the current model.
+- [docs/constitution.md](docs/constitution.md) — the historical design rationale
+  (0.25 era; current model in [docs/en/concepts.md](docs/en/concepts.md)).
 - [Roadmap](docs/roadmap.md) — what’s next, and what’s deliberately out of scope.
 
 ## Development
