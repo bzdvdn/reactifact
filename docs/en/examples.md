@@ -1,6 +1,6 @@
 # Examples
 
-Thirteen runnable examples ship in `examples/` (in-repo, not packaged). Twelve
+Fourteen runnable examples ship in `examples/` (in-repo, not packaged). Thirteen
 are full applications; `tour` isolates the primitives. They are the reference
 implementations for the [recipes](recipes.md),
 [patterns](patterns.md) and the [port matrix](port-matrix.md) — canonical
@@ -26,6 +26,7 @@ transport and session persistence come from the framework.
 | `knowledge_base` | connector → chunks → index, incremental state, hybrid query | ingestion/CLI |
 | `medic_lab` | competing hypotheses, scoring, HITL steering | domain service |
 | `devops` | HITL tools, authz, per-user memory, traces | closest to production; demo auth |
+| `workspaces` | two LLM domains, one process, one shared trace store, scoped dashboards + admin | composition reference |
 | `code_review` | deterministic diff rules + optional LLM, linked report | CLI/worker |
 | `repair` | stage-driven replanning, budget, HITL | domain web app |
 | `chat` | minimal transcript + bounded `ChatMemory` | offline chat |
@@ -133,6 +134,30 @@ the standalone demos (no LLM, no network):
 uv run python ./examples/devops/web.py      # SSE UI + trace dashboard
 uv run python ./examples/devops/safety.py   # custom guardrails, end to end
 uv run python ./examples/devops/online_eval.py   # online-eval over served runs
+```
+
+## `workspaces` — two LLM domains with one trace store
+
+**What it shows:** `create_workspace_app` mounting two independent
+`Application`s under URL prefixes, both recording into one `TraceStore` (or
+`PostgresStore`), with each trace dashboard scoped by `workspace_id`:
+
+```text
+/research/...          a small LLM chat (one typed step)
+/ops/...               the full devops HITL/tool assistant
+/research/traces       scope="research" only
+/ops/traces            scope="ops" only
+/admin/traces          all scopes, opt-in Basic auth
+```
+
+`examples/workspaces/web.py` is the composition; `examples/workspaces/research.py`
+is the minimal domain; `examples/devops` supplies the ops domain. The same
+`TraceStore` is passed to `create_workspace_app(traces=...)`, which owns it and
+closes it once at shutdown. Set `TRACES_DSN` to switch the shared sink to
+Postgres without changing any domain code.
+
+```bash
+uv run python -m examples.workspaces.web    # http://127.0.0.1:8000
 ```
 
 ## `code_review` — deterministic-first review agent

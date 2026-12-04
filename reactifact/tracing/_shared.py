@@ -26,6 +26,7 @@ SORT_COLUMNS = {
     "duration_ms": "duration_ms",
     "outcome": "outcome",
     "session_id": "session_id",
+    "scope": "scope",
     "spans": "spans_count",
 }
 

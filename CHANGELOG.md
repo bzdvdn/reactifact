@@ -8,6 +8,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 
 ### Added
 
+- **Workspace-scoped applications and traces.** `RunConfig.workspace_id`
+  stamps a stable scope on every run; `Application`/`Chat` pass it to
+  `Runtime(trace_scope=...)`. `create_trace_router(store, scope=...)` binds a
+  dashboard to one workspace (list/export/sessions filter, foreign detail ids
+  return 404), while `scope=None` keeps the unscoped admin view.
+  `reactifact.web.create_workspace_app` + `Workspace` mount several
+  `Application`s under URL prefixes with one shared `TraceStore`/`PostgresStore`
+  and optional `AdminRoutes`.
+- **Per-scope trace operations.** `TraceStore`/`PostgresStore` expose
+  `scopes()`, `scope_stats()` and `prune(scope=...)`, and both create an index
+  on `(scope, started_at)`.
+- **`examples/workspaces`.** Two LLM domains (`research`, `ops`) in one process,
+  one shared trace store, scoped dashboards and an optional admin view.
 - **`Select.by_fields(...)`.** A field mapping builds one declarative
   `Condition`: plain values mean equality, and `("!=", value)`, `("in", [...])`,
   `("not_in", [...])` and `("exists", bool)` add operators. It works in
@@ -29,6 +42,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 
 ### Changed
 
+- **Trace-store ownership.** `Application` now closes only a store it created
+  (`traces=True` or a path). A `TraceStore`/`PostgresStore` instance passed via
+  `RunConfig.traces` is borrowed, so several apps can share one store; the
+  caller or `create_workspace_app` owns its lifecycle. `TraceStore.close()` is
+  idempotent and the store supports `with`/`async with`.
 - **Application resource ownership is documented.** `RunConfig.lifespan` and
   `RunConfig.resources` are explicitly described as separate scopes, not
   layers. Shared process services belong in the transport lifespan and are

@@ -508,6 +508,25 @@ await runtime.arun(request={
 нему (в API дашборда — `?scope=`). `trace_scope` побеждает
 `request["workspace_id"]`.
 
+Если одно приложение — это один workspace, scope задаётся один раз:
+
+```python
+app = Application(
+    pipeline,
+    config=RunConfig(workspace_id="research", traces=shared_store),
+)
+```
+
+`Application`/`Chat` проставляют `workspace_id` на каждый запуск. Несколько
+таких приложений монтируются через
+`create_workspace_app([...], traces=shared_store)`: каждому достаётся
+`create_trace_router(store, scope=workspace_id)`, поэтому чужие trace id дают
+404, а общий store всё ещё может обслуживать необязательный unscoped
+`/admin/traces`. У `TraceStore`/`PostgresStore` есть `scopes()`,
+`scope_stats()` и `prune(scope=...)` для retention по workspace; путь/`True`
+в `traces=` принадлежит приложению, а переданный инстанс заимствуется и
+закрывается композиционным корнем.
+
 ## Логи
 
 reactifact пишет структурные **коррелированные** логи в пространстве логгеров

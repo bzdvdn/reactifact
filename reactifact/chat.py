@@ -570,6 +570,7 @@ class _ChatEngine:
         turn_schedule: Any = None,
         drain_unmatched_events: bool = True,
         post_turn: Callable[[Context], Any] | None = None,
+        workspace_id: str = "",
     ):
         if agents is None:
             raise TypeError("_ChatEngine requires agents=")
@@ -596,6 +597,7 @@ class _ChatEngine:
         self._on_dispatch_error = on_dispatch_error
         self._drain_unmatched_events = drain_unmatched_events
         self._post_turn = post_turn
+        self.workspace_id = workspace_id
         # Serializes concurrent turns on the *same* session_id (a double
         # submit, a client retry): without this, two overlapping stream()
         # calls both load the same starting state and the later save() wins,
@@ -731,6 +733,7 @@ class _ChatEngine:
             turn_schedule=self._turn_schedule,
             drain_unmatched_events=self._drain_unmatched_events,
             post_turn=self._post_turn,
+            trace_scope=self.workspace_id,
         )
 
     def _reply_payload(self, context: Context, message_id: str) -> dict[str, Any]:
@@ -1144,6 +1147,7 @@ class Chat:
         self._owns_resources = owns_resources
         self._parent_app = parent_app
         self._entered_parent = False
+        self.workspace_id = base.workspace_id
         self.trace_sample = trace_sample
         self.trace_store: Any = None
         self._owns_trace_store = True
@@ -1205,6 +1209,7 @@ class Chat:
             on_dispatch_error=on_dispatch_error,
             drain_unmatched_events=base.drain_unmatched_events,
             post_turn=base.post_turn,
+            workspace_id=self.workspace_id,
         )
 
     def _seed(

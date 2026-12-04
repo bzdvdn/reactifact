@@ -1,7 +1,7 @@
 # Примеры
 
-В `examples/` живут тринадцать запускаемых примеров (в репозитории, не в
-пайплайне сборки): двенадцать полноценных приложений и `tour`, который
+В `examples/` живут четырнадцать запускаемых примеров (в репозитории, не в
+пайплайне сборки): тринадцать полноценных приложений и `tour`, который
 изолирует примитивы. Это эталонные реализации
 [рецептов](recipes.md), [паттернов](patterns.md) и
 [port-матрицы](port-matrix.md) — канонические примеры выставляют публичный пакет `agents/`
@@ -26,6 +26,7 @@ SSE-транспорт и сохранение сессий берёт из фр
 | `knowledge_base` | connector → chunks → index, инкрементальное состояние, hybrid query | ingestion/CLI |
 | `medic_lab` | конкурирующие гипотезы, скоринг, HITL steering | доменный сервис |
 | `devops` | HITL-инструменты, authz, per-user memory, трейсы | ближе всего к production; demo auth |
+| `workspaces` | два LLM-домена, один процесс, общий trace store, scoped-дашборды + admin | эталон композиции |
 | `code_review` | детерминированные правила по diff + опциональный LLM, связанный отчёт | CLI/worker |
 | `repair` | stage-driven replanning, бюджет, HITL | доменное web-приложение |
 | `chat` | минимальный транскрипт + ограниченный `ChatMemory` | офлайн-чат |
@@ -133,6 +134,30 @@ summary отчёта записывается как outbox-`PendingAction` (`re
 uv run python ./examples/devops/web.py      # SSE UI + трейс-дашборд
 uv run python ./examples/devops/safety.py   # кастомные guardrails, end-to-end
 uv run python ./examples/devops/online_eval.py   # online-eval по прогонам
+```
+
+## `workspaces` — два LLM-домена с одним trace store
+
+**Что показывает:** `create_workspace_app` монтирует два независимых
+`Application` под URL-префиксами, оба пишут в один `TraceStore` (или
+`PostgresStore`), а дашборд каждого фильтруется по `workspace_id`:
+
+```text
+/research/...          небольшой LLM-чат (один типизированный шаг)
+/ops/...               полный devops HITL/tool assistant
+/research/traces       только scope="research"
+/ops/traces            только scope="ops"
+/admin/traces          все scope, opt-in Basic auth
+```
+
+`examples/workspaces/web.py` — композиция; `examples/workspaces/research.py` —
+минимальный домен; `examples/devops` даёт ops-домен. Один и тот же
+`TraceStore` передаётся в `create_workspace_app(traces=...)`, который владеет
+им и закрывает его один раз при остановке. `TRACES_DSN` переключает общий sink
+на Postgres без изменений в доменном коде.
+
+```bash
+uv run python -m examples.workspaces.web    # http://127.0.0.1:8000
 ```
 
 ## `code_review` — детерминированный review-агент

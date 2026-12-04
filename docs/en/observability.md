@@ -508,6 +508,25 @@ await runtime.arun(request={
 (also exposed as `?scope=` on the dashboard API). `trace_scope` wins over
 `request["workspace_id"]`.
 
+When one application is one workspace, set the scope once instead of on every
+turn:
+
+```python
+app = Application(
+    pipeline,
+    config=RunConfig(workspace_id="research", traces=shared_store),
+)
+```
+
+`Application`/`Chat` stamp `workspace_id` onto every run. Mount several such
+apps with `create_workspace_app([...], traces=shared_store)`: each one gets a
+`create_trace_router(store, scope=workspace_id)` dashboard, so foreign trace
+ids are 404s, and a shared store can still back an optional unscoped
+`/admin/traces`. `TraceStore`/`PostgresStore` also expose `scopes()`,
+`scope_stats()` and `prune(scope=...)` for per-workspace retention; a
+`TraceStore` path/`True` is owned by its app, while a passed instance is
+borrowed and closed by the composition root.
+
 ## Logging
 
 reactifact writes structured, **correlated** logs under the `reactifact.*`

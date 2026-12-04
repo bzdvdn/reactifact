@@ -36,6 +36,11 @@ class RunConfig:
 
     resources: ResourcesSpec = None
     budget: Budget | None = None
+    #: Stable scope for this application's traces (a workspace/tenant id).
+    #: Empty keeps the historical behavior: runs are unscoped, or the scope
+    #: comes from ``request["workspace_id"]``. Set it when several apps share
+    #: one trace store and each one is a separate workspace.
+    workspace_id: str = ""
     tracer: Any = None
     max_concurrency: int | None = None
     isolate_errors: bool | None = None

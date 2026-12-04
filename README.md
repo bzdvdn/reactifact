@@ -323,6 +323,7 @@ part of the runtime.
 | [`knowledge`](examples/knowledge) | multi-source retrieval, calculation, verification, citations |
 | [`forklab`](examples/forklab) | deterministic branch/merge and explicit conflict handling |
 | [`devops`](examples/devops) | HITL tool agents, tool router, trace dashboard |
+| [`workspaces`](examples/workspaces) | two LLM domains, one process, one shared trace store, scoped dashboards |
 | [`repair`](examples/repair) | budget-aware replanning |
 | [`approval_gate`](examples/approval_gate.py) | HITL approval in a chat turn |
 
@@ -443,6 +444,7 @@ Then read [Quickstart](docs/en/quickstart.md) or [Concepts](docs/en/concepts.md)
 - `knowledge_base` — real ingestion: connector → chunks → SQLite/Qdrant, incremental state, hybrid query.
 - `medic_lab` — hypothesis laboratory: competing hypotheses scored, HITL steering, honest report.
 - `devops` — HITL tool agents + LLM tool router + trace dashboard.
+- `workspaces` — two LLM domains (`research`, `ops`) in one process, one shared trace store, scoped dashboards + optional admin.
 - `code_review` — deterministic-first diff review: rules + optional LLM findings → linked report.
 - `repair` — budget-aware replanning (chat/data in Russian by design).
 - `chat` — minimal offline single-model multi-turn conversation.

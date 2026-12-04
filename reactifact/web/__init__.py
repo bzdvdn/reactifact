@@ -4,6 +4,7 @@ The package is the lazy boundary between the runtime and HTTP:
 
 - `create_chat_router` / `create_chat_app` — sessions, history, SSE;
 - `create_pipeline_router` / `create_http_app` — typed, stateless runs;
+- `create_workspace_app` / `Workspace` — several apps, scoped traces, one mount;
 - `ChatRoutes` / `PipelineRoutes` — path overrides;
 - `sse` / `install_error_handlers` — shared transport helpers.
 
@@ -24,16 +25,20 @@ from .common import (
     sse,
 )
 from .pipeline import create_http_app, create_pipeline_router
+from .workspace import AdminRoutes, Workspace, create_workspace_app
 
 __all__ = [
     "DEFAULT_EVENT_NAMES",
+    "AdminRoutes",
     "ChatMessage",
     "ChatRoutes",
     "PipelineRoutes",
+    "Workspace",
     "create_chat_app",
     "create_chat_router",
     "create_http_app",
     "create_pipeline_router",
+    "create_workspace_app",
     "install_error_handlers",
     "install_request_id",
     "sse",

@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 from pydantic import BaseModel, Field
 
 from .columns import TraceColumn
+from .models import RunTrace
 from .store import TraceStoreProtocol
 
 if TYPE_CHECKING:
@@ -102,6 +103,7 @@ class TagPatch(BaseModel):
 def create_trace_router(
     store: TraceStoreProtocol,
     *,
+    scope: str | None = None,
     columns: Sequence[TraceColumn] | None = None,
     username: str | None = None,
     password: str | None = None,
@@ -113,6 +115,11 @@ def create_trace_router(
     max_concurrent_reads: int | None = 2,
 ) -> APIRouter:
     """Router over a trace store (SQLite or Postgres).
+
+    `scope=` binds the router to one workspace: list/export/sessions filter by
+    it, and every detail/mutation endpoint returns 404 for a run from another
+    scope. Leave it `None` for the historical unscoped dashboard (the `?scope=`
+    query parameter still works there, e.g. for an admin view).
 
     `columns` adds configurable, artifact-derived columns to the traces table
     (see `TraceColumn`): each names an agent/artifact type/field, computed
@@ -139,6 +146,8 @@ def create_trace_router(
     # lazily here, so publish the names the page handlers annotate with.
     globals()["Request"] = Request
     from fastapi.security import HTTPBasic, HTTPBasicCredentials
+
+    bound_scope = scope
 
     dependencies = []
     if username is not None and password is not None:
@@ -178,6 +187,33 @@ def create_trace_router(
         async with read_gate:
             return await coro
 
+    def _effective_scope(requested: str | None) -> str | None:
+        """A bound router ignores `?scope=`; an unscoped one honors it."""
+        return bound_scope if bound_scope is not None else requested
+
+    async def _scoped_trace(
+        trace_id: str,
+        *,
+        span_limit: int | None = 0,
+        span_offset: int = 0,
+    ) -> RunTrace:
+        trace = await _read(
+            store.get(trace_id, span_limit=span_limit, span_offset=span_offset)
+        )
+        if trace is None or (bound_scope is not None and trace.scope != bound_scope):
+            raise HTTPException(status_code=404, detail="trace not found")
+        return trace
+
+    async def _scoped_ids(run_ids: list[str]) -> list[str]:
+        if bound_scope is None:
+            return run_ids
+        kept: list[str] = []
+        for run_id in run_ids:
+            trace = await _read(store.get(run_id, span_limit=0))
+            if trace is not None and trace.scope == bound_scope:
+                kept.append(run_id)
+        return kept
+
     # ---- reads ------------------------------------------------------------- #
 
     @router.get("/api/traces")
@@ -198,7 +234,7 @@ def create_trace_router(
         return await _read(
             store.query(
                 session_id=session_id,
-                scope=scope,
+                scope=_effective_scope(scope),
                 outcome=outcome,
                 branch=branch,
                 parent_run_id=parent_run_id,
@@ -232,10 +268,11 @@ def create_trace_router(
         limit: int = Query(default=200, ge=1, le=1000),
     ) -> JSONResponse:
         """Full traces (spans, LLM calls, annotations) for the current filter."""
+        effective_scope = _effective_scope(scope)
         listed = await _read(
             store.query(
                 session_id=session_id,
-                scope=scope,
+                scope=effective_scope,
                 outcome=outcome,
                 branch=branch,
                 parent_run_id=parent_run_id,
@@ -279,7 +316,11 @@ def create_trace_router(
         limit: int = Query(default=50, ge=1, le=200),
         offset: int = Query(default=0, ge=0),
     ) -> dict[str, Any]:
-        return await _read(store.sessions(scope=scope, q=q, limit=limit, offset=offset))
+        return await _read(
+            store.sessions(
+                scope=_effective_scope(scope), q=q, limit=limit, offset=offset
+            )
+        )
 
     @router.get("/api/columns")
     async def list_columns() -> dict[str, Any]:
@@ -292,11 +333,9 @@ def create_trace_router(
         span_limit: int = Query(default=max_detail_spans, ge=0),
         span_offset: int = Query(default=0, ge=0),
     ) -> dict[str, Any]:
-        trace = await _read(
-            store.get(trace_id, span_limit=span_limit, span_offset=span_offset)
+        trace = await _scoped_trace(
+            trace_id, span_limit=span_limit, span_offset=span_offset
         )
-        if trace is None:
-            raise HTTPException(status_code=404, detail="trace not found")
         data = trace.to_dict()
         if columns:
             data["fields"] = await _read(store.field_values(trace_id, columns))
@@ -308,14 +347,22 @@ def create_trace_router(
         limit: int = Query(default=50, ge=1, le=200),
         offset: int = Query(default=0, ge=0),
     ) -> dict[str, Any]:
-        items = await _read(store.children(trace_id, limit=limit, offset=offset))
-        return {"items": items, "total": len(items)}
+        await _scoped_trace(trace_id)
+        listed = await _read(
+            store.query(
+                parent_run_id=trace_id,
+                scope=bound_scope,
+                sort="started_at",
+                order="asc",
+                limit=limit,
+                offset=offset,
+            )
+        )
+        return {"items": listed["items"], "total": listed["total"]}
 
     @router.get("/api/traces/{trace_id}/tags")
     async def get_trace_tags(trace_id: str) -> dict[str, Any]:
-        trace = await _read(store.get(trace_id, span_limit=0))
-        if trace is None:
-            raise HTTPException(status_code=404, detail="trace not found")
+        trace = await _scoped_trace(trace_id)
         return {"items": [a.model_dump(mode="json") for a in trace.annotations]}
 
     @router.get("/api/traces/{trace_id}/diagram")
@@ -335,9 +382,7 @@ def create_trace_router(
         if cached is not None:
             diagram_cache.move_to_end(cache_key)
             return cached
-        trace = await _read(store.get(trace_id, span_limit=max_mermaid_spans))
-        if trace is None:
-            raise HTTPException(status_code=404, detail="trace not found")
+        trace = await _scoped_trace(trace_id, span_limit=max_mermaid_spans)
         provenance, graph_truncated = trace_provenance_graph(
             trace,
             max_nodes=max_mermaid_nodes,
@@ -362,18 +407,25 @@ def create_trace_router(
 
     @router.post("/api/traces/tags")
     async def bulk_tag(body: BulkTag) -> dict[str, Any]:
+        run_ids = await _scoped_ids(body.run_ids)
+        if not run_ids:
+            raise HTTPException(status_code=404, detail="trace not found")
         count = await store.tag_runs(
-            body.run_ids, body.tag, note=body.note, color=body.color
+            run_ids, body.tag, note=body.note, color=body.color
         )
         return {"tagged": count}
 
     @router.post("/api/traces/tags/remove")
     async def bulk_untag(body: BulkUntag) -> dict[str, Any]:
-        count = await store.untag_runs(body.run_ids, body.tag)
+        run_ids = await _scoped_ids(body.run_ids)
+        if not run_ids:
+            raise HTTPException(status_code=404, detail="trace not found")
+        count = await store.untag_runs(run_ids, body.tag)
         return {"untagged": count}
 
     @router.post("/api/traces/{trace_id}/tags")
     async def assign_tag(trace_id: str, body: TagAssign) -> dict[str, Any]:
+        await _scoped_trace(trace_id)
         count = await store.tag_runs(
             [trace_id], body.tag, note=body.note, color=body.color
         )
@@ -383,6 +435,7 @@ def create_trace_router(
 
     @router.delete("/api/traces/{trace_id}/tags/{tag}")
     async def remove_tag(trace_id: str, tag: str) -> dict[str, Any]:
+        await _scoped_trace(trace_id)
         count = await store.untag_runs([trace_id], tag)
         return {"untagged": count}
 
@@ -391,6 +444,7 @@ def create_trace_router(
         delete = getattr(store, "delete_run", None)
         if delete is None:
             raise HTTPException(status_code=501, detail="store cannot delete runs")
+        await _scoped_trace(trace_id)
         if not await delete(trace_id):
             raise HTTPException(status_code=404, detail="trace not found")
         for key in [key for key in diagram_cache if key[0] == trace_id]:
@@ -402,6 +456,12 @@ def create_trace_router(
         delete = getattr(store, "delete_session", None)
         if delete is None:
             raise HTTPException(status_code=501, detail="store cannot delete sessions")
+        if bound_scope is not None:
+            listed = await _read(
+                store.query(session_id=session_id, scope=bound_scope, limit=1)
+            )
+            if not listed["items"]:
+                raise HTTPException(status_code=404, detail="session not found")
         count = await delete(session_id)
         if count == 0:
             raise HTTPException(status_code=404, detail="session not found")
@@ -460,6 +520,8 @@ def create_trace_router(
     async def traces_run_page(request: Request, trace_id: str) -> str:
         # The shell only — detail and diagram are fetched by the page itself,
         # so a huge trace is never loaded twice (or at all) just to render HTML.
+        # A bound router still rejects a foreign id before serving the shell.
+        await _scoped_trace(trace_id)
         return _render_page(
             request,
             "ui_run.html",

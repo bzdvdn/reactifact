@@ -6,6 +6,7 @@ import asyncio
 import copy
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
+from dataclasses import replace
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
@@ -96,6 +97,7 @@ class Application:
         self.resource_types = resolved_resource_types
         self.validation = report
         self.turn_schedule = pipeline.turn_schedule
+        self.workspace_id = base.workspace_id
         self.budget = base.budget
         self.max_concurrency = base.max_concurrency
         self.isolate_errors = base.isolate_errors or False
@@ -105,6 +107,9 @@ class Application:
         self.lifespan = base.lifespan
         self.trace_sample = base.trace_sample
         self.trace_store: Any = None
+        # A store created from `traces=True` or a path belongs to this app. An
+        # instance is borrowed: the caller (or the composition root) owns it.
+        self._owns_trace_store = isinstance(base.traces, (str, Path, bool))
         self.tracer = base.tracer
         if base.traces:
             from .tracing import TraceStore
@@ -262,6 +267,13 @@ class Application:
         if kwargs.get("pipeline") is not None:
             raise TypeError("Application.chat supplies its own pipeline")
         kwargs.pop("pipeline", None)
+        config = kwargs.get("config")
+        if (
+            config is not None
+            and self.workspace_id
+            and not getattr(config, "workspace_id", "")
+        ):
+            kwargs["config"] = replace(config, workspace_id=self.workspace_id)
         return Chat(pipeline=self, **kwargs)
 
     def daemon(
@@ -336,6 +348,7 @@ class Application:
         options: dict[str, Any] = {
             "budget": self.budget,
             "tracer": self.tracer,
+            "trace_scope": self.workspace_id,
             "max_concurrency": self.max_concurrency,
             "isolate_errors": self.isolate_errors,
             "on_agent_error": self.on_agent_error,
@@ -617,7 +630,15 @@ class Application:
         return result
 
     def close(self) -> None:
-        """Close the trace store opened by `traces=` (no-op otherwise)."""
+        """Close the trace store this app opened (a borrowed one stays open).
+
+        ``RunConfig(traces="path")`` and ``traces=True`` create an owned store;
+        a ``TraceStore``/``PostgresStore`` instance passed by the caller is
+        borrowed, so a shared store is closed once by its owner.
+        """
+        if not self._owns_trace_store:
+            return
+        self._owns_trace_store = False
         if self.trace_store is not None and hasattr(self.trace_store, "close"):
             self.trace_store.close()
 

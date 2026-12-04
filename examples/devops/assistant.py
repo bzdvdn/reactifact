@@ -114,17 +114,26 @@ def session_state(ctx: Any) -> dict[str, Any]:
     return _TRANSCRIPT.state(ctx)
 
 
-def build_assistant(
+def build_application(
     *,
-    store: SessionStore,
     resources: Callable[..., RuntimeResources],
     tracer: Tracer | None = None,
-) -> Chat:
-    """Build `PIPELINE` and open its `Chat` with the devops hooks."""
-    app = Application(
+    workspace_id: str = "",
+) -> Application:
+    """The devops `Application` without a chat transport (workspaces, tools)."""
+    return Application(
         PIPELINE,
-        config=RunConfig(resources=resources, budget=BUDGET, tracer=tracer),
+        config=RunConfig(
+            resources=resources,
+            budget=BUDGET,
+            tracer=tracer,
+            workspace_id=workspace_id,
+        ),
     )
+
+
+def open_assistant(app: Application, *, store: SessionStore) -> Chat:
+    """Open the devops `Chat` over an existing application."""
     return app.chat(
         store=store,
         reply=terminal_reply,
@@ -137,3 +146,17 @@ def build_assistant(
         # Bound a long-lived session's commit history (artifacts untouched).
         memory=ChatMemory(compact_commits=500),
     )
+
+
+def build_assistant(
+    *,
+    store: SessionStore,
+    resources: Callable[..., RuntimeResources],
+    tracer: Tracer | None = None,
+    workspace_id: str = "",
+) -> Chat:
+    """Build `PIPELINE` and open its `Chat` with the devops hooks."""
+    app = build_application(
+        resources=resources, tracer=tracer, workspace_id=workspace_id
+    )
+    return open_assistant(app, store=store)

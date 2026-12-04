@@ -73,6 +73,10 @@
             <input class="input" id="f-session" type="search" placeholder="exact id…" style="min-width:150px"/>
           </div>
           <div class="field">
+            <label>workspace</label>
+            <input class="input" id="f-scope" type="search" placeholder="exact scope…" style="min-width:140px"/>
+          </div>
+          <div class="field">
             <label>sort</label>
             <div style="display:flex;gap:5px">
               <select class="select" id="f-sort">
@@ -81,6 +85,7 @@
                 <option value="spans">spans</option>
                 <option value="outcome">outcome</option>
                 <option value="session_id">session</option>
+                <option value="scope">workspace</option>
               </select>
               <button class="btn icon" id="f-order" title="toggle direction" aria-label="toggle sort direction">↓</button>
             </div>
@@ -176,7 +181,7 @@
 
 <script>
 const state = {
-  outcome:'', session:'', q:'', tags:[], tagMode:'any',
+  outcome:'', session:'', scope:'', q:'', tags:[], tagMode:'any',
   sort:'started_at', order:'desc', limit:25, offset:0, total:0,
   runs:[], facets:[], selected:new Set(), live:true, stats:null, columns:[]
 };
@@ -218,6 +223,7 @@ function readURL(){
   const p=new URLSearchParams(location.search);
   state.outcome=p.get('outcome')||'';
   state.session=p.get('session_id')||'';
+  state.scope=p.get('scope')||'';
   state.q=p.get('q')||'';
   state.tags=p.getAll('tag');
   state.tagMode=p.get('tag_mode')||'any';
@@ -232,6 +238,7 @@ function syncControls(){
   document.querySelectorAll('#outcome-pills .pill').forEach(x=>x.classList.toggle('active',x.dataset.v===state.outcome));
   document.getElementById('f-q').value=state.q;
   document.getElementById('f-session').value=state.session;
+  document.getElementById('f-scope').value=state.scope;
   document.getElementById('f-sort').value=state.sort;
   document.getElementById('f-order').textContent=state.order==='desc'?'↓':'↑';
   document.getElementById('f-limit').value=String(state.limit);
@@ -250,6 +257,7 @@ function activeFilters(){
   const out=[];
   if(state.outcome)out.push({k:'outcome',v:state.outcome});
   if(state.session)out.push({k:'session',v:state.session});
+  if(state.scope)out.push({k:'workspace',v:state.scope});
   if(state.q)out.push({k:'search',v:state.q});
   for(const t of state.tags)out.push({k:'tag',v:t});
   return out;
@@ -279,6 +287,7 @@ function filters(){
   const q=new URLSearchParams();
   if(state.outcome)q.set('outcome',state.outcome);
   if(state.session)q.set('session_id',state.session);
+  if(state.scope)q.set('scope',state.scope);
   if(state.q)q.set('q',state.q);
   if(state.sort!=='started_at')q.set('sort',state.sort);
   if(state.order!=='desc')q.set('order',state.order);
@@ -337,7 +346,7 @@ function render(){
   const cols=visibleColumns();
   const extraHead=cols.map(l=>'<th class="col-extra" title="'+escapeHtml(l)+'">'+escapeHtml(l)+'</th>').join('');
   let html='<table><thead><tr><th class="col-check"><input type="checkbox" id="check-all"'+(allSel?' checked':'')+'/></th>'+
-    th('outcome','outcome')+'<th>run</th>'+th('session','session_id')+extraHead+'<th>tags</th>'+
+    th('outcome','outcome')+'<th>run</th>'+th('session','session_id')+th('workspace','scope')+extraHead+'<th>tags</th>'+
     th('duration','duration_ms',true)+'<th style="text-align:right">tokens</th>'+
     th('spans','spans',true)+th('created','started_at',true)+'</tr></thead><tbody>';
   for(const r of state.runs){
@@ -349,7 +358,8 @@ function render(){
       '<td class="col-check"><input type="checkbox" class="rowcheck" data-id="'+escapeHtml(r.id)+'"'+(state.selected.has(r.id)?' checked':'')+'/></td>'+
       '<td><span class="status '+cls+'"><span class="dot '+cls+'"></span>'+escapeHtml(r.outcome)+'</span></td>'+
       '<td class="run-id" title="'+escapeHtml(r.id)+'">#'+String(r.id).slice(0,8)+'</td>'+
-      '<td class="col-session" title="'+escapeHtml(r.session_id||'')+'">'+escapeHtml(r.session_id||'—')+'</td>'+extraCells+
+      '<td class="col-session" title="'+escapeHtml(r.session_id||'')+'">'+escapeHtml(r.session_id||'—')+'</td>'+
+      '<td class="col-scope" title="'+escapeHtml(r.scope||'')+'">'+escapeHtml(r.scope||'—')+'</td>'+extraCells+
       '<td><div class="row-tags">'+rowTagsHtml(r.tags)+'</div></td>'+
       '<td class="num" style="text-align:right">'+Number(r.duration_ms).toFixed(0)+' ms</td>'+
       '<td class="num" style="text-align:right">'+(((r.prompt_tokens||0)+(r.completion_tokens||0))||'—')+'</td>'+
@@ -398,11 +408,12 @@ function debounce(fn,ms){let t;return(...a)=>{clearTimeout(t);t=setTimeout(()=>f
 async function refresh(){await loadFacets();await load();}
 
 document.getElementById('fchips').addEventListener('click',(e)=>{
-  if(e.target.id==='clear-filters'){state.outcome='';state.session='';state.q='';state.tags=[];state.offset=0;syncURL(false);syncControls();refresh();return;}
+  if(e.target.id==='clear-filters'){state.outcome='';state.session='';state.scope='';state.q='';state.tags=[];state.offset=0;syncURL(false);syncControls();refresh();return;}
   const x=e.target.closest('.x');if(!x)return;
   const f=activeFilters()[Number(x.dataset.i)];if(!f)return;
   if(f.k==='outcome')state.outcome='';
   else if(f.k==='session')state.session='';
+  else if(f.k==='workspace')state.scope='';
   else if(f.k==='search')state.q='';
   else if(f.k==='tag')state.tags=state.tags.filter(t=>t!==f.v);
   state.offset=0;syncURL(false);syncControls();refresh();
@@ -420,6 +431,7 @@ document.getElementById('outcome-pills').addEventListener('click',(e)=>{
 });
 document.getElementById('f-q').addEventListener('input',debounce((e)=>{state.q=e.target.value.trim();state.offset=0;syncURL(false);load();}));
 document.getElementById('f-session').addEventListener('input',debounce((e)=>{state.session=e.target.value.trim();state.offset=0;syncURL(false);load();}));
+document.getElementById('f-scope').addEventListener('input',debounce((e)=>{state.scope=e.target.value.trim();state.offset=0;syncURL(false);load();}));
 document.getElementById('f-limit').addEventListener('change',(e)=>{state.limit=Number(e.target.value);state.offset=0;syncURL(false);load();});
 document.getElementById('f-sort').addEventListener('change',(e)=>{state.sort=e.target.value;state.offset=0;syncURL(true);load();});
 document.getElementById('f-order').addEventListener('click',()=>{state.order=state.order==='desc'?'asc':'desc';state.offset=0;syncURL(true);syncControls();load();});

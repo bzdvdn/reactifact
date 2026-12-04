@@ -148,11 +148,28 @@ class TraceStore:
         self.column_scan_limit = column_scan_limit
         self.max_session_runs = max_session_runs
         self._conn = sqlite3.connect(path, check_same_thread=False, timeout=timeout)
+        self._closed = False
         self._create_schema()
         self._migrate()
 
     def close(self) -> None:
+        """Close the connection (idempotent)."""
+        if self._closed:
+            return
+        self._closed = True
         self._conn.close()
+
+    def __enter__(self) -> TraceStore:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    async def __aenter__(self) -> TraceStore:
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        self.close()
 
     def _create_schema(self) -> None:
         self._conn.executescript(
@@ -287,6 +304,10 @@ class TraceStore:
                 self._conn.execute(
                     f"ALTER TABLE runs ADD COLUMN {column} TEXT NOT NULL DEFAULT ''"
                 )
+        self._conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_runs_scope_started "
+            "ON runs(scope, started_at DESC)"
+        )
         self._conn.commit()
 
     # ---- async public API (bridged to the sync core) ----------------------- #
@@ -294,9 +315,29 @@ class TraceStore:
     async def export(self, trace: RunTrace) -> None:
         await asyncio.to_thread(self._export_sync, trace)
 
-    async def prune(self, keep: int | None = None, *, dry_run: bool = False) -> int:
-        """Apply the retention policy (or override `max_runs` with `keep`)."""
-        return await asyncio.to_thread(self._prune_sync, keep, dry_run=dry_run)
+    async def prune(
+        self,
+        keep: int | None = None,
+        *,
+        scope: str | None = None,
+        dry_run: bool = False,
+    ) -> int:
+        """Apply the retention policy (or override `max_runs` with `keep`).
+
+        `scope=` limits pruning to one workspace; the default keeps the
+        historical global behavior.
+        """
+        return await asyncio.to_thread(
+            self._prune_sync, keep, scope=scope, dry_run=dry_run
+        )
+
+    async def scopes(self) -> list[str]:
+        """Distinct non-empty trace scopes, sorted."""
+        return await asyncio.to_thread(self._scopes_sync)
+
+    async def scope_stats(self) -> list[dict[str, Any]]:
+        """Per-scope run counts and aggregate token/duration totals."""
+        return await asyncio.to_thread(self._scope_stats_sync)
 
     async def query(
         self,
@@ -467,11 +508,40 @@ class TraceStore:
         self._conn.commit()
         return len(ids)
 
+    def _scopes_sync(self) -> list[str]:
+        rows = self._conn.execute(
+            "SELECT DISTINCT scope FROM runs WHERE scope != '' ORDER BY scope"
+        ).fetchall()
+        return [str(row[0]) for row in rows]
+
+    def _scope_stats_sync(self) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            "SELECT scope, COUNT(*), "
+            "SUM(CASE WHEN outcome != 'completed' THEN 1 ELSE 0 END), "
+            "COALESCE(SUM(prompt_tokens), 0), "
+            "COALESCE(SUM(completion_tokens), 0), "
+            "COALESCE(SUM(duration_ms), 0), MAX(started_at) "
+            "FROM runs GROUP BY scope ORDER BY MAX(started_at) DESC"
+        ).fetchall()
+        return [
+            {
+                "scope": str(row[0]),
+                "runs": int(row[1]),
+                "errors": int(row[2] or 0),
+                "prompt_tokens": int(row[3]),
+                "completion_tokens": int(row[4]),
+                "duration_ms": round(float(row[5]), 1),
+                "last_started_at": row[6],
+            }
+            for row in rows
+        ]
+
     def _prune_sync(
         self,
         keep: int | None = None,
         *,
         commit: bool = True,
+        scope: str | None = None,
         dry_run: bool = False,
     ) -> int:
         """Applies `RetentionPolicy` (or `keep` as a `max_runs` override)."""
@@ -485,8 +555,11 @@ class TraceStore:
             )
         if policy.max_runs is None and policy.max_age_days is None:
             return 0
+        where = " WHERE scope = ?" if scope is not None else ""
+        args: tuple[Any, ...] = (scope,) if scope is not None else ()
         rows = self._conn.execute(
-            "SELECT id, outcome, started_at FROM runs ORDER BY started_at DESC"
+            f"SELECT id, outcome, started_at FROM runs{where} ORDER BY started_at DESC",
+            args,
         ).fetchall()
         tags: dict[str, set[str]] = {}
         for run_id, tag in self._conn.execute("SELECT run_id, tag FROM run_tags"):

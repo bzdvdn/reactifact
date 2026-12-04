@@ -209,6 +209,10 @@ class PostgresStore:
                     "ALTER TABLE spans ADD COLUMN IF NOT EXISTS "
                     "contract JSONB NOT NULL DEFAULT '{}'"
                 )
+                await cur.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_runs_scope_started "
+                    "ON runs(scope, started_at DESC)"
+                )
             await conn.commit()
         finally:
             await conn.close()
@@ -260,6 +264,7 @@ class PostgresStore:
         cur: Any,
         keep: int | None = None,
         *,
+        scope: str | None = None,
         dry_run: bool = False,
     ) -> int:
         policy = self.retention
@@ -272,8 +277,12 @@ class PostgresStore:
             )
         if policy.max_runs is None and policy.max_age_days is None:
             return 0
+        where = " WHERE scope = %s" if scope is not None else ""
+        args: tuple[Any, ...] = (scope,) if scope is not None else ()
         await cur.execute(
-            "SELECT id, outcome, started_at FROM runs ORDER BY started_at DESC, id DESC"
+            f"SELECT id, outcome, started_at FROM runs{where} "
+            "ORDER BY started_at DESC, id DESC",
+            args,
         )
         rows = await cur.fetchall()
         await cur.execute("SELECT run_id, tag FROM run_tags")
@@ -309,16 +318,62 @@ class PostgresStore:
         await cur.execute(f"DELETE FROM runs WHERE id IN ({placeholders})", tuple(ids))
         return len(ids)
 
-    async def prune(self, keep: int | None = None, *, dry_run: bool = False) -> int:
+    async def prune(
+        self,
+        keep: int | None = None,
+        *,
+        scope: str | None = None,
+        dry_run: bool = False,
+    ) -> int:
         await self._ensure_schema()
         conn = await self._psycopg.AsyncConnection.connect(self.dsn)
         try:
             async with conn.cursor() as cur:
-                removed = await self._prune_cur(cur, keep, dry_run=dry_run)
+                removed = await self._prune_cur(cur, keep, scope=scope, dry_run=dry_run)
             await conn.commit()
         finally:
             await conn.close()
         return removed
+
+    async def scopes(self) -> list[str]:
+        await self._ensure_schema()
+        conn = await self._psycopg.AsyncConnection.connect(self.dsn)
+        try:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    "SELECT DISTINCT scope FROM runs WHERE scope != '' ORDER BY scope"
+                )
+                return [str(row[0]) for row in await cur.fetchall()]
+        finally:
+            await conn.close()
+
+    async def scope_stats(self) -> list[dict[str, Any]]:
+        await self._ensure_schema()
+        conn = await self._psycopg.AsyncConnection.connect(self.dsn)
+        try:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    "SELECT scope, COUNT(*), "
+                    "SUM(CASE WHEN outcome != 'completed' THEN 1 ELSE 0 END), "
+                    "COALESCE(SUM(prompt_tokens), 0), "
+                    "COALESCE(SUM(completion_tokens), 0), "
+                    "COALESCE(SUM(duration_ms), 0), MAX(started_at) "
+                    "FROM runs GROUP BY scope ORDER BY MAX(started_at) DESC"
+                )
+                return [
+                    {
+                        "scope": str(row[0]),
+                        "runs": int(row[1]),
+                        "errors": int(row[2] or 0),
+                        "prompt_tokens": int(row[3]),
+                        "completion_tokens": int(row[4]),
+                        "duration_ms": round(float(row[5]), 1),
+                        "last_started_at": row[6],
+                    }
+                    for row in await cur.fetchall()
+                ]
+        finally:
+            await conn.close()
 
     async def delete_run(self, trace_id: str) -> bool:
         await self._ensure_schema()
