@@ -13,7 +13,7 @@ from reactifact.agent import Agent
 from .budget import Budget
 from .context import Context
 from .events import Event
-from .resources import ResourcesFactory, RuntimeResources
+from .resources import ResourcesSpec, RuntimeResources
 
 
 @dataclass
@@ -34,7 +34,7 @@ class RunConfig:
     `Runtime.scheduler` remains the adaptive work-ordering policy.
     """
 
-    resources: RuntimeResources | ResourcesFactory | None = None
+    resources: ResourcesSpec = None
     budget: Budget | None = None
     tracer: Any = None
     max_concurrency: int | None = None

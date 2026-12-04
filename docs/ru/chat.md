@@ -89,6 +89,26 @@ await assistant.history(session_id="user-1")   # поток на данный м
 `await chat.answer(...)` возвращает типизированный `answer_type`, а не
 транспортный payload.
 
+`RunConfig.lifespan` и `RunConfig.resources` не слоистые. Используйте
+`lifespan` для одного app-wide `RuntimeResources` и входите в `async with app`;
+per-turn `resources` factory — для свежих клиентов. Если процесс-сервис должен
+жить дольше хода, а клиенты —per-turn, закрывайте сервис в lifespan транспорта
+и передавайте его в замыкание фабрики; не добавляйте ad-hoc атрибуты в `Chat`:
+
+```python
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    knowledge = KnowledgeResources()
+    app.state.chat = build_assistant(knowledge_resources=knowledge)
+    try:
+        yield
+    finally:
+        await knowledge.aclose()
+```
+
+`build_assistant` может захватить `knowledge` в `RunConfig.resources` factory;
+эта фабрика по-прежнему владеет и закрывает каждый per-turn ресурс.
+
 **Per-request метаданные в `create_message`.** Хук может принимать
 `(ctx, text)`, `(ctx, text, session_id)` или `(ctx, text, session_id,
 request)` (определяется по арности). Во время его вызова `ctx.request` — тот

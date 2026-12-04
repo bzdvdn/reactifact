@@ -57,21 +57,29 @@ default. `validate=False` is for a deliberately partial/dynamic pipeline;
 
 | Field | Meaning |
 | --- | --- |
-| `resources` | a `RuntimeResources` instance or a `ResourceContext -> RuntimeResources` factory |
+| `resources` | a `ResourcesSpec`: a static `RuntimeResources`, a `ResourceContext -> RuntimeResources` factory, or a zero-arg factory |
 | `budget` | per-run `Budget` defaults |
 | `tracer` | one tracer or a list of tracers |
 | `traces` | `True`, a path, or a `TraceStore` |
 | `trace_sample` | sampling policy for traces |
 | `max_concurrency` | runtime concurrency |
 | `isolate_errors` / `on_agent_error` | keep one agent failure from aborting the turn |
-| `lifespan` | async context manager yielding `RuntimeResources` |
+| `lifespan` | app-wide async context manager yielding `RuntimeResources`; enter `async with app` |
 | `drain_unmatched_events` | drop pending events no agent can consume after a completed turn (default `True`); `False` keeps them for debugging |
 | `post_turn` | sync/async `(context)` hook after the schedule and before the final save — use it instead of abusing `reply` for cleanup |
 
 A static resource instance is caller-owned unless the app created it. A
 factory receives a `ResourceContext` (`session_id`, typed `request`, `tick`) and
 owns each instance it returns; `Application` / `Chat` / `Daemon` close the
-per-run/per-turn result.
+per-run/per-turn result. A zero-arg factory is equivalent to the
+`ResourceContext` form when it does not need the context.
+
+`lifespan` and `resources` are **not layered**: use `lifespan` for one app-wide
+`RuntimeResources`, or a `resources` factory for fresh per-run/per-turn
+instances. If both are set, the factory is used for runs; the lifespan result is
+not merged into it. For a process-level service plus per-turn clients, capture
+the shared service in the factory closure and close it in your transport
+lifespan (see `injection.md`).
 
 ## Running
 

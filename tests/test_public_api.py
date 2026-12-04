@@ -97,6 +97,8 @@ FROZEN: dict[str, frozenset[str]] = {
             "RunStats",
             "Scope",
             "ResourceContext",
+            "ResourcesFactory",
+            "ResourcesSpec",
             "RuntimeResources",
             "Session",
             "SessionStore",

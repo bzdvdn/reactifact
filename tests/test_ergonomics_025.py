@@ -22,7 +22,7 @@ from reactifact import (
     step,
 )
 from reactifact.agent import Agent
-from reactifact.recipes.conversation import TurnContext, TurnContextStep
+from reactifact.recipes.conversation import TurnContext, TurnContextStep, TurnFacts
 from reactifact.runtime import Runtime
 
 
@@ -502,3 +502,27 @@ def test_recipes_take_select_instead_of_reads_needs_or_consumes():
         assert "select" in params, recipe
         for legacy in ("read", "reads", "needs", "consumes"):
             assert legacy not in params, (recipe, legacy)
+
+
+def test_turn_context_step_types_the_previous_assistant_artifact():
+    seen: list[str | None] = []
+
+    def build(facts: TurnFacts[Answer]) -> TurnContext:
+        previous = facts.previous_answer
+        seen.append(previous.data.text if previous is not None else None)
+        return TurnContext(turn_id=facts.trigger.id, query=facts.query)
+
+    context = Context()
+    context.create(Question(text="first"))
+    builder: TurnContextStep[TurnContext, Answer] = TurnContextStep(
+        Question,
+        assistant_type=Answer,
+        build=build,
+        window=None,
+    )
+    asyncio.run(Runtime(context, steps=[builder]).arun())
+    context.create(Answer(text="first answer"))
+    context.create(Question(text="second"))
+    asyncio.run(Runtime(context, steps=[builder]).arun())
+
+    assert seen[-1] == "first answer"

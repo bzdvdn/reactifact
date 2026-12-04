@@ -148,11 +148,13 @@ a parameter receives once the step runs.
 | `docs: list[Doc]` | all same-scope artifacts |
 | `on = Doc` (or `Select[Doc]`) | step reaction: any Doc event; other params are reads |
 | `Annotated[Doc, Select.by_field("kind", "policy")]` | one-field filter |
+| `Annotated[Doc, Select.by_fields({"kind": "policy", "status": "ready"})]` | multi-field filter |
 | `Annotated[Doc, Select.by_status("ready")]` | `status == "ready"` |
 | `Annotated[Doc, Select.where(...)]` | compound condition |
 | `Annotated[Doc, Select.on_create()]` / `on_update()` | lifecycle |
 | `Annotated[Event, Select.after_delete(Scratch)]` | delete event; take `event: Event` |
 | `Annotated[Answer, Select.idempotent(AnswerKey)]` | only while the target id is absent |
+| `Select[Trigger].idempotent(AnswerKey)` on `Step.on` | react to the trigger, gated by the target id |
 | `Annotated[list[Artifact[Answer]], Select.all().unscoped()]` | cross-turn history |
 
 `Consume` remains the only wake mechanism. `JoinConsume`/`AbsentConsume` express

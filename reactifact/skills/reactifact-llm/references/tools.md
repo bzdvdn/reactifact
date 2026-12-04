@@ -120,7 +120,10 @@ ToolOutput(text="...", data={"rows": [...]}, error="")
 
 `ToolUseAgent` is the ready-made container. Set `system` and `tools`; pass
 `consumes` to `Pipeline.mount(flow, consumes=...)`, not to the finish steps.
-The model calls tools until it produces a final answer. `max_steps` caps the
+`follow_steps=[...]` names the post-tool finish phase (expanded as a separate
+`:finish` agent that consumes `ToolAnswer`); `follow_consumes=[...]` adds extra
+finish wake contracts, and `steps=` remains a compatibility alias. The model
+calls tools until it produces a final answer. `max_steps` caps the
 loop, `temperature`/`max_tokens` override provider defaults, and
 `deferred_tool_groups` (list of `DeferredToolGroup`) keep a group of tools out
 of the first steps' schema and reveal them later — a simple two-stage toolset.

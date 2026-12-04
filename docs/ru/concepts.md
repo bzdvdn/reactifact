@@ -215,9 +215,14 @@ class PickStage(Step):
 `Annotated[T, Latest()]` — разовый запрос к контексту, а не объявленный вход.
 Для не-гейтящего входа используйте `Step.on` и обычные reads.
 
+`Agent.consumes` остаётся явным: это wake-контракт группы. Если `Step.on`
+называет тип, который агент не потребляет, `pipeline.validate()` сообщает
+`step_unreachable`; не полагайтесь на вывод wake-контракта из шага.
+
 Условие сужает, какие артефакты подходят входу:
-`Select.by_field`/`Select.by_status` для одного равенства или дерево `Condition`
-внутри `Select.where(...)` для составных проверок.
+`Select.by_field`/`Select.by_status` для одного равенства,
+`Select.by_fields({...})` для mapping полей или дерево `Condition` внутри
+`Select.where(...)` для составных проверок.
 `Consume.by_field`/`by_status` используйте, когда условие должно также
 управлять пробуждением. Рантайм фильтрует до вызова `run()`, а
 `select.describe()` отдаёт условие контрактам и UI. См.

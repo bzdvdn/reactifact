@@ -202,6 +202,56 @@ pipeline.mount(OpsFlow(), consumes=[Consume(Project)])
 The `devops` example is the canonical `HITLToolAgent` demo (LLM tool router +
 approval for K8s/GitLab/Ansible mutations).
 
+### Tool loop plus post-processing
+
+The tool loop and the step that turns its `ToolAnswer` into a domain artifact
+have different wake contracts. `follow_steps` makes that split explicit:
+
+```python
+from reactifact import Agent, Consume, Pipeline, Step
+from reactifact.agent import ToolUseAgent
+
+
+class Bridge(Step):
+    on = Select[ToolAnswer].by_field("agent", "kb_react")
+    produces = (Answer,)
+
+    async def run(self, answer: Artifact[ToolAnswer]) -> Ensure[Answer]:
+        return Ensure(Answer(text=answer.data.text), id=AnswerKey(answer.data.query_id))
+
+
+pipeline.mount(
+    ToolUseAgent(
+        name="kb_react",
+        system=...,
+        tools=[...],
+        follow_steps=[Bridge()],
+    ),
+    consumes=[Consume(ResearchTurn)],
+)
+```
+
+`ToolUseAgent` expands into `kb_react:tool` (consumes `ResearchTurn`) and
+`kb_react:finish` (consumes `ToolAnswer` filtered by `agent="kb_react"`). Pass
+`follow_consumes=[...]` when the post-step also needs the original trigger.
+
+If you need **one** agent instead of two, keep the raw `ToolUse` step:
+
+```python
+Agent(
+    steps=[ToolUse(...), Bridge()],
+    consumes=[
+        Consume(ResearchTurn),
+        Consume.by_field(ToolAnswer, "agent", "kb_react"),
+    ],
+)
+```
+
+Use the split when the post-step only needs `ToolAnswer`; use the explicit
+`Agent` when it needs both the original trigger and the answer in one
+scheduling unit. `steps=` on `ToolUseAgent` remains a compatibility alias for
+`follow_steps`.
+
 ### Deferred tool groups: many tools without the context cost
 
 Connecting several MCP servers (or any large tool sets) means every one of

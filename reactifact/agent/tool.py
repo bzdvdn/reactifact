@@ -47,6 +47,8 @@ class _ToolUseAgentBase(Agent):
         *,
         name: str | None = None,
         steps: Sequence[Step] | None = None,
+        follow_steps: Sequence[Step] | None = None,
+        follow_consumes: Sequence[Any] | None = None,
         system: str | None = None,
         tools: Sequence[Tool] | dict[str, Tool] | None = None,
         max_steps: int | None = None,
@@ -57,8 +59,13 @@ class _ToolUseAgentBase(Agent):
         """Build a tool group without subclassing.
 
         Wake wiring is added by the agent's `consumes`; the tool phase and
-        the finish phase become separate agents.
+        the finish phase become separate agents. `follow_steps` names the
+        finish steps explicitly; `steps=` remains a compatibility alias.
+        `follow_consumes` adds extra finish-phase wake contracts (for example
+        the original trigger when a post-step needs both it and `ToolAnswer`).
         """
+        if steps is not None and follow_steps is not None:
+            raise TypeError("use either steps= or follow_steps=, not both")
         if system is not None:
             self.system = system
         if tools is not None:
@@ -73,8 +80,25 @@ class _ToolUseAgentBase(Agent):
         llm_name = name or self.name or self.__class__.__name__.lower()
         self.llm_name = llm_name
         self.tool_step = self._make_tool_step(llm_name)
-        self.user_steps = list(steps) if steps is not None else list(self.steps or ())
-        self.steps = [self.tool_step, *self.user_steps]
+        chosen_follow = (
+            follow_steps
+            if follow_steps is not None
+            else steps
+            if steps is not None
+            else getattr(type(self), "follow_steps", None)
+        )
+        self.follow_steps = (
+            list(chosen_follow) if chosen_follow is not None else list(self.steps or ())
+        )
+        # Kept for callers that inspected the old internal attribute.
+        self.user_steps = self.follow_steps
+        chosen_consumes = (
+            follow_consumes
+            if follow_consumes is not None
+            else getattr(type(self), "follow_consumes", ())
+        )
+        self.follow_consumes = list(chosen_consumes or ())
+        self.steps = [self.tool_step, *self.follow_steps]
         super().__init__(name=name, **kwargs)
 
     def _tool_agent_consumes(self, llm_name: str) -> list[Consume]:
@@ -111,10 +135,14 @@ class _ToolUseAgentBase(Agent):
                 name=tool_agent.name,
             )
         ]
-        if self.user_steps:
+        if self.follow_steps:
+            finish_consumes = [
+                Consume.by_field(ToolAnswer, "agent", llm_name),
+                *list(Step._normalize_consumes(self.follow_consumes) or ()),
+            ]
             finish_agent = Agent(
                 f"{display_name}:finish",
-                steps=self.user_steps,
+                steps=self.follow_steps,
                 priority=self.priority,
                 wakes=self.wakes,
                 retry=self.retry,
@@ -125,7 +153,7 @@ class _ToolUseAgentBase(Agent):
             agents.append(
                 Agent(
                     finish_agent,
-                    consumes=[Consume.by_field(ToolAnswer, "agent", llm_name)],
+                    consumes=finish_consumes,
                     name=finish_agent.name,
                 )
             )

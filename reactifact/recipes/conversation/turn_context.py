@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Generic, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Generic, cast
 
 from pydantic import BaseModel, Field
+from typing_extensions import TypeVar
 
 from ...artifacts import Artifact, ArtifactKey
 from ...context import Context
@@ -20,6 +21,7 @@ if TYPE_CHECKING:
     from ..cleanup import CleanupPlan
 
 PayloadT = TypeVar("PayloadT", bound=BaseModel)
+AssistantT = TypeVar("AssistantT", bound=BaseModel, default=Any)
 
 
 class TurnContext(BaseModel):
@@ -83,7 +85,7 @@ def looks_like_follow_up(text: str, *, max_words: int = 4) -> bool:
 
 
 @dataclass(frozen=True)
-class TurnFacts:
+class TurnFacts(Generic[AssistantT]):
     """Everything `TurnContextStep.build` can use for a domain-specific artifact.
 
     The recipe owns the standard window/digest/previous-turn math; a domain
@@ -97,7 +99,7 @@ class TurnFacts:
     resolved_query: str
     previous_query: str | None
     previous_artifact: Artifact[Any] | None
-    previous_answer: Artifact[Any] | None
+    previous_answer: Artifact[AssistantT] | None
     history: list[ConversationMessage]
     digest: str
     is_follow_up: bool
@@ -106,7 +108,7 @@ class TurnFacts:
     previous_history: list[ConversationMessage] = field(default_factory=list)
 
 
-class TurnContextStep(Step, Generic[PayloadT]):
+class TurnContextStep(Step, Generic[PayloadT, AssistantT]):
     """Builds one `TurnContext` artifact per user turn.
 
     The step reads the user-message type, renders the conversation with
@@ -127,7 +129,7 @@ class TurnContextStep(Step, Generic[PayloadT]):
         self,
         user_type: type[BaseModel],
         *,
-        assistant_type: type[BaseModel] | None = None,
+        assistant_type: type[AssistantT] | None = None,
         specs: list[MessageSpec] | None = None,
         digest_type: type[BaseModel] | None = None,
         artifact_type: type[PayloadT] | None = None,
@@ -136,7 +138,7 @@ class TurnContextStep(Step, Generic[PayloadT]):
         render: Callable[[Any], str] | None = None,
         follow_up: Callable[[str, str | None], bool] | None = None,
         resolve: Callable[[str, str | None, bool], str] | None = None,
-        build: Callable[[TurnFacts], PayloadT] | None = None,
+        build: Callable[[TurnFacts[AssistantT]], PayloadT] | None = None,
         select: Select | Sequence[Select] | None = None,
         ensure: bool = False,
         include_current: bool = True,
@@ -211,7 +213,7 @@ class TurnContextStep(Step, Generic[PayloadT]):
             ),
             None,
         )
-        previous_answer = next(
+        previous_answer: Artifact[AssistantT] | None = next(
             (
                 entry.artifact
                 for entry in reversed(prior)

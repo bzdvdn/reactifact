@@ -217,6 +217,44 @@ and wins over the registered resource. `TestChat` / `TestPipeline` expose the
 same override surface. This is the supported alternative to monkeypatching a
 module global.
 
+## App-wide vs per-turn resources
+
+`RunConfig.resources` and `RunConfig.lifespan` are different ownership scopes,
+not layers:
+
+- `resources` — a `ResourcesSpec`: static `RuntimeResources`, a
+  `ResourceContext -> RuntimeResources` factory, or a zero-arg factory. A factory
+  owns and closes each per-run/per-turn instance.
+- `lifespan` — one app-wide `RuntimeResources`, entered with `async with app`
+  (or the FastAPI lifespan). It is not merged into a per-turn factory.
+
+For a process-level service that must outlive turns, keep it in the transport
+lifespan and capture it in the per-turn factory closure. Do not assign ad-hoc
+attributes to `Chat`:
+
+```python
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    shared = KnowledgeResources()
+    app.state.chat = build_assistant(shared)
+    try:
+        yield
+    finally:
+        await shared.aclose()
+
+
+def build_assistant(shared: KnowledgeResources) -> Chat:
+    app = build_application(
+        resources=lambda _ctx: build_resources(shared=shared),
+    )
+    return app.chat(...)
+```
+
+`build_resources` still creates fresh per-turn clients; `shared` is closed once
+by the transport lifespan. If you need true layered resources
+(`app_resources` available inside a per-turn factory), that is a separate API
+design, not an implicit behavior of `lifespan` + `resources`.
+
 ## Ownership and cleanup
 
 - A static `RunConfig.resources` instance is caller-owned unless the

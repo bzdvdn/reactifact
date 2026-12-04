@@ -375,3 +375,68 @@ def test_step_on_combines_conditions_for_the_same_type():
     draft_context.create(Doc(kind="draft", text="d"))
     asyncio.run(Runtime(draft_context, agents=[Agent(steps=[EitherKindStep()])]).arun())
     assert draft_context.list_artifacts(CombinedOut) == []
+
+
+def test_select_by_fields_builds_a_compound_condition():
+    select = Select.by_fields(
+        {"kind": "policy", "text": ("!=", "draft")},
+    )
+
+    assert select.describe().condition == "(kind == 'policy') and (text != 'draft')"
+    assert Select[Doc].by_fields({"kind": "policy"}).artifact_type is Doc
+
+
+def test_select_by_fields_supports_operators_and_type_first_form():
+    assert Select.by_fields(
+        Doc, {"kind": ("in", ["policy", "faq"])}
+    ).describe().condition == ("kind in ['policy', 'faq']")
+    assert Select.by_fields(Doc, {"text": ("exists", True)}).describe().condition == (
+        "text exists"
+    )
+    assert Select.by_fields(Doc, {"text": ("exists", False)}).describe().condition == (
+        "not (text exists)"
+    )
+
+    with pytest.raises(TypeError, match="unsupported operator"):
+        Select.by_fields({"kind": ("startswith", "po")})
+
+
+def test_step_on_accepts_a_by_fields_reaction():
+    class PolicyStep(Step):
+        on = Select[Doc].by_fields({"kind": "policy", "text": ("!=", "draft")})
+        produces = (Answer,)
+
+        async def run(self, doc: Doc) -> Answer:
+            return Answer(text=doc.text)
+
+    context = Context()
+    context.create(Doc(kind="draft", text="d"))
+    context.create(Doc(kind="policy", text="p"))
+    asyncio.run(Runtime(context, agents=[Agent(steps=[PolicyStep()])]).arun())
+
+    assert [answer.data.text for answer in context.list_artifacts(Answer)] == ["p"]
+
+
+def test_idempotent_reaction_keeps_the_trigger_type():
+    key = ArtifactKey(Answer, prefix="answer", field="text")
+
+    class Build(Step):
+        on = Select[Doc].idempotent(key)
+        produces = (Answer,)
+
+        async def run(self, doc: Doc) -> Answer:
+            return Answer(text=doc.text)
+
+    step = Build()
+    assert [spec.artifact_type for spec in step.gate_specs() or ()] == [Doc]
+    assert step.gate_specs()[0].id_of is not None
+
+    context = Context()
+    context.create(Doc(kind="policy", text="q"))
+    asyncio.run(Runtime(context, agents=[Agent(steps=[Build()])]).arun())
+    assert len(context.list_artifacts(Answer)) == 1
+
+    # The same trigger still exists, but answer:q does too, so the reactive
+    # gate suppresses a second run.
+    asyncio.run(Runtime(context, agents=[Agent(steps=[Build()])]).arun())
+    assert len(context.list_artifacts(Answer)) == 1

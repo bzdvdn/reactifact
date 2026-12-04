@@ -210,9 +210,15 @@ remains only for choosing *which* artifact a parameter sees.
 `Annotated[T, Latest()]` is an ad-hoc context query, not a declared input.
 Use `Step.on` plus plain reads for a non-gating input.
 
+`Agent.consumes` stays explicit: it is the group's wake contract. If a step's
+`Step.on` names a type the agent does not consume, `pipeline.validate()` reports
+`step_unreachable`; do not rely on inference from the step to schedule the
+group.
+
 A condition narrows which artifacts match an input:
-`Select.by_field`/`Select.by_status` for one equality, or a `Condition` tree inside
-`Select.where(...)` for compound checks. Use `Consume.by_field`/`by_status` when
+`Select.by_field`/`Select.by_status` for one equality, `Select.by_fields({...})`
+for a field mapping, or a `Condition` tree inside `Select.where(...)` for
+compound checks. Use `Consume.by_field`/`by_status` when
 the condition should also gate the agent wake.
 The runtime filters before calling `run()`, and `select.describe()` exposes the
 condition to contracts and UIs. See [patterns](patterns.md#filtering-inputs-with-conditions).

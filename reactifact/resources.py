@@ -417,6 +417,7 @@ class RuntimeResources:
 ResourcesFactory = (
     Callable[[ResourceContext], RuntimeResources] | Callable[[], RuntimeResources]
 )
+ResourcesSpec = RuntimeResources | ResourcesFactory | None
 
 
 def call_resources_factory(

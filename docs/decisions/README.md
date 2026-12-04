@@ -13,13 +13,14 @@ _Last reviewed: 2026-12-03._
 | [0003](0003-select-vs-consume.md) | Accepted | `Select` chooses reads; `Consume` chooses wake-ups |
 | [0004](0004-return-style-first.md) | Accepted | Return-style instructions first, `Effects` as an escape hatch |
 | [0005](0005-single-process-boundary.md) | Accepted | The runtime is single-process, not a distributed queue |
+| [0006](0006-canonical-select.md) | Accepted | One canonical `Select` surface and `Select.by_fields` |
 
 ## Format
 
 Each record is deliberately short:
 
 ```text
-Status: accepted | superseded
+Status: proposed | accepted | superseded
 Date:
 Context:
 Decision:

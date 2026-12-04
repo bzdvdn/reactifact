@@ -80,6 +80,8 @@ from .resources import (
     ResourceContext,
     ResourceKey,
     ResourceScope,
+    ResourcesFactory,
+    ResourcesSpec,
     RuntimeResources,
 )
 from .runtime import RunResult
@@ -201,6 +203,8 @@ __all__ = [
     "RunStats",
     "Scope",
     "ResourceContext",
+    "ResourcesFactory",
+    "ResourcesSpec",
     "RuntimeResources",
     "LLMProvider",
     "LLMRequest",

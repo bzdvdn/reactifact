@@ -153,5 +153,6 @@ nav:
           - Select vs Consume: decisions/0003-select-vs-consume.md
           - Return-style first: decisions/0004-return-style-first.md
           - Single-process boundary: decisions/0005-single-process-boundary.md
+          - Canonical Select: decisions/0006-canonical-select.md
       - Constitution (historical): constitution.md
       - Release process: en/release.md

@@ -87,6 +87,26 @@ The facade mirrors `Application` where it matters:
 `await chat.answer(...)` returns the typed `answer_type` instead of the
 transport payload.
 
+`RunConfig.lifespan` and `RunConfig.resources` are not layered. Use `lifespan`
+for one app-wide `RuntimeResources` and enter `async with app`; use a per-turn
+`resources` factory for fresh clients. If a process-level service must outlive
+turns while clients are per-turn, close it in your transport lifespan and pass
+it into the factory closure — do not assign ad-hoc attributes to `Chat`:
+
+```python
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    knowledge = KnowledgeResources()
+    app.state.chat = build_assistant(knowledge_resources=knowledge)
+    try:
+        yield
+    finally:
+        await knowledge.aclose()
+```
+
+`build_assistant` can capture `knowledge` in its `RunConfig.resources`
+factory; that factory still owns and closes each per-turn resource.
+
 **Per-request metadata in `create_message`.** The hook may take `(ctx, text)`,
 `(ctx, text, session_id)`, or `(ctx, text, session_id, request)` (detected from
 its arity). During it `ctx.request` is the same mapping passed to

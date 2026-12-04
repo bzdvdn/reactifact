@@ -4,6 +4,38 @@ All notable changes to **reactifact** are documented here as releases are cut.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 [SemVer](https://semver.org/) with `rc` marks for pre-releases.
 
+## [Unreleased]
+
+### Added
+
+- **`Select.by_fields(...)`.** A field mapping builds one declarative
+  `Condition`: plain values mean equality, and `("!=", value)`, `("in", [...])`,
+  `("not_in", [...])` and `("exists", bool)` add operators. It works in
+  `Annotated[T, ...]` and as `Select[T].by_fields(...)` for `Step.on`.
+- **`Select[T].idempotent(Key)` on a reaction.** Keeps `T` as the observed
+  trigger type and uses the `ArtifactKey` only as the target-id gate; the
+  classmethod `Select.idempotent(Key)` remains the annotated-read form.
+- **`ToolUseAgent(follow_steps=..., follow_consumes=...)`.** Names the finish
+  phase explicitly. It expands to a `:tool` agent plus a `:finish` agent that
+  consumes `ToolAnswer` (and any extra `follow_consumes`); `steps=` remains a
+  compatibility alias.
+- **Public resource-factory types.** `ResourcesFactory` and `ResourcesSpec` are
+  exported from `reactifact`; `RunConfig.resources` is typed as
+  `ResourcesSpec`.
+- **Typed `TurnContext` assistant.** `TurnFacts[Assistant]` and
+  `TurnContextStep[Payload, Assistant]` type `facts.previous_answer` as
+  `Artifact[Assistant] | None`; `Assistant` defaults to `Any`, so existing
+  `TurnContextStep[Payload]` usage still works.
+
+### Changed
+
+- **Application resource ownership is documented.** `RunConfig.lifespan` and
+  `RunConfig.resources` are explicitly described as separate scopes, not
+  layers. Shared process services belong in the transport lifespan and are
+  captured by a per-turn factory closure; `Chat` gets no ad-hoc attributes.
+- **Tool-loop docs and skills describe the `:tool` / `:finish` split**, the
+  one-agent raw `ToolUse` pattern, and when `follow_consumes` is needed.
+
 ## [0.33.1] — 2026-12-03
 
 ### Fixed

@@ -13,7 +13,7 @@ Choose deliberately:
 | --- | --- |
 | wake a step on one type, read the rest | `on = T` (or `Select[T]...`); every other parameter is a read |
 | gate only when a value matches | `Consume.by_field`/`by_status` on the agent, `Select.by_field`/`by_status` on a step |
-| filter a step input | `Annotated[T, Select.by_field(...)]`, `Select.where(...)` |
+| filter a step input | `Annotated[T, Select.by_field(...)]`, `Select.by_fields({...})`, `Select.where(...)` |
 | require a stable target id to be absent | `Annotated[T, Select.idempotent(...)]` / `IdempotentConsume` |
 | require several correlated artifacts | `JoinConsume` on the agent |
 

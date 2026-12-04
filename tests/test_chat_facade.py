@@ -274,3 +274,32 @@ def test_chat_turns_an_authorization_error_into_a_refusal():
     assert payload["waiting"] is False
     assert "Request refused" in payload["reply"]
     assert "may not run" in payload["reply"]
+
+
+def test_app_owned_service_can_be_captured_by_per_turn_factory():
+    class Shared:
+        def __init__(self) -> None:
+            self.prefix = "shared"
+            self.closed = False
+
+        async def aclose(self) -> None:
+            self.closed = True
+
+    shared = Shared()
+
+    def resources(_ctx):
+        return RuntimeResources().with_overrides({Svc: Svc(shared.prefix)})
+
+    pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+    pipeline.mount([via_service])
+    app = Application(pipeline, config=RunConfig(resources=resources))
+    chat = app.chat()
+
+    async def run():
+        try:
+            return await chat.answer("q")
+        finally:
+            await shared.aclose()
+
+    assert asyncio.run(run()).text == "shared:q"
+    assert shared.closed is True

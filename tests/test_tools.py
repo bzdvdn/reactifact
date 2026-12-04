@@ -1007,3 +1007,35 @@ def test_tool_use_answer_id_of_and_both_rejected():
     answer = ctx.latest(ToolAnswer)
     assert answer is not None
     assert answer.id == "custom:q1"
+
+
+def test_tool_agent_follow_steps_split_and_extra_consumes():
+    class Bridge(Step):
+        produces = ()
+
+    class Composed(ToolUseAgent):
+        system = "Use kubectl."
+        tools = [kubectl]
+        follow_steps = [Bridge()]
+
+    agent = Composed(follow_consumes=[Consume(K8sProblems)])
+    agents = agent.pipeline_agents(name="kb", consumes=[Consume(GitlabProblems)])
+
+    assert [item.name for item in agents] == ["kb:tool", "kb:finish"]
+    finish = agents[1]
+    assert [step for step in finish.steps or ()] == [agent.follow_steps[0]]
+    assert {consume.artifact_type for consume in finish.consumes} == {
+        ToolAnswer,
+        K8sProblems,
+    }
+
+
+def test_tool_agent_rejects_steps_and_follow_steps_together():
+    class Bridge(Step):
+        produces = ()
+
+    with pytest.raises(TypeError, match="either steps= or follow_steps="):
+        ToolUseAgent(
+            steps=[Bridge()],
+            follow_steps=[Bridge()],
+        )

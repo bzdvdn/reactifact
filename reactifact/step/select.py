@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import copy
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Generic, Self, cast
 
@@ -55,6 +55,26 @@ class _TypedSelect:
 
     def by_field(self, field: str, value: Any) -> Select:
         return Select.by_field(self.artifact_type, field, value)
+
+    def by_fields(self, fields: Mapping[str, Any]) -> Select:
+        return Select.by_fields(self.artifact_type, fields)
+
+    def idempotent(
+        self,
+        key: ArtifactKey[Any],
+        *,
+        condition: Condition | Callable[[Any], bool] | None = None,
+        event_types: Sequence[EventType] | None = None,
+    ) -> Select:
+        """React to this type only while the key's target id is absent."""
+        return Select(
+            artifact_type=self.artifact_type,
+            condition=condition,
+            event_types=(
+                tuple(event_types) if event_types is not None else Select.event_types
+            ),
+            idempotent_key=key,
+        )
 
     def by_status(self, value: Any) -> Select:
         return Select.by_status(self.artifact_type, value)
@@ -165,6 +185,28 @@ class Select(Selector, Generic[_T]):
         )
 
     @classmethod
+    def by_fields(cls, *args: Any, **kwargs: Any) -> Self:
+        """Match a mapping of model fields.
+
+        Canonical: `Select.by_fields({"kind": "policy", "status": "ready"})`.
+        The internal form `Select.by_fields(ArtifactType, fields)` is also
+        accepted.
+
+        A plain value means equality. A `(operator, value)` pair supports
+        `!=`, `in`, `not_in` and `exists`.
+        """
+        artifact_type, fields = _split_fields_args(args)
+        conditions = [_field_condition(field, value) for field, value in fields.items()]
+        condition = (
+            None
+            if not conditions
+            else conditions[0]
+            if len(conditions) == 1
+            else Condition.all_of(*conditions)
+        )
+        return cls(artifact_type=artifact_type, condition=condition, **kwargs)
+
+    @classmethod
     def by_status(cls, *args: Any, **kwargs: Any) -> Self:
         """Match `status == value` (optionally with an artifact type)."""
         if len(args) == 2:
@@ -251,7 +293,12 @@ class Select(Selector, Generic[_T]):
         id_of: Callable[[Artifact[Any]], str | None] | None = None,
         **kwargs: Any,
     ) -> Self:
-        """Select only while the derived target id is absent."""
+        """Select only while the derived target id is absent.
+
+        This classmethod form is for an annotated read. For a reaction, use
+        `Select[T].idempotent(key)`: it keeps `T` as the observed type and uses
+        the key only as the target-id gate.
+        """
         from ..consume import IdempotentConsume
 
         if isinstance(artifact_type, ArtifactKey):
@@ -308,9 +355,17 @@ class Select(Selector, Generic[_T]):
         if self.idempotent_key is not None:
             from ..consume import IdempotentConsume
 
+            # On a reaction, artifact_type is the type being observed; the key
+            # only derives the absent target id. For a plain annotation there
+            # is no explicit reaction type, so the key's target is observed.
+            trigger_type = self.artifact_type or self.idempotent_key.artifact_type
             return IdempotentConsume(
-                self.idempotent_key.artifact_type,
+                trigger_type,
                 id_of=self.idempotent_key.from_artifact,
+                condition=self.condition,
+                event_types=self.event_types,
+                wakes=self.gate,
+                include_subclasses=self.include_subclasses,
                 cross_turn=self.cross_turn,
             )
         resolved = self.resolved_type(artifact_type)
@@ -485,6 +540,46 @@ def _split_field_args(args: tuple[Any, ...]) -> tuple[Any, str, Any]:
     if len(args) == 2:
         return None, args[0], args[1]
     raise TypeError("Select.by_field takes (field, value) or (type, field, value)")
+
+
+def _split_fields_args(
+    args: tuple[Any, ...],
+) -> tuple[Any, Mapping[str, Any]]:
+    if len(args) == 2:
+        artifact_type, fields = args
+    elif len(args) == 1:
+        artifact_type, fields = None, args[0]
+    else:
+        raise TypeError("Select.by_fields takes (fields) or (type, fields)")
+    if not isinstance(fields, Mapping):
+        raise TypeError("Select.by_fields expects a mapping of field -> value")
+    return artifact_type, fields
+
+
+def _field_condition(field: str, value: Any) -> Condition:
+    """Turn one `by_fields` entry into a declarative `Condition`."""
+    if isinstance(value, tuple):
+        if len(value) != 2 or not isinstance(value[0], str):
+            raise TypeError(
+                f'Select.by_fields[{field!r}] operators must be ("op", value) pairs'
+            )
+        operator, operand = value
+        if operator in ("=", "=="):
+            return Condition.equals(field, operand)
+        if operator in ("!=", "<>"):
+            return Condition.not_equals(field, operand)
+        if operator == "in":
+            return Condition.in_(field, operand)
+        if operator in ("not_in", "nin"):
+            return Condition.not_in(field, operand)
+        if operator == "exists":
+            condition = Condition.exists(field)
+            return condition if operand else Condition.not_(condition)
+        raise TypeError(
+            f"Select.by_fields[{field!r}] has unsupported operator {operator!r}; "
+            "use =, !=, in, not_in or exists"
+        )
+    return Condition.equals(field, value)
 
 
 __all__ = ["Join", "Select", "SelectSpec"]
