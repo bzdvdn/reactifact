@@ -7,7 +7,7 @@ from __future__ import annotations
 import importlib
 from typing import TYPE_CHECKING, Any
 
-from ..agent import Agent
+from ..group import Agent
 from ..pipeline import Pipeline
 
 #: Where `reactifact run` writes traces and `reactifact trace` reads them.

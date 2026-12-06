@@ -35,7 +35,7 @@ Key capabilities:
 
 `Context.resources` carries what is *not* state: providers (the LLM, an
 embedder), sources, and arbitrary app resources (a price catalog, an image
-directory). Agents read them; they never persist them.
+directory). Groups read them; they never persist them.
 
 ## 2. Artifact
 
@@ -109,27 +109,25 @@ runtime compiles — atomicity is structural (§41).
 
 HITL is an `Ask(...)` → `PendingQuestion`, answered via `Resume(...)` (see [patterns](patterns.md)).
 
-## 4. Agent (the group)
+## 4. Group (the scheduling unit)
 
-Steps are the work. A **`Agent`** is one scheduling unit: a named set of
+Steps are the work. A **`Group`** is one scheduling unit: a named set of
 steps that share a wake contract (`consumes`) and an operational policy —
 retry, timeout, fallback, priority, concurrency limit, capabilities. The
 engine can wrap a bare step in an implicit agent of one, so the common case
-needs no extra container; an explicit `Agent` is how several steps share one
-commit and one policy. `Application(pipeline)` validates the contract and
+needs no extra container; an explicit `Group` is how several steps share one
+commit and one policy. `pipeline.to_application()` validates the contract and
 freezes the definition; `Runtime` remains the low-level per-turn engine used by
 adapters.
 
 ```python
-from reactifact import Agent, Consume, Pipeline
+from reactifact import Group, Consume, Pipeline
 
 pipeline = Pipeline(seed_type=UserMsg, name="repair")
-pipeline.mount(
-    Agent(
-        steps=[collect, pick, plan, estimate, approval, assistant],
-        consumes=[Consume(UserMsg), Consume(Project)],
-        name="repair_flow",
-    )
+pipeline.group(
+    steps=[collect, pick, plan, estimate, approval, assistant],
+    on=[UserMsg, Project],
+    name="repair_flow",
 )
 RepairFlow = pipeline
 ```
@@ -142,10 +140,10 @@ RepairFlow = pipeline
   anything on their own. `Step.on` declares the events a step handles; its other
   typed parameters are reads. `IdempotentConsume(T, id_of=...)`
   wakes only while the derived target id is absent. `debounce=True` collapses
-  several same-generation events into one run; `Consume.by_base(Base)` also
+  several same-generation events into one run; `Select[Base].subclasses()` also
   wakes on subclasses. `JoinConsume`/`AbsentConsume` correlate across types —
   see [patterns](patterns.md).
-- Custom work belongs in a `Step` subclass; an `Agent` only groups steps and
+- Custom work belongs in a `Step` subclass; a `Group` only groups steps and
   carries the policy. `Patch` remains the low-level transport the runtime
   compiles from effects.
 - The runtime wakes agents on events, respecting budget and concurrency.
@@ -210,7 +208,7 @@ remains only for choosing *which* artifact a parameter sees.
 `Annotated[T, Latest()]` is an ad-hoc context query, not a declared input.
 Use `Step.on` plus plain reads for a non-gating input.
 
-`Agent.consumes` stays explicit: it is the group's wake contract. If a step's
+`Group.on=` (or its `consumes=` alias) stays explicit: it is the group's wake contract. If a step's
 `Step.on` names a type the agent does not consume, `pipeline.validate()` reports
 `step_unreachable`; do not rely on inference from the step to schedule the
 group.
@@ -251,18 +249,18 @@ genuinely generative tasks and is wrapped with a schema + fallback.
 
 ## 5.0 Wiring above steps: `Pipeline`
 
-`Step` holds work and typed inputs; `Agent` adds the wake contract and
+`Step` holds work and typed inputs; `Group` adds the wake contract and
 policy. A `Pipeline` declares who reacts to which artifact;
-`Application(pipeline)` builds a runnable app while `app.pipeline` stays the
+`pipeline.to_application()` builds a runnable app while `app.pipeline` stays the
 same definition:
 
 ```python
-from reactifact import Application, Agent
+from reactifact import Application, Group
 pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="qa")
-pipeline.agent(classify, consumes=[Question], name="classify")
-pipeline.agent(answer, consumes=[Route], name="answer")
-pipeline.mount(tool_flow, consumes=[Question])  # fragment: tool + finish phases
-app = Application(pipeline)
+pipeline.group(classify, on=Question, name="classify")
+pipeline.group(answer, on=Route, name="answer")
+pipeline.mount(tool_flow, on=Question)  # fragment: tool + finish phases
+app = pipeline.to_application()
 app.pipeline  # the Pipeline definition
 result = app.run(Question(text="..."))
 ```
@@ -275,13 +273,13 @@ For ordered barriers use stages; the same `Pipeline` then carries `.stages` and 
 
 ```python
 with pipeline.stage("collect", wake="turn"):
-    pipeline.agent(collect, consumes=[Question], name="collect")
+    pipeline.group(collect, on=Question, name="collect")
 with pipeline.stage("answer", wake="context"):
-    pipeline.agent(answer, consumes=[Evidence], name="answer")
+    pipeline.group(answer, on=Evidence, name="answer")
 ```
 
-Agents cannot be mixed: either all are inside stages or all are flat. `pipeline.branch(on=TurnIntent, key=..., cases={...})` compiles to
-`Consume(on, condition=...)`; `Agent`s stay reusable.
+Groups cannot be mixed: either all are inside stages or all are flat. `pipeline.branch(on=TurnIntent, key=..., cases={...})` compiles to
+`Consume(on, condition=...)`; `Group`s stay reusable.
 
 ## 5.1 Run conditions (guards)
 
@@ -319,7 +317,7 @@ with pipeline.stage("answer"):
 ```
 
 The per-turn strategy follows the definition: `StagedSchedule` when the
-pipeline declares stages, `ReactiveSchedule` otherwise. Agents not named by any stage run in a final `extras` stage (coverage is by agent name); this is
+pipeline declares stages, `ReactiveSchedule` otherwise. Groups not named by any stage run in a final `extras` stage (coverage is by agent name); this is
 where Chat-owned memory agents land. A stage wakes on artifacts produced earlier
 in the same turn by default; `Stage(wake="context")` also seeds from long-lived context
 artifacts, and `Stage(wake="events")` relies on pending events only. After a
@@ -383,8 +381,8 @@ when the task actually needs it.
 
 | Need | Use |
 | --- | --- |
-| React to a type | `Consume(Type)` |
-| Only one lifecycle event | `Consume.on_create(Type)`, `Consume.on_update(Type)`, `Consume.on_delete(Type)`, `Consume.on_stale(Type)` |
+| React to a type | `Type` |
+| Only one lifecycle event | `Select[Type].on_create()`, `Select[Type].on_update()`, `Select[Type].after_delete()`, `Consume.on_stale(Type)` |
 | Conditional edge | `Consume.by_status(...)` / `Consume.by_field(...)`, `Annotated[T, Select.by_field(...)]` |
 | Step reaction / input without gating / latest / scoped lookup | `Step.on = Model` (or `Select[T]...`), `Annotated[T, Latest()]`, `Scope(...)`, `scope=` on `Step`/`@step` |
 | Cross-turn history | `Annotated[list[Artifact[T]], Select.all().unscoped()]` / `Annotated[T, Latest(), Unscoped()]` |

@@ -291,3 +291,46 @@ def test_a_list_of_pydantic_models_becomes_structured_data():
 
     output = asyncio.run(execute_tool(list_pods, {}))
     assert output.data == {"items": [{"name": "api"}, {"name": "worker"}]}
+
+
+@tool
+async def optional_get_pod(name: str, pods: PodClient | None) -> Pod:
+    """Read a pod through an optional injected client."""
+    return Pod(name=await pods.get(name) if pods is not None else "none")
+
+
+class Filter(BaseModel):
+    value: str = ""
+
+
+@tool
+async def optional_model_arg(name: str, filter: Filter | None = None) -> str:
+    """A pydantic model stays a model argument, even when optional."""
+    return name if filter is None else f"{name}:{filter.value}"
+
+
+def test_optional_service_is_injected_and_not_in_schema():
+    resources = RuntimeResources()
+    client = resources.register(PodClient, PodClient())
+
+    output = asyncio.run(
+        execute_tool(optional_get_pod, {"name": "web"}, resources=resources)
+    )
+
+    assert output.data == {"name": "pod/web"}
+    assert client.calls == ["web"]
+    assert "pods" not in optional_get_pod.schema["properties"]
+    assert optional_get_pod.schema["required"] == ["name"]
+
+
+def test_optional_service_missing_is_none():
+    output = asyncio.run(execute_tool(optional_get_pod, {"name": "web"}))
+    assert output.data == {"name": "none"}
+
+
+def test_optional_pydantic_model_remains_an_argument():
+    assert "filter" in optional_model_arg.schema["properties"]
+    output = asyncio.run(
+        execute_tool(optional_model_arg, {"name": "x", "filter": {"value": "v"}})
+    )
+    assert output.text == "x:v"

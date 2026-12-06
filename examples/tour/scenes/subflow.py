@@ -6,10 +6,9 @@ from typing import Any
 
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Artifact,
-    Consume,
     Context,
+    Group,
     Step,
     run_subflow,
 )
@@ -47,9 +46,9 @@ class ParentStep(Step):
         result = await run_subflow(
             context,
             agents=[
-                Agent(
+                Group(
                     steps=[ChildStep()],
-                    consumes=[Consume(Question)],
+                    on=Question,
                     name="child",
                 )
             ],
@@ -73,9 +72,7 @@ async def run_subflow_scene() -> dict[str, Any]:
     context.create(Question(text="hello from subflow"), id="question:1")
     runtime = Runtime(
         context,
-        agents=[
-            Agent(steps=[ParentStep()], consumes=[Consume(Question)], name="parent")
-        ],
+        groups=[Group(steps=[ParentStep()], on=Question, name="parent")],
         tracer=Tracer(),
     )
 

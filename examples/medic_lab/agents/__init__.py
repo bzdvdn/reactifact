@@ -1,6 +1,6 @@
 """medic-lab agents — thin containers, example-local (§48)."""
 
-from reactifact import Agent, Consume, PendingQuestion, Pipeline
+from reactifact import Group, PendingQuestion, Pipeline, Select
 from reactifact.scheduler import Scheduler, relation_balance_metric, uncertainty_policy
 from reactifact.sources import SourceRef
 
@@ -25,93 +25,87 @@ from ._stages import (
 from ._steer import Deepen, Reporter, Steer
 
 #: LLM-bound producers run at most two at a time (§66).
-GeneratorAgent = Agent(
+GeneratorGroup = Group(
     steps=[Generator()],
-    consumes=[Consume(Question)],
+    on=Question,
     name="generator",
     concurrency_limit=2,
 )
 
-InvestigatorAgent = Agent(
+InvestigatorGroup = Group(
     steps=[Investigator()],
-    consumes=[Consume.by_field(Hypothesis, "status", "open")],
+    on=Select[Hypothesis].by_field("status", "open"),
     name="investigator",
 )
 
-ResolverAgent = Agent(
+ResolverGroup = Group(
     steps=[Resolver()],
-    consumes=[Consume(SourceRef)],
+    on=SourceRef,
     name="resolver",
 )
 
-EvidenceAgent = Agent(
+EvidenceGroup = Group(
     steps=[ExtractEvidence()],
-    consumes=[Consume(TypedDoc)],
+    on=TypedDoc,
     name="evidence_extractor",
     concurrency_limit=2,  # LLM-bound producers (§66)
 )
 
-ClaimsAgent = Agent(
+ClaimsGroup = Group(
     steps=[ClaimBuilder()],
-    consumes=[Consume(Evidence)],
+    on=Evidence,
     name="claim_builder",
 )
 
-CrossCheckAgent = Agent(
+CrossCheckGroup = Group(
     steps=[CrossChecker()],
-    consumes=[Consume(Claim)],
+    on=Claim,
     name="cross_checker",
     priority=50,
 )
 
-EvaluatorAgent = Agent(
+EvaluatorGroup = Group(
     steps=[evaluate],
-    consumes=[
-        Consume(Hypothesis),
-        Consume(Evidence),
-        Consume(Claim),
-        Consume(TypedDoc),
-        Consume(SearchDone),
-    ],
+    on=[Hypothesis, Evidence, Claim, TypedDoc, SearchDone],
     name="evaluator",
     priority=100,
 )
 
-SteerAgent = Agent(
+SteerGroup = Group(
     steps=[Steer()],
-    consumes=[Consume(Hypothesis), Consume(Claim), Consume(Evidence)],
+    on=[Hypothesis, Claim, Evidence],
     name="steer",
     priority=100,
 )
 
-DeepenAgent = Agent(
+DeepenGroup = Group(
     steps=[Deepen()],
-    consumes=[Consume.by_field(PendingQuestion, "answered", True)],
+    on=Select[PendingQuestion].by_field("answered", True),
     name="deepen",
     concurrency_limit=2,  # LLM-bound producers (§66)
 )
 
-ReporterAgent = Agent(
+ReporterGroup = Group(
     steps=[Reporter()],
-    consumes=[Consume(Hypothesis), Consume(PendingQuestion)],
+    on=[Hypothesis, PendingQuestion],
     name="reporter",
     concurrency_limit=2,  # LLM-bound producers (§66)
     priority=100,
 )
 
 
-def medic_lab_agents() -> list[Agent]:
+def medic_lab_agents() -> list[Group]:
     return [
-        GeneratorAgent,
-        InvestigatorAgent,
-        ResolverAgent,
-        EvidenceAgent,
-        ClaimsAgent,
-        CrossCheckAgent,
-        EvaluatorAgent,
-        SteerAgent,
-        DeepenAgent,
-        ReporterAgent,
+        GeneratorGroup,
+        InvestigatorGroup,
+        ResolverGroup,
+        EvidenceGroup,
+        ClaimsGroup,
+        CrossCheckGroup,
+        EvaluatorGroup,
+        SteerGroup,
+        DeepenGroup,
+        ReporterGroup,
     ]
 
 

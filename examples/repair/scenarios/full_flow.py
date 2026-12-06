@@ -17,7 +17,7 @@ keeping the whole multi-turn walk deterministic and LLM-free.
 
 from __future__ import annotations
 
-from reactifact import Application, RunConfig
+from reactifact import RunConfig
 from reactifact.testing import ScenarioLab, scenario
 
 from ..agents import PIPELINE
@@ -39,7 +39,9 @@ ROOM_INFO = ensure_geometry(
 @scenario("repair: full flow from facts to approval (multi-turn)")
 async def full_flow_reaches_approval() -> None:
     lab = ScenarioLab(
-        Application(PIPELINE, config=RunConfig(resources=lambda _context: resources()))
+        PIPELINE.to_application(
+            config=RunConfig(resources=lambda _context: resources())
+        )
     )
     convo = lab.scenario()
 

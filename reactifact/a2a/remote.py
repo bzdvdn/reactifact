@@ -27,11 +27,11 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from ..agent import Agent
 from ..artifacts import Artifact
 from ..consume import Consume
 from ..context import Context
 from ..effects import Effects
+from ..group import Agent
 from ..interaction import Ask
 from ..interrupt import PendingQuestion, QuestionKind
 from ..step import Step

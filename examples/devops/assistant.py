@@ -121,8 +121,7 @@ def build_application(
     workspace_id: str = "",
 ) -> Application:
     """The devops `Application` without a chat transport (workspaces, tools)."""
-    return Application(
-        PIPELINE,
+    return PIPELINE.to_application(
         config=RunConfig(
             resources=resources,
             budget=BUDGET,

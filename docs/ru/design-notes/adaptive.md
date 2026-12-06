@@ -53,7 +53,7 @@ filter (жёсткие правила → МОГУТ отсеять) → rank (�
 from reactifact import Application
 from reactifact.scheduler import uncertainty_policy
 
-runtime = Application(PIPELINE).runtime(
+runtime = PIPELINE.to_application().runtime(
     ctx,
     scheduler=uncertainty_policy(
         rules=[not_refuted],        # Rule = (context, agent, event) -> bool
@@ -64,7 +64,7 @@ runtime = Application(PIPELINE).runtime(
 )
 ```
 
-`Agent.capabilities` (§25) — метаданные, которые политика и LLM-разруливание
+`Group.capabilities` (§25) — метаданные, которые политика и LLM-разруливание
 используют для описания кандидатов; сами по себе они ничего не меняют.
 
 `reactifact.scheduler.relation_balance_metric` — встроенная uncertainty-driven
@@ -92,7 +92,7 @@ runtime = Application(PIPELINE).runtime(
 
 - `reactifact/scheduler.py` — `Scheduler`, `uncertainty_policy`,
   `relation_balance_metric`, типы.
-- Хук в runtime (параметр `scheduler=`), `Agent.capabilities`.
+- Хук в runtime (параметр `scheduler=`), `Group.capabilities`.
 - `examples/medic_lab` — `medic_lab_scheduler()` подключает
   `relation_balance_metric` и в консольный (`chat.py`), и в веб (`api/chat.py`)
   вход.

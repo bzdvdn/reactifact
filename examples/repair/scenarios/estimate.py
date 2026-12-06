@@ -3,7 +3,7 @@ estimate stage prices a plan from the local catalog, no LLM involved (§67)."""
 
 from __future__ import annotations
 
-from reactifact import Application, RunConfig
+from reactifact import RunConfig
 from reactifact.testing import ScenarioLab, scenario
 
 from ..agents import PIPELINE
@@ -14,7 +14,9 @@ from ._common import resources
 @scenario("repair: estimate stage prices the plan from the catalog")
 async def estimate_prices_from_catalog() -> None:
     lab = ScenarioLab(
-        Application(PIPELINE, config=RunConfig(resources=lambda _context: resources()))
+        PIPELINE.to_application(
+            config=RunConfig(resources=lambda _context: resources())
+        )
     )
 
     plan = [

@@ -7,7 +7,7 @@ import asyncio
 from pathlib import Path
 
 from examples.medic_lab.agents import (
-    InvestigatorAgent,
+    InvestigatorGroup,
     medic_lab_agents,
     medic_lab_scheduler,
 )
@@ -102,7 +102,7 @@ def test_medic_lab_scheduler_prioritizes_more_contradicted_hypothesis():
     ctx.link(against2.id, "contradicts", shaky.id)
 
     by_id = {e.artifact_id: e for e in ctx.drain_events()}
-    investigator = InvestigatorAgent
+    investigator = InvestigatorGroup
     steady_candidate = (investigator, by_id[steady.id], [])
     shaky_candidate = (investigator, by_id[shaky.id], [])
 

@@ -15,7 +15,7 @@ injectable, the whole pipeline runs with no network.
 
 ```python
 from pydantic import BaseModel
-from reactifact import Agent, Application, Pipeline, step
+from reactifact import Group, Application, Pipeline, step
 from reactifact.testing import ScenarioLab
 
 
@@ -32,7 +32,7 @@ async def answer(question: Question) -> Answer:
     return Answer(text=question.text.upper())
 
 
-answerer = Agent(steps=[answer], consumes=[Question], name="answerer")
+answerer = Group(steps=[answer], on=Question, name="answerer")
 pipeline = Pipeline(name="answerer")
 pipeline.mount([answerer])
 application = Application(pipeline, validate=False)

@@ -12,7 +12,7 @@ real turns — the exact call `BuildAnswer` makes for the second question.
 
 from __future__ import annotations
 
-from reactifact import Application, RunConfig
+from reactifact import RunConfig
 from reactifact.testing import ScenarioLab, scenario
 
 from ..agents import PIPELINE
@@ -26,7 +26,9 @@ FOLLOW_UP_QUESTION = "how do I set up billing alerts for that?"
 @scenario("knowledge: chat memory carries over to a follow-up question (multi-turn)")
 async def follow_up_sees_prior_conversation() -> None:
     lab = ScenarioLab(
-        Application(PIPELINE, config=RunConfig(resources=lambda _context: resources()))
+        PIPELINE.to_application(
+            config=RunConfig(resources=lambda _context: resources())
+        )
     )
     convo = lab.scenario()
 

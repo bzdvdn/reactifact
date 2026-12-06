@@ -6,12 +6,11 @@ from typing import Any
 
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Artifact,
     Budget,
-    Consume,
     Context,
     Emit,
+    Group,
     RuntimeResources,
     step,
 )
@@ -60,9 +59,7 @@ async def run_model(provider: LLMProvider | None) -> dict[str, Any]:
     )
     runtime = Runtime(
         context,
-        agents=[
-            Agent(steps=[write_brief], consumes=[Consume(TourFacts)], name="model")
-        ],
+        groups=[Group(steps=[write_brief], on=TourFacts, name="model")],
         budget=Budget(max_runs=10),
     )
     await runtime.arun()

@@ -15,7 +15,7 @@ dependency bag.
 ```python
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
+    Group,
     Application,
     Pipeline,
     RunConfig,
@@ -38,7 +38,7 @@ def answer(question: Question) -> Answer:
 
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.mount(Agent(steps=[answer], consumes=Question, name="answer"))
+pipeline.group(steps=[answer], on=Question, name="answer")
 
 resources = RuntimeResources()
 # resources.register(Catalog, Catalog(...))  # see injection.md

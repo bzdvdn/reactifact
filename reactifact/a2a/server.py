@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
-from reactifact.agent import Agent
+from reactifact.group import Agent
 
 from ..budget import Budget
 from ..context import Context

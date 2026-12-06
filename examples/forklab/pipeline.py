@@ -12,7 +12,6 @@ import asyncio
 from typing import Any
 
 from reactifact import (
-    Application,
     Budget,
     Context,
     MergeConflict,
@@ -39,12 +38,10 @@ def _new_context(llm: LLMProvider | None) -> Context:
 
 
 #: The runnable apps for each half of the flow.
-INVESTIGATE_APP = Application(
-    INVESTIGATE,
+INVESTIGATE_APP = INVESTIGATE.to_application(
     config=RunConfig(budget=Budget(max_runs=5)),
 )
-EVALUATE_APP = Application(
-    EVALUATE,
+EVALUATE_APP = EVALUATE.to_application(
     config=RunConfig(budget=Budget(max_runs=5)),
 )
 

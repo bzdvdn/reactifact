@@ -6,7 +6,7 @@
 
 | Каноническая идея | Где показана | Наш идиом | Пример |
 | --- | --- | --- | --- |
-| Цикл инструментов (ReAct) | LangGraph, LangChain | `ToolUseAgent`/`HITLToolAgent` + `ToolUse`/`ToolUseHITL`, `FunctionTool` | `devops` |
+| Цикл инструментов (ReAct) | LangGraph, LangChain | `ToolUseGroup`/`HITLToolGroup` + `ToolUse`/`ToolUseHITL`, `FunctionTool` | `devops` |
 | HITL-одобрение инструмента | LangGraph, CrewAI | `Ask` → `Resume` (§60) | `devops`, `repo_agent` |
 | Time-travel / ветвление по чекпойнтам | LangGraph | `Context.branch()`, параллельные рантаймы, трёхсторонний `merge()` | `forklab` |
 | RAG (retrieve→augment→generate) | LangChain, Haystack, LlamaIndex | sources + `fan_out_sources` + `materialize_doc` + evidence→claims | `knowledge` |

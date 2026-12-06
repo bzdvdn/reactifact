@@ -87,8 +87,7 @@ def build_resources(llm: Any = _UNSET) -> RuntimeResources:
 
 def build_app(*, tracer: Any | None = None) -> Application:
     """The runnable app: one place for the research budget and scheduler config."""
-    return Application(
-        PIPELINE,
+    return PIPELINE.to_application(
         config=RunConfig(
             budget=Budget(max_runs=400),
             max_concurrency=6,

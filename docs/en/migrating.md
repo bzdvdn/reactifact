@@ -24,7 +24,7 @@ itself from 0.1.x, use the dedicated
 
 | You have (LangGraph / LangChain / CrewAI / LlamaIndex) | reactifact |
 | --- | --- |
-| node + `add_edge` / `add_conditional_edges` | a `Step` + a `Consume(Type)` — the edge *is* "who consumes this type" |
+| node + `add_edge` / `add_conditional_edges` | a `Step` + a `Type` — the edge *is* "who consumes this type" |
 | a shared `TypedDict`/dict state, mutated by nodes | typed, versioned `Artifact`s in the `Context` |
 | reducer (`Annotated[list, add]`) | `effects.create/update/link(...)` compiled into one atomic `Patch` |
 | checkpointer / thread state | `Context` (git-like), `Session`/`SessionStore`, `context.branch()`/`merge()` |
@@ -32,7 +32,7 @@ itself from 0.1.x, use the dedicated
 | subgraph / nested agent | `AgentAsTool` (isolated nested runtime) or `context.branch()` |
 | conditional router / supervisor | `Consume.condition` / `Consume.by_field`, or `recipes.Router` |
 | RAG chain (retriever → prompt → LLM) | `Source` + `fan_out_sources` + `materialize_doc` + produces (`quick.rag` for the simple case) |
-| tool loop (`create_react_agent`) | `ToolUseAgent`/`ToolUse` (or `ToolUseHITL` for approvals), or `reactifact.tools.native` / `recipes.run_tool_loop` |
+| tool loop (`create_react_agent`) | `ToolUseGroup`/`ToolUse` (or `ToolUseHITL` for approvals), or `reactifact.tools.native` / `recipes.run_tool_loop` |
 | `MemorySaver` + summary node | `Msg` artifacts + `context.view` + `recipes.WindowSummarizer`/`RollingDigestSummarizer` |
 | callbacks / LangSmith / Langfuse | native traces (`reactifact.tracing`) + `redactor=`, export to Langfuse/OTLP/Postgres |
 
@@ -56,7 +56,7 @@ produces, and an agent declares what wakes it:
 
 ```python
 from pydantic import BaseModel
-from reactifact import Agent, Artifact, Consume, Emit, step
+from reactifact import Group, Artifact, Consume, Emit, step
 
 
 class Question(BaseModel):
@@ -84,8 +84,8 @@ def answer(route: Artifact[Route]) -> Emit:
     return Emit(Reply(text="…"), id=f"reply:{route.id}")
 
 
-classifier = Agent(steps=[classify], consumes=[Consume(Question)], name="classifier")
-answerer = Agent(steps=[answer], consumes=[Consume(Route)], name="answerer")
+classifier = Group(steps=[classify], on=Question, name="classifier")
+answerer = Group(steps=[answer], on=Route, name="answerer")
 ```
 
 `Emit` keeps the ids explicit; returning the model alone is the shorter form
@@ -160,7 +160,7 @@ not a hardcoded chain — swap the source, keep the agents.
 
 ## 7. Tool loops
 
-- Model decides which tool, one step at a time: `ToolUseAgent` / `HITLToolAgent`
+- Model decides which tool, one step at a time: `ToolUseGroup` / `HITLToolGroup`
   (`examples/devops`).
 - OpenAI-native `tools`/`tool_calls`: `reactifact.tools.native`
   (composable functions), or `recipes.run_tool_loop` for a bounded, parallel,
@@ -212,7 +212,7 @@ not a hardcoded chain — swap the source, keep the agents.
 ## 11. Gotchas
 
 - **There is no `add_edge`.** If you find yourself wanting one, the edge is a
-  `Consume(ProducedType)` on the downstream agent.
+  `ProducedType` on the downstream agent.
 - **`effects`, not `return patch`.** Write `effects.*` and return `None`; the
   runtime compiles the effect set into one atomic commit (`Step` returning a
   `Patch` is the low-level escape hatch, not the idiom).

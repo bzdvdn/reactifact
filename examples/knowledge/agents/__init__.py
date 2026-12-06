@@ -1,11 +1,11 @@
 """Demo-assistant agents — one public agent per capability.
 
 The runtime schedules by artifact availability; each public name is an
-`Agent` that states the wake contract, while the agent functions hold
+`Group` that states the wake contract, while the agent functions hold
 the domain logic.
 """
 
-from reactifact import Agent, Consume, Pipeline
+from reactifact import Group, Pipeline, Select
 from reactifact.sources import SourceRef
 
 from ..models import (
@@ -24,54 +24,38 @@ from .planner import plan
 from .search import resolve_table, resolve_text, search_sources
 
 #: Router: greeting/direct → ChatReply, research → ResearchTurn.
-Planner = Agent(steps=[plan], consumes=[Consume(UserQuery)], name="planner")
+Planner = Group(steps=[plan], on=UserQuery, name="planner")
 
 #: Fan-out over sources: refs → SourceRef + search-complete marker.
-SearchScout = Agent(
-    steps=[search_sources], consumes=[Consume(ResearchTurn)], name="search_scout"
-)
+SearchScout = Group(steps=[search_sources], on=ResearchTurn, name="search_scout")
 
 #: Lazy materialization of a text link into a typed document.
-Resolver = Agent(
+Resolver = Group(
     steps=[resolve_text],
-    consumes=[
-        Consume(
-            SourceRef,
-            condition=lambda artifact: not artifact.data.metadata.get("structured"),
-        )
-    ],
+    on=Select[SourceRef].when(lambda data: not data.metadata.get("structured")),
     name="resolver",
 )
 
 #: Lazy materialization of a structured ref into a spreadsheet (§29).
-TableResolver = Agent(
+TableResolver = Group(
     steps=[resolve_table],
-    consumes=[
-        Consume(
-            SourceRef,
-            condition=lambda artifact: bool(artifact.data.metadata.get("structured")),
-        )
-    ],
+    on=Select[SourceRef].when(lambda data: bool(data.metadata.get("structured"))),
     name="table_resolver",
 )
 
 #: Extracts key facts from a document.
-EvidenceBuilder = Agent(
-    steps=[extract_evidence], consumes=[Consume(TypedDoc)], name="evidence_builder"
-)
+EvidenceBuilder = Group(steps=[extract_evidence], on=TypedDoc, name="evidence_builder")
 
 #: Verifies facts: builds claims with confidence and finds contradictions.
-Verifier = Agent(steps=[verify_claims], consumes=[Consume(Evidence)], name="verifier")
+Verifier = Group(steps=[verify_claims], on=Evidence, name="verifier")
 
 #: Computes over the spreadsheet if the question asks for an aggregate.
-Calculator = Agent(
-    steps=[calculate_aggregate], consumes=[Consume(Spreadsheet)], name="calculator"
-)
+Calculator = Group(steps=[calculate_aggregate], on=Spreadsheet, name="calculator")
 
 #: Assembles the answer once the turn becomes answerable (§17).
-AnswerBuilder = Agent(
+AnswerBuilder = Group(
     steps=[build_answer],
-    consumes=[Consume.by_field(ResearchTurn, "status", "answerable")],
+    on=Select[ResearchTurn].by_field("status", "answerable"),
     name="answer_builder",
 )
 
@@ -89,7 +73,7 @@ AGENTS = [
     AnswerBuilder,
 ]
 
-#: The reusable definition: `Application(PIPELINE)` → `.run()`/`.chat()`.
+#: The reusable definition: `PIPELINE.to_application()` → `.run()`/`.chat()`.
 PIPELINE = Pipeline(
     name="knowledge",
     seed_type=UserQuery,

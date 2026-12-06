@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 
-import pytest
 from pydantic import BaseModel
 from reactifact import (
     Agent,
@@ -66,13 +65,14 @@ def test_pipeline_agent_accepts_a_group():
     assert pipeline.agents == [agent]
 
 
-def test_pipeline_agent_requires_consumes_for_a_step():
+def test_pipeline_agent_infers_on_for_a_single_input_step():
     @step
     def answer(question: Question) -> Answer:
         return Answer(text=question.text)
 
-    with pytest.raises(TypeError, match="consumes"):
-        Pipeline().agent(answer)
+    group = Pipeline().agent(answer)
+
+    assert group.consumes[0].artifact_type is Question
 
 
 def test_returned_handle_infers_its_created_type_and_is_not_recreated():

@@ -24,7 +24,7 @@ from examples.devops.guardrails import (
     devops_guardrail_policy,
 )
 from examples.devops.models import K8sProblem, UserMsg
-from reactifact import Application, Context, Pipeline, RuntimeResources
+from reactifact import Context, Pipeline, RuntimeResources
 from reactifact.guardrails import GuardrailViolation
 from reactifact.metrics import Metrics
 
@@ -40,7 +40,7 @@ _ROUTE_PIPELINE = Pipeline(
     ],
 )
 _ROUTE_PIPELINE.mount(Route)
-ROUTE_APP = Application(_ROUTE_PIPELINE)
+ROUTE_APP = _ROUTE_PIPELINE.to_application()
 
 
 def _show(label: str, value: str) -> None:

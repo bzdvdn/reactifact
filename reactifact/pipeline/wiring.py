@@ -14,7 +14,6 @@ from typing import Any, Protocol, Self, cast, runtime_checkable
 
 from pydantic import BaseModel
 
-from ..agent import Agent
 from ..branching.cases import (
     Case,
     case_label,
@@ -25,6 +24,7 @@ from ..branching.cases import (
 from ..consume import Consume
 from ..context import Context
 from ..events import Event
+from ..group import Agent
 from ..step import Step
 from .schedule import WakeMode
 
@@ -51,8 +51,40 @@ def _require_mount_consumes(agent: Agent, *, source: str) -> None:
         raise TypeError(
             f"Pipeline.mount: {source} has no consumes=...; pass the wake "
             "contract explicitly. Trigger derivation is only for the low-level "
-            "Runtime(steps=...)/Agent constructor, not for pipeline authoring."
+            "Runtime(steps=...)/Group constructor, not for pipeline authoring."
         )
+
+
+def _normalize_on(on: Any) -> tuple[Consume, ...]:
+    """Normalize a `pipeline.*(on=...)` wake contract into `Consume` specs."""
+    specs = Step._normalize_on(on)
+    if not specs:
+        raise TypeError("on= needs at least one artifact type or Consume")
+    return specs
+
+
+def _infer_step_on(step: Step, *, source: str) -> tuple[Consume, ...]:
+    """Infer the single wake contract of a raw step.
+
+    An explicit `Step.on` wins. Otherwise exactly one gated typed input is the
+    trigger; several inputs are ambiguous and need an explicit `on=...`.
+    """
+    if step.on:
+        return tuple(step.on)
+    gated = [select for select in step.inputs if select.gate]
+    if len(gated) == 1:
+        return (gated[0].to_consume(),)
+    if not gated:
+        raise TypeError(f"{source}: step has no typed input; pass on=...")
+    raise TypeError(
+        f"{source}: ambiguous trigger ({len(gated)} gated inputs); pass on=..."
+    )
+
+
+def _infer_group_on(steps: Sequence[Step], *, source: str) -> tuple[Consume, ...]:
+    if len(steps) == 1:
+        return _infer_step_on(steps[0], source=source)
+    raise TypeError(f"{source}: several steps need an explicit on=...")
 
 
 def _case_condition(
@@ -223,11 +255,20 @@ class _StageScope:
     def __exit__(self, *exc: Any) -> None:
         self.pipeline._current_stage = None
 
-    def agent(self, *args: Any, **kwargs: Any) -> Agent:
+    def step(self, *args: Any, **kwargs: Any) -> Agent:
         return cast(
             Agent,
-            self.pipeline._with_stage(self.spec, self.pipeline.agent, *args, **kwargs),
+            self.pipeline._with_stage(self.spec, self.pipeline.step, *args, **kwargs),
         )
+
+    def group(self, *args: Any, **kwargs: Any) -> Agent:
+        return cast(
+            Agent,
+            self.pipeline._with_stage(self.spec, self.pipeline.group, *args, **kwargs),
+        )
+
+    def agent(self, *args: Any, **kwargs: Any) -> Agent:
+        return self.group(*args, **kwargs)
 
     def mount(self, *args: Any, **kwargs: Any) -> list[Agent]:
         return cast(
@@ -259,6 +300,11 @@ class WiringMixin:
             return [agent for stage in self._stages for agent in stage.agents]
         return list(self._agents)
 
+    @property
+    def groups(self) -> list[Agent]:
+        """Canonical alias for `agents`."""
+        return self.agents
+
     def _all_agents(self) -> list[Agent]:
         return self.agents
 
@@ -282,7 +328,7 @@ class WiringMixin:
         elif self._stages:
             raise ValueError(
                 f"Pipeline {self.name!r} uses stages; add the agent inside "
-                "pipeline.stage(...) instead of a flat pipeline.agent"
+                "pipeline.stage(...) instead of a flat pipeline.group"
             )
         else:
             self._agents.append(agent)
@@ -330,12 +376,13 @@ class WiringMixin:
         self._stages.append(spec)
         return _StageScope(self, spec)
 
-    def agent(
+    def group(
         self,
         unit: Agent | Step | None = None,
         *,
         steps: Sequence[Step] | None = None,
         consumes: Any | None = None,
+        on: Any | None = None,
         name: str | None = None,
         retry: Any = None,
         timeout: float | None = None,
@@ -346,19 +393,23 @@ class WiringMixin:
         concurrency_limit: int | None = None,
         capabilities: Sequence[str] | None = None,
     ) -> Agent:
-        """Create an `Agent` and add it to the pipeline.
+        """Create a `Group` and add it to the pipeline.
 
-        Pass one `Step` (or `steps=[...]`) plus `consumes=...`. A prebuilt
-        `Agent`/`Agent` can be passed without `consumes`; it is added as-is.
+        Pass one `Step` (or `steps=[...]`) plus `on=...` (an artifact type,
+        `Select[T]` or `Consume`). A prebuilt `Group` can be passed without
+        `on=`; it is added as-is. `consumes=` remains a compatibility alias.
         """
         if (unit is None) == (steps is None):
-            raise TypeError("Pipeline.agent takes exactly one of unit= or steps=")
+            raise TypeError("Pipeline.group takes exactly one of unit= or steps=")
+        if consumes is not None and on is not None:
+            raise TypeError("Pipeline.group takes consumes= or on=, not both")
         if unit is not None and isinstance(unit, Agent):
             if steps is not None:
-                raise TypeError("Pipeline.agent takes one unit or steps=, not both")
+                raise TypeError("Pipeline.group takes one unit or steps=, not both")
             created = Agent(
                 unit,
                 consumes=consumes,
+                on=on,
                 name=name,
                 retry=retry,
                 timeout=timeout,
@@ -376,14 +427,15 @@ class WiringMixin:
         elif isinstance(unit, Step):
             steps_list = [unit]
         else:
-            raise TypeError("Pipeline.agent expects a Step, an Agent or steps=[...]")
+            raise TypeError("Pipeline.group expects a Step, a Group or steps=[...]")
         if not steps_list:
-            raise ValueError("Pipeline.agent needs at least one step")
-        if consumes is None:
-            raise TypeError("Pipeline.agent requires consumes=...")
+            raise ValueError("Pipeline.group needs at least one step")
+        if consumes is None and on is None:
+            on = _infer_group_on(steps_list, source="Pipeline.group")
         agent = Agent(
             steps=steps_list,
             consumes=consumes,
+            on=on,
             name=name or steps_list[0].name,
             retry=retry,
             timeout=timeout,
@@ -396,15 +448,57 @@ class WiringMixin:
         )
         return self._add(agent)
 
+    def step(
+        self,
+        unit: Step,
+        *,
+        on: Any | None = None,
+        name: str | None = None,
+        retry: Any = None,
+        timeout: float | None = None,
+        fallback: Step | None = None,
+        fallback_on: Sequence[type[BaseException]] | None = None,
+        fallback_skip: Sequence[type[BaseException]] | None = None,
+        priority: int | None = None,
+        concurrency_limit: int | None = None,
+        capabilities: Sequence[str] | None = None,
+    ) -> Agent:
+        """Add one `Step` with its wake contract.
+
+        `on=` accepts an artifact type, a `Select[T]` filter or a `Consume`.
+        Without `on=`, exactly one gated typed input is used as the trigger;
+        several inputs are ambiguous and raise `TypeError`.
+        """
+        return self.group(
+            unit,
+            on=on,
+            name=name,
+            retry=retry,
+            timeout=timeout,
+            fallback=fallback,
+            fallback_on=fallback_on,
+            fallback_skip=fallback_skip,
+            priority=priority,
+            concurrency_limit=concurrency_limit,
+            capabilities=capabilities,
+        )
+
+    def agent(self, *args: Any, **kwargs: Any) -> Agent:
+        """Deprecated alias for `group`."""
+        return self.group(*args, **kwargs)
+
     def mount(
         self,
         unit: Agent | Step | PipelineFragment | Sequence[Any],
         *,
         consumes: Any | None = None,
+        on: Any | None = None,
         name: str | None = None,
         prefix: str = "",
     ) -> list[Agent]:
-        """Mount an agent, step, agent, source, sequence or fragment."""
+        """Mount an agent, step, group, source, sequence or fragment."""
+        if consumes is not None and on is not None:
+            raise TypeError("Pipeline.mount takes consumes= or on=, not both")
         if isinstance(unit, (list, tuple)):
             sequence_mounted: list[Agent] = []
             for item in cast("Sequence[Any]", unit):
@@ -412,6 +506,7 @@ class WiringMixin:
                     self.mount(
                         item,
                         consumes=consumes,
+                        on=on,
                         name=name,
                         prefix=prefix,
                     )
@@ -422,18 +517,27 @@ class WiringMixin:
         provider = getattr(unit, "pipeline_agents", None)
         if callable(provider):
             unit_name = name or getattr(unit, "name", None) or type(unit).__name__
-            resolved = provider(name=unit_name, consumes=consumes)
+            wake = (
+                consumes
+                if consumes is not None
+                else _normalize_on(on)
+                if on is not None
+                else None
+            )
+            resolved = provider(name=unit_name, consumes=wake)
             if not isinstance(resolved, Sequence):
                 raise TypeError("pipeline_agents() must return a sequence of Agent")
             produced = list(resolved)
         elif isinstance(unit, Agent):
             produced = [
-                Agent(unit, consumes=consumes, name=name)
-                if consumes is not None or name is not None
+                Agent(unit, consumes=consumes, on=on, name=name)
+                if consumes is not None or on is not None or name is not None
                 else unit
             ]
         elif isinstance(unit, Step):
-            produced = [Agent(steps=[unit], consumes=consumes, name=name or unit.name)]
+            produced = [
+                Agent(steps=[unit], consumes=consumes, on=on, name=name or unit.name)
+            ]
             auto_wired = True
         else:
             source = getattr(unit, "as_units", None) or getattr(unit, "agents", None)
@@ -448,7 +552,9 @@ class WiringMixin:
                     f"{type(unit).__name__}.as_units() must return a sequence "
                     f"of agents, got {type(expanded).__name__}"
                 )
-            produced = [Agent(item, consumes=consumes, name=name) for item in expanded]
+            produced = [
+                Agent(item, consumes=consumes, on=on, name=name) for item in expanded
+            ]
 
         mounted: list[Agent] = []
         for agent in produced:
@@ -474,11 +580,12 @@ class WiringMixin:
         unit: Agent | Step | PipelineFragment | Sequence[Any],
         *,
         consumes: Any | None = None,
+        on: Any | None = None,
         name: str | None = None,
         prefix: str = "",
     ) -> Self:
         """Mount units and return `self`, for fluent authoring."""
-        self.mount(unit, consumes=consumes, name=name, prefix=prefix)
+        self.mount(unit, consumes=consumes, on=on, name=name, prefix=prefix)
         return self
 
     def branch(

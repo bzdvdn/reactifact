@@ -23,7 +23,6 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from reactifact import (
-    Application,
     Context,
     PendingAction,
     RuntimeResources,
@@ -42,8 +41,8 @@ from examples.outbox.dispatcher import (
 from examples.outbox.models import Order
 
 #: The runnable apps: one per pipeline shape.
-APP = Application(PIPELINE)
-DUPLICATE_APP = Application(DUPLICATE_PIPELINE)
+APP = PIPELINE.to_application()
+DUPLICATE_APP = DUPLICATE_PIPELINE.to_application()
 
 ACTION = "action:notify:42"
 

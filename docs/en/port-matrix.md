@@ -6,7 +6,7 @@ a concrete example (`examples/`).
 
 | Canonical idea | Showed by | Our idiom | Example |
 | --- | --- | --- | --- |
-| ReAct tools loop | LangGraph, LangChain | `ToolUseAgent`/`HITLToolAgent` + `ToolUse`/`ToolUseHITL`, `FunctionTool` | `devops` |
+| ReAct tools loop | LangGraph, LangChain | `ToolUseGroup`/`HITLToolGroup` + `ToolUse`/`ToolUseHITL`, `FunctionTool` | `devops` |
 | HITL tool approval (interrupt/gate) | LangGraph, CrewAI | `Ask` → `Resume` (§60) | `devops`, `repo_agent` |
 | Time-travel / checkpoint branching | LangGraph | `Context.branch()`, parallel runtimes, three-way `merge()` | `forklab` |
 | RAG (retrieve→augment→generate) | LangChain, Haystack, LlamaIndex | sources + `fan_out_sources` + `materialize_doc` + evidence→claims | `knowledge` |

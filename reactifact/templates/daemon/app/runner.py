@@ -53,7 +53,7 @@ async def run_once(settings: Settings, sequence: int) -> Report | None:
     assert isinstance(resources, RuntimeResources)
     app: Application | None = None
     try:
-        app = Application(build_pipeline(settings), config=config)
+        app = build_pipeline(settings).to_application(config=config)
         result = await app.arun(Tick(sequence=sequence, at=datetime.now(UTC)))
     finally:
         try:

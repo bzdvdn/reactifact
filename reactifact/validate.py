@@ -16,9 +16,9 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from .agent import Agent, normalize_agents
 from .budget import Budget
 from .consume import Consume, CorrelatedConsume
+from .group import Agent, normalize_agents
 
 Severity = Literal["error", "warning"]
 

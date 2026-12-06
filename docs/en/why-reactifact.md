@@ -17,7 +17,7 @@ program:
 from pydantic import BaseModel
 from reactifact import (
     Application,
-    Agent,
+    Group,
     LLMProvider,
     Pipeline,
     RunConfig,
@@ -38,15 +38,15 @@ async def answer(question: Question, llm: LLMProvider) -> Answer:
     return Answer(text=text or "")
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.agent(answer, consumes=Question, name="answer")
+pipeline.group(answer, on=Question, name="answer")
 
 provider = from_env()
-app = Application(pipeline, config=RunConfig(resources=RuntimeResources(llm=provider), traces=True))
+app = pipeline.to_application(config=RunConfig(resources=RuntimeResources(llm=provider), traces=True))
 result = app.run(Question(text="why did costs grow in Q2?"))
 ```
 
 `Pipeline` owns the definition: the typed contract, agents, branches and
-stages. `Application(pipeline)` validates that definition and freezes it; the app runs
+stages. `pipeline.to_application()` validates that definition and freezes it; the app runs
 it and `app.pipeline` stays available for introspection. The
 same app can be driven in several ways:
 
@@ -77,7 +77,7 @@ def answer(
 ```
 
 The runtime validates the result against `produces`, commits it as a typed
-artifact and wakes the next step. `Application(pipeline)` checks that every input
+artifact and wakes the next step. `pipeline.to_application()` checks that every input
 has a producer or a declared seed before anything runs, and the editor/mypy see
 the same models you do.
 
@@ -116,7 +116,7 @@ from reactifact import Application
 resources = RuntimeResources(llm=provider)
 resources.register(Catalog, Catalog("prices.csv"))
 
-app = Application(pipeline, config=RunConfig(resources=resources))
+app = pipeline.to_application(config=RunConfig(resources=resources))
 app.override(LLMProvider, FakeLLM())       # tests, local fakes
 ```
 
@@ -150,7 +150,7 @@ A graph framework often reaches for `Command(goto=...)`, conditional edges or an
 interrupt/resume API when the path is not fixed. reactifact makes those cases
 data:
 
-- an agent wakes on `Consume(Type)`;
+- an agent wakes on `Type`;
 - `Pipeline.branch(on=..., key=..., cases=...)` routes an event to one case;
 - `Pipeline.stage(...)` is an explicit barrier only when order is genuinely
   sequential;
@@ -215,10 +215,10 @@ primitives cover the small and the large case:
 
 | Need | Same building blocks |
 | --- | --- |
-| a script or job | `@step` + `Pipeline` + `Application(pipeline).run()` |
+| a script or job | `@step` + `Pipeline` + `pipeline.to_application().run()` |
 | an HTTP service | the same app + `app.http()` / `app.router()` |
 | a conversation | the same app + `app.chat(store=...)` |
-| several steps | `Agent` + `Pipeline.mount` |
+| several steps | `Group` + `Pipeline.mount` |
 | routing by a field | `Pipeline.branch(on=..., key=...)` |
 | strict ordering | `Pipeline.stage(...)` |
 | RAG / tools | recipes + `@tool` + typed sources |
@@ -238,7 +238,7 @@ thin app layer. reactifact ships the pieces as one library with one data model:
 
 | Layer | What is in the box |
 | --- | --- |
-| **Steps & agents** | `Step`/`@step`, `Agent`, `Pipeline`; reactive scheduling, branches, stages |
+| **Steps & agents** | `Step`/`@step`, `Group`, `Pipeline`; reactive scheduling, branches, stages |
 | **Tools & interop** | `@tool`, tool loops, MCP client/server, A2A (optional extras) |
 | **Sessions & chat** | `SessionStore`, `Chat`, streaming/history, HITL turns |
 | **Traces & metrics** | `Tracer`/`TraceStore`, spans, reads/writes, LLM/tool calls, dashboard, OTLP/Langfuse, metrics |

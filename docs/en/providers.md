@@ -270,7 +270,7 @@ body = await structured_llm(llm, schema=AnswerBody, user=text, temperature=0.0)
 ```
 
 Resolution order: **call → provider → omit the field**. The same applies to
-`llm_reply`, `ToolUse`, `ToolUseAgent`/`HITLToolAgent` (`temperature`/`max_tokens`
+`llm_reply`, `ToolUse`, `ToolUseGroup`/`HITLToolGroup` (`temperature`/`max_tokens`
 class attributes, `None` = provider default), and to the image provider
 (`n`/`size`/`quality` defaults in the constructor, per-call override via
 `generate(prompt, size=...)`). Anthropic always sends `max_tokens` (the API

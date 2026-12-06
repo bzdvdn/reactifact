@@ -16,9 +16,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ..agent import Agent
 from ..branching.cases import case_label, case_matches
 from ..consume import Consume, CorrelatedConsume
+from ..group import Agent
 from ..selector import describe_condition
 from ..step import Step
 from ..step.select import SelectSpec

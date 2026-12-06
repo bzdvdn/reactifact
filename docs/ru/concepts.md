@@ -113,27 +113,25 @@ async def run(self, effects: Effects) -> None:
 
 HITL — это `Ask(...)` → `PendingQuestion`, ответ через `Resume(...)` (см. [patterns](patterns.md)).
 
-## 4. Agent (группа)
+## 4. Group (единица планирования)
 
-Модель — это шаги. **`Agent`** — одна единица планирования: именованный
+Модель — это шаги. **`Group`** — одна единица планирования: именованный
 набор шагов, которые делят контракт пробуждения (`consumes`) и операционную
 политику — retry, timeout, fallback, priority, лимит параллельности,
-capabilities. Движок может обернуть отдельный шаг в неявный agent из одного,
-поэтому в обычном случае контейнер не нужен; явный `Agent` — это то, как
-несколько шагов делят один коммит и одну политику. `Application(pipeline)`
+capabilities. Движок может обернуть отдельный шаг в неявную группу из одного шага,
+поэтому в обычном случае контейнер не нужен; явный `Group` — это то, как
+несколько шагов делят один коммит и одну политику. `pipeline.to_application()`
 валидирует контракт и замораживает определение; `Runtime` остаётся
 низкоуровневым движком одного хода, который используют адаптеры.
 
 ```python
-from reactifact import Agent, Consume, Pipeline
+from reactifact import Group, Consume, Pipeline
 
 pipeline = Pipeline(seed_type=UserMsg, name="repair")
-pipeline.mount(
-    Agent(
-        steps=[collect, pick, plan, estimate, approval, assistant],
-        consumes=[Consume(UserMsg), Consume(Project)],
-        name="repair_flow",
-    )
+pipeline.group(
+    steps=[collect, pick, plan, estimate, approval, assistant],
+    on=[UserMsg, Project],
+    name="repair_flow",
 )
 RepairFlow = pipeline
 ```
@@ -148,10 +146,10 @@ RepairFlow = pipeline
   сами по себе ничего не будят. `Step.on` объявляет события шага; остальные
   типизированные параметры — reads. `IdempotentConsume(T, id_of=...)` будит
   только пока производного id нет. `debounce=True` схлопывает несколько
-  событий одного поколения в один запуск; `Consume.by_base(Base)` будит и на
+  событий одного поколения в один запуск; `Select[Base].subclasses()` будит и на
   наследниках. `JoinConsume`/`AbsentConsume` коррелируют типы — см.
   [patterns](patterns.md).
-- Кастомная работа живёт в подклассе `Step`; `Agent` только группирует шаги
+- Кастомная работа живёт в подклассе `Step`; `Group` только группирует шаги
   и несёт политику. `Patch` остаётся низкоуровневым транспортом, который
   runtime собирает из эффектов.
 - Runtime будит agent'и по событиям, соблюдая бюджет и параллельность.
@@ -215,7 +213,7 @@ class PickStage(Step):
 `Annotated[T, Latest()]` — разовый запрос к контексту, а не объявленный вход.
 Для не-гейтящего входа используйте `Step.on` и обычные reads.
 
-`Agent.consumes` остаётся явным: это wake-контракт группы. Если `Step.on`
+`Group.on=` (или его alias `consumes=`) остаётся явным: это wake-контракт группы. Если `Step.on`
 называет тип, который агент не потребляет, `pipeline.validate()` сообщает
 `step_unreachable`; не полагайтесь на вывод wake-контракта из шага.
 
@@ -255,33 +253,33 @@ def answer(evidence: Evidence) -> Answer:
 
 ## 5.0 Проводка над шагами: `Pipeline`
 
-`Step` содержит работу и типизированные нужды; `Agent` добавляет контракт
+`Step` содержит работу и типизированные нужды; `Group` добавляет контракт
 пробуждения и политику. `Pipeline` объявляет, кто на какой артефакт реагирует;
-`Application(pipeline)` собирает runnable-приложение, а `app.pipeline` остаётся
+`pipeline.to_application()` собирает runnable-приложение, а `app.pipeline` остаётся
 тем же определением:
 
 ```python
-from reactifact import Application, Agent
+from reactifact import Application, Group
 pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="qa")
-pipeline.agent(classify, consumes=[Question], name="classify")
-pipeline.agent(answer, consumes=[Route], name="answer")
-app = Application(pipeline)
+pipeline.group(classify, on=Question, name="classify")
+pipeline.group(answer, on=Route, name="answer")
+app = pipeline.to_application()
 app.pipeline  # то же определение Pipeline
 result = app.run(Question(text="..."))
 ```
 
-Agent — это `Consume` на событие артефакта, а не прямой вызов другого шага.
+Group — это `Consume` на событие артефакта, а не прямой вызов другого шага.
 `pipeline.branch(on=TurnIntent, key=..., cases={...})` компилируется в
-`Consume(on, condition=...)`; `Agent` остаются переиспользуемыми.
+`Consume(on, condition=...)`; `Group` остаются переиспользуемыми.
 
 Для упорядоченных барьеров используйте стадии; тогда у того же `Pipeline`
 появляются `.stages` и staged-стратегия хода:
 
 ```python
 with pipeline.stage("collect", wake="turn"):
-    pipeline.agent(collect, consumes=[Question], name="collect")
+    pipeline.group(collect, on=Question, name="collect")
 with pipeline.stage("answer", wake="context"):
-    pipeline.agent(answer, consumes=[Evidence], name="answer")
+    pipeline.group(answer, on=Evidence, name="answer")
 ```
 
 Смешивать нельзя: либо все agent'и внутри стадий, либо все плоские.
@@ -384,8 +382,8 @@ Answer ──supported_by──► Claim ──derived_from──► Evidence �
 
 | Что нужно | Что использовать |
 | --- | --- |
-| Реакция на тип | `Consume(Type)` |
-| Только одно lifecycle-событие | `Consume.on_create(Type)`, `Consume.on_update(Type)`, `Consume.on_delete(Type)`, `Consume.on_stale(Type)` |
+| Реакция на тип | `Type` |
+| Только одно lifecycle-событие | `Select[Type].on_create()`, `Select[Type].on_update()`, `Select[Type].after_delete()`, `Consume.on_stale(Type)` |
 | Условный переход | `Consume.by_status(...)` / `Consume.by_field(...)`, `Annotated[T, Select.by_field(...)]` |
 | Реакция шага / чтение без гейтинга / latest / scoped lookup | `Step.on = Model` (или `Select[T]...`), `Annotated[T, Latest()]`, `Scope(...)`, `scope=` у `Step`/`@step` |
 | История между ходами | `Annotated[list[Artifact[T]], Select.all().unscoped()]` / `Annotated[T, Latest(), Unscoped()]` |

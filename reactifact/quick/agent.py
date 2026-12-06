@@ -6,12 +6,12 @@ from typing import Any, Generic, TypeVar
 
 from pydantic import BaseModel
 
-from ..agent import Agent
 from ..artifacts import Artifact
 from ..budget import Budget
 from ..consume import Consume
 from ..context import Context
 from ..effects import Effects
+from ..group import Agent
 from ..providers import LLMProvider
 from ..step import Step
 from ..structured import structured_llm

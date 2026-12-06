@@ -5,7 +5,7 @@ key in CI. With no `--mode` flag it skips itself rather than guessing."""
 
 from __future__ import annotations
 
-from reactifact import Application, RunConfig
+from reactifact import RunConfig
 from reactifact.providers import LLMProvider, openrouter_llm
 from reactifact.testing import ScenarioLab, ScenarioSkip, mode_from_env, scenario
 
@@ -37,8 +37,8 @@ async def collect_stage_against_the_model() -> None:
         )
 
     lab = ScenarioLab(
-        Application(
-            PIPELINE, config=RunConfig(resources=lambda _context: resources(llm))
+        PIPELINE.to_application(
+            config=RunConfig(resources=lambda _context: resources(llm))
         ),
         mode=mode,
         recording_path=FIXTURE,

@@ -29,15 +29,15 @@ pipeline = Pipeline(
 Call `pipeline.validate()` for a report; `Application(pipeline)` does it by
 default and freezes the wiring.
 
-## Wire agents
+## Wire groups
 
 ```python
-pipeline.agent(answer, consumes=[Question], name="answer")
+pipeline.group(answer, on=Question, name="answer")
 ```
 
-- `agent(step, consumes=...)` / `agent(steps=[...], consumes=...)` creates an
-  `Agent` and adds it.
-- `Agent(steps=[...], consumes=[...], name=...)` creates the scheduling unit
+- `pipeline.step(step, on=...)` adds one step; `pipeline.group(step, on=...)` /
+  `pipeline.group(steps=[...], on=...)` creates a reusable `Group` and adds it.
+- `Group(steps=[...], on=[...], name=...)` creates the scheduling unit
   when you need to keep/reuse it.
 - `mount(agent|fragment|sequence)` adds an already-built agent or fragment.
 - A pipeline fragment (tool loop, recipe) exposes `pipeline_agents(...)`;
@@ -45,16 +45,16 @@ pipeline.agent(answer, consumes=[Question], name="answer")
 - Multiple agents may consume the same type; several producers of one type
   are normal.
 
-Step annotations are inputs; agent `consumes` is the wake contract for the
-group, and `Step.on = Model` narrows which events a step handles. Other typed
+Step annotations are inputs; `on=` is the wake contract for the group, and
+`Step.on = Model` narrows which events a step handles. Other typed
 parameters are plain reads; `Select` only chooses which artifact a parameter reads.
 
 ## Conditional routing
 
 ```python
-billing = Agent(steps=[billing_step], consumes=[Route], name="billing")
-technical = Agent(steps=[technical_step], consumes=[Route], name="technical")
-general = Agent(steps=[general_step], consumes=[Route], name="general")
+billing = Group(steps=[billing_step], on=Route, name="billing")
+technical = Group(steps=[technical_step], on=Route, name="technical")
+general = Group(steps=[general_step], on=Route, name="general")
 
 pipeline.branch(
     on=Route,
@@ -98,10 +98,10 @@ guards. `pipeline.branches` exposes the declared groups for introspection.
 
 ```python
 with pipeline.stage("collect"):
-    pipeline.mount(Agent(steps=[collector], consumes=[Question], name="collect"))
+    pipeline.group(steps=[collector], on=Question, name="collect")
 
 with pipeline.stage("answer"):
-    pipeline.mount(Agent(steps=[answerer], consumes=[Evidence], name="answer"))
+    pipeline.group(steps=[answerer], on=Evidence, name="answer")
 ```
 
 - A stage is a quiescence barrier: its agents stay reactive, then the next
@@ -147,9 +147,9 @@ CLI equivalents: `reactifact validate <module>`, `reactifact graph <module>`,
 
 | Need | Use |
 | --- | --- |
-| one group, one wake set | `pipeline.mount(Agent(steps=[...], consumes=...))` |
+| one group, one wake set | `pipeline.group(steps=[...], on=...)` |
 | reusable wiring or a recipe fragment | `pipeline.mount(...)` |
-| a step that outputs an artifact directly | `pipeline.mount(Agent(steps=[step], consumes=...))` |
+| a step that outputs an artifact directly | `pipeline.step(step, on=...)` |
 | one of several cases by a field | `pipeline.branch(on=..., key=..., cases=...)` |
 | strict phases with barriers | `pipeline.stage(...)` |
 | several producers of one type | multiple agents; no extra edges |

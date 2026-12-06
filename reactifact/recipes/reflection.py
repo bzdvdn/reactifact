@@ -168,8 +168,8 @@ class ReflectionLoop(Generic[TopicT, DraftT, ReviewT, FinalT], ABC):
         self, *, name: str = "reflection", consumes: Any | None = None
     ) -> list[Any]:
         """One agent per phase: draft → critic → rewrite → finalize."""
-        from ..agent import Agent
         from ..consume import Consume
+        from ..group import Agent
 
         phases: list[tuple[str, Any, Any]] = [
             ("draft", _Draft(self), self.topic_type),

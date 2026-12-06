@@ -42,7 +42,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from .artifacts import Artifact
 
 if TYPE_CHECKING:
-    from reactifact.agent import Agent
+    from reactifact.group import Agent
 
     from .context import Context
 

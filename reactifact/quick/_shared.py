@@ -7,10 +7,10 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from ..agent import Agent
 from ..artifacts import Artifact
 from ..budget import Budget
 from ..context import Context
+from ..group import Agent
 from ..providers import LLMProvider, from_env
 from ..recipes import find
 from ..resources import RuntimeResources

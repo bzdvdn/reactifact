@@ -1039,3 +1039,20 @@ def test_tool_agent_rejects_steps_and_follow_steps_together():
             steps=[Bridge()],
             follow_steps=[Bridge()],
         )
+
+
+def test_tool_agent_accepts_a_preconfigured_tool_step():
+    custom = ToolUse(
+        system="Use kubectl.",
+        tools=[kubectl],
+        name="kb_react",
+        mode="auto",
+    )
+    agent = ToolUseAgent(tool_step=custom)
+    tests = agent.pipeline_agents(name="kb", consumes=[Consume(K8sProblems)])
+
+    assert agent.llm_name == "kb_react"
+    assert tests[0].steps == [custom]
+
+    with pytest.raises(TypeError, match="does not match"):
+        ToolUseAgent(tool_step=custom, name="other")

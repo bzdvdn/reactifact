@@ -6,12 +6,11 @@ from typing import Any
 
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Artifact,
     ArtifactConflict,
-    Consume,
     Context,
     Effects,
+    Group,
     MergeConflict,
     Step,
 )
@@ -52,9 +51,9 @@ async def run_conflicts() -> dict[str, Any]:
     context.create(Trigger(text="go"), id="trigger:1")
     runtime = Runtime(
         context,
-        agents=[
-            Agent(steps=[Writer("a")], consumes=[Consume(Trigger)], name="writer-a"),
-            Agent(steps=[Writer("b")], consumes=[Consume(Trigger)], name="writer-b"),
+        groups=[
+            Group(steps=[Writer("a")], on=Trigger, name="writer-a"),
+            Group(steps=[Writer("b")], on=Trigger, name="writer-b"),
         ],
         max_concurrency=2,
     )

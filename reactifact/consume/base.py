@@ -14,6 +14,10 @@ from ..triggers import Trigger
 class Consume(Selector):
     """Describes the consumed artifact type, condition and triggering events.
 
+    Advanced runtime spec: authoring code uses `on=Select[...]` (or a bare
+    artifact type), and `Select.to_consume()` builds this internally. The
+    class stays importable for advanced conditions and fragments.
+
     All parameters can be set as class attributes (for inheritance)
     or passed to the constructor.
 

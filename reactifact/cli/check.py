@@ -24,7 +24,7 @@ import os
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, cast
 
-from reactifact.agent import Agent
+from reactifact.group import Agent
 
 from ..application import Application
 from ..budget import Budget

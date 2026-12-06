@@ -4,6 +4,56 @@ All notable changes to **reactifact** are documented here as releases are cut.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 [SemVer](https://semver.org/) with `rc` marks for pre-releases.
 
+## [Unreleased]
+
+### Fixed
+
+- **Optional tool collaborators stay out of the JSON schema.** A tool parameter
+  such as `KnowledgeSource | None` is now treated like an optional step
+  dependency: it is injected from `RuntimeResources` when present and resolves
+  to `None` when absent, instead of being sent to the model as an argument.
+
+### Added
+
+- **`Pipeline.to_application(...)`.** The canonical boundary from the
+  `Pipeline` definition to the runtime: it returns the same `Application`
+  (`config=`, `validate=`, `strict=`, `resource_types=`), while
+  `Application(pipeline, ...)` remains the low-level constructor. Examples and
+  docs use `app = pipeline.to_application(...)`.
+- **`Select` covers the authoring wake surface.** `Select[T].debounce()`,
+  `.read_only()`, `.absent(U, key=...)` and `.subclasses()` join the existing
+  `by_field`/`by_status`/`where`/lifecycle/idempotent/join forms, so examples
+  and docs author wake-ups with `Select`/`on=`; `Consume` remains an advanced
+  runtime spec and compatibility import.
+- **Custom tool steps for `ToolUseGroup`.** `tool_step=ToolUse(...)` /
+  `tool_step=ToolUseHITL(...)` accepts a preconfigured step, so advanced hooks
+  (`mode`, `answer_id`, `query_id_of`, redactors, event handlers, …) do not
+  require dropping to the raw `ToolUse` step.
+- **Chat progress filtering by event data.** `Chat(..., status_filter=...)`
+  filters `ProgressEvent`s after `status_kinds`; callers can show only the
+  progress for one `agent` or `tool` instead of every service announcement.
+
+### Changed
+
+- **`Group` is the canonical scheduling unit; `Agent` stays as an alias.**
+  `reactifact.group` is the canonical package and `Group`,
+  `ToolUseGroup`, `HITLToolGroup` the canonical names; `Agent`,
+  `ToolUseAgent`, `HITLToolAgent` and `reactifact.agent` remain importable
+  compatibility aliases. `Pipeline.group(..., on=...)` and
+  `Pipeline.step(step, on=...)` are the canonical wiring calls; `on=` accepts
+  an artifact type, a `Select[T]` filter or a `Consume`, while `consumes=`
+  remains a compatibility alias (`pipeline.agent(...)` is deprecated).
+  `Pipeline.groups` mirrors `Pipeline.agents`. Examples, docs and skills use
+  the canonical names.
+- **`Runtime(groups=...)` is the canonical runtime parameter.**
+  `Runtime(groups=[...])` replaces `Runtime(agents=[...])` in the common
+  case; `agents=` remains an alias, and passing both is an error.
+- **Tool injection now follows the step rules.** A plain class is injected;
+  `Service | None` is an optional injected collaborator; optional pydantic
+  models remain model arguments.
+- **`ToolUseGroup` docs/skills** cover `tool_step=`, the `:tool`/`:finish`
+  split, and the optional tool-collaborator rule.
+
 ## [0.34.0] — 2026-12-06
 
 ### Added

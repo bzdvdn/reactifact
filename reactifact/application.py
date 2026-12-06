@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 
-from reactifact.agent import Agent
+from reactifact.group import Agent
 
 from .artifacts import Artifact
 from .budget import Budget
@@ -143,6 +143,11 @@ class Application:
     @property
     def steps(self) -> Sequence[Step] | None:
         return self.pipeline.steps
+
+    @property
+    def groups(self) -> list[Agent]:
+        """Canonical alias for `agents`."""
+        return self.agents
 
     @property
     def agents(self) -> list[Agent]:

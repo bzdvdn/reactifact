@@ -11,7 +11,7 @@ Open the chat from the app; `Chat(pipeline=...)` also takes a `Pipeline` or `App
 
 ```python
 from reactifact import Application
-app = Application(PIPELINE, config=RunConfig(traces=True))
+app = PIPELINE.to_application(config=RunConfig(traces=True))
 
 chat = app.chat(store="sessions.db")   # app.pipeline + app.config + app.validation
 ```
@@ -46,7 +46,7 @@ keeps **typed, versioned artifacts** — so a turn's provenance, the ability to
 mounts it as SSE on your FastAPI app. Configure it with a `Pipeline` and hooks:
 
 ```python
-from reactifact import Agent, Consume, Pipeline, RuntimeResources, Application
+from reactifact import Group, Consume, Pipeline, RuntimeResources, Application
 from reactifact.checkpoints import SQLiteKVBackend
 from reactifact.recipes.conversation import (
     ConversationMessage, conversation_state, create_turn,
@@ -54,12 +54,10 @@ from reactifact.recipes.conversation import (
 from reactifact.session import SessionStore
 
 pipeline = Pipeline(seed_type=ConversationMessage)
-pipeline.mount(
-    Agent(
-        steps=[ANSWER],
-        consumes=[Consume(ConversationMessage)],
-        name="answer",
-    )
+pipeline.group(
+    steps=[ANSWER],
+    on=ConversationMessage,
+    name="answer",
 )
 
 from reactifact import RunConfig
@@ -86,6 +84,10 @@ The facade mirrors `Application` where it matters:
 `RunConfig(lifespan=...)` + `async with chat:` owns long-lived resources, and
 `await chat.answer(...)` returns the typed `answer_type` instead of the
 transport payload.
+
+`status_kinds` selects which progress event kinds become `status` frames;
+`status_filter(event)` can additionally filter by `event.data` (for example
+`agent` or `tool`) before Chat emits the frame.
 
 `RunConfig.lifespan` and `RunConfig.resources` are not layered. Use `lifespan`
 for one app-wide `RuntimeResources` and enter `async with app`; use a per-turn
@@ -141,7 +143,7 @@ user/tenant-scoped resources per turn instead of sharing one mutable instance:
 config = RunConfig(
     resources=lambda ctx: build_resources(ctx.request.get("user")),
 )
-app = Application(pipeline, config=config)
+app = pipeline.to_application(config=config)
 ```
 
 `request=` is passed through unchanged (no extra keys are injected). If a turn
@@ -220,7 +222,7 @@ A conversation grows forever unless you bound it. `ChatMemory` on
 from reactifact import Application
 from reactifact.chat import ChatMemory
 
-assistant = Application(PIPELINE).chat(
+assistant = PIPELINE.to_application().chat(
     memory=ChatMemory(
         message_type=ConversationMessage,
         # message_types=[UserQuery, Answer],  # heterogeneous thread / marker base

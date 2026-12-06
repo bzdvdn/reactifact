@@ -9,12 +9,12 @@ from typing import Any, Generic, TypeVar, overload
 
 from pydantic import BaseModel
 
-from ..agent import Agent
 from ..artifacts import Artifact
 from ..budget import Budget
 from ..consume import Consume
 from ..context import Context
 from ..effects import Effects
+from ..group import Agent
 from ..providers import LLMProvider
 from ..recipes import fan_out_sources, find_all, keyword_score, materialize_doc
 from ..resources import RuntimeResources

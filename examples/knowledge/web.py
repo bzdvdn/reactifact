@@ -111,7 +111,7 @@ def create_app(
     app.include_router(create_chat_router(assistant))
     app.include_router(
         create_contracts_router(
-            assistant.pipeline.agents, title="knowledge-ai contracts"
+            assistant.pipeline.groups, title="knowledge-ai contracts"
         )
     )
 

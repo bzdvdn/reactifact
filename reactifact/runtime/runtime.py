@@ -14,8 +14,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
-from ..agent import Agent, normalize_agents
-from ..agent.agent import begin_produce_runs, end_produce_runs, produce_runs
 from ..budget import Budget, BudgetTracker, RunOutcome, RunStats
 from ..commit import Commit, CommitRead
 from ..context import Context
@@ -28,6 +26,8 @@ from ..decisions import (
 )
 from ..effects import Effects, current_effects, reset_effects, set_effects
 from ..events import Event
+from ..group import Agent, normalize_groups
+from ..group.group import begin_produce_runs, end_produce_runs, produce_runs
 from ..invocation import Invocation, reset_invocation, set_invocation
 from ..logging import get_logger, reset_context, set_context
 from ..patches import Patch
@@ -156,8 +156,9 @@ class Runtime:
         drain_unmatched_events: bool = True,
         post_turn: Callable[[Context], Any] | None = None,
         trace_scope: str = "",
-        agents: list[Any] | None = None,
-        steps: list[Any] | None = None,
+        groups: Sequence[Any] | None = None,
+        agents: Sequence[Any] | None = None,
+        steps: Sequence[Any] | None = None,
         pipeline: Any | None = None,
         turn_schedule: Schedule | None = None,
         schedule: Schedule | None = None,
@@ -170,11 +171,11 @@ class Runtime:
                     "Runtime(pipeline=...) takes a Pipeline definition, not a "
                     "Application; pass app.pipeline"
                 )
-            if agents is not None or steps is not None or agents is not None:
+            if groups is not None or agents is not None or steps is not None:
                 raise TypeError(
-                    "Runtime takes pipeline= or agents=/steps=/agents=, not both"
+                    "Runtime takes pipeline= or groups=/agents=/steps=, not both"
                 )
-            agents = list(pipeline.agents)
+            groups = list(pipeline.groups)
             if turn_schedule is None and schedule is None:
                 turn_schedule = pipeline.turn_schedule
         if schedule is not None:
@@ -187,8 +188,10 @@ class Runtime:
                 turn_schedule = schedule
         self.context = context
         #: The scheduling units. `steps=` wraps each step in an implicit
-        #: agent of one; `agents=` wraps raw agents; `agents=` is explicit.
-        self._agents = normalize_agents(steps=steps, agents=agents)
+        #: group of one; `groups=` is explicit; `agents=` is the deprecated alias.
+        if groups is not None and agents is not None:
+            raise TypeError("Runtime takes groups= or agents=, not both")
+        self._agents = normalize_groups(steps=steps, groups=groups, agents=agents)
         self.max_concurrency = max_concurrency
         self.session = session
         self.budget = budget
@@ -312,16 +315,25 @@ class Runtime:
         self._in_turn = False
 
     def register(self, unit: Any) -> None:
-        self._agents.extend(normalize_agents(agents=[unit]))
+        self._agents.extend(normalize_groups(groups=[unit]))
+
+    @property
+    def groups(self) -> list[Agent]:
+        """The scheduling units (canonical name)."""
+        return self._agents
+
+    @groups.setter
+    def groups(self, units: Sequence[Any]) -> None:
+        self._agents = normalize_groups(groups=list(units))
 
     @property
     def agents(self) -> list[Agent]:
-        """The work units this runtime dispatches."""
+        """Deprecated alias for `groups`."""
         return self._agents
 
     @agents.setter
     def agents(self, units: Sequence[Any]) -> None:
-        self._agents = normalize_agents(agents=list(units))
+        self._agents = normalize_groups(groups=list(units))
 
     @property
     def decisions(self) -> list[Decision]:

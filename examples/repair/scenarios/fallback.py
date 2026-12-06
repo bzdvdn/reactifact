@@ -10,7 +10,7 @@ a resource instead of a tool.
 
 from __future__ import annotations
 
-from reactifact import Application, RunConfig
+from reactifact import RunConfig
 from reactifact.testing import ScenarioLab, scenario
 
 from ..agents import PIPELINE
@@ -21,8 +21,7 @@ from ._common import ModelStub, resources
 @scenario("repair: assistant falls back to the plan when the model is down")
 async def assistant_falls_back_when_model_is_down() -> None:
     lab = ScenarioLab(
-        Application(
-            PIPELINE,
+        PIPELINE.to_application(
             config=RunConfig(
                 resources=lambda _context: resources(ModelStub("stub-model"))
             ),

@@ -21,7 +21,8 @@ instances of one type, or a value with no useful injectable type:
 
 from __future__ import annotations
 
-from typing import Annotated, Any, get_args, get_origin
+import types
+from typing import Annotated, Any, Union, get_args, get_origin
 
 
 class Inject:
@@ -34,6 +35,16 @@ class Depends(Inject):
     """FastAPI-style alias for `Inject`; both mean "inject the registered type"."""
 
     __slots__ = ()
+
+
+def optional_base(annotation: Any) -> tuple[Any, bool]:
+    """Return `(T, True)` for `T | None` / `Optional[T]`, else `(annotation, False)`."""
+    origin = get_origin(annotation)
+    if origin in (Union, types.UnionType):
+        members = [arg for arg in get_args(annotation) if arg is not type(None)]
+        if len(members) == 1:
+            return members[0], True
+    return annotation, False
 
 
 def from_key_of(annotation: Any) -> Any | None:
@@ -62,4 +73,4 @@ class FromKey:
         self.key = key
 
 
-__all__ = ["Depends", "FromKey", "Inject"]
+__all__ = ["Depends", "FromKey", "Inject", "optional_base"]

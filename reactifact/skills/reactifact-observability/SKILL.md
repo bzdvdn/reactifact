@@ -65,7 +65,7 @@ import asyncio
 from pydantic import BaseModel
 from reactifact import (
     Application,
-    Agent,
+    Group,
     Context,
     Pipeline,
     RunConfig,
@@ -88,8 +88,8 @@ async def answer(question: Question) -> Answer:
     return Answer(text=question.text)
 
 
-AnswerAgent = Agent(steps=[answer], consumes=[Question], name="answer_agent")
-agent = AnswerAgent
+AnswerGroup = Group(steps=[answer], on=Question, name="answer_agent")
+agent = AnswerGroup
 
 metrics = Metrics()
 app = Application(

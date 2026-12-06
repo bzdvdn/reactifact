@@ -2,6 +2,6 @@
 
 from __future__ import annotations
 
-from .agents import EvaluateAgent, InvestigateAgent
+from .agents import EvaluateGroup, InvestigateGroup
 
-__all__ = ["EvaluateAgent", "InvestigateAgent"]
+__all__ = ["EvaluateGroup", "InvestigateGroup"]

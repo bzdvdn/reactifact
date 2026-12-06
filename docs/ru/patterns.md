@@ -17,41 +17,39 @@
 
 Каждая строка ссылается на полный паттерн ниже.
 
-## Agent'и и приложения
+## Группы и приложения
 
-`Agent` — повседневная единица авторинга и единица планирования runtime:
+`Group` — повседневная единица авторинга и единица планирования runtime:
 именованный набор шагов с общим контрактом `consumes` и политикой
 retry/timeout/fallback/priority.
 
 ```python
-from reactifact import Agent, Consume, Pipeline, RetryPolicy, RunConfig, Step, Application
+from reactifact import Group, Consume, Pipeline, RetryPolicy, RunConfig, Step, Application
 
 class Answerer(Step):
     async def run(self, question: Question) -> Answer:
         return Answer(text=question.text.upper())
 
 QA = Pipeline(name="qa", seed_type=Question, answer_type=Answer)
-QA.mount(
-    Agent(
-        steps=[Answerer()],
-        consumes=[Consume(Question)],
-        name="answer",
-        retry=RetryPolicy(max_attempts=2),
-        timeout=30,
-    )
+QA.group(
+    steps=[Answerer()],
+    on=Question,
+    name="answer",
+    retry=RetryPolicy(max_attempts=2),
+    timeout=30,
 )
 
-app = Application(QA, config=RunConfig(resources=resources))
+app = QA.to_application(config=RunConfig(resources=resources))
 result = app.run(Question(text="hello"))
 ```
 
-- `Agent(steps=[...])` владеет шагами и политикой и **сам** является
+- `Group(steps=[...])` владеет шагами и политикой и **сам** является
   единицей планирования. `Pipeline.mount` принимает его напрямую.
 - Типизированные параметры шага описывают входы, `Step.produces` — выходы;
   `Annotated[Event, Select.after_delete(...)]` — event-only и не даёт данных артефакта.
-- `Pipeline.agents` — проводка, которую запускает `Runtime`.
+- `Pipeline.groups` — проводка, которую запускает `Runtime`.
 - `Application` + `RunConfig` владеют ресурсами/бюджетом/tracing и выполняют прогон.
-- Agent **не** является барьером исполнения: это именованная единица
+- Group **не** является барьером исполнения: это именованная единица
   планирования, а не ограничение порядка. Runtime по-прежнему планирует по доступности артефактов.
 
 ## HITL: человек как полноправный участник
@@ -143,8 +141,8 @@ async def dispatch(context: Context, action: Artifact[PendingAction]) -> None:
 
 
 pipeline = Pipeline(seed_type=Order, answer_type=Receipt)
-pipeline.agent(Notify(), consumes=[Consume(Order)], name="notify")
-app = Application(pipeline, validate=False)
+pipeline.group(Notify(), on=Order, name="notify")
+app = pipeline.to_application(validate=False)
 await app.runtime(ctx, dispatcher=dispatch).arun()
 ```
 
@@ -183,9 +181,9 @@ Runtime дренирует каждый закоммиченный, но ещё 
 
 ```python
 from reactifact import Consume
-from reactifact.agent import HITLToolAgent
+from reactifact.group import HITLToolGroup
 
-class OpsFlow(HITLToolAgent):
+class OpsFlow(HITLToolGroup):
     name = "ops"
     system = "You run Kubernetes/GitLab/Ansible tasks."
     tools = [...]        # экземпляры FunctionTool
@@ -193,17 +191,17 @@ class OpsFlow(HITLToolAgent):
     max_asks = 2
     steps = [BuildReport()]  # ваш шаг: типизированный ToolAnswer -> Report
 
-pipeline.mount(OpsFlow(), consumes=[Consume(Project)])
+pipeline.mount(OpsFlow(), on=Project)
 ```
 
-- `ToolUseAgent` — блокирующий цикл: LLM отдаёт `tool_call`, runtime выполняет
+- `ToolUseGroup` — блокирующий цикл: LLM отдаёт `tool_call`, runtime выполняет
   инструмент, наблюдение идёт в следующий шаг. Человека в цикле нет.
-- `HITLToolAgent` — то же плюс модель может выдать `ask`: создаётся
+- `HITLToolGroup` — то же плюс модель может выдать `ask`: создаётся
   `PendingQuestion`, цикл останавливается, ответ человека возвращается как
   `Observation(source="user")`. Само *исполнение* инструмента также
   контролируется `ToolUseHITL`, поэтому рискованные команды ждут нажатия человека.
 
-Пример `devops` — каноническая демонстрация `HITLToolAgent` (LLM-роутер инструментов +
+Пример `devops` — каноническая демонстрация `HITLToolGroup` (LLM-роутер инструментов +
 одобрение мутаций K8s/GitLab/Ansible).
 
 ### Tool loop и post-processing
@@ -212,8 +210,8 @@ pipeline.mount(OpsFlow(), consumes=[Consume(Project)])
 wake-контракты. `follow_steps` делает этот split явным:
 
 ```python
-from reactifact import Agent, Consume, Pipeline, Step
-from reactifact.agent import ToolUseAgent
+from reactifact import Group, Consume, Pipeline, Step
+from reactifact.group import ToolUseGroup
 
 
 class Bridge(Step):
@@ -225,34 +223,34 @@ class Bridge(Step):
 
 
 pipeline.mount(
-    ToolUseAgent(
+    ToolUseGroup(
         name="kb_react",
         system=...,
         tools=[...],
         follow_steps=[Bridge()],
     ),
-    consumes=[Consume(ResearchTurn)],
+    on=ResearchTurn,
 )
 ```
 
-`ToolUseAgent` разворачивается в `kb_react:tool` (consume-ит `ResearchTurn`) и
+`ToolUseGroup` разворачивается в `kb_react:tool` (consume-ит `ResearchTurn`) и
 `kb_react:finish` (consume-ит `ToolAnswer` с `agent="kb_react"`). Передайте
 `follow_consumes=[...]`, если post-step нужен ещё и исходный trigger.
 
 Если нужен **один** агент, оставьте raw `ToolUse`:
 
 ```python
-Agent(
+Group(
     steps=[ToolUse(...), Bridge()],
-    consumes=[
-        Consume(ResearchTurn),
-        Consume.by_field(ToolAnswer, "agent", "kb_react"),
+    on=[
+        ResearchTurn,
+        Select[ToolAnswer].by_field("agent", "kb_react"),
     ],
 )
 ```
 
-Split удобен, когда post-step нужен только `ToolAnswer`; явный `Agent` — когда
-нужны и trigger, и ответ в одном scheduling unit. `steps=` у `ToolUseAgent`
+Split удобен, когда post-step нужен только `ToolAnswer`; явный `Group` — когда
+нужны и trigger, и ответ в одном scheduling unit. `steps=` у `ToolUseGroup`
 остаётся compatibility alias для `follow_steps`.
 
 ### Отложенные группы инструментов: много инструментов без нагрузки на контекст
@@ -262,8 +260,8 @@ Split удобен, когда post-step нужен только `ToolAnswer`; �
 большинство из них ни разу не вызовут. `DeferredToolGroup` держит инструменты
 группы вне промпта — в компактном каталоге видны только имя, описание и
 голые имена инструментов — пока LLM не запросит группу явно через встроенный
-инструмент `load_tools`. `ToolUse`/`ToolUseAgent` это поддерживают; `ToolUseHITL`/
-`HITLToolAgent` — пока нет (см. докстринг класса, почему):
+инструмент `load_tools`. `ToolUse`/`ToolUseGroup` это поддерживают; `ToolUseHITL`/
+`HITLToolGroup` — пока нет (см. докстринг класса, почему):
 
 ```python
 from reactifact.tools.use import DeferredToolGroup, ToolUse
@@ -374,11 +372,11 @@ MyPlanPipeline = MyPlan().pipeline(seed_type=Goal)
 ```python
 from reactifact.consume import AbsentConsume, JoinConsume
 
-ApprovalGate = Agent(
+ApprovalGate = Group(
     steps=[RecordApproval()],
     name="approval_gate",
-    consumes=[
-        JoinConsume(
+    on=[
+        Select.join(
             Report, PendingQuestion,
             key=lambda d: d.thread_id,
             part_conditions={PendingQuestion: lambda d: d.answered},
@@ -386,16 +384,16 @@ ApprovalGate = Agent(
     ],
 )
 
-TicketGate = Agent(
+TicketGate = Group(
     steps=[FileTicket()],
     name="ticket_gate",
-    consumes=[
-        AbsentConsume(Report, absent_type=HelpdeskTicket, key=lambda d: d.thread_id),
+    on=[
+        Select[Report].absent(HelpdeskTicket, key=lambda d: d.thread_id),
     ],
 )
 ```
 
-`JoinConsume(*parts, key=...)` срабатывает, когда для одного ключа существуют
+`Select.join(*parts, key=...)` срабатывает, когда для одного ключа существуют
 все перечисленные типы; `AbsentConsume(type, absent_type=..., key=...)`
 срабатывает для `type`, только если для того же ключа ещё нет
 `absent_type`. Обе — тонкие фабрики над `CorrelatedConsume(require=...,
@@ -609,7 +607,7 @@ Alias'ы `Annotated[...]` в модуле сокращают сигнатуры.
 события одного поколения для этого `Consume` в один запуск:
 
 ```python
-consumes = [Consume(Evidence, debounce=True)]
+on= [Select[Evidence].debounce()]
 ```
 
 Единственный запуск читает `inputs` (собранные заново из `Context`), а не
@@ -666,7 +664,7 @@ await app.run(seed)          # or app.run_context(ctx) for prepared inputs
 - `max_runs`, `max_iterations`, `max_seconds`, лимиты вызовов инструментов — runtime
   останавливается и сообщает `RunOutcome` (`completed` | `budget_exhausted` | …)
   вместе с `RunStats`.
-- `Agent.concurrency_limit` (у LLM-agent'ов по умолчанию ниже) + глобальный
+- `Group.concurrency_limit` (у LLM-agent'ов по умолчанию ниже) + глобальный
   `max_concurrency` runtime держат лимиты провайдеров: демо `medic-lab` — лаборатория
   гипотез с лимитом LLM = 2 внутри глобального лимита 6.
 - По умолчанию исключение одного agent'а пробрасывается из `arun()`/`astream()`

@@ -6,7 +6,7 @@ Two ways to consume a remote agent:
 - `A2AClient` — the low-level protocol surface (`fetch_agent_card`, `send`,
   `stream`, `get_task`, `cancel_task`), returning the A2A `Task`/`Message`.
 - `A2AAgentTool` / `a2a_tool` — a reactifact `Tool` wrapping a remote agent, so
-  an `ToolUseAgent` can delegate to it: `message/send`, then the reply's text (or
+  a `ToolUseGroup` can delegate to it: `message/send`, then the reply's text (or
   the task's artifact) becomes the tool result.
 """
 
@@ -210,7 +210,7 @@ class A2AAgentTool(Tool):
 
     The tool takes a single `message` string, sends it with `message/send`, and
     returns the reply text (the task's status message, else its artifacts) — so
-    an `ToolUseAgent` can call another agent the way it calls any tool.
+    a `ToolUseGroup` can call another agent the way it calls any tool.
     """
 
     def __init__(

@@ -4,7 +4,7 @@ Two layers share selector fields but answer different questions:
 
 - **`Select`** — metadata in `Annotated[T, Select...]`: which artifacts a step
   parameter sees and whether it gates the step. It never wakes an agent.
-- **`Consume`** — what wakes an agent (`Agent`/`Pipeline`) and what inputs
+- **`Consume`** — what wakes an agent (`Group`/`Pipeline`) and what inputs
   it contributes.
 
 Choose deliberately:
@@ -72,27 +72,27 @@ ready = Annotated[
 ]
 ```
 
-## Agent wake-ups: `Consume`
+## Group wake-ups: `Consume`
 
-`Consume(T)` fires when a `T` is created or updated.
+`T` fires when a `T` is created or updated.
 
 ```python
 # not-run: illustrative
 from reactifact import Consume
 
 Consume(Question, condition=lambda a: len(a.data.text) > 0)
-Consume.by_status(Report, "approved")          # Report.status == "approved"
-Consume.by_field(Ticket, "severity", "high")   # Ticket.severity == "high"
-Consume.by_base(ChatMessage)                   # also subclasses
+Select[Report].by_status("approved")          # Report.status == "approved"
+Select[Ticket].by_field("severity", "high")   # Ticket.severity == "high"
+Select[ChatMessage].subclasses()                   # also subclasses
 ```
 
 `wakes=False` feeds the agent inputs without making it run:
 
 ```python
 # not-run: illustrative
-consumes = [
-    Consume(Evidence),               # wake: run when evidence exists
-    Consume(Question, wakes=False),  # input only: don't run per question
+on= [
+    Evidence,               # wake: run when evidence exists
+    Select[Question].read_only(),  # input only: don't run per question
 ]
 ```
 
@@ -102,16 +102,16 @@ for the full set rather than relying on `trigger` for "what changed".
 
 ## Lifecycle forms
 
-`Consume(T)` covers create + update. Narrow it with the lifecycle classmethods;
+`T` covers create + update. Narrow it with the lifecycle classmethods;
 the old `OnCreate`/`OnUpdate`/`OnDelete`/`OnStale` classes are removed.
 
 ```python
 # not-run: illustrative
 from reactifact import Consume
 
-Consume.on_create(T)   # only a new id
-Consume.on_update(T)   # only an existing id / changed data
-Consume.on_delete(T)   # deleted; use event/trigger, the data is gone
+Select[T].on_create()   # only a new id
+Select[T].on_update()   # only an existing id / changed data
+Select[T].after_delete()   # deleted; use event/trigger, the data is gone
 Consume.on_stale(T)    # a recorded dependency got a newer version
 ```
 
@@ -146,7 +146,7 @@ Use `list[T]` for data, `list[Artifact[T]]` for handles.
 ## Joining several artifacts
 
 `Join(...)` (a step-level `on` AND), `Select.join(...)` (step input) and
-`JoinConsume(...)` (agent wake) fire once artifacts of every listed type exist
+`Select.join(...)` (agent wake) fire once artifacts of every listed type exist
 sharing a correlation key, and feed all of them as inputs:
 
 ```python
@@ -174,8 +174,8 @@ Select.join(
 )
 
 # agent wake-up
-consumes = [
-    JoinConsume(
+on= [
+    Select.join(
         Report,
         PendingQuestion,
         key=lambda d: d.thread_id,
@@ -186,7 +186,7 @@ consumes = [
 
 ## Firing only in the absence of something
 
-`AbsentConsume(T, absent_type=U, key=...)` fires for a `T` that has no matching
+`Select[T].absent(U, key=...)` fires for a `T` that has no matching
 `U` — the declarative form of "don't do this twice":
 
 ```python
@@ -194,8 +194,8 @@ consumes = [
 from reactifact.consume import AbsentConsume
 
 # file a ticket for a thread that has none yet
-consumes = [
-    AbsentConsume(Escalation, absent_type=HelpdeskTicket, key=lambda d: d.thread_id),
+on= [
+    Select[Escalation].absent(HelpdeskTicket, key=lambda d: d.thread_id),
 ]
 ```
 

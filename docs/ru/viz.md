@@ -44,7 +44,7 @@ reactifact demo --web
   `new agent` создаёт минимальный one-file pipeline; `dev` поднимает ASGI-апп
   с reload и печатает URL приложения/`/contracts`/`/traces`; `demo --web`
   показывает demo без ключей в браузере.
-- `graph` находит module-level `Agent` (или legacy `Agent`) или берёт один
+- `graph` находит module-level `Group` (или legacy `Group`) или берёт один
   через `module:Attr`, затем печатает blueprint. С `--check` вместо отрисовки
   запускает `validate_contracts`: неизвестные входы — errors (exit 1), dead
   outputs/unreachable/cycles — warnings; `--seed TYPE`/`--terminal TYPE` можно

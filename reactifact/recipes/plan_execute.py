@@ -153,8 +153,8 @@ class PlanExecute(Generic[GoalT, StepT, ResultT, FinalT], ABC):
         self, *, name: str = "plan-execute", consumes: Any | None = None
     ) -> list[Any]:
         """One agent per phase: plan → execute → finish."""
-        from ..agent import Agent
         from ..consume import Consume
+        from ..group import Agent
 
         phases: list[tuple[str, Any, list[Any]]] = [
             ("planner", _Planner(self), [self.goal_type]),

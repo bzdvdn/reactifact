@@ -33,18 +33,19 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 
 from pydantic import BaseModel
 
-from .agent import Agent, normalize_agents
 from .artifacts import Artifact
 from .budget import Budget
 from .config import RunConfig
 from .consume import Consume
 from .context import Context
 from .events import Event
+from .group import Agent, normalize_agents
 from .invocation import Invocation
 from .request import CurrentRequest, reset_request, set_request
 from .resources import ResourceContext, RuntimeResources
 from .runtime import Dispatcher, DispatchErrorHandler, Runtime
 from .session import Session, SessionStore, SessionView
+from .streaming import ProgressEvent
 
 if TYPE_CHECKING:
     from .application import Application
@@ -160,6 +161,7 @@ async def run_message(
     session_id: str = "",
     create_message: Callable[..., str] | None = None,
     status_kinds: Sequence[str] = ("status",),
+    status_filter: Callable[[ProgressEvent], bool] | None = None,
     fallback_reply: str = "No reply assembled.",
     request: Mapping[str, Any] | None = None,
     invocation: Invocation | None = None,
@@ -187,7 +189,8 @@ async def run_message(
 
     `status_kinds` selects which progress event kinds are forwarded as `status`
     frames (default: only `status`; e.g. tool-announcing demos also forward
-    `agent`).
+    `agent`). `status_filter(event)` can further filter on `event.data` — e.g.
+    only the `agent` or `tool` the UI cares about.
 
     Errors never escape: a failed runtime/reply degrades to the `fallback_reply`
     `message` event (logged via `reactifact.chat` logger) so a web layer never
@@ -222,6 +225,8 @@ async def run_message(
     try:
         async for event in runtime.astream(request=request, invocation=invocation):
             if event.kind not in forwarded:
+                continue
+            if status_filter is not None and not status_filter(event):
                 continue
             if event.message == last:
                 continue
@@ -560,6 +565,7 @@ class _ChatEngine:
         tracer: Any = None,
         create_message: Callable[..., str] | None = None,
         status_kinds: Sequence[str] = ("status",),
+        status_filter: Callable[[ProgressEvent], bool] | None = None,
         fallback_reply: str = "No reply assembled.",
         isolate_errors: bool = False,
         on_agent_error: Callable[[Agent, Event, BaseException], None] | None = None,
@@ -585,6 +591,7 @@ class _ChatEngine:
         self._tracer = tracer
         self._create_message = create_message
         self._status_kinds = tuple(status_kinds)
+        self._status_filter = status_filter
         self._fallback_reply = fallback_reply
         self._isolate_errors = bool(isolate_errors)
         self._on_agent_error = on_agent_error
@@ -720,7 +727,7 @@ class _ChatEngine:
     def _build_runtime(self, session: Session) -> Runtime:
         return Runtime(
             session.context,
-            agents=[*self._agents, *self.memory_agents()],
+            groups=[*self._agents, *self.memory_agents()],
             session=session,
             budget=self._budget,
             max_concurrency=self._max_concurrency,
@@ -904,6 +911,7 @@ class _ChatEngine:
                     reply=self._reply,
                     create_message=self._create_message,
                     status_kinds=self._status_kinds,
+                    status_filter=self._status_filter,
                     fallback_reply=self._fallback_reply,
                     session_id=session_id,
                     request=request,
@@ -1041,6 +1049,7 @@ class Chat:
         memory: ChatMemory | None = None,
         session_save_policy: Literal["per_commit", "per_turn"] = "per_commit",
         status_kinds: Sequence[str] = ("status",),
+        status_filter: Callable[[ProgressEvent], bool] | None = None,
         fallback_reply: str = "No reply assembled.",
         per_turn: Callable[
             [str, str, Mapping[str, Any]], AbstractAsyncContextManager[Any]
@@ -1076,7 +1085,7 @@ class Chat:
             if app._resources_factory is None:
                 app_resources = app.resources
             pipeline = app.pipeline
-        agents = pipeline.agents
+        agents = pipeline.groups
         seed_type = pipeline.seed_type
         seed_field = pipeline.seed_field
         answer_type = pipeline.answer_type
@@ -1132,7 +1141,7 @@ class Chat:
                     app_overrides
                 )
         self.steps = pipeline.steps
-        self.agents = pipeline.agents
+        self.agents = pipeline.groups
         self.agents = list(agents)
         self.pipeline = pipeline
         self.config = config
@@ -1202,6 +1211,7 @@ class Chat:
             turn_schedule=pipeline_schedule,
             create_message=create,
             status_kinds=status_kinds,
+            status_filter=status_filter,
             fallback_reply=fallback_reply,
             session_save_policy=session_save_policy,
             memory=memory,

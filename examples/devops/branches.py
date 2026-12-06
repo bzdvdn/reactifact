@@ -25,13 +25,12 @@ from typing import Any
 
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Application,
     Artifact,
     Budget,
-    Consume,
     Context,
     Emit,
+    Group,
     MergeConflict,
     Pipeline,
     RunConfig,
@@ -128,19 +127,19 @@ async def signal_merge(
     return MergeSignal()
 
 
-Compose = Agent(
+Compose = Group(
     steps=[compose],
-    consumes=[Consume(MergeSignal)],
+    on=MergeSignal,
     name="compose",
 )
 
 
-def _group_steps(unit: Step | Agent) -> list[Step]:
-    return list(unit.steps or ()) if isinstance(unit, Agent) else [unit]
+def _group_steps(unit: Step | Group) -> list[Step]:
+    return list(unit.steps or ()) if isinstance(unit, Group) else [unit]
 
 
 def _app(
-    steps: list[Step | Agent],
+    steps: list[Step | Group],
     *,
     seeds: list[type[Any]] | None = None,
 ) -> Application:
@@ -158,15 +157,14 @@ def _app(
         ],
     )
     pipeline.mount(steps)
-    return Application(
-        pipeline,
+    return pipeline.to_application(
         config=RunConfig(budget=Budget(max_runs=10)),
     )
 
 
 def _run(
     context: Context,
-    steps: list[Step | Agent],
+    steps: list[Step | Group],
     tracer: Tracer,
     *,
     branch: str,

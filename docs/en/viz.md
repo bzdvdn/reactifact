@@ -42,7 +42,7 @@ reactifact demo --web
   tick); `new agent` writes a minimal one-file pipeline; `dev` boots an ASGI
   app with reload and prints the app/`/contracts`/`/traces` URLs; `demo --web`
   serves the no-key demo in a browser.
-- `graph` discovers module-level `Agent` (or legacy `Agent`) instances and
+- `graph` discovers module-level `Group` (or legacy `Group`) instances and
   takes a single one via `module:Attr`, then prints the
   blueprint. With `--check` it
   runs `validate_contracts` instead: unknown inputs are errors (exit 1), dead

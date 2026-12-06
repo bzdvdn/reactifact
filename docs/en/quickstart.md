@@ -71,7 +71,7 @@ import asyncio
 
 from reactifact import Application, RunConfig
 
-app = Application(pipeline, config=RunConfig(traces=True))
+app = pipeline.to_application(config=RunConfig(traces=True))
 
 
 async def serve() -> None:
@@ -96,14 +96,14 @@ it with `app.chat()` — seed/answer types come from the pipeline, sessions are
 persisted, and streaming/history are ready.
 
 ```python
-from reactifact import Agent, Consume, Pipeline, Application
+from reactifact import Group, Consume, Pipeline, Application
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.mount(
-    Agent(steps=[search, answer], consumes=[Consume(Question)], name="answer")
+pipeline.group(
+    steps=[search, answer], on=Question, name="answer"
 )
 
-app = Application(pipeline)
+app = pipeline.to_application()
 chat = app.chat(store="sessions.db")
 
 reply = await chat.invoke("why is checkout down?", session_id="u1")
@@ -119,7 +119,7 @@ with an in-memory store and traces. A pending `PendingQuestion` is reported as
 `waiting: true`; with `app.chat(..., resume_pending=True)` the next user message is
 its answer, so HITL needs no separate endpoint. Run settings shared with
 `Application` (`resources`, `budget`, tracing, lifespan) go into
-`Application(pipeline, config=RunConfig(...))` (or `app.chat(config=...)`);
+`pipeline.to_application(config=RunConfig(...))` (or `app.chat(config=...)`);
 resources, including a per-turn factory, live in `RunConfig.resources` and are
 not a separate `Chat` argument.
 
@@ -148,21 +148,19 @@ serves it.
 
 `Pipeline` is both the authoring object and the definition — agents (including a `Pipeline.branch` case set) and seed/answer models.
 `Application` owns resources, budget, tracing and execution, and builds a fresh
-`Context` per run. Get one with `Application(pipeline)`; it validates the contract and
+`Context` per run. Get one with `pipeline.to_application()`; it validates the contract and
 exposes the definition as `app.pipeline`.
 
 ```python
-from reactifact import Agent, Consume, Pipeline, RunConfig, Application
+from reactifact import Group, Consume, Pipeline, RunConfig, Application
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.mount(
-    Agent(
-        steps=[compute_spend, compute_variance, answer],
-        consumes=[Consume(Question)],
-        name="audit",
-    )
+pipeline.group(
+    steps=[compute_spend, compute_variance, answer],
+    on=Question,
+    name="audit",
 )
-app = Application(pipeline)
+app = pipeline.to_application()
 result = app.run(Question(text="what is the Q2 variance?"))
 
 print(result.latest(Answer).data.text)
@@ -184,10 +182,10 @@ from reactifact import Application, RunConfig, RuntimeResources
 def answer(question: Question, llm: LLMProvider) -> Answer: ...
 
 pipeline = Pipeline()
-pipeline.mount(
-    Agent(steps=[answer], consumes=[Consume(Question)], name="answer")
+pipeline.group(
+    steps=[answer], on=Question, name="answer"
 )
-app = Application(pipeline, config=RunConfig(resources=RuntimeResources(llm=default_llm)))
+app = pipeline.to_application(config=RunConfig(resources=RuntimeResources(llm=default_llm)))
 app.override(LLMProvider, FakeLLM())
 ```
 
@@ -200,7 +198,7 @@ async def lifespan():
     yield build_resources()
     await close_resources()
 
-async with Application(pipeline, config=RunConfig(lifespan=lifespan)) as app:
+async with pipeline.to_application(config=RunConfig(lifespan=lifespan)) as app:
     result = await app.arun(Question(text="..."))
 ```
 
@@ -208,7 +206,7 @@ Tests get an in-memory trace store and isolated overrides:
 
 ```python
 from reactifact import Application
-client = Application(pipeline).test_client()
+client = pipeline.to_application().test_client()
 client.override(LLMProvider, FakeLLM())
 result = client.run(Question(text="..."))
 assert asyncio.run(client.traces.query())["total"] >= 1
@@ -223,14 +221,14 @@ between stages — agents inside a stage stay reactive, and the next stage start
 only when the current one settles:
 
 ```python
-from reactifact import Agent, Stage, Pipeline, Application
+from reactifact import Group, Stage, Pipeline, Application
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 with pipeline.stage("collect"):
-    pipeline.agent(collect, consumes=[Question], name="collect")
+    pipeline.group(collect, on=Question, name="collect")
 with pipeline.stage("answer"):
-    pipeline.agent(answer, consumes=[Evidence], name="answer")
-app = Application(pipeline)
+    pipeline.group(answer, on=Evidence, name="answer")
+app = pipeline.to_application()
 result = app.run(Question(text="..."))
 ```
 
@@ -256,16 +254,16 @@ async def classify(question: Question) -> Route:
     return Route(kind="billing" if "invoice" in question.text else "general")
 ```
 
-`classify` is a `Step`. An `Agent` owns the wake contract; when it needs a
+`classify` is a `Step`. A `Group` owns the wake contract; when it needs a
 specific `Consume` (`by_field`, `debounce`, an approval event, …), mount the
 step with an explicit agent:
 
 ```python
-from reactifact import Agent, Consume
+from reactifact import Group, Consume
 
-AnswerFlow = Agent(
+AnswerFlow = Group(
     steps=[Scout(), Answerer()],
-    consumes=[Consume(Question), Consume(Evidence, debounce=True)],
+    on=[Question, Select[Evidence].debounce()],
     name="answer",
 )
 ```
@@ -295,15 +293,13 @@ pipeline:
 ```python
 from reactifact import Application
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.mount(
-    Agent(
-        steps=[extract, classify, answer],
-        consumes=[Consume(Question)],
-        name="answer",
-    )
+pipeline.group(
+    steps=[extract, classify, answer],
+    on=Question,
+    name="answer",
 )
 
-app = Application(pipeline, config=RunConfig(traces=True))
+app = pipeline.to_application(config=RunConfig(traces=True))
 http = app.http()
 ```
 
@@ -347,7 +343,7 @@ text = await t.ask("is checkout-api healthy?")
 
 # 4) a session-persisted chat assistant (store=None → in-memory)
 chat_pipeline = Pipeline(seed_type=Question)
-chat_pipeline.mount(answer_agent)          # your Agent
+chat_pipeline.mount(answer_agent)          # your Group
 assistant = chat_agent(chat_pipeline, llm=provider)
 ```
 
@@ -356,10 +352,10 @@ Every entry point takes `llm=` — any `LLMProvider` (`from_env()`,
 configured `.env` just works; pass it explicitly to choose a model/endpoint.
 
 This is **sugar over the same primitives**, not a second framework. Every
-object exposes the real `Agent` and the `Context` the run produced:
+object exposes the real `Group` and the `Context` the run produced:
 
 ```python
-qa.agent      # the reactive Agent — mount it on your own Runtime
+qa.agent      # the reactive Group — mount it on your own Runtime
 qa.context    # the artifacts/provenance of the last ask()
 ```
 
@@ -393,7 +389,7 @@ Provenance is unaffected by the model shape: an answer is still linked
 
 ## 1. A tool-calling agent (with human-in-the-loop)
 
-`HITLToolAgent` wires an LLM + a `Tool` list into the reactive ask/tool/answer
+`HITLToolGroup` wires an LLM + a `Tool` list into the reactive ask/tool/answer
 loop for you — the model decides whether to call a tool, ask the user a
 clarifying question, or answer, one step at a time (§60). No manual "if
 missing, ask" branch anywhere in your own code:
@@ -403,7 +399,7 @@ import asyncio
 from pydantic import BaseModel
 
 from reactifact import Consume, Context, Pipeline, RuntimeResources, Application
-from reactifact.agent import HITLToolAgent
+from reactifact.group import HITLToolGroup
 from reactifact.providers import from_env
 from reactifact.tools import tool
 from reactifact.tools.use import ToolAnswer
@@ -419,15 +415,15 @@ async def check_status(service: str) -> str:
     return f"{service}: healthy, 3 replicas, 12ms p50 latency"
 
 
-class OpsFlow(HITLToolAgent):
+class OpsFlow(HITLToolGroup):
     name = "ops"
     system = "You are an ops assistant. Use check_status to answer questions about services."
     tools = [check_status]
 
 
 pipeline = Pipeline(seed_type=Ticket, answer_type=ToolAnswer, name="ops")
-pipeline.mount(OpsFlow(), consumes=[Consume(Ticket)])
-app = Application(pipeline)
+pipeline.mount(OpsFlow(), on=Ticket)
+app = pipeline.to_application()
 
 
 async def main():
@@ -506,7 +502,7 @@ from pydantic import BaseModel
 
 from reactifact import (
     Artifact,
-    Agent,
+    Group,
     Consume,
     Context,
     Pipeline,
@@ -550,10 +546,10 @@ def answer(context: Context, doc: Artifact[Doc]) -> Answer:
 
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.agent(search, consumes=[Consume(Question)], name="search")
-pipeline.agent(resolve, consumes=[Consume(SourceRef)], name="resolve")
-pipeline.agent(answer, consumes=[Consume(Doc)], name="answer")
-app = Application(pipeline)
+pipeline.group(search, on=Question, name="search")
+pipeline.group(resolve, on=SourceRef, name="resolve")
+pipeline.group(answer, on=Doc, name="answer")
+app = pipeline.to_application()
 
 
 async def main():
@@ -598,7 +594,7 @@ from pydantic import BaseModel
 
 from reactifact import (
     Artifact,
-    Agent,
+    Group,
     Chat,
     Consume,
     Pipeline,
@@ -624,7 +620,7 @@ def echo(msg: Artifact[UserMsg]) -> Reply:
     return Reply(query_id=msg.id, text=f"you said: {msg.data.text}")
 
 
-echo_agent = Agent(steps=[echo], consumes=[Consume(UserMsg)], name="echo")
+echo_agent = Group(steps=[echo], on=UserMsg, name="echo")
 
 
 def reply(ctx, msg_id):

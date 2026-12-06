@@ -1,24 +1,27 @@
 """Pipeline definitions: wiring plus the static contract.
 
-`Pipeline` is the authoring object and the definition: it owns agents,
-branches, stages and seed/answer models. Construct `Application(pipeline)`
-to validate and freeze it and get a runnable app. `Agent` stays pure;
-`Agent` carries the `Consume` wiring. Runtime resources live in
-`RunConfig`, not on the definition.
+`Pipeline` is the authoring object and the definition: it owns groups,
+branches, stages and seed/answer models. Call `pipeline.to_application()` to
+validate/freeze it and get a runnable `Application`; `Application(pipeline)`
+remains the low-level form. Runtime resources live in `RunConfig`, not on the
+definition.
 """
 
 from __future__ import annotations
 
 import warnings
 from collections.abc import Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 
-from ..agent import Agent
+from ..group import Agent
 from ..step import Step
 from .schedule import ReactiveSchedule, Schedule, Stage, StagedSchedule
 from .wiring import Branch, WiringMixin, _StageSpec
+
+if TYPE_CHECKING:
+    from ..application import Application
 
 
 def _contract_types(
@@ -79,6 +82,11 @@ class PipelineDefinition:
     @property
     def agents(self) -> list[Agent]:
         raise NotImplementedError
+
+    @property
+    def groups(self) -> list[Agent]:
+        """Canonical alias for `agents`."""
+        return self.agents
 
     @property
     def branches(self) -> tuple[Branch, ...]:
@@ -195,7 +203,7 @@ class Pipeline(WiringMixin, PipelineDefinition):
 
     ```python
     pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-    pipeline.agent(agent, consumes=Question)
+    pipeline.group(agent, consumes=Question)
 
     app = Application(pipeline, config=RunConfig(...))
     app.pipeline is pipeline
@@ -229,6 +237,34 @@ class Pipeline(WiringMixin, PipelineDefinition):
         self._extra_seed_types = tuple(extra_seed_types)
         self._extra_terminal_types = tuple(extra_terminal_types)
         self.allow_cycles = allow_cycles
+
+    def to_application(
+        self,
+        config: Any | None = None,
+        *,
+        validate: bool = True,
+        strict: bool = False,
+        resource_types: Sequence[type] = (),
+    ) -> Application:
+        """Build a runnable `Application` from this definition.
+
+        This is the canonical boundary between authoring and runtime:
+        `Pipeline` owns the definition; `Application` owns resources,
+        lifecycle and transports:
+
+            app = pipeline.to_application(config=RunConfig(...))
+
+        `Application(pipeline, ...)` remains the low-level form.
+        """
+        from ..application import Application
+
+        return Application(
+            self,
+            config,
+            validate=validate,
+            strict=strict,
+            resource_types=resource_types,
+        )
 
     @property
     def seed_types(self) -> tuple[type | str, ...]:

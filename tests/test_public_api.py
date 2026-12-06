@@ -17,6 +17,7 @@ FROZEN: dict[str, frozenset[str]] = {
     "reactifact": frozenset(
         {
             "Agent",
+            "Group",
             "Select",
             "SelectSpec",
             "Unscoped",
@@ -140,9 +141,25 @@ FROZEN: dict[str, frozenset[str]] = {
     "reactifact.agent": frozenset(
         {
             "Agent",
+            "Group",
             "HITLToolAgent",
+            "HITLToolGroup",
             "ToolUseAgent",
+            "ToolUseGroup",
             "normalize_agents",
+            "normalize_groups",
+        }
+    ),
+    "reactifact.group": frozenset(
+        {
+            "Agent",
+            "Group",
+            "HITLToolAgent",
+            "HITLToolGroup",
+            "ToolUseAgent",
+            "ToolUseGroup",
+            "normalize_agents",
+            "normalize_groups",
         }
     ),
     "reactifact.step": frozenset(

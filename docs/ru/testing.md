@@ -172,12 +172,12 @@ dummy-шаги `Step(...)` не нужны. Передача класса мод
 самопланирующимся:
 
 ```python
-from reactifact import Agent, Consume, Context, RuntimeResources
+from reactifact import Group, Consume, Context, RuntimeResources
 from reactifact.verify import Verify
 
-Answerer = Agent(
+Answerer = Group(
     steps=[BuildAnswer(), Verify(Answer)],
-    consumes=[Consume(Question)],
+    on=Question,
     name="answerer",
 )
 
@@ -185,7 +185,7 @@ ctx = Context(resources=RuntimeResources(verification_threshold=0.8))
 ```
 
 `Verify("Answer")` сохраняет режим по имени для кода, который не импортирует
-доменную модель; тогда `Consume(Answer)` задаёт агент.
+доменную модель; тогда `Answer` задаёт агент.
 `Verify(threshold=...)` переопределяет общий порог;
 `required_metrics=("provenance_grounded",)` проваливает ответ независимо от
 среднего; `on_fail="ask"` (дефолт) поднимает HITL

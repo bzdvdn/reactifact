@@ -44,7 +44,7 @@
 
 | FastAPI | reactifact |
 | --- | --- |
-| `FastAPI()` / `APIRouter` | `Application(pipeline)` / `Pipeline` |
+| `FastAPI()` / `APIRouter` | `pipeline.to_application()` / `Pipeline` |
 | pydantic-модели request/response | артефакты + `seed_type`/`answer_type` |
 | типизированная сигнатура endpoint'а | `@step` + return annotation |
 | `Depends` / overrides зависимостей | типизированные параметры из `RuntimeResources` / `app.override(...)` |
@@ -188,7 +188,7 @@ def answer_from_evidence(evidence: Artifact[Evidence]) -> Emit:
 pipeline = Pipeline(seed_type=Question, answer_type=Answer).add(
     [find_evidence, answer_from_evidence]
 )
-app = Application(pipeline, config=RunConfig(budget=Budget(max_runs=10)))
+app = pipeline.to_application(config=RunConfig(budget=Budget(max_runs=10)))
 
 ctx = Context(resources=RuntimeResources())
 ctx.create(Question(text="какая у вас политика возврата?"))
@@ -217,7 +217,7 @@ print("supported_by:", evidence.data.text)  # провенанс, который
   без графа, почему детерминизм, почему версионируемое состояние.
 - [Сравнение](comparison.md) — reactifact vs LangGraph/CrewAI по пунктам, и когда
   reactifact *не* стоит использовать.
-- [Concepts](concepts.md) — Context, Artifact, Patch, Step, Agent.
+- [Concepts](concepts.md) — Context, Artifact, Patch, Step, Group.
 
 **Строить на этом**
 

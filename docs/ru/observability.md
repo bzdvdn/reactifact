@@ -131,7 +131,7 @@ reactifact trace traces.db <run_id> --why --filter evidence
 fallback/outcome); `--filter` сужает список. Тот же список виден на странице
 трейса и в `RunTrace.decisions`.
 
-`Application(pipeline, config=RunConfig(traces=True))` или `RunConfig(traces="traces.db")` пишет каждый запуск без ручной
+`pipeline.to_application(config=RunConfig(traces=True))` или `RunConfig(traces="traces.db")` пишет каждый запуск без ручной
 сборки `Tracer`; `result.trace_id` и `await result.trace()` читают его обратно.
 Это путь без FastAPI: скрипты, ноутбуки и CI используют тот же trace store.
 
@@ -288,7 +288,7 @@ resume-строке), `Answer` = последний ответ на этот м�
 from reactifact import Application
 from reactifact.tracing import LangfuseTracer, PostgresStore, Tracer, TraceStore
 
-runtime = Application(PIPELINE).runtime(
+runtime = PIPELINE.to_application().runtime(
     ctx,
     tracer=[
         Tracer(store=TraceStore("traces.db")),          # локальный дашборд
@@ -323,7 +323,7 @@ OTLP/HTTP-коллектор: Jaeger, Tempo, Honeycomb, Datadog Agent, лока�
 from reactifact import Application
 from reactifact.tracing import OTLPTracer
 
-runtime = Application(PIPELINE).runtime(
+runtime = PIPELINE.to_application().runtime(
     ctx,
     tracer=OTLPTracer(endpoint="http://localhost:4318/v1/traces"),
 )
@@ -379,7 +379,7 @@ from reactifact import Application
 from reactifact.metrics import Metrics, MetricsTracer, create_metrics_router
 
 metrics = Metrics()
-runtime = Application(PIPELINE).runtime(ctx, tracer=MetricsTracer(metrics))
+runtime = PIPELINE.to_application().runtime(ctx, tracer=MetricsTracer(metrics))
 app.include_router(create_metrics_router(metrics))   # GET /metrics
 ```
 
@@ -409,7 +409,7 @@ agent,status}`, `reactifact_agent_latency_seconds{agent}`,
 ```python
 from reactifact import Application
 metrics = Metrics()
-runtime = Application(PIPELINE).runtime(
+runtime = PIPELINE.to_application().runtime(
     Context(resources=RuntimeResources(metrics=metrics)),
     tracer=MetricsTracer(metrics),
 )

@@ -19,7 +19,7 @@ import asyncio
 from pydantic import BaseModel
 from reactifact import (
     Application,
-    Agent,
+    Group,
     Context,
     FakeLLM,
     Pipeline,
@@ -45,8 +45,8 @@ async def answer(question: Question) -> Answer:
     return Answer(text=question.text.upper())
 
 
-AnswerAgent = Agent(steps=[answer], consumes=[Question], name="answer_agent")
-agent = AnswerAgent
+AnswerGroup = Group(steps=[answer], on=Question, name="answer_agent")
+agent = AnswerGroup
 app = Application(Pipeline(seed_type=Question, answer_type=Answer).add(agent))
 
 
@@ -202,12 +202,12 @@ self-scheduling:
 
 ```python
 # not-run: illustrative
-from reactifact import Agent, Consume
+from reactifact import Group, Consume
 from reactifact.verify import Verify
 
-Answerer = Agent(
+Answerer = Group(
     steps=[BuildAnswer(), Verify(Answer)],
-    consumes=[Consume(Answer)],
+    on=Answer,
     name="answerer",
 )
 ```

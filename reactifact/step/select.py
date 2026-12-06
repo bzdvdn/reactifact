@@ -32,6 +32,7 @@ class SelectSpec:
     after_delete: bool = False
     read_only: bool = False
     gate: bool = True
+    debounce: bool = False
 
     @property
     def kind(self) -> str:
@@ -101,6 +102,36 @@ class _TypedSelect:
     def after_delete(self) -> Select:
         return Select.after_delete(self.artifact_type)
 
+    def debounce(self, enabled: bool = True) -> Select:
+        """Collapse several matching events into one run."""
+        return replace(self.to_select(), debounce_events=enabled)
+
+    def read_only(self, enabled: bool = True) -> Select:
+        """Read matching artifacts without letting them wake the group."""
+        return replace(self.to_select(), gate=not enabled)
+
+    def subclasses(self, include: bool = True) -> Select:
+        """Include subclasses of this artifact type."""
+        return replace(self.to_select(), include_subclasses=include)
+
+    def absent(
+        self,
+        absent_type: ArtifactType,
+        *,
+        key: Any,
+        absent_condition: Any = None,
+        condition: Any = None,
+        event_types: Sequence[EventType] | None = None,
+    ) -> Select:
+        """Wake only while `absent_type` is absent for the same key."""
+        return self.to_select().absent(
+            absent_type,
+            key=key,
+            absent_condition=absent_condition,
+            condition=condition,
+            event_types=event_types,
+        )
+
     def to_select(self) -> Select:
         """The plain `Select` for this type (the `.latest()` default)."""
         return Select(artifact_type=self.artifact_type)
@@ -150,6 +181,7 @@ class Select(Selector, Generic[_T]):
     deleted_type: ArtifactType | None = None
     label: str = ""
     gate: bool = True
+    debounce_events: bool = False
     base_consume: Consume | None = None
 
     @classmethod
@@ -335,6 +367,47 @@ class Select(Selector, Generic[_T]):
         """Include subclasses of the annotation type."""
         return replace(self, include_subclasses=include)
 
+    def debounce(self, enabled: bool = True) -> Self:
+        """Collapse several matching events into one run."""
+        return replace(self, debounce_events=enabled)
+
+    def with_debounce(self, enabled: bool = True) -> Self:
+        """Alias for `debounce()`."""
+        return replace(self, debounce_events=enabled)
+
+    def read_only(self, enabled: bool = True) -> Self:
+        """Read matching artifacts without letting them wake the group."""
+        return replace(self, gate=not enabled)
+
+    def absent(
+        self,
+        absent_type: ArtifactType,
+        *,
+        key: Any,
+        absent_condition: Callable[[Any], bool] | None = None,
+        condition: Callable[[Any], bool] | None = None,
+        event_types: Sequence[EventType] | None = None,
+    ) -> Self:
+        """Wake only while `absent_type` is absent for the same key."""
+        from ..consume import AbsentConsume
+
+        if self.artifact_type is None:
+            raise TypeError(
+                "absent() needs an explicit artifact type: "
+                "use Select[Doc].absent(...) or Select(artifact_type=...)"
+            )
+        consume = AbsentConsume(
+            self.artifact_type,
+            absent_type=absent_type,
+            key=key,
+            absent_condition=absent_condition,
+            condition=condition,
+            event_types=event_types
+            or (EventType.ARTIFACT_CREATED, EventType.ARTIFACT_UPDATED),
+            debounce=self.debounce_events,
+        )
+        return self.from_consume(consume)
+
     # -- runtime views ----------------------------------------------------- #
 
     def resolved_type(self, annotation_type: ArtifactType | None = None) -> Any:
@@ -347,10 +420,16 @@ class Select(Selector, Generic[_T]):
     def to_consume(self, artifact_type: ArtifactType | None = None) -> Consume:
         """Build the runtime selection contract for one typed input."""
         if self.base_consume is not None:
-            if self.base_consume.cross_turn == self.cross_turn:
+            if (
+                self.base_consume.cross_turn == self.cross_turn
+                and self.base_consume.wakes == self.gate
+                and self.base_consume.debounce == self.debounce_events
+            ):
                 return self.base_consume
             clone = copy.copy(self.base_consume)
             clone.cross_turn = self.cross_turn
+            clone.wakes = self.gate
+            clone.debounce = self.debounce_events
             return clone
         if self.idempotent_key is not None:
             from ..consume import IdempotentConsume
@@ -365,6 +444,7 @@ class Select(Selector, Generic[_T]):
                 condition=self.condition,
                 event_types=self.event_types,
                 wakes=self.gate,
+                debounce=self.debounce_events,
                 include_subclasses=self.include_subclasses,
                 cross_turn=self.cross_turn,
             )
@@ -380,6 +460,7 @@ class Select(Selector, Generic[_T]):
                 resolved,
                 condition=self.condition,
                 event_types=self.event_types,
+                debounce=self.debounce_events,
                 include_subclasses=self.include_subclasses,
                 cross_turn=self.cross_turn,
             )
@@ -387,6 +468,7 @@ class Select(Selector, Generic[_T]):
             resolved,
             condition=self.condition,
             event_types=self.event_types,
+            debounce=self.debounce_events,
             include_subclasses=self.include_subclasses,
             wakes=self.gate,
             cross_turn=self.cross_turn,
@@ -422,6 +504,7 @@ class Select(Selector, Generic[_T]):
                 id_of=consume.id_of,
                 base_consume=consume,
                 gate=consume.wakes,
+                debounce_events=consume.debounce,
                 cross_turn=consume.cross_turn,
                 deleted_type=deleted,
             )
@@ -432,6 +515,7 @@ class Select(Selector, Generic[_T]):
             include_subclasses=consume.include_subclasses,
             base_consume=consume,
             gate=consume.wakes,
+            debounce_events=consume.debounce,
             cross_turn=consume.cross_turn,
             deleted_type=deleted,
         )
@@ -455,6 +539,7 @@ class Select(Selector, Generic[_T]):
             after_delete=self.deleted_type is not None,
             read_only=not self.gate,
             gate=self.gate,
+            debounce=self.debounce_events,
         )
 
 

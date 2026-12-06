@@ -6,13 +6,13 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Artifact,
     Budget,
-    Consume,
     Context,
     Emit,
+    Group,
     Latest,
+    Select,
     Step,
 )
 from reactifact.runtime import Runtime
@@ -73,10 +73,10 @@ async def run_reactive() -> dict[str, Any]:
     context.create(Policy(max_facts=3), id="policy:1")
     runtime = Runtime(
         context,
-        agents=[
-            Agent(
+        groups=[
+            Group(
                 steps=[FanOutFacts(), CollectFacts()],
-                consumes=[Consume(Topic), Consume(Fact, debounce=True)],
+                on=[Topic, Select(artifact_type=Fact).debounce()],
                 name="reactive",
             )
         ],

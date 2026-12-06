@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from reactifact import Agent, Artifact, Consume, Ensure, LLMProvider, step
+from reactifact import Artifact, Ensure, Group, LLMProvider, step
 from reactifact.structured import structured_llm
 
 from app.models import Report, ReportBody, Tick
@@ -29,18 +29,18 @@ async def monitor(tick: Artifact[Tick], llm: LLMProvider | None) -> Ensure[Repor
     )
 
 
-def monitor_agent(*, timeout: float | None = None) -> Agent:
+def monitor_agent(*, timeout: float | None = None) -> Group:
     """The daemon's agent, with an optional per-tick deadline."""
-    return Agent(
+    return Group(
         steps=[monitor],
-        consumes=[Consume(Tick)],
+        on=Tick,
         name="monitor",
         timeout=timeout,
     )
 
 
 #: The default agent (no deadline); `runner.py` builds one with the setting.
-MonitorAgent = monitor_agent()
+MonitorGroup = monitor_agent()
 
 
-__all__ = ["MonitorAgent", "monitor", "monitor_agent"]
+__all__ = ["MonitorGroup", "monitor", "monitor_agent"]

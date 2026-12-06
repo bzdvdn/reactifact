@@ -22,9 +22,11 @@ FORBIDDEN = {
     ),
     "removed agents API": re.compile(r"\b(?:create_agent|validate_agents)\b"),
     "removed Produce API": re.compile(r"\b(?:Produce|ProduceCall)\b|@produce\b"),
-    "legacy grouping API": re.compile(
-        r"\b(?:StepGroup|create_step_group)\b|\bgroups\s*="
+    "legacy grouping API": re.compile(r"\b(?:StepGroup|create_step_group)\b"),
+    "legacy Agent alias": re.compile(
+        r"\bAgent\s*\(|\bToolUseAgent\b|\bHITLToolAgent\b"
     ),
+    "legacy pipeline.agent": re.compile(r"\.agent\s*\("),
     "legacy Agent.produces": re.compile(
         r"\b(?:StepGroup|Agent)\.produces\b|produces\s*=\s*\["
     ),
@@ -65,6 +67,34 @@ def test_examples_construct_chat_from_a_pipeline() -> None:
                 )
     assert not problems, (
         "Chat takes a pipeline and derives seed/answer types from it:\n"
+        + "\n".join(problems)
+    )
+
+
+def test_examples_use_groups_for_runtime() -> None:
+    """`Runtime` examples spell the scheduling units `groups=`."""
+    problems: list[str] = []
+    for path in sorted([*EXAMPLES.rglob("*.py"), *TEMPLATES.rglob("*.py")]):
+        if "__pycache__" in path.parts:
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            name = (
+                func.id
+                if isinstance(func, ast.Name)
+                else func.attr
+                if isinstance(func, ast.Attribute)
+                else ""
+            )
+            if name != "Runtime":
+                continue
+            if any(keyword.arg == "agents" for keyword in node.keywords):
+                problems.append(f"{path.relative_to(ROOT)}:{node.lineno}")
+    assert not problems, (
+        "Runtime takes groups=; agents= is only for compatibility:\n"
         + "\n".join(problems)
     )
 

@@ -17,37 +17,35 @@ each is concretely instantiated in `examples/`.
 
 Each row links to the fuller pattern below.
 
-## Agents and applications
+## Groups and applications
 
-`Agent` is the everyday authoring unit and the runtime scheduling unit: a
+`Group` is the everyday authoring unit and the runtime scheduling unit: a
 named set of steps behind one `consumes` contract and a retry/timeout/fallback/
 priority policy.
 
 ```python
-from reactifact import Agent, Consume, Pipeline, RetryPolicy, RunConfig, Step, Application
+from reactifact import Group, Consume, Pipeline, RetryPolicy, RunConfig, Step, Application
 
 class Answerer(Step):
     async def run(self, question: Question) -> Answer:
         return Answer(text=question.text.upper())
 
 QA = Pipeline(name="qa", seed_type=Question, answer_type=Answer)
-QA.mount(
-    Agent(
-        steps=[Answerer()],
-        consumes=[Consume(Question)],
-        name="answer",
-        retry=RetryPolicy(max_attempts=2),
-        timeout=30,
-    )
+QA.group(
+    steps=[Answerer()],
+    on=Question,
+    name="answer",
+    retry=RetryPolicy(max_attempts=2),
+    timeout=30,
 )
 
-app = Application(QA, config=RunConfig(resources=resources))
+app = QA.to_application(config=RunConfig(resources=resources))
 result = app.run(Question(text="hello"))
 ```
 
-- `Agent(steps=[...])` owns the steps and policy; it **is** the scheduling
+- `Group(steps=[...])` owns the steps and policy; it **is** the scheduling
   unit. `Pipeline.mount` accepts it directly.
-- `Pipeline.agents` is the wiring `Runtime` dispatches.
+- `Pipeline.groups` is the wiring `Runtime` dispatches.
 - `Application` + `RunConfig` own resources/budget/tracing and execution.
 - An agent is **not** an execution barrier: it is a named scheduling unit,
   not an ordering constraint. The runtime still schedules by artifact
@@ -141,8 +139,8 @@ async def dispatch(context: Context, action: Artifact[PendingAction]) -> None:
 
 
 pipeline = Pipeline(seed_type=Order, answer_type=Receipt)
-pipeline.agent(Notify(), consumes=[Consume(Order)], name="notify")
-app = Application(pipeline, validate=False)
+pipeline.group(Notify(), on=Order, name="notify")
+app = pipeline.to_application(validate=False)
 await app.runtime(ctx, dispatcher=dispatch).arun()
 ```
 
@@ -179,9 +177,9 @@ For "the model decides which tool to call" flows, use the built-in agents:
 
 ```python
 from reactifact import Consume
-from reactifact.agent import HITLToolAgent
+from reactifact.group import HITLToolGroup
 
-class OpsFlow(HITLToolAgent):
+class OpsFlow(HITLToolGroup):
     name = "ops"
     system = "You run Kubernetes/GitLab/Ansible tasks."
     tools = [...]        # FunctionTool instances
@@ -189,17 +187,17 @@ class OpsFlow(HITLToolAgent):
     max_asks = 2
     steps = [BuildReport()]  # your step: typed ToolAnswer -> Report
 
-pipeline.mount(OpsFlow(), consumes=[Consume(Project)])
+pipeline.mount(OpsFlow(), on=Project)
 ```
 
-- `ToolUseAgent` — blocking loop: the LLM emits `tool_call`, the runtime runs the
+- `ToolUseGroup` — blocking loop: the LLM emits `tool_call`, the runtime runs the
   tool, the observation feeds the next step. No human in the loop.
-- `HITLToolAgent` — same, plus the LLM can emit `ask`: a `PendingQuestion` is
+- `HITLToolGroup` — same, plus the LLM can emit `ask`: a `PendingQuestion` is
   created, the loop pauses, and the human's answer returns as
   `Observation(source="user")`. Tool *execution* itself is also gated by
   `ToolUseHITL`, so risky commands wait for a human click before running.
 
-The `devops` example is the canonical `HITLToolAgent` demo (LLM tool router +
+The `devops` example is the canonical `HITLToolGroup` demo (LLM tool router +
 approval for K8s/GitLab/Ansible mutations).
 
 ### Tool loop plus post-processing
@@ -208,8 +206,8 @@ The tool loop and the step that turns its `ToolAnswer` into a domain artifact
 have different wake contracts. `follow_steps` makes that split explicit:
 
 ```python
-from reactifact import Agent, Consume, Pipeline, Step
-from reactifact.agent import ToolUseAgent
+from reactifact import Group, Consume, Pipeline, Step
+from reactifact.group import ToolUseGroup
 
 
 class Bridge(Step):
@@ -221,35 +219,35 @@ class Bridge(Step):
 
 
 pipeline.mount(
-    ToolUseAgent(
+    ToolUseGroup(
         name="kb_react",
         system=...,
         tools=[...],
         follow_steps=[Bridge()],
     ),
-    consumes=[Consume(ResearchTurn)],
+    on=ResearchTurn,
 )
 ```
 
-`ToolUseAgent` expands into `kb_react:tool` (consumes `ResearchTurn`) and
+`ToolUseGroup` expands into `kb_react:tool` (consumes `ResearchTurn`) and
 `kb_react:finish` (consumes `ToolAnswer` filtered by `agent="kb_react"`). Pass
 `follow_consumes=[...]` when the post-step also needs the original trigger.
 
 If you need **one** agent instead of two, keep the raw `ToolUse` step:
 
 ```python
-Agent(
+Group(
     steps=[ToolUse(...), Bridge()],
-    consumes=[
-        Consume(ResearchTurn),
-        Consume.by_field(ToolAnswer, "agent", "kb_react"),
+    on=[
+        ResearchTurn,
+        Select[ToolAnswer].by_field("agent", "kb_react"),
     ],
 )
 ```
 
 Use the split when the post-step only needs `ToolAnswer`; use the explicit
-`Agent` when it needs both the original trigger and the answer in one
-scheduling unit. `steps=` on `ToolUseAgent` remains a compatibility alias for
+`Group` when it needs both the original trigger and the answer in one
+scheduling unit. `steps=` on `ToolUseGroup` remains a compatibility alias for
 `follow_steps`.
 
 ### Deferred tool groups: many tools without the context cost
@@ -259,8 +257,8 @@ their schemas would otherwise land in the system prompt on every step, most
 of them never called. `DeferredToolGroup` keeps a group's tools out of the
 prompt — only its name, description, and bare tool names show up in a
 compact catalog — until the LLM asks for it by calling the built-in
-`load_tools` tool. `ToolUse`/`ToolUseAgent` support it; `ToolUseHITL`/
-`HITLToolAgent` don't yet (see the class docstring for why):
+`load_tools` tool. `ToolUse`/`ToolUseGroup` support it; `ToolUseHITL`/
+`HITLToolGroup` don't yet (see the class docstring for why):
 
 ```python
 from reactifact.tools.use import DeferredToolGroup, ToolUse
@@ -372,11 +370,11 @@ puts that back where it belongs — on the class declaration:
 ```python
 from reactifact.consume import AbsentConsume, JoinConsume
 
-ApprovalGate = Agent(
+ApprovalGate = Group(
     steps=[RecordApproval()],
     name="approval_gate",
-    consumes=[
-        JoinConsume(
+    on=[
+        Select.join(
             Report, PendingQuestion,
             key=lambda d: d.thread_id,
             part_conditions={PendingQuestion: lambda d: d.answered},
@@ -384,16 +382,16 @@ ApprovalGate = Agent(
     ],
 )
 
-TicketGate = Agent(
+TicketGate = Group(
     steps=[FileTicket()],
     name="ticket_gate",
-    consumes=[
-        AbsentConsume(Report, absent_type=HelpdeskTicket, key=lambda d: d.thread_id),
+    on=[
+        Select[Report].absent(HelpdeskTicket, key=lambda d: d.thread_id),
     ],
 )
 ```
 
-`JoinConsume(*parts, key=...)` fires once every listed type exists for the
+`Select.join(*parts, key=...)` fires once every listed type exists for the
 same key; `AbsentConsume(type, absent_type=..., key=...)` fires for `type`
 only where no matching `absent_type` exists yet for the same key. Both are
 thin factories over `CorrelatedConsume(require=..., forbid=...)` — reach for
@@ -605,7 +603,7 @@ one batch. `Consume(..., debounce=True)` collapses same-generation events
 for that `Consume` into a single run:
 
 ```python
-consumes = [Consume(Evidence, debounce=True)]
+on= [Select[Evidence].debounce()]
 ```
 
 The single run reads `inputs` (collected fresh from `Context`), not
@@ -662,7 +660,7 @@ await app.run(seed)          # or app.run_context(ctx) for prepared inputs
 - `max_runs`, `max_iterations`, `max_seconds`, tool-call caps — the runtime
   stops and reports `RunOutcome` (`completed` | `budget_exhausted` | …) with
   `RunStats`.
-- `Agent.concurrency_limit` (LLM-bound agents default to a lower cap) + the
+- `Group.concurrency_limit` (LLM-bound agents default to a lower cap) + the
   runtime's global `max_concurrency` keep provider rate limits happy — the
   `medic-lab` demo runs a hypothesis laboratory with a LLM-limit of 2 inside a
   global cap of 6.

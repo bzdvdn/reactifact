@@ -8,7 +8,7 @@ traces to Langfuse or Postgres.
 
 A `RunTrace` is one run of the runtime (until `astream`/`run` ends):
 
-- **Agent spans** (`AgentSpan`) — what each agent did: artifact reads and
+- **Group spans** (`AgentSpan`) — what each agent did: artifact reads and
   writes, the key/value summary of the patch it produced, the consumed artifact
   type that triggered it (`event_artifact_type`), which produces actually ran
   (`produces`: name, authored operations, latency), and which tools it executed
@@ -21,14 +21,14 @@ A `RunTrace` is one run of the runtime (until `astream`/`run` ends):
   `RuntimeResources(record_tool_args=True)` to include them (scrubbed by
   `redactor=`). `Tool.execute` is instrumented on the class, so a direct call
   inside a step lands in the same `tools` list as `execute_tool`.
-- **Agent contract** (`AgentContract`, alias `AgentContract`) — the declared `consumes`/`produces`/
+- **Group contract** (`AgentContract`, alias `AgentContract`) — the declared `consumes`/`produces`/
   `tools`/`priority`, plus the concrete `event_artifact_id`. The Work view
   renders explicit `consumes → produces` lists, mutes declared-but-not-run
   items, and a click on any chip filters the visible spans.
 - **LLM calls** (`LLMCall`) — prompts, responses (truncated), token usage,
   latency, and the step that made the call (`LLMCall.step`), so the waterfall
   nests it under that step.
-- **Timing and ordering** — the whole causal chain of a run, in order. Agent
+- **Timing and ordering** — the whole causal chain of a run, in order. Group
   spans, steps (`StepRun.started_at`), LLM calls (`LLMCall.started_at`) and tools
   (`ToolRun.started_at`) carry wall-clock starts, so the timeline can place
   parallel work and nested calls without guessing.
@@ -129,7 +129,7 @@ reactifact trace traces.db <run_id> --why --filter evidence
 fallback/outcome); `--filter` narrows them. The same list appears in the
 trace detail page and in `RunTrace.decisions`.
 
-`Application(pipeline, config=RunConfig(traces=True))` or `RunConfig(traces="traces.db")` records every run without
+`pipeline.to_application(config=RunConfig(traces=True))` or `RunConfig(traces="traces.db")` records every run without
 building a `Tracer` by hand; `result.trace_id` and `await result.trace()` read
 it back. This is the non-FastAPI path: scripts, notebooks and CI use the same
 trace store.
@@ -286,7 +286,7 @@ from reactifact import Application
 from reactifact.runtime import Runtime
 from reactifact.tracing import LangfuseTracer, PostgresStore, Tracer, TraceStore
 
-runtime = Application(PIPELINE).runtime(
+runtime = PIPELINE.to_application().runtime(
     ctx,
     tracer=[
         Tracer(store=TraceStore("traces.db")),          # local dashboard
@@ -322,7 +322,7 @@ collector: Jaeger, Tempo, Honeycomb, Datadog Agent, a local
 from reactifact import Application
 from reactifact.tracing import OTLPTracer
 
-runtime = Application(PIPELINE).runtime(
+runtime = PIPELINE.to_application().runtime(
     ctx,
     tracer=OTLPTracer(endpoint="http://localhost:4318/v1/traces"),
 )
@@ -378,7 +378,7 @@ from reactifact import Application
 from reactifact.metrics import Metrics, MetricsTracer, create_metrics_router
 
 metrics = Metrics()
-runtime = Application(PIPELINE).runtime(ctx, tracer=MetricsTracer(metrics))
+runtime = PIPELINE.to_application().runtime(ctx, tracer=MetricsTracer(metrics))
 app.include_router(create_metrics_router(metrics))   # GET /metrics
 ```
 
@@ -408,7 +408,7 @@ there is no `None` to check:
 ```python
 from reactifact import Application
 metrics = Metrics()
-runtime = Application(PIPELINE).runtime(
+runtime = PIPELINE.to_application().runtime(
     Context(resources=RuntimeResources(metrics=metrics)),
     tracer=MetricsTracer(metrics),
 )

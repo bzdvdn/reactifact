@@ -14,7 +14,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, create_model
 
-from ..di import Inject, from_key_of
+from ..di import Inject, from_key_of, optional_base
 
 #: Annotations that are data, never an injected collaborator. Everything else
 #: that is a plain class (a client, a protocol implementation) is resolved from
@@ -71,6 +71,7 @@ def _is_injected(annotation: Any) -> bool:
     if from_key_of(annotation) is not None:
         return True
     annotation = _annotation_kind(annotation)
+    annotation, _ = optional_base(annotation)
     if annotation is Any or annotation is inspect.Parameter.empty:
         return False
     if not isinstance(annotation, type):

@@ -33,9 +33,9 @@ from typing import TYPE_CHECKING, Any
 from .interrupt import PendingQuestion
 
 if TYPE_CHECKING:
-    from .agent import Agent
     from .context import Context
     from .events import Event
+    from .group import Agent
 
 #: One scheduled candidate: (agent, event, reads).
 WorkItem = tuple["Agent", "Event", list[Any]]

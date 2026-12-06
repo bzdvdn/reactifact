@@ -73,7 +73,7 @@ uv run python ./examples/knowledge/chat.py   # интерактивный CLI
 uv run python -m examples.knowledge.eval    # метрики retrieval без API-ключа
 ```
 
-Ключевые файлы: `agents/` (planner, search, evidence, calculate, evaluate + `PIPELINE`), `assistant.py` (`Application(PIPELINE)` → `app.chat()`), `web.py`.
+Ключевые файлы: `agents/` (planner, search, evidence, calculate, evaluate + `PIPELINE`), `assistant.py` (`PIPELINE.to_application()` → `app.chat()`), `web.py`.
 
 ## `knowledge_base` — code-first индексация и поиск
 
@@ -106,7 +106,7 @@ uv run python ./examples/medic_lab/main.py    # uvicorn поднимается �
 
 ## `devops` — инструментальный агент с HITL
 
-**Что показывает:** `HITLToolAgent` + LLM-**роутер инструментов** (маршрутизация —
+**Что показывает:** `HITLToolGroup` + LLM-**роутер инструментов** (маршрутизация —
 отдельный структурный шаг, `StructuredLLM`), мутации Kubernetes/GitLab/Ansible с
 подтверждением человеком (каждая — необратимая операция, которую LLM не может
 выдумать сам); трейс-дашборд на `create_trace_router` и страница
@@ -263,7 +263,7 @@ at-least-once-контракт и app-owned drain/retry-политика.
 
 ## `repo_agent` — destructive-инструмент за одобрением
 
-**Что показывает:** `HITLToolAgent`-ассистент по крошечному репозиторию.
+**Что показывает:** `HITLToolGroup`-ассистент по крошечному репозиторию.
 `read_file` и `run_tests` выполняются сразу; `git_commit` объявлен
 `@tool(destructive=True)`, поэтому runtime превращает решение модели в
 `PendingQuestion(kind="approve")` и выполняет коммит только после

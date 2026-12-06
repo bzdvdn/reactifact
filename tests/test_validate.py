@@ -229,7 +229,7 @@ def test_validate_contracts_merges_steps_and_groups_in_order():
 def test_validate_contracts_rejects_wrong_types():
     with pytest.raises(TypeError, match="steps= accepts Step"):
         validate_contracts(steps=[_producer()])
-    with pytest.raises(TypeError, match="accepts an Agent"):
+    with pytest.raises(TypeError, match="accepts a Group"):
         validate_contracts(agents=[ProducerStep()])
 
 

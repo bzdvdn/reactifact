@@ -129,7 +129,7 @@ async def remember(report: Artifact[Report]) -> Ensure[PendingAction]:
         source_session=session_id,
     )
 
-# app: Application(PIPELINE).runtime(ctx, dispatcher=MemoryStore.dispatch)
+# app: PIPELINE.to_application().runtime(ctx, dispatcher=MemoryStore.dispatch)
 ```
 
 `remember_later` возвращает `Ensure(PendingAction)` — рантайм записывает его
@@ -365,7 +365,7 @@ def build_summary(round_no: int, text: str) -> Summary:
     return Summary(round=round_no, text=text)
 
 
-ChatAgent = Agent(
+ChatGroup = Group(
     steps=[
             WindowSummarizer(
                 Msg, Summary,
@@ -375,7 +375,7 @@ ChatAgent = Agent(
                 every=4,    # новый чекпоинт каждые N сообщений
             ),
         ],
-    consumes=[Consume(Msg)],
+    on=Msg,
     name="chat",
 )
 ```
@@ -435,7 +435,7 @@ def build_digest(text: str) -> Digest:
     return Digest(text=text)
 
 
-ChatAgent = Agent(
+ChatGroup = Group(
     steps=[
             RollingDigestSummarizer(
                 Msg, Digest,
@@ -446,7 +446,7 @@ ChatAgent = Agent(
                 select=Select(Msg),  # явный read-контракт
             ),
         ],
-    consumes=[Consume(Msg)],
+    on=Msg,
     name="chat",
 )
 ```
@@ -536,7 +536,7 @@ pipeline.branch(
     default="rag",       # значения вне map идут в rag
 )
 
-app = Application(pipeline, validate=False)
+app = pipeline.to_application(validate=False)
 ```
 
 `pipeline.branches` показывает `on`, `cases`, `default` и возможные `outputs`
@@ -580,7 +580,7 @@ seed = SeedRequest(
 
 `EphemeralCleanup` удаляет артефакты, id которых выводятся из ключа
 терминального артефакта. В чате id произвольные, но есть общий scope
-(`query_id`): `ScopedCleanup` реагирует на `Consume.on_create(Answer)` и удаляет все
+(`query_id`): `ScopedCleanup` реагирует на `Select[Answer].on_create()` и удаляет все
 scratch-артефакты этого scope, не трогая другие ходы. В примере `Answer` —
 терминальный тип приложения.
 
@@ -595,7 +595,7 @@ cleanup = ScopedCleanup(
     select=Select.on_create(Answer),  # дефолт
 )
 
-# agents=[Agent(steps=[cleanup], name="cleanup")]
+# agents=[Group(steps=[cleanup], name="cleanup")]
 ```
 
 Он объявляет `produces=()` и реальные `deletes=(...)`, поэтому контракты
@@ -624,7 +624,7 @@ cleanup = KeyedCleanup(
     scratch_keys=[IntentKey, ContextKey],
 )
 
-# agents=[Agent(steps=[cleanup], name="cleanup")]
+# agents=[Group(steps=[cleanup], name="cleanup")]
 ```
 
 Ключи должны использовать то же поле корреляции, что и терминальный
@@ -808,9 +808,9 @@ class MyPlan(PlanExecute[Goal, PlanStep, StepResult, FinalAnswer]):
         ...  # собрать результаты всех шагов по порядку
 
 
-FlowAgent = Agent(
+FlowGroup = Group(
     steps=MyPlan().produces(),
-    consumes=[Consume(Goal), Consume(PlanStep), Consume(StepResult)],
+    on=[Goal, PlanStep, StepResult],
     name="plan_agent",
 )
 ```
@@ -832,7 +832,7 @@ flow = PlanExecute.from_funcs(
 )
 
 pipeline = flow.pipeline(seed_type=Goal)   # или смонтируйте через Pipeline.mount(...) в своём runtime
-result = Application(pipeline).run(Goal(text="ship it"))
+result = pipeline.to_application().run(Goal(text="ship it"))
 ```
 
 - `step_type`/`result_type` должны нести поля `goal_field`/`index_field`
@@ -887,11 +887,10 @@ class MyGate(ApprovalGate[SpecialistReport, FinalReply]):
     async def on_reject(self, context, report, answer) -> FinalReply: ...
 
 
-GateAgent = Agent(
+GateGroup = Group(
     steps=[MyRouter().produce(), Specialist(), MyGate().produce(),
            Step(PendingQuestion)],  # Router/ApprovalGate возвращают Ask в runtime
-    consumes=[Consume(Request), Consume(Task), Consume(SpecialistReport),
-              Consume(PendingQuestion)],
+    on=[Request, Task, SpecialistReport, PendingQuestion],
     name="flow",
 )
 ```
@@ -927,9 +926,9 @@ class MyLoop(ReflectionLoop[Topic, Draft, Review, Final]):
     async def finish(self, context, draft) -> Final: ...
 
 
-ReflectionAgent = Agent(
+ReflectionGroup = Group(
     steps=MyLoop().produces(),
-    consumes=[Consume(Topic), Consume(Draft), Consume(Review)],
+    on=[Topic, Draft, Review],
     name="flow",
 )
 ```

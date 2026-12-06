@@ -233,7 +233,6 @@ def test_bundled_skills_do_not_teach_removed_api() -> None:
         "Latest[",
         "pipeline.bind",
         "data_only",
-        "read_only()",
     )
     # Historical migration pages name the removed form on purpose.
     historical = {

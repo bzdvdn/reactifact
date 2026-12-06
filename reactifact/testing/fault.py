@@ -44,7 +44,7 @@ from typing import TYPE_CHECKING, Any
 from reactifact.tools import Tool, ToolOutput
 
 if TYPE_CHECKING:
-    from reactifact.agent import Agent
+    from reactifact.group import Agent
     from reactifact.resources import RuntimeResources
 
 

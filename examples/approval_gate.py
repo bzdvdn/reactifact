@@ -16,10 +16,8 @@ from typing import Any
 
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
-    Application,
     Chat,
-    Consume,
+    Group,
     PendingQuestion,
     Pipeline,
     Select,
@@ -66,14 +64,14 @@ class DeployOnApproval(Step):
 
 
 #: Ask for approval, then let `ApprovalFlow` interpret the answer.
-APPROVAL = Agent(
+APPROVAL = Group(
     steps=[
         AskApproval(),  # create the PendingQuestion
         *ApprovalFlow(
             steps=[DeployOnApproval()],  # domain action
         ),
     ],
-    consumes=[Consume(Request), Consume(PendingQuestion), Consume(ApprovalDecision)],
+    on=[Request, PendingQuestion, ApprovalDecision],
     name="approval",
 )
 
@@ -86,7 +84,7 @@ PIPELINE = Pipeline(
 PIPELINE.mount(APPROVAL)
 
 #: The runnable app; `Chat` is opened from it.
-APP = Application(PIPELINE)
+APP = PIPELINE.to_application()
 
 
 def build_chat() -> Chat:

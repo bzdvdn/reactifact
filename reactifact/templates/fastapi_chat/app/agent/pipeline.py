@@ -7,10 +7,8 @@ from dataclasses import replace
 from typing import Any
 
 from reactifact import (
-    Agent,
-    Application,
     Chat,
-    Consume,
+    Group,
     Pipeline,
     RunConfig,
     SessionStore,
@@ -31,18 +29,18 @@ _TRANSCRIPT = Transcript(
 )
 
 
-def build_answer_agent(*, timeout: float | None = None) -> Agent:
+def build_answer_agent(*, timeout: float | None = None) -> Group:
     """The assistant's one agent, with an optional per-turn deadline."""
-    return Agent(
+    return Group(
         steps=[answer],
-        consumes=[Consume(UserQuery)],
+        on=UserQuery,
         name="answer",
         timeout=timeout,
     )
 
 
 #: The default agent (no deadline); `bootstrap.py` builds one with the setting.
-AnswerAgent = build_answer_agent()
+AnswerGroup = build_answer_agent()
 
 
 def session_state(ctx: Any) -> dict[str, Any]:
@@ -61,7 +59,7 @@ def make_reply(fallback: str) -> Callable[[Any, str], dict[str, Any]]:
     return reply
 
 
-def build_pipeline(agents: Sequence[Agent]) -> Pipeline:
+def build_pipeline(agents: Sequence[Group]) -> Pipeline:
     """The chat pipeline: seed/answer models plus the mounted agents."""
     return Pipeline(seed_type=UserQuery, answer_type=Answer).add([*agents])
 
@@ -70,12 +68,11 @@ def build_assistant(
     *,
     settings: Settings,
     store: SessionStore,
-    agents: Sequence[Agent],
+    agents: Sequence[Group],
     config: RunConfig,
     memory: ChatMemory | None,
 ) -> Chat:
-    app = Application(
-        build_pipeline(agents),
+    app = build_pipeline(agents).to_application(
         config=replace(
             config,
             resources=lambda ctx: build_resources(settings, ctx.request),
@@ -92,7 +89,7 @@ def build_assistant(
 
 
 __all__ = [
-    "AnswerAgent",
+    "AnswerGroup",
     "build_answer_agent",
     "build_assistant",
     "build_pipeline",

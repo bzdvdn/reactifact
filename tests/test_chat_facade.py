@@ -9,7 +9,15 @@ from typing import Any
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Application, Chat, Pipeline, RunConfig, RuntimeResources, step
+from reactifact import (
+    Application,
+    Chat,
+    Context,
+    Pipeline,
+    RunConfig,
+    RuntimeResources,
+    step,
+)
 
 
 class Question(BaseModel):
@@ -303,3 +311,26 @@ def test_app_owned_service_can_be_captured_by_per_turn_factory():
 
     assert asyncio.run(run()).text == "shared:q"
     assert shared.closed is True
+
+
+def test_chat_status_filter_can_select_progress_by_data():
+    @step(reads=Question)
+    def noisy(question: Question, context: Context) -> Answer:
+        context.announce("other", kind="agent", agent="other")
+        context.announce("target", kind="agent", agent="service")
+        context.announce("domain", kind="status")
+        return Answer(text=question.text)
+
+    pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+    pipeline.mount([noisy])
+    chat = Chat(
+        pipeline=pipeline,
+        status_kinds=("agent",),
+        status_filter=lambda event: event.data.get("agent") == "service",
+    )
+
+    async def collect():
+        return [event async for event in chat.stream("hi", session_id="filtered")]
+
+    events = asyncio.run(collect())
+    assert [event.message for event in events if event.kind == "status"] == ["target"]

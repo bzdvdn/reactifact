@@ -7,11 +7,11 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from ..agent import Agent
-from ..agent.tool import HITLToolAgent, ToolUseAgent
 from ..budget import Budget
 from ..consume import Consume
 from ..context import Context
+from ..group import Group
+from ..group.tool import HITLToolGroup, ToolUseGroup
 from ..providers import LLMProvider
 from ..tools import Tool
 from ..tools.use import ToolAnswer
@@ -19,7 +19,7 @@ from ._shared import _arun, _default_resources
 from .models import Question
 
 
-class _QuickToolUseAgent(ToolUseAgent):
+class _QuickToolUseGroup(ToolUseGroup):
     def __init__(
         self,
         *,
@@ -40,7 +40,7 @@ class _QuickToolUseAgent(ToolUseAgent):
         super().__init__(name=name)
 
 
-class _QuickHITLToolAgent(HITLToolAgent):
+class _QuickHITLToolGroup(HITLToolGroup):
     def __init__(
         self,
         *,
@@ -89,7 +89,7 @@ class QuickToolsAgent:
     ):
         self.question_type = question_type
         if human:
-            tool_agent: ToolUseAgent | HITLToolAgent = _QuickHITLToolAgent(
+            tool_agent: ToolUseGroup | HITLToolGroup = _QuickHITLToolGroup(
                 name=name,
                 system=system,
                 tools=tools,
@@ -100,7 +100,7 @@ class QuickToolsAgent:
                 max_tokens=max_tokens,
             )
         else:
-            tool_agent = _QuickToolUseAgent(
+            tool_agent = _QuickToolUseGroup(
                 name=name,
                 system=system,
                 tools=tools,
@@ -111,7 +111,7 @@ class QuickToolsAgent:
             )
         # The tool loop is a fragment: mount its tool phase with the question
         # as the wake artifact (HITL additionally wakes on observations).
-        self.agent: Agent = tool_agent.pipeline_agents(
+        self.agent: Group = tool_agent.pipeline_agents(
             name=name, consumes=[Consume(question_type)]
         )[0]
         self.resources = _default_resources(llm=llm)
@@ -144,10 +144,10 @@ def tools_agent(
     budget: Budget | None = None,
     tracer: Any = None,
 ) -> QuickToolsAgent:
-    """An LLM agent with tools: `human=False` → blocking `ToolUseAgent`,
-    `human=True` → the reactive `HITLToolAgent` that can ask clarifying questions.
+    """An LLM agent with tools: `human=False` → blocking `ToolUseGroup`,
+    `human=True` → the reactive `HITLToolGroup` that can ask clarifying questions.
 
-    `.ask(text)` is the convenience path; `.agent` is the real agent for use in
+    `.ask(text)` is the convenience path; `.agent` is the real group for use in
     your own `Runtime`/`Chat`. Pass `question_type=` for a domain input
     model (must have a `text: str` field).
     """

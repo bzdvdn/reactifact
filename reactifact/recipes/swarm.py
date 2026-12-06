@@ -23,10 +23,10 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from ..agent import Agent
 from ..artifacts import Artifact
 from ..budget import RunStats
 from ..context import Context
+from ..group import Agent
 from ..subflow import run_subflow
 
 

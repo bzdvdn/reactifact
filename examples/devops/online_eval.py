@@ -28,7 +28,7 @@ if __package__ in (None, ""):  # running as a script — add src to sys.path
 
 from examples.devops.agents import Route
 from examples.devops.models import UserMsg
-from reactifact import Application, Context, RuntimeResources
+from reactifact import Context, RuntimeResources
 from reactifact.eval import (
     EvalInput,
     Evaluator,
@@ -105,7 +105,7 @@ _ROUTE_PIPELINE = Pipeline(
     ],
 )
 _ROUTE_PIPELINE.mount(Route)
-ROUTE_APP = Application(_ROUTE_PIPELINE)
+ROUTE_APP = _ROUTE_PIPELINE.to_application()
 
 
 def _run_offline(store: TraceStore, text: str) -> None:

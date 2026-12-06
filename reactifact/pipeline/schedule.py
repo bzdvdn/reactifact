@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
-from ..agent import Agent, normalize_agents
+from ..group import Agent, normalize_agents
 from ..step import Step
 
 if TYPE_CHECKING:

@@ -60,8 +60,7 @@ def build_research_application(
     tracer: Tracer,
     workspace_id: str = "research",
 ) -> Application:
-    return Application(
-        PIPELINE,
+    return PIPELINE.to_application(
         config=RunConfig(
             resources=RuntimeResources(llm=llm),
             tracer=tracer,

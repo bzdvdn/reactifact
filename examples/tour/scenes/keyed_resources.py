@@ -21,10 +21,9 @@ from typing import Annotated, Any, Protocol
 
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
-    Consume,
     Context,
     FromKey,
+    Group,
     ResourceKey,
     RuntimeResources,
     Step,
@@ -127,7 +126,7 @@ async def run_keyed_resources() -> dict[str, Any]:
     ctx.create(Ticket(topic="worker restart"))
     await Runtime(
         ctx,
-        agents=[Agent(steps=[BuildBrief()], consumes=[Consume(Ticket)], name="brief")],
+        groups=[Group(steps=[BuildBrief()], on=Ticket, name="brief")],
     ).arun()
     brief = ctx.latest(Brief)
     assert brief is not None

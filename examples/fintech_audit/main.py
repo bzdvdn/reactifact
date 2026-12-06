@@ -26,10 +26,8 @@ if __package__ in (None, ""):  # run as a script — add the repo root to sys.pa
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from reactifact import (
-    Agent,
     Application,
     Budget,
-    Consume,
     Context,
     Pipeline,
     RunConfig,
@@ -64,18 +62,16 @@ PIPELINE = Pipeline(
     extra_terminal_types=[Policy],
     name="fintech-audit",
 )
-PIPELINE.mount(
-    Agent(
-        steps=STEPS,
-        consumes=[
-            Consume(Question),
-            Consume(SourceRef),
-            Consume(Table),
-            Consume(Spend),
-            Consume(Variance),
-        ],
-        name="audit",
-    )
+PIPELINE.group(
+    steps=STEPS,
+    on=[
+        Question,
+        SourceRef,
+        Table,
+        Spend,
+        Variance,
+    ],
+    name="audit",
 )
 
 DATA = Path(__file__).parent / "data"
@@ -98,7 +94,7 @@ def build_resources() -> RuntimeResources:
 
 def build_app() -> Application:
     """The app: one place for validation and the run budget."""
-    return Application(PIPELINE, config=RunConfig(budget=Budget(max_runs=50)))
+    return PIPELINE.to_application(config=RunConfig(budget=Budget(max_runs=50)))
 
 
 async def run_pipeline() -> Context:

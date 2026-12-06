@@ -82,7 +82,7 @@ def create_router(
 
     Args:
         store: session store shared with the app factory.
-        app: the `Application` (see `Application(PIPELINE)` in `chat.py`).
+        app: the `Application` (see `PIPELINE.to_application()` in `chat.py`).
         resources_factory: returns a `RuntimeResources` (llm + sources) per call.
     """
 

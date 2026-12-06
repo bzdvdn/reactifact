@@ -49,7 +49,6 @@ from examples.starter_app.tools import add
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from reactifact import (
-    Application,
     LLMProvider,
     RunConfig,
     RuntimeResources,
@@ -96,8 +95,7 @@ def create_app(
         llm=provider,
         tracer=tracer,
     )
-    chat_app = Application(
-        CHAT_PIPELINE,
+    chat_app = CHAT_PIPELINE.to_application(
         config=RunConfig(resources=RuntimeResources(llm=provider), tracer=tracer),
     )
     chat_agent_instance = chat_app.chat(store=str(directory / "sessions"))

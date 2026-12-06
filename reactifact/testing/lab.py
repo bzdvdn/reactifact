@@ -33,12 +33,12 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
-from reactifact.agent import Agent
 from reactifact.application import Application
 from reactifact.audit import context_hash
 from reactifact.budget import RunStats
 from reactifact.config import RunConfig
 from reactifact.context import Context
+from reactifact.group import Agent
 from reactifact.pricing import Pricer, cost_of
 from reactifact.resources import (
     ResourceContext,
@@ -388,7 +388,7 @@ class ScenarioLab:
         recording_path: str | Path = "scenario_calls.jsonl",
     ) -> None:
         self._app = application
-        self._agents = list(application.pipeline.agents)
+        self._agents = list(application.pipeline.groups)
         self._isolate_errors = isolate_errors
         self._mode: Mode = mode
         self._recording_path = Path(recording_path)

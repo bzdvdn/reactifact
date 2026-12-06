@@ -47,7 +47,7 @@ Payload несёт `format_version`: данные от более новой в�
 from reactifact import SessionStore, Application
 from reactifact.checkpoints import SQLiteKVBackend
 
-app = Application(PIPELINE)
+app = PIPELINE.to_application()
 store = SessionStore(SQLiteKVBackend("sessions.sqlite3"))
 session = await store.open("user-1")            # загружает или создаёт
 await app.runtime(session.context, session=session).arun()
@@ -55,7 +55,7 @@ await app.runtime(session.context, session=session).arun()
 
 ```text
 # после краха / рестарта — новый процесс, в памяти ничего нет
-app = Application(PIPELINE)                         # пересобрать то же приложение
+app = PIPELINE.to_application()                         # пересобрать то же приложение
 session = await store.open("user-1")
 await app.runtime(session.context, session=session).arun()
 # продолжает: отложенные триггеры на месте

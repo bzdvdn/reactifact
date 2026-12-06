@@ -25,15 +25,13 @@ if __package__ in (None, ""):
 
 from pydantic import BaseModel, Field
 from reactifact import (
-    Application,
-    Consume,
     Context,
     PendingQuestion,
     Pipeline,
     RuntimeResources,
     Step,
 )
-from reactifact.agent import HITLToolAgent
+from reactifact.group import HITLToolGroup
 from reactifact.providers import (
     LLMProvider,
     LLMRequest,
@@ -88,7 +86,7 @@ class BuildChangeReport(Step):
         return ChangeReport(summary=answer.text, commits=list(COMMITS))
 
 
-RepoAgents = HITLToolAgent(
+RepoGroups = HITLToolGroup(
     name="repo",
     system=(
         "You are a coding agent. Read files and run tests freely; commit only "
@@ -96,8 +94,8 @@ RepoAgents = HITLToolAgent(
     ),
     tools=[read_file, run_tests, git_commit],
     steps=[BuildChangeReport()],
-).pipeline_agents(name="repo", consumes=[Consume(Ticket)])
-RepoAgent = RepoAgents[0]
+).pipeline_agents(name="repo", consumes=[Ticket])
+RepoGroup = RepoGroups[0]
 
 #: The reusable definition and its runnable app.
 PIPELINE = Pipeline(
@@ -106,8 +104,8 @@ PIPELINE = Pipeline(
     answer_type=ChangeReport,
     allow_cycles=[PendingQuestion, Observation],
 )
-PIPELINE.mount([*RepoAgents])
-APP = Application(PIPELINE)
+PIPELINE.mount([*RepoGroups])
+APP = PIPELINE.to_application()
 
 
 class ScriptedLLM(LLMProvider):

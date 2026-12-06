@@ -7,7 +7,7 @@ import time
 from typing import Any
 
 from pydantic import BaseModel
-from reactifact import Agent, Consume, Context, RetryPolicy, Step
+from reactifact import Context, Group, RetryPolicy, Step
 from reactifact.runtime import Runtime
 
 
@@ -48,10 +48,10 @@ async def run_resilience() -> dict[str, Any]:
     context.create(Job(text="retry me"), id="job:retry")
     runtime = Runtime(
         context,
-        agents=[
-            Agent(
+        groups=[
+            Group(
                 steps=[flaky],
-                consumes=[Consume(Job)],
+                on=Job,
                 name="flaky",
                 retry=RetryPolicy(max_attempts=2, backoff=0),
             )
@@ -67,7 +67,7 @@ async def run_resilience() -> dict[str, Any]:
     try:
         await Runtime(
             slow_context,
-            agents=[Agent(steps=[SlowStep()], consumes=[Consume(Job)], name="slow")],
+            groups=[Group(steps=[SlowStep()], on=Job, name="slow")],
         ).arun()
     except TimeoutError:
         timed_out = True

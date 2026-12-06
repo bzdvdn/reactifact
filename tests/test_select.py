@@ -34,6 +34,24 @@ class Answer(BaseModel):
     text: str
 
 
+def test_select_debounce_read_only_and_absent():
+    debounced = Select[Doc].by_status("ready").debounce().to_consume()
+    assert debounced.artifact_type is Doc
+    assert debounced.debounce is True
+
+    read_only = Select[Doc].read_only().to_consume()
+    assert read_only.wakes is False
+
+    absent = Select[Doc].absent(Doc, key=lambda data: data.kind).to_consume()
+    assert absent.require == (Doc,)
+    assert absent.forbid == (Doc,)
+
+
+def test_select_subclasses_alias():
+    consume = Select[Doc].subclasses().to_consume()
+    assert consume.include_subclasses is True
+
+
 def test_select_by_field_filters_the_parameter():
     @step(produces=Answer)
     async def pick(
@@ -91,14 +109,25 @@ def test_select_idempotent_uses_an_artifact_key():
     assert consume.artifact_type is Answer
 
 
-def test_pipeline_bind_requires_consumes():
+def test_pipeline_step_infers_the_single_trigger():
     @step(produces=Answer)
     async def answer(trigger: Trigger) -> Answer:
         return Answer(text=trigger.text)
 
     pipeline = Pipeline(seed_type=Trigger, answer_type=Answer)
-    with pytest.raises(TypeError, match="consumes"):
-        pipeline.agent(answer)
+    group = pipeline.step(answer)
+
+    assert group.consumes[0].artifact_type is Trigger
+
+
+def test_pipeline_step_rejects_an_ambiguous_trigger():
+    @step(produces=Answer)
+    async def answer(trigger: Trigger, doc: Doc) -> Answer:
+        return Answer(text=f"{trigger.text}:{doc.text}")
+
+    pipeline = Pipeline(seed_type=Trigger, answer_type=Answer)
+    with pytest.raises(TypeError, match="ambiguous trigger"):
+        pipeline.step(answer)
 
 
 def test_read_input_is_still_validated_as_required():

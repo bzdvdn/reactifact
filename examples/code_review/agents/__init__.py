@@ -1,6 +1,6 @@
 """Code-review agents: parse -> per-file review -> report."""
 
-from reactifact import Agent, Consume, Pipeline
+from reactifact import Group, Pipeline
 
 from ..models import ChangedFile, FileReview, ReviewReport, ReviewRequest
 from .parse import added_lines, parse_diff, split_diff
@@ -16,16 +16,14 @@ PIPELINE = Pipeline(
     name="code-review",
     allow_cycles=[ChangedFile, FileReview],
 )
-PIPELINE.mount(
-    Agent(
-        steps=STEPS,
-        consumes=[
-            Consume(ReviewRequest),
-            Consume(ChangedFile),
-            Consume(FileReview),
-        ],
-        name="review",
-    )
+PIPELINE.group(
+    steps=STEPS,
+    on=[
+        ReviewRequest,
+        ChangedFile,
+        FileReview,
+    ],
+    name="review",
 )
 
 __all__ = [

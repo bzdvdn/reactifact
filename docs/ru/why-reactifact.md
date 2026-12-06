@@ -19,7 +19,7 @@ runtime.
 from pydantic import BaseModel
 from reactifact import (
     Application,
-    Agent,
+    Group,
     LLMProvider,
     Pipeline,
     RunConfig,
@@ -40,15 +40,15 @@ async def answer(question: Question, llm: LLMProvider) -> Answer:
     return Answer(text=text or "")
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.agent(answer, consumes=Question, name="answer")
+pipeline.group(answer, on=Question, name="answer")
 
 provider = from_env()
-app = Application(pipeline, config=RunConfig(resources=RuntimeResources(llm=provider), traces=True))
+app = pipeline.to_application(config=RunConfig(resources=RuntimeResources(llm=provider), traces=True))
 result = app.run(Question(text="почему выросли расходы во Q2?"))
 ```
 
 `Pipeline` владеет определением: типизированным контрактом, agents,
-ветками и стадиями. `Application(pipeline)` валидирует определение и замораживает его; приложение
+ветками и стадиями. `pipeline.to_application()` валидирует определение и замораживает его; приложение
 запускает его, а `app.pipeline` остаётся доступным для
 интроспекции. Одно и то же приложение можно запускать по-разному:
 
@@ -79,7 +79,7 @@ def answer(
 ```
 
 Runtime проверяет результат по `produces`, коммитит его как типизированный
-артефакт и будит следующий шаг. `Application(pipeline)` до запуска проверяет,
+артефакт и будит следующий шаг. `pipeline.to_application()` до запуска проверяет,
 что у каждого входа есть producer или объявленный seed, а редактор/mypy видят
 те же модели, что и вы.
 
@@ -118,7 +118,7 @@ from reactifact import Application
 resources = RuntimeResources(llm=provider)
 resources.register(Catalog, Catalog("prices.csv"))
 
-app = Application(pipeline, config=RunConfig(resources=resources))
+app = pipeline.to_application(config=RunConfig(resources=resources))
 app.override(LLMProvider, FakeLLM())       # тесты, локальные фейки
 ```
 
@@ -152,7 +152,7 @@ Type-based injection остаётся дефолтом. Отсутствующи
 interrupt/resume API, когда путь не фиксирован. reactifact делает эти случаи
 данными:
 
-- agent просыпается на `Consume(Type)`;
+- agent просыпается на `Type`;
 - `Pipeline.branch(on=..., key=..., cases=...)` направляет событие в один case;
 - `Pipeline.stage(...)` — явный барьер, только когда порядок действительно
   последовательный;
@@ -217,10 +217,10 @@ def answer(doc: Doc, effects: Effects) -> Answer:
 
 | Задача | Те же строительные блоки |
 | --- | --- |
-| скрипт или job | `@step` + `Pipeline` + `Application(pipeline).run()` |
+| скрипт или job | `@step` + `Pipeline` + `pipeline.to_application().run()` |
 | HTTP-сервис | то же приложение + `app.http()` / `app.router()` |
 | разговор | то же приложение + `app.chat(store=...)` |
-| несколько шагов | `Agent` + `Pipeline.mount` |
+| несколько шагов | `Group` + `Pipeline.mount` |
 | routing по полю | `Pipeline.branch(on=..., key=...)` |
 | строгий порядок | `Pipeline.stage(...)` |
 | RAG / tools | рецепты + `@tool` + типизированные источники |
@@ -241,7 +241,7 @@ runtime, отдельный сервис трейсов, eval-харнесс, в
 
 | Слой | Что уже есть |
 | --- | --- |
-| **Шаги и agent'и** | `Step`/`@step`, `Agent`, `Pipeline`; реактивное планирование, ветки, стадии |
+| **Шаги и agent'и** | `Step`/`@step`, `Group`, `Pipeline`; реактивное планирование, ветки, стадии |
 | **Инструменты и interop** | `@tool`, tool loops, MCP client/server, A2A (опциональные extras) |
 | **Сессии и чат** | `SessionStore`, `Chat`, streaming/history, HITL-ходы |
 | **Трейсы и метрики** | `Tracer`/`TraceStore`, spans, reads/writes, LLM/tool-вызовы, дашборд, OTLP/Langfuse, metrics |

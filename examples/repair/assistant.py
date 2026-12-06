@@ -16,7 +16,6 @@ from examples.repair.agents import PIPELINE
 from examples.repair.models import ChatReply, Project, UserMsg
 from examples.repair.services import Catalog, ImageRenderSettings
 from reactifact import (
-    Application,
     Budget,
     Chat,
     Context,
@@ -129,8 +128,7 @@ def build_assistant(
     tracer: Tracer | None = None,
 ) -> Chat:
     """Compile `PIPELINE` and open its `Chat` with the repair hooks."""
-    app = Application(
-        PIPELINE,
+    app = PIPELINE.to_application(
         config=RunConfig(
             resources=lambda _ctx: build_resources(llm),
             budget=Budget(max_runs=200),

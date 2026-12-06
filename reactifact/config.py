@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from reactifact.agent import Agent
+from reactifact.group import Agent
 
 from .budget import Budget
 from .context import Context

@@ -6,13 +6,12 @@ from typing import Annotated, Any, cast
 
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Artifact,
     Budget,
-    Consume,
     Context,
     Edit,
     Emit,
+    Group,
     Select,
     Step,
 )
@@ -54,15 +53,12 @@ async def run_state() -> dict[str, Any]:
     context.create(Seed(text="versioned artifacts"), id="seed:1")
     runtime = Runtime(
         context,
-        agents=[
-            Agent(
+        groups=[
+            Group(
                 steps=[StartDraft(), PolishDraft()],
-                consumes=[
-                    Consume(Seed),
-                    Consume(
-                        Draft,
-                        condition=lambda artifact: artifact.data.revision < 2,
-                    ),
+                on=[
+                    Seed,
+                    Select[Draft].when(lambda data: data.revision < 2),
                 ],
                 name="state",
             )

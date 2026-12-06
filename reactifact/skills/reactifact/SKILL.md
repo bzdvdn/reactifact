@@ -18,7 +18,7 @@ routing table below). Loading every skill wastes context and blurs the rules.
 **When not to use it.** A fixed A → B → C chain, a one-off script, or a single
 function call does not need a runtime: plain Python (or LangGraph) is simpler.
 reactifact earns its keep when state is shared across steps, must be auditable,
-or must be re-derived after a crash. Don't wrap every script in an `Agent`.
+or must be re-derived after a crash. Don't wrap every script in a `Group`.
 
 ## The three invariants
 
@@ -33,7 +33,7 @@ reactifact code look like LangChain wearing a costume.
 2. **A step declares its inputs and outputs.** Typed parameters are the
    step's inputs; `Annotated[T, Select...]` narrows which artifacts a parameter
    sees. `produces=(Answer,)` is the allowed create set. A `Pipeline` declares
-   the reaction (`pipeline.mount(Agent(steps=[...], consumes=...))`); steps
+   the reaction (`pipeline.group(steps=[...], on=...)`); steps
    stay pure and never own the wake contract.
 3. **Everything is a typed artifact with provenance.** Answers link to their
    evidence (`answer.link("supported_by", evidence)`); downstream code and
@@ -51,14 +51,15 @@ hand-built `Patch`, or a custom imperative step when a typed step would do.
    and cross-turn history;
    `guard=` adds a pre/post run condition; `ArtifactKey` names a stable id;
    `CurrentRequest` and `Progress` are injected by type; `Ask`/`Act`/`Resume` are return-style instructions.
-   An `Agent` groups one or more steps with one wake contract and one policy;
+   A `Group` groups one or more steps with one wake contract and one policy;
    mount it with `Pipeline.mount(...)`.
-2. **`Consume` / `Select` for event-shaped work.** `Consume` on the agent
-   decides *when* the group wakes (`Consume.on_create`/`on_update`/`on_stale`/
-   `on_delete`, `JoinConsume`, `AbsentConsume`). `Annotated[T, Select...]` on a
-   step parameter decides *which* artifacts it receives
-   (`Select.by_field`/`by_status`/`where`, lifecycle forms, `idempotent`).
-   `select.describe()` exposes the result to contracts.
+2. **`on=` / `Select` for event-shaped work.** `on=` on
+   `pipeline.group`/`pipeline.step` decides *when* the group wakes; it accepts
+   a type, `Select[T]...` or an advanced `Consume`. `Annotated[T, Select...]`
+   on a step parameter decides *which* artifacts it receives
+   (`Select.by_field`/`by_status`/`where`, lifecycle forms, `idempotent`,
+   `debounce()`, `read_only()`). `select.describe()` exposes the result to
+   contracts.
 3. **A recipe** when the flow is a known pattern: `TurnContextStep` for a
    conversation window + digest, `Pipeline.branch` for
    mutually exclusive cases, `ApprovalGate`, `ReflectionLoop`, `PlanExecute`,
@@ -70,7 +71,7 @@ hand-built `Patch`, or a custom imperative step when a typed step would do.
    comment.
 
 The same ladder applies to conversations: prefer `TurnContextStep` +
-`Consume(TurnContext)` over every step taking `Context` and rebuilding the
+`TurnContext` over every step taking `Context` and rebuilding the
 transcript. Inside a step use `Conversation.add_effect(effects, ...)` (not
 `add`, which writes directly); `window=0` renders an empty window when you
 deliberately want no history.
@@ -78,7 +79,7 @@ deliberately want no history.
 ## Tools and typed services
 
 An external operation is a `@tool` (or a `Tool`/`FunctionTool` when you need
-full control); an LLM picks it in `ToolUseAgent`/`ToolUse`. A tool's plain-class
+full control); an LLM picks it in `ToolUseGroup`/`ToolUse`. A tool's plain-class
 parameter is **injected** from `RuntimeResources`, not sent to the model:
 
 ```python
@@ -113,7 +114,7 @@ creates an `Answer`, the runtime runs to a fixpoint.
 ```python
 import asyncio
 from pydantic import BaseModel
-from reactifact import Application, Agent, Context, Pipeline, RunConfig, step
+from reactifact import Application, Group, Context, Pipeline, RunConfig, step
 
 
 class Question(BaseModel):
@@ -131,7 +132,7 @@ async def answer(question: Question) -> Answer:
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 pipeline.mount(
-    Agent(steps=[answer], consumes=[Question], name="answerer")
+    Group(steps=[answer], on=Question, name="answerer")
 )
 app = Application(pipeline, config=RunConfig(traces=True))
 
@@ -164,10 +165,10 @@ For example, the same `answer` step as a one-shot pipeline:
 
 ```python
 # not-run: illustrative — answer/Question/Answer from the example above
-from reactifact import Application, Agent, Pipeline
+from reactifact import Application, Group, Pipeline
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.mount(Agent(steps=[answer], consumes=[Question], name="answer"))
+pipeline.group(steps=[answer], on=Question, name="answer")
 result = Application(pipeline).run(Question(text="hello"))
 assert result.context.latest(Answer).data.text == "HELLO"
 ```
@@ -196,7 +197,7 @@ do not skip ahead, because a wrong artifact model is expensive to unwind.
 3. **Implement the steps.** Effects or a returned model; deterministic logic in
    Python, the LLM only for reasoning. Exit when no step mutates and every
    answer links its evidence. → `reactifact-agents`, `reactifact-llm`
-4. **Wire and run.** Bundle steps into an `Agent`/`Pipeline`, call
+4. **Wire and run.** Bundle steps into a `Group`/`Pipeline`, call
    `Application(pipeline)`, seed inputs, then `app.run(seed)` (or
    `app.run_context(ctx)` for a prepared context). Exit when the run reaches a
    fixpoint and produces the target artifact.
@@ -225,7 +226,7 @@ mutate state or call agents directly, and turn those into the model above —
 | Test/debug a pipeline deterministically | `reactifact-testing` | — |
 | Score quality over a dataset, CI gate | `reactifact-eval` | — |
 | Traces, metrics, sessions, durability, CLI/viz | `reactifact-observability` | — |
-| Call or serve another agent over A2A (Agent2Agent) | `reactifact.a2a` (module, not a skill) | `docs/en/a2a.md` |
+| Call or serve another agent over A2A (Agent2Group) | `reactifact.a2a` (module, not a skill) | `docs/en/a2a.md` |
 | Port LangChain/LangGraph code | `reactifact-from-langchain` | — |
 
 The `docs/en/...` paths point into the reactifact repository (or the docs site
@@ -246,8 +247,8 @@ Docs (when the skills are not enough): `docs/en/concepts.md`,
 | a fresh `Runtime` per request with an empty context | seed the context; keep one session across turns |
 | state in a module global or a plain dict | make it an artifact (typed, versioned, traced) |
 | free-text answer with no links | create source artifacts and `link("supported_by")` |
-| a manual `isinstance(trigger...)` guard | declare `Agent(..., consumes=...)` or `Annotated[T, Select...]` |
-| wiring behavior inside a step | put app-level reactions in `Pipeline.mount`/`Agent.consumes` |
+| a manual `isinstance(trigger...)` guard | declare `Group(..., on=...)` or `Annotated[T, Select...]` |
+| wiring behavior inside a step | put app-level reactions in `pipeline.group`/`Group.on` |
 | guessing an API from memory | check it: `python -c "import reactifact; help(...)"` or the docs |
 
 ## Glossary
@@ -272,20 +273,21 @@ Docs (when the skills are not enough): `docs/en/concepts.md`,
   or a `Tool` subclass.
 - **Step** — the unit of transformation: typed inputs and `produces`, `run()`
   or a `@step` function; return a model for create-sugar or write `effects`.
-- **Agent** — the group and scheduling unit: an ordered list of `steps` plus
-  policy (retry, timeout, fallback, priority) and the `consumes` wake contract.
-- **Select** — input-selection metadata in `Annotated[T, Select...]`
-  (`Select.by_field`, `Select.where`, `Select.on_create`, `Select.after_delete`,
-  `Select.idempotent`, `Select.all().unscoped()`, ...). It never wakes the
-  agent. `select.describe()` returns a structured `SelectSpec`.
+- **Group** — the group and scheduling unit: an ordered list of `steps` plus
+  policy (retry, timeout, fallback, priority) and the `on=` wake contract.
+- **Select** — the selector behind both `Annotated[T, Select...]` reads and
+  `on=Select[T]...` wake filters (`Select.by_field`, `Select.where`,
+  `Select.on_create`, `Select.after_delete`, `Select.idempotent`,
+  `Select.debounce`, `Select.read_only`, `Select.all().unscoped()`, ...).
+  `select.describe()` returns a structured `SelectSpec`.
 - **Join** — `Join(Select[A].by_field(...), Select[B].by_field(...), key=...)`
   is the `Step.on` AND across artifact types; it fires only when every part
   exists for one key, and joined typed parameters resolve from that group.
 - **Condition** — an optional predicate tree for a `Select`/`Consume`
   (`Condition.equals`, `in_`, `exists`, `all_of`, `any_of`, `not_`); use it when
   one field is not enough. Plain callables/`where()` still work.
-- **Consume** — the agent wake contract; lifecycle forms are
-  `Consume.on_create`/`on_update`/`on_stale`/`on_delete`.
+- **Consume** — advanced/internal runtime spec; author wake-ups with
+  `on=Select[...]` instead. It remains importable for advanced cases.
 - **Unscoped** — legacy alias for `Select.all().unscoped()`, which reads a type
   across every turn instead of only the current `scope`.
 - **Effects** — the step-scoped change set; compiled into one `Patch`.
@@ -323,7 +325,7 @@ Docs (when the skills are not enough): `docs/en/concepts.md`,
 - `references/project-layout.md` — generated app/daemon layout and CLI checks.
 - `references/injection.md` — typed resources, `Inject`/`Depends`, overrides
   and ownership.
-- `references/migration-0.33.md` — 0.32 → 0.33 upgrade checklist (Agent owns
+- `references/migration-0.33.md` — 0.32 → 0.33 upgrade checklist (Group owns
   `consumes`, typed inputs, `Select`, `Step.on`, removals).
 - `references/migration-0.32.md` — 0.31 → 0.32 upgrade checklist (keyed DI, required services, memory callbacks).
 - `references/migration-0.31.md` — 0.30 → 0.31 additive upgrade checklist.

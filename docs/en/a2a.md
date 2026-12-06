@@ -13,7 +13,7 @@ fields, `kind`-discriminated parts).
 ## Call a remote agent
 
 `A2AClient` is the protocol surface; `A2AAgentTool` wraps it as a reactifact
-`Tool`, so an `ToolUseAgent` can delegate to a remote agent like any other tool:
+`Tool`, so a `ToolUseGroup` can delegate to a remote agent like any other tool:
 
 ```python
 from reactifact.a2a import A2AClient, A2AAgentTool
@@ -24,7 +24,7 @@ task = await client.send("Summarise the incident")
 print(task.status.state, task.artifacts[0].parts[0].text)
 
 researcher = A2AAgentTool(client, name="researcher")
-# lead = Agent(steps=[...researcher...], consumes=[...])
+# lead = Group(steps=[...researcher...], on=[...])
 ```
 
 `A2AClient` also exposes `stream(message)` (an async iterator of task/message
@@ -46,10 +46,10 @@ from reactifact.a2a import remote_agent
 translator = remote_agent(
     "translator",
     "https://agent.example.com/a2a",
-    consumes=[Consume(Question)],
+    on=Question,
     output_type=Answer,          # built as Answer(text=reply)
 )
-Runtime(ctx, agents=[translator, ...]).arun()
+Runtime(ctx, groups=[translator, ...]).arun()
 ```
 
 A remote task in `input-required` becomes a local `PendingQuestion`; a later

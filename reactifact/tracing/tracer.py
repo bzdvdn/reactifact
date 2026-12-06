@@ -43,7 +43,7 @@ from .sampling import Sample, keep_trace
 from .store import TraceSink, TraceStore
 
 if TYPE_CHECKING:
-    from reactifact.agent import Agent
+    from reactifact.group import Agent
 
     from ..commit import Commit, CommitRead, Write
     from ..context import Context

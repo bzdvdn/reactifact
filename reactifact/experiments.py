@@ -23,13 +23,13 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from .agent import Agent
 from .budget import Budget, RunStats
 from .context import Context
 from .eval.dataset import Dataset, Example
 from .eval.evaluators import Evaluator
 from .eval.runner import Extractor, aevaluate, default_outputs
 from .eval.scoring import EvalReport, EvalResult
+from .group import Agent
 from .runtime import Runtime
 from .tracing import Tracer
 

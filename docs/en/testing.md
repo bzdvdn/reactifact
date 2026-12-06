@@ -46,10 +46,10 @@ building a `Pipeline` just to run it. It returns the `Runtime`, so the test can
 inspect the context, outcome and run stats:
 
 ```python
-from reactifact import Agent, Consume
+from reactifact import Group, Consume
 from reactifact.testing import run_agents
 
-agent = Agent(answer_agent, consumes=[Consume(Question)])
+agent = Group(answer_agent, on=Question)
 runtime = run_agents(ctx, [agent], budget=Budget(max_runs=10))
 
 assert ctx.latest(Answer).exists()
@@ -191,12 +191,12 @@ needs no dummy `Step(...)` entries. Passing the model class makes it
 self-scheduling:
 
 ```python
-from reactifact import Agent, Consume, Context, RuntimeResources
+from reactifact import Group, Consume, Context, RuntimeResources
 from reactifact.verify import Verify
 
-Answerer = Agent(
+Answerer = Group(
     steps=[BuildAnswer(), Verify(Answer)],
-    consumes=[Consume(Question)],
+    on=Question,
     name="answerer",
 )
 
@@ -204,7 +204,7 @@ ctx = Context(resources=RuntimeResources(verification_threshold=0.8))
 ```
 
 `Verify("Answer")` keeps the by-name mode for callers that do not import the
-domain model; then the containing agent supplies `Consume(Answer)`.
+domain model; then the containing agent supplies `Answer`.
 `Verify(threshold=...)` overrides the resource-wide bar;
 `required_metrics=("provenance_grounded",)` fails regardless of the weighted
 average; `on_fail="ask"` (default) raises a HITL

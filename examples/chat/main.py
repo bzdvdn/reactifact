@@ -16,7 +16,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from reactifact import Agent, Application, Chat, Consume, Pipeline, step
+from reactifact import Chat, Pipeline, Select, step
 from reactifact.chat import ChatMemory
 from reactifact.checkpoints import InMemoryKVBackend
 from reactifact.context import Context
@@ -43,17 +43,15 @@ PIPELINE = Pipeline(
     name="chat",
     allow_cycles=[ConversationMessage],
 )
-PIPELINE.mount(
-    Agent(
-        steps=[echo],
-        consumes=[Consume.by_field(ConversationMessage, "role", "user")],
-        name="echo",
-    )
+PIPELINE.group(
+    steps=[echo],
+    on=Select[ConversationMessage].by_field("role", "user"),
+    name="echo",
 )
 
 
 #: The runnable app: one definition, one place for validation and settings.
-APP = Application(PIPELINE)
+APP = PIPELINE.to_application()
 
 
 def _reply(ctx: Context, msg_id: str) -> dict[str, Any]:

@@ -57,7 +57,7 @@ class Settings(BaseSettings):
     budget_max_tokens: int | None = 120_000
     budget_max_cost: float | None = 0.50
 
-    # ── Agents / chat ───────────────────────────────────────────────────
+    # ── Groups / chat ───────────────────────────────────────────────────
     agent_timeout_seconds: float | None = 60.0
     chat_max_concurrency: int = 4
     chat_memory_keep: int | None = 20

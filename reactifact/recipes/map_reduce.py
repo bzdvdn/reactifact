@@ -25,7 +25,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from reactifact.agent import Agent
+from reactifact.group import Agent
 
 from ..artifacts import Artifact
 from ..budget import RunStats

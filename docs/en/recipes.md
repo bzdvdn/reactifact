@@ -131,7 +131,7 @@ async def remember(report: Artifact[Report]) -> Ensure[PendingAction]:
         source_session=session_id,
     )
 
-# app: Application(PIPELINE).runtime(ctx, dispatcher=MemoryStore.dispatch)
+# app: PIPELINE.to_application().runtime(ctx, dispatcher=MemoryStore.dispatch)
 ```
 
 `remember_later` returns `Ensure(PendingAction)` — the runtime writes it like
@@ -364,7 +364,7 @@ def build_summary(round_no: int, text: str) -> Summary:
     return Summary(round=round_no, text=text)
 
 
-ChatAgent = Agent(
+ChatGroup = Group(
     steps=[
             WindowSummarizer(
                 Msg, Summary,
@@ -374,7 +374,7 @@ ChatAgent = Agent(
                 every=4,    # produce a new checkpoint every N messages
             ),
         ],
-    consumes=[Consume(Msg)],
+    on=Msg,
     name="chat",
 )
 ```
@@ -434,7 +434,7 @@ def build_digest(text: str) -> Digest:
     return Digest(text=text)
 
 
-ChatAgent = Agent(
+ChatGroup = Group(
     steps=[
             RollingDigestSummarizer(
                 Msg, Digest,
@@ -445,7 +445,7 @@ ChatAgent = Agent(
                 select=Select(Msg),  # explicit read contract
             ),
         ],
-    consumes=[Consume(Msg)],
+    on=Msg,
     name="chat",
 )
 ```
@@ -534,7 +534,7 @@ pipeline.branch(
     default="rag",       # values outside the map use the rag agent
 )
 
-app = Application(pipeline, validate=False)
+app = pipeline.to_application(validate=False)
 ```
 
 `pipeline.branches` exposes each branch's `on`, `cases`, `default` and the
@@ -577,7 +577,7 @@ to `Select.on_create(query_type)`.
 
 `EphemeralCleanup` removes artifacts whose ids are derived from a terminal
 artifact's key. The chat variant has arbitrary ids but a shared scope
-(`query_id`): `ScopedCleanup` reacts to `Consume.on_create(Answer)` and drops every
+(`query_id`): `ScopedCleanup` reacts to `Select[Answer].on_create()` and drops every
 scratch artifact in that scope, leaving other turns untouched. In the example,
 `Answer` is the app's terminal artifact type.
 
@@ -592,7 +592,7 @@ cleanup = ScopedCleanup(
     select=Select.on_create(Answer),  # default
 )
 
-# agents=[Agent(steps=[cleanup], name="cleanup")]
+# agents=[Group(steps=[cleanup], name="cleanup")]
 ```
 
 It declares `produces=()` and the real `deletes=(...)`, so contracts no longer
@@ -621,7 +621,7 @@ cleanup = KeyedCleanup(
     scratch_keys=[IntentKey, ContextKey],
 )
 
-# agents=[Agent(steps=[cleanup], name="cleanup")]
+# agents=[Group(steps=[cleanup], name="cleanup")]
 ```
 
 Keys should share the terminal's correlation field (`query_id`) or be
@@ -803,9 +803,9 @@ class MyPlan(PlanExecute[Goal, PlanStep, StepResult, FinalAnswer]):
         ...  # combine every step's result, in order
 
 
-FlowAgent = Agent(
+FlowGroup = Group(
     steps=MyPlan().produces(),
-    consumes=[Consume(Goal), Consume(PlanStep), Consume(StepResult)],
+    on=[Goal, PlanStep, StepResult],
     name="plan_agent",
 )
 ```
@@ -827,7 +827,7 @@ flow = PlanExecute.from_funcs(
 )
 
 pipeline = flow.pipeline(seed_type=Goal)   # mount with Pipeline.mount(...) in your own runtime
-result = Application(pipeline).run(Goal(text="ship it"))
+result = pipeline.to_application().run(Goal(text="ship it"))
 ```
 
 - `step_type`/`result_type` need `goal_field`/`index_field` (defaults:
@@ -882,11 +882,10 @@ class MyGate(ApprovalGate[SpecialistReport, FinalReply]):
     async def on_reject(self, context, report, answer) -> FinalReply: ...
 
 
-GateAgent = Agent(
+GateGroup = Group(
     steps=[MyRouter().produce(), Specialist(), MyGate().produce(),
            Step(PendingQuestion)],  # Router/ApprovalGate return Ask at runtime
-    consumes=[Consume(Request), Consume(Task), Consume(SpecialistReport),
-              Consume(PendingQuestion)],
+    on=[Request, Task, SpecialistReport, PendingQuestion],
     name="flow",
 )
 ```
@@ -922,9 +921,9 @@ class MyLoop(ReflectionLoop[Topic, Draft, Review, Final]):
     async def finish(self, context, draft) -> Final: ...
 
 
-ReflectionAgent = Agent(
+ReflectionGroup = Group(
     steps=MyLoop().produces(),
-    consumes=[Consume(Topic), Consume(Draft), Consume(Review)],
+    on=[Topic, Draft, Review],
     name="flow",
 )
 ```

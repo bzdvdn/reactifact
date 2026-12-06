@@ -23,7 +23,6 @@ from examples.knowledge.models import (
     UserQuery,
 )
 from reactifact import (
-    Application,
     Budget,
     Chat,
     RunConfig,
@@ -177,8 +176,7 @@ def build_assistant(
     trace_store: TraceStore | None = None,
 ) -> Chat:
     """Compile `PIPELINE` and open its `Chat` with the knowledge hooks."""
-    app = Application(
-        PIPELINE,
+    app = PIPELINE.to_application(
         config=RunConfig(
             resources=lambda _ctx: build_resources(llm=llm, backend=backend),
             budget=Budget(max_runs=200),

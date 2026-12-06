@@ -34,7 +34,7 @@ Implemented by `Runtime._arun_once_impl` (`reactifact/runtime/runtime.py`).
    `agent.matching_triggers(event, context)`. A trigger matches on:
    - the **event type** (`artifact_created` / `updated` / `deleted` / `stale`),
    - **exact artifact-type equality** by default; `include_subclasses=True` /
-     `Consume.by_base(Base)` switches to subclass matching,
+     `Select[Base].subclasses()` switches to subclass matching,
    - an optional `condition(artifact)` and/or `context_condition(artifact, context)`
      (the latter is what `CorrelatedConsume`/`JoinConsume`/`AbsentConsume` use to
      correlate across types).
@@ -54,7 +54,7 @@ Implemented by `Runtime._arun_once_impl` (`reactifact/runtime/runtime.py`).
 
 4. **Order.** Non-debounced work is collected in `(event order × agent priority)`
    order; debounced entries are appended afterwards, then the whole list is
-   **stable-sorted by `Agent.priority`** (ascending). So `priority` is the outer
+   **stable-sorted by `Group.priority`** (ascending). So `priority` is the outer
    ordering key, and ties keep insertion order.
 
 5. **Schedule (optional).** If a `Scheduler` is configured,
@@ -70,7 +70,7 @@ Implemented by `Runtime._arun_once_impl` (`reactifact/runtime/runtime.py`).
    events were already drained in step 1 — work dropped by the budget is **not**
    re-queued.
 
-7. **Dispatch.** Agents run against the generation's **snapshot** (step 5 of
+7. **Dispatch.** Groups run against the generation's **snapshot** (step 5 of
    §4). With concurrency caps they run through a global `max_concurrency`
    semaphore plus per-agent `concurrency_limit` tiers (global acquired first, in
    a fixed order, to avoid deadlock). Each produce is given its own `Effects`
@@ -134,7 +134,7 @@ bounds a slow one.
 - **Serialized commit.** Patches are applied only after every worker in the
   generation has finished — a generation is a barrier.
 - **Bounded parallelism.** `Runtime.max_concurrency` caps globally;
-  `Agent.concurrency_limit` caps a single agent (useful to throttle LLM-bound
+  `Group.concurrency_limit` caps a single agent (useful to throttle LLM-bound
   produces separately from cheap I/O).
 - **Isolated effect slots.** One `Effects` slot per produce (a contextvar pushed
   by the runtime) means concurrent produces cannot observe each other's pending
@@ -151,7 +151,7 @@ bounds a slow one.
 | `max_runs` | work slicing + the match loop, in `_arun_once_impl` | `budget_runs_exceeded` |
 | `max_seconds` | a hard turn deadline: the generation loop runs under `asyncio.timeout(...)`, so the in-flight generation is cancelled; also published to `resources.budget_deadline` for tool loops | `budget_time_exceeded` |
 | `max_iterations` | the `_arun_impl` loop bound | `iterations_exhausted` |
-| `max_tool_calls` | tool loops (`ToolUse`/`ToolUseAgent`), not the runtime core | loop stops, honest answer |
+| `max_tool_calls` | tool loops (`ToolUse`/`ToolUseGroup`), not the runtime core | loop stops, honest answer |
 | `max_tokens` | `_budget_exhausted()` between generations + tool loops (via `resources.budget_tracker`); counted from every LLM response's usage, tracer-independent | `budget_tokens_exceeded` |
 | `max_cost` | same, from `RuntimeResources(pricer=…)` | `budget_cost_exceeded` (inert without a pricer) |
 

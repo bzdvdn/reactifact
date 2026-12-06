@@ -21,7 +21,7 @@ condition was false for the artifact that exists.
 - `reactifact graph <module>` (e.g. `reactifact graph examples.knowledge.agents`)
   prints the *static* blueprint — every agent's declared `consumes`/`produces`.
   Confirm the agent is actually subscribed to the artifact type you expect;
-  a typo'd or stale `Consume(WrongType)` is the most common cause.
+  a typo'd or stale `WrongType` is the most common cause.
 - A frequent "silent no-op" that looks like a missed trigger but isn't:
   `effects.create_once(..., id=...)`/`upsert(...)` intentionally does nothing
   when that id already exists (§42, idempotency) — check whether the artifact
@@ -50,7 +50,7 @@ won't show up as one.
   reactifact fails loud and an exception propagates out of `arun()`/`astream()`
   (§69). If you deliberately turned isolation on, check
   `runtime.last_stats.errors` (`RunStats.errors`, §58) for the count, and the
-  trace's `⚠` markers for which agent(s).
+  trace's `⚠` markers for which group(s).
 
 ## "My agent ran more times than expected"
 

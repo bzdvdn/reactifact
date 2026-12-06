@@ -1,7 +1,7 @@
 """Tools: the \"function + schema\" contract for LLM agents (§46–47, §68).
 
 `@tool` turns an async function into a `FunctionTool` (name, description and JSON
-argument schema are derived from the signature). Tool usage — see `reactifact.agent.ToolUseAgent`:
+argument schema are derived from the signature). Tool usage — see `reactifact.group.ToolUseGroup`:
 the \"which tool and with which arguments\" decision loop is driven by the LLM, the
 framework executes.
 
@@ -17,11 +17,11 @@ from typing import TYPE_CHECKING, Any, ClassVar, overload
 
 from pydantic import BaseModel
 
-from ..di import from_key_of
+from ..di import from_key_of, optional_base
 from ..policy import RetryPolicy
 from .contracts import ToolOutput
 from .runlog import _bound_resources, _execute_instrumented
-from .schema import _args_model
+from .schema import _annotation_kind, _args_model
 
 if TYPE_CHECKING:
     from ..context import Context
@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 class Tool(ABC):
     """Contract for an external operation: \"Do this operation\" (§46).
 
-    For an LLM agent (`ToolUseAgent`) a tool must provide a JSON schema of its
+    For an LLM agent (`ToolUseGroup`) a tool must provide a JSON schema of its
     arguments (`schema`), from which the model picks the operation and arguments.
     `@tool` builds it from the signature automatically.
     """
@@ -127,26 +127,33 @@ class FunctionTool(Tool):
         self.progress = progress
 
     def _service(self, tool_name: str, param: str, annotation: Any) -> Any:
+        key = from_key_of(annotation)
+        base, is_optional = optional_base(_annotation_kind(annotation))
         resources = _active_resources()
         if resources is None:
+            if is_optional:
+                return None
             raise RuntimeError(
-                f"@tool {tool_name!r} injects {annotation.__name__!r} for "
+                f"@tool {tool_name!r} injects {base.__name__!r} for "
                 f"parameter {param!r}, but the tool is not running inside a "
                 "step; call it from a step or pass resources= to execute_tool()."
             )
-        key = from_key_of(annotation)
         if key is not None:
             try:
                 return resources.require(key)
             except LookupError:
+                if is_optional:
+                    return None
                 raise RuntimeError(
                     f"@tool {tool_name!r} needs keyed resource {key!r} for "
                     f"parameter {param!r}; register it on RuntimeResources."
                 ) from None
-        service = resources.resolve(annotation)
+        service = resources.resolve(base)
         if service is None:
+            if is_optional:
+                return None
             raise RuntimeError(
-                f"@tool {tool_name!r} needs {annotation.__name__!r} for parameter "
+                f"@tool {tool_name!r} needs {base.__name__!r} for parameter "
                 f"{param!r}; register it on RuntimeResources (or set it on the "
                 "Pipeline's resources)."
             )

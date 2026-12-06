@@ -13,7 +13,7 @@
 ## Вызвать удалённого агента
 
 `A2AClient` — сам протокол; `A2AAgentTool` оборачивает его в reactifact-`Tool`,
-поэтому `ToolUseAgent` может делегировать удалённому агенту как обычному
+поэтому `ToolUseGroup` может делегировать удалённому агенту как обычному
 инструменту:
 
 ```python
@@ -25,7 +25,7 @@ task = await client.send("Summarise the incident")
 print(task.status.state, task.artifacts[0].parts[0].text)
 
 researcher = A2AAgentTool(client, name="researcher")
-# lead = Agent(steps=[...researcher...], consumes=[...])
+# lead = Group(steps=[...researcher...], on=[...])
 ```
 
 Ещё у `A2AClient` есть `stream(message)` (асинхронный итератор событий
@@ -47,10 +47,10 @@ from reactifact.a2a import remote_agent
 translator = remote_agent(
     "translator",
     "https://agent.example.com/a2a",
-    consumes=[Consume(Question)],
+    on=Question,
     output_type=Answer,          # строится как Answer(text=reply)
 )
-Runtime(ctx, agents=[translator, ...]).arun()
+Runtime(ctx, groups=[translator, ...]).arun()
 ```
 
 Удалённый таск в состоянии `input-required` становится локальным

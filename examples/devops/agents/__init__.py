@@ -1,13 +1,13 @@
 """Devops demo agents: a chat router, three LLM specialists, render and memory.
 
-Each public capability is one `Agent`; the app-level `Pipeline` at the bottom
+Each public capability is one `Group`; the app-level `Pipeline` at the bottom
 wires every agent to the artifacts that wake it and builds one reusable
 `PIPELINE`. Reactions stay artifact-driven: a problem/report artifact is
 created, and the bound steps run.
 """
 
-from reactifact import Agent, Consume, PendingAction, PendingQuestion, Pipeline
-from reactifact.agent import HITLToolAgent
+from reactifact import Group, PendingAction, PendingQuestion, Pipeline
+from reactifact.group import HITLToolGroup
 
 from ..models import (
     AnsibleProblem,
@@ -38,7 +38,7 @@ def _announce_answer(answer: str) -> str:
 
 
 #: k8s diagnostics: read-only tools + an approval-gated restart.
-_K8sAgent = HITLToolAgent(
+_K8sGroup = HITLToolGroup(
     name="k8s",
     system=K8S_SYSTEM,
     tools=[kubectl_get, kubectl_restart],
@@ -49,7 +49,7 @@ _K8sAgent = HITLToolAgent(
 )
 
 #: GitLab problem triage: MR/commit search and CI pipeline status.
-_GitlabAgent = HITLToolAgent(
+_GitlabGroup = HITLToolGroup(
     name="gitlab",
     system=GITLAB_SYSTEM,
     tools=[gitlab_search, gitlab_pipeline],
@@ -60,7 +60,7 @@ _GitlabAgent = HITLToolAgent(
 )
 
 #: Ansible problem triage: playbook dry-run.
-_AnsibleAgent = HITLToolAgent(
+_AnsibleGroup = HITLToolGroup(
     name="ansible",
     system=ANSIBLE_SYSTEM,
     tools=[ansible_run],
@@ -77,27 +77,27 @@ PIPELINE = Pipeline(
     extra_terminal_types=[PendingAction, PendingQuestion],
     name="devops",
 )
-Route = PIPELINE.agent(route_problem, consumes=[Consume(UserMsg)], name="route")
+Route = PIPELINE.group(route_problem, on=UserMsg, name="route")
 #: Each specialist is a fragment: a tool phase and a finish phase.
-K8sAgents = PIPELINE.mount(_K8sAgent, consumes=[Consume(K8sProblem)])
-GitlabAgents = PIPELINE.mount(_GitlabAgent, consumes=[Consume(GitlabProblem)])
-AnsibleAgents = PIPELINE.mount(_AnsibleAgent, consumes=[Consume(AnsibleProblem)])
-Render = PIPELINE.agent(
+K8sGroups = PIPELINE.mount(_K8sGroup, on=K8sProblem)
+GitlabGroups = PIPELINE.mount(_GitlabGroup, on=GitlabProblem)
+AnsibleGroups = PIPELINE.mount(_AnsibleGroup, on=AnsibleProblem)
+Render = PIPELINE.group(
     render_reply,
-    consumes=[Consume(K8sReport), Consume(GitlabReport), Consume(AnsibleReport)],
+    on=[K8sReport, GitlabReport, AnsibleReport],
     name="render",
 )
-Memory = PIPELINE.agent(
+Memory = PIPELINE.group(
     remember_report,
-    consumes=[Consume(K8sReport), Consume(GitlabReport), Consume(AnsibleReport)],
+    on=[K8sReport, GitlabReport, AnsibleReport],
     name="memory",
 )
 
 __all__ = [
-    "AnsibleAgents",
+    "AnsibleGroups",
     "GITLAB_SYSTEM",
-    "GitlabAgents",
-    "K8sAgents",
+    "GitlabGroups",
+    "K8sGroups",
     "Memory",
     "PIPELINE",
     "Render",

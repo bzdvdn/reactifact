@@ -36,7 +36,7 @@ including the prompt hash. The helpers still send one system message; use
 `MessagesPrompt` if you genuinely need several wire-level messages.
 
 This is deliberately small and dependency-free: it sits between the app's
-"domain strings" and `structured_llm`/`ToolUseAgent.system`, without claiming to be
+"domain strings" and `structured_llm`/`ToolUseGroup.system`, without claiming to be
 a general prompting framework.
 """
 

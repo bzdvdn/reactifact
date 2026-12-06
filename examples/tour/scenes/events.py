@@ -7,9 +7,8 @@ from typing import Any
 
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
-    Consume,
     Context,
+    Group,
     Progress,
     RuntimeResources,
     Step,
@@ -86,7 +85,7 @@ async def run_events() -> dict[str, Any]:
     context.create(Question(text="hi"), id="question:1")
     runtime = Runtime(
         context,
-        agents=[Agent(steps=[EchoStep()], consumes=[Consume(Question)], name="events")],
+        groups=[Group(steps=[EchoStep()], on=Question, name="events")],
     )
 
     events = [

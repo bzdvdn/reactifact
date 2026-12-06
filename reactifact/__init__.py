@@ -25,7 +25,6 @@ of the names you see by default even though they were always cheap to import
 from importlib.metadata import PackageNotFoundError as _PackageNotFoundError
 from importlib.metadata import version as _distribution_version
 
-from .agent import Agent
 from .application import Application
 from .artifacts import Artifact, ArtifactConflict, ArtifactKey
 from .branching import MergeConflict
@@ -40,6 +39,7 @@ from .decisions import Decision
 from .di import Depends, FromKey, Inject
 from .effects import Effects, Handle
 from .events import Event, EventType
+from .group import Agent, Group
 from .interaction import Progress
 from .interrupt import PendingAction, PendingQuestion
 from .invocation import Invocation, InvocationStore, current_invocation
@@ -167,6 +167,7 @@ __all__ = [
     "Join",
     "Patch",
     "Agent",
+    "Group",
     "Condition",
     "Select",
     "SelectSpec",

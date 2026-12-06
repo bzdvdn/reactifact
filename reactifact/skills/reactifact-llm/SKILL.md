@@ -1,6 +1,6 @@
 ---
 name: reactifact-llm
-description: Add and shape LLM steps in reactifact — configure a provider, get structured output into a typed artifact, use the ToolUseAgent/HITL tool loops, write prompts, and bound token/cost with a Budget. Use whenever a reactifact pipeline needs a model call, structured generation, tool calling, a system prompt, retries on bad JSON, or a per-turn token/cost limit, or when an LLM step is flaky, hallucinating, or over budget. Not for retrieval (`reactifact-rag`) or step/consume wiring (`reactifact-agents`).
+description: Add and shape LLM steps in reactifact — configure a provider, get structured output into a typed artifact, use the ToolUseGroup/HITL tool loops, write prompts, and bound token/cost with a Budget. Use whenever a reactifact pipeline needs a model call, structured generation, tool calling, a system prompt, retries on bad JSON, or a per-turn token/cost limit, or when an LLM step is flaky, hallucinating, or over budget. Not for retrieval (`reactifact-rag`) or step/consume wiring (`reactifact-agents`).
 ---
 
 # LLM steps in reactifact
@@ -80,7 +80,7 @@ async def classify(question: Question, llm: LLMProvider) -> Ensure | None:
 
 ## Tool calling
 
-`ToolUseAgent` runs a tool loop: it reads the provider, lets the model choose tools,
+`ToolUseGroup` runs a tool loop: it reads the provider, lets the model choose tools,
 executes them, and finally produces a `ToolAnswer`. Add `steps=[...]`
 (merged with the internal tool step) to consume that answer and create domain
 artifacts. Tools come from the `@tool` decorator over an `async def` (the JSON
@@ -89,7 +89,7 @@ schema is derived from the signature):
 ```python
 # not-run: illustrative
 from reactifact import Consume, Pipeline
-from reactifact.agent import ToolUseAgent
+from reactifact.group import ToolUseGroup
 from reactifact.tools import tool
 
 
@@ -99,24 +99,24 @@ async def search(query: str) -> str:
     return lookup(query)
 
 
-flow = ToolUseAgent(
+flow = ToolUseGroup(
     name="researcher",
     system="Use search before answering.",
     tools=[search],
 )
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.mount(flow, consumes=[Consume(Question)])
+pipeline.mount(flow, on=Question)
 ```
 
 Configure the agent by keyword — `system`, `tools`, `steps` for the final
 answer, `max_steps`, and the sampling options. When the tool loop has final
-`steps`, mount it with `Pipeline.mount(flow, consumes=...)`: the tool phase and
+`steps`, mount it with `Pipeline.mount(flow, on=...)`: the tool phase and
 the finish phase become separate agents, so `consumes` stays on the mounted
 tool agent, never on the finish steps.
 
 Mark a tool `destructive=True` to route it through the HITL approval gate
-(`HITLToolAgent`/`ToolUseHITL`); blocking `ToolUseAgent`/`ToolUse` does not offer
-destructive tools to the model at all. `HITLToolAgent` also lets the model ask
+(`HITLToolGroup`/`ToolUseHITL`); blocking `ToolUseGroup`/`ToolUse` does not offer
+destructive tools to the model at all. `HITLToolGroup` also lets the model ask
 clarifying questions (`PendingQuestion`) instead of guessing. Details and the
 full tool contract: `references/tools.md`.
 
@@ -279,7 +279,7 @@ provider failover; both are ordinary `LLMProvider` wrappers.
 ## Where to look
 
 - `references/providers.md` — provider factories, caching, failover, replay.
-- `references/tools.md` — `@tool`, `Tool`, `ToolOutput`, `ToolUseAgent` internals.
+- `references/tools.md` — `@tool`, `Tool`, `ToolOutput`, `ToolUseGroup` internals.
 - `reactifact/references/injection.md` — typed services, `Inject`/`Depends`,
   overrides and ownership.
 - `reactifact/references/migration-0.32.md` — 0.31 → 0.32 upgrades (keyed DI, required services, memory callbacks).

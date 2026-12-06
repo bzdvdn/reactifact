@@ -16,20 +16,20 @@ the install hint if you use it without the extra.
 ## Client: call remote MCP tools
 
 `mcp_stdio_tools`/`mcp_http_tools` connect to an MCP server and yield its
-tools as a `list[Tool]` — the same `Tool` contract `ToolUse`/`ToolUseAgent` already
+tools as a `list[Tool]` — the same `Tool` contract `ToolUse`/`ToolUseGroup` already
 take, so a remote MCP tool and a local `@tool` function are interchangeable:
 
 ```python
-from reactifact import Agent, Consume
+from reactifact import Group, Consume
 from reactifact.mcp import mcp_stdio_tools
 from reactifact.tools.use import ToolUse
 
 async with mcp_stdio_tools(
     "npx", ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]
 ) as tools:
-    fs_agent = Agent(
+    fs_agent = Group(
         steps=[ToolUse("Answer questions about files in /tmp.", tools)],
-        consumes=[Consume(Question)],
+        on=Question,
         name="fs",
     )
     # tools (and fs_agent) stay callable for the life of the `async with` block
@@ -99,7 +99,7 @@ from the pipeline's `seed_type`, and the result is the latest `answer_type`:
 
 ```python
 from reactifact import Application
-app = Application(pipeline)
+app = pipeline.to_application()
 server = create_mcp_server(
     [app.as_tool(name="ask_knowledge", description="Ask the KB pipeline")],
     name="my-app",
@@ -146,7 +146,7 @@ itself adds no per-resource or per-tool authorization. Concretely, for
   you pass, with no per-artifact-type or per-field redaction.
 - **Tools are not sandboxed by MCP exposure.** Any `Tool` you hand to
   `create_mcp_server` is just as callable — and just as capable of mutating
-  state — as it would be inside your own `ToolUse`/`ToolUseAgent` loop. If a tool
+  state — as it would be inside your own `ToolUse`/`ToolUseGroup` loop. If a tool
   can write to a database or call a paid API, an MCP client that can call it
   can do the same, exactly like a local tool-calling agent — MCP is a
   transport, not a permission boundary.
@@ -154,7 +154,7 @@ itself adds no per-resource or per-tool authorization. Concretely, for
 The host application owns access control: only pass a `Context` you're
 willing to expose read-only in full, and only pass `Tool`s you're willing to
 let any connected MCP client invoke. Gate destructive tools the same way you
-would for a local `HITLToolAgent` (`ToolUseHITL`, §60) if a human approval step
+would for a local `HITLToolGroup` (`ToolUseHITL`, §60) if a human approval step
 is needed before a mutating tool actually runs.
 
 ## Errors: `ToolOutput.error` → MCP `is_error`

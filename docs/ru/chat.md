@@ -12,7 +12,7 @@
 
 ```python
 from reactifact import Application
-app = Application(PIPELINE, config=RunConfig(traces=True))
+app = PIPELINE.to_application(config=RunConfig(traces=True))
 
 chat = app.chat(store="sessions.db")   # app.pipeline + app.config + app.validation
 ```
@@ -48,7 +48,7 @@ store). `Chat(..., trace_store=...)` заимствует уже существ�
 монтирует его как SSE на вашем FastAPI-приложении. Настройка через `Pipeline` и хуки:
 
 ```python
-from reactifact import Agent, Consume, Pipeline, RuntimeResources, Application
+from reactifact import Group, Consume, Pipeline, RuntimeResources, Application
 from reactifact.checkpoints import SQLiteKVBackend
 from reactifact.recipes.conversation import (
     ConversationMessage, conversation_state, create_turn,
@@ -56,12 +56,10 @@ from reactifact.recipes.conversation import (
 from reactifact.session import SessionStore
 
 pipeline = Pipeline(seed_type=ConversationMessage)
-pipeline.mount(
-    Agent(
-        steps=[ANSWER],
-        consumes=[Consume(ConversationMessage)],
-        name="answer",
-    )
+pipeline.group(
+    steps=[ANSWER],
+    on=ConversationMessage,
+    name="answer",
 )
 
 from reactifact import RunConfig
@@ -88,6 +86,10 @@ await assistant.history(session_id="user-1")   # поток на данный м
 `RunConfig(lifespan=...)` + `async with chat:` владеет долгоживущими ресурсами, а
 `await chat.answer(...)` возвращает типизированный `answer_type`, а не
 транспортный payload.
+
+`status_kinds` выбирает, какие kinds progress-событий становятся `status`-кадрами;
+`status_filter(event)` дополнительно фильтрует по `event.data` (например, по
+`agent` или `tool`) до отправки кадра в Chat.
 
 `RunConfig.lifespan` и `RunConfig.resources` не слоистые. Используйте
 `lifespan` для одного app-wide `RuntimeResources` и входите в `async with app`;
@@ -144,7 +146,7 @@ await assistant.invoke("...", session_id="s1", request={"category": "helm"})
 config = RunConfig(
     resources=lambda ctx: build_resources(ctx.request.get("user")),
 )
-app = Application(pipeline, config=config)
+app = pipeline.to_application(config=config)
 ```
 
 `ctx.request` — типизированный `CurrentRequest`; лишние ключи не добавляются.
@@ -227,7 +229,7 @@ history = view.messages(ctx, window=20)      # list[providers.Message]
 from reactifact import Application
 from reactifact.chat import ChatMemory
 
-assistant = Application(PIPELINE).chat(
+assistant = PIPELINE.to_application().chat(
     memory=ChatMemory(
         message_type=ConversationMessage,
         # message_types=[UserQuery, Answer],  # гетерогенный поток / marker-база

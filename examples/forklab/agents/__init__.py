@@ -1,29 +1,23 @@
 """forklab agents — one per fork strategy, one for the merge."""
 
-from reactifact import Agent, Consume, Pipeline
+from reactifact import Group, Pipeline, Select
 
 from ..models import Answer, Evidence, Question, Review, Strategy
 from .evaluate import evaluate
 from .investigate import investigate
 
 #: Each fork gets its own one-function agent.
-InvestigateAgent = Agent(
+InvestigateGroup = Group(
     steps=[investigate],
-    consumes=[
-        Consume(
-            Strategy,
-            condition=lambda artifact: artifact.data.branch == "depth",
-        ),
-        Consume(
-            Strategy,
-            condition=lambda artifact: artifact.data.branch == "breadth",
-        ),
+    on=[
+        Select[Strategy].by_field("branch", "depth"),
+        Select[Strategy].by_field("branch", "breadth"),
     ],
     name="investigate",
 )
 
 #: Runs on the merged context and produces the final Answer.
-EvaluateAgent = Agent(steps=[evaluate], consumes=[Consume(Review)], name="evaluate")
+EvaluateGroup = Group(steps=[evaluate], on=Review, name="evaluate")
 
 #: The two reusable definitions; each fork and the merged state run one.
 INVESTIGATE = Pipeline(
@@ -33,13 +27,13 @@ INVESTIGATE = Pipeline(
     extra_seed_types=[Strategy],
     extra_terminal_types=[Evidence],
 )
-INVESTIGATE.mount([InvestigateAgent])
+INVESTIGATE.mount([InvestigateGroup])
 EVALUATE = Pipeline(
     name="forklab:evaluate",
     seed_type=Question,
     answer_type=Answer,
     extra_seed_types=[Evidence, Review],
 )
-EVALUATE.mount([EvaluateAgent])
+EVALUATE.mount([EvaluateGroup])
 
-__all__ = ["EVALUATE", "INVESTIGATE", "EvaluateAgent", "InvestigateAgent"]
+__all__ = ["EVALUATE", "INVESTIGATE", "EvaluateGroup", "InvestigateGroup"]
