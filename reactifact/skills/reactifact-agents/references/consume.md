@@ -24,7 +24,7 @@ Choose deliberately:
 | `param: T` | required input; a missing artifact is a `MissingInputError` |
 | `param: T | None` | optional input; a missing artifact resolves to `None` |
 | `param: list[T]` | every matching same-scope artifact |
-| `Step.on = T` | the step wakes on `T`; `param: U` is then a plain read |
+| `pipeline.on(T, step)` | the step wakes on `T`; other typed params are reads |
 | `Annotated[T, Select.on_create()]` / `on_update()` | one lifecycle event |
 | `Annotated[Event, Select.after_delete(T)]` | the delete read; take `event: Event` |
 | `Annotated[T, Select.by_status("ready")]` / `by_field("kind", "x")` | one-field input condition |
@@ -156,12 +156,7 @@ from reactifact.consume import JoinConsume
 
 # step-level AND: waits for both types of one key
 class Approval(Step):
-    on = Join(
-        Select[Report].by_field("kind", "report"),
-        Select[PendingQuestion].by_field("answered", True),
-        key=lambda d: d.thread_id,
-    )
-
+    # wired with pipeline.on(Join(...), Approval())
     async def run(self, report: Report, question: PendingQuestion) -> ...:
         ...
 

@@ -470,10 +470,7 @@ def test_turn_context_cleanup_removes_the_per_turn_artifact():
 
 def test_turn_context_scratch_without_cleanup_is_reported():
     pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-    pipeline.agent(
-        TurnContextStep(Question, scratch=True),
-        consumes=[Consume(Question)],
-    )
+    pipeline.on([Consume(Question)], TurnContextStep(Question, scratch=True))
 
     report = pipeline.validate()
 

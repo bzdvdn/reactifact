@@ -38,7 +38,7 @@ def test_pipeline_agent_accepts_a_step_and_returns_the_agent():
         return Answer(text=question.text)
 
     pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-    agent = pipeline.agent(answer, consumes=[Consume(Question)], name="answer")
+    agent = pipeline.on([Consume(Question)], answer, name="answer")
 
     assert isinstance(agent, Agent)
     assert agent.name == "answer"
@@ -55,9 +55,9 @@ def test_pipeline_agent_accepts_a_group():
         return Answer(text=answer.text.upper())
 
     pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-    agent = pipeline.agent(
-        steps=[first, second],
-        consumes=[Consume(Question), Consume(Answer)],
+    agent = pipeline.on(
+        [Consume(Question), Consume(Answer)],
+        [first, second],
         name="flow",
     )
 
@@ -70,7 +70,7 @@ def test_pipeline_agent_infers_on_for_a_single_input_step():
     def answer(question: Question) -> Answer:
         return Answer(text=question.text)
 
-    group = Pipeline().agent(answer)
+    group = Pipeline().mount(answer)[0]
 
     assert group.consumes[0].artifact_type is Question
 

@@ -35,6 +35,7 @@ from reactifact import (
     Pipeline,
     RunConfig,
     RuntimeResources,
+    Select,
     Step,
     step,
 )
@@ -97,7 +98,7 @@ async def investigate_ansible(problem: AnsibleProblem) -> AnsibleReport:
     )
 
 
-@step(on=MergeSignal)
+@step(reads=(Select(MergeSignal),))
 async def compose(
     k8s: Artifact[K8sReport],
     gitlab: Artifact[GitlabReport],

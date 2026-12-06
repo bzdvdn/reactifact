@@ -19,7 +19,6 @@ from .core import (
     Emit,
     Ensure,
     Step,
-    _read_only_consume,
     infer_produces,
     return_uses_change_instruction,
 )
@@ -39,7 +38,6 @@ def step(
     *,
     produces: ArtifactType | Sequence[ArtifactType] | None = None,
     deletes: ArtifactType | Sequence[ArtifactType] | None = None,
-    on: Select | Consume | ArtifactType | Sequence[Any] | None = None,
     reads: Select
     | Consume
     | ArtifactType
@@ -67,7 +65,6 @@ def step(
     *,
     produces: ArtifactType | Sequence[ArtifactType] | None = None,
     deletes: ArtifactType | Sequence[ArtifactType] | None = None,
-    on: Select | Consume | ArtifactType | Sequence[Any] | None = None,
     reads: Select
     | Consume
     | ArtifactType
@@ -169,7 +166,6 @@ def step(
         instance = _FunctionStep(
             produces=final_produces,
             deletes=deletes,
-            on=on,
             _inputs=reads if reads is not None else needs,
             guard=guard,
             timeout=timeout,
@@ -189,10 +185,6 @@ def step(
             resolved_consumes = Step._merge_read_only_consumes(existing, func)
         else:
             resolved_consumes = Step._derive_consumes(func)
-        if instance.on and resolved_consumes:
-            resolved_consumes = tuple(
-                _read_only_consume(consume) for consume in resolved_consumes
-            )
         instance.selects = (
             tuple(Select.from_consume(consume) for consume in resolved_consumes)
             if resolved_consumes is not None

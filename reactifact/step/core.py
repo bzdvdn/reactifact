@@ -228,11 +228,6 @@ class Step:
     #: Derived input contract. Public code declares inputs with annotations:
     #: `policy: Annotated[Doc, Select.by_field(...)]`.
     selects: tuple[Any, ...] | None = None
-    #: Optional step-level reaction contract. `on = Doc` runs the step on any
-    #: Doc event in its agent's wake set; `Select[Doc]` adds a condition or
-    #: lifecycle (`Select[Doc].by_field(...)`, `.on_create()`). All typed
-    #: parameters are then reads, not gates.
-    on: Any = None
     #: Dynamic run condition, evaluated `pre` (before input resolution) and
     #: `post` (after inputs are collected). A denied guard skips the step
     #: without running it or reporting missing inputs.
@@ -333,7 +328,7 @@ class Step:
             if isinstance(item, Select):
                 if item.artifact_type is None:
                     raise TypeError(
-                        "Step.on needs an explicit artifact type: "
+                        "on= needs an explicit artifact type: "
                         "use Select[Doc].by_field(...) or Consume(Doc, ...)"
                     )
                 specs.append(item.to_consume())
@@ -381,12 +376,25 @@ class Step:
                 continue
             if annotation is Event:
                 continue
-            types_, _, _ = _annotation_types(annotation)
+            types_, is_collection, is_optional = _annotation_types(annotation)
+            is_union = get_origin(annotation) in (types.UnionType, Union)
+            required = (
+                not is_collection
+                and not is_optional
+                and not is_union
+                and len(types_) == 1
+            )
             for artifact_type in types_:
                 if select is not None:
                     specs.append(select.to_consume(artifact_type))
                 else:
-                    specs.append(Consume(artifact_type, condition=when))
+                    specs.append(
+                        Consume(
+                            artifact_type,
+                            condition=when,
+                            required=required,
+                        )
+                    )
         return tuple(specs) or None
 
     def _class_input_attr(self, name: str) -> Any:
@@ -441,7 +449,6 @@ class Step:
         *,
         produces: ArtifactType | Sequence[ArtifactType] | None = None,
         deletes: ArtifactType | Sequence[ArtifactType] | None = None,
-        on: Select | Consume | ArtifactType | Sequence[Any] | None = None,
         select: Select | Sequence[Select] | None = None,
         _inputs: (
             Select
@@ -475,7 +482,8 @@ class Step:
         once: bool | None = None,
     ):
         removed_attrs = {
-            "consumes": "annotations + Agent(consumes=...)",
+            "on": "Pipeline.on(trigger, step)",
+            "consumes": "annotations + Pipeline.on(trigger, step)",
             "reacts_to": "Select.on_create/on_update/after_delete",
             "also_creates": "produces=(Primary, Extra)",
         }
@@ -552,7 +560,12 @@ class Step:
         if explicit is None:
             explicit = self._normalize_selects(self._class_input_attr("needs"))
         resolved_consumes: tuple[Consume, ...] | None
+        self._explicit_inputs = explicit is not None
         if explicit is not None:
+            # Explicit `selects`/`reads` are wake/selection contracts; the
+            # resolved input list may legitimately be empty, so they do not
+            # require an artifact merely to let the step run.
+            explicit = tuple(_not_required(consume) for consume in explicit)
             resolved_consumes = (
                 self._merge_read_only_consumes(explicit, type(self).run)
                 if type(self).run is not Step.run
@@ -562,12 +575,6 @@ class Step:
             resolved_consumes = self._derive_consumes(type(self).run)
         else:
             resolved_consumes = None
-        raw_on = on if on is not None else getattr(self.__class__, "on", None)
-        self.on = self._normalize_on(raw_on)
-        if self.on and resolved_consumes:
-            resolved_consumes = tuple(
-                _read_only_consume(consume) for consume in resolved_consumes
-            )
         self.selects = (
             tuple(Select.from_consume(consume) for consume in resolved_consumes)
             if resolved_consumes is not None
@@ -630,9 +637,7 @@ class Step:
         return tuple(select.to_consume() for select in self.selects)
 
     def gate_specs(self) -> tuple[Consume, ...] | None:
-        """Events that gate this step: `on=`, or its gated inputs."""
-        if self.on:
-            return cast("tuple[Consume, ...]", self.on)
+        """The step's gated typed inputs (its implicit reaction contract)."""
         gated = [select for select in (self.selects or ()) if select.gate]
         if not gated:
             return None
@@ -881,6 +886,12 @@ class Step:
 def _read_only_consume(consume: Consume) -> Consume:
     clone = copy.copy(consume)
     clone.wakes = False
+    return clone
+
+
+def _not_required(consume: Consume) -> Consume:
+    clone = copy.copy(consume)
+    clone.required = False
     return clone
 
 

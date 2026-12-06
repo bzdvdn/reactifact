@@ -717,12 +717,12 @@ def test_rejected_design_options_offer_a_fresh_set(tmp_path):
     assert reply.startswith("Вот другие варианты:")
 
 
-def test_read_only_stages_do_not_wake_on_project():
+def test_read_only_stages_do_not_require_project():
     from examples.repair.agents import assistant_stage, pick_stage
 
     for stage in (pick_stage, assistant_stage):
-        gates = {spec.artifact_type: spec.wakes for spec in stage.gate_specs() or ()}
-        reads = {spec.artifact_type: spec.wakes for spec in stage.wake_specs() or ()}
-        assert gates[UserMsg] is True
-        assert Project in reads
-        assert reads[Project] is False
+        gates = {spec.artifact_type: spec for spec in stage.gate_specs() or ()}
+        assert UserMsg in gates
+        assert gates[UserMsg].wakes is True
+        assert Project in gates
+        assert gates[Project].required is False

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from reactifact import Artifact, Context, Edit, Scope, step
+from reactifact import Artifact, Context, Edit, Scope, Select, step
 from reactifact.sources import SourceRef
 
 from ..models import (
@@ -116,7 +116,13 @@ def evaluate_hypothesis(
 
 
 @step(
-    on=(Hypothesis, Evidence, Claim, TypedDoc, SearchDone),
+    reads=(
+        Select(Hypothesis),
+        Select(Evidence),
+        Select(Claim),
+        Select(TypedDoc),
+        Select(SearchDone),
+    ),
     produces=Hypothesis,
     scope=Scope("question_id", owner=Question, key=scope_key),
 )

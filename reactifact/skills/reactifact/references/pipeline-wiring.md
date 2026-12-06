@@ -32,11 +32,11 @@ default and freezes the wiring.
 ## Wire groups
 
 ```python
-pipeline.group(answer, on=Question, name="answer")
+pipeline.on(Question, answer, name="answer")
 ```
 
-- `pipeline.step(step, on=...)` adds one step; `pipeline.group(step, on=...)` /
-  `pipeline.group(steps=[...], on=...)` creates a reusable `Group` and adds it.
+- `pipeline.on(...)` adds one step; `pipeline.on(step, step, on=...)` /
+  `pipeline.on(...)` creates a reusable `Group` and adds it., [...]
 - `Group(steps=[...], on=[...], name=...)` creates the scheduling unit
   when you need to keep/reuse it.
 - `mount(agent|fragment|sequence)` adds an already-built agent or fragment.
@@ -46,7 +46,7 @@ pipeline.group(answer, on=Question, name="answer")
   are normal.
 
 Step annotations are inputs; `on=` is the wake contract for the group, and
-`Step.on = Model` narrows which events a step handles. Other typed
+`pipeline.on(Model, step)` narrows which events a step handles. Other typed
 parameters are plain reads; `Select` only chooses which artifact a parameter reads.
 
 ## Conditional routing
@@ -98,10 +98,10 @@ guards. `pipeline.branches` exposes the declared groups for introspection.
 
 ```python
 with pipeline.stage("collect"):
-    pipeline.group(steps=[collector], on=Question, name="collect")
+    pipeline.on(Question, [collector], name="collect")
 
 with pipeline.stage("answer"):
-    pipeline.group(steps=[answerer], on=Evidence, name="answer")
+    pipeline.on(Evidence, [answerer], name="answer")
 ```
 
 - A stage is a quiescence barrier: its agents stay reactive, then the next
@@ -147,9 +147,9 @@ CLI equivalents: `reactifact validate <module>`, `reactifact graph <module>`,
 
 | Need | Use |
 | --- | --- |
-| one group, one wake set | `pipeline.group(steps=[...], on=...)` |
+| one group, one wake set | `pipeline.on(...)` |, [...]
 | reusable wiring or a recipe fragment | `pipeline.mount(...)` |
-| a step that outputs an artifact directly | `pipeline.step(step, on=...)` |
+| a step that outputs an artifact directly | `pipeline.on(..., step)` |
 | one of several cases by a field | `pipeline.branch(on=..., key=..., cases=...)` |
 | strict phases with barriers | `pipeline.stage(...)` |
 | several producers of one type | multiple agents; no extra edges |

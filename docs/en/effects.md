@@ -32,11 +32,10 @@ one `StepInvocation` argument (conventionally `inv`) and writes `inv.effects`; b
 same effect set, just through a different surface (the function form has no
 `self`).
 
-`Step.on = Model` wakes the step; every other typed input is a read.
+`pipeline.on(Model, step)` wakes the step; its typed inputs are reads.
 `Annotated[T, Select...]` remains only to choose which artifact a parameter
-sees. Use `Step.on` and plain reads for a non-gating input. For `debounce`,
-custom event types, or subclass matching, use `Consume(...)` explicitly on the
-agent.
+sees. For custom event types or subclass matching, use `Select[...]` in
+`pipeline.on(...)`.
 
 `scope` correlates typed inputs. `scope = "query_id"` is the shorthand; when a
 correlated artifact is identified by its *id* rather than a data field, name the

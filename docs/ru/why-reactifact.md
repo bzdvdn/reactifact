@@ -40,7 +40,7 @@ async def answer(question: Question, llm: LLMProvider) -> Answer:
     return Answer(text=text or "")
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.group(answer, on=Question, name="answer")
+pipeline.on(Question, answer, name="answer")
 
 provider = from_env()
 app = pipeline.to_application(config=RunConfig(resources=RuntimeResources(llm=provider), traces=True))

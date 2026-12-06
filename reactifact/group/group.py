@@ -638,6 +638,16 @@ class Group(ABC):  # noqa: B024 — interface without abstract methods, run() ha
                     continue
             step_inputs = p.collect_inputs(context) if p.selects else inputs
             join = p.join_spec(type(trigger.data)) if trigger is not None else None
+            if join is None and trigger is not None:
+                join = next(
+                    (
+                        consume
+                        for consume in self.consumes
+                        if isinstance(consume, CorrelatedConsume)
+                        and type(trigger.data) in consume.require
+                    ),
+                    None,
+                )
             if join is not None and trigger is not None:
                 group = join.group_for(context, join.key(trigger.data))
                 if group:
@@ -650,20 +660,15 @@ class Group(ABC):  # noqa: B024 — interface without abstract methods, run() ha
                         ),
                     ]
             scope_value = _scope_value(p.scope, trigger)
-            cursor_artifacts = (
-                [*step_inputs, trigger] if trigger is not None else step_inputs
-            )
-            input_cursor = self._input_cursor(p, cursor_artifacts, scope_value)
+            input_cursor = self._input_cursor(p, step_inputs, scope_value)
             cursor_key = (self.name, p.name, scope_value)
             trigger_cursor = (
                 {type(trigger.data): {trigger.id: trigger.version}}
                 if trigger is not None
                 else {}
             )
-            if (
-                trigger_cursor
-                and context._step_cursors.get(cursor_key) == trigger_cursor
-            ):
+            seen_cursor = trigger_cursor
+            if seen_cursor and context._step_cursors.get(cursor_key) == seen_cursor:
                 continue
             before = len(slot.operations) if slot is not None else 0
             started_at = datetime.now(UTC)
@@ -701,8 +706,8 @@ class Group(ABC):  # noqa: B024 — interface without abstract methods, run() ha
                 p._apply_result(result, call.effects, call)
                 if p.provenance and slot is not None:
                     _apply_provenance(p, call, slot, before)
-                if trigger_cursor:
-                    context._step_cursors[cursor_key] = trigger_cursor
+                if seen_cursor:
+                    context._step_cursors[cursor_key] = seen_cursor
             finally:
                 reset_step_invocation(call_token)
                 reset_step_context(context_token)
@@ -755,14 +760,32 @@ class Group(ABC):  # noqa: B024 — interface without abstract methods, run() ha
         reads = p.gate_specs()
         if event is None:
             return (reads is None), None
+        # The group's `on=` is the wake contract; once it wakes, required
+        # singular inputs must exist. Collections/optional inputs are reads
+        # and may be empty. Steps with different triggers belong in separate
+        # groups.
         if reads is not None:
             matched = any(
                 trigger.matches(event, context)
                 for consume in reads
                 for trigger in consume.to_triggers()
             )
-            if not matched:
+            required = [
+                consume
+                for consume in reads
+                if getattr(consume, "required", True)
+                and consume.artifact_type
+                not in set(getattr(context.resources, "registered_types", ()))
+            ]
+            if not matched and (getattr(p, "_explicit_inputs", False) or required):
                 return False, None
+            if (
+                not getattr(p, "_explicit_inputs", False)
+                and event.type is not EventType.ARTIFACT_DELETED
+            ):
+                for consume in required:
+                    if not consume.collect(context):
+                        return False, None
         trigger = context.get(event.artifact_id)
         if (
             reads is not None

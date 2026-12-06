@@ -243,7 +243,7 @@ class Out(BaseModel):
     text: str
 
 
-@step(on=Trigger)
+@step()
 def make(t: Trigger, doc: Doc) -> Out:
     return Out(text=f"{t.text}:{doc.text}")
 

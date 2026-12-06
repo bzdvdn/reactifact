@@ -119,7 +119,7 @@ class Answer(BaseModel):
     value: int
 
 
-@step(provenance=True, on=Trigger)
+@step(provenance=True)
 def from_trigger(
     trigger: Trigger,
     doc: ContextDoc,
@@ -138,14 +138,17 @@ def compose_read_only(
     return Answer(value=len(left.text) + len(right.text))
 
 
-def test_provenance_skips_read_inputs_when_the_step_has_a_gate():
+def test_provenance_links_all_gated_inputs():
     context = Context()
     context.create(Trigger(value=1), id="trigger")
     context.create(ContextDoc(text="context"), id="doc")
 
     asyncio.run(Runtime(context, agents=[Agent("a", steps=[from_trigger])]).arun())
 
-    assert edges(context, Answer) == [("derived_from", "trigger")]
+    assert edges(context, Answer) == [
+        ("derived_from", "trigger"),
+        ("derived_from", "doc"),
+    ]
 
 
 def test_provenance_links_every_input_when_the_step_is_all_read_only():

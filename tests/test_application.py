@@ -93,7 +93,7 @@ def test_pipeline_builds_a_runnable_app():
 
 def test_pipeline_wiring_builds_an_app():
     flow = Pipeline(seed_type=Query, answer_type=Answer, name="echo")
-    flow.agent(Agent("echo", steps=[Echo()]), consumes=Query)
+    flow.on(Query, Agent("echo", steps=[Echo()]))
 
     app = Application(flow)
 
@@ -105,7 +105,7 @@ def test_pipeline_wiring_builds_an_app():
 
 def test_application_rejects_an_unknown_input_and_allows_skipping():
     pipeline = Pipeline(seed_type=Query, answer_type=Answer)
-    pipeline.mount([NeedsMissing()])
+    pipeline.on(Query, NeedsMissing())
 
     with pytest.raises(ValidationError):
         Application(pipeline)
@@ -181,7 +181,7 @@ def test_application_shares_the_definition_and_freezes_it():
 
     assert app.pipeline is pipeline
     with pytest.raises(RuntimeError, match="frozen"):
-        pipeline.agent(Echo(), consumes=Query)
+        pipeline.on(Query, Echo())
 
 
 def test_pipeline_has_no_compile_method():
@@ -193,7 +193,7 @@ def test_stages_live_on_the_same_pipeline_object():
 
     pipeline = Pipeline(seed_type=Query, answer_type=Answer, name="staged")
     with pipeline.stage("collect"):
-        pipeline.agent(Agent("echo", steps=[Echo()]), consumes=Query)
+        pipeline.on(Query, Agent("echo", steps=[Echo()]))
 
     assert [stage.name for stage in pipeline.stages] == ["collect"]
     assert isinstance(pipeline.turn_schedule, StagedSchedule)
@@ -228,7 +228,7 @@ def test_pipeline_init_is_metadata_only():
 
 def test_pipeline_exposes_one_agent_per_unit():
     pipeline = Pipeline(seed_type=Query, answer_type=Answer)
-    agent = pipeline.agent(Agent("echo", steps=[Echo()]), consumes=Query)
+    agent = pipeline.on(Query, Agent("echo", steps=[Echo()]))
 
     assert pipeline.agents == [agent]
     assert pipeline.agents == [agent]
@@ -253,7 +253,7 @@ def test_application_derives_the_turn_schedule_from_stages():
 
 def test_runtime_accepts_explicit_agents():
     pipeline = Pipeline(seed_type=Query, answer_type=Answer)
-    agent = pipeline.agent(Agent("echo", steps=[Echo()]), consumes=Query)
+    agent = pipeline.on(Query, Agent("echo", steps=[Echo()]))
     context = Context()
     context.create(Query(text="hello"))
 
@@ -267,7 +267,7 @@ def test_runtime_accepts_explicit_agents():
 
 def test_chat_validates_a_raw_pipeline_and_can_skip():
     pipeline = Pipeline(seed_type=Query, answer_type=Answer)
-    pipeline.mount([NeedsMissing()])
+    pipeline.on(Query, NeedsMissing())
 
     with pytest.raises(ValidationError):
         Chat(pipeline=pipeline)
@@ -312,7 +312,7 @@ def test_chat_inherits_an_applications_trace_store():
 
 def test_chat_uses_registered_resource_types_as_validation_seeds():
     pipeline = Pipeline(seed_type=Query, answer_type=Answer)
-    pipeline.mount([NeedsMissing()])
+    pipeline.on(Query, NeedsMissing())
     resources = RuntimeResources()
     resources.register(Missing, Missing(text="provided"))
 
@@ -544,7 +544,7 @@ def test_pipeline_owns_extra_contract_types():
     assert pipeline.seed_types == (Query, Missing)
     assert pipeline.terminal_types == (Answer, "Metric")
 
-    pipeline.mount([NeedsMissing()])
+    pipeline.on(Query, NeedsMissing())
     app = Application(pipeline)
     assert app.seed_types == (Query, Missing)
     assert app.terminal_types == (Answer, "Metric")

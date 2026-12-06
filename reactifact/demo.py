@@ -99,10 +99,7 @@ def _cell(table: Table, row: list[str], column: str) -> str | None:
     return row[index] if index < len(row) else None
 
 
-@step(
-    produces=Spend,
-    on=Select[Table].where(Condition.equals("locator", "transactions.csv")),
-)
+@step(produces=Spend)
 def compute_spend(
     table: Artifact[Table],
     question: Artifact[Question],
@@ -128,7 +125,7 @@ def compute_spend(
     )
 
 
-@step(produces=Variance, on=Spend)
+@step(produces=Variance)
 def compute_variance(
     spend: Artifact[Spend],
     question: Artifact[Question],
@@ -174,7 +171,7 @@ def _citations(context: Context, variance: Artifact[Variance]) -> list[str]:
     return locators
 
 
-@step(produces=Answer, on=Variance)
+@step(produces=Answer)
 def answer(
     context: Context,
     variance: Artifact[Variance],
@@ -219,9 +216,13 @@ PIPELINE = Pipeline(
     answer_type=Answer,
     extra_seed_types=[Table, Policy],
 )
-PIPELINE.agent(compute_spend, consumes=[Table], name="compute_spend")
-PIPELINE.agent(compute_variance, consumes=[Spend], name="compute_variance")
-PIPELINE.agent(answer, consumes=[Variance], name="answer")
+PIPELINE.on(
+    Select[Table].where(Condition.equals("locator", "transactions.csv")),
+    compute_spend,
+    name="compute_spend",
+)
+PIPELINE.on(Spend, compute_variance, name="compute_variance")
+PIPELINE.on(Variance, answer, name="answer")
 
 
 def build_app(*, tracer: Any | None = None) -> Application:

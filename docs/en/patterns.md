@@ -139,7 +139,7 @@ async def dispatch(context: Context, action: Artifact[PendingAction]) -> None:
 
 
 pipeline = Pipeline(seed_type=Order, answer_type=Receipt)
-pipeline.group(Notify(), on=Order, name="notify")
+pipeline.on(Order, Notify(), name="notify")
 app = pipeline.to_application(validate=False)
 await app.runtime(ctx, dispatcher=dispatch).arun()
 ```
@@ -187,7 +187,7 @@ class OpsFlow(HITLToolGroup):
     max_asks = 2
     steps = [BuildReport()]  # your step: typed ToolAnswer -> Report
 
-pipeline.mount(OpsFlow(), on=Project)
+pipeline.on(Project), OpsFlow()
 ```
 
 - `ToolUseGroup` — blocking loop: the LLM emits `tool_call`, the runtime runs the
@@ -211,7 +211,6 @@ from reactifact.group import ToolUseGroup
 
 
 class Bridge(Step):
-    on = Select[ToolAnswer].by_field("agent", "kb_react")
     produces = (Answer,)
 
     async def run(self, answer: Artifact[ToolAnswer]) -> Ensure[Answer]:
@@ -409,7 +408,6 @@ run for a `DecisionReply` event.
 
 ```python
 class FinalizeWithDocuments(Step):
-    on = ResolvedDocuments
     produces = (DraftAnswer,)
 
     async def run(self, docs: Artifact[ResolvedDocuments]) -> DraftAnswer:
@@ -417,16 +415,22 @@ class FinalizeWithDocuments(Step):
 
 
 class DirectFinalize(Step):
-    on = DecisionReply
     produces = (DraftAnswer,)
 
     async def run(self, reply: Artifact[DecisionReply]) -> DraftAnswer:
         return DraftAnswer(query_id=reply.data.query_id, source="direct")
 ```
 
-For conditional selectors, use `Consume.by_field`/`by_status` or
-`Annotated[T, Select...]` on the step. The runtime skips the step entirely for
-events outside its contract, so the body needs no type guard. A DELETED event on
+Wire each step with its own group:
+
+```python
+pipeline.on(ResolvedDocuments, FinalizeWithDocuments())
+pipeline.on(DecisionReply, DirectFinalize())
+```
+
+For conditional selectors, use `Select[T].by_field(...)`/`.by_status(...)` in
+`pipeline.on(...)`. The runtime skips the step for events outside its group's
+contract, so the body needs no type guard. A DELETED event on
 the step's own consumed type is the one exception: `trigger` is `None` there
 (the data is gone); use `inv.event`/`event: Event` when reacting to deletions.
 
@@ -439,7 +443,6 @@ artifact disappears includes the event type explicitly:
 from reactifact import Artifact, Context, Effects, Event, Select, Step
 
 class ResetPlan(Step):
-    on = Select[PlanStep].after_delete()
     produces = (Project,)
 
     async def run(
@@ -470,13 +473,12 @@ the deletion contract until the core grows delete→stale invalidation.
 
 ## Reading input without waking up on it
 
-`Step.on` declares the step's reaction; every other typed parameter is a read.
-The recurring case: an agent runs when a `Question` arrives but also wants
+`pipeline.on(trigger, step)` declares the step's reaction; its typed parameters
+are reads. The recurring case: an agent runs when a `Question` arrives but also wants
 `ConversationHistory` as input, without re-running once per history artifact:
 
 ```python
 class Reply(Step):
-    on = Question
     produces = (Answer,)
 
     async def run(
@@ -487,12 +489,10 @@ class Reply(Step):
         ...
 ```
 
-`history` is collected, validated and recorded as an input, but never wakes the
-step. `Consume(..., wakes=False)` remains for a legacy explicit input list with
-no typed parameter. The agent's `Consume` decides what wakes the group;
-`Step.on` only narrows which of those events this step handles. `triggers=` is
-still right for a fully imperative step that assembles a `Patch` directly —
-there is no `Consume` there to attach a condition to.
+`history` is collected, validated and recorded as an input. `pipeline.on(...)`
+decides what wakes the group and therefore the step; a step with a different
+trigger belongs in a different `pipeline.on(...)`. `triggers=` is still right
+for a fully imperative step that assembles a `Patch` directly.
 
 ## Filtering inputs with conditions
 
@@ -599,11 +599,11 @@ use a typed dependency bundle (see the injection reference).
 A fan-out step that creates several artifacts of one type in a single commit
 (five `Evidence` from one search step) fires one event per artifact. An
 agent consuming that type by default runs once per event — five times for
-one batch. `Consume(..., debounce=True)` collapses same-generation events
-for that `Consume` into a single run:
+one batch. `Select[T].debounce()` collapses same-generation events for that wake
+contract into a single run:
 
 ```python
-on= [Select[Evidence].debounce()]
+pipeline.on(Select[Evidence].debounce(), collect)
 ```
 
 The single run reads `inputs` (collected fresh from `Context`), not

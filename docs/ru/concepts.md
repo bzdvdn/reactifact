@@ -128,7 +128,7 @@ capabilities. Движок может обернуть отдельный шаг
 from reactifact import Group, Consume, Pipeline
 
 pipeline = Pipeline(seed_type=UserMsg, name="repair")
-pipeline.group(
+pipeline.on(
     steps=[collect, pick, plan, estimate, approval, assistant],
     on=[UserMsg, Project],
     name="repair_flow",
@@ -143,7 +143,7 @@ RepairFlow = pipeline
   `also_creates=` удалено в 0.23, поэтому дополнительные типы указываются
   прямо в `produces`.
 - `consumes` agent'а — единственный контракт пробуждения; аннотации шага
-  сами по себе ничего не будят. `Step.on` объявляет события шага; остальные
+  сами по себе ничего не будят. `pipeline.on(trigger, step)` объявляет события шага; остальные
   типизированные параметры — reads. `IdempotentConsume(T, id_of=...)` будит
   только пока производного id нет. `debounce=True` схлопывает несколько
   событий одного поколения в один запуск; `Select[Base].subclasses()` будит и на
@@ -190,13 +190,11 @@ pydantic-настройки (`resources.register(Settings, Settings(...))`) мо
 артефактами. Keyed-значения (два инстанса одного типа, `list`, `Callable`,
 скаляр) берите через `Annotated[T, FromKey(KEY)]`; см. [patterns](patterns.md).
 
-Типизированная подпись шага — это его **набор входов**. `Step.on` объявляет,
-что будит шаг; все остальные типизированные параметры — reads:
+Типизированная подпись шага — это его **набор входов**. `pipeline.on(trigger, step)`
+объявляет, что будит шаг; все остальные типизированные параметры — reads:
 
 ```python
 class PickStage(Step):
-    on = UserMsg
-
     async def run(
         self,
         user: Artifact[UserMsg],
@@ -211,9 +209,9 @@ class PickStage(Step):
 `on = Select[UserMsg].by_field(...)` — условие. `Annotated[T, Select...]`
 остаётся только для выбора, *какой* артефакт видит параметр.
 `Annotated[T, Latest()]` — разовый запрос к контексту, а не объявленный вход.
-Для не-гейтящего входа используйте `Step.on` и обычные reads.
+Для не-гейтящего входа используйте явный `pipeline.on(trigger, step)`; типизированные параметры — reads.
 
-`Group.on=` (или его alias `consumes=`) остаётся явным: это wake-контракт группы. Если `Step.on`
+`Group.on=` (или его alias `consumes=`) остаётся явным: это wake-контракт группы. Если `pipeline.on(...)`
 называет тип, который агент не потребляет, `pipeline.validate()` сообщает
 `step_unreachable`; не полагайтесь на вывод wake-контракта из шага.
 
@@ -261,8 +259,8 @@ def answer(evidence: Evidence) -> Answer:
 ```python
 from reactifact import Application, Group
 pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="qa")
-pipeline.group(classify, on=Question, name="classify")
-pipeline.group(answer, on=Route, name="answer")
+pipeline.on(Question, classify, name="classify")
+pipeline.on(Route, answer, name="answer")
 app = pipeline.to_application()
 app.pipeline  # то же определение Pipeline
 result = app.run(Question(text="..."))
@@ -277,9 +275,9 @@ Group — это `Consume` на событие артефакта, а не пр�
 
 ```python
 with pipeline.stage("collect", wake="turn"):
-    pipeline.group(collect, on=Question, name="collect")
+    pipeline.on(Question, collect, name="collect")
 with pipeline.stage("answer", wake="context"):
-    pipeline.group(answer, on=Evidence, name="answer")
+    pipeline.on(Evidence, answer, name="answer")
 ```
 
 Смешивать нельзя: либо все agent'и внутри стадий, либо все плоские.
@@ -385,7 +383,7 @@ Answer ──supported_by──► Claim ──derived_from──► Evidence �
 | Реакция на тип | `Type` |
 | Только одно lifecycle-событие | `Select[Type].on_create()`, `Select[Type].on_update()`, `Select[Type].after_delete()`, `Consume.on_stale(Type)` |
 | Условный переход | `Consume.by_status(...)` / `Consume.by_field(...)`, `Annotated[T, Select.by_field(...)]` |
-| Реакция шага / чтение без гейтинга / latest / scoped lookup | `Step.on = Model` (или `Select[T]...`), `Annotated[T, Latest()]`, `Scope(...)`, `scope=` у `Step`/`@step` |
+| Реакция шага / чтение без гейтинга / latest / scoped lookup | `pipeline.on(trigger, step)` (или `Select[T]...`), `Annotated[T, Latest()]`, `Scope(...)`, `scope=` у `Step`/`@step` |
 | История между ходами | `Annotated[list[Artifact[T]], Select.all().unscoped()]` / `Annotated[T, Latest(), Unscoped()]` |
 | Периодический/join/absent/debounced | `Trigger`, `JoinConsume`, `AbsentConsume`, `debounce=True` |
 

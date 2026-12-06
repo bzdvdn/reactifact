@@ -39,12 +39,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   `reactifact.group` is the canonical package and `Group`,
   `ToolUseGroup`, `HITLToolGroup` the canonical names; `Agent`,
   `ToolUseAgent`, `HITLToolAgent` and `reactifact.agent` remain importable
-  compatibility aliases. `Pipeline.group(..., on=...)` and
-  `Pipeline.step(step, on=...)` are the canonical wiring calls; `on=` accepts
-  an artifact type, a `Select[T]` filter or a `Consume`, while `consumes=`
-  remains a compatibility alias (`pipeline.agent(...)` is deprecated).
-  `Pipeline.groups` mirrors `Pipeline.agents`. Examples, docs and skills use
-  the canonical names.
+  compatibility aliases. `Pipeline.on(trigger, step)` /
+  `Pipeline.on(trigger, [steps])` is the canonical wiring call; `on=` accepts
+  an artifact type, a `Select[T]` filter or a `Consume`. `Pipeline.step`,
+  `Pipeline.group` and `Pipeline.agent` were removed (use `Pipeline.on`),
+  `Pipeline.mount` mounts already-wired groups/sub-pipelines, and
+  `Pipeline.branch`/`Pipeline.stage` keep their roles. `Pipeline.groups` mirrors
+  `Pipeline.agents`. Examples, docs and skills use the canonical names.
+- **`Step.on` was removed.** A step is a pure transformation; its wake contract
+  belongs to `Pipeline.on(trigger, step)`. Typed inputs remain reads and are
+  checked for availability; collections/optional inputs do not gate.
 - **`Runtime(groups=...)` is the canonical runtime parameter.**
   `Runtime(groups=[...])` replaces `Runtime(agents=[...])` in the common
   case; `agents=` remains an alias, and passing both is an error.

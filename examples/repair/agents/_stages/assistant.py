@@ -18,7 +18,7 @@ from ...models import ChatReply, Project, UserMsg
 from ..common import _assistant_context, _conversation_text, _reply
 
 
-@step(on=UserMsg, produces=(Project, ChatReply))
+@step(produces=(Project, ChatReply))
 async def assistant_stage(
     user: Artifact[UserMsg] | None,
     project: Artifact[Project] | None,

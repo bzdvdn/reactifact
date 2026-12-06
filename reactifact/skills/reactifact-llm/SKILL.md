@@ -105,12 +105,12 @@ flow = ToolUseGroup(
     tools=[search],
 )
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.mount(flow, on=Question)
+pipeline.on(Question), flow
 ```
 
 Configure the agent by keyword — `system`, `tools`, `steps` for the final
 answer, `max_steps`, and the sampling options. When the tool loop has final
-`steps`, mount it with `Pipeline.mount(flow, on=...)`: the tool phase and
+`steps`, mount it with `pipeline.on(trigger, flow)`: the tool phase and
 the finish phase become separate agents, so `consumes` stays on the mounted
 tool agent, never on the finish steps.
 

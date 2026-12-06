@@ -12,6 +12,7 @@ from reactifact import (
     Edit,
     Emit,
     Scope,
+    Select,
     Step,
 )
 from reactifact.interaction import Ask
@@ -80,7 +81,7 @@ class Steer(Step):
     no new events.
     """
 
-    on = (Hypothesis, Claim, Evidence)
+    selects = (Select(Hypothesis), Select(Claim), Select(Evidence))
     produces = (PendingQuestion,)
     scope = Scope("question_id", owner=Question, key=scope_key)
 
@@ -115,6 +116,7 @@ class Steer(Step):
 class Deepen(Step):
     """Human answer: deepen hypothesis N (reopens its channel) or stop."""
 
+    selects = (Select.by_field(PendingQuestion, "answered", True),)
     produces = (PendingQuestion,)
 
     async def run(
@@ -186,7 +188,7 @@ class Deepen(Step):
 class Reporter(Step):
     """Builds the report when the human stops or the depth budget is exhausted."""
 
-    on = (Hypothesis, PendingQuestion)
+    selects = (Select(Hypothesis), Select(PendingQuestion))
     produces = (ResearchReport,)
     scope = Scope("question_id", owner=Question, key=scope_key)
 

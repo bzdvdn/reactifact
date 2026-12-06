@@ -33,7 +33,7 @@ reactifact code look like LangChain wearing a costume.
 2. **A step declares its inputs and outputs.** Typed parameters are the
    step's inputs; `Annotated[T, Select...]` narrows which artifacts a parameter
    sees. `produces=(Answer,)` is the allowed create set. A `Pipeline` declares
-   the reaction (`pipeline.group(steps=[...], on=...)`); steps
+   the reaction (`pipeline.on(...)`); steps, [...]
    stay pure and never own the wake contract.
 3. **Everything is a typed artifact with provenance.** Answers link to their
    evidence (`answer.link("supported_by", evidence)`); downstream code and
@@ -54,7 +54,7 @@ hand-built `Patch`, or a custom imperative step when a typed step would do.
    A `Group` groups one or more steps with one wake contract and one policy;
    mount it with `Pipeline.mount(...)`.
 2. **`on=` / `Select` for event-shaped work.** `on=` on
-   `pipeline.group`/`pipeline.step` decides *when* the group wakes; it accepts
+   `pipeline.on`/`pipeline.on` decides *when* the group wakes; it accepts
    a type, `Select[T]...` or an advanced `Consume`. `Annotated[T, Select...]`
    on a step parameter decides *which* artifacts it receives
    (`Select.by_field`/`by_status`/`where`, lifecycle forms, `idempotent`,
@@ -168,7 +168,7 @@ For example, the same `answer` step as a one-shot pipeline:
 from reactifact import Application, Group, Pipeline
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.group(steps=[answer], on=Question, name="answer")
+pipeline.on(Question, [answer], name="answer")
 result = Application(pipeline).run(Question(text="hello"))
 assert result.context.latest(Answer).data.text == "HELLO"
 ```
@@ -248,7 +248,7 @@ Docs (when the skills are not enough): `docs/en/concepts.md`,
 | state in a module global or a plain dict | make it an artifact (typed, versioned, traced) |
 | free-text answer with no links | create source artifacts and `link("supported_by")` |
 | a manual `isinstance(trigger...)` guard | declare `Group(..., on=...)` or `Annotated[T, Select...]` |
-| wiring behavior inside a step | put app-level reactions in `pipeline.group`/`Group.on` |
+| wiring behavior inside a step | put app-level reactions in `pipeline.on`/`Group.on` |
 | guessing an API from memory | check it: `python -c "import reactifact; help(...)"` or the docs |
 
 ## Glossary
@@ -281,7 +281,7 @@ Docs (when the skills are not enough): `docs/en/concepts.md`,
   `Select.debounce`, `Select.read_only`, `Select.all().unscoped()`, ...).
   `select.describe()` returns a structured `SelectSpec`.
 - **Join** — `Join(Select[A].by_field(...), Select[B].by_field(...), key=...)`
-  is the `Step.on` AND across artifact types; it fires only when every part
+  is the `Select.join(...)` AND across artifact types; it fires only when every part
   exists for one key, and joined typed parameters resolve from that group.
 - **Condition** — an optional predicate tree for a `Select`/`Consume`
   (`Condition.equals`, `in_`, `exists`, `all_of`, `any_of`, `not_`); use it when
@@ -326,7 +326,7 @@ Docs (when the skills are not enough): `docs/en/concepts.md`,
 - `references/injection.md` — typed resources, `Inject`/`Depends`, overrides
   and ownership.
 - `references/migration-0.33.md` — 0.32 → 0.33 upgrade checklist (Group owns
-  `consumes`, typed inputs, `Select`, `Step.on`, removals).
+  `on=`, typed inputs and `Select`; `Consume` remains advanced).
 - `references/migration-0.32.md` — 0.31 → 0.32 upgrade checklist (keyed DI, required services, memory callbacks).
 - `references/migration-0.31.md` — 0.30 → 0.31 additive upgrade checklist.
 - `references/migration-0.30.md` — 0.22/older → 0.30 migration checklist.

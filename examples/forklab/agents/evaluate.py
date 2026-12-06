@@ -5,13 +5,13 @@ from __future__ import annotations
 from reactifact import Artifact, Emit, LLMProvider, Progress, step
 from reactifact.structured import structured_llm
 
-from ..models import Answer, AnswerBody, Evidence, Question, Review
+from ..models import Answer, AnswerBody, Evidence, Question
 from ..prompts import synthesis_prompt
 
 TOPN = 3
 
 
-@step(on=Review)
+@step()
 async def evaluate(
     evidences: list[Artifact[Evidence]],
     question: Question | None,

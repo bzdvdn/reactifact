@@ -121,7 +121,7 @@ ToolOutput(text="...", data={"rows": [...]}, error="")
 `ToolUseGroup` is the ready-made container. Set `system` and `tools`, or pass
 a preconfigured `tool_step=ToolUse(...)`/`tool_step=ToolUseHITL(...)` when you
 need its advanced hooks. Pass `consumes` to
-`Pipeline.mount(flow, on=...)`, not to the finish steps.
+`pipeline.on(trigger, flow)`, not to the finish steps.
 `follow_steps=[...]` names the post-tool finish phase (expanded as a separate
 `:finish` agent that consumes `ToolAnswer`); `follow_consumes=[...]` adds extra
 finish wake contracts, and `steps=` remains a compatibility alias. The model
@@ -175,7 +175,7 @@ resources.register(K8sClient, K8sClient())
 
 flow = ToolUseGroup(system="Use search before answering.", tools=[search])
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.mount(flow, on=Question)
+pipeline.on(Question), flow
 app = Application(pipeline, config=RunConfig(resources=resources))
 ```
 
@@ -197,7 +197,7 @@ assistant = HITLToolGroup(
     system="Ask a clarifying question when the request is ambiguous.",
     tools=[search],
 )
-pipeline.mount(assistant, on=Question)
+pipeline.on(Question), assistant
 ```
 
 The model can emit `type:"ask"`, creating a `PendingQuestion`; the run pauses

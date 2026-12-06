@@ -38,7 +38,7 @@ def answer(question: Question) -> Answer:
 
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.group(steps=[answer], on=Question, name="answer")
+pipeline.on(Question, [answer], name="answer")
 
 resources = RuntimeResources()
 # resources.register(Catalog, Catalog(...))  # see injection.md

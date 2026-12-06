@@ -109,7 +109,7 @@ def test_pipeline_mount_requires_consumes_for_a_prebuilt_agent():
     with pytest.raises(TypeError, match="has no consumes"):
         pipeline.mount(Agent("main", steps=[Answerer()]))
 
-    pipeline.mount(Agent("main", steps=[Answerer()]), consumes=Question)
+    pipeline.on(Question, Agent("main", steps=[Answerer()]))
     assert [agent.name for agent in pipeline.agents] == ["main"]
 
 
@@ -121,7 +121,7 @@ def test_pipeline_mount_still_accepts_a_raw_step():
 
 
 def test_pipeline_rejects_objects_without_agents():
-    with pytest.raises(TypeError, match=r"\.agents\(\)"):
+    with pytest.raises(TypeError, match=r"\.as_units\(\)"):
         Pipeline().add([object()])
 
 
@@ -188,7 +188,7 @@ def test_pipeline_group_is_the_canonical_wiring_call():
     from reactifact import Group
 
     pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-    group = pipeline.group(Answerer(), consumes=[Consume(Question)], name="answer")
+    group = pipeline.on([Consume(Question)], Answerer(), name="answer")
 
     assert isinstance(group, Group)
     assert pipeline.groups == [group]
@@ -218,9 +218,9 @@ def test_group_is_the_canonical_name_and_agent_is_an_alias():
 
 def test_on_is_the_canonical_wake_contract():
     pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-    via_group = pipeline.group(Answerer(), on=Question, name="group")
-    via_step = pipeline.step(Answerer(), on=Consume(Question), name="step")
-    via_mount = pipeline.mount(Answerer(), on=Question)[0]
+    via_group = pipeline.on(Question, Answerer(), name="group")
+    via_step = pipeline.on(Consume(Question), Answerer(), name="step")
+    via_mount = pipeline.mount(Answerer())[0]
     standalone = Group(steps=[Answerer()], on=Question, name="standalone")
 
     for group in (via_group, via_step, via_mount, standalone):
@@ -230,33 +230,17 @@ def test_on_is_the_canonical_wake_contract():
 
 def test_on_accepts_a_typed_select_filter():
     pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-    group = pipeline.step(Answerer(), on=Select[Question].by_status("ready"))
+    group = pipeline.on(Select[Question].by_status("ready"), Answerer())
 
     assert group.consumes[0].artifact_type is Question
 
 
-def test_mount_accepts_on_too():
+def test_pipeline_on_returns_a_group():
     pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-    mounted = pipeline.mount(Answerer(), on=Question)
-
-    assert mounted[0].consumes[0].artifact_type is Question
-
-
-def test_on_and_consumes_are_mutually_exclusive():
-    pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-
-    with pytest.raises(TypeError, match="consumes= or on="):
-        pipeline.group(Answerer(), on=Question, consumes=[Consume(Question)])
-
-
-def test_pipeline_group_is_canonical_and_agent_is_an_alias():
-    pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-    group = pipeline.group(Answerer(), consumes=[Consume(Question)], name="answer")
-    legacy = pipeline.agent(Answerer(), consumes=[Consume(Question)], name="legacy")
+    group = pipeline.on(Question, Answerer(), name="answer")
 
     assert isinstance(group, Group)
-    assert isinstance(legacy, Group)
-    assert pipeline.groups == pipeline.agents == [group, legacy]
+    assert pipeline.groups == pipeline.agents == [group]
 
 
 def test_runtime_accepts_groups_and_rejects_mixing_aliases():
@@ -273,7 +257,7 @@ def test_runtime_accepts_groups_and_rejects_mixing_aliases():
 
 def test_pipeline_to_application_is_the_canonical_boundary():
     pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-    pipeline.step(Answerer(), on=Question)
+    pipeline.on(Question, Answerer())
 
     app = pipeline.to_application(config=RunConfig(budget=None))
 

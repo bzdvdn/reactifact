@@ -40,8 +40,8 @@ class AnswerFor(Step):
 
 def test_flow_wires_and_builds_a_pipeline():
     flow = Pipeline(seed_type=Query, answer_type=Answer, name="qa")
-    classify = flow.agent(Agent("classify", steps=[Classify()]), consumes=Query)
-    flow.agent(Agent("answer", steps=[AnswerFor()]), consumes=Classified)
+    classify = flow.on(Query, Agent("classify", steps=[Classify()]))
+    flow.on(Classified, Agent("answer", steps=[AnswerFor()]))
 
     app = Application(flow)
 
@@ -54,7 +54,7 @@ def test_flow_wires_and_builds_a_pipeline():
 
 def test_flow_branch_is_a_reaction_condition():
     flow = Pipeline(seed_type=Query, answer_type=Answer, name="branched")
-    classify = flow.agent(Agent("classify", steps=[Classify()]), consumes=Query)
+    classify = flow.on(Query, Agent("classify", steps=[Classify()]))
 
     def key(classified: Classified) -> str:
         return classified.kind
@@ -71,9 +71,9 @@ def test_flow_branch_is_a_reaction_condition():
 
 def test_flow_rejects_duplicate_agent_names():
     flow = Pipeline(seed_type=Query, answer_type=Answer)
-    flow.agent(Agent("same", steps=[Classify()]), consumes=Query)
+    flow.on(Query, Agent("same", steps=[Classify()]))
     with pytest.raises(ValueError, match="used more than once"):
-        flow.agent(Agent("same", steps=[AnswerFor()]), consumes=Classified)
+        flow.on(Classified, Agent("same", steps=[AnswerFor()]))
 
 
 def test_flow_requires_agents():
@@ -93,7 +93,7 @@ def test_agent_delegates_to_the_original_agent():
             seen.append(self.label)
 
     flow = Pipeline(seed_type=Query)
-    flow.agent(Stateful("kept"), consumes=Query)
+    flow.on(Query, Stateful("kept"))
 
     asyncio.run(Application(flow).arun(Query(text="x")))
 
@@ -111,7 +111,7 @@ def test_branch_only_wakes_the_matching_case():
             return Answer(text=f"{self.tag}:{classified.kind}")
 
     flow = Pipeline(seed_type=Query, answer_type=Answer, name="branching")
-    flow.agent(Agent("classify", steps=[Classify()]), consumes=Query)
+    flow.on(Query, Agent("classify", steps=[Classify()]))
     flow.branch(
         on=Classified,
         key=lambda classified: classified.kind,
@@ -153,7 +153,7 @@ def test_flow_mount_composes_a_fragment():
     assert isinstance(fragment, PipelineFragment)
     assert fragment.pipeline_agents(name="x", consumes=Query)
 
-    mounted = flow.mount(fragment, name="inner")
+    mounted = flow.on(Query, fragment, name="inner")
     assert [agent.name for agent in mounted] == [
         "inner:classify",
         "inner:answer",
@@ -167,19 +167,19 @@ def test_flow_mount_composes_a_fragment():
 def test_flow_mount_prefixes_names_and_rejects_duplicates():
     flow = Pipeline(seed_type=Query, answer_type=Answer)
     mount = Agent("answer", steps=[AnswerFor()])
-    renamed = flow.mount(mount, consumes=Classified, prefix="sub")
-    assert [agent.name for agent in renamed] == ["sub:answer"]
+    renamed = flow.on(Classified, mount, prefix="sub")
+    assert [renamed.name] == ["sub:answer"]
 
     with pytest.raises(ValueError, match="used more than once"):
-        flow.mount(_Fragment(), name="inner")
-        flow.mount(_Fragment(), name="inner")
+        flow.on(Query, _Fragment(), name="inner")
+        flow.on(Query, _Fragment(), name="inner")
 
 
 def test_flow_mount_accepts_a_step():
     flow = Pipeline(seed_type=Query, answer_type=Answer)
-    mounted = flow.mount(Classify(), consumes=Query)
+    mounted = flow.on(Query, Classify())
 
-    assert [agent.name for agent in mounted] == ["Classify"]
+    assert [mounted.name] == ["Classify"]
     result = Application(flow).run(Query(text="invoice 42"))
     assert result.latest(Classified).data.kind == "billing"
 
@@ -188,9 +188,9 @@ def test_flow_stage_builds_a_staged_pipeline():
 
     flow = Pipeline(seed_type=Query, answer_type=Answer, name="staged")
     with flow.stage("collect", wake="turn"):
-        flow.agent(Agent("classify", steps=[Classify()]), consumes=Query)
+        flow.on(Query, Agent("classify", steps=[Classify()]))
     with flow.stage("answer", wake="context"):
-        flow.agent(Agent("answer", steps=[AnswerFor()]), consumes=Classified)
+        flow.on(Classified, Agent("answer", steps=[AnswerFor()]))
 
     pipeline = flow
 
@@ -203,9 +203,9 @@ def test_flow_stage_builds_a_staged_pipeline():
 def test_flow_stage_supports_direct_bind_and_mount():
     flow = Pipeline(seed_type=Query, answer_type=Answer, name="staged")
     collect = flow.stage("collect")
-    collect.agent(Agent("classify", steps=[Classify()]), consumes=Query)
+    collect.on(Query, Agent("classify", steps=[Classify()]))
     answer = flow.stage("answer")
-    answer.mount(Agent("answer", steps=[AnswerFor()]), consumes=Classified)
+    answer.on(Classified, Agent("answer", steps=[AnswerFor()]))
 
     pipeline = flow
 
@@ -214,23 +214,23 @@ def test_flow_stage_supports_direct_bind_and_mount():
 
 def test_flow_stage_rejects_mixing_with_flat_agents():
     flow = Pipeline(seed_type=Query)
-    flow.agent(Agent("classify", steps=[Classify()]), consumes=Query)
+    flow.on(Query, Agent("classify", steps=[Classify()]))
 
     with pytest.raises(ValueError, match="flat agents"):
         flow.stage("collect")
 
     staged = Pipeline(seed_type=Query)
     with staged.stage("collect"):
-        staged.agent(Agent("classify", steps=[Classify()]), consumes=Query)
+        staged.on(Query, Agent("classify", steps=[Classify()]))
 
     with pytest.raises(ValueError, match="uses stages"):
-        staged.agent(Agent("answer", steps=[AnswerFor()]), consumes=Classified)
+        staged.on(Classified, Agent("answer", steps=[AnswerFor()]))
 
 
 def test_flow_stage_rejects_empty_stage_and_duplicate_names():
     flow = Pipeline(seed_type=Query)
     with flow.stage("collect"):
-        flow.agent(Agent("classify", steps=[Classify()]), consumes=Query)
+        flow.on(Query, Agent("classify", steps=[Classify()]))
     with flow.stage("empty"):
         pass
 
@@ -239,7 +239,7 @@ def test_flow_stage_rejects_empty_stage_and_duplicate_names():
 
     duplicate = Pipeline(seed_type=Query)
     with duplicate.stage("collect"):
-        duplicate.agent(Agent("classify", steps=[Classify()]), consumes=Query)
+        duplicate.on(Query, Agent("classify", steps=[Classify()]))
     with pytest.raises(ValueError, match="used more than once"):
         duplicate.stage("collect")
 
@@ -271,7 +271,7 @@ def test_pipeline_agent_accepts_a_prebuilt_agent():
         name="classify",
     )
 
-    mounted = pipeline.agent(inner)
+    mounted = pipeline.mount(inner)[0]
 
     assert mounted.name == "classify"
     assert [c.artifact_type for c in mounted.consumes] == [Query]

@@ -465,7 +465,7 @@ def test_tail_coverage_is_by_agent_name():
 def test_staged_turn_drains_events_no_agent_consumes():
     pipeline = Pipeline(seed_type=Seed, answer_type=Unused)
     with pipeline.stage("produce"):
-        pipeline.agent(ProduceUnused(), consumes=[Consume(Seed)])
+        pipeline.on([Consume(Seed)], ProduceUnused())
 
     context = Context()
     context.create(Seed(text="x"))
@@ -480,7 +480,7 @@ def test_staged_turn_drains_events_no_agent_consumes():
 def test_staged_turn_can_keep_unmatched_events_for_debugging():
     pipeline = Pipeline(seed_type=Seed, answer_type=Unused)
     with pipeline.stage("produce"):
-        pipeline.agent(ProduceUnused(), consumes=[Consume(Seed)])
+        pipeline.on([Consume(Seed)], ProduceUnused())
 
     context = Context()
     context.create(Seed(text="x"))
@@ -494,7 +494,7 @@ def test_staged_turn_saves_after_draining_unmatched_events():
     async def _run() -> None:
         pipeline = Pipeline(seed_type=Seed, answer_type=Unused)
         with pipeline.stage("produce"):
-            pipeline.agent(ProduceUnused(), consumes=[Consume(Seed)])
+            pipeline.on([Consume(Seed)], ProduceUnused())
         store = SessionStore(InMemoryKVBackend())
         session = await store.open("s", resources=RuntimeResources())
         session.context.create(Seed(text="x"))
@@ -535,10 +535,10 @@ def test_staged_validation_flags_an_edge_that_only_goes_backwards():
 
     pipeline = Pipeline(seed_type=Seed, answer_type=C)
     with pipeline.stage("use"):
-        pipeline.agent(UseB(), consumes=[Consume(B)])
+        pipeline.on([Consume(B)], UseB())
     with pipeline.stage("produce"):
-        pipeline.agent(MakeA(), consumes=[Consume(Seed)])
-        pipeline.agent(MakeB(), consumes=[Consume(A)])
+        pipeline.on([Consume(Seed)], MakeA())
+        pipeline.on([Consume(A)], MakeB())
 
     report = pipeline.validate()
 
@@ -557,10 +557,10 @@ def test_staged_validation_allows_a_backwards_edge_with_reopen():
 
     pipeline = Pipeline(seed_type=Seed, answer_type=C)
     with pipeline.stage("use", reopen=True):
-        pipeline.agent(UseB(), consumes=[Consume(B)])
+        pipeline.on([Consume(B)], UseB())
     with pipeline.stage("produce"):
-        pipeline.agent(MakeA(), consumes=[Consume(Seed)])
-        pipeline.agent(MakeB(), consumes=[Consume(A)])
+        pipeline.on([Consume(Seed)], MakeA())
+        pipeline.on([Consume(A)], MakeB())
 
     report = pipeline.validate()
 

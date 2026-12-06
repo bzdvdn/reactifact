@@ -62,17 +62,11 @@ PIPELINE = Pipeline(
     extra_terminal_types=[Policy],
     name="fintech-audit",
 )
-PIPELINE.group(
-    steps=STEPS,
-    on=[
-        Question,
-        SourceRef,
-        Table,
-        Spend,
-        Variance,
-    ],
-    name="audit",
-)
+PIPELINE.on(Question, search_sources, name="search")
+PIPELINE.on(SourceRef, materialize, name="materialize")
+PIPELINE.on(Table, compute_spend, name="spend")
+PIPELINE.on(Spend, compute_variance, name="variance")
+PIPELINE.on(Variance, answer, name="answer")
 
 DATA = Path(__file__).parent / "data"
 QUESTION = "What is the Q2 cloud spend variance, and does policy require approval?"

@@ -17,15 +17,13 @@ from typing import Any
 from pydantic import BaseModel
 from reactifact import (
     Chat,
-    Group,
     PendingQuestion,
     Pipeline,
-    Select,
     Step,
 )
 from reactifact.interaction import Ask
 from reactifact.interrupt import QuestionKind
-from reactifact.recipes import ApprovalDecision, ApprovalFlow
+from reactifact.recipes import ApprovalDecision, ClarifyApproval, InterpretApproval
 
 
 class Request(BaseModel):
@@ -51,8 +49,6 @@ class AskApproval(Step):
 class DeployOnApproval(Step):
     """Domain example: only an explicit `approve` runs the action."""
 
-    # Wait for the decision; Request is only a read.
-    on = Select[ApprovalDecision].on_create()
     produces = (Deployment,)
 
     async def run(
@@ -63,25 +59,19 @@ class DeployOnApproval(Step):
         return Deployment(text=f"deployed {request.text!r}")
 
 
-#: Ask for approval, then let `ApprovalFlow` interpret the answer.
-APPROVAL = Group(
-    steps=[
-        AskApproval(),  # create the PendingQuestion
-        *ApprovalFlow(
-            steps=[DeployOnApproval()],  # domain action
-        ),
-    ],
-    on=[Request, PendingQuestion, ApprovalDecision],
-    name="approval",
-)
-
-
 PIPELINE = Pipeline(
     seed_type=Request,
     answer_type=Deployment,
     allow_cycles=[PendingQuestion, ApprovalDecision],
 )
-PIPELINE.mount(APPROVAL)
+# One group per wake contract: ask, interpret, then clarify/deploy.
+PIPELINE.on(Request, AskApproval(), name="ask")
+PIPELINE.on(PendingQuestion, InterpretApproval(), name="interpret")
+PIPELINE.on(
+    ApprovalDecision,
+    [ClarifyApproval(), DeployOnApproval()],
+    name="decide",
+)
 
 #: The runnable app; `Chat` is opened from it.
 APP = PIPELINE.to_application()

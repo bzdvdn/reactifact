@@ -13,6 +13,7 @@ from reactifact import (
     Consume,
     Context,
     Event,
+    Group,
     Pipeline,
     Select,
     Step,
@@ -72,7 +73,7 @@ def test_select_by_field_filters_the_parameter():
 
 
 def test_step_on_collects_reads_without_gating():
-    @step(produces=Answer, on=Trigger)
+    @step(produces=Answer)
     async def answer(trigger: Trigger, doc: Doc) -> Answer:
         return Answer(text=f"{trigger.text}:{doc.text}")
 
@@ -109,31 +110,32 @@ def test_select_idempotent_uses_an_artifact_key():
     assert consume.artifact_type is Answer
 
 
-def test_pipeline_step_infers_the_single_trigger():
+def test_pipeline_mount_infers_the_single_trigger():
     @step(produces=Answer)
     async def answer(trigger: Trigger) -> Answer:
         return Answer(text=trigger.text)
 
     pipeline = Pipeline(seed_type=Trigger, answer_type=Answer)
-    group = pipeline.step(answer)
+    group = pipeline.mount(answer)[0]
 
     assert group.consumes[0].artifact_type is Trigger
 
 
-def test_pipeline_step_rejects_an_ambiguous_trigger():
+def test_pipeline_mount_keeps_multi_input_steps_for_low_level_runtime():
     @step(produces=Answer)
     async def answer(trigger: Trigger, doc: Doc) -> Answer:
         return Answer(text=f"{trigger.text}:{doc.text}")
 
     pipeline = Pipeline(seed_type=Trigger, answer_type=Answer)
-    with pytest.raises(TypeError, match="ambiguous trigger"):
-        pipeline.step(answer)
+    group = pipeline.mount(answer)[0]
+
+    assert group.name == "answer"
 
 
 def test_read_input_is_still_validated_as_required():
     from reactifact import validate_contracts
 
-    @step(on=Trigger)
+    @step()
     def make(trigger: Trigger, doc: Doc) -> Answer:
         return Answer(text=doc.text)
 
@@ -235,7 +237,7 @@ def test_two_parameters_of_the_same_type_resolve_by_their_own_select():
 
 
 def test_on_read_with_a_condition_still_filters_the_parameter():
-    @step(on=Trigger)
+    @step()
     def take(
         trigger: Trigger,
         policy: Annotated[Doc, Select.by_field("kind", "policy")],
@@ -277,7 +279,6 @@ class FaqOut(BaseModel):
 
 
 class PolicyStep(Step):
-    on = Select[Doc].by_field("kind", "policy")
     produces = (PolicyOut,)
 
     async def run(self, doc: Doc, marker: Marker | None) -> PolicyOut:
@@ -285,45 +286,57 @@ class PolicyStep(Step):
 
 
 class FaqStep(Step):
-    on = Select[Doc].by_field("kind", "faq")
     produces = (FaqOut,)
 
     async def run(self, doc: Doc, marker: Marker | None) -> FaqOut:
         return FaqOut(text=f"faq:{doc.text}:{marker.text if marker else ''}")
 
 
-def test_step_on_filters_steps_inside_one_agent():
-    agent = Agent(steps=[PolicyStep(), FaqStep()], consumes=[Consume(Doc)])
+def test_on_filters_steps_inside_separate_groups():
+    policy = Group(
+        steps=[PolicyStep()],
+        on=Select[Doc].by_field("kind", "policy"),
+        name="policy",
+    )
+    faq = Group(
+        steps=[FaqStep()],
+        on=Select[Doc].by_field("kind", "faq"),
+        name="faq",
+    )
     context = Context()
     context.create(Doc(kind="policy", text="p"), id="policy")
     context.create(Doc(kind="faq", text="f"), id="faq")
     context.create(Marker(text="m"), id="marker")
 
-    asyncio.run(Runtime(context, agents=[agent]).arun())
+    asyncio.run(Runtime(context, groups=[policy, faq]).arun())
 
     assert [a.data.text for a in context.list_artifacts(PolicyOut)] == ["policy:p:m"]
     assert [a.data.text for a in context.list_artifacts(FaqOut)] == ["faq:f:m"]
 
 
-def test_step_on_drives_low_level_runtime_triggers():
+def test_on_drives_low_level_runtime_triggers():
     context = Context()
     context.create(Doc(kind="faq", text="f"), id="faq")
+    group = Group(
+        steps=[PolicyStep()],
+        on=Select[Doc].by_field("kind", "policy"),
+        name="policy",
+    )
 
-    asyncio.run(Runtime(context, steps=[PolicyStep()]).arun())
+    asyncio.run(Runtime(context, groups=[group]).arun())
 
     assert context.list_artifacts(PolicyOut) == []
 
 
-def test_step_on_requires_an_explicit_type():
+def test_on_requires_an_explicit_type():
     class TypelessOn(Step):
-        on = Select.by_field("kind", "policy")
         produces = (PolicyOut,)
 
         async def run(self, doc: Doc) -> PolicyOut:
             return PolicyOut(text=doc.text)
 
     with pytest.raises(TypeError, match="explicit artifact type"):
-        TypelessOn()
+        Group(steps=[TypelessOn()], on=Select.by_field("kind", "policy"))
 
 
 def test_typed_select_builder_binds_the_artifact_type():
@@ -352,10 +365,6 @@ class CombinedOut(BaseModel):
 
 
 class CombinedStep(Step):
-    on = (
-        Select[Question].by_field("kind", "user"),
-        Select[PinnedNote].by_field("kind", "pinned"),
-    )
     produces = (CombinedOut,)
 
     async def run(
@@ -368,41 +377,51 @@ class CombinedStep(Step):
         return CombinedOut(text=f"{asked}:{pinned}")
 
 
-def test_step_on_combines_filters_for_different_types():
+def test_on_combines_filters_for_different_types():
+    group = Group(
+        steps=[CombinedStep()],
+        on=(
+            Select[Question].by_field("kind", "user"),
+            Select[PinnedNote].by_field("kind", "pinned"),
+        ),
+        name="combined",
+    )
     question_context = Context()
     question_context.create(Question(kind="user", text="q"))
-    asyncio.run(
-        Runtime(question_context, agents=[Agent(steps=[CombinedStep()])]).arun()
-    )
+    asyncio.run(Runtime(question_context, groups=[group]).arun())
     assert [a.data.text for a in question_context.list_artifacts(CombinedOut)] == [
         "q:-"
     ]
 
     note_context = Context()
     note_context.create(PinnedNote(kind="pinned", text="n"))
-    asyncio.run(Runtime(note_context, agents=[Agent(steps=[CombinedStep()])]).arun())
+    asyncio.run(Runtime(note_context, groups=[group]).arun())
     assert [a.data.text for a in note_context.list_artifacts(CombinedOut)] == ["-:n"]
 
 
-def test_step_on_combines_conditions_for_the_same_type():
+def test_on_combines_conditions_for_the_same_type():
     class EitherKindStep(Step):
-        on = (
-            Select[Doc].by_field("kind", "policy"),
-            Select[Doc].by_field("kind", "faq"),
-        )
         produces = (CombinedOut,)
 
         async def run(self, doc: Doc) -> CombinedOut:
             return CombinedOut(text=doc.text)
 
+    group = Group(
+        steps=[EitherKindStep()],
+        on=(
+            Select[Doc].by_field("kind", "policy"),
+            Select[Doc].by_field("kind", "faq"),
+        ),
+        name="either",
+    )
     faq_context = Context()
     faq_context.create(Doc(kind="faq", text="f"))
-    asyncio.run(Runtime(faq_context, agents=[Agent(steps=[EitherKindStep()])]).arun())
+    asyncio.run(Runtime(faq_context, groups=[group]).arun())
     assert [a.data.text for a in faq_context.list_artifacts(CombinedOut)] == ["f"]
 
     draft_context = Context()
     draft_context.create(Doc(kind="draft", text="d"))
-    asyncio.run(Runtime(draft_context, agents=[Agent(steps=[EitherKindStep()])]).arun())
+    asyncio.run(Runtime(draft_context, groups=[group]).arun())
     assert draft_context.list_artifacts(CombinedOut) == []
 
 
@@ -430,18 +449,22 @@ def test_select_by_fields_supports_operators_and_type_first_form():
         Select.by_fields({"kind": ("startswith", "po")})
 
 
-def test_step_on_accepts_a_by_fields_reaction():
+def test_on_accepts_a_by_fields_reaction():
     class PolicyStep(Step):
-        on = Select[Doc].by_fields({"kind": "policy", "text": ("!=", "draft")})
         produces = (Answer,)
 
         async def run(self, doc: Doc) -> Answer:
             return Answer(text=doc.text)
 
+    group = Group(
+        steps=[PolicyStep()],
+        on=Select[Doc].by_fields({"kind": "policy", "text": ("!=", "draft")}),
+        name="policy",
+    )
     context = Context()
     context.create(Doc(kind="draft", text="d"))
     context.create(Doc(kind="policy", text="p"))
-    asyncio.run(Runtime(context, agents=[Agent(steps=[PolicyStep()])]).arun())
+    asyncio.run(Runtime(context, groups=[group]).arun())
 
     assert [answer.data.text for answer in context.list_artifacts(Answer)] == ["p"]
 
@@ -450,22 +473,23 @@ def test_idempotent_reaction_keeps_the_trigger_type():
     key = ArtifactKey(Answer, prefix="answer", field="text")
 
     class Build(Step):
-        on = Select[Doc].idempotent(key)
         produces = (Answer,)
 
         async def run(self, doc: Doc) -> Answer:
             return Answer(text=doc.text)
 
-    step = Build()
-    assert [spec.artifact_type for spec in step.gate_specs() or ()] == [Doc]
-    assert step.gate_specs()[0].id_of is not None
+    group = Group(
+        steps=[Build()],
+        on=Select[Doc].idempotent(key),
+        name="build",
+    )
+    assert [spec.artifact_type for spec in group.consumes or ()] == [Doc]
+    assert group.consumes[0].id_of is not None
 
     context = Context()
     context.create(Doc(kind="policy", text="q"))
-    asyncio.run(Runtime(context, agents=[Agent(steps=[Build()])]).arun())
+    asyncio.run(Runtime(context, groups=[group]).arun())
     assert len(context.list_artifacts(Answer)) == 1
 
-    # The same trigger still exists, but answer:q does too, so the reactive
-    # gate suppresses a second run.
-    asyncio.run(Runtime(context, agents=[Agent(steps=[Build()])]).arun())
+    asyncio.run(Runtime(context, groups=[group]).arun())
     assert len(context.list_artifacts(Answer)) == 1

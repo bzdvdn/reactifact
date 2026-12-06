@@ -16,13 +16,13 @@ PIPELINE = Pipeline(
     name="code-review",
     allow_cycles=[ChangedFile, FileReview],
 )
-PIPELINE.group(
-    steps=STEPS,
-    on=[
+PIPELINE.on(
+    [
         ReviewRequest,
         ChangedFile,
         FileReview,
     ],
+    STEPS,
     name="review",
 )
 

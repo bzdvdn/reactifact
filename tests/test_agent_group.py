@@ -124,7 +124,6 @@ def test_read_and_consume_share_selector_behavior():
     assert consume.event_types == [EventType.ARTIFACT_CREATED]
     assert read.to_consume().wakes is True
     assert not hasattr(Select, "wakes")
-    assert not hasattr(Select, "required")
     assert not hasattr(Select, "on_delete")
 
 

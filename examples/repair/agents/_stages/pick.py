@@ -12,7 +12,7 @@ from ..common import _parse_pick, _reply, _wants_more_options
 from .redesign import _handle_style_change, _regenerate_options
 
 
-@step(on=UserMsg, produces=(Project, ChatReply))
+@step(produces=(Project, ChatReply))
 async def pick_stage(
     user: Artifact[UserMsg] | None,
     project: Artifact[Project] | None,

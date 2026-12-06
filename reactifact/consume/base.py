@@ -59,6 +59,9 @@ class Consume(Selector):
 
     wakes: bool = True
     debounce: bool = False
+    #: Whether this input must exist before the step can run. Collections and
+    #: optional (`T | None`) typed inputs are not requirements.
+    required: bool = True
 
     def __init__(
         self,
@@ -68,6 +71,7 @@ class Consume(Selector):
         *,
         wakes: bool | None = None,
         debounce: bool | None = None,
+        required: bool | None = None,
         include_subclasses: bool | None = None,
         cross_turn: bool | None = None,
     ):
@@ -80,6 +84,7 @@ class Consume(Selector):
         )
         self.wakes = wakes if wakes is not None else self.__class__.wakes
         self.debounce = debounce if debounce is not None else self.__class__.debounce
+        self.required = required if required is not None else self.__class__.required
         if self.debounce and not self.wakes:
             raise ValueError(
                 "Consume(debounce=True, wakes=False) is meaningless: debounce "

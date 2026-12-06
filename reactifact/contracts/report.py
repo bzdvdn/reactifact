@@ -356,7 +356,7 @@ def _step_contract(step: Step) -> StepContract:
     return StepContract(
         name=getattr(step, "name", "") or type(step).__name__,
         kind=type(step).__name__,
-        on=_consumes(step.on),
+        on=(),
         consumes=_consumes(step.gate_specs() or step.wake_specs()),
         produces=tuple(_type_name(item) for item in produces),
         deletes=tuple(
@@ -651,6 +651,8 @@ def _read_dict(read: SelectSpec) -> dict[str, Any]:
         "after_delete": read.after_delete,
         "read_only": read.read_only,
         "gate": read.gate,
+        "required": read.required,
+        "debounce": read.debounce,
     }
 
 

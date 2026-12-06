@@ -141,7 +141,7 @@ async def dispatch(context: Context, action: Artifact[PendingAction]) -> None:
 
 
 pipeline = Pipeline(seed_type=Order, answer_type=Receipt)
-pipeline.group(Notify(), on=Order, name="notify")
+pipeline.on(Order, Notify(), name="notify")
 app = pipeline.to_application(validate=False)
 await app.runtime(ctx, dispatcher=dispatch).arun()
 ```
@@ -191,7 +191,7 @@ class OpsFlow(HITLToolGroup):
     max_asks = 2
     steps = [BuildReport()]  # ваш шаг: типизированный ToolAnswer -> Report
 
-pipeline.mount(OpsFlow(), on=Project)
+pipeline.on(Project), OpsFlow()
 ```
 
 - `ToolUseGroup` — блокирующий цикл: LLM отдаёт `tool_call`, runtime выполняет
@@ -215,7 +215,6 @@ from reactifact.group import ToolUseGroup
 
 
 class Bridge(Step):
-    on = Select[ToolAnswer].by_field("agent", "kb_react")
     produces = (Answer,)
 
     async def run(self, answer: Artifact[ToolAnswer]) -> Ensure[Answer]:
@@ -411,7 +410,6 @@ forbid=...)` — берите `CorrelatedConsume` напрямую, когда �
 
 ```python
 class FinalizeWithDocuments(Step):
-    on = ResolvedDocuments
     produces = (DraftAnswer,)
 
     async def run(self, docs: Artifact[ResolvedDocuments]) -> DraftAnswer:
@@ -419,16 +417,22 @@ class FinalizeWithDocuments(Step):
 
 
 class DirectFinalize(Step):
-    on = DecisionReply
     produces = (DraftAnswer,)
 
     async def run(self, reply: Artifact[DecisionReply]) -> DraftAnswer:
         return DraftAnswer(query_id=reply.data.query_id, source="direct")
 ```
 
-Для условий используйте `Consume.by_field`/`by_status` или
-`Annotated[T, Select...]` на шаге. Runtime пропускает шаг для событий вне
-контракта, поэтому тело не нуждается в type guard. Исключение — DELETED-событие
+Привяжите каждый шаг к своей группе:
+
+```python
+pipeline.on(ResolvedDocuments, FinalizeWithDocuments())
+pipeline.on(DecisionReply, DirectFinalize())
+```
+
+Для условий используйте `Select[T].by_field(...)`/`.by_status(...)` в
+`pipeline.on(...)`. Runtime пропускает шаг для событий вне контракта группы,
+поэтому тело не нуждается в type guard. Исключение — DELETED-событие
 для потребляемого типа: `trigger` там `None` (данных уже нет); используйте
 `inv.event`/`event: Event`.
 
@@ -441,7 +445,6 @@ class DirectFinalize(Step):
 from reactifact import Artifact, Context, Effects, Event, Select, Step
 
 class ResetPlan(Step):
-    on = Select[PlanStep].after_delete()
     produces = (Project,)
 
     async def run(
@@ -473,14 +476,13 @@ deletion-reactive шагом, либо пометьте dependents stale сам�
 
 ## Чтение входа без пробуждения на нём
 
-`Step.on` объявляет реакцию шага; все остальные типизированные параметры —
-обычные reads. Повторяющийся случай: шаг должен запускаться при поступлении
+`pipeline.on(trigger, step)` объявляет реакцию шага; его типизированные
+параметры — обычные reads. Повторяющийся случай: шаг должен запускаться при поступлении
 `Question`, но ему также нужна `ConversationHistory` как вход — без
 перезапуска на каждый артефакт истории:
 
 ```python
 class Reply(Step):
-    on = Question
     produces = (Answer,)
 
     async def run(
@@ -491,12 +493,10 @@ class Reply(Step):
         ...
 ```
 
-`history` собирается, валидируется и попадает в provenance, но никогда не
-будит шаг. `Consume(..., wakes=False)` остаётся для legacy-списка входов без
-типизированного параметра. `Consume` на agent решает, что будит группу;
-`Step.on` сужает, какие из этих событий обрабатывает шаг. `triggers=` —
-по-прежнему инструмент полностью императивного шага, который сам собирает
-`Patch`; там нет `Consume`, к которому можно привязать условие.
+`history` собирается, валидируется и попадает в provenance. `pipeline.on(...)`
+решает, что будит группу и шаг; шаг с другим триггером живёт в отдельном
+`pipeline.on(...)`. `triggers=` — по-прежнему инструмент полностью
+императивного шага, который сам собирает `Patch`.
 
 ## Фильтрация входов условиями
 
@@ -607,7 +607,7 @@ Alias'ы `Annotated[...]` в модуле сокращают сигнатуры.
 события одного поколения для этого `Consume` в один запуск:
 
 ```python
-on= [Select[Evidence].debounce()]
+pipeline.on(Select[Evidence].debounce(), collect)
 ```
 
 Единственный запуск читает `inputs` (собранные заново из `Context`), а не

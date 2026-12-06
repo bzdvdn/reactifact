@@ -98,7 +98,7 @@ asyncio.run(serve())
 from reactifact import Group, Consume, Pipeline, Application
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.group(
+pipeline.on(
     steps=[search, answer], on=Question, name="answer"
 )
 
@@ -152,7 +152,7 @@ app = chat.http(
 from reactifact import Group, Consume, Pipeline, RunConfig, Application
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.group(
+pipeline.on(
     steps=[compute_spend, compute_variance, answer],
     on=Question,
     name="audit",
@@ -179,7 +179,7 @@ from reactifact import Application, RunConfig, RuntimeResources
 def answer(question: Question, llm: LLMProvider) -> Answer: ...
 
 pipeline = Pipeline()
-pipeline.group(
+pipeline.on(
     steps=[answer], on=Question, name="answer"
 )
 app = pipeline.to_application(config=RunConfig(resources=RuntimeResources(llm=default_llm)))
@@ -222,9 +222,9 @@ from reactifact import Group, Stage, Pipeline, Application
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 with pipeline.stage("collect"):
-    pipeline.group(collect, on=Question, name="collect")
+    pipeline.on(Question, collect, name="collect")
 with pipeline.stage("answer"):
-    pipeline.group(answer, on=Evidence, name="answer")
+    pipeline.on(Evidence, answer, name="answer")
 result = pipeline.to_application().run(Question(text="..."))
 ```
 
@@ -289,7 +289,7 @@ Web-адаптер опционален; когда нужен HTTP, он пол
 ```python
 from reactifact import Application
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.group(
+pipeline.on(
     steps=[extract, classify, answer],
     on=Question,
     name="answer",
@@ -419,7 +419,7 @@ class OpsFlow(HITLToolGroup):
 
 
 pipeline = Pipeline(seed_type=Ticket, answer_type=ToolAnswer, name="ops")
-pipeline.mount(OpsFlow(), on=Ticket)
+pipeline.on(Ticket), OpsFlow()
 app = pipeline.to_application()
 
 
@@ -543,9 +543,9 @@ def answer(context: Context, doc: Artifact[Doc]) -> Answer:
 
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.group(search, on=Question, name="search")
-pipeline.group(resolve, on=SourceRef, name="resolve")
-pipeline.group(answer, on=Doc, name="answer")
+pipeline.on(Question, search, name="search")
+pipeline.on(SourceRef, resolve, name="resolve")
+pipeline.on(Doc, answer, name="answer")
 app = pipeline.to_application()
 
 

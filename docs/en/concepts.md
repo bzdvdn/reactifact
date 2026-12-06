@@ -124,7 +124,7 @@ adapters.
 from reactifact import Group, Consume, Pipeline
 
 pipeline = Pipeline(seed_type=UserMsg, name="repair")
-pipeline.group(
+pipeline.on(
     steps=[collect, pick, plan, estimate, approval, assistant],
     on=[UserMsg, Project],
     name="repair_flow",
@@ -137,7 +137,7 @@ RepairFlow = pipeline
   same tuple: `produces = (Primary, Extra)`; the old `also_creates=` spelling
   was removed in 0.23, so extra types belong in `produces` itself.
 - An agent's `consumes` is the only wake contract; step annotations never wake
-  anything on their own. `Step.on` declares the events a step handles; its other
+  anything on their own. `pipeline.on(trigger, step)` declares the events a step handles; its
   typed parameters are reads. `IdempotentConsume(T, id_of=...)`
   wakes only while the derived target id is absent. `debounce=True` collapses
   several same-generation events into one run; `Select[Base].subclasses()` also
@@ -185,13 +185,11 @@ as a resource; unregistered pydantic models stay artifacts. Keyed values
 `Annotated[T, FromKey(KEY)]`; see
 [patterns](patterns.md#keyed-resources-and-typed-di).
 
-A step's typed signature is its **input set**. `Step.on` declares what wakes the
-step; every other typed parameter is a read:
+A step's typed signature is its **input set**. `pipeline.on(trigger, step)` declares
+what wakes the step; every other typed parameter is a read:
 
 ```python
 class PickStage(Step):
-    on = UserMsg
-
     async def run(
         self,
         user: Artifact[UserMsg],
@@ -200,18 +198,18 @@ class PickStage(Step):
         ...
 ```
 
-`user` is the triggering artifact; `project` is still collected, validated and
-recorded as an input, but does not gate the step. `on = UserMsg` is the common
-form; `on = Select[UserMsg].on_create()` adds lifecycle, and `on =
-Select[UserMsg].by_field(...)` adds a condition. `Annotated[T, Select...]`
-remains only for choosing *which* artifact a parameter sees.
+Mount it with `pipeline.on(UserMsg, PickStage())`; `user` is the triggering
+artifact, while `project` is collected and recorded as an input. The trigger may
+be a type, `Select[UserMsg].on_create()` or `Select[UserMsg].by_field(...)`.
+`Annotated[T, Select...]` remains only for choosing *which* artifact a parameter
+sees.
 `Annotated[T, Latest()]` is an ad-hoc context query, not a declared input.
-Use `Step.on` plus plain reads for a non-gating input.
+Use an explicit `pipeline.on(trigger, step)`; typed parameters are reads.
 
-`Group.on=` (or its `consumes=` alias) stays explicit: it is the group's wake contract. If a step's
-`Step.on` names a type the agent does not consume, `pipeline.validate()` reports
-`step_unreachable`; do not rely on inference from the step to schedule the
-group.
+`Group.on=` (or its `consumes=` alias) stays explicit: it is the group's wake
+contract. `pipeline.on(...)` is the canonical way to create that group; if it
+names a type the group does not consume, `pipeline.validate()` reports
+`step_unreachable`.
 
 A condition narrows which artifacts match an input:
 `Select.by_field`/`Select.by_status` for one equality, `Select.by_fields({...})`
@@ -257,9 +255,9 @@ same definition:
 ```python
 from reactifact import Application, Group
 pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="qa")
-pipeline.group(classify, on=Question, name="classify")
-pipeline.group(answer, on=Route, name="answer")
-pipeline.mount(tool_flow, on=Question)  # fragment: tool + finish phases
+pipeline.on(Question, classify, name="classify")
+pipeline.on(Route, answer, name="answer")
+pipeline.on(Question)  # fragment: tool + finish phases, tool_flow
 app = pipeline.to_application()
 app.pipeline  # the Pipeline definition
 result = app.run(Question(text="..."))
@@ -273,9 +271,9 @@ For ordered barriers use stages; the same `Pipeline` then carries `.stages` and 
 
 ```python
 with pipeline.stage("collect", wake="turn"):
-    pipeline.group(collect, on=Question, name="collect")
+    pipeline.on(Question, collect, name="collect")
 with pipeline.stage("answer", wake="context"):
-    pipeline.group(answer, on=Evidence, name="answer")
+    pipeline.on(Evidence, answer, name="answer")
 ```
 
 Groups cannot be mixed: either all are inside stages or all are flat. `pipeline.branch(on=TurnIntent, key=..., cases={...})` compiles to
@@ -384,7 +382,7 @@ when the task actually needs it.
 | React to a type | `Type` |
 | Only one lifecycle event | `Select[Type].on_create()`, `Select[Type].on_update()`, `Select[Type].after_delete()`, `Consume.on_stale(Type)` |
 | Conditional edge | `Consume.by_status(...)` / `Consume.by_field(...)`, `Annotated[T, Select.by_field(...)]` |
-| Step reaction / input without gating / latest / scoped lookup | `Step.on = Model` (or `Select[T]...`), `Annotated[T, Latest()]`, `Scope(...)`, `scope=` on `Step`/`@step` |
+| Step reaction / input without gating / latest / scoped lookup | `pipeline.on(trigger, step)` (or `Select[T]...`), `Annotated[T, Latest()]`, `Scope(...)`, `scope=` on `Step`/`@step` |
 | Cross-turn history | `Annotated[list[Artifact[T]], Select.all().unscoped()]` / `Annotated[T, Latest(), Unscoped()]` |
 | Periodic/join/absent/debounced | `Trigger`, `JoinConsume`, `AbsentConsume`, `debounce=True` |
 

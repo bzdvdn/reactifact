@@ -12,6 +12,6 @@ CHAT_PIPELINE = Pipeline(
     answer_type=ChatReply,
     name="starter-chat",
 )
-CHAT_PIPELINE.group(steps=[chat_reply], on=Question, name="chat")
+CHAT_PIPELINE.on(Question, [chat_reply], name="chat")
 
 __all__ = ["CHAT_PIPELINE", "OFFLINE_REPLY", "chat_reply"]

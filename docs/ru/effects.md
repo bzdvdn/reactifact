@@ -30,9 +30,9 @@ async def run(
 аргумент `StepInvocation` (по соглашению `inv`) и пишет через `inv.effects`; это один и тот же
 набор эффектов, просто разные поверхности (у функции нет `self`).
 
-`Step.on = Model` будит шаг; все остальные типизированные входы — reads.
+`pipeline.on(Model, step)` будит шаг; его типизированные входы — reads.
 `Annotated[T, Select...]` остаётся только для выбора, какой артефакт видит
-параметр. Для не-гейтящего входа используйте `Step.on` и обычные reads. Для `debounce`,
+параметр. Для не-гейтящего входа используйте явный `pipeline.on(trigger, step)`. Для `debounce`,
 кастомных `event_types` и `include_subclasses` используйте явный
 `Consume(...)` на agent'е.
 

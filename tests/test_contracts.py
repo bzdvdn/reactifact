@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 from pydantic import BaseModel
-from reactifact import RetryPolicy, Select, Step, tool
+from reactifact import RetryPolicy, Step, tool
 from reactifact.agent import Agent
 from reactifact.cli import main
 from reactifact.contracts import describe_contracts
@@ -83,31 +83,28 @@ def test_contracts_cli(capsys):
     assert "`search`" in out
 
 
-def test_read_contract_exposes_gate_and_read_only():
-    from reactifact import Agent, Consume, step
+def test_read_contract_exposes_required_inputs():
+    from reactifact import Consume, Group, step
 
-    @step(produces=Answer, on=Question)
+    @step(produces=Answer)
     def make(trigger: Question, doc: Answer) -> Answer:
         return Answer(text=f"{trigger.text}:{doc.text}")
 
-    report = describe_contracts([Agent(steps=[make], consumes=[Consume(Question)])])
+    report = describe_contracts([Group(steps=[make], on=Consume(Question))])
     reads = report.to_dict()["agents"][0]["steps"][0]["reads"]
     selected = next(item for item in reads if item["artifact"] == "Answer")
-    assert selected["gate"] is False
-    assert selected["read_only"] is True
+    assert selected["required"] is True
 
 
-def test_step_contract_exposes_its_own_reaction():
-    from reactifact import Agent, step
+def test_group_contract_exposes_its_wake_contract():
+    from reactifact import Consume, Group, step
 
-    @step(produces=Answer, on=Select[Question].by_field("text", "hello"))
+    @step(produces=Answer)
     def make(trigger: Question) -> Answer:
         return Answer(text=trigger.text)
 
-    report = describe_contracts([Agent(steps=[make])])
-    step = report.agents[0].steps[0]
-    assert [item.artifact for item in step.on] == ["Question"]
-    assert step.on[0].condition == "text == 'hello'"
-    payload = report.to_dict()["agents"][0]["steps"][0]
-    assert payload["on"][0]["artifact"] == "Question"
-    assert "- on: `Question` when text == 'hello'" in report.to_markdown()
+    group = Group(steps=[make], on=Consume(Question), name="answer")
+    report = describe_contracts([group])
+    assert [item.artifact for item in report.agents[0].consumes] == ["Question"]
+    payload = report.to_dict()["agents"][0]
+    assert payload["consumes"][0]["artifact"] == "Question"

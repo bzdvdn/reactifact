@@ -7,7 +7,7 @@ description: Author reactifact agents and steps deeply — Group/Step/Select con
 
 A `Group` is a bundle of **steps** (the transformations it runs), one wake
 contract and one policy. `Step`s declare their typed inputs and `produces`; an
-`Group` adds `on=` and is mounted with `pipeline.group(...)` (or a prebuilt `Group` with `Pipeline.mount(group)`). The group owns
+`Group` adds `on=` and is mounted with `pipeline.on(...)` (or a prebuilt `Group` with `Pipeline.mount(group)`). The group owns
 the wake contract; the steps stay pure and reusable.
 
 ```python
@@ -138,7 +138,7 @@ same way: `Annotated[Digest, Latest(), Unscoped()]`.
 A step's inputs are its typed parameters. `Select` is the selector used in both
 places: inside `Annotated[T, Select...]` it narrows what a parameter receives;
 in `on=Select[T]...` it is the group's wake contract. They are deliberately
-separate: `on=` decides when the group starts, `Step.on` narrows which events a
+separate: `pipeline.on(...)` decides when the group starts and which events a
 step handles, and the annotated `Select` decides what a parameter receives once
 the step runs. `Consume` is the advanced runtime form.
 
@@ -155,7 +155,7 @@ the step runs. `Consume` is the advanced runtime form.
 | `Annotated[Doc, Select.on_create()]` / `on_update()` | lifecycle |
 | `Annotated[Event, Select.after_delete(Scratch)]` | delete event; take `event: Event` |
 | `Annotated[Answer, Select.idempotent(AnswerKey)]` | only while the target id is absent |
-| `Select[Trigger].idempotent(AnswerKey)` on `Step.on` | react to the trigger, gated by the target id |
+| `Select[Trigger].idempotent(AnswerKey)` in `pipeline.on(...)` | react to the trigger, gated by the target id |
 | `Annotated[list[Artifact[Answer]], Select.all().unscoped()]` | cross-turn history |
 
 `on=` remains the only wake mechanism. `Select.join(...)`/`Select.absent(...)`

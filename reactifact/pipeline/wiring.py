@@ -66,11 +66,9 @@ def _normalize_on(on: Any) -> tuple[Consume, ...]:
 def _infer_step_on(step: Step, *, source: str) -> tuple[Consume, ...]:
     """Infer the single wake contract of a raw step.
 
-    An explicit `Step.on` wins. Otherwise exactly one gated typed input is the
-    trigger; several inputs are ambiguous and need an explicit `on=...`.
+    Exactly one gated typed input is the trigger; several inputs are ambiguous
+    and need an explicit `Pipeline.on(...)`.
     """
-    if step.on:
-        return tuple(step.on)
     gated = [select for select in step.inputs if select.gate]
     if len(gated) == 1:
         return (gated[0].to_consume(),)
@@ -79,12 +77,6 @@ def _infer_step_on(step: Step, *, source: str) -> tuple[Consume, ...]:
     raise TypeError(
         f"{source}: ambiguous trigger ({len(gated)} gated inputs); pass on=..."
     )
-
-
-def _infer_group_on(steps: Sequence[Step], *, source: str) -> tuple[Consume, ...]:
-    if len(steps) == 1:
-        return _infer_step_on(steps[0], source=source)
-    raise TypeError(f"{source}: several steps need an explicit on=...")
 
 
 def _case_condition(
@@ -255,20 +247,11 @@ class _StageScope:
     def __exit__(self, *exc: Any) -> None:
         self.pipeline._current_stage = None
 
-    def step(self, *args: Any, **kwargs: Any) -> Agent:
+    def on(self, *args: Any, **kwargs: Any) -> Agent | list[Agent]:
         return cast(
-            Agent,
-            self.pipeline._with_stage(self.spec, self.pipeline.step, *args, **kwargs),
+            Agent | list[Agent],
+            self.pipeline._with_stage(self.spec, self.pipeline.on, *args, **kwargs),
         )
-
-    def group(self, *args: Any, **kwargs: Any) -> Agent:
-        return cast(
-            Agent,
-            self.pipeline._with_stage(self.spec, self.pipeline.group, *args, **kwargs),
-        )
-
-    def agent(self, *args: Any, **kwargs: Any) -> Agent:
-        return self.group(*args, **kwargs)
 
     def mount(self, *args: Any, **kwargs: Any) -> list[Agent]:
         return cast(
@@ -376,14 +359,12 @@ class WiringMixin:
         self._stages.append(spec)
         return _StageScope(self, spec)
 
-    def group(
+    def on(
         self,
-        unit: Agent | Step | None = None,
-        *,
-        steps: Sequence[Step] | None = None,
-        consumes: Any | None = None,
-        on: Any | None = None,
+        trigger: Any,
+        *units: Any,
         name: str | None = None,
+        prefix: str = "",
         retry: Any = None,
         timeout: float | None = None,
         fallback: Step | None = None,
@@ -392,25 +373,59 @@ class WiringMixin:
         priority: int | None = None,
         concurrency_limit: int | None = None,
         capabilities: Sequence[str] | None = None,
-    ) -> Agent:
-        """Create a `Group` and add it to the pipeline.
+    ) -> Agent | list[Agent]:
+        """Wire one trigger to steps, a group or a fragment.
 
-        Pass one `Step` (or `steps=[...]`) plus `on=...` (an artifact type,
-        `Select[T]` or `Consume`). A prebuilt `Group` can be passed without
-        `on=`; it is added as-is. `consumes=` remains a compatibility alias.
+        `trigger` accepts an artifact type, a `Select[T]` filter, a `Consume`
+        (advanced) or a sequence of them. Units may be one `Step`, a sequence
+        of steps, one prebuilt `Group` or one pipeline fragment. This is the
+        canonical way to attach a wake contract; raw steps stay pure.
         """
-        if (unit is None) == (steps is None):
-            raise TypeError("Pipeline.group takes exactly one of unit= or steps=")
-        if consumes is not None and on is not None:
-            raise TypeError("Pipeline.group takes consumes= or on=, not both")
-        if unit is not None and isinstance(unit, Agent):
-            if steps is not None:
-                raise TypeError("Pipeline.group takes one unit or steps=, not both")
+        if not units:
+            raise TypeError("Pipeline.on needs at least one step, group or fragment")
+        specs = _normalize_on(trigger)
+        items = (
+            list(units[0])
+            if len(units) == 1 and isinstance(units[0], (list, tuple))
+            else list(units)
+        )
+        if not items:
+            raise TypeError("Pipeline.on needs at least one step, group or fragment")
+
+        providers = [
+            item for item in items if callable(getattr(item, "pipeline_agents", None))
+        ]
+        if providers:
+            if len(items) != 1:
+                raise TypeError("Pipeline.on accepts one fragment at a time")
+            fragment = items[0]
+            unit_name = (
+                name or getattr(fragment, "name", None) or type(fragment).__name__
+            )
+            if prefix:
+                unit_name = f"{prefix}:{unit_name}"
+            resolved = fragment.pipeline_agents(name=unit_name, consumes=specs)
+            if not isinstance(resolved, Sequence):
+                raise TypeError("pipeline_agents() must return a sequence of Agent")
+            return [self._add(cast(Agent, item)) for item in resolved]
+
+        groups = [item for item in items if isinstance(item, Agent)]
+        steps = [item for item in items if isinstance(item, Step)]
+        if groups and steps:
+            raise TypeError("Pipeline.on takes either steps or one Group, not both")
+        if groups:
+            if len(groups) != 1:
+                raise TypeError(
+                    "Pipeline.on accepts one prebuilt Group; pass a sequence "
+                    "of Steps to create a group"
+                )
+            group_name = name or getattr(groups[0], "name", None)
+            if prefix:
+                group_name = f"{prefix}:{group_name}" if group_name else prefix
             created = Agent(
-                unit,
-                consumes=consumes,
-                on=on,
-                name=name,
+                groups[0],
+                consumes=specs,
+                name=group_name,
                 retry=retry,
                 timeout=timeout,
                 fallback=fallback,
@@ -420,23 +435,18 @@ class WiringMixin:
                 concurrency_limit=concurrency_limit,
                 capabilities=capabilities,
             )
-            _require_mount_consumes(created, source=f"agent {created.name!r}")
             return self._add(created)
-        if steps is not None:
-            steps_list = list(steps)
-        elif isinstance(unit, Step):
-            steps_list = [unit]
-        else:
-            raise TypeError("Pipeline.group expects a Step, a Group or steps=[...]")
-        if not steps_list:
-            raise ValueError("Pipeline.group needs at least one step")
-        if consumes is None and on is None:
-            on = _infer_group_on(steps_list, source="Pipeline.group")
-        agent = Agent(
-            steps=steps_list,
-            consumes=consumes,
-            on=on,
-            name=name or steps_list[0].name,
+        if not steps:
+            raise TypeError(
+                "Pipeline.on expects Step, sequence[Step], Group or fragment; "
+                f"got {type(items[0]).__name__}"
+            )
+        if len(steps) != len(items):
+            raise TypeError("Pipeline.on units must be all Steps or one Group/fragment")
+        group = Agent(
+            steps=steps,
+            consumes=specs,
+            name=(f"{prefix}:{name}" if prefix and name else name) or steps[0].name,
             retry=retry,
             timeout=timeout,
             fallback=fallback,
@@ -446,115 +456,73 @@ class WiringMixin:
             concurrency_limit=concurrency_limit,
             capabilities=capabilities,
         )
-        return self._add(agent)
-
-    def step(
-        self,
-        unit: Step,
-        *,
-        on: Any | None = None,
-        name: str | None = None,
-        retry: Any = None,
-        timeout: float | None = None,
-        fallback: Step | None = None,
-        fallback_on: Sequence[type[BaseException]] | None = None,
-        fallback_skip: Sequence[type[BaseException]] | None = None,
-        priority: int | None = None,
-        concurrency_limit: int | None = None,
-        capabilities: Sequence[str] | None = None,
-    ) -> Agent:
-        """Add one `Step` with its wake contract.
-
-        `on=` accepts an artifact type, a `Select[T]` filter or a `Consume`.
-        Without `on=`, exactly one gated typed input is used as the trigger;
-        several inputs are ambiguous and raise `TypeError`.
-        """
-        return self.group(
-            unit,
-            on=on,
-            name=name,
-            retry=retry,
-            timeout=timeout,
-            fallback=fallback,
-            fallback_on=fallback_on,
-            fallback_skip=fallback_skip,
-            priority=priority,
-            concurrency_limit=concurrency_limit,
-            capabilities=capabilities,
-        )
-
-    def agent(self, *args: Any, **kwargs: Any) -> Agent:
-        """Deprecated alias for `group`."""
-        return self.group(*args, **kwargs)
+        return self._add(group)
 
     def mount(
         self,
         unit: Agent | Step | PipelineFragment | Sequence[Any],
         *,
-        consumes: Any | None = None,
-        on: Any | None = None,
         name: str | None = None,
         prefix: str = "",
     ) -> list[Agent]:
-        """Mount an agent, step, group, source, sequence or fragment."""
-        if consumes is not None and on is not None:
-            raise TypeError("Pipeline.mount takes consumes= or on=, not both")
+        """Mount already-wired groups, a sub-pipeline, or raw single-input steps.
+
+        `Pipeline.on(trigger, unit)` is the canonical way to attach a wake
+        contract. `mount` is for groups that already have one (or for a
+        single-input step whose trigger is unambiguous); fragments need an
+        explicit `on(trigger, fragment)`.
+        """
         if isinstance(unit, (list, tuple)):
             sequence_mounted: list[Agent] = []
             for item in cast("Sequence[Any]", unit):
-                sequence_mounted.extend(
-                    self.mount(
-                        item,
-                        consumes=consumes,
-                        on=on,
-                        name=name,
-                        prefix=prefix,
-                    )
-                )
+                sequence_mounted.extend(self.mount(item, name=name, prefix=prefix))
             return sequence_mounted
 
         auto_wired = False
         provider = getattr(unit, "pipeline_agents", None)
         if callable(provider):
             unit_name = name or getattr(unit, "name", None) or type(unit).__name__
-            wake = (
-                consumes
-                if consumes is not None
-                else _normalize_on(on)
-                if on is not None
-                else None
-            )
-            resolved = provider(name=unit_name, consumes=wake)
+            resolved = provider(name=unit_name, consumes=None)
             if not isinstance(resolved, Sequence):
                 raise TypeError("pipeline_agents() must return a sequence of Agent")
             produced = list(resolved)
-        elif isinstance(unit, Agent):
-            produced = [
-                Agent(unit, consumes=consumes, on=on, name=name)
-                if consumes is not None or on is not None or name is not None
-                else unit
-            ]
         elif isinstance(unit, Step):
-            produced = [
-                Agent(steps=[unit], consumes=consumes, on=on, name=name or unit.name)
-            ]
+            gated = [select for select in unit.inputs if select.gate]
+            inferred = (
+                _infer_step_on(unit, source="Pipeline.mount")
+                if len(gated) == 1
+                else None
+            )
             auto_wired = True
+            produced = [
+                Agent(
+                    steps=[unit],
+                    consumes=inferred,
+                    name=name or unit.name,
+                )
+            ]
+        elif isinstance(unit, Agent):
+            produced = [Agent(unit, name=name) if name is not None else unit]
         else:
+            sub_groups = getattr(unit, "groups", None)
+            if sub_groups is not None and not callable(sub_groups):
+                produced = []
+                for item in sub_groups:
+                    produced.extend(self.mount(item, name=name, prefix=prefix))
+                return produced
             source = getattr(unit, "as_units", None) or getattr(unit, "agents", None)
             if not callable(source):
                 raise TypeError(
-                    "Pipeline.mount expects Agent, Step, a sequence, "
-                    "or an object with .as_units()/.agents()/pipeline_agents()"
+                    "Pipeline.mount expects Group, Step, a sub-pipeline, a "
+                    "sequence, or an object with .as_units()"
                 )
             expanded = source()
             if not isinstance(expanded, Sequence):
                 raise TypeError(
                     f"{type(unit).__name__}.as_units() must return a sequence "
-                    f"of agents, got {type(expanded).__name__}"
+                    f"of groups, got {type(expanded).__name__}"
                 )
-            produced = [
-                Agent(item, consumes=consumes, on=on, name=name) for item in expanded
-            ]
+            produced = [cast(Agent, item) for item in expanded]
 
         mounted: list[Agent] = []
         for agent in produced:
@@ -579,13 +547,11 @@ class WiringMixin:
         self,
         unit: Agent | Step | PipelineFragment | Sequence[Any],
         *,
-        consumes: Any | None = None,
-        on: Any | None = None,
         name: str | None = None,
         prefix: str = "",
     ) -> Self:
-        """Mount units and return `self`, for fluent authoring."""
-        self.mount(unit, consumes=consumes, on=on, name=name, prefix=prefix)
+        """Legacy alias for `mount`, returning `self` for fluent authoring."""
+        self.mount(unit, name=name, prefix=prefix)
         return self
 
     def branch(

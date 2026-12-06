@@ -80,10 +80,7 @@ def _dedupe(findings: list[Finding]) -> list[Finding]:
     return result
 
 
-@step(
-    on=ChangedFile,
-    scope=Scope("request_id", owner=ReviewRequest),
-)
+@step(scope=Scope("request_id", owner=ReviewRequest))
 async def review_file(
     file: Artifact[ChangedFile],
     request: Artifact[ReviewRequest],

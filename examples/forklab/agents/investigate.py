@@ -46,7 +46,7 @@ async def _wording(
     return body.text if body is not None else snippet
 
 
-@step(on=Strategy)
+@step()
 async def investigate(
     strategy: Artifact[Strategy],
     question: Question | None,

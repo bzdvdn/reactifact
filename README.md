@@ -94,7 +94,7 @@ tool. Web and MCP are adapters, not the core.
 from reactifact import Application, Pipeline, RunConfig
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="qa")
-pipeline.group(steps=[...], on=Question, name="answer")
+pipeline.on(Question, [...], name="answer")
 app = pipeline.to_application(config=RunConfig(traces=True))
 
 app.pipeline                             # the Pipeline definition
@@ -104,8 +104,8 @@ http = app.http()                        # /run, /stream, /docs, /contracts, /tr
 
 `pipeline.to_application()` validates the wiring and freezes it; `app.pipeline`
 remains the inspectable definition (`validate()`, `describe()`, `mermaid()`).
-A step narrows its own reaction with `Step.on = Model`; `Select[T]` adds a
-condition or lifecycle, and `Join(...)` waits for correlated artifact types.
+Wire a step with `pipeline.on(Model, step)`; `Select[T]` adds a condition or
+lifecycle, and `Join(...)` waits for correlated artifact types.
 
 Need ordered barriers? Wrap the wiring in `pipeline.stage(...)`; the same
 `Pipeline` then carries `.stages` and a staged turn schedule.
@@ -139,7 +139,7 @@ def approve(question: Question) -> Ask:
 
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.group(approve, on=Question, name="approve")
+pipeline.on(Question, approve, name="approve")
 
 
 async def main() -> None:
@@ -201,7 +201,7 @@ def answer(question: Question) -> Answer:
     return Answer(text=f"you asked: {question.text}")
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="qa")
-pipeline.group(answer, on=Question, name="answer")
+pipeline.on(Question, answer, name="answer")
 app = pipeline.to_application()
 
 result = app.run(
@@ -380,7 +380,7 @@ No YAML pipeline, CLI or plugin registry. See
 ## In the box
 
 - **Typed contracts** — `@step`, `Select`, `When`, `Scope`, `Join` and
-  correlation; `Pipeline.group`/`Group` own reactions, `Pipeline.branch` owns
+  correlation; `Pipeline.on`/`Group` own reactions, `Pipeline.branch` owns
   mutually exclusive cases, and `validate_contracts` catches missing producers
   before a run.
 - **Atomic state** — `Context` with git-like commits, `diff`, `rollback`,

@@ -203,7 +203,7 @@ class Pipeline(WiringMixin, PipelineDefinition):
 
     ```python
     pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-    pipeline.group(agent, consumes=Question)
+    pipeline.on(Question, agent)
 
     app = Application(pipeline, config=RunConfig(...))
     app.pipeline is pipeline

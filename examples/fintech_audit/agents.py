@@ -76,7 +76,7 @@ def _budget_for(table: Table, category: str) -> float | None:
     return None
 
 
-@step(on=Select[Table].on_create())
+@step()
 async def compute_spend(
     table: Artifact[Table],
     question: Artifact[Question],
@@ -103,7 +103,7 @@ async def compute_spend(
     )
 
 
-@step(on=Spend)
+@step()
 async def compute_variance(
     spend: Artifact[Spend],
     question: Artifact[Question],
@@ -159,7 +159,7 @@ def _citations(context: Context, variance: Artifact[Variance]) -> list[str]:
     return locators
 
 
-@step(on=Select[Variance].on_create())
+@step()
 async def answer(
     context: Context,
     variance: Artifact[Variance],

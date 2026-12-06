@@ -54,7 +54,7 @@ from reactifact.recipes.conversation import (
 from reactifact.session import SessionStore
 
 pipeline = Pipeline(seed_type=ConversationMessage)
-pipeline.group(
+pipeline.on(
     steps=[ANSWER],
     on=ConversationMessage,
     name="answer",
