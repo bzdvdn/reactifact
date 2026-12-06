@@ -12,7 +12,7 @@ the prefix, chat, route overrides and auth dependencies together.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -191,7 +191,7 @@ def create_workspace_app(
     user_lifespan = lifespan or fastapi_kwargs.pop("lifespan", None)
 
     @asynccontextmanager
-    async def _lifespan(app: FastAPI) -> Any:
+    async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         async with AsyncExitStack() as stack:
             for workspace in workspaces:
                 await stack.enter_async_context(workspace.app)

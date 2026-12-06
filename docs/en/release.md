@@ -27,6 +27,11 @@ entries are marked per the rule above. A few changes worth knowing if you're
 crossing them (see also [migrating.md](migrating.md) for porting from other
 frameworks):
 
+- **0.34.0** — additive authoring/DX release: `Select.by_fields`,
+  `Select[T].idempotent` reactions, `ToolUseAgent(follow_steps=...)`,
+  public resource-factory types, typed `TurnContext` assistant, and
+  workspace-scoped applications/traces. No migration guide; no breaking
+  changes.
 - **0.33.1** — packaging-only patch: include the traces favicon in the
   wheel so `/traces/assets/favicon.svg` works in an installed distribution.
 
@@ -194,7 +199,7 @@ leaving pre-1.0 and shipping **1.0.0**:
 
 ```bash
 # 0) the version being cut (pyproject.toml and CHANGELOG agree on it)
-VERSION=0.33.1
+VERSION=0.34.0
 
 # 1) sanity
 .venv/bin/python -m pytest

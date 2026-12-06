@@ -26,6 +26,10 @@ Changelog). При бампе версии:
 выше. Несколько изменений, о которых стоит знать при переходе (см. также
 [migrating.md](migrating.md) для переноса с других фреймворков):
 
+- **0.34.0** — additive-релиз авторинга/DX: `Select.by_fields`,
+  idempotent-реакции `Select[T].idempotent`, `ToolUseAgent(follow_steps=...)`,
+  публичные resource-factory типы, типизированный `TurnContext` assistant и
+  workspace-scoped applications/traces. Без migration-гайда и breaking changes.
 - **0.33.1** — патч упаковки: favicon для traces теперь попадает в wheel,
   поэтому `/traces/assets/favicon.svg` работает в установленном пакете.
 
@@ -166,7 +170,7 @@ Changelog). При бампе версии:
 
 ```bash
 # 0) версия, которую режете (pyproject.toml и CHANGELOG совпадают)
-VERSION=0.33.1
+VERSION=0.34.0
 
 # 1) проверки
 .venv/bin/python -m pytest && .venv/bin/python -m mypy \
