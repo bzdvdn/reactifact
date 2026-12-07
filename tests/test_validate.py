@@ -234,6 +234,23 @@ def test_validate_contracts_rejects_wrong_types():
         validate_contracts(agents=[ProducerStep()])
 
 
+def test_optional_read_guard_does_not_create_a_cycle():
+    class GuardStep(Step):
+        produces = (Middle,)
+
+        async def run(self, middle: Middle | None) -> Middle:
+            return Middle(text=middle.text if middle else "new")
+
+    guard = Agent("guard", steps=[GuardStep()], on=[Consume(Question)])
+    report = validate_contracts(
+        agents=[_producer(), guard],
+        seeds=[Question],
+        terminal=[Middle],
+    )
+
+    assert not any(issue.code == "cycle" for issue in report.warnings)
+
+
 def test_cycle_with_a_bounded_budget_is_not_a_warning():
     class CycleStep(Step):
         select = (Middle,)

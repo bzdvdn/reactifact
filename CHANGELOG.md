@@ -43,6 +43,23 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   with a clear message: they are create/delete contracts of model types, and a
   step may return `None` without changing `produces`; `produces=()` remains the
   side-effect-only form.
+- **Optional reads are `read_guard`s, not cycles.** Cycle detection now
+  considers the group wake/gate and required scalar reads only; optional
+  (`T | None`) and collection reads still count as dependencies for
+  `unknown_input`/`dead_output`, but no longer create false self-cycles.
+- **`Select.required` is first-class.** Explicit `select=` no longer forces
+  `required=False`; a read that is part of `group.on` is shown as required,
+  and `_explicit_inputs` only controls gate/presence semantics. Artifact
+  tables get a separate `flag` column instead of mixing `~` into the role.
+- **Typed tool options and `Pipeline.on` overloads.** `ToolUseGroup`/
+  `HITLToolGroup` accept `**kwargs: Unpack[ToolUseOptions]`, so IDEs/mypy see
+  `follow_steps`, `tool_on`, `finish_on`, `tool_name`, and the rest;
+  `Pipeline.on` returns `Group` for a step/group and `list[Group]` for a
+  fragment.
+- **Cached wiring and topology tools.** `Pipeline.wiring(validate=True)` is
+  cached after `to_application()`; `WiringReport` gains `filter(group=,
+  artifact=)`, `diff(previous)`, `overlay(trace)` and a `schema_version` in
+  `to_dict()`. `contracts --format table` accepts `--group`/`--artifact`.
 - **`Pipeline.wiring()` / `Pipeline.artifacts()`.** A reading view of the
   declarations: one row per step (`wake`, `gate`, `reads`, `produces`,
   `deletes`, `scope`) plus an artifact inventory with

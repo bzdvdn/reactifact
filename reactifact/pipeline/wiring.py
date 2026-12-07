@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Protocol, Self, cast, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, Self, cast, overload, runtime_checkable
 
 from pydantic import BaseModel
 
@@ -28,6 +28,9 @@ from ..group import Group
 from ..group.reaction import StepReaction
 from ..step import Step
 from .schedule import WakeMode
+
+if TYPE_CHECKING:
+    from ..contracts.wiring import WiringReport
 
 
 @runtime_checkable
@@ -271,6 +274,14 @@ class _StageScope:
     def __exit__(self, *exc: Any) -> None:
         self.pipeline._current_stage = None
 
+    @overload
+    def on(
+        self, trigger: Any, unit: PipelineFragment, **kwargs: Any
+    ) -> list[Group]: ...
+
+    @overload
+    def on(self, trigger: Any, unit: Group | Step, **kwargs: Any) -> Group: ...
+
     def on(self, *args: Any, **kwargs: Any) -> Group | list[Group]:
         return cast(
             Group | list[Group],
@@ -299,6 +310,7 @@ class WiringMixin:
     _branches: list[Branch]
     _current_stage: _StageSpec | None
     _frozen: bool
+    _wiring_cache: WiringReport | None
 
     @property
     def groups(self) -> list[Group]:
@@ -324,6 +336,8 @@ class WiringMixin:
 
     def _add(self, group: Group) -> Group:
         self._check_mutable()
+        if hasattr(self, "_wiring_cache"):
+            self._wiring_cache = None
         existing = self._all_groups()
         if any(item.name == group.name for item in existing):
             raise ValueError(
@@ -382,6 +396,42 @@ class WiringMixin:
         spec = _StageSpec(name=name, reopen=reopen, wake=wake)
         self._stages.append(spec)
         return _StageScope(self, spec)
+
+    @overload
+    def on(
+        self,
+        trigger: Any,
+        unit: PipelineFragment,
+        *,
+        name: str | None = None,
+        prefix: str = "",
+        retry: Any = None,
+        timeout: float | None = None,
+        fallback: Step | None = None,
+        fallback_on: Sequence[type[BaseException]] | None = None,
+        fallback_skip: Sequence[type[BaseException]] | None = None,
+        priority: int | None = None,
+        concurrency_limit: int | None = None,
+        capabilities: Sequence[str] | None = None,
+    ) -> list[Group]: ...
+
+    @overload
+    def on(
+        self,
+        trigger: Any,
+        unit: Group | Step,
+        *,
+        name: str | None = None,
+        prefix: str = "",
+        retry: Any = None,
+        timeout: float | None = None,
+        fallback: Step | None = None,
+        fallback_on: Sequence[type[BaseException]] | None = None,
+        fallback_skip: Sequence[type[BaseException]] | None = None,
+        priority: int | None = None,
+        concurrency_limit: int | None = None,
+        capabilities: Sequence[str] | None = None,
+    ) -> Group: ...
 
     def on(
         self,

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import Any, TypedDict, Unpack
 
 from ..consume import Consume
 from ..interrupt import PendingQuestion
@@ -17,6 +17,33 @@ from ..tools.use import (
     ToolUseHITL,
 )
 from .group import Group
+
+
+class ToolUseOptions(TypedDict, total=False):
+    """Keyword options accepted by `ToolUseGroup`/`HITLToolGroup`.
+
+    `ToolUseGroup` forwards these to `_ToolUseGroupBase`; spelling them here
+    lets mypy and IDEs see `follow_steps`, `tool_on`, `finish_on`, `tool_name`
+    and the rest instead of an opaque `**kwargs`.
+    """
+
+    name: str | None
+    follow_steps: Sequence[Step] | None
+    tool_on: Sequence[Any] | None
+    finish_on: Sequence[Any] | None
+    tool_step: Step | None
+    tool_name: str | None
+    system: str | None
+    tools: Sequence[Tool] | dict[str, Tool] | None
+    max_steps: int | None
+    temperature: float | None
+    max_tokens: int | None
+    priority: int | None
+    concurrency_limit: int | None
+    capabilities: Sequence[str] | None
+    retry: Any | None
+    timeout: float | None
+    wakes: Any
 
 
 class _ToolUseGroupBase(Group):
@@ -192,7 +219,7 @@ class ToolUseGroup(_ToolUseGroupBase):
         self,
         *,
         deferred_tool_groups: Sequence[DeferredToolGroup] | None = None,
-        **kwargs: Any,
+        **kwargs: Unpack[ToolUseOptions],
     ) -> None:
         if deferred_tool_groups is not None:
             self.deferred_tool_groups = deferred_tool_groups
@@ -212,7 +239,7 @@ class HITLToolGroup(_ToolUseGroupBase):
         max_asks: int | None = None,
         max_approvals: int | None = None,
         resume_announce: Callable[[str], str] | None = None,
-        **kwargs: Any,
+        **kwargs: Unpack[ToolUseOptions],
     ) -> None:
         if max_asks is not None:
             self.max_asks = max_asks

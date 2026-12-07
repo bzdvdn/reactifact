@@ -38,6 +38,20 @@ print(report.to_mermaid())                # artifact-first поток
 
 `pipeline.artifact_mermaid()` — artifact-first поток без таблицы.
 
+Сужать и сравнивать снимки можно из Python:
+
+```python
+report.filter(group="answer_builder")   # одна группа/шаг
+report.filter(artifact="ResearchTurn")  # один тип и его шаги
+report.diff(previous)                   # +added/-removed/~changed шаги и артефакты
+report.overlay(trace)                   # ✓ran/✗not run, фактические produces и missing
+```
+
+`overlay()` текстовый и работает с любым trace, у которого есть `spans`: он
+помечает, какие объявленные шаги сработали, их trigger и фактические writes,
+а также объявленные выходы, которых не появилось. `to_dict()` содержит
+`schema_version` для стабильных снимков.
+
 Страница contracts (`create_contracts_router` / `create_http_app`) показывает
 то же представление: Wiring-таблицу, artifact-first flow, group graph и
 свёрнутое дерево контрактов. `/api/contracts` включает `wiring`;
@@ -46,7 +60,8 @@ print(report.to_mermaid())                # artifact-first поток
 Та же таблица доступна из CLI:
 
 ```bash
-reactifact contracts app.pipeline:pipeline --format table
+reactifact contracts app.pipeline:pipeline --format table --group answer_builder
+reactifact contracts app.pipeline:pipeline --format table --artifact ResearchTurn
 ```
 
 `Step.signature()` — компактная однострочная форма для одного шага:

@@ -65,6 +65,7 @@ class PipelineDefinition:
     seed_field: str
     answer_type: type[BaseModel] | None
     allow_cycles: bool | Sequence[type | str] = False
+    _wiring_cache: WiringReport | None = None
 
     @property
     def seed_types(self) -> tuple[type | str, ...]:
@@ -166,13 +167,18 @@ class PipelineDefinition:
         """
         from ..contracts.wiring import build_wiring
 
+        if validate and self._frozen and self._wiring_cache is not None:
+            return self._wiring_cache
         report = self.validate() if validate else None
-        return build_wiring(
+        result = build_wiring(
             self.groups,
             seeds=self.seed_types,
             terminal=self.terminal_types,
             validation=report,
         )
+        if validate and self._frozen:
+            self._wiring_cache = result
+        return result
 
     def artifacts(self) -> tuple[ArtifactWiring, ...]:
         """Every artifact type in this pipeline, with its producers/consumers."""
@@ -261,6 +267,7 @@ class Pipeline(WiringMixin, PipelineDefinition):
         self._groups: list[Group] = []
         self._stages: list[_StageSpec] = []
         self._branches: list[Branch] = []
+        self._wiring_cache: WiringReport | None = None
         self._current_stage: _StageSpec | None = None
         self._frozen = False
         self.name = name or "pipeline"
@@ -387,12 +394,22 @@ class Pipeline(WiringMixin, PipelineDefinition):
                     f"Pipeline {self.name!r}: stage(s) "
                     f"{', '.join(empty)} have no groups"
                 )
-        return super()._finalize(
+        report = super()._finalize(
             budget=budget,
             validate=validate,
             strict=strict,
             resource_types=resource_types,
         )
+        if report is not None:
+            from ..contracts.wiring import build_wiring
+
+            self._wiring_cache = build_wiring(
+                self.groups,
+                seeds=self.seed_types,
+                terminal=self.terminal_types,
+                validation=report,
+            )
+        return report
 
 
 __all__ = [

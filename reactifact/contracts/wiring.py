@@ -34,11 +34,11 @@ def _format_scope(scope: Any) -> str:
     return getattr(scope, "field", "") or str(scope)
 
 
-def _format_select(spec: SelectSpec) -> str:
+def _format_select(spec: SelectSpec, *, wake: bool = False) -> str:
     text = spec.artifact
     if spec.collection:
         text += "[]"
-    elif not spec.required:
+    elif not spec.required and not wake:
         text += "?"
     if spec.condition:
         text += f"({spec.condition})"
@@ -213,6 +213,91 @@ class ArtifactWiring:
 
 
 @dataclass(frozen=True)
+class WiringChange:
+    """One added/removed/changed step or artifact."""
+
+    action: str
+    target: str
+    name: str
+    fields: tuple[str, ...] = ()
+
+    def to_text(self) -> str:
+        marker = {"added": "+", "removed": "-", "changed": "~"}.get(self.action, "?")
+        detail = f" ({', '.join(self.fields)})" if self.fields else ""
+        return f"{marker} {self.target} {self.name}{detail}"
+
+
+@dataclass(frozen=True)
+class WiringDiff:
+    """Topology changes between two `WiringReport` snapshots."""
+
+    changes: tuple[WiringChange, ...] = ()
+
+    @property
+    def empty(self) -> bool:
+        return not self.changes
+
+    def to_text(self) -> str:
+        if not self.changes:
+            return "wiring: no changes"
+        return "\n".join(change.to_text() for change in self.changes)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "changes": [
+                {
+                    "action": change.action,
+                    "target": change.target,
+                    "name": change.name,
+                    "fields": list(change.fields),
+                }
+                for change in self.changes
+            ]
+        }
+
+
+@dataclass(frozen=True)
+class StepOverlay:
+    """A declared step plus what the trace actually did."""
+
+    group: str
+    step: str
+    ran: bool = False
+    trigger: str = ""
+    produced: tuple[str, ...] = ()
+    missing: tuple[str, ...] = ()
+
+    def to_text(self) -> str:
+        marker = "✓" if self.ran else "✗"
+        parts = [f"{marker} {self.group}:{self.step}"]
+        if self.trigger:
+            parts.append(f"trigger={self.trigger}")
+        if self.produced:
+            parts.append(f"produced={', '.join(self.produced)}")
+        if self.missing:
+            parts.append(f"missing={', '.join(self.missing)}")
+        return "  ".join(parts)
+
+
+@dataclass(frozen=True)
+class WiringOverlay:
+    """Declared wiring overlaid with one `RunTrace`."""
+
+    steps: tuple[StepOverlay, ...] = ()
+    produced: tuple[str, ...] = ()
+    missing: tuple[str, ...] = ()
+
+    def to_text(self) -> str:
+        lines = ["Wiring overlay"]
+        lines.extend(f"  {step.to_text()}" for step in self.steps)
+        if self.produced:
+            lines.append(f"  produced: {', '.join(self.produced)}")
+        if self.missing:
+            lines.append(f"  missing:  {', '.join(self.missing)}")
+        return "\n".join(lines)
+
+
+@dataclass(frozen=True)
 class WiringReport:
     """The static reading view of a pipeline: steps plus artifact inventory."""
 
@@ -220,8 +305,148 @@ class WiringReport:
     artifacts: tuple[ArtifactWiring, ...] = ()
     issues: tuple[str, ...] = ()
 
+    def filter(
+        self, *, group: str | None = None, artifact: str | None = None
+    ) -> WiringReport:
+        """A narrowed view: one group/step or one artifact type."""
+        steps = self.steps
+        if group is not None:
+            steps = tuple(
+                item for item in steps if item.group == group or item.step == group
+            )
+        if artifact is not None:
+            steps = tuple(
+                item
+                for item in steps
+                if artifact in item.read_types
+                or artifact in item.produces
+                or artifact in item.wake_types
+            )
+        names = {
+            name
+            for item in steps
+            for name in (*item.read_types, *item.produces, *item.wake_types)
+        }
+        artifacts = self.artifacts
+        if artifact is not None:
+            artifacts = tuple(item for item in artifacts if item.name == artifact)
+        elif group is not None:
+            artifacts = tuple(item for item in artifacts if item.name in names)
+        return WiringReport(
+            steps=steps,
+            artifacts=artifacts,
+            issues=self.issues,
+        )
+
+    def diff(self, other: WiringReport) -> WiringDiff:
+        """Added/removed/changed steps and artifacts against another snapshot."""
+        changes: list[WiringChange] = []
+        old_steps = {(item.group, item.step): item for item in self.steps}
+        new_steps = {(item.group, item.step): item for item in other.steps}
+        for key in old_steps:
+            name = f"{key[0]}:{key[1]}"
+            if key not in new_steps:
+                changes.append(WiringChange("removed", "step", name))
+                continue
+            fields = tuple(
+                field
+                for field in (
+                    "wake",
+                    "gate",
+                    "reads",
+                    "produces",
+                    "deletes",
+                    "scope",
+                    "branch",
+                    "case",
+                )
+                if getattr(old_steps[key], field) != getattr(new_steps[key], field)
+            )
+            if fields:
+                changes.append(WiringChange("changed", "step", name, fields))
+        for key in new_steps:
+            if key not in old_steps:
+                changes.append(WiringChange("added", "step", f"{key[0]}:{key[1]}"))
+        old_artifacts = {item.name: item for item in self.artifacts}
+        new_artifacts = {item.name: item for item in other.artifacts}
+        for name in old_artifacts:
+            if name not in new_artifacts:
+                changes.append(WiringChange("removed", "artifact", name))
+                continue
+            fields = tuple(
+                field
+                for field in (
+                    "kind",
+                    "produced_by",
+                    "consumed_by",
+                    "required_by",
+                    "issues",
+                )
+                if getattr(old_artifacts[name], field)
+                != getattr(new_artifacts[name], field)
+            )
+            if fields:
+                changes.append(WiringChange("changed", "artifact", name, fields))
+        for name in new_artifacts:
+            if name not in old_artifacts:
+                changes.append(WiringChange("added", "artifact", name))
+        return WiringDiff(tuple(changes))
+
+    def overlay(self, trace: Any) -> WiringOverlay:
+        """Overlay one `RunTrace` on the declared wiring.
+
+        Text-first: marks which steps ran, their trigger type, actual writes,
+        and declared outputs that never appeared. Works with any trace object
+        exposing `spans` (the `RunTrace` shape).
+        """
+        by_step: dict[tuple[str, str], Any] = {}
+        for span in getattr(trace, "spans", ()) or ():
+            agent = getattr(span, "agent", "")
+            for run in getattr(span, "produces", ()) or ():
+                by_step.setdefault((agent, getattr(run, "name", "")), span)
+        actual: list[str] = []
+        steps: list[StepOverlay] = []
+        declared: list[str] = []
+        for item in self.steps:
+            span = by_step.get((item.group, item.step))
+            produced: tuple[str, ...] = ()
+            trigger = ""
+            if span is not None:
+                produced = tuple(
+                    dict.fromkeys(
+                        getattr(ref, "data_type", "")
+                        for ref in getattr(span, "writes", ()) or ()
+                        if getattr(ref, "data_type", "")
+                    )
+                )
+                trigger = getattr(span, "event_artifact_type", "")
+                for name in produced:
+                    if name not in actual:
+                        actual.append(name)
+            declared.extend(item.produces)
+            missing = tuple(name for name in item.produces if name not in produced)
+            steps.append(
+                StepOverlay(
+                    group=item.group,
+                    step=item.step,
+                    ran=span is not None,
+                    trigger=trigger,
+                    produced=produced,
+                    missing=missing,
+                )
+            )
+        missing_types = tuple(
+            dict.fromkeys(name for name in declared if name not in actual)
+        )
+        return WiringOverlay(
+            steps=tuple(steps),
+            produced=tuple(actual),
+            missing=missing_types,
+        )
+
     def to_dict(self) -> dict[str, Any]:
         return {
+            "schema_version": 1,
             "steps": [
                 {
                     "group": item.group,
@@ -308,8 +533,9 @@ class WiringReport:
         ]
         artifact_rows = [
             [
+                _issue_marker(artifact_item.issues) or "—",
                 artifact_item.kind,
-                f"{_issue_marker(artifact_item.issues)} {artifact_item.name}".strip(),
+                artifact_item.name,
                 _join(artifact_item.produced_by),
                 _join(artifact_item.consumed_by),
             ]
@@ -334,7 +560,10 @@ class WiringReport:
         lines.append("")
         lines.append("Artifacts")
         lines.append(
-            _table(["kind", "artifact", "produced_by", "consumed_by"], artifact_rows)
+            _table(
+                ["flag", "kind", "artifact", "produced_by", "consumed_by"],
+                artifact_rows,
+            )
         )
         if self.issues:
             lines.append("")
@@ -363,15 +592,14 @@ class WiringReport:
                 "",
                 f"{h} Artifacts",
                 "",
-                "| kind | artifact | produced_by | consumed_by |",
-                "| --- | --- | --- | --- |",
+                "| flag | kind | artifact | produced_by | consumed_by |",
+                "| --- | --- | --- | --- | --- |",
             ]
         )
         for artifact_item in self.artifacts:
             lines.append(
-                f"| {artifact_item.kind} | "
-                f"{_issue_marker(artifact_item.issues)} "
-                f"`{artifact_item.name}` | "
+                f"| {_issue_marker(artifact_item.issues) or '—'} | "
+                f"{artifact_item.kind} | `{artifact_item.name}` | "
                 f"{_join(artifact_item.produced_by)} | "
                 f"{_join(artifact_item.consumed_by)} |"
             )
@@ -424,8 +652,9 @@ class WiringReport:
             )
             artifact_rows.append(
                 "<tr>"
+                + f'<td class="flag {tone}">{marker(artifact_item.issues) or "—"}</td>'
                 + cell(artifact_item.kind)
-                + f'<td class="mono {tone}">{marker(artifact_item.issues)}'
+                + f'<td class="mono {tone}">'
                 + _html.escape(artifact_item.name)
                 + "</td>"
                 + cell(", ".join(artifact_item.produced_by), "mono")
@@ -447,10 +676,11 @@ class WiringReport:
             "</tbody></table></div>",
             "<h3>Artifacts</h3>",
             '<div class="wiring-scroll"><table class="wiring-table">',
-            '<colgroup><col style="width:10%"><col style="width:20%">'
-            '<col style="width:35%"><col style="width:35%"></colgroup>',
-            "<thead><tr><th>kind</th><th>artifact</th><th>produced_by</th>"
-            "<th>consumed_by</th></tr></thead><tbody>",
+            '<colgroup><col style="width:5%"><col style="width:9%">'
+            '<col style="width:19%"><col style="width:34%">'
+            '<col style="width:33%"></colgroup>',
+            "<thead><tr><th>flag</th><th>kind</th><th>artifact</th>"
+            "<th>produced_by</th><th>consumed_by</th></tr></thead><tbody>",
             *artifact_rows,
             "</tbody></table></div>",
         ]
@@ -556,7 +786,10 @@ def build_wiring(
                 ):
                     _append(required_by, name, group.name)
         for step in group.steps or ():
-            reads = tuple(_format_select(spec) for spec in step.input_specs())
+            reads = tuple(
+                _format_select(spec, wake=spec.artifact in wake_types)
+                for spec in step.input_specs()
+            )
             produces = tuple(_type_name(item) for item in (step.produces or ()))
             deletes = tuple(_type_name(item) for item in (step.deletes or ()))
             read_types = tuple(spec.artifact for spec in step.input_specs())
@@ -635,7 +868,9 @@ def _append(index: dict[str, list[str]], key: str, value: str) -> None:
 
 __all__ = [
     "ArtifactWiring",
+    "StepOverlay",
     "StepWiring",
+    "WiringOverlay",
     "WiringReport",
     "build_wiring",
 ]

@@ -122,6 +122,31 @@ def _read_types(agent: Agent) -> set[str]:
     return types
 
 
+def _cycle_read_types(agent: Agent) -> set[str]:
+    """Types that make a real scheduling cycle.
+
+    Optional and collection reads are guards (`read_guard`): they let a step
+    inspect an existing artifact without gating on it, so they must not create
+    a cycle. Wake/gate types and required scalar reads do.
+    """
+    types = _wake_types(agent)
+    for step in agent.steps or ():
+        explicit = getattr(step, "_gate_override", None) is not None or getattr(
+            step, "_explicit_inputs", False
+        )
+        reads = step.gate_specs() if explicit else step.wake_specs()
+        for consume in reads or ():
+            if consume.artifact_type is None:
+                continue
+            if not explicit and (
+                not getattr(consume, "required", True)
+                or getattr(consume, "collection", False)
+            ):
+                continue
+            types.add(_name(consume.artifact_type))
+    return types
+
+
 def _deleted_types(agent: Agent) -> set[str]:
     return {
         _name(artifact_type)
@@ -322,6 +347,7 @@ def validate_contracts(
 
     producers: dict[str, set[str]] = {}
     consumers: dict[str, set[str]] = {}
+    cycle_consumers: dict[str, set[str]] = {}
     wake_types: dict[str, set[str]] = {}
     seen_names: dict[str, str] = {}
     for agent in agent_list:
@@ -340,6 +366,7 @@ def validate_contracts(
         produced = _produced_types(agent)
         wake_types[agent.name] = wakes
         consumers[agent.name] = consumed
+        cycle_consumers[agent.name] = _cycle_read_types(agent)
         for artifact in produced:
             producers.setdefault(artifact, set()).add(agent.name)
         if not wakes and not agent.triggers:
@@ -457,7 +484,7 @@ def validate_contracts(
             budget.max_cost,
         )
     ):
-        for source, target, cycle in _cycle_types(producers, consumers):
+        for source, target, cycle in _cycle_types(producers, cycle_consumers):
             if allowed_cycles is None:
                 continue
             if allowed_cycles and cycle <= allowed_cycles:

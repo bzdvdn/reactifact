@@ -12,7 +12,10 @@ from .common import load_agents
 def cmd_contracts(args: argparse.Namespace) -> int:
     agents = load_agents(args.module)
     if args.format == "table":
-        text = build_wiring(agents, infer_roles=True).to_text()
+        wiring = build_wiring(agents, infer_roles=True)
+        if args.group or args.artifact:
+            wiring = wiring.filter(group=args.group, artifact=args.artifact)
+        text = wiring.to_text()
     elif args.format == "json":
         text = describe_contracts(agents).to_json()
     else:
@@ -38,6 +41,16 @@ def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None
         choices=("md", "json", "table"),
         default="md",
         help="output format: Markdown, JSON, or a compact wiring table (default: md)",
+    )
+    p_contracts.add_argument(
+        "--group",
+        metavar="NAME",
+        help="with --format table: only this group/step",
+    )
+    p_contracts.add_argument(
+        "--artifact",
+        metavar="TYPE",
+        help="with --format table: only this artifact type",
     )
     p_contracts.add_argument("--out", metavar="PATH", help="write to a file")
     p_contracts.set_defaults(func=cmd_contracts)

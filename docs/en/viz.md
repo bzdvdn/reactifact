@@ -38,6 +38,20 @@ print(report.to_mermaid())                # artifact-first flow
 
 `pipeline.artifact_mermaid()` is the artifact-first flow without the table.
 
+Narrow and compare snapshots without leaving Python:
+
+```python
+report.filter(group="answer_builder")   # one group/step
+report.filter(artifact="ResearchTurn")  # one type and its steps
+report.diff(previous)                   # +added/-removed/~changed steps and artifacts
+report.overlay(trace)                   # ✓ran/✗not run, actual produces and missing types
+```
+
+`overlay()` is text-first and works with any trace exposing `spans`; it marks
+which declared steps ran, their trigger type and actual writes, plus declared
+outputs that never appeared. `to_dict()` carries `schema_version` for stable
+snapshots.
+
 The contracts page (`create_contracts_router` / `create_http_app`) shows the
 same view: a Wiring table, an artifact-first flow, the group graph and the
 collapsed contract tree. `/api/contracts` includes `wiring`; `/contracts.md`
@@ -46,7 +60,8 @@ includes the `## Wiring` section.
 The same table is available from the CLI:
 
 ```bash
-reactifact contracts app.pipeline:pipeline --format table
+reactifact contracts app.pipeline:pipeline --format table --group answer_builder
+reactifact contracts app.pipeline:pipeline --format table --artifact ResearchTurn
 ```
 
 `Step.signature()` is the compact one-line form for a single step:

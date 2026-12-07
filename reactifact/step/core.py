@@ -565,10 +565,9 @@ class Step:
         resolved_consumes: tuple[Consume, ...] | None
         self._explicit_inputs = explicit is not None
         if explicit is not None:
-            # Explicit `selects`/`reads` are wake/selection contracts; the
-            # resolved input list may legitimately be empty, so they do not
-            # require an artifact merely to let the step run.
-            explicit = tuple(_not_required(consume) for consume in explicit)
+            # Explicit `select`/`selects` are gate/selection contracts; whether
+            # an input must exist is `Select.required`, not the declaration
+            # style. Presence still does not gate an explicit step.
             resolved_consumes = (
                 self._merge_read_only_consumes(explicit, type(self).run)
                 if type(self).run is not Step.run
@@ -911,12 +910,6 @@ class Step:
 def _read_only_consume(consume: Consume) -> Consume:
     clone = copy.copy(consume)
     clone.wakes = False
-    return clone
-
-
-def _not_required(consume: Consume) -> Consume:
-    clone = copy.copy(consume)
-    clone.required = False
     return clone
 
 

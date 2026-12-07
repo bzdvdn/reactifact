@@ -7,11 +7,13 @@ from pydantic import BaseModel
 from reactifact import (
     Group,
     Pipeline,
+    Select,
     StepReaction,
     step,
 )
 from reactifact.cli import main
 from reactifact.contracts import build_wiring
+from reactifact.tracing.models import AgentSpan, ArtifactRef, RunTrace, StepRun
 
 
 class Question(BaseModel):
@@ -96,6 +98,18 @@ def test_wiring_artifact_inventory_marks_seed_and_terminal():
     assert artifacts["Answer"].kind == "terminal"
     assert artifacts["Answer"].produced_by == ("answer",)
     assert artifacts["Extra"].kind == "terminal"
+
+
+def test_explicit_select_keeps_its_required_flag():
+    @step(select=Select[Question].on_create())
+    def collect(question: Question) -> Intent:
+        return Intent(kind=question.text)
+
+    pipeline = Pipeline(seed_type=Question, answer_type=Intent, name="collect")
+    pipeline.on(Question, collect, name="collect")
+
+    (view,) = pipeline.wiring(validate=False).steps
+    assert view.reads == ("Question [artifact_created]",)
 
 
 def test_wiring_shows_a_step_reaction_as_the_gate():
@@ -260,6 +274,56 @@ def test_pipeline_artifact_mermaid_is_artifact_first():
     assert "Question -->|classify| Intent" in mermaid
 
 
+def test_wiring_filter_and_diff():
+    report = _pipeline().wiring(validate=False)
+
+    narrow = report.filter(group="answer")
+    assert [item.step for item in narrow.steps] == ["answer"]
+    assert "Answer" in {item.name for item in narrow.artifacts}
+
+    by_artifact = report.filter(artifact="Intent")
+    assert {item.step for item in by_artifact.steps} == {"classify", "answer", "extra"}
+    assert [item.name for item in by_artifact.artifacts] == ["Intent"]
+
+    assert report.diff(report).empty
+    diff = report.diff(narrow)
+    assert "- step" in diff.to_text()
+    assert diff.to_dict()["changes"]
+    assert report.to_dict()["schema_version"] == 1
+
+
+def test_wiring_overlay_marks_ran_and_missing_steps():
+    report = _pipeline().wiring(validate=False)
+    trace = RunTrace(
+        spans=[
+            AgentSpan(
+                agent="classify",
+                event_artifact_type="Question",
+                produces=[StepRun(name="classify")],
+                writes=[ArtifactRef(artifact_id="i", data_type="Intent")],
+            )
+        ]
+    )
+
+    overlay = report.overlay(trace)
+    steps = {item.step: item for item in overlay.steps}
+
+    assert steps["classify"].ran is True
+    assert steps["classify"].trigger == "Question"
+    assert steps["classify"].produced == ("Intent",)
+    assert steps["answer"].ran is False
+    assert "Answer" in overlay.missing
+    assert "✓" in overlay.to_text()
+    assert "✗" in overlay.to_text()
+
+
+def test_pipeline_caches_the_validated_wiring_after_finalize():
+    pipeline = _pipeline()
+    pipeline.to_application()
+
+    assert pipeline.wiring() is pipeline.wiring()
+
+
 def test_build_wiring_can_infer_seed_and_terminal_roles():
     report = build_wiring(_pipeline().groups, infer_roles=True)
     artifacts = {item.name: item for item in report.artifacts}
@@ -278,3 +342,16 @@ def test_contracts_cli_table_format(capsys):
     assert "make" in out
     assert "In" in out
     assert "Out" in out
+
+    code = main(
+        [
+            "contracts",
+            "tests.cli_agents_fixture:GROUPS",
+            "--format",
+            "table",
+            "--group",
+            "make",
+        ]
+    )
+    assert code == 0
+    assert "make" in capsys.readouterr().out

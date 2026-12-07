@@ -223,6 +223,11 @@ it; the internal runtime form is `group.consumes`). `pipeline.on(...)` is the
 canonical way to create that group; if it names a type the group does not
 consume, `pipeline.validate()` reports `step_unreachable`.
 
+Gate precedence, when several declarations exist: `Group.on=` is the outer
+wake contract; a `StepReaction` replaces that step's implicit gate; `select=`
+is an explicit low-level input/gate contract; `Annotated[T, Select...]` only
+chooses *which* artifact a parameter reads and is not a gate.
+
 A condition narrows which artifacts match an input:
 `Select.by_field`/`Select.by_status` for one equality, `Select.by_fields({...})`
 for a field mapping, or a `Condition` tree inside `Select.where(...)` for
