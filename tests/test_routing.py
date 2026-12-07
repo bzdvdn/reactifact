@@ -146,7 +146,7 @@ class Ask(Step):
 
 
 def test_router_works_inside_a_runtime():
-    agent = Agent(Agent("ask", steps=[Ask()]), consumes=[Consume(Question)])
+    agent = Agent(Agent("ask", steps=[Ask()]), on=[Consume(Question)])
     resources = RuntimeResources(
         llm=RouterLLM([Boom(ConnectionError("primary down")), OK("answered")])
     )

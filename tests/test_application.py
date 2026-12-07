@@ -43,7 +43,7 @@ class Missing(BaseModel):
 
 class Echo(Step):
     produces = (Answer,)
-    reads = (Query,)
+    select = (Query,)
 
     async def run(self, query: Query) -> Answer:
         return Answer(text=query.text.upper())
@@ -51,7 +51,7 @@ class Echo(Step):
 
 class NeedsMissing(Step):
     produces = (Answer,)
-    reads = (Query, Missing)
+    select = (Query, Missing)
 
     async def run(self, query: Query, missing: Missing) -> Answer:
         return Answer(text=f"{query.text}:{missing.text}")
@@ -63,7 +63,7 @@ class Settings(BaseModel):
 
 class NeedsSettings(Step):
     produces = (Answer,)
-    reads = (Query,)
+    select = (Query,)
 
     async def run(self, query: Query, settings: Settings | None = None) -> Answer:
         return Answer(text=f"{settings.prefix if settings else ''}{query.text}")
@@ -233,10 +233,7 @@ def test_pipeline_exposes_one_agent_per_unit():
     assert pipeline.agents == [agent]
     assert pipeline.agents == [agent]
     assert agent.consumes[0].artifact_type is Query
-    assert (
-        pipeline.add(Agent("echo2", steps=[Echo()], consumes=[Consume(Query)]))
-        is pipeline
-    )
+    assert pipeline.add(Agent("echo2", steps=[Echo()], on=[Consume(Query)])) is pipeline
 
 
 def test_application_derives_the_turn_schedule_from_stages():
@@ -246,7 +243,7 @@ def test_application_derives_the_turn_schedule_from_stages():
 
     staged = Pipeline(seed_type=Query, answer_type=Answer)
     with staged.stage("echo"):
-        staged.mount(Agent("echo", steps=[Echo()], consumes=[Consume(Query)]))
+        staged.mount(Agent("echo", steps=[Echo()], on=[Consume(Query)]))
     assert isinstance(staged.turn_schedule, StagedSchedule)
     assert isinstance(Application(staged).turn_schedule, StagedSchedule)
 
@@ -380,7 +377,7 @@ def test_app_arun_context_runs_a_prepared_context():
 
 class WhoLLM(Step):
     produces = (Answer,)
-    reads = (Query,)
+    select = (Query,)
 
     async def run(self, query: Query, llm: LLMProvider | None) -> Answer:
         return Answer(text=type(llm).__name__)
@@ -519,7 +516,7 @@ def test_application_passes_the_config_budget_to_cycle_validation():
 
     class Back(Step):
         produces = (Query,)
-        reads = (Answer,)
+        select = (Answer,)
 
         async def run(self, answer: Answer) -> Query:
             return Query(text=answer.text)
@@ -554,7 +551,7 @@ def test_pipeline_owns_extra_contract_types():
 def test_pipeline_owns_allow_cycles():
     class Back(Step):
         produces = (Query,)
-        reads = (Answer,)
+        select = (Answer,)
 
         async def run(self, answer: Answer) -> Query:
             return Query(text=answer.text)

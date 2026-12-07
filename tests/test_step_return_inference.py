@@ -20,17 +20,17 @@ class Note(BaseModel):
     text: str
 
 
-@step(reads=Question)
+@step(select=Question)
 def inferred(question: Question) -> Answer:
     return Answer(text=question.text)
 
 
-@step(reads=Question)
+@step(select=Question)
 def pair(question: Question) -> tuple[Answer, Note]:
     return Answer(text=question.text), Note(text=question.text.upper())
 
 
-@step(reads=Question)
+@step(select=Question)
 def many(question: Question) -> list[Note]:
     return [Note(text="a"), Note(text="b")]
 

@@ -30,7 +30,7 @@ class Note(BaseModel):
 
 
 class TriageStep(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Handoff,)
 
     async def run(self, question: Question, effects: Effects) -> None:
@@ -41,7 +41,7 @@ class TriageStep(Step):
 
 
 class BillingStep(Step):
-    reads = (Handoff,)
+    select = (Handoff,)
     produces = (Answer,)
 
     async def run(self, handoff: Handoff) -> Answer:
@@ -80,7 +80,7 @@ def test_swarm_hands_off_and_records_provenance():
 
 
 class LoopAStep(Step):
-    reads = (Question, Handoff)
+    select = (Question, Handoff)
     produces = (Handoff,)
 
     async def run(self, effects: Effects) -> None:
@@ -88,7 +88,7 @@ class LoopAStep(Step):
 
 
 class LoopBStep(Step):
-    reads = (Handoff,)
+    select = (Handoff,)
     produces = (Handoff,)
 
     async def run(self, effects: Effects) -> None:
@@ -132,7 +132,7 @@ def test_swarm_honours_max_hops_when_repeats_allowed():
 
 def test_swarm_rejects_unknown_target():
     class MissingStep(Step):
-        reads = (Question,)
+        select = (Question,)
         produces = (Handoff,)
 
         async def run(self, effects: Effects) -> None:
@@ -152,7 +152,7 @@ def test_swarm_rejects_unknown_target():
 
 def test_swarm_requires_a_final_output():
     class NoteStep(Step):
-        reads = (Question,)
+        select = (Question,)
         produces = (Note,)
 
         async def run(self) -> Note:

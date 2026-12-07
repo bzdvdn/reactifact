@@ -29,7 +29,7 @@ class FinalizeWithDocuments(Step):
     correctly-typed artifact — no guard at all."""
 
     artifact_type = DraftAnswer
-    reads = (ResolvedDocuments,)
+    select = (ResolvedDocuments,)
 
     async def run(self, call):
         trigger = call.trigger
@@ -44,7 +44,7 @@ class TwoTypeReactor(Step):
     fired, resolved per call, not a union collapsed at declaration time."""
 
     artifact_type = DraftAnswer
-    reads = (ResolvedDocuments, DecisionReply)
+    select = (ResolvedDocuments, DecisionReply)
 
     async def run(self, call):
         trigger = call.trigger
@@ -72,7 +72,7 @@ class FinalAgent(Agent):
 def test_reacts_to_with_trigger_needs_no_guard():
     ctx = Context()
     runtime = Runtime(
-        ctx, agents=[Agent(FinalAgent(), consumes=[Consume(ResolvedDocuments)])]
+        ctx, agents=[Agent(FinalAgent(), on=[Consume(ResolvedDocuments)])]
     )
 
     ctx.create(ResolvedDocuments(query_id="q1", text="doc"))
@@ -94,8 +94,7 @@ def test_reacts_to_with_several_types_resolves_whichever_fired():
         ctx,
         agents=[
             Agent(
-                TwoTypeAgent(),
-                consumes=[Consume(ResolvedDocuments), Consume(DecisionReply)],
+                TwoTypeAgent(), on=[Consume(ResolvedDocuments), Consume(DecisionReply)]
             )
         ],
     )
@@ -117,7 +116,7 @@ def test_trigger_without_reacts_to_is_best_effort_not_gating():
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[Agent(BestEffortAgent(), consumes=[Consume(ResolvedDocuments)])],
+        agents=[Agent(BestEffortAgent(), on=[Consume(ResolvedDocuments)])],
     )
 
     ctx.create(ResolvedDocuments(query_id="q1", text="doc"))
@@ -135,7 +134,7 @@ class DeletionAware(Step):
     live runtime (see the unit tests below for why)."""
 
     artifact_type = Marker
-    reads = (Consume(Marker, event_types=[EventType.ARTIFACT_DELETED]),)
+    select = (Consume(Marker, event_types=[EventType.ARTIFACT_DELETED]),)
 
     async def run(self, call):
         call.effects.create(Marker(tag="deleted" if call.trigger is None else "alive"))
@@ -192,7 +191,7 @@ def test_resolve_produce_call_deleted_event_still_runs_with_trigger_none():
     assert trigger is None
 
 
-@step(DraftAnswer, reads=(ResolvedDocuments,))
+@step(DraftAnswer, select=(ResolvedDocuments,))
 def decorated_with_trigger(call):
     return DraftAnswer(query_id=call.trigger.data.query_id, source="decorated")
 
@@ -205,7 +204,7 @@ def test_produce_decorator_accepts_trigger():
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[Agent(DecoratedAgent(), consumes=[Consume(ResolvedDocuments)])],
+        agents=[Agent(DecoratedAgent(), on=[Consume(ResolvedDocuments)])],
     )
 
     ctx.create(ResolvedDocuments(query_id="q1", text="doc"))

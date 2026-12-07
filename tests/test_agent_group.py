@@ -25,7 +25,7 @@ class Lower(BaseModel):
 
 
 class UpperStep(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Upper,)
 
     async def run(self, question: Question) -> Upper:
@@ -33,7 +33,7 @@ class UpperStep(Step):
 
 
 class LowerStep(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Lower,)
 
     async def run(self, question: Question) -> Lower:
@@ -57,7 +57,7 @@ def test_unbound_agent_derives_its_trigger_set_from_steps():
 
 def test_agent_unit_clones_and_overrides_consumes():
     base = Agent("derived-class", steps=[UpperStep()])
-    bound = Agent(base, consumes=[Consume(Question)])
+    bound = Agent(base, on=[Consume(Question)])
 
     assert bound.name == "derived-class"
     assert [spec.artifact_type for spec in bound.consumes] == [Question]
@@ -76,13 +76,13 @@ def test_agent_accepts_a_single_step_unit():
     assert agent.triggers
 
 
-def test_step_reads_compatibility_alias():
-    @step(produces=Upper, reads=Question)
+def test_step_select_declaration():
+    @step(produces=Upper, select=Question)
     def upper(question: Question) -> Upper:
         return Upper(text=question.text.upper())
 
-    assert upper.reads is not None
-    assert upper.reads[0].artifact_type is Question
+    assert upper.selects is not None
+    assert upper.selects[0].artifact_type is Question
     assert upper.inputs[0].artifact_type is Question
     assert upper.wake_specs()[0].artifact_type is Question
 
@@ -99,8 +99,8 @@ def test_typed_parameters_are_automatic_reads():
     def upper(question: Question) -> Upper:
         return Upper(text=question.text.upper())
 
-    assert upper.reads is not None
-    assert upper.reads[0].artifact_type is Question
+    assert upper.selects is not None
+    assert upper.selects[0].artifact_type is Question
 
 
 def test_authoring_package_layout():
@@ -135,10 +135,7 @@ def test_read_after_delete_is_event_only():
 
 
 def test_agent_runs_its_steps_together():
-    agent = Agent(
-        Agent("shout", steps=[UpperStep(), LowerStep()]),
-        consumes=[Question],
-    )
+    agent = Agent(Agent("shout", steps=[UpperStep(), LowerStep()]), on=[Question])
     context = Context()
     context.create(Question(text="Hello"))
 
@@ -160,7 +157,7 @@ def test_agent_subclass_can_declare_steps_as_methods():
         async def upper(self, question: Question) -> Upper:
             return Upper(text=question.text.upper() + self.suffix)
 
-    phase = Agent(QAAgent("!"), consumes=[Consume(Question)])
+    phase = Agent(QAAgent("!"), on=[Consume(Question)])
 
     assert phase.steps is not None
     assert len(phase.steps) == 1

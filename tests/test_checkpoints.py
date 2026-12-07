@@ -34,7 +34,7 @@ async def _seeded(tmp_path, session_id: str = "s1"):
     session = await store.open(session_id)
     runtime = Runtime(
         session.context,
-        agents=[Agent(Answerer(), consumes=[Consume(Question)])],
+        agents=[Agent(Answerer(), on=[Consume(Question)])],
         session=session,
     )
     session.context.create(Question(text="hello"))

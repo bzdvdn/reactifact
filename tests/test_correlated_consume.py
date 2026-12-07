@@ -48,7 +48,7 @@ def test_fires_when_required_present_and_forbidden_absent():
         agents=[
             Agent(
                 ApprovalGate(),
-                consumes=[
+                on=[
                     CorrelatedConsume(
                         key=lambda d: d.thread_id,
                         require=[Report, PendingQuestion],
@@ -79,7 +79,7 @@ def test_does_not_fire_when_an_existing_ticket_forbids_it():
         agents=[
             Agent(
                 ApprovalGate(),
-                consumes=[
+                on=[
                     CorrelatedConsume(
                         key=lambda d: d.thread_id,
                         require=[Report, PendingQuestion],
@@ -106,7 +106,7 @@ def test_unanswered_question_does_not_complete_the_group_even_without_a_ticket()
         agents=[
             Agent(
                 ApprovalGate(),
-                consumes=[
+                on=[
                     CorrelatedConsume(
                         key=lambda d: d.thread_id,
                         require=[Report, PendingQuestion],

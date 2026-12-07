@@ -23,7 +23,7 @@ runs: dict[str, int] = {"step": 0}
 
 
 class StepAB(Step):
-    reads = (A, B)
+    select = (A, B)
     produces = (Out,)
 
     async def run(self, a: A, b: B) -> Out:

@@ -54,9 +54,7 @@ def test_debounce_collapses_multiple_events_into_one_run():
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[
-            Agent(DebouncedCollector(), consumes=[Consume(Evidence, debounce=True)])
-        ],
+        agents=[Agent(DebouncedCollector(), on=[Consume(Evidence, debounce=True)])],
     )
 
     ctx.create(Evidence(text="a"))
@@ -76,7 +74,7 @@ def test_without_debounce_each_event_runs_separately():
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[Agent(NonDebouncedCollector(), consumes=[Consume(Evidence)])],
+        agents=[Agent(NonDebouncedCollector(), on=[Consume(Evidence)])],
     )
 
     ctx.create(Evidence(text="a"))
@@ -92,10 +90,7 @@ def test_debounce_is_scoped_to_its_own_consume_not_the_whole_group():
     runtime = Runtime(
         ctx,
         agents=[
-            Agent(
-                MixedAgent(),
-                consumes=[Consume(Evidence, debounce=True), Consume(Marker)],
-            )
+            Agent(MixedAgent(), on=[Consume(Evidence, debounce=True), Consume(Marker)])
         ],
     )
 
@@ -116,9 +111,7 @@ def test_debounced_run_counts_as_one_against_max_runs_budget():
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[
-            Agent(DebouncedCollector(), consumes=[Consume(Evidence, debounce=True)])
-        ],
+        agents=[Agent(DebouncedCollector(), on=[Consume(Evidence, debounce=True)])],
     )
 
     ctx.create(Evidence(text="a"))

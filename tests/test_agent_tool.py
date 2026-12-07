@@ -34,7 +34,7 @@ def sub_agent_factory():
         system = "Ты специалист-эксперт."
         tools = []
 
-    return Agent(SubAgent(), consumes=[Consume(SubTask)])
+    return Agent(SubAgent(), on=[Consume(SubTask)])
 
 
 def test_agent_as_tool_returns_sub_agent_final_answer():
@@ -101,7 +101,7 @@ def test_agent_as_tool_isolated_from_parent_history():
                     return None
                 return Patch().create(ToolAnswer(text=f"echo:{task.data.text}"))
 
-        return Agent(RecordingSubAgent(), consumes=[Consume(SubTask)])
+        return Agent(RecordingSubAgent(), on=[Consume(SubTask)])
 
     delegate = AgentAsTool(
         name="echo",
@@ -155,7 +155,7 @@ def test_agent_as_tool_reports_unanswered_pending_question_instead_of_empty_text
             system = "агент"
             tools = []
 
-        return Agent(SubAgent(), consumes=[Consume(SubTask)])
+        return Agent(SubAgent(), on=[Consume(SubTask)])
 
     delegate = AgentAsTool(
         name="ask_hitl",

@@ -27,7 +27,7 @@ class FinalizeWithDocuments(Step):
     `artifact_type` for both directions."""
 
     artifact_type = DraftAnswer
-    reads = (ResolvedDocuments,)
+    select = (ResolvedDocuments,)
 
     async def run(self, call):
         call.effects.create(
@@ -37,7 +37,7 @@ class FinalizeWithDocuments(Step):
 
 class DirectFinalize(Step):
     artifact_type = DraftAnswer
-    reads = (DecisionReply,)
+    select = (DecisionReply,)
 
     async def run(self, call):
         call.effects.create(
@@ -56,7 +56,7 @@ def test_each_produce_only_runs_for_its_own_reacts_to_type():
         agents=[
             Agent(
                 FinalAgent(),
-                consumes=[
+                on=[
                     Consume(ResolvedDocuments),
                     Consume.by_field(DecisionReply, "route_action", "final"),
                 ],
@@ -79,7 +79,7 @@ def test_the_other_reacts_to_type_runs_the_other_produce_only():
         agents=[
             Agent(
                 FinalAgent(),
-                consumes=[
+                on=[
                     Consume(ResolvedDocuments),
                     Consume.by_field(DecisionReply, "route_action", "final"),
                 ],
@@ -116,7 +116,7 @@ def test_reacts_to_none_is_unrestricted_by_default():
         agents=[
             Agent(
                 UnrestrictedAgent(),
-                consumes=[Consume(ResolvedDocuments), Consume(DecisionReply)],
+                on=[Consume(ResolvedDocuments), Consume(DecisionReply)],
             )
         ],
     )
@@ -135,7 +135,7 @@ class SingleTypeReactor(Step):
     artifact_type = DraftAnswer
 
     def __init__(self):
-        super().__init__(reads=ResolvedDocuments)
+        super().__init__(select=ResolvedDocuments)
 
     async def run(self, call):
         call.effects.create(DraftAnswer(query_id="q1", source="single-type"))
@@ -152,7 +152,7 @@ def test_consumes_accepts_a_bare_single_type_at_the_constructor():
         agents=[
             Agent(
                 SingleTypeAgent(),
-                consumes=[Consume(ResolvedDocuments), Consume(DecisionReply)],
+                on=[Consume(ResolvedDocuments), Consume(DecisionReply)],
             )
         ],
     )
@@ -166,7 +166,7 @@ def test_consumes_accepts_a_bare_single_type_at_the_constructor():
     assert len(ctx.list_artifacts(DraftAnswer)) == 1
 
 
-@step(DraftAnswer, reads=(ResolvedDocuments,))
+@step(DraftAnswer, select=(ResolvedDocuments,))
 def decorated_reactor(call):
     return DraftAnswer(query_id=call.trigger.data.query_id, source="decorated")
 
@@ -182,7 +182,7 @@ def test_produce_decorator_accepts_reacts_to():
         agents=[
             Agent(
                 DecoratedAgent(),
-                consumes=[Consume(ResolvedDocuments), Consume(DecisionReply)],
+                on=[Consume(ResolvedDocuments), Consume(DecisionReply)],
             )
         ],
     )

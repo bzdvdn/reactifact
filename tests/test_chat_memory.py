@@ -42,7 +42,7 @@ def _echo_group():
             "echo",
             steps=[_Echo()],
         ),
-        consumes=[Consume(ConversationMessage)],
+        on=[Consume(ConversationMessage)],
     )
 
 
@@ -201,7 +201,7 @@ def _hetero_assistant(keep: int) -> tuple[Chat, SessionStore]:
                     "bot",
                     steps=[_Bot()],
                 ),
-                consumes=[Consume(_UserMsg)],
+                on=[Consume(_UserMsg)],
             )
         ],
         user_message=_UserMsg,

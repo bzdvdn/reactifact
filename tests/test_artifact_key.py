@@ -83,7 +83,7 @@ def test_ensure_accepts_a_bound_key():
 def test_read_idempotent_accepts_an_artifact_key():
     class Write(Step):
         produces = (Answer,)
-        reads = (Select.idempotent(AnswerKey),)
+        select = (Select.idempotent(AnswerKey),)
 
         async def run(self, question: Question) -> Answer:
             return Answer(query_id="q1", text=question.text)

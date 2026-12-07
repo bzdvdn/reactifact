@@ -22,11 +22,7 @@ round, as an audit trail the loop itself never re-reads past the latest one.
         async def rewrite(self, context, draft, feedback) -> Draft: ...
         async def finish(self, context, draft) -> Final: ...
 
-    flow = Agent(
-        "reflection",
-        consumes=[Consume(Topic), Consume(Draft), Consume(Review)],
-        steps=MyLoop().produces(),
-    )
+    flow = Agent("reflection", on=[Consume(Topic), Consume(Draft), Consume(Review)], steps=MyLoop().produces())
 
 `draft_type` needs `topic_field`/`round_field`/`status_field` with defaults
 (e.g. `topic: str = ""`, `round: int = 0`, `status: str = "draft"`) —
@@ -178,10 +174,7 @@ class ReflectionLoop(Generic[TopicT, DraftT, ReviewT, FinalT], ABC):
             ("finalize", _Finalize(self), self.draft_type),
         ]
         return [
-            Agent(
-                Agent(f"{name}:{phase}", steps=[step]),
-                consumes=[Consume(artifact_type)],
-            )
+            Agent(Agent(f"{name}:{phase}", steps=[step]), on=[Consume(artifact_type)])
             for phase, step, artifact_type in phases
         ]
 

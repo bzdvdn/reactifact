@@ -40,7 +40,7 @@ async def leak() -> str:
 
 
 def _agent(step: ToolUse | ToolUseHITL) -> Agent:
-    return Agent(Agent("tool", steps=[step]), consumes=[Consume(Turn)])
+    return Agent(Agent("tool", steps=[step]), on=[Consume(Turn)])
 
 
 def test_tool_use_query_id_and_goal_hooks():
@@ -93,7 +93,7 @@ def test_hitl_query_id_and_goal_on_resume():
         agents=[
             Agent(
                 Agent("tool", steps=[step]),
-                consumes=[
+                on=[
                     Consume(Turn),
                     Consume(PendingQuestion),
                     Consume(Observation),

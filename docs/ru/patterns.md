@@ -24,16 +24,23 @@
 retry/timeout/fallback/priority.
 
 ```python
-from reactifact import Group, Consume, Pipeline, RetryPolicy, RunConfig, Step, Application
+from reactifact import (
+    Application,
+    Group,
+    Pipeline,
+    RetryPolicy,
+    RunConfig,
+    Step,
+)
 
 class Answerer(Step):
     async def run(self, question: Question) -> Answer:
         return Answer(text=question.text.upper())
 
 QA = Pipeline(name="qa", seed_type=Question, answer_type=Answer)
-QA.group(
-    steps=[Answerer()],
-    on=Question,
+QA.on(
+    Question,
+    Group(steps=[Answerer()]),
     name="answer",
     retry=RetryPolicy(max_attempts=2),
     timeout=30,
@@ -497,6 +504,46 @@ class Reply(Step):
 решает, что будит группу и шаг; шаг с другим триггером живёт в отдельном
 `pipeline.on(...)`. `triggers=` — по-прежнему инструмент полностью
 императивного шага, который сам собирает `Patch`.
+
+## Одна группа, несколько реакций {: #one-group-several-reactions }
+
+У `Group` один wake-контракт, но её шаги не обязаны делить один триггер.
+`StepReaction` связывает шаг с артефактами, которые будят его внутри группы:
+группа просыпается на объединение, а каждый шаг выполняется, только когда
+событие подходит под его `on=`:
+
+```python
+from reactifact import Group, Select, StepReaction
+
+research = Group(
+    steps=[
+        StepReaction(
+            scout,
+            on=Select[ResearchTurn].by_fields(
+                {"status": "researching", "domain": "rag"}
+            ),
+        ),
+        StepReaction(verify, on=Evidence),
+    ],
+    name="research",
+)
+```
+
+Если каждый шаг описан через `StepReaction`, а `on=` у группы не указан,
+wake-контракт группы — объединение реакций, поэтому
+`pipeline.mount(research)` работает. `group.step(step, on=...)` — та же
+проводка в builder-форме:
+
+```python
+research = Group(name="research")
+research.step(scout, on=ResearchTurn)
+research.step(verify, on=Evidence)
+```
+
+Внутри группы реакция заменяет неявный gate шага: его типизированные
+параметры становятся reads (собираются как входы, но не как причина запуска),
+а решает `on=`. Сам шаг остаётся чистым, и один и тот же шаг можно положить в
+две группы с разными реакциями.
 
 ## Фильтрация входов условиями
 

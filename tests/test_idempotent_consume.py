@@ -18,7 +18,7 @@ class Draft(BaseModel):
 
 class MakeDraft(Step):
     artifact_type = Draft
-    reads = (IdempotentConsume(Topic, id_of=lambda topic: f"draft:{topic.id}"),)
+    select = (IdempotentConsume(Topic, id_of=lambda topic: f"draft:{topic.id}"),)
 
     async def run(self, call):
         topic = call.trigger
@@ -34,7 +34,7 @@ class Flow(Agent):
 def test_fires_while_the_target_is_absent():
     ctx = Context()
     topic = ctx.create(Topic(text="first"), id="topic:1")
-    asyncio.run(Runtime(ctx, agents=[Agent(Flow(), consumes=[Consume(Topic)])]).arun())
+    asyncio.run(Runtime(ctx, agents=[Agent(Flow(), on=[Consume(Topic)])]).arun())
 
     drafts = ctx.list_artifacts(Draft)
     assert len(drafts) == 1
@@ -45,7 +45,7 @@ def test_fires_while_the_target_is_absent():
 def test_does_not_fire_once_the_target_exists():
     ctx = Context()
     ctx.create(Topic(text="first"), id="topic:1")
-    runtime = Runtime(ctx, agents=[Agent(Flow(), consumes=[Consume(Topic)])])
+    runtime = Runtime(ctx, agents=[Agent(Flow(), on=[Consume(Topic)])])
     asyncio.run(runtime.arun())
 
     first = ctx.list_artifacts(Draft)[0]
@@ -62,7 +62,7 @@ def test_does_not_fire_once_the_target_exists():
 def test_id_of_none_never_fires():
     class Skip(Step):
         artifact_type = Draft
-        reads = (
+        select = (
             IdempotentConsume(
                 Topic,
                 id_of=lambda topic: None,
@@ -77,9 +77,7 @@ def test_id_of_none_never_fires():
 
     ctx = Context()
     ctx.create(Topic(text="x"), id="topic:1")
-    asyncio.run(
-        Runtime(ctx, agents=[Agent(SkipFlow(), consumes=[Consume(Topic)])]).arun()
-    )
+    asyncio.run(Runtime(ctx, agents=[Agent(SkipFlow(), on=[Consume(Topic)])]).arun())
 
     assert ctx.list_artifacts(Draft) == []
 
@@ -97,7 +95,7 @@ def test_wakes_false_has_no_triggers():
 def test_condition_narrows_the_trigger():
     class Conditional(Step):
         artifact_type = Draft
-        reads = (
+        select = (
             IdempotentConsume(
                 Topic,
                 id_of=lambda topic: f"draft:{topic.id}",
@@ -117,9 +115,7 @@ def test_condition_narrows_the_trigger():
     ctx.create(Topic(text="no"), id="topic:no")
     ctx.create(Topic(text="go"), id="topic:go")
     asyncio.run(
-        Runtime(
-            ctx, agents=[Agent(ConditionalFlow(), consumes=[Consume(Topic)])]
-        ).arun()
+        Runtime(ctx, agents=[Agent(ConditionalFlow(), on=[Consume(Topic)])]).arun()
     )
 
     assert [d.id for d in ctx.list_artifacts(Draft)] == ["draft:topic:go"]

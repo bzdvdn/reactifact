@@ -26,7 +26,7 @@ class Settings(BaseModel):
 
 class UsesLLM(Step):
     produces = (Answer,)
-    reads = (Question,)
+    select = (Question,)
 
     async def run(self, question: Question, llm: LLMProvider) -> Answer:
         return Answer(text=type(llm).__name__)
@@ -34,7 +34,7 @@ class UsesLLM(Step):
 
 class UsesOptionalLLM(Step):
     produces = (Answer,)
-    reads = (Question,)
+    select = (Question,)
 
     async def run(self, question: Question, llm: LLMProvider | None) -> Answer:
         return Answer(text=type(llm).__name__ if llm is not None else "none")
@@ -42,7 +42,7 @@ class UsesOptionalLLM(Step):
 
 class UsesOptionalSettings(Step):
     produces = (Answer,)
-    reads = (Question,)
+    select = (Question,)
 
     async def run(self, question: Question, settings: Settings | None) -> Answer:
         return Answer(text=(settings.prefix if settings else "no-settings"))

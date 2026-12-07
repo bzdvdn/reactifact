@@ -120,7 +120,7 @@ class TurnContextStep(Step, Generic[PayloadT, AssistantT]):
     (`looks_like_follow_up`) and never calls an LLM. `build` receives
     `TurnFacts` and returns the artifact payload (default: `TurnContext`), so a
     domain context can add prior-domain/routing fields without carrying
-    `Context`. `select=` defaults to `Select(user_type)`; pass
+    `Context`. `select=` defaults to `Select[user_type]`; pass
     `Select.on_create(user_type)` for one artifact per turn, and `ensure=True` to
     use `Ensure` instead of `Emit` (idempotent create).
     """
@@ -157,7 +157,7 @@ class TurnContextStep(Step, Generic[PayloadT, AssistantT]):
             cast(type[PayloadT], TurnContext)
             if artifact_type is None
             else artifact_type,
-            select=select or Select(user_type),
+            select=select or Select(artifact_type=user_type),
             name=name,
         )
         self.ensure = ensure

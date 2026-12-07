@@ -107,7 +107,7 @@ def test_custom_guard_returns_bool_or_result():
 
 class AnswerStep(Step):
     produces = (Answer,)
-    reads = (Turn, Evidence)
+    select = (Turn, Evidence)
     guard = Guard.idempotent(AnswerKey)
 
     async def run(self, evidence: Evidence) -> Answer:
@@ -122,7 +122,7 @@ def test_pre_guard_runs_before_required_inputs():
 
     runtime = Runtime(
         context,
-        agents=[Agent(Agent("answer", steps=[AnswerStep()]), consumes=[Consume(Turn)])],
+        agents=[Agent(Agent("answer", steps=[AnswerStep()]), on=[Consume(Turn)])],
     )
     asyncio.run(runtime.arun())
 
@@ -136,7 +136,7 @@ def test_pre_guard_does_not_hide_a_real_missing_input():
 
     runtime = Runtime(
         context,
-        agents=[Agent(Agent("answer", steps=[AnswerStep()]), consumes=[Consume(Turn)])],
+        agents=[Agent(Agent("answer", steps=[AnswerStep()]), on=[Consume(Turn)])],
     )
     with pytest.raises(MissingInputError):
         asyncio.run(runtime.arun())
@@ -144,7 +144,7 @@ def test_pre_guard_does_not_hide_a_real_missing_input():
 
 class NeedsEvidence(Step):
     produces = (Answer,)
-    reads = (Turn, Evidence)
+    select = (Turn, Evidence)
     guard = Guard.ready(Evidence)
 
     async def run(self, turn: Turn, evidence: Evidence) -> Answer:
@@ -163,7 +163,7 @@ def test_post_guard_skips_when_inputs_are_incomplete():
                     "needs-evidence",
                     steps=[NeedsEvidence()],
                 ),
-                consumes=[Consume(Turn), Consume(Evidence)],
+                on=[Consume(Turn), Consume(Evidence)],
             )
         ],
     )
@@ -173,7 +173,7 @@ def test_post_guard_skips_when_inputs_are_incomplete():
 
 
 def test_step_decorator_accepts_a_guard():
-    @step(produces=Answer, reads=Turn, guard=Guard.field("status", "answerable"))
+    @step(produces=Answer, select=Turn, guard=Guard.field("status", "answerable"))
     async def answer(turn: Turn) -> Answer:
         return Answer(query_id=turn.query_id, text="ok")
 

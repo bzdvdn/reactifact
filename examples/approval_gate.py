@@ -17,6 +17,7 @@ from typing import Any
 from pydantic import BaseModel
 from reactifact import (
     Chat,
+    Group,
     PendingQuestion,
     Pipeline,
     Step,
@@ -69,8 +70,7 @@ PIPELINE.on(Request, AskApproval(), name="ask")
 PIPELINE.on(PendingQuestion, InterpretApproval(), name="interpret")
 PIPELINE.on(
     ApprovalDecision,
-    [ClarifyApproval(), DeployOnApproval()],
-    name="decide",
+    Group(steps=[ClarifyApproval(), DeployOnApproval()], name="decide"),
 )
 
 #: The runnable app; `Chat` is opened from it.

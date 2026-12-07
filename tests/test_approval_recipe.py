@@ -43,7 +43,7 @@ def test_approval_flow_binds_as_an_agent_with_an_explicit_wake_set():
     flow = ApprovalFlow()
     agent = Agent(
         Agent("approval", steps=list(flow)),
-        consumes=[Consume(PendingQuestion), Consume(ApprovalDecision)],
+        on=[Consume(PendingQuestion), Consume(ApprovalDecision)],
     )
 
     assert agent.name == "approval"

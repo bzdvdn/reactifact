@@ -24,7 +24,7 @@ class Service:
         self.name = name
 
 
-@step(reads=Question)
+@step(select=Question)
 def with_service(question: Question, service: Service) -> Answer:
     return Answer(text=f"{service.name}:{question.text}")
 

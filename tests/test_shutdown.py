@@ -49,7 +49,7 @@ def test_hard_deadline_cancels_a_hung_agent_and_keeps_the_batch():
         context = _ctx_with_question()
         runtime = Runtime(
             context,
-            agents=[Agent(Hang(), consumes=[Consume(Question)])],
+            agents=[Agent(Hang(), on=[Consume(Question)])],
             budget=Budget(max_seconds=0.1),
         )
         runs = await runtime.arun()
@@ -84,8 +84,8 @@ def test_request_stop_ends_at_the_next_boundary():
         runtime = Runtime(
             context,
             agents=[
-                Agent(First(), consumes=[Consume(Question)]),
-                Agent(Second(), consumes=[Consume(Step1)]),
+                Agent(First(), on=[Consume(Question)]),
+                Agent(Second(), on=[Consume(Step1)]),
             ],
         )
         holder["runtime"] = runtime
@@ -112,7 +112,7 @@ def test_registry_tracks_and_clears_in_flight_runs():
 
     async def scenario():
         context = _ctx_with_question()
-        runtime = Runtime(context, agents=[Agent(Slow(), consumes=[Consume(Question)])])
+        runtime = Runtime(context, agents=[Agent(Slow(), on=[Consume(Question)])])
         task = asyncio.create_task(runtime.arun())
         await started.wait()
         during = active_runs()
@@ -138,7 +138,7 @@ def test_cancel_run_cancels_a_specific_turn():
 
     async def scenario():
         context = _ctx_with_question()
-        runtime = Runtime(context, agents=[Agent(Hang(), consumes=[Consume(Question)])])
+        runtime = Runtime(context, agents=[Agent(Hang(), on=[Consume(Question)])])
         task = asyncio.create_task(runtime.arun())
         await started.wait()
         run_id = active_runs()[0].run_id
@@ -164,7 +164,7 @@ def test_ashutdown_waits_for_the_turn_to_finish():
 
     async def scenario():
         context = _ctx_with_question()
-        runtime = Runtime(context, agents=[Agent(Slow(), consumes=[Consume(Question)])])
+        runtime = Runtime(context, agents=[Agent(Slow(), on=[Consume(Question)])])
         task = asyncio.create_task(runtime.arun())
         await started.wait()
         await runtime.ashutdown()
@@ -191,7 +191,7 @@ def test_ashutdown_timeout_force_cancels():
 
     async def scenario():
         context = _ctx_with_question()
-        runtime = Runtime(context, agents=[Agent(Hang(), consumes=[Consume(Question)])])
+        runtime = Runtime(context, agents=[Agent(Hang(), on=[Consume(Question)])])
         task = asyncio.create_task(runtime.arun())
         await started.wait()
         await runtime.ashutdown(timeout=0.05)

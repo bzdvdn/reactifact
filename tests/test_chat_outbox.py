@@ -50,7 +50,7 @@ def test_chat_assistant_runs_the_outbox_dispatcher():
     store = SessionStore(InMemoryKVBackend())
     assistant = make_chat(
         store=store,
-        agents=[Agent(Agent("notify", steps=[_Notifier()]), consumes=[Consume(_Msg)])],
+        agents=[Agent(Agent("notify", steps=[_Notifier()]), on=[Consume(_Msg)])],
         user_message=_Msg,
         reply=_reply,
         dispatcher=dispatcher,

@@ -8,6 +8,7 @@ from .group import (
     normalize_agents,
     normalize_groups,
 )
+from .reaction import StepReaction
 from .tool import (
     HITLToolAgent,
     HITLToolGroup,
@@ -20,6 +21,7 @@ __all__ = [
     "Group",
     "HITLToolAgent",
     "HITLToolGroup",
+    "StepReaction",
     "ToolUseAgent",
     "ToolUseGroup",
     "normalize_agents",

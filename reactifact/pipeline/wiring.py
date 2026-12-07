@@ -7,6 +7,7 @@ agents into quiescence barriers.
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
@@ -25,7 +26,8 @@ from ..consume import Consume
 from ..context import Context
 from ..events import Event
 from ..group import Agent
-from ..step import Step
+from ..group.reaction import StepReaction
+from ..step import Select, Step
 from .schedule import WakeMode
 
 
@@ -49,7 +51,7 @@ def _require_mount_consumes(agent: Agent, *, source: str) -> None:
     """Reject a mounted step group with no explicit wake contract."""
     if agent.steps and not agent.consumes:
         raise TypeError(
-            f"Pipeline.mount: {source} has no consumes=...; pass the wake "
+            f"Pipeline.mount: {source} has no on=...; pass the wake "
             "contract explicitly. Trigger derivation is only for the low-level "
             "Runtime(steps=...)/Group constructor, not for pipeline authoring."
         )
@@ -106,6 +108,21 @@ def _agent_outputs(agent: Agent) -> frozenset[type[Any]]:
     return frozenset(outputs)
 
 
+def _branch_agent(unit: Agent | Step, on: type[BaseModel]) -> Agent:
+    """Wrap a branch case Step in a group that can react to the branch event."""
+    if isinstance(unit, StepReaction):
+        raise TypeError(
+            "Pipeline.branch cases take a Step, a Group or a sequence of them; "
+            "wrap a StepReaction in Group(steps=[...])"
+        )
+    if isinstance(unit, Agent):
+        return unit
+    clone = copy.copy(unit)
+    extra = Select(artifact_type=on, required=False)
+    clone.selects = (*tuple(clone.selects or ()), extra)
+    return Agent(steps=[clone], name=clone.name)
+
+
 @dataclass(frozen=True)
 class Branch:
     """One conditional routing group: `on` + key/cases + its agents."""
@@ -151,7 +168,7 @@ class _BranchAgent(Agent):
         branch_consume = Consume(on, condition=condition)
         super().__init__(
             inner,
-            consumes=[branch_consume, *base],
+            on=[branch_consume, *base],
             name=name,
         )
         # Keep the branch trigger and every downstream trigger untouched; only
@@ -374,12 +391,13 @@ class WiringMixin:
         concurrency_limit: int | None = None,
         capabilities: Sequence[str] | None = None,
     ) -> Agent | list[Agent]:
-        """Wire one trigger to steps, a group or a fragment.
+        """Wire one trigger to one step, one group or one fragment.
 
         `trigger` accepts an artifact type, a `Select[T]` filter, a `Consume`
-        (advanced) or a sequence of them. Units may be one `Step`, a sequence
-        of steps, one prebuilt `Group` or one pipeline fragment. This is the
-        canonical way to attach a wake contract; raw steps stay pure.
+        (advanced) or a sequence of them. Exactly one unit follows: a `Step`,
+        a prebuilt `Group` or a pipeline fragment. Several steps need an
+        explicit `Group(steps=[...])`. This is the canonical way to attach a
+        wake contract; raw steps stay pure.
         """
         if not units:
             raise TypeError("Pipeline.on needs at least one step, group or fragment")
@@ -390,7 +408,12 @@ class WiringMixin:
             else list(units)
         )
         if not items:
-            raise TypeError("Pipeline.on needs at least one step, group or fragment")
+            raise TypeError("Pipeline.on needs one step, group or fragment")
+        if len(items) != 1:
+            raise TypeError(
+                "Pipeline.on wires one Step or one Group; wrap several steps "
+                "in Group(steps=[...], on=...) explicitly"
+            )
 
         providers = [
             item for item in items if callable(getattr(item, "pipeline_agents", None))
@@ -424,7 +447,7 @@ class WiringMixin:
                 group_name = f"{prefix}:{group_name}" if group_name else prefix
             created = Agent(
                 groups[0],
-                consumes=specs,
+                on=specs,
                 name=group_name,
                 retry=retry,
                 timeout=timeout,
@@ -445,7 +468,7 @@ class WiringMixin:
             raise TypeError("Pipeline.on units must be all Steps or one Group/fragment")
         group = Agent(
             steps=steps,
-            consumes=specs,
+            on=specs,
             name=(f"{prefix}:{name}" if prefix and name else name) or steps[0].name,
             retry=retry,
             timeout=timeout,
@@ -494,13 +517,7 @@ class WiringMixin:
                 else None
             )
             auto_wired = True
-            produced = [
-                Agent(
-                    steps=[unit],
-                    consumes=inferred,
-                    name=name or unit.name,
-                )
-            ]
+            produced = [Agent(steps=[unit], on=inferred, name=name or unit.name)]
         elif isinstance(unit, Agent):
             produced = [Agent(unit, name=name) if name is not None else unit]
         else:
@@ -534,7 +551,7 @@ class WiringMixin:
             if prefix:
                 renamed = Agent(
                     agent,
-                    consumes=agent.consumes or None,
+                    on=agent.consumes or None,
                     name=f"{prefix}:{agent.name}",
                     triggers=agent.triggers if not agent.consumes else None,
                 )
@@ -559,15 +576,15 @@ class WiringMixin:
         *,
         on: type[BaseModel],
         key: Any,
-        cases: Mapping[Case, Agent | Sequence[Agent]],
+        cases: Mapping[Case, Agent | Step | Sequence[Agent | Step]],
         default: Case | None = None,
         names: Mapping[Case, str] | None = None,
     ) -> list[Agent]:
         """Bind one or more agents to an artifact field value.
 
-        `key` receives the artifact's data; each case becomes a conditional
-        wake on `on`, so this is still a reaction, not a jump. The inner
-        agent's other triggers keep working unchanged. `default` names the case
+        `key` receives the artifact's data; each case may contain a `Group`,
+        a raw `Step` or a sequence of them. A `Step` is wrapped in a group that
+        reacts to `on`; the inner group's other triggers keep working unchanged. `default` names the case
         that also covers values not present in `cases`. Case keys may be
         strings or members of one `Enum`; labels in contracts/UI use `.value`,
         and `key` may return the member or its `.value`.
@@ -584,17 +601,18 @@ class WiringMixin:
         bound: list[Agent] = []
         by_case: dict[Case, list[Agent]] = {}
         for case, members in cases.items():
-            if isinstance(members, (Agent, Agent)):
-                agents = [members]
+            if isinstance(members, (Agent, Step)):
+                units = [members]
             elif isinstance(members, Sequence):
-                agents = list(members)
+                units = list(members)
             else:
                 raise TypeError(
-                    f"Pipeline.branch case {case!r} expects a Agent, Agent "
+                    f"Pipeline.branch case {case!r} expects a Group, a Step "
                     "or a sequence of them"
                 )
-            if not agents:
-                raise ValueError(f"Pipeline.branch case {case!r} has no agents")
+            if not units:
+                raise ValueError(f"Pipeline.branch case {case!r} has no units")
+            agents = [_branch_agent(unit, on) for unit in units]
             label = case_label(case)
             for index, agent in enumerate(agents):
                 suffix = f":{index}" if len(agents) > 1 else ""

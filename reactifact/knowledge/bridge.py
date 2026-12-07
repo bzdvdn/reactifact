@@ -228,7 +228,7 @@ class IngestStep(Step):
     produces = (IngestReportArtifact,)
 
     def __init__(self, pipeline: KnowledgePipeline) -> None:
-        super().__init__(produces=IngestReportArtifact, reads=(IngestRequest,))
+        super().__init__(produces=IngestReportArtifact, select=(IngestRequest,))
         self.pipeline = pipeline
 
     async def run(

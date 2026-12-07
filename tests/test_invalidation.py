@@ -35,7 +35,7 @@ class Summarizer(Agent):
 
 def build_doc_pipeline():
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Agent(Summarizer(), consumes=[Consume(Document)])])
+    runtime = Runtime(ctx, agents=[Agent(Summarizer(), on=[Consume(Document)])])
     doc = ctx.create(Document(title="T", content="hello world"))
     asyncio.run(runtime.arun())
     return ctx, runtime, doc
@@ -102,7 +102,7 @@ async def _test_staleness_survives_session_restart(tmp_path):
     session = await store.open("inval", resources=RuntimeResources())
     runtime = Runtime(
         session.context,
-        agents=[Agent(Summarizer(), consumes=[Consume(Document)])],
+        agents=[Agent(Summarizer(), on=[Consume(Document)])],
         session=session,
     )
 
@@ -125,12 +125,10 @@ def test_stale_event_is_reactive():
     runtime = Runtime(
         ctx,
         agents=[
-            Agent(Summarizer(), consumes=[Consume(Document)]),
+            Agent(Summarizer(), on=[Consume(Document)]),
             Agent(
                 StaleWatcher(),
-                consumes=[
-                    Consume(DerivedSummary, event_types=[EventType.ARTIFACT_STALE])
-                ],
+                on=[Consume(DerivedSummary, event_types=[EventType.ARTIFACT_STALE])],
             ),
         ],
     )

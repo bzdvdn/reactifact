@@ -29,7 +29,7 @@ class Final(BaseModel):
 
 
 class ProducerStep(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Middle,)
 
     async def run(self, item: Question) -> Middle:
@@ -37,7 +37,7 @@ class ProducerStep(Step):
 
 
 class ConsumerStep(Step):
-    reads = (Middle,)
+    select = (Middle,)
     produces = (Final,)
 
     async def run(self, item: Middle) -> Final:
@@ -93,7 +93,7 @@ def test_read_only_step_input_keeps_an_artifact_alive():
     """An explicit agent `consumes` must not hide read-only step inputs."""
 
     class ReadsMiddle(Step):
-        reads = (Question, Middle)
+        select = (Question, Middle)
         produces = (Final,)
 
         async def run(self, question: Question, middle: Middle) -> Final:
@@ -104,7 +104,7 @@ def test_read_only_step_input_keeps_an_artifact_alive():
             "reader",
             steps=[ReadsMiddle()],
         ),
-        consumes=[Consume(Question)],
+        on=[Consume(Question)],
     )
     report = validate_contracts(
         agents=[_producer(), reader],
@@ -118,7 +118,7 @@ def test_read_only_step_input_keeps_an_artifact_alive():
 
 def test_read_only_step_input_still_needs_a_producer():
     class ReadsMissing(Step):
-        reads = (Question, Middle)
+        select = (Question, Middle)
         produces = (Final,)
 
         async def run(self, question: Question, middle: Middle) -> Final:
@@ -129,7 +129,7 @@ def test_read_only_step_input_still_needs_a_producer():
             "reader",
             steps=[ReadsMissing()],
         ),
-        consumes=[Consume(Question)],
+        on=[Consume(Question)],
     )
     report = validate_contracts(
         agents=[reader],
@@ -144,7 +144,7 @@ def test_read_only_step_input_still_needs_a_producer():
 
 def test_never_scheduled_ignores_read_only_reads():
     class ReadOnly(Step):
-        reads = (Consume(Question, wakes=False),)
+        select = (Consume(Question, wakes=False),)
         produces = (Final,)
 
         async def run(self, question: Question) -> Final:
@@ -172,7 +172,7 @@ def test_duplicate_agent_names_are_errors():
 
 def test_cycle_without_budget_is_a_warning():
     class CycleStep(Step):
-        reads = (Middle,)
+        select = (Middle,)
         produces = (Question,)
 
         async def run(self, item: Middle) -> Question:
@@ -190,7 +190,7 @@ def test_cycle_without_budget_is_a_warning():
 
 def test_correlated_consume_requires_all_parts():
     class Join(Step):
-        reads = (JoinConsume(Question, Middle, key=lambda item: item.text),)
+        select = (JoinConsume(Question, Middle, key=lambda item: item.text),)
         produces = (Final,)
 
         async def run(self, item: Question) -> Final:
@@ -235,7 +235,7 @@ def test_validate_contracts_rejects_wrong_types():
 
 def test_cycle_with_a_bounded_budget_is_not_a_warning():
     class CycleStep(Step):
-        reads = (Middle,)
+        select = (Middle,)
         produces = (Question,)
 
         async def run(self, item: Middle) -> Question:
@@ -253,7 +253,7 @@ def test_cycle_with_a_bounded_budget_is_not_a_warning():
 
 def test_allow_cycles_declares_expected_loops():
     class CycleStep(Step):
-        reads = (Middle,)
+        select = (Middle,)
         produces = (Question,)
 
         async def run(self, item: Middle) -> Question:
@@ -283,7 +283,7 @@ def test_step_with_only_unwoken_gated_inputs_is_flagged():
     def read_middle(middle: Middle) -> Final:
         return Final(text=middle.text)
 
-    agent = Agent(steps=[read_middle], consumes=[Consume(Question)])
+    agent = Agent(steps=[read_middle], on=[Consume(Question)])
     report = validate_contracts(
         agents=[agent], seeds=[Question, Middle], terminal=[Final]
     )

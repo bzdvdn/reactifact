@@ -26,7 +26,7 @@ def make_runtime(ctx: Context, **verify_kwargs) -> Runtime:
     class VerifierGroup(Agent):
         steps = [Verify(**verify_kwargs)]
 
-    return Runtime(ctx, agents=[Agent(VerifierGroup(), consumes=[Consume(Answer)])])
+    return Runtime(ctx, agents=[Agent(VerifierGroup(), on=[Consume(Answer)])])
 
 
 def test_grounded_well_evidenced_answer_passes():

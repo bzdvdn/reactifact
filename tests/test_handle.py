@@ -11,6 +11,7 @@ from reactifact import (
     Consume,
     Context,
     Emit,
+    Group,
     Handle,
     PendingQuestion,
     Pipeline,
@@ -57,8 +58,7 @@ def test_pipeline_agent_accepts_a_group():
     pipeline = Pipeline(seed_type=Question, answer_type=Answer)
     agent = pipeline.on(
         [Consume(Question), Consume(Answer)],
-        [first, second],
-        name="flow",
+        Group(steps=[first, second], name="flow"),
     )
 
     assert agent.steps == [first, second]
@@ -84,7 +84,7 @@ def test_returned_handle_infers_its_created_type_and_is_not_recreated():
 
     ctx = Context()
     ctx.create(Question(text="deploy"))
-    run(ctx, Agent(steps=[ask], consumes=[Consume(Question)], name="ask"))
+    run(ctx, Agent(steps=[ask], on=[Consume(Question)], name="ask"))
 
     assert ctx.has_pending_question()
     assert len(ctx.list_artifacts(PendingQuestion)) == 1
@@ -111,7 +111,7 @@ def test_handle_can_be_combined_with_other_return_instructions():
     ctx.create(Question(text="deploy"), id="q")
     run(
         ctx,
-        Agent(steps=[ask_and_reply], consumes=[Consume(Question)], name="ask"),
+        Agent(steps=[ask_and_reply], on=[Consume(Question)], name="ask"),
     )
 
     assert ctx.has_pending_question()

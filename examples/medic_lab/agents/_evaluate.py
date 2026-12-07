@@ -116,12 +116,12 @@ def evaluate_hypothesis(
 
 
 @step(
-    reads=(
-        Select(Hypothesis),
-        Select(Evidence),
-        Select(Claim),
-        Select(TypedDoc),
-        Select(SearchDone),
+    select=(
+        Select[Hypothesis],
+        Select[Evidence],
+        Select[Claim],
+        Select[TypedDoc],
+        Select[SearchDone],
     ),
     produces=Hypothesis,
     scope=Scope("question_id", owner=Question, key=scope_key),

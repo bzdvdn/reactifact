@@ -128,7 +128,7 @@ def test_produces_validation_rejects_unknown_type():
         async def run(self, event, context):
             return Patch().create(WrongOutput(text="wrong"))
 
-    runtime.register(Agent(BadAgent(), consumes=[Consume(Input)]))
+    runtime.register(Agent(BadAgent(), on=[Consume(Input)]))
     ctx.create(Input(text="hello"))
 
     with pytest.raises(ValueError):

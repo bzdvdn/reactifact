@@ -67,7 +67,7 @@ class AskOrAnswer(Step):
 
 
 def _echo_group():
-    return Agent(Agent("echo", steps=[Echo()]), consumes=[Consume(UserMessage)])
+    return Agent(Agent("echo", steps=[Echo()]), on=[Consume(UserMessage)])
 
 
 def _app(agents):
@@ -187,7 +187,7 @@ def test_server_stream_cancels_run_when_the_client_disconnects():
     from reactifact.a2a.models import MessageSendParams
     from reactifact.a2a.server import _A2AServer, default_create_message, default_reply
 
-    slow = Agent(Agent("slow", steps=[Slow()]), consumes=[Consume(UserMessage)])
+    slow = Agent(Agent("slow", steps=[Slow()]), on=[Consume(UserMessage)])
     server = _A2AServer(
         [slow],
         context_factory=Context,
@@ -220,7 +220,7 @@ def test_hitl_input_required_then_resume():
             "asker",
             steps=[AskOrAnswer()],
         ),
-        consumes=[Consume(UserMessage), Consume(PendingQuestion)],
+        on=[Consume(UserMessage), Consume(PendingQuestion)],
     )
     client = TestClient(_app([agent]))
     first = _rpc(
@@ -376,7 +376,7 @@ def test_remote_agent_maps_input_required_to_hitl():
             "asker",
             steps=[AskOrAnswer()],
         ),
-        consumes=[Consume(UserMessage), Consume(PendingQuestion)],
+        on=[Consume(UserMessage), Consume(PendingQuestion)],
     )
     app = _app([asker])
     a2a, http = _client_for(app)

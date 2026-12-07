@@ -71,9 +71,9 @@ class Scope:
 class When:
     """`Annotated[T, When(predicate)]` — a condition on an input artifact.
 
-    `predicate` receives the artifact's `data` (the typed model), matching
-    `Consume.condition`'s wrapper-level callable. In a `consumes` declaration or
-    a typed `run()` parameter it becomes a `Consume(T, condition=...)`.
+    `predicate` receives the `Artifact` wrapper, matching `Condition` and
+    `Consume.condition`. In a `select=` declaration or a typed `run()`
+    parameter it becomes a `Consume(T, condition=...)`.
     """
 
     predicate: Callable[[Any], bool] | Condition
@@ -81,7 +81,7 @@ class When:
     def __call__(self, artifact: Artifact[Any]) -> bool:
         if isinstance(self.predicate, Condition):
             return self.predicate(artifact)
-        return bool(self.predicate(artifact.data))
+        return bool(self.predicate(artifact))
 
     def describe(self) -> str:
         return describe_condition(self.predicate)

@@ -43,7 +43,7 @@ PIPELINE = Pipeline(
     name="chat",
     allow_cycles=[ConversationMessage],
 )
-PIPELINE.on(Select[ConversationMessage].by_field("role", "user"), [echo], name="echo")
+PIPELINE.on(Select[ConversationMessage].by_field("role", "user"), echo, name="echo")
 
 
 #: The runnable app: one definition, one place for validation and settings.

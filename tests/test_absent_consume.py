@@ -38,7 +38,7 @@ def test_fires_when_no_blocking_ticket_exists():
         agents=[
             Agent(
                 TicketGate(),
-                consumes=[
+                on=[
                     AbsentConsume(
                         Report, absent_type=HelpdeskTicket, key=lambda d: d.thread_id
                     )
@@ -62,7 +62,7 @@ def test_does_not_fire_when_a_ticket_already_exists_for_the_same_key():
         agents=[
             Agent(
                 TicketGate(),
-                consumes=[
+                on=[
                     AbsentConsume(
                         Report, absent_type=HelpdeskTicket, key=lambda d: d.thread_id
                     )
@@ -85,7 +85,7 @@ def test_unrelated_ticket_key_does_not_block():
         agents=[
             Agent(
                 TicketGate(),
-                consumes=[
+                on=[
                     AbsentConsume(
                         Report, absent_type=HelpdeskTicket, key=lambda d: d.thread_id
                     )
@@ -115,7 +115,7 @@ def test_absent_condition_narrows_what_counts_as_blocking():
         agents=[
             Agent(
                 SentOnlyGate(),
-                consumes=[
+                on=[
                     AbsentConsume(
                         Report,
                         absent_type=HelpdeskTicket,
@@ -147,7 +147,7 @@ def test_collect_excludes_blocked_reports_even_when_the_agent_also_fires_for_oth
         agents=[
             Agent(
                 TicketGate(),
-                consumes=[
+                on=[
                     AbsentConsume(
                         Report, absent_type=HelpdeskTicket, key=lambda d: d.thread_id
                     )

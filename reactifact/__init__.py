@@ -39,7 +39,7 @@ from .decisions import Decision
 from .di import Depends, FromKey, Inject
 from .effects import Effects, Handle
 from .events import Event, EventType
-from .group import Agent, Group
+from .group import Agent, Group, StepReaction
 from .interaction import Progress
 from .interrupt import PendingAction, PendingQuestion
 from .invocation import Invocation, InvocationStore, current_invocation
@@ -171,6 +171,7 @@ __all__ = [
     "Condition",
     "Select",
     "SelectSpec",
+    "StepReaction",
     "Application",
     "Pipeline",
     "PipelineDefinition",

@@ -32,7 +32,7 @@ class Rewrite(Step):
 def _run(resources):
     ctx = Context(resources=resources)
     ctx.create(Question(text="hi"))
-    agent = Agent(Agent("rewrite", steps=[Rewrite()]), consumes=[Consume(Question)])
+    agent = Agent(Agent("rewrite", steps=[Rewrite()]), on=[Consume(Question)])
     asyncio.run(Runtime(ctx, agents=[agent]).arun())
     return ctx
 
@@ -139,7 +139,7 @@ def test_access_can_and_require_reflect_the_policy():
 
 def test_access_is_injectable_into_a_step():
     class Probe(Step):
-        reads = (Question,)
+        select = (Question,)
         produces = (Note,)
 
         async def run(self, access: Access) -> Note:

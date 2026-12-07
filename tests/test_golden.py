@@ -37,7 +37,7 @@ def _run() -> Context:
     context = Context()
     runtime = Runtime(
         context,
-        agents=[Agent(Agent("a", steps=[answer]), consumes=[Consume(Question)])],
+        agents=[Agent(Agent("a", steps=[answer]), on=[Consume(Question)])],
     )
     context.create(Question(text="q"), id="q")
     asyncio.run(runtime.arun())

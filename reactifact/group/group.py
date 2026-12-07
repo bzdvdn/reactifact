@@ -1,7 +1,7 @@
 """`Group`: the single authoring and scheduling group.
 
 A `Group` owns its steps, its policy (retry/timeout/fallback) and the
-artifacts that wake it (`on=` / `Consume`). `Pipeline.group(...)` always requires an
+artifacts that wake it (`on=` / `Consume`). `Pipeline.on(...)` always requires an
 explicit `on=...`; the low-level constructor can also clone another
 group or wrap a single step, which is what `Runtime(steps=...)` and
 imperative subclasses need. `Agent` remains as a compatibility alias.
@@ -21,7 +21,7 @@ from typing import Any, Self, cast
 
 from ..artifacts import Artifact, ArtifactConflict
 from ..authz import AuthorizationError
-from ..consume import CorrelatedConsume
+from ..consume import Consume, CorrelatedConsume
 from ..context import Context
 from ..decisions import record_decision
 from ..effects import Effects, current_effects
@@ -42,6 +42,7 @@ from ..step.invocation import (
 from ..step.resolve import invoke_step
 from ..tools import reset_current_produce, set_current_produce
 from ..triggers import Trigger
+from .reaction import StepReaction, normalize_reactions
 
 #: Per-task log of the produces that ran for the current agent execution:
 #: ``(produce_class_name, operations_authored, latency_ms, started_at)``. ``Runtime._execute``
@@ -93,9 +94,10 @@ def _provenance_inputs(step: Step, call: StepInvocation) -> list[Artifact[Any]]:
     """The resolved inputs provenance may point at.
 
     A step that declares gating inputs (`Select` with `gate=True`, the default,
-    or `Step.on`) is linked to what actually caused it to run: the trigger plus
-    those gated inputs. With `Step.on`, every other typed parameter is ambient
-    context and needs an explicit `link`/`Relate` to appear in the graph.
+    or a `StepReaction`) is linked to what actually caused it to run: the
+    trigger plus those gated inputs. With a reaction, every other typed
+    parameter is ambient context and needs an explicit `link`/`Relate` to
+    appear in the graph.
 
     A step whose inputs are *all* read-only (a fan-in/compose step woken by a
     separate `Consume`) has no gating input to narrow to, so every resolved
@@ -155,11 +157,15 @@ class Group(ABC):  # noqa: B024 — interface without abstract methods, run() ha
 
     `Group` is the single group type: steps, policy (retry/timeout/fallback)
     and the wake contract live on one object. `on=` accepts an artifact type,
-    a `Select[T]` filter or a `Consume`; `consumes=` remains a compatibility
-    alias. `Pipeline.group(...)` creates one from a step or `steps=[...]`.
-    The constructor also accepts a single unit -- a `Step` or another `Group`
-    (cloned with overridden `on=`/`consumes=`) -- so `Runtime(steps=[...])`
-    and imperative subclasses keep working.
+    a `Select[T]` filter or a `Consume`. `Pipeline.on(...)` creates one from a
+    step or `steps=[...]`.
+    Steps that react to different artifacts use `StepReaction`:
+    `Group(steps=[StepReaction(scout, on=Question), ...])`, or the equivalent
+    `group.step(step, on=...)`. A reaction narrows one step; the group itself
+    keeps a single wake contract.
+    The constructor also accepts a single unit -- a `Step`, a `StepReaction`
+    or another `Group` (cloned with overridden `on=`) -- so
+    `Runtime(steps=[...])` and imperative subclasses keep working.
 
     If `run` is not overridden, the group calls every step and lets the
     runtime compile their effects into one commit. A failed group may
@@ -169,7 +175,8 @@ class Group(ABC):  # noqa: B024 — interface without abstract methods, run() ha
     """
 
     name: str = ""
-    #: The steps this group runs.
+    #: The steps this group runs. `StepReaction` entries in `steps=` are
+    #: flattened on construction: each becomes a step copy plus its own gate.
     steps: Sequence[Step] | None = None
     #: Declarative capability labels (§25), consumed by the adaptive policy.
     capabilities: tuple[str, ...] = ()
@@ -229,8 +236,7 @@ class Group(ABC):  # noqa: B024 — interface without abstract methods, run() ha
         priority: int | None = None,
         *,
         name: str | None = None,
-        steps: Sequence[Step] | None = None,
-        consumes: Any | None = None,
+        steps: Sequence[Step | StepReaction] | None = None,
         on: Any | None = None,
         wakes: bool | Callable[[Event, Context | None], bool] | None = None,
         retry: RetryPolicy | None = None,
@@ -241,10 +247,6 @@ class Group(ABC):  # noqa: B024 — interface without abstract methods, run() ha
         concurrency_limit: int | None = None,
         capabilities: Sequence[str] | None = None,
     ) -> None:
-        if consumes is not None and on is not None:
-            raise TypeError("Group takes consumes= or on=, not both")
-        if on is not None:
-            consumes = Step._normalize_on(on)
         if isinstance(unit, Group) and unit is not self:
             self._adopt(
                 unit,
@@ -252,7 +254,7 @@ class Group(ABC):  # noqa: B024 — interface without abstract methods, run() ha
                 triggers=triggers,
                 priority=priority,
                 steps=steps,
-                consumes=consumes,
+                on=on,
                 wakes=wakes,
                 retry=retry,
                 timeout=timeout,
@@ -270,6 +272,13 @@ class Group(ABC):  # noqa: B024 — interface without abstract methods, run() ha
                 raise TypeError("Group got a positional name and name=")
             name = unit
             unit = None
+        if isinstance(unit, StepReaction):
+            if steps is not None:
+                raise TypeError("Group takes one step unit or steps=, not both")
+            steps = [unit]
+            if name is None:
+                name = unit.step.name or None
+            unit = None
         if isinstance(unit, Step):
             if steps is not None:
                 raise TypeError("Group takes one step unit or steps=, not both")
@@ -279,7 +288,7 @@ class Group(ABC):  # noqa: B024 — interface without abstract methods, run() ha
             unit = None
         if unit is not None:
             raise TypeError(
-                "Group unit must be a Step, another Group or None; "
+                "Group unit must be a Step, a StepReaction, another Group or None; "
                 f"got {type(unit).__name__}"
             )
 
@@ -309,14 +318,14 @@ class Group(ABC):  # noqa: B024 — interface without abstract methods, run() ha
                     declared_steps.append(bound)
 
         existing_steps = self.__dict__.get("steps")
-        resolved: Sequence[Step] | None
+        resolved: Sequence[Step | StepReaction] | None
         if steps is not None:
             resolved = steps
         elif existing_steps is not None:
             resolved = existing_steps
         else:
             resolved = getattr(self.__class__, "steps", None)
-        self.steps = list(resolved) if resolved is not None else None
+        self.steps = normalize_reactions(resolved)
         if declared_steps:
             self.steps = [*declared_steps, *(self.steps or [])]
         if self.steps is not None and not self.steps and type(self).run is Group.run:
@@ -327,6 +336,9 @@ class Group(ABC):  # noqa: B024 — interface without abstract methods, run() ha
             declared_name = self.steps[0].name
         self.name = declared_name or self.__class__.__name__
 
+        #: Whether `on=`/`triggers=` came from the caller (vs derived from steps).
+        #: `Group.step(...)` only re-derives a wake contract that is not explicit.
+        self._explicit_wake = triggers is not None or bool(self.triggers)
         if triggers is not None:
             self.triggers = list(triggers)
         elif self.triggers:
@@ -376,20 +388,24 @@ class Group(ABC):  # noqa: B024 — interface without abstract methods, run() ha
         self._validate_contracts()
 
         declared_consumes = (
-            consumes
-            if consumes is not None
-            else getattr(self.__class__, "consumes", ())
+            on if on is not None else getattr(self.__class__, "consumes", ())
         )
-        specs = (
-            Step._normalize_consumes(declared_consumes) if declared_consumes else None
-        )
+        if declared_consumes:
+            specs = (
+                Step._normalize_on(declared_consumes)
+                if on is not None
+                else Step._normalize_consumes(declared_consumes)
+            )
+        else:
+            specs = None
         if specs:
             self.consumes = list(specs)
+            self._explicit_wake = True
             self.triggers = [
                 trigger for consume in specs for trigger in consume.to_triggers()
             ]
         else:
-            self.consumes = []
+            self.consumes = list(self._reaction_consumes() or ())
 
     def _adopt(
         self,
@@ -398,9 +414,8 @@ class Group(ABC):  # noqa: B024 — interface without abstract methods, run() ha
         name: str | None,
         triggers: list[Trigger] | None,
         priority: int | None,
-        steps: Sequence[Step] | None,
-        consumes: Any | None,
-        on: Any | None = None,
+        steps: Sequence[Step | StepReaction] | None,
+        on: Any | None,
         wakes: bool | Callable[[Event, Context | None], bool] | None = None,
         retry: RetryPolicy | None,
         timeout: float | None,
@@ -411,10 +426,6 @@ class Group(ABC):  # noqa: B024 — interface without abstract methods, run() ha
         capabilities: tuple[str, ...] | None,
     ) -> None:
         """Clone `source` (same subclass, same `run`) and apply overrides."""
-        if consumes is not None and on is not None:
-            raise TypeError("Group takes consumes= or on=, not both")
-        if on is not None:
-            consumes = Step._normalize_on(on)
         if steps is not None:
             raise TypeError(
                 "Group(unit, steps=...) is ambiguous: put the steps on the unit"
@@ -453,17 +464,63 @@ class Group(ABC):  # noqa: B024 — interface without abstract methods, run() ha
             self.fallback_on = tuple(fallback_on)
         if fallback_skip is not None:
             self.fallback_skip = tuple(fallback_skip)
-        if consumes is not None:
-            specs = Step._normalize_consumes(consumes) or ()
+        if on is not None:
+            specs = Step._normalize_on(on) or ()
             if not specs:
                 raise ValueError("Group requires at least one Consume")
             self.consumes = list(specs)
+            self._explicit_wake = True
             self.triggers = [
                 trigger for consume in specs for trigger in consume.to_triggers()
             ]
         elif triggers is not None:
             self.triggers = list(triggers)
+            self._explicit_wake = True
         self._validate_contracts()
+
+    def _reaction_consumes(self) -> tuple[Consume, ...] | None:
+        """The union of per-step reactions, when every step declares one."""
+        steps = self.steps or ()
+        if not steps:
+            return None
+        specs: list[Consume] = []
+        for step in steps:
+            override = getattr(step, "_gate_override", None)
+            if override is None:
+                return None
+            specs.extend(override)
+        return tuple(specs) or None
+
+    def step(self, unit: Step | StepReaction, *, on: Any | None = None) -> Self:
+        """Append one step to this group, optionally with its own `on=`.
+
+        Builds the same group the constructor would, but reads as wiring:
+
+        ```python
+        research = Group(name="research")
+        research.step(scout, on=Select[ResearchTurn].by_field("domain", "rag"))
+        research.step(verify, on=Evidence)
+        ```
+
+        Alternatively pass a `StepReaction` directly. When the group has no
+        explicit `on=` and every step carries a reaction, the group's wake
+        contract becomes the union of those reactions.
+        """
+        if on is not None:
+            if isinstance(unit, StepReaction):
+                raise TypeError("Group.step takes on= or a StepReaction, not both")
+            unit = StepReaction(unit, on)
+        if not isinstance(unit, (Step, StepReaction)):
+            raise TypeError(
+                "Group.step expects a Step or a StepReaction, "
+                f"got {type(unit).__name__}"
+            )
+        built = unit.build() if isinstance(unit, StepReaction) else unit
+        self.steps = [*(self.steps or ()), built]
+        if not self._explicit_wake:
+            self.consumes = list(self._reaction_consumes() or ())
+            self.triggers = self._generate_triggers_from_steps()
+        return self
 
     def should_fallback(self, error: BaseException) -> bool:
         """Whether `error` may be degraded through `fallback`."""
@@ -502,8 +559,8 @@ class Group(ABC):  # noqa: B024 — interface without abstract methods, run() ha
             for p in self.steps:
                 if not isinstance(p, Step):
                     raise TypeError(
-                        f"Group {self.name!r}: steps must contain Step "
-                        f"instances, got {type(p)}"
+                        f"Group {self.name!r}: steps must contain Step or "
+                        f"StepReaction instances, got {type(p)}"
                     )
         if self.fallback_step is not None and not isinstance(self.fallback_step, Step):
             raise TypeError(
@@ -795,8 +852,13 @@ class Group(ABC):  # noqa: B024 — interface without abstract methods, run() ha
             return False, None
         return True, trigger
 
+    @property
+    def on(self) -> tuple[Consume, ...]:
+        """The group's wake contract (canonical name; `consumes` is an alias)."""
+        return tuple(self.consumes)
+
     def __repr__(self) -> str:
-        return f"Group({self.name!r}, consumes={self.consumes!r})"
+        return f"Group({self.name!r}, on={self.consumes!r})"
 
 
 def normalize_groups(

@@ -20,11 +20,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   (`config=`, `validate=`, `strict=`, `resource_types=`), while
   `Application(pipeline, ...)` remains the low-level constructor. Examples and
   docs use `app = pipeline.to_application(...)`.
+- **`StepReaction` gives one step its own wake contract inside a group.**
+  `Group(steps=[StepReaction(scout, on=Select[Turn]...), ...])` or
+  `group.step(step, on=...)` narrows a single step without putting a condition
+  back on the `Step`: the group keeps one wake contract (the union of the
+  reactions when `on=` is omitted and every step has one), and each step runs
+  only when the event matches its own `on=`. Typed parameters stay reads, and
+  the step remains pure and reusable in another group with a different
+  reaction.
 - **`Select` covers the authoring wake surface.** `Select[T].debounce()`,
   `.read_only()`, `.absent(U, key=...)` and `.subclasses()` join the existing
   `by_field`/`by_status`/`where`/lifecycle/idempotent/join forms, so examples
   and docs author wake-ups with `Select`/`on=`; `Consume` remains an advanced
-  runtime spec and compatibility import.
+  runtime spec and compatibility import. `Select[T]` is the canonical spelling;
+  `Select(Type)` is no longer supported; the type belongs in `Select[T]`.
 - **Custom tool steps for `ToolUseGroup`.** `tool_step=ToolUse(...)` /
   `tool_step=ToolUseHITL(...)` accepts a preconfigured step, so advanced hooks
   (`mode`, `answer_id`, `query_id_of`, redactors, event handlers, …) do not
@@ -46,6 +55,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   `Pipeline.mount` mounts already-wired groups/sub-pipelines, and
   `Pipeline.branch`/`Pipeline.stage` keep their roles. `Pipeline.groups` mirrors
   `Pipeline.agents`. Examples, docs and skills use the canonical names.
+- **`Pipeline.branch` cases accept raw steps.** A case value may be a `Group`,
+  a raw `Step` or a sequence of either; a `Step` is wrapped in a group that
+  reacts to the branch event.
+- **`Group` takes `on=` only.** The `consumes=` constructor keyword was removed;
+  read the wake contract from `group.on`. Internal traces/contracts still expose
+  their `consumes` schema field.
+- **`Step` / `@step` no longer accept `reads=`/`needs=`.** Declare typed inputs
+  in `run(...)`, or use `select=` for an explicit low-level input contract.
+  `Step.on` remains removed.
+- **`Select.when` / `When` receive the `Artifact` wrapper.** This matches
+  `Condition` and `Consume.condition`; `by_fields` stays the declarative path.
+- **`pipeline.on(...)` wires one step or group per call.** Several steps share
+  a group only through an explicit `Group(steps=[...], on=...)`.
 - **`Step.on` was removed.** A step is a pure transformation; its wake contract
   belongs to `Pipeline.on(trigger, step)`. Typed inputs remain reads and are
   checked for availability; collections/optional inputs do not gate.

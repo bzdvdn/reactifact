@@ -145,7 +145,7 @@ def test_memory_recipes_bound_a_conversation():
             "memory",
             steps=[WindowPruner(ConversationMessage, keep=2)],
         ),
-        consumes=[Consume(ConversationMessage)],
+        on=[Consume(ConversationMessage)],
     )
     runtime = Runtime(ctx, agents=[memory])
 
@@ -204,7 +204,7 @@ def test_window_zero_is_empty_and_negative_is_rejected():
 
 def test_conversation_add_effect_inside_a_step():
     class AddMessage(Step):
-        reads = (Q,)
+        select = (Q,)
         produces = (ConversationMessage,)
 
         async def run(self, effects: Effects) -> None:

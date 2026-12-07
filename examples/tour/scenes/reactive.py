@@ -76,7 +76,7 @@ async def run_reactive() -> dict[str, Any]:
         groups=[
             Group(
                 steps=[FanOutFacts(), CollectFacts()],
-                on=[Topic, Select(artifact_type=Fact).debounce()],
+                on=[Topic, Select[Fact].latest().debounce()],
                 name="reactive",
             )
         ],

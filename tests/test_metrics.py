@@ -192,7 +192,7 @@ class Bump(Step):
 
 
 def test_metrics_tracer_runs_inside_a_runtime():
-    agent: Agent = Agent(Agent("bump", steps=[Bump()]), consumes=[Consume(Number)])
+    agent: Agent = Agent(Agent("bump", steps=[Bump()]), on=[Consume(Number)])
     metrics = Metrics()
     ctx = Context(resources=RuntimeResources(metrics=metrics))
     ctx.create(Number(value=0))

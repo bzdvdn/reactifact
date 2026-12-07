@@ -76,8 +76,8 @@ def build_multisource(tmp_path):
     runtime = Runtime(
         ctx,
         agents=[
-            Agent(SearchScout(), consumes=[Consume(Question)]),
-            Agent(TypedResolver(), consumes=[Consume(SourceRef)]),
+            Agent(SearchScout(), on=[Consume(Question)]),
+            Agent(TypedResolver(), on=[Consume(SourceRef)]),
         ],
     )
     return ctx, runtime

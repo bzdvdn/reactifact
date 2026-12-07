@@ -704,7 +704,7 @@ class _ChatEngine:
         return [
             Agent(
                 Agent("memory", steps=[produce]),
-                consumes=[Consume.by_base(t) for t in message_types],
+                on=[Consume.by_base(t) for t in message_types],
             )
         ]
 

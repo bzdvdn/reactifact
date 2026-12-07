@@ -43,8 +43,8 @@ def build_runtime():
     runtime = Runtime(
         ctx,
         agents=[
-            Agent(Researcher(), consumes=[Consume(Question)]),
-            Agent(Answerer(), consumes=[Consume(Evidence)]),
+            Agent(Researcher(), on=[Consume(Question)]),
+            Agent(Answerer(), on=[Consume(Evidence)]),
         ],
     )
     question = ctx.create(Question(text="why"))

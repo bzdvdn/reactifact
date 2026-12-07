@@ -16,7 +16,7 @@ class Out(BaseModel):
 
 
 class Make(Step):
-    reads = (A,)
+    select = (A,)
     produces = (Out,)
 
     async def run(self, a: A, effects: Effects) -> None:

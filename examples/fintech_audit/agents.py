@@ -109,7 +109,7 @@ async def compute_variance(
     question: Artifact[Question],
     budget_table: Annotated[
         Artifact[Table],
-        Select().when(lambda table: table.locator.endswith("budget.csv")),
+        Select[Table].when(lambda a: a.data.locator.endswith("budget.csv")),
     ],
 ) -> Ensure[Variance] | None:
     """Actual vs budget, and whether the variance crosses the policy line."""

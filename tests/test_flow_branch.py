@@ -29,7 +29,7 @@ class SearchDone(BaseModel):
 
 
 class _SearchStep(Step):
-    reads = (ResearchTurn,)
+    select = (ResearchTurn,)
     produces = (SearchDone,)
 
     async def run(self, turn: ResearchTurn) -> SearchDone:
@@ -37,7 +37,7 @@ class _SearchStep(Step):
 
 
 class _ConsumeSearch(Step):
-    reads = (SearchDone,)
+    select = (SearchDone,)
     produces = (Answer,)
 
     async def run(self, done: SearchDone) -> Answer:
@@ -46,7 +46,7 @@ class _ConsumeSearch(Step):
 
 class _FailStep(Step):
     produces = (Answer,)
-    reads = (ResearchTurn,)
+    select = (ResearchTurn,)
 
     async def run(self, turn: ResearchTurn) -> Answer:
         raise ValueError("boom")
@@ -61,7 +61,7 @@ class _FallbackAnswer(Step):
 
 class _Case(Step):
     produces = (Answer,)
-    reads = (ResearchTurn,)
+    select = (ResearchTurn,)
 
     def __init__(self, prefix: str) -> None:
         self.prefix = prefix
@@ -112,6 +112,23 @@ def test_branch_exposes_its_cases_and_outputs():
     assert set(branch.cases) == {"rag", "meta"}
     assert branch.outputs["rag"] == frozenset({Answer})
     assert branch.outputs["meta"] == frozenset({Answer})
+
+
+def test_branch_accepts_raw_steps():
+    flow = Pipeline(seed_type=ResearchTurn, answer_type=Answer, name="qa")
+    agents = flow.branch(
+        on=ResearchTurn,
+        key=lambda turn: turn.domain,
+        cases={"rag": _Case("rag"), "meta": _Case("meta")},
+    )
+
+    assert [agent.name for agent in agents] == ["rag", "meta"]
+
+    context = Context()
+    context.create(ResearchTurn(query_id="q", domain="rag"))
+    asyncio.run(Runtime(context, agents=flow.agents).arun())
+
+    assert [answer.data.text for answer in context.list_artifacts(Answer)] == ["rag:q"]
 
 
 def test_branch_default_covers_unknown_values():
@@ -184,7 +201,7 @@ def test_branch_preserves_group_metadata():
             fallback=fallback,
             fallback_on=(ValueError,),
         ),
-        consumes=[Consume(ResearchTurn)],
+        on=[Consume(ResearchTurn)],
     )
     flow = Pipeline(seed_type=ResearchTurn, answer_type=Answer, name="qa")
     (routed,) = flow.branch(
@@ -211,7 +228,7 @@ def test_branch_preserves_group_metadata():
 def test_branch_keeps_fallback():
     inner = Agent(
         Agent("inner", steps=[_FailStep()], fallback=_FallbackAnswer()),
-        consumes=[Consume(ResearchTurn)],
+        on=[Consume(ResearchTurn)],
     )
     flow = Pipeline(seed_type=ResearchTurn, answer_type=Answer, name="qa")
     flow.branch(
@@ -293,7 +310,7 @@ class DomainTurn(BaseModel):
 
 class _DomainCase(Step):
     produces = (Answer,)
-    reads = (DomainTurn,)
+    select = (DomainTurn,)
 
     def __init__(self, prefix: str) -> None:
         self.prefix = prefix

@@ -19,7 +19,7 @@ class Answer(BaseModel):
 
 
 class UpperStep(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Answer,)
 
     async def run(self, question: Question) -> Answer:
@@ -27,7 +27,7 @@ class UpperStep(Step):
 
 
 class LowerStep(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Answer,)
 
     async def run(self, question: Question) -> Answer:
@@ -66,8 +66,8 @@ def test_experiment_picks_the_higher_quality_variant():
     experiment = Experiment(
         base=base,
         variants={
-            "upper": [Agent(UpperAgent(), consumes=[Consume(Question)])],
-            "lower": [Agent(LowerAgent(), consumes=[Consume(Question)])],
+            "upper": [Agent(UpperAgent(), on=[Consume(Question)])],
+            "lower": [Agent(LowerAgent(), on=[Consume(Question)])],
         },
         dataset=dataset,
         seed=seed,
@@ -104,8 +104,8 @@ def test_experiment_metric_selects_the_ranking_key():
     experiment = Experiment(
         base=Context(),
         variants={
-            "upper": [Agent(UpperAgent(), consumes=[Consume(Question)])],
-            "lower": [Agent(LowerAgent(), consumes=[Consume(Question)])],
+            "upper": [Agent(UpperAgent(), on=[Consume(Question)])],
+            "lower": [Agent(LowerAgent(), on=[Consume(Question)])],
         },
         dataset=dataset,
         seed=seed,
@@ -130,7 +130,7 @@ def test_experiment_supports_async_seed_and_single_agent_variant():
     )
     experiment = Experiment(
         base=Context(),
-        variants={"upper": Agent(UpperAgent(), consumes=[Consume(Question)])},
+        variants={"upper": Agent(UpperAgent(), on=[Consume(Question)])},
         dataset=dataset,
         seed=async_seed,
         evaluators=[exact],

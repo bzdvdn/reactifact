@@ -81,7 +81,7 @@ class Steer(Step):
     no new events.
     """
 
-    selects = (Select(Hypothesis), Select(Claim), Select(Evidence))
+    selects = (Select[Hypothesis], Select[Claim], Select[Evidence])
     produces = (PendingQuestion,)
     scope = Scope("question_id", owner=Question, key=scope_key)
 
@@ -188,7 +188,7 @@ class Deepen(Step):
 class Reporter(Step):
     """Builds the report when the human stops or the depth budget is exhausted."""
 
-    selects = (Select(Hypothesis), Select(PendingQuestion))
+    selects = (Select[Hypothesis], Select[PendingQuestion])
     produces = (ResearchReport,)
     scope = Scope("question_id", owner=Question, key=scope_key)
 

@@ -105,7 +105,7 @@ def _resources(quota: QuotaTracker) -> RuntimeResources:
 
 
 def _group():
-    return Agent(Agent("classify", steps=[Classify()]), consumes=[Consume(Question)])
+    return Agent(Agent("classify", steps=[Classify()]), on=[Consume(Question)])
 
 
 def test_runtime_counts_then_stops_on_quota():

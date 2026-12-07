@@ -68,7 +68,7 @@ def test_injection_works_inside_a_step_without_explicit_resources():
 
     class ToolStep(Step):
         artifact_type = Answer
-        reads = [Consume(Question)]
+        select = [Consume(Question)]
 
         async def run(self, call: StepInvocation):
             output = await execute_tool(get_pod, {"name": call.trigger.data.text})
@@ -212,7 +212,7 @@ def test_tool_use_passes_resources_to_injected_tools():
     asyncio.run(
         Runtime(
             ctx,
-            agents=[Agent(Agent_(), consumes=[Consume(Ask), Consume(ToolAnswer)])],
+            agents=[Agent(Agent_(), on=[Consume(Ask), Consume(ToolAnswer)])],
         ).arun()
     )
 

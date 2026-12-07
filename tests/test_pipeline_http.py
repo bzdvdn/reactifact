@@ -17,7 +17,7 @@ class Answer(BaseModel):
     text: str
 
 
-@step(reads=Question)
+@step(select=Question)
 def answer(question: Question) -> Answer:
     return Answer(text=question.text.upper())
 
@@ -113,7 +113,7 @@ def test_http_needs_a_typed_pipeline():
 
 
 def test_http_fails_fast_on_a_broken_contract():
-    @step(reads=Answer)
+    @step(select=Answer)
     def broken(answer: Answer) -> Question:
         return Question(text=answer.text)
 

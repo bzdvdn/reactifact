@@ -26,6 +26,7 @@ transformations or stateful class-oriented code. An agent wraps either form.
 | --- | --- |
 | one transformation with typed inputs | `@step` + a typed signature and return annotation |
 | several steps sharing policy or `self` state | `Group(steps=[...], on=..., name=...)` |
+| steps in one group reacting to different artifacts | `StepReaction(step, on=...)` / `group.step(step, on=...)` |
 | typed app-level wiring and branches | `Pipeline(...).mount(...)` / `.branch(...)` |
 | many agents with seed/answer models | `Pipeline(...)` + `.mount()` + `Application(pipeline)` |
 | a conversation across turns | `app = Application(pipeline)` then `app.chat()` |
@@ -388,12 +389,40 @@ assert result.context.latest(Answer).data.text == "HELLO"
 
 - `Group(steps=[...], on=[...], name=...)` owns the wake contract and
   the retry/timeout/fallback/priority policy shared by its steps.
+- `StepReaction(step, on=...)` (or `group.step(step, on=...)`) narrows one
+  step inside the group; `group.on` or the union of all reactions decides
+  what wakes it. The step stays pure.
 - `Pipeline.mount(...)` adds a `Group`, a raw `Step`, a source or a fragment;
   `pipeline.groups` is the wiring `Runtime` dispatches.
 - `Application(pipeline)` + `RunConfig` own resources/budget/tracing and run;
   `app.chat(...)` reuses both for a conversation.
 - An agent is a named scheduling unit, not an execution barrier: `Runtime`
   still schedules by artifact availability.
+
+### Steps with different reactions in one group
+
+A group has one wake contract; its steps do not have to share one trigger.
+`StepReaction` keeps the condition next to the group instead of on the step:
+
+```python
+# not-run: illustrative
+from reactifact import Group, Select, StepReaction
+
+research = Group(
+    steps=[
+        StepReaction(scout, on=Select[ResearchTurn].by_field("domain", "rag")),
+        StepReaction(verify, on=Evidence),
+    ],
+    name="research",
+)
+```
+
+The group wakes on the union (when `on=` is omitted and every step has a
+reaction), and each step runs only when the event matches its own `on=`. Inside
+the group a reaction replaces the step's implicit gate, so its typed parameters
+become reads. `group.step(step, on=...)` builds the same wiring one step at a
+time; the step itself stays pure and can be reused in another group with a
+different reaction.
 
 For stateful class-oriented code, subclass `Step` and implement `run`; the
 instance carries the state and a `Group` wraps it.

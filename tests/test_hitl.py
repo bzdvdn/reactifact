@@ -59,10 +59,10 @@ def make_runtime(session):
     return Runtime(
         session.context,
         agents=[
-            Agent(ApprovalGate(), consumes=[Consume(Project)]),
+            Agent(ApprovalGate(), on=[Consume(Project)]),
             Agent(
                 Estimator(),
-                consumes=[
+                on=[
                     Consume.by_field(PendingQuestion, "answered", True),
                     Consume(Project),
                 ],

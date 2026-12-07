@@ -137,9 +137,7 @@ def test_runtime_emits_correlated_run_logs():
         context = Context(resources=RuntimeResources())
         context.create(_Question(text="hi"))
         asyncio.run(
-            Runtime(
-                context, agents=[Agent(_Echo(), consumes=[Consume(_Question)])]
-            ).arun()
+            Runtime(context, agents=[Agent(_Echo(), on=[Consume(_Question)])]).arun()
         )
 
     finished = [r for r in records if r.getMessage() == "run finished"]

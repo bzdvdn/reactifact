@@ -40,7 +40,7 @@ def test_neither_part_alone_fires_the_join():
         agents=[
             Agent(
                 ApprovalGate(),
-                consumes=[
+                on=[
                     JoinConsume(
                         Report,
                         PendingQuestion,
@@ -71,7 +71,7 @@ def test_join_fires_when_report_arrives_after_the_answered_question():
         agents=[
             Agent(
                 ApprovalGate(),
-                consumes=[
+                on=[
                     JoinConsume(
                         Report,
                         PendingQuestion,
@@ -102,7 +102,7 @@ def test_join_fires_when_the_answer_arrives_after_the_report():
         agents=[
             Agent(
                 ApprovalGate(),
-                consumes=[
+                on=[
                     JoinConsume(
                         Report,
                         PendingQuestion,
@@ -137,7 +137,7 @@ def test_mismatched_key_never_joins():
         agents=[
             Agent(
                 ApprovalGate(),
-                consumes=[
+                on=[
                     JoinConsume(
                         Report,
                         PendingQuestion,
@@ -166,7 +166,7 @@ def test_collect_returns_only_the_complete_groups_parts():
         agents=[
             Agent(
                 ApprovalGate(),
-                consumes=[
+                on=[
                     JoinConsume(
                         Report,
                         PendingQuestion,

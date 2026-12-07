@@ -35,7 +35,7 @@ class TaggedQuestion(BaseModel):
     category: str = ""
 
 
-@step(reads=Question)
+@step(select=Question)
 def answer(question: Question) -> Answer:
     return Answer(text=question.text.upper(), sources=["doc.md"])
 
@@ -60,7 +60,7 @@ def test_chat_derives_seed_and_reply_from_types():
 def test_chat_seed_factory_reads_request_and_per_turn_wraps_the_run():
     seen: list[tuple[str, str, str]] = []
 
-    @step(reads=TaggedQuestion)
+    @step(select=TaggedQuestion)
     def tagged(question: TaggedQuestion) -> Answer:
         return Answer(text=f"{question.category}:{question.text}")
 
@@ -116,7 +116,7 @@ class Svc:
         self.prefix = prefix
 
 
-@step(reads=Question)
+@step(select=Question)
 def via_service(question: Question, svc: Svc) -> Answer:
     return Answer(text=f"{svc.prefix}:{question.text}")
 
@@ -231,7 +231,7 @@ class TurnAnswer(BaseModel):
     text: str
 
 
-@step(reads=Question, produces=TurnAnswer)
+@step(select=Question, produces=TurnAnswer)
 def turn_answer(question: Question, call) -> TurnAnswer:
     return TurnAnswer(query_id=call.trigger.id, text=question.text.upper())
 
@@ -314,7 +314,7 @@ def test_app_owned_service_can_be_captured_by_per_turn_factory():
 
 
 def test_chat_status_filter_can_select_progress_by_data():
-    @step(reads=Question)
+    @step(select=Question)
     def noisy(question: Question, context: Context) -> Answer:
         context.announce("other", kind="agent", agent="other")
         context.announce("target", kind="agent", agent="service")

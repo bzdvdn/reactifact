@@ -148,7 +148,7 @@ class _TypedSelect:
 _T = TypeVar("_T", default=Any)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, init=False)
 class Select(Selector, Generic[_T]):
     """Input-selection metadata for `Annotated[T, Select...]`.
 
@@ -161,10 +161,13 @@ class Select(Selector, Generic[_T]):
     A plain annotation keeps the default: latest same-scope artifact for a
     single value, every same-scope artifact for `list[T]`.
 
-    `Select[T]` binds the artifact type for a standalone filter such as a
-    `Step.on` declaration:
+    `Select[T]` is the canonical spelling and binds the artifact type for a
+    standalone wake/read filter:
 
-        on = Select[Doc].by_field("kind", "policy")
+        Select[Doc].by_field("kind", "policy")
+
+    `Select(Type)` is not supported: the type belongs in `Select[T]`, not in
+    the constructor. `Select(artifact_type=...)` remains an internal form.
     """
 
     #: Internal/programmatic override; annotations normally supply the type.
@@ -185,6 +188,50 @@ class Select(Selector, Generic[_T]):
     debounce_events: bool = False
     required: bool = True
     base_consume: Consume | None = None
+
+    def __init__(
+        self,
+        *args: Any,
+        artifact_type: ArtifactType | None = None,
+        mode: str = "auto",
+        condition: Condition | Callable[[Artifact[Any]], bool] | None = None,
+        event_types: Sequence[EventType] | None = None,
+        include_subclasses: bool = False,
+        cross_turn: bool = False,
+        idempotent_key: ArtifactKey[Any] | None = None,
+        id_of: Callable[[Artifact[Any]], str | None] | None = None,
+        deleted_type: ArtifactType | None = None,
+        label: str = "",
+        gate: bool = True,
+        debounce_events: bool = False,
+        required: bool = True,
+        base_consume: Consume | None = None,
+    ) -> None:
+        if args:
+            raise TypeError(
+                "Select(Type) is not supported; use Select[Type] "
+                "(Select(artifact_type=Type) is internal-only)"
+            )
+        object.__setattr__(self, "artifact_type", artifact_type)
+        object.__setattr__(self, "mode", mode)
+        object.__setattr__(self, "condition", condition)
+        object.__setattr__(
+            self,
+            "event_types",
+            tuple(event_types)
+            if event_types is not None
+            else (EventType.ARTIFACT_CREATED, EventType.ARTIFACT_UPDATED),
+        )
+        object.__setattr__(self, "include_subclasses", include_subclasses)
+        object.__setattr__(self, "cross_turn", cross_turn)
+        object.__setattr__(self, "idempotent_key", idempotent_key)
+        object.__setattr__(self, "id_of", id_of)
+        object.__setattr__(self, "deleted_type", deleted_type)
+        object.__setattr__(self, "label", label)
+        object.__setattr__(self, "gate", gate)
+        object.__setattr__(self, "debounce_events", debounce_events)
+        object.__setattr__(self, "required", required)
+        object.__setattr__(self, "base_consume", base_consume)
 
     @classmethod
     def __class_getitem__(cls, artifact_type: ArtifactType) -> _TypedSelect:
@@ -270,14 +317,14 @@ class Select(Selector, Generic[_T]):
 
     def when(
         self: Any,
-        condition: Condition | Callable[[Any], bool] | None = None,
+        condition: Condition | Callable[[Artifact[Any]], bool] | None = None,
     ) -> Select:
         """Attach/replace the selection condition.
 
         Works both as a constructor, `Select.when(pred)`, and on an existing
         selection, `Select(...).when(pred)` (which keeps the base selection).
-        A plain callable receives the artifact's `.data` (like `When`); pass a
-        `Condition` for a declarative predicate over the artifact.
+        A plain callable receives the `Artifact` wrapper (like `Condition`);
+        use a `Condition`/`by_fields` for declarative predicates.
         """
         if condition is None:
             base = Select()
@@ -578,7 +625,8 @@ def Join(
     only when every part is present for the same key. Each `Select` contributes
     its type and condition; a bare type contributes just the type.
 
-    This is a `CorrelatedConsume`, so `Step.on` accepts it directly. Use it for
+    This is a `CorrelatedConsume`, so `pipeline.on(Join(...), step)` and
+    `StepReaction(step, on=Join(...))` accept it directly. Use it for
     an AND across types; a tuple in `on` stays OR.
     """
     if len(parts) < 2:

@@ -27,7 +27,7 @@ def test_Agent_builds_container_without_subclass():
             name="echo",
             steps=[echo],
         ),
-        consumes=[Consume(Input)],
+        on=[Consume(Input)],
     )
     assert agent.name == "echo"
     assert len(agent.triggers) == 2
@@ -38,7 +38,7 @@ def test_Agent_reacts():
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[Agent(Agent("echo", steps=[echo]), consumes=[Consume(Input)])],
+        agents=[Agent(Agent("echo", steps=[echo]), on=[Consume(Input)])],
     )
     ctx.create(Input(text="hello"))
     asyncio.run(runtime.arun())
@@ -68,7 +68,7 @@ def test_warn_no_runs_once(capsys):
     ctx.create(Input(text="quiet"))
     runtime = Runtime(
         ctx,
-        agents=[Agent(Agent("echo", steps=[echo]), consumes=[Consume(Output)])],
+        agents=[Agent(Agent("echo", steps=[echo]), on=[Consume(Output)])],
     )
     asyncio.run(runtime.arun())
 

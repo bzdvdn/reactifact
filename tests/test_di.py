@@ -27,12 +27,12 @@ class Service:
         self.name = name
 
 
-@step(reads=Question)
+@step(select=Question)
 def with_service(question: Question, service: Service) -> Answer:
     return Answer(text=f"{service.name}:{question.text}")
 
 
-@step(reads=Question)
+@step(select=Question)
 def with_llm(question: Question, llm: LLMProvider) -> Answer:
     return Answer(text=f"{type(llm).__name__}:{question.text}")
 

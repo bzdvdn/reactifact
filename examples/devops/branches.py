@@ -98,7 +98,7 @@ async def investigate_ansible(problem: AnsibleProblem) -> AnsibleReport:
     )
 
 
-@step(reads=(Select(MergeSignal),))
+@step(select=(Select[MergeSignal],))
 async def compose(
     k8s: Artifact[K8sReport],
     gitlab: Artifact[GitlabReport],

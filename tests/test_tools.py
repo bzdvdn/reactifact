@@ -108,7 +108,7 @@ def test_tool_use_writes_a_stable_answer_id():
         agents=[
             Agent(
                 Agent("tool", steps=[ToolUse("tool", [], answer_id=key)]),
-                consumes=[Consume(K8sProblems)],
+                on=[Consume(K8sProblems)],
             )
         ],
     )
@@ -151,9 +151,7 @@ def test_single_agent_loop_and_report():
 
     runtime = Runtime(
         ctx,
-        agents=[
-            Agent(K8sAgent(), consumes=[Consume(K8sProblems), Consume(ToolAnswer)])
-        ],
+        agents=[Agent(K8sAgent(), on=[Consume(K8sProblems), Consume(ToolAnswer)])],
     )
     ctx.create(K8sProblems(text="проверь pods"))
     asyncio.run(runtime.arun())
@@ -222,9 +220,7 @@ def test_deferred_tool_group_loads_on_demand_once():
 
     runtime = Runtime(
         ctx,
-        agents=[
-            Agent(DeferredAgent(), consumes=[Consume(K8sProblems), Consume(ToolAnswer)])
-        ],
+        agents=[Agent(DeferredAgent(), on=[Consume(K8sProblems), Consume(ToolAnswer)])],
     )
     ctx.create(K8sProblems(text="go"))
     asyncio.run(runtime.arun())
@@ -296,7 +292,7 @@ def test_two_agents_do_not_crossfire():
         agents=[
             Agent(
                 K8sAgent(),
-                consumes=[
+                on=[
                     Consume(K8sProblems),
                     Consume.by_field(
                         ToolAnswer, "agent", "k8s"
@@ -305,7 +301,7 @@ def test_two_agents_do_not_crossfire():
             ),
             Agent(
                 GitlabAgent(),
-                consumes=[
+                on=[
                     Consume(GitlabProblems),
                     Consume(AnsibleProblems),
                     Consume.by_field(ToolAnswer, "agent", "gitlab"),
@@ -358,7 +354,7 @@ def test_tool_failure_is_returned_to_llm():
 
     runtime = Runtime(
         ctx,
-        agents=[Agent(Agent1(), consumes=[Consume(K8sProblems), Consume(ToolAnswer)])],
+        agents=[Agent(Agent1(), on=[Consume(K8sProblems), Consume(ToolAnswer)])],
     )
     ctx.create(K8sProblems(text="проверь"))
     asyncio.run(runtime.arun())
@@ -391,7 +387,7 @@ def test_budget_max_tool_calls_stops_loop():
 
     runtime = Runtime(
         ctx,
-        agents=[Agent(Agent1(), consumes=[Consume(K8sProblems), Consume(ToolAnswer)])],
+        agents=[Agent(Agent1(), on=[Consume(K8sProblems), Consume(ToolAnswer)])],
         budget=Budget(max_tool_calls=2),
     )
     ctx.create(K8sProblems(text="много"))
@@ -424,7 +420,7 @@ def test_unknown_tool_reported_to_llm():
 
     runtime = Runtime(
         ctx,
-        agents=[Agent(Agent1(), consumes=[Consume(K8sProblems), Consume(ToolAnswer)])],
+        agents=[Agent(Agent1(), on=[Consume(K8sProblems), Consume(ToolAnswer)])],
     )
     ctx.create(K8sProblems(text="х"))
     asyncio.run(runtime.arun())
@@ -454,9 +450,7 @@ def test_llm_agent_merges_explicit_steps_with_the_tool_loop():
         system = "Use kubectl."
         tools = [kubectl]
 
-    agent = Agent(
-        ExplicitAgent(steps=[Step(ChatReply)]), consumes=[Consume(K8sProblems)]
-    )
+    agent = Agent(ExplicitAgent(steps=[Step(ChatReply)]), on=[Consume(K8sProblems)])
 
     assert any(isinstance(step, ToolUse) for step in agent.steps or ())
     assert any(
@@ -500,10 +494,9 @@ def test_llm_agent_tools_only_no_produces():
     runtime = Runtime(
         ctx,
         agents=[
-            Agent(HelperAgent(), consumes=[Consume(K8sProblems)]),
+            Agent(HelperAgent(), on=[Consume(K8sProblems)]),
             Agent(
-                BaseChat(),
-                consumes=[Consume.by_field(ToolAnswer, "agent", "helperagent")],
+                BaseChat(), on=[Consume.by_field(ToolAnswer, "agent", "helperagent")]
             ),
         ],
     )
@@ -541,7 +534,7 @@ def test_forced_answer_when_loop_hits_step_limit():
 
     runtime = Runtime(
         ctx,
-        agents=[Agent(Agent1(), consumes=[Consume(K8sProblems), Consume(ToolAnswer)])],
+        agents=[Agent(Agent1(), on=[Consume(K8sProblems), Consume(ToolAnswer)])],
     )
     ctx.create(K8sProblems(text="диагностируй"))
     asyncio.run(runtime.arun())
@@ -915,7 +908,7 @@ def test_json_tool_loop_reports_events_once():
                         )
                     ],
                 ),
-                consumes=[Consume(K8sProblems)],
+                on=[Consume(K8sProblems)],
             )
         ],
     )
@@ -959,7 +952,7 @@ def test_tool_use_stable_answer_id_does_not_overwrite_on_repeat():
         agents=[
             Agent(
                 Agent("tool", steps=[ToolUse("tool", [], answer_id=key)]),
-                consumes=[Consume(K8sProblems)],
+                on=[Consume(K8sProblems)],
             )
         ],
     )
@@ -998,7 +991,7 @@ def test_tool_use_answer_id_of_and_both_rejected():
                     "tool",
                     steps=[ToolUse("tool", [], answer_id_of=answer_id_of)],
                 ),
-                consumes=[Consume(K8sProblems)],
+                on=[Consume(K8sProblems)],
             )
         ],
     )

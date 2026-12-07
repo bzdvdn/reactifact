@@ -30,17 +30,17 @@ class Tag(BaseModel):
     name: str
 
 
-@step(produces=Item, reads=Item)
+@step(produces=Item, select=Item)
 def rename(item: Artifact[Item]) -> Edit:
     return Edit(item, text=item.data.text.upper())
 
 
-@step(produces=Item, reads=Item)
+@step(produces=Item, select=Item)
 def remove(item: Artifact[Item]) -> Drop:
     return Drop(item)
 
 
-@step(produces=Tag, reads=(Item, Consume(Tag, wakes=False)))
+@step(produces=Tag, select=(Item, Consume(Tag, wakes=False)))
 def tag(item: Artifact[Item], tag: Artifact[Tag]) -> Relate:
     return Relate(item, "tagged_with", tag)
 
@@ -69,7 +69,7 @@ class Seed(BaseModel):
     text: str
 
 
-@step(produces=Item, reads=Seed)
+@step(produces=Item, select=Seed)
 def ensure_item(seed: Seed) -> Ensure:
     return Ensure(Item(text="ensured"), id="item:1")
 
@@ -93,7 +93,7 @@ def test_ensure_creates_only_once():
     assert items[0].version == version  # no refresh, unlike Emit
 
 
-@step(produces=Item, reads=Seed)
+@step(produces=Item, select=Seed)
 def ensure_from(seed: Artifact[Seed]) -> Ensure:
     return Ensure(Item(text=seed.data.text), source=seed)
 
@@ -109,7 +109,7 @@ def test_ensure_derives_the_id_from_source():
     assert item.data.text == "hello"
 
 
-@step(produces=Tag, reads=Seed)
+@step(produces=Tag, select=Seed)
 def ensure_tag(seed: Artifact[Seed]) -> Ensure:
     return Ensure(
         Tag(name="prod"),
@@ -134,7 +134,7 @@ def test_ensure_requires_exactly_one_id_or_source():
 
 
 def test_emit_with_an_existing_id_refreshes():
-    @step(produces=Item, reads=Seed)
+    @step(produces=Item, select=Seed)
     def emit_item(seed: Seed) -> Emit:
         return Emit(Item(text=seed.text), id="item:1")
 

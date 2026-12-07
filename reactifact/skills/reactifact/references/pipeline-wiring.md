@@ -35,10 +35,13 @@ default and freezes the wiring.
 pipeline.on(Question, answer, name="answer")
 ```
 
-- `pipeline.on(...)` adds one step; `pipeline.on(step, step, on=...)` /
-  `pipeline.on(...)` creates a reusable `Group` and adds it., [...]
+- `pipeline.on(...)` adds one step; `pipeline.on(trigger, Group(steps=[...]))`
+  creates a reusable `Group` and adds it. Several steps need an explicit
+  `Group`.
 - `Group(steps=[...], on=[...], name=...)` creates the scheduling unit
   when you need to keep/reuse it.
+- `StepReaction(step, on=...)` / `group.step(step, on=...)` gives one step its
+  own wake contract inside the group; the group wakes on the union.
 - `mount(agent|fragment|sequence)` adds an already-built agent or fragment.
 - A pipeline fragment (tool loop, recipe) exposes `pipeline_agents(...)`;
   `mount` calls it.
@@ -98,10 +101,10 @@ guards. `pipeline.branches` exposes the declared groups for introspection.
 
 ```python
 with pipeline.stage("collect"):
-    pipeline.on(Question, [collector], name="collect")
+    pipeline.on(Question, collector, name="collect")
 
 with pipeline.stage("answer"):
-    pipeline.on(Evidence, [answerer], name="answer")
+    pipeline.on(Evidence, answerer, name="answer")
 ```
 
 - A stage is a quiescence barrier: its agents stay reactive, then the next
@@ -150,7 +153,7 @@ CLI equivalents: `reactifact validate <module>`, `reactifact graph <module>`,
 | one group, one wake set | `pipeline.on(...)` |, [...]
 | reusable wiring or a recipe fragment | `pipeline.mount(...)` |
 | a step that outputs an artifact directly | `pipeline.on(..., step)` |
-| one of several cases by a field | `pipeline.branch(on=..., key=..., cases=...)` |
+| one of several cases by a field | `pipeline.branch(on=..., key=..., cases=...)`; cases accept Groups, raw Steps or sequences |
 | strict phases with barriers | `pipeline.stage(...)` |
 | several producers of one type | multiple agents; no extra edges |
 | a loop | artifact cycle bounded by `Budget`; declare `allow_cycles` if expected |

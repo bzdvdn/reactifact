@@ -24,7 +24,7 @@ class Answer(BaseModel):
 
 
 class FailingStep(Step):
-    reads = (Consume(Question),)
+    select = (Consume(Question),)
     produces = (Answer,)
 
     def __init__(self) -> None:
@@ -83,7 +83,7 @@ def test_fallback_does_not_swallow_authorization_errors():
 
     class Denied(Step):
         produces = (Answer,)
-        reads = (Consume(Question),)
+        select = (Consume(Question),)
 
         async def run(self) -> None:
             raise AuthorizationError("run", "answer")

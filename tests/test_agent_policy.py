@@ -50,7 +50,7 @@ def _runtime(agent: Agent, **kwargs) -> Runtime:
 def test_retry_succeeds_and_discards_failed_effects():
     agent = Agent(
         FlakyAgent(2, retry=RetryPolicy(max_attempts=3, backoff=0)),
-        consumes=[Consume(Question)],
+        on=[Consume(Question)],
     )
     runtime = _runtime(agent)
 
@@ -66,7 +66,7 @@ def test_retry_succeeds_and_discards_failed_effects():
 def test_retry_exhausted_raises_by_default():
     agent = Agent(
         FlakyAgent(5, retry=RetryPolicy(max_attempts=2, backoff=0)),
-        consumes=[Consume(Question)],
+        on=[Consume(Question)],
     )
     runtime = _runtime(agent)
 
@@ -80,7 +80,7 @@ def test_retry_exhausted_raises_by_default():
 def test_retry_exhausted_isolated_reports_one_error():
     agent = Agent(
         FlakyAgent(5, retry=RetryPolicy(max_attempts=2, backoff=0)),
-        consumes=[Consume(Question)],
+        on=[Consume(Question)],
     )
     errors: list[BaseException] = []
     runtime = _runtime(
@@ -100,7 +100,7 @@ def test_retry_exhausted_isolated_reports_one_error():
 
 
 def test_timeout_raises_timeout_error():
-    agent = Agent(SlowAgent(timeout=0.01), consumes=[Consume(Question)])
+    agent = Agent(SlowAgent(timeout=0.01), on=[Consume(Question)])
     runtime = _runtime(agent)
 
     with pytest.raises(TimeoutError):
@@ -125,7 +125,7 @@ def test_timeout_is_retried_by_default():
             timeout=0.01,
             retry=RetryPolicy(max_attempts=2, backoff=0),
         ),
-        consumes=[Consume(Question)],
+        on=[Consume(Question)],
     )
     runtime = _runtime(agent)
 
@@ -140,7 +140,7 @@ def test_non_retryable_error_is_not_retried():
             5,
             retry=RetryPolicy(max_attempts=3, backoff=0, retry_on=(ValueError,)),
         ),
-        consumes=[Consume(Question)],
+        on=[Consume(Question)],
     )
     runtime = _runtime(agent)
 
@@ -151,7 +151,7 @@ def test_non_retryable_error_is_not_retried():
 
 
 def test_no_policy_means_one_attempt():
-    agent = Agent(FlakyAgent(1), consumes=[Consume(Question)])
+    agent = Agent(FlakyAgent(1), on=[Consume(Question)])
     runtime = _runtime(agent)
 
     with pytest.raises(RuntimeError, match="fail 1"):
@@ -173,7 +173,7 @@ def test_retry_hook_reports_each_failed_attempt():
     tracer = RetryTracer()
     agent = Agent(
         FlakyAgent(2, retry=RetryPolicy(max_attempts=3, backoff=0)),
-        consumes=[Consume(Question)],
+        on=[Consume(Question)],
     )
     runtime = _runtime(agent, tracer=tracer)
 
@@ -226,7 +226,7 @@ class Draft(BaseModel):
 
 
 class FirstStep(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Draft,)
 
     async def run(self, context: Context, question: Question) -> Draft:
@@ -234,7 +234,7 @@ class FirstStep(Step):
 
 
 class SlowStep(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Answer,)
     timeout = 0.01
 
@@ -257,7 +257,7 @@ def test_step_timeout_fails_agent_and_discards_prior_steps():
 
 
 def test_decorator_step_timeout():
-    @step(produces=Answer, reads=Question, timeout=0.01)
+    @step(produces=Answer, select=Question, timeout=0.01)
     async def slow(call):
         await asyncio.sleep(0.2)
         return Answer(text="late")
@@ -273,7 +273,7 @@ def test_decorator_step_timeout():
 
 
 class SlowOnceStep(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Answer,)
     timeout = 0.01
 

@@ -25,7 +25,7 @@ class Answer(BaseModel):
 
 
 class Compose(Step):
-    reads = (Question, Doc)
+    select = (Question, Doc)
     produces = (Answer,)
     scope = "query_id"
 
@@ -56,7 +56,7 @@ def test_typed_inputs_are_scoped_to_the_trigger_query_id():
 
 
 class Related(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Answer,)
     scope = "query_id"
 
@@ -90,7 +90,7 @@ def test_related_returns_only_same_scope_artifacts():
 
 
 class Extract(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Answer,)
     scope = "query_id"
 
@@ -125,7 +125,7 @@ def test_latest_and_call_scope_are_correlated_to_the_trigger():
 
 
 class CursorStep(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Answer,)
 
     async def run(self, call, question: Question) -> None:
@@ -154,7 +154,7 @@ def test_call_cursor_exposes_input_versions():
 
 
 class CollectDocs(Step):
-    reads = (Question, Doc)
+    select = (Question, Doc)
     produces = (Answer,)
     scope = "query_id"
 
@@ -199,7 +199,7 @@ class Hypothesis(BaseModel):
 
 
 class OwnerScoped(Step):
-    reads = (Hypothesis, Consume(Question, wakes=False))
+    select = (Hypothesis, Consume(Question, wakes=False))
     produces = (Answer,)
     scope = Scope("question_id", owner=Question)
 
@@ -241,7 +241,7 @@ class LegacyDoc(BaseModel):
 
 
 class AliasScoped(Step):
-    reads = (Question, LegacyDoc)
+    select = (Question, LegacyDoc)
     produces = (Answer,)
     scope = Scope("query_id", aliases=("turn_id",))
 

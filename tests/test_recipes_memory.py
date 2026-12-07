@@ -83,7 +83,7 @@ def _flow(*, window: int = 4, every: int = 2) -> Agent:
                 ),
             ],
         ),
-        consumes=[Consume(Msg)],
+        on=[Consume(Msg)],
     )
 
 
@@ -93,7 +93,7 @@ def _prune_flow(*, keep: int = 4) -> Agent:
             "prune",
             steps=[WindowPruner(Msg, keep=keep)],
         ),
-        consumes=[Consume(Msg)],
+        on=[Consume(Msg)],
     )
 
 
@@ -168,8 +168,7 @@ def test_pruner_alone_bounds_messages_without_a_summarizer():
     async def _arun() -> Context:
         ctx = Context()
         agent = Agent(
-            Agent("prune-only", steps=[WindowPruner(Msg, keep=2)]),
-            consumes=[Consume(Msg)],
+            Agent("prune-only", steps=[WindowPruner(Msg, keep=2)]), on=[Consume(Msg)]
         )
         runtime = Runtime(ctx, agents=[agent])
         for i in range(5):
@@ -207,7 +206,7 @@ def test_rolling_digest_accepts_an_explicit_read_contract():
         Digest,
         summarize=_offline_digest,
         build=_build_digest,
-        select=Select(Msg),
+        select=Select[Msg],
     )
 
     assert [spec.artifact_type for spec in digest.wake_specs() or ()] == [Msg]
@@ -264,7 +263,7 @@ def _digest_flow(*, window: int = 4, trigger: int = 6) -> Agent:
                 ),
             ],
         ),
-        consumes=[Consume(Msg)],
+        on=[Consume(Msg)],
     )
 
 
@@ -325,7 +324,7 @@ def test_digest_merges_multiple_message_types_and_calls_own_render():
                     ),
                 ],
             ),
-            consumes=[Consume(Question), Consume(FinalResponse)],
+            on=[Consume(Question), Consume(FinalResponse)],
         )
         runtime = Runtime(ctx, agents=[agent])
         for i in range(10):
@@ -354,7 +353,7 @@ def test_pruner_bounds_multiple_message_types():
                 "prune-multi",
                 steps=[WindowPruner([Question, FinalResponse], keep=4)],
             ),
-            consumes=[Consume(Question), Consume(FinalResponse)],
+            on=[Consume(Question), Consume(FinalResponse)],
         )
         runtime = Runtime(ctx, agents=[agent])
         for i in range(10):
@@ -387,7 +386,7 @@ def test_summarizer_merges_multiple_message_types():
                     )
                 ],
             ),
-            consumes=[Consume(Question), Consume(FinalResponse)],
+            on=[Consume(Question), Consume(FinalResponse)],
         )
         runtime = Runtime(ctx, agents=[agent])
         for i in range(4):

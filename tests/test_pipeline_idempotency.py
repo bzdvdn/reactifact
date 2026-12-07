@@ -23,7 +23,7 @@ class Answer(BaseModel):
     text: str
 
 
-@step(reads=Question, produces=Answer)
+@step(select=Question, produces=Answer)
 def answer(question: Question) -> Answer:
     global RUNS
     RUNS += 1
@@ -42,7 +42,7 @@ def _runner() -> Application:
         answer_type=Answer,
         name="qa",
     )
-    pipeline.mount(Agent(Agent("answer", steps=[answer]), consumes=[Consume(Question)]))
+    pipeline.mount(Agent(Agent("answer", steps=[answer]), on=[Consume(Question)]))
     return Application(pipeline)
 
 

@@ -32,8 +32,8 @@ def test_priority_orders_sequential_runs():
     runtime = Runtime(
         ctx,
         agents=[
-            Agent(Omega(), consumes=[Consume(Number)]),
-            Agent(Alpha(), consumes=[Consume(Number)]),
+            Agent(Omega(), on=[Consume(Number)]),
+            Agent(Alpha(), on=[Consume(Number)]),
         ],
     )  # registered out of order
     ctx.create(Number(value=1))
@@ -60,9 +60,9 @@ def test_parallel_fanout_runs_concurrently():
     runtime = Runtime(
         ctx,
         agents=[
-            Agent(Sleepy(), consumes=[Consume(Number)]),
-            Agent(Sleepy(), consumes=[Consume(Number)]),
-            Agent(Sleepy(), consumes=[Consume(Number)]),
+            Agent(Sleepy(), on=[Consume(Number)]),
+            Agent(Sleepy(), on=[Consume(Number)]),
+            Agent(Sleepy(), on=[Consume(Number)]),
         ],
         max_concurrency=3,
     )
@@ -92,7 +92,7 @@ def test_parallel_respects_semaphore_cap():
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[Agent(Blocked(), consumes=[Consume(Number)])] * 5,
+        agents=[Agent(Blocked(), on=[Consume(Number)])] * 5,
         max_concurrency=2,
     )
     ctx.create(Number(value=1))
@@ -122,8 +122,8 @@ def test_parallel_snapshot_and_provenance():
     runtime = Runtime(
         ctx,
         agents=[
-            Agent(Double(), consumes=[Consume(Number)]),
-            Agent(Triple(), consumes=[Consume(Number)]),
+            Agent(Double(), on=[Consume(Number)]),
+            Agent(Triple(), on=[Consume(Number)]),
         ],
         max_concurrency=2,
         budget=Budget(max_runs=2),
@@ -149,7 +149,7 @@ def test_concurrent_arun_on_same_runtime_raises():
             return None
 
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Agent(Slow(), consumes=[Consume(Number)])])
+    runtime = Runtime(ctx, agents=[Agent(Slow(), on=[Consume(Number)])])
     ctx.create(Number(value=1))
 
     async def go() -> None:
@@ -182,9 +182,9 @@ def test_dispatch_waits_for_slow_siblings_before_raising_on_error():
     runtime = Runtime(
         ctx,
         agents=[
-            Agent(Failing(), consumes=[Consume(Number)]),
-            Agent(Slow(), consumes=[Consume(Number)]),
-            Agent(Slow(), consumes=[Consume(Number)]),
+            Agent(Failing(), on=[Consume(Number)]),
+            Agent(Slow(), on=[Consume(Number)]),
+            Agent(Slow(), on=[Consume(Number)]),
         ],
         max_concurrency=3,
     )
@@ -215,7 +215,7 @@ def test_agent_concurrency_limit_capped():
 
     ctx = Context()
     runtime = Runtime(
-        ctx, agents=[Agent(Tiered(), consumes=[Consume(Number)])] * 6
+        ctx, agents=[Agent(Tiered(), on=[Consume(Number)])] * 6
     )  # global cap None — only the tier applies
     for _ in range(6):
         ctx.create(Number(value=_))

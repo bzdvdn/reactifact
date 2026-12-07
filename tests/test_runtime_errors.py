@@ -25,7 +25,7 @@ class ExplodeAgent(Agent):
 
 def test_astream_propagates_agent_error():
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Agent(ExplodeAgent(), consumes=[Consume(Trigger)])])
+    runtime = Runtime(ctx, agents=[Agent(ExplodeAgent(), on=[Consume(Trigger)])])
     ctx.create(Trigger())
 
     async def collect():
@@ -41,7 +41,7 @@ def test_astream_propagates_agent_error():
 
 def test_arun_propagates_agent_error():
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Agent(ExplodeAgent(), consumes=[Consume(Trigger)])])
+    runtime = Runtime(ctx, agents=[Agent(ExplodeAgent(), on=[Consume(Trigger)])])
     ctx.create(Trigger())
     try:
         asyncio.run(runtime.arun())
@@ -78,8 +78,8 @@ def test_isolate_errors_lets_other_agents_finish():
     runtime = Runtime(
         ctx,
         agents=[
-            Agent(ExplodeAgent(), consumes=[Consume(Trigger)]),
-            Agent(SurviveAgent(), consumes=[Consume(Trigger)]),
+            Agent(ExplodeAgent(), on=[Consume(Trigger)]),
+            Agent(SurviveAgent(), on=[Consume(Trigger)]),
         ],
         isolate_errors=True,
         on_agent_error=lambda agent, event, exc: caught.append(exc),
@@ -98,7 +98,7 @@ def test_isolate_errors_lets_other_agents_finish():
 def test_isolate_errors_default_still_propagates():
     """isolate_errors defaults to False: existing fail-loud behavior is unchanged."""
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Agent(ExplodeAgent(), consumes=[Consume(Trigger)])])
+    runtime = Runtime(ctx, agents=[Agent(ExplodeAgent(), on=[Consume(Trigger)])])
     ctx.create(Trigger())
     try:
         asyncio.run(runtime.arun())
@@ -142,7 +142,7 @@ def test_failed_generation_keeps_its_trigger_for_retry():
     """
     _attempts["n"] = 0
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Agent(FlakyAgent(), consumes=[Consume(Trigger)])])
+    runtime = Runtime(ctx, agents=[Agent(FlakyAgent(), on=[Consume(Trigger)])])
     ctx.create(Trigger())
 
     try:
@@ -163,7 +163,7 @@ def test_failed_generation_keeps_its_trigger_for_retry():
 def test_arun_once_consumes_trigger_but_keeps_derived_event():
     """One generation: the trigger is consumed, its output's event is not."""
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Agent(SurviveAgent(), consumes=[Consume(Trigger)])])
+    runtime = Runtime(ctx, agents=[Agent(SurviveAgent(), on=[Consume(Trigger)])])
     ctx.create(Trigger())
 
     runs = asyncio.run(runtime.arun_once())

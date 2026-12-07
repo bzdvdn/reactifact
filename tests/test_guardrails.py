@@ -34,7 +34,7 @@ class Rewrite(Step):
 
 
 def _group():
-    return Agent(Agent("rewrite", steps=[Rewrite()]), consumes=[Consume(Question)])
+    return Agent(Agent("rewrite", steps=[Rewrite()]), on=[Consume(Question)])
 
 
 def _run(resources, text: str):

@@ -37,7 +37,7 @@ class Final(BaseModel):
 
 
 class ChildStep(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Answer,)
 
     async def run(self, question: Question) -> Answer:
@@ -50,13 +50,13 @@ class ChildAgent(Agent):
 
 
 class ParentStep(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Final,)
 
     async def run(self, context: Context, trigger: Artifact[Question]) -> Final:
         result = await run_subflow(
             context,
-            agents=[Agent(ChildAgent(), consumes=[Consume(Question)])],
+            agents=[Agent(ChildAgent(), on=[Consume(Question)])],
             input=trigger,
             output_type=Answer,
             link="supported_by",
@@ -105,7 +105,7 @@ class CountingLLM(LLMProvider):
 
 
 class LLMChildStep(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Answer,)
 
     async def run(self, context: Context, question: Question) -> Answer:
@@ -118,7 +118,7 @@ class LLMChildStep(Step):
 
 
 class LLMParentStep(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Final,)
 
     async def run(self, context: Context, trigger: Artifact[Question]) -> Final:
@@ -161,7 +161,7 @@ class Note(BaseModel):
 
 
 class ReadNoteStep(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Answer,)
 
     async def run(self, context: Context, question: Question) -> Answer:
@@ -171,7 +171,7 @@ class ReadNoteStep(Step):
 
 
 class BranchParentStep(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Final,)
 
     async def run(self, context: Context, trigger: Artifact[Question]) -> Final:

@@ -79,12 +79,11 @@ class MyGate(ApprovalGate[SpecialistReport, FinalReply]):
 
 def test_router_and_gate_compose_as_agents():
     router = Agent(
-        Agent("router-agent", steps=[MyRouter().produce()]),
-        consumes=[Consume(Request)],
+        Agent("router-agent", steps=[MyRouter().produce()]), on=[Consume(Request)]
     )
     gate = Agent(
         Agent("gate-agent", steps=[MyGate().produce()]),
-        consumes=[Consume(SpecialistReport), Consume(PendingQuestion)],
+        on=[Consume(SpecialistReport), Consume(PendingQuestion)],
     )
 
     assert isinstance(router, Agent) and router.name == "router-agent"
@@ -107,7 +106,7 @@ def make_runtime(ctx: Context) -> Runtime:
         agents=[
             Agent(
                 Flow(),
-                consumes=[
+                on=[
                     Consume(Request),
                     Consume(Task),
                     Consume(SpecialistReport),

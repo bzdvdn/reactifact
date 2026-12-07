@@ -42,13 +42,12 @@ def test_by_field_condition_is_structured_and_describable():
 
 
 def test_condition_tree_filters_artifacts():
-    read = Select(
-        Doc,
-        condition=Condition.all_of(
+    read = Select[Doc].where(
+        Condition.all_of(
             Condition.equals("status", "ready"),
             Condition.not_(Condition.in_("kind", ["draft", "tmp"])),
             Condition.exists("score"),
-        ),
+        )
     )
     context = Context()
     context.create(Doc(status="ready", kind="final", score=1))
@@ -93,7 +92,7 @@ def test_read_spec_reports_advanced_and_read_only_forms():
 
 def test_step_and_contract_introspection_show_reads_and_conditions():
     class Drafts(Step):
-        reads = (Select.by_field(Doc, "status", "ready"),)
+        select = (Select.by_field(Doc, "status", "ready"),)
         produces = (Answer,)
 
         async def run(self, doc: Doc) -> Answer:

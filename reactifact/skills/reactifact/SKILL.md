@@ -168,7 +168,7 @@ For example, the same `answer` step as a one-shot pipeline:
 from reactifact import Application, Group, Pipeline
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.on(Question, [answer], name="answer")
+pipeline.on(Question, answer, name="answer")
 result = Application(pipeline).run(Question(text="hello"))
 assert result.context.latest(Answer).data.text == "HELLO"
 ```

@@ -26,22 +26,22 @@ class Output(BaseModel):
     value: int
 
 
-@step(produces=Output, reads=Input, provenance=True)
+@step(produces=Output, select=Input, provenance=True)
 def auto(input: Input) -> Output:
     return Output(value=input.value + 1)
 
 
-@step(produces=Output, reads=Input)
+@step(produces=Output, select=Input)
 def manual(input: Input) -> Output:
     return Output(value=input.value + 1)
 
 
-@step(produces=Output, reads=Input, provenance=SUPPORTED_BY)
+@step(produces=Output, select=Input, provenance=SUPPORTED_BY)
 def named_relation(input: Input) -> Output:
     return Output(value=input.value + 1)
 
 
-@step(produces=Output, reads=Input, provenance=True)
+@step(produces=Output, select=Input, provenance=True)
 def explicit(input: Artifact[Input], effects: Effects) -> None:
     handle = effects.create(Output(value=input.data.value))
     assert handle is not None
@@ -129,7 +129,7 @@ def from_trigger(
 
 @step(
     provenance=True,
-    reads=(Consume(LeftDoc, wakes=False), Consume(RightDoc, wakes=False)),
+    select=(Consume(LeftDoc, wakes=False), Consume(RightDoc, wakes=False)),
 )
 def compose_read_only(
     left: LeftDoc,
@@ -156,11 +156,7 @@ def test_provenance_links_every_input_when_the_step_is_all_read_only():
     context.create(LeftDoc(text="left"), id="left")
     context.create(RightDoc(text="right"), id="right")
     context.create(Signal(), id="signal")
-    agent = Agent(
-        steps=[compose_read_only],
-        consumes=[Consume(Signal)],
-        name="compose",
-    )
+    agent = Agent(steps=[compose_read_only], on=[Consume(Signal)], name="compose")
 
     asyncio.run(Runtime(context, agents=[agent]).arun())
 

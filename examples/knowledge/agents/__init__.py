@@ -32,14 +32,14 @@ SearchScout = Group(steps=[search_sources], on=ResearchTurn, name="search_scout"
 #: Lazy materialization of a text link into a typed document.
 Resolver = Group(
     steps=[resolve_text],
-    on=Select[SourceRef].when(lambda data: not data.metadata.get("structured")),
+    on=Select[SourceRef].when(lambda a: not a.data.metadata.get("structured")),
     name="resolver",
 )
 
 #: Lazy materialization of a structured ref into a spreadsheet (§29).
 TableResolver = Group(
     steps=[resolve_table],
-    on=Select[SourceRef].when(lambda data: bool(data.metadata.get("structured"))),
+    on=Select[SourceRef].when(lambda a: bool(a.data.metadata.get("structured"))),
     name="table_resolver",
 )
 

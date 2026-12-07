@@ -18,15 +18,12 @@ class Reply(BaseModel):
     text: str
 
 
-@step(reads=Query, produces=PendingQuestion)
+@step(select=Query, produces=PendingQuestion)
 def ask(query: Query) -> Ask:
     return Ask("Deploy to production?", kind="approval")
 
 
-@step(
-    reads=Consume.by_field(PendingQuestion, "answered", True),
-    produces=Reply,
-)
+@step(select=Consume.by_field(PendingQuestion, "answered", True), produces=Reply)
 def finish(question: PendingQuestion) -> Reply:
     return Reply(text=f"answer: {question.answer_text()}")
 

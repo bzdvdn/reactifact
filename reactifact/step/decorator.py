@@ -38,15 +38,11 @@ def step(
     *,
     produces: ArtifactType | Sequence[ArtifactType] | None = None,
     deletes: ArtifactType | Sequence[ArtifactType] | None = None,
-    reads: Select
+    select: Select
+    | type[Select[Any]]
     | Consume
     | ArtifactType
-    | Sequence[Select | Consume | ArtifactType]
-    | None = None,
-    needs: Select
-    | Consume
-    | ArtifactType
-    | Sequence[Select | Consume | ArtifactType]
+    | Sequence[Select | type[Select[Any]] | Consume | ArtifactType]
     | None = None,
     guard: Guard | Sequence[Guard] | Callable[..., Any] | None = None,
     timeout: float | None = None,
@@ -65,15 +61,11 @@ def step(
     *,
     produces: ArtifactType | Sequence[ArtifactType] | None = None,
     deletes: ArtifactType | Sequence[ArtifactType] | None = None,
-    reads: Select
+    select: Select
+    | type[Select[Any]]
     | Consume
     | ArtifactType
-    | Sequence[Select | Consume | ArtifactType]
-    | None = None,
-    needs: Select
-    | Consume
-    | ArtifactType
-    | Sequence[Select | Consume | ArtifactType]
+    | Sequence[Select | type[Select[Any]] | Consume | ArtifactType]
     | None = None,
     guard: Guard | Sequence[Guard] | Callable[..., Any] | None = None,
     timeout: float | None = None,
@@ -166,7 +158,7 @@ def step(
         instance = _FunctionStep(
             produces=final_produces,
             deletes=deletes,
-            _inputs=reads if reads is not None else needs,
+            _inputs=select,
             guard=guard,
             timeout=timeout,
             provenance=chosen_provenance,

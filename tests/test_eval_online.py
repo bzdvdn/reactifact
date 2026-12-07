@@ -40,7 +40,7 @@ class Answerer(Step):
 
 
 def _group():
-    return Agent(Agent("answerer", steps=[Answerer()]), consumes=[Consume(Question)])
+    return Agent(Agent("answerer", steps=[Answerer()]), on=[Consume(Question)])
 
 
 def _run_once() -> Context:

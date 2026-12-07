@@ -26,7 +26,7 @@ may still derive triggers.
 
 ## Typed inputs are canonical
 
-`@step(reads=...)`, `@step(needs=...)` and the matching constructor arguments
+`@step(select=...)`, `@step(select=...)` and the matching constructor arguments
 are legacy aliases. Put inputs in the signature and keep `produces` for the
 create set:
 
@@ -34,7 +34,7 @@ create set:
 from reactifact import step
 
 # before
-@step(needs=Question, produces=Answer)
+@step(select=Question, produces=Answer)
 async def answer(question: Question) -> Answer: ...
 
 # after

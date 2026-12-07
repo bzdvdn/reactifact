@@ -59,8 +59,8 @@ def _build() -> Context:
     runtime = Runtime(
         ctx,
         agents=[
-            Agent(Agent("g", steps=[gather]), consumes=[Consume(Question)]),
-            Agent(Agent("a", steps=[answer]), consumes=[Consume(Evidence)]),
+            Agent(Agent("g", steps=[gather]), on=[Consume(Question)]),
+            Agent(Agent("a", steps=[answer]), on=[Consume(Evidence)]),
         ],
     )
     ctx.create(Question(text="q"), id="q")

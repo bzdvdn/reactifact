@@ -35,7 +35,7 @@ async def classify(question: Question) -> Route:
 Стало — общий шаг внутри многошагового агента:
 
 ```python
-@step(reads=Question, produces=Route)
+@step(select=Question, produces=Route)
 async def classify(question: Question) -> Route:
     ...
 
@@ -209,7 +209,7 @@ chat = app.chat()              # canonical: app.pipeline + app.config + app.vali
 
 | Удалено | Замена |
 | --- | --- |
-| `@step(consumes=...)`, `Step.consumes` | `@step(reads=...)` + `Binding(..., consumes=...)` |
+| `@step(consumes=...)`, `Step.consumes` | `@step(select=...)` + `Binding(..., consumes=...)` |
 | `Step.reacts_to` | `Read.on_create(...)`, `Read.on_update(...)`, `Read.on_stale(...)` |
 | `Step.also_creates` | `produces=(Primary, Extra)` |
 | `OnCreate` / `OnUpdate` / `OnDelete` / `OnStale` | `Consume.on_create` / `on_update` / `on_stale` / `on_delete` |

@@ -17,13 +17,8 @@ PIPELINE = Pipeline(
     allow_cycles=[ChangedFile, FileReview],
 )
 PIPELINE.on(
-    [
-        ReviewRequest,
-        ChangedFile,
-        FileReview,
-    ],
-    STEPS,
-    name="review",
+    [ReviewRequest, ChangedFile, FileReview],
+    Group(steps=STEPS, name="review"),
 )
 
 __all__ = [

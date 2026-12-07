@@ -31,11 +31,11 @@ agent или fragment.
 
 ## Входы шага — аннотации
 
-`@step(reads=...)`, `@step(needs=...)`, `Step.reads` и `Step.needs` — legacy-алиасы; канон — типизированные параметры и `select=`. Объявляйте входы на `run`/функции:
+`@step(select=...)`, `@step(select=...)`, `Step.reads` и `Step.needs` — legacy-алиасы; канон — типизированные параметры и `select=`. Объявляйте входы на `run`/функции:
 
 ```python
 # было
-@step(reads=Question, produces=Answer)
+@step(select=Question, produces=Answer)
 async def answer(question: Question) -> Answer: ...
 
 # стало

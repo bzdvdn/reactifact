@@ -24,16 +24,23 @@ named set of steps behind one `consumes` contract and a retry/timeout/fallback/
 priority policy.
 
 ```python
-from reactifact import Group, Consume, Pipeline, RetryPolicy, RunConfig, Step, Application
+from reactifact import (
+    Application,
+    Group,
+    Pipeline,
+    RetryPolicy,
+    RunConfig,
+    Step,
+)
 
 class Answerer(Step):
     async def run(self, question: Question) -> Answer:
         return Answer(text=question.text.upper())
 
 QA = Pipeline(name="qa", seed_type=Question, answer_type=Answer)
-QA.group(
-    steps=[Answerer()],
-    on=Question,
+QA.on(
+    Question,
+    Group(steps=[Answerer()]),
     name="answer",
     retry=RetryPolicy(max_attempts=2),
     timeout=30,
@@ -493,6 +500,45 @@ class Reply(Step):
 decides what wakes the group and therefore the step; a step with a different
 trigger belongs in a different `pipeline.on(...)`. `triggers=` is still right
 for a fully imperative step that assembles a `Patch` directly.
+
+## One group, several reactions
+
+A `Group` has one wake contract, but its steps do not have to share one
+trigger. A `StepReaction` pairs a step with the artifacts that wake it inside
+the group; the group wakes on the union and each step runs only when the event
+matches its own `on=`:
+
+```python
+from reactifact import Group, Select, StepReaction
+
+research = Group(
+    steps=[
+        StepReaction(
+            scout,
+            on=Select[ResearchTurn].by_fields(
+                {"status": "researching", "domain": "rag"}
+            ),
+        ),
+        StepReaction(verify, on=Evidence),
+    ],
+    name="research",
+)
+```
+
+When every step carries a reaction and the group omits `on=`, the group's wake
+contract is the union of the reactions, so `pipeline.mount(research)` works.
+`group.step(step, on=...)` is the same wiring in builder form:
+
+```python
+research = Group(name="research")
+research.step(scout, on=ResearchTurn)
+research.step(verify, on=Evidence)
+```
+
+Inside the group a reaction replaces the step's implicit gate: its typed
+parameters become reads (collected as inputs, not reasons to run) and `on=`
+decides when it runs. The step itself stays pure, and the same step can sit in
+two groups with different reactions.
 
 ## Filtering inputs with conditions
 

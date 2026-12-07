@@ -54,11 +54,7 @@ class Digest(BaseModel):
 def test_function_step_accepts_scope_and_unscoped_history():
     seen: list[list[str]] = []
 
-    @step(
-        reads=Question,
-        produces=Answer,
-        scope="query_id",
-    )
+    @step(select=Question, produces=Answer, scope="query_id")
     async def compose(
         question: Question,
         docs: list[Doc],
@@ -89,7 +85,7 @@ def test_function_step_accepts_scope_and_unscoped_history():
 def test_step_constructor_accepts_scope():
     class Compose(Step):
         produces = (Answer,)
-        reads = (Question, Doc)
+        select = (Question, Doc)
         deletes = ()
 
         async def run(
@@ -116,7 +112,7 @@ def test_step_constructor_accepts_scope():
 
 
 def test_current_request_is_injected_by_type():
-    @step(reads=Question, produces=Answer)
+    @step(select=Question, produces=Answer)
     def answer(question: Question, request: CurrentRequest) -> Answer:
         return Answer(text=f"{request['tenant']}:{question.text}")
 
@@ -130,7 +126,7 @@ def test_side_effect_only_step_allows_empty_produces_and_reports_deletes():
     class Cleanup(Step):
         produces = ()
         deletes = (Answer,)
-        reads = (Question,)
+        select = (Question,)
 
         async def run(self, context: Context, effects: Effects) -> None:
             for artifact in context.list_artifacts(Answer):
@@ -151,7 +147,7 @@ def test_side_effect_only_step_allows_empty_produces_and_reports_deletes():
 
 
 def test_decorated_side_effect_step_can_declare_empty_produces():
-    @step(reads=Question, produces=())
+    @step(select=Question, produces=())
     async def cleanup(call: StepInvocation) -> None:
         for artifact in call.context.list_artifacts(Answer):
             call.effects.delete(artifact)
@@ -166,7 +162,7 @@ def test_decorated_side_effect_step_can_declare_empty_produces():
 def test_step_progress_property_publishes_events():
     class ProgressStep(Step):
         produces = (Answer,)
-        reads = (Question,)
+        select = (Question,)
 
         async def run(self, question: Question) -> Answer:
             self.progress("working", count=1)
@@ -285,7 +281,7 @@ def test_turn_context_ignores_messages_after_its_trigger():
         Question,
         assistant_type=Answer,
         window=None,
-        select=Select(Question),
+        select=Select[Question],
     )
     asyncio.run(Runtime(context, steps=[builder]).arun())
 
@@ -300,7 +296,7 @@ def test_turn_context_ignores_messages_after_its_trigger():
 
 
 def test_latest_unscoped_reads_across_turns():
-    @step(reads=Question, produces=Answer, scope="query_id")
+    @step(select=Question, produces=Answer, scope="query_id")
     def read_latest(
         question: Question,
         digest: Annotated[Digest, Latest(), Unscoped()],

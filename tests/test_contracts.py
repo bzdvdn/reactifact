@@ -26,7 +26,7 @@ async def search(query: str) -> str:
 
 
 class Answerer(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Answer,)
     tools = (search,)
     timeout = 5.0

@@ -65,7 +65,7 @@ async def search(q: str) -> str:
 def _run(tool_step: ToolUse, bodies: list[dict], question: Question) -> Context:
     context = Context(resources=RuntimeResources(llm=ScriptedNativeLLM(bodies)))
     context.create(question)
-    group = Agent(Agent("tool", steps=[tool_step]), consumes=[Consume(Question)])
+    group = Agent(Agent("tool", steps=[tool_step]), on=[Consume(Question)])
     asyncio.run(Runtime(context, agents=[group]).arun())
     return context
 
@@ -105,7 +105,7 @@ def test_native_tool_progress_template_is_announced():
             "tool",
             steps=[ToolUse("use search", [search], mode="native")],
         ),
-        consumes=[Consume(Question)],
+        on=[Consume(Question)],
     )
     asyncio.run(Runtime(context, agents=[group]).arun())
     events = []
@@ -138,7 +138,7 @@ def test_native_tool_progress_emits_on_event():
                 )
             ],
         ),
-        consumes=[Consume(Question)],
+        on=[Consume(Question)],
     )
     asyncio.run(Runtime(context, agents=[group]).arun())
 

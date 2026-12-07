@@ -65,7 +65,7 @@ def test_select_by_field_filters_the_parameter():
     ctx.create(Doc(kind="policy", text="policy"))
     runtime = Runtime(
         ctx,
-        agents=[Agent(steps=[pick], consumes=[Consume(Doc)], name="pick")],
+        agents=[Agent(steps=[pick], on=[Consume(Doc)], name="pick")],
     )
     asyncio.run(runtime.arun())
 
@@ -82,7 +82,7 @@ def test_step_on_collects_reads_without_gating():
     ctx.create(Trigger(text="go"))
     runtime = Runtime(
         ctx,
-        agents=[Agent(steps=[answer], consumes=[Consume(Trigger)], name="answer")],
+        agents=[Agent(steps=[answer], on=[Consume(Trigger)], name="answer")],
     )
     asyncio.run(runtime.arun())
 
@@ -139,11 +139,7 @@ def test_read_input_is_still_validated_as_required():
     def make(trigger: Trigger, doc: Doc) -> Answer:
         return Answer(text=doc.text)
 
-    agent = Agent(
-        steps=[make],
-        consumes=[Consume(Trigger)],
-        name="make",
-    )
+    agent = Agent(steps=[make], on=[Consume(Trigger)], name="make")
 
     ok = validate_contracts(agents=[agent], seeds=[Trigger, Doc], terminal=[Answer])
     assert ok.ok
@@ -155,7 +151,7 @@ def test_read_input_is_still_validated_as_required():
 def test_when_is_callable_from_the_class_and_from_an_instance():
     from typing import get_type_hints
 
-    predicate = lambda doc: doc.text == "ok"  # noqa: E731
+    predicate = lambda a: a.data.text == "ok"  # noqa: E731
 
     def annotated(doc: Annotated[Doc, Select.when(predicate)]) -> None: ...
 
@@ -345,7 +341,7 @@ def test_typed_select_builder_binds_the_artifact_type():
     assert Select[Doc].latest().artifact_type is Doc
     assert Select[Doc].all().artifact_type is Doc
     assert Select[Doc].on_create().artifact_type is Doc
-    assert Select[Doc].when(lambda data: True).artifact_type is Doc
+    assert Select[Doc].when(lambda a: True).artifact_type is Doc
     assert Select[Doc].latest().unscoped().cross_turn is True
     assert repr(Select[Doc]) == "Select[Doc]"
 
@@ -423,6 +419,20 @@ def test_on_combines_conditions_for_the_same_type():
     draft_context.create(Doc(kind="draft", text="d"))
     asyncio.run(Runtime(draft_context, groups=[group]).arun())
     assert draft_context.list_artifacts(CombinedOut) == []
+
+
+def test_select_type_constructor_is_rejected():
+    with pytest.raises(TypeError, match=r"Select\[Type\]"):
+        Select(Doc)
+
+
+def test_when_receives_the_artifact_wrapper():
+    read = Select[Doc].when(lambda artifact: artifact.data.kind == "policy")
+    context = Context()
+    context.create(Doc(kind="policy", text="p"))
+    context.create(Doc(kind="draft", text="d"))
+
+    assert [artifact.data.text for artifact in read.collect(context)] == ["p"]
 
 
 def test_select_by_fields_builds_a_compound_condition():

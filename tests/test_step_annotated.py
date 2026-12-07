@@ -22,7 +22,7 @@ class PickOpen(Step):
 
     async def run(
         self,
-        ticket: Annotated[Ticket, When(lambda t: t.status == "open")],
+        ticket: Annotated[Ticket, When(lambda a: a.data.status == "open")],
         effects: Effects,
     ) -> None:
         effects.upsert(Out(text=ticket.text), id=f"out:{ticket.text}")
@@ -44,7 +44,7 @@ def test_annotated_when_derives_consumes_and_filters_inputs():
 
 
 class DeclaredConsume(Step):
-    reads = (Annotated[Ticket, When(lambda t: t.status == "open")],)
+    select = (Annotated[Ticket, When(lambda a: a.data.status == "open")],)
     produces = (Out,)
 
     async def run(self, ticket: Ticket, effects: Effects) -> None:
@@ -70,7 +70,7 @@ class History(BaseModel):
 
 
 class WithHistory(Step):
-    reads = (Ticket,)
+    select = (Ticket,)
     produces = (Out,)
 
     async def run(
@@ -117,7 +117,7 @@ def test_step_decorator_accepts_typed_parameters():
 class ReadsWithoutConsume(Step):
     """Explicit consumes = wake set; a plain typed param = read-only input."""
 
-    reads = (Ticket,)
+    select = (Ticket,)
     produces = (Out,)
 
     async def run(
@@ -150,7 +150,7 @@ def test_explicit_consumes_adds_missing_typed_params_as_reads():
 def test_function_step_explicit_consumes_adds_reads():
     runs: list[str] = []
 
-    @step(produces=Out, reads=Ticket)
+    @step(produces=Out, select=Ticket)
     async def read_history(
         ticket: Ticket,
         history: History,
@@ -175,13 +175,13 @@ def test_function_step_explicit_consumes_adds_reads():
 
 def test_explicit_consumes_preserves_when_on_auto_reads():
     class ReadMatching(Step):
-        reads = (Ticket,)
+        select = (Ticket,)
         produces = (Out,)
 
         async def run(
             self,
             ticket: Ticket,
-            history: Annotated[History, When(lambda h: h.text == "yes")],
+            history: Annotated[History, When(lambda a: a.data.text == "yes")],
             effects: Effects,
         ) -> None:
             effects.upsert(Out(text=history.text), id="matching-history")
@@ -203,7 +203,7 @@ def test_explicit_consumes_preserves_when_on_auto_reads():
 
 def test_explicit_consumes_does_not_duplicate_a_declared_read():
     class Declared(Step):
-        reads = (Ticket, Consume(History, wakes=False))
+        select = (Ticket, Consume(History, wakes=False))
         produces = (Out,)
 
         async def run(
@@ -229,7 +229,7 @@ def test_explicit_superclass_does_not_duplicate_a_typed_subclass():
         pass
 
     class Covers(Step):
-        reads = (Ticket, Consume(Base))
+        select = (Ticket, Consume(Base))
         produces = (Out,)
 
         async def run(
@@ -282,7 +282,7 @@ class Note(BaseModel):
 
 
 class ReadsOptionalArtifact(Step):
-    reads = (Ticket,)
+    select = (Ticket,)
     produces = (Out,)
 
     async def run(

@@ -14,7 +14,7 @@ class Answer(BaseModel):
     text: str
 
 
-@step(reads=Question)
+@step(select=Question)
 def answer(question: Question) -> Answer:
     return Answer(text=question.text.upper())
 

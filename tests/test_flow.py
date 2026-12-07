@@ -24,7 +24,7 @@ class Answer(BaseModel):
 
 class Classify(Step):
     produces = (Classified,)
-    reads = (Query,)
+    select = (Query,)
 
     async def run(self, query: Query) -> Classified:
         return Classified(kind="billing" if "invoice" in query.text else "general")
@@ -32,7 +32,7 @@ class Classify(Step):
 
 class AnswerFor(Step):
     produces = (Answer,)
-    reads = (Classified,)
+    select = (Classified,)
 
     async def run(self, classified: Classified) -> Answer:
         return Answer(text=classified.kind)
@@ -135,12 +135,12 @@ class _Fragment:
         return [
             Agent(
                 Agent(f"{name}:classify", steps=[Classify()]),
-                consumes=[Query],
+                on=[Query],
                 name=f"{name}:classify",
             ),
             Agent(
                 Agent(f"{name}:answer", steps=[AnswerFor()]),
-                consumes=[Classified],
+                on=[Classified],
                 name=f"{name}:answer",
             ),
         ]
@@ -247,10 +247,7 @@ def test_flow_stage_rejects_empty_stage_and_duplicate_names():
 def test_agent_can_be_built_from_steps_and_mounted():
     flow = Pipeline(seed_type=Query, answer_type=Answer, name="qa")
     group = Agent(
-        steps=[Classify(), AnswerFor()],
-        consumes=[Query, Classified],
-        name="group",
-        timeout=5,
+        steps=[Classify(), AnswerFor()], on=[Query, Classified], name="group", timeout=5
     )
 
     flow.mount(group)
@@ -265,11 +262,7 @@ def test_agent_can_be_built_from_steps_and_mounted():
 
 def test_pipeline_agent_accepts_a_prebuilt_agent():
     pipeline = Pipeline(seed_type=Query, answer_type=Answer, name="prebuilt")
-    inner = Agent(
-        steps=[Classify()],
-        consumes=[Consume(Query)],
-        name="classify",
-    )
+    inner = Agent(steps=[Classify()], on=[Consume(Query)], name="classify")
 
     mounted = pipeline.mount(inner)[0]
 

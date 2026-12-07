@@ -19,11 +19,7 @@ an LLM, that's on your hooks.
         async def execute_step(self, context, step, history) -> StepResult: ...
         async def finish(self, context, goal, results) -> FinalAnswer: ...
 
-    flow = Agent(
-        "plan-execute",
-        consumes=[Consume(Goal), Consume(PlanStep), Consume(StepResult)],
-        steps=MyPlan().produces(),
-    )
+    flow = Agent("plan-execute", on=[Consume(Goal), Consume(PlanStep), Consume(StepResult)], steps=MyPlan().produces())
 
 `step_type` and `result_type` must each declare `goal_field`/`index_field`
 (defaults: `"goal"` / `"index"`, matching the ported example's own field
@@ -164,7 +160,7 @@ class PlanExecute(Generic[GoalT, StepT, ResultT, FinalT], ABC):
         return [
             Agent(
                 Agent(f"{name}:{phase}", steps=[step]),
-                consumes=[Consume(artifact_type) for artifact_type in types],
+                on=[Consume(artifact_type) for artifact_type in types],
             )
             for phase, step, types in phases
         ]

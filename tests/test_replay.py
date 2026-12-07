@@ -54,7 +54,7 @@ async def _aran_session(tmp_path: str) -> tuple[SessionStore, str]:
     ctx.create(Seed(text="go"))
     runtime = Runtime(
         ctx,
-        agents=[Agent(PassAgent(), consumes=[Consume(Seed)])],
+        agents=[Agent(PassAgent(), on=[Consume(Seed)])],
         budget=Budget(max_runs=5),
     )
     await runtime.arun()

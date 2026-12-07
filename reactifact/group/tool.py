@@ -126,7 +126,7 @@ class _ToolUseGroupBase(Group):
         if not domain:
             raise ValueError(
                 f"{type(self).__name__} {display_name!r} is mounted without consumes; "
-                "pass consumes= to Pipeline.mount(...)"
+                "pass on= via Pipeline.on(trigger, fragment)"
             )
         tool_agent = Group(
             f"{display_name}:tool",
@@ -141,7 +141,7 @@ class _ToolUseGroupBase(Group):
         agents = [
             Group(
                 tool_agent,
-                consumes=[*domain, *self._tool_agent_consumes(llm_name)],
+                on=[*domain, *self._tool_agent_consumes(llm_name)],
                 name=tool_agent.name,
             )
         ]
@@ -161,11 +161,7 @@ class _ToolUseGroupBase(Group):
                 capabilities=self.capabilities,
             )
             agents.append(
-                Group(
-                    finish_agent,
-                    consumes=finish_consumes,
-                    name=finish_agent.name,
-                )
+                Group(finish_agent, on=finish_consumes, name=finish_agent.name)
             )
         return agents
 

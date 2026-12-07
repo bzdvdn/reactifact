@@ -146,7 +146,7 @@ def _default_answer_builder(
 
 class _SearchStep(Step):
     def __init__(self, limit: int, question_type: type[BaseModel]) -> None:
-        super().__init__(produces=SourceRef, needs=[question_type])
+        super().__init__(produces=SourceRef, select=[question_type])
         self.limit = limit
         self.question_type = question_type
 
@@ -173,7 +173,7 @@ def _search_produce(limit: int, question_type: type[BaseModel]) -> Step:
 
 class _ResolveStep(Step):
     def __init__(self, doc_type: type[BaseModel], doc_builder: DocBuilder) -> None:
-        super().__init__(produces=doc_type, needs=[SourceRef])
+        super().__init__(produces=doc_type, select=[SourceRef])
         self.doc_builder = doc_builder
 
     async def run(self, context: Context, trigger: Artifact[SourceRef]) -> None:
@@ -198,7 +198,7 @@ class _AnswerStep(Step):
     ) -> None:
         super().__init__(
             produces=answer_type,
-            needs=[Consume(doc_type), Consume(question_type, wakes=False)],
+            select=[Consume(doc_type), Consume(question_type, wakes=False)],
         )
         self.system = system
         self.question_type = question_type
@@ -316,12 +316,12 @@ class QuickRAG(Generic[TAnswer]):
         self.agents: list[Agent] = [
             Agent(
                 steps=[_search_produce(limit, question_type)],
-                consumes=[Consume(question_type)],
+                on=[Consume(question_type)],
                 name="search",
             ),
             Agent(
                 steps=[_resolve_produce(doc_type, doc_builder)],
-                consumes=[Consume(SourceRef)],
+                on=[Consume(SourceRef)],
                 name="resolve",
             ),
             Agent(
@@ -336,7 +336,7 @@ class QuickRAG(Generic[TAnswer]):
                         doc_locator=resolved_doc_locator,
                     )
                 ],
-                consumes=[Consume(doc_type), Consume(question_type, wakes=False)],
+                on=[Consume(doc_type), Consume(question_type, wakes=False)],
                 name="answer",
             ),
         ]

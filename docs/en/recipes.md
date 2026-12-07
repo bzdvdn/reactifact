@@ -442,7 +442,7 @@ ChatGroup = Group(
                 build=build_digest,
                 window=8,    # messages kept raw
                 trigger=12,  # fold once the conversation passes this length
-                select=Select(Msg),  # explicit read contract
+                select=Select[Msg],  # explicit read contract
             ),
         ],
     on=Msg,

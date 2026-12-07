@@ -62,7 +62,7 @@ class DiagramAgent(Agent):
 
 
 class FanOutStep(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Answer, Turn)
 
     async def run(self, question: Question) -> Answer:
@@ -75,7 +75,7 @@ class StepDiagramAgent(Agent):
 
 
 def test_blueprint_renders_agents_consumes_and_produces():
-    diagram = blueprint([Agent(DiagramAgent(), consumes=[Consume(Question)])])
+    diagram = blueprint([Agent(DiagramAgent(), on=[Consume(Question)])])
     assert diagram.startswith("flowchart LR")
     assert "diagram" in diagram
     assert "Consume" in diagram
@@ -98,13 +98,11 @@ def test_blueprint_renders_all_types_of_a_step_style_group():
 
 
 def test_blueprint_uses_a_function_step_name_not_the_internal_class():
-    @step(reads=Question, produces=Answer)
+    @step(select=Question, produces=Answer)
     async def echo_step(question: Question) -> Answer:
         return Answer(text=question.text)
 
-    diagram = blueprint(
-        [Agent(Agent("fn", steps=[echo_step]), consumes=[Consume(Question)])]
-    )
+    diagram = blueprint([Agent(Agent("fn", steps=[echo_step]), on=[Consume(Question)])])
 
     assert "echo_step" in diagram
     assert "_FunctionStep" not in diagram
@@ -250,7 +248,7 @@ def make(t: Trigger, doc: Doc) -> Out:
 
 def test_pipeline_mermaid_uses_agent_consumes_not_step_reads():
     pipeline = Pipeline(seed_type=Trigger, answer_type=Out, name="viz")
-    pipeline.mount(Agent(steps=[make], consumes=[Consume(Trigger)], name="make"))
+    pipeline.mount(Agent(steps=[make], on=[Consume(Trigger)], name="make"))
 
     diagram = pipeline.mermaid()
 

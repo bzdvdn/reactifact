@@ -443,7 +443,7 @@ ChatGroup = Group(
                 build=build_digest,
                 window=8,    # сколько сообщений остаются сырыми
                 trigger=12,  # порог длины диалога, после которого сворачиваем
-                select=Select(Msg),  # явный read-контракт
+                select=Select[Msg],  # явный read-контракт
             ),
         ],
     on=Msg,

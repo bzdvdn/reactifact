@@ -31,11 +31,11 @@ agent or fragment.
 
 ## Step inputs are annotations
 
-`@step(reads=...)`, `@step(needs=...)`, `Step.reads` and `Step.needs` are legacy aliases; typed parameters and `select=` are canonical. Declare inputs on `run`/the function:
+`@step(select=...)`, `@step(select=...)`, `Step.reads` and `Step.needs` are legacy aliases; typed parameters and `select=` are canonical. Declare inputs on `run`/the function:
 
 ```python
 # before
-@step(needs=Question, produces=Answer)
+@step(select=Question, produces=Answer)
 async def answer(question: Question) -> Answer: ...
 
 # after

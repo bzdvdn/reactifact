@@ -50,7 +50,7 @@ def _tracer() -> tuple[Tracer, CaptureSink]:
 def test_guard_denial_is_recorded_as_a_decision():
     class Guarded(Step):
         produces = (Answer,)
-        reads = (Turn,)
+        select = (Turn,)
         guard = Guard.field("status", "answerable")
 
         async def run(self, turn: Turn) -> Answer:
@@ -61,7 +61,7 @@ def test_guard_denial_is_recorded_as_a_decision():
     context.create(Turn(query_id="q1", status="researching"))
     runtime = Runtime(
         context,
-        agents=[Agent(Agent("answer", steps=[Guarded()]), consumes=[Consume(Turn)])],
+        agents=[Agent(Agent("answer", steps=[Guarded()]), on=[Consume(Turn)])],
         tracer=tracer,
     )
 
@@ -79,7 +79,7 @@ def test_guard_denial_is_recorded_as_a_decision():
 def test_missing_input_is_recorded_as_a_decision():
     class NeedsEvidence(Step):
         produces = (Answer,)
-        reads = (Turn, Evidence)
+        select = (Turn, Evidence)
 
         async def run(self, turn: Turn, evidence: Evidence) -> Answer:
             return Answer(text=evidence.text)
@@ -89,9 +89,7 @@ def test_missing_input_is_recorded_as_a_decision():
     context.create(Turn(query_id="q1"))
     runtime = Runtime(
         context,
-        agents=[
-            Agent(Agent("answer", steps=[NeedsEvidence()]), consumes=[Consume(Turn)])
-        ],
+        agents=[Agent(Agent("answer", steps=[NeedsEvidence()]), on=[Consume(Turn)])],
         tracer=tracer,
         isolate_errors=True,
     )
@@ -123,7 +121,7 @@ def test_event_without_a_consumer_is_recorded():
 def test_stage_enter_and_settle_are_recorded():
     class MakeAnswer(Step):
         produces = (Answer,)
-        reads = (Turn,)
+        select = (Turn,)
 
         async def run(self, turn: Turn) -> Answer:
             return Answer(text=turn.query_id)
@@ -133,18 +131,13 @@ def test_stage_enter_and_settle_are_recorded():
     context.create(Turn(query_id="q1"))
     runtime = Runtime(
         context,
-        agents=[Agent(Agent("answer", steps=[MakeAnswer()]), consumes=[Consume(Turn)])],
+        agents=[Agent(Agent("answer", steps=[MakeAnswer()]), on=[Consume(Turn)])],
         tracer=tracer,
         turn_schedule=StagedSchedule(
             [
                 Stage(
                     "one",
-                    [
-                        Agent(
-                            Agent("answer", steps=[MakeAnswer()]),
-                            consumes=[Consume(Turn)],
-                        )
-                    ],
+                    [Agent(Agent("answer", steps=[MakeAnswer()]), on=[Consume(Turn)])],
                 )
             ]
         ),
@@ -194,7 +187,7 @@ def test_decision_text_goes_through_the_redactor():
 
     class Guarded(Step):
         produces = (Answer,)
-        reads = (Turn,)
+        select = (Turn,)
         guard = DenyWithContact()
 
         async def run(self, turn: Turn) -> Answer:
@@ -205,7 +198,7 @@ def test_decision_text_goes_through_the_redactor():
     context.create(Turn(query_id="q1"))
     runtime = Runtime(
         context,
-        agents=[Agent(Agent("answer", steps=[Guarded()]), consumes=[Consume(Turn)])],
+        agents=[Agent(Agent("answer", steps=[Guarded()]), on=[Consume(Turn)])],
         tracer=tracer,
     )
 
@@ -222,7 +215,7 @@ def test_decisions_are_counted_by_metrics_tracer():
 
     class Guarded(Step):
         produces = (Answer,)
-        reads = (Turn,)
+        select = (Turn,)
         guard = Guard.field("status", "answerable")
 
         async def run(self, turn: Turn) -> Answer:
@@ -233,7 +226,7 @@ def test_decisions_are_counted_by_metrics_tracer():
     context.create(Turn(query_id="q1"))
     runtime = Runtime(
         context,
-        agents=[Agent(Agent("answer", steps=[Guarded()]), consumes=[Consume(Turn)])],
+        agents=[Agent(Agent("answer", steps=[Guarded()]), on=[Consume(Turn)])],
         tracer=MetricsTracer(metrics),
     )
 

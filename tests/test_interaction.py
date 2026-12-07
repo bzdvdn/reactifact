@@ -36,29 +36,29 @@ class Answer(BaseModel):
     text: str
 
 
-@step(reads=Ticket)
+@step(select=Ticket)
 def approve(ticket: Ticket) -> Ask:
     return Ask("Approve?", schema=Approval, id=f"approve:{ticket.id}")
 
 
-@step(reads=Ticket)
+@step(select=Ticket)
 def notify(ticket: Ticket) -> Act:
     return Act("notify", key=f"notify:{ticket.id}", payload={"id": ticket.id})
 
 
-@step(reads=Ticket, produces=PendingQuestion)
+@step(select=Ticket, produces=PendingQuestion)
 async def approve_call(call) -> None:
     Ask("Approve?", schema=Approval, id=f"call:{call.trigger.id}").apply(call.effects)
 
 
-@step(produces=Answer, reads=Ticket)
+@step(produces=Answer, select=Ticket)
 def answer(ticket: Ticket, progress: Progress) -> Answer:
     progress("Считаю…", source="test")
     progress("Нашёл 2", count=2)
     return Answer(text=ticket.text)
 
 
-@step(produces=Answer, reads=Ticket)
+@step(produces=Answer, select=Ticket)
 async def answer_call(call) -> Answer:
     call.progress("call progress", tool="lookup")
     return Answer(text=call.trigger.data.text)
@@ -117,7 +117,7 @@ async def _collect(events: AsyncIterator[ProgressEvent]) -> list[ProgressEvent]:
 
 
 class UsesLLM(Step):
-    reads = (Ticket,)
+    select = (Ticket,)
     produces = (Answer,)
 
     async def run(self, ticket: Ticket, llm: LLMProvider | None) -> Answer:
@@ -139,7 +139,7 @@ class Prefs(BaseModel):
 
 
 class UsesPrefs(Step):
-    reads = (Ticket,)
+    select = (Ticket,)
     produces = (Answer,)
 
     async def run(self, ticket: Ticket, prefs: Prefs) -> Answer:
@@ -147,7 +147,7 @@ class UsesPrefs(Step):
 
 
 class UsesOptionalPrefs(Step):
-    reads = (Ticket,)
+    select = (Ticket,)
     produces = (Answer,)
 
     async def run(self, ticket: Ticket, prefs: Prefs | None) -> Answer:
@@ -156,7 +156,7 @@ class UsesOptionalPrefs(Step):
 
 
 class ConsumesPrefsArtifact(Step):
-    reads = (Prefs,)
+    select = (Prefs,)
     produces = (Answer,)
 
     async def run(self, prefs: Prefs) -> Answer:

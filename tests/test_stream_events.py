@@ -55,7 +55,7 @@ class StreamLLM(LLMProvider):
 
 
 class StreamStep(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Answer,)
 
     async def run(self, context: Context, question: Question) -> Answer:
@@ -67,7 +67,7 @@ class StreamStep(Step):
 
 
 class AnnounceStep(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Answer,)
 
     async def run(self, context: Context, question: Question) -> Answer:
@@ -82,7 +82,7 @@ async def echo(text: str) -> str:
 
 
 class ToolStep(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Answer,)
 
     async def run(self, context: Context, question: Question) -> Answer:
@@ -163,7 +163,7 @@ def test_run_failure_emits_terminal_event_and_reraises():
             raise RuntimeError("boom")
 
     runtime = _runtime(AnnounceStep())
-    runtime.agents = [Agent(Boom(), consumes=[Consume(Question)])]
+    runtime.agents = [Agent(Boom(), on=[Consume(Question)])]
 
     events = []
 

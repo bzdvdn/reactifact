@@ -39,7 +39,9 @@ class PolishDraft(Step):
 
     async def run(
         self,
-        draft: Annotated[Artifact[Draft], Select().when(lambda d: d.revision < 2)],
+        draft: Annotated[
+            Artifact[Draft], Select[Draft].when(lambda a: a.data.revision < 2)
+        ],
     ) -> Edit:
         return Edit(
             draft,
@@ -58,7 +60,7 @@ async def run_state() -> dict[str, Any]:
                 steps=[StartDraft(), PolishDraft()],
                 on=[
                     Seed,
-                    Select[Draft].when(lambda data: data.revision < 2),
+                    Select[Draft].when(lambda a: a.data.revision < 2),
                 ],
                 name="state",
             )

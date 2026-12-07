@@ -116,7 +116,7 @@ HITL — это `Ask(...)` → `PendingQuestion`, ответ через `Resume(
 ## 4. Group (единица планирования)
 
 Модель — это шаги. **`Group`** — одна единица планирования: именованный
-набор шагов, которые делят контракт пробуждения (`consumes`) и операционную
+набор шагов, которые делят контракт пробуждения (`on`/`consumes`) и операционную
 политику — retry, timeout, fallback, priority, лимит параллельности,
 capabilities. Движок может обернуть отдельный шаг в неявную группу из одного шага,
 поэтому в обычном случае контейнер не нужен; явный `Group` — это то, как
@@ -125,12 +125,12 @@ capabilities. Движок может обернуть отдельный шаг
 низкоуровневым движком одного хода, который используют адаптеры.
 
 ```python
-from reactifact import Group, Consume, Pipeline
+from reactifact import Group, Pipeline
 
 pipeline = Pipeline(seed_type=UserMsg, name="repair")
 pipeline.on(
-    steps=[collect, pick, plan, estimate, approval, assistant],
-    on=[UserMsg, Project],
+    [UserMsg, Project],
+    Group(steps=[collect, pick, plan, estimate, approval, assistant]),
     name="repair_flow",
 )
 RepairFlow = pipeline
@@ -149,6 +149,12 @@ RepairFlow = pipeline
   событий одного поколения в один запуск; `Select[Base].subclasses()` будит и на
   наследниках. `JoinConsume`/`AbsentConsume` коррелируют типы — см.
   [patterns](patterns.md).
+- Шаги внутри одной группы могут реагировать на разные артефакты.
+  `StepReaction(step, on=...)` (или `group.step(step, on=...)`) сужает один
+  шаг, ничего не добавляя самому шагу: группа просыпается на объединение, а
+  каждый шаг выполняется, только когда событие подходит под его `on=`.
+  Типизированные параметры остаются reads. См.
+  [patterns](patterns.md#one-group-several-reactions).
 - Кастомная работа живёт в подклассе `Step`; `Group` только группирует шаги
   и несёт политику. `Patch` остаётся низкоуровневым транспортом, который
   runtime собирает из эффектов.
@@ -211,7 +217,8 @@ class PickStage(Step):
 `Annotated[T, Latest()]` — разовый запрос к контексту, а не объявленный вход.
 Для не-гейтящего входа используйте явный `pipeline.on(trigger, step)`; типизированные параметры — reads.
 
-`Group.on=` (или его alias `consumes=`) остаётся явным: это wake-контракт группы. Если `pipeline.on(...)`
+`Group.on=` остаётся явным: это wake-контракт группы (`group.on` его отдаёт;
+внутренняя runtime-форма — `group.consumes`). Если `pipeline.on(...)`
 называет тип, который агент не потребляет, `pipeline.validate()` сообщает
 `step_unreachable`; не полагайтесь на вывод wake-контракта из шага.
 

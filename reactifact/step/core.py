@@ -264,6 +264,9 @@ class Step:
     #: Set by `bind()` for `@step`-decorated methods; the owner is passed as
     #: the first positional argument by `invoke_step`.
     _owner: Any = None
+    #: Per-group gate override, set by `StepReaction`/`Group.step(on=...)`.
+    #: `None` means the step gates on its own typed inputs.
+    _gate_override: tuple[Consume, ...] | None = None
 
     @staticmethod
     def _normalize_types(
@@ -449,26 +452,18 @@ class Step:
         *,
         produces: ArtifactType | Sequence[ArtifactType] | None = None,
         deletes: ArtifactType | Sequence[ArtifactType] | None = None,
-        select: Select | Sequence[Select] | None = None,
+        select: Select
+        | type[Select[Any]]
+        | Consume
+        | ArtifactType
+        | Sequence[Select | type[Select[Any]] | Consume | ArtifactType]
+        | None = None,
         _inputs: (
             Select
+            | type[Select[Any]]
             | Consume
             | ArtifactType
-            | Sequence[Select | Consume | ArtifactType]
-            | None
-        ) = None,
-        reads: (
-            Select
-            | Consume
-            | ArtifactType
-            | Sequence[Select | Consume | ArtifactType]
-            | None
-        ) = None,
-        needs: (
-            Select
-            | Consume
-            | ArtifactType
-            | Sequence[Select | Consume | ArtifactType]
+            | Sequence[Select | type[Select[Any]] | Consume | ArtifactType]
             | None
         ) = None,
         guard: Guard | Sequence[Guard] | Callable[..., Any] | None = None,
@@ -535,30 +530,18 @@ class Step:
             )
         self.deletes = resolved_deletes or ()
 
-        supplied = [
-            value for value in (select, _inputs, reads, needs) if value is not None
-        ]
+        supplied = [value for value in (select, _inputs) if value is not None]
         if len(supplied) > 1:
             raise TypeError(
-                "Step takes one input contract: select= (canonical) or a legacy "
-                "_inputs=/reads=/needs=, not several"
+                "Step takes one input contract: select= or the internal _inputs=, "
+                "not both"
             )
-        raw_inputs = (
-            select
-            if select is not None
-            else _inputs
-            if _inputs is not None
-            else reads
-            if reads is not None
-            else needs
-        )
+        raw_inputs = select if select is not None else _inputs
         explicit = self._normalize_selects(raw_inputs)
         if explicit is None:
             explicit = self._normalize_selects(self._class_input_attr("selects"))
         if explicit is None:
-            explicit = self._normalize_selects(self._class_input_attr("reads"))
-        if explicit is None:
-            explicit = self._normalize_selects(self._class_input_attr("needs"))
+            explicit = self._normalize_selects(self._class_input_attr("select"))
         resolved_consumes: tuple[Consume, ...] | None
         self._explicit_inputs = explicit is not None
         if explicit is not None:
@@ -638,10 +621,23 @@ class Step:
 
     def gate_specs(self) -> tuple[Consume, ...] | None:
         """The step's gated typed inputs (its implicit reaction contract)."""
+        override = getattr(self, "_gate_override", None)
+        if override is not None:
+            return cast("tuple[Consume, ...]", override)
         gated = [select for select in (self.selects or ()) if select.gate]
         if not gated:
             return None
         return tuple(select.to_consume() for select in gated)
+
+    def _with_gate(self, specs: tuple[Consume, ...]) -> Step:
+        """A copy of this step gated by `specs` instead of its typed inputs.
+
+        Internal: `StepReaction` uses it to attach a per-step wake contract
+        inside a group without adding state to the step itself.
+        """
+        clone = copy.copy(self)
+        clone._gate_override = tuple(specs)
+        return clone
 
     def join_spec(self, artifact_type: type | None = None) -> CorrelatedConsume | None:
         """The correlated AND contract in `on` (optionally for one part type)."""
@@ -651,11 +647,6 @@ class Step:
             if artifact_type is None or artifact_type in consume.require:
                 return consume
         return None
-
-    def __getattr__(self, name: str) -> Any:
-        if name == "reads":
-            return tuple(self.selects or ())
-        raise AttributeError(name)
 
     def read_specs(self) -> tuple[Consume, ...] | None:
         """Deprecated alias for `Step.wake_specs()`."""

@@ -80,8 +80,8 @@ def test_parallel_writers_conflict_before_any_commit():
     runtime = Runtime(
         context,
         agents=[
-            Agent(Writer("a"), consumes=[Consume(Trigger)]),
-            Agent(Writer("b"), consumes=[Consume(Trigger)]),
+            Agent(Writer("a"), on=[Consume(Trigger)]),
+            Agent(Writer("b"), on=[Consume(Trigger)]),
         ],
         max_concurrency=2,
     )

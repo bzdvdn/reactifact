@@ -142,7 +142,7 @@ def _seed(tmp_path, **resources_kw):
     ctx = Context(resources=RuntimeResources(**resources_kw))
     runtime = Runtime(
         ctx,
-        agents=[Agent(Producer(), consumes=[Consume(Question)])],
+        agents=[Agent(Producer(), on=[Consume(Question)])],
         tracer=Tracer(store=store),
     )
     ctx.create(Question(text="hello"))
@@ -390,7 +390,7 @@ def test_trace_data_char_limit_is_configurable(tmp_path):
         ctx = Context(resources=RuntimeResources())
         runtime = Runtime(
             ctx,
-            agents=[Agent(BigProducer(), consumes=[Consume(Question)])],
+            agents=[Agent(BigProducer(), on=[Consume(Question)])],
             tracer=Tracer(store=store, limits=TraceLimits(max_data_chars=truncate)),
         )
         ctx.create(Question(text="hello"))

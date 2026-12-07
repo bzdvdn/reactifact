@@ -35,7 +35,7 @@ async def random_data_produce(call):
 
 
 def _agent(produce_obj) -> object:
-    return Agent(Agent("a", steps=[produce_obj]), consumes=[Consume(Q)])
+    return Agent(Agent("a", steps=[produce_obj]), on=[Consume(Q)])
 
 
 async def _build(agent, resources):

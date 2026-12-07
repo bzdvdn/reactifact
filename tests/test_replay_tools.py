@@ -72,7 +72,7 @@ def test_replay_tool_miss_is_explicit(tmp_path):
 
 
 class ToolStep(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Answer,)
 
     async def run(self, question: Question) -> Answer:
@@ -104,7 +104,7 @@ def test_runtime_replay_run_replays_tools(tmp_path):
 
 
 class LLMStep(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Answer,)
 
     async def run(self, context: Context, question: Question) -> Answer:
@@ -163,7 +163,7 @@ class SpanTracer(Tracer):
 
 
 class DirectStep(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Answer,)
 
     async def run(self, question: Question) -> Answer:

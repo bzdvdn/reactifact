@@ -31,7 +31,7 @@ class ProgressLike(BaseModel):
 
 
 class TypedProgressStep(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Out,)
 
     async def run(self, question: Question, progress: ProgressLike) -> Out:
@@ -51,7 +51,7 @@ def test_typed_name_does_not_get_a_collaborator() -> None:
 
 
 class AnnotatedHandleStep(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Out,)
 
     async def run(
@@ -74,7 +74,7 @@ def test_annotated_artifact_returns_a_handle() -> None:
 
 
 class AnnotatedLatestStep(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Out,)
 
     async def run(
@@ -96,7 +96,7 @@ def test_annotated_latest_is_still_latest() -> None:
 
 
 class LatestUnionStep(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Out,)
 
     async def run(
@@ -119,7 +119,7 @@ def test_latest_considers_every_union_member() -> None:
 
 
 class LatestHandleStep(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Out,)
 
     async def run(
@@ -142,7 +142,7 @@ def test_latest_of_an_artifact_returns_a_handle() -> None:
 
 
 class LatestMissingStep(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Out,)
 
     async def run(self, question: Question, latest: Annotated[Doc, Latest()]) -> Out:
@@ -159,7 +159,7 @@ def test_latest_without_a_value_is_none() -> None:
 
 
 class OptionalContextStep(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Out,)
 
     async def run(self, question: Question, context: Context | None) -> Out:
@@ -178,7 +178,7 @@ def test_optional_collaborator_is_injected() -> None:
 
 
 class NeedsAnyHandleStep(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Out,)
 
     async def run(self, question: Question, doc: Artifact[Any]) -> Out:
@@ -194,7 +194,7 @@ def test_missing_any_handle_message_is_readable() -> None:
 
 
 class NeedsDocStep(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Out,)
 
     async def run(self, question: Question, doc: Doc) -> Out:
@@ -215,7 +215,7 @@ def test_missing_input_lists_available_types_and_producers() -> None:
 
 
 class OptionalAnnotatedContextStep(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Out,)
 
     async def run(
@@ -240,7 +240,7 @@ def test_invocation_parameter_name_is_free_when_annotated() -> None:
     # This module uses `from __future__ import annotations`, so the annotation
     # reaches the resolver as a string: the documented `inv: StepInvocation`
     # spelling must resolve through the hints, not the parameter name.
-    @step(reads=Question, produces=Out)
+    @step(select=Question, produces=Out)
     async def answer(inv: StepInvocation) -> None:
         inv.effects.create(Out(text=inv.trigger.data.text.upper()))
 
@@ -253,7 +253,7 @@ def test_invocation_parameter_name_is_free_when_annotated() -> None:
 
 
 class AnnotatedLatestMetaStep(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Out,)
 
     async def run(
@@ -278,7 +278,7 @@ def test_annotated_latest_metadata_keeps_the_parameter_type() -> None:
 
 
 class AnnotatedLatestHandleStep(Step):
-    reads = (Question,)
+    select = (Question,)
     produces = (Out,)
 
     async def run(

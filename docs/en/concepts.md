@@ -112,7 +112,7 @@ HITL is an `Ask(...)` → `PendingQuestion`, answered via `Resume(...)` (see [pa
 ## 4. Group (the scheduling unit)
 
 Steps are the work. A **`Group`** is one scheduling unit: a named set of
-steps that share a wake contract (`consumes`) and an operational policy —
+steps that share a wake contract (`on`/`consumes`) and an operational policy —
 retry, timeout, fallback, priority, concurrency limit, capabilities. The
 engine can wrap a bare step in an implicit agent of one, so the common case
 needs no extra container; an explicit `Group` is how several steps share one
@@ -121,12 +121,12 @@ freezes the definition; `Runtime` remains the low-level per-turn engine used by
 adapters.
 
 ```python
-from reactifact import Group, Consume, Pipeline
+from reactifact import Group, Pipeline
 
 pipeline = Pipeline(seed_type=UserMsg, name="repair")
 pipeline.on(
-    steps=[collect, pick, plan, estimate, approval, assistant],
-    on=[UserMsg, Project],
+    [UserMsg, Project],
+    Group(steps=[collect, pick, plan, estimate, approval, assistant]),
     name="repair_flow",
 )
 RepairFlow = pipeline
@@ -143,6 +143,12 @@ RepairFlow = pipeline
   several same-generation events into one run; `Select[Base].subclasses()` also
   wakes on subclasses. `JoinConsume`/`AbsentConsume` correlate across types —
   see [patterns](patterns.md).
+- Steps inside one group may react to different artifacts. A
+  `StepReaction(step, on=...)` (or `group.step(step, on=...)`) narrows one
+  step without adding anything to the step itself: the group wakes on the
+  union, and each step runs only when the event matches its own `on=`.
+  Typed parameters stay reads. See
+  [patterns](patterns.md#one-group-several-reactions).
 - Custom work belongs in a `Step` subclass; a `Group` only groups steps and
   carries the policy. `Patch` remains the low-level transport the runtime
   compiles from effects.
@@ -206,10 +212,10 @@ sees.
 `Annotated[T, Latest()]` is an ad-hoc context query, not a declared input.
 Use an explicit `pipeline.on(trigger, step)`; typed parameters are reads.
 
-`Group.on=` (or its `consumes=` alias) stays explicit: it is the group's wake
-contract. `pipeline.on(...)` is the canonical way to create that group; if it
-names a type the group does not consume, `pipeline.validate()` reports
-`step_unreachable`.
+`Group.on=` stays explicit: it is the group's wake contract (`group.on` exposes
+it; the internal runtime form is `group.consumes`). `pipeline.on(...)` is the
+canonical way to create that group; if it names a type the group does not
+consume, `pipeline.validate()` reports `step_unreachable`.
 
 A condition narrows which artifacts match an input:
 `Select.by_field`/`Select.by_status` for one equality, `Select.by_fields({...})`

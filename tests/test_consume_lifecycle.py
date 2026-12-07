@@ -25,7 +25,7 @@ class Deleted(BaseModel):
 
 class OnCreateStep(Step):
     produces = (Created,)
-    reads = (Consume.on_create(Item),)
+    select = (Consume.on_create(Item),)
 
     async def run(self, item: Item) -> Created:
         return Created(text=item.text)
@@ -33,7 +33,7 @@ class OnCreateStep(Step):
 
 class OnUpdateStep(Step):
     produces = (Updated,)
-    reads = (Consume.on_update(Item),)
+    select = (Consume.on_update(Item),)
 
     async def run(self, item: Item) -> Updated:
         return Updated(text=item.text)
@@ -41,7 +41,7 @@ class OnUpdateStep(Step):
 
 class OnDeleteStep(Step):
     produces = (Deleted,)
-    reads = (Consume.on_delete(Item),)
+    select = (Consume.on_delete(Item),)
 
     async def run(self, event) -> Deleted:
         return Deleted(text=event.artifact_id)

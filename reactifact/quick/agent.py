@@ -32,7 +32,7 @@ class _StructuredStep(Step):
         temperature: float | None,
         max_tokens: int | None,
     ) -> None:
-        super().__init__(produces=schema, needs=[question_type])
+        super().__init__(produces=schema, select=[question_type])
         self.schema = schema
         self.system = system
         self.question_type = question_type
@@ -125,7 +125,7 @@ class QuickAgent(Generic[TSchema]):
                     max_tokens=max_tokens,
                 )
             ],
-            consumes=[Consume(question_type)],
+            on=[Consume(question_type)],
             name=name,
         )
 

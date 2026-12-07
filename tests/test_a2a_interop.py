@@ -35,7 +35,7 @@ class Echo(Step):
 
 
 def _app() -> FastAPI:
-    agent = Agent(Agent("echo", steps=[Echo()]), consumes=[Consume(UserMessage)])
+    agent = Agent(Agent("echo", steps=[Echo()]), on=[Consume(UserMessage)])
     app = FastAPI()
     app.include_router(create_a2a_router([agent], name="interop-echo"))
     return app

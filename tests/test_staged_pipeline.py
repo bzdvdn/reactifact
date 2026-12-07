@@ -49,7 +49,7 @@ class Unused(BaseModel):
 
 class ProduceUnused(Step):
     produces = (Unused,)
-    reads = (Seed,)
+    select = (Seed,)
 
     async def run(self, seed: Seed) -> Unused:
         return Unused(text=seed.text)
@@ -57,7 +57,7 @@ class ProduceUnused(Step):
 
 class MakeA(Step):
     produces = (A,)
-    reads = (Seed,)
+    select = (Seed,)
 
     async def run(self, seed: Seed) -> A:
         return A(text=f"a:{seed.text}")
@@ -65,7 +65,7 @@ class MakeA(Step):
 
 class MakeB(Step):
     produces = (B,)
-    reads = (A,)
+    select = (A,)
 
     async def run(self, a: A) -> B:
         return B(text=f"b:{a.text}")
@@ -73,7 +73,7 @@ class MakeB(Step):
 
 class MakeC(Step):
     produces = (C,)
-    reads = (B,)
+    select = (B,)
 
     async def run(self, b: B) -> C:
         return C(text=f"c:{b.text}")
@@ -89,8 +89,8 @@ def _pipeline(stages: list[Stage]) -> Pipeline:
 
 
 def test_staged_pipeline_flattens_agents_and_uses_a_staged_schedule():
-    a = Agent(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)])
-    b = Agent(Agent("b", steps=[MakeB()]), consumes=[Consume(A)])
+    a = Agent(Agent("a", steps=[MakeA()]), on=[Consume(Seed)])
+    b = Agent(Agent("b", steps=[MakeB()]), on=[Consume(A)])
     pipeline = _pipeline(
         [
             Stage("one", [a]),
@@ -128,15 +128,15 @@ def test_staged_runner_runs_each_stage_to_completion():
         [
             Stage(
                 "one",
-                [Agent(Agent("a", steps=[TrackA()]), consumes=[Consume(Seed)])],
+                [Agent(Agent("a", steps=[TrackA()]), on=[Consume(Seed)])],
             ),
             Stage(
                 "two",
-                [Agent(Agent("b", steps=[TrackB()]), consumes=[Consume(A)])],
+                [Agent(Agent("b", steps=[TrackB()]), on=[Consume(A)])],
             ),
             Stage(
                 "three",
-                [Agent(Agent("c", steps=[TrackC()]), consumes=[Consume(B)])],
+                [Agent(Agent("c", steps=[TrackC()]), on=[Consume(B)])],
             ),
         ]
     )
@@ -152,7 +152,7 @@ def test_later_stage_sees_an_artifact_whose_event_was_consumed_earlier():
 
     class AlsoConsumesA(Step):
         produces = (C,)
-        reads = (A,)
+        select = (A,)
 
         async def run(self, a: A) -> C:
             return C(text=f"early:{a.text}")
@@ -161,7 +161,7 @@ def test_later_stage_sees_an_artifact_whose_event_was_consumed_earlier():
         [
             Stage(
                 "one",
-                [Agent(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)])],
+                [Agent(Agent("a", steps=[MakeA()]), on=[Consume(Seed)])],
             ),
             Stage(
                 "two",
@@ -171,9 +171,9 @@ def test_later_stage_sees_an_artifact_whose_event_was_consumed_earlier():
                             "reader",
                             steps=[AlsoConsumesA()],
                         ),
-                        consumes=[Consume(A)],
+                        on=[Consume(A)],
                     ),
-                    Agent(Agent("b", steps=[MakeB()]), consumes=[Consume(A)]),
+                    Agent(Agent("b", steps=[MakeB()]), on=[Consume(A)]),
                 ],
             ),
         ]
@@ -188,7 +188,7 @@ def test_later_stage_sees_an_artifact_whose_event_was_consumed_earlier():
 def test_reopen_lets_a_later_stage_feed_an_earlier_one():
     class FeedBack(Step):
         produces = (C,)
-        reads = (B,)
+        select = (B,)
 
         async def run(self, b: B) -> C:
             return C(text=f"reopened:{b.text}")
@@ -198,14 +198,14 @@ def test_reopen_lets_a_later_stage_feed_an_earlier_one():
             Stage(
                 "one",
                 [
-                    Agent(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)]),
-                    Agent(Agent("feedback", steps=[FeedBack()]), consumes=[Consume(B)]),
+                    Agent(Agent("a", steps=[MakeA()]), on=[Consume(Seed)]),
+                    Agent(Agent("feedback", steps=[FeedBack()]), on=[Consume(B)]),
                 ],
                 reopen=True,
             ),
             Stage(
                 "two",
-                [Agent(Agent("b", steps=[MakeB()]), consumes=[Consume(A)])],
+                [Agent(Agent("b", steps=[MakeB()]), on=[Consume(A)])],
             ),
         ]
     )
@@ -230,9 +230,9 @@ def test_chat_uses_the_pipeline_schedule():
 
     pipeline = Pipeline(seed_type=Seed, answer_type=B)
     with pipeline.stage("one"):
-        pipeline.mount(Agent(Agent("a", steps=[TrackA()]), consumes=[Consume(Seed)]))
+        pipeline.mount(Agent(Agent("a", steps=[TrackA()]), on=[Consume(Seed)]))
     with pipeline.stage("two"):
-        pipeline.mount(Agent(Agent("b", steps=[TrackB()]), consumes=[Consume(A)]))
+        pipeline.mount(Agent(Agent("b", steps=[TrackB()]), on=[Consume(A)]))
     chat = Chat(
         pipeline=pipeline,
         store=SessionStore(InMemoryKVBackend()),
@@ -266,9 +266,7 @@ def test_stage_requires_agents():
 
 
 def test_staged_stop_reports_stopped() -> None:
-    stage = Stage(
-        "make", [Agent(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)])]
-    )
+    stage = Stage("make", [Agent(Agent("a", steps=[MakeA()]), on=[Consume(Seed)])])
     runtime = Runtime(
         Context(),
         agents=list(stage.agents),
@@ -282,8 +280,8 @@ def test_staged_stop_reports_stopped() -> None:
 
 
 def test_second_staged_run_on_the_same_context_is_quiescent():
-    one = Stage("one", [Agent(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)])])
-    two = Stage("two", [Agent(Agent("b", steps=[MakeB()]), consumes=[Consume(A)])])
+    one = Stage("one", [Agent(Agent("a", steps=[MakeA()]), on=[Consume(Seed)])])
+    two = Stage("two", [Agent(Agent("b", steps=[MakeB()]), on=[Consume(A)])])
     runtime = Runtime(
         Context(resources=RuntimeResources()),
         agents=[*one.agents, *two.agents],
@@ -308,7 +306,7 @@ def test_stage_wake_context_can_see_a_long_lived_artifact():
 
     class MakeFromSettings(Step):
         produces = (A,)
-        reads = (Settings,)
+        select = (Settings,)
 
         async def run(self, settings: Artifact[Settings]) -> A:
             return A(text=settings.data.text)
@@ -316,12 +314,7 @@ def test_stage_wake_context_can_see_a_long_lived_artifact():
     def run_with(wake: str) -> int:
         stage = Stage(
             "one",
-            [
-                Agent(
-                    Agent("a", steps=[MakeFromSettings()]),
-                    consumes=[Consume(Settings)],
-                )
-            ],
+            [Agent(Agent("a", steps=[MakeFromSettings()]), on=[Consume(Settings)])],
             wake=wake,
         )
         runtime = Runtime(
@@ -343,7 +336,7 @@ def test_stage_wake_context_can_see_a_long_lived_artifact():
 def test_stage_wake_events_skips_the_synthetic_pass():
     class AlsoConsumesA(Step):
         produces = (C,)
-        reads = (A,)
+        select = (A,)
 
         async def run(self, a: A) -> C:
             return C(text=f"early:{a.text}")
@@ -353,15 +346,13 @@ def test_stage_wake_events_skips_the_synthetic_pass():
             Stage(
                 "one",
                 [
-                    Agent(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)]),
-                    Agent(
-                        Agent("early", steps=[AlsoConsumesA()]), consumes=[Consume(A)]
-                    ),
+                    Agent(Agent("a", steps=[MakeA()]), on=[Consume(Seed)]),
+                    Agent(Agent("early", steps=[AlsoConsumesA()]), on=[Consume(A)]),
                 ],
             ),
             Stage(
                 "two",
-                [Agent(Agent("b", steps=[MakeB()]), consumes=[Consume(A)])],
+                [Agent(Agent("b", steps=[MakeB()]), on=[Consume(A)])],
                 wake="events",
             ),
         ]
@@ -375,9 +366,9 @@ def test_stage_wake_events_skips_the_synthetic_pass():
 
 
 def test_runtime_agents_outside_stages_run_in_a_tail_stage():
-    one = Stage("one", [Agent(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)])])
-    two = Stage("two", [Agent(Agent("b", steps=[MakeB()]), consumes=[Consume(A)])])
-    extra = Agent(Agent("c", steps=[MakeC()]), consumes=[Consume(B)])
+    one = Stage("one", [Agent(Agent("a", steps=[MakeA()]), on=[Consume(Seed)])])
+    two = Stage("two", [Agent(Agent("b", steps=[MakeB()]), on=[Consume(A)])])
+    extra = Agent(Agent("c", steps=[MakeC()]), on=[Consume(B)])
     runtime = Runtime(
         Context(resources=RuntimeResources()),
         agents=[*one.agents, *two.agents, extra],
@@ -393,16 +384,16 @@ def test_runtime_agents_outside_stages_run_in_a_tail_stage():
 def test_tail_stage_name_does_not_collide_with_a_user_stage():
     class FromA(Step):
         produces = (C,)
-        reads = (A,)
+        select = (A,)
 
         async def run(self, a: A) -> C:
             return C(text=f"c:{a.text}")
 
     stage = Stage(
         "extras",
-        [Agent(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)])],
+        [Agent(Agent("a", steps=[MakeA()]), on=[Consume(Seed)])],
     )
-    extra = Agent(Agent("c", steps=[FromA()]), consumes=[Consume(A)])
+    extra = Agent(Agent("c", steps=[FromA()]), on=[Consume(A)])
     runtime = Runtime(
         Context(resources=RuntimeResources()),
         agents=[*stage.agents, Agent(extra)],
@@ -420,15 +411,15 @@ def test_chat_memory_runs_in_a_staged_pipeline():
         [
             Stage(
                 "one",
-                [Agent(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)])],
+                [Agent(Agent("a", steps=[MakeA()]), on=[Consume(Seed)])],
             ),
             Stage(
                 "two",
-                [Agent(Agent("b", steps=[MakeB()]), consumes=[Consume(A)])],
+                [Agent(Agent("b", steps=[MakeB()]), on=[Consume(A)])],
             ),
             Stage(
                 "three",
-                [Agent(Agent("c", steps=[MakeC()]), consumes=[Consume(B)])],
+                [Agent(Agent("c", steps=[MakeC()]), on=[Consume(B)])],
             ),
         ]
     )
@@ -447,8 +438,8 @@ def test_chat_memory_runs_in_a_staged_pipeline():
 
 
 def test_tail_coverage_is_by_agent_name():
-    first = Agent(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)])
-    same_name = Agent(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)])
+    first = Agent(Agent("a", steps=[MakeA()]), on=[Consume(Seed)])
+    same_name = Agent(Agent("a", steps=[MakeA()]), on=[Consume(Seed)])
     stage = Stage("one", [first])
     runtime = Runtime(
         Context(resources=RuntimeResources()),
@@ -515,7 +506,7 @@ def test_post_turn_runs_once_after_the_schedule():
         calls.append(len(context.pending_events()))
 
     pipeline = _pipeline(
-        [Stage("one", [Agent(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)])])]
+        [Stage("one", [Agent(Agent("a", steps=[MakeA()]), on=[Consume(Seed)])])]
     )
     context = Context()
     context.create(Seed(text="x"))
@@ -528,7 +519,7 @@ def test_post_turn_runs_once_after_the_schedule():
 def test_staged_validation_flags_an_edge_that_only_goes_backwards():
     class UseB(Step):
         produces = (C,)
-        reads = (B,)
+        select = (B,)
 
         async def run(self, b: B) -> C:
             return C(text=b.text)
@@ -550,7 +541,7 @@ def test_staged_validation_flags_an_edge_that_only_goes_backwards():
 def test_staged_validation_allows_a_backwards_edge_with_reopen():
     class UseB(Step):
         produces = (C,)
-        reads = (B,)
+        select = (B,)
 
         async def run(self, b: B) -> C:
             return C(text=b.text)
@@ -573,7 +564,7 @@ def test_post_turn_changes_are_saved_with_per_commit():
             [
                 Stage(
                     "one",
-                    [Agent(Agent("a", steps=[MakeA()]), consumes=[Consume(Seed)])],
+                    [Agent(Agent("a", steps=[MakeA()]), on=[Consume(Seed)])],
                 )
             ]
         )

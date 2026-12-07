@@ -37,7 +37,7 @@ def _built(max_runs: int = 6) -> Context:
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[Agent(IncrementAgent(), consumes=[Consume(Number)])],
+        agents=[Agent(IncrementAgent(), on=[Consume(Number)])],
         budget=Budget(max_runs=max_runs),
     )
     ctx.create(Number(value=0))

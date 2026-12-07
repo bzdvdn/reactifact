@@ -51,7 +51,7 @@ are the proof.
 ## The split in one step
 
 ```python
-@step(produces=(Receipt, PendingAction), reads=Order)
+@step(produces=(Receipt, PendingAction), select=Order)
 async def process_order(order: Artifact[Order], effects: Effects) -> None:
     outbox.act(
         "notify",

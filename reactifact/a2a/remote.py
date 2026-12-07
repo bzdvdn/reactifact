@@ -180,11 +180,7 @@ def remote_agent(
             and artifact.data.notes.get("a2a_agent") == name
         ),
     )
-    return Agent(
-        Agent(name, steps=[produce]),
-        consumes=[*consumes, resume],
-        name=name,
-    )
+    return Agent(Agent(name, steps=[produce]), on=[*consumes, resume], name=name)
 
 
 __all__ = [

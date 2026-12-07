@@ -48,8 +48,8 @@ def test_commit_order_is_work_order_under_parallel_dispatch():
     runtime = Runtime(
         ctx,
         agents=[
-            Agent(Fast(), consumes=[Consume(Item)]),
-            Agent(Slow(), consumes=[Consume(Item)]),
+            Agent(Fast(), on=[Consume(Item)]),
+            Agent(Slow(), on=[Consume(Item)]),
         ],
         max_concurrency=2,
     )
@@ -101,7 +101,7 @@ def test_no_matching_agent_is_quiescence_zero_runs_and_completed():
 
     ctx = Context()
     ctx.create(Item(value=1))  # nothing consumes Item
-    runtime = Runtime(ctx, agents=[Agent(ConsumesOther(), consumes=[Consume(Other)])])
+    runtime = Runtime(ctx, agents=[Agent(ConsumesOther(), on=[Consume(Other)])])
 
     assert asyncio.run(runtime.arun()) == 0
     assert runtime.outcome == RunOutcome.COMPLETED

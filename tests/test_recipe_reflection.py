@@ -65,9 +65,7 @@ def make_runtime(ctx: Context) -> Runtime:
 
     return Runtime(
         ctx,
-        agents=[
-            Agent(Flow(), consumes=[Consume(Topic), Consume(Draft), Consume(Review)])
-        ],
+        agents=[Agent(Flow(), on=[Consume(Topic), Consume(Draft), Consume(Review)])],
     )
 
 

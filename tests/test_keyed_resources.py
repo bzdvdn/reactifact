@@ -48,7 +48,7 @@ OptionalMissing = Annotated[str | None, FromKey(MISSING)]
 
 class Build(Step):
     produces = (Result,)
-    reads = (Query,)
+    select = (Query,)
 
     async def run(
         self,
@@ -97,7 +97,7 @@ def test_from_key_optional_missing_returns_none():
 
     class OptionalBuild(Step):
         produces = (Result,)
-        reads = (Query,)
+        select = (Query,)
 
         async def run(self, query: Query, value: OptionalMissing) -> Result:
             seen.append(value)
@@ -113,7 +113,7 @@ def test_from_key_optional_missing_returns_none():
 def test_from_key_required_missing_is_loud():
     class RequiredBuild(Step):
         produces = (Result,)
-        reads = (Query,)
+        select = (Query,)
 
         async def run(self, query: Query, value: Primary) -> Result:
             return Result(text=value + query.text)

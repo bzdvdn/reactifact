@@ -35,15 +35,15 @@ class EvaluateTurn(StatusMachine[ResearchTurn]):
     """Moves the turn's status when state changes (deterministic, §24, §69)."""
 
     selects = (
-        Select(ResearchTurn),
-        Select(SourceRef),
-        Select(TypedDoc),
-        Select(Evidence),
-        Select(Claim),
-        Select(Spreadsheet),
-        Select(Calculation),
-        Select(SearchDone),
-        Select(Answer),
+        Select[ResearchTurn],
+        Select[SourceRef],
+        Select[TypedDoc],
+        Select[Evidence],
+        Select[Claim],
+        Select[Spreadsheet],
+        Select[Calculation],
+        Select[SearchDone],
+        Select[Answer],
     )
     produces = (ResearchTurn,)
     terminal = frozenset({"answered", "insufficient"})
