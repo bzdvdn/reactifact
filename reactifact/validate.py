@@ -12,6 +12,7 @@ executing anything.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -60,6 +61,27 @@ class ValidationReport:
         if not self.ok:
             raise ValidationError(self)
         return self
+
+    def to_dict(self) -> dict[str, Any]:
+        """A machine-readable report for CI and dashboards."""
+        return {
+            "ok": self.ok,
+            "errors": len(self.errors),
+            "warnings": len(self.warnings),
+            "issues": [
+                {
+                    "severity": issue.severity,
+                    "code": issue.code,
+                    "message": issue.message,
+                    "agents": list(issue.agents),
+                    "artifact": issue.artifact,
+                }
+                for issue in self.issues
+            ],
+        }
+
+    def to_json(self) -> str:
+        return json.dumps(self.to_dict(), ensure_ascii=False, indent=2)
 
     def render(self) -> str:
         if not self.issues:

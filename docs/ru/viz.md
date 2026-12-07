@@ -23,7 +23,9 @@ runtime выводит исполнение из изменений состоя
 
 Чтения помечаются как типы: `T` — обязательный, `T?` — optional, `T[]` —
 список. Branch-кейс виден inline (`wake=ResearchTurn[case=answerable]`,
-`gate=branch:answerable`). `wiring(validate=True)` (по умолчанию) помечает
+`gate=branch:answerable`); у не-branch гейта есть источник
+(`gate=RewrittenQuery (select)`, `gate=Evidence (reaction)`).
+`wiring(validate=True)` (по умолчанию) помечает
 строки и артефакты `!!` (error) и `~` (warning) из `validate()`;
 `wiring(validate=False)` — быстрый режим «как объявлено».
 
@@ -76,6 +78,7 @@ python -m reactifact graph examples.knowledge.agents:Planner # один аген
 python -m reactifact graph examples.knowledge.agents --check --seed UserQuery --terminal Answer
 python -m reactifact context examples/knowledge/sessions/sessions.sqlite3
 python -m reactifact trace traces.db [run_id]
+python -m reactifact trace traces.db [run_id] --wiring app.pipeline:pipeline
 python -m reactifact contracts examples.knowledge.agents  # контракты в Markdown
 python -m reactifact contracts examples.knowledge.agents --format json
 reactifact check app.pipeline:pipeline --scenarios app.scenarios

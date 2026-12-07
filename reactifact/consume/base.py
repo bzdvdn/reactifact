@@ -3,15 +3,20 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import Any, Generic
 
-from ..artifacts import Artifact, ArtifactType
+from pydantic import BaseModel
+from typing_extensions import TypeVar
+
+from ..artifacts import Artifact
 from ..events import EventType
-from ..selector import Selector
+from ..selector import Condition, Selector
 from ..triggers import Trigger
 
+_T = TypeVar("_T", bound=BaseModel, default=Any)
 
-class Consume(Selector):
+
+class Consume(Selector, Generic[_T]):
     """Describes the consumed artifact type, condition and triggering events.
 
     Advanced runtime spec: authoring code uses `on=Select[...]` (or a bare
@@ -57,6 +62,8 @@ class Consume(Selector):
     which is Runtime-level state neither of them has access to.
     """
 
+    artifact_type: type[_T] | None
+    condition: Callable[[Artifact[_T]], bool] | None
     wakes: bool = True
     debounce: bool = False
     #: Whether this input must exist before the step can run. Collections and
@@ -68,8 +75,8 @@ class Consume(Selector):
 
     def __init__(
         self,
-        artifact_type: ArtifactType | None = None,
-        condition: Callable[[Artifact[Any]], bool] | None = None,
+        artifact_type: type[_T] | None = None,
+        condition: Callable[[Artifact[_T]], bool] | None = None,
         event_types: Sequence[EventType] | None = None,
         *,
         wakes: bool | None = None,
@@ -100,7 +107,62 @@ class Consume(Selector):
             )
 
     @classmethod
-    def on_delete(cls, artifact_type: ArtifactType, **kwargs: Any) -> Consume:
+    def on_create(  # type: ignore[override]
+        cls, artifact_type: type[_T], **kwargs: Any
+    ) -> Consume[_T]:
+        """Wake when an artifact is created."""
+        return cls(
+            artifact_type,
+            event_types=(EventType.ARTIFACT_CREATED,),
+            **kwargs,
+        )
+
+    @classmethod
+    def on_update(  # type: ignore[override]
+        cls, artifact_type: type[_T], **kwargs: Any
+    ) -> Consume[_T]:
+        """Wake when an artifact is updated."""
+        return cls(
+            artifact_type,
+            event_types=(EventType.ARTIFACT_UPDATED,),
+            **kwargs,
+        )
+
+    @classmethod
+    def on_stale(  # type: ignore[override]
+        cls, artifact_type: type[_T], **kwargs: Any
+    ) -> Consume[_T]:
+        """Wake when an artifact is marked stale."""
+        return cls(
+            artifact_type,
+            event_types=(EventType.ARTIFACT_STALE,),
+            **kwargs,
+        )
+
+    @classmethod
+    def by_field(  # type: ignore[override]
+        cls,
+        artifact_type: type[_T],
+        field: str,
+        value: Any,
+        **kwargs: Any,
+    ) -> Consume[_T]:
+        """Wake on one field equality."""
+        return cls(
+            artifact_type,
+            condition=Condition.equals(field, value),
+            **kwargs,
+        )
+
+    @classmethod
+    def by_status(  # type: ignore[override]
+        cls, artifact_type: type[_T], status: str, **kwargs: Any
+    ) -> Consume[_T]:
+        """Wake on `status == value`."""
+        return cls.by_field(artifact_type, "status", status, **kwargs)
+
+    @classmethod
+    def on_delete(cls, artifact_type: type[_T], **kwargs: Any) -> Consume[_T]:
         """Wake when an artifact is deleted."""
         return cls(
             artifact_type,
@@ -131,7 +193,7 @@ class Consume(Selector):
     @classmethod
     def by_base(
         cls,
-        artifact_type: ArtifactType,
+        artifact_type: type[_T],
         event_types: Sequence[EventType] = (
             EventType.ARTIFACT_CREATED,
             EventType.ARTIFACT_UPDATED,
@@ -139,7 +201,7 @@ class Consume(Selector):
         *,
         wakes: bool = True,
         debounce: bool = False,
-    ) -> Consume:
+    ) -> Consume[_T]:
         """Creates a Consume that also wakes on subclasses of `artifact_type`.
 
         Sugar for `Consume(artifact_type, include_subclasses=True)` — e.g. a

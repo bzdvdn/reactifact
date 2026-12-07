@@ -11,6 +11,7 @@ subcommand shares via `common.open_store`.
 from __future__ import annotations
 
 import asyncio
+import json
 
 import pytest
 from pydantic import BaseModel
@@ -20,7 +21,14 @@ from reactifact.cli import build_parser, main
 from reactifact.cli.common import load_agents, open_store
 from reactifact.commit import Commit
 from reactifact.session import SessionStore
-from reactifact.tracing import Decision, RunTrace, TraceStore
+from reactifact.tracing import (
+    AgentSpan,
+    ArtifactRef,
+    Decision,
+    RunTrace,
+    StepRun,
+    TraceStore,
+)
 
 
 class Doc(BaseModel):
@@ -253,6 +261,128 @@ def test_validate_command_checks_a_module(capsys):
         == 0
     )
     assert "reactifact validate: ok" in capsys.readouterr().out
+
+
+def test_trace_wiring_overlay(tmp_path, capsys):
+    path = tmp_path / "traces.db"
+    trace = RunTrace(
+        id="run-1",
+        spans=[
+            AgentSpan(
+                agent="make",
+                event_artifact_type="In",
+                produces=[StepRun(name="Make")],
+                writes=[ArtifactRef(artifact_id="out", data_type="Out")],
+            )
+        ],
+        decisions=[
+            Decision(
+                code="skipped_gate",
+                agent="other",
+                step="Other",
+                reason="event_mismatch",
+            )
+        ],
+    )
+    store = TraceStore(str(path))
+    run(store.export(trace))
+    store.close()
+
+    assert (
+        main(
+            [
+                "trace",
+                str(path),
+                "--wiring",
+                "tests.cli_agents_fixture:GROUPS",
+            ]
+        )
+        == 0
+    )
+    out = capsys.readouterr().out
+    assert "Wiring overlay" in out
+    assert "✓ make:Make" in out
+    assert "produced=Out" in out
+
+
+def test_validate_strict_and_json(capsys):
+    assert (
+        main(
+            [
+                "validate",
+                "tests.cli_agents_fixture:GROUPS",
+                "--seed",
+                "In",
+                "--strict",
+            ]
+        )
+        == 1
+    )
+    assert "WARNING" in capsys.readouterr().out
+
+    assert (
+        main(
+            [
+                "validate",
+                "tests.cli_agents_fixture:GROUPS",
+                "--seed",
+                "In",
+                "--format",
+                "json",
+            ]
+        )
+        == 0
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["ok"] is True
+    assert payload["warnings"] == 1
+
+
+def test_contracts_snapshot_and_drift_gate(tmp_path, capsys):
+    snapshot = tmp_path / "wiring.json"
+    assert (
+        main(
+            [
+                "contracts",
+                "tests.cli_agents_fixture:GROUPS",
+                "--snapshot",
+                str(snapshot),
+            ]
+        )
+        == 0
+    )
+    assert snapshot.exists()
+
+    assert (
+        main(
+            [
+                "contracts",
+                "tests.cli_agents_fixture:GROUPS",
+                "--diff",
+                str(snapshot),
+                "--fail-on-drift",
+            ]
+        )
+        == 0
+    )
+
+    payload = json.loads(snapshot.read_text(encoding="utf-8"))
+    payload["steps"].pop()
+    snapshot.write_text(json.dumps(payload), encoding="utf-8")
+
+    assert (
+        main(
+            [
+                "contracts",
+                "tests.cli_agents_fixture:GROUPS",
+                "--diff",
+                str(snapshot),
+                "--fail-on-drift",
+            ]
+        )
+        == 1
+    )
+    assert "- step" in capsys.readouterr().out
 
 
 def test_run_command_uses_pipeline_seed_type(capsys):

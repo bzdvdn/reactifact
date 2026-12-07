@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import html as _html
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -138,6 +138,7 @@ class StepWiring:
     scope: str = ""
     branch: str = ""
     case: str = ""
+    gate_source: str = ""
     issues: tuple[str, ...] = ()
     #: Base type names (no conditions/markers) for machine-readable views.
     wake_types: tuple[str, ...] = ()
@@ -163,6 +164,8 @@ class StepWiring:
             if self.case:
                 label += f"[{self.case}]"
             lines.append(f"  branch:   {label}")
+        if self.gate_source:
+            lines.append(f"  source:   {self.gate_source}")
         lines.extend(
             [
                 f"  wake:     {_join(self.wake)}",
@@ -266,6 +269,7 @@ class StepOverlay:
     trigger: str = ""
     produced: tuple[str, ...] = ()
     missing: tuple[str, ...] = ()
+    skipped: tuple[str, ...] = ()
 
     def to_text(self) -> str:
         marker = "✓" if self.ran else "✗"
@@ -276,6 +280,8 @@ class StepOverlay:
             parts.append(f"produced={', '.join(self.produced)}")
         if self.missing:
             parts.append(f"missing={', '.join(self.missing)}")
+        if self.skipped:
+            parts.append(f"skipped={'; '.join(self.skipped)}")
         return "  ".join(parts)
 
 
@@ -295,6 +301,24 @@ class WiringOverlay:
         if self.missing:
             lines.append(f"  missing:  {', '.join(self.missing)}")
         return "\n".join(lines)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "steps": [
+                {
+                    "group": step.group,
+                    "step": step.step,
+                    "ran": step.ran,
+                    "trigger": step.trigger,
+                    "produced": list(step.produced),
+                    "missing": list(step.missing),
+                    "skipped": list(step.skipped),
+                }
+                for step in self.steps
+            ],
+            "produced": list(self.produced),
+            "missing": list(self.missing),
+        }
 
 
 @dataclass(frozen=True)
@@ -359,6 +383,7 @@ class WiringReport:
                     "scope",
                     "branch",
                     "case",
+                    "gate_source",
                 )
                 if getattr(old_steps[key], field) != getattr(new_steps[key], field)
             )
@@ -404,6 +429,13 @@ class WiringReport:
             agent = getattr(span, "agent", "")
             for run in getattr(span, "produces", ()) or ():
                 by_step.setdefault((agent, getattr(run, "name", "")), span)
+        by_decision: dict[tuple[str, str], list[str]] = {}
+        for decision in getattr(trace, "decisions", ()) or ():
+            key = (getattr(decision, "agent", ""), getattr(decision, "step", ""))
+            reason = (
+                f"{getattr(decision, 'code', '')}: {getattr(decision, 'reason', '')}"
+            )
+            by_decision.setdefault(key, []).append(reason)
         actual: list[str] = []
         steps: list[StepOverlay] = []
         declared: list[str] = []
@@ -425,6 +457,12 @@ class WiringReport:
                         actual.append(name)
             declared.extend(item.produces)
             missing = tuple(name for name in item.produces if name not in produced)
+            skipped = tuple(
+                [
+                    *by_decision.get((item.group, item.step), ()),
+                    *(by_decision.get((item.group, ""), ()) if span is None else ()),
+                ]
+            )
             steps.append(
                 StepOverlay(
                     group=item.group,
@@ -433,6 +471,7 @@ class WiringReport:
                     trigger=trigger,
                     produced=produced,
                     missing=missing,
+                    skipped=skipped,
                 )
             )
         missing_types = tuple(
@@ -460,6 +499,7 @@ class WiringReport:
                     "scope": item.scope,
                     "branch": item.branch,
                     "case": item.case,
+                    "gate_source": item.gate_source,
                     "issues": list(item.issues),
                     "wake_types": list(item.wake_types),
                     "read_types": list(item.read_types),
@@ -479,6 +519,52 @@ class WiringReport:
             ],
             "issues": list(self.issues),
         }
+
+    @classmethod
+    def from_dict(cls, payload: Mapping[str, Any]) -> WiringReport:
+        """Rebuild a snapshot written by `to_dict()` (schema version 1)."""
+        version = payload.get("schema_version")
+        if version not in (None, 1):
+            raise ValueError(f"unsupported wiring schema_version {version!r}")
+        steps = tuple(
+            StepWiring(
+                group=str(item.get("group", "")),
+                step=str(item.get("step", "")),
+                kind=str(item.get("kind", "")),
+                wake=tuple(item.get("wake", ()) or ()),
+                gate=tuple(item.get("gate", ()) or ()),
+                reads=tuple(item.get("reads", ()) or ()),
+                produces=tuple(item.get("produces", ()) or ()),
+                deletes=tuple(item.get("deletes", ()) or ()),
+                scope=str(item.get("scope", "")),
+                branch=str(item.get("branch", "")),
+                case=str(item.get("case", "")),
+                gate_source=str(item.get("gate_source", "")),
+                issues=tuple(item.get("issues", ()) or ()),
+                wake_types=tuple(item.get("wake_types", ()) or ()),
+                read_types=tuple(item.get("read_types", ()) or ()),
+            )
+            for item in payload.get("steps", ()) or ()
+        )
+        artifacts = []
+        for item in payload.get("artifacts", ()) or ():
+            kind = str(item.get("kind", "internal"))
+            artifacts.append(
+                ArtifactWiring(
+                    name=str(item.get("name", "")),
+                    produced_by=tuple(item.get("produced_by", ()) or ()),
+                    consumed_by=tuple(item.get("consumed_by", ()) or ()),
+                    required_by=tuple(item.get("required_by", ()) or ()),
+                    seed=kind in {"seed", "seed/terminal"},
+                    terminal=kind in {"terminal", "seed/terminal"},
+                    issues=tuple(item.get("issues", ()) or ()),
+                )
+            )
+        return cls(
+            steps=steps,
+            artifacts=tuple(artifacts),
+            issues=tuple(payload.get("issues", ()) or ()),
+        )
 
     def artifact(self, name: str) -> ArtifactWiring:
         """Look up one artifact type by name."""
@@ -794,9 +880,17 @@ def build_wiring(
             deletes = tuple(_type_name(item) for item in (step.deletes or ()))
             read_types = tuple(spec.artifact for spec in step.input_specs())
             gate = _format_gate(step)
+            gate_source = ""
             if branch:
+                gate_source = "branch"
                 gate = tuple(item for item in gate if not item.startswith(branch_type))
                 gate = (f"branch:{case}", *gate)
+            elif getattr(step, "_gate_override", None) is not None:
+                gate_source = "reaction"
+            elif getattr(step, "_explicit_inputs", False):
+                gate_source = "select"
+            if gate_source in {"reaction", "select"} and gate:
+                gate = tuple(f"{item} ({gate_source})" for item in gate)
             issues = tuple(
                 [
                     *group_issues.get(group.name, []),
@@ -816,6 +910,7 @@ def build_wiring(
                     scope=_format_scope(step.scope),
                     branch=branch,
                     case=case,
+                    gate_source=gate_source,
                     issues=issues,
                     wake_types=wake_types,
                     read_types=read_types,

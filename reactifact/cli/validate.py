@@ -24,8 +24,13 @@ def cmd_validate(args: argparse.Namespace) -> int:
         terminal=args.terminal or config.terminal,
         budget=budget,
     )
-    print(report.render())
-    return 0 if report.ok else 1
+    limit = 0 if args.strict else args.max_warnings
+    failed = not report.ok or (limit is not None and len(report.warnings) > int(limit))
+    if args.format == "json":
+        print(report.to_json())
+    else:
+        print(report.render())
+    return 1 if failed else 0
 
 
 def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -51,5 +56,22 @@ def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None
         action="append",
         metavar="TYPE",
         help="artifact type allowed to have no consumer (repeatable)",
+    )
+    p_validate.add_argument(
+        "--strict",
+        action="store_true",
+        help="fail on warnings as well as errors (same as --max-warnings 0)",
+    )
+    p_validate.add_argument(
+        "--max-warnings",
+        type=int,
+        metavar="N",
+        help="fail when there are more than N warnings",
+    )
+    p_validate.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        help="output format (default: text)",
     )
     p_validate.set_defaults(func=cmd_validate)

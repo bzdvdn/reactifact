@@ -7,10 +7,19 @@ groups into quiescence barriers.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING, Any, Protocol, Self, cast, overload, runtime_checkable
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Protocol,
+    Self,
+    TypeVar,
+    cast,
+    overload,
+    runtime_checkable,
+)
 
 from pydantic import BaseModel
 
@@ -28,6 +37,8 @@ from ..group import Group
 from ..group.reaction import StepReaction
 from ..step import Step
 from .schedule import WakeMode
+
+_T = TypeVar("_T", bound=BaseModel)
 
 if TYPE_CHECKING:
     from ..contracts.wiring import WiringReport
@@ -91,7 +102,7 @@ def _infer_step_on(step: Step, *, source: str) -> tuple[Consume, ...]:
 
 
 def _case_condition(
-    key: Any,
+    key: Callable[[Any], Any],
     case: Case,
     cases: Mapping[Case, Any],
     default: Case | None,
@@ -132,7 +143,7 @@ class Branch:
 
     name: str
     on: type[BaseModel]
-    key: Any
+    key: Callable[[Any], Any]
     cases: Mapping[Case, tuple[Group, ...]]
     default: Case | None = None
 
@@ -157,7 +168,7 @@ class _BranchGroup(Group):
         agent: Group,
         *,
         on: type[BaseModel],
-        key: Any,
+        key: Callable[[Any], Any],
         case: Case,
         cases: Mapping[Case, Any],
         default: Case | None,
@@ -606,8 +617,8 @@ class WiringMixin:
     def branch(
         self,
         *,
-        on: type[BaseModel],
-        key: Any,
+        on: type[_T],
+        key: Callable[[_T], Case],
         cases: Mapping[Case, Group | Step | Sequence[Group | Step]],
         default: Case | None = None,
         names: Mapping[Case, str] | None = None,

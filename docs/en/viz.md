@@ -23,7 +23,9 @@ produce/consume each type. `pipeline.artifacts()` returns just the inventory.
 
 Reads use type-like markers: `T` required, `T?` optional, `T[]` a list. A
 branch case is inline (`wake=ResearchTurn[case=answerable]`,
-`gate=branch:answerable`). `wiring(validate=True)` (the default) prefixes rows
+`gate=branch:answerable`); a non-branch gate is suffixed with its source
+(`gate=RewrittenQuery (select)`, `gate=Evidence (reaction)`).
+`wiring(validate=True)` (the default) prefixes rows
 and artifacts with `!!` errors and `~` warnings from `validate()`;
 `wiring(validate=False)` is the fast "as declared" view.
 
@@ -78,6 +80,7 @@ reactifact contracts examples.knowledge.agents          # Markdown contracts
 reactifact contracts examples.knowledge.agents --format json
 python -m reactifact context examples/knowledge/sessions/sessions.sqlite3
 python -m reactifact trace traces.db [run_id]
+reactifact trace traces.db [run_id] --wiring app.pipeline:pipeline
 reactifact check app.pipeline:pipeline --scenarios app.scenarios
 reactifact daemon app.pipeline:pipeline --seed app.seeds:next_tick --interval 60
 reactifact new agent my-agent

@@ -148,7 +148,7 @@ def test_read_input_is_still_validated_as_required():
     assert any(issue.code == "unknown_input" for issue in missing.issues)
 
 
-def test_when_is_callable_from_the_class_and_from_an_instance():
+def test_when_is_a_constructor_only():
     from typing import get_type_hints
 
     predicate = lambda a: a.data.text == "ok"  # noqa: E731
@@ -164,10 +164,12 @@ def test_when_is_callable_from_the_class_and_from_an_instance():
     assert isinstance(metadata[0], Select)
     assert metadata[0].condition is not None
 
-    instance = Select.by_field("text", "ok").when(predicate)
-    assert instance is not None
-    assert instance.artifact_type is None
-    assert instance.condition is not None
+    typed = Select[Doc].when(predicate)
+    assert typed.artifact_type is Doc
+    assert typed.condition is not None
+
+    with pytest.raises(AttributeError, match="constructor"):
+        Select.by_field("text", "ok").when(predicate)
 
 
 def test_select_describe_reports_gate_and_read_only():

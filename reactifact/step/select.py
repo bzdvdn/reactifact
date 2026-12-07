@@ -5,8 +5,9 @@ from __future__ import annotations
 import copy
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Any, Generic, Self, cast
+from typing import Any, Generic, Self
 
+from pydantic import BaseModel
 from typing_extensions import TypeVar
 
 from ..artifacts import Artifact, ArtifactKey, ArtifactType
@@ -147,6 +148,7 @@ class _TypedSelect:
 
 
 _T = TypeVar("_T", default=Any)
+_WhenT = TypeVar("_WhenT", bound=BaseModel, default=Any)
 
 
 @dataclass(frozen=True, init=False)
@@ -319,24 +321,28 @@ class Select(Selector, Generic[_T]):
             **kwargs,
         )
 
+    @classmethod
     def when(
-        self: Any,
-        condition: Condition | Callable[[Artifact[Any]], bool] | None = None,
-    ) -> Select:
-        """Attach/replace the selection condition.
+        cls: type[Select[_WhenT]],
+        predicate: Condition | Callable[[Artifact[_WhenT]], bool],
+    ) -> Select[_WhenT]:
+        """Construct a selection with one condition.
 
-        Works both as a constructor, `Select.when(pred)`, and on an existing
-        selection, `Select(...).when(pred)` (which keeps the base selection).
-        A plain callable receives the `Artifact` wrapper (like `Condition`);
-        use a `Condition`/`by_fields` for declarative predicates.
+        `Select.when(pred)` (untyped) and `Select[T].when(pred)` (typed) are
+        constructor forms. To combine a condition with another one, use
+        `Select.by_fields`/`Select.where`; an existing `Select` instance
+        does not expose `.when` (use `where` at construction).
         """
-        if condition is None:
-            base = Select()
-            condition = cast("Condition | Callable[[Any], bool]", self)
-        else:
-            base = cast("Select", self)
-        resolved = condition if isinstance(condition, Condition) else When(condition)
-        return replace(base, condition=resolved)
+        resolved = predicate if isinstance(predicate, Condition) else When(predicate)
+        return cls(condition=resolved)
+
+    def __getattribute__(self, name: str) -> Any:
+        if name == "when":
+            raise AttributeError(
+                "Select.when is a constructor; use Select[T].when(...) or "
+                "Select.where(...) for a new selection"
+            )
+        return super().__getattribute__(name)
 
     # -- lifecycle --------------------------------------------------------- #
 

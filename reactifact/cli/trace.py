@@ -43,6 +43,21 @@ def cmd_trace(args: argparse.Namespace) -> int:
         if trace is None:
             print(f"trace {trace_id!r} not found")
             return 1
+        if args.wiring:
+            from ..contracts import build_wiring
+            from .common import load_agents
+
+            try:
+                wiring = build_wiring(load_agents(args.wiring), infer_roles=True)
+            except Exception as exc:  # noqa: BLE001 — CLI boundary
+                print(f"trace --wiring: {exc}", file=sys.stderr)
+                return 1
+            overlay = wiring.overlay(trace)
+            if args.format == "json":
+                print(json.dumps(overlay.to_dict(), indent=2, ensure_ascii=False))
+            else:
+                print(overlay.to_text())
+            return 0
         if args.why:
             if args.format == "json":
                 print(
@@ -129,6 +144,11 @@ def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None
         "--why",
         action="store_true",
         help="show scheduling decisions (guard/missing-input/stage/event)",
+    )
+    p_trace.add_argument(
+        "--wiring",
+        metavar="MODULE",
+        help="overlay the run on a module's declared wiring",
     )
     p_trace.add_argument(
         "--filter",

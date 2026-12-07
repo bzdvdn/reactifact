@@ -694,7 +694,9 @@ class Group(ABC):  # noqa: B024 — interface without abstract methods, run() ha
         slot = current_effects()
         log = _produce_runs.get()
         for p in self.steps:
-            runs, trigger = self._resolve_produce_call(p, event, context)
+            runs, trigger = self._resolve_produce_call(
+                p, event, context, agent=self.name
+            )
             if not runs:
                 continue
             if p.guard is not None:
@@ -804,7 +806,11 @@ class Group(ABC):  # noqa: B024 — interface without abstract methods, run() ha
 
     @staticmethod
     def _resolve_produce_call(
-        p: Step, event: Event | None, context: Context
+        p: Step,
+        event: Event | None,
+        context: Context,
+        *,
+        agent: str = "",
     ) -> tuple[bool, Artifact[Any] | None]:
         """Whether to call `p.run()` for `event`, and the triggering
         artifact to put on the `StepInvocation.trigger` field (see `Step`'s
@@ -832,6 +838,17 @@ class Group(ABC):  # noqa: B024 — interface without abstract methods, run() ha
         if event is None:
             return (reads is None), None
         explicit = getattr(p, "_explicit_inputs", False)
+
+        def skip(reason: str) -> tuple[bool, Artifact[Any] | None]:
+            record_decision(
+                "skipped_gate",
+                agent=agent,
+                step=p.name,
+                reason=reason,
+                event=event,
+            )
+            return False, None
+
         if reads is not None:
             matched = any(
                 trigger.matches(event, context)
@@ -846,18 +863,18 @@ class Group(ABC):  # noqa: B024 — interface without abstract methods, run() ha
                 not in set(getattr(context.resources, "registered_types", ()))
             ]
             if not matched and (explicit or required):
-                return False, None
+                return skip("event_mismatch")
             if not explicit and event.type is not EventType.ARTIFACT_DELETED:
                 for consume in required:
                     if not consume.collect(context):
-                        return False, None
+                        return skip("missing_input")
         trigger = context.get(event.artifact_id)
         if (
             reads is not None
             and trigger is None
             and event.type is not EventType.ARTIFACT_DELETED
         ):
-            return False, None
+            return skip("stale_event")
         return True, trigger
 
     @property

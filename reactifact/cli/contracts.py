@@ -3,14 +3,38 @@
 from __future__ import annotations
 
 import argparse
+import json
+import sys
 from pathlib import Path
 
-from ..contracts import build_wiring, describe_contracts
+from ..contracts import WiringReport, build_wiring, describe_contracts
 from .common import load_agents
 
 
 def cmd_contracts(args: argparse.Namespace) -> int:
     agents = load_agents(args.module)
+    if args.diff:
+        try:
+            payload = json.loads(Path(args.diff).read_text(encoding="utf-8"))
+            previous = WiringReport.from_dict(payload)
+        except (OSError, ValueError, TypeError) as exc:
+            print(f"contracts --diff: {exc}", file=sys.stderr)
+            return 1
+        current = build_wiring(agents, infer_roles=True)
+        diff = current.diff(previous)
+        if args.format == "json":
+            print(json.dumps(diff.to_dict(), indent=2, ensure_ascii=False))
+        else:
+            print(diff.to_text())
+        return 1 if args.fail_on_drift and not diff.empty else 0
+    if args.snapshot:
+        current = build_wiring(agents, infer_roles=True)
+        Path(args.snapshot).write_text(
+            json.dumps(current.to_dict(), indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        print(f"wrote {args.snapshot}")
+        return 0
     if args.format == "table":
         wiring = build_wiring(agents, infer_roles=True)
         if args.group or args.artifact:
@@ -51,6 +75,21 @@ def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None
         "--artifact",
         metavar="TYPE",
         help="with --format table: only this artifact type",
+    )
+    p_contracts.add_argument(
+        "--snapshot",
+        metavar="PATH",
+        help="write wiring().to_dict() as a JSON snapshot",
+    )
+    p_contracts.add_argument(
+        "--diff",
+        metavar="PATH",
+        help="compare against a wiring snapshot (JSON)",
+    )
+    p_contracts.add_argument(
+        "--fail-on-drift",
+        action="store_true",
+        help="with --diff: exit 1 when the wiring changed",
     )
     p_contracts.add_argument("--out", metavar="PATH", help="write to a file")
     p_contracts.set_defaults(func=cmd_contracts)

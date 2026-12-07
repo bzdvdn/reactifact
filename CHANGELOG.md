@@ -43,6 +43,27 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   with a clear message: they are create/delete contracts of model types, and a
   step may return `None` without changing `produces`; `produces=()` remains the
   side-effect-only form.
+- **CI gates for validation and wiring drift.** `ValidationReport.to_dict()`/
+  `to_json()` back `reactifact validate --strict`, `--max-warnings N` and
+  `--format json`; `reactifact contracts --snapshot PATH` writes a wiring
+  snapshot, and `--diff PATH --fail-on-drift` fails on topology changes.
+- **Wiring overlay includes skip reasons.** `WiringReport.overlay(trace)` now
+  carries `skipped` reasons from trace decisions (including the new
+  `skipped_gate` for event mismatch/missing input/stale event);
+  `reactifact trace ... --wiring MODULE` prints the overlay (JSON with
+  `--format json`).
+- **`gate_source` in wiring.** Gate values show their origin (`reaction`,
+  `select`, or `branch`), and `StepWiring.to_dict()` exposes the field.
+- **`Pipeline.branch(key=...)` is typed.** `on: type[T]` binds `key` to
+  `Callable[[T], Case]`, so mypy catches `data` vs `Artifact` mistakes.
+- **`Select.when` is a constructor, not a chainer.** `Select.when(pred)` and
+  `Select[T].when(pred)` are typed classmethods; calling `.when(...)` on an
+  existing `Select` now raises with guidance to use `where`/`by_fields`.
+  This removes the silent "replace the previous condition" trap and makes
+  `Select[T].when` visible to mypy.
+- **`Consume[T]` is generic.** `Consume(Doc, condition=lambda artifact: ...)`
+  types `condition` as `Callable[[Artifact[Doc]], bool]`; `by_field`/
+  `by_status` and lifecycle factories preserve the type.
 - **Optional reads are `read_guard`s, not cycles.** Cycle detection now
   considers the group wake/gate and required scalar reads only; optional
   (`T | None`) and collection reads still count as dependencies for

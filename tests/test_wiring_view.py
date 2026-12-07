@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from pydantic import BaseModel
 from reactifact import (
+    Decision,
     Group,
     Pipeline,
     Select,
@@ -12,7 +13,7 @@ from reactifact import (
     step,
 )
 from reactifact.cli import main
-from reactifact.contracts import build_wiring
+from reactifact.contracts import WiringReport, build_wiring
 from reactifact.tracing.models import AgentSpan, ArtifactRef, RunTrace, StepRun
 
 
@@ -128,8 +129,9 @@ def test_wiring_shows_a_step_reaction_as_the_gate():
 
     steps = {item.step: item for item in pipeline.wiring().steps}
 
-    assert steps["classify"].gate == ("Question",)
-    assert steps["answer"].gate == ("Intent",)
+    assert steps["classify"].gate == ("Question (reaction)",)
+    assert steps["classify"].gate_source == "reaction"
+    assert steps["answer"].gate == ("Intent (reaction)",)
 
 
 def test_wiring_shows_a_branch_step_gated_by_the_branch_event():
@@ -274,6 +276,15 @@ def test_pipeline_artifact_mermaid_is_artifact_first():
     assert "Question -->|classify| Intent" in mermaid
 
 
+def test_wiring_snapshot_roundtrip():
+    report = _pipeline().wiring(validate=False)
+    payload = report.to_dict()
+
+    restored = WiringReport.from_dict(payload)
+
+    assert restored.to_dict() == payload
+
+
 def test_wiring_filter_and_diff():
     report = _pipeline().wiring(validate=False)
 
@@ -315,6 +326,29 @@ def test_wiring_overlay_marks_ran_and_missing_steps():
     assert "Answer" in overlay.missing
     assert "✓" in overlay.to_text()
     assert "✗" in overlay.to_text()
+
+
+def test_wiring_overlay_includes_skip_reasons():
+    report = _pipeline().wiring(validate=False)
+    trace = RunTrace(
+        spans=[],
+        decisions=[
+            Decision(
+                code="skipped_gate",
+                agent="answer",
+                step="answer",
+                reason="event_mismatch",
+            )
+        ],
+    )
+
+    overlay = report.overlay(trace)
+    step = next(item for item in overlay.steps if item.step == "answer")
+
+    assert step.ran is False
+    assert step.skipped == ("skipped_gate: event_mismatch",)
+    assert "skipped=skipped_gate: event_mismatch" in overlay.to_text()
+    assert overlay.to_dict()["steps"]
 
 
 def test_pipeline_caches_the_validated_wiring_after_finalize():
