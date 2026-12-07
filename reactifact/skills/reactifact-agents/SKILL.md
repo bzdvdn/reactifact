@@ -388,9 +388,11 @@ assert result.context.latest(Answer).data.text == "HELLO"
 - `Pipeline.mount(...)` adds a `Group`, a raw `Step`, a source or a fragment;
   `pipeline.groups` is the wiring `Runtime` dispatches.
 - `pipeline.wiring()` is the reading view: one row per step (`wake`, `gate`,
-  `reads`, `produces`) plus the artifact inventory; `pipeline.artifacts()`
-  lists types with their producers/consumers. `Step.signature()` is the
-  compact `name: reads -> produces` line.
+  `reads`, `produces`, `deletes`, `scope`) plus the artifact inventory.
+  `T`/`T?`/`T[]` mark required/optional/list reads, branch cases are inline,
+  and `validate=True` (default) marks `!!`/`~` issues. `wiring().why(step)`,
+  `wiring().artifact(name)` and `wiring().to_mermaid()` are the targeted
+  queries; `pipeline.artifacts()` lists types with producers/consumers.
 - `Application(pipeline)` + `RunConfig` own resources/budget/tracing and run;
   `app.chat(...)` reuses both for a conversation.
 - An agent is a named scheduling unit, not an execution barrier: `Runtime`

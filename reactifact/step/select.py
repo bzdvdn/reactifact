@@ -34,6 +34,7 @@ class SelectSpec:
     gate: bool = True
     debounce: bool = False
     required: bool = True
+    collection: bool = False
 
     @property
     def kind(self) -> str:
@@ -187,6 +188,7 @@ class Select(Selector, Generic[_T]):
     gate: bool = True
     debounce_events: bool = False
     required: bool = True
+    collection: bool = False
     base_consume: Consume | None = None
 
     def __init__(
@@ -205,6 +207,7 @@ class Select(Selector, Generic[_T]):
         gate: bool = True,
         debounce_events: bool = False,
         required: bool = True,
+        collection: bool = False,
         base_consume: Consume | None = None,
     ) -> None:
         if args:
@@ -231,6 +234,7 @@ class Select(Selector, Generic[_T]):
         object.__setattr__(self, "gate", gate)
         object.__setattr__(self, "debounce_events", debounce_events)
         object.__setattr__(self, "required", required)
+        object.__setattr__(self, "collection", collection)
         object.__setattr__(self, "base_consume", base_consume)
 
     @classmethod
@@ -521,6 +525,7 @@ class Select(Selector, Generic[_T]):
             event_types=self.event_types,
             debounce=self.debounce_events,
             required=self.required,
+            collection=self.collection,
             include_subclasses=self.include_subclasses,
             wakes=self.gate,
             cross_turn=self.cross_turn,
@@ -558,6 +563,7 @@ class Select(Selector, Generic[_T]):
                 gate=consume.wakes,
                 debounce_events=consume.debounce,
                 required=getattr(consume, "required", True),
+                collection=getattr(consume, "collection", False),
                 cross_turn=consume.cross_turn,
                 deleted_type=deleted,
             )
@@ -570,6 +576,7 @@ class Select(Selector, Generic[_T]):
             gate=consume.wakes,
             debounce_events=consume.debounce,
             required=getattr(consume, "required", True),
+            collection=getattr(consume, "collection", False),
             cross_turn=consume.cross_turn,
             deleted_type=deleted,
         )
@@ -595,6 +602,7 @@ class Select(Selector, Generic[_T]):
             gate=self.gate,
             debounce=self.debounce_events,
             required=self.required,
+            collection=self.collection,
         )
 
 

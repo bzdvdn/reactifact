@@ -17,16 +17,33 @@ GitHub, Notion, or [mermaid.live](https://mermaid.live).
 ## Wiring table
 
 `pipeline.wiring()` is the reading view of the same declarations: one row per
-step (`wake`, `gate`, `reads`, `produces`) plus an artifact inventory with
-`seed`/`internal`/`terminal` roles and the groups that produce/consume each
-type. `pipeline.artifacts()` returns just the inventory.
+step (`wake`, `gate`, `reads`, `produces`, `deletes`, `scope`) plus an artifact
+inventory with `seed`/`internal`/`terminal` roles and the groups that
+produce/consume each type. `pipeline.artifacts()` returns just the inventory.
+
+Reads use type-like markers: `T` required, `T?` optional, `T[]` a list. A
+branch case is inline (`wake=ResearchTurn[case=answerable]`,
+`gate=branch:answerable`). `wiring(validate=True)` (the default) prefixes rows
+and artifacts with `!!` errors and `~` warnings from `validate()`;
+`wiring(validate=False)` is the fast "as declared" view.
 
 ```python
-print(pipeline.wiring().to_text())      # fixed-width table for a terminal
-print(pipeline.wiring().to_markdown())  # Markdown table for a PR/docs page
+report = pipeline.wiring()
+print(report.to_text())        # fixed-width table for a terminal
+print(report.to_markdown())    # Markdown table for a PR/docs page
+print(report.why("answer_builder"))       # branch, gates, reads, deletes
+print(report.artifact("ResearchTurn"))    # producers/consumers/required_by
+print(report.to_mermaid())                # artifact-first flow
 ```
 
-The same view is available from the CLI:
+`pipeline.artifact_mermaid()` is the artifact-first flow without the table.
+
+The contracts page (`create_contracts_router` / `create_http_app`) shows the
+same view: a Wiring table, an artifact-first flow, the group graph and the
+collapsed contract tree. `/api/contracts` includes `wiring`; `/contracts.md`
+includes the `## Wiring` section.
+
+The same table is available from the CLI:
 
 ```bash
 reactifact contracts app.pipeline:pipeline --format table

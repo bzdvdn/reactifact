@@ -37,6 +37,7 @@ def test_describe_includes_contracts_and_type_schemas():
     assert payload["agents"][0]["name"] == "answer"
     assert payload["seed"]["title"] == "Question"
     assert payload["answer"]["title"] == "Answer"
+    assert payload["wiring"]["steps"][0]["step"] == "answer"
     assert pipeline.validate().ok
 
 
@@ -83,10 +84,18 @@ def test_http_mounts_contracts_and_traces():
     runner = Application(_pipeline(), config=RunConfig(traces=True))
     client = TestClient(runner.http())
 
-    assert client.get("/contracts").status_code == 200
+    page = client.get("/contracts")
+    assert page.status_code == 200
+    assert "Wiring" in page.text
+    assert "Artifact flow" in page.text
+    assert 'class="wiring-table"' in page.text
     contracts = client.get("/api/contracts").json()
     assert contracts["seed"]["title"] == "Question"
     assert contracts["answer"]["title"] == "Answer"
+    assert contracts["wiring"]["steps"][0]["step"] == "answer"
+    markdown = client.get("/contracts.md")
+    assert markdown.status_code == 200
+    assert "## Wiring" in markdown.text
     assert client.get("/traces").status_code == 200
     assert client.get("/api/traces").status_code == 200
 

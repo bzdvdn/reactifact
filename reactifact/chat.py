@@ -1494,6 +1494,7 @@ class Chat:
         return ContractReport(
             agents=base.agents,
             branches=base.branches,
+            wiring=base.wiring,
             seed_schema=(
                 self.seed_type.model_json_schema()
                 if self.seed_type is not None

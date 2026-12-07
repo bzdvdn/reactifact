@@ -14,7 +14,7 @@ import json
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ..branching.cases import case_label, case_matches
 from ..consume import Consume, CorrelatedConsume
@@ -22,6 +22,9 @@ from ..group import Agent
 from ..selector import describe_condition
 from ..step import Step
 from ..step.select import SelectSpec
+
+if TYPE_CHECKING:
+    from .wiring import WiringReport
 
 
 @dataclass(frozen=True)
@@ -100,6 +103,8 @@ class ContractReport:
     seed_schema: dict[str, Any] | None = None
     answer_schema: dict[str, Any] | None = None
     branches: tuple[BranchContract, ...] = ()
+    #: The reading view (`Pipeline.wiring()`/`build_wiring`), when available.
+    wiring: WiringReport | None = None
 
     def to_dict(self) -> dict[str, Any]:
         groups = [_group_dict(group) for group in self.agents]
@@ -110,6 +115,8 @@ class ContractReport:
             payload["answer"] = self.answer_schema
         if self.branches:
             payload["branches"] = [_branch_dict(branch) for branch in self.branches]
+        if self.wiring is not None:
+            payload["wiring"] = self.wiring.to_dict()
         return payload
 
     def to_json(self) -> str:
@@ -224,10 +231,22 @@ class ContractReport:
             f"<span><b>{steps}</b> steps</span>"
             f"<span><b>{tools}</b> tools</span>"
         )
+        wiring_html = (
+            self.wiring.to_html()
+            if self.wiring is not None
+            else '<p class="empty">No wiring.</p>'
+        )
+        wiring_graph = (
+            _html.escape(self.wiring.to_mermaid())
+            if self.wiring is not None
+            else "flowchart LR"
+        )
         return (
             template.replace("__TITLE__", _html.escape(title))
             .replace("__FAVICON__", favicon)
             .replace("__SUMMARY__", summary)
+            .replace("__WIRING__", wiring_html)
+            .replace("__WIRING_GRAPH__", wiring_graph)
             .replace(
                 "__GRAPH__",
                 _html.escape(self.to_mermaid(max_nodes=160, max_edges=320)),
@@ -237,6 +256,8 @@ class ContractReport:
 
     def to_markdown(self) -> str:
         lines = ["# reactifact contracts", ""]
+        if self.wiring is not None:
+            lines.extend(["## Wiring", "", self.wiring.to_markdown(heading=3), ""])
         if self.branches:
             lines.extend(["## Branches", ""])
             for branch in self.branches:
@@ -412,9 +433,13 @@ def describe_contracts(
     branches: Sequence[Any] = (),
 ) -> ContractReport:
     """Describe the declared surface of `agents` (no run, no LLM)."""
+    from .wiring import build_wiring
+
+    units = tuple(agents or ())
     return ContractReport(
-        agents=tuple(_group_contract(group) for group in agents or ()),
+        agents=tuple(_group_contract(group) for group in units),
         branches=tuple(_branch_contract(branch) for branch in branches),
+        wiring=build_wiring(units, infer_roles=True),
     )
 
 

@@ -17,14 +17,31 @@ runtime выводит исполнение из изменений состоя
 ## Таблица проводки
 
 `pipeline.wiring()` — читаемое представление тех же объявлений: одна строка на
-шаг (`wake`, `gate`, `reads`, `produces`) плюс инвентарь артефактов с ролями
-`seed`/`internal`/`terminal` и группами, которые их производят/читают.
-`pipeline.artifacts()` возвращает только инвентарь.
+шаг (`wake`, `gate`, `reads`, `produces`, `deletes`, `scope`) плюс инвентарь
+артефактов с ролями `seed`/`internal`/`terminal` и группами, которые их
+производят/читают. `pipeline.artifacts()` возвращает только инвентарь.
+
+Чтения помечаются как типы: `T` — обязательный, `T?` — optional, `T[]` —
+список. Branch-кейс виден inline (`wake=ResearchTurn[case=answerable]`,
+`gate=branch:answerable`). `wiring(validate=True)` (по умолчанию) помечает
+строки и артефакты `!!` (error) и `~` (warning) из `validate()`;
+`wiring(validate=False)` — быстрый режим «как объявлено».
 
 ```python
-print(pipeline.wiring().to_text())      # fixed-width таблица для терминала
-print(pipeline.wiring().to_markdown())  # Markdown-таблица для PR/docs
+report = pipeline.wiring()
+print(report.to_text())        # fixed-width таблица для терминала
+print(report.to_markdown())    # Markdown-таблица для PR/docs
+print(report.why("answer_builder"))       # branch, gates, reads, deletes
+print(report.artifact("ResearchTurn"))    # producers/consumers/required_by
+print(report.to_mermaid())                # artifact-first поток
 ```
+
+`pipeline.artifact_mermaid()` — artifact-first поток без таблицы.
+
+Страница contracts (`create_contracts_router` / `create_http_app`) показывает
+то же представление: Wiring-таблицу, artifact-first flow, group graph и
+свёрнутое дерево контрактов. `/api/contracts` включает `wiring`;
+`/contracts.md` — секцию `## Wiring`.
 
 Та же таблица доступна из CLI:
 

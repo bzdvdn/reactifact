@@ -139,6 +139,7 @@ class PipelineDefinition:
         return ContractReport(
             agents=base.agents,
             branches=base.branches,
+            wiring=self.wiring(validate=True),
             seed_schema=(
                 self.seed_type.model_json_schema()
                 if self.seed_type is not None
@@ -151,25 +152,35 @@ class PipelineDefinition:
             ),
         )
 
-    def wiring(self) -> WiringReport:
+    def wiring(self, *, validate: bool = True) -> WiringReport:
         """The reading view of the wiring: one row per step plus artifacts.
 
         Unlike `describe()` (the structured contract), this is meant to be
-        read: `step | wake | gate | reads | produces`, and an artifact
-        inventory with `seed`/`internal`/`terminal` roles and the groups that
-        produce/consume each type. Derived, never hand-maintained.
+        read: `step | wake | gate | reads | produces | deletes | scope`, and an
+        artifact inventory with `seed`/`internal`/`terminal` roles and the
+        groups that produce/consume each type. Derived, never hand-maintained.
+
+        `validate=True` (the default) marks rows and artifacts with `!!`
+        errors and `~` warnings from the static contract check; pass
+        `validate=False` for the fast, "as declared" view.
         """
         from ..contracts.wiring import build_wiring
 
+        report = self.validate() if validate else None
         return build_wiring(
             self.groups,
             seeds=self.seed_types,
             terminal=self.terminal_types,
+            validation=report,
         )
 
     def artifacts(self) -> tuple[ArtifactWiring, ...]:
         """Every artifact type in this pipeline, with its producers/consumers."""
-        return self.wiring().artifacts
+        return self.wiring(validate=False).artifacts
+
+    def artifact_mermaid(self) -> str:
+        """An artifact-first Mermaid flow derived from `wiring()`."""
+        return self.wiring(validate=False).to_mermaid()
 
     def mermaid(self, *, with_stages: bool = True) -> str:
         """Render this pipeline's declared groups as a Mermaid flowchart."""

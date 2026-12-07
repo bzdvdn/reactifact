@@ -54,6 +54,22 @@ details{border-top:1px solid var(--border)}details:first-child{border-top:0}summ
 .tree-meta .pill{font-size:11.5px;color:var(--muted);background:var(--panel-2);border:1px solid var(--border);border-radius:999px;padding:1px 8px}
 .tree-tools{padding:7px 0 2px}
 .tree-tool{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:5px 0 5px 2px;border-top:1px dashed var(--border)}.tree-tool:first-of-type{border-top:0}.tree-tool code{font-family:var(--mono);font-weight:650}.tree-tool .tool-desc{color:var(--muted);font-size:12px}.tree-schema{flex-basis:100%;border:0;margin-top:2px}.tree-schema summary{padding:2px 0;font-size:11.5px;color:var(--faint)}.tree-schema pre{margin:3px 0 0;padding:8px;border:1px solid var(--border);border-radius:7px;background:var(--bg-2);max-height:260px;overflow:auto}
+.wiring-view{padding:14px 16px}
+.wiring-view h3{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--faint);font-weight:700;margin:0 0 7px}
+.wiring-scroll{border:1px solid var(--border);border-radius:10px;margin:0 0 16px;overflow:hidden}
+.wiring-table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:12px}
+.wiring-table th{text-align:left;font-size:10.5px;text-transform:uppercase;letter-spacing:.5px;color:var(--faint);font-weight:700;padding:8px 9px;background:var(--panel-2);white-space:normal;vertical-align:bottom}
+.wiring-table td{padding:7px 9px;border-top:1px solid var(--border);vertical-align:top;white-space:normal;overflow-wrap:anywhere;word-break:break-word;line-height:1.35}
+.wiring-table tr:hover td{background:var(--panel-2)}
+.wiring-table td.error{color:var(--danger)}
+.wiring-table td.warn{color:#b45309}
+html.dark .wiring-table td.warn{color:#f5b84d}
+.wiring-table .issue{color:var(--danger);font-weight:700}
+.wiring-table .warn{color:#b45309;font-weight:700}
+html.dark .wiring-table .warn{color:#f5b84d}
+.wiring-issues{margin:0;padding:0 0 4px 18px;color:var(--muted);font-size:12.5px}
+.wiring-issues li{margin:3px 0}
+@media (max-width:900px){.wiring-table{table-layout:auto;font-size:11.5px}.wiring-table th,.wiring-table td{padding:6px}}
 @media (max-width:720px){.topbar{flex-wrap:wrap;gap:8px}.stats{margin-left:0;order:3;width:100%}.topbar .toplink{padding:4px 6px}.group-head{align-items:flex-start}.io{grid-template-columns:1fr}main{padding:14px 12px 48px}}
 </style>
 </head>
@@ -78,6 +94,27 @@ details{border-top:1px solid var(--border)}details:first-child{border-top:0}summ
     <button class="icon-btn" id="copy-json" type="button">Copy JSON</button>
   </div>
   <section class="card">
+    <div class="card-head"><h2>Wiring</h2><span class="hint">step contracts, artifact inventory and validation issues</span></div>
+    __WIRING__
+  </section>
+  <section class="card" id="artifact-graph-card">
+    <div class="card-head"><h2>Artifact flow</h2><span class="hint">artifact types → artifact types, from wiring</span></div>
+    <div class="graph" id="artifact-graph">
+      <div class="graph-toolbar">
+        <button class="gbtn" type="button" data-graph-zoom="-1" title="zoom out" aria-label="zoom out">−</button>
+        <span class="graph-zoom" id="artifact-zoom">100%</span>
+        <button class="gbtn" type="button" data-graph-zoom="1" title="zoom in" aria-label="zoom in">+</button>
+        <button class="gbtn" type="button" data-graph-reset title="fit graph" aria-label="fit graph">↺</button>
+        <span class="grow"></span>
+        <span class="muted">drag to pan · ctrl/⌘ + wheel to zoom</span>
+      </div>
+      <div class="graph-viewport" id="artifact-viewport">
+        <div class="graph-stage" id="artifact-graph-stage"><div class="empty">Rendering…</div></div>
+      </div>
+    </div>
+    <details class="src"><summary>Mermaid source</summary><pre id="artifact-graph-src">__WIRING_GRAPH__</pre></details>
+  </section>
+  <section class="card" id="contracts-graph-card">
     <div class="card-head"><h2>Connection graph</h2><span class="hint">agents → artifacts, from consumes/produces</span></div>
     <div class="graph" id="contracts-graph">
       <div class="graph-toolbar">
@@ -100,62 +137,112 @@ details{border-top:1px solid var(--border)}details:first-child{border-top:0}summ
   </section>
 </main>
 <script type="module">
-const source = document.getElementById('contracts-graph-src');
-const stage = document.getElementById('contracts-graph-stage');
-const viewport = document.getElementById('contracts-viewport');
-const label = document.getElementById('contracts-zoom');
 const themeButton = document.getElementById('contracts-theme');
-let graphScale = 1, graphBaseWidth = 0, mermaidApi = null, graphRendered = false;
-function ensureBaseWidth(){
-  if (graphBaseWidth) return true;
-  const svg = stage.querySelector('svg');
-  if (!svg) return false;
-  const vb = svg.viewBox && svg.viewBox.baseVal && svg.viewBox.baseVal.width;
-  graphBaseWidth = (vb && vb > 0 ? vb : svg.getBoundingClientRect().width) || 1000;
-  return true;
-}
-function applyZoom(){
-  if (!ensureBaseWidth()) return;
-  const svg = stage.querySelector('svg');
-  if (!svg) return;
-  svg.style.width = (graphBaseWidth * graphScale) + 'px';
-  svg.style.maxWidth = 'none';
-  svg.style.height = 'auto';
-  label.textContent = Math.round(graphScale * 100) + '%';
-}
-function fitGraph(){
-  if (!ensureBaseWidth()) return;
-  const available = Math.max(320, viewport.clientWidth - 24);
-  graphScale = Math.max(0.35, Math.min(1, available / graphBaseWidth));
-  applyZoom();
-}
-function zoomGraph(factor){
-  graphScale = Math.max(0.25, Math.min(4, graphScale * factor));
-  applyZoom();
-}
+let mermaidApi = null;
 async function loadMermaid(){
   if (mermaidApi) return mermaidApi;
   const mod = await import('https://cdn.jsdelivr.net/npm/mermaid@11/+esm');
   mermaidApi = mod.default || mod;
   return mermaidApi;
 }
-async function renderGraph(){
-  try {
-    const mermaid = await loadMermaid();
-    mermaid.initialize({
-      startOnLoad: false,
-      securityLevel: 'loose',
-      theme: document.documentElement.classList.contains('dark') ? 'dark' : 'default'
-    });
-    const { svg } = await mermaid.render('contracts-graph-svg', source.textContent);
-    stage.innerHTML = svg;
-    graphBaseWidth = 0;
-    graphRendered = true;
-    requestAnimationFrame(fitGraph);
-  } catch (_) {
-    stage.innerHTML = '<div class="empty">Mermaid unavailable — use the source below.</div>';
+function setupGraph({sourceId, stageId, viewportId, zoomId, svgId, rootId}){
+  const source = document.getElementById(sourceId);
+  const stage = document.getElementById(stageId);
+  const viewport = document.getElementById(viewportId);
+  const label = document.getElementById(zoomId);
+  const root = document.getElementById(rootId);
+  let scale = 1, baseWidth = 0, rendered = false;
+  function ensureBaseWidth(){
+    if (baseWidth) return true;
+    const svg = stage.querySelector('svg');
+    if (!svg) return false;
+    const vb = svg.viewBox && svg.viewBox.baseVal && svg.viewBox.baseVal.width;
+    baseWidth = (vb && vb > 0 ? vb : svg.getBoundingClientRect().width) || 1000;
+    return true;
   }
+  function applyZoom(){
+    if (!ensureBaseWidth()) return;
+    const svg = stage.querySelector('svg');
+    if (!svg) return;
+    svg.style.width = (baseWidth * scale) + 'px';
+    svg.style.maxWidth = 'none';
+    svg.style.height = 'auto';
+    label.textContent = Math.round(scale * 100) + '%';
+  }
+  function fit(){
+    if (!ensureBaseWidth()) return;
+    const available = Math.max(320, viewport.clientWidth - 24);
+    scale = Math.max(0.35, Math.min(1, available / baseWidth));
+    applyZoom();
+  }
+  function zoom(factor){
+    scale = Math.max(0.25, Math.min(4, scale * factor));
+    applyZoom();
+  }
+  async function render(){
+    try {
+      const mermaid = await loadMermaid();
+      mermaid.initialize({
+        startOnLoad: false,
+        securityLevel: 'loose',
+        theme: document.documentElement.classList.contains('dark') ? 'dark' : 'default'
+      });
+      const { svg } = await mermaid.render(svgId, source.textContent);
+      stage.innerHTML = svg;
+      baseWidth = 0;
+      rendered = true;
+      requestAnimationFrame(fit);
+    } catch (_) {
+      stage.innerHTML = '<div class="empty">Mermaid unavailable — use the source below.</div>';
+    }
+  }
+  root.querySelectorAll('[data-graph-zoom]').forEach(
+    b => b.addEventListener('click', () => zoom(Number(b.dataset.graphZoom) > 0 ? 1.2 : 1 / 1.2))
+  );
+  root.querySelector('[data-graph-reset]').addEventListener('click', fit);
+  let panning = false, panX = 0, panY = 0, panLeft = 0, panTop = 0;
+  viewport.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    panning = true; panX = e.clientX; panY = e.clientY;
+    panLeft = viewport.scrollLeft; panTop = viewport.scrollTop;
+    viewport.classList.add('panning');
+    viewport.setPointerCapture?.(e.pointerId);
+    e.preventDefault();
+  });
+  viewport.addEventListener('pointermove', (e) => {
+    if (!panning) return;
+    viewport.scrollLeft = panLeft - (e.clientX - panX);
+    viewport.scrollTop = panTop - (e.clientY - panY);
+  });
+  const endPan = () => { panning = false; viewport.classList.remove('panning'); };
+  viewport.addEventListener('pointerup', endPan);
+  viewport.addEventListener('pointercancel', endPan);
+  viewport.addEventListener('pointerleave', endPan);
+  viewport.addEventListener('wheel', (e) => {
+    if (!e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    zoom(e.deltaY < 0 ? 1.12 : 1 / 1.12);
+  }, {passive: false});
+  return {render, fit, isRendered: () => rendered};
 }
+const graphs = [
+  setupGraph({
+    sourceId: 'artifact-graph-src',
+    stageId: 'artifact-graph-stage',
+    viewportId: 'artifact-viewport',
+    zoomId: 'artifact-zoom',
+    svgId: 'artifact-graph-svg',
+    rootId: 'artifact-graph-card'
+  }),
+  setupGraph({
+    sourceId: 'contracts-graph-src',
+    stageId: 'contracts-graph-stage',
+    viewportId: 'contracts-viewport',
+    zoomId: 'contracts-zoom',
+    svgId: 'contracts-graph-svg',
+    rootId: 'contracts-graph-card'
+  })
+];
 function syncThemeButton(){
   themeButton.textContent = document.documentElement.classList.contains('dark') ? 'Light' : 'Dark';
 }
@@ -164,34 +251,11 @@ function toggleTheme(){
   document.documentElement.classList.toggle('dark', dark);
   try { localStorage.setItem('reactifact-theme', dark ? 'dark' : 'light'); } catch (_) {}
   syncThemeButton();
-  if (graphRendered) renderGraph();
+  graphs.forEach((graph) => graph.render());
 }
 syncThemeButton();
 themeButton.addEventListener('click', toggleTheme);
-document.querySelectorAll('[data-graph-zoom]').forEach(b => b.addEventListener('click', () => zoomGraph(Number(b.dataset.graphZoom) > 0 ? 1.2 : 1 / 1.2)));
-document.querySelector('[data-graph-reset]').addEventListener('click', fitGraph);
-let panning = false, panX = 0, panY = 0, panLeft = 0, panTop = 0;
-viewport.addEventListener('pointerdown', (e) => {
-  if (e.button !== 0) return;
-  panning = true; panX = e.clientX; panY = e.clientY; panLeft = viewport.scrollLeft; panTop = viewport.scrollTop;
-  viewport.classList.add('panning');
-  viewport.setPointerCapture?.(e.pointerId);
-  e.preventDefault();
-});
-viewport.addEventListener('pointermove', (e) => {
-  if (!panning) return;
-  viewport.scrollLeft = panLeft - (e.clientX - panX);
-  viewport.scrollTop = panTop - (e.clientY - panY);
-});
-const endPan = () => { panning = false; viewport.classList.remove('panning'); };
-viewport.addEventListener('pointerup', endPan);
-viewport.addEventListener('pointercancel', endPan);
-viewport.addEventListener('pointerleave', endPan);
-viewport.addEventListener('wheel', (e) => {
-  if (!e.ctrlKey && !e.metaKey) return;
-  e.preventDefault();
-  zoomGraph(e.deltaY < 0 ? 1.12 : 1 / 1.12);
-}, {passive: false});
+graphs.forEach((graph) => graph.render());
 const search = document.getElementById('contract-search');
 const count = document.getElementById('filter-count');
 const collapseAll = document.getElementById('collapse-all');
@@ -231,7 +295,6 @@ function filterContracts(){
   count.textContent = q ? groupsShown + ' agent(s)' : '';
 }
 search.addEventListener('input', filterContracts);
-renderGraph();
 </script>
 </body>
 </html>

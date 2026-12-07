@@ -404,13 +404,18 @@ class Step:
             )
             for artifact_type in types_:
                 if select is not None:
-                    specs.append(select.to_consume(artifact_type))
+                    consume = select.to_consume(artifact_type)
+                    if is_collection and not getattr(consume, "collection", False):
+                        consume = copy.copy(consume)
+                        consume.collection = True
+                    specs.append(consume)
                 else:
                     specs.append(
                         Consume(
                             artifact_type,
                             condition=when,
                             required=required,
+                            collection=is_collection,
                         )
                     )
         return tuple(specs) or None

@@ -29,6 +29,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   implicit typed-input gate, so its typed parameters become pure reads (a
   missing required one is a `MissingInputError`, not a silent skip). The step
   remains pure and reusable in another group with a different reaction.
+- **The contracts page shows the wiring.** `ContractReport` carries a derived
+  `wiring`, and `/contracts` renders a Wiring card (steps, artifact inventory,
+  `!!`/`~` issues) plus an artifact-first Mermaid flow before the existing
+  group graph and collapsed contract tree. `/api/contracts` includes `wiring`,
+  `/contracts.md` includes `## Wiring`, and `Pipeline.describe()` attaches the
+  validated wiring (`Chat.describe()` and plain `describe_contracts()` use the
+  inferred one).
 - **`Group.produces` and stricter `produces` types.** A group now exposes
   the computed union of its steps' outputs (`group.produces`, declaration
   order, deduplicated), so a group's contract is readable without listing its
@@ -37,12 +44,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   step may return `None` without changing `produces`; `produces=()` remains the
   side-effect-only form.
 - **`Pipeline.wiring()` / `Pipeline.artifacts()`.** A reading view of the
-  declarations: one row per step (`wake`, `gate`, `reads`, `produces`) plus an
-  artifact inventory with `seed`/`internal`/`terminal` roles and the groups
-  that produce/consume each type. `Step.signature()` gives the compact
-  `name: reads -> produces` form, and `reactifact contracts ... --format table`
-  prints the same view from the CLI. Derived from the wiring; nothing new to
-  declare.
+  declarations: one row per step (`wake`, `gate`, `reads`, `produces`,
+  `deletes`, `scope`) plus an artifact inventory with
+  `seed`/`internal`/`terminal` roles and the groups that produce/consume each
+  type. Reads use `T`/`T?`/`T[]` markers; branch cases are inline
+  (`ResearchTurn[case=answerable]`, `gate=branch:answerable`).
+  `wiring(validate=True)` (default) marks `!!`/`~` issues;
+  `wiring().why(step)`, `wiring().artifact(name)` and
+  `wiring().to_mermaid()` are the targeted queries and the artifact-first
+  flow. `Step.signature()` gives the compact `name: reads -> produces` form,
+  and `reactifact contracts ... --format table` prints the table from the CLI.
+  Derived from the wiring; nothing new to declare.
 - **`Select` covers the authoring wake surface.** `Select[T].debounce()`,
   `.read_only()`, `.absent(U, key=...)` and `.subclasses()` join the existing
   `by_field`/`by_status`/`where`/lifecycle/idempotent/join forms, so examples

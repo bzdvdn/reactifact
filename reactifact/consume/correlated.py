@@ -40,6 +40,7 @@ class IdempotentConsume(Consume):
         wakes: bool | None = None,
         debounce: bool | None = None,
         required: bool | None = None,
+        collection: bool | None = None,
         include_subclasses: bool | None = None,
         cross_turn: bool | None = None,
     ):
@@ -52,6 +53,7 @@ class IdempotentConsume(Consume):
             wakes=wakes,
             debounce=debounce,
             required=required,
+            collection=collection,
             include_subclasses=include_subclasses,
             cross_turn=cross_turn,
         )

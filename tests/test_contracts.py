@@ -53,6 +53,9 @@ def test_contract_report_has_steps_consumes_and_tools():
         "backoff": 0.5,
         "max_backoff": None,
     }
+    assert report.wiring is not None
+    assert report.wiring.steps[0].step == "Answerer"
+    assert report.wiring.artifacts
 
 
 def test_contract_markdown_and_json_render():
@@ -67,6 +70,8 @@ def test_contract_markdown_and_json_render():
     payload = json.loads(report.to_json())
     assert payload["agents"][0]["steps"][0]["produces"] == ["Answer"]
     assert payload["agents"][0]["produces"] == ["Answer"]
+    assert payload["wiring"]["steps"][0]["step"] == "Answerer"
+    assert "## Wiring" in markdown
 
     graph = report.to_mermaid()
     assert graph.startswith("flowchart LR")

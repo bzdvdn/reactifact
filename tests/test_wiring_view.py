@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from pydantic import BaseModel
 from reactifact import (
     Group,
@@ -30,6 +31,14 @@ class Extra(BaseModel):
 
 
 class BranchAnswer(BaseModel):
+    text: str
+
+
+class Note(BaseModel):
+    text: str
+
+
+class Detail(BaseModel):
     text: str
 
 
@@ -122,8 +131,10 @@ def test_wiring_shows_a_branch_step_gated_by_the_branch_event():
     )
 
     (step_view,) = pipeline.wiring().steps
-    assert step_view.wake == ("Intent",)
-    assert step_view.gate == ("Intent",)
+    assert step_view.wake == ("Intent[case=pipeline]",)
+    assert step_view.gate == ("branch:pipeline",)
+    assert step_view.branch == "branch"
+    assert step_view.case == "pipeline"
 
 
 def test_step_signature_is_the_compact_form():
@@ -140,8 +151,113 @@ def test_wiring_text_and_markdown_are_rendered():
     assert "Steps" in text
     assert "Artifacts" in text
     assert "classify" in text
-    assert "| group | step | wake | gate | reads | produces |" in markdown
+    assert (
+        "| group | step | wake | gate | reads | produces | deletes | scope |"
+        in markdown
+    )
     assert "| kind | artifact | produced_by | consumed_by |" in markdown
+
+
+def test_reads_mark_required_optional_and_many():
+    @step
+    def detail(
+        intent: Intent,
+        notes: list[Note],
+        answer: Answer | None,
+    ) -> Detail:
+        return Detail(text=intent.kind)
+
+    pipeline = Pipeline(
+        seed_type=Intent,
+        answer_type=Detail,
+        extra_seed_types=[Note, Answer],
+        name="markers",
+    )
+    pipeline.on(Intent, detail, name="detail")
+
+    (view,) = pipeline.wiring(validate=False).steps
+    assert view.reads == ("Intent", "Note[]", "Answer?")
+
+
+def test_wiring_shows_deletes_kind_and_scope():
+    @step(produces=(), deletes=(Note,), scope="query_id")
+    def cleanup(intent: Intent) -> None:
+        return None
+
+    pipeline = Pipeline(seed_type=Intent, answer_type=Intent, name="cleanup")
+    pipeline.on(Intent, cleanup, name="cleanup")
+
+    (view,) = pipeline.wiring(validate=False).steps
+    assert view.kind == "function"
+    assert view.deletes == ("Note",)
+    assert view.scope == "query_id"
+
+
+def test_wiring_marks_validation_issues():
+    @step
+    def needs_note(note: Note) -> Answer:
+        return Answer(text=note.text)
+
+    pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="broken")
+    pipeline.on(
+        Question,
+        Group(steps=[classify, needs_note], on=[Question], name="flow"),
+    )
+
+    report = pipeline.wiring()
+
+    assert report.issues
+    assert any("!!" in issue for issue in report.issues)
+    assert any("!!" in issue for step in report.steps for issue in step.issues)
+    assert any(
+        "!!" in issue for artifact in report.artifacts for issue in artifact.issues
+    )
+    assert "Issues" in report.to_text()
+    assert "!!" in report.to_markdown()
+
+
+def test_wiring_validate_false_skips_issues():
+    pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="broken")
+    pipeline.on(
+        Question,
+        Group(steps=[classify, answer], on=[Question], name="flow"),
+    )
+
+    report = pipeline.wiring(validate=False)
+
+    assert report.issues == ()
+    assert all(not step.issues for step in report.steps)
+
+
+def test_wiring_queries_and_artifact_flow():
+    report = _pipeline().wiring()
+
+    intent = report.artifact("Intent")
+    assert intent.produced_by == ("classify",)
+    assert intent.required_by == ("answer", "extra")
+    assert "produced by" in intent.to_text()
+
+    why = report.why("answer")
+    assert "Answer" in why
+    assert "reads:" in why
+    assert "produces:" in why
+
+    mermaid = report.to_mermaid()
+    assert mermaid.startswith("flowchart LR")
+    assert 'Intent["Intent"]' in mermaid
+    assert "Question -->|classify| Intent" in mermaid
+
+    with pytest.raises(KeyError):
+        report.artifact("Missing")
+    with pytest.raises(KeyError):
+        report.why("missing")
+
+
+def test_pipeline_artifact_mermaid_is_artifact_first():
+    mermaid = _pipeline().artifact_mermaid()
+
+    assert mermaid.startswith("flowchart LR")
+    assert "Question -->|classify| Intent" in mermaid
 
 
 def test_build_wiring_can_infer_seed_and_terminal_roles():

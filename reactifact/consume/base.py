@@ -62,6 +62,9 @@ class Consume(Selector):
     #: Whether this input must exist before the step can run. Collections and
     #: optional (`T | None`) typed inputs are not requirements.
     required: bool = True
+    #: Whether the typed parameter is a collection (`list[T]`). Kept on the
+    #: runtime spec so contracts/wiring can tell `list[T]` from `T | None`.
+    collection: bool = False
 
     def __init__(
         self,
@@ -72,6 +75,7 @@ class Consume(Selector):
         wakes: bool | None = None,
         debounce: bool | None = None,
         required: bool | None = None,
+        collection: bool | None = None,
         include_subclasses: bool | None = None,
         cross_turn: bool | None = None,
     ):
@@ -85,6 +89,9 @@ class Consume(Selector):
         self.wakes = wakes if wakes is not None else self.__class__.wakes
         self.debounce = debounce if debounce is not None else self.__class__.debounce
         self.required = required if required is not None else self.__class__.required
+        self.collection = (
+            collection if collection is not None else self.__class__.collection
+        )
         if self.debounce and not self.wakes:
             raise ValueError(
                 "Consume(debounce=True, wakes=False) is meaningless: debounce "
