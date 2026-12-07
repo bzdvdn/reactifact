@@ -395,7 +395,6 @@ from pydantic import BaseModel
 from reactifact import Context, Pipeline, RuntimeResources, Application
 from reactifact.consume import Consume
 from reactifact.group import HITLToolGroup
-from reactifact.providers import from_env
 from reactifact.tools import tool
 from reactifact.tools.use import ToolAnswer
 
@@ -422,7 +421,7 @@ app = pipeline.to_application()
 
 
 async def main():
-    ctx = Context(resources=RuntimeResources(llm=from_env()))
+    ctx = Context(resources=RuntimeResources.from_env())
     ctx.create(Ticket(text="is checkout-api healthy?"))
     await app.run_context(ctx)
 
@@ -452,7 +451,6 @@ reactifact. С ключом в `.env` модель реально решит в�
 ```python
 from pydantic import BaseModel
 from reactifact import RetryPolicy, RuntimeResources, tool
-from reactifact.providers import from_env
 
 
 class Pod(BaseModel):
@@ -469,7 +467,7 @@ async def get_pod(name: str, k8s: K8sClient) -> Pod:
     return Pod(name=await k8s.get(name))
 
 
-resources = RuntimeResources(llm=from_env())
+resources = RuntimeResources.from_env()
 resources.register(K8sClient, K8sClient())
 ```
 

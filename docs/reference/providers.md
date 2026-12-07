@@ -144,6 +144,12 @@ Chat, embedding, image, speech and video providers plus their factory helpers. T
 
 ::: reactifact.providers.anthropic_llm
 
+## Embedding Spec
+
+### `EmbeddingSpec`
+
+::: reactifact.providers.EmbeddingSpec
+
 ## Gemini
 
 ### `GeminiImageProvider`
@@ -185,6 +191,10 @@ Chat, embedding, image, speech and video providers plus their factory helpers. T
 ### `LLMSpec`
 
 ::: reactifact.providers.LLMSpec
+
+### `ProviderConfigError`
+
+::: reactifact.providers.ProviderConfigError
 
 ## Video
 

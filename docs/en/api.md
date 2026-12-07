@@ -64,7 +64,7 @@ from there when you want the full surface:
 | chat hooks and memory | `from reactifact.chat import Chat, ChatReply, ChatMemory` |
 | tool loops | `from reactifact.tools.use import ToolUse, NativeToolUse, ToolUseHITL` |
 | an agent/subflow as a tool | `from reactifact.tools.agent import AgentAsTool` |
-| providers and provider specs | `from reactifact.providers import LLMProvider, LLMSpec` |
+| providers and provider specs | `from reactifact.providers import EmbeddingSpec, LLMProvider, LLMSpec` |
 | recipes | `from reactifact.recipes import CleanupPlan, ScopedCleanup, TurnContextStep` |
 | verification | `from reactifact.verify import Verify` |
 
@@ -109,7 +109,7 @@ graduates to `Consume`/`Step`/`Effects` with nothing to rewrite. See
 | --- | --- |
 | `Context` | versioned working state; resources; `request` (the active turn's per-request mapping); queries; `latest(Model)`; announce; diff/checkout (`at(version)` for a snapshot); `compact(keep_commits=, keep_versions=)` to bound history (`compacted_at`); `apply_commit(commit)` replays a commit into the live state (the append-only session load path) |
 | `View` | result of a typed join query (`context.view(...)`) |
-| `RuntimeResources` | providers + sources + app resources; `register(Type, instance, owned=False)` / `get(Type)` / `require(Type)` / `has(Type)` / `registered_types` for typed collaborators (`ResourceKey[T]` when two of one type); inject `resources: RuntimeResources` into a step/tool when you need several keyed values in one body; an explicit registration wins over artifact resolution for that type; `owned=True` hands the resource to `aclose()`; string `get`/`set` stay as the `additional` escape hatch; `redactor=` scrubs trace text; trace text is capped by `Tracer(limits=TraceLimits(max_data_chars=…))`; `await resources.aclose()` closes owned resources (LIFO) and then the llm/embedder HTTP clients (duck-typed, async `aclose()` or sync `close()`) — call it yourself at real shutdown; `record_tool_args=True` puts tool args on `ToolRun` (scrubbed by `redactor=`) |
+| `RuntimeResources` | providers + sources + app resources; `RuntimeResources.from_env()` builds llm/embedder/image from the standard env vars for demos (missing ones stay `None`, `llm=`/`embedder=`/`images=` override); `register(Type, instance, owned=False)` / `get(Type)` / `require(Type)` / `has(Type)` / `registered_types` for typed collaborators (`ResourceKey[T]` when two of one type); inject `resources: RuntimeResources` into a step/tool when you need several keyed values in one body; an explicit registration wins over artifact resolution for that type; `owned=True` hands the resource to `aclose()`; string `get`/`set` stay as the `additional` escape hatch; `redactor=` scrubs trace text; trace text is capped by `Tracer(limits=TraceLimits(max_data_chars=…))`; `await resources.aclose()` closes owned resources (LIFO) and then the llm/embedder HTTP clients (duck-typed, async `aclose()` or sync `close()`) — call it yourself at real shutdown; `record_tool_args=True` puts tool args on `ToolRun` (scrubbed by `redactor=`) |
 | `ResourceContext` | the `session_id`, typed `request` and optional `tick` a `resources` factory receives |
 | `ResourcesFactory` / `ResourcesSpec` | public types for a `RunConfig.resources` value: a `RuntimeResources`, a `ResourceContext -> RuntimeResources` factory, or a zero-arg factory; `ResourcesSpec` is the full union accepted by `RunConfig` |
 | `ResourceKey[T]` | a typed handle for registering two resources of one type (primary/replica, per-tenant). In a step/tool, request one with `Annotated[T, FromKey(KEY)]`; `T` may be `list[...]`, a callable, a protocol or a scalar. |
@@ -331,13 +331,15 @@ current event loop**, so one provider instance stays usable across repeated
 | `ImageProvider`, `SpeechProvider`, `TranscriberProvider`, `VideoProvider` | media contracts |
 | `OpenAICompatProvider`, `OpenAICompatEmbedder` + vendor factories (`openai_llm`, `anthropic_llm`, `deepseek_llm`, `groq_llm`, `mistral_llm`, `openrouter_llm`, `gemini_llm`, `ollama_llm`, `azure_llm`, …) | 20+ chat/embedder backends, all `retry_attempts=3` by default (429/5xx/transport errors, exponential backoff — never on 4xx) |
 | `openrouter_embedder`, `openrouter_speech`, `groq_transcriber`, `together_embedder`, `fireworks_embedder`, `qwen_embedder`, `nvidia_embedder` | embeddings/TTS/STT for vendors whose non-chat endpoints are confirmed OpenAI-compatible (see [providers](providers.md)) |
+| `LLMSpec(...)` | canonical settings-shaped chat profile: `provider`/`model`/`base_url`/`api_key`/`api_key_env`/`proxy`/`timeout`/`max_tokens`/retry; `from_mapping(settings, prefix=...)`, `from_env(prefix=...)`, `build()` (returns `None` + `on_error`), `build_required()` (raises `ProviderConfigError` with `.reason`), `describe()` (credential-free); provider is inferred from the base URL when omitted |
+| `EmbeddingSpec(...)` | settings-shaped embedding profile: `openai`/`mistral`/`openrouter`/`together`/`fireworks`/`qwen`/`nvidia` or `custom`; same `from_mapping`/`from_env`/`build`/`build_required`/`describe` contract as `LLMSpec`, with optional provider inference from `base_url` |
 | `Message`, `Role` | one chat message; `role` is a closed `Literal` + `Message.system/user/assistant/tool` factories |
 | `LLMRequest` | one completion: `messages` + `temperature`/`max_tokens` — `None` = provider default (call overrides provider, provider `None` = field omitted) |
 | `LLMResponse`, `LLMResponseChunk` | one completion result / one streamed chunk returned by a provider |
-| `*_from_env(**overrides)` | `.env`-driven wiring that returns `None` when unconfigured |
+| `*_from_env(**overrides)` | low-level `.env`-driven wiring that returns `None` when unconfigured |
 | `CachingLLM`, `KVCache` (`reactifact.cache`) | exact cache for `complete()`: a repeated request is answered without the provider (`cache=` to persist), a hit is not charged to the budget; not semantic, `stream()` uncached |
 | `RouterLLM`, `retryable_only` (`reactifact.routing`) | provider failover: try providers in order, fall back on failure (`should_fallback=`/`on_fallback=`); only `complete()` |
-| `from_env(**overrides)` | one-call selection: `OPENROUTER_API_KEY` first, else `OPENAI_BASE_URL`, else `None` — the two-branch default every example's local `build_llm()` hand-rolls |
+| `from_env(**overrides)` | demo shortcut, not a settings layer: `OPENROUTER_API_KEY` first, else `OPENAI_BASE_URL`, else `None`; use `LLMSpec` for apps |
 | `FakeLLM`, `FakeEmbedder` | deterministic stand-ins for tests/demos |
 
 ## Recipes (reactifact.recipes)

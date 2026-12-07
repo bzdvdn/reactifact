@@ -31,7 +31,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 - **One explicit LLM profile in the templates.** The duplicated preset tables
   and `build_llm` branches are gone: `APP_LLM_BASE_URL` + `APP_LLM_MODEL` +
   `APP_LLM_API_KEY` build an OpenAI-compatible, OpenRouter or Ollama provider
-  through the public factories, with an empty profile meaning offline.
+  through `LLMSpec.from_mapping` and the public provider layer, with an empty
+  profile meaning offline.
 - **`reactifact new` names the project after its directory.** The generated
   `pyproject.toml` and README no longer keep the template name; cache and
   generated directories are skipped, and the FastAPI template installs its
@@ -39,6 +40,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 
 ### Added
 
+- **Canonical provider setup.** `LLMSpec` gains `from_mapping(...)`,
+  `from_env(...)`, `build_required()` and a credential-free `describe()`;
+  `provider` is inferred from the base URL when omitted, and `custom` is an
+  OpenAI-compatible alias. `RuntimeResources.from_env()` builds LLM, embedder
+  and image for demos (missing capabilities stay `None`, `llm=`/`embedder=`/
+  `images=` override). Settings-driven apps use one
+  `LLMSpec.from_mapping(settings.model_dump(), prefix="llm_").build_required()`
+  and `EmbeddingSpec.from_mapping(..., prefix="embedding_")` in their
+  `build_resources`, then
+  `pipeline.to_application(config=RunConfig(resources=...))`; vendor factories
+  and `from_env()` remain low-level escape hatches.
 - **`Pipeline.to_application(...)`.** The canonical boundary from the
   `Pipeline` definition to the runtime: it returns the same `Application`
   (`config=`, `validate=`, `strict=`, `resource_types=`), while

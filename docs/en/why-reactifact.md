@@ -16,7 +16,6 @@ program:
 ```python
 from pydantic import BaseModel
 from reactifact import (
-    Application,
     Group,
     LLMProvider,
     Pipeline,
@@ -24,7 +23,6 @@ from reactifact import (
     RuntimeResources,
     step,
 )
-from reactifact.providers import from_env
 
 class Question(BaseModel):
     text: str
@@ -40,8 +38,9 @@ async def answer(question: Question, llm: LLMProvider) -> Answer:
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 pipeline.on(Question, answer, name="answer")
 
-provider = from_env()
-app = pipeline.to_application(config=RunConfig(resources=RuntimeResources(llm=provider), traces=True))
+app = pipeline.to_application(
+    config=RunConfig(resources=RuntimeResources.from_env(), traces=True)
+)
 result = app.run(Question(text="why did costs grow in Q2?"))
 ```
 
@@ -112,8 +111,7 @@ async def answer(
 ```
 
 ```python
-from reactifact import Application
-resources = RuntimeResources(llm=provider)
+resources = RuntimeResources.from_env()
 resources.register(Catalog, Catalog("prices.csv"))
 
 app = pipeline.to_application(config=RunConfig(resources=resources))

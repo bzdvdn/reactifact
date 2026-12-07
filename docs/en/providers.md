@@ -21,58 +21,60 @@ The core itself knows these contracts:
 types. `FakeLLM` and `FakeEmbedder` ship in `providers.fake` — deterministic
 stand-ins so demos and tests run with no API keys.
 
-## The env-based switchers
+## The canonical path
 
-The simplest wiring is `*_from_env` factory functions that read `.env`:
+Three entry points, each for a different scope. Start with the first one that
+matches; the vendor factories are the low-level escape hatch, not the default.
 
-```python
-from reactifact.providers import (
-    embedder_from_env,
-    image_from_env,
-    llm_from_env,
-    openrouter_llm,
-)
+### Zero-config: `RuntimeResources.from_env()`
 
-resources = RuntimeResources(llm=llm_from_env() or openrouter_llm())
-emb = embedder_from_env()
-if emb is not None:
-    resources.embedder = emb
-img = image_from_env()
-if img is not None:
-    resources.set("images", img)
-```
-
-Pattern: **`llm_from_env() or <vendor default>`**. If no key is set the factory
-returns `None`, and the demo falls back to deterministic behavior (this is why
-every example keeps working with no API key at all).
-
-`from_env(**overrides)` bundles the exact two-branch version of that pattern
-every example's local `build_llm()` hand-rolls (`OPENROUTER_API_KEY` first,
-else `OPENAI_BASE_URL`, else `None`), for apps that want the common default
-without copying that block:
+For demos, quickstarts and tests without a settings object:
 
 ```python
-from reactifact.providers import from_env
+from reactifact import RunConfig, RuntimeResources
 
-llm = from_env(max_tokens=2048)  # openrouter_llm(...) or llm_from_env(...) or None
+resources = RuntimeResources.from_env()
+app = pipeline.to_application(config=RunConfig(resources=resources))
 ```
 
-The in-repo examples prefer the **explicit factories** (`openai_llm(...)`,
-`openrouter_llm(...)`) with an explicit `max_tokens` — each demo defines a small
-`build_llm()` that reads `.env` and picks the provider, so you always see which
-provider runs and it stays offline-capable when no key is present.
+`from_env()` builds the LLM (`OPENROUTER_API_KEY` first, else an
+OpenAI-compatible `OPENAI_BASE_URL`), the embedder and the image provider when
+each is configured. Missing capabilities stay `None`, so the app keeps its
+offline fallback. Pass `llm=`, `embedder=` or `images=` to override one slot.
 
-### Declarative provider specs
+### Settings-driven: `LLMSpec`
 
-`LLMSpec` is the settings-shaped alternative to a hand-written
-`build_llm()` branch. It names the provider, credentials, network knobs and
-fallback policy once; `build()` returns a provider or `None` and reports why:
+For a real app with a settings object, `LLMSpec` is the canonical chat-provider
+configuration. It names the profile once, and one call turns it into a provider:
+
+```python
+from reactifact.providers import LLMSpec
+
+spec = LLMSpec.from_mapping(settings.model_dump(), prefix="llm_")
+llm = spec.build_required()          # raises ProviderConfigError
+# llm = spec.build()                 # returns None for an honest offline mode
+```
+
+A settings model such as `llm_provider`, `llm_base_url`, `llm_model`,
+`llm_api_key` (`SecretStr` works), `llm_timeout_seconds`, `llm_max_tokens`,
+`llm_temperature`, `llm_proxy` and `llm_retry_attempts` maps directly. Empty
+values mean "not configured" and return `None` from `from_mapping`.
+
+`provider` is optional: `openrouter.ai` in the base URL selects OpenRouter,
+`11434`/`ollama` selects Ollama, and everything else is an OpenAI-compatible
+endpoint. Set `provider=` explicitly to override the inference.
+
+`build()` is the demo/offline contract: it returns `None` and reports the reason
+through `on_error("missing_key" | "missing_base_url" | "unknown_provider" |
+"build_error", exc)`. `build_required()` is the production contract: it raises
+`ProviderConfigError` with `.reason` and the safe `.spec` description.
+`describe()` returns provider/model/base URL plus `has_api_key` — never the key.
 
 ```python
 from reactifact.providers import LLMSpec
 
 llm = LLMSpec(
-    provider="openrouter",              # or "openai", "openai-compatible"
+    provider="openrouter",              # optional; inferred from base_url
     model="deepseek/deepseek-v4-flash",
     api_key_env="OPENROUTER_API_KEY",
     proxy="http://proxy:3128",
@@ -83,11 +85,68 @@ llm = LLMSpec(
 )
 ```
 
+### Low-level: env helpers and vendor factories
+
+`llm_from_env()`/`from_env()` and the explicit factories remain public for
+demos, tests and integrations that need a vendor-specific argument:
+
+```python
+from reactifact.providers import from_env, openai_llm, openrouter_llm
+
+llm = from_env(max_tokens=2048)          # OpenRouter, else local OpenAI, else None
+llm = openai_llm(model="gpt-4o-mini")    # explicit vendor factory
+```
+
+`from_env()` is a shortcut for the common two-branch demo default, not a
+settings layer. If you need `LLMSpec`-style strictness or a non-OpenAI vendor,
+use `LLMSpec`.
+
+## Resources and lifetimes
+
+The provider profile is independent from resource ownership. Pick the scope:
+
+| Scope | Shape | Who closes |
+| --- | --- | --- |
+| app-wide (`Application`, daemon) | one `RuntimeResources`, built at startup | `RuntimeResources.scope(...)` / `RunConfig.lifespan` / your shutdown |
+| per-turn (`Chat`) | `RunConfig(resources=lambda ctx: build_resources(settings, ctx))` | `Chat` closes the factory-built resources after the turn |
+| tests | `FakeLLM`/`FakeEmbedder` in `RuntimeResources` | the test |
+
+For an app-wide profile, build once and keep it for the process:
+
+```python
+from contextlib import asynccontextmanager
+
+from reactifact import RunConfig, RuntimeResources
+from reactifact.providers import LLMSpec, embedder_from_env
+
+
+def build_resources(settings) -> RuntimeResources:
+    spec = LLMSpec.from_mapping(settings.model_dump(), prefix="llm_")
+    return RuntimeResources(
+        llm=spec.build_required() if spec is not None else None,
+        embedder=embedder_from_env(),
+    )
+
+
+@asynccontextmanager
+async def lifespan():
+    async with RuntimeResources.scope(lambda: build_resources(settings)) as resources:
+        yield resources
+
+
+app = pipeline.to_application(config=RunConfig(lifespan=lifespan, traces=True))
+```
+
+For `Chat`, use a zero-argument factory (or one taking `ResourceContext`) as
+`config.resources`; the per-turn resources are closed after each turn.
+
+## LLMSpec reference
+
 - `provider` covers every chat factory: `openai`, `openrouter`, `anthropic`,
   `gemini`, `azure`, `ollama`, `cerebras`, `deepseek`, `fireworks`,
   `github-models`, `groq`, `mistral`, `nvidia`, `perplexity`, `qwen`, `together`,
-  `xai`, `zai`, plus `openai-compatible`/`compatible`/`local`/`vllm`/`lmstudio`.
-  Aliases: `claude`, `google`, `github`, `nvidia-nim`.
+  `xai`, `zai`, plus `openai-compatible`/`compatible`/`local`/`vllm`/`lmstudio`
+  and `custom`. Aliases: `claude`, `google`, `github`, `nvidia-nim`.
 - Provider-native defaults stay in the factory: OpenRouter fast mode
   (`reasoning` disabled), Anthropic `x-api-key`/raw-key and 4096 tokens, Gemini
   `x-goog-api-key`, vendored OpenAI-compatible auth env vars, `ollama` without a
@@ -105,9 +164,31 @@ llm = LLMSpec(
 - `extra_headers`/`extra_body`/`stream_usage` are passed only to providers that
   accept them (native Anthropic/Gemini APIs differ); the rest of the fields are
   common.
-- `build()` returns `None` and calls `on_error("missing_key" | "missing_base_url"
-  | "unknown_provider" | "build_error", exc)`; invalid constructor values still
-  raise `ValueError`. The app keeps its deterministic fallback.
+- `from_mapping(mapping, prefix=...)` accepts the dataclass field names,
+  `timeout_seconds` as an alias for `timeout`, and `SecretStr` values.
+  `from_env(prefix="REACTIFACT_LLM_")` reads the same keys from the environment.
+
+## Embeddings
+
+`EmbeddingSpec` is the same settings-shaped contract for `/embeddings`:
+`openai`, `mistral`, `openrouter`, `together`, `fireworks`, `qwen`, `nvidia`,
+plus a custom OpenAI-compatible endpoint (`custom` / `openai-compatible`).
+
+```python
+from reactifact.providers import EmbeddingSpec
+
+embedder = EmbeddingSpec.from_mapping(
+    settings.model_dump(), prefix="embedding_"
+).build_required()
+resources = RuntimeResources(llm=llm, embedder=embedder)
+```
+
+It shares the `LLMSpec` shape: optional `provider` inferred from the base URL,
+`api_key`/`api_key_env` (SecretStr works), `proxy`, `timeout`,
+`retry_attempts`, auth overrides and `allow_anonymous` for a local endpoint.
+`build()` returns `None` + `on_error`; `build_required()` raises
+`ProviderConfigError`; `describe()` is credential-free. Leave the whole
+`embedding_*` profile empty to keep `embedder=None` and use a lexical fallback.
 
 ## Chat providers
 

@@ -4,18 +4,51 @@ An `LLMProvider` is a small interface — `async complete(request) -> response`
 and `stream(request)`. All providers live in `reactifact.providers`; the core
 depends only on the contract, so no transport is imported until you build one.
 
-## Selecting a provider
+## Canonical provider setup
+
+Start from the scope, not the vendor.
+
+**Settings-driven app: `LLMSpec`.**
 
 ```python
 # not-run: illustrative
-from reactifact.providers import from_env, openai_llm, anthropic_llm
+from reactifact.providers import LLMSpec
 
-llm = from_env()  # OPENROUTER_API_KEY, else OPENAI_BASE_URL, else None
-llm = openai_llm(model="gpt-4o-mini")  # explicit
-llm = anthropic_llm(model="claude-sonnet-4-6")
+spec = LLMSpec.from_mapping(settings.model_dump(), prefix="llm_")
+llm = spec.build_required()          # raises ProviderConfigError
+# llm = spec.build()                 # None + on_error for offline fallback
 ```
 
-Factory families (same shape, `model=`/key kwargs):
+`LLMSpec` owns provider selection, base URL, key/auth, proxy, retries, timeout
+and token limits. `provider` is optional: OpenRouter/Ollama are inferred from
+the base URL, everything else is OpenAI-compatible. `describe()` is safe for
+logs/doctor (never the key).
+
+**Embeddings: `EmbeddingSpec`.**
+
+```python
+# not-run: illustrative
+from reactifact.providers import EmbeddingSpec
+
+embedder = EmbeddingSpec.from_mapping(
+    settings.model_dump(), prefix="embedding_"
+).build_required()
+```
+
+Providers: `openai`, `mistral`, `openrouter`, `together`, `fireworks`, `qwen`,
+`nvidia`, or `custom` for any OpenAI-compatible `/embeddings` endpoint.
+
+**Zero-config demo: `RuntimeResources.from_env()`.**
+
+```python
+# not-run: illustrative
+ctx = Context(resources=RuntimeResources.from_env())
+```
+
+It builds LLM/embedder/image when configured and leaves the rest `None`.
+
+**Low-level: vendor factories.** Use these for tests, non-standard clients or
+a provider argument `LLMSpec` does not expose:
 
 | Kind | Factories |
 | --- | --- |
@@ -29,22 +62,13 @@ Factory families (same shape, `model=`/key kwargs):
 `KnowledgePipeline.from_resources(resources, connector)` (see the
 `reactifact-rag` skill).
 
-### Settings-shaped `LLMSpec`
+## Resource lifetime
 
-When provider/model/key/proxy should come from configuration instead of code,
-`LLMSpec` names them once and returns a provider or `None`:
-
-```python
-# not-run: illustrative
-from reactifact.providers import LLMSpec
-
-llm = LLMSpec(
-    provider="openrouter",              # or openai, anthropic, ollama, ...
-    model="deepseek/deepseek-v4-flash",
-    api_key_env="OPENROUTER_API_KEY",
-    proxy="http://proxy:3128",
-).build(on_error=lambda reason, exc: print("llm unavailable:", reason))
-```
+- **Application/daemon:** build one `RuntimeResources` at startup (or use
+  `RuntimeResources.scope`/`RunConfig.lifespan`) and close it at shutdown.
+- **Chat:** pass a factory as `RunConfig.resources`; `Chat` closes the
+  per-turn resources after each turn.
+- **Tests:** inject `FakeLLM`/`FakeEmbedder`; never touch env.
 
 ## Fakes for tests
 

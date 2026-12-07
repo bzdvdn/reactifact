@@ -344,9 +344,10 @@ chat_pipeline.mount(answer_agent)          # your Group
 assistant = chat_agent(chat_pipeline, llm=provider)
 ```
 
-Every entry point takes `llm=` — any `LLMProvider` (`from_env()`,
-`openai_llm(...)`, `openrouter_llm(...)`, …). It defaults to `from_env()`, so a
-configured `.env` just works; pass it explicitly to choose a model/endpoint.
+Every entry point takes `llm=` — any `LLMProvider`
+(`RuntimeResources.from_env()`, `LLMSpec.from_mapping(...).build_required()`,
+`openai_llm(...)`, …). It defaults to the env path, so a configured `.env`
+just works; pass `LLMSpec` explicitly for provider/model/key settings.
 
 This is **sugar over the same primitives**, not a second framework. Every
 object exposes the real `Group` and the `Context` the run produced:
@@ -398,7 +399,6 @@ from pydantic import BaseModel
 from reactifact import Context, Pipeline, RuntimeResources, Application
 from reactifact.consume import Consume
 from reactifact.group import HITLToolGroup
-from reactifact.providers import from_env
 from reactifact.tools import tool
 from reactifact.tools.use import ToolAnswer
 
@@ -425,7 +425,7 @@ app = pipeline.to_application()
 
 
 async def main():
-    ctx = Context(resources=RuntimeResources(llm=from_env()))
+    ctx = Context(resources=RuntimeResources.from_env())
     ctx.create(Ticket(text="is checkout-api healthy?"))
     await app.run_context(ctx)
 
@@ -436,7 +436,7 @@ async def main():
 asyncio.run(main())
 ```
 
-No API key configured (`from_env()` returns `None`) → the tool loop honestly
+No API key configured (`RuntimeResources.from_env()` leaves `llm=None`) → the tool loop honestly
 says `"Could not reach a decision."` instead of guessing (§59) — that's not a
 bug, it's the same honest-fallback contract every generative step in reactifact
 follows. With a key in `.env`, the model actually decides to call
@@ -455,7 +455,6 @@ JSON schema. Return a pydantic model and it lands in `ToolOutput.data`; add
 ```python
 from pydantic import BaseModel
 from reactifact import RetryPolicy, RuntimeResources, tool
-from reactifact.providers import from_env
 
 
 class Pod(BaseModel):
@@ -472,7 +471,7 @@ async def get_pod(name: str, k8s: K8sClient) -> Pod:
     return Pod(name=await k8s.get(name))
 
 
-resources = RuntimeResources(llm=from_env())
+resources = RuntimeResources.from_env()
 resources.register(K8sClient, K8sClient())
 ```
 

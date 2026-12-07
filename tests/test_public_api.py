@@ -365,6 +365,7 @@ FROZEN: dict[str, frozenset[str]] = {
         {
             "AnthropicProvider",
             "EmbeddingProvider",
+            "EmbeddingSpec",
             "FakeEmbedder",
             "FakeLLM",
             "GeminiImageProvider",
@@ -372,6 +373,7 @@ FROZEN: dict[str, frozenset[str]] = {
             "ImageProvider",
             "LLMSpec",
             "LLMProvider",
+            "ProviderConfigError",
             "LLMRequest",
             "LLMResponse",
             "LLMResponseChunk",

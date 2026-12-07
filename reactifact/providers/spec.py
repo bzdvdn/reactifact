@@ -19,6 +19,8 @@ from dataclasses import dataclass, field
 from importlib import import_module
 from typing import Any, Literal, cast
 
+from pydantic import SecretStr
+
 from .contracts import LLMProvider
 
 #: `(reason, exception)` where reason is one of `"missing_key"`,
@@ -78,6 +80,7 @@ _FACTORY_PROVIDERS: dict[str, _Provider] = {
 }
 
 _PROVIDER_ALIASES = {
+    "custom": "openai-compatible",
     "claude": "anthropic",
     "google": "gemini",
     "github": "github-models",
@@ -95,6 +98,25 @@ _COMPATIBLE_NAMES = {
 }
 
 _COMPATIBLE = _Provider("", "")
+
+
+class ProviderConfigError(ValueError):
+    """A provider profile was requested but could not be built."""
+
+    def __init__(
+        self,
+        reason: str,
+        spec: Any,
+        cause: BaseException | None = None,
+    ) -> None:
+        description = spec.describe()
+        provider = description["provider"]
+        model = description.get("model")
+        detail = f" ({model})" if model else ""
+        super().__init__(f"cannot build provider {provider!r}{detail}: {reason}")
+        self.reason = reason
+        self.spec = spec
+        self.cause = cause
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,7 +143,7 @@ class LLMSpec:
     availability — missing config calls `on_error` and returns `None`.
     """
 
-    provider: str = "openai"
+    provider: str | None = None
     model: str | None = None
     base_url: str | None = None
 
@@ -149,8 +171,8 @@ class LLMSpec:
     allow_anonymous: bool = False
 
     def __post_init__(self) -> None:
-        if not self.provider or not self.provider.strip():
-            raise ValueError("LLMSpec.provider must be a non-empty string")
+        if self.provider is not None and not self.provider.strip():
+            raise ValueError("LLMSpec.provider must be a non-empty string or None")
         if self.timeout <= 0:
             raise ValueError("LLMSpec.timeout must be > 0")
         if self.retry_attempts < 1:
@@ -161,6 +183,120 @@ class LLMSpec:
         # share: a caller mutating the original dict must not change the spec.
         object.__setattr__(self, "extra_headers", dict(self.extra_headers))
         object.__setattr__(self, "extra_body", dict(self.extra_body))
+
+    @classmethod
+    def from_mapping(
+        cls,
+        values: Mapping[str, Any],
+        *,
+        prefix: str = "",
+    ) -> LLMSpec | None:
+        """Build a spec from a settings mapping (`settings.model_dump()`).
+
+        Keys are the dataclass fields, optionally prefixed (`prefix="llm_"`).
+        `timeout_seconds` is accepted as an alias for `timeout`, and a
+        `SecretStr`/`None`/empty value is normalized. Returns `None` when the
+        mapping has no provider profile at all, so an app can keep an offline
+        default without branching on every field.
+        """
+        normalized = {str(key).lower(): value for key, value in dict(values).items()}
+
+        def get(name: str) -> Any:
+            key = f"{prefix}{name}".lower() if prefix else name.lower()
+            return normalized.get(key)
+
+        def string(name: str) -> str | None:
+            value = get(name)
+            if isinstance(value, SecretStr):
+                value = value.get_secret_value()
+            if value is None:
+                return None
+            text = str(value).strip()
+            return text or None
+
+        provider = string("provider")
+        model = string("model")
+        base_url = string("base_url")
+        api_key = string("api_key")
+        api_key_env = string("api_key_env")
+        if not any((provider, model, base_url, api_key, api_key_env)):
+            return None
+
+        kwargs: dict[str, Any] = {
+            "provider": provider,
+            "model": model,
+            "base_url": base_url,
+            "api_key": api_key,
+            "api_key_env": api_key_env,
+            "proxy": string("proxy"),
+            "auth_header": string("auth_header"),
+            "auth_scheme": string("auth_scheme"),
+        }
+        for name in (
+            "temperature",
+            "max_tokens",
+            "timeout",
+            "retry_attempts",
+            "raw_key",
+            "stream_usage",
+            "allow_anonymous",
+        ):
+            value = get(name)
+            if value is not None:
+                kwargs[name] = value
+        timeout_seconds = get("timeout_seconds")
+        if timeout_seconds is not None and "timeout" not in kwargs:
+            kwargs["timeout"] = timeout_seconds
+        extra_headers = get("extra_headers")
+        if extra_headers is not None:
+            kwargs["extra_headers"] = extra_headers
+        extra_body = get("extra_body")
+        if extra_body is not None:
+            kwargs["extra_body"] = extra_body
+        return cls(**kwargs)
+
+    @classmethod
+    def from_env(
+        cls,
+        *,
+        prefix: str = "REACTIFACT_LLM_",
+    ) -> LLMSpec | None:
+        """Read a spec from environment variables (`REACTIFACT_LLM_*`)."""
+        return cls.from_mapping(os.environ, prefix=prefix)
+
+    def build_required(
+        self,
+        *,
+        on_error: ErrorHandler | None = None,
+    ) -> LLMProvider:
+        """Like `build()`, but raises when the provider cannot be built.
+
+        Use this in settings-driven applications where a configured profile
+        must not silently degrade to offline mode. Demos keep using `build()`.
+        """
+        error: list[tuple[str, BaseException | None]] = []
+
+        def report(reason: str, exc: BaseException | None) -> None:
+            error.append((reason, exc))
+            if on_error is not None:
+                on_error(reason, exc)
+
+        provider = self.build(on_error=report)
+        if provider is not None:
+            return provider
+        reason, exc = error[0] if error else ("unknown_provider", None)
+        raise ProviderConfigError(reason, self, exc)
+
+    def describe(self) -> dict[str, Any]:
+        """A credential-free description for doctor/logs."""
+        return {
+            "provider": self._provider_name(),
+            "model": self.model,
+            "base_url": self.base_url,
+            "api_key_env": self.api_key_env,
+            "has_api_key": self._key() is not None,
+            "allow_anonymous": self.allow_anonymous,
+        }
 
     def build(
         self,
@@ -175,8 +311,7 @@ class LLMSpec:
         `None`. Factory exceptions are reported as `"build_error"` and also
         return `None`.
         """
-        name = self.provider.strip().lower().replace("_", "-")
-        name = _PROVIDER_ALIASES.get(name, name)
+        name = self._provider_name()
         try:
             if name in _COMPATIBLE_NAMES:
                 return self._build_compatible(on_error)
@@ -198,6 +333,18 @@ class LLMSpec:
             return None
 
     # -- provider branches ------------------------------------------------- #
+
+    def _provider_name(self) -> str:
+        """Explicit provider, or infer it from the endpoint."""
+        name = (self.provider or "").strip().lower().replace("_", "-")
+        if not name:
+            host = (self.base_url or "").lower()
+            if "openrouter.ai" in host:
+                return "openrouter"
+            if "11434" in host or "ollama" in host:
+                return "ollama"
+            return "openai"
+        return _PROVIDER_ALIASES.get(name, name)
 
     def _build_factory(
         self, provider: _Provider, on_error: ErrorHandler | None
@@ -325,4 +472,4 @@ class LLMSpec:
             on_error(reason, exc)
 
 
-__all__ = ["LLMSpec"]
+__all__ = ["LLMSpec", "ProviderConfigError"]

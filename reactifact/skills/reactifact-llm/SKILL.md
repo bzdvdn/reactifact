@@ -12,12 +12,13 @@ the provider is injectable, the whole pipeline runs with `FakeLLM` in tests.
 
 ```python
 # not-run: illustrative
-ctx = Context(resources=RuntimeResources(llm=from_env()))
+ctx = Context(resources=RuntimeResources.from_env())
 ```
 
-`reactifact.providers.from_env()` picks a provider from environment keys
-(`OPENROUTER_API_KEY` first, else a local one). Explicit factories exist too
-(`openai_llm`, `anthropic_llm`, `gemini_llm`, `openrouter_llm`, …). Details:
+The canonical settings path is `LLMSpec.from_mapping(settings, prefix="llm_")`
+plus `build_required()` (or `build()` for an honest offline fallback).
+`RuntimeResources.from_env()` is the zero-config path for demos; vendor
+factories (`openai_llm`, `anthropic_llm`, …) stay low-level. Details:
 `references/providers.md`.
 
 ## Structured output → a typed artifact

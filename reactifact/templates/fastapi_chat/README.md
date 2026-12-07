@@ -54,7 +54,7 @@ The `/contracts` page is mounted behind the same auth and is built from
 app/
   main.py              # create_app + lifespan
   config.py            # Settings: budgets, LLM profile, stores, auth, chat
-  llm.py               # explicit provider factories from the profile
+  llm.py               # LLMSpec from the llm_* profile
   security.py          # demo bearer auth + session key scoping
   bootstrap.py         # stores, Budget, ChatMemory, assistant
   api/
@@ -88,9 +88,10 @@ base URL, anything else is treated as an OpenAI-compatible endpoint. `ollama`
 needs no key. Leave base URL and model empty to stay offline.
 
 Other profile knobs: `APP_LLM_TIMEOUT_SECONDS`, `APP_LLM_MAX_TOKENS`,
-`APP_LLM_TEMPERATURE`, `APP_LLM_PROXY`, `APP_LLM_RETRY_ATTEMPTS`. The provider
-constructors live in `reactifact.providers`; this template does not duplicate
-their vendor defaults.
+`APP_LLM_TEMPERATURE`, `APP_LLM_PROXY`, `APP_LLM_RETRY_ATTEMPTS`. `llm.py`
+maps them through `LLMSpec.from_mapping(..., prefix="llm_")`, so the provider
+selection, auth and defaults stay in `reactifact.providers`; the template only
+owns configuration and lifecycle.
 
 ## Settings first
 

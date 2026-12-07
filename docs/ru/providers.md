@@ -21,58 +21,59 @@
 `FakeLLM` и `FakeEmbedder` живут в `providers.fake` — детерминированные заглушки,
 чтобы демо и тесты работали без ключей API.
 
-## Переключатели через .env
+## Канонический путь
 
-Самая простая схема подключения — фабрики `*_from_env`, читающие `.env`:
+Три входа — для разного масштаба. Начинайте с первого подходящего; вендорные
+фабрики — низкоуровневый escape hatch, а не дефолт.
 
-```python
-from reactifact.providers import (
-    embedder_from_env,
-    image_from_env,
-    llm_from_env,
-    openrouter_llm,
-)
+### Zero-config: `RuntimeResources.from_env()`
 
-resources = RuntimeResources(llm=llm_from_env() or openrouter_llm())
-emb = embedder_from_env()
-if emb is not None:
-    resources.embedder = emb
-img = image_from_env()
-if img is not None:
-    resources.set("images", img)
-```
-
-Паттерн: **`llm_from_env() or <вендор по умолчанию>`**. Когда ключа нет, фабрика
-возвращает `None`, и демо переходит на детерминированное поведение (поэтому каждый
-пример работает вообще без ключей API).
-
-`from_env(**overrides)` собирает тот же двухветочный паттерн, который каждый
-пример вручную повторяет в своём `build_llm()` (сначала `OPENROUTER_API_KEY`,
-иначе `OPENAI_BASE_URL`, иначе `None`) — для приложений, которым нужен общий
-дефолт без копирования этого блока:
+Для демо, quickstart и тестов без settings-объекта:
 
 ```python
-from reactifact.providers import from_env
+from reactifact import RunConfig, RuntimeResources
 
-llm = from_env(max_tokens=2048)  # openrouter_llm(...) или llm_from_env(...) или None
+resources = RuntimeResources.from_env()
+app = pipeline.to_application(config=RunConfig(resources=resources))
 ```
 
-Примеры в репозитории предпочитают **явные фабрики** (`openai_llm(...)`,
-`openrouter_llm(...)`) с явным `max_tokens`: каждое демо определяет маленький
-`build_llm()`, который читает `.env` и выбирает провайдера, — всегда видно,
-какой провайдер работает, и при отсутствии ключа оно остаётся офлайн-совместимым.
+`from_env()` собирает LLM (`OPENROUTER_API_KEY`, иначе OpenAI-compatible
+`OPENAI_BASE_URL`), embedder и image, если они сконфигурированы. Отсутствующие
+capabilities остаются `None`, поэтому приложение сохраняет offline-fallback.
+`llm=`, `embedder=` или `images=` переопределяют один слот.
 
-### Декларативные спецификации провайдера
+### Settings-driven: `LLMSpec`
 
-`LLMSpec` — альтернатива ручной ветке `build_llm()`. Он один раз описывает
-провайдера, креды, сетевые настройки и политику fallback; `build()` возвращает
-провайдера или `None` и сообщает причину:
+Для приложения с settings `LLMSpec` — каноническая конфигурация chat-провайдера:
+
+```python
+from reactifact.providers import LLMSpec
+
+spec = LLMSpec.from_mapping(settings.model_dump(), prefix="llm_")
+llm = spec.build_required()          # бросает ProviderConfigError
+# llm = spec.build()                 # None для честного offline-режима
+```
+
+Поля settings `llm_provider`, `llm_base_url`, `llm_model`, `llm_api_key`
+(`SecretStr` поддерживается), `llm_timeout_seconds`, `llm_max_tokens`,
+`llm_temperature`, `llm_proxy`, `llm_retry_attempts` отображаются напрямую.
+Пустые значения означают «не настроено», и `from_mapping` возвращает `None`.
+
+`provider` опционален: `openrouter.ai` в base URL выбирает OpenRouter,
+`11434`/`ollama` — Ollama, остальное — OpenAI-compatible endpoint. Явный
+`provider=` переопределяет inference.
+
+`build()` — demo/offline-контракт: возвращает `None` и сообщает причину через
+`on_error("missing_key" | "missing_base_url" | "unknown_provider" |
+"build_error", exc)`. `build_required()` — production-контракт: бросает
+`ProviderConfigError` с `.reason` и безопасным `.spec`. `describe()` отдаёт
+provider/model/base URL и `has_api_key`, никогда сам ключ.
 
 ```python
 from reactifact.providers import LLMSpec
 
 llm = LLMSpec(
-    provider="openrouter",              # или "openai", "openai-compatible"
+    provider="openrouter",              # опционально; выводится из base_url
     model="deepseek/deepseek-v4-flash",
     api_key_env="OPENROUTER_API_KEY",
     proxy="http://proxy:3128",
@@ -83,11 +84,67 @@ llm = LLMSpec(
 )
 ```
 
+### Low-level: env-хелперы и вендорные фабрики
+
+`llm_from_env()`/`from_env()` и явные фабрики остаются публичными для демо,
+тестов и интеграций, которым нужен вендорный аргумент:
+
+```python
+from reactifact.providers import from_env, openai_llm, openrouter_llm
+
+llm = from_env(max_tokens=2048)          # OpenRouter, иначе локальный OpenAI, иначе None
+llm = openai_llm(model="gpt-4o-mini")    # явная вендорная фабрика
+```
+
+`from_env()` — shortcut для типового demo-дефолта, не settings-слой. Нужна
+строгость `LLMSpec` или не-OpenAI вендор — используйте `LLMSpec`.
+
+## Ресурсы и lifetime
+
+Профиль провайдера не определяет владение ресурсами. Выберите scope:
+
+| Scope | Форма | Кто закрывает |
+| --- | --- | --- |
+| app-wide (`Application`, daemon) | один `RuntimeResources`, собранный на старте | `RuntimeResources.scope(...)` / `RunConfig.lifespan` / ваш shutdown |
+| per-turn (`Chat`) | `RunConfig(resources=lambda ctx: build_resources(settings, ctx))` | `Chat` закрывает factory-built ресурсы после хода |
+| тесты | `FakeLLM`/`FakeEmbedder` в `RuntimeResources` | тест |
+
+Для app-wide профиля соберите один раз и держите на процесс:
+
+```python
+from contextlib import asynccontextmanager
+
+from reactifact import RunConfig, RuntimeResources
+from reactifact.providers import LLMSpec, embedder_from_env
+
+
+def build_resources(settings) -> RuntimeResources:
+    spec = LLMSpec.from_mapping(settings.model_dump(), prefix="llm_")
+    return RuntimeResources(
+        llm=spec.build_required() if spec is not None else None,
+        embedder=embedder_from_env(),
+    )
+
+
+@asynccontextmanager
+async def lifespan():
+    async with RuntimeResources.scope(lambda: build_resources(settings)) as resources:
+        yield resources
+
+
+app = pipeline.to_application(config=RunConfig(lifespan=lifespan, traces=True))
+```
+
+Для `Chat` используйте zero-arg factory (или factory с `ResourceContext`) как
+`config.resources`; per-turn ресурсы закрываются после каждого хода.
+
+## Справочник LLMSpec
+
 - `provider` покрывает все chat-фабрики: `openai`, `openrouter`, `anthropic`,
   `gemini`, `azure`, `ollama`, `cerebras`, `deepseek`, `fireworks`,
   `github-models`, `groq`, `mistral`, `nvidia`, `perplexity`, `qwen`, `together`,
-  `xai`, `zai`, а также `openai-compatible`/`compatible`/`local`/`vllm`/
-  `lmstudio`. Алиасы: `claude`, `google`, `github`, `nvidia-nim`.
+  `xai`, `zai`, плюс `openai-compatible`/`compatible`/`local`/`vllm`/`lmstudio`
+  и `custom`. Алиасы: `claude`, `google`, `github`, `nvidia-nim`.
 - Нативные дефолты остаются в фабрике: OpenRouter fast mode (`reasoning`
   выключен), Anthropic `x-api-key`/raw-key и 4096 токенов, Gemini
   `x-goog-api-key`, env-настройки вендорных OpenAI-compatible провайдеров,
@@ -104,10 +161,31 @@ llm = LLMSpec(
 - `extra_headers`/`extra_body`/`stream_usage` передаются только провайдерам,
   которые их принимают (нативные Anthropic/Gemini отличаются); остальные поля
   общие.
-- `build()` возвращает `None` и вызывает `on_error("missing_key" |
-  "missing_base_url" | "unknown_provider" | "build_error", exc)`;
-  невалидные значения конструктора по-прежнему дают `ValueError`. Приложение
-  остаётся на детерминированном fallback.
+- `from_mapping(mapping, prefix=...)` принимает имена полей dataclass,
+  `timeout_seconds` как alias для `timeout` и `SecretStr`-значения.
+  `from_env(prefix="REACTIFACT_LLM_")` читает те же ключи из окружения.
+
+## Эмбеддинги
+
+`EmbeddingSpec` — тот же settings-контракт для `/embeddings`: `openai`,
+`mistral`, `openrouter`, `together`, `fireworks`, `qwen`, `nvidia` и
+кастомный OpenAI-compatible endpoint (`custom` / `openai-compatible`).
+
+```python
+from reactifact.providers import EmbeddingSpec
+
+embedder = EmbeddingSpec.from_mapping(
+    settings.model_dump(), prefix="embedding_"
+).build_required()
+resources = RuntimeResources(llm=llm, embedder=embedder)
+```
+
+Форма та же, что у `LLMSpec`: опциональный `provider` выводится из base URL,
+`api_key`/`api_key_env` (SecretStr поддерживается), `proxy`, `timeout`,
+`retry_attempts`, auth-override и `allow_anonymous` для локального endpoint.
+`build()` возвращает `None` + `on_error`; `build_required()` бросает
+`ProviderConfigError`; `describe()` не содержит секретов. Пустой профиль
+`embedding_*` оставляет `embedder=None` для лексического fallback.
 
 ## Чат-провайдеры
 

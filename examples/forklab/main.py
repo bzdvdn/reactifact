@@ -17,27 +17,15 @@ import sys
 from typing import Any
 
 from reactifact import Context
-from reactifact.providers import openai_llm, openrouter_llm
+from reactifact.providers import from_env
 from reactifact.viz import context_to_mermaid
 
 from .pipeline import result_data, run
 
 
 def build_llm() -> Any | None:
-    """Explicit provider for this demo: OpenRouter (default) or a local
-    OpenAI-compatible endpoint; `None` when no key is configured → offline."""
-    import os
-
-    if os.getenv("OPENROUTER_API_KEY"):
-        return openrouter_llm(max_tokens=2048)
-    if os.getenv("OPENAI_BASE_URL"):
-        return openai_llm(
-            base_url=os.getenv("OPENAI_BASE_URL"),
-            api_key=os.getenv("OPENAI_API_KEY"),
-            model=os.getenv("OPENAI_MODEL"),
-            max_tokens=2048,
-        )
-    return None
+    """Demo provider: OpenRouter, else a local OpenAI-compatible endpoint."""
+    return from_env(max_tokens=2048)
 
 
 def _summary(merged: Context) -> str:

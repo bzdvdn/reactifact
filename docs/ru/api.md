@@ -69,7 +69,7 @@ Top-level `reactifact` — удобный shortlist для core-примитив
 | chat-хуки и память | `from reactifact.chat import Chat, ChatReply, ChatMemory` |
 | tool loops | `from reactifact.tools.use import ToolUse, NativeToolUse, ToolUseHITL` |
 | агент/subflow как инструмент | `from reactifact.tools.agent import AgentAsTool` |
-| провайдеры и их спецификации | `from reactifact.providers import LLMProvider, LLMSpec` |
+| провайдеры и их спецификации | `from reactifact.providers import EmbeddingSpec, LLMProvider, LLMSpec` |
 | рецепты | `from reactifact.recipes import ScopedCleanup, TurnContextStep` |
 | верификация | `from reactifact.verify import Verify` |
 
@@ -113,7 +113,7 @@ Freeze-тест фиксирует и top-level набор, и `__all__` кан�
 | --- | --- |
 | `Context` | версионируемое рабочее состояние; ресурсы; `request` (per-request mapping активного хода); запросы; `latest(Model)`; announce; diff/checkout (`at(version)` для снапшота); `compact(keep_commits=, keep_versions=)` для ограничения истории (`compacted_at`); `apply_commit(commit)` проигрывает коммит в живое состояние (путь загрузки append-only сессии) |
 | `View` | результат типа-запроса (`context.view(...)`) |
-| `RuntimeResources` | провайдеры + источники + ресурсы приложения; `register(Type, instance, owned=False)` / `get(Type)` / `require(Type)` / `has(Type)` / `registered_types` для типизированных коллабораторов (`ResourceKey[T]`, когда их два одного типа); инжектируйте `resources: RuntimeResources` в шаг/тул, если нужно несколько keyed-значений в одном теле; явная регистрация выигрывает у артефакта того же типа; `owned=True` передаёт ресурс в `aclose()`; строковые `get`/`set` остаются escape hatch'ом (`additional`); `redactor=` вычищает текст трейсов; текст в трейсе ограничивается через `Tracer(limits=TraceLimits(max_data_chars=…))`; `await resources.aclose()` закрывает owned-ресурсы (LIFO), затем HTTP-клиенты llm/embedder (duck-typed, async `aclose()` или sync `close()`) — вызывайте сами при завершении; `record_tool_args=True` пишет аргументы тулов в `ToolRun` (вычищаются `redactor=`) |
+| `RuntimeResources` | провайдеры + источники + ресурсы приложения; `RuntimeResources.from_env()` собирает llm/embedder/image из стандартных env-переменных для демо (отсутствующие остаются `None`, `llm=`/`embedder=`/`images=` переопределяют); `register(Type, instance, owned=False)` / `get(Type)` / `require(Type)` / `has(Type)` / `registered_types` для типизированных коллабораторов (`ResourceKey[T]`, когда их два одного типа); инжектируйте `resources: RuntimeResources` в шаг/тул, если нужно несколько keyed-значений в одном теле; явная регистрация выигрывает у артефакта того же типа; `owned=True` передаёт ресурс в `aclose()`; строковые `get`/`set` остаются escape hatch'ом (`additional`); `redactor=` вычищает текст трейсов; текст в трейсе ограничивается через `Tracer(limits=TraceLimits(max_data_chars=…))`; `await resources.aclose()` закрывает owned-ресурсы (LIFO), затем HTTP-клиенты llm/embedder (duck-typed, async `aclose()` или sync `close()`) — вызывайте сами при завершении; `record_tool_args=True` пишет аргументы тулов в `ToolRun` (вычищаются `redactor=`) |
 | `ResourceContext` | `session_id`, типизированный `request` и опциональный `tick`, которые получает фабрика `resources` |
 | `ResourcesFactory` / `ResourcesSpec` | публичные типы для `RunConfig.resources`: `RuntimeResources`, фабрика `ResourceContext -> RuntimeResources` или zero-arg фабрика; `ResourcesSpec` — полный union, который принимает `RunConfig` |
 | `ResourceKey[T]` | типизированный ключ для регистрации двух ресурсов одного типа (primary/replica, per-tenant). В шаге/туле запрашивайте его через `Annotated[T, FromKey(KEY)]`; `T` может быть `list[...]`, callable, протоколом или скаляром. |
@@ -333,13 +333,15 @@ OTLP/Langfuse-приёмников.
 | `ImageProvider`, `SpeechProvider`, `TranscriberProvider`, `VideoProvider` | медиа-контракты |
 | `OpenAICompatProvider`, `OpenAICompatEmbedder` + вендорные фабрики (`openai_llm`, `anthropic_llm`, `deepseek_llm`, `groq_llm`, `mistral_llm`, `openrouter_llm`, `gemini_llm`, `ollama_llm`, `azure_llm`, …) | 20+ чат/эмбеддинг-бэкендов, у всех `retry_attempts=3` по умолчанию (429/5xx/сетевые ошибки, экспоненциальный backoff — никогда на 4xx) |
 | `openrouter_embedder`, `openrouter_speech`, `groq_transcriber`, `together_embedder`, `fireworks_embedder`, `qwen_embedder`, `nvidia_embedder` | эмбеддинги/TTS/STT для вендоров, чьи не-чат эндпоинты подтверждённо OpenAI-совместимы (см. [providers](providers.md)) |
-| `Message`, `Role` | одно сообщение чата; `role` — закрытый `Literal` + фабрики `Message.system/user/assistant/tool` |
+| `LLMSpec(...)` | канонический settings-профиль chat-провайдера: `provider`/`model`/`base_url`/`api_key`/`api_key_env`/`proxy`/`timeout`/`max_tokens`/retry; `from_mapping(settings, prefix=...)`, `from_env(prefix=...)`, `build()` (`None` + `on_error`), `build_required()` (бросает `ProviderConfigError` с `.reason`), `describe()` (без секретов); provider выводится из base URL, если не задан |
+| `EmbeddingSpec(...)` | settings-профиль эмбеддингов: `openai`/`mistral`/`openrouter`/`together`/`fireworks`/`qwen`/`nvidia` или `custom`; тот же контракт `from_mapping`/`from_env`/`build`/`build_required`/`describe`, что у `LLMSpec`, с опциональным inference provider по `base_url` |
+| `Message`, `Role` | одно chat-сообщение; `role` — закрытый `Literal` + фабрики `Message.system/user/assistant/tool` |
 | `LLMRequest` | одна генерация: `messages` + `temperature`/`max_tokens` — `None` = дефолт провайдера (вызов перекрывает провайдера, провайдер `None` = поле не отправляется) |
 | `LLMResponse`, `LLMResponseChunk` | результат одной генерации / один поточный чанк, возвращаемые провайдером |
-| `*_from_env(**overrides)` | подключение из `.env`; возвращает `None`, если не настроено |
+| `*_from_env(**overrides)` | low-level подключение из `.env`; возвращает `None`, если не настроено |
 | `CachingLLM`, `KVCache` (`reactifact.cache`) | точный кэш `complete()`: повторный запрос отвечается без провайдера (`cache=` — для персистентности), хит не списывается бюджетом; не семантический, `stream()` не кэшируется |
 | `RouterLLM`, `retryable_only` (`reactifact.routing`) | failover провайдеров: пробует по порядку, переходит при сбое (`should_fallback=`/`on_fallback=`); только `complete()` |
-| `from_env(**overrides)` | выбор в один вызов: сперва `OPENROUTER_API_KEY`, иначе `OPENAI_BASE_URL`, иначе `None` — тот самый двухветочный дефолт, что каждый пример вручную собирает в своём `build_llm()` |
+| `from_env(**overrides)` | demo-shortcut, не settings-слой: сперва `OPENROUTER_API_KEY`, иначе `OPENAI_BASE_URL`, иначе `None`; для приложений используйте `LLMSpec` |
 | `FakeLLM`, `FakeEmbedder` | детерминированные заглушки для тестов/демо |
 
 ## Рецепты (reactifact.recipes)

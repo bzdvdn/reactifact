@@ -30,7 +30,7 @@ from reactifact import (
     SessionStore,
 )
 from reactifact.chat import ChatMemory
-from reactifact.providers import openai_llm, openrouter_llm
+from reactifact.providers import from_env
 from reactifact.recipes import load_skills
 from reactifact.recipes.conversation import MessageSpec, Transcript
 from reactifact.sources import CSVSource
@@ -49,21 +49,8 @@ _UNSET = object()
 
 
 def build_llm() -> Any:
-    """Explicit provider for this demo: OpenRouter (default) or a local
-    OpenAI-compatible endpoint; `None` when no key is configured → the demo
-    runs offline on deterministic fallbacks."""
-    import os
-
-    if os.getenv("OPENROUTER_API_KEY"):
-        return openrouter_llm(max_tokens=2048)
-    if os.getenv("OPENAI_BASE_URL"):
-        return openai_llm(
-            base_url=os.getenv("OPENAI_BASE_URL", ""),
-            api_key=os.getenv("OPENAI_API_KEY", ""),
-            model=os.getenv("OPENAI_MODEL", ""),
-            max_tokens=2048,
-        )
-    return None
+    """Demo provider: OpenRouter, else a local OpenAI-compatible endpoint."""
+    return from_env(max_tokens=2048)
 
 
 def build_resources(

@@ -204,6 +204,29 @@ class RuntimeResources:
         self.trace_scope: str = ""
         self.tracer: Any | None = None
 
+    @classmethod
+    def from_env(cls, **kwargs: Any) -> RuntimeResources:
+        """Build resources from the standard provider environment variables.
+
+        The zero-config path for demos and quickstarts: `llm_from_env()`,
+        `embedder_from_env()` and `image_from_env()` each return `None` when
+        they are not configured, so the app keeps its offline fallback. Pass
+        `llm=`, `embedder=` or `images=` to override one capability, and any
+        other keyword arguments go to the constructor.
+        """
+        from .providers import embedder_from_env, image_from_env, llm_from_env
+
+        llm = kwargs.pop("llm") if "llm" in kwargs else llm_from_env()
+        embedder = (
+            kwargs.pop("embedder") if "embedder" in kwargs else embedder_from_env()
+        )
+        images = kwargs.pop("images") if "images" in kwargs else image_from_env()
+        resources = cls(llm=llm, embedder=embedder, **kwargs)
+        if images is not None:
+            resources.set("images", images)
+            resources.register(type(images), images, owned=True)
+        return resources
+
     def get_source(self, source_id: str) -> Source | None:
         return self.sources.get(source_id)
 

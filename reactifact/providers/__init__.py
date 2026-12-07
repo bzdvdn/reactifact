@@ -17,8 +17,9 @@ from .contracts import (
     Message,
     Role,
 )
+from .embedding_spec import EmbeddingSpec
 from .fake import FakeEmbedder, FakeLLM
-from .spec import LLMSpec
+from .spec import LLMSpec, ProviderConfigError
 
 if TYPE_CHECKING:
     from .anthropic import AnthropicProvider, anthropic_llm
@@ -155,12 +156,14 @@ def from_env(**overrides: Any) -> LLMProvider | None:
 __all__ = [
     "AnthropicProvider",
     "EmbeddingProvider",
+    "EmbeddingSpec",
     "FakeEmbedder",
     "FakeLLM",
     "GeminiImageProvider",
     "GeminiProvider",
     "ImageProvider",
     "LLMSpec",
+    "ProviderConfigError",
     "LLMProvider",
     "LLMRequest",
     "LLMResponse",

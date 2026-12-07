@@ -232,3 +232,36 @@ def test_runtime_resources_aclose_is_idempotent():
 
     asyncio.run(close_twice())
     assert closer.closed == 1
+
+
+def test_from_env_builds_missing_providers_as_none(monkeypatch):
+    for name in (
+        "OPENROUTER_API_KEY",
+        "OPENAI_API_KEY",
+        "OPENAI_BASE_URL",
+        "ANTHROPIC_API_KEY",
+        "EMBEDDER_BASE_URL",
+        "EMBEDDER_API_KEY",
+        "EMBEDDER_MODEL",
+        "IMAGE_API_KEY",
+        "IMAGE_BASE_URL",
+        "IMAGE_MODEL",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+    resources = RuntimeResources.from_env()
+
+    assert resources.llm is None
+    assert resources.embedder is None
+    assert resources.get("images") is None
+
+
+def test_from_env_allows_capability_overrides():
+    from reactifact.providers import FakeEmbedder, FakeLLM
+
+    llm = FakeLLM('{"ok": true}')
+    embedder = FakeEmbedder(dim=8)
+    resources = RuntimeResources.from_env(llm=llm, embedder=embedder)
+
+    assert resources.llm is llm
+    assert resources.embedder is embedder

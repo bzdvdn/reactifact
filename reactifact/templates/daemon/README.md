@@ -66,7 +66,7 @@ app/
   prompts.py    # prompt text outside the step
   resources.py  # per-run RuntimeResources (LLM + service principal)
   config.py     # interval, LLM profile, budgets, tracing
-  llm.py        # explicit provider factories from the profile
+  llm.py        # LLMSpec from the llm_* profile
 ```
 
 ## LLM profile
@@ -80,10 +80,12 @@ APP_LLM_MODEL=<provider/model>
 APP_LLM_API_KEY=<key>
 ```
 
-`APP_LLM_PROVIDER` is optional: `openrouter` and `ollama` are inferred from the
-base URL, anything else is treated as an OpenAI-compatible endpoint. `ollama`
-needs no key. Leave base URL and model empty to stay offline. In production
-`validate_runtime()` fails fast on a partial profile or a missing key.
+`build_llm` maps the `llm_*` settings through
+`LLMSpec.from_mapping(..., prefix="llm_")`; `APP_LLM_PROVIDER` is optional:
+`openrouter` and `ollama` are inferred from the base URL, anything else is
+treated as an OpenAI-compatible endpoint. `ollama` needs no key. Leave base URL
+and model empty to stay offline. In production `validate_runtime()` fails fast
+on a partial profile or a missing key.
 
 ## Production notes
 
