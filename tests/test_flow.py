@@ -77,7 +77,7 @@ def test_flow_rejects_duplicate_agent_names():
 
 
 def test_flow_requires_agents():
-    with pytest.raises(ValueError, match="has no agents"):
+    with pytest.raises(ValueError, match="has no groups"):
         Application(Pipeline())
 
 
@@ -129,7 +129,7 @@ def test_branch_only_wakes_the_matching_case():
 class _Fragment:
     """A tiny flow fragment: two phases, each with its own wake artifact."""
 
-    def pipeline_agents(
+    def pipeline_groups(
         self, *, name: str, consumes: object | None = None
     ) -> list[Agent]:
         return [
@@ -146,12 +146,34 @@ class _Fragment:
         ]
 
 
+class _LegacyFragment:
+    """A fragment written against the old `pipeline_agents` hook."""
+
+    def pipeline_agents(
+        self, *, name: str, consumes: object | None = None
+    ) -> list[Agent]:
+        return [
+            Agent(
+                Agent(f"{name}:classify", steps=[Classify()]),
+                on=[Query],
+                name=f"{name}:classify",
+            ),
+        ]
+
+
+def test_flow_accepts_the_legacy_pipeline_agents_fragment():
+    flow = Pipeline(seed_type=Query, answer_type=Answer, name="legacy")
+    mounted = flow.on(Query, _LegacyFragment(), name="inner")
+
+    assert [agent.name for agent in mounted] == ["inner:classify"]
+
+
 def test_flow_mount_composes_a_fragment():
     flow = Pipeline(seed_type=Query, answer_type=Answer, name="mounted")
     fragment = _Fragment()
 
     assert isinstance(fragment, PipelineFragment)
-    assert fragment.pipeline_agents(name="x", consumes=Query)
+    assert fragment.pipeline_groups(name="x", consumes=Query)
 
     mounted = flow.on(Query, fragment, name="inner")
     assert [agent.name for agent in mounted] == [
@@ -216,7 +238,7 @@ def test_flow_stage_rejects_mixing_with_flat_agents():
     flow = Pipeline(seed_type=Query)
     flow.on(Query, Agent("classify", steps=[Classify()]))
 
-    with pytest.raises(ValueError, match="flat agents"):
+    with pytest.raises(ValueError, match="flat groups"):
         flow.stage("collect")
 
     staged = Pipeline(seed_type=Query)
@@ -234,7 +256,7 @@ def test_flow_stage_rejects_empty_stage_and_duplicate_names():
     with flow.stage("empty"):
         pass
 
-    with pytest.raises(ValueError, match="have no agents"):
+    with pytest.raises(ValueError, match="have no groups"):
         Application(flow)
 
     duplicate = Pipeline(seed_type=Query)

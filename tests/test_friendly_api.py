@@ -73,8 +73,8 @@ def test_warn_no_runs_once(capsys):
     asyncio.run(runtime.arun())
 
     err = capsys.readouterr().err
-    assert "None of the 1 agents ran" in err
+    assert "None of the 1 groups ran" in err
     assert "consume" in err
 
     asyncio.run(runtime.arun())
-    assert "None of the 1 agents ran" not in capsys.readouterr().err
+    assert "None of the 1 groups ran" not in capsys.readouterr().err

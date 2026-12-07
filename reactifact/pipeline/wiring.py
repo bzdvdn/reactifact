@@ -1,8 +1,8 @@
-"""Reactive wiring for a `Pipeline`: agents, branches and stages.
+"""Reactive wiring for a `Pipeline`: groups, branches and stages.
 
-`Pipeline` mixes this in. An agent is a `Consume` on artifacts, never a direct
-call to another agent; `branch` narrows only the entry event, and `stage` groups
-agents into quiescence barriers.
+`Pipeline` mixes this in. A group is a `Consume` on artifacts, never a direct
+call to another group; `branch` narrows only the entry event, and `stage` groups
+groups into quiescence barriers.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from ..branching.cases import (
 from ..consume import Consume
 from ..context import Context
 from ..events import Event
-from ..group import Agent
+from ..group import Group
 from ..group.reaction import StepReaction
 from ..step import Step
 from .schedule import WakeMode
@@ -32,21 +32,28 @@ from .schedule import WakeMode
 
 @runtime_checkable
 class PipelineFragment(Protocol):
-    """A reusable group of agents (a tool loop, a recipe, a subflow)."""
+    """A reusable group (a tool loop, a recipe, a subflow)."""
 
-    def pipeline_agents(
+    def pipeline_groups(
         self, *, name: str, consumes: Any | None = None
-    ) -> Sequence[Agent]: ...
+    ) -> Sequence[Group]: ...
 
 
-def _step_consumes(agent: Agent) -> list[Consume]:
+def _fragment_provider(unit: Any) -> Any:
+    """The canonical `pipeline_groups` hook, with `pipeline_agents` compat."""
+    return getattr(unit, "pipeline_groups", None) or getattr(
+        unit, "pipeline_agents", None
+    )
+
+
+def _step_consumes(agent: Group) -> list[Consume]:
     specs: list[Consume] = []
     for step in agent.steps or ():
         specs.extend(step.gate_specs() or step.wake_specs() or ())
     return specs
 
 
-def _require_mount_consumes(agent: Agent, *, source: str) -> None:
+def _require_mount_consumes(agent: Group, *, source: str) -> None:
     """Reject a mounted step group with no explicit wake contract."""
     if agent.steps and not agent.consumes:
         raise TypeError(
@@ -96,62 +103,55 @@ def _case_condition(
     return matches
 
 
-def _agent_outputs(agent: Agent) -> frozenset[type[Any]]:
-    outputs: set[type[Any]] = set()
-    for step in agent.steps or ():
-        if step.produces == ():
-            continue
-        if step.artifact_type is not None:
-            outputs.add(step.artifact_type)
-        outputs.update(step.produces or ())
-    return frozenset(outputs)
+def _group_outputs(agent: Group) -> frozenset[type[Any]]:
+    return frozenset(agent.produces)
 
 
-def _branch_agent(unit: Agent | Step, on: type[BaseModel]) -> Agent:
+def _branch_group(unit: Group | Step, on: type[BaseModel]) -> Group:
     """Wrap a branch case Step in a group gated only by the branch event."""
     if isinstance(unit, StepReaction):
         raise TypeError(
             "Pipeline.branch cases take a Step, a Group or a sequence of them; "
             "wrap a StepReaction in Group(steps=[...])"
         )
-    if isinstance(unit, Agent):
+    if isinstance(unit, Group):
         return unit
     # A raw step is the branch entry handler: the branch event is its only
     # gate, and its typed parameters stay reads. Adding them to `selects`
     # would put every input type into the agent's wake set.
     clone = unit._with_gate((Consume(on, required=False),))
-    return Agent(steps=[clone], name=clone.name)
+    return Group(steps=[clone], name=clone.name)
 
 
 @dataclass(frozen=True)
 class Branch:
-    """One conditional routing group: `on` + key/cases + its agents."""
+    """One conditional routing group: `on` + key/cases + its groups."""
 
     name: str
     on: type[BaseModel]
     key: Any
-    cases: Mapping[Case, tuple[Agent, ...]]
+    cases: Mapping[Case, tuple[Group, ...]]
     default: Case | None = None
 
     @property
     def outputs(self) -> Mapping[Case, frozenset[type[Any]]]:
         """Possible artifact types per case (conditional, not guaranteed)."""
         return {
-            case: frozenset().union(*(_agent_outputs(b) for b in agents))
+            case: frozenset().union(*(_group_outputs(b) for b in agents))
             for case, agents in self.cases.items()
         }
 
 
-class _BranchAgent(Agent):
-    """An agent that gates only the branch's entry event.
+class _BranchGroup(Group):
+    """A group that gates only the branch's entry event.
 
     Later events keep the inner agent's original triggers: the branch condition
-    narrows `on`, not the whole agent.
+    narrows `on`, not the whole group.
     """
 
     def __init__(
         self,
-        agent: Agent,
+        agent: Group,
         *,
         on: type[BaseModel],
         key: Any,
@@ -252,7 +252,7 @@ class _StageSpec:
     name: str
     reopen: bool = False
     wake: WakeMode = "turn"
-    agents: list[Agent] = field(default_factory=list)
+    groups: list[Group] = field(default_factory=list)
 
 
 class _StageScope:
@@ -271,21 +271,21 @@ class _StageScope:
     def __exit__(self, *exc: Any) -> None:
         self.pipeline._current_stage = None
 
-    def on(self, *args: Any, **kwargs: Any) -> Agent | list[Agent]:
+    def on(self, *args: Any, **kwargs: Any) -> Group | list[Group]:
         return cast(
-            Agent | list[Agent],
+            Group | list[Group],
             self.pipeline._with_stage(self.spec, self.pipeline.on, *args, **kwargs),
         )
 
-    def mount(self, *args: Any, **kwargs: Any) -> list[Agent]:
+    def mount(self, *args: Any, **kwargs: Any) -> list[Group]:
         return cast(
-            list[Agent],
+            list[Group],
             self.pipeline._with_stage(self.spec, self.pipeline.mount, *args, **kwargs),
         )
 
-    def branch(self, *args: Any, **kwargs: Any) -> list[Agent]:
+    def branch(self, *args: Any, **kwargs: Any) -> list[Group]:
         return cast(
-            list[Agent],
+            list[Group],
             self.pipeline._with_stage(self.spec, self.pipeline.branch, *args, **kwargs),
         )
 
@@ -294,26 +294,26 @@ class WiringMixin:
     """Mutable authoring surface shared by `Pipeline` and its stage scopes."""
 
     name: str
-    _agents: list[Agent]
+    _groups: list[Group]
     _stages: list[_StageSpec]
     _branches: list[Branch]
     _current_stage: _StageSpec | None
     _frozen: bool
 
     @property
-    def agents(self) -> list[Agent]:
-        """The wiring units, in order."""
+    def groups(self) -> list[Group]:
+        """The wiring units, in order (canonical name)."""
         if self._stages:
-            return [agent for stage in self._stages for agent in stage.agents]
-        return list(self._agents)
+            return [group for stage in self._stages for group in stage.groups]
+        return list(self._groups)
 
     @property
-    def groups(self) -> list[Agent]:
-        """Canonical alias for `agents`."""
-        return self.agents
+    def agents(self) -> list[Group]:
+        """Deprecated alias for `groups`."""
+        return self.groups
 
-    def _all_agents(self) -> list[Agent]:
-        return self.agents
+    def _all_groups(self) -> list[Group]:
+        return self.groups
 
     def _check_mutable(self) -> None:
         if self._frozen:
@@ -322,24 +322,24 @@ class WiringMixin:
                 "build a new Pipeline to change the wiring"
             )
 
-    def _add(self, agent: Agent) -> Agent:
+    def _add(self, group: Group) -> Group:
         self._check_mutable()
-        existing = self._all_agents()
-        if any(item.name == agent.name for item in existing):
+        existing = self._all_groups()
+        if any(item.name == group.name for item in existing):
             raise ValueError(
-                f"Pipeline {self.name!r}: agent name {agent.name!r} is used "
-                "more than once; pass name= to distinguish agents"
+                f"Pipeline {self.name!r}: group name {group.name!r} is used "
+                "more than once; pass name= to distinguish groups"
             )
         if self._current_stage is not None:
-            self._current_stage.agents.append(agent)
+            self._current_stage.groups.append(group)
         elif self._stages:
             raise ValueError(
-                f"Pipeline {self.name!r} uses stages; add the agent inside "
+                f"Pipeline {self.name!r} uses stages; add the group inside "
                 "pipeline.stage(...) instead of a flat pipeline.group"
             )
         else:
-            self._agents.append(agent)
-        return agent
+            self._groups.append(group)
+        return group
 
     def _with_stage(
         self, spec: _StageSpec, method: Any, *args: Any, **kwargs: Any
@@ -360,7 +360,7 @@ class WiringMixin:
     ) -> _StageScope:
         """Start a named stage; use it as a context manager.
 
-        All agents must then be added inside stages. A stage is an execution
+        All groups must then be added inside stages. A stage is an execution
         barrier: it settles before the next one starts.
         """
         self._check_mutable()
@@ -374,9 +374,9 @@ class WiringMixin:
             raise ValueError(
                 f"Pipeline {self.name!r}: stage {name!r} is used more than once"
             )
-        if self._agents:
+        if self._groups:
             raise ValueError(
-                f"Pipeline {self.name!r} already has flat agents; use stages "
+                f"Pipeline {self.name!r} already has flat groups; use stages "
                 "from the start or use a flat pipeline without stages"
             )
         spec = _StageSpec(name=name, reopen=reopen, wake=wake)
@@ -398,7 +398,7 @@ class WiringMixin:
         priority: int | None = None,
         concurrency_limit: int | None = None,
         capabilities: Sequence[str] | None = None,
-    ) -> Agent | list[Agent]:
+    ) -> Group | list[Group]:
         """Wire one trigger to one step, one group or one fragment.
 
         `trigger` accepts an artifact type, a `Select[T]` filter, a `Consume`
@@ -409,23 +409,24 @@ class WiringMixin:
         """
         specs = _normalize_on(trigger)
 
-        if callable(getattr(unit, "pipeline_agents", None)):
+        provider = _fragment_provider(unit)
+        if callable(provider):
             fragment = unit
             unit_name = (
                 name or getattr(fragment, "name", None) or type(fragment).__name__
             )
             if prefix:
                 unit_name = f"{prefix}:{unit_name}"
-            resolved = fragment.pipeline_agents(name=unit_name, consumes=specs)
+            resolved = provider(name=unit_name, consumes=specs)
             if not isinstance(resolved, Sequence):
-                raise TypeError("pipeline_agents() must return a sequence of Agent")
-            return [self._add(cast(Agent, item)) for item in resolved]
+                raise TypeError("pipeline_groups() must return a sequence of Group")
+            return [self._add(cast(Group, item)) for item in resolved]
 
-        if isinstance(unit, Agent):
+        if isinstance(unit, Group):
             group_name = name or unit.name
             if prefix:
                 group_name = f"{prefix}:{group_name}" if group_name else prefix
-            created = Agent(
+            created = Group(
                 unit,
                 on=specs,
                 name=group_name,
@@ -447,7 +448,7 @@ class WiringMixin:
                 "Group(steps=[...], on=...)"
             )
 
-        group = Agent(
+        group = Group(
             steps=[unit],
             on=specs,
             name=(f"{prefix}:{name}" if prefix and name else name) or unit.name,
@@ -464,11 +465,11 @@ class WiringMixin:
 
     def mount(
         self,
-        unit: Agent | Step | PipelineFragment | Sequence[Any],
+        unit: Group | Step | PipelineFragment | Sequence[Any],
         *,
         name: str | None = None,
         prefix: str = "",
-    ) -> list[Agent]:
+    ) -> list[Group]:
         """Mount already-wired groups, a sub-pipeline, or raw single-input steps.
 
         `Pipeline.on(trigger, unit)` is the canonical way to attach a wake
@@ -477,18 +478,18 @@ class WiringMixin:
         explicit `on(trigger, fragment)`.
         """
         if isinstance(unit, (list, tuple)):
-            sequence_mounted: list[Agent] = []
+            sequence_mounted: list[Group] = []
             for item in cast("Sequence[Any]", unit):
                 sequence_mounted.extend(self.mount(item, name=name, prefix=prefix))
             return sequence_mounted
 
         auto_wired = False
-        provider = getattr(unit, "pipeline_agents", None)
+        provider = _fragment_provider(unit)
         if callable(provider):
             unit_name = name or getattr(unit, "name", None) or type(unit).__name__
             resolved = provider(name=unit_name, consumes=None)
             if not isinstance(resolved, Sequence):
-                raise TypeError("pipeline_agents() must return a sequence of Agent")
+                raise TypeError("pipeline_groups() must return a sequence of Group")
             produced = list(resolved)
         elif isinstance(unit, Step):
             gated = [select for select in unit.inputs if select.gate]
@@ -498,9 +499,9 @@ class WiringMixin:
                 else None
             )
             auto_wired = True
-            produced = [Agent(steps=[unit], on=inferred, name=name or unit.name)]
-        elif isinstance(unit, Agent):
-            produced = [Agent(unit, name=name) if name is not None else unit]
+            produced = [Group(steps=[unit], on=inferred, name=name or unit.name)]
+        elif isinstance(unit, Group):
+            produced = [Group(unit, name=name) if name is not None else unit]
         else:
             sub_groups = getattr(unit, "groups", None)
             if sub_groups is not None and not callable(sub_groups):
@@ -520,17 +521,17 @@ class WiringMixin:
                     f"{type(unit).__name__}.as_units() must return a sequence "
                     f"of groups, got {type(expanded).__name__}"
                 )
-            produced = [cast(Agent, item) for item in expanded]
+            produced = [cast(Group, item) for item in expanded]
 
-        mounted: list[Agent] = []
+        mounted: list[Group] = []
         for agent in produced:
             if not auto_wired:
                 _require_mount_consumes(
                     agent,
-                    source=f"agent {getattr(agent, 'name', type(agent).__name__)!r}",
+                    source=f"group {getattr(agent, 'name', type(agent).__name__)!r}",
                 )
             if prefix:
-                renamed = Agent(
+                renamed = Group(
                     agent,
                     on=agent.consumes or None,
                     name=f"{prefix}:{agent.name}",
@@ -543,7 +544,7 @@ class WiringMixin:
 
     def add(
         self,
-        unit: Agent | Step | PipelineFragment | Sequence[Any],
+        unit: Group | Step | PipelineFragment | Sequence[Any],
         *,
         name: str | None = None,
         prefix: str = "",
@@ -557,10 +558,10 @@ class WiringMixin:
         *,
         on: type[BaseModel],
         key: Any,
-        cases: Mapping[Case, Agent | Step | Sequence[Agent | Step]],
+        cases: Mapping[Case, Group | Step | Sequence[Group | Step]],
         default: Case | None = None,
         names: Mapping[Case, str] | None = None,
-    ) -> list[Agent]:
+    ) -> list[Group]:
         """Bind one or more agents to an artifact field value.
 
         `key` receives the artifact's data; each case may contain a `Group`,
@@ -579,10 +580,10 @@ class WiringMixin:
         if any(item.name == branch_name for item in self._branches):
             branch_name = f"{self.name}:{len(self._branches) + 1}"
 
-        bound: list[Agent] = []
-        by_case: dict[Case, list[Agent]] = {}
+        bound: list[Group] = []
+        by_case: dict[Case, list[Group]] = {}
         for case, members in cases.items():
-            if isinstance(members, (Agent, Step)):
+            if isinstance(members, (Group, Step)):
                 units = [members]
             elif isinstance(members, Sequence):
                 units = list(members)
@@ -593,13 +594,13 @@ class WiringMixin:
                 )
             if not units:
                 raise ValueError(f"Pipeline.branch case {case!r} has no units")
-            agents = [_branch_agent(unit, on) for unit in units]
+            agents = [_branch_group(unit, on) for unit in units]
             label = case_label(case)
             for index, agent in enumerate(agents):
                 suffix = f":{index}" if len(agents) > 1 else ""
                 default_name = label if len(agents) == 1 else f"{label}:{index}"
                 agent_name = _case_name(names, case, suffix) or default_name
-                agent = _BranchAgent(
+                agent = _BranchGroup(
                     agent,
                     on=on,
                     key=key,

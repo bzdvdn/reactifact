@@ -43,8 +43,8 @@ pipeline.on(Question, answer, name="answer")
 - `StepReaction(step, on=...)` / `group.step(step, on=...)` gives one step its
   own wake contract inside the group; the group wakes on the union.
 - `mount(agent|fragment|sequence)` adds an already-built agent or fragment.
-- A pipeline fragment (tool loop, recipe) exposes `pipeline_agents(...)`;
-  `pipeline.on(trigger, fragment)` calls it.
+- A pipeline fragment (tool loop, recipe) exposes `pipeline_groups(...)`;
+  `pipeline.on(trigger, fragment)` calls it (`pipeline_agents` remains an alias).
 - Multiple agents may consume the same type; several producers of one type
   are normal.
 

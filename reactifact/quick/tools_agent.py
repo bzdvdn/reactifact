@@ -111,7 +111,7 @@ class QuickToolsAgent:
             )
         # The tool loop is a fragment: mount its tool phase with the question
         # as the wake artifact (HITL additionally wakes on observations).
-        self.agent: Group = tool_agent.pipeline_agents(
+        self.agent: Group = tool_agent.pipeline_groups(
             name=name, consumes=[Consume(question_type)]
         )[0]
         self.resources = _default_resources(llm=llm)

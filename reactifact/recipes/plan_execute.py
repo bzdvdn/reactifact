@@ -145,12 +145,12 @@ class PlanExecute(Generic[GoalT, StepT, ResultT, FinalT], ABC):
             Consume(self.result_type),
         ]
 
-    def pipeline_agents(
+    def pipeline_groups(
         self, *, name: str = "plan-execute", consumes: Any | None = None
     ) -> list[Any]:
         """One agent per phase: plan → execute → finish."""
         from ..consume import Consume
-        from ..group import Agent
+        from ..group import Group
 
         phases: list[tuple[str, Any, list[Any]]] = [
             ("planner", _Planner(self), [self.goal_type]),
@@ -158,12 +158,15 @@ class PlanExecute(Generic[GoalT, StepT, ResultT, FinalT], ABC):
             ("finisher", _Finisher(self), [self.result_type]),
         ]
         return [
-            Agent(
-                Agent(f"{name}:{phase}", steps=[step]),
+            Group(
+                Group(f"{name}:{phase}", steps=[step]),
                 on=[Consume(artifact_type) for artifact_type in types],
             )
             for phase, step, types in phases
         ]
+
+    #: Compatibility alias; `pipeline_groups` is canonical.
+    pipeline_agents = pipeline_groups
 
     def pipeline(
         self,

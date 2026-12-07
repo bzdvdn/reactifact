@@ -123,7 +123,7 @@ class _ToolUseGroupBase(Group):
     def _tool_agent_consumes(self, llm_name: str) -> list[Consume]:
         return [*self._extra_consumes(llm_name)]
 
-    def pipeline_agents(self, *, name: str, consumes: Any | None = None) -> list[Group]:
+    def pipeline_groups(self, *, name: str, consumes: Any | None = None) -> list[Group]:
         """Split the tool loop and the user's finish steps into agents."""
         llm_name = (
             getattr(self, "llm_name", None)
@@ -178,6 +178,9 @@ class _ToolUseGroupBase(Group):
                 Group(finish_agent, on=finish_consumes, name=finish_agent.name)
             )
         return agents
+
+    #: Compatibility alias; `pipeline_groups` is canonical.
+    pipeline_agents = pipeline_groups
 
 
 class ToolUseGroup(_ToolUseGroupBase):

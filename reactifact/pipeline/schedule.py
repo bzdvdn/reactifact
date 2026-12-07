@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
-from ..group import Agent, normalize_agents
+from ..group import Group, normalize_groups
 from ..step import Step
 
 if TYPE_CHECKING:
@@ -28,14 +28,19 @@ class Stage:
     """
 
     name: str
-    agents: tuple[Agent, ...]
+    agents: tuple[Group, ...]
     reopen: bool
     wake: WakeMode
+
+    @property
+    def groups(self) -> tuple[Group, ...]:
+        """The stage's groups (canonical name; `agents` is the alias)."""
+        return self.agents
 
     def __init__(
         self,
         name: str,
-        agents: Sequence[Agent | Any],
+        agents: Sequence[Group | Any],
         reopen: bool = False,
         wake: WakeMode = "turn",
     ) -> None:
@@ -44,9 +49,9 @@ class Stage:
         if wake not in ("turn", "context", "events"):
             raise ValueError("Stage.wake must be 'turn', 'context' or 'events'")
         units = list(agents)
-        resolved = normalize_agents(
+        resolved = normalize_groups(
             steps=[unit for unit in units if isinstance(unit, Step)],
-            agents=[unit for unit in units if not isinstance(unit, Step)],
+            groups=[unit for unit in units if not isinstance(unit, Step)],
         )
         if not resolved:
             raise ValueError(f"Stage {name!r} needs at least one agent")

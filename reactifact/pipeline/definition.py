@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 
-from ..group import Agent
+from ..group import Group
 from ..step import Step
 from .schedule import ReactiveSchedule, Schedule, Stage, StagedSchedule
 from .wiring import Branch, WiringMixin, _StageSpec
@@ -36,18 +36,19 @@ def _contract_types(
 if TYPE_CHECKING:
     from ..budget import Budget
     from ..contracts.report import ContractReport
+    from ..contracts.wiring import ArtifactWiring, WiringReport
     from ..validate import ValidationReport
 
 
-def _unique_agents(agents: Sequence[Agent]) -> list[Agent]:
-    """One entry per agent identity, preserving order."""
+def _unique_groups(groups: Sequence[Group]) -> list[Group]:
+    """One entry per group identity, preserving order."""
     seen: set[int] = set()
-    unique: list[Agent] = []
-    for agent in agents:
-        if id(agent) in seen:
+    unique: list[Group] = []
+    for group in groups:
+        if id(group) in seen:
             continue
-        seen.add(id(agent))
-        unique.append(agent)
+        seen.add(id(group))
+        unique.append(group)
     return unique
 
 
@@ -80,21 +81,21 @@ class PipelineDefinition:
         raise NotImplementedError
 
     @property
-    def agents(self) -> list[Agent]:
+    def groups(self) -> list[Group]:
         raise NotImplementedError
 
     @property
-    def groups(self) -> list[Agent]:
-        """Canonical alias for `agents`."""
-        return self.agents
+    def agents(self) -> list[Group]:
+        """Deprecated alias for `groups`."""
+        return self.groups
 
     @property
     def branches(self) -> tuple[Branch, ...]:
         raise NotImplementedError
 
-    def _reported_agents(self) -> list[Agent]:
-        """Agents as they appear in contracts/traces (one entry each)."""
-        return self.agents
+    def _reported_groups(self) -> list[Group]:
+        """Groups as they appear in contracts/traces (one entry each)."""
+        return self.groups
 
     def validate(
         self,
@@ -108,7 +109,7 @@ class PipelineDefinition:
 
         Seeds and terminal types live on the definition (`seed_type`,
         `answer_type`, `extra_seed_types`, `extra_terminal_types`); the check
-        reads agents, because the wake contract is wiring. ``budget``
+        reads groups, because the wake contract is wiring. ``budget``
         suppresses cycle warnings, and ``allow_cycles`` (set on the pipeline)
         declares expected loops explicitly.
         """
@@ -117,7 +118,7 @@ class PipelineDefinition:
         seeds = [*self.seed_types, *extra_seed_types, *resource_types]
         terminal = [*self.terminal_types, *extra_terminal_types]
         return validate_contracts(
-            agents=self.agents,
+            agents=self.groups,
             seeds=seeds,
             terminal=terminal,
             resource_types=resource_types,
@@ -134,7 +135,7 @@ class PipelineDefinition:
         """
         from ..contracts.report import ContractReport, describe_contracts
 
-        base = describe_contracts(self.agents, branches=self.branches)
+        base = describe_contracts(self.groups, branches=self.branches)
         return ContractReport(
             agents=base.agents,
             branches=base.branches,
@@ -150,12 +151,32 @@ class PipelineDefinition:
             ),
         )
 
+    def wiring(self) -> WiringReport:
+        """The reading view of the wiring: one row per step plus artifacts.
+
+        Unlike `describe()` (the structured contract), this is meant to be
+        read: `step | wake | gate | reads | produces`, and an artifact
+        inventory with `seed`/`internal`/`terminal` roles and the groups that
+        produce/consume each type. Derived, never hand-maintained.
+        """
+        from ..contracts.wiring import build_wiring
+
+        return build_wiring(
+            self.groups,
+            seeds=self.seed_types,
+            terminal=self.terminal_types,
+        )
+
+    def artifacts(self) -> tuple[ArtifactWiring, ...]:
+        """Every artifact type in this pipeline, with its producers/consumers."""
+        return self.wiring().artifacts
+
     def mermaid(self, *, with_stages: bool = True) -> str:
-        """Render this pipeline's declared agents as a Mermaid flowchart."""
+        """Render this pipeline's declared groups as a Mermaid flowchart."""
         from ..viz import blueprint
 
         return blueprint(
-            self.agents,
+            self.groups,
             with_stages=with_stages,
             title=self.name,
             branches=self.branches,
@@ -175,8 +196,8 @@ class PipelineDefinition:
         resource_types: Sequence[type] = (),
     ) -> ValidationReport | None:
         """Check the wiring, validate and freeze it for an `Application`."""
-        if not self.agents:
-            raise ValueError(f"Pipeline {self.name!r} has no agents")
+        if not self.groups:
+            raise ValueError(f"Pipeline {self.name!r} has no groups")
         report: ValidationReport | None = None
         if validate:
             from ..validate import ValidationError
@@ -204,13 +225,13 @@ class Pipeline(WiringMixin, PipelineDefinition):
 
     ```python
     pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-    pipeline.on(Question, agent)
+    pipeline.on(Question, group)
 
     app = Application(pipeline, config=RunConfig(...))
     app.pipeline is pipeline
     ```
 
-    A pipeline can be flat (`bind`/`mount`/`branch`) or staged; stages are
+    A pipeline can be flat (`on`/`mount`/`branch`) or staged; stages are
     execution barriers. Constructing an `Application` validates the contract
     and freezes the wiring, so a built app cannot drift from its definition.
     """
@@ -226,7 +247,7 @@ class Pipeline(WiringMixin, PipelineDefinition):
         extra_terminal_types: Sequence[type | str] = (),
         allow_cycles: bool | Sequence[type | str] = False,
     ):
-        self._agents: list[Agent] = []
+        self._groups: list[Group] = []
         self._stages: list[_StageSpec] = []
         self._branches: list[Branch] = []
         self._current_stage: _StageSpec | None = None
@@ -280,10 +301,16 @@ class Pipeline(WiringMixin, PipelineDefinition):
         return None
 
     @property
-    def agents(self) -> list[Agent]:
+    def groups(self) -> list[Group]:
+        """The wiring units, in order (canonical name)."""
         if self._stages:
-            return [agent for stage in self._stages for agent in stage.agents]
-        return _unique_agents(list(self._agents))
+            return [group for stage in self._stages for group in stage.groups]
+        return _unique_groups(list(self._groups))
+
+    @property
+    def agents(self) -> list[Group]:
+        """Deprecated alias for `groups`."""
+        return self.groups
 
     @property
     def branches(self) -> tuple[Branch, ...]:
@@ -296,7 +323,7 @@ class Pipeline(WiringMixin, PipelineDefinition):
         return tuple(
             Stage(
                 spec.name,
-                spec.agents,
+                spec.groups,
                 reopen=spec.reopen,
                 wake=spec.wake,
             )
@@ -329,9 +356,9 @@ class Pipeline(WiringMixin, PipelineDefinition):
             report,
             self.stages,
             terminal=[*self.terminal_types, *extra_terminal_types],
-            agents=self.agents,
+            agents=self.groups,
         )
-        _scratch_issues(report, self.agents)
+        _scratch_issues(report, self.groups)
         return report
 
     def _finalize(
@@ -343,11 +370,11 @@ class Pipeline(WiringMixin, PipelineDefinition):
         resource_types: Sequence[type] = (),
     ) -> ValidationReport | None:
         if self._stages:
-            empty = [spec.name for spec in self._stages if not spec.agents]
+            empty = [spec.name for spec in self._stages if not spec.groups]
             if empty:
                 raise ValueError(
                     f"Pipeline {self.name!r}: stage(s) "
-                    f"{', '.join(empty)} have no agents"
+                    f"{', '.join(empty)} have no groups"
                 )
         return super()._finalize(
             budget=budget,

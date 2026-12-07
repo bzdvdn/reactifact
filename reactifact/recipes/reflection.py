@@ -160,12 +160,12 @@ class ReflectionLoop(Generic[TopicT, DraftT, ReviewT, FinalT], ABC):
             Consume(self.review_type),
         ]
 
-    def pipeline_agents(
+    def pipeline_groups(
         self, *, name: str = "reflection", consumes: Any | None = None
     ) -> list[Any]:
         """One agent per phase: draft → critic → rewrite → finalize."""
         from ..consume import Consume
-        from ..group import Agent
+        from ..group import Group
 
         phases: list[tuple[str, Any, Any]] = [
             ("draft", _Draft(self), self.topic_type),
@@ -174,9 +174,12 @@ class ReflectionLoop(Generic[TopicT, DraftT, ReviewT, FinalT], ABC):
             ("finalize", _Finalize(self), self.draft_type),
         ]
         return [
-            Agent(Agent(f"{name}:{phase}", steps=[step]), on=[Consume(artifact_type)])
+            Group(Group(f"{name}:{phase}", steps=[step]), on=[Consume(artifact_type)])
             for phase, step, artifact_type in phases
         ]
+
+    #: Compatibility alias; `pipeline_groups` is canonical.
+    pipeline_agents = pipeline_groups
 
     def pipeline(
         self,

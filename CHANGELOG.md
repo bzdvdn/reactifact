@@ -29,6 +29,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   implicit typed-input gate, so its typed parameters become pure reads (a
   missing required one is a `MissingInputError`, not a silent skip). The step
   remains pure and reusable in another group with a different reaction.
+- **`Group.produces` and stricter `produces` types.** A group now exposes
+  the computed union of its steps' outputs (`group.produces`, declaration
+  order, deduplicated), so a group's contract is readable without listing its
+  steps. `Step.produces`/`deletes` reject unions and `None` (`Model | None`)
+  with a clear message: they are create/delete contracts of model types, and a
+  step may return `None` without changing `produces`; `produces=()` remains the
+  side-effect-only form.
+- **`Pipeline.wiring()` / `Pipeline.artifacts()`.** A reading view of the
+  declarations: one row per step (`wake`, `gate`, `reads`, `produces`) plus an
+  artifact inventory with `seed`/`internal`/`terminal` roles and the groups
+  that produce/consume each type. `Step.signature()` gives the compact
+  `name: reads -> produces` form, and `reactifact contracts ... --format table`
+  prints the same view from the CLI. Derived from the wiring; nothing new to
+  declare.
 - **`Select` covers the authoring wake surface.** `Select[T].debounce()`,
   `.read_only()`, `.absent(U, key=...)` and `.subclasses()` join the existing
   `by_field`/`by_status`/`where`/lifecycle/idempotent/join forms, so examples
@@ -93,6 +107,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 - **`Step.on` was removed.** A step is a pure transformation; its wake contract
   belongs to `Pipeline.on(trigger, step)`. Typed inputs remain reads and are
   checked for availability; collections/optional inputs do not gate.
+- **`groups` is the canonical name on `Pipeline`/`Application`/`Runtime`.**
+  `Pipeline.groups`, `Application.groups`, `Runtime.groups` and
+  `Stage.groups` are the primary spellings; `agents` remains a compatibility
+  alias. A pipeline fragment implements `pipeline_groups(name=, consumes=)`
+  (`pipeline_agents` is still accepted as a fallback). Internal collections
+  and type hints use `Group`.
 - **`Runtime(groups=...)` is the canonical runtime parameter.**
   `Runtime(groups=[...])` replaces `Runtime(agents=[...])` in the common
   case; `agents=` remains an alias, and passing both is an error.

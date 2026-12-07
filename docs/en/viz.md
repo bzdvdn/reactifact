@@ -14,6 +14,27 @@ honest diagrams are the *static map* and the *dynamic state*:
 All three are pure string functions — no dependencies, paste the output into
 GitHub, Notion, or [mermaid.live](https://mermaid.live).
 
+## Wiring table
+
+`pipeline.wiring()` is the reading view of the same declarations: one row per
+step (`wake`, `gate`, `reads`, `produces`) plus an artifact inventory with
+`seed`/`internal`/`terminal` roles and the groups that produce/consume each
+type. `pipeline.artifacts()` returns just the inventory.
+
+```python
+print(pipeline.wiring().to_text())      # fixed-width table for a terminal
+print(pipeline.wiring().to_markdown())  # Markdown table for a PR/docs page
+```
+
+The same view is available from the CLI:
+
+```bash
+reactifact contracts app.pipeline:pipeline --format table
+```
+
+`Step.signature()` is the compact one-line form for a single step:
+`classify: Question -> Intent`.
+
 ## CLI
 
 ```bash

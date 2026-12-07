@@ -8,12 +8,22 @@ from .report import (
     ToolContract,
     describe_contracts,
 )
+from .wiring import (
+    ArtifactWiring,
+    StepWiring,
+    WiringReport,
+    build_wiring,
+)
 
 __all__ = [
     "AgentContract",
+    "ArtifactWiring",
     "ConsumeContract",
     "ContractReport",
     "StepContract",
+    "StepWiring",
     "ToolContract",
+    "WiringReport",
+    "build_wiring",
     "describe_contracts",
 ]

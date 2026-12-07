@@ -251,7 +251,7 @@ def test_pipeline_requires_agents_to_build():
     try:
         Application(Pipeline())
     except ValueError as exc:
-        assert "has no agents" in str(exc)
+        assert "has no groups" in str(exc)
     else:  # pragma: no cover
         raise AssertionError("expected ValueError")
 

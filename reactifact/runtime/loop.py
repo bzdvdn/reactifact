@@ -24,7 +24,7 @@ def _stage_events(runtime: Runtime, stage: Stage) -> list[Event]:
         event
         for event in runtime.context.pending_events()
         if any(
-            agent.matching_triggers(event, runtime.context) for agent in stage.agents
+            agent.matching_triggers(event, runtime.context) for agent in stage.groups
         )
     ]
 
@@ -48,7 +48,7 @@ def _wake_events(
     pending_ids = {event.artifact_id for event in pending}
     events: list[Event] = []
     seen: set[tuple[str, type]] = set()
-    for agent in stage.agents:
+    for agent in stage.groups:
         specs = agent.consumes
         if not specs:
             specs = [
@@ -137,9 +137,9 @@ async def _run_stage(
             # No stage agent matches the pending events; outbox work is not
             # stage-scoped, so drain it once and let the next stage start.
             if runtime._outbox.has_pending_actions():
-                total += await runtime._arun_once_impl(agents=stage.agents, events=[])
+                total += await runtime._arun_once_impl(agents=stage.groups, events=[])
             break
-        total += await runtime._arun_once_impl(agents=stage.agents, events=events)
+        total += await runtime._arun_once_impl(agents=stage.groups, events=events)
     runtime._trace.decision(
         build_decision("stage_settled", detail={"stage": stage.name})
     )
@@ -154,8 +154,8 @@ def _tail_stage(runtime: Runtime, stages: tuple[Stage, ...]) -> Stage | None:
     (e.g. `ChatMemory`) and adapter additions land here. Coverage is by name so
     a callable `agents=` factory returning fresh instances is not duplicated.
     """
-    covered = {agent.name for stage in stages for agent in stage.agents}
-    extras = [agent for agent in runtime.agents if agent.name not in covered]
+    covered = {agent.name for stage in stages for agent in stage.groups}
+    extras = [agent for agent in runtime.groups if agent.name not in covered]
     if not extras:
         return None
     used = {stage.name for stage in stages}

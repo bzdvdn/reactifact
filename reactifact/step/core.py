@@ -271,12 +271,27 @@ class Step:
     @staticmethod
     def _normalize_types(
         value: ArtifactType | Sequence[ArtifactType] | None,
+        *,
+        label: str = "types",
     ) -> tuple[ArtifactType, ...] | None:
         if value is None:
             return None
         if isinstance(value, type):
             return (value,)
-        return tuple(value)
+        try:
+            items = tuple(value)
+        except TypeError as exc:
+            raise TypeError(
+                f"{label} must be an artifact type or a sequence of them, got {value!r}"
+            ) from exc
+        for item in items:
+            if not isinstance(item, type):
+                raise TypeError(
+                    f"{label} must contain artifact types (model classes), "
+                    f"got {item!r}. A step may return None without changing "
+                    f"{label}; use the model type itself."
+                )
+        return items
 
     @staticmethod
     def _normalize_consumes(
@@ -488,10 +503,10 @@ class Step:
                     f"{type(self).__name__} declares removed `{attr}`; "
                     f"use {replacement} instead."
                 )
-        resolved_produces = self._normalize_types(produces)
+        resolved_produces = self._normalize_types(produces, label="produces")
         if resolved_produces is None:
             resolved_produces = self._normalize_types(
-                getattr(self.__class__, "produces", None)
+                getattr(self.__class__, "produces", None), label="produces"
             )
         legacy_type = artifact_type or self.__class__.artifact_type
         if resolved_produces is None and legacy_type is not None:
@@ -523,10 +538,10 @@ class Step:
             )
         self.produces = resolved_produces
         self.artifact_type = resolved_produces[0] if resolved_produces else legacy_type
-        resolved_deletes = self._normalize_types(deletes)
+        resolved_deletes = self._normalize_types(deletes, label="deletes")
         if resolved_deletes is None:
             resolved_deletes = self._normalize_types(
-                getattr(self.__class__, "deletes", None)
+                getattr(self.__class__, "deletes", None), label="deletes"
             )
         self.deletes = resolved_deletes or ()
 
@@ -612,6 +627,17 @@ class Step:
     def input_specs(self) -> tuple[Any, ...]:
         """Stable descriptions of the step's inputs (contracts/UIs)."""
         return tuple(select.describe() for select in self.inputs)
+
+    def signature(self) -> str:
+        """`name: reads -> produces`, the compact one-line wiring view."""
+        reads = ", ".join(
+            f"{spec.artifact}({spec.condition})" if spec.condition else spec.artifact
+            for spec in self.input_specs()
+        )
+        produces = ", ".join(
+            getattr(item, "__name__", str(item)) for item in (self.produces or ())
+        )
+        return f"{self.name}: {reads or '—'} -> {produces or '—'}"
 
     def wake_specs(self) -> tuple[Consume, ...] | None:
         """Runtime view of the step's inputs (collection, not agent wake)."""

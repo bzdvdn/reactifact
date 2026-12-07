@@ -4,7 +4,17 @@ from __future__ import annotations
 
 import pytest
 from pydantic import BaseModel
-from reactifact import DERIVED_FROM, Artifact, Context, Drop, Edit, Emit, Ensure, step
+from reactifact import (
+    DERIVED_FROM,
+    Artifact,
+    Context,
+    Drop,
+    Edit,
+    Emit,
+    Ensure,
+    Step,
+    step,
+)
 from reactifact.runtime import Runtime
 
 
@@ -40,6 +50,27 @@ def run(steps: list, seed: str = "hi") -> Context:
     context.create(Question(text=seed), id="q")
     Runtime(context, steps=steps).run()
     return context
+
+
+def test_produces_rejects_optional_and_union_types():
+    with pytest.raises(TypeError, match="artifact type"):
+        Step(produces=Answer | None)
+    with pytest.raises(TypeError, match="artifact type"):
+        Step(produces=(Answer | None,))
+
+
+def test_optional_return_annotation_still_infers_the_model():
+    @step(select=Question)
+    def maybe(question: Question) -> Answer | None:
+        return None
+
+    assert maybe.produces == (Answer,)
+    assert maybe.artifact_type is Answer
+
+
+def test_produces_accepts_an_empty_create_contract():
+    assert Step(produces=()).produces == ()
+    assert Step(produces=(Answer, Note)).produces == (Answer, Note)
 
 
 def test_return_annotation_is_the_output_contract():

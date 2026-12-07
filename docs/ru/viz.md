@@ -14,6 +14,27 @@ runtime выводит исполнение из изменений состоя
 Все три — чистые функции, возвращающие строку, без зависимостей: вставляйте вывод
 в GitHub, Notion или [mermaid.live](https://mermaid.live).
 
+## Таблица проводки
+
+`pipeline.wiring()` — читаемое представление тех же объявлений: одна строка на
+шаг (`wake`, `gate`, `reads`, `produces`) плюс инвентарь артефактов с ролями
+`seed`/`internal`/`terminal` и группами, которые их производят/читают.
+`pipeline.artifacts()` возвращает только инвентарь.
+
+```python
+print(pipeline.wiring().to_text())      # fixed-width таблица для терминала
+print(pipeline.wiring().to_markdown())  # Markdown-таблица для PR/docs
+```
+
+Та же таблица доступна из CLI:
+
+```bash
+reactifact contracts app.pipeline:pipeline --format table
+```
+
+`Step.signature()` — компактная однострочная форма для одного шага:
+`classify: Question -> Intent`.
+
 ## CLI
 
 ```bash

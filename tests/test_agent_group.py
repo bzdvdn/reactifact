@@ -40,6 +40,19 @@ class LowerStep(Step):
         return Lower(text=question.text.lower())
 
 
+def test_group_produces_is_the_union_in_declaration_order():
+    class BothStep(Step):
+        produces = (Upper, Lower)
+
+        async def run(self) -> tuple[Upper, Lower]:
+            return Upper(text="u"), Lower(text="l")
+
+    group = Agent(steps=[BothStep(), UpperStep(), LowerStep()])
+
+    assert group.produces == (Upper, Lower)
+    assert Agent().produces == ()
+
+
 def test_agent_module_is_the_canonical_package():
     assert importlib.util.find_spec("reactifact.binding") is None
     assert importlib.util.find_spec("reactifact.agent") is not None

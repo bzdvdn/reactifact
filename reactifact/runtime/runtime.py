@@ -26,7 +26,7 @@ from ..decisions import (
 )
 from ..effects import Effects, current_effects, reset_effects, set_effects
 from ..events import Event
-from ..group import Agent, normalize_groups
+from ..group import Group, normalize_groups
 from ..group.group import begin_produce_runs, end_produce_runs, produce_runs
 from ..invocation import Invocation, reset_invocation, set_invocation
 from ..logging import get_logger, reset_context, set_context
@@ -68,7 +68,7 @@ from .patch import PatchApplicator
 logger = get_logger("reactifact.runtime")
 
 
-def _producer_index(groups: list[Agent]) -> dict[str, set[str]]:
+def _producer_index(groups: list[Group]) -> dict[str, set[str]]:
     """Artifact type name -> group names that produce it."""
     index: dict[str, set[str]] = {}
     for group in groups:
@@ -79,13 +79,13 @@ def _producer_index(groups: list[Agent]) -> dict[str, set[str]]:
 
 
 #: A scheduled patch with its trigger reads and (optional) trace span.
-PatchWork = tuple[Patch, Agent, list[CommitRead], AgentSpan | None]
+PatchWork = tuple[Patch, Group, list[CommitRead], AgentSpan | None]
 #: One agent execution result: patch (if any), the agent/event/reads that
 #: produced it, latency, the exception if the produce raised and
 #: `isolate_errors` was set, and the produces that ran (name/ops/latency).
 AgentResult = tuple[
     Patch | None,
-    Agent,
+    Group,
     Event,
     list[CommitRead],
     float,
@@ -149,7 +149,7 @@ class Runtime:
         tracer: Tracer | list[Tracer] | None = None,
         scheduler: Scheduler | None = None,
         isolate_errors: bool = False,
-        on_agent_error: Callable[[Agent, Event, BaseException], None] | None = None,
+        on_agent_error: Callable[[Group, Event, BaseException], None] | None = None,
         session_save_policy: Literal["per_commit", "per_turn"] = "per_commit",
         dispatcher: Dispatcher | None = None,
         on_dispatch_error: DispatchErrorHandler | None = None,
@@ -191,7 +191,7 @@ class Runtime:
         #: group of one; `groups=` is explicit; `agents=` is the deprecated alias.
         if groups is not None and agents is not None:
             raise TypeError("Runtime takes groups= or agents=, not both")
-        self._agents = normalize_groups(steps=steps, groups=groups, agents=agents)
+        self._groups = normalize_groups(steps=steps, groups=groups, agents=agents)
         self.max_concurrency = max_concurrency
         self.session = session
         self.budget = budget
@@ -254,7 +254,7 @@ class Runtime:
         # live there — Runtime just calls into it at a few points below.
         self._trace = RunTracer(context, self.tracer)
         self.outcome: RunOutcome = RunOutcome.COMPLETED
-        #: The agents this runtime dispatches (`agents` is a pure view).
+        #: The groups this runtime dispatches (`agents` is a pure alias view).
         self.last_stats: RunStats | None = None
         self._turn_budget = TurnBudget()
         self._turn_started = False
@@ -315,25 +315,25 @@ class Runtime:
         self._in_turn = False
 
     def register(self, unit: Any) -> None:
-        self._agents.extend(normalize_groups(groups=[unit]))
+        self._groups.extend(normalize_groups(groups=[unit]))
 
     @property
-    def groups(self) -> list[Agent]:
+    def groups(self) -> list[Group]:
         """The scheduling units (canonical name)."""
-        return self._agents
+        return self._groups
 
     @groups.setter
     def groups(self, units: Sequence[Any]) -> None:
-        self._agents = normalize_groups(groups=list(units))
+        self._groups = normalize_groups(groups=list(units))
 
     @property
-    def agents(self) -> list[Agent]:
+    def agents(self) -> list[Group]:
         """Deprecated alias for `groups`."""
-        return self._agents
+        return self._groups
 
     @agents.setter
     def agents(self, units: Sequence[Any]) -> None:
-        self._agents = normalize_groups(groups=list(units))
+        self._groups = normalize_groups(groups=list(units))
 
     @property
     def decisions(self) -> list[Decision]:
@@ -483,7 +483,7 @@ class Runtime:
         self,
         budget: Budget | None = None,
         *,
-        agents: Sequence[Agent] | None = None,
+        agents: Sequence[Group] | None = None,
         events: Sequence[Event] | None = None,
     ) -> int:
         if not self._turn_started:
@@ -505,7 +505,7 @@ class Runtime:
 
         # Collect work (event, agent), accounting for priority: agents with lower
         # values run earlier, "finishers" last.
-        work: list[tuple[Agent, Event, list[CommitRead]]] = []
+        work: list[tuple[Group, Event, list[CommitRead]]] = []
         # An agent whose *every* matching trigger for a given event asks for
         # `debounce` gets collapsed to at most one run per generation here —
         # the last matching event in this batch wins, replacing any earlier
@@ -516,8 +516,8 @@ class Runtime:
         # mix of debounced and non-debounced matching triggers for the same
         # event is treated as non-debounced for that event — debouncing only
         # kicks in when nothing about the match demands immediacy.
-        debounced: dict[Agent, tuple[Event, list[CommitRead]]] = {}
-        ordered_agents = sorted(agents or self.agents, key=lambda b: b.priority)
+        debounced: dict[Group, tuple[Event, list[CommitRead]]] = {}
+        ordered_agents = sorted(agents or self.groups, key=lambda b: b.priority)
         for event in batch:
             if self._budget_exhausted():
                 break
@@ -627,7 +627,7 @@ class Runtime:
         return runs
 
     async def _dispatch(
-        self, work: list[tuple[Agent, Event, list[CommitRead]]]
+        self, work: list[tuple[Group, Event, list[CommitRead]]]
     ) -> list[AgentResult]:
         """Runs the generation's workers.
 
@@ -655,7 +655,7 @@ class Runtime:
         )
         limit_semaphores = {limit: asyncio.Semaphore(limit) for limit in limiters}
 
-        async def _worker(item: tuple[Agent, Event, list[CommitRead]]) -> AgentResult:
+        async def _worker(item: tuple[Group, Event, list[CommitRead]]) -> AgentResult:
             agent = item[0]
             acquired: list[asyncio.Semaphore] = []
             tier = agent.concurrency_limit
@@ -775,7 +775,7 @@ class Runtime:
             event
             for event in self.context.pending_events()
             if not any(
-                agent.matching_triggers(event, self.context) for agent in self.agents
+                agent.matching_triggers(event, self.context) for agent in self.groups
             )
         ]
         if not unmatched:
@@ -834,7 +834,7 @@ class Runtime:
         finally:
             self._exit_turn()
 
-    def _collect_reads(self, agent: Agent, event: Event) -> list[CommitRead]:
+    def _collect_reads(self, agent: Group, event: Event) -> list[CommitRead]:
         """Records consumed artifacts: the trigger event + inputs per consumes.
 
         This is the actual link of an agent to its ancestors (git-like provenance),
@@ -854,7 +854,7 @@ class Runtime:
 
     async def _execute(
         self,
-        item: tuple[Agent, Event, list[CommitRead]],
+        item: tuple[Group, Event, list[CommitRead]],
     ) -> AgentResult:
         """Runs a single agent (parallel section of a generation).
 
@@ -1028,7 +1028,7 @@ class Runtime:
         latency = (time.monotonic() - started) * 1000
         if error is not None:
             if isinstance(error, MissingInputError):
-                error.annotate(_producer_index(self.agents))
+                error.annotate(_producer_index(self.groups))
             logger.warning(
                 "agent failed",
                 extra={
@@ -1040,7 +1040,7 @@ class Runtime:
             if not self.isolate_errors:
                 raise error
             logger.warning(
-                "Agent %r raised %r; isolated (isolate_errors=True)",
+                "Group %r raised %r; isolated (isolate_errors=True)",
                 agent.name,
                 error,
             )
@@ -1109,7 +1109,7 @@ class Runtime:
             # trigger batch is not consumed, so a resume re-dispatches it.
             #
             # Only *this* timeout is the turn deadline: an agent/tool timeout
-            # (`Agent.timeout`) is an ordinary error and must propagate, not be
+            # (`Group.timeout`) is an ordinary error and must propagate, not be
             # misreported as `budget_time_exceeded`.
             try:
                 async with asyncio.timeout(remaining):
@@ -1232,18 +1232,18 @@ class Runtime:
         if self._no_runs_warned:
             return
         self._no_runs_warned = True
-        if not self.agents:
+        if not self.groups:
             return
         consumed = sorted(
             {
                 c.artifact_type.__name__
-                for agent in self.agents
+                for agent in self.groups
                 for c in (getattr(agent, "consumes", None) or [])
                 if c.artifact_type is not None
             }
         )
         hint = (
-            f" None of the {len(self.agents)} agents ran — nothing consumed the"
+            f" None of the {len(self.groups)} groups ran — nothing consumed the"
             " artifacts present."
         )
         if consumed:

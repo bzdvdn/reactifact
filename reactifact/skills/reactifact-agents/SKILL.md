@@ -383,8 +383,14 @@ assert result.context.latest(Answer).data.text == "HELLO"
 - `StepReaction(step, on=...)` (or `group.step(step, on=...)`) narrows one
   step inside the group; `group.on` or the union of all reactions decides
   what wakes it. The step stays pure.
+- `group.produces` is the computed union of the steps' outputs, so a group's
+  contract is readable without listing its steps.
 - `Pipeline.mount(...)` adds a `Group`, a raw `Step`, a source or a fragment;
   `pipeline.groups` is the wiring `Runtime` dispatches.
+- `pipeline.wiring()` is the reading view: one row per step (`wake`, `gate`,
+  `reads`, `produces`) plus the artifact inventory; `pipeline.artifacts()`
+  lists types with their producers/consumers. `Step.signature()` is the
+  compact `name: reads -> produces` line.
 - `Application(pipeline)` + `RunConfig` own resources/budget/tracing and run;
   `app.chat(...)` reuses both for a conversation.
 - An agent is a named scheduling unit, not an execution barrier: `Runtime`

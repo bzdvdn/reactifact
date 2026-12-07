@@ -19,7 +19,7 @@ from datetime import UTC, datetime
 from types import FunctionType
 from typing import Any, Self, cast
 
-from ..artifacts import Artifact, ArtifactConflict
+from ..artifacts import Artifact, ArtifactConflict, ArtifactType
 from ..authz import AuthorizationError
 from ..consume import Consume, CorrelatedConsume
 from ..context import Context
@@ -610,6 +610,22 @@ class Group(ABC):  # noqa: B024 — interface without abstract methods, run() ha
     def as_units(self) -> list[Group]:
         """The agent itself, for source expansion in `Pipeline`/`Runtime`."""
         return [self]
+
+    @property
+    def produces(self) -> tuple[ArtifactType, ...]:
+        """The artifact types this group's steps can create.
+
+        The union of `step.produces`, in declaration order, without duplicates.
+        A step that may return `None` on a given run still contributes its
+        declared type here; `produces=()` steps (side-effect only) contribute
+        nothing. Read-only: the source of truth is each step's `produces`.
+        """
+        result: list[ArtifactType] = []
+        for step in self.steps or ():
+            for artifact_type in step.produces or ():
+                if artifact_type not in result:
+                    result.append(artifact_type)
+        return tuple(result)
 
     def agents(self) -> list[Group]:
         """Deprecated alias for `as_units()`; use `as_units()`."""

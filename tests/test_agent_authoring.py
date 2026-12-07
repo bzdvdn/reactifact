@@ -126,7 +126,7 @@ def test_pipeline_rejects_objects_without_agents():
 
 
 def test_pipeline_requires_a_structure():
-    with pytest.raises(ValueError, match="has no agents"):
+    with pytest.raises(ValueError, match="has no groups"):
         Application(Pipeline())
 
 

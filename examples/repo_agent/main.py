@@ -94,7 +94,7 @@ RepoGroups = HITLToolGroup(
     ),
     tools=[read_file, run_tests, git_commit],
     follow_steps=[BuildChangeReport()],
-).pipeline_agents(name="repo", consumes=[Ticket])
+).pipeline_groups(name="repo", consumes=[Ticket])
 RepoGroup = RepoGroups[0]
 
 #: The reusable definition and its runnable app.
