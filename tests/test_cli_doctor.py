@@ -37,6 +37,11 @@ def test_offline_settings_are_ok(tmp_path):
     assert not [f for f in findings if f.level == "ERROR"]
 
 
+def test_empty_provider_is_the_offline_profile(tmp_path):
+    findings = check_settings(_settings(llm_provider="", llm_model=None), root=tmp_path)
+    assert not [f for f in findings if f.level == "ERROR"]
+
+
 def test_prod_rejects_memory_sessions(tmp_path):
     findings = check_settings(
         _settings(env="prod", session_backend="memory"), root=tmp_path

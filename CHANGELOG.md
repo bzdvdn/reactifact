@@ -13,6 +13,30 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   dependency: it is injected from `RuntimeResources` when present and resolves
   to `None` when absent, instead of being sent to the model as an argument.
 
+### Changed
+
+- **Templates follow the current authoring surface.** The `agent`, `daemon` and
+  `fastapi_chat` scaffolds use `pipeline.on(...)` for a single step,
+  `pipeline.to_application()` for the runtime and one module-level `pipeline`
+  so `validate`, `contracts` and `trace --wiring` inspect the real definition.
+  The FastAPI template builds the runtime and the contracts page from the same
+  pipeline, and the daemon owns one `Application` for the whole loop.
+- **The demo uses the canonical app boundary.** `reactifact demo` now builds
+  through `PIPELINE.to_application()`, derives its step outputs from return
+  annotations, and prints the `contracts` command next to replay. The answer
+  links `derived_from` the question (and `supported_by` the variance, spend,
+  budget and policy), so the provenance graph has no isolated seed nodes. The
+  `demo --web` walkthrough GIF was re-recorded with the wiring-aware contracts
+  page and the current trace dashboard.
+- **One explicit LLM profile in the templates.** The duplicated preset tables
+  and `build_llm` branches are gone: `APP_LLM_BASE_URL` + `APP_LLM_MODEL` +
+  `APP_LLM_API_KEY` build an OpenAI-compatible, OpenRouter or Ollama provider
+  through the public factories, with an empty profile meaning offline.
+- **`reactifact new` names the project after its directory.** The generated
+  `pyproject.toml` and README no longer keep the template name; cache and
+  generated directories are skipped, and the FastAPI template installs its
+  subpackages.
+
 ### Added
 
 - **`Pipeline.to_application(...)`.** The canonical boundary from the
@@ -43,6 +67,32 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   with a clear message: they are create/delete contracts of model types, and a
   step may return `None` without changing `produces`; `produces=()` remains the
   side-effect-only form.
+- **CLI sources can be factories and Pipelines.** `reactifact contracts`,
+  `validate`, `graph` and `trace --wiring` accept a ready `Pipeline`/
+  `Application`, a list of groups, or a zero-argument `module:build_pipeline`
+  factory; `contracts` keeps the Pipeline's seed/answer schemas and validated
+  wiring.
+- **Postgres traces in the CLI.** `reactifact trace --dsn postgresql://...`
+  reads through `PostgresStore`, and `--scope` picks the latest run in one
+  workspace. `trace --wiring` works with either SQLite or Postgres.
+- **Skills cover the current authoring surface.** The bundled pack now teaches
+  return-style changes first (`Answer`/`Ensure`/`Emit`/`Edit`/`Drop`/`Relate`)
+  and frames `Effects` as the low-level escape hatch. It also shows when a
+  single step only needs `pipeline.on(...)` and when several steps actually
+  need a `Group`, alongside
+  `pipeline.to_application()`, `pipeline.wiring()`/`why`/`filter`/`diff`/
+  `overlay`, `gate=implicit`, `StepReaction`, factories in CLI sources,
+  Postgres trace reading and the CI gates. It states that the installed skill
+  is the canonical API (read it before the sources), and documents which skill
+  directory each agent reads.
+- **Migration hints for removed wiring names.** `Group(consumes=...)` now
+  raises a message pointing to `on=`, and `Pipeline.agent`/`.group`/`.step`
+  raise a message pointing to `Pipeline.on(...)`/`Group(steps=[...])`.
+  `Agent`, `pipeline_agents` and `wakes=` are documented as compatibility/
+  advanced aliases for new code.
+- **Implicit gates are visible.** `gate_source="implicit"` and
+  `gate=implicit` mark steps whose typed readiness still gates execution, so
+  the model no longer contradicts "annotations are inputs".
 - **CI gates for validation and wiring drift.** `ValidationReport.to_dict()`/
   `to_json()` back `reactifact validate --strict`, `--max-warnings N` and
   `--format json`; `reactifact contracts --snapshot PATH` writes a wiring

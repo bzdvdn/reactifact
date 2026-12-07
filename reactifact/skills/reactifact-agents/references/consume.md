@@ -43,7 +43,7 @@ not an opaque lambda. `select.describe()` returns a `SelectSpec` with `mode`,
 from typing import Annotated
 from reactifact import Condition, Event, Select, step
 
-@step(produces=Answer)
+@step
 async def handle(
     query: Annotated[Query, Select.on_create()],
     evidence: Evidence | None = None,

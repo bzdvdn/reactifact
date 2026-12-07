@@ -26,8 +26,8 @@ pipeline = Pipeline(
 - `seed_field` is only for the chat/HTTP message wrapper; it is not a model
   field rename.
 
-Call `pipeline.validate()` for a report; `Application(pipeline)` does it by
-default and freezes the wiring.
+Call `pipeline.validate()` for a report; `pipeline.to_application()` does it
+by default and freezes the wiring.
 
 ## Wire groups
 
@@ -44,7 +44,8 @@ pipeline.on(Question, answer, name="answer")
   own wake contract inside the group; the group wakes on the union.
 - `mount(agent|fragment|sequence)` adds an already-built agent or fragment.
 - A pipeline fragment (tool loop, recipe) exposes `pipeline_groups(...)`;
-  `pipeline.on(trigger, fragment)` calls it (`pipeline_agents` remains an alias).
+  `pipeline.on(trigger, fragment)` calls it (`pipeline_agents` remains a
+  compatibility alias, deprecated for new code).
 - Multiple agents may consume the same type; several producers of one type
   are normal.
 
@@ -144,14 +145,28 @@ Typical contract errors:
 | `staged_dead_edge` | a type is consumed only by an earlier stage without `reopen=True` |
 | `uncleaned_scratch` | a `scratch=True` artifact has no `deletes`/`CleanupPlan` |
 
-CLI equivalents: `reactifact validate <module>`, `reactifact graph <module>`,
-`reactifact contracts <module>`.
+CLI equivalents: `reactifact validate <module|module:factory> --strict`,
+`reactifact graph <module|module:factory>`, `reactifact contracts
+<module|module:factory> --format table`. A CLI source may also be a ready
+`Pipeline`/`Application`; `contracts` keeps its schemas and validated wiring.
+
+For topology drift in CI:
+
+```bash
+reactifact contracts app.pipeline:build_pipeline --snapshot wiring.json
+reactifact contracts app.pipeline:build_pipeline --diff wiring.json --fail-on-drift
+```
+
+`pipeline.wiring()` is the in-code reading view: `wake`, `gate`, `reads`,
+`produces`, `deletes`, `scope`; `gate=implicit` marks typed readiness,
+`select`/`reaction`/`branch` name an explicit source. Use `why`, `artifact`,
+`filter`, `diff`, `overlay(trace)` and `to_mermaid()` for targeted views.
 
 ## When to use what
 
 | Need | Use |
 | --- | --- |
-| one group, one wake set | `pipeline.on(...)` |, [...]
+| one group, one wake set | `pipeline.on(...)` |
 | reusable wiring or a recipe fragment | `pipeline.mount(...)` |
 | a step that outputs an artifact directly | `pipeline.on(..., step)` |
 | one of several cases by a field | `pipeline.branch(on=..., key=..., cases=...)`; cases accept Groups, raw Steps or sequences |

@@ -13,7 +13,6 @@ def settings(tmp_path) -> Settings:
         env="dev",
         auth_token=SecretStr("test-token"),
         auth_user_id="demo",
-        llm_provider="none",
         session_backend="memory",
         trace_path=str(tmp_path / "traces.db"),
         chat_memory_keep=20,

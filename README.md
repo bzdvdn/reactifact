@@ -57,20 +57,21 @@ reactifact demo — computed, cited, reproducible
 question What is the Q2 cloud spend variance, and does policy require approval?
 sources  transactions.csv (6 rows) · budget.csv (2 rows) · policy.md
 
-answer   Q2 cloud spend was $45,000 against a $40,000 budget (+12.5%) — exceeds
-         the 10% policy threshold. CFO approval is required before the quarter
-         is closed.
+answer   Q2 cloud spend was $45,000 against a $40,000 budget (+12.5%) — exceeds the 10%
+         policy threshold. CFO approval is required before the quarter is
+         closed.
 
 computed cloud spend $45,000 (2026-04 $12,000, 2026-05 $15,000, 2026-06 $18,000)
 policy   threshold 10% → approval required
 citations budget.csv, transactions.csv, policy.md
 
-provenance (context.related(answer.id, "supported_by"))
-  Answer    → supported_by → Variance, policy.md
+provenance (context.related / context.sources)
+  Answer    → derived_from  → Question
+  Answer    → supported_by  → Variance, Spend, budget.csv, policy.md
   Variance  → calculated_from → Spend, budget.csv
   Spend     → calculated_from → transactions.csv
 
-context sha256 ffeca1bb18cbc34749d3b5bdb40d85677b1ac33d47fb1160f6c89053694b2783
+context sha256 ab4de1d1a5d62233e18d7e1b530595003b0722440594b266cd4a05057b743365
 re-run         identical ✓
 ```
 
@@ -83,7 +84,7 @@ the hash of the exact state that produced them. The whole demo lives in
 `demo --web` serves the same run at `/` with the provenance graph, plus
 `/contracts`, `/traces`, `/api/demo` and `/docs`. No API key, in-memory traces.
 
-![reactifact demo --web: the answer, its provenance graph, the trace detail and the generated contracts](docs/img/demo-web.gif)
+![reactifact demo --web: the answer, its provenance graph, the trace detail and the generated contracts page with the wiring table](docs/img/demo-web.gif)
 
 ## One pipeline, four surfaces
 
@@ -422,7 +423,7 @@ uv run reactifact trace
 
 ```bash
 uvx reactifact new app my-app
-cd my-app && uv sync --extra dev
+cd my-app && uv sync
 cp .env.example .env
 uv run reactifact dev
 ```
@@ -471,7 +472,7 @@ Then read [Quickstart](docs/en/quickstart.md) or [Concepts](docs/en/concepts.md)
 ## Development
 
 ```bash
-uv sync --extra dev --extra web
+uv sync --extra web
 .venv/bin/python -m pytest
 .venv/bin/mypy
 .venv/bin/ruff check

@@ -1,60 +1,65 @@
-"""Provider construction from `Settings` — no vendor model defaults."""
+"""Provider construction from the app's LLM profile.
+
+One profile, one provider: `APP_LLM_PROVIDER` is optional (inferred from the
+base URL), and an unconfigured profile means the app runs offline instead of
+guessing a vendor. The factories below are reactifact's public provider
+constructors, so vendor-specific auth and defaults stay in the library.
+"""
 
 from __future__ import annotations
 
-import os
+from typing import Any
 
-from reactifact.providers import LLMProvider, OpenAICompatProvider, anthropic_llm
+from pydantic import SecretStr
+from reactifact.providers import LLMProvider
+from reactifact.providers.ollama import ollama_llm
+from reactifact.providers.openai import openai_llm
+from reactifact.providers.openrouter import openrouter_llm
 
 from app.config import Settings
 
 
-def _api_key(settings: Settings, env_name: str | None) -> str | None:
-    return os.getenv(env_name) if env_name else None
+def _secret(value: SecretStr | None) -> str | None:
+    if value is None:
+        return None
+    return value.get_secret_value() or None
+
+
+def _resolve_provider(settings: Settings) -> str:
+    """Use the explicit provider label, or infer it from the endpoint."""
+    name = settings.llm_provider.strip().lower()
+    if name in {"custom", "openai_compatible"}:
+        return "openai"
+    if name:
+        return name
+    host = settings.llm_base_url.lower()
+    if "openrouter.ai" in host:
+        return "openrouter"
+    if "11434" in host or "ollama" in host:
+        return "ollama"
+    return "openai"
 
 
 def build_llm(settings: Settings) -> LLMProvider | None:
-    if settings.llm_provider == "none":
+    """Build the chat provider; `None` when the LLM profile is not configured."""
+    if not settings.llm_configured:
         return None
-    if not settings.llm_model:
-        raise ValueError("APP_LLM_MODEL is required")
-    api_key = _api_key(settings, settings.llm_api_key_env)
 
-    if settings.llm_api_key_env and not api_key:
-        # A configured key variable that is empty is a config error, not an
-        # invitation to silently run offline.
-        raise ValueError(f"{settings.llm_api_key_env} is not set")
-
-    if settings.llm_api == "anthropic":
-        return anthropic_llm(
-            api_key=api_key,
-            model=settings.llm_model,
-            base_url=settings.llm_base_url or "https://api.anthropic.com/v1",
-            timeout=settings.llm_timeout,
-            temperature=settings.llm_temperature,
-            max_tokens=settings.llm_max_tokens,
-            proxy=settings.llm_proxy,
-            retry_attempts=settings.llm_retry_attempts,
-            extra_headers=settings.llm_extra_headers,
-        )
-
-    if not settings.llm_base_url:
-        raise ValueError("APP_LLM_BASE_URL is required for openai_compatible")
-    return OpenAICompatProvider(
-        base_url=settings.llm_base_url,
-        api_key=api_key,
-        model=settings.llm_model,
-        temperature=settings.llm_temperature,
-        max_tokens=settings.llm_max_tokens,
-        timeout=settings.llm_timeout,
-        proxy=settings.llm_proxy,
-        retry_attempts=settings.llm_retry_attempts,
-        auth_header=settings.llm_auth_header or "Authorization",
-        auth_scheme=(settings.llm_auth_scheme if settings.llm_auth_scheme else None),
-        extra_headers=settings.llm_extra_headers,
-        extra_body=dict(settings.llm_extra_body),
-        stream_usage=settings.llm_stream_usage,
-    )
+    provider = _resolve_provider(settings)
+    kwargs: dict[str, Any] = {
+        "base_url": settings.llm_base_url,
+        "model": settings.llm_model,
+        "timeout": settings.llm_timeout_seconds,
+        "proxy": settings.llm_proxy or None,
+        "retry_attempts": settings.llm_retry_attempts,
+        "temperature": settings.llm_temperature,
+        "max_tokens": settings.llm_max_tokens,
+    }
+    if provider == "openrouter":
+        return openrouter_llm(api_key=_secret(settings.llm_api_key), **kwargs)
+    if provider == "ollama":
+        return ollama_llm(**kwargs)
+    return openai_llm(api_key=_secret(settings.llm_api_key), **kwargs)
 
 
 __all__ = ["build_llm"]

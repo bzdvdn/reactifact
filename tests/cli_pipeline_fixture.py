@@ -20,3 +20,8 @@ def answer(question: Question) -> Answer:
 
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer).add([answer])
+
+
+def build_pipeline() -> Pipeline:
+    """A zero-argument factory, like an app's DI-aware `build_pipeline()`."""
+    return Pipeline(seed_type=Question, answer_type=Answer).add([answer])

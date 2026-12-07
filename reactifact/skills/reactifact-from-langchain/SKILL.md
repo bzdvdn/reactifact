@@ -22,7 +22,7 @@ and the graph grows.
 | `MemorySaver` / checkpointer | `Session` + a checkpoint/KV store |
 | `messages: list[...]` as memory | artifacts (`Question`/`Answer`/…) across turns, or `ChatMemory` |
 | conditional edges | `Consume.by_status(...)` / `by_field(...)`, absent-consume gates; `Pipeline.branch(...)` when exactly one branch must run |
-| `app.invoke(...)` | `app = Application(PIPELINE); app.run(seed)` |
+| `app.invoke(...)` | `app = PIPELINE.to_application(); app.run(seed)` |
 | LangSmith traces | `Tracer(store=TraceStore(...))`, or a list of `Tracer`s on `Runtime`/`RunConfig` |
 | `langchain.evaluation` / LangSmith evals | `reactifact.eval` (`docs/en/eval.md`) |
 
@@ -32,13 +32,14 @@ and the graph grows.
    `BaseModel` artifact type.
 2. **Turn each node into a step.** The node's read-set becomes the step's
    typed parameters; what it wrote becomes a returned model or
-   `effects.create/update/link(...)`. A node that only computes a value still
+   `Ensure`/`Emit`/`Edit`/`Drop`/`Relate`. A node that only computes a value still
    has that value become an artifact, never a plain return value to the caller.
 3. **Drop the edges.** You rarely declare transitions — an agent wakes when its
    `consumes` fire. Use `Consume.by_status`/`by_field` for a conditional edge,
    and `Select` for inputs a step needs without waking the agent again.
-4. **Replace mutation with effects or a returned model.** Any `state["k"] = v`
-   becomes a returned model, `effects.create(...)`, or `Edit(artifact, field=v)`.
+4. **Replace mutation with a returned change.** Any `state["k"] = v` becomes a
+   returned model, `Ensure`/`Emit`, or `Edit(artifact, field=v)`; `effects` is
+   only for low-level integrations and batched writes.
 5. **Replace messages with artifacts.** Conversation turns are `Question` →
    `Answer` artifacts on one shared context; keep raw transcripts only where a
    model needs them (`ChatMemory`).
@@ -76,14 +77,15 @@ class Answer(BaseModel):
     text: str
 
 
-@step(produces=Answer)
+@step
 async def answer(question: Question) -> Answer:
     return Answer(text=question.text.upper())
 
 
 AnswerGroup = Group(steps=[answer], on=Question, name="answer_agent")
-agent = AnswerGroup
-app = Application(Pipeline(seed_type=Question, answer_type=Answer).add(agent))
+pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+pipeline.mount(AnswerGroup)
+app = pipeline.to_application()
 ctx = Context(resources=RuntimeResources())
 ctx.create(Question(text="hello"))
 app.run_context(ctx)

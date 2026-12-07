@@ -13,7 +13,9 @@ def test_one_user_cannot_read_or_clear_another_users_session(settings, monkeypat
         lambda settings: FakeLLM('{"text":"private answer"}'),
     )
     app = create_app(settings)
-    app.dependency_overrides[get_current_user] = lambda: User(id="alice", username="alice")
+    app.dependency_overrides[get_current_user] = lambda: User(
+        id="alice", username="alice"
+    )
     with TestClient(app) as client:
         with client.stream(
             "POST",
@@ -22,14 +24,22 @@ def test_one_user_cannot_read_or_clear_another_users_session(settings, monkeypat
         ) as response:
             "".join(response.iter_text())
 
-        app.dependency_overrides[get_current_user] = lambda: User(id="bob", username="bob")
-        bob_history = client.get("/api/chat/history", params={"session_id": "shared"}).json()
+        app.dependency_overrides[get_current_user] = lambda: User(
+            id="bob", username="bob"
+        )
+        bob_history = client.get(
+            "/api/chat/history", params={"session_id": "shared"}
+        ).json()
         assert bob_history["messages"] == []
 
         client.delete("/api/chat/session", params={"session_id": "shared"})
 
-        app.dependency_overrides[get_current_user] = lambda: User(id="alice", username="alice")
-        alice_history = client.get("/api/chat/history", params={"session_id": "shared"}).json()
+        app.dependency_overrides[get_current_user] = lambda: User(
+            id="alice", username="alice"
+        )
+        alice_history = client.get(
+            "/api/chat/history", params={"session_id": "shared"}
+        ).json()
         assert [m["role"] for m in alice_history["messages"]] == [
             "user",
             "assistant",

@@ -24,7 +24,8 @@ produce/consume each type. `pipeline.artifacts()` returns just the inventory.
 Reads use type-like markers: `T` required, `T?` optional, `T[]` a list. A
 branch case is inline (`wake=ResearchTurn[case=answerable]`,
 `gate=branch:answerable`); a non-branch gate is suffixed with its source
-(`gate=RewrittenQuery (select)`, `gate=Evidence (reaction)`).
+(`gate=RewrittenQuery (select)`, `gate=Evidence (reaction)`); a step that
+relies on typed readiness shows `gate=implicit`.
 `wiring(validate=True)` (the default) prefixes rows
 and artifacts with `!!` errors and `~` warnings from `validate()`;
 `wiring(validate=False)` is the fast "as declared" view.
@@ -39,6 +40,13 @@ print(report.to_mermaid())                # artifact-first flow
 ```
 
 `pipeline.artifact_mermaid()` is the artifact-first flow without the table.
+It includes every read edge, so seed artifacts such as a question or a
+policy stay connected even when another artifact wakes the step.
+
+CLI module specs may be a ready object or a zero-argument factory:
+`module:build_pipeline` works for `contracts`, `validate`, `graph` and
+`trace --wiring`. `contracts` accepts a `Pipeline`/`Application` directly and
+keeps its seed/answer schemas and validated wiring.
 
 Narrow and compare snapshots without leaving Python:
 
@@ -81,6 +89,8 @@ reactifact contracts examples.knowledge.agents --format json
 python -m reactifact context examples/knowledge/sessions/sessions.sqlite3
 python -m reactifact trace traces.db [run_id]
 reactifact trace traces.db [run_id] --wiring app.pipeline:pipeline
+reactifact trace --dsn postgresql://... [run_id] --wiring app.pipeline:pipeline
+reactifact trace --dsn postgresql://... --scope tenant-a
 reactifact check app.pipeline:pipeline --scenarios app.scenarios
 reactifact daemon app.pipeline:pipeline --seed app.seeds:next_tick --interval 60
 reactifact new agent my-agent

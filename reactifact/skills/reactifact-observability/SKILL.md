@@ -1,6 +1,6 @@
 ---
 name: reactifact-observability
-description: Observe and persist reactifact runs — traces and TraceStore, Prometheus metrics, session save/resume and checkpoints, deterministic replay and branching, and the graph/trace/context CLI + Mermaid visualization. Use whenever the user asks to log, trace, monitor, debug, persist, resume, replay, branch, or visualize a reactifact pipeline, or to serve a traces/metrics UI or dashboard. Not for writing tests (`reactifact-testing`) or quality evals (`reactifact-eval`).
+description: Observe and persist reactifact runs — traces and TraceStore/PostgresStore, Prometheus metrics, session save/resume and checkpoints, deterministic replay and branching, the graph/trace/context CLI (including trace --wiring/--dsn/--scope), wiring overlays and Mermaid visualization. Use whenever the user asks to log, trace, monitor, debug, persist, resume, replay, branch, or visualize a reactifact pipeline, or to serve a traces/metrics UI or dashboard. Not for writing tests (`reactifact-testing`) or quality evals (`reactifact-eval`).
 ---
 
 # Observability, persistence and replay
@@ -15,11 +15,11 @@ Attach a tracer (or several — `tracer=[a, b]` composes `Tracer` instances):
 
 ```python
 # not-run: illustrative
-from reactifact import RunConfig, Application
+from reactifact import RunConfig
 from reactifact.tracing import Tracer, TraceStore
 
 store = TraceStore("traces.db", max_runs=200)
-app = Application(PIPELINE, config=RunConfig(tracer=Tracer(store=store)))
+app = PIPELINE.to_application(config=RunConfig(tracer=Tracer(store=store)))
 await app.run_context(ctx)
 ```
 
@@ -34,13 +34,16 @@ and `LangfuseTracer`; `TraceStore` also has a `PostgresStore` variant.
 ## Why didn't it run?
 
 `RunTrace.decisions` explains skipped work without turning every non-match into
-a span: `skipped_guard` (code/phase), `skipped_missing_input` (parameter and
-expected types), `event_unmatched`, `stage_enter`/`stage_settled`, `fallback`
-and non-completed `outcome`. `TraceLimits(max_decisions=...)` bounds the list.
+a span: `skipped_guard` (code/phase), `skipped_gate` (event mismatch/missing
+input/stale event), `skipped_missing_input` (parameter and expected types),
+`event_unmatched`, `stage_enter`/`stage_settled`, `fallback` and non-completed
+`outcome`. `TraceLimits(max_decisions=...)` bounds the list.
 
 ```bash
 reactifact trace traces.db <run_id> --why
 reactifact trace traces.db <run_id> --why --filter evidence
+reactifact trace --dsn postgresql://... <run_id> --why
+reactifact trace traces.db <run_id> --wiring app.pipeline:build_pipeline
 ```
 
 The same list is on the trace detail page and in `RunTrace.decisions`; decision
@@ -48,12 +51,20 @@ text goes through `RuntimeResources.redactor`. A run that carried an
 `Invocation` also stores `invocation_id`, `invocation_scope` and
 `idempotency_key`, so a trace can be matched to its idempotency record.
 
+`trace --wiring MODULE` overlays the run on the declared wiring: which steps
+ran, their trigger, actual writes, missing declared outputs and skip reasons
+(`overlay(trace)` in Python). `--dsn` switches to `PostgresStore`; `--scope`
+picks the latest run in a workspace.
+
 ## Contracts page
 
 `create_contracts_router(agents)` (`reactifact.contracts.web`) serves the
 declared surface as `/contracts` (HTML), `/api/contracts` (JSON) and
-`/contracts.md`; it is opt-in, supports Basic auth, and complements the trace
-dashboard. `reactifact contracts <module>` is the CLI form.
+`/contracts.md`; it is opt-in and supports Basic auth. The page now shows the
+wiring table, artifact inventory, artifact-first flow, group graph and
+collapsed contract tree; `contracts` on a `Pipeline` keeps its seed/answer
+schemas and validated wiring. CLI: `reactifact contracts <module|module:factory>
+--format table`, `--snapshot PATH`, `--diff PATH --fail-on-drift`.
 
 ## Metrics
 
@@ -64,7 +75,6 @@ from the same tracing hook, so one `Runtime` gives both traces and metrics:
 import asyncio
 from pydantic import BaseModel
 from reactifact import (
-    Application,
     Group,
     Context,
     Pipeline,
@@ -83,7 +93,7 @@ class Answer(BaseModel):
     text: str
 
 
-@step(produces=Answer)
+@step
 async def answer(question: Question) -> Answer:
     return Answer(text=question.text)
 
@@ -92,8 +102,9 @@ AnswerGroup = Group(steps=[answer], on=Question, name="answer_agent")
 agent = AnswerGroup
 
 metrics = Metrics()
-app = Application(
-    Pipeline(seed_type=Question, answer_type=Answer).add(agent),
+pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+pipeline.mount(agent)
+app = pipeline.to_application(
     config=RunConfig(tracer=MetricsTracer(metrics)),
 )
 ctx = Context(resources=RuntimeResources(metrics=metrics))
@@ -118,11 +129,11 @@ last commit:
 
 ```python
 # not-run: illustrative
-from reactifact import SessionStore, Application
+from reactifact import SessionStore
 from reactifact.checkpoints import FileKVBackend
 
 store = SessionStore(FileKVBackend("./sessions"))
-app = Application(PIPELINE)
+app = PIPELINE.to_application()
 session = await store.open("user-42", resources=resources)
 await app.runtime(session.context, session=session).arun()
 # saves per commit (session_save_policy="per_commit")

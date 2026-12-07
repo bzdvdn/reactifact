@@ -99,7 +99,7 @@ def _cell(table: Table, row: list[str], column: str) -> str | None:
     return row[index] if index < len(row) else None
 
 
-@step(produces=Spend)
+@step
 def compute_spend(
     table: Artifact[Table],
     question: Artifact[Question],
@@ -125,7 +125,7 @@ def compute_spend(
     )
 
 
-@step(produces=Variance)
+@step
 def compute_variance(
     spend: Artifact[Spend],
     question: Artifact[Question],
@@ -162,20 +162,22 @@ def compute_variance(
     )
 
 
-def _citations(context: Context, variance: Artifact[Variance]) -> list[str]:
+def _citations(
+    context: Context, variance: Artifact[Variance], policy: Artifact[Policy]
+) -> list[str]:
     """The sources behind the variance, plus the policy that judges it."""
     locators = context.sources(variance)
-    policy = context.latest(Policy)
-    if policy is not None and policy.data.locator not in locators:
+    if policy.data.locator not in locators:
         locators.append(policy.data.locator)
     return locators
 
 
-@step(produces=Answer)
+@step
 def answer(
     context: Context,
     variance: Artifact[Variance],
     question: Artifact[Question],
+    policy: Artifact[Policy],
 ) -> Ensure[Answer]:
     """State the computed figures and link the answer to what supports them."""
     v = variance.data
@@ -191,18 +193,17 @@ def answer(
     supported: list[Artifact[Any]] = [
         variance,
         *context.related(variance.id, "calculated_from"),
+        policy,
     ]
-    policy = context.latest(Policy)
-    if policy is not None:
-        supported.append(policy)
+    links = tuple(("supported_by", artifact) for artifact in supported)
     return Ensure(
         Answer(
             text=text,
             figures={"actual": v.actual, "budget": v.budget, "pct": v.pct},
-            citations=_citations(context, variance),
+            citations=_citations(context, variance, policy),
         ),
         source=question,
-        links=tuple(("supported_by", artifact) for artifact in supported),
+        links=(*links, ("derived_from", question)),
     )
 
 
@@ -227,9 +228,8 @@ PIPELINE.on(Variance, answer, name="answer")
 
 def build_app(*, tracer: Any | None = None) -> Application:
     """Build the demo app; `tracer=` records it (used by `demo --web`)."""
-    return Application(
-        PIPELINE,
-        config=RunConfig(budget=Budget(max_runs=20), tracer=tracer),
+    return PIPELINE.to_application(
+        config=RunConfig(budget=Budget(max_runs=20), tracer=tracer)
     )
 
 
@@ -325,8 +325,9 @@ def main(*, plain: bool = False) -> int:
         )
     print(dim("citations ") + ", ".join(answer.citations))
     print()
-    print(dim('provenance (context.related(answer.id, "supported_by"))'))
-    print("  Answer    → supported_by → Variance, policy.md")
+    print(dim("provenance (context.related / context.sources)"))
+    print("  Answer    → derived_from  → Question")
+    print("  Answer    → supported_by  → Variance, Spend, budget.csv, policy.md")
     print("  Variance  → calculated_from → Spend, budget.csv")
     print("  Spend     → calculated_from → transactions.csv")
     print()
@@ -334,7 +335,8 @@ def main(*, plain: bool = False) -> int:
     print(dim("re-run         ") + _diff(hash_first, hash_second) + green(" ✓"))
     print()
     print(
-        dim("next  ") + "reactifact graph <module> · reactifact replay <store> --verify"
+        dim("next  ")
+        + "reactifact contracts <module> --format table · reactifact replay <store> --verify"
     )
     print(dim("try   ") + "reactifact new app my-app · reactifact skills install")
     print()

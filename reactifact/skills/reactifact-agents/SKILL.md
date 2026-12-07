@@ -1,60 +1,66 @@
 ---
 name: reactifact-agents
-description: Author reactifact agents and steps deeply — Group/Step/Select contracts (Consume remains advanced), scope and cross-turn history, lifecycle forms (on_create, on_update, on_stale, after_delete), the advanced Select variants (idempotent, correlated, unscoped), Effects and return-style instructions, ids and idempotency, provenance links, side-effect-only steps, triggers, priority and concurrency. Use when writing or reviewing the Group/Step/Select/effects layer of a reactifact pipeline, when wiring several agents that must run in a particular order or only when a set of artifacts exists, or when an agent runs too often, too rarely, or produces duplicates. Not for model calls or prompts (`reactifact-llm`) or retrieval (`reactifact-rag`).
+description: Author reactifact agents and steps deeply — Group/Step/StepReaction/Select contracts (Consume remains advanced), Pipeline.on wiring, scope and cross-turn history, lifecycle forms (on_create, on_update, on_stale, after_delete), the advanced Select variants (idempotent, correlated, unscoped), return-style changes (Effects is the low-level escape hatch), ids and idempotency, provenance links, side-effect-only steps, triggers, priority and concurrency. Use when writing or reviewing the Group/Step/Select/change layer of a reactifact pipeline, when wiring several agents that must run in a particular order or only when a set of artifacts exists, or when an agent runs too often, too rarely, or produces duplicates. Not for model calls or prompts (`reactifact-llm`) or retrieval (`reactifact-rag`).
 ---
 
 # Authoring agents and steps in reactifact
 
-A `Group` is a bundle of **steps** (the transformations it runs), one wake
-contract and one policy. `Step`s declare their typed inputs and `produces`; an
-`Group` adds `on=` and is mounted with `pipeline.on(...)` (or a prebuilt `Group` with `Pipeline.mount(group)`). The group owns
-the wake contract; the steps stay pure and reusable.
+A `Step` is the unit of work. `pipeline.on(trigger, step)` wires one step and
+creates its scheduling group — you do **not** need to construct a `Group` for
+a single step. A `Group` is the optional bundle for **several steps** that
+share one wake contract and one policy; it is mounted with
+`pipeline.on(trigger, group)` or `pipeline.mount(group)`.
 
 ```python
 # not-run: illustrative — answer/Question are defined below
-answerer = Group(
-    steps=[answer],
-    on=Question,
-    name="answerer",
-)
+pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+pipeline.on(Question, answer, name="answer")
 ```
 
-`@step` is the one-function shortcut; `Step` subclasses are for several
-transformations or stateful class-oriented code. An agent wraps either form.
+`@step` is the one-function shortcut; `Step` subclasses are for stateful
+class-oriented code. Both wire the same way; a `Group` only earns its place when
+more than one step must share the contract/policy.
 
 | You need | Use |
 | --- | --- |
-| one transformation with typed inputs | `@step` + a typed signature and return annotation |
-| several steps sharing policy or `self` state | `Group(steps=[...], on=..., name=...)` |
+| one transformation with typed inputs | `@step` + `pipeline.on(trigger, step)` |
+| several steps sharing one policy | `Group(steps=[...], on=..., name=...)` + `pipeline.mount(...)` |
 | steps in one group reacting to different artifacts | `StepReaction(step, on=...)` / `group.step(step, on=...)` |
-| typed app-level wiring and branches | `Pipeline(...).mount(...)` / `.branch(...)` |
-| many agents with seed/answer models | `Pipeline(...)` + `.mount()` + `Application(pipeline)` |
-| a conversation across turns | `app = Application(pipeline)` then `app.chat()` |
+| typed app-level wiring and branches | `Pipeline(...)` + `.on(...)` / `.branch(...)` |
+| many agents with seed/answer models | `Pipeline(...)` + `.on(...)` or `.mount(...)` + `pipeline.to_application()` |
+| a conversation across turns | `pipeline.to_application().chat()` |
 
-## A step reads its inputs and writes effects
+## A step reads its inputs and returns changes
 
 A `@step` function declares its inputs with `Select` (or with typed parameters,
-which derive them) and returns the output. The same typed parameters work in a
-class step's `run()`: `T`, `Artifact[T]`, `list[T]`, `Annotated[T, Latest()]`, `Context`,
-`Effects`, `Progress`, `CurrentRequest`, `Event`. A `Select` never wakes an
-explicitly bound step — the agent's `consumes` is the wake contract.
+which derive them) and returns its change. The same typed parameters work in a
+class step's `run()`: `T`, `Artifact[T]`, `list[T]`, `Annotated[T, Latest()]`,
+`Context`, `Progress`, `CurrentRequest`, `Event`. `Effects` and
+`StepInvocation` are low-level escape hatches, not the everyday input list. A
+`Select` never wakes an explicitly bound step — the agent's `consumes` is the
+wake contract.
 
 Plain annotations are the default: `T` is the latest same-scope artifact,
 `list[T]` is all of them, and `T | None` is optional. `Annotated[T, Select...]`
 narrows that selection (`by_field`, `by_status`, lifecycle, `idempotent`,
 `unscoped`). The agent's `consumes` alone decides when the group wakes.
 
-Prefer a returned model, `Emit`/`Ensure`/`Edit`/`Drop`/`Relate`, or
-`self.progress(...)` over reaching for `Context`. Take `effects: Effects`
-only when the write needs an imperative handle or a batch of conditional
-effects; a single `inv: StepInvocation` parameter is the low-level integration escape
-hatch, not the ordinary style.
+Prefer a returned model or `Emit`/`Ensure`/`Edit`/`Drop`/`Relate` (and
+`self.progress(...)`) over reaching for `Context`. Take `effects: Effects` only
+when the change needs an imperative handle, a batch of conditional writes, or a
+`Patch` that the return forms cannot express. `StepInvocation` is the same kind
+of escape hatch for integrations.
 
 ```python
-import asyncio
 from pydantic import BaseModel
-from reactifact import Application, Artifact, Group, Context, Emit, Pipeline, RuntimeResources, step
-from reactifact.consume import Consume
+from reactifact import (
+    Artifact,
+    Context,
+    Emit,
+    Pipeline,
+    RuntimeResources,
+    step,
+)
 
 
 class Question(BaseModel):
@@ -86,13 +92,10 @@ async def answer(
     )
 
 
-scout_flow = Group(steps=[scout], on=Question, name="scout")
-answer_flow = Group(steps=[answer], on=Evidence, name="answer")
-
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.mount(scout_flow)
-pipeline.mount(answer_flow)
-app = Application(pipeline)
+pipeline.on(Question, scout, name="scout")
+pipeline.on(Evidence, answer, name="answer")
+app = pipeline.to_application()
 
 ctx = Context(resources=RuntimeResources())
 ctx.create(Question(text="hello"))
@@ -103,10 +106,67 @@ assert answer_artifact is not None
 assert ctx.related(answer_artifact.id, "supported_by")  # provenance exists
 ```
 
-`answer` is its own agent, so it wakes on `Evidence`, not on every `Question`.
-It still reads the latest `Question` from the context as an ordinary typed
-input. A type that is not in the agent's `consumes` is an input without being
-a wake reason.
+Each `pipeline.on` is its own group, so `answer` wakes on `Evidence`, not on
+every `Question`. It still reads the latest `Question` from the context as an
+ordinary typed input. A type that is not in the group's `consumes` is an
+input without being a wake reason.
+
+## One step or a Group?
+
+Start with `pipeline.on`; add a `Group` only when several steps really share
+something.
+
+**One step — no Group object.** `pipeline.on` already creates the scheduling
+unit and accepts the same policy options:
+
+```python
+# not-run: illustrative
+pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+pipeline.on(
+    Question,
+    answer,
+    name="answer",
+    retry=RetryPolicy(max_attempts=2),
+    timeout=30,
+)
+```
+
+**Several steps share one wake contract and policy.** This is when a `Group`
+earns its place:
+
+```python
+# not-run: illustrative
+extract = Group(
+    steps=[parse, validate],
+    on=Document,
+    name="extract",
+    retry=RetryPolicy(max_attempts=2),
+    timeout=30,
+)
+pipeline.mount(extract)
+```
+
+`Group(steps=[...], on=...)` also lets `group.produces` describe the union of
+its steps and `group.step(step, on=...)` add a step with its own reaction.
+
+**Steps in one group need different triggers.** Use `StepReaction`; a plain
+`pipeline.on` cannot give two steps different wake contracts:
+
+```python
+# not-run: illustrative
+research = Group(
+    steps=[
+        StepReaction(scout, on=Question),
+        StepReaction(verify, on=Evidence),
+    ],
+    name="research",
+)
+pipeline.on(Question, research)
+```
+
+A stateful `Step` subclass is still a single step: wire it with
+`pipeline.on(Question, AnswerStep("m"), name="answer")`. Do not wrap one step
+in a `Group` just to pass `retry=`/`timeout=` — `pipeline.on` accepts those.
 
 ## Scope and cross-turn history
 
@@ -152,14 +212,21 @@ the step runs. `Consume` is the advanced runtime form.
 
 `on=` remains the only wake mechanism. `Select.join(...)`/`Select.absent(...)`
 express the work-flow condition; `Select[T].read_only()` keeps a type as input
-without waking. `Consume` is the advanced internal form.
+without waking. `Consume` is the advanced internal form, and `Consume[T]` is
+generic: `Consume(Doc, condition=lambda artifact: ...)` types the predicate as
+the `Artifact[Doc]` wrapper.
+
+`Select.when(pred)` / `Select[T].when(pred)` are constructor forms. There is no
+`select.when(...)` chain: to combine conditions, build the selection with
+`Select.by_fields(...)`/`Select.where(...)`; calling `.when` on an existing
+selection raises with that guidance.
 
 ```python
 # not-run: illustrative
 from typing import Annotated
 from reactifact import Event, Select, step
 
-@step(produces=Answer)
+@step
 async def handle(
     context: Context,
     query: Annotated[Query, Select.on_create()],
@@ -176,26 +243,51 @@ For non-default selection, put `Select` in `Annotated`; for the common case,
 plain annotations are enough. Optionality is `T | None`; `Select` is never an
 optionality flag.
 
-## Effects
+## Returning changes
 
-Every state change is compiled into one atomic patch. You express it as effects
-or as a return-style instruction; both land in the same commit. `create`
-returns a `Handle` you can link immediately.
+Every state change is compiled into one atomic patch. A normal step expresses
+that change by returning it; the runtime turns the return value into the same
+effects the low-level API would write.
 
-| Call | Effect |
+| Return | Meaning |
 | --- | --- |
-| `create(data, id=None) -> Handle` | create an artifact |
-| `create_once(data, id=...)` | create unless that id exists (idempotent re-wakes) |
-| `upsert(data, id=...)` | create or replace by id |
-| `update(artifact, **fields)` | patch fields |
-| `link(source, relation, target)` / `unlink(...)` | provenance edge |
-| `delete(artifact)` | remove |
-| `Ask(...)` / `Resume(...)` | pause for a human (HITL); return the instruction from the step |
+| `Answer` | create the primary output (the return type is `produces`) |
+| `Answer | None` | create only when there is something honest to emit |
+| `tuple[Answer, Extra]` / `list[Answer]` | create several artifacts |
+| `Ensure(model, id=...)` / `Ensure(model, source=trigger)` | create once by id or from a source |
+| `Emit(model, id=..., links=(...))` | create or refresh by id, with explicit provenance |
+| `Edit(artifact, field=...)` | patch fields of an existing artifact |
+| `Drop(artifact)` | delete one artifact |
+| `Relate(source, "supported_by", target)` | add a provenance edge |
+| `Act(kind, key=..., payload=...)` | record an outbound intent for the dispatcher |
+| `Ask(...)` / `Resume(...)` | pause for a human (HITL) |
 
-Return-style equivalents (preferred for short steps): `Emit` (create, or
-refresh an existing id — the `upsert` form), `Ensure` (create once, by id or
-`source=`/`prefix=`), `Edit`, `Drop`, `Relate`. `Ensure` is a no-op when the
-artifact already exists; `Emit` refreshes it.
+`Ensure` is a no-op when the artifact already exists; `Emit` refreshes it.
+`@step` infers `produces` from the return annotation, so `@step(produces=...)`
+is only needed for `None`/`Patch`/bare `Emit` or an effects-only step. A step
+that creates nothing declares `produces=()`, and `deletes=` documents its
+delete contract (the runtime does not gate on it).
+
+Side-effect-only steps still return their change:
+
+```python
+# not-run: illustrative
+from reactifact import Drop, step
+
+
+@step(produces=(), deletes=(Answer,))
+def cleanup(context: Context) -> list[Drop]:
+    return [Drop(artifact) for artifact in context.list_artifacts(Answer)]
+```
+
+For the common "delete this turn's scratch when the terminal artifact exists",
+reuse `ScopedCleanup`/`KeyedCleanup` or `CleanupPlan` from
+`reactifact.recipes` instead of hand-writing the loop.
+
+`Effects` is the low-level escape hatch: use it when you need a `Handle` to link
+before commit, a batch/conditional write assembled in a loop, or a custom
+`Patch`/transport. It writes into the same atomic slot; do not take
+`effects: Effects` just to create one artifact.
 
 For outbound side effects return `Act(...)`; never perform the external I/O
 inside the step. `TurnContextStep` (in `reactifact.recipes.conversation`) is the
@@ -203,22 +295,6 @@ ready-made conversation artifact when several steps need the same window;
 `id_prefix=`/`id_of(facts)` customize its per-turn id, `cleanup(terminal,
 scope=...)` returns a `CleanupPlan`, and `scratch=True` makes
 `Pipeline.validate()` warn when the per-turn artifact is never deleted.
-
-Side-effect-only steps declare no creates honestly:
-
-```python
-# not-run: illustrative
-@step(produces=(), deletes=(Answer,))
-async def cleanup(context: Context, effects: Effects) -> None:
-    for artifact in context.list_artifacts(Answer):
-        effects.delete(artifact)
-```
-
-`@step(produces=())` is the function form. `deletes=` is
-declarative (contracts show it); the runtime does not gate deletes on it. For
-the common "delete this turn's scratch when the terminal artifact exists",
-reuse `ScopedCleanup`/`KeyedCleanup` or `CleanupPlan` (both) from
-`reactifact.recipes` instead of hand-writing the loop.
 
 For per-request identity, `SeedRequest` (from `reactifact.recipes`) writes a
 `CurrentRequest` value as an artifact; `SeedIdentity` is the `ContextVar`-based
@@ -285,14 +361,14 @@ agent per file. A one-step agent wraps a `@step` function:
 ```text
 app/
   agents/
-    router.py      # @step route + Group(name="route", on=UserMsg)
-    answer.py      # @step answer + Group(name="answer", on=Question)
+    router.py      # @step route + pipeline.on(UserMsg, route)
+    answer.py      # @step answer + pipeline.on(Question, answer)
   models.py
 ```
 
-Keep a `Step` subclass only when one agent genuinely has several stages,
-shared state, or an imperative integration. The public import should still be
-the `Group`, not the raw step.
+Keep a `Step` subclass only when one step genuinely has several stages, shared
+state, or an imperative integration. Its public wiring is still
+`pipeline.on(trigger, step)`; a `Group` is only for several steps.
 
 Every `Group` declares `on=`; that is the only wake contract. Each step
 owns typed inputs (`Annotated[T, Select...]` for non-default selection) and
@@ -302,7 +378,7 @@ owns typed inputs (`Annotated[T, Select...]` for non-default selection) and
 # not-run: illustrative
 from typing import Annotated
 
-@step(produces=Answer)
+@step
 async def handle(
     context: Context,
     query: Annotated[Query, Select.on_create()],
@@ -313,11 +389,11 @@ async def handle(
 For delete-only cleanup, annotate `event: Annotated[Event, Select.after_delete(Scratch)]`
 and take `event: Event` in `run()` — the deleted artifact has no data to read.
 
-For one function, prefer `@step` plus an agent:
+For one function, wire the step directly:
 
 ```python
 from pydantic import BaseModel
-from reactifact import Group, step
+from reactifact import Pipeline, step
 
 
 class Question(BaseModel):
@@ -333,24 +409,25 @@ async def answer(question: Question) -> Answer:
     return Answer(text=question.text.upper())
 
 
-answer_flow = Group(
-    steps=[answer],
-    on=Question,
-    name="answer",
-)
+pipeline = Pipeline(name="qa", seed_type=Question, answer_type=Answer)
+pipeline.on(Question, answer, name="answer")
+
+result = pipeline.to_application().run(Question(text="hello"))
+assert result.context.latest(Answer).data.text == "HELLO"
 ```
 
-`answer_flow` wakes on `Question`. Mount it with
-`pipeline.mount(answer_flow)` or pass the agent list to `Runtime(groups=...)`.
-Use an explicit `Group(steps=[...])` when the work needs several steps or
-policy:
+Use a `Group` when two steps share the same wake contract and policy:
 
 ```python
 from pydantic import BaseModel
-from reactifact import Application, Group, Pipeline, RetryPolicy, step
+from reactifact import Group, Pipeline, RetryPolicy, step
 
 
 class Question(BaseModel):
+    text: str
+
+
+class Outline(BaseModel):
     text: str
 
 
@@ -358,23 +435,33 @@ class Answer(BaseModel):
     text: str
 
 
-@step(produces=Answer)
+@step
+async def outline(question: Question) -> Outline:
+    return Outline(text=f"1. {question.text}")
+
+
+@step
 async def answer(question: Question) -> Answer:
     return Answer(text=question.text.upper())
 
 
-QA = Pipeline(name="qa", seed_type=Question, answer_type=Answer)
-QA.mount(
+pipeline = Pipeline(
+    name="qa",
+    seed_type=Question,
+    answer_type=Answer,
+    extra_terminal_types=[Outline],
+)
+pipeline.on(
+    Question,
     Group(
-        steps=[answer],
-        on=Question,
+        steps=[outline, answer],
         name="answer",
         retry=RetryPolicy(max_attempts=2),
         timeout=30,
-    )
+    ),
 )
 
-result = Application(QA).run(Question(text="hello"))
+result = pipeline.to_application().run(Question(text="hello"))
 assert result.context.latest(Answer).data.text == "HELLO"
 ```
 
@@ -389,11 +476,13 @@ assert result.context.latest(Answer).data.text == "HELLO"
   `pipeline.groups` is the wiring `Runtime` dispatches.
 - `pipeline.wiring()` is the reading view: one row per step (`wake`, `gate`,
   `reads`, `produces`, `deletes`, `scope`) plus the artifact inventory.
-  `T`/`T?`/`T[]` mark required/optional/list reads, branch cases are inline,
-  and `validate=True` (default) marks `!!`/`~` issues. `wiring().why(step)`,
-  `wiring().artifact(name)` and `wiring().to_mermaid()` are the targeted
-  queries; `pipeline.artifacts()` lists types with producers/consumers.
-- `Application(pipeline)` + `RunConfig` own resources/budget/tracing and run;
+  `T`/`T?`/`T[]` mark required/optional/list reads; `gate=implicit` means typed
+  readiness still gates the step, while `select`/`reaction`/`branch` name the
+  explicit source; `validate=True` (default) marks `!!`/`~` issues.
+  `wiring().why(step)`, `wiring().artifact(name)`, `wiring().filter(...)`,
+  `wiring().diff(...)`, `wiring().overlay(trace)` and `wiring().to_mermaid()`
+  are the targeted queries; `pipeline.artifacts()` lists producers/consumers.
+- `pipeline.to_application()` + `RunConfig` own resources/budget/tracing and run;
   `app.chat(...)` reuses both for a conversation.
 - An agent is a named scheduling unit, not an execution barrier: `Runtime`
   still schedules by artifact availability.
@@ -426,7 +515,7 @@ reaction type must be in it; `validate()` reports a step that can never fire.
 itself stays pure and can be reused in another group with a different reaction.
 
 For stateful class-oriented code, subclass `Step` and implement `run`; the
-instance carries the state and a `Group` wraps it.
+instance carries the state and is wired like any other step.
 
 ```python
 # not-run: illustrative
@@ -438,15 +527,12 @@ class AnswerStep(Step):
         return Answer(text=f"{self.model}: {question.text}")
 
 
-answerer = Group(
-    steps=[AnswerStep("m")],
-    on=Question,
-    name="answer",
-)
+pipeline.on(Question, AnswerStep("m"), name="answer")
 ```
 
-Prefer `@step` + `Group` for simple, stateless work; use a `Step` subclass
-when `self` state is genuinely needed.
+Prefer `@step` + `pipeline.on` for simple, stateless work; use a `Step`
+subclass when `self` state is genuinely needed, and a `Group` only when several
+steps share one policy.
 
 ## Scheduling and ordering
 
@@ -475,9 +561,9 @@ instead of copying try/except into the step:
 
 ```python
 # not-run: illustrative
-Group(
-    steps=[BuildAnswer()],
-    on=Question,
+pipeline.on(
+    Question,
+    BuildAnswer(),
     name="answer_builder",
     fallback=FallbackAnswer("Не удалось собрать ответ."),
     fallback_on=(ConnectionError, TimeoutError),
@@ -494,8 +580,8 @@ from reactifact import Artifact, Ensure, step
 
 
 def fallback_answer(text: str):
-    @step(produces=Answer)
-    async def _fallback(trigger: Artifact[Any] | None) -> Ensure:
+    @step
+    async def _fallback(trigger: Artifact[Any] | None) -> Ensure[Answer]:
         qid = getattr(trigger.data, "query_id", "unknown") if trigger else "unknown"
         return Ensure(Answer(query_id=qid, text=text), id=f"answer:{qid}")
 
@@ -505,8 +591,9 @@ def fallback_answer(text: str):
 fallback = fallback_answer("Не удалось собрать ответ.")
 ```
 
-`fallback=` accepts the returned `Step`; a closure keeps configuration out of
-the artifact contract.
+`pipeline.on` carries `fallback=` for a single step; `Group(..., fallback=)`
+applies the same policy when several steps share it. The fallback is a `Step`;
+a closure keeps configuration out of the artifact contract.
 
 `fallback=` runs once after retries, in a fresh effects slot; the failed
 attempt is discarded. It accepts a `Step`, not an agent. `fallback_on` /
@@ -541,7 +628,7 @@ of an artifact type; an agent that fires once per history artifact (missing
 ## Where to look
 
 - `references/consume.md` — advanced `Consume` runtime forms (authoring uses `Select`/`on=`).
-- `references/effects.md` — every effect, ids, atomicity, HITL.
+- `references/effects.md` — returning changes first; `Effects`/`Patch`, ids and HITL when the high-level form is not enough.
 - `references/ids-and-keys.md` — `ArtifactKey`, idempotent reads/guards,
   cleanup and stable ids.
 - `reactifact/references/injection.md` — registering app services and injecting

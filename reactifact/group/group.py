@@ -231,13 +231,14 @@ class Group(ABC):  # noqa: B024 — interface without abstract methods, run() ha
 
     def __init__(
         self,
-        unit: str | Step | Group | None = None,
+        unit: str | Step | StepReaction | Group | None = None,
         triggers: list[Trigger] | None = None,
         priority: int | None = None,
         *,
         name: str | None = None,
         steps: Sequence[Step | StepReaction] | None = None,
         on: Any | None = None,
+        consumes: Any | None = None,
         wakes: bool | Callable[[Event, Context | None], bool] | None = None,
         retry: RetryPolicy | None = None,
         timeout: float | None = None,
@@ -247,6 +248,11 @@ class Group(ABC):  # noqa: B024 — interface without abstract methods, run() ha
         concurrency_limit: int | None = None,
         capabilities: Sequence[str] | None = None,
     ) -> None:
+        if consumes is not None:
+            raise TypeError(
+                "Group takes on=..., not consumes=; the constructor keyword was "
+                "removed in 0.35 (use on=[...] or group.on)"
+            )
         if isinstance(unit, Group) and unit is not self:
             self._adopt(
                 unit,

@@ -16,9 +16,9 @@ from fastapi.middleware.gzip import GZipMiddleware
 from reactifact.contracts.web import create_contracts_router
 from reactifact.tracing.web import create_trace_router
 
+from app.agent.pipeline import build_pipeline
 from app.api.routes.chat import router as chat_router
 from app.bootstrap import (
-    build_agents,
     build_assistant_from_settings,
     build_session_store,
     build_trace_store,
@@ -31,9 +31,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     settings.validate_runtime()
 
+    pipeline = build_pipeline(timeout=settings.agent_timeout_seconds)
     store = build_session_store(settings)
     trace_store = build_trace_store(settings)
-    assistant = build_assistant_from_settings(settings, store, trace_store)
+    assistant = build_assistant_from_settings(settings, store, trace_store, pipeline)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -75,7 +76,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     if settings.contracts_enabled:
         app.include_router(
-            create_contracts_router(build_agents(settings)),
+            create_contracts_router(pipeline.describe()),
             dependencies=[Depends(get_current_user)],
         )
     return app
@@ -84,4 +85,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("app.main:create_app", factory=True, host="127.0.0.1", port=8000, reload=True)
+    uvicorn.run(
+        "app.main:create_app", factory=True, host="127.0.0.1", port=8000, reload=True
+    )

@@ -8,11 +8,11 @@ version = "0.1.0"
 description = "Scheduled reactifact agent daemon: settings-driven LLM/budget, graceful shutdown"
 requires-python = ">=3.11"
 dependencies = [
-    "reactifact>=0.34.0",
+    "reactifact>=0.35.0",
     "pydantic-settings>=2.0",
 ]
 
-[project.optional-dependencies]
+[dependency-groups]
 dev = [
     "pytest>=8.0",
     "ruff>=0.8",
@@ -20,7 +20,7 @@ dev = [
 ]
 
 [tool.setuptools]
-packages = ["app"]
+packages = { find = { include = ["app*"] } }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -28,7 +28,7 @@ pythonpath = ["."]
 
 [tool.ruff]
 target-version = "py311"
-line-length = 100
+line-length = 88
 src = ["app"]
 
 [tool.ruff.lint]

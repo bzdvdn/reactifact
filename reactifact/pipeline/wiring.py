@@ -323,6 +323,14 @@ class WiringMixin:
     _frozen: bool
     _wiring_cache: WiringReport | None
 
+    def __getattr__(self, name: str) -> Any:
+        if name in {"agent", "group", "step"}:
+            raise AttributeError(
+                f"Pipeline.{name} was removed; use Pipeline.on(trigger, step) "
+                "or an explicit Group(steps=[...])"
+            )
+        raise AttributeError(f"{type(self).__name__} has no attribute {name!r}")
+
     @property
     def groups(self) -> list[Group]:
         """The wiring units, in order (canonical name)."""

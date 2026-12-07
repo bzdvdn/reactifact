@@ -9,11 +9,11 @@ description = "FastAPI chat template for reactifact (auth, sessions, SSE, traces
 requires-python = ">=3.11"
 dependencies = [
     # FastAPI is an optional extra of reactifact — the template opts in.
-    "reactifact[web]>=0.34.0",
+    "reactifact[web]>=0.35.0",
     "pydantic-settings>=2.0",
 ]
 
-[project.optional-dependencies]
+[dependency-groups]
 dev = [
     "pytest>=8.0",
     "httpx>=0.27",
@@ -23,7 +23,7 @@ dev = [
 ]
 
 [tool.setuptools]
-packages = ["app"]
+packages = { find = { include = ["app*"] } }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -31,7 +31,7 @@ pythonpath = ["."]
 
 [tool.ruff]
 target-version = "py311"
-line-length = 100
+line-length = 88
 src = ["app"]
 
 [tool.ruff.lint]

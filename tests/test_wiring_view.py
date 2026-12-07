@@ -80,6 +80,8 @@ def test_wiring_lists_steps_and_their_contracts():
     assert list(steps) == ["classify", "answer", "extra"]
     assert steps["classify"].wake == ("Question",)
     assert steps["classify"].reads == ("Question",)
+    assert steps["classify"].gate == ("implicit",)
+    assert steps["classify"].gate_source == "implicit"
     assert steps["classify"].produces == ("Intent",)
     assert steps["answer"].reads == ("Intent", "Question")
     assert steps["answer"].produces == ("Answer",)
@@ -274,6 +276,8 @@ def test_pipeline_artifact_mermaid_is_artifact_first():
 
     assert mermaid.startswith("flowchart LR")
     assert "Question -->|classify| Intent" in mermaid
+    # A seed read by a non-waking step is still an input edge.
+    assert "Question -->|answer| Answer" in mermaid
 
 
 def test_wiring_snapshot_roundtrip():

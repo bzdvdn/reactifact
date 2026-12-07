@@ -120,7 +120,10 @@ packages = { find = { where = ["."], include = ["reactifact*"], exclude = ["exam
 [tool.setuptools.package-data]
 reactifact = ["py.typed", "skills/*/SKILL.md", "skills/*/references/*.md"]
 "reactifact.templates" = [
-    "fastapi_chat/*",
+    "fastapi_chat/README.md",
+    "fastapi_chat/pyproject.toml",
+    "fastapi_chat/Dockerfile",
+    "fastapi_chat/.dockerignore",
     "fastapi_chat/.env.example",
     "fastapi_chat/.gitignore",
     "fastapi_chat/app/*.py",
@@ -129,12 +132,17 @@ reactifact = ["py.typed", "skills/*/SKILL.md", "skills/*/references/*.md"]
     "fastapi_chat/app/agent/*.py",
     "fastapi_chat/app/agent/steps/*.py",
     "fastapi_chat/tests/*.py",
-    "daemon/*",
+    "daemon/README.md",
+    "daemon/pyproject.toml",
+    "daemon/Dockerfile",
+    "daemon/.dockerignore",
     "daemon/.env.example",
     "daemon/.gitignore",
     "daemon/app/*.py",
     "daemon/tests/*.py",
-    "agent/*",
+    "agent/README.md",
+    "agent/pyproject.toml",
+    "agent/main.py",
     "agent/.gitignore",
 ]
 "reactifact.tracing" = ["templates/*.html", "templates/*.css", "templates/*.svg"]

@@ -32,15 +32,16 @@ from reactifact import ArtifactKey, Ensure, step
 AnswerKey = ArtifactKey(Answer, prefix="answer", field="query_id")
 
 
-@step(produces=Answer)
-def answer(question: Question) -> Ensure:
+@step
+def answer(question: Question) -> Ensure[Answer]:
     return Ensure(Answer(query_id=question.id, text=...),
                   id=AnswerKey(question.id))
 ```
 
 Use the bound string anywhere an id is accepted: `Ensure`, `Emit`,
-`Context.create`, `effects.create_once`, `SeedRequest(id=...)` and
-`KeyedCleanup`.
+`SeedRequest(id=...)` and `KeyedCleanup`. Reach for `Context.create` or
+`effects.create_once` only in low-level integrations; a normal step returns
+`Ensure`.
 
 ## Unbound key: guard and read
 

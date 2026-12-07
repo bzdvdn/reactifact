@@ -98,7 +98,9 @@ ctx = Context(
 )
 ctx.create(Question(text="gpu costs"))
 agent = Group(steps=[scout], on=Question, name="scout")
-app = Application(Pipeline(seed_type=Question).add(agent), validate=False)
+pipeline = Pipeline(seed_type=Question)
+pipeline.mount(agent)
+app = pipeline.to_application(validate=False)
 app.run_context(ctx)
 
 assert ctx.list_artifacts(Note)              # ranked hits became artifacts
@@ -118,7 +120,7 @@ from reactifact import Artifact, Context, Emit, step
 from reactifact.recipes import materialize_doc
 
 
-@step(produces=Answer)
+@step
 async def answer(
     context: Context,
     ref: Artifact[SourceRef],

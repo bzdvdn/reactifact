@@ -13,6 +13,13 @@ imperative code that fights the runtime. The skills encode the mental model and
 the failure modes — and every runnable code block in a `SKILL.md` is executed
 in CI, so the core examples cannot silently rot.
 
+**The installed skill is the canonical API surface.** If an agent is about to
+read `reactifact` sources or invent a helper, it should read the skill first:
+it is versioned with the package and states what exists, what is deprecated and
+which forms were removed. A symbol the skill does not mention is either
+internal or from another version — check `reactifact.__version__` instead of
+guessing.
+
 ## Install
 
 ```bash
@@ -35,14 +42,28 @@ whole team gets the same guidance.
 
 | Skill | Use it for |
 | --- | --- |
-| `reactifact` | The entry point: the mental model, the three invariants, the working loop (design → implement → wire → test → evaluate), a routing table, and the top mistakes. Read this first. |
+| `reactifact` | The entry point: the mental model, the three invariants, the working loop (design → implement → wire → test → evaluate), `pipeline.wiring()` inspection, the CI gates, a routing table, and the top mistakes. Read this first. |
 | `reactifact-agents` | Authoring agents and steps deeply: `scope=`/`Unscoped`, `Select` inputs and `Consume` wake-ups, lifecycle forms, side-effect-only steps, every effect, ids/idempotency, provenance, scheduling, and when the low-level API is justified. |
 | `reactifact-llm` | LLM steps: providers, structured output into typed artifacts, `ToolUseGroup`/HITL, `@tool`, prompts, and token/cost budgets. |
 | `reactifact-rag` | Retrieval: sources (filesystem, CSV, web), the optional knowledge layer + `IndexSource` for vector search, `fan_out_sources`, `materialize_doc`, `TurnContext`, and the ready-made recipes (router, plan-execute, reflection, memory). |
 | `reactifact-testing` | Deterministic tests with `ScenarioLab`: assertions, fault injection, record/replay, golden snapshots, the pytest plugin and the `scenario` CLI. |
 | `reactifact-eval` | Quality measurement over a dataset: multi-level metrics, typed trajectory matching, LLM-as-judge, and the CI gate. |
-| `reactifact-observability` | Traces and `TraceStore`, Prometheus metrics, sessions/durability, deterministic replay and branching, and the graph/trace CLI. |
+| `reactifact-observability` | Traces and `TraceStore`/`PostgresStore`, Prometheus metrics, sessions/durability, deterministic replay and branching, the graph/trace CLI (`--wiring`, `--dsn`, `--scope`) and wiring overlays. |
 | `reactifact-from-langchain` | Porting LangChain/LangGraph code: the concept map and a step-by-step migration recipe. |
+
+## If an agent ignores the skills
+
+1. Check the folder exists in the project the agent opened — `skills install`
+   without `--target both` writes only `.agents/skills/`, and a Claude Code
+   session reads `.claude/skills/` (`.opencode/skills/` for OpenCode).
+2. Restart the session after installing; most agents scan skill directories at
+   startup.
+3. Point at the entry skill explicitly in the task: "use the `reactifact`
+   skill". The frontmatter `description` is the trigger — it names wiring,
+   contracts, `StepReaction`, CI gates and the other symptoms that otherwise
+   send an agent to the sources.
+4. Keep the installed copy in version control; a stale copy describes an older
+   API and is worse than none.
 
 ## Structure
 

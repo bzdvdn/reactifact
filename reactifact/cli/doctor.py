@@ -149,17 +149,21 @@ def check_settings(settings: Any, *, root: Path) -> list[Finding]:
     elif trace_backend:
         add("OK", f"trace backend: {trace_backend}")
 
-    provider = str(getattr(settings, "llm_provider", "none"))
+    provider = str(getattr(settings, "llm_provider", "") or "").strip().lower()
     model = getattr(settings, "llm_model", None)
-    if provider == "none":
-        add("OK", "llm_provider=none (offline/fallback mode)")
+    if provider in {"", "none"} and not model:
+        add("OK", "no LLM profile (offline/fallback mode)")
+    elif provider == "none":
+        add("ERROR", "llm_provider=none with a model configured")
     elif not model:
         add("ERROR", f"llm_provider={provider!r} but no llm_model")
     else:
-        add("OK", f"llm: {provider} / {model}")
+        add("OK", f"llm: {provider or 'inferred'} / {model}")
         key_env = getattr(settings, "llm_api_key_env", None)
         if key_env and not os.getenv(str(key_env)):
             add("ERROR", f"{key_env} is not set")
+        elif hasattr(settings, "llm_api_key") and not _is_set(settings.llm_api_key):
+            add("ERROR", "llm_api_key is not set")
 
     budget_values = [
         getattr(settings, f"budget_max_{name}", None)

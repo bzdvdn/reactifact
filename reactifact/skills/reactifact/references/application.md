@@ -32,7 +32,7 @@ class Answer(BaseModel):
     text: str
 
 
-@step(produces=Answer)
+@step
 def answer(question: Question) -> Answer:
     return Answer(text=question.text)
 
@@ -44,14 +44,15 @@ resources = RuntimeResources()
 # resources.register(Catalog, Catalog(...))  # see injection.md
 
 config = RunConfig(resources=resources, traces=True)
-app = Application(pipeline, config=config)
+app = pipeline.to_application(config=config)
 
 result = app.run(Question(text="hello"))
 ```
 
-`Application(pipeline)` validates the static contract and freezes the wiring by
-default. `validate=False` is for a deliberately partial/dynamic pipeline;
-`strict=True` also rejects warnings.
+`pipeline.to_application()` validates the static contract and freezes the
+wiring by default; `Application(pipeline, ...)` is the low-level constructor
+with the same checks. `validate=False` is for a deliberately partial/dynamic
+pipeline; `strict=True` also rejects warnings.
 
 ## `RunConfig` fields
 

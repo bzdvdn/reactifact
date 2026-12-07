@@ -1,9 +1,13 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "my-agent"
 version = "0.1.0"
 description = "A minimal reactifact agent"
 requires-python = ">=3.11"
-dependencies = ["reactifact>=0.34.0"]
+dependencies = ["reactifact>=0.35.0"]
 
 [dependency-groups]
 dev = ["pytest>=9.1.1", "ruff>=0.8", "mypy>=1.11"]
@@ -15,3 +19,6 @@ line-length = 88
 [tool.mypy]
 python_version = "3.11"
 strict = true
+
+[tool.setuptools]
+py-modules = ["main"]

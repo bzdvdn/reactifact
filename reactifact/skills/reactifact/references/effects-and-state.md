@@ -1,7 +1,9 @@
-# Effects, state and provenance
+# State, ids and provenance
 
 Reference material for the `reactifact` skill. Need it when a step needs to
-read more than its trigger, when ids matter, or when wiring multi-turn state.
+read more than its trigger, when ids/provenance matter, or when wiring
+multi-turn state. A step changes state by returning it; `Effects` is the
+low-level escape hatch described in `reactifact-agents/references/effects.md`.
 
 ## Reading state
 
@@ -22,11 +24,11 @@ inside a step:
 from reactifact import Artifact, Context, Emit, step
 
 
-@step(produces=Answer)
+@step
 async def build_answer(
     context: Context,
     question: Artifact[Question],
-) -> Emit | None:
+) -> Emit[Answer] | None:
     evidence = context.list_artifacts(Evidence)
     best = max(evidence, key=lambda a: a.data.score, default=None)
     if best is None:
@@ -47,10 +49,11 @@ step may legitimately re-wake:
 ```python
 # not-run: illustrative
 return Ensure(SearchDone(query_id=qid), id=f"search:{qid}")
-
-# or, when the step takes effects explicitly:
-effects.create_once(SearchDone(query_id=qid), id=f"search:{qid}")
 ```
+
+When the step is a low-level integration that already holds `effects`, the same
+idempotent write is `effects.create_once(SearchDone(...), id=...)`; ordinary
+steps should return `Ensure`.
 
 ## Provenance is the point
 
@@ -59,11 +62,18 @@ answer to what justifies it, and link derived claims to their source:
 
 ```python
 # not-run: illustrative
-answer = effects.create(Answer(text=...))
-claim = effects.create(Claim(text=..., confidence=0.8))
-claim.link("derived_from", evidence)
-answer.link("supported_by", evidence)
+return Emit(
+    Answer(text=...),
+    links=(
+        ("supported_by", evidence),
+        ("supported_by", claim),
+    ),
+)
 ```
+
+`Relate(source, "derived_from", target)` adds a single edge when that is all the
+step returns. `effects.create`/`link` remains available to low-level
+integrations that need the handle before commit.
 
 Downstream code (and `reactifact.eval`) can then check grounding with
 `context.related(answer.id, "supported_by")` instead of trusting the text.
@@ -75,11 +85,11 @@ messages. Keep the same `Context`/`Session` across turns so later turns see
 everything earlier ones produced:
 
 ```python
-from reactifact import Application, SessionStore
+from reactifact import SessionStore
 # not-run: illustrative
 from reactifact.checkpoints import InMemoryKVBackend
 
-app = Application(PIPELINE)
+app = PIPELINE.to_application()
 store = SessionStore(InMemoryKVBackend())
 session = await store.open("s1", resources=resources)
 runtime = app.runtime(session.context, session=session)

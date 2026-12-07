@@ -197,6 +197,8 @@ git tag v$VERSION && git push origin v$VERSION
 uv publish --publish-url https://upload.pypi.org/legacy/ dist/reactifact-$VERSION*
 ```
 
+Шаблоны в `reactifact/templates` пиннят `reactifact>=` и проверяются smoke-прогоном сгенерированного проекта; при выпуске поднимайте пин вместе с версией.
+
 ## Что входит в дистрибутив
 
 Wheel пакует только пакет `reactifact` (setuptools `packages.find` исключает

@@ -12,7 +12,7 @@ Or directly:
 from __future__ import annotations
 
 from pydantic import BaseModel
-from reactifact import Group, Pipeline, step
+from reactifact import Pipeline, step
 
 
 class Question(BaseModel):
@@ -29,7 +29,7 @@ def answer(question: Question) -> Answer:
 
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.mount(Group(steps=[answer], on=Question, name="answer"))
+pipeline.on(Question, answer, name="answer")
 
 
 if __name__ == "__main__":

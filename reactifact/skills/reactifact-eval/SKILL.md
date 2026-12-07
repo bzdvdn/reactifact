@@ -40,14 +40,16 @@ class Answer(BaseModel):
     text: str
 
 
-@step(produces=Answer)
+@step
 async def answer(question: Question) -> Answer:
     return Answer(text=question.text.upper())
 
 
 AnswerGroup = Group(steps=[answer], on=Question, name="answer_agent")
 agent = AnswerGroup
-app = Application(Pipeline(seed_type=Question, answer_type=Answer).add(agent))
+pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+pipeline.mount(agent)
+app = pipeline.to_application()
 
 
 def target(inputs):

@@ -593,8 +593,14 @@ class WiringReport:
                 lines.append(f'  {node}["{artifact.name}"]')
         edges: list[tuple[str, str, str]] = []
         for item in self.steps:
-            for source in item.wake_types:
+            # Artifact flow is the data graph, not only the wake graph: a seed
+            # read by a step is an input edge even when a different artifact
+            # wakes it. That keeps seeds (Question/Policy) connected.
+            sources = (*item.wake_types, *item.read_types)
+            for source in dict.fromkeys(sources):
                 for target in item.produces:
+                    if source == target:
+                        continue
                     edge = (source, target, item.step)
                     if edge not in edges:
                         edges.append(edge)
@@ -889,6 +895,9 @@ def build_wiring(
                 gate_source = "reaction"
             elif getattr(step, "_explicit_inputs", False):
                 gate_source = "select"
+            elif step.gate_specs():
+                gate_source = "implicit"
+                gate = ("implicit",)
             if gate_source in {"reaction", "select"} and gate:
                 gate = tuple(f"{item} ({gate_source})" for item in gate)
             issues = tuple(

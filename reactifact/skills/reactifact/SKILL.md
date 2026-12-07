@@ -1,9 +1,14 @@
 ---
 name: reactifact
-description: Build, extend, refactor, migrate/upgrade, review or debug Python agents with reactifact, the artifact-driven reactive runtime. Use this whenever the user mentions reactifact, artifacts, a Context, Step/Consume, Effects, provenance, a reactive agent graph, or asks for an agent pipeline, recipe or multi-agent flow in Python — even when they do not name the framework. This is the entry point of the reactifact skill pack; it holds the mental model and routes to the focused skills (agents, llm, rag, testing, eval, observability, migration). Do not use it for generic Python questions that involve no agent pipeline.
+description: Build, extend, refactor, migrate/upgrade, review, inspect or debug Python agents with reactifact, the artifact-driven reactive runtime. Use this whenever the user mentions reactifact, artifacts, a Context, Group/Step/StepReaction/Consume, Pipeline.on, Effects, provenance, wiring/contracts, a reactive agent graph, CI gates (validate/contracts diff), or asks for an agent pipeline, recipe or multi-agent flow in Python — even when they do not name the framework. This is the entry point of the reactifact skill pack; it holds the mental model and routes to the focused skills (agents, llm, rag, testing, eval, observability, migration). Do not use it for generic Python questions that involve no agent pipeline.
 ---
 
 # reactifact — the mental model and the working loop
+
+> **This skill pack is the canonical API surface.** Read it before opening
+> `reactifact` source or inventing helpers. The installed bundle matches the
+> version reported by `pip show reactifact`; if a symbol is missing, say so or
+> check `reactifact.__version__` — do not guess a legacy API.
 
 reactifact is a reactive runtime over **typed, versioned, provenance-aware
 artifacts**. There is no imperative orchestration and no mutable state dict. A
@@ -25,11 +30,11 @@ or must be re-derived after a crash. Don't wrap every script in a `Group`.
 Everything else follows from these. Violating one is what makes an LLM's
 reactifact code look like LangChain wearing a costume.
 
-1. **State changes only through effects (or a returned model).** Prefer
-   returning a model or `Emit`/`Ensure`/`Edit`/`Drop`/`Relate`; when a step
-   needs imperative writes, take `effects: Effects` and use
-   `effects.create/update/link/...`. Never assign to the context or mutate
-   `artifact.data`. The runtime commits the effect set as one atomic patch.
+1. **State changes only through a returned change (or a raw `Effects` slot).**
+   Return a model or `Emit`/`Ensure`/`Edit`/`Drop`/`Relate`; `effects: Effects`
+   is the low-level escape hatch for batch/conditional writes and integrations.
+   Never assign to the context or mutate `artifact.data`. The runtime commits
+   the change set as one atomic patch.
 2. **A step declares its inputs and outputs.** Typed parameters are the
    step's inputs; `Annotated[T, Select...]` narrows which artifacts a parameter
    sees. `produces=(Answer,)` is the allowed create set. A `Pipeline` declares
@@ -53,8 +58,8 @@ hand-built `Patch`, or a custom imperative step when a typed step would do.
    `CurrentRequest` and `Progress` are injected by type; `Ask`/`Act`/`Resume` are return-style instructions.
    A `Group` groups one or more steps with one wake contract and one policy;
    mount it with `Pipeline.mount(...)`.
-2. **`on=` / `Select` for event-shaped work.** `on=` on
-   `pipeline.on`/`pipeline.on` decides *when* the group wakes; it accepts
+2. **`on=` / `Select` for event-shaped work.** `on=` on `pipeline.on`
+   decides *when* the group wakes; it accepts
    a type, `Select[T]...` or an advanced `Consume`. `Annotated[T, Select...]`
    on a step parameter decides *which* artifacts it receives
    (`Select.by_field`/`by_status`/`where`, lifecycle forms, `idempotent`,
@@ -134,7 +139,7 @@ pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 pipeline.mount(
     Group(steps=[answer], on=Question, name="answerer")
 )
-app = Application(pipeline, config=RunConfig(traces=True))
+app = pipeline.to_application(config=RunConfig(traces=True))
 
 ctx = Context()
 ctx.create(Question(text="hello"))
@@ -147,7 +152,7 @@ assert ctx.latest(Answer).data.text == "HELLO"
 artifacts exist until nothing new is produced. `arun()`/`arun_context()` are the
 async variants; `astream()`/`astream_context()` stream the same run.
 
-The canonical app is `Pipeline` + `RunConfig` + `Application`. `RunConfig`
+The canonical app is `Pipeline` + `pipeline.to_application()` + `RunConfig`. `RunConfig`
 owns resources, budget, tracing and concurrency; `Application` adds run, chat,
 HTTP, daemon, MCP/tool and test transports. See
 `references/application.md` before writing a full app.
@@ -156,8 +161,8 @@ HTTP, daemon, MCP/tool and test transports. See
 
 | Need | Use | Why |
 | --- | --- | --- |
-| one run of a pipeline (script, job, service) | `Pipeline(...)` + `.mount()` + `Application(pipeline)` | `Pipeline` owns structure; `Application` plus `RunConfig` owns resources/budget/tracing and `run/arun`/`answer()` |
-| a persisted multi-turn chat | `app = Application(pipeline, config=RunConfig(...))` then `app.chat(...)` | sessions, `invoke/stream/history/answer`, `router()`, `test_client()`, shared run config; pass `Invocation` for retry-safe turns |
+| one run of a pipeline (script, job, service) | `Pipeline(...)` + `.mount()` + `pipeline.to_application()` | `Pipeline` owns structure; `Application` (from `to_application`) plus `RunConfig` owns resources/budget/tracing and `run/arun`/`answer()` |
+| a persisted multi-turn chat | `app = pipeline.to_application(config=RunConfig(...))` then `app.chat(...)` | sessions, `invoke/stream/history/answer`, `router()`, `test_client()`, shared run config; pass `Invocation` for retry-safe turns |
 | ordered stages with barriers | `Pipeline.stage(...)` | agents stay reactive inside a stage; the next stage starts at quiescence; `Stage(reopen=True)` allows re-entry |
 | a custom `Context`/`Session`/scheduler | `app.runtime(ctx, session=..., scheduler=...)` | full control without importing `Runtime`; `RunResult.trace()` plus `trace_id`/`trace_store` stay available |
 
@@ -165,24 +170,67 @@ For example, the same `answer` step as a one-shot pipeline:
 
 ```python
 # not-run: illustrative — answer/Question/Answer from the example above
-from reactifact import Application, Group, Pipeline
+from reactifact import Group, Pipeline
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 pipeline.on(Question, answer, name="answer")
-result = Application(pipeline).run(Question(text="hello"))
+result = pipeline.to_application().run(Question(text="hello"))
 assert result.context.latest(Answer).data.text == "HELLO"
 ```
 
 `Chat` is the FastAPI-shaped facade for conversations:
-`app = Application(pipeline)` gives the app for one request, and `app.chat()`
+`app = pipeline.to_application()` gives the app for one request, and `app.chat()`
 opens its session. Bind the
 engine to your own context with `app.runtime(ctx, session=..., scheduler=...)`;
 reach for `Runtime` directly only for custom integrations.
 
 Inspect the declared surface — steps, reads/produces, tools, timeout/retry —
-with `reactifact contracts <module>` (Markdown/JSON), or mount
-`create_contracts_router(agents)` from `reactifact.contracts.web` as an opt-in
-FastAPI page (`/contracts`, `/api/contracts`, `/contracts.md`).
+with `reactifact contracts <module> --format table` (or Markdown/JSON), or
+mount `create_contracts_router(agents)` from `reactifact.contracts.web` as an
+opt-in FastAPI page (`/contracts`, `/api/contracts`, `/contracts.md`). The page
+shows the wiring table, artifact inventory, issues, group graph and artifact
+flow.
+
+### Inspect and gate a pipeline
+
+```python
+from pydantic import BaseModel
+from reactifact import Pipeline, step
+
+
+class Note(BaseModel):
+    text: str
+
+
+class Summary(BaseModel):
+    text: str
+
+
+@step
+def summarize(note: Note) -> Summary:
+    return Summary(text=note.text)
+
+
+pipeline = Pipeline(seed_type=Note, answer_type=Summary)
+pipeline.on(Note, summarize, name="summarize")
+
+report = pipeline.wiring()    # validate=True by default
+print(report.to_text())       # step | wake | gate | reads | produces | deletes | scope
+report.why("summarize")       # branch, gate source, reads, issues
+report.artifact("Summary")    # producers, consumers, required_by
+# report.overlay(trace)       # ran/skipped steps, actual writes, missing types
+```
+
+- `T` required, `T?` optional, `T[]` list; `gate=implicit` means typed
+  readiness still gates the step.
+- `gate=select`/`reaction`/`branch` names the explicit source.
+- `report.filter(group=, artifact=)` and `report.diff(previous)` narrow and
+  compare snapshots; `to_dict()` carries `schema_version`.
+- CLI gates: `validate --strict`/`--max-warnings N`/`--format json`,
+  `contracts --snapshot PATH`, `contracts --diff PATH --fail-on-drift`,
+  `trace ... --wiring MODULE`.
+- A CLI source can be a ready `Pipeline`, a list of groups, or a zero-argument
+  factory (`module:build_pipeline`).
 
 ## The working loop
 
@@ -198,7 +246,7 @@ do not skip ahead, because a wrong artifact model is expensive to unwind.
    Python, the LLM only for reasoning. Exit when no step mutates and every
    answer links its evidence. → `reactifact-agents`, `reactifact-llm`
 4. **Wire and run.** Bundle steps into a `Group`/`Pipeline`, call
-   `Application(pipeline)`, seed inputs, then `app.run(seed)` (or
+   `pipeline.to_application()`, seed inputs, then `app.run(seed)` (or
    `app.run_context(ctx)` for a prepared context). Exit when the run reaches a
    fixpoint and produces the target artifact.
 5. **Test, then evaluate.** Assert on the produced graph with `ScenarioLab`
@@ -217,6 +265,8 @@ mutate state or call agents directly, and turn those into the model above —
 | Add an LLM step, structured output, tools, budget | `reactifact-llm` | `reactifact-llm/references/providers.md`, `reactifact-llm/references/tools.md` |
 | Assemble an app, transports, lifecycle | this skill | `reactifact/references/application.md` |
 | Wire branches, stages, validate the contract | this skill | `reactifact/references/pipeline-wiring.md` |
+| Understand/debug wiring, implicit gates, `StepReaction` | this skill | `reactifact/references/pipeline-wiring.md` |
+| CI gates: strict validate, contracts drift, wiring snapshots | this skill | `reactifact/references/pipeline-wiring.md` |
 | Stable artifact ids and idempotency | `reactifact-agents` | `reactifact-agents/references/ids-and-keys.md` |
 | Project layout and scaffolding | this skill | `reactifact/references/project-layout.md` |
 | Register/inject app services into steps or tools | this skill | `reactifact/references/injection.md` |
@@ -225,7 +275,7 @@ mutate state or call agents directly, and turn those into the model above —
 | Guardrails, authorization/scopes, per-tenant quota | this skill | `reactifact/references/trust-and-safety.md` |
 | Test/debug a pipeline deterministically | `reactifact-testing` | — |
 | Score quality over a dataset, CI gate | `reactifact-eval` | — |
-| Traces, metrics, sessions, durability, CLI/viz | `reactifact-observability` | — |
+| Traces, metrics, sessions, durability, CLI/viz, trace overlay | `reactifact-observability` | — |
 | Call or serve another agent over A2A (Agent2Group) | `reactifact.a2a` (module, not a skill) | `docs/en/a2a.md` |
 | Port LangChain/LangGraph code | `reactifact-from-langchain` | — |
 
@@ -290,7 +340,7 @@ Docs (when the skills are not enough): `docs/en/concepts.md`,
   `on=Select[...]` instead. It remains importable for advanced cases.
 - **Unscoped** — legacy alias for `Select.all().unscoped()`, which reads a type
   across every turn instead of only the current `scope`.
-- **Effects** — the step-scoped change set; compiled into one `Patch`.
+- **Effects** — the low-level step-scoped escape hatch; compiled into one `Patch`.
 - **Progress** — an ephemeral UI status from a step (`ProgressEvent`, never
   committed); inject `progress: Progress` or use `self.progress`.
 - **CurrentRequest** — read-only `Mapping` of `Runtime.arun(request=...)`,

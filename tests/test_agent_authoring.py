@@ -235,6 +235,15 @@ def test_on_accepts_a_typed_select_filter():
     assert group.consumes[0].artifact_type is Question
 
 
+def test_pipeline_rejects_removed_wiring_methods():
+    pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+
+    with pytest.raises(AttributeError, match="Pipeline.agent was removed"):
+        _ = pipeline.agent  # type: ignore[attr-defined]
+    with pytest.raises(AttributeError, match="use Pipeline.on"):
+        _ = pipeline.step  # type: ignore[attr-defined]
+
+
 def test_group_rejects_the_removed_consumes_keyword():
     with pytest.raises(TypeError, match="consumes"):
         Group(steps=[Answerer()], consumes=[Consume(Question)])

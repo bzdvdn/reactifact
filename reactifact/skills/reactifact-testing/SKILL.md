@@ -27,7 +27,7 @@ class Answer(BaseModel):
     text: str
 
 
-@step(produces=Answer)
+@step
 async def answer(question: Question) -> Answer:
     return Answer(text=question.text.upper())
 
@@ -35,7 +35,7 @@ async def answer(question: Question) -> Answer:
 answerer = Group(steps=[answer], on=Question, name="answerer")
 pipeline = Pipeline(name="answerer")
 pipeline.mount([answerer])
-application = Application(pipeline, validate=False)
+application = pipeline.to_application(validate=False)
 
 result = ScenarioLab(application).run_sync(Question(text="hi"))
 

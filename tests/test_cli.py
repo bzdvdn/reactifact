@@ -305,6 +305,48 @@ def test_trace_wiring_overlay(tmp_path, capsys):
     assert "produced=Out" in out
 
 
+def test_cli_accepts_pipeline_factories(capsys):
+    assert main(["validate", "tests.cli_pipeline_fixture:build_pipeline"]) == 0
+    assert "reactifact validate: ok" in capsys.readouterr().out
+
+    assert (
+        main(
+            [
+                "contracts",
+                "tests.cli_pipeline_fixture:build_pipeline",
+                "--format",
+                "table",
+            ]
+        )
+        == 0
+    )
+    assert "answer" in capsys.readouterr().out
+
+    assert (
+        main(
+            [
+                "contracts",
+                "tests.cli_pipeline_fixture:build_pipeline",
+                "--format",
+                "json",
+            ]
+        )
+        == 0
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["seed"]["title"] == "Question"
+    assert payload["wiring"]["steps"]
+
+
+def test_trace_parser_accepts_postgres_and_scope():
+    parser = build_parser()
+    args = parser.parse_args(
+        ["trace", "--dsn", "postgresql://example/db", "--scope", "tenant-a"]
+    )
+    assert args.dsn == "postgresql://example/db"
+    assert args.scope == "tenant-a"
+
+
 def test_validate_strict_and_json(capsys):
     assert (
         main(

@@ -1,18 +1,12 @@
-"""Chat assembly: typed facade hooks and settings-driven wiring."""
+"""Chat assembly: one answer pipeline, then the settings-driven Chat facade."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
-from reactifact import (
-    Chat,
-    Group,
-    Pipeline,
-    RunConfig,
-    SessionStore,
-)
+from reactifact import Chat, Pipeline, RunConfig, SessionStore
 from reactifact.chat import ChatMemory
 from reactifact.recipes.conversation import MessageSpec, Transcript
 
@@ -29,18 +23,15 @@ _TRANSCRIPT = Transcript(
 )
 
 
-def build_answer_agent(*, timeout: float | None = None) -> Group:
-    """The assistant's one agent, with an optional per-turn deadline."""
-    return Group(
-        steps=[answer],
-        on=UserQuery,
-        name="answer",
-        timeout=timeout,
-    )
+def build_pipeline(*, timeout: float | None = None) -> Pipeline:
+    """The chat definition: seed/answer models plus the answer reaction."""
+    pipeline = Pipeline(seed_type=UserQuery, answer_type=Answer, name="chat")
+    pipeline.on(UserQuery, answer, name="answer", timeout=timeout)
+    return pipeline
 
 
-#: The default agent (no deadline); `bootstrap.py` builds one with the setting.
-AnswerGroup = build_answer_agent()
+#: The settings-independent definition; CLI `contracts`/`validate` can load it.
+pipeline = build_pipeline()
 
 
 def session_state(ctx: Any) -> dict[str, Any]:
@@ -49,7 +40,9 @@ def session_state(ctx: Any) -> dict[str, Any]:
 
 def make_reply(fallback: str) -> Callable[[Any, str], dict[str, Any]]:
     def reply(ctx: Any, message_id: str) -> dict[str, Any]:
-        answers = [a for a in ctx.list_artifacts(Answer) if a.data.query_id == message_id]
+        answers = [
+            a for a in ctx.list_artifacts(Answer) if a.data.query_id == message_id
+        ]
         answer = max(answers, key=lambda a: a.created_at) if answers else None
         return {
             "reply": answer.data.text if answer is not None else fallback,
@@ -59,20 +52,15 @@ def make_reply(fallback: str) -> Callable[[Any, str], dict[str, Any]]:
     return reply
 
 
-def build_pipeline(agents: Sequence[Group]) -> Pipeline:
-    """The chat pipeline: seed/answer models plus the mounted agents."""
-    return Pipeline(seed_type=UserQuery, answer_type=Answer).add([*agents])
-
-
 def build_assistant(
     *,
     settings: Settings,
     store: SessionStore,
-    agents: Sequence[Group],
+    definition: Pipeline,
     config: RunConfig,
     memory: ChatMemory | None,
 ) -> Chat:
-    app = build_pipeline(agents).to_application(
+    app = definition.to_application(
         config=replace(
             config,
             resources=lambda ctx: build_resources(settings, ctx.request),
@@ -89,10 +77,9 @@ def build_assistant(
 
 
 __all__ = [
-    "AnswerGroup",
-    "build_answer_agent",
     "build_assistant",
     "build_pipeline",
     "make_reply",
+    "pipeline",
     "session_state",
 ]

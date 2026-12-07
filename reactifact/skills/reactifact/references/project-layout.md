@@ -64,11 +64,13 @@ from app.pipeline import PIPELINE
 from app.resources import build_resources
 
 def build_app() -> Application:
-    return Application(
-        PIPELINE,
-        config=RunConfig(resources=lambda ctx: build_resources(
-            user=ctx.request.get("user", "default")
-        ), traces=True),
+    return PIPELINE.to_application(
+        config=RunConfig(
+            resources=lambda ctx: build_resources(
+                user=ctx.request.get("user", "default")
+            ),
+            traces=True,
+        ),
     )
 
 app = build_app()

@@ -172,7 +172,7 @@ resources.register(K8sClient, K8sClient())
 flow = ToolUseGroup(system="Use search before answering.", tools=[search])
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 pipeline.on(Question, flow)
-app = Application(pipeline, config=RunConfig(resources=resources))
+app = pipeline.to_application(config=RunConfig(resources=resources))
 ```
 
 `ToolUse` is the underlying blocking step (it produces `ToolAnswer`);

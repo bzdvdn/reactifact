@@ -8,11 +8,24 @@ import sys
 from pathlib import Path
 
 from ..contracts import WiringReport, build_wiring, describe_contracts
-from .common import load_agents
+from .common import as_agents, load_agents, load_definition
 
 
 def cmd_contracts(args: argparse.Namespace) -> int:
-    agents = load_agents(args.module)
+    definition = load_definition(args.module)
+    if definition is not None:
+        agents = as_agents(definition, args.module)
+        report = definition.describe()
+        wired = getattr(definition, "pipeline", definition)
+        wiring = wired.wiring(validate=True)
+    else:
+        agents = load_agents(args.module)
+        report = None
+        wiring = None
+
+    def current_wiring() -> WiringReport:
+        return wiring or build_wiring(agents, infer_roles=True)
+
     if args.diff:
         try:
             payload = json.loads(Path(args.diff).read_text(encoding="utf-8"))
@@ -20,7 +33,7 @@ def cmd_contracts(args: argparse.Namespace) -> int:
         except (OSError, ValueError, TypeError) as exc:
             print(f"contracts --diff: {exc}", file=sys.stderr)
             return 1
-        current = build_wiring(agents, infer_roles=True)
+        current = current_wiring()
         diff = current.diff(previous)
         if args.format == "json":
             print(json.dumps(diff.to_dict(), indent=2, ensure_ascii=False))
@@ -28,7 +41,7 @@ def cmd_contracts(args: argparse.Namespace) -> int:
             print(diff.to_text())
         return 1 if args.fail_on_drift and not diff.empty else 0
     if args.snapshot:
-        current = build_wiring(agents, infer_roles=True)
+        current = current_wiring()
         Path(args.snapshot).write_text(
             json.dumps(current.to_dict(), indent=2, ensure_ascii=False),
             encoding="utf-8",
@@ -36,14 +49,13 @@ def cmd_contracts(args: argparse.Namespace) -> int:
         print(f"wrote {args.snapshot}")
         return 0
     if args.format == "table":
-        wiring = build_wiring(agents, infer_roles=True)
+        selected = current_wiring()
         if args.group or args.artifact:
-            wiring = wiring.filter(group=args.group, artifact=args.artifact)
-        text = wiring.to_text()
-    elif args.format == "json":
-        text = describe_contracts(agents).to_json()
+            selected = selected.filter(group=args.group, artifact=args.artifact)
+        text = selected.to_text()
     else:
-        text = describe_contracts(agents).to_markdown()
+        contract = report or describe_contracts(agents)
+        text = contract.to_json() if args.format == "json" else contract.to_markdown()
     if args.out:
         Path(args.out).write_text(text, encoding="utf-8")
     else:

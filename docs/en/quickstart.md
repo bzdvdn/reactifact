@@ -47,7 +47,7 @@ For a web app, either add the extra yourself or generate the template:
 ```bash
 uv add "reactifact[web]"          # + FastAPI/uvicorn
 uv run reactifact new app my-app  # or: uvx reactifact new app my-app
-cd my-app && uv sync --extra dev
+cd my-app && uv sync
 cp .env.example .env
 uv run reactifact dev
 ```
@@ -63,6 +63,13 @@ traces, settings-driven budgets/LLM). The generated project owns its
 `reactifact new daemon` generates a scheduled agent loop instead: settings-driven
 LLM/budget, traces, graceful shutdown, and `APP_RUN_ONCE=true` for a one-shot
 smoke run.
+
+Both scaffolds expose a settings-independent module-level `pipeline`
+(`app.agent.pipeline:pipeline`, `app.runner:pipeline`), so `validate`,
+`contracts` and `trace --wiring` inspect the same definition the app
+runs. The LLM profile is one explicit `APP_LLM_BASE_URL` /
+`APP_LLM_MODEL` / `APP_LLM_API_KEY` triple; leaving base URL and model
+empty keeps the app offline.
 
 The loop is also available as a library:
 

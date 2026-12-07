@@ -3,14 +3,16 @@ from __future__ import annotations
 import pytest
 from app.config import Settings
 from app.main import serve
-from app.runner import run_once
+from app.models import Report, Tick
+from app.runner import build_app, run_once
+from pydantic import SecretStr
+from reactifact.providers.chat import OpenAICompatProvider
 
 
 @pytest.fixture
 def settings(tmp_path) -> Settings:
     return Settings(
         env="dev",
-        llm_provider="none",
         run_once=True,
         interval_seconds=0.01,
         trace_path=str(tmp_path / "traces.db"),
@@ -33,12 +35,31 @@ def test_serve_once_stops_after_one_tick(settings):
     assert asyncio.run(serve(settings)) == 1
 
 
-def test_provider_preset_and_model_are_settings():
-    with pytest.raises(ValueError, match="APP_LLM_MODEL"):
-        Settings(llm_provider="deepseek")
-    settings = Settings(llm_provider="groq", llm_model="llama-3.3-70b")
-    assert settings.llm_base_url == "https://api.groq.com/openai/v1"
-    assert settings.llm_api_key_env == "GROQ_API_KEY"
+def test_provider_is_inferred_from_the_base_url():
+    settings = Settings(
+        llm_base_url="https://openrouter.ai/api/v1",
+        llm_model="deepseek/deepseek-v3.2",
+        llm_api_key=SecretStr("key"),
+    )
+    from app.llm import build_llm
+
+    provider = build_llm(settings)
+    assert isinstance(provider, OpenAICompatProvider)
+    assert provider.base_url == "https://openrouter.ai/api/v1"
+
+
+def test_llm_profile_needs_both_base_url_and_model():
+    with pytest.raises(ValueError, match="set together"):
+        Settings(llm_base_url="https://gateway.example/v1")
+
+
+def test_configured_profile_requires_an_api_key():
+    settings = Settings(
+        llm_base_url="https://gateway.example/v1",
+        llm_model="my-model",
+    )
+    with pytest.raises(ValueError, match="APP_LLM_API_KEY"):
+        settings.validate_runtime()
 
 
 def test_run_once_closes_the_trace_store(settings, monkeypatch):
@@ -57,3 +78,10 @@ def test_run_once_closes_the_trace_store(settings, monkeypatch):
     asyncio.run(run_once(settings, 8))
 
     assert closed
+
+
+def test_build_app_is_the_single_composition_root(settings):
+    app = build_app(settings)
+    assert app.pipeline.seed_types == (Tick,)
+    assert app.pipeline.terminal_types == (Report,)
+    app.close()

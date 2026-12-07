@@ -28,7 +28,7 @@ class Catalog:
         return 42.0
 
 
-@step(produces=Answer)
+@step
 def answer(question: Question, catalog: Catalog) -> Answer:
     return Answer(text=f"{question.text}: {catalog.price(question.text)}")
 
@@ -36,8 +36,9 @@ def answer(question: Question, catalog: Catalog) -> Answer:
 resources = RuntimeResources()
 resources.register(Catalog, Catalog())
 
-pipeline = Pipeline(seed_type=Question, answer_type=Answer).add([answer])
-app = Application(pipeline, config=RunConfig(resources=resources))
+pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+pipeline.on(Question, answer, name="answer")
+app = pipeline.to_application(config=RunConfig(resources=resources))
 result = app.run(Question(text="invoice 42"))
 ```
 
@@ -65,7 +66,7 @@ resources = RuntimeResources(llm=provider)
 resources.register(Catalog, Catalog("prices.csv"))
 resources.register(Policy, Policy.from_env())
 
-app = Application(PIPELINE, config=RunConfig(resources=resources))
+app = PIPELINE.to_application(config=RunConfig(resources=resources))
 ```
 
 - `register(Type, instance)` keys by the type.
@@ -155,7 +156,7 @@ from typing import Annotated
 from reactifact import Inject
 
 
-@step(produces=Answer)
+@step
 def answer(
     question: Question,
     settings: Annotated[Settings, Inject()],

@@ -182,6 +182,7 @@ leaving pre-1.0 and shipping **1.0.0**:
       rename/removal has a `### Breaking` changelog entry and a deprecation
       window behind it.
 - [ ] The wheel smoke job passes in a clean venv (`uv build`, import, CLI).
+- [ ] Bundled template `reactifact>=` pins and generated-project smoke match this release.
 - [ ] `CHANGELOG.md` moves `[Unreleased]` under `## [X.Y.Z] — <date>`.
 - [ ] `tests/test_version.py` passes (distribution metadata matches
       `reactifact.__version__`).

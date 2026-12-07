@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from reactifact import Budget, Chat, Group, RunConfig, SessionStore
+from reactifact import Budget, Chat, Pipeline, RunConfig, SessionStore
 from reactifact.chat import ChatMemory
 from reactifact.checkpoints import (
     FileKVBackend,
@@ -12,7 +12,7 @@ from reactifact.checkpoints import (
 )
 from reactifact.tracing import Tracer, TraceStore
 
-from app.agent.pipeline import build_answer_agent, build_assistant
+from app.agent.pipeline import build_assistant
 from app.config import Settings
 from app.models import Answer, UserQuery
 
@@ -59,14 +59,12 @@ def build_chat_memory(settings: Settings) -> ChatMemory | None:
     )
 
 
-def build_agents(settings: Settings) -> list[Group]:
-    return [build_answer_agent(timeout=settings.agent_timeout_seconds)]
-
-
 def build_run_config(settings: Settings, trace_store: TraceStore) -> RunConfig:
     return RunConfig(
         budget=build_budget(settings),
-        tracer=((lambda: Tracer(store=trace_store)) if settings.tracing_enabled else None),
+        tracer=(
+            (lambda: Tracer(store=trace_store)) if settings.tracing_enabled else None
+        ),
         max_concurrency=settings.chat_max_concurrency,
     )
 
@@ -75,18 +73,18 @@ def build_assistant_from_settings(
     settings: Settings,
     store: SessionStore,
     trace_store: TraceStore,
+    pipeline: Pipeline,
 ) -> Chat:
     return build_assistant(
         settings=settings,
         store=store,
-        agents=build_agents(settings),
+        definition=pipeline,
         config=build_run_config(settings, trace_store),
         memory=build_chat_memory(settings),
     )
 
 
 __all__ = [
-    "build_agents",
     "build_assistant_from_settings",
     "build_budget",
     "build_chat_memory",

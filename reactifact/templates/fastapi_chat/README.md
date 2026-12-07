@@ -1,95 +1,117 @@
-# FastAPI chat template
+# FastAPI chat over reactifact
 
-A production-shaped starting point for a **web chat app** on reactifact:
-FastAPI, authenticated sessions, SSE, traces, settings-driven budgets and an
-OpenAI-compatible LLM gateway.
+A production-shaped starting point for a **web chat app**: FastAPI,
+authenticated sessions, SSE, traces, settings-driven budgets and one explicit
+LLM profile.
 
 > reactifact core stays headless. This project opts into FastAPI itself via
 > `reactifact[web]`; installing reactifact alone does **not** install FastAPI.
 
 ## Quick start
 
-From a generated project (or this directory copied out of the repo):
-
 ```bash
-uv sync --extra dev
+uv sync
 cp .env.example .env
-# set APP_AUTH_TOKEN and (optionally) an LLM provider block in .env
+# set APP_AUTH_TOKEN and, optionally, an LLM profile
 uv run reactifact dev
 ```
 
-No LLM configured (`APP_LLM_PROVIDER=none`) is a valid offline mode: the app
-starts, the SSE contract works, and the assistant returns the honest fallback
-instead of guessing.
+No LLM profile is a valid offline mode: the app starts, the SSE contract works,
+and the assistant returns the honest fallback instead of guessing.
+
+## Canonical wiring
+
+There is one pipeline object per app, and the same object feeds the runtime and
+the contracts page:
+
+```python
+pipeline = Pipeline(seed_type=UserQuery, answer_type=Answer, name="chat")
+pipeline.on(UserQuery, answer, name="answer", timeout=timeout)
+app = pipeline.to_application(config=run_config)
+
+create_contracts_router(pipeline.describe())
+```
+
+`pipeline.on` is the single-step form; use `Group`/`pipeline.mount` only when
+several steps share a wake contract or policy. The module-level `pipeline` in
+`app/agent/pipeline.py` exists for the CLI, not for runtime use.
+
+## Inspect and gate
+
+```bash
+uv run reactifact validate app.agent.pipeline:pipeline --strict
+uv run reactifact contracts app.agent.pipeline:pipeline --format table
+uv run reactifact contracts app.agent.pipeline:pipeline --snapshot wiring.json
+uv run reactifact trace data/traces.db --wiring app.agent.pipeline:pipeline
+```
+
+The `/contracts` page is mounted behind the same auth and is built from
+`pipeline.describe()` — it cannot drift from the chat runtime.
 
 ## What is in the box
 
 ```text
 app/
   main.py              # create_app + lifespan
-  config.py            # Settings: budgets, LLM, stores, auth, chat
-  llm_presets.py       # provider presets (OpenAI-compatible + Anthropic)
-  llm.py               # build_llm from Settings
+  config.py            # Settings: budgets, LLM profile, stores, auth, chat
+  llm.py               # explicit provider factories from the profile
   security.py          # demo bearer auth + session key scoping
   bootstrap.py         # stores, Budget, ChatMemory, assistant
   api/
     deps.py            # get_assistant
-    routes/chat.py     # POST /api/chat/stream, GET /api/chat/history, DELETE
+    routes/chat.py     # POST /api/chat/stream, GET history, DELETE session
   models.py            # UserQuery, Answer, AnswerBody, User
   agent/
     prompts.py         # prompts live outside steps
     steps/answer.py    # one typed @step: query -> Ensure(Answer)
     resources.py       # per-turn RuntimeResources + principal/authz
-    pipeline.py        # Chat hooks, Answer agent + RunConfig builder
+    pipeline.py        # build_pipeline, module-level pipeline, Chat facade
 tests/
   conftest.py          # TestClient, settings, auth headers
-  test_chat_sse.py     # SSE + history + 401
+  test_chat_sse.py     # SSE + history + 401 + contracts auth
   test_auth_sessions.py # one user cannot read/clear another's session
-  test_settings.py     # presets, model required, budget/RunConfig, prod checks
+  test_settings.py     # profile inference, budget/RunConfig, prod checks
 ```
+
+## LLM profile
+
+One profile, no preset table:
+
+```dotenv
+APP_LLM_BASE_URL=https://openrouter.ai/api/v1
+APP_LLM_MODEL=<provider/model>
+APP_LLM_API_KEY=<key>
+```
+
+`APP_LLM_PROVIDER` is optional: `openrouter` and `ollama` are inferred from the
+base URL, anything else is treated as an OpenAI-compatible endpoint. `ollama`
+needs no key. Leave base URL and model empty to stay offline.
+
+Other profile knobs: `APP_LLM_TIMEOUT_SECONDS`, `APP_LLM_MAX_TOKENS`,
+`APP_LLM_TEMPERATURE`, `APP_LLM_PROXY`, `APP_LLM_RETRY_ATTEMPTS`. The provider
+constructors live in `reactifact.providers`; this template does not duplicate
+their vendor defaults.
 
 ## Settings first
 
-Every budget, provider and knob comes from `app/config.py`; there is no
+Every budget, provider and chat knob comes from `app/config.py`; there is no
 hardcoded `Budget(...)` or vendor model in the wiring.
-`build_run_config(settings, trace_store)` maps those settings to a `RunConfig`
-(budget, tracer, chat concurrency), which `Chat` receives as `config=`. The
-same definition can become an `Application(pipeline)` when the app grows a one-shot
-pipeline alongside the chat.
+`build_run_config(settings, trace_store)` maps settings to a `RunConfig`
+(budget, tracer, chat concurrency), which `Chat` receives as `config=`.
 
 Key groups:
 
-- **LLM**: `APP_LLM_PROVIDER`, `APP_LLM_MODEL`, `APP_LLM_BASE_URL`,
-  `APP_LLM_API_KEY_ENV`, temperature/timeout/retries, auth header/scheme,
-  `APP_LLM_EXTRA_HEADERS` / `APP_LLM_EXTRA_BODY`.
+- **LLM**: base URL, model, API key, timeout/retries, proxy, max tokens.
 - **Budget** (per turn): `APP_BUDGET_MAX_RUNS`, `..._MAX_SECONDS`,
   `..._MAX_TOOL_CALLS`, `..._MAX_TOKENS`, `..._MAX_COST`.
 - **Chat**: concurrency, `ChatMemory` window/commit compaction, save policy,
-  `APP_CONTRACTS_ENABLED` for the `/contracts` page.
+  `APP_CONTRACTS_ENABLED` for `/contracts`.
 - **Stores**: `APP_SESSION_BACKEND` (`memory|file|sqlite|postgres`),
   `APP_TRACE_BACKEND=sqlite`.
-- **Auth placeholder**: `APP_AUTH_TOKEN`, `APP_AUTH_USER_ID`.
 
-`Settings.validate_runtime()` fails fast in production for an in-memory session
-store, a missing auth token, or a missing provider key.
-
-### Providers
-
-`APP_LLM_PROVIDER` is a preset name or `custom`:
-
-| Preset | Protocol | Base URL | Key env |
-| --- | --- | --- | --- |
-| `openai` | OpenAI-compatible | `https://api.openai.com/v1` | `OPENAI_API_KEY` |
-| `openrouter` | OpenAI-compatible | `https://openrouter.ai/api/v1` | `OPENROUTER_API_KEY` |
-| `deepseek` | OpenAI-compatible | `https://api.deepseek.com/v1` | `DEEPSEEK_API_KEY` |
-| `groq` | OpenAI-compatible | `https://api.groq.com/openai/v1` | `GROQ_API_KEY` |
-| `mistral`, `xai`, `together`, `fireworks`, `cerebras` | OpenAI-compatible | provider default | see `llm_presets.py` |
-| `ollama`, `vllm`, `lmstudio`, `litellm` | OpenAI-compatible | local default | optional |
-| `anthropic` | native Messages API | `https://api.anthropic.com/v1` | `ANTHROPIC_API_KEY` |
-| `custom` | OpenAI-compatible | **`APP_LLM_BASE_URL` required** | `APP_LLM_API_KEY_ENV` optional |
-
-The model is **never defaulted**: set `APP_LLM_MODEL` explicitly. If a vendor
-is missing from the table, use `custom` + its OpenAI-compatible base URL.
+`Settings.validate_runtime()` fails fast on a missing auth token, a partial LLM
+profile, a configured profile without an API key, or in-memory sessions in
+production.
 
 ## Auth and session ownership
 
@@ -108,11 +130,11 @@ by reusing its client id. The template's tests cover exactly that case.
 ## Resource ownership
 
 `build_resources` creates per-turn `RuntimeResources` (a fresh LLM per turn).
-`Chat` closes `llm`/`embedder` after the turn. The trace store and session backend are app-owned and are closed by
-`lifespan`; other DB/Qdrant/custom clients belong there too, not in
-`build_resources`.
+`Chat` closes `llm`/`embedder` after the turn. The trace store and session
+backend are app-owned and closed by `lifespan`; other DB/Qdrant/custom clients
+belong there too, not in `build_resources`.
 
-The template is single-process by design: if you add an in-process refresh or
+The template is single-process by design. If you add an in-process refresh or
 outbox worker, keep it in `lifespan` and document the single-replica
 constraint. For heavy ingestion, use an external worker/queue.
 
@@ -123,3 +145,6 @@ uv run pytest -q
 uv run ruff check app tests
 uv run mypy
 ```
+
+Docker is included for a minimal deployment image; set secrets through the
+environment (never bake `.env` into the image).

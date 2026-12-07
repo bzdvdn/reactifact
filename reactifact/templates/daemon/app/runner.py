@@ -4,17 +4,11 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from reactifact import (
-    Application,
-    Budget,
-    Pipeline,
-    RunConfig,
-    RuntimeResources,
-)
+from reactifact import Application, Budget, Pipeline, RunConfig
 
 from app.config import Settings
 from app.models import Report, Tick
-from app.monitor import monitor_agent
+from app.monitor import monitor
 from app.resources import build_resources
 
 
@@ -29,40 +23,52 @@ def build_budget(settings: Settings) -> Budget:
     )
 
 
-def build_pipeline(settings: Settings) -> Pipeline:
+def build_pipeline(*, timeout: float | None = None) -> Pipeline:
     pipeline = Pipeline(
         seed_type=Tick,
         answer_type=Report,
         name="daemon-monitor",
     )
-    pipeline.mount(monitor_agent(timeout=settings.agent_timeout_seconds))
+    pipeline.on(Tick, monitor, name="monitor", timeout=timeout)
     return pipeline
+
+
+#: The settings-independent definition; CLI `contracts`/`validate` can load it.
+pipeline = build_pipeline()
 
 
 def build_run_config(settings: Settings) -> RunConfig:
     return RunConfig(
-        resources=build_resources(settings),
+        resources=lambda ctx: build_resources(settings),
         budget=build_budget(settings),
         traces=settings.trace_path if settings.tracing_enabled else None,
     )
 
 
+def build_app(settings: Settings) -> Application:
+    """One runnable app: the pipeline, budget, resources and trace store."""
+    return build_pipeline(timeout=settings.agent_timeout_seconds).to_application(
+        config=build_run_config(settings)
+    )
+
+
+def next_tick(sequence: int) -> Tick:
+    return Tick(sequence=sequence, at=datetime.now(UTC))
+
+
 async def run_once(settings: Settings, sequence: int) -> Report | None:
-    config = build_run_config(settings)
-    resources = config.resources
-    assert isinstance(resources, RuntimeResources)
-    app: Application | None = None
-    try:
-        app = build_pipeline(settings).to_application(config=config)
-        result = await app.arun(Tick(sequence=sequence, at=datetime.now(UTC)))
-    finally:
-        try:
-            if app is not None:
-                await app.aclose()  # closes the trace store opened by `traces=`
-        finally:
-            await resources.aclose()
+    async with build_app(settings) as app:
+        result = await app.arun(next_tick(sequence))
     report = result.latest(Report)
     return report.data if report is not None else None
 
 
-__all__ = ["build_budget", "build_pipeline", "build_run_config", "run_once"]
+__all__ = [
+    "build_app",
+    "build_budget",
+    "build_pipeline",
+    "build_run_config",
+    "next_tick",
+    "pipeline",
+    "run_once",
+]

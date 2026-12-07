@@ -34,7 +34,12 @@ def test_new_agent_creates_a_minimal_project(tmp_path):
     assert (destination / "pyproject.toml").is_file()
     assert (destination / "README.md").is_file()
     assert not (destination / "app").exists()
-    assert "Pipeline" in (destination / "main.py").read_text()
+    main_source = (destination / "main.py").read_text()
+    assert "Pipeline" in main_source
+    assert "pipeline.on(" in main_source
+    assert "pipeline.add(" not in main_source
+    assert 'name = "demo-agent"' in (destination / "pyproject.toml").read_text()
+    assert (destination / "README.md").read_text().startswith("# demo-agent\n")
 
 
 def test_new_daemon_creates_a_worker_project(tmp_path):
@@ -46,3 +51,41 @@ def test_new_daemon_creates_a_worker_project(tmp_path):
     assert (destination / "app" / "prompts.py").is_file()
     assert "run_once" in (destination / "app" / "config.py").read_text()
     assert "uvicorn" not in (destination / "README.md").read_text()
+
+
+def test_new_daemon_uses_the_destination_name(tmp_path):
+    destination = tmp_path / "worker"
+    assert main(["new", "daemon", str(destination)]) == 0
+
+    assert 'name = "worker"' in (destination / "pyproject.toml").read_text()
+    assert (destination / "README.md").read_text().startswith("# worker\n")
+    runner = (destination / "app" / "runner.py").read_text()
+    assert "pipeline.on(" in runner
+    assert "pipeline.add(" not in runner
+
+
+def test_new_app_uses_the_destination_name(tmp_path):
+    destination = tmp_path / "my app"
+    assert main(["new", "app", str(destination)]) == 0
+
+    assert 'name = "my-app"' in (destination / "pyproject.toml").read_text()
+    assert (destination / "README.md").read_text().startswith("# my app\n")
+    pipeline = (destination / "app" / "agent" / "pipeline.py").read_text()
+    assert "pipeline.on(" in pipeline
+    assert "Pipeline.add" not in pipeline
+
+
+def test_new_skips_cache_and_generated_directories(tmp_path):
+    destination = tmp_path / "clean"
+    assert main(["new", "app", str(destination)]) == 0
+
+    unwanted = {
+        "__pycache__",
+        ".mypy_cache",
+        ".pytest_cache",
+        ".ruff_cache",
+        ".venv",
+        "data",
+    }
+    found = {path.name for path in destination.rglob("*")} & unwanted
+    assert not found

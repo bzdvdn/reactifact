@@ -7,6 +7,7 @@ an installed wheel as well as from a checkout.
 from __future__ import annotations
 
 import argparse
+import re
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
@@ -35,6 +36,36 @@ def _copy_tree(source: Any, destination: Path) -> None:
             target.write_bytes(child.read_bytes())
 
 
+def _project_slug(name: str) -> str:
+    slug = re.sub(r"[^a-z0-9._-]+", "-", name.strip().lower()).strip("-._")
+    return slug or "reactifact-app"
+
+
+def _render_project_metadata(destination: Path) -> None:
+    """Name the generated project after its directory, not the template."""
+    slug = _project_slug(destination.name)
+    pyproject = destination / "pyproject.toml"
+    if pyproject.is_file():
+        text = pyproject.read_text(encoding="utf-8")
+        text = re.sub(
+            r'(?m)^name\s*=\s*"[^"]*"',
+            lambda _match: f'name = "{slug}"',
+            text,
+            count=1,
+        )
+        pyproject.write_text(text, encoding="utf-8")
+    readme = destination / "README.md"
+    if readme.is_file():
+        text = readme.read_text(encoding="utf-8")
+        text = re.sub(
+            r"(?m)^# .*$",
+            lambda _match: f"# {destination.name}",
+            text,
+            count=1,
+        )
+        readme.write_text(text, encoding="utf-8")
+
+
 def cmd_new_template(args: argparse.Namespace) -> int:
     template = files("reactifact.templates").joinpath(_TEMPLATES[args.template_key])
     destination = Path(args.directory).expanduser().resolve()
@@ -48,6 +79,7 @@ def cmd_new_template(args: argparse.Namespace) -> int:
         return 1
 
     _copy_tree(template, destination)
+    _render_project_metadata(destination)
     print(f"Created {destination}")
     print()
     print("Next:")
@@ -57,7 +89,7 @@ def cmd_new_template(args: argparse.Namespace) -> int:
         print('  uv run reactifact run main:pipeline "hello"')
         print("  uv run reactifact trace")
     else:
-        print("  uv sync --extra dev")
+        print("  uv sync")
         print("  cp .env.example .env")
         if args.template_key == "daemon":
             print("  uv run python -m app.main")

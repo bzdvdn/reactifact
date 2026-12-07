@@ -13,6 +13,12 @@ mutation-ориентированные агентные фреймворки, �
 ментальную модель и типовые ошибки — а каждый исполняемый блок кода в
 `SKILL.md` прогоняется в CI, поэтому ключевые примеры не гниют незаметно.
 
+**Установленный скилл — канонический API.** Если агент собирается читать
+исходники `reactifact` или придумывать helper, сначала нужен скилл: он
+версионирован вместе с пакетом и говорит, что существует, что deprecated и
+какие формы удалены. Символ, которого нет в скилле, либо внутренний, либо из
+другой версии — проверьте `reactifact.__version__`, а не угадывайте.
+
 ## Установка
 
 ```bash
@@ -35,14 +41,28 @@ OpenCode; Claude Code читает ещё и `.claude/skills/`, а проект�
 
 | Скилл | Для чего |
 | --- | --- |
-| `reactifact` | Точка входа: ментальная модель, три инварианта, рабочая петля (design → implement → wire → test → evaluate), таблица маршрутизации и топ-ошибки. Читать первым. |
+| `reactifact` | Точка входа: ментальная модель, три инварианта, рабочая петля (design → implement → wire → test → evaluate), инспекция `pipeline.wiring()`, CI-гейты, таблица маршрутизации и топ-ошибки. Читать первым. |
 | `reactifact-agents` | Глубокий авторинг агентов и шагов: `scope=`/`Unscoped`, входы `Select` и пробуждения `Consume`, lifecycle-формы, side-effect-only шаги, все эффекты, id/идемпотентность, провенанс, планирование и когда нужен низкоуровневый API. |
 | `reactifact-llm` | LLM-шаги: провайдеры, структурный вывод в типизированные артефакты, `ToolUseGroup`/HITL, `@tool`, промпты, бюджеты токенов/стоимости. |
 | `reactifact-rag` | Ретрив: источники (filesystem, CSV, web), опциональный knowledge-слой + `IndexSource` для векторного поиска, `fan_out_sources`, `materialize_doc`, `TurnContext` и готовые рецепты (router, plan-execute, reflection, memory). |
 | `reactifact-testing` | Детерминированные тесты через `ScenarioLab`: ассерты, инъекция сбоев, record/replay, golden-снимки, pytest-плагин и CLI `scenario`. |
 | `reactifact-eval` | Оценка качества по датасету: многоуровневые метрики, сопоставление типизированных траекторий, LLM-as-judge и CI-гейт. |
-| `reactifact-observability` | Трейсы и `TraceStore`, метрики Prometheus, сессии/устойчивость, детерминированный replay и ветвление, CLI graph/trace. |
+| `reactifact-observability` | Трейсы и `TraceStore`/`PostgresStore`, метрики Prometheus, сессии/устойчивость, детерминированный replay и ветвление, CLI graph/trace (`--wiring`, `--dsn`, `--scope`) и wiring-overlay. |
 | `reactifact-from-langchain` | Порт кода LangChain/LangGraph: карта понятий и пошаговый рецепт миграции. |
+
+## Если агент игнорирует скиллы
+
+1. Проверьте, что папка есть в проекте, который открыл агент: `skills install`
+   без `--target both` пишет только `.agents/skills/`, а сессия Claude Code
+   читает `.claude/skills/` (OpenCode — `.opencode/skills/`).
+2. Перезапустите сессию после установки: большинство агентов сканируют
+   skills-директории при старте.
+3. Укажите entry-скилл явно в задаче: «используй скилл `reactifact`».
+   Триггером служит `description` во frontmatter — в нём перечислены wiring,
+   contracts, `StepReaction`, CI-гейты и другие симптомы, из-за которых агент
+   иначе уходит в исходники.
+4. Держите установленную копию в version control: устаревшая копия описывает
+   старый API и хуже, чем её отсутствие.
 
 ## Структура
 

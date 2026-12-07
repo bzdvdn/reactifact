@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from typing import Any
 
 from .common import DEFAULT_TRACE_PATH
 
@@ -18,20 +19,26 @@ def cmd_trace(args: argparse.Namespace) -> int:
     from ..tracing.diff import diff_traces
     from ..viz import trace_to_mermaid
 
-    if not Path(args.path).exists():
-        print(
-            f"no trace store at {args.path!r}; run `reactifact run ...` first "
-            "or pass the .db path",
-            file=sys.stderr,
-        )
-        return 1
-    store = TraceStore(args.path)
+    store: Any
+    if args.dsn:
+        from ..tracing.postgres import PostgresStore
+
+        store = PostgresStore(args.dsn)
+    else:
+        if not Path(args.path).exists():
+            print(
+                f"no trace store at {args.path!r}; run `reactifact run ...` first "
+                "or pass the .db path (or --dsn for Postgres)",
+                file=sys.stderr,
+            )
+            return 1
+        store = TraceStore(args.path)
 
     async def _run() -> int:
         trace_id = args.run_id
         try:
             if trace_id is None:
-                result = await store.query(limit=1)
+                result = await store.query(limit=1, scope=args.scope)
                 if not result["items"]:
                     print("no traces found")
                     return 1
@@ -123,7 +130,17 @@ def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None
         "path",
         nargs="?",
         default=DEFAULT_TRACE_PATH,
-        help=f"trace SQLite db (default: {DEFAULT_TRACE_PATH})",
+        help=f"trace SQLite db (default: {DEFAULT_TRACE_PATH}); ignored with --dsn",
+    )
+    p_trace.add_argument(
+        "--dsn",
+        metavar="DSN",
+        help="read traces from Postgres via PostgresStore (requires the pg extra)",
+    )
+    p_trace.add_argument(
+        "--scope",
+        metavar="SCOPE",
+        help="with no run id: pick the latest run in this workspace scope",
     )
     p_trace.add_argument(
         "run_id", nargs="?", default=None, help="run id (default: latest)"

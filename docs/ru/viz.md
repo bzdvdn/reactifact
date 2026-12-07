@@ -24,7 +24,8 @@ runtime выводит исполнение из изменений состоя
 Чтения помечаются как типы: `T` — обязательный, `T?` — optional, `T[]` —
 список. Branch-кейс виден inline (`wake=ResearchTurn[case=answerable]`,
 `gate=branch:answerable`); у не-branch гейта есть источник
-(`gate=RewrittenQuery (select)`, `gate=Evidence (reaction)`).
+(`gate=RewrittenQuery (select)`, `gate=Evidence (reaction)`); шаг на typed
+readiness показывает `gate=implicit`.
 `wiring(validate=True)` (по умолчанию) помечает
 строки и артефакты `!!` (error) и `~` (warning) из `validate()`;
 `wiring(validate=False)` — быстрый режим «как объявлено».
@@ -39,6 +40,13 @@ print(report.to_mermaid())                # artifact-first поток
 ```
 
 `pipeline.artifact_mermaid()` — artifact-first поток без таблицы.
+Он включает все read-рёбра, поэтому seed-артефакты (вопрос, политика)
+остаются связанными, даже если шаг будит другой артефакт.
+
+CLI-спека модуля может быть готовым объектом или zero-arg фабрикой:
+`module:build_pipeline` работает для `contracts`, `validate`, `graph` и
+`trace --wiring`. `contracts` принимает `Pipeline`/`Application` напрямую и
+сохраняет seed/answer schemas и валидированный wiring.
 
 Сужать и сравнивать снимки можно из Python:
 
@@ -79,6 +87,8 @@ python -m reactifact graph examples.knowledge.agents --check --seed UserQuery --
 python -m reactifact context examples/knowledge/sessions/sessions.sqlite3
 python -m reactifact trace traces.db [run_id]
 python -m reactifact trace traces.db [run_id] --wiring app.pipeline:pipeline
+python -m reactifact trace --dsn postgresql://... [run_id] --wiring app.pipeline:pipeline
+python -m reactifact trace --dsn postgresql://... --scope tenant-a
 python -m reactifact contracts examples.knowledge.agents  # контракты в Markdown
 python -m reactifact contracts examples.knowledge.agents --format json
 reactifact check app.pipeline:pipeline --scenarios app.scenarios

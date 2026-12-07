@@ -46,7 +46,7 @@ uv run --with "reactifact[web]" reactifact demo --web  # + FastAPI/uvicorn
 ```bash
 uv add "reactifact[web]"          # + FastAPI/uvicorn
 uv run reactifact new app my-app  # или: uvx reactifact new app my-app
-cd my-app && uv sync --extra dev
+cd my-app && uv sync
 cp .env.example .env
 uv run reactifact dev
 ```
@@ -62,6 +62,13 @@ traces, бюджеты/LLM из settings). Сгенерированный про
 `reactifact new daemon` генерирует scheduled-агент вместо web: LLM/бюджеты из
 settings, трейсы, graceful shutdown и `APP_RUN_ONCE=true` для одноразового
 smoke-запуска.
+
+Оба шаблона оставляют settings-независимый module-level `pipeline`
+(`app.agent.pipeline:pipeline`, `app.runner:pipeline`), поэтому
+`validate`, `contracts` и `trace --wiring` видят то же определение,
+которое запускает приложение. LLM-профиль — явная тройка
+`APP_LLM_BASE_URL` / `APP_LLM_MODEL` / `APP_LLM_API_KEY`; пустые base
+URL и model оставляют приложение offline.
 
 Цикл доступен и как библиотека:
 
