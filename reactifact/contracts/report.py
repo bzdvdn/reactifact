@@ -387,7 +387,7 @@ def _step_contract(step: Step) -> StepContract:
         priority=int(getattr(step, "priority", 0) or 0),
         timeout=getattr(step, "timeout", None),
         retry=_retry_dict(getattr(step, "retry", None)),
-        reads=tuple(read.describe() for read in step.inputs),
+        reads=step.input_specs(),
     )
 
 
@@ -676,6 +676,7 @@ def _read_dict(read: SelectSpec) -> dict[str, Any]:
         "after_delete": read.after_delete,
         "read_only": read.read_only,
         "gate": read.gate,
+        "gate_source": read.gate_source,
         "required": read.required,
         "debounce": read.debounce,
     }

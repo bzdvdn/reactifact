@@ -33,6 +33,8 @@ class SelectSpec:
     after_delete: bool = False
     read_only: bool = False
     gate: bool = True
+    #: Where the step's gate comes from: `reaction`, `select`, `implicit` or "".
+    gate_source: str = ""
     debounce: bool = False
     required: bool = True
     collection: bool = False

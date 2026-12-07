@@ -13,6 +13,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   dependency: it is injected from `RuntimeResources` when present and resolves
   to `None` when absent, instead of being sent to the model as an argument.
 
+### Breaking
+
+- **The 0.35 authoring cleanup.** `Step.on`, `Pipeline.agent`/`.group`/`.step`
+  and the `Group(consumes=...)` keyword are removed; use
+  `pipeline.on(...)`, `Group(steps=[...], on=...)` and `StepReaction` for
+  per-step reactions. See the [0.35 migration guide](docs/en/migration-0.35.md).
+- **`Select.when` predicates receive an `Artifact`.** A predicate such as
+  `is_fast_path` now takes `Artifact[TurnIntent]` and reads `.data`, matching
+  `Condition`, `Consume.condition` and `StepInvocation`.
+- **Templates require `reactifact>=0.35.0`.** The generated projects use the
+  canonical `pipeline.on`/`to_application`/`LLMSpec` surface.
+
 ### Changed
 
 - **Templates follow the current authoring surface.** The `agent`, `daemon` and

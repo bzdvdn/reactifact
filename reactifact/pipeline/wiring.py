@@ -473,8 +473,9 @@ class WiringMixin:
         `trigger` accepts an artifact type, a `Select[T]` filter, a `Consume`
         (advanced) or a sequence of them. Exactly one unit follows: a `Step`,
         a prebuilt `Group` or a pipeline fragment. Several steps need an
-        explicit `Group(steps=[...])`. This is the canonical way to attach a
-        wake contract; raw steps stay pure.
+        explicit `Group(steps=[...])`. This is point wiring for a step/group;
+        use `mount(...)` for a prebuilt group that already declares `on=`, a
+        fragment or a sequence. Raw steps stay pure.
         """
         specs = _normalize_on(trigger)
 

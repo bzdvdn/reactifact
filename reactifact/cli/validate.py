@@ -29,7 +29,7 @@ def cmd_validate(args: argparse.Namespace) -> int:
         )
     else:
         report = validate_contracts(
-            agents=load_agents(spec),
+            groups=load_agents(spec),
             seeds=seeds,
             terminal=terminal,
             budget=budget,

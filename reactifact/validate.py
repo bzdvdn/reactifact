@@ -6,7 +6,7 @@ either consumed or declared terminal, and that agents are reachable. It catches
 the common "I wired two agents but nothing wakes the second" bug without
 executing anything.
 
-    report = validate_contracts(agents=AGENTS, seeds=[Question], terminal=[Answer])
+    report = validate_contracts(groups=GROUPS, seeds=[Question], terminal=[Answer])
     report.raise_for_errors()
 """
 
@@ -316,6 +316,7 @@ def _scratch_issues(report: ValidationReport, agents: Iterable[Agent]) -> None:
 def validate_contracts(
     *,
     steps: Iterable[Any] | None = None,
+    groups: Iterable[Any] | None = None,
     agents: Iterable[Any] | None = None,
     seeds: Iterable[type | str] = (),
     terminal: Iterable[type | str] = (),
@@ -326,8 +327,8 @@ def validate_contracts(
     """Checks artifact-contract reachability without running anything.
 
     Mirrors `Runtime`: `steps=` accepts raw `Step`s (each is wrapped in an
-    implicit agent of one) and `agents=` accepts scheduling units. They can be
-    passed together.
+    implicit group of one) and `groups=` accepts scheduling units. They can be
+    passed together. `agents=` remains a compatibility alias for `groups=`.
 
     - consumed type with no producer and not in `seeds` → **error**
       `unknown_input`;
@@ -352,9 +353,12 @@ def validate_contracts(
     Multiple producers of one artifact type are normal in a reactive graph;
     they are not reported as a contract problem.
     """
+    if groups is not None and agents is not None:
+        raise TypeError("validate_contracts takes groups= or agents=, not both")
+    units = groups if groups is not None else agents
     agent_list = normalize_agents(
         steps=list(steps) if steps is not None else None,
-        agents=list(agents or ()),
+        agents=list(units or ()),
     )
     seed_names = {_name(type_) for type_ in seeds}
     terminal_names = {_name(type_) for type_ in terminal}

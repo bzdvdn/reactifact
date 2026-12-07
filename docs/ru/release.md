@@ -26,6 +26,12 @@ Changelog). При бампе версии:
 выше. Несколько изменений, о которых стоит знать при переходе (см. также
 [migrating.md](migrating.md) для переноса с других фреймворков):
 
+- **0.35.0** — breaking-очистка authoring API: `Step.on`/`Pipeline.agent(...)`
+  удалены, `Group(on=...)`/`StepReaction` владеют wake-контрактом,
+  `Select.when` получает `Artifact`, контракты используют `groups=`. См.
+  [гайд миграции 0.35](migration-0.35.md); шаблоны и провайдеры используют
+  `LLMSpec`/`EmbeddingSpec`.
+
 - **0.34.0** — additive-релиз авторинга/DX: `Select.by_fields`,
   idempotent-реакции `Select[T].idempotent`, `ToolUseAgent(follow_steps=...)`,
   публичные resource-factory типы, типизированный `TurnContext` assistant и

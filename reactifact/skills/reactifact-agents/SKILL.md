@@ -509,7 +509,8 @@ The group wakes on the union (when `on=` is omitted and every step has a
 reaction), and each step runs only when the event matches its own `on=`. Inside
 the group a reaction replaces the step's implicit typed-input gate, so its
 typed parameters become pure reads: a missing required one is a
-`MissingInputError`, not a silent skip. With an explicit `Group.on=`, every
+`MissingInputError`, not a silent skip. `input_specs()` and contracts report
+those reads as `read_only=True` with `gate_source="reaction"`. With an explicit `Group.on=`, every
 reaction type must be in it; `validate()` reports a step that can never fire.
 `group.step(step, on=...)` builds the same wiring one step at a time; the step
 itself stays pure and can be reused in another group with a different reaction.

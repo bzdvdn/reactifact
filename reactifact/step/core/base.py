@@ -8,6 +8,7 @@ import inspect
 import json
 import warnings
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -30,7 +31,7 @@ from ..invocation import (
     current_step_context,
     current_step_invocation,
 )
-from ..select import Select
+from ..select import Select, SelectSpec
 from .inputs import (
     _derive_consumes,
     _merge_read_only_consumes,
@@ -307,9 +308,22 @@ class Step:
         """The public input contract: one `Select` per artifact type."""
         return tuple(self.selects or ())
 
-    def input_specs(self) -> tuple[Any, ...]:
+    def _gate_source(self) -> str:
+        """Where this step's execution gate comes from."""
+        if getattr(self, "_gate_override", None) is not None:
+            return "reaction"
+        if getattr(self, "_explicit_inputs", False):
+            return "select"
+        if self.gate_specs():
+            return "implicit"
+        return ""
+
+    def input_specs(self) -> tuple[SelectSpec, ...]:
         """Stable descriptions of the step's inputs (contracts/UIs)."""
-        return tuple(select.describe() for select in self.inputs)
+        source = self._gate_source()
+        return tuple(
+            replace(select.describe(), gate_source=source) for select in self.inputs
+        )
 
     def signature(self) -> str:
         """`name: reads -> produces`, the compact one-line wiring view."""
@@ -349,6 +363,12 @@ class Step:
         # A reaction is an explicit gate: its specs are an OR, so the step
         # must not require every listed type to be present.
         clone._explicit_inputs = True
+        # The typed parameters are reads once a reaction owns the gate. Keep
+        # the collected selectors, but expose them as read-only in contracts.
+        if clone.selects:
+            clone.selects = tuple(
+                replace(select, gate=False) for select in clone.selects
+            )
         return clone
 
     def join_spec(self, artifact_type: type | None = None) -> CorrelatedConsume | None:

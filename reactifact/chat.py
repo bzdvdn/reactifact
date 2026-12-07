@@ -1472,7 +1472,7 @@ class Chat:
         from .validate import validate_contracts
 
         return validate_contracts(
-            agents=self.effective_agents(with_memory=with_memory),
+            groups=self.effective_agents(with_memory=with_memory),
             seeds=[*self.pipeline.seed_types, *self.resource_types],
             terminal=list(self.pipeline.terminal_types),
             budget=self._engine.budget,

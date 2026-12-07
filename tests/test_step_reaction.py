@@ -153,6 +153,11 @@ def test_reaction_typed_parameters_become_reads():
     assert [consume.artifact_type for consume in (built.gate_specs() or ())] == [Kind]
     assert built._gate_override is not None
 
+    (spec,) = built.input_specs()
+    assert spec.gate is False
+    assert spec.read_only is True
+    assert spec.gate_source == "reaction"
+
 
 def test_group_accepts_a_reaction_as_its_unit():
     calls: list[str] = []
@@ -177,6 +182,8 @@ def test_contracts_show_the_per_step_reaction():
 
     assert [consume.artifact for consume in steps["only_a"].consumes] == ["Kind"]
     assert [consume.artifact for consume in steps["only_b"].consumes] == ["Other"]
+    assert steps["only_a"].reads[0].gate_source == "reaction"
+    assert steps["only_a"].reads[0].read_only is True
 
 
 def test_step_reaction_requires_a_step_and_a_contract():

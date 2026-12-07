@@ -15,8 +15,9 @@ If you only take one idea away:
 ## 0. Already on reactifact?
 
 This page is for porting *other* frameworks. If you are upgrading reactifact
-itself from 0.1.x, use the dedicated
-[0.1.x → 0.20.0 migration guide](migration-0.20.md).
+itself, start with the [0.35 migration guide](migration-0.35.md) (then
+[0.33](migration-0.33.md) and the older guides if needed). For the very old
+0.1.x surface, use the [0.1.x → 0.20.0 migration guide](migration-0.20.md).
 
 ---
 

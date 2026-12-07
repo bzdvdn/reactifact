@@ -153,7 +153,7 @@ def _contracts(
             inferred_terminal.append(obj.answer_type)
     report = validate_contracts(
         steps=steps or None,
-        agents=groups or None,
+        groups=groups or None,
         seeds=inferred_seeds,
         terminal=inferred_terminal,
         budget=budget,

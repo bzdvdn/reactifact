@@ -10,7 +10,7 @@ definition.
 from __future__ import annotations
 
 import warnings
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
@@ -105,6 +105,7 @@ class PipelineDefinition:
         extra_seed_types: Sequence[type | str] = (),
         extra_terminal_types: Sequence[type | str] = (),
         resource_types: Sequence[type] = (),
+        allow_cycles: bool | Iterable[type | str] | None = None,
     ) -> ValidationReport:
         """Static contract check for this pipeline (no run, no LLM).
 
@@ -112,19 +113,20 @@ class PipelineDefinition:
         `answer_type`, `extra_seed_types`, `extra_terminal_types`); the check
         reads groups, because the wake contract is wiring. ``budget``
         suppresses cycle warnings, and ``allow_cycles`` (set on the pipeline)
-        declares expected loops explicitly.
+        declares expected loops explicitly. Pass ``allow_cycles=True`` for a
+        quick local check or a list of types for intentional loops.
         """
         from ..validate import validate_contracts
 
         seeds = [*self.seed_types, *extra_seed_types, *resource_types]
         terminal = [*self.terminal_types, *extra_terminal_types]
         return validate_contracts(
-            agents=self.groups,
+            groups=self.groups,
             seeds=seeds,
             terminal=terminal,
             resource_types=resource_types,
             budget=budget,
-            allow_cycles=self.allow_cycles,
+            allow_cycles=(self.allow_cycles if allow_cycles is None else allow_cycles),
         )
 
     def describe(self) -> ContractReport:
@@ -361,6 +363,7 @@ class Pipeline(WiringMixin, PipelineDefinition):
         extra_seed_types: Sequence[type | str] = (),
         extra_terminal_types: Sequence[type | str] = (),
         resource_types: Sequence[type] = (),
+        allow_cycles: bool | Iterable[type | str] | None = None,
     ) -> ValidationReport:
         from ..validate import _scratch_issues, _staged_issues
 
@@ -369,6 +372,7 @@ class Pipeline(WiringMixin, PipelineDefinition):
             extra_seed_types=extra_seed_types,
             extra_terminal_types=extra_terminal_types,
             resource_types=resource_types,
+            allow_cycles=allow_cycles,
         )
         _staged_issues(
             report,

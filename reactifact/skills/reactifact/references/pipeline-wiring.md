@@ -42,7 +42,7 @@ pipeline.on(Question, answer, name="answer")
   when you need to keep/reuse it.
 - `StepReaction(step, on=...)` / `group.step(step, on=...)` gives one step its
   own wake contract inside the group; the group wakes on the union.
-- `mount(agent|fragment|sequence)` adds an already-built agent or fragment.
+- `mount(group|fragment|sequence)` adds an already-built unit; use it when the group already declares `on=` or you are mounting a fragment/sequence. `pipeline.on` is point wiring, not a replacement for `mount`.
 - A pipeline fragment (tool loop, recipe) exposes `pipeline_groups(...)`;
   `pipeline.on(trigger, fragment)` calls it (`pipeline_agents` remains a
   compatibility alias, deprecated for new code).

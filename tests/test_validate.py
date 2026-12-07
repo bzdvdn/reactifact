@@ -8,6 +8,7 @@ from reactifact import (
     Agent,
     Budget,
     Consume,
+    Pipeline,
     Step,
     StepReaction,
     ValidationError,
@@ -324,3 +325,35 @@ def test_step_with_only_unwoken_gated_inputs_is_flagged():
 
     assert any(issue.code == "step_unreachable" for issue in report.errors)
     assert not any(issue.code == "step_unreachable" for issue in report.warnings)
+
+
+def test_groups_is_canonical_and_agents_is_an_alias():
+    groups_report = validate_contracts(
+        groups=[_producer()], seeds=[Question], terminal=[Middle]
+    )
+    agents_report = validate_contracts(
+        agents=[_producer()], seeds=[Question], terminal=[Middle]
+    )
+    assert groups_report.to_dict() == agents_report.to_dict()
+
+    with pytest.raises(TypeError, match="groups= or agents="):
+        validate_contracts(groups=[_producer()], agents=[_producer()])
+
+
+def test_pipeline_validate_can_suppress_cycle_warnings_for_quick_checks():
+    class CycleStep(Step):
+        select = (Middle,)
+        produces = (Question,)
+
+        async def run(self, item: Middle) -> Question:
+            return Question(text=item.text)
+
+    pipeline = Pipeline(seed_type=Question, answer_type=Middle)
+    pipeline.on(Question, ProducerStep(), name="produce")
+    pipeline.on(Middle, CycleStep(), name="cycle")
+
+    noisy = pipeline.validate()
+    assert any(issue.code == "cycle" for issue in noisy.warnings)
+
+    quiet = pipeline.validate(allow_cycles=True)
+    assert not any(issue.code == "cycle" for issue in quiet.warnings)

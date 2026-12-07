@@ -283,6 +283,18 @@ result = app.run(Question(text="..."))
 An agent is a `Consume` on an artifact event — never a direct call to another
 step. `Pipeline.mount` adds every agent a fragment returns; a tool loop is two
 agents (`name:tool` + `name:finish`).
+`on` and `mount` are complementary:
+
+| You have | Use |
+| --- | --- |
+| one step and its trigger | `pipeline.on(trigger, step)` |
+| a group without `on=` | `pipeline.on(trigger, group)` |
+| a prebuilt group with `on=` | `pipeline.mount(group)` |
+| a fragment or sequence | `pipeline.mount(...)` |
+
+`group.on` is the canonical wake-contract view; `group.consumes` remains a
+compatibility attribute for existing integrations.
+
 
 For ordered barriers use stages; the same `Pipeline` then carries `.stages` and a staged turn schedule:
 
