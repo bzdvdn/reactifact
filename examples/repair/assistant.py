@@ -135,6 +135,9 @@ def build_assistant(
             max_concurrency=2,
             tracer=tracer,
         ),
+        # A callable resources factory is opaque to static validation, so name
+        # the injected service types here as well as on `chat(...)`.
+        resource_types=[Catalog, ImageRenderSettings],
     )
     return app.chat(
         store=store,

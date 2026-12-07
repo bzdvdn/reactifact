@@ -120,6 +120,7 @@ class PipelineDefinition:
             agents=self.agents,
             seeds=seeds,
             terminal=terminal,
+            resource_types=resource_types,
             budget=budget,
             allow_cycles=self.allow_cycles,
         )

@@ -39,7 +39,7 @@ agent alongside local ones — the analogue of LangGraph's `A2ARemoteGraph` — 
 and eval apply as usual:
 
 ```python
-from reactifact import Consume
+from reactifact.consume import Consume
 from reactifact.runtime import Runtime
 from reactifact.a2a import remote_agent
 

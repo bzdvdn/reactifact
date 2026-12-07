@@ -172,7 +172,8 @@ dummy-шаги `Step(...)` не нужны. Передача класса мод
 самопланирующимся:
 
 ```python
-from reactifact import Group, Consume, Context, RuntimeResources
+from reactifact import Group, Context, RuntimeResources
+from reactifact.consume import Consume
 from reactifact.verify import Verify
 
 Answerer = Group(

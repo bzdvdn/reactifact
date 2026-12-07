@@ -120,11 +120,13 @@ ToolOutput(text="...", data={"rows": [...]}, error="")
 
 `ToolUseGroup` is the ready-made container. Set `system` and `tools`, or pass
 a preconfigured `tool_step=ToolUse(...)`/`tool_step=ToolUseHITL(...)` when you
-need its advanced hooks. Pass `consumes` to
+need its advanced hooks. Pass the domain trigger to
 `pipeline.on(trigger, flow)`, not to the finish steps.
 `follow_steps=[...]` names the post-tool finish phase (expanded as a separate
-`:finish` agent that consumes `ToolAnswer`); `follow_consumes=[...]` adds extra
-finish wake contracts, and `steps=` remains a compatibility alias. The model
+`:finish` agent that consumes `ToolAnswer`); `finish_on=[...]` adds extra
+finish wake contracts, and `tool_on=[...]` adds tool-phase contracts. `name=` is
+the display label; `tool_name=` names the tool step (and its
+`ToolAnswer.agent` filter). `steps=` is not accepted. The model
 calls tools until it produces a final answer. `max_steps` caps the
 loop, `temperature`/`max_tokens` override provider defaults, and
 `deferred_tool_groups` (list of `DeferredToolGroup`) keep a group of tools out
@@ -160,14 +162,8 @@ Wire the agent into an app through a `Pipeline` and `RunConfig`:
 
 ```python
 # not-run: illustrative
-from reactifact import (
-    Application,
-    Group,
-    Consume,
-    Pipeline,
-    RunConfig,
-    RuntimeResources,
-)
+from reactifact import Application, Group, Pipeline, RunConfig, RuntimeResources
+from reactifact.consume import Consume
 from reactifact.group import ToolUseGroup
 
 resources = RuntimeResources(llm=from_env())
@@ -175,29 +171,30 @@ resources.register(K8sClient, K8sClient())
 
 flow = ToolUseGroup(system="Use search before answering.", tools=[search])
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.on(Question), flow
+pipeline.on(Question, flow)
 app = Application(pipeline, config=RunConfig(resources=resources))
 ```
 
 `ToolUse` is the underlying blocking step (it produces `ToolAnswer`);
 `ToolUseHITL` is the reactive variant that can pause for a human and produces
 `ToolAnswer`/`Observation`/`PendingQuestion`. Their artifacts are ordinary
-types you can consume downstream. In an `ToolUseGroup`/`HITLToolGroup` subclass put
-steps that consume the final answer in `steps=[...]`; the container merges them
-with its internal tool step instead of replacing it.
+types you can consume downstream. In a `ToolUseGroup`/`HITLToolGroup` subclass put
+steps that consume the final answer in `follow_steps=[...]`; the container
+merges them with its internal tool step instead of replacing it.
 
 ## Human in the loop
 
 ```python
 # not-run: illustrative
-from reactifact import Consume, Pipeline
+from reactifact import Pipeline
+from reactifact.consume import Consume
 from reactifact.group import HITLToolGroup
 
 assistant = HITLToolGroup(
     system="Ask a clarifying question when the request is ambiguous.",
     tools=[search],
 )
-pipeline.on(Question), assistant
+pipeline.on(Question, assistant)
 ```
 
 The model can emit `type:"ask"`, creating a `PendingQuestion`; the run pauses

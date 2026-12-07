@@ -53,17 +53,8 @@ hatch, not the ordinary style.
 ```python
 import asyncio
 from pydantic import BaseModel
-from reactifact import (
-    Application,
-    Artifact,
-    Group,
-    Consume,
-    Context,
-    Emit,
-    Pipeline,
-    RuntimeResources,
-    step,
-)
+from reactifact import Application, Artifact, Group, Context, Emit, Pipeline, RuntimeResources, step
+from reactifact.consume import Consume
 
 
 class Question(BaseModel):
@@ -419,10 +410,12 @@ research = Group(
 
 The group wakes on the union (when `on=` is omitted and every step has a
 reaction), and each step runs only when the event matches its own `on=`. Inside
-the group a reaction replaces the step's implicit gate, so its typed parameters
-become reads. `group.step(step, on=...)` builds the same wiring one step at a
-time; the step itself stays pure and can be reused in another group with a
-different reaction.
+the group a reaction replaces the step's implicit typed-input gate, so its
+typed parameters become pure reads: a missing required one is a
+`MissingInputError`, not a silent skip. With an explicit `Group.on=`, every
+reaction type must be in it; `validate()` reports a step that can never fire.
+`group.step(step, on=...)` builds the same wiring one step at a time; the step
+itself stays pure and can be reused in another group with a different reaction.
 
 For stateful class-oriented code, subclass `Step` and implement `run`; the
 instance carries the state and a `Group` wraps it.

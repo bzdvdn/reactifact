@@ -272,6 +272,7 @@ def validate_contracts(
     agents: Iterable[Any] | None = None,
     seeds: Iterable[type | str] = (),
     terminal: Iterable[type | str] = (),
+    resource_types: Iterable[type | str] = (),
     budget: Budget | None = None,
     allow_cycles: bool | Iterable[type | str] = False,
 ) -> ValidationReport:
@@ -288,10 +289,18 @@ def validate_contracts(
     - no triggers/consumes → **warning** `never_scheduled`;
     - group whose inputs are never available from seeds/producers → **warning**
       `unreachable`;
+    - a step in an explicit group (`consumes`/`on=` set) whose gate can never
+      match the group's wake set → **error** `step_unreachable`; the same
+      condition in a low-level group without `on=` stays a warning;
+    - a `StepReaction` listing types that partly cannot wake the group →
+      **warning** `step_gate_not_in_on` (that branch of the reaction is dead);
     - artifact-type cycle with no bounding Budget → **warning** `cycle`.
       A bounded `budget=` suppresses these warnings, as does
       `allow_cycles=True`; pass specific types (`allow_cycles=[Hypothesis, ...]`)
       to allow only loops whose every artifact is declared expected.
+
+    `resource_types=` names injected service types: they are seeds for
+    reachability and are not treated as step wake gates.
 
     Multiple producers of one artifact type are normal in a reactive graph;
     they are not reported as a contract problem.
@@ -302,6 +311,7 @@ def validate_contracts(
     )
     seed_names = {_name(type_) for type_ in seeds}
     terminal_names = {_name(type_) for type_ in terminal}
+    resource_names = {_name(type_) for type_ in resource_types}
     if allow_cycles is True:
         allowed_cycles: set[str] | None = None
     elif allow_cycles is False:
@@ -343,17 +353,51 @@ def validate_contracts(
             )
         if wakes:
             for step in agent.steps or ():
-                gated = _types_of(step.gate_specs() or ())
+                reads = step.gate_specs() or ()
+                is_reaction = getattr(step, "_gate_override", None) is not None
+                # An explicit reaction gates every listed type. A `select=`
+                # list is an input contract: the types outside the wake set
+                # are still reads, so only a fully disjoint list is dead. A
+                # typed collection/optional read does not gate at all.
+                if is_reaction or getattr(step, "_explicit_inputs", False):
+                    gated = _types_of(reads)
+                else:
+                    gated = _types_of(
+                        consume
+                        for consume in reads
+                        if getattr(consume, "required", True)
+                    )
+                # A typed service parameter is injected, not a wake gate.
+                gated -= resource_names
                 if gated and not (gated & wakes):
+                    # An explicit `on=` is the group's whole wake contract, so
+                    # a step gated on other events can never run: that is an
+                    # error, not a hint. A low-level group without `on=`
+                    # derives its wake set from the steps, so keep it a
+                    # warning there.
+                    severity: Severity = "error" if agent.consumes else "warning"
                     report.issues.append(
                         ValidationIssue(
-                            "warning",
+                            severity,
                             "step_unreachable",
                             f"step {step.name!r} has gated inputs but none of "
                             f"them can wake agent {agent.name!r}",
                             (agent.name, step.name),
                         )
                     )
+                elif gated and agent.consumes and is_reaction:
+                    unreachable = gated - wakes
+                    if unreachable:
+                        report.issues.append(
+                            ValidationIssue(
+                                "warning",
+                                "step_gate_not_in_on",
+                                f"step {step.name!r} is also gated on "
+                                f"{', '.join(sorted(unreachable))}, which "
+                                f"cannot wake agent {agent.name!r}",
+                                (agent.name, step.name),
+                            )
+                        )
 
     all_consumed = set().union(*consumers.values()) if consumers else set()
     all_produced = set(producers)

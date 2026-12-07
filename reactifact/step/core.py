@@ -637,6 +637,9 @@ class Step:
         """
         clone = copy.copy(self)
         clone._gate_override = tuple(specs)
+        # A reaction is an explicit gate: its specs are an OR, so the step
+        # must not require every listed type to be present.
+        clone._explicit_inputs = True
         return clone
 
     def join_spec(self, artifact_type: type | None = None) -> CorrelatedConsume | None:

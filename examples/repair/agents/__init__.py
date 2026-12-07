@@ -15,8 +15,8 @@ from ._stages import (
 
 #: Single dispatcher: reacts to messages and project changes.
 #:
-#: `consumes` is spelled out even though the runtime could derive triggers from
-#: the steps: the agent owns the wake contract, and a reader should not have to
+#: `on=` is spelled out even though the runtime could derive triggers from the
+#: steps: the group owns the wake contract, and a reader should not have to
 #: inspect six steps to answer "when does the repair flow run?".
 #:
 #: Each stage is its own Step with a deterministic guard; routing follows

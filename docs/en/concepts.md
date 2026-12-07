@@ -136,9 +136,12 @@ RepairFlow = pipeline
   it until those artifacts exist; `produces` is the allowed create set. Put the primary output first and extra create-only types in the
   same tuple: `produces = (Primary, Extra)`; the old `also_creates=` spelling
   was removed in 0.23, so extra types belong in `produces` itself.
-- An agent's `consumes` is the only wake contract; step annotations never wake
-  anything on their own. `pipeline.on(trigger, step)` declares the events a step handles; its
-  typed parameters are reads. `IdempotentConsume(T, id_of=...)`
+- An agent's `consumes` is the only *group* wake contract; step annotations
+  never wake the group on their own. `pipeline.on(trigger, step)` names the
+  group's events. A step without a `StepReaction` keeps the reactive default:
+  its required typed inputs also narrow the event and keep it waiting until
+  they exist. Use `StepReaction` to make one step's own trigger explicit (then
+  its typed parameters are pure reads). `IdempotentConsume(T, id_of=...)`
   wakes only while the derived target id is absent. `debounce=True` collapses
   several same-generation events into one run; `Select[Base].subclasses()` also
   wakes on subclasses. `JoinConsume`/`AbsentConsume` correlate across types —
@@ -147,7 +150,8 @@ RepairFlow = pipeline
   `StepReaction(step, on=...)` (or `group.step(step, on=...)`) narrows one
   step without adding anything to the step itself: the group wakes on the
   union, and each step runs only when the event matches its own `on=`.
-  Typed parameters stay reads. See
+  A reaction replaces that step's implicit typed-input gate, so its typed
+  parameters become pure reads. See
   [patterns](patterns.md#one-group-several-reactions).
 - Custom work belongs in a `Step` subclass; a `Group` only groups steps and
   carries the policy. `Patch` remains the low-level transport the runtime
@@ -210,7 +214,9 @@ be a type, `Select[UserMsg].on_create()` or `Select[UserMsg].by_field(...)`.
 `Annotated[T, Select...]` remains only for choosing *which* artifact a parameter
 sees.
 `Annotated[T, Latest()]` is an ad-hoc context query, not a declared input.
-Use an explicit `pipeline.on(trigger, step)`; typed parameters are reads.
+Use an explicit `pipeline.on(trigger, step)`; a step without a reaction still
+gates on its required typed inputs. `StepReaction` replaces that gate when the
+step needs its own trigger.
 
 `Group.on=` stays explicit: it is the group's wake contract (`group.on` exposes
 it; the internal runtime form is `group.consumes`). `pipeline.on(...)` is the

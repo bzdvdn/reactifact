@@ -794,33 +794,28 @@ class Group(ABC):  # noqa: B024 — interface without abstract methods, run() ha
         artifact to put on the `StepInvocation.trigger` field (see `Step`'s
         docstring, and `StepInvocation`'s, for the full contract).
 
-        `p.reacts_to is None` (the default): unrestricted, matching the
-        pre-`reacts_to` behavior where every produce ran on every event this
-        agent got — `trigger` is still resolved on a best-effort basis (for
-        a produce that wants it without narrowing `reacts_to`), but never a
-        reason to skip the call, since there's no per-type contract to hold
-        it to.
+        Two modes, chosen per step:
 
-        `p.reacts_to` set: exact type equality against `event.artifact_type`
-        (same convention as `Trigger.artifact_type`, not `issubclass` — that
-        one's a `Context.list_artifacts()` convention for querying by base
-        type). For a CREATED/UPDATED/STALE event, also requires
-        `context.get(event.artifact_id)` to still resolve — the artifact may
-        have been deleted by another agent earlier in the same generation
-        (the same race `Trigger.matches()` documents) — so `reacts_to`, once
-        set, guarantees `call.trigger` is always a live, correctly-typed
-        artifact. A DELETED event is exempt from that liveness requirement:
-        `context.get(...)` correctly returning `None` *is* the event there,
-        not a race, so the produce still runs with `trigger=None` —
-        deletion-reacting code is expected to handle that itself.
+        - A step with a `StepReaction` (or an explicit `select=`) has an
+          explicit event contract. Only that contract decides whether the
+          event matches, and its typed parameters are pure reads. A missing
+          required read is reported by input resolution instead of silently
+          skipping the step.
+        - A step without one keeps the reactive default: its typed inputs
+          are both the local event gate and its readiness gate, so a singular
+          required input that is not part of the event keeps the step
+          waiting. This is what a dispatcher group (`on=[UserMsg, Project]`
+          with stages that wait for `Project`) relies on.
+
+        In both modes, a CREATED/UPDATED/STALE event whose artifact was
+        deleted earlier in the same generation is skipped: `call.trigger` is
+        only ever a live, correctly-typed artifact. A DELETED event is exempt
+        (there, `context.get(...)` returning `None` *is* the event).
         """
         reads = p.gate_specs()
         if event is None:
             return (reads is None), None
-        # The group's `on=` is the wake contract; once it wakes, required
-        # singular inputs must exist. Collections/optional inputs are reads
-        # and may be empty. Steps with different triggers belong in separate
-        # groups.
+        explicit = getattr(p, "_explicit_inputs", False)
         if reads is not None:
             matched = any(
                 trigger.matches(event, context)
@@ -834,12 +829,9 @@ class Group(ABC):  # noqa: B024 — interface without abstract methods, run() ha
                 and consume.artifact_type
                 not in set(getattr(context.resources, "registered_types", ()))
             ]
-            if not matched and (getattr(p, "_explicit_inputs", False) or required):
+            if not matched and (explicit or required):
                 return False, None
-            if (
-                not getattr(p, "_explicit_inputs", False)
-                and event.type is not EventType.ARTIFACT_DELETED
-            ):
+            if not explicit and event.type is not EventType.ARTIFACT_DELETED:
                 for consume in required:
                     if not consume.collect(context):
                         return False, None

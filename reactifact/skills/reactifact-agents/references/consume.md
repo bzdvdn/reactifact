@@ -78,7 +78,7 @@ ready = Annotated[
 
 ```python
 # not-run: illustrative
-from reactifact import Consume
+from reactifact.consume import Consume
 
 Consume(Question, condition=lambda a: len(a.data.text) > 0)
 Select[Report].by_status("approved")          # Report.status == "approved"
@@ -107,7 +107,7 @@ the old `OnCreate`/`OnUpdate`/`OnDelete`/`OnStale` classes are removed.
 
 ```python
 # not-run: illustrative
-from reactifact import Consume
+from reactifact.consume import Consume
 
 Select[T].on_create()   # only a new id
 Select[T].on_update()   # only an existing id / changed data

@@ -450,7 +450,9 @@ def test_llm_agent_merges_explicit_steps_with_the_tool_loop():
         system = "Use kubectl."
         tools = [kubectl]
 
-    agent = Agent(ExplicitAgent(steps=[Step(ChatReply)]), on=[Consume(K8sProblems)])
+    agent = Agent(
+        ExplicitAgent(follow_steps=[Step(ChatReply)]), on=[Consume(K8sProblems)]
+    )
 
     assert any(isinstance(step, ToolUse) for step in agent.steps or ())
     assert any(
@@ -565,7 +567,7 @@ def test_hitl_agent_asks_clarifying_question_and_resumes():
     class K8sAgent(HITLToolAgent):
         system = "Ты эксперт по k8s. Используй tool kubectl."
         tools = [kubectl]
-        steps = [BuildReport()]
+        follow_steps = [BuildReport()]
         resume_announce = staticmethod(lambda a: f"Принято: «{a}». Проверяю…")
 
     runtime = Runtime(
@@ -625,7 +627,7 @@ def test_max_asks_caps_rephrased_clarifications():
     class K8sAgent(HITLToolAgent):
         system = "агент"
         tools = [kubectl]
-        steps = [BuildReport()]
+        follow_steps = [BuildReport()]
         max_asks = 1
 
     runtime = Runtime(
@@ -671,7 +673,7 @@ def test_hitl_destructive_tool_requires_approval_then_runs():
     class K8sAgent(HITLToolAgent):
         system = "агент"
         tools = [delete_pod]
-        steps = [BuildReport()]
+        follow_steps = [BuildReport()]
 
     runtime = Runtime(
         ctx,
@@ -719,7 +721,7 @@ def test_hitl_destructive_tool_denied_is_not_executed():
     class K8sAgent(HITLToolAgent):
         system = "агент"
         tools = [delete_pod]
-        steps = [BuildReport()]
+        follow_steps = [BuildReport()]
 
     runtime = Runtime(
         ctx,
@@ -764,7 +766,7 @@ def test_max_approvals_caps_repeated_destructive_calls():
     class K8sAgent(HITLToolAgent):
         system = "агент"
         tools = [delete_pod]
-        steps = [BuildReport()]
+        follow_steps = [BuildReport()]
         max_approvals = 1
 
     runtime = Runtime(
@@ -1011,7 +1013,7 @@ def test_tool_agent_follow_steps_split_and_extra_consumes():
         tools = [kubectl]
         follow_steps = [Bridge()]
 
-    agent = Composed(follow_consumes=[Consume(K8sProblems)])
+    agent = Composed(finish_on=[Consume(K8sProblems)])
     agents = agent.pipeline_agents(name="kb", consumes=[Consume(GitlabProblems)])
 
     assert [item.name for item in agents] == ["kb:tool", "kb:finish"]
@@ -1023,15 +1025,35 @@ def test_tool_agent_follow_steps_split_and_extra_consumes():
     }
 
 
-def test_tool_agent_rejects_steps_and_follow_steps_together():
+def test_tool_agent_explicit_phase_contracts():
     class Bridge(Step):
         produces = ()
 
-    with pytest.raises(TypeError, match="either steps= or follow_steps="):
-        ToolUseAgent(
-            steps=[Bridge()],
-            follow_steps=[Bridge()],
-        )
+    agent = ToolUseAgent(
+        system="Use kubectl.",
+        tools=[kubectl],
+        follow_steps=[Bridge()],
+        tool_on=[Consume(AnsibleProblems)],
+        finish_on=[Consume(GitlabProblems)],
+    )
+    tool, finish = agent.pipeline_agents(name="kb", consumes=[Consume(K8sProblems)])
+
+    assert {consume.artifact_type for consume in tool.consumes} == {
+        K8sProblems,
+        AnsibleProblems,
+    }
+    assert {consume.artifact_type for consume in finish.consumes} == {
+        ToolAnswer,
+        GitlabProblems,
+    }
+
+
+def test_tool_agent_rejects_the_removed_steps_alias():
+    class Bridge(Step):
+        produces = ()
+
+    with pytest.raises(TypeError, match="takes follow_steps="):
+        ToolUseAgent(steps=[Bridge()])
 
 
 def test_tool_agent_accepts_a_preconfigured_tool_step():
@@ -1047,5 +1069,8 @@ def test_tool_agent_accepts_a_preconfigured_tool_step():
     assert agent.llm_name == "kb_react"
     assert tests[0].steps == [custom]
 
-    with pytest.raises(TypeError, match="does not match"):
-        ToolUseAgent(tool_step=custom, name="other")
+    # `name` is the display label; the tool step keeps its own name for the
+    # `ToolAnswer.agent` filter.
+    renamed = ToolUseAgent(tool_step=custom, name="other")
+    assert renamed.name == "other"
+    assert renamed.llm_name == "kb_react"

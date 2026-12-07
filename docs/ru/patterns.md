@@ -125,7 +125,8 @@ return Resume(question_artifact, RefundApproval(approved=True, note="ok"))
 ![Outbox: шаг записывает PendingAction (без I/O), runtime коммитит его, и только после коммита dispatcher один раз вызывает внешний мир на стабильный id. Replay, retry и merge пересобирают состояние из цепочки коммитов и ничего не пересылают.](../img/outbox-flow.svg)
 
 ```python
-from reactifact import Artifact, Consume, Emit, PendingAction, Pipeline, Step, Application
+from reactifact import Artifact, Emit, PendingAction, Pipeline, Step, Application
+from reactifact.consume import Consume
 from reactifact.interaction import Act
 
 
@@ -187,7 +188,7 @@ Runtime дренирует каждый закоммиченный, но ещё 
 агентов:
 
 ```python
-from reactifact import Consume
+from reactifact.consume import Consume
 from reactifact.group import HITLToolGroup
 
 class OpsFlow(HITLToolGroup):
@@ -198,7 +199,7 @@ class OpsFlow(HITLToolGroup):
     max_asks = 2
     steps = [BuildReport()]  # ваш шаг: типизированный ToolAnswer -> Report
 
-pipeline.on(Project), OpsFlow()
+pipeline.on(Project, OpsFlow())
 ```
 
 - `ToolUseGroup` — блокирующий цикл: LLM отдаёт `tool_call`, runtime выполняет
@@ -217,7 +218,8 @@ pipeline.on(Project), OpsFlow()
 wake-контракты. `follow_steps` делает этот split явным:
 
 ```python
-from reactifact import Group, Consume, Pipeline, Step
+from reactifact import Group, Pipeline, Step
+from reactifact.consume import Consume
 from reactifact.group import ToolUseGroup
 
 
@@ -228,20 +230,21 @@ class Bridge(Step):
         return Ensure(Answer(text=answer.data.text), id=AnswerKey(answer.data.query_id))
 
 
-pipeline.mount(
+pipeline.on(
+    ResearchTurn,
     ToolUseGroup(
         name="kb_react",
         system=...,
         tools=[...],
         follow_steps=[Bridge()],
     ),
-    on=ResearchTurn,
 )
 ```
 
 `ToolUseGroup` разворачивается в `kb_react:tool` (consume-ит `ResearchTurn`) и
 `kb_react:finish` (consume-ит `ToolAnswer` с `agent="kb_react"`). Передайте
-`follow_consumes=[...]`, если post-step нужен ещё и исходный trigger.
+`finish_on=[...]`, если post-step нужен ещё и исходный trigger, и
+`tool_on=[...]` для дополнительных контрактов tool-фазы.
 
 Если нужен **один** агент, оставьте raw `ToolUse`:
 
@@ -256,8 +259,9 @@ Group(
 ```
 
 Split удобен, когда post-step нужен только `ToolAnswer`; явный `Group` — когда
-нужны и trigger, и ответ в одном scheduling unit. `steps=` у `ToolUseGroup`
-остаётся compatibility alias для `follow_steps`.
+нужны и trigger, и ответ в одном scheduling unit. `ToolUseGroup` принимает
+`follow_steps=`, а не `steps=`; `name=` — display-label, а tool-шаг сохраняет
+свой `tool_name`.
 
 ### Отложенные группы инструментов: много инструментов без нагрузки на контекст
 
@@ -540,10 +544,15 @@ research.step(scout, on=ResearchTurn)
 research.step(verify, on=Evidence)
 ```
 
-Внутри группы реакция заменяет неявный gate шага: его типизированные
-параметры становятся reads (собираются как входы, но не как причина запуска),
-а решает `on=`. Сам шаг остаётся чистым, и один и тот же шаг можно положить в
-две группы с разными реакциями.
+Внутри группы реакция заменяет неявный gate шага по типизированным входам:
+его типизированные параметры становятся чистыми reads (отсутствующий
+обязательный вход — `MissingInputError`, а не тихий skip), а решает `on=`.
+Сам шаг остаётся чистым, и один и тот же шаг можно положить в две группы с
+разными реакциями.
+
+При явном `Group.on=` каждый тип реакции должен в него входить: группа не
+просыпается на событие, которого нет в её `on=`. `validate()` сообщает о шаге,
+реакция которого никогда не сработает.
 
 ## Фильтрация входов условиями
 

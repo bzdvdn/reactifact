@@ -1,13 +1,17 @@
 """Code-review agents: parse -> per-file review -> report."""
 
-from reactifact import Group, Pipeline
+from reactifact import Group, Pipeline, StepReaction
 
 from ..models import ChangedFile, FileReview, ReviewReport, ReviewRequest
 from .parse import added_lines, parse_diff, split_diff
 from .report import build_report, render_report
 from .review import review_file
 
-STEPS = [parse_diff, review_file, build_report]
+STEPS = [
+    StepReaction(parse_diff, on=ReviewRequest),
+    StepReaction(review_file, on=ChangedFile),
+    StepReaction(build_report, on=FileReview),
+]
 
 #: The reusable definition: one agent, typed seed and answer.
 PIPELINE = Pipeline(

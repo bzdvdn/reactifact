@@ -9,6 +9,7 @@ from reactifact import (
     Budget,
     Consume,
     Step,
+    StepReaction,
     ValidationError,
     step,
     validate_contracts,
@@ -278,6 +279,22 @@ def test_allow_cycles_declares_expected_loops():
     assert not any(issue.code == "cycle" for issue in expected.warnings)
 
 
+def test_step_gate_partly_outside_on_is_flagged():
+    @step(produces=Final)
+    def read_middle(middle: Middle) -> Final:
+        return Final(text=middle.text)
+
+    agent = Agent(
+        steps=[StepReaction(read_middle, on=[Middle, Question])],
+        on=[Middle],
+    )
+    report = validate_contracts(
+        agents=[agent], seeds=[Question, Middle], terminal=[Final]
+    )
+
+    assert any(issue.code == "step_gate_not_in_on" for issue in report.warnings)
+
+
 def test_step_with_only_unwoken_gated_inputs_is_flagged():
     @step(produces=Final)
     def read_middle(middle: Middle) -> Final:
@@ -288,4 +305,5 @@ def test_step_with_only_unwoken_gated_inputs_is_flagged():
         agents=[agent], seeds=[Question, Middle], terminal=[Final]
     )
 
-    assert any(issue.code == "step_unreachable" for issue in report.warnings)
+    assert any(issue.code == "step_unreachable" for issue in report.errors)
+    assert not any(issue.code == "step_unreachable" for issue in report.warnings)

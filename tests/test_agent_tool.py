@@ -66,7 +66,7 @@ def test_agent_as_tool_returns_sub_agent_final_answer():
     class MainAgent(ToolUseAgent):
         system = "Делегируй специалисту при необходимости."
         tools = [delegate]
-        steps = [BuildReport()]
+        follow_steps = [BuildReport()]
 
     runtime = Runtime(
         ctx,
@@ -130,7 +130,7 @@ def test_agent_as_tool_isolated_from_parent_history():
     class MainAgent(ToolUseAgent):
         system = "агент"
         tools = [delegate]
-        steps = [BuildReport()]
+        follow_steps = [BuildReport()]
 
     runtime = Runtime(
         ctx,
@@ -184,7 +184,7 @@ def test_agent_as_tool_reports_unanswered_pending_question_instead_of_empty_text
     class MainAgent(ToolUseAgent):
         system = "агент"
         tools = [delegate]
-        steps = [BuildReport()]
+        follow_steps = [BuildReport()]
 
     runtime = Runtime(
         ctx,

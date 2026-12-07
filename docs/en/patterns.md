@@ -123,7 +123,8 @@ after the intent is committed:
 ![The outbox: a step records a PendingAction (no I/O), the runtime commits it, and only after the commit a dispatcher calls the world once per stable id. Replay, retry and merge rebuild state from the commit chain and never re-send.](../img/outbox-flow.svg)
 
 ```python
-from reactifact import Artifact, Consume, Emit, PendingAction, Pipeline, Step, Application
+from reactifact import Artifact, Emit, PendingAction, Pipeline, Step, Application
+from reactifact.consume import Consume
 from reactifact.interaction import Act
 
 
@@ -183,7 +184,7 @@ Why it holds up:
 For "the model decides which tool to call" flows, use the built-in agents:
 
 ```python
-from reactifact import Consume
+from reactifact.consume import Consume
 from reactifact.group import HITLToolGroup
 
 class OpsFlow(HITLToolGroup):
@@ -194,7 +195,7 @@ class OpsFlow(HITLToolGroup):
     max_asks = 2
     steps = [BuildReport()]  # your step: typed ToolAnswer -> Report
 
-pipeline.on(Project), OpsFlow()
+pipeline.on(Project, OpsFlow())
 ```
 
 - `ToolUseGroup` — blocking loop: the LLM emits `tool_call`, the runtime runs the
@@ -213,7 +214,8 @@ The tool loop and the step that turns its `ToolAnswer` into a domain artifact
 have different wake contracts. `follow_steps` makes that split explicit:
 
 ```python
-from reactifact import Group, Consume, Pipeline, Step
+from reactifact import Group, Pipeline, Step
+from reactifact.consume import Consume
 from reactifact.group import ToolUseGroup
 
 
@@ -224,20 +226,21 @@ class Bridge(Step):
         return Ensure(Answer(text=answer.data.text), id=AnswerKey(answer.data.query_id))
 
 
-pipeline.mount(
+pipeline.on(
+    ResearchTurn,
     ToolUseGroup(
         name="kb_react",
         system=...,
         tools=[...],
         follow_steps=[Bridge()],
     ),
-    on=ResearchTurn,
 )
 ```
 
 `ToolUseGroup` expands into `kb_react:tool` (consumes `ResearchTurn`) and
 `kb_react:finish` (consumes `ToolAnswer` filtered by `agent="kb_react"`). Pass
-`follow_consumes=[...]` when the post-step also needs the original trigger.
+`finish_on=[...]` when the post-step also needs the original trigger, and
+`tool_on=[...]` for extra tool-phase contracts.
 
 If you need **one** agent instead of two, keep the raw `ToolUse` step:
 
@@ -253,8 +256,8 @@ Group(
 
 Use the split when the post-step only needs `ToolAnswer`; use the explicit
 `Group` when it needs both the original trigger and the answer in one
-scheduling unit. `steps=` on `ToolUseGroup` remains a compatibility alias for
-`follow_steps`.
+scheduling unit. `ToolUseGroup` takes `follow_steps=`, not `steps=`; `name=` is
+the display label, while the tool step keeps its own `tool_name`.
 
 ### Deferred tool groups: many tools without the context cost
 
@@ -536,9 +539,13 @@ research.step(verify, on=Evidence)
 ```
 
 Inside the group a reaction replaces the step's implicit gate: its typed
-parameters become reads (collected as inputs, not reasons to run) and `on=`
-decides when it runs. The step itself stays pure, and the same step can sit in
-two groups with different reactions.
+parameters become pure reads (a missing required one is a `MissingInputError`,
+not a silent skip) and `on=` decides when it runs. The step itself stays pure,
+and the same step can sit in two groups with different reactions.
+
+With an explicit `Group.on=`, every reaction type must be part of it — the
+group never wakes on an event its own `on=` does not name. `validate()` reports
+a step whose reaction can never fire.
 
 ## Filtering inputs with conditions
 

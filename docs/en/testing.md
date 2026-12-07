@@ -46,7 +46,8 @@ building a `Pipeline` just to run it. It returns the `Runtime`, so the test can
 inspect the context, outcome and run stats:
 
 ```python
-from reactifact import Group, Consume
+from reactifact import Group
+from reactifact.consume import Consume
 from reactifact.testing import run_agents
 
 agent = Group(answer_agent, on=Question)
@@ -191,7 +192,8 @@ needs no dummy `Step(...)` entries. Passing the model class makes it
 self-scheduling:
 
 ```python
-from reactifact import Group, Consume, Context, RuntimeResources
+from reactifact import Group, Context, RuntimeResources
+from reactifact.consume import Consume
 from reactifact.verify import Verify
 
 Answerer = Group(

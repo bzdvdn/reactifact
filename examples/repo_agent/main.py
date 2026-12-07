@@ -93,7 +93,7 @@ RepoGroups = HITLToolGroup(
         "when the ticket asks you to."
     ),
     tools=[read_file, run_tests, git_commit],
-    steps=[BuildChangeReport()],
+    follow_steps=[BuildChangeReport()],
 ).pipeline_agents(name="repo", consumes=[Ticket])
 RepoGroup = RepoGroups[0]
 

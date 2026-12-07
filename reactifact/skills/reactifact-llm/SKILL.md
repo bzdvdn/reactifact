@@ -88,7 +88,8 @@ schema is derived from the signature):
 
 ```python
 # not-run: illustrative
-from reactifact import Consume, Pipeline
+from reactifact import Pipeline
+from reactifact.consume import Consume
 from reactifact.group import ToolUseGroup
 from reactifact.tools import tool
 
@@ -105,10 +106,10 @@ flow = ToolUseGroup(
     tools=[search],
 )
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.on(Question), flow
+pipeline.on(Question, flow)
 ```
 
-Configure the agent by keyword — `system`, `tools`, `steps` for the final
+Configure the agent by keyword — `system`, `tools`, `follow_steps` for the final
 answer, `max_steps`, and the sampling options. When the tool loop has final
 `steps`, mount it with `pipeline.on(trigger, flow)`: the tool phase and
 the finish phase become separate agents, so `consumes` stays on the mounted

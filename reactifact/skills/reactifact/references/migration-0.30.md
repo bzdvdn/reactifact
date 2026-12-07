@@ -67,7 +67,8 @@ class Assistant(ToolUseAgent):
 ```
 
 ```python
-from reactifact import Agent, Consume
+from reactifact import Agent
+from reactifact.consume import Consume
 from reactifact.agent import ToolUseAgent
 
 assistant = Agent(

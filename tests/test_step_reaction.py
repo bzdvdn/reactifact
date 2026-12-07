@@ -12,6 +12,7 @@ from reactifact import (
     Group,
     Pipeline,
     Select,
+    Step,
     StepReaction,
     step,
 )
@@ -196,6 +197,53 @@ def test_group_step_rejects_ambiguous_units():
         Group(name="x").step(StepReaction(only_a, on=Kind), on=Kind)
     with pytest.raises(TypeError, match="Step or a StepReaction"):
         Group(name="x").step("only_a")  # type: ignore[arg-type]
+
+
+def test_reaction_on_several_types_is_an_or_without_a_presence_gate():
+    calls: list[str] = []
+
+    @step
+    def react() -> Answer:
+        calls.append("run")
+        return Answer(text="ok")
+
+    group = Group(
+        steps=[StepReaction(react, on=[Kind, Other])],
+        name="or",
+    )
+    context = Context()
+    context.create(Kind(value="only-kind"))
+
+    asyncio.run(Runtime(context, groups=[group]).arun())
+
+    # `Other` never exists; an OR reaction must still run on `Kind`.
+    assert calls == ["run"]
+
+
+def test_branch_raw_step_wakes_only_on_the_branch_event():
+    class Turn(BaseModel):
+        status: str
+
+    class BuildAnswer(Step):
+        produces = (Answer,)
+
+        async def run(
+            self,
+            evidences: list[Note],
+            answer: Answer | None,
+        ) -> Answer:
+            return Answer(text=str(len(evidences)))
+
+    pipeline = Pipeline(seed_type=Turn, answer_type=Answer, name="branch")
+    pipeline.branch(
+        on=Turn,
+        key=lambda data: data.status,
+        cases={"answerable": BuildAnswer()},
+    )
+
+    (group,) = pipeline.groups
+    assert [consume.artifact_type for consume in group.on] == [Turn]
+    assert {trigger.artifact_type for trigger in group.triggers} == {Turn}
 
 
 def test_branch_cases_require_a_group_for_a_reaction():

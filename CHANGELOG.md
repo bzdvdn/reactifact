@@ -25,9 +25,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   `group.step(step, on=...)` narrows a single step without putting a condition
   back on the `Step`: the group keeps one wake contract (the union of the
   reactions when `on=` is omitted and every step has one), and each step runs
-  only when the event matches its own `on=`. Typed parameters stay reads, and
-  the step remains pure and reusable in another group with a different
-  reaction.
+  only when the event matches its own `on=`. A reaction replaces the step's
+  implicit typed-input gate, so its typed parameters become pure reads (a
+  missing required one is a `MissingInputError`, not a silent skip). The step
+  remains pure and reusable in another group with a different reaction.
 - **`Select` covers the authoring wake surface.** `Select[T].debounce()`,
   `.read_only()`, `.absent(U, key=...)` and `.subclasses()` join the existing
   `by_field`/`by_status`/`where`/lifecycle/idempotent/join forms, so examples
@@ -48,9 +49,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   `reactifact.group` is the canonical package and `Group`,
   `ToolUseGroup`, `HITLToolGroup` the canonical names; `Agent`,
   `ToolUseAgent`, `HITLToolAgent` and `reactifact.agent` remain importable
-  compatibility aliases. `Pipeline.on(trigger, step)` /
-  `Pipeline.on(trigger, [steps])` is the canonical wiring call; `on=` accepts
-  an artifact type, a `Select[T]` filter or a `Consume`. `Pipeline.step`,
+  compatibility aliases. `Pipeline.on(trigger, unit)` is the canonical wiring
+  call and takes exactly one `Step`, `Group` or fragment; `on=` accepts an
+  artifact type, a `Select[T]` filter or an advanced `Consume`. `Pipeline.step`,
   `Pipeline.group` and `Pipeline.agent` were removed (use `Pipeline.on`),
   `Pipeline.mount` mounts already-wired groups/sub-pipelines, and
   `Pipeline.branch`/`Pipeline.stage` keep their roles. `Pipeline.groups` mirrors
@@ -66,8 +67,29 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   `Step.on` remains removed.
 - **`Select.when` / `When` receive the `Artifact` wrapper.** This matches
   `Condition` and `Consume.condition`; `by_fields` stays the declarative path.
-- **`pipeline.on(...)` wires one step or group per call.** Several steps share
+- **`pipeline.on(trigger, unit)` is no longer variadic.** Several steps share
   a group only through an explicit `Group(steps=[...], on=...)`.
+- **A dead step is a validation error.** In a group with an explicit `on=`, a
+  step whose gated inputs (or `StepReaction`) can never match the wake set is
+  reported as an error `step_unreachable`, not a warning; a reaction whose
+  types only partly match the wake set warns as `step_gate_not_in_on`. A step
+  without a reaction keeps the reactive default: its required typed inputs
+  narrow the event and keep it waiting until they exist; a reaction makes them
+  pure reads.
+- **A raw `Step` in `Pipeline.branch` is gated only by the branch event.**
+  Its typed parameters no longer leak into the agent's wake set; a `Group`
+  case keeps its own downstream triggers.
+- **`ToolUseGroup` takes `follow_steps=`, `tool_on=` and `finish_on=`.**
+  `steps=` is rejected, `name=` is a display label (the tool step keeps its
+  `tool_name`/own name for the `ToolAnswer.agent` filter), and
+  `follow_consumes=` was renamed to `finish_on=`.
+- **`Consume`/`IdempotentConsume` are advanced imports.** They are no longer
+  in `reactifact.__all__`; import them from `reactifact.consume`. Authoring
+  code uses `Select`/`on=`.
+- **Predicate callables have one pinned contract.** `When`, `Select.when`,
+  `Condition.predicate` and `Consume.condition` receive the `Artifact` wrapper;
+  `Pipeline.branch`'s `key=` receives the model data (it is a router, not a
+  predicate). Contract tests pin both.
 - **`Step.on` was removed.** A step is a pure transformation; its wake contract
   belongs to `Pipeline.on(trigger, step)`. Typed inputs remain reads and are
   checked for availability; collections/optional inputs do not gate.

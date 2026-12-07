@@ -95,12 +95,10 @@ asyncio.run(serve())
 сохраняются, стриминг и history готовы.
 
 ```python
-from reactifact import Group, Consume, Pipeline, Application
+from reactifact import Pipeline, Application
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.on(
-    steps=[search, answer], on=Question, name="answer"
-)
+pipeline.on(Question, answer, name="answer")
 
 app = pipeline.to_application()
 chat = app.chat(store="sessions.db")
@@ -149,14 +147,11 @@ app = chat.http(
 запуск создаёт свежие `Context` + `Runtime`.
 
 ```python
-from reactifact import Group, Consume, Pipeline, RunConfig, Application
+from reactifact import Pipeline, RunConfig, Application
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.on(
-    steps=[compute_spend, compute_variance, answer],
-    on=Question,
-    name="audit",
-)
+pipeline.on(Question, answer, name="answer")
+
 app = pipeline.to_application()
 result = app.run(Question(text="какая дисперсия за Q2?"))
 
@@ -179,9 +174,7 @@ from reactifact import Application, RunConfig, RuntimeResources
 def answer(question: Question, llm: LLMProvider) -> Answer: ...
 
 pipeline = Pipeline()
-pipeline.on(
-    steps=[answer], on=Question, name="answer"
-)
+pipeline.on(Question, answer, name="answer")
 app = pipeline.to_application(config=RunConfig(resources=RuntimeResources(llm=default_llm)))
 app.override(LLMProvider, FakeLLM())
 ```
@@ -255,7 +248,8 @@ async def classify(question: Question) -> Route:
 монтируйте шаг с явным agent'ом:
 
 ```python
-from reactifact import Group, Consume
+from reactifact import Group
+from reactifact.consume import Consume
 
 AnswerFlow = Group(
     steps=[Scout(), Answerer()],
@@ -289,11 +283,7 @@ Web-адаптер опционален; когда нужен HTTP, он пол
 ```python
 from reactifact import Application
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.on(
-    steps=[extract, classify, answer],
-    on=Question,
-    name="answer",
-)
+pipeline.on(Question, answer, name="answer")
 
 app = pipeline.to_application(config=RunConfig(traces=True))
 http = app.http()
@@ -395,7 +385,8 @@ ask/tool/answer — модель на каждом шаге решает: выз
 import asyncio
 from pydantic import BaseModel
 
-from reactifact import Consume, Context, Pipeline, RuntimeResources, Application
+from reactifact import Context, Pipeline, RuntimeResources, Application
+from reactifact.consume import Consume
 from reactifact.group import HITLToolGroup
 from reactifact.providers import from_env
 from reactifact.tools import tool
@@ -419,7 +410,7 @@ class OpsFlow(HITLToolGroup):
 
 
 pipeline = Pipeline(seed_type=Ticket, answer_type=ToolAnswer, name="ops")
-pipeline.on(Ticket), OpsFlow()
+pipeline.on(Ticket, OpsFlow())
 app = pipeline.to_application()
 
 
@@ -497,16 +488,8 @@ resources.register(K8sClient, K8sClient())
 import asyncio
 from pydantic import BaseModel
 
-from reactifact import (
-    Artifact,
-    Group,
-    Consume,
-    Context,
-    Pipeline,
-    RuntimeResources,
-    step,
-    Application,
-)
+from reactifact import Artifact, Group, Context, Pipeline, RuntimeResources, step, Application
+from reactifact.consume import Consume
 from reactifact.recipes import fan_out_sources, materialize_doc, find, keyword_score
 from reactifact.sources import FileSystemSource, SourceRef
 
@@ -589,16 +572,8 @@ keyword-триггерный skill. Запуск: `.venv/bin/python examples/kno
 import asyncio
 from pydantic import BaseModel
 
-from reactifact import (
-    Artifact,
-    Group,
-    Chat,
-    Consume,
-    Pipeline,
-    RuntimeResources,
-    SessionStore,
-    step,
-)
+from reactifact import Artifact, Group, Chat, Pipeline, RuntimeResources, SessionStore, step
+from reactifact.consume import Consume
 from reactifact.checkpoints import FileKVBackend
 
 

@@ -57,7 +57,8 @@ graph.add_edge("classify", "answer")
 
 ```python
 from pydantic import BaseModel
-from reactifact import Group, Artifact, Consume, Emit, step
+from reactifact import Group, Artifact, Emit, step
+from reactifact.consume import Consume
 
 
 class Question(BaseModel):

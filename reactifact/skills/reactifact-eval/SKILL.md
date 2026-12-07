@@ -202,7 +202,8 @@ self-scheduling:
 
 ```python
 # not-run: illustrative
-from reactifact import Group, Consume
+from reactifact import Group
+from reactifact.consume import Consume
 from reactifact.verify import Verify
 
 Answerer = Group(

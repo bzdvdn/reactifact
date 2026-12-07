@@ -44,13 +44,14 @@ pipeline.on(Question, answer, name="answer")
   own wake contract inside the group; the group wakes on the union.
 - `mount(agent|fragment|sequence)` adds an already-built agent or fragment.
 - A pipeline fragment (tool loop, recipe) exposes `pipeline_agents(...)`;
-  `mount` calls it.
+  `pipeline.on(trigger, fragment)` calls it.
 - Multiple agents may consume the same type; several producers of one type
   are normal.
 
-Step annotations are inputs; `on=` is the wake contract for the group, and
-`pipeline.on(Model, step)` narrows which events a step handles. Other typed
-parameters are plain reads; `Select` only chooses which artifact a parameter reads.
+Step annotations are inputs; `on=` is the wake contract for the group. A step
+without a reaction also gates on its required typed inputs (event + readiness);
+a `StepReaction` replaces that gate, making the typed parameters pure reads.
+`Select` only chooses which artifact a parameter reads.
 
 ## Conditional routing
 

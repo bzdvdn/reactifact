@@ -243,8 +243,10 @@ def test_group_rejects_the_removed_consumes_keyword():
 def test_pipeline_on_accepts_one_step_or_group_only():
     pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 
-    with pytest.raises(TypeError, match="one Step or one Group"):
-        pipeline.on(Question, Answerer(), Answerer())
+    with pytest.raises(TypeError):
+        pipeline.on(Question, Answerer(), Answerer())  # type: ignore[call-arg]
+    with pytest.raises(TypeError, match="Wrap several steps"):
+        pipeline.on(Question, [Answerer(), Answerer()])
 
 
 def test_pipeline_on_returns_a_group():
@@ -297,7 +299,7 @@ def test_tool_agent_constructor_takes_keywords():
             name="qa",
             system="answer briefly",
             tools=[],
-            steps=[Answerer()],
+            follow_steps=[Answerer()],
             max_steps=3,
             max_asks=1,
             temperature=0.2,

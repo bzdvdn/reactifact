@@ -40,7 +40,7 @@ task/message по SSE), `get_task(id)` и `cancel_task(id)`.
 бюджет, guardrails и eval применяются как обычно:
 
 ```python
-from reactifact import Consume
+from reactifact.consume import Consume
 from reactifact.runtime import Runtime
 from reactifact.a2a import remote_agent
 

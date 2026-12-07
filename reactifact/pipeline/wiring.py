@@ -7,7 +7,6 @@ agents into quiescence barriers.
 
 from __future__ import annotations
 
-import copy
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
@@ -27,7 +26,7 @@ from ..context import Context
 from ..events import Event
 from ..group import Agent
 from ..group.reaction import StepReaction
-from ..step import Select, Step
+from ..step import Step
 from .schedule import WakeMode
 
 
@@ -43,7 +42,7 @@ class PipelineFragment(Protocol):
 def _step_consumes(agent: Agent) -> list[Consume]:
     specs: list[Consume] = []
     for step in agent.steps or ():
-        specs.extend(step.wake_specs() or ())
+        specs.extend(step.gate_specs() or step.wake_specs() or ())
     return specs
 
 
@@ -109,7 +108,7 @@ def _agent_outputs(agent: Agent) -> frozenset[type[Any]]:
 
 
 def _branch_agent(unit: Agent | Step, on: type[BaseModel]) -> Agent:
-    """Wrap a branch case Step in a group that can react to the branch event."""
+    """Wrap a branch case Step in a group gated only by the branch event."""
     if isinstance(unit, StepReaction):
         raise TypeError(
             "Pipeline.branch cases take a Step, a Group or a sequence of them; "
@@ -117,9 +116,10 @@ def _branch_agent(unit: Agent | Step, on: type[BaseModel]) -> Agent:
         )
     if isinstance(unit, Agent):
         return unit
-    clone = copy.copy(unit)
-    extra = Select(artifact_type=on, required=False)
-    clone.selects = (*tuple(clone.selects or ()), extra)
+    # A raw step is the branch entry handler: the branch event is its only
+    # gate, and its typed parameters stay reads. Adding them to `selects`
+    # would put every input type into the agent's wake set.
+    clone = unit._with_gate((Consume(on, required=False),))
     return Agent(steps=[clone], name=clone.name)
 
 
@@ -173,8 +173,15 @@ class _BranchAgent(Agent):
         )
         # Keep the branch trigger and every downstream trigger untouched; only
         # `on` goes through the case gate (see matching_triggers).
-        triggers: Sequence[Any] = agent.triggers
-        self.triggers = [*branch_consume.to_triggers(), *triggers]
+        triggers: list[Any] = []
+        seen: set[tuple[Any, Any]] = set()
+        for trigger in (*branch_consume.to_triggers(), *agent.triggers):
+            trigger_key = (trigger.artifact_type, trigger.event_type)
+            if trigger_key in seen:
+                continue
+            seen.add(trigger_key)
+            triggers.append(trigger)
+        self.triggers = triggers
         self._branch_name = branch
         self._branch_on = on
         self._branch_key = key
@@ -379,7 +386,8 @@ class WiringMixin:
     def on(
         self,
         trigger: Any,
-        *units: Any,
+        unit: Any,
+        *,
         name: str | None = None,
         prefix: str = "",
         retry: Any = None,
@@ -399,29 +407,10 @@ class WiringMixin:
         explicit `Group(steps=[...])`. This is the canonical way to attach a
         wake contract; raw steps stay pure.
         """
-        if not units:
-            raise TypeError("Pipeline.on needs at least one step, group or fragment")
         specs = _normalize_on(trigger)
-        items = (
-            list(units[0])
-            if len(units) == 1 and isinstance(units[0], (list, tuple))
-            else list(units)
-        )
-        if not items:
-            raise TypeError("Pipeline.on needs one step, group or fragment")
-        if len(items) != 1:
-            raise TypeError(
-                "Pipeline.on wires one Step or one Group; wrap several steps "
-                "in Group(steps=[...], on=...) explicitly"
-            )
 
-        providers = [
-            item for item in items if callable(getattr(item, "pipeline_agents", None))
-        ]
-        if providers:
-            if len(items) != 1:
-                raise TypeError("Pipeline.on accepts one fragment at a time")
-            fragment = items[0]
+        if callable(getattr(unit, "pipeline_agents", None)):
+            fragment = unit
             unit_name = (
                 name or getattr(fragment, "name", None) or type(fragment).__name__
             )
@@ -432,21 +421,12 @@ class WiringMixin:
                 raise TypeError("pipeline_agents() must return a sequence of Agent")
             return [self._add(cast(Agent, item)) for item in resolved]
 
-        groups = [item for item in items if isinstance(item, Agent)]
-        steps = [item for item in items if isinstance(item, Step)]
-        if groups and steps:
-            raise TypeError("Pipeline.on takes either steps or one Group, not both")
-        if groups:
-            if len(groups) != 1:
-                raise TypeError(
-                    "Pipeline.on accepts one prebuilt Group; pass a sequence "
-                    "of Steps to create a group"
-                )
-            group_name = name or getattr(groups[0], "name", None)
+        if isinstance(unit, Agent):
+            group_name = name or unit.name
             if prefix:
                 group_name = f"{prefix}:{group_name}" if group_name else prefix
             created = Agent(
-                groups[0],
+                unit,
                 on=specs,
                 name=group_name,
                 retry=retry,
@@ -459,17 +439,18 @@ class WiringMixin:
                 capabilities=capabilities,
             )
             return self._add(created)
-        if not steps:
+
+        if not isinstance(unit, Step):
             raise TypeError(
-                "Pipeline.on expects Step, sequence[Step], Group or fragment; "
-                f"got {type(items[0]).__name__}"
+                "Pipeline.on expects one Step, one Group or one fragment; "
+                f"got {type(unit).__name__}. Wrap several steps in "
+                "Group(steps=[...], on=...)"
             )
-        if len(steps) != len(items):
-            raise TypeError("Pipeline.on units must be all Steps or one Group/fragment")
+
         group = Agent(
-            steps=steps,
+            steps=[unit],
             on=specs,
-            name=(f"{prefix}:{name}" if prefix and name else name) or steps[0].name,
+            name=(f"{prefix}:{name}" if prefix and name else name) or unit.name,
             retry=retry,
             timeout=timeout,
             fallback=fallback,

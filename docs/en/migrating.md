@@ -56,7 +56,8 @@ produces, and an agent declares what wakes it:
 
 ```python
 from pydantic import BaseModel
-from reactifact import Group, Artifact, Consume, Emit, step
+from reactifact import Group, Artifact, Emit, step
+from reactifact.consume import Consume
 
 
 class Question(BaseModel):

@@ -27,6 +27,10 @@ class _ToolUseGroupBase(Group):
     max_steps: int = 8
     temperature: float | None = None
     max_tokens: int | None = None
+    #: Extra wake contracts for the tool phase (on top of the mount trigger).
+    tool_on: Sequence[Any] = ()
+    #: Extra wake contracts for the finish phase (on top of `ToolAnswer`).
+    finish_on: Sequence[Any] = ()
 
     def _extra_consumes(self, llm_name: str) -> tuple[Consume, ...]:
         return ()
@@ -48,8 +52,10 @@ class _ToolUseGroupBase(Group):
         name: str | None = None,
         steps: Sequence[Step] | None = None,
         follow_steps: Sequence[Step] | None = None,
-        follow_consumes: Sequence[Any] | None = None,
+        tool_on: Sequence[Any] | None = None,
+        finish_on: Sequence[Any] | None = None,
         tool_step: Step | None = None,
+        tool_name: str | None = None,
         system: str | None = None,
         tools: Sequence[Tool] | dict[str, Tool] | None = None,
         max_steps: int | None = None,
@@ -59,14 +65,17 @@ class _ToolUseGroupBase(Group):
     ) -> None:
         """Build a tool group without subclassing.
 
-        Wake wiring is added by the agent's `consumes`; the tool phase and
-        the finish phase become separate agents. `follow_steps` names the
-        finish steps explicitly; `steps=` remains a compatibility alias.
-        `follow_consumes` adds extra finish-phase wake contracts (for example
-        the original trigger when a post-step needs both it and `ToolAnswer`).
+        The tool phase and the finish phase become separate agents. `name` is
+        the display name; the tool step keeps its own `tool_name` (or the name
+        it was created with) for the `ToolAnswer.agent` filter. `follow_steps`
+        names the finish steps; `tool_on`/`finish_on` add wake contracts to
+        the two phases explicitly.
         """
-        if steps is not None and follow_steps is not None:
-            raise TypeError("use either steps= or follow_steps=, not both")
+        if steps is not None or getattr(type(self), "steps", None) is not None:
+            raise TypeError(
+                "ToolUseGroup takes follow_steps=, not steps=; the tool step "
+                "comes from tool_step= or the group settings"
+            )
         if tool_step is not None and not isinstance(tool_step, Step):
             raise TypeError("tool_step= must be a ToolUse/ToolUseHITL Step")
         if system is not None:
@@ -80,12 +89,14 @@ class _ToolUseGroupBase(Group):
         if max_tokens is not None:
             self.max_tokens = max_tokens
 
-        tool_name = getattr(tool_step, "name", "") if tool_step is not None else ""
-        if name is not None and tool_name and name != tool_name:
-            raise TypeError(
-                f"tool_step name {tool_name!r} does not match name={name!r}"
-            )
-        llm_name = tool_name or name or self.name or self.__class__.__name__.lower()
+        step_name = getattr(tool_step, "name", "") if tool_step is not None else ""
+        llm_name = (
+            step_name
+            or tool_name
+            or name
+            or self.name
+            or self.__class__.__name__.lower()
+        )
         self.llm_name = llm_name
         self.tool_step = (
             tool_step if tool_step is not None else self._make_tool_step(llm_name)
@@ -93,8 +104,6 @@ class _ToolUseGroupBase(Group):
         chosen_follow = (
             follow_steps
             if follow_steps is not None
-            else steps
-            if steps is not None
             else getattr(type(self), "follow_steps", None)
         )
         self.follow_steps = (
@@ -102,12 +111,12 @@ class _ToolUseGroupBase(Group):
         )
         # Kept for callers that inspected the old internal attribute.
         self.user_steps = self.follow_steps
-        chosen_consumes = (
-            follow_consumes
-            if follow_consumes is not None
-            else getattr(type(self), "follow_consumes", ())
+        self.tool_on = list(
+            tool_on if tool_on is not None else getattr(type(self), "tool_on", ())
         )
-        self.follow_consumes = list(chosen_consumes or ())
+        self.finish_on = list(
+            finish_on if finish_on is not None else getattr(type(self), "finish_on", ())
+        )
         self.steps = [self.tool_step, *self.follow_steps]
         super().__init__(name=name, **kwargs)
 
@@ -138,17 +147,22 @@ class _ToolUseGroupBase(Group):
             concurrency_limit=self.concurrency_limit,
             capabilities=self.capabilities,
         )
+        tool_consumes = [
+            *domain,
+            *list(Step._normalize_consumes(self.tool_on) or ()),
+            *self._tool_agent_consumes(llm_name),
+        ]
         agents = [
             Group(
                 tool_agent,
-                on=[*domain, *self._tool_agent_consumes(llm_name)],
+                on=tool_consumes,
                 name=tool_agent.name,
             )
         ]
         if self.follow_steps:
             finish_consumes = [
                 Consume.by_field(ToolAnswer, "agent", llm_name),
-                *list(Step._normalize_consumes(self.follow_consumes) or ()),
+                *list(Step._normalize_consumes(self.finish_on) or ()),
             ]
             finish_agent = Group(
                 f"{display_name}:finish",

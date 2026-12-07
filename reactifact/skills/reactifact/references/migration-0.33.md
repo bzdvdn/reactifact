@@ -11,7 +11,8 @@
 let `pipeline.agent(...)` build one:
 
 ```python
-from reactifact import Agent, Consume, Pipeline
+from reactifact import Agent, Pipeline
+from reactifact.consume import Consume
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 pipeline.agent(Answerer(), consumes=[Consume(Question)], name="answer")

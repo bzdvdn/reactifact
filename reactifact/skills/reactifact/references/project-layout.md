@@ -43,7 +43,7 @@ from app.agents.answer import answer
 from app.models import Answer, Question
 
 PIPELINE = Pipeline(seed_type=Question, answer_type=Answer)
-PIPELINE.group(steps=[answer], on=Question, name="answer")
+PIPELINE.on(Question, answer, name="answer")
 ```
 
 ```python

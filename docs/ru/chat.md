@@ -48,7 +48,8 @@ store). `Chat(..., trace_store=...)` заимствует уже существ�
 монтирует его как SSE на вашем FastAPI-приложении. Настройка через `Pipeline` и хуки:
 
 ```python
-from reactifact import Group, Consume, Pipeline, RuntimeResources, Application
+from reactifact import Group, Pipeline, RuntimeResources, Application
+from reactifact.consume import Consume
 from reactifact.checkpoints import SQLiteKVBackend
 from reactifact.recipes.conversation import (
     ConversationMessage, conversation_state, create_turn,
@@ -56,11 +57,7 @@ from reactifact.recipes.conversation import (
 from reactifact.session import SessionStore
 
 pipeline = Pipeline(seed_type=ConversationMessage)
-pipeline.on(
-    steps=[ANSWER],
-    on=ConversationMessage,
-    name="answer",
-)
+pipeline.on(ConversationMessage, ANSWER, name="answer")
 
 from reactifact import RunConfig
 
