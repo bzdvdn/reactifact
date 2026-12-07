@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from pydantic import BaseModel
 from reactifact import (
@@ -393,3 +395,18 @@ def test_contracts_cli_table_format(capsys):
     )
     assert code == 0
     assert "make" in capsys.readouterr().out
+
+
+def test_wiring_schema_matches_the_snapshot():
+    report = _pipeline().wiring()
+    schema = WiringReport.schema()
+    payload = report.to_dict()
+
+    assert schema["properties"]["schema_version"]["const"] == 1
+    assert payload["schema_version"] == 1
+    assert set(schema["$defs"]) == {"step", "artifact"}
+
+    jsonschema = pytest.importorskip("jsonschema")
+    jsonschema.Draft202012Validator(schema).validate(payload)
+
+    assert json.loads(report.to_json()) == payload

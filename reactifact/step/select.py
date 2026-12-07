@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Any, Generic, Self
+from typing import Any, Generic, Self, overload
 
 from pydantic import BaseModel
 from typing_extensions import TypeVar
@@ -49,7 +49,7 @@ class SelectSpec:
         return "read"
 
 
-class _TypedSelect:
+class TypedSelect:
     """`Select[T]` builder: binds the artifact type once for `on=` filters."""
 
     __slots__ = ("artifact_type",)
@@ -83,7 +83,7 @@ class _TypedSelect:
     def by_status(self, value: Any) -> Select:
         return Select.by_status(self.artifact_type, value)
 
-    def where(self, *conditions: Any) -> Select:
+    def where(self, *conditions: Condition | Callable[[Artifact[Any]], bool]) -> Select:
         return Select.where(self.artifact_type, *conditions)
 
     def when(self, condition: Condition | Callable[[Any], bool]) -> Select:
@@ -240,8 +240,8 @@ class Select(Selector, Generic[_T]):
         object.__setattr__(self, "base_consume", base_consume)
 
     @classmethod
-    def __class_getitem__(cls, artifact_type: ArtifactType) -> _TypedSelect:
-        return _TypedSelect(artifact_type)
+    def __class_getitem__(cls, artifact_type: ArtifactType) -> TypedSelect:
+        return TypedSelect(artifact_type)
 
     # -- selection mode ---------------------------------------------------- #
 
@@ -257,6 +257,20 @@ class Select(Selector, Generic[_T]):
 
     # -- conditions -------------------------------------------------------- #
 
+    @overload
+    @classmethod
+    def by_field(cls, field: str, value: Any, **kwargs: Any) -> Self: ...
+
+    @overload
+    @classmethod
+    def by_field(
+        cls,
+        artifact_type: ArtifactType,
+        field: str,
+        value: Any,
+        **kwargs: Any,
+    ) -> Self: ...
+
     @classmethod
     def by_field(cls, *args: Any, **kwargs: Any) -> Self:
         """Match one model field by equality.
@@ -270,6 +284,19 @@ class Select(Selector, Generic[_T]):
             condition=Condition.equals(field, value),
             **kwargs,
         )
+
+    @overload
+    @classmethod
+    def by_fields(cls, fields: Mapping[str, Any], **kwargs: Any) -> Self: ...
+
+    @overload
+    @classmethod
+    def by_fields(
+        cls,
+        artifact_type: ArtifactType,
+        fields: Mapping[str, Any],
+        **kwargs: Any,
+    ) -> Self: ...
 
     @classmethod
     def by_fields(cls, *args: Any, **kwargs: Any) -> Self:
@@ -307,6 +334,23 @@ class Select(Selector, Generic[_T]):
             condition=Condition.equals("status", value),
             **kwargs,
         )
+
+    @overload
+    @classmethod
+    def where(
+        cls,
+        *conditions: Condition | Callable[[Artifact[Any]], bool],
+        **kwargs: Any,
+    ) -> Self: ...
+
+    @overload
+    @classmethod
+    def where(
+        cls,
+        artifact_type: ArtifactType,
+        *conditions: Condition | Callable[[Artifact[Any]], bool],
+        **kwargs: Any,
+    ) -> Self: ...
 
     @classmethod
     def where(cls, *args: Any, **kwargs: Any) -> Self:
@@ -666,7 +710,7 @@ def Join(
                     "Join parts must agree on event_types; pass event_types= "
                     "explicitly or align the Select lifecycle"
                 )
-        elif isinstance(part, _TypedSelect):
+        elif isinstance(part, TypedSelect):
             artifact_type = part.artifact_type
         elif isinstance(part, type):
             artifact_type = part
@@ -737,4 +781,7 @@ def _field_condition(field: str, value: Any) -> Condition:
     return Condition.equals(field, value)
 
 
-__all__ = ["Join", "Select", "SelectSpec"]
+__all__ = ["Join", "Select", "SelectSpec", "TypedSelect"]
+
+
+_TypedSelect = TypedSelect

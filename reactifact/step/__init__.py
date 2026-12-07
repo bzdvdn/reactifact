@@ -7,7 +7,7 @@ from .core import Drop, Edit, Emit, Ensure, Relate, Step
 from .decorator import step
 from .guard import Guard, GuardResult
 from .invocation import StepInvocation
-from .select import Join, Select, SelectSpec
+from .select import Join, Select, SelectSpec, TypedSelect
 
 __all__ = [
     "Drop",
@@ -22,6 +22,7 @@ __all__ = [
     "Scope",
     "Select",
     "SelectSpec",
+    "TypedSelect",
     "Step",
     "StepInvocation",
     "Unscoped",

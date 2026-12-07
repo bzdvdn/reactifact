@@ -60,7 +60,9 @@ report.overlay(trace)                   # ✓ran/✗not run, actual produces and
 `overlay()` is text-first and works with any trace exposing `spans`; it marks
 which declared steps ran, their trigger type and actual writes, plus declared
 outputs that never appeared. `to_dict()` carries `schema_version` for stable
-snapshots.
+snapshots; `WiringReport.schema()` returns the published Draft 2020-12 JSON
+Schema and `to_json()` serializes the same payload. `reactifact contracts
+--schema` prints it without loading a pipeline.
 
 The contracts page (`create_contracts_router` / `create_http_app`) shows the
 same view: a Wiring table, an artifact-first flow, the group graph and the

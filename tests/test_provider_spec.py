@@ -298,3 +298,32 @@ def test_describe_does_not_expose_the_api_key():
     described = spec.describe()
     assert described["has_api_key"] is True
     assert "sk-secret" not in repr(described)
+
+
+def test_from_mapping_does_not_configure_from_a_key_alone():
+    assert LLMSpec.from_mapping({"llm_api_key": "sk-only"}, prefix="llm_") is None
+    assert (
+        LLMSpec.from_mapping({"llm_api_key_env": "OPENROUTER_API_KEY"}, prefix="llm_")
+        is None
+    )
+
+
+def test_describe_exposes_operational_fields_without_the_key():
+    spec = LLMSpec(
+        provider="openai",
+        model="gpt-test",
+        api_key="sk-secret",
+        timeout=12.5,
+        retry_attempts=2,
+        max_tokens=512,
+        temperature=0.2,
+        stream_usage=False,
+    )
+    described = spec.describe()
+    assert described["configured"] is True
+    assert described["timeout"] == 12.5
+    assert described["retry_attempts"] == 2
+    assert described["max_tokens"] == 512
+    assert described["temperature"] == 0.2
+    assert described["stream_usage"] is False
+    assert "sk-secret" not in repr(described)

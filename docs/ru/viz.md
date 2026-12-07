@@ -59,7 +59,7 @@ report.overlay(trace)                   # ✓ran/✗not run, фактическ�
 
 `overlay()` текстовый и работает с любым trace, у которого есть `spans`: он
 помечает, какие объявленные шаги сработали, их trigger и фактические writes,
-а также объявленные выходы, которых не появилось. `to_dict()` содержит
+а также объявленные выходы, которых не появилось. `WiringReport.schema()` — опубликованная Draft 2020-12 JSON Schema, `to_json()` сериализует тот же payload, `reactifact contracts --schema` печатает её без загрузки пайплайна. `to_dict()` содержит
 `schema_version` для стабильных снимков.
 
 Страница contracts (`create_contracts_router` / `create_http_app`) показывает

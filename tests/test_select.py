@@ -17,6 +17,7 @@ from reactifact import (
     Pipeline,
     Select,
     Step,
+    TypedSelect,
     step,
 )
 from reactifact.runtime import Runtime
@@ -33,6 +34,13 @@ class Trigger(BaseModel):
 
 class Answer(BaseModel):
     text: str
+
+
+def test_typed_select_is_public():
+    bound = Select[Doc]
+    assert type(bound) is TypedSelect
+    assert bound.artifact_type is Doc
+    assert isinstance(bound.by_field("kind", "policy"), Select)
 
 
 def test_select_debounce_read_only_and_absent():

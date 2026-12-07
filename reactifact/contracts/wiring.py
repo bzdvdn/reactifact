@@ -10,6 +10,7 @@ the authoring surface; both views are derived from `Group`/`Step` declarations.
 from __future__ import annotations
 
 import html as _html
+import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -20,6 +21,8 @@ from ..group import Group
 from ..selector import describe_condition
 from ..step import Step
 from ..step.select import SelectSpec
+
+WIRING_SCHEMA_VERSION = 1
 
 
 def _type_name(value: Any) -> str:
@@ -483,9 +486,81 @@ class WiringReport:
             missing=missing_types,
         )
 
+    @classmethod
+    def schema(cls) -> dict[str, Any]:
+        """A Draft 2020-12 JSON Schema for `to_dict()` snapshots."""
+        strings = {"type": "array", "items": {"type": "string"}}
+        step_properties: dict[str, Any] = {
+            "group": {"type": "string"},
+            "step": {"type": "string"},
+            "kind": {"type": "string"},
+            "wake": strings,
+            "gate": strings,
+            "reads": strings,
+            "produces": strings,
+            "deletes": strings,
+            "scope": {"type": "string"},
+            "branch": {"type": "string"},
+            "case": {"type": "string"},
+            "gate_source": {"type": "string"},
+            "issues": strings,
+            "wake_types": strings,
+            "read_types": strings,
+        }
+        artifact_properties: dict[str, Any] = {
+            "name": {"type": "string"},
+            "kind": {
+                "type": "string",
+                "enum": ["seed", "terminal", "seed/terminal", "internal"],
+            },
+            "produced_by": strings,
+            "consumed_by": strings,
+            "required_by": strings,
+            "issues": strings,
+        }
+        return {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "$id": "urn:reactifact:wiring:v1",
+            "title": "reactifact wiring snapshot",
+            "description": "The stable shape of WiringReport.to_dict().",
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["schema_version", "steps", "artifacts", "issues"],
+            "properties": {
+                "schema_version": {"const": WIRING_SCHEMA_VERSION},
+                "steps": {
+                    "type": "array",
+                    "items": {"$ref": "#/$defs/step"},
+                },
+                "artifacts": {
+                    "type": "array",
+                    "items": {"$ref": "#/$defs/artifact"},
+                },
+                "issues": strings,
+            },
+            "$defs": {
+                "step": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": sorted(step_properties),
+                    "properties": step_properties,
+                },
+                "artifact": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": sorted(artifact_properties),
+                    "properties": artifact_properties,
+                },
+            },
+        }
+
+    def to_json(self, *, indent: int = 2) -> str:
+        """Serialize the snapshot; the schema is `WiringReport.schema()`."""
+        return json.dumps(self.to_dict(), indent=indent, ensure_ascii=False)
+
     def to_dict(self) -> dict[str, Any]:
         return {
-            "schema_version": 1,
+            "schema_version": WIRING_SCHEMA_VERSION,
             "steps": [
                 {
                     "group": item.group,
@@ -524,8 +599,11 @@ class WiringReport:
     def from_dict(cls, payload: Mapping[str, Any]) -> WiringReport:
         """Rebuild a snapshot written by `to_dict()` (schema version 1)."""
         version = payload.get("schema_version")
-        if version not in (None, 1):
-            raise ValueError(f"unsupported wiring schema_version {version!r}")
+        if version not in (None, WIRING_SCHEMA_VERSION):
+            raise ValueError(
+                f"unsupported wiring schema_version {version!r}; "
+                f"expected {WIRING_SCHEMA_VERSION}"
+            )
         steps = tuple(
             StepWiring(
                 group=str(item.get("group", "")),

@@ -477,3 +477,10 @@ def test_trace_without_a_store_explains_how_to_create_one(
 
     assert main(["trace"]) == 1
     assert "no trace store" in capsys.readouterr().err
+
+
+def test_contracts_schema_flag(capsys):
+    assert main(["contracts", "--schema"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["$schema"] == "https://json-schema.org/draft/2020-12/schema"
+    assert payload["properties"]["schema_version"]["const"] == 1

@@ -64,11 +64,13 @@ values mean "not configured" and return `None` from `from_mapping`.
 `11434`/`ollama` selects Ollama, and everything else is an OpenAI-compatible
 endpoint. Set `provider=` explicitly to override the inference.
 
-`build()` is the demo/offline contract: it returns `None` and reports the reason
+`from_mapping()` returns `None` for a key-only profile (no provider/model/base
+URL); `is_configured` asks the same profile question without building. `build()`
+is the demo/offline contract: it returns `None` and reports the reason
 through `on_error("missing_key" | "missing_base_url" | "unknown_provider" |
 "build_error", exc)`. `build_required()` is the production contract: it raises
 `ProviderConfigError` with `.reason` and the safe `.spec` description.
-`describe()` returns provider/model/base URL plus `has_api_key` — never the key.
+`describe()` returns provider/model/base URL, `configured`, `has_api_key`, timeout, retry_attempts, max_tokens, temperature and stream_usage — never the key. Only `build()`/`build_required()` decide readiness.
 
 ```python
 from reactifact.providers import LLMSpec
@@ -187,7 +189,8 @@ It shares the `LLMSpec` shape: optional `provider` inferred from the base URL,
 `api_key`/`api_key_env` (SecretStr works), `proxy`, `timeout`,
 `retry_attempts`, auth overrides and `allow_anonymous` for a local endpoint.
 `build()` returns `None` + `on_error`; `build_required()` raises
-`ProviderConfigError`; `describe()` is credential-free. Leave the whole
+`ProviderConfigError`; `describe()` adds `configured`, `has_api_key`, timeout and
+retry_attempts and is credential-free. Leave the whole
 `embedding_*` profile empty to keep `embedder=None` and use a lexical fallback.
 
 ## Chat providers

@@ -12,6 +12,16 @@ from .common import as_agents, load_agents, load_definition
 
 
 def cmd_contracts(args: argparse.Namespace) -> int:
+    if args.schema:
+        text = json.dumps(WiringReport.schema(), indent=2, ensure_ascii=False)
+        if args.out:
+            Path(args.out).write_text(text, encoding="utf-8")
+        else:
+            print(text)
+        return 0
+    if not args.module:
+        print("contracts requires a module path (or --schema)", file=sys.stderr)
+        return 1
     definition = load_definition(args.module)
     if definition is not None:
         agents = as_agents(definition, args.module)
@@ -70,6 +80,7 @@ def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None
     )
     p_contracts.add_argument(
         "module",
+        nargs="?",
         help='module path, e.g. "examples.knowledge.agents" or "pkg.mod:Pipeline"',
     )
     p_contracts.add_argument(
@@ -102,6 +113,11 @@ def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None
         "--fail-on-drift",
         action="store_true",
         help="with --diff: exit 1 when the wiring changed",
+    )
+    p_contracts.add_argument(
+        "--schema",
+        action="store_true",
+        help="print the JSON Schema for wiring().to_dict() snapshots",
     )
     p_contracts.add_argument("--out", metavar="PATH", help="write to a file")
     p_contracts.set_defaults(func=cmd_contracts)

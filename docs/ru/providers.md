@@ -63,11 +63,13 @@ llm = spec.build_required()          # бросает ProviderConfigError
 `11434`/`ollama` — Ollama, остальное — OpenAI-compatible endpoint. Явный
 `provider=` переопределяет inference.
 
-`build()` — demo/offline-контракт: возвращает `None` и сообщает причину через
+`from_mapping()` возвращает `None` для профиля только с ключом (нет provider/model/base URL); `is_configured` отвечает на тот же вопрос без сборки. `build()` — demo/offline-контракт: возвращает `None` и сообщает причину через
 `on_error("missing_key" | "missing_base_url" | "unknown_provider" |
 "build_error", exc)`. `build_required()` — production-контракт: бросает
 `ProviderConfigError` с `.reason` и безопасным `.spec`. `describe()` отдаёт
-provider/model/base URL и `has_api_key`, никогда сам ключ.
+provider/model/base URL, `configured`, `has_api_key`, timeout, retry_attempts,
+max_tokens, temperature и stream_usage — никогда сам ключ. Готовность
+определяют только `build()`/`build_required()`.
 
 ```python
 from reactifact.providers import LLMSpec
@@ -184,7 +186,8 @@ resources = RuntimeResources(llm=llm, embedder=embedder)
 `api_key`/`api_key_env` (SecretStr поддерживается), `proxy`, `timeout`,
 `retry_attempts`, auth-override и `allow_anonymous` для локального endpoint.
 `build()` возвращает `None` + `on_error`; `build_required()` бросает
-`ProviderConfigError`; `describe()` не содержит секретов. Пустой профиль
+`ProviderConfigError`; `describe()` добавляет `configured`, `has_api_key`,
+timeout и retry_attempts и не содержит секретов. Пустой профиль
 `embedding_*` оставляет `embedder=None` для лексического fallback.
 
 ## Чат-провайдеры

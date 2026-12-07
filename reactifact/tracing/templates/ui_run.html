@@ -47,6 +47,7 @@
       <div class="spacer"></div>
       <button class="btn sm" id="copy-link"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.1 0l3-3a5 5 0 0 0-7.1-7.1L11 4.9"/><path d="M14 11a5 5 0 0 0-7.1 0l-3 3A5 5 0 0 0 11 21.1l1.9-1.9"/></svg><span data-label>link</span></button>
       <button class="btn sm" id="copy-json"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span data-label>json</span></button>
+      <button class="btn sm" id="open-contracts">contracts</button>
       <button class="btn sm danger" id="delete-run">delete</button>
       <button class="btn sm" id="toggle-json">{ } raw</button>
     </header>
@@ -97,7 +98,10 @@
 <div class="modal-bg" id="data-modal">
   <div class="modal wide">
     <div class="modal-head"><h2 id="data-modal-title">Artifact</h2><div class="spacer"></div><button class="btn sm" id="data-modal-close">close</button></div>
-    <div class="modal-body"><pre class="json-pre" id="data-modal-pre"></pre></div>
+    <div class="modal-body">
+      <div class="contract-panel" id="data-modal-rich" style="display:none"></div>
+      <pre class="json-pre" id="data-modal-pre"></pre>
+    </div>
   </div>
 </div>
 
@@ -635,11 +639,10 @@ function loadMermaid(){
   return mermaidPromise;
 }
 function mermaidConfig(){
+  // Match the contracts artifact graph: the default Mermaid theme handles
+  // nodes/edges/labels better than the old hand-tuned dark variables.
   const dark=document.documentElement.classList.contains('dark');
-  const font='-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,sans-serif';
-  const vars=dark?{darkMode:true,background:'#16171e',primaryColor:'#232448',primaryTextColor:'#e8e8f0',primaryBorderColor:'#8b93ff',lineColor:'#8f93b8',secondaryColor:'#1b1c24',tertiaryColor:'#1b1c24',noteBkgColor:'#232448',noteTextColor:'#e8e8f0',noteBorderColor:'#8b93ff',actorBkg:'#232448',actorTextColor:'#e8e8f0',actorBorder:'#8b93ff',signalColor:'#9a9aae',signalTextColor:'#e8e8f0',labelBoxBkgColor:'#1b1c24',labelBoxBorderColor:'#8b93ff',labelTextColor:'#e8e8f0',loopTextColor:'#e8e8f0',fontFamily:font}
-    :{darkMode:false,background:'#ffffff',primaryColor:'#eef0ff',primaryTextColor:'#17171f',primaryBorderColor:'#4f46e5',lineColor:'#6b6b7a',secondaryColor:'#fafafb',tertiaryColor:'#f7f5ff',noteBkgColor:'#eef0ff',noteTextColor:'#17171f',noteBorderColor:'#4f46e5',actorBkg:'#eef0ff',actorTextColor:'#17171f',actorBorder:'#4f46e5',signalColor:'#6b6b7a',signalTextColor:'#17171f',labelBoxBkgColor:'#fafafb',labelBoxBorderColor:'#4f46e5',labelTextColor:'#17171f',loopTextColor:'#17171f',fontFamily:font};
-  return {startOnLoad:false,securityLevel:'antiscript',theme:'base',themeVariables:vars};
+  return {startOnLoad:false,securityLevel:'antiscript',theme:dark?'dark':'default'};
 }
 function Diagram(root){
   this.root=root;this.src='';this.rendered=false;this.scale=1;this.fitScale=1;this.tx=0;this.ty=0;this.naturalW=0;this.loading=null;
@@ -721,9 +724,59 @@ function openArtifactFromHash(){
   if(key!==undefined)openDataModal('Artifact '+id,ARTIFACTS[key]);
 }
 window.addEventListener('hashchange',openArtifactFromHash);
+function contractSection(label,declared,actual){
+  const values=uniq([...(declared||[]),...(actual||[])]);
+  if(!values.length)return '';
+  const kind=label==='tools'?'tool':(label==='produces'?'produce':'consume');
+  const chips=values.map(v=>chipHtml(kind,v,{muted:!(actual||[]).includes(v)})).join('');
+  return '<div class="contract-section"><span class="cf-label">'+escapeHtml(label)+'</span>'+
+    '<div class="chips">'+chips+'</div></div>';
+}
+function contractCardHtml(agent,list){
+  const contract=contractOf(agent,list);
+  const actualConsumes=uniq(list.flatMap(s=>[s.event_artifact_type,...(s.reads||[]).map(r=>r.data_type)]));
+  const actualSteps=uniq(list.flatMap(s=>(s.produces||[]).map(p=>p.name)));
+  const actualTools=uniq(list.flatMap(s=>(s.tools||[]).map(t=>t.tool)));
+  const writes=uniq(list.flatMap(s=>(s.writes||[]).map(w=>w.data_type)));
+  const steps=list.flatMap(s=>(s.produces||[]).map(p=>({name:p.name,operations:p.operations,latency:p.latency_ms})));
+  const stepRows=steps.length
+    ?'<table class="contract-table"><thead><tr><th>step</th><th>operations</th><th>latency</th></tr></thead><tbody>'+
+      steps.map(s=>'<tr><td><code>'+escapeHtml(s.name)+'</code></td><td>'+(Number(s.operations)||0)+'</td><td>'+(Number(s.latency)||0).toFixed(1)+' ms</td></tr>').join('')+
+      '</tbody></table>'
+    :'<div class="muted">no step runs recorded</div>';
+  const decisions=((TRACE&&TRACE.decisions)||[]).filter(d=>d.agent===agent);
+  const decisionHtml=decisions.length
+    ?'<details class="contract-decisions" open><summary>'+decisions.length+' decision(s)</summary>'+
+      decisions.map(d=>'<div class="contract-decision"><span class="badge '+(String(d.code||'').indexOf('skipped')===0?'amber':'ok')+'">'+escapeHtml(d.code||'')+'</span> <code>'+escapeHtml(d.step||'—')+'</code>'+(d.reason?'<span class="muted">'+escapeHtml(d.reason)+'</span>':'')+'</div>').join('')+
+      '</details>'
+    :'';
+  return '<div class="contract-card"><div class="contract-card-head"><h3>'+escapeHtml(agent)+'</h3>'+
+    '<span class="badge">priority '+(Number(contract.priority)||0)+'</span></div>'+
+    contractSection('consumes',contract.consumes,actualConsumes)+
+    contractSection('steps',contract.produces,actualSteps)+
+    contractSection('tools',contract.tools,actualTools)+
+    '<div class="contract-section"><span class="cf-label">steps that ran</span>'+stepRows+'</div>'+
+    '<div class="contract-section"><span class="cf-label">writes</span><div class="chips">'+
+    (writes.length?writes.map(v=>chipHtml('produce',v)).join(''):'<span class="muted">—</span>')+
+    '</div></div>'+decisionHtml+'</div>';
+}
+function openContractModal(agent){
+  if(!TRACE){toast('trace is still loading');return;}
+  const spans=TRACE.spans||[];
+  const byAgent={};for(const s of spans){(byAgent[s.agent]=byAgent[s.agent]||[]).push(s);}
+  const names=agent?[agent]:Object.keys(byAgent);
+  const html=names.length?names.map(a=>contractCardHtml(a,byAgent[a]||[])).join(''):'<div class="empty">No spans recorded.</div>';
+  const rich=document.getElementById('data-modal-rich');const pre=document.getElementById('data-modal-pre');
+  if(rich){rich.innerHTML=html;rich.style.display='block';}
+  if(pre)pre.style.display='none';
+  document.getElementById('data-modal-title').textContent=agent?('Contract: '+agent):'Contracts';
+  document.getElementById('data-modal').classList.add('show');
+}
 function openDataModal(title,text){
+  const rich=document.getElementById('data-modal-rich');const pre=document.getElementById('data-modal-pre');
+  if(rich){rich.innerHTML='';rich.style.display='none';}
+  if(pre){pre.style.display='block';pre.textContent=text;}
   document.getElementById('data-modal-title').textContent=title;
-  document.getElementById('data-modal-pre').textContent=text;
   document.getElementById('data-modal').classList.add('show');
 }
 function closeDataModal(){document.getElementById('data-modal').classList.remove('show');}
@@ -770,7 +823,7 @@ document.getElementById('agents').addEventListener('click',(e)=>{
   if(contractBtn){
     e.preventDefault();e.stopPropagation();
     const a=contractBtn.getAttribute('data-contract-agent');
-    openDataModal('Contract: '+a,JSON.stringify(AGENT_CONTRACTS[a]||{},null,2));return;
+    openContractModal(a);return;
   }
   const el=e.target.closest('[data-art-key]');if(!el)return;
   const key=el.getAttribute('data-art-key');
@@ -786,6 +839,7 @@ document.getElementById('delete-run').addEventListener('click',async()=>{
 });
 document.getElementById('copy-link').addEventListener('click',()=>copyTo('copy-link',location.href,'link'));
 document.getElementById('copy-json').addEventListener('click',()=>copyTo('copy-json',TRACE?JSON.stringify(TRACE,null,2):'','json'));
+document.getElementById('open-contracts').addEventListener('click',()=>openContractModal());
 document.getElementById('toggle-json').addEventListener('click',(e)=>{
   const card=document.getElementById('json-card');const on=card.style.display==='none';
   card.style.display=on?'block':'none';e.currentTarget.classList.toggle('on',on);

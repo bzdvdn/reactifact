@@ -23,7 +23,7 @@ from ...consume import Consume
 from ...di import from_key_of
 from ...events import Event
 from ..annotations import When, is_latest_metadata
-from ..select import Select, _TypedSelect
+from ..select import Select, TypedSelect
 
 
 def _annotation_types(annotation: Any) -> tuple[list[type], bool, bool]:
@@ -88,7 +88,7 @@ def _normalize_consumes(
     if value is None:
         return None
     if (
-        isinstance(value, (Consume, _TypedSelect, type))
+        isinstance(value, (Consume, TypedSelect, type))
         or get_origin(value) is Annotated
     ):
         items: Sequence[Any] = (value,)
@@ -102,7 +102,7 @@ def _normalize_selects(value: Any) -> tuple[Consume, ...] | None:
     if value is None:
         return None
     if (
-        isinstance(value, (Select, Consume, _TypedSelect, type))
+        isinstance(value, (Select, Consume, TypedSelect, type))
         or get_origin(value) is Annotated
     ):
         items: Sequence[Any] = (value,)
@@ -123,7 +123,7 @@ def _normalize_on(value: Any) -> tuple[Consume, ...] | None:
     if value is None:
         return None
     if (
-        isinstance(value, (Select, Consume, _TypedSelect, type))
+        isinstance(value, (Select, Consume, TypedSelect, type))
         or get_origin(value) is Annotated
     ):
         items: Sequence[Any] = (value,)

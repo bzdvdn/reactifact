@@ -17,7 +17,7 @@ import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from importlib import import_module
-from typing import Any, Literal, cast
+from typing import Any, Literal, TypedDict, cast
 
 from pydantic import SecretStr
 
@@ -26,6 +26,24 @@ from .contracts import LLMProvider
 #: `(reason, exception)` where reason is one of `"missing_key"`,
 #: `"missing_base_url"`, `"unknown_provider"` or `"build_error"`.
 ErrorHandler = Callable[[str, BaseException | None], None]
+
+
+class ProviderDescription(TypedDict, total=False):
+    """The credential-free shape returned by `describe()`."""
+
+    provider: str
+    model: str | None
+    base_url: str | None
+    configured: bool
+    has_api_key: bool
+    api_key_env: str | None
+    allow_anonymous: bool
+    timeout: float
+    retry_attempts: int
+    max_tokens: int | None
+    temperature: float | None
+    stream_usage: bool
+
 
 _ProviderStyle = Literal["factory", "azure"]
 
@@ -219,7 +237,7 @@ class LLMSpec:
         base_url = string("base_url")
         api_key = string("api_key")
         api_key_env = string("api_key_env")
-        if not any((provider, model, base_url, api_key, api_key_env)):
+        if not any((provider, model, base_url)):
             return None
 
         kwargs: dict[str, Any] = {
@@ -287,16 +305,27 @@ class LLMSpec:
         reason, exc = error[0] if error else ("unknown_provider", None)
         raise ProviderConfigError(reason, self, exc)
 
-    def describe(self) -> dict[str, Any]:
+    def describe(self) -> ProviderDescription:
         """A credential-free description for doctor/logs."""
         return {
             "provider": self._provider_name(),
             "model": self.model,
             "base_url": self.base_url,
-            "api_key_env": self.api_key_env,
+            "configured": self.is_configured,
             "has_api_key": self._key() is not None,
+            "api_key_env": self.api_key_env,
             "allow_anonymous": self.allow_anonymous,
+            "timeout": self.timeout,
+            "retry_attempts": self.retry_attempts,
+            "max_tokens": self.max_tokens,
+            "temperature": self.temperature,
+            "stream_usage": self.stream_usage,
         }
+
+    @property
+    def is_configured(self) -> bool:
+        """Whether a profile (not merely a key) was supplied."""
+        return bool(self.provider or self.model or self.base_url)
 
     def build(
         self,

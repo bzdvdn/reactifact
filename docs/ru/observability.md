@@ -70,9 +70,11 @@ app.include_router(create_trace_router(store), prefix="/traces")
 Он отдаёт общий app shell (`templates/app.css`): сворачиваемый sidebar
 (Traces / Sessions), `/traces` (список запусков с фильтрацией), `/traces/{id}`
 (stat-плитки, спаны, чтения, записи, ввод/вывод LLM, тайминги, нативная
-**causal chain** (runtime → agent → step → LLM/tool → commit) и живая
+**causal chain** (runtime → agent → step → LLM/tool → commit), живая
 Mermaid-диаграмма **граф доказательств** — записанные артефакты с рёбрами
-провенанса `patch.link`, §34) и `/sessions`. Пример `devops` монтирует этот
+провенанса `patch.link`, §34 — и **Contracts**-модал из записанного в каждом
+спане `AgentSpan.contract` (declared consumes/steps/tools плюс фактические
+steps, writes и skipped decisions), и `/sessions`. Пример `devops` монтирует этот
 роутер и служит эталонным UI.
 
 ![Список трейсов: фильтр по outcome и session, у каждой строки — длительность и число спанов.](../img/tracer-list.png)

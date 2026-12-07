@@ -20,6 +20,7 @@ FROZEN: dict[str, frozenset[str]] = {
             "Group",
             "Select",
             "SelectSpec",
+            "TypedSelect",
             "StepReaction",
             "Unscoped",
             "Artifact",
@@ -167,6 +168,7 @@ FROZEN: dict[str, frozenset[str]] = {
         {
             "Select",
             "SelectSpec",
+            "TypedSelect",
             "Drop",
             "Edit",
             "Emit",

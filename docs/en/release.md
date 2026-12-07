@@ -200,7 +200,7 @@ leaving pre-1.0 and shipping **1.0.0**:
 
 ```bash
 # 0) the version being cut (pyproject.toml and CHANGELOG agree on it)
-VERSION=0.34.0
+VERSION=0.35.0
 
 # 1) sanity
 .venv/bin/python -m pytest

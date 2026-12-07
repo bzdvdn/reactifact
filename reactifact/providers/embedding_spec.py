@@ -16,7 +16,7 @@ from typing import Any, Literal, cast
 from pydantic import SecretStr
 
 from .contracts import EmbeddingProvider
-from .spec import ErrorHandler, ProviderConfigError
+from .spec import ErrorHandler, ProviderConfigError, ProviderDescription
 
 _ProviderStyle = Literal["factory", "compatible"]
 
@@ -106,7 +106,7 @@ class EmbeddingSpec:
         base_url = string("base_url")
         api_key = string("api_key")
         api_key_env = string("api_key_env")
-        if not any((provider, model, base_url, api_key, api_key_env)):
+        if not any((provider, model, base_url)):
             return None
 
         kwargs: dict[str, Any] = {
@@ -180,16 +180,24 @@ class EmbeddingSpec:
         reason, exc = error[0] if error else ("unknown_provider", None)
         raise ProviderConfigError(reason, self, exc)
 
-    def describe(self) -> dict[str, Any]:
+    def describe(self) -> ProviderDescription:
         """A credential-free description for doctor/logs."""
         return {
             "provider": self._provider_name(),
             "model": self.model,
             "base_url": self.base_url,
-            "api_key_env": self.api_key_env,
+            "configured": self.is_configured,
             "has_api_key": self._key() is not None,
+            "api_key_env": self.api_key_env,
             "allow_anonymous": self.allow_anonymous,
+            "timeout": self.timeout,
+            "retry_attempts": self.retry_attempts,
         }
+
+    @property
+    def is_configured(self) -> bool:
+        """Whether a profile (not merely a key) was supplied."""
+        return bool(self.provider or self.model or self.base_url)
 
     def _provider_name(self) -> str:
         name = (self.provider or "").strip().lower().replace("_", "-")

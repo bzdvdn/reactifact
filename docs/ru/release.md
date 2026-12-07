@@ -170,7 +170,7 @@ Changelog). При бампе версии:
 
 ```bash
 # 0) версия, которую режете (pyproject.toml и CHANGELOG совпадают)
-VERSION=0.34.0
+VERSION=0.35.0
 
 # 1) проверки
 .venv/bin/python -m pytest && .venv/bin/python -m mypy \

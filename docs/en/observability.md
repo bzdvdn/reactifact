@@ -68,9 +68,11 @@ app.include_router(create_trace_router(store), prefix="/traces")
 It serves a small app shell (shared `templates/app.css`): a collapsible sidebar
 (Traces / Sessions), `/traces` (list of runs, filterable), `/traces/{id}` (stat
 tiles, spans, reads, writes, LLM input/output, timing, a native **causal
-chain** (runtime → agent → step → LLM/tool → commit) and a live Mermaid
+chain** (runtime → agent → step → LLM/tool → commit), a live Mermaid
 **evidence graph** — written artifacts with `patch.link` provenance edges,
-§34), and `/sessions`. The
+§34 — and a **Contracts** modal built from each span's recorded
+`AgentSpan.contract` (declared consumes/steps/tools plus actual steps, writes
+and skipped decisions), and `/sessions`. The
 `devops` example mounts this router and is the reference UI.
 
 ![Traces list: filterable by outcome and session, each row showing duration and span count.](../img/tracer-list.png)

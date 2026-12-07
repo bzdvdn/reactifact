@@ -40,6 +40,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 
 ### Added
 
+- **Provider profiles expose readiness and operational describe fields.**
+  `LLMSpec`/`EmbeddingSpec` add `is_configured`; `from_mapping()` returns
+  `None` for a key-only profile (no provider/model/base URL). `describe()`
+  now includes `configured`, timeout, retry attempts, max tokens, temperature
+  and stream usage (LLM) without exposing the API key; only
+  `build()`/`build_required()` decide readiness.
+- **`TypedSelect` is public.** `Select[T]` now returns `reactifact.TypedSelect`
+  / `reactifact.step.TypedSelect` instead of the private builder, with the
+  same runtime behavior. `Select.by_field`/`by_fields`/`where` gained overloads
+  for the canonical and internal call forms.
+- **Trace detail has a contracts panel.** The `contract` action (and a new
+  topbar `contracts` button) opens a structured modal built from
+  `AgentSpan.contract`: declared consumes/steps/tools, actual step runs, writes
+  and skipped decisions. The runtime evidence graph keeps its provenance data
+  but now uses the contracts-page Mermaid theme.
+- **Wiring snapshots have a published schema.** `WiringReport.schema()` is a
+  Draft 2020-12 JSON Schema for `to_dict()`; `to_json()` serializes it and
+  `reactifact contracts --schema` prints it without loading a pipeline.
 - **Canonical provider setup.** `LLMSpec` gains `from_mapping(...)`,
   `from_env(...)`, `build_required()` and a credential-free `describe()`;
   `provider` is inferred from the base URL when omitted, and `custom` is an

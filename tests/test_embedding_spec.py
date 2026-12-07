@@ -118,3 +118,26 @@ def test_describe_does_not_expose_the_api_key():
     ).describe()
     assert described["has_api_key"] is True
     assert "sk-secret" not in repr(described)
+
+
+def test_from_mapping_does_not_configure_from_a_key_alone():
+    assert (
+        EmbeddingSpec.from_mapping(
+            {"embedding_api_key": "sk-only"}, prefix="embedding_"
+        )
+        is None
+    )
+
+
+def test_describe_exposes_operational_fields_without_the_key():
+    described = EmbeddingSpec(
+        provider="openai",
+        model="embed-test",
+        api_key="sk-secret",
+        timeout=8.0,
+        retry_attempts=2,
+    ).describe()
+    assert described["configured"] is True
+    assert described["timeout"] == 8.0
+    assert described["retry_attempts"] == 2
+    assert "sk-secret" not in repr(described)

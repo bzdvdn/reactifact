@@ -61,3 +61,20 @@ def test_run_page_has_a_branch_tree_card():
     assert "async function loadTree" in html
     assert "/children?limit=" in html
     assert "parent_run_id" in html
+
+
+def test_trace_contract_panel_uses_the_spans_contract():
+    html = _ui_run_html()
+    assert 'id="open-contracts"' in html
+    assert 'id="data-modal-rich"' in html
+    assert "function openContractModal" in html
+    assert "function contractCardHtml" in html
+    assert "openContractModal(a)" in html
+    assert "contractSection('consumes'" in html
+    assert "steps that ran" in html
+    assert "contract-card" in html
+
+
+def test_evidence_graph_uses_the_contracts_mermaid_theme():
+    html = _ui_run_html()
+    assert "theme:dark?'dark':'default'" in html
