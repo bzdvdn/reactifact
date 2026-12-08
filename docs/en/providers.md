@@ -57,7 +57,9 @@ llm = spec.build_required()          # raises ProviderConfigError
 
 A settings model such as `llm_provider`, `llm_base_url`, `llm_model`,
 `llm_api_key` (`SecretStr` works), `llm_timeout_seconds`, `llm_max_tokens`,
-`llm_temperature`, `llm_proxy` and `llm_retry_attempts` maps directly. Empty
+`llm_temperature`, `llm_proxy`, `llm_retry_attempts` and `llm_retry_backoff`
+maps directly. `llm_model_name`, `llm_api_token` and `llm_api_token_env` are
+accepted as aliases for the model/key fields (the canonical key wins). Empty
 values mean "not configured" and return `None` from `from_mapping`.
 
 `provider` is optional: `openrouter.ai` in the base URL selects OpenRouter,
@@ -70,7 +72,10 @@ is the demo/offline contract: it returns `None` and reports the reason
 through `on_error("missing_key" | "missing_base_url" | "unknown_provider" |
 "build_error", exc)`. `build_required()` is the production contract: it raises
 `ProviderConfigError` with `.reason` and the safe `.spec` description.
-`describe()` returns provider/model/base URL, `configured`, `has_api_key`, timeout, retry_attempts, max_tokens, temperature and stream_usage — never the key. Only `build()`/`build_required()` decide readiness.
+`describe()` returns provider/model/base URL, `configured`, `has_api_key`,
+timeout, `retry_attempts`, `retry_backoff`, `min_interval`, max_tokens,
+temperature and stream_usage — never the key. Only
+`build()`/`build_required()` decide readiness.
 
 ```python
 from reactifact.providers import LLMSpec
@@ -195,6 +200,25 @@ retry_attempts and is credential-free. Leave the whole
 
 ## Chat providers
 
+### Pacing and retry backoff
+
+Rate limits belong to the provider, not to the layer that batches work.
+`min_interval` spaces the **starts** of calls and wraps the built provider in
+`PacedLLM`/`PacedEmbedder`:
+
+```python
+from reactifact.providers import PacedEmbedder
+
+embedder = PacedEmbedder(inner, min_interval=1.0)
+# or through the spec: EmbeddingSpec(..., min_interval=1.0).build()
+```
+
+`0` (the default) is a true pass-through. Concurrent calls are still allowed;
+only their start times are staggered. One OpenAI-compatible `embed()` is one
+HTTP request, so this is the request interval. Retries keep their own backoff:
+`retry_backoff` (default `0.5` s) is the base delay for `retry_attempts`'
+exponential schedule.
+
 `OpenAICompatProvider` is the generic OpenAI-compatible client and is the
 backing for the vendor factories. It supports:
 
@@ -203,7 +227,8 @@ backing for the vendor factories. It supports:
   `<PREFIX>_PROXY`/`<PREFIX>_AUTH_HEADER`/`<PREFIX>_AUTH_SCHEME` or explicit
   overrides.
 - `retry_attempts` (default `3`) — 429/5xx and transport errors (connection
-  reset, timeout) retry with exponential backoff; 4xx never retries. Applies
+  reset, timeout) retry with exponential backoff; 4xx never retries.
+  `retry_backoff` (default `0.5` s) is the base delay. Applies
   to `complete()` only, not `stream()` (a stream that fails mid-way can't be
   retried without duplicating already-yielded chunks) — see
   [Reliability](#reliability) below.

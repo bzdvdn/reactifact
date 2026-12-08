@@ -56,7 +56,9 @@ llm = spec.build_required()          # бросает ProviderConfigError
 
 Поля settings `llm_provider`, `llm_base_url`, `llm_model`, `llm_api_key`
 (`SecretStr` поддерживается), `llm_timeout_seconds`, `llm_max_tokens`,
-`llm_temperature`, `llm_proxy`, `llm_retry_attempts` отображаются напрямую.
+`llm_temperature`, `llm_proxy`, `llm_retry_attempts` и `llm_retry_backoff`
+отображаются напрямую. `llm_model_name`, `llm_api_token` и `llm_api_token_env`
+принимаются как алиасы полей модели/ключа (каноническое имя выигрывает).
 Пустые значения означают «не настроено», и `from_mapping` возвращает `None`.
 
 `provider` опционален: `openrouter.ai` в base URL выбирает OpenRouter,
@@ -67,9 +69,9 @@ llm = spec.build_required()          # бросает ProviderConfigError
 `on_error("missing_key" | "missing_base_url" | "unknown_provider" |
 "build_error", exc)`. `build_required()` — production-контракт: бросает
 `ProviderConfigError` с `.reason` и безопасным `.spec`. `describe()` отдаёт
-provider/model/base URL, `configured`, `has_api_key`, timeout, retry_attempts,
-max_tokens, temperature и stream_usage — никогда сам ключ. Готовность
-определяют только `build()`/`build_required()`.
+provider/model/base URL, `configured`, `has_api_key`, timeout, `retry_attempts`,
+`retry_backoff`, `min_interval`, max_tokens, temperature и stream_usage — никогда
+сам ключ. Готовность определяют только `build()`/`build_required()`.
 
 ```python
 from reactifact.providers import LLMSpec
@@ -184,13 +186,33 @@ resources = RuntimeResources(llm=llm, embedder=embedder)
 
 Форма та же, что у `LLMSpec`: опциональный `provider` выводится из base URL,
 `api_key`/`api_key_env` (SecretStr поддерживается), `proxy`, `timeout`,
-`retry_attempts`, auth-override и `allow_anonymous` для локального endpoint.
-`build()` возвращает `None` + `on_error`; `build_required()` бросает
-`ProviderConfigError`; `describe()` добавляет `configured`, `has_api_key`,
-timeout и retry_attempts и не содержит секретов. Пустой профиль
+`retry_attempts`, `retry_backoff`, `min_interval`, auth-override и
+`allow_anonymous` для локального endpoint. `build()` возвращает `None` +
+`on_error`; `build_required()` бросает `ProviderConfigError`; `describe()`
+добавляет `configured`, `has_api_key`, timeout, `retry_attempts`,
+`retry_backoff` и `min_interval` и не содержит секретов. Пустой профиль
 `embedding_*` оставляет `embedder=None` для лексического fallback.
 
 ## Чат-провайдеры
+
+### Pacing и retry backoff
+
+Лимиты — свойство провайдера, а не слоя, который нарезает батчи. `min_interval`
+разносит **старты** вызовов и оборачивает собранный провайдер в
+`PacedLLM`/`PacedEmbedder`:
+
+```python
+from reactifact.providers import PacedEmbedder
+
+embedder = PacedEmbedder(inner, min_interval=1.0)
+# или через spec: EmbeddingSpec(..., min_interval=1.0).build()
+```
+
+`0` (по умолчанию) — настоящий passthrough. Конкурентные вызовы разрешены,
+разносятся только их старты. Один OpenAI-compatible `embed()` — один HTTP
+запрос, поэтому это и есть интервал между запросами. Ретраи сохраняют свой
+backoff: `retry_backoff` (по умолчанию `0.5` с) — базовая задержка
+экспоненциального расписания `retry_attempts`.
 
 `OpenAICompatProvider` — универсальный клиент, совместимый с OpenAI, он же основа
 вендорных фабрик. Поддерживает:
@@ -201,7 +223,8 @@ timeout и retry_attempts и не содержит секретов. Пусто�
   overrides.
 - `retry_attempts` (по умолчанию `3`) — 429/5xx и сетевые ошибки (обрыв
   соединения, таймаут) повторяются с экспоненциальным backoff; 4xx никогда
-  не повторяется. Работает только для `complete()`, не для `stream()`
+  не повторяется. `retry_backoff` (по умолчанию `0.5` с) — базовая задержка.
+  Работает только для `complete()`, не для `stream()`
   (стрим, упавший на середине, нельзя безопасно повторить без дублирования
   уже отданных чанков) — см. [Надёжность](#reliability) ниже.
 - `stream` для посимвольных `LLMResponseChunk`.

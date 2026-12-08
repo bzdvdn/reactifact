@@ -6,6 +6,35 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 
 ## [Unreleased]
 
+## [0.36.0] — 2026-12-09
+
+### Added
+
+- **Provider pacing.** `PacedLLM`/`PacedEmbedder` space call starts at a
+  `min_interval` (`0` disables); `LLMSpec`/`EmbeddingSpec` accept
+  `min_interval` and apply the wrapper in `build()`/`build_required()`.
+  Concurrent calls stay allowed; only their starts are staggered.
+- **Configurable retry backoff.** `retry_backoff` (default `0.5` s) is the base
+  delay for the existing exponential retry schedule across the
+  OpenAI-compatible, Anthropic and Gemini providers; both specs expose it in
+  `describe()`.
+- **Settings aliases.** `LLMSpec`/`EmbeddingSpec.from_mapping` accept
+  `model_name`, `api_token` and `api_token_env` as aliases for `model`,
+  `api_key` and `api_key_env`; the canonical key wins.
+- **`ToolUseOptions` passthrough.** `ToolUseGroup` accepts the `ToolUse` hooks
+  directly (`mode`, `max_observation_chars`, `query_id_of`, `goal_of`,
+  `tool_output_redactor`, `native_answer_ok`, `answer_id`/`answer_id_of`,
+  `on_event`); `HITLToolGroup` forwards the shared ones and rejects the
+  blocking-only ones at construction.
+- **`reactifact.chat.SummarizeFn`.** The public type alias for
+  `ChatMemory.summarize` and the rolling-digest callback.
+
+### Changed
+
+- **Canonical tool-group import.** `reactifact.group` is documented as the
+  single canonical path for `ToolUseGroup`/`HITLToolGroup`; `reactifact.agent`
+  remains a deprecated compatibility alias until 1.0.
+
 ## [0.35.0] — 2026-12-08
 
 ### Breaking

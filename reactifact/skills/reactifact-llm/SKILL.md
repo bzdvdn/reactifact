@@ -111,7 +111,14 @@ pipeline.on(Question, flow)
 ```
 
 Configure the agent by keyword — `system`, `tools`, `follow_steps` for the final
-answer, `max_steps`, and the sampling options. When the tool loop has final
+answer, `max_steps`, and the sampling options. The loops also accept the
+`ToolUse` hooks directly through `ToolUseOptions` (`mode`,
+`max_observation_chars`, `query_id_of`, `goal_of`, `tool_output_redactor`,
+`native_answer_ok`, `answer_id`/`answer_id_of`, `on_event`), so
+`tool_step=ToolUse(...)` is only needed for a subclass. `HITLToolGroup` rejects
+the blocking-only options at construction. Import `ToolUseGroup`/`HITLToolGroup`
+from `reactifact.group`; the `reactifact.agent` package is a deprecated alias.
+When the tool loop has final
 `steps`, mount it with `pipeline.on(trigger, flow)`: the tool phase and
 the finish phase become separate agents, so `consumes` stays on the mounted
 tool agent, never on the finish steps.

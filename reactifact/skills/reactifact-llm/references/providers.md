@@ -21,7 +21,10 @@ llm = spec.build_required()          # raises ProviderConfigError
 
 `LLMSpec` owns provider selection, base URL, key/auth, proxy, retries, timeout
 and token limits. `provider` is optional: OpenRouter/Ollama are inferred from
-the base URL, everything else is OpenAI-compatible. `describe()` is safe for
+the base URL, everything else is OpenAI-compatible. `retry_backoff` sets the
+base delay for the exponential retry schedule; `min_interval` paces call starts
+and wraps the built provider in `PacedLLM`. `from_mapping` also accepts
+`model_name`, `api_token` and `api_token_env` aliases. `describe()` is safe for
 logs/doctor (never the key).
 
 **Embeddings: `EmbeddingSpec`.**
@@ -36,7 +39,9 @@ embedder = EmbeddingSpec.from_mapping(
 ```
 
 Providers: `openai`, `mistral`, `openrouter`, `together`, `fireworks`, `qwen`,
-`nvidia`, or `custom` for any OpenAI-compatible `/embeddings` endpoint.
+`nvidia`, or `custom` for any OpenAI-compatible `/embeddings` endpoint. It
+shares `LLMSpec`'s fields and aliases, including `retry_backoff` and
+`min_interval` (which wraps the result in `PacedEmbedder`).
 
 **Zero-config demo: `RuntimeResources.from_env()`.**
 
@@ -89,6 +94,7 @@ network.
 | Wrapper | What it adds |
 | --- | --- |
 | `MaskingLLM(inner, detectors=..., policy=...)` | sends reversible placeholders instead of PII and restores the reply (`reactifact.masking`); compose it outside the cache. See `reactifact/references/trust-and-safety.md`. |
+| `PacedLLM(inner, min_interval=...)`, `PacedEmbedder(inner, min_interval=...)` | space call starts for provider rate limits; `0` disables. `LLMSpec`/`EmbeddingSpec(min_interval=...)` apply them in `build()`. |
 | `CachingLLM(inner, cache=...)` | exact-key response cache (`InMemoryCache`, or `KVCache(backend)` to persist). Not semantic. A hit is marked so `BudgetLLM` does not charge it. |
 | `RouterLLM(providers, *, should_fallback=..., on_fallback=...)` | provider failover in declared order (`retryable_only` is a ready predicate; `on_fallback` hook). |
 | `ReplayLLM(recording, mode="record"|"replay", inner=...)` | record/replay calls to JSONL; replay never hits the network and raises `ReplayMiss` on divergence. |
