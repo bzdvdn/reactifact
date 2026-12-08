@@ -6,17 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 
 ## [Unreleased]
 
-### Fixed
-
-- **`DictionaryDetector` fails closed on load.** A failed build (a limit or a
-  bad term) now poisons the detector instead of leaving a partially loaded one
-  that would silently mask less; sqlite storage rolls the whole load back and
-  re-reads its existing term count on reopen. `MaskingLLM.close_detectors`
-  (default on) closes owned detectors — including sqlite stores — on `aclose()`.
-- **Optional tool collaborators stay out of the JSON schema.** A tool parameter
-  such as `KnowledgeSource | None` is now treated like an optional step
-  dependency: it is injected from `RuntimeResources` when present and resolves
-  to `None` when absent, instead of being sent to the model as an argument.
+## [0.35.0] — 2026-12-08
 
 ### Breaking
 
@@ -29,40 +19,6 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   `Condition`, `Consume.condition` and `StepInvocation`.
 - **Templates require `reactifact>=0.35.0`.** The generated projects use the
   canonical `pipeline.on`/`to_application`/`LLMSpec` surface.
-
-### Changed
-
-- **Explicit self-wake is reported.** `validate_contracts`/`Pipeline.validate`
-  add a `self_wake` warning when an explicit `Group(on=T)` can produce `T`
-  from an ungated step; `allow_cycles=[T]` suppresses it. `Group.wake_source`
-  exposes whether the contract is `explicit`, `reaction`, `steps` or `none`.
-- **Cycle validation uses step-level edges.** A group that produces an
-  artifact and has another step reacting to it no longer shows a false
-  `TurnIntent -> TurnIntent`/`FinalResponse -> FinalResponse` cycle; real
-  producer/consumer loops are still reported.
-
-- **Templates follow the current authoring surface.** The `agent`, `daemon` and
-  `fastapi_chat` scaffolds use `pipeline.on(...)` for a single step,
-  `pipeline.to_application()` for the runtime and one module-level `pipeline`
-  so `validate`, `contracts` and `trace --wiring` inspect the real definition.
-  The FastAPI template builds the runtime and the contracts page from the same
-  pipeline, and the daemon owns one `Application` for the whole loop.
-- **The demo uses the canonical app boundary.** `reactifact demo` now builds
-  through `PIPELINE.to_application()`, derives its step outputs from return
-  annotations, and prints the `contracts` command next to replay. The answer
-  links `derived_from` the question (and `supported_by` the variance, spend,
-  budget and policy), so the provenance graph has no isolated seed nodes. The
-  `demo --web` walkthrough GIF was re-recorded with the wiring-aware contracts
-  page and the current trace dashboard.
-- **One explicit LLM profile in the templates.** The duplicated preset tables
-  and `build_llm` branches are gone: `APP_LLM_BASE_URL` + `APP_LLM_MODEL` +
-  `APP_LLM_API_KEY` build an OpenAI-compatible, OpenRouter or Ollama provider
-  through `LLMSpec.from_mapping` and the public provider layer, with an empty
-  profile meaning offline.
-- **`reactifact new` names the project after its directory.** The generated
-  `pyproject.toml` and README no longer keep the template name; cache and
-  generated directories are skipped, and the FastAPI template installs its
-  subpackages.
 
 ### Added
 
@@ -226,6 +182,38 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 
 ### Changed
 
+- **Explicit self-wake is reported.** `validate_contracts`/`Pipeline.validate`
+  add a `self_wake` warning when an explicit `Group(on=T)` can produce `T`
+  from an ungated step; `allow_cycles=[T]` suppresses it. `Group.wake_source`
+  exposes whether the contract is `explicit`, `reaction`, `steps` or `none`.
+- **Cycle validation uses step-level edges.** A group that produces an
+  artifact and has another step reacting to it no longer shows a false
+  `TurnIntent -> TurnIntent`/`FinalResponse -> FinalResponse` cycle; real
+  producer/consumer loops are still reported.
+
+- **Templates follow the current authoring surface.** The `agent`, `daemon` and
+  `fastapi_chat` scaffolds use `pipeline.on(...)` for a single step,
+  `pipeline.to_application()` for the runtime and one module-level `pipeline`
+  so `validate`, `contracts` and `trace --wiring` inspect the real definition.
+  The FastAPI template builds the runtime and the contracts page from the same
+  pipeline, and the daemon owns one `Application` for the whole loop.
+- **The demo uses the canonical app boundary.** `reactifact demo` now builds
+  through `PIPELINE.to_application()`, derives its step outputs from return
+  annotations, and prints the `contracts` command next to replay. The answer
+  links `derived_from` the question (and `supported_by` the variance, spend,
+  budget and policy), so the provenance graph has no isolated seed nodes. The
+  `demo --web` walkthrough GIF was re-recorded with the wiring-aware contracts
+  page and the current trace dashboard.
+- **One explicit LLM profile in the templates.** The duplicated preset tables
+  and `build_llm` branches are gone: `APP_LLM_BASE_URL` + `APP_LLM_MODEL` +
+  `APP_LLM_API_KEY` build an OpenAI-compatible, OpenRouter or Ollama provider
+  through `LLMSpec.from_mapping` and the public provider layer, with an empty
+  profile meaning offline.
+- **`reactifact new` names the project after its directory.** The generated
+  `pyproject.toml` and README no longer keep the template name; cache and
+  generated directories are skipped, and the FastAPI template installs its
+  subpackages.
+
 - **`Group` is the canonical scheduling unit; `Agent` stays as an alias.**
   `reactifact.group` is the canonical package and `Group`,
   `ToolUseGroup`, `HITLToolGroup` the canonical names; `Agent`,
@@ -288,6 +276,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   models remain model arguments.
 - **`ToolUseGroup` docs/skills** cover `tool_step=`, the `:tool`/`:finish`
   split, and the optional tool-collaborator rule.
+
+### Fixed
+
+- **`DictionaryDetector` fails closed on load.** A failed build (a limit or a
+  bad term) now poisons the detector instead of leaving a partially loaded one
+  that would silently mask less; sqlite storage rolls the whole load back and
+  re-reads its existing term count on reopen. `MaskingLLM.close_detectors`
+  (default on) closes owned detectors — including sqlite stores — on `aclose()`.
+- **Optional tool collaborators stay out of the JSON schema.** A tool parameter
+  such as `KnowledgeSource | None` is now treated like an optional step
+  dependency: it is injected from `RuntimeResources` when present and resolves
+  to `None` when absent, instead of being sent to the model as an argument.
 
 ## [0.34.0] — 2026-12-06
 
