@@ -1,9 +1,10 @@
 # Trust & safety
 
-Three opt-in, library-level layers for running reactifact with untrusted input
-and multiple principals. They act on **typed artifacts and resource access**, so
-they are deterministic and testable — unlike middleware wrapped around model
-messages. Everything is configured on `RuntimeResources` and is off by default.
+Four opt-in, library-level layers for running reactifact with untrusted input
+and multiple principals. The guardrail, authorization and quota layers act on
+**typed artifacts and resource access**, so they are deterministic and
+testable. Prompt masking is the one layer at the model boundary, because that
+is where data leaves the process. Everything is off by default.
 
 ## Guardrails
 
@@ -42,6 +43,66 @@ under `isolate_errors=True`); `flag` records
 runs in order, so a `PIIGuardrail` can scrub text before an `InjectionGuardrail`
 sees it. Guardrails apply to agent-produced artifacts; call
 `policy.evaluate(data, context)` yourself to screen a seeded input.
+
+## Prompt masking
+
+Guardrails decide what may enter the `Context`; masking decides what may leave
+the process **for the model**. It is a provider wrapper (the same shape as
+`CachingLLM`/`BudgetLLM`), so it covers `complete`, `stream` and `structured`
+for every provider:
+
+```python
+from reactifact.masking import (
+    DictionaryDetector,
+    MaskingLLM,
+    MaskingPolicy,
+    RegexDetector,
+)
+
+resources = RuntimeResources(
+    llm=MaskingLLM(
+        provider,
+        detectors=[
+            DictionaryDetector({"ООО Ромашка": "org-a"}),
+            RegexDetector(),                     # email, SSN, IBAN, keys
+        ],
+        policy=MaskingPolicy(actions={"api_key": "block"}),
+    ),
+)
+```
+
+Each match becomes a typed placeholder (`[[EMAIL:ab12cd34]]`) before the
+request leaves, and the reply is restored before the step sees it, so
+artifacts and the session keep originals. Tokens are deterministic per
+`scope`, so history masked again on the next turn keeps the same placeholders,
+and the per-call reverse map only covers values that matched — memory grows
+with the prompt, not with the dictionary (10k or 1M terms).
+
+`DictionaryDetector` matches normalized word n-grams (not a naive trie) and
+picks storage explicitly: `storage="memory"` (default) or `storage="sqlite"`
+for a term set that is very large or shared. `MaskingPolicy` is per kind:
+`allow` sends as is, `mask` substitutes (the default), `block` raises
+`MaskBlocked` before the network call. `system` messages are skipped by
+default, so placeholder examples in a prompt survive.
+
+Compose masking **outside** the cache, so the cache key holds placeholders:
+
+```python
+llm = MaskingLLM(CachingLLM(BudgetLLM(provider)))
+```
+
+The wrapper adds one short system hint when a request actually contains
+placeholders ("copy them verbatim"), so the application's prompt stays about
+its task. Pass `placeholder_hint=False` when the application manages that
+itself, or a string to replace the text.
+
+It stops verbatim values from reaching the vendor; it does not stop the model
+from inferring them, and it does not cover `request.extra` or tool arguments.
+Use it together with `PIIGuardrail` (boundary) and `Redactor` (traces).
+
+Runnable, offline: `python -m examples.masking` (`examples/masking/`).
+Add `--live` to send the masked directory to a real provider from
+`OPENROUTER_API_KEY`/`OPENAI_BASE_URL` and check the wire by eye.
 
 ## Authorization
 

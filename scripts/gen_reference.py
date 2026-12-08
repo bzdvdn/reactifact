@@ -145,6 +145,15 @@ PAGES = (
         overrides=(("Role", "Contracts"),),
     ),
     Page(
+        slug="masking",
+        title="Masking API",
+        intro=(
+            "Prompt masking: placeholders leave the process, originals come "
+            "back. The narrative guide is [Trust & safety](../en/safety.md)."
+        ),
+        modules=("reactifact.masking",),
+    ),
+    Page(
         slug="recipes",
         title="Recipes API",
         intro=(
@@ -261,6 +270,7 @@ def render_index() -> str:
         "| Metrics, datasets, judges | [Evaluation](eval.md) |",
         "| Query-time sources | [Sources](sources.md) |",
         "| Chat/embedding/image providers | [Providers](providers.md) |",
+        "| Prompt masking | [Masking](masking.md) |",
         "| Ready-made agent shapes | [Recipes](recipes.md) |",
         "| Traces, spans, stores | [Tracing](tracing.md) |",
         "",

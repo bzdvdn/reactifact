@@ -16,5 +16,6 @@ under **Build** in the navigation.
 | Metrics, datasets, judges | [Evaluation](eval.md) |
 | Query-time sources | [Sources](sources.md) |
 | Chat/embedding/image providers | [Providers](providers.md) |
+| Prompt masking | [Masking](masking.md) |
 | Ready-made agent shapes | [Recipes](recipes.md) |
 | Traces, spans, stores | [Tracing](tracing.md) |

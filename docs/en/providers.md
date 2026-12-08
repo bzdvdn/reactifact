@@ -310,6 +310,12 @@ resources.llm = CachingLLM(                     # cache outermost
 )
 ```
 
+**Prompt masking.** `reactifact.masking.MaskingLLM` wraps a provider and sends
+typed placeholders (`[[EMAIL:…]]`) instead of PII or dictionary terms, then
+restores them in the reply; see
+[Trust & safety](safety.md). Put it **outside** the cache, so
+the cache key holds placeholders rather than originals.
+
 **HTTP client lifecycle.** Every provider opens an `httpx.AsyncClient` lazily
 and owns it — nothing in the runtime closes it for you. Call
 `await resources.aclose()` (`RuntimeResources`) yourself at real shutdown (a

@@ -139,6 +139,7 @@ nav:
           - Evaluation: reference/eval.md
           - Sources: reference/sources.md
           - Providers: reference/providers.md
+          - Masking: reference/masking.md
           - Recipes: reference/recipes.md
           - Tracing: reference/tracing.md
       - Examples: en/examples.md

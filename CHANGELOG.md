@@ -61,6 +61,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 
 ### Added
 
+- **Prompt masking at the provider boundary.** `reactifact.masking` adds
+  `MaskingLLM`, a provider wrapper that replaces detected PII and dictionary
+  terms with reversible `[[KIND:label]]` placeholders before a request leaves
+  and restores them in the reply. The wrapper adds one short system hint when a
+  request contains placeholders, so the application's prompt stays about its
+  task (`placeholder_hint=False` opts out). Deterministic per-scope tokens keep
+  the per-call vault proportional to the prompt, not to the dictionary;
+  `DictionaryDetector` offers explicit `storage="memory"` (default) and
+  `storage="sqlite"` for large or dynamic term sets, and `MaskingPolicy`
+  chooses `allow`/`mask`/`block` per kind. Streamed replies are restored across
+  chunk boundaries.
 - **Provider profiles expose readiness and operational describe fields.**
   `LLMSpec`/`EmbeddingSpec` add `is_configured`; `from_mapping()` returns
   `None` for a key-only profile (no provider/model/base URL). `describe()`

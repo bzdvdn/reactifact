@@ -1,6 +1,6 @@
 # Examples
 
-Fourteen runnable examples ship in `examples/` (in-repo, not packaged). Thirteen
+Fifteen runnable examples ship in `examples/` (in-repo, not packaged). Fourteen
 are full applications; `tour` isolates the primitives. They are the reference
 implementations for the [recipes](recipes.md),
 [patterns](patterns.md) and the [port matrix](port-matrix.md) — canonical
@@ -34,6 +34,7 @@ transport and session persistence come from the framework.
 | `fintech_audit` | computed, reproducible answer with context hash | CLI/auditable pipeline |
 | `outbox` | committed side effects, retry and replay | worker/daemon pattern |
 | `repo_agent` | destructive tool behind approval | CLI/guardrail |
+| `masking` | prompt masking: placeholders leave, originals come back | CLI demo |
 | `tour` | framework primitives in small scenes | learning |
 
 Use this table to pick the example closest to your problem. If you read only
@@ -271,6 +272,28 @@ The provider is scripted, so the demo is offline and deterministic.
 ```bash
 uv run python -m examples.repo_agent.main
 ```
+
+## `masking` — the model analyses data it cannot identify
+
+**What it shows:** an employee directory sent through `MaskingLLM`. Names,
+emails, phones and SSNs leave as reversible placeholders
+(`[[PERSON:EMP-010]]`), while role, department, project and salary stay
+readable — so the model can still answer "who is the highest paid" and "which
+department costs the most". The prompt is a normal production prompt (role,
+data, questions); the wrapper adds its own placeholder hint. Both a free-text
+`Analysis` (`llm.chat`) and a typed `Report` (`llm.structured`, `--json`) are
+shown. The reply is restored before the artifact is committed, so the
+application never sees a token. Offline, a stand-in model answers from the
+masked table; `--live` sends the same request to `from_env()` and enforces the
+privacy invariant only.
+
+```bash
+uv run python -m examples.masking
+uv run python -m examples.masking --json
+uv run python -m examples.masking --live   # OPENROUTER_API_KEY / OPENAI_BASE_URL
+```
+
+See [Trust & safety](safety.md#prompt-masking).
 
 ## `tour` — the framework primitives in eighteen small scenes
 

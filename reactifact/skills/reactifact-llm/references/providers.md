@@ -88,6 +88,7 @@ network.
 
 | Wrapper | What it adds |
 | --- | --- |
+| `MaskingLLM(inner, detectors=..., policy=...)` | sends reversible placeholders instead of PII and restores the reply (`reactifact.masking`); compose it outside the cache. See `reactifact/references/trust-and-safety.md`. |
 | `CachingLLM(inner, cache=...)` | exact-key response cache (`InMemoryCache`, or `KVCache(backend)` to persist). Not semantic. A hit is marked so `BudgetLLM` does not charge it. |
 | `RouterLLM(providers, *, should_fallback=..., on_fallback=...)` | provider failover in declared order (`retryable_only` is a ready predicate; `on_fallback` hook). |
 | `ReplayLLM(recording, mode="record"|"replay", inner=...)` | record/replay calls to JSONL; replay never hits the network and raises `ReplayMiss` on divergence. |

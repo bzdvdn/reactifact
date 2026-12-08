@@ -272,7 +272,7 @@ mutate state or call agents directly, and turn those into the model above —
 | Register/inject app services into steps or tools | this skill | `reactifact/references/injection.md` |
 | Upgrade an existing reactifact app | this skill | `reactifact/references/migration-0.33.md`, `reactifact/references/migration-0.32.md` |
 | Retrieve from files/CSV/web/knowledge, RAG, fan-out | `reactifact-rag` | `reactifact-rag/references/sources.md` |
-| Guardrails, authorization/scopes, per-tenant quota | this skill | `reactifact/references/trust-and-safety.md` |
+| Guardrails, prompt masking, authorization/scopes, per-tenant quota | this skill | `reactifact/references/trust-and-safety.md` |
 | Test/debug a pipeline deterministically | `reactifact-testing` | — |
 | Score quality over a dataset, CI gate | `reactifact-eval` | — |
 | Traces, metrics, sessions, durability, CLI/viz, trace overlay | `reactifact-observability` | — |

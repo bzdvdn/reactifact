@@ -1,8 +1,10 @@
-# Trust & safety — guardrails, authorization, quota
+# Trust & safety — guardrails, masking, authorization, quota
 
-Three opt-in layers, all configured on `RuntimeResources`. None change behavior
-by default. They run at **artifact boundaries and resource access** (reactifact's
-typed state), not around model messages — so they are deterministic and testable.
+Four opt-in layers, all configured on `RuntimeResources`. None change behavior
+by default. Guardrails, authorization and quota run at **artifact boundaries and
+resource access** (reactifact's typed state), so they are deterministic and
+testable. Prompt masking is the one layer at the model boundary, because that is
+where data leaves the process.
 
 ## Guardrails — `reactifact.guardrails`
 
@@ -35,6 +37,65 @@ resources = RuntimeResources(
   (`reactifact_guardrail_triggered_total`) and lets it through.
 - Guardrails run on **agent-produced** artifacts. To screen a seeded input,
   call `policy.evaluate(data, context)` yourself before `context.create(data)`.
+
+## Prompt masking — `reactifact.masking`
+
+Guardrails and `Redactor` decide what may enter the `Context` and a trace;
+masking decides what may leave **for the model**. It is an `LLMProvider`
+wrapper, so it covers `complete`, `stream` and the inherited `structured()`:
+
+```python
+import asyncio
+
+from reactifact import LLMRequest, Message
+from reactifact.masking import DictionaryDetector, MaskingLLM, RegexDetector
+from reactifact.providers import FakeLLM, LLMResponse
+
+sent: list[str] = []
+
+
+class Echo(FakeLLM):
+    async def complete(self, request: LLMRequest) -> LLMResponse:
+        sent.append(request.messages[-1].content)
+        return LLMResponse(text=request.messages[-1].content)
+
+
+llm = MaskingLLM(
+    Echo(),
+    detectors=[
+        DictionaryDetector({"Acme Corp": "acme"}, kind="org"),
+        RegexDetector(),
+    ],
+)
+reply = asyncio.run(llm.chat([Message.user("Mail anna@acme.example about Acme Corp")]))
+
+assert reply is not None
+assert "anna@acme.example" not in sent[0]   # the vendor sees placeholders
+assert "[[ORG:acme]]" in sent[0]
+assert "anna@acme.example" in reply.text   # the step gets the originals
+```
+
+- `DictionaryDetector(terms, kind=...)` matches exact terms (people, companies,
+  projects); a mapping value becomes the placeholder label. `RegexDetector()`
+  defaults to the conservative `reactifact.redaction` patterns (email, SSN,
+  IBAN, bearer tokens, API keys); pass `patterns=[(kind, regex)]` for phones.
+- `MaskingPolicy(actions={...})` chooses per kind: `mask` (default), `allow`
+  (send as is — e.g. a department the answer needs), `block` (raise
+  `MaskBlocked` before the network call).
+- Tokens are deterministic per `scope` (`[[ORG:acme]]`, `[[EMAIL:7f3a91]]`), so
+  history re-masked next turn keeps the same placeholders; the reverse map is
+  per request and only holds values that matched — memory scales with the
+  prompt, not the dictionary. `storage="sqlite"` moves a large term set out of
+  the process.
+- The wrapper adds one short system hint when a request contains placeholders
+  ("copy them verbatim"), so the application's prompt stays about its task;
+  `placeholder_hint=False` opts out.
+- Compose it **outside** the cache so the cache key holds placeholders:
+  `MaskingLLM(CachingLLM(provider))`.
+
+It stops verbatim values from reaching the vendor, not the model from inferring
+them, and it does not cover `request.extra` or tool arguments. Runnable
+walkthrough: `examples/masking` (`python -m examples.masking --live`).
 
 ## Authorization — `reactifact.authz`
 
@@ -93,7 +154,7 @@ resources = RuntimeResources(
 
 ## Composing
 
-All three live on one `RuntimeResources` and stack with `Budget`, `Metrics`,
+All four live on one `RuntimeResources` and stack with `Budget`, `Metrics`,
 `Redactor`, `Verify` and the approval gate. `MetricsTracer` records guardrail
 triggers and quota-exceeded runs alongside everything else, so “why was this
 turn blocked” is answerable from the same observability data.

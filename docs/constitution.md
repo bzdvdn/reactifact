@@ -3239,6 +3239,7 @@ Demos shipped in the repo (not in the wheel):
 - `examples/chat` — minimal offline multi-turn chat.
 - `examples/tour` — small scenes for the framework primitives.
 - `examples/approval_gate.py` — a standalone approval-intent walkthrough.
+- `examples/masking` — prompt masking at the provider boundary.
 
 The full catalog is in [Examples](en/examples.md).
 

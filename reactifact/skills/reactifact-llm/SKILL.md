@@ -268,6 +268,13 @@ why it stopped (`RunOutcome`). `reactifact.cache.CachingLLM` dedupes identical
 calls (exact match, no semantic cache) and `reactifact.routing.RouterLLM` adds
 provider failover; both are ordinary `LLMProvider` wrappers.
 
+**Sensitive prompts.** When a step handles PII or internal names, wrap the
+provider in `reactifact.masking.MaskingLLM`: the model sees reversible
+placeholders (`[[ORG:acme]]`, `[[EMAIL:…]]`) while the step still gets the
+originals, and the wrapper adds its own placeholder hint so the prompt stays
+about the task. Compose it **outside** the cache; see
+`reactifact/references/trust-and-safety.md`.
+
 ## Failure modes to design for
 
 - **Never trust free text.** Parse into a schema; `None` is a first-class

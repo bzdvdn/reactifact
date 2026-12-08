@@ -326,6 +326,7 @@ part of the runtime.
 | [`workspaces`](examples/workspaces) | two LLM domains, one process, one shared trace store, scoped dashboards |
 | [`repair`](examples/repair) | budget-aware replanning |
 | [`approval_gate`](examples/approval_gate.py) | HITL approval in a chat turn |
+| [`masking`](examples/masking) | prompt masking: placeholders leave, originals stay |
 
 ### fintech_audit — the receipt, end to end
 
@@ -454,6 +455,7 @@ Upgrading from 0.34? Read the [0.35 migration guide](docs/en/migration-0.35.md)
 - `forklab` — deterministic branch & merge.
 - `fintech_audit` — auditable, reproducible CSV answer with content hashes and provenance.
 - `approval_gate` — HITL approval in one chat: ask, interpret free text, deploy only on `ApprovalDecision.allows()`.
+- `masking` — prompt masking: the vendor sees placeholders, the artifact keeps originals.
 
 ## Documentation
 
