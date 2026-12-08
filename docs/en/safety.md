@@ -78,6 +78,12 @@ artifacts and the session keep originals. Tokens are deterministic per
 and the per-call reverse map only covers values that matched — memory grows
 with the prompt, not with the dictionary (10k or 1M terms).
 
+`scope` is fixed when the wrapper is built. A process that serves several
+tenants should build one `MaskingLLM` per tenant (or per turn through a
+resources factory): a shared instance gives the same value the same token
+across tenants, which the vendor could correlate. The reverse map is per call,
+so unmasking never crosses tenants.
+
 `DictionaryDetector` matches normalized word n-grams (not a naive trie) and
 picks storage explicitly: `storage="memory"` (default) or `storage="sqlite"`
 for a term set that is very large or shared. `MaskingPolicy` is per kind:
@@ -94,7 +100,9 @@ llm = MaskingLLM(CachingLLM(BudgetLLM(provider)))
 The wrapper adds one short system hint when a request actually contains
 placeholders ("copy them verbatim"), so the application's prompt stays about
 its task. Pass `placeholder_hint=False` when the application manages that
-itself, or a string to replace the text.
+itself, or a string to replace the text. `verify` re-scans masked text and is
+on by default; with a very large dictionary and a long history that doubles
+detection cost, so measure before turning it off.
 
 It stops verbatim values from reaching the vendor; it does not stop the model
 from inferring them, and it does not cover `request.extra` or tool arguments.

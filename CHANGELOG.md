@@ -8,6 +8,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 
 ### Fixed
 
+- **`DictionaryDetector` fails closed on load.** A failed build (a limit or a
+  bad term) now poisons the detector instead of leaving a partially loaded one
+  that would silently mask less; sqlite storage rolls the whole load back and
+  re-reads its existing term count on reopen. `MaskingLLM.close_detectors`
+  (default on) closes owned detectors — including sqlite stores — on `aclose()`.
 - **Optional tool collaborators stay out of the JSON schema.** A tool parameter
   such as `KnowledgeSource | None` is now treated like an optional step
   dependency: it is injected from `RuntimeResources` when present and resolves

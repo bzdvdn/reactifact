@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from ..redaction import DEFAULT_PATTERNS
-from .errors import MaskLimitExceeded
+from .errors import MaskingError, MaskLimitExceeded
 from .placeholders import Span, slugify
 
 MaskStorage = Literal["memory", "sqlite"]
@@ -79,9 +79,11 @@ class DictionaryDetector:
     `storage="memory"` keeps a compact dict; `storage="sqlite"` moves the terms
     out of the process for a very large or shared set. The choice is explicit —
     nothing switches implicitly. `extend()` adds terms without rebuilding;
-    `close()` closes a sqlite store. An alias becomes a readable label, so two
-    terms sharing one alias are ambiguous: masking raises `MaskingError` when
-    both match in the same request.
+    `close()` closes a sqlite store, and reopening one keeps its term count. A
+    load that fails (limit, bad term) poisons the detector: later calls raise
+    `MaskingError`, so a partially loaded dictionary is never used for masking.
+    An alias becomes a readable label, so two terms sharing one alias are
+    ambiguous: masking raises `MaskingError` when both match in the same request.
     """
 
     def __init__(
@@ -108,6 +110,7 @@ class DictionaryDetector:
         self._storage = storage
         self._terms: dict[str, _Term] = {}
         self._count = 0
+        self._failed = ""
         self._conn: sqlite3.Connection | None = None
         self._source: Mapping[str, str] | Iterable[str] | None = terms
         self._built = terms is None
@@ -118,6 +121,9 @@ class DictionaryDetector:
                 "key TEXT PRIMARY KEY, value TEXT NOT NULL, label TEXT NOT NULL)"
             )
             self._conn.commit()
+            row = self._conn.execute("SELECT COUNT(*) FROM terms").fetchone()
+            # Reopening an existing store must not reset the limit to zero.
+            self._count = int(row[0]) if row is not None else 0
 
     def __len__(self) -> int:
         self._ensure_built()
@@ -126,27 +132,85 @@ class DictionaryDetector:
     # -- ingestion ---------------------------------------------------------
 
     def extend(self, terms: Mapping[str, str] | Iterable[str]) -> None:
-        """Add terms; existing keys win (a term is never silently redefined)."""
-        rows: list[tuple[str, str, str]] = []
+        """Add terms; existing keys win (a term is never silently redefined).
+
+        A failure poisons the detector: a partial term set must never be used
+        for masking, so later calls raise `MaskingError` instead. sqlite
+        storage rolls the whole `extend` back.
+        """
+        self._raise_if_failed()
+        start_count = self._count
         if isinstance(terms, Mapping):
             pairs: Iterable[tuple[str, str]] = terms.items()
         else:
             pairs = ((term, "") for term in terms)
-        for value, alias in pairs:
-            entry = self._entry(value, alias)
-            if entry is None:
-                continue
-            key, term = entry
-            if self._storage == "memory":
-                if key in self._terms:
-                    continue
-                self._check_room(key)
-                self._terms[key] = term
-                self._count += 1
-            else:
-                rows.append((key, term.value, term.label))
-        if self._storage == "sqlite" and rows:
-            self._insert_rows(rows)
+        if self._storage == "memory":
+            added: list[str] = []
+            try:
+                for value, alias in pairs:
+                    entry = self._entry(value, alias)
+                    if entry is None:
+                        continue
+                    key, term = entry
+                    if key in self._terms:
+                        continue
+                    self._check_room(key)
+                    self._terms[key] = term
+                    self._count += 1
+                    added.append(key)
+            except Exception as exc:
+                for key in added:
+                    self._terms.pop(key, None)
+                self._count = start_count
+                self._fail(exc)
+                raise
+            return
+        assert self._conn is not None
+        batch: list[tuple[str, str, str]] = []
+        try:
+            with self._conn:
+                for value, alias in pairs:
+                    entry = self._entry(value, alias)
+                    if entry is None:
+                        continue
+                    key, term = entry
+                    exists = self._conn.execute(
+                        "SELECT 1 FROM terms WHERE key = ? LIMIT 1", (key,)
+                    ).fetchone()
+                    if exists is not None:
+                        continue
+                    if self._count >= self._max_terms:
+                        raise MaskLimitExceeded("terms", self._max_terms)
+                    self._count += 1
+                    batch.append((key, term.value, term.label))
+                    if len(batch) >= 1000:
+                        self._conn.executemany(
+                            "INSERT OR IGNORE INTO terms(key, value, label) "
+                            "VALUES (?, ?, ?)",
+                            batch,
+                        )
+                        batch.clear()
+                if batch:
+                    self._conn.executemany(
+                        "INSERT OR IGNORE INTO terms(key, value, label) "
+                        "VALUES (?, ?, ?)",
+                        batch,
+                    )
+        except Exception as exc:
+            self._count = start_count
+            self._fail(exc)
+            raise
+
+    def _fail(self, exc: BaseException) -> None:
+        if not self._failed:
+            self._failed = f"{type(exc).__name__}: {exc}"
+
+    def _raise_if_failed(self) -> None:
+        if self._failed:
+            raise MaskingError(
+                f"detector {self.name!r} failed to load terms "
+                f"({self._failed}); construct a new one"
+            )
 
     def _entry(self, value: str, alias: str) -> tuple[str, _Term] | None:
         term = value.strip()
@@ -169,31 +233,16 @@ class DictionaryDetector:
         if key not in self._terms and self._count >= self._max_terms:
             raise MaskLimitExceeded("terms", self._max_terms)
 
-    def _insert_rows(self, rows: list[tuple[str, str, str]]) -> None:
-        assert self._conn is not None
-        for offset in range(0, len(rows), 1000):
-            batch = rows[offset : offset + 1000]
-            for key, _, _ in batch:
-                exists = self._conn.execute(
-                    "SELECT 1 FROM terms WHERE key = ? LIMIT 1", (key,)
-                ).fetchone()
-                if exists is None:
-                    if self._count >= self._max_terms:
-                        raise MaskLimitExceeded("terms", self._max_terms)
-                    self._count += 1
-            self._conn.executemany(
-                "INSERT OR IGNORE INTO terms(key, value, label) VALUES (?, ?, ?)",
-                batch,
-            )
-            self._conn.commit()
-
     def _ensure_built(self) -> None:
+        self._raise_if_failed()
         if self._built:
             return
-        self._built = True
         source, self._source = self._source, None
         if source is not None:
+            # `extend` poisons the detector on failure, so a retry raises
+            # instead of using the terms that happened to load.
             self.extend(source)
+        self._built = True
 
     # -- detection ---------------------------------------------------------
 

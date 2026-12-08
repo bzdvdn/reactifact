@@ -4,12 +4,14 @@ import asyncio
 import json
 import re
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 import pytest
 from pydantic import BaseModel
 from reactifact.masking import (
     DictionaryDetector,
     MaskBlocked,
+    MaskingError,
     MaskingLLM,
     MaskingPolicy,
     MaskLimitExceeded,
@@ -365,6 +367,89 @@ def test_sqlite_storage_matches_memory_storage() -> None:
         assert list(memory.find(text)) == list(sqlite.find(text))
     finally:
         sqlite.close()
+
+
+def test_sqlite_store_keeps_its_term_count_on_reopen(tmp_path: Path) -> None:
+    path = str(tmp_path / "terms.db")
+    first = DictionaryDetector(["Acme", "Globex"], storage="sqlite", path=path)
+    try:
+        assert len(first) == 2
+    finally:
+        first.close()
+
+    reopened = DictionaryDetector(storage="sqlite", path=path, max_terms=2)
+    try:
+        assert len(reopened) == 2
+        with pytest.raises(MaskLimitExceeded):
+            reopened.extend(["Initech"])
+    finally:
+        reopened.close()
+
+
+def test_a_failed_build_poisons_the_detector() -> None:
+    detector = DictionaryDetector(["a", "b", "c"], max_terms=2)
+
+    with pytest.raises(MaskLimitExceeded):
+        list(detector.find("a"))
+    with pytest.raises(MaskingError):
+        list(detector.find("a"))
+    with pytest.raises(MaskingError):
+        detector.extend(["d"])
+
+
+def test_sqlite_failed_build_rolls_back(tmp_path: Path) -> None:
+    path = str(tmp_path / "terms.db")
+    detector = DictionaryDetector(
+        ["alpha", "beta", "gamma"],
+        storage="sqlite",
+        path=path,
+        max_terms=2,
+    )
+    with pytest.raises(MaskLimitExceeded):
+        list(detector.find("alpha"))
+    detector.close()
+
+    reopened = DictionaryDetector(storage="sqlite", path=path)
+    try:
+        assert len(reopened) == 0
+    finally:
+        reopened.close()
+
+
+class ClosingDetector:
+    name = "closing"
+
+    def __init__(self) -> None:
+        self.closed = False
+
+    def find(self, text: str) -> list[Span]:
+        return []
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def test_aclose_closes_owned_detectors() -> None:
+    detector = ClosingDetector()
+    masking = MaskingLLM(EchoLLM(), detectors=[detector], codec=_codec())
+
+    asyncio.run(masking.aclose())
+
+    assert detector.closed
+
+
+def test_aclose_can_leave_shared_detectors_open() -> None:
+    detector = ClosingDetector()
+    masking = MaskingLLM(
+        EchoLLM(),
+        detectors=[detector],
+        codec=_codec(),
+        close_detectors=False,
+    )
+
+    asyncio.run(masking.aclose())
+
+    assert not detector.closed
 
 
 def test_verify_does_not_flag_a_term_inside_its_own_placeholder() -> None:

@@ -52,6 +52,11 @@ class MaskingLLM(LLMProvider):
     application's own system prompt tells the model to copy them verbatim. The
     application's prompt stays about its task; pass `False` to manage this
     yourself, or a string to replace the default text.
+
+    `close_detectors` (default on) closes detectors that expose `close()` when
+    the wrapper is closed, so a `DictionaryDetector(storage="sqlite")` does not
+    leak its connection. Set it off when one detector is shared with another
+    wrapper.
     """
 
     def __init__(
@@ -66,6 +71,7 @@ class MaskingLLM(LLMProvider):
         on_event: Callable[[MaskEvent], None] | None = None,
         verify: bool = True,
         placeholder_hint: str | bool = True,
+        close_detectors: bool = True,
     ):
         self._inner = inner
         self.detectors = tuple(detectors)
@@ -74,6 +80,7 @@ class MaskingLLM(LLMProvider):
         self._on_event = on_event
         self._verify = verify
         self._placeholder_hint = placeholder_hint
+        self._close_detectors = close_detectors
 
     # -- masking -----------------------------------------------------------
 
@@ -222,9 +229,16 @@ class MaskingLLM(LLMProvider):
         self._emit(counts, vault.unknown_placeholders, vault.repaired_placeholders)
 
     async def aclose(self) -> None:
-        aclose = getattr(self._inner, "aclose", None)
-        if aclose is not None:
-            await aclose()
+        try:
+            aclose = getattr(self._inner, "aclose", None)
+            if aclose is not None:
+                await aclose()
+        finally:
+            if self._close_detectors:
+                for detector in self.detectors:
+                    close = getattr(detector, "close", None)
+                    if callable(close):
+                        close()
 
     def __getattr__(self, name: str) -> Any:
         # `model`, provider-specific knobs — forward everything else.

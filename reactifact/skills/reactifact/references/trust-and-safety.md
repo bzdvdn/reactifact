@@ -87,9 +87,15 @@ assert "anna@acme.example" in reply.text   # the step gets the originals
   per request and only holds values that matched — memory scales with the
   prompt, not the dictionary. `storage="sqlite"` moves a large term set out of
   the process.
+- `scope` is fixed at construction: build one wrapper per tenant/turn when a
+  process serves several principals. A shared instance gives the same value the
+  same token across tenants; the reverse map is per request either way.
 - The wrapper adds one short system hint when a request contains placeholders
   ("copy them verbatim"), so the application's prompt stays about its task;
   `placeholder_hint=False` opts out.
+- `close_detectors=True` (default) closes detectors that expose `close()` on
+  `aclose()` — a sqlite store does not leak. Set it off when one detector is
+  shared with another wrapper.
 - Compose it **outside** the cache so the cache key holds placeholders:
   `MaskingLLM(CachingLLM(provider))`.
 

@@ -33,6 +33,9 @@ Design choices worth knowing:
 - **Per-call vault.** An LLM can only echo tokens it was just sent, so a vault
   created for one request is enough to restore its reply. No session state, no
   TTL, no cross-tenant bleed.
+- **Scope is explicit.** Tokens include the `scope` given at construction, so
+  build one wrapper per tenant/turn when a process serves several principals;
+  a shared instance gives the same value the same token across them.
 - **Explicit storage.** `DictionaryDetector(storage="memory")` is the default;
   `storage="sqlite"` moves a large or dynamic term set out of the process
   (stdlib `sqlite3`, no extra dependency). Nothing switches implicitly.
