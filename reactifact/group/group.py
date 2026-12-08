@@ -175,6 +175,8 @@ class Group(ABC):  # noqa: B024 — interface without abstract methods, run() ha
     """
 
     name: str = ""
+    #: Compatibility view of the wake contract; prefer `on` in new code.
+    consumes: list[Consume] = []
     #: The steps this group runs. `StepReaction` entries in `steps=` are
     #: flattened on construction: each becomes a step copy plus its own gate.
     steps: Sequence[Step] | None = None
@@ -882,6 +884,17 @@ class Group(ABC):  # noqa: B024 — interface without abstract methods, run() ha
         ):
             return skip("stale_event")
         return True, trigger
+
+    @property
+    def wake_source(self) -> str:
+        """Where the wake contract comes from: explicit, reaction, steps, none."""
+        if self._explicit_wake:
+            return "explicit"
+        if self._reaction_consumes() is not None:
+            return "reaction"
+        if self.steps:
+            return "steps"
+        return "none"
 
     @property
     def on(self) -> tuple[Consume, ...]:

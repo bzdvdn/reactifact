@@ -27,6 +27,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 
 ### Changed
 
+- **Explicit self-wake is reported.** `validate_contracts`/`Pipeline.validate`
+  add a `self_wake` warning when an explicit `Group(on=T)` can produce `T`
+  from an ungated step; `allow_cycles=[T]` suppresses it. `Group.wake_source`
+  exposes whether the contract is `explicit`, `reaction`, `steps` or `none`.
+- **Cycle validation uses step-level edges.** A group that produces an
+  artifact and has another step reacting to it no longer shows a false
+  `TurnIntent -> TurnIntent`/`FinalResponse -> FinalResponse` cycle; real
+  producer/consumer loops are still reported.
+
 - **Templates follow the current authoring surface.** The `agent`, `daemon` and
   `fastapi_chat` scaffolds use `pipeline.on(...)` for a single step,
   `pipeline.to_application()` for the runtime and one module-level `pipeline`

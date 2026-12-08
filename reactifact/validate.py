@@ -13,7 +13,7 @@ executing anything.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -169,6 +169,50 @@ def _cycle_read_types(agent: Agent) -> set[str]:
     return types
 
 
+def _step_cycle_reads(step: Any) -> set[str]:
+    """Gated reads of one step, for the step-level cycle graph."""
+    explicit = getattr(step, "_gate_override", None) is not None or getattr(
+        step, "_explicit_inputs", False
+    )
+    reads = step.gate_specs() if explicit else step.wake_specs()
+    types: set[str] = set()
+    for consume in reads or ():
+        if not explicit and (
+            not getattr(consume, "required", True)
+            or getattr(consume, "collection", False)
+        ):
+            continue
+        types.update(_types_of([consume]))
+    return types
+
+
+def _step_may_run_on(step: Any, artifact: str) -> bool:
+    """Whether an explicit group wake on `artifact` can reach this step.
+
+    A step with a required typed read different from the event is filtered
+    out by ``_resolve_produce_call``. An ungated step (or one whose reads are
+    all optional/read-only) runs on any matching group event.
+    """
+    reads = step.gate_specs()
+    if reads is None:
+        return True
+    explicit = getattr(step, "_gate_override", None) is not None or getattr(
+        step, "_explicit_inputs", False
+    )
+    for consume in reads:
+        if artifact in _types_of([consume]):
+            return False
+    if explicit:
+        return False
+    required = [
+        consume
+        for consume in reads
+        if getattr(consume, "required", True)
+        and not getattr(consume, "collection", False)
+    ]
+    return not required
+
+
 def _deleted_types(agent: Agent) -> set[str]:
     return {
         _name(artifact_type)
@@ -197,12 +241,12 @@ def _produced_types(agent: Agent) -> set[str]:
 
 
 def _cycle_types(
-    producers: dict[str, set[str]], consumers: dict[str, set[str]]
+    edges: Mapping[str, set[str]],
 ) -> list[tuple[str, str, frozenset[str]]]:
-    edges: dict[str, set[str]] = {name: set() for name in producers}
-    for produced, agents in producers.items():
-        for agent_name in agents:
-            edges.setdefault(produced, set()).update(consumers.get(agent_name, set()))
+    """Artifact cycles over explicit producer/consumer edges."""
+    nodes = set(edges)
+    for targets in edges.values():
+        nodes.update(targets)
     cycles: list[tuple[str, str, frozenset[str]]] = []
     visiting: set[str] = set()
     done: set[str] = set()
@@ -228,7 +272,7 @@ def _cycle_types(
         visiting.discard(node)
         done.add(node)
 
-    for node in edges:
+    for node in nodes:
         visit(node, [])
     return cycles
 
@@ -373,7 +417,7 @@ def validate_contracts(
 
     producers: dict[str, set[str]] = {}
     consumers: dict[str, set[str]] = {}
-    cycle_consumers: dict[str, set[str]] = {}
+    cycle_edges: dict[str, set[str]] = {}
     wake_types: dict[str, set[str]] = {}
     seen_names: dict[str, str] = {}
     for agent in agent_list:
@@ -392,7 +436,16 @@ def validate_contracts(
         produced = _produced_types(agent)
         wake_types[agent.name] = wakes
         consumers[agent.name] = consumed
-        cycle_consumers[agent.name] = _cycle_read_types(agent)
+        if agent.steps:
+            for step in agent.steps:
+                step_produced = _step_produced_types(step)
+                for read in _step_cycle_reads(step):
+                    cycle_edges.setdefault(read, set()).update(step_produced)
+        else:
+            # Imperative groups have no steps to inspect; fall back to the
+            # group-level contract for their cycle edges.
+            for read in _cycle_read_types(agent):
+                cycle_edges.setdefault(read, set()).update(produced)
         for artifact in produced:
             producers.setdefault(artifact, set()).add(agent.name)
         if not wakes and not agent.triggers:
@@ -500,6 +553,8 @@ def validate_contracts(
             )
         )
 
+    cycle_reports = _cycle_types(cycle_edges)
+    cycle_members = {node for _, _, cycle in cycle_reports for node in cycle}
     if budget is None or not any(
         value is not None
         for value in (
@@ -510,7 +565,7 @@ def validate_contracts(
             budget.max_cost,
         )
     ):
-        for source, target, cycle in _cycle_types(producers, cycle_consumers):
+        for source, target, cycle in cycle_reports:
             if allowed_cycles is None:
                 continue
             if allowed_cycles and cycle <= allowed_cycles:
@@ -523,6 +578,39 @@ def validate_contracts(
                     "Budget (max_iterations/max_runs/max_seconds/...)",
                     (),
                     source,
+                )
+            )
+
+    for agent in agent_list:
+        if agent.wake_source != "explicit":
+            continue
+        wakes = _wake_types(agent)
+        produced = _produced_types(agent)
+        for artifact in sorted(wakes & produced):
+            if artifact in cycle_members:
+                continue
+            if allowed_cycles is None:
+                continue
+            if allowed_cycles and artifact in allowed_cycles:
+                continue
+            producers_here = [
+                step
+                for step in agent.steps or ()
+                if artifact in _step_produced_types(step)
+                and _step_may_run_on(step, artifact)
+            ]
+            if not producers_here:
+                continue
+            names = ", ".join(f"{step.name!r}" for step in producers_here)
+            report.issues.append(
+                ValidationIssue(
+                    "warning",
+                    "self_wake",
+                    f"group {agent.name!r} wakes on {artifact!r} and can "
+                    f"produce it from {names}; add Guard/Ensure or remove "
+                    "the self trigger",
+                    (agent.name,),
+                    artifact,
                 )
             )
 

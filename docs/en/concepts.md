@@ -151,7 +151,8 @@ RepairFlow = pipeline
   step without adding anything to the step itself: the group wakes on the
   union, and each step runs only when the event matches its own `on=`.
   A reaction replaces that step's implicit typed-input gate, so its typed
-  parameters become pure reads. See
+  parameters become pure reads. `StepReaction` is a wake-contract wrapper, not
+  a `Step` subclass: the wrapped `Step` stays pure and reusable. See
   [patterns](patterns.md#one-group-several-reactions).
 - Custom work belongs in a `Step` subclass; a `Group` only groups steps and
   carries the policy. `Patch` remains the low-level transport the runtime

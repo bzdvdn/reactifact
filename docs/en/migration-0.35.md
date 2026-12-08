@@ -149,7 +149,12 @@ pipeline.validate(allow_cycles=True)                   # quick local check
 ```
 
 Use `allow_cycles=True` only for a quick local check. In CI, pass the real
-`budget=` or declare the expected loop types.
+`budget=` or declare the expected loop types. Cycle detection is based on
+step-level edges, so a group that produces an artifact and has another step
+reacting to it is not a self-cycle. A separate `self_wake` warning covers the
+remaining case: an explicit `Group(on=T)` that can produce `T` from an ungated
+step. Add `Guard`/`Ensure` or remove that trigger; `allow_cycles=[T]` suppresses
+it too.
 
 ## Compatibility names
 

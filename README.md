@@ -437,6 +437,9 @@ reactifact skills install          # teach your coding agent the model
 
 Then read [Quickstart](docs/en/quickstart.md) or [Concepts](docs/en/concepts.md).
 
+Upgrading from 0.34? Read the [0.35 migration guide](docs/en/migration-0.35.md)
+(`Step.on` → `Group`/`StepReaction`, `Pipeline.agent` → `Pipeline.on`).
+
 ## Examples (in-repo, not shipped)
 
 - `starter_app` — copy-pasteable FastAPI app: structured call, RAG, tools, session chat (`CHAT_PIPELINE.to_application().chat()`).

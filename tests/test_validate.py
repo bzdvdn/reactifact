@@ -357,3 +357,52 @@ def test_pipeline_validate_can_suppress_cycle_warnings_for_quick_checks():
 
     quiet = pipeline.validate(allow_cycles=True)
     assert not any(issue.code == "cycle" for issue in quiet.warnings)
+
+
+def test_per_step_reactions_do_not_create_a_group_self_cycle():
+    @step
+    def produce_middle(question: Question) -> Middle:
+        return Middle(text=question.text)
+
+    @step
+    def consume_middle(middle: Middle) -> Final:
+        return Final(text=middle.text)
+
+    group = Agent(
+        steps=[
+            StepReaction(produce_middle, on=Question),
+            StepReaction(consume_middle, on=Middle),
+        ],
+        name="flow",
+    )
+    report = validate_contracts(groups=[group], seeds=[Question], terminal=[Final])
+
+    assert not any(issue.code == "cycle" for issue in report.warnings)
+
+
+def test_explicit_group_wake_on_its_own_output_is_a_self_wake():
+    class SelfWakeStep(Step):
+        produces = (Middle,)
+
+        async def run(self) -> Middle:
+            return Middle(text="again")
+
+    agent = Agent(steps=[SelfWakeStep()], on=[Middle], name="self")
+    report = validate_contracts(groups=[agent], seeds=[Middle], terminal=[Middle])
+
+    assert any(issue.code == "self_wake" for issue in report.warnings)
+
+    allowed = validate_contracts(
+        groups=[agent],
+        seeds=[Middle],
+        terminal=[Middle],
+        allow_cycles=[Middle],
+    )
+    assert not any(issue.code == "self_wake" for issue in allowed.warnings)
+
+
+def test_a_required_read_filters_the_self_wake_event():
+    agent = Agent(steps=[ProducerStep()], on=[Middle], name="producer")
+    report = validate_contracts(groups=[agent], seeds=[Question], terminal=[Middle])
+
+    assert not any(issue.code == "self_wake" for issue in report.warnings)

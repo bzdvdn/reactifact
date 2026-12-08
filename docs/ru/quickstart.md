@@ -16,6 +16,9 @@ uv add reactifact                 # core + CLI; FastAPI остаётся опц�
 uv run reactifact skills install  # научить кодового агента модели
 ```
 
+Обновляетесь с 0.34? [Гайд миграции 0.35](migration-0.35.md) покрывает
+`Step.on`, `Pipeline.agent` и переход на `Group`/`StepReaction`.
+
 Или начните с one-file шаблона агента (без web и API-ключа):
 
 ```bash

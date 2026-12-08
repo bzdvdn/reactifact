@@ -145,7 +145,12 @@ pipeline.validate(allow_cycles=True)                   # быстрая лока
 ```
 
 `allow_cycles=True` — только для быстрой проверки. В CI передавайте реальный
-`budget=` или объявляйте ожидаемые типы цикла.
+`budget=` или объявляйте ожидаемые типы цикла. Cycle detection строится по
+step-level рёбрам, поэтому группа, которая производит артефакт и имеет другой
+шаг, реагирующий на него, не считается self-циклом. Отдельный `self_wake`
+warning ловит оставшийся случай: explicit `Group(on=T)`, который может
+произвести `T` из ungated step. Добавьте `Guard`/`Ensure` или уберите trigger;
+`allow_cycles=[T]` тоже подавляет его.
 
 ## Compatibility-имена
 

@@ -85,6 +85,7 @@ def test_reaction_only_group_derives_its_wake_contract_from_the_union():
         name="split",
     )
 
+    assert group.wake_source == "reaction"
     assert [consume.artifact_type for consume in group.on] == [Kind, Other]
     assert {trigger.artifact_type for trigger in group.triggers} == {Kind, Other}
 
