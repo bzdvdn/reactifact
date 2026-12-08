@@ -16,6 +16,7 @@ from typing import Any, Literal, cast
 from pydantic import SecretStr
 
 from .contracts import EmbeddingProvider
+from .pacing import PacedEmbedder
 from .spec import ErrorHandler, ProviderConfigError, ProviderDescription
 
 _ProviderStyle = Literal["factory", "compatible"]
@@ -59,6 +60,10 @@ class EmbeddingSpec:
     proxy: str | None = None
     timeout: float = 60.0
     retry_attempts: int = 3
+    #: Base delay in seconds for a transient retry (exponential from there).
+    retry_backoff: float = 0.5
+    #: Minimum spacing between embedding call starts; 0 disables pacing.
+    min_interval: float = 0.0
     auth_header: str | None = None
     auth_scheme: str | None = None
     #: Send the key raw (no scheme) with the provider's header.
@@ -75,6 +80,10 @@ class EmbeddingSpec:
             raise ValueError("EmbeddingSpec.timeout must be > 0")
         if self.retry_attempts < 1:
             raise ValueError("EmbeddingSpec.retry_attempts must be >= 1")
+        if self.retry_backoff < 0:
+            raise ValueError("EmbeddingSpec.retry_backoff must be >= 0")
+        if self.min_interval < 0:
+            raise ValueError("EmbeddingSpec.min_interval must be >= 0")
         if self.api_key_env is not None and not self.api_key_env.strip():
             raise ValueError("EmbeddingSpec.api_key_env must be a non-empty string")
 
@@ -85,7 +94,11 @@ class EmbeddingSpec:
         *,
         prefix: str = "",
     ) -> EmbeddingSpec | None:
-        """Build a spec from a settings mapping, optionally prefixed."""
+        """Build a spec from a settings mapping, optionally prefixed.
+
+        `model_name`, `api_token` and `api_token_env` are aliases for `model`,
+        `api_key` and `api_key_env` (the canonical key wins).
+        """
         normalized = {str(key).lower(): value for key, value in dict(values).items()}
 
         def get(name: str) -> Any:
@@ -102,10 +115,10 @@ class EmbeddingSpec:
             return text or None
 
         provider = string("provider")
-        model = string("model")
+        model = string("model") or string("model_name")
         base_url = string("base_url")
-        api_key = string("api_key")
-        api_key_env = string("api_key_env")
+        api_key = string("api_key") or string("api_token")
+        api_key_env = string("api_key_env") or string("api_token_env")
         if not any((provider, model, base_url)):
             return None
 
@@ -122,6 +135,8 @@ class EmbeddingSpec:
         for name in (
             "timeout",
             "retry_attempts",
+            "retry_backoff",
+            "min_interval",
             "raw_key",
             "allow_anonymous",
         ):
@@ -147,7 +162,20 @@ class EmbeddingSpec:
         *,
         on_error: ErrorHandler | None = None,
     ) -> EmbeddingProvider | None:
-        """Construct the embedder, or return `None` and report why."""
+        """Construct the embedder, or return `None` and report why.
+
+        A positive `min_interval` wraps the result in `PacedEmbedder`.
+        """
+        provider = self._build_unpaced(on_error=on_error)
+        if provider is None or self.min_interval <= 0:
+            return provider
+        return PacedEmbedder(provider, min_interval=self.min_interval)
+
+    def _build_unpaced(
+        self,
+        *,
+        on_error: ErrorHandler | None = None,
+    ) -> EmbeddingProvider | None:
         name = self._provider_name()
         try:
             if name in _COMPATIBLE_NAMES:
@@ -192,6 +220,8 @@ class EmbeddingSpec:
             "allow_anonymous": self.allow_anonymous,
             "timeout": self.timeout,
             "retry_attempts": self.retry_attempts,
+            "retry_backoff": self.retry_backoff,
+            "min_interval": self.min_interval,
         }
 
     @property
@@ -267,6 +297,7 @@ class EmbeddingSpec:
             "proxy": self.proxy,
             "timeout": self.timeout,
             "retry_attempts": self.retry_attempts,
+            "retry_backoff": self.retry_backoff,
         }
         if self.auth_header is not None:
             kwargs["auth_header"] = self.auth_header

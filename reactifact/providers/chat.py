@@ -46,6 +46,7 @@ class OpenAICompatProvider(LLMProvider):
         temperature: float | None = None,
         max_tokens: int | None = None,
         retry_attempts: int = 3,
+        retry_backoff: float = 0.5,
         stream_usage: bool = True,
     ):
         self.base_url = base_url.rstrip("/")
@@ -67,6 +68,8 @@ class OpenAICompatProvider(LLMProvider):
         #: complete()-only retry budget for transient failures (429/5xx/
         #: connection errors, see providers/_retry.py); 1 disables retrying.
         self.retry_attempts = retry_attempts
+        #: Base delay for the exponential retry backoff, in seconds.
+        self.retry_backoff = retry_backoff
         self._http = LoopBoundClient(
             lambda: httpx.AsyncClient(
                 timeout=self._timeout,
@@ -134,7 +137,11 @@ class OpenAICompatProvider(LLMProvider):
                 usage=data.get("usage", {}),
             )
 
-        return await with_retry(_call, attempts=self.retry_attempts)
+        return await with_retry(
+            _call,
+            attempts=self.retry_attempts,
+            base_delay=self.retry_backoff,
+        )
 
     async def stream(self, request: LLMRequest) -> AsyncIterator[LLMResponseChunk]:
         async with self._get_client().stream(
@@ -176,6 +183,7 @@ class OpenAICompatEmbedder(EmbeddingProvider):
         auth_header: str = "Authorization",
         auth_scheme: str | None = "Bearer",
         retry_attempts: int = 3,
+        retry_backoff: float = 0.5,
     ):
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
@@ -187,6 +195,7 @@ class OpenAICompatEmbedder(EmbeddingProvider):
         self._transport = transport
         self._proxy = proxy
         self.retry_attempts = retry_attempts
+        self.retry_backoff = retry_backoff
         self._http = LoopBoundClient(
             lambda: httpx.AsyncClient(
                 timeout=self._timeout,
@@ -213,7 +222,11 @@ class OpenAICompatEmbedder(EmbeddingProvider):
                 return []  # fewer rows than requested — honestly empty
             return embeddings
 
-        return await with_retry(_call, attempts=self.retry_attempts)
+        return await with_retry(
+            _call,
+            attempts=self.retry_attempts,
+            base_delay=self.retry_backoff,
+        )
 
     async def aclose(self) -> None:
         await self._http.aclose()

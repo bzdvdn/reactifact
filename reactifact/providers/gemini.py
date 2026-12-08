@@ -58,6 +58,7 @@ class GeminiProvider(LLMProvider):
         temperature: float | None = None,
         max_tokens: int | None = None,
         retry_attempts: int = 3,
+        retry_backoff: float = 0.5,
     ):
         self.api_key = api_key
         self.model = model
@@ -66,6 +67,7 @@ class GeminiProvider(LLMProvider):
         self.temperature = temperature
         self.max_tokens = max_tokens
         self.retry_attempts = retry_attempts
+        self.retry_backoff = retry_backoff
         self._headers = {"Content-Type": "application/json"}
         self._headers[auth_header] = auth_value(api_key, auth_scheme)
         self._transport = transport
@@ -142,7 +144,11 @@ class GeminiProvider(LLMProvider):
             response.raise_for_status()
             return self._parse(response.json())
 
-        return await with_retry(_call, attempts=self.retry_attempts)
+        return await with_retry(
+            _call,
+            attempts=self.retry_attempts,
+            base_delay=self.retry_backoff,
+        )
 
     async def stream(self, request: LLMRequest) -> AsyncIterator[LLMResponseChunk]:
         model = request.extra.get("model") or self.model
@@ -235,7 +241,11 @@ class GeminiImageProvider(ImageProvider):
             response.raise_for_status()
             return dict(response.json())
 
-        data = await with_retry(_call, attempts=self._chat.retry_attempts)
+        data = await with_retry(
+            _call,
+            attempts=self._chat.retry_attempts,
+            base_delay=self._chat.retry_backoff,
+        )
         parts = (data.get("candidates") or [{}])[0].get("content", {}).get("parts", [])
         for part in parts:
             inline = part.get("inlineData") or {}

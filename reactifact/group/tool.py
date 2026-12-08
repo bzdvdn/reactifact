@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import Any, TypedDict, Unpack
+from typing import Any, Literal, TypedDict, Unpack
 
+from ..artifacts import ArtifactKey
 from ..consume import Consume
 from ..interrupt import PendingQuestion
 from ..step import Step
@@ -16,6 +17,13 @@ from ..tools.use import (
     ToolUse,
     ToolUseHITL,
 )
+from ..tools.use.base import (
+    AnswerIdOf,
+    GoalOf,
+    QueryIdOf,
+    ToolEventHandler,
+    ToolOutputRedactor,
+)
 from .group import Group
 
 
@@ -23,8 +31,9 @@ class ToolUseOptions(TypedDict, total=False):
     """Keyword options accepted by `ToolUseGroup`/`HITLToolGroup`.
 
     `ToolUseGroup` forwards these to `_ToolUseGroupBase`; spelling them here
-    lets mypy and IDEs see `follow_steps`, `tool_on`, `finish_on`, `tool_name`
-    and the rest instead of an opaque `**kwargs`.
+    lets mypy and IDEs see every option instead of an opaque `**kwargs`.
+    `HITLToolGroup` rejects the blocking-only ones (`mode`,
+    `max_observation_chars`, `native_answer_ok`, `on_event`) at construction.
     """
 
     name: str | None
@@ -44,6 +53,22 @@ class ToolUseOptions(TypedDict, total=False):
     retry: Any | None
     timeout: float | None
     wakes: Any
+    #: Blocking loop only.
+    mode: Literal["json", "native", "auto"]
+    max_observation_chars: int | None
+    native_answer_ok: Callable[[str], bool] | None
+    #: Shared by both loops.
+    query_id_of: QueryIdOf | None
+    goal_of: GoalOf | None
+    tool_output_redactor: ToolOutputRedactor | None
+    answer_id: str | ArtifactKey[ToolAnswer] | None
+    answer_id_of: AnswerIdOf | None
+    on_event: ToolEventHandler | None
+
+
+_BLOCKING_ONLY = frozenset(
+    {"mode", "max_observation_chars", "native_answer_ok", "on_event"}
+)
 
 
 class _ToolUseGroupBase(Group):
@@ -54,6 +79,17 @@ class _ToolUseGroupBase(Group):
     max_steps: int = 8
     temperature: float | None = None
     max_tokens: int | None = None
+    #: Blocking-loop options; `HITLToolGroup` rejects the unsupported ones.
+    mode: Literal["json", "native", "auto"] = "json"
+    max_observation_chars: int | None = None
+    native_answer_ok: Callable[[str], bool] | None = None
+    #: Shared tool-loop hooks.
+    query_id_of: QueryIdOf | None = None
+    goal_of: GoalOf | None = None
+    tool_output_redactor: ToolOutputRedactor | None = None
+    answer_id: str | ArtifactKey[ToolAnswer] | None = None
+    answer_id_of: AnswerIdOf | None = None
+    on_event: ToolEventHandler | None = None
     #: Extra wake contracts for the tool phase (on top of the mount trigger).
     tool_on: Sequence[Any] = ()
     #: Extra wake contracts for the finish phase (on top of `ToolAnswer`).
@@ -71,6 +107,15 @@ class _ToolUseGroupBase(Group):
             temperature=self.temperature,
             max_tokens=self.max_tokens,
             deferred_tool_groups=getattr(self, "deferred_tool_groups", ()),
+            mode=self.mode,
+            max_observation_chars=self.max_observation_chars,
+            query_id_of=self.query_id_of,
+            goal_of=self.goal_of,
+            tool_output_redactor=self.tool_output_redactor,
+            native_answer_ok=self.native_answer_ok,
+            answer_id=self.answer_id,
+            answer_id_of=self.answer_id_of,
+            on_event=self.on_event,
         )
 
     def __init__(
@@ -88,6 +133,15 @@ class _ToolUseGroupBase(Group):
         max_steps: int | None = None,
         temperature: float | None = None,
         max_tokens: int | None = None,
+        mode: Literal["json", "native", "auto"] | None = None,
+        max_observation_chars: int | None = None,
+        query_id_of: QueryIdOf | None = None,
+        goal_of: GoalOf | None = None,
+        tool_output_redactor: ToolOutputRedactor | None = None,
+        native_answer_ok: Callable[[str], bool] | None = None,
+        answer_id: str | ArtifactKey[ToolAnswer] | None = None,
+        answer_id_of: AnswerIdOf | None = None,
+        on_event: ToolEventHandler | None = None,
         **kwargs: Any,
     ) -> None:
         """Build a tool group without subclassing.
@@ -115,6 +169,24 @@ class _ToolUseGroupBase(Group):
             self.temperature = temperature
         if max_tokens is not None:
             self.max_tokens = max_tokens
+        if mode is not None:
+            self.mode = mode
+        if max_observation_chars is not None:
+            self.max_observation_chars = max_observation_chars
+        if query_id_of is not None:
+            self.query_id_of = query_id_of
+        if goal_of is not None:
+            self.goal_of = goal_of
+        if tool_output_redactor is not None:
+            self.tool_output_redactor = tool_output_redactor
+        if native_answer_ok is not None:
+            self.native_answer_ok = native_answer_ok
+        if answer_id is not None:
+            self.answer_id = answer_id
+        if answer_id_of is not None:
+            self.answer_id_of = answer_id_of
+        if on_event is not None:
+            self.on_event = on_event
 
         step_name = getattr(tool_step, "name", "") if tool_step is not None else ""
         llm_name = (
@@ -241,6 +313,10 @@ class HITLToolGroup(_ToolUseGroupBase):
         resume_announce: Callable[[str], str] | None = None,
         **kwargs: Unpack[ToolUseOptions],
     ) -> None:
+        invalid = sorted(_BLOCKING_ONLY.intersection(kwargs))
+        if invalid:
+            names = ", ".join(f"{name}=" for name in invalid)
+            raise TypeError(f"HITLToolGroup does not take {names}")
         if max_asks is not None:
             self.max_asks = max_asks
         if max_approvals is not None:
@@ -269,6 +345,11 @@ class HITLToolGroup(_ToolUseGroupBase):
             resume_announce=self.resume_announce,
             temperature=self.temperature,
             max_tokens=self.max_tokens,
+            query_id_of=self.query_id_of,
+            goal_of=self.goal_of,
+            tool_output_redactor=self.tool_output_redactor,
+            answer_id=self.answer_id,
+            answer_id_of=self.answer_id_of,
         )
 
 

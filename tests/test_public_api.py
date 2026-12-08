@@ -194,6 +194,7 @@ FROZEN: dict[str, frozenset[str]] = {
             "ChatEventKind",
             "ChatMemory",
             "ChatReply",
+            "SummarizeFn",
             "default_session_state",
             "run_message",
         }
@@ -388,6 +389,8 @@ FROZEN: dict[str, frozenset[str]] = {
             "OpenAICompatTranscriber",
             "OpenRouterImageProvider",
             "OpenRouterVideoProvider",
+            "PacedEmbedder",
+            "PacedLLM",
             "Role",
             "RunwayVideoProvider",
             "SoraVideoProvider",

@@ -22,6 +22,7 @@ from typing import Any, Literal, TypedDict, cast
 from pydantic import SecretStr
 
 from .contracts import LLMProvider
+from .pacing import PacedLLM
 
 #: `(reason, exception)` where reason is one of `"missing_key"`,
 #: `"missing_base_url"`, `"unknown_provider"` or `"build_error"`.
@@ -40,6 +41,8 @@ class ProviderDescription(TypedDict, total=False):
     allow_anonymous: bool
     timeout: float
     retry_attempts: int
+    retry_backoff: float
+    min_interval: float
     max_tokens: int | None
     temperature: float | None
     stream_usage: bool
@@ -174,6 +177,10 @@ class LLMSpec:
 
     timeout: float = 60.0
     retry_attempts: int = 3
+    #: Base delay in seconds for a transient retry (exponential from there).
+    retry_backoff: float = 0.5
+    #: Minimum spacing between call starts in seconds; 0 disables pacing.
+    min_interval: float = 0.0
 
     #: Native providers keep their own defaults; set these only to override.
     auth_header: str | None = None
@@ -195,6 +202,10 @@ class LLMSpec:
             raise ValueError("LLMSpec.timeout must be > 0")
         if self.retry_attempts < 1:
             raise ValueError("LLMSpec.retry_attempts must be >= 1")
+        if self.retry_backoff < 0:
+            raise ValueError("LLMSpec.retry_backoff must be >= 0")
+        if self.min_interval < 0:
+            raise ValueError("LLMSpec.min_interval must be >= 0")
         if self.api_key_env is not None and not self.api_key_env.strip():
             raise ValueError("LLMSpec.api_key_env must be a non-empty string")
         # Freeze the mutable mappings without making the dataclass unsafe to
@@ -212,10 +223,12 @@ class LLMSpec:
         """Build a spec from a settings mapping (`settings.model_dump()`).
 
         Keys are the dataclass fields, optionally prefixed (`prefix="llm_"`).
-        `timeout_seconds` is accepted as an alias for `timeout`, and a
-        `SecretStr`/`None`/empty value is normalized. Returns `None` when the
-        mapping has no provider profile at all, so an app can keep an offline
-        default without branching on every field.
+        `timeout_seconds` is accepted as an alias for `timeout`; `model_name`,
+        `api_token` and `api_token_env` are aliases for `model`, `api_key` and
+        `api_key_env` (the canonical key wins). A `SecretStr`/`None`/empty value
+        is normalized. Returns `None` when the mapping has no provider profile
+        at all, so an app can keep an offline default without branching on every
+        field.
         """
         normalized = {str(key).lower(): value for key, value in dict(values).items()}
 
@@ -233,10 +246,10 @@ class LLMSpec:
             return text or None
 
         provider = string("provider")
-        model = string("model")
+        model = string("model") or string("model_name")
         base_url = string("base_url")
-        api_key = string("api_key")
-        api_key_env = string("api_key_env")
+        api_key = string("api_key") or string("api_token")
+        api_key_env = string("api_key_env") or string("api_token_env")
         if not any((provider, model, base_url)):
             return None
 
@@ -255,6 +268,8 @@ class LLMSpec:
             "max_tokens",
             "timeout",
             "retry_attempts",
+            "retry_backoff",
+            "min_interval",
             "raw_key",
             "stream_usage",
             "allow_anonymous",
@@ -317,6 +332,8 @@ class LLMSpec:
             "allow_anonymous": self.allow_anonymous,
             "timeout": self.timeout,
             "retry_attempts": self.retry_attempts,
+            "retry_backoff": self.retry_backoff,
+            "min_interval": self.min_interval,
             "max_tokens": self.max_tokens,
             "temperature": self.temperature,
             "stream_usage": self.stream_usage,
@@ -338,8 +355,18 @@ class LLMSpec:
         `ValueError` from the constructor; unavailable *runtime* configuration
         (missing key/base URL, unknown provider) calls `on_error` and returns
         `None`. Factory exceptions are reported as `"build_error"` and also
-        return `None`.
+        return `None`. A positive `min_interval` wraps the result in `PacedLLM`.
         """
+        provider = self._build_unpaced(on_error=on_error)
+        if provider is None or self.min_interval <= 0:
+            return provider
+        return PacedLLM(provider, min_interval=self.min_interval)
+
+    def _build_unpaced(
+        self,
+        *,
+        on_error: ErrorHandler | None = None,
+    ) -> LLMProvider | None:
         name = self._provider_name()
         try:
             if name in _COMPATIBLE_NAMES:
@@ -478,6 +505,7 @@ class LLMSpec:
             "max_tokens": self.max_tokens,
             "timeout": self.timeout,
             "retry_attempts": self.retry_attempts,
+            "retry_backoff": self.retry_backoff,
         }
         if self.auth_header is not None:
             kwargs["auth_header"] = self.auth_header

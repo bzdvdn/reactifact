@@ -408,6 +408,11 @@ def _digest_build(
     return _build
 
 
+#: The summarizer callback `ChatMemory.summarize` expects: the active
+#: resources, the previous digest text, and the stale artifacts.
+SummarizeFn = Callable[[RuntimeResources, str, list[Any]], Awaitable[str | None]]
+
+
 @dataclass
 class ChatMemory:
     """Bounded multi-turn memory policy for `Chat` (optional).
@@ -441,9 +446,7 @@ class ChatMemory:
     message_type: type[BaseModel] | Sequence[type[BaseModel]] | None = None
     message_types: Sequence[type[BaseModel]] | None = None
     keep: int | None = None
-    summarize: (
-        Callable[[RuntimeResources, str, list[Any]], Awaitable[str | None]] | None
-    ) = None
+    summarize: SummarizeFn | None = None
     summary_type: type[BaseModel] | None = None
     build_summary: Callable[[str], BaseModel] | None = None
     digest_id: str = "digest"
@@ -1568,6 +1571,7 @@ __all__ = [
     "ChatEvent",
     "ChatEventKind",
     "ChatMemory",
+    "SummarizeFn",
     "default_session_state",
     "run_message",
 ]

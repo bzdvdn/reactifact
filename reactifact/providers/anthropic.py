@@ -42,6 +42,7 @@ class AnthropicProvider(LLMProvider):
         auth_header: str = "x-api-key",
         auth_scheme: str | None = None,
         retry_attempts: int = 3,
+        retry_backoff: float = 0.5,
     ):
         self.api_key = api_key
         self.model = model
@@ -52,6 +53,7 @@ class AnthropicProvider(LLMProvider):
         self.max_tokens = max_tokens if max_tokens is not None else 4096
         self.temperature = temperature
         self.retry_attempts = retry_attempts
+        self.retry_backoff = retry_backoff
         self._headers = {
             "anthropic-version": "2023-06-01",
             "content-type": "application/json",
@@ -125,7 +127,11 @@ class AnthropicProvider(LLMProvider):
                 usage=data.get("usage", {}),
             )
 
-        return await with_retry(_call, attempts=self.retry_attempts)
+        return await with_retry(
+            _call,
+            attempts=self.retry_attempts,
+            base_delay=self.retry_backoff,
+        )
 
     async def stream(self, request: LLMRequest) -> AsyncIterator[LLMResponseChunk]:
         prompt_tokens = 0

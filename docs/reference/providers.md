@@ -260,6 +260,16 @@ Chat, embedding, image, speech and video providers plus their factory helpers. T
 
 ::: reactifact.providers.transcriber_from_env
 
+## Pacing
+
+### `PacedEmbedder`
+
+::: reactifact.providers.PacedEmbedder
+
+### `PacedLLM`
+
+::: reactifact.providers.PacedLLM
+
 ## Azure
 
 ### `azure_llm`

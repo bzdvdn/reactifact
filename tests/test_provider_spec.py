@@ -327,3 +327,35 @@ def test_describe_exposes_operational_fields_without_the_key():
     assert described["temperature"] == 0.2
     assert described["stream_usage"] is False
     assert "sk-secret" not in repr(described)
+
+
+def test_from_mapping_accepts_settings_aliases():
+    spec = LLMSpec.from_mapping(
+        {
+            "provider": "custom",
+            "base_url": "http://localhost/v1",
+            "model_name": "model-alias",
+            "api_token": "sk-token",
+            "api_token_env": "LLM_TOKEN",
+        }
+    )
+    assert spec is not None
+    assert spec.model == "model-alias"
+    assert spec.api_key == "sk-token"
+    assert spec.api_key_env == "LLM_TOKEN"
+
+
+def test_from_mapping_prefers_canonical_names_over_aliases():
+    spec = LLMSpec.from_mapping(
+        {
+            "provider": "custom",
+            "base_url": "http://localhost/v1",
+            "model": "canonical",
+            "model_name": "alias",
+            "api_key": "canonical-token",
+            "api_token": "alias-token",
+        }
+    )
+    assert spec is not None
+    assert spec.model == "canonical"
+    assert spec.api_key == "canonical-token"

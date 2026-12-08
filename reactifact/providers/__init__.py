@@ -19,6 +19,7 @@ from .contracts import (
 )
 from .embedding_spec import EmbeddingSpec
 from .fake import FakeEmbedder, FakeLLM
+from .pacing import PacedEmbedder, PacedLLM
 from .spec import LLMSpec, ProviderConfigError
 
 if TYPE_CHECKING:
@@ -177,6 +178,8 @@ __all__ = [
     "OpenAICompatTranscriber",
     "OpenRouterImageProvider",
     "OpenRouterVideoProvider",
+    "PacedEmbedder",
+    "PacedLLM",
     "Role",
     "RunwayVideoProvider",
     "SoraVideoProvider",
