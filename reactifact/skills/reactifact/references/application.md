@@ -66,7 +66,7 @@ pipeline; `strict=True` also rejects warnings.
 | `max_concurrency` | runtime concurrency |
 | `isolate_errors` / `on_agent_error` | keep one agent failure from aborting the turn |
 | `lifespan` | app-wide async context manager yielding `RuntimeResources`; enter `async with app` |
-| `drain_unmatched_events` | drop pending events no agent can consume after a completed turn (default `True`); `False` keeps them for debugging |
+| `drain_unmatched_events` | drop pending events no agent can consume after a completed turn (default `True`); `False` keeps them for debugging; `drain_expected=[T, ...]` adds normal-drain types (pipeline seeds/terminals and group `produces` are automatic) |
 | `post_turn` | sync/async `(context)` hook after the schedule and before the final save — use it instead of abusing `reply` for cleanup |
 
 A static resource instance is caller-owned unless the app created it. A

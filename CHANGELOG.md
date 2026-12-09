@@ -6,6 +6,41 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 
 ## [Unreleased]
 
+## [0.36.1] — 2026-12-09
+
+### Added
+
+- **A denser trace Work view.** Span rows show only the triggering event and
+  the step that actually ran (`step <name>`, a distinct filterable chip);
+  group headers keep the declared contract capped at three chips (`+N`), the
+  page has a summary strip (spans/time/LLM/tools/slow/errors) and quick
+  filters (`errors`, `slow > 1s`, `llm`, `tools`, `writes`), and group
+  headers stay sticky while scrolling.
+
+### Fixed
+
+- **`events_drained`/`event_unmatched` no longer flag normal cleanup.**
+  Draining terminal and ambient events (pipeline seeds, terminals, and
+  anything a group declares it produces) is silent; only an event type
+  outside that contract records an `events_drained` or `event_unmatched`
+  decision. `Runtime(drain_expected=[...])` covers app-specific ambient
+  types.
+- **Deleted artifacts keep their type in the provenance graph.** A delete now
+  records the removed artifact's data type (captured before the patch applies),
+  so `Summarize`/`Drop` nodes are labeled `Question`/`FinalResponse` instead of
+  `artifact`; `final:<uuid>` keeps its qualifier, and deleted nodes carry a
+  dashed `deleted` class instead of looking like current artifacts.
+- **Long decision details render as a block.** The trace UI uses a wrapping
+  `<pre>` for long detail values instead of inline `<code>` in a flex row;
+  unmatched-event decisions drop empty `agent/step`, use a neutral badge and
+  show qualifier-aware artifact ids (`final:…`, `k8sreport:…`).
+
+### Changed
+
+- **Trace UI uses the canonical wake term.** Contract flow and modal labels say
+  `on` instead of `consumes`; the span read list is `Reads / inputs`
+  (`AgentContract.consumes` remains the wire field).
+
 ## [0.36.0] — 2026-12-09
 
 ### Added
