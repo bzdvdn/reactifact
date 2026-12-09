@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from pydantic import BaseModel
 from reactifact import (
     Agent,
+    Artifact,
     Consume,
     Context,
+    Drop,
     Patch,
     Pipeline,
     RuntimeResources,
@@ -15,6 +19,8 @@ from reactifact import (
     step,
 )
 from reactifact.recipes import StatusMachine
+from reactifact.runtime import Runtime
+from reactifact.tracing import Tracer
 from reactifact.tracing.models import (
     AgentSpan,
     ArtifactRef,
@@ -229,6 +235,70 @@ def test_trace_provenance_empty_is_graceful():
     assert "no provenance recorded" in diagram
 
 
+def test_trace_provenance_types_deleted_history_and_keeps_qualifiers():
+    uid = "ba675204-8d72-4b24-9f89-c1934efde209"
+    trace = RunTrace(
+        id="run-delete",
+        outcome="completed",
+        spans=[
+            AgentSpan(
+                agent="summarize",
+                writes=[
+                    ArtifactRef(
+                        artifact_id=uid,
+                        op_type="delete",
+                        data_type="example.Question",
+                    ),
+                    ArtifactRef(
+                        artifact_id=f"final:{uid}",
+                        op_type="delete",
+                        data_type="example.FinalResponse",
+                    ),
+                ],
+            )
+        ],
+    )
+
+    diagram = trace_provenance_to_mermaid(trace)
+
+    labels = [
+        line.split('["', 1)[1].rsplit('"]', 1)[0]
+        for line in diagram.splitlines()
+        if line.strip().startswith("N") and '["' in line
+    ]
+    assert len(labels) == len(set(labels))
+    assert "deleted Question:…" in diagram
+    assert "deleted FinalResponse:final:" in diagram
+    assert "classDef deleted" in diagram
+    assert " deleted" in diagram
+
+
+def test_trace_provenance_upgrades_a_placeholder_type_from_a_relation():
+    trace = RunTrace(
+        id="run-upgrade",
+        spans=[
+            AgentSpan(
+                agent="reader",
+                writes=[ArtifactRef(artifact_id="q1", data_type="")],
+                relations=[
+                    RelationRef(
+                        source_id="q1",
+                        relation="derived_from",
+                        target_id="src1",
+                        source_type="Question",
+                        target_type="Source",
+                    )
+                ],
+            )
+        ],
+    )
+
+    diagram = trace_provenance_to_mermaid(trace)
+
+    assert "Question:q1" in diagram
+    assert "Source:src1" in diagram
+
+
 class Trigger(BaseModel):
     text: str
 
@@ -254,3 +324,40 @@ def test_pipeline_mermaid_uses_agent_consumes_not_step_reads():
 
     assert "Trigger" in diagram
     assert "Doc" not in diagram
+
+
+class DeletedNote(BaseModel):
+    text: str
+
+
+@step(select=DeletedNote)
+def remove_note(note: Artifact[DeletedNote]) -> Drop:
+    return Drop(note)
+
+
+class CapturingSink:
+    def __init__(self) -> None:
+        self.traces: list[RunTrace] = []
+
+    async def export(self, trace: RunTrace) -> None:
+        self.traces.append(trace)
+
+
+def test_delete_write_keeps_the_artifact_type():
+    sink = CapturingSink()
+    pipeline = Pipeline(seed_type=DeletedNote, answer_type=DeletedNote)
+    pipeline.on(DeletedNote, remove_note)
+    context = Context()
+    context.create(DeletedNote(text="x"))
+    runtime = Runtime(context, pipeline=pipeline, tracer=Tracer(sinks=[sink]))
+
+    asyncio.run(runtime.arun())
+
+    writes = [
+        write
+        for span in sink.traces[0].spans
+        for write in span.writes
+        if write.op_type == "delete"
+    ]
+    assert writes
+    assert writes[0].data_type == "DeletedNote"

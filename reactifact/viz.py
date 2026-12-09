@@ -273,14 +273,25 @@ def trace_provenance_graph(
         return data_type.rsplit(".", 1)[-1] if data_type else "artifact"
 
     def _short_id(value: str) -> str:
+        # Keep a qualifier (`final:<uuid>`, `turn:<uuid>`) so two artifacts that
+        # share a UUID tail do not collapse into the same label.
+        head, sep, tail = value.rpartition(":")
+        if sep:
+            return f"{head}:{tail[-8:]}" if len(tail) > 8 else value
         return value if len(value) <= 12 else "…" + value[-8:]
 
     selected: dict[str, tuple[str, str]] = {}
+    deleted: set[str] = set()
     truncated = False
 
     def add_node(artifact_id: str, data_type: str) -> None:
         nonlocal truncated
-        if artifact_id in selected:
+        current = selected.get(artifact_id)
+        if current is not None:
+            # A relation may reach a node before its typed write does; upgrade
+            # the placeholder instead of keeping "artifact".
+            if data_type and (not current[0] or current[0] == "artifact"):
+                selected[artifact_id] = (data_type, artifact_id)
             return
         if max_nodes is not None and len(selected) >= max_nodes:
             truncated = True
@@ -290,6 +301,8 @@ def trace_provenance_graph(
     for span in trace.spans:
         for write in span.writes:
             add_node(write.artifact_id, _short(write.data_type))
+            if write.op_type == "delete":
+                deleted.add(write.artifact_id)
         for rel in span.relations:
             add_node(rel.source_id, rel.source_type or "artifact")
             add_node(rel.target_id, rel.target_type or "artifact")
@@ -301,7 +314,10 @@ def trace_provenance_graph(
     for index, (artifact_id, (tname, _)) in enumerate(selected.items()):
         node = f"N{index}"
         node_ids[artifact_id] = node
-        lines.append(f'    {node}["{_esc(tname)}:{_esc(_short_id(artifact_id))}"]')
+        label = f"{tname}:{_short_id(artifact_id)}"
+        if artifact_id in deleted:
+            label = f"deleted {label}"
+        lines.append(f'    {node}["{_esc(label)}"]')
         if clickable:
             lines.append(
                 f'    click {node} href "#artifact-{quote(artifact_id, safe="")}"'
@@ -321,6 +337,13 @@ def trace_provenance_graph(
             edges += 1
         if max_edges is not None and edges >= max_edges:
             break
+    if deleted:
+        lines.append("    classDef deleted stroke-dasharray: 4 2,color:#8b949e")
+        ids = ",".join(
+            node_ids[artifact_id] for artifact_id in selected if artifact_id in deleted
+        )
+        if ids:
+            lines.append(f"    class {ids} deleted")
     return "\n".join(lines), truncated
 
 

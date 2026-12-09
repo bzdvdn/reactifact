@@ -30,6 +30,7 @@ from ..group import Group, normalize_groups
 from ..group.group import begin_produce_runs, end_produce_runs, produce_runs
 from ..invocation import Invocation, reset_invocation, set_invocation
 from ..logging import get_logger, reset_context, set_context
+from ..operations import Delete
 from ..patches import Patch
 from ..request import current_request, reset_request, set_request
 from ..resources import RuntimeResources
@@ -66,6 +67,17 @@ from .outbox import (
 from .patch import PatchApplicator
 
 logger = get_logger("reactifact.runtime")
+
+
+def _type_name(value: Any) -> str:
+    """The short type name used in drain/decision diagnostics."""
+    return value if isinstance(value, str) else getattr(value, "__name__", str(value))
+
+
+def _context_type_name(context: Context, artifact_id: str) -> str:
+    """The artifact's data type before a delete removes it (empty if absent)."""
+    artifact = context.get(artifact_id)
+    return type(artifact.data).__name__ if artifact is not None else ""
 
 
 def _producer_index(groups: list[Group]) -> dict[str, set[str]]:
@@ -154,6 +166,7 @@ class Runtime:
         dispatcher: Dispatcher | None = None,
         on_dispatch_error: DispatchErrorHandler | None = None,
         drain_unmatched_events: bool = True,
+        drain_expected: Sequence[type | str] = (),
         post_turn: Callable[[Context], Any] | None = None,
         trace_scope: str = "",
         groups: Sequence[Any] | None = None,
@@ -178,6 +191,12 @@ class Runtime:
             groups = list(pipeline.groups)
             if turn_schedule is None and schedule is None:
                 turn_schedule = pipeline.turn_schedule
+            # A pipeline's declared seeds/terminals are normal drain fodder.
+            drain_expected = (
+                *drain_expected,
+                *pipeline.seed_types,
+                *pipeline.terminal_types,
+            )
         if schedule is not None:
             warnings.warn(
                 "Runtime(schedule=) is deprecated; use turn_schedule=",
@@ -232,6 +251,10 @@ class Runtime:
         # drop it before the final save so it does not leak into the next turn
         # or the checkpoint. `False` keeps the old behavior for debugging.
         self.drain_unmatched_events = drain_unmatched_events
+        #: Explicitly expected drain types; pipeline seeds/terminals and each
+        #: group's `produces` are added at drain time. Only unexpected types
+        #: become an `events_drained` decision.
+        self._drain_expected_base = frozenset(_type_name(t) for t in drain_expected)
         # Runs once per completed turn, after the schedule settles and after
         # unmatched events are drained, but before the final per-turn save.
         self.post_turn = post_turn
@@ -518,6 +541,7 @@ class Runtime:
         # kicks in when nothing about the match demands immediacy.
         debounced: dict[Group, tuple[Event, list[CommitRead]]] = {}
         ordered_agents = sorted(agents or self.groups, key=lambda b: b.priority)
+        expected_types = self._expected_event_types()
         for event in batch:
             if self._budget_exhausted():
                 break
@@ -568,6 +592,13 @@ class Runtime:
                         reason=f"branch {branch_name!r} has no case for {value!r}",
                         detail={"branch": branch_name, "value": str(value)},
                     )
+                )
+            elif _type_name(event.artifact_type) in expected_types:
+                # Terminal/ambient events are expected to have no consumer; the
+                # drain path already treats them as housekeeping.
+                logger.debug(
+                    "event %s has no consumer (expected type)",
+                    _type_name(event.artifact_type),
                 )
             else:
                 self._trace.decision(
@@ -760,15 +791,39 @@ class Runtime:
                 operations=patch.operations,
                 reads=reads,
             )
+            # A delete has no payload to infer from after `apply`; remember the
+            # removed artifact's type while it is still in the context.
+            delete_types = {
+                op.artifact_id: _context_type_name(self.context, op.artifact_id)
+                for op in patch.operations
+                if isinstance(op, Delete)
+            }
             commit.writes = self._patches.apply(patch, commit)
             if span is not None:
-                span.writes = self._trace.write_refs(patch, commit.writes)
+                span.writes = self._trace.write_refs(
+                    patch, commit.writes, fallback_types=delete_types
+                )
                 span.relations = self._trace.relation_refs(patch)
             self.context.log_commit(commit)
             self._trace.committed(commit)
 
+    def _expected_event_types(self) -> set[str]:
+        """Types whose unmatched events are normal (seeds, terminals, produces)."""
+        return set(self._drain_expected_base) | {
+            _type_name(artifact_type)
+            for group in self._groups
+            for artifact_type in (group.produces or ())
+        }
+
     def _drain_unmatched_events(self) -> int:
-        """Drop pending events no agent can consume in this runtime."""
+        """Drop pending events no agent can consume in this runtime.
+
+        Draining is normal housekeeping for terminal/ambient artifacts: seeds,
+        terminals and anything a group declares it produces are expected. Only
+        an event type outside that contract becomes an `events_drained`
+        decision, so a normal turn with `Summarize`/cleanup stays quiet while a
+        genuinely unexpected event is still visible.
+        """
         if not self.drain_unmatched_events:
             return 0
         unmatched = [
@@ -780,28 +835,35 @@ class Runtime:
         ]
         if not unmatched:
             return 0
+        expected = self._expected_event_types()
+        unexpected = [
+            event
+            for event in unmatched
+            if _type_name(event.artifact_type) not in expected
+        ]
         self.context.consume_events(unmatched)
-        self._trace.decision(
-            build_decision(
-                "events_drained",
-                reason="no agent can consume these events after the turn",
-                detail={
-                    "count": str(len(unmatched)),
-                    "types": ", ".join(
-                        sorted(
-                            {
-                                getattr(
-                                    event.artifact_type,
-                                    "__name__",
-                                    str(event.artifact_type),
-                                )
-                                for event in unmatched
-                            }
-                        )
-                    ),
-                },
+        if len(unexpected) < len(unmatched):
+            logger.debug(
+                "drained %d expected event(s)", len(unmatched) - len(unexpected)
             )
-        )
+        if unexpected:
+            self._trace.decision(
+                build_decision(
+                    "events_drained",
+                    reason="no agent can consume these events after the turn",
+                    detail={
+                        "count": str(len(unexpected)),
+                        "types": ", ".join(
+                            sorted(
+                                {
+                                    _type_name(event.artifact_type)
+                                    for event in unexpected
+                                }
+                            )
+                        ),
+                    },
+                )
+            )
         return len(unmatched)
 
     async def _run_post_turn(self) -> None:

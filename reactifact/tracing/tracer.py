@@ -19,7 +19,7 @@ import json
 import logging
 import time
 import uuid
-from collections.abc import AsyncIterator, Callable, Iterable
+from collections.abc import AsyncIterator, Callable, Iterable, Mapping
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -597,6 +597,8 @@ class RunTracer:
         version: int,
         op_type: str,
         model: Any | None,
+        *,
+        data_type: str = "",
     ) -> ArtifactRef:
         data: str | None = None
         if model is not None:
@@ -611,11 +613,12 @@ class RunTracer:
                     self._redactor,
                 )
                 self._trace_data_cache[key] = data
+        resolved_type = type(model).__name__ if model is not None else data_type
         return ArtifactRef(
             artifact_id=artifact_id,
             version=version,
             op_type=op_type,
-            data_type=type(model).__name__ if model is not None else "",
+            data_type=resolved_type,
             data=data,
         )
 
@@ -636,7 +639,13 @@ class RunTracer:
             for read in reads
         ]
 
-    def write_refs(self, patch: Patch, writes: list[Write]) -> list[ArtifactRef]:
+    def write_refs(
+        self,
+        patch: Patch,
+        writes: list[Write],
+        *,
+        fallback_types: Mapping[str, str] | None = None,
+    ) -> list[ArtifactRef]:
         try:
             if self._max_refs is not None and len(writes) > self._max_refs:
                 self.truncated = True
@@ -657,15 +666,20 @@ class RunTracer:
                 else:
                     model = None
                 ops_by_id[artifact_id] = (op.to_dict().get("type", ""), model)
-            return [
-                self.artifact_ref(
-                    w.artifact_id,
-                    w.version,
-                    ops_by_id.get(w.artifact_id, ("", None))[0],
-                    ops_by_id.get(w.artifact_id, ("", None))[1],
+            refs: list[ArtifactRef] = []
+            for w in writes:
+                op_type, model = ops_by_id.get(w.artifact_id, ("", None))
+                data_type = (fallback_types or {}).get(w.artifact_id, "")
+                refs.append(
+                    self.artifact_ref(
+                        w.artifact_id,
+                        w.version,
+                        op_type,
+                        model,
+                        data_type=data_type,
+                    )
                 )
-                for w in writes
-            ]
+            return refs
         except Exception as exc:  # noqa: BLE001 — best-effort observability
             _swallow_tracing_error("write_refs", exc)
             return []

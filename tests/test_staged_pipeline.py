@@ -25,6 +25,7 @@ from reactifact.chat import ChatMemory
 from reactifact.checkpoints import InMemoryKVBackend
 from reactifact.runtime import Runtime
 from reactifact.session import SessionStore
+from reactifact.tracing import Tracer
 
 
 class Seed(BaseModel):
@@ -44,6 +45,10 @@ class C(BaseModel):
 
 
 class Unused(BaseModel):
+    text: str
+
+
+class Foreign(BaseModel):
     text: str
 
 
@@ -460,12 +465,69 @@ def test_staged_turn_drains_events_no_agent_consumes():
 
     context = Context()
     context.create(Seed(text="x"))
-    runtime = Runtime(context, pipeline=pipeline)
+    runtime = Runtime(context, pipeline=pipeline, tracer=Tracer())
     asyncio.run(runtime.arun())
 
     assert len(context.list_artifacts(Unused)) == 1
     assert context.pending_events() == []
     assert runtime.outcome is RunOutcome.COMPLETED
+    assert not [
+        d for d in runtime.decisions if d.code in {"events_drained", "event_unmatched"}
+    ]
+
+
+def test_staged_turn_reports_only_unexpected_drained_events():
+    pipeline = Pipeline(seed_type=Seed, answer_type=Unused)
+    with pipeline.stage("produce"):
+        pipeline.on([Consume(Seed)], ProduceUnused())
+
+    context = Context()
+    context.create(Seed(text="x"))
+    context.create(Foreign(text="y"))
+    runtime = Runtime(context, pipeline=pipeline, tracer=Tracer())
+    asyncio.run(runtime.arun())
+
+    drained = [d for d in runtime.decisions if d.code == "events_drained"]
+    assert drained
+    assert "Foreign" in drained[0].detail["types"]
+    assert "Unused" not in drained[0].detail["types"]
+
+
+def test_drain_expected_suppresses_a_declared_foreign_type():
+    pipeline = Pipeline(seed_type=Seed, answer_type=Unused)
+    with pipeline.stage("produce"):
+        pipeline.on([Consume(Seed)], ProduceUnused())
+
+    context = Context()
+    context.create(Seed(text="x"))
+    context.create(Foreign(text="y"))
+    runtime = Runtime(
+        context,
+        pipeline=pipeline,
+        tracer=Tracer(),
+        drain_expected=[Foreign],
+    )
+    asyncio.run(runtime.arun())
+
+    assert not [
+        d for d in runtime.decisions if d.code in {"events_drained", "event_unmatched"}
+    ]
+
+
+def test_expected_events_do_not_record_event_unmatched():
+    pipeline = Pipeline(seed_type=Seed, answer_type=Unused)
+    pipeline.on(Seed, ProduceUnused())
+
+    context = Context()
+    context.create(Seed(text="x"))
+    context.create(Foreign(text="y"))
+    runtime = Runtime(context, pipeline=pipeline, tracer=Tracer())
+    asyncio.run(runtime.arun())
+
+    unmatched = [
+        d.event_artifact_type for d in runtime.decisions if d.code == "event_unmatched"
+    ]
+    assert unmatched == ["Foreign"]
 
 
 def test_staged_turn_can_keep_unmatched_events_for_debugging():

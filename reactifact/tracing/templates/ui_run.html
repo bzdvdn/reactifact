@@ -59,9 +59,10 @@
       </div>
       <div class="card" id="fields-card" style="display:none"><div class="card-head"><h2>Fields</h2><span class="hint">configured artifact columns (see <code>create_trace_router(columns=…)</code>)</span></div><div class="card-body"><div class="field-list" id="fields"></div></div></div>
       <div class="card"><div class="card-head"><h2>Review</h2><span class="hint">tag this run so you can find it later and fix the prompt/behaviour it exposes</span></div><div class="card-body"><div id="annot"></div></div></div>
-      <div class="card">
+      <div class="card" id="work-card">
         <div class="card-head">
           <h2>Work</h2>
+          <span class="work-summary" id="work-summary"></span>
           <div class="spacer"></div>
           <input class="input" id="trace-search" type="search" placeholder="search spans…" style="min-width:180px"/>
           <span id="chip-filter" class="hint"></span>
@@ -70,10 +71,10 @@
             <button class="seg-btn" data-view="timeline">Waterfall</button>
           </div>
         </div>
-        <div class="card-body"><div class="hint" id="work-note"></div><div class="agents" id="agents"></div></div>
+        <div class="card-body"><div class="quick-filters" id="quick-filters"></div><div class="hint" id="work-note"></div><div class="agents" id="agents"></div></div>
       </div>
       <details class="card" id="decisions-card" style="display:none">
-        <summary class="card-head"><span class="caret">▸</span><h2>Decisions</h2><span class="hint">why a step ran or was skipped</span></summary>
+        <summary class="card-head"><span class="caret">▸</span><h2>Decisions</h2><span class="hint">why a step ran, was skipped, or no agent matched an event</span></summary>
         <div class="card-body"><div id="decisions"></div></div>
       </details>
       <div class="card" id="json-card" style="display:none"><div class="card-head"><h2>Raw JSON</h2></div><div class="card-body"><pre id="json-pre" class="json-pre"></pre></div></div>
@@ -261,7 +262,7 @@ function artsBlock(arts){
   return chips+'<div class="art-list">'+first+'<details class="io-more" open><summary>… + '+(n-SHOWN)+' more</summary>'+rest+'</details></div>';
 }
 
-let TRACE=null,VIEW='tree',FILTER='',CHIP_FILTER=null;
+let TRACE=null,VIEW='tree',FILTER='',CHIP_FILTER=null,QUICK_FILTER='';const SLOW_MS=1000;
 const AGENT_CONTRACTS={};
 function render(t){
   TRACE=t;
@@ -331,17 +332,27 @@ function renderDecisions(list){
   const card=document.getElementById('decisions-card');
   const el=document.getElementById('decisions');
   if(!card||!el)return;
-  if(!list.length){card.style.display='none';return;}
+  if(!list.length){
+    card.style.display='block';
+    el.innerHTML='<div class="decision-empty">no decisions recorded — every event matched</div>';
+    return;
+  }
   card.style.display='block';
   el.innerHTML=list.map(d=>{
-    const event=[d.event_type,d.event_artifact_type,d.event_artifact_id?('#'+shortId(d.event_artifact_id)):null].filter(Boolean).join(' · ');
-    const details=Object.entries(d.detail||{}).map(([k,v])=>'<code>'+escapeHtml(k)+'='+escapeHtml(v)+'</code>').join(' ');
-    const tone=d.code.indexOf('skipped')===0?'amber':(d.code==='outcome'||d.code==='fallback'?'err':'ok');
-    return '<div class="annot"><span class="badge '+tone+'">'+escapeHtml(d.code)+'</span> '+
-      '<b>'+escapeHtml(d.agent||'-')+'</b>/<code>'+escapeHtml(d.step||'-')+'</code>'+
-      (event?' · <span class="muted">'+escapeHtml(event)+'</span>':'')+
+    const code=String(d.code||'');
+    const who=[d.agent,d.step].filter(Boolean).map((v,i)=>i===0?'<b>'+escapeHtml(v)+'</b>':'<code>'+escapeHtml(v)+'</code>').join('/');
+    const event=[d.event_artifact_type,d.event_artifact_id?('#'+shortId(d.event_artifact_id)):null].filter(Boolean).join(' ');
+    const kind=d.event_type?(' ('+escapeHtml(String(d.event_type).replace('artifact_',''))+')'):'';
+    const eventHtml=event?'<span class="muted">'+escapeHtml(event)+kind+'</span>':'';
+    const entries=Object.entries(d.detail||{});
+    const details=!entries.length?'':(entries.some(([k,v])=>String(k).length+String(v).length>48)||entries.length>2
+      ? '<pre class="decision-detail">'+entries.map(([k,v])=>escapeHtml(k)+': '+escapeHtml(v)).join('\n')+'</pre>'
+      : '<div class="hint">'+entries.map(([k,v])=>'<code>'+escapeHtml(k)+'='+escapeHtml(v)+'</code>').join(' ')+'</div>');
+    const tone=(code.indexOf('skipped')===0||code==='branch_unmatched')?'amber':(code==='outcome'||code==='fallback'||code==='error')?'err':(code==='stage_enter'||code==='stage_settled')?'ok':'neutral';
+    return '<div class="annot decision"><span class="badge '+tone+'">'+escapeHtml(code)+'</span> '+
+      (who?who+' ':'')+eventHtml+
       (d.reason?'<div class="note">'+escapeHtml(d.reason)+'</div>':'')+
-      (details?'<div class="hint">'+details+'</div>':'')+
+      details+
     '</div>';
   }).join('');
 }
@@ -357,7 +368,15 @@ function renderFields(fields){
   }).join('');
 }
 function uniq(a){return [...new Set(a.filter(Boolean))];}
-function shortId(id){return id?String(id).slice(0,8):'';}
+function shortId(id){
+  if(!id)return '';
+  const s=String(id);const first=s.indexOf(':');
+  if(first>=0){
+    const tail=s.slice(s.lastIndexOf(':')+1);
+    return s.slice(0,first)+':…'+(tail.length>8?tail.slice(-8):tail);
+  }
+  return s.length>12?'…'+s.slice(-8):s;
+}
 function chipHtml(kind,value,opts){
   opts=opts||{};
   const cls=kind==='consume'?'consume':'chip '+kind;
@@ -367,15 +386,26 @@ function chipHtml(kind,value,opts){
     'data-filter-kind="'+kind+'" data-filter-value="'+escapeHtml(value)+'" '+
     'title="'+escapeHtml(opts.title||value)+'">'+escapeHtml(value)+count+'</span>';
 }
+function limitedChips(kind,values,actual,limit){
+  const shown=values.slice(0,limit).map(v=>chipHtml(kind,v,{muted:!actual.includes(v)}));
+  if(values.length>limit)shown.push('<span class="chip muted" title="'+escapeHtml(values.slice(limit).join(', '))+'">+'+(values.length-limit)+'</span>');
+  return shown.join('');
+}
 function contractOf(agent,list){
   const withContract=list.find(s=>s.contract&&((s.contract.consumes||[]).length||(s.contract.produces||[]).length||(s.contract.tools||[]).length));
   return withContract?withContract.contract:{consumes:[],produces:[],tools:[],priority:0};
 }
 function spanMatches(s,f){
+  if(QUICK_FILTER==='errors'&&!s.error)return false;
+  if(QUICK_FILTER==='slow'&&!(Number(s.latency_ms)>=SLOW_MS))return false;
+  if(QUICK_FILTER==='llm'&&!(s.llm_calls||[]).length)return false;
+  if(QUICK_FILTER==='tools'&&!(s.tools||[]).length)return false;
+  if(QUICK_FILTER==='writes'&&!(s.writes||[]).length)return false;
   if(CHIP_FILTER){
     const k=CHIP_FILTER.kind,v=CHIP_FILTER.value,c=s.contract||{};
     if(k==='consume'&&!(s.event_artifact_type===v||(s.reads||[]).some(a=>a.data_type===v)||(c.consumes||[]).includes(v)))return false;
     if(k==='produce'&&!((s.produces||[]).some(p=>p.name===v)||(c.produces||[]).includes(v)))return false;
+    if(k==='step'&&!((s.produces||[]).some(p=>p.name===v)))return false;
     if(k==='tool'&&!((s.tools||[]).some(t=>t.tool===v)||(c.tools||[]).includes(v)))return false;
   }
   if(!f)return true;
@@ -385,9 +415,29 @@ function spanMatches(s,f){
   for(const c of (s.llm_calls||[]))hay.push(c.provider||'',c.model||'',c.step||'',c.response||'',...(c.messages||[]).map(m=>m.content||''));
   return hay.join(' ').toLowerCase().includes(f);
 }
+const QUICK_FILTERS=[['errors','errors'],['slow','slow > 1s'],['llm','llm'],['tools','tools'],['writes','writes']];
+function renderWorkSummary(spans){
+  const el=document.getElementById('work-summary');if(!el)return;
+  const total=Number((TRACE&&TRACE.duration_ms)||0);
+  const llm=spans.reduce((n,s)=>n+(s.llm_calls||[]).length,0);
+  const tools=spans.reduce((n,s)=>n+(s.tools||[]).length,0);
+  const errors=spans.filter(s=>s.error).length;
+  const slow=spans.filter(s=>Number(s.latency_ms)>=SLOW_MS).length;
+  const time=total>=1000?(total/1000).toFixed(2)+' s':Math.round(total)+' ms';
+  el.innerHTML='<span><b>'+spans.length+'</b> spans</span><span>'+time+'</span>'+
+    '<span><b>'+llm+'</b> llm</span><span><b>'+tools+'</b> tools</span>'+
+    (slow?'<span class="warn"><b>'+slow+'</b> slow</span>':'')+
+    (errors?'<span class="err"><b>'+errors+'</b> errors</span>':'');
+}
+function renderQuickFilters(){
+  const el=document.getElementById('quick-filters');if(!el)return;
+  el.innerHTML=QUICK_FILTERS.map(([k,label])=>'<button class="btn sm'+(QUICK_FILTER===k?' active':'')+'" data-quick-filter="'+k+'">'+label+'</button>').join('')+
+    ((QUICK_FILTER||CHIP_FILTER||FILTER)?'<button class="btn sm" data-clear-filters>clear</button>':'');
+}
 function renderWork(){
   const spans=(TRACE&&TRACE.spans)||[];const f=FILTER.trim().toLowerCase();
   const filtered=spans.filter(s=>spanMatches(s,f));
+  renderWorkSummary(spans);renderQuickFilters();
   const cf=document.getElementById('chip-filter');
   if(cf)cf.innerHTML=CHIP_FILTER
     ? 'filter: '+escapeHtml(CHIP_FILTER.kind)+' '+escapeHtml(CHIP_FILTER.value)+' <button class="btn sm" data-clear-filter>clear</button>'
@@ -530,13 +580,11 @@ function agentHtml(agent,list){
   const actualTools=uniq(list.flatMap(s=>(s.tools||[]).map(t=>t.tool)));
   const consumes=uniq([...(contract.consumes||[]),...actualConsumes]);
   const produces=uniq([...(contract.produces||[]),...actualProduces]);
-  const tools=uniq([...(contract.tools||[]),...actualTools]);
-  const consumeChips=consumes.map(v=>chipHtml('consume',v,{muted:!actualConsumes.includes(v)})).join('');
-  const produceChips=produces.map(v=>chipHtml('produce',v,{muted:!actualProduces.includes(v)})).join('');
-  const toolChips=tools.map(v=>chipHtml('tool',v,{muted:!actualTools.includes(v)})).join('');
+  const consumeChips=limitedChips('consume',consumes,actualConsumes,3);
+  const produceChips=limitedChips('produce',produces,actualProduces,3);
   let writes=0,llm=0,total=0;
   for(const s of list){writes+=(s.writes||[]).length;llm+=(s.llm_calls||[]).length;total+=Number(s.latency_ms||0);}
-  const flow='<span class="contract-flow"><span class="cf-label">consumes</span>'+consumeChips+
+  const flow='<span class="contract-flow"><span class="cf-label">on</span>'+consumeChips+
     '<span class="arrow">→</span><span class="cf-label">steps</span>'+produceChips+'</span>';
   return '<details class="agent" open><summary><span class="caret">▸</span><b>'+escapeHtml(agent)+'</b>'+
     flow+
@@ -544,34 +592,27 @@ function agentHtml(agent,list){
     '<span class="stat">'+writes+' writes · '+llm+' llm'+(actualTools.length?' · '+actualTools.length+' tools':'')+'</span>'+
     '<button class="btn sm" data-contract-agent="'+escapeHtml(agent)+'">contract</button></summary>'+
     '<div class="agent-body">'+
-      (toolChips?'<div class="chips"><span class="cf-label">tools</span>'+toolChips+'</div>':'')+
       '<div class="spans">'+list.map(spanHtml).join('')+'</div></div></details>';
 }
 function spanHtml(s){
   const ok=!s.error;const errBlock=s.error?'<div class="err-box">'+escapeHtml(s.error)+'</div>':'';
   const c=s.contract||{};
-  const actualConsumes=uniq([s.event_artifact_type,...(s.reads||[]).map(r=>r.data_type)]);
-  const actualProduces=uniq((s.produces||[]).map(p=>p.name));
-  const consumes=uniq([...(c.consumes||[]),...actualConsumes]);
-  const produces=uniq([...(c.produces||[]),...actualProduces]);
-  const consumeChips=consumes.map(v=>chipHtml('consume',v,{muted:!actualConsumes.includes(v)})).join('');
-  const produceChips=produces.map(v=>chipHtml('produce',v,{muted:!actualProduces.includes(v)})).join('');
+  const ran=uniq((s.produces||[]).map(p=>p.name));
+  const ranChips=ran.map(v=>chipHtml('step',v)).join('');
   const trigger=s.event_artifact_type
-    ? '<span class="trigger">triggered by '+chipHtml('consume',s.event_artifact_type,{title:'artifact '+(s.event_artifact_id||'')})+
-      (s.event_artifact_id?' <code>'+escapeHtml(shortId(s.event_artifact_id))+'</code>':'')+'</span>'
+    ? '<span class="trigger" title="artifact '+escapeHtml(s.event_artifact_id||'')+'">← '+chipHtml('consume',s.event_artifact_type)+
+      (s.event_artifact_id?' <code>#'+escapeHtml(shortId(s.event_artifact_id))+'</code>':'')+'</span>'
     : '<span class="trigger">event '+escapeHtml(s.event_type||'')+'</span>';
-  const flow='<span class="contract-flow"><span class="cf-label">consumes</span>'+consumeChips+
-    '<span class="arrow">→</span><span class="cf-label">steps</span>'+produceChips+'</span>';
-  const reads=(s.reads||[]).length?('<div class="io"><h3>Consumes / inputs</h3>'+artsBlock(s.reads)+'</div>'):'';
+  const ranBlock=ran.length?'<span class="ran-steps"><span class="cf-label">step</span>'+ranChips+'</span>':'';
+  const reads=(s.reads||[]).length?('<div class="io"><h3>Reads / inputs</h3>'+artsBlock(s.reads)+'</div>'):'';
   const writes=(s.writes||[]).length?('<div class="io"><h3>Outputs / writes</h3>'+artsBlock(s.writes)+'</div>'):'';
   const io=(reads||writes)?'<div class="io-grid">'+reads+writes+'</div>':'';
   const llm=(s.llm_calls||[]).map(llmHtml).join('');
   const toolCount=(s.tools||[]).length;
   return '<details class="node" data-span="'+(s._idx??'')+'"><summary>'+
     '<span class="caret">▸</span><span class="s-dot '+(ok?'ok':'err')+'"></span>'+
-    '<span class="nid">'+escapeHtml(s.agent)+'</span>'+trigger+
-    flow+
-    '<span class="stat">'+Number(s.latency_ms).toFixed(1)+' ms · '+(s.llm_calls||[]).length+' llm'+(toolCount?' · '+toolCount+' tools':'')+(ok?'':' · failed')+'</span></summary>'+
+    trigger+ranBlock+
+    '<span class="stat span-stat">'+Number(s.latency_ms).toFixed(1)+' ms · '+(s.llm_calls||[]).length+' llm'+(toolCount?' · '+toolCount+' tools':'')+(ok?'':' · failed')+'</span></summary>'+
     '<div class="node-body">'+errBlock+io+producesBlock(s.produces,c)+toolsBlock(s.tools)+(llm?'<div class="llm"><h3>LLM calls</h3>'+llm+'</div>':'')+'</div></details>';
 }
 function producesBlock(list,contract){
@@ -752,7 +793,7 @@ function contractCardHtml(agent,list){
     :'';
   return '<div class="contract-card"><div class="contract-card-head"><h3>'+escapeHtml(agent)+'</h3>'+
     '<span class="badge">priority '+(Number(contract.priority)||0)+'</span></div>'+
-    contractSection('consumes',contract.consumes,actualConsumes)+
+    contractSection('on',contract.consumes,actualConsumes)+
     contractSection('steps',contract.produces,actualSteps)+
     contractSection('tools',contract.tools,actualTools)+
     '<div class="contract-section"><span class="cf-label">steps that ran</span>'+stepRows+'</div>'+
@@ -830,6 +871,16 @@ document.getElementById('agents').addEventListener('click',(e)=>{
   if(ARTIFACTS[key]!==undefined)openDataModal('Artifact '+key,ARTIFACTS[key]);
 });
 document.addEventListener('click',(e)=>{
+  const quick=e.target.closest('[data-quick-filter]');
+  if(quick){
+    const k=quick.getAttribute('data-quick-filter');
+    QUICK_FILTER=QUICK_FILTER===k?'':k;renderWork();return;
+  }
+  if(e.target.closest('[data-clear-filters]')){
+    CHIP_FILTER=null;QUICK_FILTER='';FILTER='';
+    const search=document.getElementById('trace-search');if(search)search.value='';
+    renderWork();return;
+  }
   if(e.target.closest('[data-clear-filter]')){CHIP_FILTER=null;renderWork();}
 });
 document.getElementById('delete-run').addEventListener('click',async()=>{
