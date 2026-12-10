@@ -200,7 +200,7 @@ class EstimateStage(Step):
 pydantic-настройки (`resources.register(Settings, Settings(...))`) можно
 инжектить как ресурс; незарегистрированные pydantic-модели остаются
 артефактами. Keyed-значения (два инстанса одного типа, `list`, `Callable`,
-скаляр) берите через `Annotated[T, FromKey(KEY)]`; см. [patterns](patterns.md).
+скаляр) берите через `Annotated[T, KEY]`; см. [patterns](patterns.md).
 
 Типизированная подпись шага — это его **набор входов**. `pipeline.on(trigger, step)`
 объявляет, что будит шаг; все остальные типизированные параметры — reads:

@@ -9,7 +9,7 @@ Eighteen independent scenes, all runnable offline:
                  deterministic fallback when no provider is configured;
 - `resilience` — agent retry policy and a per-step deadline;
 - `hitl`       — schema-backed question, typed `context.resume`;
-- `keyed_resources` — `ResourceKey` + `FromKey` typed DI for keyed values;
+- `keyed_resources` — `ResourceKey` in `Annotated` typed DI for keyed values;
 - `knowledge`  — offline ingestion, hybrid retrieval and metrics;
 - `time_travel`— checkpoints, snapshot, session fork;
 - `events`     — typed `Runtime.astream_events` modes;
@@ -138,7 +138,7 @@ def _print_hitl(report: dict[str, Any]) -> None:
 
 
 def _print_keyed_resources(report: dict[str, Any]) -> None:
-    print("keyed_resources — ResourceKey + FromKey typed DI")
+    print("keyed_resources — ResourceKey in Annotated typed DI")
     print(f"  brief:                {report['text']}")
 
 

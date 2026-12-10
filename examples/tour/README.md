@@ -94,7 +94,7 @@ scene prints the offline brief rather than a fabricated answer.
 - `scenes/swarm.py` — peer handoff chain with a hop/cycle guard;
 - `scenes/replay.py` — tool call record/replay;
 - `scenes/experiment.py` — A/B variants + eval winner;
-- `scenes/keyed_resources.py` — `ResourceKey` + `FromKey` typed DI;
+- `scenes/keyed_resources.py` — `ResourceKey` in `Annotated` typed DI;
 - `scenes/validate.py` — static contract check;
 - `scenes/memory.py` — namespaced long-term memory;
 - `main.py` — argument parsing and terminal output;

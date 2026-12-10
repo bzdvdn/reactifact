@@ -102,12 +102,27 @@ resources = RuntimeResources()
 resources.register(K8sClient, K8sClient())
 ```
 
-Use `Annotated[T, Inject()]` (or `Depends()`) only when the type is ambiguous;
-steps and tools otherwise resolve a plain class automatically. For a keyed
-resource — the same type twice, or a `list`/`Callable`/scalar — use
-`Annotated[T, FromKey(KEY)]`; `RuntimeResources` itself is injectable when a
-step needs several keys in one body. The same mechanism injects
-`CurrentRequest` and `Progress`. Full details:
+Use `Injected[T]` (shorthand for `Annotated[T, Inject()]`) only when the type
+would otherwise be read as data — a pydantic/dataclass collaborator, or a
+`NewType` resource key:
+
+```python
+# not-run: illustrative
+@tool
+async def refresh(settings: Injected[Settings]) -> str:
+    ...
+```
+
+Plain classes and protocols stay bare. For a keyed value — the same type twice,
+a `list`/`Callable`, a runtime key — put the `ResourceKey` in
+`Annotated[T, KEY]`; for duplicate concrete instances or containers prefer a
+`NewType` brand (`Providers = NewType("Providers", list[DocProvider])`): tools
+need `providers: Injected[Providers]`, steps resolve a bare `Providers`. Inject
+`RuntimeResources` itself when a step needs several keys in one body.
+
+Static validation treats `Injected`/`Annotated[T, KEY]` parameters as resources.
+A bare pydantic model is still an artifact: seed `resource_types=[Settings]` or
+mark it `Injected[Settings]`. Full details:
 `reactifact/references/injection.md`; tool loops and HITL:
 `reactifact-llm/references/tools.md`.
 
@@ -313,12 +328,16 @@ Docs (when the skills are not enough): `docs/en/concepts.md`,
 - **RunConfig** — runtime settings and `resources` (a `RuntimeResources` or a
   `ResourceContext` factory).
 - **RuntimeResources** — typed app dependencies: providers, clients, authz,
-  memory, sources. Inject it directly when you need several keyed values; use
-  `ResourceKey` + `FromKey(KEY)` for typed keyed DI.
+  memory, sources. Register with `resources.register(Type, instance)`; inject it
+  directly when you need several keyed values.
+- **Injected** — `Injected[T]` is the shorthand for `Annotated[T, Inject()]`;
+  mark a pydantic/dataclass collaborator or a `NewType` key so it is injected
+  instead of read as data. Plain classes/protocols need no marker.
 - **ArtifactKey** — a named stable id scheme (`answer:<query_id>`) shared by
   guards, writes, idempotent reads and cleanup.
-- **ResourceKey** / **FromKey** — a typed key for duplicate resource types and
-  the explicit `Annotated[T, FromKey(KEY)]` marker that injects it.
+- **NewType** / **ResourceKey** — a type-level key (`NewType`) for duplicate
+  concrete instances/containers, or a `ResourceKey` in `Annotated[T, KEY]` for
+  protocols, callables and dynamic keys.
 - **Tool** — an external operation with a JSON schema; `@tool`, `FunctionTool`
   or a `Tool` subclass.
 - **Step** — the unit of transformation: typed inputs and `produces`, `run()`
@@ -373,8 +392,8 @@ Docs (when the skills are not enough): `docs/en/concepts.md`,
 - `references/pipeline-wiring.md` — contract, agent/mount wiring, branch,
   stage, validation.
 - `references/project-layout.md` — generated app/daemon layout and CLI checks.
-- `references/injection.md` — typed resources, `Inject`/`Depends`, overrides
-  and ownership.
+- `references/injection.md` — typed resources, `Injected`/`NewType`/`ResourceKey`,
+  overrides and ownership.
 - `references/migration-0.33.md` — 0.32 → 0.33 upgrade checklist (Group owns
   `on=`, typed inputs and `Select`; `Consume` remains advanced).
 - `references/migration-0.32.md` — 0.31 → 0.32 upgrade checklist (keyed DI, required services, memory callbacks).

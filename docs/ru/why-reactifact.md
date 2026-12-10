@@ -121,23 +121,23 @@ app.override(LLMProvider, FakeLLM())       # тесты, локальные фе
 ```
 
 Это та же идея, что зависимости FastAPI, только HTTP не становится центром
-дизайна. В tools неоднозначную зависимость можно пометить
-`Annotated[T, Inject()]` (или `Depends()`); шагам обычно маркер не нужен.
+дизайна. В tools неоднозначную зависимость можно пометить `Injected[T]`
+(`Annotated[T, Inject()]`, или `Depends()`); шагам обычно маркер не нужен.
 
 Тот же типизированный путь покрывает значения, которые не уникальны по типу:
 два инстанса одного класса, список провайдеров, callable или скаляр. Дайте
-значению `ResourceKey` и запросите его через `Annotated[T, FromKey(KEY)]` —
-обёртка ради инъекции не нужна:
+значению `ResourceKey` и положите его в `Annotated[T, KEY]` — обёртка ради
+инъекции не нужна:
 
 ```python
 from typing import Annotated
-from reactifact import FromKey, ResourceKey
+from reactifact import ResourceKey
 
 PRIMARY = ResourceKey[Store]("primary")
 PROVIDERS = ResourceKey[list[DocumentProvider]]("providers")
 
-store: Annotated[Store, FromKey(PRIMARY)]
-providers: Annotated[list[DocumentProvider], FromKey(PROVIDERS)]
+store: Annotated[Store, PRIMARY]
+providers: Annotated[list[DocumentProvider], PROVIDERS]
 ```
 
 Type-based injection остаётся дефолтом. Отсутствующий обязательный сервис

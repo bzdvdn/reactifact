@@ -193,7 +193,7 @@ artifact resolution, so a pydantic
 settings object (`resources.register(Settings, Settings(...))`) can be injected
 as a resource; unregistered pydantic models stay artifacts. Keyed values
 (two instances of one type, a `list`, a `Callable`, a scalar) use
-`Annotated[T, FromKey(KEY)]`; see
+`Annotated[T, KEY]`; see
 [patterns](patterns.md#keyed-resources-and-typed-di).
 
 A step's typed signature is its **input set**. `pipeline.on(trigger, step)` declares

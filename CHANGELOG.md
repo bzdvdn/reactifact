@@ -47,9 +47,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 
 ### Changed
 
-- **Docs:** tool service injection (a pydantic model needs `Inject()`/
-  `FromKey(...)`, or `Injected[...]`), `NewType` keys, and resuming
-  `run_tool_loop` from `ToolLoopResult.messages`.
+- **Keyed DI:** `Annotated[T, KEY]` is now the canonical spelling — put the
+  `ResourceKey` directly in the metadata. `Annotated[T, FromKey(KEY)]` keeps
+  working as the legacy spelling.
+- **Docs:** tool service injection (a pydantic model needs `Injected[...]` or a
+  keyed `Annotated[T, KEY]`), `NewType` keys, and resuming `run_tool_loop` from
+  `ToolLoopResult.messages`.
 
 ## [0.36.1] — 2026-12-09
 

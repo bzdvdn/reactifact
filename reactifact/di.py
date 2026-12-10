@@ -77,12 +77,19 @@ def is_injected(annotation: Any) -> bool:
 
 
 def from_key_of(annotation: Any) -> Any | None:
-    """The `ResourceKey` carried by `Annotated[T, FromKey(KEY)]`, if any."""
+    """The `ResourceKey` carried by `Annotated[T, KEY]`, if any.
+
+    `Annotated[T, FromKey(KEY)]` is the legacy spelling and keeps working.
+    """
     if get_origin(annotation) is not Annotated:
         return None
+    from .resources import ResourceKey
+
     for meta in get_args(annotation)[1:]:
         if isinstance(meta, FromKey):
             return meta.key
+        if isinstance(meta, ResourceKey):
+            return meta
     return None
 
 

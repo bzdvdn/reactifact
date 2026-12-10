@@ -136,3 +136,36 @@ def test_tool_from_key_is_excluded_from_schema_and_injected():
     assert set(echo.args_model.model_fields) == {"text"}
     result = asyncio.run(execute_tool(echo, {"text": "x"}, resources=_resources()))
     assert result.text == "xprimary"
+
+
+class BareBuild(Step):
+    produces = (Result,)
+    select = (Query,)
+
+    async def run(self, query: Query, primary: Annotated[str, PRIMARY]) -> Result:
+        return Result(text=primary + query.text)
+
+
+def test_resource_key_metadata_is_the_marker():
+    context = Context(resources=_resources())
+    context.create(Query(text="q"))
+
+    asyncio.run(Runtime(context, steps=[BareBuild()]).arun())
+
+    result = context.latest(Result)
+    assert result is not None
+    assert result.data.text == "primaryq"
+
+
+def test_bare_resource_key_is_excluded_from_a_tool_schema():
+    @tool
+    async def echo(
+        text: str,
+        suffix: Annotated[str, PRIMARY],
+    ) -> str:
+        """Echo text with a keyed suffix."""
+        return text + suffix
+
+    assert set(echo.args_model.model_fields) == {"text"}
+    result = asyncio.run(execute_tool(echo, {"text": "x"}, resources=_resources()))
+    assert result.text == "xprimary"

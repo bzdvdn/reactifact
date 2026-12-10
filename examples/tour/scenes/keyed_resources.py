@@ -1,14 +1,14 @@
 """Typed DI for keyed resources: two `TokenBudget`s, a list and a callable.
 
 `ResourceKey` is not a type, so a step cannot ask for it by annotation alone.
-`FromKey(KEY)` is the explicit bridge between `RuntimeResources.register(KEY, ...)`
-and a typed `run()` parameter:
+Put it in `Annotated[T, KEY]` — the explicit bridge between
+`RuntimeResources.register(KEY, ...)` and a typed `run()` parameter:
 
-    primary: Annotated[TokenBudget, FromKey(PRIMARY_BUDGET)]
-    providers: Annotated[list[DocProvider], FromKey(DOCUMENT_PROVIDERS)]
+    primary: Annotated[TokenBudget, PRIMARY_BUDGET]
+    providers: Annotated[list[DocProvider], DOCUMENT_PROVIDERS]
 
-Type-based injection stays the default (`clock: Clock`); use `FromKey` only
-when the key matters — the same class registered twice, or a value with no
+Type-based injection stays the default (`clock: Clock`); use a keyed annotation
+only when the key matters — the same class registered twice, or a value with no
 useful injectable type (`list[...]`, `Callable`, a scalar).
 """
 
@@ -22,7 +22,6 @@ from typing import Annotated, Any, Protocol
 from pydantic import BaseModel
 from reactifact import (
     Context,
-    FromKey,
     Group,
     ResourceKey,
     RuntimeResources,
@@ -81,10 +80,10 @@ class Clock:
 
 
 #: Reusable aliases keep the signature readable without hiding the key.
-PrimaryBudget = Annotated[TokenBudget, FromKey(PRIMARY_BUDGET)]
-ArchiveBudget = Annotated[TokenBudget, FromKey(ARCHIVE_BUDGET)]
-Providers = Annotated[list[DocProvider], FromKey(DOCUMENT_PROVIDERS)]
-BriefFormat = Annotated[Callable[[str, str], str], FromKey(BRIEF_FORMAT)]
+PrimaryBudget = Annotated[TokenBudget, PRIMARY_BUDGET]
+ArchiveBudget = Annotated[TokenBudget, ARCHIVE_BUDGET]
+Providers = Annotated[list[DocProvider], DOCUMENT_PROVIDERS]
+BriefFormat = Annotated[Callable[[str, str], str], BRIEF_FORMAT]
 
 
 class BuildBrief(Step):

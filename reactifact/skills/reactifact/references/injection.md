@@ -59,6 +59,26 @@ resources = RuntimeResources()
 resources.register(K8sClient, K8sClient())
 ```
 
+## Recipe: add a dependency
+
+1. Define the collaborator as a plain class/protocol (or a pydantic config).
+2. Register it: `resources.register(Type, instance)`; use `owned=True` for
+   closeables, and a `ResourceKey`/`NewType` when the type is not unique.
+3. Annotate the step/tool parameter (table below).
+4. Make it optional with `T | None` only when the code has a real fallback.
+5. Static validation: a bare pydantic model is an **artifact**; use
+   `Injected[T]` or pass `resource_types=[T]`.
+6. Test with `execute_tool(..., resources=resources)` or
+   `app.override(Type, fake)`.
+
+| Need | Step parameter | Tool parameter |
+| --- | --- | --- |
+| unique class/protocol | `clock: Clock` | `clock: Clock` |
+| pydantic/dataclass | `settings: Injected[Settings]` | `settings: Injected[Settings]` |
+| two instances of a class/container | `NewType` + `Injected[Brand]` | same |
+| list/callable/runtime key | `Annotated[T, KEY]` | same |
+| several resources at once | `resources: RuntimeResources` + `require` | same |
+
 ## Register once, resolve by type
 
 ```python
@@ -73,33 +93,34 @@ app = PIPELINE.to_application(config=RunConfig(resources=resources))
 - `register(..., owned=True)` hands the lifetime to `RuntimeResources.aclose()`.
 - `get(Type)` / `require(Type)` are the explicit lookups; injection is the
   normal path inside a step or tool.
-- `ResourceKey[T]("primary")` is for two resources of the **same** type; use it
-  with `register`/`require` rather than inventing a wrapper class.
+- `ResourceKey[T]("primary")` (or a `NewType` brand, below) is for two
+  resources of the **same** type; use it with `register`/`require` rather than
+  inventing a wrapper class.
 
 An explicit registration wins over artifact resolution for that type. That is
 why a pydantic settings object can be a resource while a pydantic `Question`
 stays an artifact.
 
-## Keyed DI: `FromKey`
+## Keyed DI: `ResourceKey` in `Annotated`
 
-A `ResourceKey` is a value, not a type, so a step cannot ask for it by
-annotation alone. Use `FromKey(KEY)` explicitly:
+A `ResourceKey` is a value, not a type, so it cannot be the annotation alone.
+Put it in `Annotated[T, KEY]`:
 
 ```python
 # not-run: illustrative
 from collections.abc import Callable
 from typing import Annotated
 
-from reactifact import FromKey, ResourceKey
+from reactifact import ResourceKey
 
 PRIMARY = ResourceKey[TokenBudget]("primary")
 ARCHIVE = ResourceKey[TokenBudget]("archive")
 PROVIDERS = ResourceKey[list[DocumentProvider]]("providers")
 FORMAT = ResourceKey[Callable[[str], str]]("format")
 
-Primary = Annotated[TokenBudget, FromKey(PRIMARY)]
-Providers = Annotated[list[DocumentProvider], FromKey(PROVIDERS)]
-Formatter = Annotated[Callable[[str], str], FromKey(FORMAT)]
+Primary = Annotated[TokenBudget, PRIMARY]
+Providers = Annotated[list[DocumentProvider], PROVIDERS]
+Formatter = Annotated[Callable[[str], str], FORMAT]
 
 async def run(
     self,
@@ -112,18 +133,24 @@ async def run(
 
 Use it when:
 
-- the same type is registered twice (primary/archive, two stores);
+- a protocol/callable/scalar is registered more than once, or the key is chosen
+  at runtime;
 - the value has no useful injectable type: `list[...]`, `Callable`, a protocol,
   a scalar.
 
-`FromKey` parameters are resources, not artifacts:
+For two instances of a concrete class or a container, a `NewType` brand is
+usually shorter (see below). The keyed annotation remains the explicit form for
+protocols, callables, and keys chosen at runtime.
+
+`Annotated[T, KEY]` parameters are resources, not artifacts:
 
 - they are not derived into typed inputs/`consumes`;
 - they do not appear in contracts or a tool's JSON schema;
-- an optional annotation (`Annotated[T | None, FromKey(KEY)]`) returns `None`
-  when the key is absent; a required one raises `LookupError` at resolution.
+- an optional annotation (`Annotated[T | None, KEY]`) returns `None` when the
+  key is absent; a required one raises `LookupError` at resolution.
 
-Type-based injection stays the default; `FromKey` is the explicit override.
+Type-based injection stays the default; the keyed annotation is the explicit
+override.
 
 ## Type-level keys: `NewType`
 
@@ -152,9 +179,9 @@ async def list_providers(providers: Injected[Providers]) -> str:
 
 `NewType` works for concrete classes and containers (`list[...]`, `dict[...]`).
 It does not work for `Callable[...]` or `Protocol` — mypy rejects those — so
-they keep `ResourceKey` + `FromKey`.
+they keep a `ResourceKey` in `Annotated[T, KEY]`.
 
-Static validation treats `Injected[...]` and `FromKey` parameters as resources,
+Static validation treats `Injected[...]` and keyed parameters as resources,
 not artifacts. A **bare pydantic model is still an artifact**: seed it with
 `resource_types=[Settings]` or mark it `Injected[Settings]`.
 
@@ -175,7 +202,7 @@ class Build(Step):
 ```
 
 `RuntimeResources` is injected by type like any other built-in collaborator.
-Prefer this for one-off/many-value access; prefer `FromKey` when the
+Prefer this for one-off/many-value access; prefer `Annotated[T, KEY]` when the
 dependency should be explicit in the signature.
 
 ## Ambiguous types: `Injected` / `Inject` / `Depends`
@@ -239,8 +266,8 @@ async def run(self, llm: LLMProvider | None) -> Answer:
     ...
 ```
 
-The same rule applies to `FromKey` and ordinary clients/protocols: required
-means early failure, `T | None` means an honest `None`.
+The same rule applies to keyed resources and ordinary clients/protocols:
+required means early failure, `T | None` means an honest `None`.
 
 ## Overrides in tests
 

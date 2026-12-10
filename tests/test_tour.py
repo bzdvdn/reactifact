@@ -206,7 +206,7 @@ def test_knowledge_scene_retrieves_and_scores() -> None:
     assert report["recall"] == 1.0
 
 
-def test_keyed_resources_scene_uses_from_key_di() -> None:
+def test_keyed_resources_scene_uses_keyed_di() -> None:
     report = asyncio.run(run_keyed_resources())
 
     assert report["text"].startswith("09:41 primary:103/1000 => ")

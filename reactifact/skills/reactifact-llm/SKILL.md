@@ -223,12 +223,16 @@ resources.register(K8sClient, K8sClient())
 - a parameter annotated with a plain class (`K8sClient`) is **injected**, not
   part of the model's JSON schema; register it with
   `resources.register(Type, instance)` or `pipeline.to_application().override(Type, instance)`;
-- use `Annotated[T, Inject()]` when the type would be ambiguous (a dataclass,
-  a protocol, a scalar-looking service); `Inject` is exported from
-  `reactifact` (`Depends` is a FastAPI-style alias);
-- for a keyed value (same type twice, `list[...]`, `Callable`, a scalar) use
-  `Annotated[T, FromKey(KEY)]`; `FromKey` is exported from `reactifact` and is
-  excluded from the tool schema;
+- use `Injected[T]` (`Annotated[T, Inject()]`) when the type would otherwise
+  be read as data — a pydantic/dataclass collaborator, or a `NewType` key;
+  `Inject` is exported from `reactifact` (`Depends` is a FastAPI-style alias);
+- for a keyed value (same type twice, `list[...]`, `Callable`, a runtime key)
+  put the `ResourceKey` in `Annotated[T, KEY]`; for duplicate concrete
+  instances or containers prefer a `NewType` brand — tools need
+  `Injected[Brand]`, steps resolve a bare `Brand`;
+- static validation treats `Injected`/`Annotated[T, KEY]` parameters as
+  resources; a bare pydantic model is still an artifact, so seed
+  `resource_types=[Settings]` or mark it `Injected[Settings]`;
 - a plain service annotation is required (`llm: LLMProvider`); if it is not
   configured the step fails with `MissingResourceError`. Use
   `LLMProvider | None` only when the step has a real offline fallback;
@@ -295,7 +299,7 @@ about the task. Compose it **outside** the cache; see
 
 - `references/providers.md` — provider factories, caching, failover, replay.
 - `references/tools.md` — `@tool`, `Tool`, `ToolOutput`, `ToolUseGroup` internals.
-- `reactifact/references/injection.md` — typed services, `Inject`/`Depends`,
-  overrides and ownership.
+- `reactifact/references/injection.md` — typed services,
+  `Injected`/`NewType`/`ResourceKey`, overrides and ownership.
 - `reactifact/references/migration-0.32.md` — 0.31 → 0.32 upgrades (keyed DI, required services, memory callbacks).
 - `docs/en/providers.md`, `docs/en/recipes.md`, `docs/en/api.md`.

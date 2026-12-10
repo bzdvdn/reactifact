@@ -308,7 +308,7 @@ question resumed with a Pydantic model; checkpoints/forks; the typed
 merge policy; and a subflow on an isolated Context with a parent-run trace link,
 plus a MapReduce fan-out/reduce, a peer-to-peer swarm handoff, tool
 record/replay via `Runtime.replay_run`, an A/B experiment with a winner,
-`ResourceKey` + `FromKey` typed DI, a static contract validation, namespaced
+`ResourceKey` typed DI (`Annotated[T, KEY]`), a static contract validation, namespaced
 long-term memory, and an offline knowledge pipeline with hybrid retrieval and
 metrics. Every scene is offline by
 default, and the `model` scene runs with a provider only when `--llm` is passed.

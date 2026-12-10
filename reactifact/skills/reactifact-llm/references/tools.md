@@ -49,48 +49,53 @@ async def get_pod(name: str, k8s: K8sClient) -> Pod:
 resources.register(K8sClient, K8sClient())
 ```
 
-For a keyed value (same type twice, `list[...]`, `Callable`, a scalar), use
-`Annotated[T, FromKey(KEY)]`; it is also omitted from the schema and resolved
-from `RuntimeResources` by key:
+For a keyed value (same type twice, `list[...]`, `Callable`, a scalar), put the
+`ResourceKey` in `Annotated[T, KEY]`; it is also omitted from the schema and
+resolved from `RuntimeResources` by key:
 
 ```python
 # not-run: illustrative
 from typing import Annotated
-from reactifact import FromKey
+from reactifact import ResourceKey
+
+DOCUMENT_PROVIDERS = ResourceKey[list[DocumentProvider]]("document_providers")
 
 @tool
 async def search(
     query: str,
-    providers: Annotated[list[DocumentProvider], FromKey(DOCUMENT_PROVIDERS)],
+    providers: Annotated[list[DocumentProvider], DOCUMENT_PROVIDERS],
 ) -> str:
     return "\n".join(provider.fetch(query) for provider in providers)
 ```
 
 
 A **pydantic model is an argument, not an injected collaborator** by default:
-`settings: Settings | None` is sent to the model as a JSON object. If the
-`Settings` instance is registered in `RuntimeResources`, mark the parameter
-explicitly — the step resolver already does this implicitly, tool schema
-derivation does not:
+`settings: Settings | None` is sent to the model as a JSON object. Register the
+`Settings` instance and mark the parameter explicitly:
 
 ```python
 # not-run: illustrative
 from reactifact import Injected
 
 @tool
-async def refresh(settings: Injected[Settings] | None = None) -> str:
+async def refresh(settings: Injected[Settings | None] = None) -> str:
     ...
 ```
 
 `Injected[T]` is the short generic form of `Annotated[T, Inject()]`; it keeps
-the parameter statically typed as `T`. Use the explicit `Annotated` form when
-composing with `FromKey`.
+the parameter statically typed as `T`. The runtime resolves a registered model
+inside a step, but static validation still treats a bare model as an artifact —
+`Injected[Settings]` (or `resource_types=[Settings]`) is what keeps it a
+resource. `Injected[T] | None` and `Injected[T | None]` are equivalent.
 
-Use `Annotated[Settings, FromKey(SETTINGS_KEY)]` for a keyed service. Without
-the marker the tool still runs, but the model supplies the object and the
-registered service is never injected.
+Use `Annotated[Settings, SETTINGS_KEY]` for a keyed service. A
+`NewType` over a concrete class or container is the type-level alternative:
+`Providers = NewType("Providers", list[DocumentProvider])` with
+`providers: Injected[Providers]` (a bare `NewType` in a tool is still a model
+argument). `NewType` cannot wrap `Callable`/`Protocol`; those keep
+`Annotated[T, KEY]`.
 
-The step-side reference has the full `FromKey`/`RuntimeResources` guidance:
+The step-side reference has the full keyed/`RuntimeResources` guidance:
 `reactifact/references/injection.md`.
 
 For a custom native loop, `native_complete(source, ...)` accepts a `Context`,
@@ -125,9 +130,10 @@ For a step-level status, inject `progress: Progress` and call
 `progress("...")`; see `reactifact/references/injection.md`.
 
 `retry=` retries an exception and a `ToolError(retryable=True)`; `timeout=`
-bounds one attempt. `Annotated[T, Inject()]` marks an ambiguous collaborator
-explicitly (a dataclass/protocol service), and `ToolUse` reports
-`ToolError.code`/`retryable` back to the model instead of a bare message. `FunctionTool(fn, ...)` is the same without the decorator;
+bounds one attempt. `Injected[T]` marks an ambiguous collaborator
+explicitly (a pydantic/dataclass service or a `NewType` key), and `ToolUse`
+reports `ToolError.code`/`retryable` back to the model instead of a bare
+message. `FunctionTool(fn, ...)` is the same without the decorator;
 subclass `Tool` and implement `async execute(args) -> ToolOutput` when you need
 full control, and set `schema` yourself. Outside a step, pass the resources
 explicitly: `execute_tool(get_pod, {...}, resources=resources)`.

@@ -309,7 +309,7 @@ retry агента и per-step дедлайны; schema-backed HITL-вопрос
 optimistic-конфликт записи, разрешённый merge-политикой; subflow на изолированном
 Context с trace-ссылкой на родительский run; MapReduce fan-out/reduce,
 peer-to-peer swarm handoff, tool record/replay через `Runtime.replay_run`, A/B
-эксперимент с выбором победителя, typed DI через `ResourceKey` + `FromKey`,
+эксперимент с выбором победителя, typed DI через `ResourceKey` (`Annotated[T, KEY]`),
 статическую проверку контрактов, namespaced long-term memory и офлайн
 knowledge-пайплайн с hybrid-retrieval и метриками. Все сцены по умолчанию офлайн, а `model` идёт через
 провайдера только с `--llm`.

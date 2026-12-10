@@ -596,27 +596,30 @@ async def answer(doc: Annotated[Doc, Select.where(active_policy)]) -> Answer:
 ## Keyed-ресурсы и typed DI
 
 Параметр обычного класса инжектится по типу. Этого достаточно, когда тип
-уникален; `ResourceKey` + `FromKey` нужны, когда:
+уникален; `ResourceKey` в `Annotated[T, KEY]` нужен, когда:
 
 - один тип зарегистрирован дважды (primary/archive, два store);
 - у значения нет удобного инжектируемого типа (`list[...]`, callable, скаляр,
   протокол без конкретной реализации).
+
+Для дублей конкретных классов/контейнеров обычно короче `NewType`-бренд:
+`Providers = NewType("Providers", list[DocumentProvider])`.
 
 ```python
 # not-run: illustrative
 from collections.abc import Callable
 from typing import Annotated
 
-from reactifact import FromKey, ResourceKey
+from reactifact import ResourceKey
 
 PRIMARY = ResourceKey[TokenBudget]("primary")
 ARCHIVE = ResourceKey[TokenBudget]("archive")
 PROVIDERS = ResourceKey[list[DocumentProvider]]("providers")
 FORMAT = ResourceKey[Callable[[str], str]]("format")
 
-Primary = Annotated[TokenBudget, FromKey(PRIMARY)]
-Providers = Annotated[list[DocumentProvider], FromKey(PROVIDERS)]
-Formatter = Annotated[Callable[[str], str], FromKey(FORMAT)]
+Primary = Annotated[TokenBudget, PRIMARY]
+Providers = Annotated[list[DocumentProvider], PROVIDERS]
+Formatter = Annotated[Callable[[str], str], FORMAT]
 
 async def run(
     self,
@@ -627,8 +630,8 @@ async def run(
     ...
 ```
 
-Type-based injection остаётся дефолтом (`clock: Clock`). `FromKey` — только
-явный override; параметр является ресурсом, а не артефактом, поэтому не
+Type-based injection остаётся дефолтом (`clock: Clock`). Keyed-аннотация —
+только явный override; параметр является ресурсом, а не артефактом, поэтому не
 попадает в reads, контракты или JSON schema тула.
 
 Если шагу нужно несколько keyed-значений в одном теле, инжектируйте

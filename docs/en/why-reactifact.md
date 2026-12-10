@@ -119,23 +119,23 @@ app.override(LLMProvider, FakeLLM())       # tests, local fakes
 ```
 
 It is the same idea as FastAPI dependencies, without making HTTP the centre of
-the design. Tools can mark an ambiguous collaborator with
-`Annotated[T, Inject()]` (or `Depends()`); steps normally need no marker at all.
+the design. Tools can mark an ambiguous collaborator with `Injected[T]`
+(`Annotated[T, Inject()]`, or `Depends()`); steps normally need no marker at all.
 
 The same typed route covers values that are not unique by type: two instances of
 one class, a list of providers, a callable or a scalar. Give the value a
-`ResourceKey` and ask for it with `Annotated[T, FromKey(KEY)]` — no wrapper
-class is needed just to make it injectable:
+`ResourceKey` and put it in `Annotated[T, KEY]` — no wrapper class is needed
+just to make it injectable:
 
 ```python
 from typing import Annotated
-from reactifact import FromKey, ResourceKey
+from reactifact import ResourceKey
 
 PRIMARY = ResourceKey[Store]("primary")
 PROVIDERS = ResourceKey[list[DocumentProvider]]("providers")
 
-store: Annotated[Store, FromKey(PRIMARY)]
-providers: Annotated[list[DocumentProvider], FromKey(PROVIDERS)]
+store: Annotated[Store, PRIMARY]
+providers: Annotated[list[DocumentProvider], PROVIDERS]
 ```
 
 Plain type-based injection stays the default. A missing required service fails
