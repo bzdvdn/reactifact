@@ -704,6 +704,31 @@ effects.create(Answer(text=result.text))
   (`tool_retry_attempts`/`tool_retry_delay` задают backoff; повторы считаются
   выполнениями для `Budget.max_tool_calls`).
 
+### Продолжение цикла
+
+`ToolLoopResult.messages` — полный транскрипт в формате OpenAI: assistant
+`tool_calls` и соответствующие `tool`-сообщения. Продолжайте с него, не
+переигрывая уже выполненные вызовы:
+
+```python
+first = await run_tool_loop(context, messages=messages, tools=tools)
+
+if first.stop_reason == "max_rounds":
+    second = await run_tool_loop(
+        context,
+        messages=[
+            *first.messages,
+            {"role": "user", "content": "Сначала проверь Confluence."},
+        ],
+        tools=tools,
+    )
+```
+
+Модель видит предыдущие результаты инструментов и не повторяет выполненные
+вызовы. Id нормализуются на каждом цикле (и подхватываются из готового
+транскрипта), поэтому провайдер без `tool_call.id` или с повторяющейся
+текстовой разметкой не ломает историю.
+
 ## `keyword_score` / `stem_words` — детерминированный скоринг текста (§67)
 
 Там, где эмбеддинги опциональны, покрытие по ключевым словам — нейтральный

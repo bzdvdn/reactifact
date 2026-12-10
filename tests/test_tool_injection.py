@@ -14,6 +14,7 @@ from reactifact import (
     Context,
     Depends,
     Inject,
+    Injected,
     RetryPolicy,
     RuntimeResources,
     Step,
@@ -334,3 +335,62 @@ def test_optional_pydantic_model_remains_an_argument():
         execute_tool(optional_model_arg, {"name": "x", "filter": {"value": "v"}})
     )
     assert output.text == "x:v"
+
+
+class PydanticSettings(BaseModel):
+    endpoint: str = "default"
+
+
+@tool
+async def use_settings(settings: Injected[PydanticSettings]) -> str:
+    """Read the injected settings."""
+    return settings.endpoint
+
+
+@tool
+async def maybe_settings(
+    settings: Injected[PydanticSettings | None] = None,
+) -> str:
+    """Optional injected settings."""
+    return settings.endpoint if settings is not None else "none"
+
+
+def test_pydantic_service_via_injected_is_resolved():
+    resources = RuntimeResources()
+    resources.register(PydanticSettings, PydanticSettings(endpoint="https://api"))
+
+    output = asyncio.run(execute_tool(use_settings, {}, resources=resources))
+
+    assert output.text == "https://api"
+    assert "settings" not in use_settings.schema["properties"]
+    assert not use_settings.schema.get("required")
+
+
+def test_injected_optional_service_is_none_when_unregistered():
+    output = asyncio.run(execute_tool(maybe_settings, {}, resources=RuntimeResources()))
+
+    assert output.text == "none"
+    assert "settings" not in maybe_settings.schema["properties"]
+
+
+@tool
+async def outer_optional_settings(
+    settings: Injected[PydanticSettings] | None = None,
+) -> str:
+    """Optional injected settings with the marker inside an outer union."""
+    return settings.endpoint if settings is not None else "none"
+
+
+def test_injected_marker_works_inside_an_outer_optional_union():
+    resources = RuntimeResources()
+    resources.register(PydanticSettings, PydanticSettings(endpoint="https://api"))
+
+    output = asyncio.run(execute_tool(outer_optional_settings, {}, resources=resources))
+
+    assert output.text == "https://api"
+    assert "settings" not in outer_optional_settings.schema["properties"]
+
+    missing = asyncio.run(
+        execute_tool(outer_optional_settings, {}, resources=RuntimeResources())
+    )
+    assert missing.text == "none"

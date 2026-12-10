@@ -6,6 +6,7 @@ from reactifact.providers import LLMProvider, LLMRequest, LLMResponse
 from reactifact.tools.native import (
     ToolCall,
     native_complete,
+    parse_textual_tool_calls,
     parse_tool_calls,
     tools_payload,
 )
@@ -265,3 +266,47 @@ def test_native_complete_maps_unknown_roles_to_user() -> None:
 
     assert llm.last_messages is not None
     assert llm.last_messages[0].role == "user"
+
+
+def test_parse_tool_calls_synthesizes_missing_and_duplicate_ids():
+    response = LLMResponse(
+        text="",
+        raw={
+            "choices": [
+                {
+                    "message": {
+                        "tool_calls": [
+                            {"function": {"name": "a", "arguments": "{}"}},
+                            {
+                                "id": "same",
+                                "function": {"name": "b", "arguments": "{}"},
+                            },
+                            {
+                                "id": "same",
+                                "function": {"name": "c", "arguments": "{}"},
+                            },
+                        ]
+                    }
+                }
+            ]
+        },
+    )
+
+    calls = parse_tool_calls(response)
+
+    assert calls[0].id == "call_0"
+    assert calls[1].id == "same"
+    assert calls[2].id == "call_2"
+    assert len({call.id for call in calls}) == 3
+
+
+def test_parse_textual_tool_calls_can_start_after_previous_calls():
+    text = '<tool_call>{"name": "search", "arguments": {"q": "x"}}</tool_call>'
+
+    first = parse_textual_tool_calls(text, start=0)
+    second = parse_textual_tool_calls(text, start=1)
+    custom = parse_textual_tool_calls(text, id_prefix="turn", start=5)
+
+    assert first[0].id == "textual:0"
+    assert second[0].id == "textual:1"
+    assert custom[0].id == "turn:5"

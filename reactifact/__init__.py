@@ -36,7 +36,7 @@ from .consume import Consume, IdempotentConsume
 from .context import Context, ProvenanceLink, View
 from .daemon import Daemon
 from .decisions import Decision
-from .di import Depends, FromKey, Inject
+from .di import Depends, FromKey, Inject, Injected
 from .effects import Effects, Handle
 from .events import Event, EventType
 from .group import Agent, Group, StepReaction
@@ -160,6 +160,7 @@ __all__ = [
     "Message",
     "MergeConflict",
     "Inject",
+    "Injected",
     "Invocation",
     "InvocationStore",
     "current_invocation",

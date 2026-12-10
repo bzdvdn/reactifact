@@ -6,7 +6,7 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Context, RuntimeResources, Step
+from reactifact import Context, Injected, RuntimeResources, Step
 from reactifact.providers import FakeLLM, LLMProvider
 from reactifact.runtime import Runtime
 from reactifact.step.resolve import MissingResourceError
@@ -46,6 +46,30 @@ class UsesOptionalSettings(Step):
 
     async def run(self, question: Question, settings: Settings | None) -> Answer:
         return Answer(text=(settings.prefix if settings else "no-settings"))
+
+
+class UsesInjectedSettings(Step):
+    produces = (Answer,)
+    select = (Question,)
+
+    async def run(self, settings: Injected[Settings]) -> Answer:
+        return Answer(text=settings.prefix or "injected")
+
+
+class UsesBareSettings(Step):
+    produces = (Answer,)
+    select = (Question,)
+
+    async def run(self, settings: Settings) -> Answer:
+        return Answer(text=settings.prefix or "bare")
+
+
+class UsesOuterOptionalInjectedSettings(Step):
+    produces = (Answer,)
+    select = (Question,)
+
+    async def run(self, settings: Injected[Settings] | None = None) -> Answer:
+        return Answer(text=settings.prefix if settings is not None else "none")
 
 
 def _context(llm: LLMProvider | None = None) -> Context:
@@ -89,3 +113,50 @@ def test_pydantic_models_remain_optional_artifacts():
     answer = context.latest(Answer)
     assert answer is not None
     assert answer.data.text == "no-settings"
+
+
+def test_injected_pydantic_settings_resolve_in_a_step():
+    resources = RuntimeResources()
+    resources.register(Settings, Settings(prefix="cfg"))
+    context = Context(resources=resources)
+    context.create(Question(text="q"))
+
+    asyncio.run(Runtime(context, steps=[UsesInjectedSettings()]).arun())
+
+    answer = context.latest(Answer)
+    assert answer is not None
+    assert answer.data.text == "cfg"
+
+
+def test_bare_pydantic_settings_resolve_at_runtime_when_registered():
+    """Runtime resolves a registered model; static validation still needs a seed."""
+
+    resources = RuntimeResources()
+    resources.register(Settings, Settings(prefix="bare"))
+    context = Context(resources=resources)
+    context.create(Question(text="q"))
+
+    asyncio.run(Runtime(context, steps=[UsesBareSettings()]).arun())
+
+    answer = context.latest(Answer)
+    assert answer is not None
+    assert answer.data.text == "bare"
+
+
+def test_injected_marker_inside_an_outer_optional_union_resolves():
+    resources = RuntimeResources()
+    resources.register(Settings, Settings(prefix="cfg"))
+    context = Context(resources=resources)
+    context.create(Question(text="q"))
+
+    asyncio.run(Runtime(context, steps=[UsesOuterOptionalInjectedSettings()]).arun())
+
+    answer = context.latest(Answer)
+    assert answer is not None
+    assert answer.data.text == "cfg"
+
+    missing = _context()
+    asyncio.run(Runtime(missing, steps=[UsesOuterOptionalInjectedSettings()]).arun())
+    answer = missing.latest(Answer)
+    assert answer is not None
+    assert answer.data.text == "none"

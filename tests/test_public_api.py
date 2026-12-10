@@ -56,6 +56,7 @@ FROZEN: dict[str, frozenset[str]] = {
             "FunctionTool",
             "Handle",
             "Inject",
+            "Injected",
             "Invocation",
             "InvocationStore",
             "current_invocation",

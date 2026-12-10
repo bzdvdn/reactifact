@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from ..artifacts import Artifact
 from ..consume import CorrelatedConsume
 from ..context import Context
-from ..di import from_key_of
+from ..di import from_key_of, is_injected
 from ..effects import Effects
 from ..events import Event
 from ..interaction import Progress
@@ -125,21 +125,23 @@ def _annotation_optional(annotation: Any) -> bool:
     return origin in (types.UnionType, Union) and type(None) in get_args(stripped)
 
 
-def _missing_service_type(annotation: Any) -> type[Any] | None:
+def _missing_service_type(annotation: Any) -> Any | None:
     """The service type a required parameter wanted but did not find.
 
     Pydantic models are artifacts; `Artifact[...]`/`list[...]`/`Annotated[T, Latest()]`
-    are artifact shapes. Everything else that is a plain class is a service:
-    a protocol, client, provider, dataclass collaborator.
+    are artifact shapes. Everything else that is a plain class — or a
+    `NewType` brand, which is a type-level resource key — is a service.
     """
     stripped = _strip_annotated(annotation)
     origin = get_origin(stripped)
     candidates = (
-        [arg for arg in get_args(stripped) if arg is not type(None)]
+        [_strip_annotated(arg) for arg in get_args(stripped) if arg is not type(None)]
         if origin in (types.UnionType, Union)
         else [stripped]
     )
     for candidate in candidates:
+        if getattr(candidate, "__supertype__", None) is not None:
+            return candidate
         if not isinstance(candidate, type):
             continue
         if issubclass(candidate, BaseModel):
@@ -167,6 +169,9 @@ def _resolve_service(call: StepInvocation, annotation: Any) -> Any | None:
         if _annotation_optional(annotation):
             return None
         return call.context.resources.require(key)
+    # Strip `Annotated[...]` before inspecting the union so `Injected[T | None]`
+    # unwraps to `T`, not to a union that no resource can match.
+    annotation = _strip_annotated(annotation)
     origin = get_origin(annotation)
     if origin in (types.UnionType, Union):
         candidates = [
@@ -177,13 +182,13 @@ def _resolve_service(call: StepInvocation, annotation: Any) -> Any | None:
     else:
         candidates = [_strip_annotated(annotation)]
     for candidate in candidates:
-        if not isinstance(candidate, type):
-            continue
         if candidate is RuntimeResources:
             return call.context.resources
         registered = call.context.resources.get(candidate)
         if registered is not None:
             return registered
+        if not isinstance(candidate, type):
+            continue
         if issubclass(candidate, BaseModel):
             continue
         if (service := call.context.resources.resolve(candidate)) is not None:
@@ -550,10 +555,17 @@ def _resolve_arg(
     injected = _resolve_injected(name, annotation, call)
     if injected is not _MISSING:
         return injected
-    # `FromKey` is an explicit resource agent: missing optional -> None,
-    # missing required -> LookupError. Never fall through to artifact lookup.
-    if from_key_of(raw_annotation) is not None:
-        return _resolve_service(call, raw_annotation)
+    # A keyed or `Injected[...]` parameter is an explicit resource agent:
+    # missing optional -> None, missing required -> LookupError. Never fall
+    # through to artifact lookup — an optional one would otherwise pick up the
+    # trigger artifact.
+    if from_key_of(raw_annotation) is not None or is_injected(raw_annotation):
+        service = _resolve_service(call, raw_annotation)
+        if service is None and not _annotation_optional(raw_annotation):
+            missing = _missing_service_type(raw_annotation)
+            if missing is not None:
+                raise MissingResourceError(name, missing, step_name=step_name)
+        return service
     if (service := _resolve_service(call, raw_annotation)) is not None:
         return service
     if not _annotation_optional(raw_annotation):

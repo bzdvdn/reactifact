@@ -35,6 +35,7 @@ from typing import Any, Literal
 
 from ..context import Context
 from ..providers import LLMResponse
+from ..resources import RuntimeResources
 from ..tools import Tool, ToolError, execute_tool
 from ..tools.base import tool_progress
 from ..tools.native import (
@@ -119,13 +120,21 @@ async def _execute_one(
     tool: Tool | None,
     call: ToolCall,
     *,
+    resources: RuntimeResources | None = None,
     retry_attempts: int = 1,
     retry_delay: float = 0.0,
 ) -> ToolObservation:
     if tool is None:
         return ToolObservation(call=call, error=f"unknown tool: {call.name!r}")
     for attempt in range(1, retry_attempts + 1):
-        output = await execute_tool(tool, call.args)
+        try:
+            output = await execute_tool(tool, call.args, resources=resources)
+        except Exception as exc:  # noqa: BLE001 — a tool failure is an observation
+            return ToolObservation(
+                call=call,
+                error=f"{type(exc).__name__}: {exc}",
+                attempts=attempt,
+            )
         retryable = output.error_info is not None and output.error_info.retryable
         if retryable and attempt < retry_attempts:
             await asyncio.sleep(retry_delay * (2 ** (attempt - 1)))
@@ -139,6 +148,7 @@ async def _execute(
     calls: list[ToolCall],
     *,
     parallel: bool,
+    resources: RuntimeResources | None = None,
     retry_attempts: int = 1,
     retry_delay: float = 0.0,
 ) -> list[ToolObservation]:
@@ -149,6 +159,7 @@ async def _execute(
                     _execute_one(
                         tools.get(c.name),
                         c,
+                        resources=resources,
                         retry_attempts=retry_attempts,
                         retry_delay=retry_delay,
                     )
@@ -160,11 +171,38 @@ async def _execute(
         await _execute_one(
             tools.get(c.name),
             c,
+            resources=resources,
             retry_attempts=retry_attempts,
             retry_delay=retry_delay,
         )
         for c in calls
     ]
+
+
+def _used_call_ids(history: Sequence[dict[str, Any]]) -> set[str]:
+    """Ids already present in a prepared transcript (resume safety)."""
+    used: set[str] = set()
+    for message in history:
+        for call in message.get("tool_calls") or ():
+            if isinstance(call, dict) and call.get("id"):
+                used.add(str(call["id"]))
+        if message.get("tool_call_id"):
+            used.add(str(message["tool_call_id"]))
+    return used
+
+
+def _ensure_unique_call_ids(
+    calls: Sequence[ToolCall], used: set[str]
+) -> list[ToolCall]:
+    """Give missing/duplicate calls a fresh id within this loop."""
+    for call in calls:
+        if not call.id or call.id in used:
+            index = len(used)
+            while f"call_{index}" in used:
+                index += 1
+            call.id = f"call_{index}"
+        used.add(call.id)
+    return list(calls)
 
 
 def _content(observation: ToolObservation) -> str:
@@ -271,6 +309,7 @@ async def run_tool_loop(
             {"role": "system", "content": system},
             {"role": "user", "content": user},
         ]
+    used_call_ids = _used_call_ids(history)
     observations: list[ToolObservation] = []
     called: set[str] = set()
     rounds = 0
@@ -334,7 +373,7 @@ async def run_tool_loop(
                 error="provider call failed or no provider is configured",
             )
         rounds += 1
-        calls = parse(response)
+        calls = _ensure_unique_call_ids(parse(response), used_call_ids)
         if calls and on_tool_calls is not None:
             callback = on_tool_calls(calls)
             if inspect.isawaitable(callback):
@@ -395,6 +434,7 @@ async def run_tool_loop(
                 tool_map,
                 to_run,
                 parallel=parallel,
+                resources=context.resources,
                 retry_attempts=retry_attempts,
                 retry_delay=retry_delay,
             )

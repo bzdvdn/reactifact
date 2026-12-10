@@ -128,7 +128,12 @@ class FunctionTool(Tool):
 
     def _service(self, tool_name: str, param: str, annotation: Any) -> Any:
         key = from_key_of(annotation)
-        base, is_optional = optional_base(_annotation_kind(annotation))
+        # Accept both `Injected[T] | None` and `Injected[T | None]`: unwrap the
+        # optional union on either side of the marker.
+        base, is_optional = optional_base(annotation)
+        base = _annotation_kind(base)
+        base, inner_optional = optional_base(base)
+        is_optional = is_optional or inner_optional
         resources = _active_resources()
         if resources is None:
             if is_optional:

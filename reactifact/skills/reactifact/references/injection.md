@@ -125,6 +125,39 @@ Use it when:
 
 Type-based injection stays the default; `FromKey` is the explicit override.
 
+## Type-level keys: `NewType`
+
+A `NewType` is a type, so it can be the key itself:
+
+```python
+# not-run: illustrative
+from typing import NewType
+
+Providers = NewType("Providers", list[DocumentProvider])
+
+resources = RuntimeResources()
+resources.register(Providers, providers)
+```
+
+```python
+# step: a bare `NewType` is a service, like any class
+async def run(self, providers: Providers) -> ...:
+    ...
+
+# tool: `Injected` keeps it out of the JSON schema
+@tool
+async def list_providers(providers: Injected[Providers]) -> str:
+    ...
+```
+
+`NewType` works for concrete classes and containers (`list[...]`, `dict[...]`).
+It does not work for `Callable[...]` or `Protocol` — mypy rejects those — so
+they keep `ResourceKey` + `FromKey`.
+
+Static validation treats `Injected[...]` and `FromKey` parameters as resources,
+not artifacts. A **bare pydantic model is still an artifact**: seed it with
+`resource_types=[Settings]` or mark it `Injected[Settings]`.
+
 ## Several keyed values: `RuntimeResources`
 
 When a step needs more than one keyed value, inject the resources object and
@@ -145,29 +178,32 @@ class Build(Step):
 Prefer this for one-off/many-value access; prefer `FromKey` when the
 dependency should be explicit in the signature.
 
-## Ambiguous types: `Inject` / `Depends`
+## Ambiguous types: `Injected` / `Inject` / `Depends`
 
 Some classes look ambiguous (a dataclass, a protocol, a scalar-like service).
 Mark the parameter explicitly:
 
 ```python
 # not-run: illustrative
-from typing import Annotated
-from reactifact import Inject
+from reactifact import Injected
 
 
 @step
 def answer(
     question: Question,
-    settings: Annotated[Settings, Inject()],
+    settings: Injected[Settings],
 ) -> Answer:
     ...
 ```
 
+`Injected[T]` is the short generic form of `Annotated[T, Inject()]`.
 `Depends()` is a FastAPI-style alias for `Inject()`; both are markers, not
-provider callables. Steps and tools normally need no marker at all — a plain
-class is already injected. `Inject` only makes the intent explicit when the type
-would otherwise be ambiguous.
+provider callables. `Injected[T] | None` and `Injected[T | None]` are
+equivalent: the marker is found through the optional union, and an absent
+optional service is `None`. Steps and tools normally need no marker at all — a
+plain class is already injected. `Injected` is required for pydantic/dataclass
+collaborators in tools, for `NewType` keys in tools, and to keep a pydantic
+service out of the step artifact contract.
 
 ## Built-in collaborators
 

@@ -700,6 +700,31 @@ effects.create(Answer(text=result.text))
   (`tool_retry_attempts`/`tool_retry_delay` control the backoff; retries count
   as tool executions for `Budget.max_tool_calls`).
 
+### Resuming a loop
+
+`ToolLoopResult.messages` is the full OpenAI-format transcript: assistant
+`tool_calls` plus matching `tool` messages. Continue from it instead of
+replaying completed calls:
+
+```python
+first = await run_tool_loop(context, messages=messages, tools=tools)
+
+if first.stop_reason == "max_rounds":
+    second = await run_tool_loop(
+        context,
+        messages=[
+            *first.messages,
+            {"role": "user", "content": "You must check Confluence before answering."},
+        ],
+        tools=tools,
+    )
+```
+
+The model sees the prior tool results, so it does not repeat completed calls.
+Ids are normalised per loop (and seeded from a prepared transcript), so a
+provider that omits `tool_call.id` or repeats textual markers cannot corrupt
+the history.
+
 ## `keyword_score` / `stem_words` — deterministic text scoring (§67)
 
 Where embeddings are optional, keyword coverage is the neutral fallback (the

@@ -14,7 +14,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, create_model
 
-from ..di import Inject, from_key_of, optional_base
+from ..di import Inject, from_key_of, is_injected, optional_base
 
 #: Annotations that are data, never an injected collaborator. Everything else
 #: that is a plain class (a client, a protocol implementation) is resolved from
@@ -64,9 +64,7 @@ def _is_injected(annotation: Any) -> bool:
     Plain classes (clients, protocols, services) are injected; pydantic models,
     dataclasses, enums and scalars/containers stay in the JSON schema.
     """
-    if get_origin(annotation) is Annotated and any(
-        isinstance(meta, Inject) for meta in get_args(annotation)[1:]
-    ):
+    if is_injected(annotation):
         return True
     if from_key_of(annotation) is not None:
         return True

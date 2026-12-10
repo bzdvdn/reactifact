@@ -13,6 +13,7 @@ from reactifact.providers import (
     LLMResponseChunk,
 )
 from reactifact.recipes import run_tool_loop
+from reactifact.tools.native import parse_textual_tool_calls
 
 
 class ScriptedNativeLLM(LLMProvider):
@@ -610,3 +611,113 @@ def test_on_tool_calls_may_be_async():
     )
 
     assert seen == [["search"]]
+
+
+class Injected:
+    value = "resolved"
+
+
+@tool(name="use_dep")
+async def use_dep(dep: Injected) -> str:
+    """Use an injected collaborator."""
+    return dep.value
+
+
+@tool(name="boom")
+async def boom() -> str:
+    """Always raises."""
+    raise ValueError("kaboom")
+
+
+def test_injected_service_is_resolved_outside_a_step():
+    body = {
+        "choices": [
+            {
+                "message": {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "1",
+                            "type": "function",
+                            "function": {"name": "use_dep", "arguments": "{}"},
+                        },
+                        {
+                            "id": "2",
+                            "type": "function",
+                            "function": {"name": "use_dep", "arguments": "{}"},
+                        },
+                    ],
+                }
+            }
+        ]
+    }
+    resources = RuntimeResources(llm=ScriptedNativeLLM([body, _answer("done")]))
+    resources.register(Injected, Injected())
+    context = Context(resources=resources)
+
+    result = asyncio.run(run_tool_loop(context, system="s", user="u", tools=[use_dep]))
+
+    assert [observation.output for observation in result.observations] == [
+        "resolved",
+        "resolved",
+    ]
+
+
+def test_tool_exception_becomes_an_error_observation():
+    llm = ScriptedNativeLLM([_tool_call("1", "boom", "{}"), _answer("done")])
+
+    result = asyncio.run(
+        run_tool_loop(_context(llm), system="s", user="u", tools=[boom])
+    )
+
+    assert result.stop_reason == "completed"
+    assert result.text == "done"
+    assert result.observations[0].error == "ValueError: kaboom"
+
+
+def test_textual_call_ids_are_unique_across_rounds():
+    def markup(name: str, args: str) -> dict:
+        return {
+            "choices": [
+                {
+                    "message": {
+                        "content": (
+                            f'<tool_call>{{"name": "{name}", "arguments": {args}}}'
+                            "</tool_call>"
+                        )
+                    }
+                }
+            ]
+        }
+
+    llm = ScriptedNativeLLM(
+        [
+            markup("search", '{"q": "x"}'),
+            markup("read", '{"doc": "d"}'),
+            _answer("done"),
+        ]
+    )
+
+    result = asyncio.run(
+        run_tool_loop(
+            _context(llm),
+            system="s",
+            user="u",
+            tools=[search, read],
+            parse_calls=lambda response: parse_textual_tool_calls(response.text),
+        )
+    )
+
+    ids = [
+        call["id"]
+        for message in result.messages
+        if message["role"] == "assistant"
+        for call in message.get("tool_calls", [])
+    ]
+    assert len(ids) == 2
+    assert len(set(ids)) == 2
+    assert [
+        message["tool_call_id"]
+        for message in result.messages
+        if message["role"] == "tool"
+    ] == ids

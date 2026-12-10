@@ -6,6 +6,51 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 
 ## [Unreleased]
 
+## [0.36.2] — 2026-12-10
+
+### Added
+
+- **`Injected[T]`.** A generic alias for `Annotated[T, Inject()]`, so a
+  registered pydantic service can be injected as `settings:
+  Injected[Settings]`; it keeps the static type, stays out of the tool JSON
+  schema and resolves from `RuntimeResources` exactly like the explicit
+  `Annotated` form. `NewType` brands (`Injected[Providers]`) make type-level
+  keys usable the same way.
+
+### Fixed
+
+- **`Injected[...]` is a resource in the step contract.** Static validation
+  now skips `Inject()`-marked parameters (`_derive_consumes`), so an
+  `Injected[Settings]` step no longer reports `unknown_input`; a bare pydantic
+  model is still an artifact until seeded (`resource_types=[Settings]`), which
+  `validate_contracts` now honours directly.
+- **`NewType` resource keys resolve in steps.** `_resolve_service` looks up
+  non-class type keys before skipping them, so
+  `resources.register(Providers, ...)` works with `providers: Providers` (and
+  `Injected[Providers]`); a missing required brand raises
+  `MissingResourceError`, an optional one is `None`.
+- **`Injected[T] | None` and `Injected[T | None]` are equivalent.** The marker
+  is found through an outer optional union, and tools/steps unwrap either
+  spelling; an optional injected service missing from resources stays `None`
+  instead of falling through to the trigger artifact.
+- **`run_tool_loop` resolves injected tool services outside a step.** It now
+  forwards `context.resources` to `execute_tool`, so a plain-class dependency
+  works from scripts, daemons and tests, not only inside a step.
+- **A tool exception becomes an observation.** `_execute_one` catches
+  `Exception` and reports `Type: message` back to the model; the loop continues
+  instead of aborting the turn. Raw exceptions are not retried; use
+  `ToolError(retryable=True)` for that.
+- **Tool-call ids are non-empty and unique.** `parse_tool_calls` synthesizes
+  `call_N` for missing or duplicate ids; `parse_textual_tool_calls` accepts
+  `id_prefix`/`start`; `run_tool_loop` normalizes ids across rounds and seeds
+  them from `messages=`, so a resumed transcript stays consistent.
+
+### Changed
+
+- **Docs:** tool service injection (a pydantic model needs `Inject()`/
+  `FromKey(...)`, or `Injected[...]`), `NewType` keys, and resuming
+  `run_tool_loop` from `ToolLoopResult.messages`.
+
 ## [0.36.1] — 2026-12-09
 
 ### Added

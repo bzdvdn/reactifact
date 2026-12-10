@@ -20,7 +20,7 @@ from pydantic import BaseModel
 
 from ...artifacts import Artifact, ArtifactType
 from ...consume import Consume
-from ...di import from_key_of
+from ...di import from_key_of, is_injected
 from ...events import Event
 from ..annotations import When, is_latest_metadata
 from ..select import Select, TypedSelect
@@ -31,7 +31,7 @@ def _annotation_types(annotation: Any) -> tuple[list[type], bool, bool]:
     optional = False
     if annotation is inspect.Parameter.empty:
         return [], False, False
-    if from_key_of(annotation) is not None:
+    if from_key_of(annotation) is not None or is_injected(annotation):
         return [], False, False
     origin = get_origin(annotation)
     if origin is Annotated:
@@ -163,7 +163,7 @@ def _derive_consumes(target: Callable[..., Any]) -> tuple[Consume, ...] | None:
         if name in skip:
             continue
         annotation = hints.get(name, param.annotation)
-        if from_key_of(annotation) is not None:
+        if from_key_of(annotation) is not None or is_injected(annotation):
             continue
         select = None
         when = None

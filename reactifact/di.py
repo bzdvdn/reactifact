@@ -1,20 +1,22 @@
-"""Explicit dependency markers for tools and other injectable parameters.
+"""Explicit dependency markers for tools, steps and other injectable parameters.
 
 `RuntimeResources` resolves a plain-class annotation automatically. Use
-`Inject()` when the type would otherwise look like data (a dataclass, a
-protocol, a datetime) or when the intent should be obvious:
+`Injected[T]` (= `Annotated[T, Inject()]`) when the type would otherwise look
+like data (a pydantic/dataclass collaborator, a `NewType` key) or when the
+intent should be obvious:
 
-    k8s: Annotated[K8sClient, Inject()]
+    settings: Injected[Settings]
 
-The runtime strips the marker before resolving and the parameter never enters
-the model's JSON schema.
+The runtime strips the marker before resolving; the parameter never enters a
+tool's JSON schema and is not derived as a step artifact.
 
 `Depends` is a subclass kept for FastAPI familiarity; prefer `Inject`, which
 describes what actually happens (a registered collaborator is injected, not a
 provider callable being invoked).
 
 Use `FromKey(KEY)` when the resource is registered under a `ResourceKey` — two
-instances of one type, or a value with no useful injectable type:
+instances of one type, a protocol/callable, or a value with no useful
+injectable type:
 
     providers: Annotated[list[DocumentProvider], FromKey(DOCUMENT_PROVIDERS)]
 """
@@ -22,7 +24,7 @@ instances of one type, or a value with no useful injectable type:
 from __future__ import annotations
 
 import types
-from typing import Annotated, Any, Union, get_args, get_origin
+from typing import Annotated, Any, TypeAlias, TypeVar, Union, get_args, get_origin
 
 
 class Inject:
@@ -37,6 +39,20 @@ class Depends(Inject):
     __slots__ = ()
 
 
+T = TypeVar("T")
+
+#: Short generic form of ``Annotated[T, Inject()]`` for injected parameters::
+#:
+#:     settings: Injected[Settings]
+#:
+#: It expands to the same annotation, so schema derivation, step input
+#: derivation and resolution treat it exactly like the explicit `Annotated`
+#: form; the parameter stays statically typed as `Settings`. Use it for
+#: pydantic/dataclass collaborators and for `NewType` keys, which the default
+#: type heuristic would otherwise read as data.
+Injected: TypeAlias = Annotated[T, Inject()]
+
+
 def optional_base(annotation: Any) -> tuple[Any, bool]:
     """Return `(T, True)` for `T | None` / `Optional[T]`, else `(annotation, False)`."""
     origin = get_origin(annotation)
@@ -45,6 +61,19 @@ def optional_base(annotation: Any) -> tuple[Any, bool]:
         if len(members) == 1:
             return members[0], True
     return annotation, False
+
+
+def is_injected(annotation: Any) -> bool:
+    """Whether `annotation` is (or wraps) `Annotated[T, Inject()]`.
+
+    Accepts both ``Injected[T]`` and ``Injected[T] | None`` — the marker is
+    looked up after unwrapping an optional union, so the two spellings are
+    interchangeable.
+    """
+    base, _ = optional_base(annotation)
+    if get_origin(base) is not Annotated:
+        return False
+    return any(isinstance(meta, Inject) for meta in get_args(base)[1:])
 
 
 def from_key_of(annotation: Any) -> Any | None:
@@ -73,4 +102,11 @@ class FromKey:
         self.key = key
 
 
-__all__ = ["Depends", "FromKey", "Inject", "optional_base"]
+__all__ = [
+    "Depends",
+    "FromKey",
+    "Inject",
+    "Injected",
+    "is_injected",
+    "optional_base",
+]

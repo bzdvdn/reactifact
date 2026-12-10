@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from typing import NewType
+
 import pytest
 from pydantic import BaseModel
 from reactifact import (
     Agent,
     Budget,
     Consume,
+    Injected,
     Pipeline,
     Step,
     StepReaction,
@@ -406,3 +409,69 @@ def test_a_required_read_filters_the_self_wake_event():
     report = validate_contracts(groups=[agent], seeds=[Question], terminal=[Middle])
 
     assert not any(issue.code == "self_wake" for issue in report.warnings)
+
+
+class Settings(BaseModel):
+    endpoint: str = "x"
+
+
+class BareSettingsStep(Step):
+    produces = (Final,)
+
+    async def run(self, settings: Settings) -> Final:
+        return Final(text=settings.endpoint)
+
+
+class InjectedSettingsStep(Step):
+    produces = (Final,)
+
+    async def run(self, settings: Injected[Settings]) -> Final:
+        return Final(text=settings.endpoint)
+
+
+def test_bare_pydantic_model_is_an_artifact_unless_seeded():
+    """Static validation cannot see RuntimeResources: a bare model is data."""
+
+    report = validate_contracts(steps=[BareSettingsStep()])
+
+    assert [issue.code for issue in report.errors] == ["unknown_input"]
+
+    seeded = validate_contracts(steps=[BareSettingsStep()], resource_types=[Settings])
+    assert seeded.errors == []
+
+
+def test_injected_pydantic_model_is_a_resource_not_an_artifact():
+    report = validate_contracts(steps=[InjectedSettingsStep()])
+
+    assert not any(issue.code == "unknown_input" for issue in report.issues)
+
+
+Providers = NewType("Providers", list[str])
+
+
+class BareNewTypeStep(Step):
+    produces = (Final,)
+
+    async def run(self, providers: Providers) -> Final:
+        return Final(text=",".join(providers))
+
+
+class InjectedNewTypeStep(Step):
+    produces = (Final,)
+
+    async def run(self, providers: Injected[Providers]) -> Final:
+        return Final(text=",".join(providers))
+
+
+def test_bare_newtype_is_a_service_not_an_artifact():
+    """A NewType is a type-level key; validation must not demand a producer."""
+
+    report = validate_contracts(steps=[BareNewTypeStep()])
+
+    assert not any(issue.code == "unknown_input" for issue in report.issues)
+
+
+def test_injected_newtype_is_a_resource_not_an_artifact():
+    report = validate_contracts(steps=[InjectedNewTypeStep()])
+
+    assert not any(issue.code == "unknown_input" for issue in report.issues)

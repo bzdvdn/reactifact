@@ -93,7 +93,8 @@ def parse_tool_calls(response: LLMResponse) -> list[ToolCall]:
     if not isinstance(calls, list):
         return []
     parsed: list[ToolCall] = []
-    for call in calls:
+    seen_ids: set[str] = set()
+    for index, call in enumerate(calls):
         if not isinstance(call, dict):
             continue
         function = call.get("function") or {}
@@ -112,9 +113,17 @@ def parse_tool_calls(response: LLMResponse) -> list[ToolCall]:
                 )
                 decoded = {}
             args = decoded if isinstance(decoded, dict) else {}
+        raw_id = str(call.get("id") or "").strip()
+        call_id = raw_id or f"call_{index}"
+        if call_id in seen_ids:
+            suffix = index
+            while f"call_{suffix}" in seen_ids:
+                suffix += 1
+            call_id = f"call_{suffix}"
+        seen_ids.add(call_id)
         parsed.append(
             ToolCall(
-                id=str(call.get("id", "")),
+                id=call_id,
                 name=str(function.get("name", "")),
                 args=args,
             )
@@ -173,7 +182,12 @@ def _parse_argument(value: str) -> Any:
         return value
 
 
-def parse_textual_tool_calls(text: str) -> list[ToolCall]:
+def parse_textual_tool_calls(
+    text: str,
+    *,
+    id_prefix: str = "textual",
+    start: int = 0,
+) -> list[ToolCall]:
     """Best-effort extraction of tool calls from textual markup.
 
     Handles the two shapes seen in the wild:
@@ -191,7 +205,9 @@ def parse_textual_tool_calls(text: str) -> list[ToolCall]:
     Opt-in: pass it as `parse_calls=` to `run_tool_loop` (or compose it with
     `parse_tool_calls` via `parse_tool_calls_with_textual`). Malformed markup
     yields `[]`, never raises — the same tolerant contract as
-    `parse_tool_calls`.
+    `parse_tool_calls`. `id_prefix`/`start` keep standalone calls unique
+    across successive parses; `run_tool_loop` also normalizes ids across
+    rounds.
     """
     if not looks_like_tool_markup(text):
         return []
@@ -210,7 +226,13 @@ def parse_textual_tool_calls(text: str) -> list[ToolCall]:
         if isinstance(args, str):
             parsed = _parse_argument(args)
             args = parsed if isinstance(parsed, dict) else {"input": parsed}
-        calls.append(ToolCall(id=f"textual:{len(calls)}", name=name, args=args or {}))
+        calls.append(
+            ToolCall(
+                id=f"{id_prefix}:{start + len(calls)}",
+                name=name,
+                args=args or {},
+            )
+        )
     if calls:
         return calls
     for invoke in re.finditer(
@@ -230,7 +252,13 @@ def parse_textual_tool_calls(text: str) -> list[ToolCall]:
             call_args[param.group("name")] = _parse_argument(
                 param.group("value").strip()
             )
-        calls.append(ToolCall(id=f"textual:{len(calls)}", name=name, args=call_args))
+        calls.append(
+            ToolCall(
+                id=f"{id_prefix}:{start + len(calls)}",
+                name=name,
+                args=call_args,
+            )
+        )
     return calls
 
 

@@ -507,7 +507,7 @@ def validate_contracts(
 
     all_consumed = set().union(*consumers.values()) if consumers else set()
     all_produced = set(producers)
-    for artifact in sorted(all_consumed - all_produced - seed_names):
+    for artifact in sorted(all_consumed - all_produced - seed_names - resource_names):
         producers_of_it = sorted(
             agent for agent, types_ in consumers.items() if artifact in types_
         )

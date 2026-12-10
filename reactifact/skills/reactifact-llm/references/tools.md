@@ -66,13 +66,39 @@ async def search(
     return "\n".join(provider.fetch(query) for provider in providers)
 ```
 
+
+A **pydantic model is an argument, not an injected collaborator** by default:
+`settings: Settings | None` is sent to the model as a JSON object. If the
+`Settings` instance is registered in `RuntimeResources`, mark the parameter
+explicitly — the step resolver already does this implicitly, tool schema
+derivation does not:
+
+```python
+# not-run: illustrative
+from reactifact import Injected
+
+@tool
+async def refresh(settings: Injected[Settings] | None = None) -> str:
+    ...
+```
+
+`Injected[T]` is the short generic form of `Annotated[T, Inject()]`; it keeps
+the parameter statically typed as `T`. Use the explicit `Annotated` form when
+composing with `FromKey`.
+
+Use `Annotated[Settings, FromKey(SETTINGS_KEY)]` for a keyed service. Without
+the marker the tool still runs, but the model supplies the object and the
+registered service is never injected.
+
 The step-side reference has the full `FromKey`/`RuntimeResources` guidance:
 `reactifact/references/injection.md`.
 
 For a custom native loop, `native_complete(source, ...)` accepts a `Context`,
 `RuntimeResources`, an `LLMProvider` or `None`; only the provider is used.
 `run_tool_loop` remains the multi-round wrapper when you need history, budget
-and announce/event streaming.
+and announce/event streaming. `ToolLoopResult.messages` is the OpenAI-format
+transcript: continue with `run_tool_loop(..., messages=[*first.messages, ...])`
+instead of replaying completed calls; ids are normalised per loop.
 
 ### Progress for tool calls
 
