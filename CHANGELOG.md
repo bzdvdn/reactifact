@@ -16,6 +16,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   schema and resolves from `RuntimeResources` exactly like the explicit
   `Annotated` form. `NewType` brands (`Injected[Providers]`) make type-level
   keys usable the same way.
+- **`run_tool_loop` outside a step.** It accepts `Context`,
+  `RuntimeResources`, `LLMProvider` or `None` (like `native_complete`), plus
+  `resources=` for the provider/`None` cases; no `Context` is required just to
+  carry the provider. `on_tool_result(observation)` exposes the full
+  `ToolObservation` per call, and `ToolObservation.result`/`data` keep the
+  original `ToolOutput` instead of flattening it to text.
 
 ### Fixed
 
@@ -44,6 +50,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   `call_N` for missing or duplicate ids; `parse_textual_tool_calls` accepts
   `id_prefix`/`start`; `run_tool_loop` normalizes ids across rounds and seeds
   them from `messages=`, so a resumed transcript stays consistent.
+- **`round_end` diagnostics.** `run_tool_loop` emits `round_end` with
+  `finish_reason`, raw text and parsed tool names, so "the model never called
+  the tool" can be diagnosed from `on_event` instead of a custom loop.
 
 ### Changed
 

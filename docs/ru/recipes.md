@@ -678,10 +678,15 @@ result = await run_tool_loop(
     redact_tool_outputs=True,      # применить resources.redactor к выводу тула
     parse_calls=parse_tool_calls_with_textual,  # терпеть DSML/XML-провайдеров
     on_tool_calls=lambda calls: ...,             # раз на раунд, до запуска tools
+    on_tool_result=lambda observation: ...,      # полный ToolObservation на вызов
     on_event=lambda name, payload: ...,         # round/tool/final для SSE
 )
 effects.create(Answer(text=result.text))
 ```
+
+Первый аргумент — `Context | RuntimeResources | LLMProvider | None` (те же
+источники, что у `native_complete`); передавайте `resources=`, если это
+провайдер или `None`, — `Context` вне шага не нужен.
 
 - `Budget` хода соблюдается между раундами: `max_tool_calls` ограничивает
   выполнения (лишние вызовы возвращаются как ошибки тулов), `max_seconds` и
@@ -690,11 +695,17 @@ effects.create(Answer(text=result.text))
 - `fallback(ctx, messages, text)` вызывается, когда вызовов не распарсили, а
   текст похож на tool-call разметку (`looks_like_tool_markup`); верните строку,
   чтобы завершить ход (например, делегировать в legacy `ToolUse`), или `None`,
-  чтобы принять текст как ответ.
+  чтобы принять текст как ответ. Ему (и `redact_output`) нужен `Context`.
 - `messages=` принимает готовый транскрипт вместо `system=`/`user=`;
   `on_tool_calls(calls)` вызывается раз на раунд до выполнения вызовов.
-- `on_event` получает `round_start`, `tool_call`, `tool_result`, `final`; тот
-  же прогресс публикуется через `Context.announce(kind="agent")`, поэтому
+- `on_tool_result(observation)` вызывается на каждый выполненный вызов с полным
+  `ToolObservation` (до усечения для промпта); `observation.result` — исходный
+  `ToolOutput`, `observation.data` — его структурированный payload, поэтому
+  документы/карточки можно собирать без повторного парсинга цикла.
+- `on_event` получает `round_start`, `round_end`, `tool_call`, `tool_result`,
+  `final`; `round_end` содержит `finish_reason`, сырой текст и имена
+  распарсенных тулов. Тот же прогресс публикуется через
+  `Context.announce(kind="agent")`, когда источник — `Context`, поэтому
   `Chat(status_kinds=("status", "agent"))` стримит его без своего цикла.
 - `ToolLoopResult.stop_reason` — `completed`, `max_rounds`, `budget`,
   `provider_error` или `fallback`; `error` содержит детали отказа провайдера.

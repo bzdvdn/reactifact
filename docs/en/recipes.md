@@ -674,10 +674,15 @@ result = await run_tool_loop(
     redact_tool_outputs=True,      # apply resources.redactor to tool output
     parse_calls=parse_tool_calls_with_textual,  # tolerate DSML/XML providers
     on_tool_calls=lambda calls: ...,             # once per round, before tools run
+    on_tool_result=lambda observation: ...,      # full ToolObservation per call
     on_event=lambda name, payload: ...,         # round/tool/final for SSE
 )
 effects.create(Answer(text=result.text))
 ```
+
+The first argument is `Context | RuntimeResources | LLMProvider | None` (the
+same sources `native_complete` accepts); pass `resources=` when it is a
+provider or `None`, and no `Context` is needed outside a step.
 
 - The turn's `Budget` is honoured between rounds: `max_tool_calls` caps
   executions (extra calls come back as tool errors), `max_seconds` and
@@ -685,13 +690,18 @@ effects.create(Answer(text=result.text))
 - `fallback(ctx, messages, text)` runs when no calls were parsed and the text
   looks like tool-call markup (`looks_like_tool_markup`); return a string to
   end the turn (e.g. delegate to a legacy `ToolUse` loop), or `None` to accept
-  the text as the answer.
+  the text as the answer. It (and `redact_output`) needs a `Context` source.
 - `messages=` accepts a prepared transcript instead of `system=`/`user=`;
   `on_tool_calls(calls)` fires once per round before those calls execute.
-- `on_event` receives `round_start`, `tool_call`, `tool_result`, `final`; the
-  same progress is published through `Context.announce(kind="agent")`, so a
-  `Chat(status_kinds=("status", "agent"))` streams it without a
-  custom loop.
+- `on_tool_result(observation)` runs once per executed call with the full
+  `ToolObservation` (before prompt truncation); `observation.result` is the
+  original `ToolOutput` and `observation.data` its structured payload, so
+  callers can collect documents/cards without re-parsing the loop.
+- `on_event` receives `round_start`, `round_end`, `tool_call`, `tool_result`,
+  `final`; `round_end` carries `finish_reason`, the raw text and parsed tool
+  names. The same progress is published through
+  `Context.announce(kind="agent")` when the source is a `Context`, so a
+  `Chat(status_kinds=("status", "agent"))` streams it without a custom loop.
 - `ToolLoopResult.stop_reason` is `completed`, `max_rounds`, `budget`,
   `provider_error` or `fallback`; `error` carries the provider failure detail.
   Tool failures are also typed: `ToolOutput.failed(ToolError(code=, message=,

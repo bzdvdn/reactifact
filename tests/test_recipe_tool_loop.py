@@ -721,3 +721,108 @@ def test_textual_call_ids_are_unique_across_rounds():
         for message in result.messages
         if message["role"] == "tool"
     ] == ids
+
+
+def test_loop_accepts_a_provider_without_a_context():
+    llm = ScriptedNativeLLM([_tool_call("1", "search", '{"q": "x"}'), _answer("done")])
+
+    result = asyncio.run(run_tool_loop(llm, system="s", user="u", tools=[search]))
+
+    assert result.text == "done"
+    assert result.tools_used == ["search"]
+
+
+def test_loop_accepts_runtime_resources():
+    resources = RuntimeResources(
+        llm=ScriptedNativeLLM(
+            [_tool_call("1", "search", '{"q": "x"}'), _answer("done")]
+        )
+    )
+
+    result = asyncio.run(run_tool_loop(resources, system="s", user="u", tools=[search]))
+
+    assert result.text == "done"
+
+
+@tool
+async def structured(q: str) -> ToolOutput:
+    """Return structured data instead of text."""
+    return ToolOutput(data={"value": q})
+
+
+def test_observation_exposes_structured_result_and_data():
+    llm = ScriptedNativeLLM(
+        [_tool_call("1", "structured", '{"q": "x"}'), _answer("done")]
+    )
+
+    result = asyncio.run(
+        run_tool_loop(_context(llm), system="s", user="u", tools=[structured])
+    )
+
+    observation = result.observations[0]
+    assert observation.data == {"value": "x"}
+    assert observation.result is not None
+    assert observation.result.data == {"value": "x"}
+    assert observation.output == '{"value": "x"}'
+
+
+def test_on_tool_result_sees_full_output_before_truncation():
+    seen = []
+    llm = ScriptedNativeLLM([_tool_call("1", "search", '{"q": "x"}'), _answer("done")])
+
+    result = asyncio.run(
+        run_tool_loop(
+            _context(llm),
+            system="s",
+            user="u",
+            tools=[search],
+            max_observation_chars=3,
+            on_tool_result=seen.append,
+        )
+    )
+
+    assert seen[0].output == "result for x"
+    tool_message = next(
+        message for message in result.messages if message.get("role") == "tool"
+    )
+    assert "…[truncated" in tool_message["content"]
+
+
+def test_on_tool_result_may_be_async():
+    seen = []
+
+    async def collect(observation):
+        seen.append(observation.name)
+
+    llm = ScriptedNativeLLM([_tool_call("1", "search", '{"q": "x"}'), _answer("done")])
+    asyncio.run(
+        run_tool_loop(
+            _context(llm),
+            system="s",
+            user="u",
+            tools=[search],
+            on_tool_result=collect,
+        )
+    )
+
+    assert seen == ["search"]
+
+
+def test_round_end_reports_finish_reason_text_and_calls():
+    events: list[tuple[str, dict]] = []
+    llm = ScriptedNativeLLM([_tool_call("1", "search", '{"q": "x"}'), _answer("done")])
+
+    asyncio.run(
+        run_tool_loop(
+            _context(llm),
+            system="s",
+            user="u",
+            tools=[search],
+            on_event=lambda name, payload: events.append((name, payload)),
+        )
+    )
+
+    round_end = next(payload for name, payload in events if name == "round_end")
+    assert round_end["tool_calls"] == ["search"]
+    assert round_end["text"] == ""
+    assert "finish_reason" in round_end

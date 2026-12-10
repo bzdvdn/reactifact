@@ -34,9 +34,9 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from ..context import Context
-from ..providers import LLMResponse
+from ..providers import LLMProvider, LLMResponse
 from ..resources import RuntimeResources
-from ..tools import Tool, ToolError, execute_tool
+from ..tools import Tool, ToolError, ToolOutput, execute_tool
 from ..tools.base import tool_progress
 from ..tools.native import (
     ToolCall,
@@ -55,6 +55,11 @@ class ToolObservation:
     error: str = ""
     #: Structured failure details when the tool provided them.
     error_info: ToolError | None = None
+    #: Structured payload from `ToolOutput.data` (`{}` for text-only tools).
+    data: Any = None
+    #: The full `ToolOutput` when the call reached a tool (text/data/error
+    #: together); `None` for an unknown tool or an exception.
+    result: ToolOutput | None = None
     #: Executions used for this call (1 unless a retryable error was retried).
     attempts: int = 1
 
@@ -97,21 +102,39 @@ def _as_message(call: ToolCall) -> dict[str, Any]:
     }
 
 
-def _observation(call: ToolCall, output: Any, *, attempts: int) -> ToolObservation:
+def _observation(
+    call: ToolCall, output: ToolOutput, *, attempts: int
+) -> ToolObservation:
     if output.error_info is not None:
         return ToolObservation(
             call=call,
             error=output.error or str(output.error_info),
             error_info=output.error_info,
+            data=output.data,
+            result=output,
             attempts=attempts,
         )
     if output.error:
-        return ToolObservation(call=call, error=output.error, attempts=attempts)
+        return ToolObservation(
+            call=call,
+            error=output.error,
+            data=output.data,
+            result=output,
+            attempts=attempts,
+        )
     if output.text:
-        return ToolObservation(call=call, output=output.text, attempts=attempts)
+        return ToolObservation(
+            call=call,
+            output=output.text,
+            data=output.data,
+            result=output,
+            attempts=attempts,
+        )
     return ToolObservation(
         call=call,
         output=json.dumps(output.data, ensure_ascii=False),
+        data=output.data,
+        result=output,
         attempts=attempts,
     )
 
@@ -223,7 +246,7 @@ OnToolLoopEvent = Callable[[str, dict[str, Any]], Any]
 
 
 async def run_tool_loop(
-    context: Context,
+    source: Context | RuntimeResources | LLMProvider | None,
     *,
     system: str | None = None,
     user: str | None = None,
@@ -244,9 +267,17 @@ async def run_tool_loop(
     fallback: Callable[[Context, list[dict[str, Any]], str], Awaitable[str | None]]
     | None = None,
     on_tool_calls: Callable[[list[ToolCall]], Any] | None = None,
+    on_tool_result: Callable[[ToolObservation], Any] | None = None,
     on_event: OnToolLoopEvent | None = None,
+    resources: RuntimeResources | None = None,
 ) -> ToolLoopResult:
     """Runs native tool-calling for up to `max_rounds`, then forces an answer.
+
+    `source` is a `Context` (budget/announce are used), a `RuntimeResources`
+    (budget/redactor are used, announce is skipped), an `LLMProvider`, or
+    `None` (the provider comes from `resources=`). This mirrors
+    `native_complete`, so the loop is usable outside a step without building a
+    `Context` just to carry the provider.
 
     Start from either `messages=` (a prepared transcript) or both `system=`
     and `user=`. `on_tool_calls(calls)` fires once per round, before those
@@ -260,14 +291,14 @@ async def run_tool_loop(
       rather than the loop silently finishing without it.
     - If `max_rounds` is reached without a final answer, one more call is made
       with no tools, to force a plain-text answer.
-    - The turn's `Budget` (`context.resources.budget`) is honoured between
-      rounds, like `ToolUse`'s own loop: `max_tool_calls` caps executed calls,
-      `max_seconds` (via `budget_deadline`) and token/cost limits stop new
-      rounds. The exhausted calls are reported back as tool errors, then the
-      loop falls through to the forced answer.
+    - The turn's `Budget` (`resources.budget`) is honoured between rounds, like
+      `ToolUse`'s own loop: `max_tool_calls` caps executed calls, `max_seconds`
+      (via `budget_deadline`) and token/cost limits stop new rounds. The
+      exhausted calls are reported back as tool errors, then the loop falls
+      through to the forced answer.
     - `max_observation_chars` truncates each tool result before it goes back
       to the model (the returned `observations` keep the full text).
-    - `redact_tool_outputs=True` applies `context.resources.redactor` to tool
+    - `redact_tool_outputs=True` applies the resources `redactor` to tool
       outputs/errors before they reach the model; `redact_output(ctx, call,
       text)` overrides that with source-aware redaction.
     - `retry_tool_errors=True` retries a tool call when it returns a
@@ -278,24 +309,43 @@ async def run_tool_loop(
       a textual DSML/XML codec); `fallback(ctx, history, text)` runs when no
       calls were parsed and the text looks like tool-call markup, and its
       string (when not `None`) becomes the final answer.
+    - `on_tool_result(observation)` runs once per executed call with the full
+      `ToolObservation` (including `result`/`data`), before the output is
+      truncated for the prompt; it may be async.
     - `on_event(name, payload)` and `Context.announce(kind="agent")` report
-      progress for streaming: `round_start`, `tool_call`, `tool_result`,
-      `final`.
+      progress for streaming: `round_start`, `round_end`, `tool_call`,
+      `tool_result`, `final`. `round_end` carries `finish_reason`, the raw
+      text and the parsed tool names.
     - No provider / a failed call yields `text=""` with whatever was observed
       — the same honest-failure contract the rest of the framework uses.
     """
+    if isinstance(source, Context):
+        context: Context | None = source
+        resources = resources or source.resources
+    else:
+        context = None
+        if isinstance(source, RuntimeResources) and resources is None:
+            resources = source
+    llm_source = source if source is not None else resources
+    if redact_output is not None and context is None:
+        raise ValueError("run_tool_loop: redact_output requires a Context source")
+    if fallback is not None and context is None:
+        raise ValueError("run_tool_loop: fallback requires a Context source")
+
     tool_map = dict(tools) if isinstance(tools, dict) else {t.name: t for t in tools}
     parse = parse_calls or parse_tool_calls
-    redactor = context.resources.redactor if redact_tool_outputs else None
+    redactor = (
+        resources.redactor if redact_tool_outputs and resources is not None else None
+    )
     if tool_retry_attempts < 1:
         raise ValueError("tool_retry_attempts must be >= 1")
     retry_attempts = tool_retry_attempts if retry_tool_errors else 1
     retry_delay = tool_retry_delay if retry_tool_errors else 0.0
     required = {mandatory} if isinstance(mandatory, str) else set(mandatory or ())
-    budget = context.resources.budget
+    budget = resources.budget if resources is not None else None
     max_tool_calls = budget.max_tool_calls if budget is not None else None
-    deadline = context.resources.budget_deadline
-    tracker = context.resources.budget_tracker
+    deadline = resources.budget_deadline if resources is not None else None
+    tracker = resources.budget_tracker if resources is not None else None
     if messages is not None:
         if system is not None or user is not None:
             raise ValueError("run_tool_loop: pass messages= or system=/user=, not both")
@@ -325,7 +375,8 @@ async def run_tool_loop(
     async def emit(name: str, payload: dict[str, Any]) -> None:
         message = str(payload.get("message", name))
         data = {key: value for key, value in payload.items() if key != "message"}
-        context.announce(message, kind="agent", **data)
+        if context is not None:
+            context.announce(message, kind="agent", **data)
         if on_event is not None:
             result = on_event(name, payload)
             if inspect.isawaitable(result):
@@ -333,11 +384,14 @@ async def run_tool_loop(
 
     def sanitize(observation: ToolObservation) -> ToolObservation:
         if redact_output is not None:
+            assert context is not None
             return ToolObservation(
                 call=observation.call,
                 output=redact_output(context, observation.call, observation.output),
                 error=redact_output(context, observation.call, observation.error),
                 error_info=observation.error_info,
+                data=observation.data,
+                result=observation.result,
                 attempts=observation.attempts,
             )
         if redactor is None:
@@ -347,6 +401,8 @@ async def run_tool_loop(
             output=redactor.redact(observation.output),
             error=redactor.redact(observation.error),
             error_info=observation.error_info,
+            data=observation.data,
+            result=observation.result,
             attempts=observation.attempts,
         )
 
@@ -357,7 +413,7 @@ async def run_tool_loop(
             break  # time/token/cost budget spent — fall through to the answer
         await emit("round_start", {"round": rounds + 1})
         response = await native_complete(
-            context,
+            llm_source,
             messages=history,
             tools=tool_map,
             temperature=temperature,
@@ -374,6 +430,15 @@ async def run_tool_loop(
             )
         rounds += 1
         calls = _ensure_unique_call_ids(parse(response), used_call_ids)
+        await emit(
+            "round_end",
+            {
+                "round": rounds,
+                "finish_reason": getattr(response, "finish_reason", None),
+                "text": response.text or "",
+                "tool_calls": [call.name for call in calls],
+            },
+        )
         if calls and on_tool_calls is not None:
             callback = on_tool_calls(calls)
             if inspect.isawaitable(callback):
@@ -391,6 +456,7 @@ async def run_tool_loop(
                 )
                 continue
             if fallback is not None and looks_like_tool_markup(response.text):
+                assert context is not None
                 fallback_text = await fallback(context, history, response.text)
                 if fallback_text is not None:
                     await emit("final", {"text": fallback_text, "fallback": True})
@@ -434,7 +500,7 @@ async def run_tool_loop(
                 tool_map,
                 to_run,
                 parallel=parallel,
-                resources=context.resources,
+                resources=resources,
                 retry_attempts=retry_attempts,
                 retry_delay=retry_delay,
             )
@@ -449,6 +515,11 @@ async def run_tool_loop(
             for call in skipped
         )
         batch = [sanitize(observation) for observation in batch]
+        if on_tool_result is not None:
+            for observation in batch:
+                callback = on_tool_result(observation)
+                if inspect.isawaitable(callback):
+                    await callback
         executed += sum(observation.attempts for observation in batch[: len(to_run)])
         observations.extend(batch)
         called.update(c.name for c in to_run)
@@ -482,7 +553,7 @@ async def run_tool_loop(
     if stop_reason == "completed":
         stop_reason = "max_rounds"
     response = await native_complete(
-        context, messages=history, temperature=temperature, max_tokens=max_tokens
+        llm_source, messages=history, temperature=temperature, max_tokens=max_tokens
     )
     text = response.text if response is not None else ""
     if response is None and stop_reason == "max_rounds":

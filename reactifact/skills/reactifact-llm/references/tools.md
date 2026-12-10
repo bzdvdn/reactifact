@@ -100,10 +100,14 @@ The step-side reference has the full keyed/`RuntimeResources` guidance:
 
 For a custom native loop, `native_complete(source, ...)` accepts a `Context`,
 `RuntimeResources`, an `LLMProvider` or `None`; only the provider is used.
-`run_tool_loop` remains the multi-round wrapper when you need history, budget
-and announce/event streaming. `ToolLoopResult.messages` is the OpenAI-format
-transcript: continue with `run_tool_loop(..., messages=[*first.messages, ...])`
-instead of replaying completed calls; ids are normalised per loop.
+`run_tool_loop` accepts the same source (plus `resources=` when it is a
+provider or `None`) and remains the multi-round wrapper for history, budget and
+announce/event streaming. `on_tool_result(observation)` receives the full
+`ToolObservation` (`result`/`data`) per executed call; `on_event` adds
+`round_end` with `finish_reason`, raw text and parsed tool names.
+`ToolLoopResult.messages` is the OpenAI-format transcript: continue with
+`run_tool_loop(..., messages=[*first.messages, ...])` instead of replaying
+completed calls; ids are normalised per loop.
 
 ### Progress for tool calls
 

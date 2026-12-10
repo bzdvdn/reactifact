@@ -1,4 +1,4 @@
-"""Devops demo system prompts (moved out of the agents, as in NIKARD)."""
+"""Devops demo system prompts (kept separate from the agents)."""
 
 K8S_SYSTEM = (
     "You are a Kubernetes expert. kubectl_get is the diagnostic tool; "

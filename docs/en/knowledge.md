@@ -233,7 +233,7 @@ def render(query, hits, top_k):
 rerank = llm_reranker(
     resources.llm,
     system_prompt=(
-        "You rank NikaRD support excerpts. "
+        "You rank support excerpts. "
         + RERANK_OUTPUT_CONTRACT
         + " Prefer runbooks over marketing pages; prefer newer docs on ties."
     ),

@@ -299,7 +299,7 @@ def test_kubectl_get_returns_logs_for_a_specific_pod():
     out = asyncio.run(
         execute_tool(
             kubectl_get,
-            {"resource": "pods/worker-2f1", "namespace": "nikard"},
+            {"resource": "pods/worker-2f1", "namespace": "demo"},
             resources=resources,
         )
     )
