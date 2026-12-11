@@ -100,3 +100,58 @@ def test_tool_called_any_fails_when_none_match():
     calls = [ToolCallRecord(tool="search", args={}, output=None, error=None)]
     with pytest.raises(AssertionFailure, match="search"):
         ToolAssertions(calls).called_any("calc", "fetch")
+
+
+def _operation_assertions():
+    from reactifact.testing.assertions import OperationAssertions
+    from reactifact.tracing.models import AgentSpan, OperationRun, RunTrace
+
+    trace = RunTrace(
+        spans=[
+            AgentSpan(
+                agent="rag",
+                operations=[
+                    OperationRun(
+                        agent="rag",
+                        kind="embedding",
+                        name="HashEmbedder.embed_batch",
+                        attributes={"dimensions": 8},
+                    ),
+                    OperationRun(
+                        agent="rag",
+                        kind="index",
+                        name="MemoryIndex.search",
+                        attributes={"source_id": "kb", "hits": 2},
+                    ),
+                    OperationRun(
+                        agent="rag",
+                        kind="retrieval",
+                        name="knowledge.query",
+                        attributes={"source_id": "kb", "hits": 2},
+                    ),
+                ],
+            )
+        ]
+    )
+    return OperationAssertions(trace)
+
+
+def test_operation_assertions_filter_by_kind_and_name():
+    operations = _operation_assertions()
+
+    assert operations.count() == 3
+    assert operations.count(kind="embedding") == 1
+    assert operations.count(name="knowledge.query") == 1
+    assert operations.called("knowledge.query")[0].kind == "retrieval"
+    assert len(operations.with_attr("source_id", "kb")) == 2
+
+
+def test_operation_assertions_fail_with_observed_operations():
+    operations = _operation_assertions()
+
+    with pytest.raises(AssertionFailure, match="knowledge.query"):
+        operations.called("missing-operation")
+    with pytest.raises(AssertionFailure, match="never"):
+        operations.never_called("knowledge.query")
+    with pytest.raises(AssertionFailure, match="source_id"):
+        operations.with_attr("source_id", "other")

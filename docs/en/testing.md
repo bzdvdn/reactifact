@@ -92,6 +92,7 @@ Everything a scenario needs to assert is a property on `ScenarioResult`
 | `result.tools` | recorded tool calls: `called`, `never_called`, `called_times`, `called_with`, `called_any`, `call_order` |
 | `result.path` | the agent execution path: `contains`, `not_contains`, `sequence`, `exact_sequence`, `any_of`, `times` |
 | `result.llm` | call/token counts: `calls`, `prompt_tokens`, `completion_tokens`, `tokens`, `max_calls`, `max_tokens`, `by_agent` |
+| `result.operations` | knowledge operations: `all`, `called(name, kind=…)`, `never_called`, `count(kind=…, name=…)`, `with_attr(key, value)` |
 | `result.errors` | isolated agent errors (`isolate_errors=True`, the harness default): `none`, `count`, `expected(agent)` |
 | `result.events` | `context.announce()` progress events: `contains`/`not_contains` (regex), `messages(kind=…)`, `count`, `min_count` |
 

@@ -2125,11 +2125,19 @@ def test_knowledge_wrappers_record_embedding_and_index_operations():
 
     embedder = instrument_embedder(HashEmbedder(dimensions=4))
     index = instrument_indexer(MemoryIndex())
-    chunk = Chunk(text="hello", source_uri="a")
+    chunk = Chunk(text="hello", source_uri="a", metadata={"kind": "note"})
 
     vector = asyncio.run(embedder.embed(chunk))
     asyncio.run(index.upsert(chunk, vector, source_id="s", artifact_hash="h"))
-    asyncio.run(index.search(vector, top_k=1))
+    asyncio.run(
+        index.search(
+            vector,
+            top_k=1,
+            filters={"kind": "note"},
+            principals=["u1"],
+            source_id="s",
+        )
+    )
     reset_current_agent(agent_token)
 
     from reactifact.events import Event, EventType
@@ -2149,7 +2157,11 @@ def test_knowledge_wrappers_record_embedding_and_index_operations():
     ]
     assert all(op.agent == "rag" for op in span.operations)
     assert span.operations[0].attributes["dimensions"] == 4
+    assert span.operations[0].attributes["provider_signature"] == "default:4"
     assert span.operations[2].attributes["hits"] == 1
+    assert span.operations[2].attributes["filters"] == {"kind": "note"}
+    assert span.operations[2].attributes["principals_count"] == 1
+    assert span.operations[2].attributes["source_id"] == "s"
     assert run_tracer._pending_ops == {}
 
 
@@ -2366,3 +2378,66 @@ def test_otlp_exports_operations_and_llm_tool_surface():
     assert attr(llm, "reactifact.llm.parse_mode") == {"stringValue": "textual"}
     assert attr(llm, "gen_ai.request.temperature") == {"doubleValue": 0.0}
     assert attr(llm, "gen_ai.request.max_tokens") == {"intValue": "50"}
+
+
+def test_operation_attributes_redact_nested_dicts_and_lists():
+    from types import SimpleNamespace
+
+    from reactifact.redaction import RegexRedactor
+    from reactifact.tracing.tracer import RunTracer
+
+    context = SimpleNamespace(
+        resources=SimpleNamespace(redactor=RegexRedactor()),
+    )
+    run_tracer = RunTracer(context, None)  # type: ignore[arg-type]
+
+    cleaned = run_tracer._clean_attributes(
+        {
+            "filters": {"email": "a@b.com", "kind": "policy"},
+            "principals": ["a@b.com"],
+        }
+    )
+
+    assert cleaned["filters"]["email"] == "[REDACTED:email]"
+    assert cleaned["filters"]["kind"] == "policy"
+    assert cleaned["principals"] == ["[REDACTED:email]"]
+
+
+def test_embedder_operations_carry_signature_and_model():
+    from reactifact.knowledge import Chunk, ProviderEmbedder
+    from reactifact.observe import instrument_embedder
+    from reactifact.tracing.tracer import (
+        RunTracer,
+        reset_current_agent,
+        set_current_agent,
+    )
+
+    class Provider:
+        model = "text-embedding-test"
+        signature = "Provider:text-embedding-test@abc123"
+
+        async def embed(self, texts: list[str]) -> list[list[float]]:
+            return [[0.0, 0.0] for _ in texts]
+
+    run_tracer = RunTracer(Context(), Tracer())
+    run_tracer.begin_turn(session_id="s")
+    token = set_current_agent("rag")
+    embedder = instrument_embedder(ProviderEmbedder(Provider(), dimensions=2))
+    asyncio.run(embedder.embed(Chunk(text="hello", source_uri="a")))
+    reset_current_agent(token)
+
+    from reactifact.events import Event, EventType
+
+    span = run_tracer.record_span(
+        Agent("rag"),
+        Event(EventType.ARTIFACT_CREATED, "Chunk", "a"),
+        [],
+        1.0,
+    )
+
+    assert span is not None
+    attributes = span.operations[0].attributes
+    assert attributes["provider_signature"] == (
+        "Provider:text-embedding-test@abc123:dimensions=2"
+    )
+    assert attributes["model"] == "text-embedding-test"

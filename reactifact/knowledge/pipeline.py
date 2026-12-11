@@ -673,14 +673,31 @@ def _retrieval_attributes(
     top_k: int,
     hybrid: bool,
     source_id: str | None,
+    filters: Mapping[str, str] | None,
+    min_score: float | None,
+    max_per_document: int | None,
+    principals: Sequence[str] | None,
+    rerank: RerankFn | None,
+    mmr: MMR | None,
 ) -> dict[str, Any]:
     attributes: dict[str, Any] = {
-        "query": query_text,
         "top_k": top_k,
         "hybrid": hybrid,
+        "rerank": rerank is not None,
+        "mmr": mmr is not None,
     }
+    if query_text:
+        attributes["query"] = query_text
     if source_id:
         attributes["source_id"] = source_id
+    if filters:
+        attributes["filters"] = dict(filters)
+    if min_score is not None:
+        attributes["min_score"] = min_score
+    if max_per_document is not None:
+        attributes["max_per_document"] = max_per_document
+    if principals is not None:
+        attributes["principals_count"] = len(principals)
     return attributes
 
 
@@ -743,6 +760,12 @@ async def query(
         top_k=top_k,
         hybrid=hybrid,
         source_id=resolved_source_id,
+        filters=filters,
+        min_score=min_score,
+        max_per_document=max_per_document,
+        principals=principals,
+        rerank=rerank,
+        mmr=mmr,
     )
     try:
         hits = await _retrieve(
@@ -828,6 +851,12 @@ async def query_by_vector(
         top_k=top_k,
         hybrid=hybrid,
         source_id=resolved_source_id,
+        filters=filters,
+        min_score=min_score,
+        max_per_document=max_per_document,
+        principals=principals,
+        rerank=rerank,
+        mmr=mmr,
     )
     try:
         hits = await _retrieve(

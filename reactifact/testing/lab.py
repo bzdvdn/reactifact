@@ -56,6 +56,7 @@ from .assertions import (
     ErrorAssertions,
     EventAssertions,
     LLMAssertions,
+    OperationAssertions,
     PathAssertions,
     RelationAssertions,
     ToolAssertions,
@@ -111,6 +112,10 @@ class ScenarioReport:
     agents: list[str] = field(default_factory=list)
     tool_calls: int = 0
     llm_calls: int = 0
+    operations: int = 0
+    embedding_calls: int = 0
+    index_calls: int = 0
+    retrieval_calls: int = 0
     prompt_tokens: int = 0
     completion_tokens: int = 0
     cost: float = 0.0
@@ -129,6 +134,10 @@ class ScenarioReport:
             "agents": list(self.agents),
             "tool_calls": self.tool_calls,
             "llm_calls": self.llm_calls,
+            "operations": self.operations,
+            "embedding_calls": self.embedding_calls,
+            "index_calls": self.index_calls,
+            "retrieval_calls": self.retrieval_calls,
             "prompt_tokens": self.prompt_tokens,
             "completion_tokens": self.completion_tokens,
             "total_tokens": self.total_tokens,
@@ -145,6 +154,11 @@ class ScenarioReport:
             ("spans", str(self.spans)),
             ("tool calls", str(self.tool_calls)),
             ("llm calls", str(self.llm_calls)),
+            (
+                "knowledge ops",
+                f"{self.operations} (embed {self.embedding_calls}, "
+                f"index {self.index_calls}, retrieve {self.retrieval_calls})",
+            ),
             (
                 "tokens",
                 f"{self.prompt_tokens} in / {self.completion_tokens} out"
@@ -172,6 +186,7 @@ def _scenario_report(
     """Builds a `ScenarioReport` off one or more run traces + recorded calls."""
     spans = [span for trace in traces for span in trace.spans]
     llm = [call for trace in traces for call in trace.llm_calls]
+    operations = [op for span in spans for op in span.operations]
     outcomes: list[str] = []
     for trace in traces:
         if trace.outcome and trace.outcome not in outcomes:
@@ -188,6 +203,10 @@ def _scenario_report(
         agents=sorted({span.agent for span in spans}),
         tool_calls=len(calls),
         llm_calls=len(llm),
+        operations=len(operations),
+        embedding_calls=sum(1 for op in operations if op.kind == "embedding"),
+        index_calls=sum(1 for op in operations if op.kind == "index"),
+        retrieval_calls=sum(1 for op in operations if op.kind == "retrieval"),
         prompt_tokens=sum(call.prompt_tokens for call in llm),
         completion_tokens=sum(call.completion_tokens for call in llm),
         cost=round(cost, 6),
@@ -244,6 +263,10 @@ class ScenarioResult:
     @property
     def llm(self) -> LLMAssertions:
         return LLMAssertions(self.trace)
+
+    @property
+    def operations(self) -> OperationAssertions:
+        return OperationAssertions(self.trace)
 
     @property
     def errors(self) -> ErrorAssertions:

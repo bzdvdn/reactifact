@@ -644,19 +644,17 @@ class RunTracer:
     def _record_llm(self, call: LLMCall) -> None:
         self._pending_llm.setdefault(call.agent, []).append(call)
 
+    def _clean_value(self, value: Any) -> Any:
+        if isinstance(value, str):
+            return _redact(_clip(value, self._truncate), self._redactor)
+        if isinstance(value, Mapping):
+            return {str(key): self._clean_value(item) for key, item in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [self._clean_value(item) for item in value]
+        return value
+
     def _clean_attributes(self, attributes: dict[str, Any]) -> dict[str, Any]:
-        cleaned: dict[str, Any] = {}
-        for key, value in attributes.items():
-            if isinstance(value, str):
-                cleaned[key] = _redact(_clip(value, self._truncate), self._redactor)
-            elif isinstance(value, (list, tuple)):
-                cleaned[key] = [
-                    _redact(_clip(str(item), self._truncate), self._redactor)
-                    for item in value
-                ]
-            else:
-                cleaned[key] = value
-        return cleaned
+        return {key: self._clean_value(value) for key, value in attributes.items()}
 
     def record_operation(
         self,

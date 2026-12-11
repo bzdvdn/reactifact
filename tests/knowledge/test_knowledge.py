@@ -1420,12 +1420,41 @@ def test_query_records_retrieval_operations_with_the_query_text() -> None:
         pipeline.embedder.embed(Chunk(text="refund", source_uri="knowledge:query"))
     )
 
+    from reactifact.knowledge import MMR
+
     run_tracer = RunTracer(Context(), Tracer())
     run_tracer.begin_turn(session_id="s")
     token = set_current_agent("rag")
-    asyncio.run(pipeline.query("refund", top_k=2))
-    asyncio.run(pipeline.query("refund", top_k=2, hybrid=True))
-    asyncio.run(pipeline.query_by_vector(vector, query_text="refund", top_k=2))
+    asyncio.run(
+        pipeline.query(
+            "refund",
+            top_k=2,
+            filters={"documentId": "a.md"},
+            principals=["u1"],
+            min_score=0.0,
+            max_per_document=1,
+            rerank=lambda text, hits, top_k: list(hits),
+            mmr=MMR(lambda_=0.5),
+        )
+    )
+    asyncio.run(
+        pipeline.query(
+            "refund",
+            top_k=2,
+            hybrid=True,
+            filters={"documentId": "a.md"},
+            principals=["u1"],
+        )
+    )
+    asyncio.run(
+        pipeline.query_by_vector(
+            vector,
+            query_text="refund",
+            top_k=2,
+            filters={"documentId": "a.md"},
+            principals=["u1"],
+        )
+    )
     reset_current_agent(token)
 
     span = run_tracer.record_span(
@@ -1445,6 +1474,17 @@ def test_query_records_retrieval_operations_with_the_query_text() -> None:
     assert all(op.attributes["query"] == "refund" for op in retrieval)
     assert all(op.attributes["source_id"] == "kb" for op in retrieval)
     assert all(op.attributes["hits"] == 1 for op in retrieval)
+    dense = retrieval[0].attributes
+    assert dense["filters"] == {"documentId": "a.md"}
+    assert dense["principals_count"] == 1
+    assert dense["min_score"] == 0.0
+    assert dense["max_per_document"] == 1
+    assert dense["rerank"] is True
+    assert dense["mmr"] is True
+    hybrid = retrieval[1].attributes
+    assert hybrid["hybrid"] is True
+    assert hybrid["rerank"] is False
+    assert hybrid["mmr"] is False
 
     keyword = [
         op
@@ -1453,3 +1493,5 @@ def test_query_records_retrieval_operations_with_the_query_text() -> None:
     ]
     assert keyword
     assert keyword[-1].attributes["query"] == "refund"
+    assert keyword[-1].attributes["filters"] == {"documentId": "a.md"}
+    assert keyword[-1].attributes["principals_count"] == 1

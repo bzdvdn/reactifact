@@ -70,6 +70,7 @@ result = lab.run_sync(Seed(n=21))          # asyncio.run(lab.run(...))
 | `result.tools` | записанные вызовы тулов: `called`, `never_called`, `called_times`, `called_with`, `called_any`, `call_order` |
 | `result.path` | путь исполнения агентов: `contains`, `not_contains`, `sequence`, `exact_sequence`, `any_of`, `times` |
 | `result.llm` | вызовы/токены: `calls`, `prompt_tokens`, `completion_tokens`, `tokens`, `max_calls`, `max_tokens`, `by_agent` |
+| `result.operations` | knowledge-операции: `all`, `called(name, kind=…)`, `never_called`, `count(kind=…, name=…)`, `with_attr(key, value)` |
 | `result.errors` | изолированные ошибки агентов (`isolate_errors=True`, дефолт харнесса): `none`, `count`, `expected(agent)` |
 | `result.events` | progress-события `context.announce()`: `contains`/`not_contains` (regex), `messages(kind=…)`, `count`, `min_count` |
 

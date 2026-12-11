@@ -683,13 +683,26 @@ function opKind(o){
 function opMeta(o){
   const a=o.attributes||{};const bits=[];
   if(a.query){const q=String(a.query).replace(/\s+/g,' ').trim();if(q)bits.push('"'+ (q.length>60?q.slice(0,60)+'…':q) +'"');}
+  if(a.filters&&typeof a.filters==='object'){
+    const entries=Object.entries(a.filters);
+    if(entries.length){
+      const shown=entries.slice(0,2).map(([k,v])=>k+'='+String(v)).join(', ');
+      bits.push('filters: '+shown+(entries.length>2?'…':''));
+    }
+  }
+  if(a.principals_count!=null)bits.push('principals '+a.principals_count);
+  if(a.min_score!=null)bits.push('min '+a.min_score);
+  if(a.max_per_document!=null)bits.push('max/doc '+a.max_per_document);
   if(a.hits!=null)bits.push(a.hits+' hits');
   if(a.count!=null)bits.push(a.count+' count');
   if(a.top_k!=null)bits.push('top_k '+a.top_k);
+  if(a.model)bits.push(String(a.model));
   if(a.texts!=null)bits.push(a.texts+' texts');
   if(a.dimensions!=null)bits.push(a.dimensions+'d');
   if(a.cached!=null)bits.push('cached '+a.cached);
   if(a.hybrid!=null)bits.push(a.hybrid?'hybrid':'dense');
+  if(a.rerank)bits.push('rerank');
+  if(a.mmr)bits.push('mmr');
   return bits.join(' · ');
 }
 function opHtml(o){

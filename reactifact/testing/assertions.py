@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from reactifact.context import Context
     from reactifact.patches import Relation
     from reactifact.streaming import ProgressEvent
-    from reactifact.tracing.models import AgentSpan, LLMCall, RunTrace
+    from reactifact.tracing.models import AgentSpan, LLMCall, OperationRun, RunTrace
 
     from .fault import ToolCallRecord
 
@@ -412,6 +412,89 @@ class LLMAssertions:
 
     def by_agent(self, agent_name: str) -> list[LLMCall]:
         return [c for c in self._calls() if c.agent == agent_name]
+
+
+class OperationAssertions:
+    """Assertions over knowledge operations (`RunTrace.operations`).
+
+    Operations are recorded automatically when a knowledge collaborator runs
+    inside a traced turn (`embedding`, `index`, `retrieval`). Filters left
+    `None` match any operation.
+    """
+
+    def __init__(self, trace: RunTrace | None) -> None:
+        self._trace = trace
+
+    def _operations(self) -> list[OperationRun]:
+        return self._trace.operations if self._trace is not None else []
+
+    def all(self) -> list[OperationRun]:
+        return list(self._operations())
+
+    def _matching(
+        self,
+        *,
+        kind: str | None = None,
+        name: str | None = None,
+    ) -> list[OperationRun]:
+        return [
+            op
+            for op in self._operations()
+            if (kind is None or op.kind == kind) and (name is None or op.name == name)
+        ]
+
+    def _observed(self) -> list[tuple[str, str]]:
+        return [(op.kind, op.name) for op in self._operations()]
+
+    def called(
+        self,
+        name: str,
+        *,
+        kind: str | None = None,
+    ) -> list[OperationRun]:
+        matches = self._matching(kind=kind, name=name)
+        if not matches:
+            raise AssertionFailure(
+                f"expected operation {name!r}"
+                f"{f' of kind {kind!r}' if kind else ''} to be recorded, "
+                f"observed: {self._observed()}"
+            )
+        return matches
+
+    def never_called(self, name: str, *, kind: str | None = None) -> None:
+        matches = self._matching(kind=kind, name=name)
+        if matches:
+            raise AssertionFailure(
+                f"expected operation {name!r}"
+                f"{f' of kind {kind!r}' if kind else ''} to never be recorded, "
+                f"found {len(matches)}: {self._observed()}"
+            )
+
+    def count(self, *, kind: str | None = None, name: str | None = None) -> int:
+        return len(self._matching(kind=kind, name=name))
+
+    def with_attr(
+        self,
+        key: str,
+        value: Any,
+        *,
+        kind: str | None = None,
+        name: str | None = None,
+    ) -> list[OperationRun]:
+        matches = [
+            op
+            for op in self._matching(kind=kind, name=name)
+            if op.attributes.get(key) == value
+        ]
+        if not matches:
+            observed = [
+                (op.kind, op.name, op.attributes)
+                for op in self._matching(kind=kind, name=name)
+            ]
+            raise AssertionFailure(
+                f"expected an operation with {key}={value!r}, observed: {observed}"
+            )
+        return matches
 
 
 class ErrorAssertions:

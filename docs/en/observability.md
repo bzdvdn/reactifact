@@ -35,9 +35,11 @@ A `RunTrace` is one run of the runtime (until `astream`/`run` ends):
   step, recorded when a trace is active: embedding calls (`kind="embedding"`), index
   search/upsert/keyword/count (`kind="index"`) and
   `knowledge.query`/`query_by_vector` (`kind="retrieval"`). Attributes carry
-  counts, dimensions, cache hits, `top_k`, result counts and — for retrieval and
-  keyword search — the query text (redacted and clipped); embedding texts and
-  vectors are never recorded. `KnowledgePipeline` and
+  counts, dimensions, cache hits, `top_k`, result counts, `filters`,
+  `principals_count`, `min_score`, `max_per_document`, `rerank`/`mmr` flags
+  and — for retrieval and keyword search — the query text (redacted and
+  clipped); embedding rows also carry the embedder `provider_signature` and
+  `model`. Embedding texts and vectors are never recorded. `KnowledgePipeline` and
   `query()` install the wrappers automatically; custom embedders/indexes use
   `instrument_embedder`/`instrument_indexer`. Sync/ingestion outside the
   runtime has no active trace and stays in logs. Langfuse and OTLP emit a

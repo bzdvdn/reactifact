@@ -42,6 +42,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   count and coloured timeline bars. The trace palette is now one colour per
   concept: teal artifacts/events, green steps, indigo LLM, amber tools,
   violet embedding, sky index, pink retrieval.
+- **Fuller operation attributes.** Retrieval records `filters`,
+  `principals_count`, `min_score`, `max_per_document`, `rerank`/`mmr` (as
+  booleans); index `search`/`keyword_search` records filters and principal
+  counts. Nested dict/list attributes are redacted and clipped recursively.
+- **Embedder identity in traces.** Embedding operations carry
+  `provider_signature` and `model`, so an endpoint/model change is visible
+  next to the cache hit/miss counts.
+- **Operation assertions and report counts.** `reactifact.testing` adds
+  `result.operations` (`called`, `count`, `with_attr`, `never_called`) and
+  `ScenarioReport.operations`/`embedding_calls`/`index_calls`/`retrieval_calls`.
 - **Langfuse/OTLP parity for the new trace data.** Both exporters emit a child
   span per `OperationRun` and carry the operation attributes; LLM generation
   spans include `available_tools`, `tool_calls`, `parse_mode`, `temperature`,

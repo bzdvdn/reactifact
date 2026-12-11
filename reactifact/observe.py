@@ -40,6 +40,36 @@ def current_run_tracer() -> Any | None:
     return _ACTIVE_TRACE.get()
 
 
+def _embedder_identity(embedder: Any) -> dict[str, Any]:
+    """Best-effort signature/model for an embedding operation."""
+    identity: dict[str, Any] = {}
+    try:
+        signature = getattr(embedder, "signature", None)
+        if isinstance(signature, str) and signature:
+            identity["provider_signature"] = signature
+        current = embedder
+        for _ in range(3):
+            model = getattr(current, "model", None)
+            if model:
+                identity["model"] = str(model)
+                break
+            nested = (
+                getattr(current, "delegate", None)
+                or getattr(current, "provider", None)
+                or getattr(current, "_inner", None)
+            )
+            if nested is None:
+                break
+            current = nested
+            if "provider_signature" not in identity:
+                signature = getattr(current, "signature", None)
+                if isinstance(signature, str) and signature:
+                    identity["provider_signature"] = signature
+    except Exception:  # noqa: BLE001 — observability is best-effort
+        pass
+    return identity
+
+
 def _record(
     tracer: Any,
     *,
@@ -78,6 +108,7 @@ class TracedEmbeddingProvider(EmbeddingProvider):
             return await self._inner.embed(texts)
         started = time.monotonic()
         attributes = {
+            **_embedder_identity(self._inner),
             "texts": len(texts),
             "chars": sum(len(text) for text in texts),
         }
@@ -132,6 +163,7 @@ class TracedEmbedder:
         hits_before = getattr(self._inner, "cache_hits", None)
         misses_before = getattr(self._inner, "cache_misses", None)
         attributes = {
+            **_embedder_identity(self._inner),
             "texts": len(chunks),
             "chars": sum(len(getattr(chunk, "text", "")) for chunk in chunks),
         }
@@ -197,6 +229,12 @@ class TracedIndexer:
                 attributes["top_k"] = kwargs.get(
                     "top_k", args[1] if len(args) > 1 else 5
                 )
+                if kwargs.get("filters"):
+                    attributes["filters"] = dict(kwargs["filters"])
+                if kwargs.get("principals") is not None:
+                    attributes["principals_count"] = len(kwargs["principals"])
+                if kwargs.get("source_id"):
+                    attributes["source_id"] = kwargs["source_id"]
             try:
                 result = await method(*args, **kwargs)
             except Exception as exc:
@@ -306,6 +344,12 @@ class TracedIndexer:
                     "top_k": top_k,
                     "dimensions": len(vector),
                     **({"source_id": source_id} if source_id is not None else {}),
+                    **({"filters": dict(filters)} if filters else {}),
+                    **(
+                        {"principals_count": len(principals)}
+                        if principals is not None
+                        else {}
+                    ),
                 },
             ),
         )

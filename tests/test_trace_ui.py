@@ -126,6 +126,10 @@ def test_operations_are_filterable_coloured_and_on_the_timeline():
     assert "kind:o.kind==='retrieval'?'rag':o.kind" in html
     assert "sw-embedding" in html
     assert "if(a.query)" in html
+    assert "filters: '+shown" in html
+    assert "a.principals_count" in html
+    assert "a.rerank" in html
+    assert "a.model" in html
     assert "q.slice(0,60)" in html
     assert 'role-label">query' in html
     assert "if(k!=='query')" in html

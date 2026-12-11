@@ -35,9 +35,11 @@ Langfuse или Postgres.
 - **Knowledge-операции** (`OperationRun`) — не-LLM и не-tool работа внутри шага
   при активном trace: embedding (`kind="embedding"`), index search/upsert/keyword/count
   (`kind="index"`) и `knowledge.query`/`query_by_vector` (`kind="retrieval"`).
-  В attributes — counts, dimensions, cache hits, `top_k`, число результатов и
-  текст retrieval/keyword-запроса (проходит redactor и обрезку); тексты
-  embedding'а и векторы не пишутся. `KnowledgePipeline` и `query()` ставят
+  В attributes — counts, dimensions, cache hits, `top_k`, число результатов,
+  `filters`, `principals_count`, `min_score`, `max_per_document`, флаги
+  `rerank`/`mmr` и текст retrieval/keyword-запроса (проходит redactor и
+  обрезку); у embedding ещё `provider_signature` и `model`. Тексты embedding'а
+  и векторы не пишутся. `KnowledgePipeline` и `query()` ставят
   обёртки автоматически;
   кастомные embedder/index — через
   `instrument_embedder`/`instrument_indexer`. Sync/инжест вне runtime

@@ -472,3 +472,32 @@ def test_fail_when_narrows_the_fault_to_matching_args():
     result = lab.run_sync(Problem(text="check pods"))
 
     assert result.tools.called("kubectl")[0].error == "only pods"
+
+
+def test_scenario_report_counts_operations():
+    from reactifact.testing.lab import _scenario_report
+    from reactifact.tracing import AgentSpan, OperationRun, RunTrace
+
+    trace = RunTrace(
+        spans=[
+            AgentSpan(
+                agent="rag",
+                operations=[
+                    OperationRun(agent="rag", kind="embedding", name="embed"),
+                    OperationRun(agent="rag", kind="index", name="search"),
+                    OperationRun(agent="rag", kind="retrieval", name="query"),
+                ],
+            )
+        ]
+    )
+
+    report = _scenario_report([trace], [])
+
+    assert report.operations == 3
+    assert report.embedding_calls == 1
+    assert report.index_calls == 1
+    assert report.retrieval_calls == 1
+    data = report.to_dict()
+    assert data["operations"] == 3
+    assert data["embedding_calls"] == 1
+    assert "knowledge ops" in report.render()
