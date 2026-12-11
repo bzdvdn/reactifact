@@ -112,6 +112,9 @@ def test_operations_are_filterable_coloured_and_on_the_timeline():
     assert "['embedding','embedding']" in html
     assert "['index','index']" in html
     assert "function operationsBlock" in html
+    assert "o.parent_id&&byId[o.parent_id]" in html
+    assert "children[o.id]" in html
+    assert "Number(depth)*16" in html
     assert "Knowledge operations" in html
     assert "knowledge ops" in html
     assert "OperationRun" in html
@@ -169,3 +172,19 @@ def test_decisions_shows_an_empty_state_instead_of_disappearing():
     html = _ui_run_html()
     assert "decision-empty" in html
     assert "no decisions recorded" in html
+
+
+def test_trace_pages_guard_against_overlapping_loads():
+    root = Path(reactifact.__file__).parent / "tracing" / "templates"
+
+    traces = (root / "ui.html").read_text()
+    assert "let loading=false;" in traces
+    assert "if(loading)return;" in traces
+
+    sessions = (root / "sessions.html").read_text()
+    assert "let loading=false;" in sessions
+    assert "if(loading)return;" in sessions
+
+    run_page = (root / "ui_run.html").read_text()
+    assert "let loadingMore=false;" in run_page
+    assert "if(!TRACE||loadingMore)return;" in run_page

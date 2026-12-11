@@ -368,6 +368,33 @@ hash to restore, so `on_error="collect"` skips deletion reconciliation for that
 run: successful documents are still upserted, but nothing is deleted. Use
 `incremental=True` for the full keep-and-retry behavior.
 
+### Batch status and `ingest_all`
+
+`IngestReport.status` is `ok`, `partial` or `failed`; `error` carries a fatal
+run error when a batch orchestrator produced the report. `pipeline.run()` still
+raises on a fatal error — use `ingest_all` to run several sources without
+wrapping each one in `try/except`:
+
+```python
+from reactifact.knowledge import IngestJob, ingest_all
+
+reports = await ingest_all(
+    [
+        IngestJob(pipeline_a, {"state_path": ".reactifact/a.json"}),
+        IngestJob(pipeline_b, {"docstore": store_b}),
+    ],
+    max_concurrency=1,
+)
+for report in reports:
+    print(report.source_id, report.status, report.error)
+```
+
+Results keep the input order. A failed pipeline becomes
+`IngestReport(status="failed", error="Type: message", …)` with a `run`-stage
+failure, while the other sources still run. `ingest_all_sync` is the
+synchronous wrapper; `max_concurrency=1` is the safe default because indexes
+and state files usually expect one writer per source.
+
 ## Bridge to the agent runtime
 
 The two integrations are explicit and optional:

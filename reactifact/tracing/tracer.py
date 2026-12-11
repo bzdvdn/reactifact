@@ -553,6 +553,69 @@ class CompositeTracer(Tracer):
                 _swallow_tracing_error(f"{type(tracer).__name__}.on_turn_end", exc)
 
 
+class OperationScope:
+    """An in-progress non-LLM operation, used to nest embedding/index calls.
+
+    Created by `RunTracer.start_operation`; `finish` records the operation and
+    resets the active parent, so a later call records at the previous level.
+    """
+
+    def __init__(
+        self,
+        owner: RunTracer,
+        operation: OperationRun,
+        token: Token[OperationRun | None],
+    ) -> None:
+        self._owner = owner
+        self.operation = operation
+        self._token = token
+        self._started = time.monotonic()
+        self._finished = False
+
+    @property
+    def id(self) -> str:
+        return self.operation.id
+
+    @property
+    def depth(self) -> int:
+        return self.operation.depth
+
+    @property
+    def attributes(self) -> dict[str, Any]:
+        return self.operation.attributes
+
+    def finish(
+        self,
+        *,
+        ok: bool = True,
+        error: str | None = None,
+        attributes: dict[str, Any] | None = None,
+    ) -> None:
+        """Record the operation once and pop it from the active stack."""
+        if self._finished:
+            return
+        self._finished = True
+        try:
+            self.operation.latency_ms = round(
+                (time.monotonic() - self._started) * 1000.0, 1
+            )
+            self.operation.ok = ok
+            if error:
+                self.operation.error = _redact(
+                    _clip(error, self._owner._truncate),
+                    self._owner._redactor,
+                )
+            if attributes:
+                self.operation.attributes.update(
+                    self._owner._clean_attributes(attributes)
+                )
+            self._owner._append_operation(self.operation)
+        except Exception as exc:  # noqa: BLE001 — observability is best-effort
+            _swallow_tracing_error("record_operation", exc)
+        finally:
+            self._owner._active_operation.reset(self._token)
+
+
 class RunTracer:
     """Runtime's tracing collaborator (§54).
 
@@ -578,6 +641,10 @@ class RunTracer:
         self._agent_by_task: dict[asyncio.Task[Any], str] = {}
         self._pending_llm: dict[str, list[LLMCall]] = {}
         self._pending_ops: dict[str, list[OperationRun]] = {}
+        self._active_operation: ContextVar[OperationRun | None] = ContextVar(
+            "reactifact_active_operation", default=None
+        )
+        self._operation_seq = 0
         self._active_token: Token[Any | None] | None = None
         self._trace_data_cache: dict[tuple[str, int], str] = {}
         self._redactor = getattr(context.resources, "redactor", None)
@@ -656,6 +723,38 @@ class RunTracer:
     def _clean_attributes(self, attributes: dict[str, Any]) -> dict[str, Any]:
         return {key: self._clean_value(value) for key, value in attributes.items()}
 
+    def _next_operation_id(self) -> str:
+        self._operation_seq += 1
+        return f"op:{self._operation_seq}"
+
+    def _append_operation(self, operation: OperationRun) -> None:
+        if self.tracer is None or not operation.agent:
+            return
+        self._pending_ops.setdefault(operation.agent, []).append(operation)
+
+    def start_operation(
+        self,
+        kind: str,
+        name: str,
+        *,
+        attributes: dict[str, Any] | None = None,
+    ) -> OperationScope:
+        """Opens a parent operation so nested embed/index calls get a parent."""
+        parent = self._active_operation.get()
+        operation = OperationRun(
+            agent=self._current_agent_name(),
+            step=current_produce_name(),
+            kind=kind,
+            name=name,
+            id=self._next_operation_id(),
+            parent_id=parent.id if parent is not None else "",
+            depth=parent.depth + 1 if parent is not None else 0,
+            attributes=self._clean_attributes(attributes or {}),
+            started_at=datetime.now(UTC),
+        )
+        token = self._active_operation.set(operation)
+        return OperationScope(self, operation, token)
+
     def record_operation(
         self,
         *,
@@ -673,24 +772,27 @@ class RunTracer:
             agent = self._current_agent_name()
             if not agent:
                 return
-            self._pending_ops.setdefault(agent, []).append(
-                OperationRun(
-                    agent=agent,
-                    step=current_produce_name(),
-                    kind=kind,
-                    name=name,
-                    latency_ms=round(latency_ms, 1),
-                    ok=ok,
-                    error=(
-                        _redact(_clip(error, self._truncate), self._redactor)
-                        if error
-                        else None
-                    ),
-                    attributes=self._clean_attributes(attributes or {}),
-                    started_at=datetime.now(UTC)
-                    - timedelta(milliseconds=max(0.0, latency_ms)),
-                )
+            parent = self._active_operation.get()
+            operation = OperationRun(
+                agent=agent,
+                step=current_produce_name(),
+                kind=kind,
+                name=name,
+                id=self._next_operation_id(),
+                parent_id=parent.id if parent is not None else "",
+                depth=parent.depth + 1 if parent is not None else 0,
+                latency_ms=round(latency_ms, 1),
+                ok=ok,
+                error=(
+                    _redact(_clip(error, self._truncate), self._redactor)
+                    if error
+                    else None
+                ),
+                attributes=self._clean_attributes(attributes or {}),
+                started_at=datetime.now(UTC)
+                - timedelta(milliseconds=max(0.0, latency_ms)),
             )
+            self._append_operation(operation)
         except Exception as exc:  # noqa: BLE001 — best-effort observability
             _swallow_tracing_error("record_operation", exc)
 
@@ -866,6 +968,8 @@ class RunTracer:
         self.run_id = str(uuid.uuid4())
         self.spans = []
         self._pending_ops = {}
+        self._operation_seq = 0
+        self._active_operation.set(None)
         self.decisions = []
         self.truncated = False
         self.scope = scope

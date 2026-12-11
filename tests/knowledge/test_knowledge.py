@@ -1474,6 +1474,13 @@ def test_query_records_retrieval_operations_with_the_query_text() -> None:
     assert all(op.attributes["query"] == "refund" for op in retrieval)
     assert all(op.attributes["source_id"] == "kb" for op in retrieval)
     assert all(op.attributes["hits"] == 1 for op in retrieval)
+    assert all(op.depth == 0 for op in retrieval)
+    assert all(op.id for op in retrieval)
+    for parent in retrieval:
+        children = [op for op in span.operations if op.parent_id == parent.id]
+        assert children
+        assert all(op.depth == 1 for op in children)
+
     dense = retrieval[0].attributes
     assert dense["filters"] == {"documentId": "a.md"}
     assert dense["principals_count"] == 1
@@ -1495,3 +1502,60 @@ def test_query_records_retrieval_operations_with_the_query_text() -> None:
     assert keyword[-1].attributes["query"] == "refund"
     assert keyword[-1].attributes["filters"] == {"documentId": "a.md"}
     assert keyword[-1].attributes["principals_count"] == 1
+
+
+def test_ingest_report_status_reflects_its_failures() -> None:
+    from reactifact.knowledge import IngestReport
+
+    assert IngestReport(documents_ingested=1, chunks_indexed=2).status == "ok"
+    assert (
+        IngestReport(documents_ingested=2, chunks_indexed=2, documents_failed=1).status
+        == "partial"
+    )
+    assert (
+        IngestReport(documents_ingested=1, chunks_indexed=0, documents_failed=1).status
+        == "failed"
+    )
+    assert (
+        IngestReport(documents_ingested=0, chunks_indexed=0, error="boom").status
+        == "failed"
+    )
+
+
+def test_ingest_all_reports_a_failed_source_instead_of_raising() -> None:
+    from reactifact.knowledge import IngestJob, ingest_all
+
+    pipeline = KnowledgePipeline(
+        DictConnector({"a.md": _doc("a.md", "# A\n\nrefund")}),
+        embedder=HashEmbedder(dimensions=8),
+        index=MemoryIndex(),
+        source_id="ok",
+    )
+
+    class BoomPipeline:
+        source_id = "boom"
+
+        async def run(self, **kwargs: object):
+            raise RuntimeError("boom")
+
+    reports = asyncio.run(
+        ingest_all(
+            [
+                IngestJob(pipeline, {"on_error": "collect"}),
+                BoomPipeline(),  # type: ignore[list-item]
+            ]
+        )
+    )
+
+    assert [report.source_id for report in reports] == ["ok", "boom"]
+    assert reports[0].status == "ok"
+    assert reports[1].status == "failed"
+    assert reports[1].error == "RuntimeError: boom"
+    assert reports[1].failures[0].stage == "run"
+
+
+def test_ingest_all_rejects_invalid_concurrency() -> None:
+    from reactifact.knowledge import ingest_all
+
+    with pytest.raises(ConfigError, match="max_concurrency"):
+        asyncio.run(ingest_all([], max_concurrency=0))

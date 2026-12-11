@@ -370,6 +370,33 @@ pending-чанки и векторы освобождаются после ка�
 не удаляется. Для полного поведения «сохранить и повторить» используйте
 `incremental=True`.
 
+### Статус пачки и `ingest_all`
+
+`IngestReport.status` — `ok`, `partial` или `failed`; в `error` попадает
+фатальная ошибка запуска, если отчёт построил batch-оркестратор.
+`pipeline.run()` по-прежнему бросает исключение при фатальной ошибке — чтобы
+не оборачивать каждый источник в `try/except`, используйте `ingest_all`:
+
+```python
+from reactifact.knowledge import IngestJob, ingest_all
+
+reports = await ingest_all(
+    [
+        IngestJob(pipeline_a, {"state_path": ".reactifact/a.json"}),
+        IngestJob(pipeline_b, {"docstore": store_b}),
+    ],
+    max_concurrency=1,
+)
+for report in reports:
+    print(report.source_id, report.status, report.error)
+```
+
+Результаты сохраняют порядок входа. Упавший pipeline становится
+`IngestReport(status="failed", error="Type: message", …)` с ошибкой стадии
+`run`, остальные источники при этом выполняются. `ingest_all_sync` —
+синхронная обёртка; `max_concurrency=1` безопасен по умолчанию, потому что
+индексы и state-файлы обычно ждут одного писателя на источник.
+
 ## Мост в агентский рантайм
 
 Две интеграции явные и опциональные:

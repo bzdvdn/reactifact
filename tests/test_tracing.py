@@ -2219,9 +2219,20 @@ def test_langfuse_exports_operations_and_llm_tool_surface():
                                 step="Retrieve",
                                 kind="retrieval",
                                 name="knowledge.query",
+                                id="op:1",
                                 latency_ms=12.5,
                                 attributes={"query": "refund", "hits": 2},
-                            )
+                            ),
+                            OperationRun(
+                                agent="rag",
+                                step="Retrieve",
+                                kind="index",
+                                name="MemoryIndex.search",
+                                id="op:2",
+                                parent_id="op:1",
+                                depth=1,
+                                latency_ms=1.5,
+                            ),
                         ],
                         llm_calls=[
                             LLMCall(
@@ -2258,17 +2269,18 @@ def test_langfuse_exports_operations_and_llm_tool_surface():
     summary = json.loads(
         attr(agent, "langfuse.observation.metadata.operations")["stringValue"]
     )
-    assert summary == [
-        {
-            "kind": "retrieval",
-            "name": "knowledge.query",
-            "latency_ms": 12.5,
-            "ok": True,
-        }
+    assert [item["name"] for item in summary] == [
+        "knowledge.query",
+        "MemoryIndex.search",
     ]
 
     op = by_name["retrieval:knowledge.query"]
     assert op["parentSpanId"] == agent["spanId"]
+    child = by_name["index:MemoryIndex.search"]
+    assert child["parentSpanId"] == op["spanId"]
+    assert attr(child, "langfuse.observation.metadata.operation_depth") == {
+        "intValue": "1"
+    }
     assert attr(op, "langfuse.observation.metadata.operation_kind") == {
         "stringValue": "retrieval"
     }
@@ -2318,11 +2330,21 @@ def test_otlp_exports_operations_and_llm_tool_surface():
                         operations=[
                             OperationRun(
                                 agent="rag",
+                                kind="retrieval",
+                                name="knowledge.query",
+                                id="op:1",
+                                latency_ms=4.5,
+                            ),
+                            OperationRun(
+                                agent="rag",
                                 kind="embedding",
                                 name="HashEmbedder.embed_batch",
+                                id="op:2",
+                                parent_id="op:1",
+                                depth=1,
                                 latency_ms=3.5,
                                 attributes={"texts": 1, "dimensions": 8},
-                            )
+                            ),
                         ],
                         llm_calls=[
                             LLMCall(
@@ -2354,17 +2376,16 @@ def test_otlp_exports_operations_and_llm_tool_surface():
 
     agent = by_name["invoke_agent rag"]
     operations = json.loads(attr(agent, "reactifact.operations")["stringValue"])
-    assert operations == [
-        {
-            "kind": "embedding",
-            "name": "HashEmbedder.embed_batch",
-            "latency_ms": 3.5,
-            "ok": True,
-        }
+    assert [item["name"] for item in operations] == [
+        "knowledge.query",
+        "HashEmbedder.embed_batch",
     ]
 
+    parent = by_name["retrieval:knowledge.query"]
+    assert parent["parentSpanId"] == agent["spanId"]
     op = by_name["embedding:HashEmbedder.embed_batch"]
-    assert op["parentSpanId"] == agent["spanId"]
+    assert op["parentSpanId"] == parent["spanId"]
+    assert attr(op, "reactifact.operation.depth") == {"intValue": "1"}
     assert attr(op, "gen_ai.operation.name") == {"stringValue": "embeddings"}
     assert json.loads(attr(op, "reactifact.operation.attributes")["stringValue"]) == {
         "texts": 1,

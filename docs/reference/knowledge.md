@@ -10,6 +10,10 @@ Incremental ingestion and retrieval. The narrative guide is [Knowledge base](../
 
 ::: reactifact.knowledge.IngestFailure
 
+### `IngestJob`
+
+::: reactifact.knowledge.IngestJob
+
 ### `IngestProgress`
 
 ::: reactifact.knowledge.IngestProgress
@@ -25,6 +29,14 @@ Incremental ingestion and retrieval. The narrative guide is [Knowledge base](../
 ### `PipelineResult`
 
 ::: reactifact.knowledge.PipelineResult
+
+### `ingest_all`
+
+::: reactifact.knowledge.ingest_all
+
+### `ingest_all_sync`
+
+::: reactifact.knowledge.ingest_all_sync
 
 ### `query`
 

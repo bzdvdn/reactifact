@@ -42,8 +42,11 @@ A `RunTrace` is one run of the runtime (until `astream`/`run` ends):
   `model`. Embedding texts and vectors are never recorded. `KnowledgePipeline` and
   `query()` install the wrappers automatically; custom embedders/indexes use
   `instrument_embedder`/`instrument_indexer`. Sync/ingestion outside the
-  runtime has no active trace and stays in logs. Langfuse and OTLP emit a
-  child span per operation, and their LLM generation spans carry
+  runtime has no active trace and stays in logs. Operations carry `id`,
+  `parent_id` and `depth`, so embeddings and index calls nest under the
+  `knowledge.query` that triggered them. Langfuse and OTLP emit a child span
+  per operation (with the matching parent span), and their LLM generation
+  spans carry
   `available_tools`/`tool_calls`/`parse_mode` plus request parameters.
 - **Timing and ordering** — the whole causal chain of a run, in order. Group
   spans, steps (`StepRun.started_at`), LLM calls (`LLMCall.started_at`) and tools

@@ -149,6 +149,13 @@ class OperationRun(BaseModel):
     step: str = ""
     kind: str = ""
     name: str = ""
+    #: Stable id within the span; children reference it via `parent_id`.
+    id: str = ""
+    #: Enclosing operation (empty for a root operation).
+    parent_id: str = ""
+    #: Nesting level: 0 for a root operation, 1 for embedding/index inside
+    #: `knowledge.query`, and so on.
+    depth: int = 0
     latency_ms: float = 0.0
     ok: bool = True
     error: str | None = None

@@ -139,7 +139,8 @@ async function load(){
   }
 }
 async function loadMoreSpans(){
-  if(!TRACE)return;
+  if(!TRACE||loadingMore)return;
+  loadingMore=true;
   const offset=(TRACE.spans||[]).length;
   try{
     const res=await fetch('__BASE__/api/traces/'+RUN_ID+'?span_limit='+SPAN_PAGE+'&span_offset='+offset);
@@ -149,7 +150,10 @@ async function loadMoreSpans(){
     TRACE.span_total=next.span_total;TRACE.span_offset=next.span_offset;
     TRACE.has_more_spans=next.has_more_spans;TRACE.trace_truncated=next.trace_truncated;
     renderWork();updateWorkNote();
-  }catch(_){}
+  }catch(_){
+  }finally{
+    loadingMore=false;
+  }
 }
 function updateWorkNote(){
   const el=document.getElementById('work-note');if(!el||!TRACE)return;
@@ -161,6 +165,7 @@ function updateWorkNote(){
   const b=document.getElementById('load-more-spans');if(b)b.addEventListener('click',loadMoreSpans);
 }
 let diagramRequested=false;
+let loadingMore=false;
 async function loadDiagram(){
   if(diagramRequested)return;
   diagramRequested=true;
@@ -494,7 +499,8 @@ function renderCausal(spans){
       if(a.dimensions!=null)bits.push(a.dimensions+'d');
       if(a.cached!=null)bits.push('cached '+a.cached);
       const label=c.kind==='rag'?'RAG':c.kind.toUpperCase();
-      return '<div class="cx-call'+(c.node.ok===false?' bad':'')+'"><span class="cx-kind '+c.kind+'">'+label+'</span><b>'+escapeHtml(c.name)+'</b>'+at+'<span class="cx-meta">'+Number(c.node.latency_ms||0).toFixed(0)+' ms'+(bits.length?' · '+bits.join(' · '):'')+'</span>'+(c.node.error?'<span class="cx-err">'+escapeHtml(c.node.error)+'</span>':'')+'</div>';
+      const indent=c.node.depth?' style="margin-left:'+(Number(c.node.depth)*14)+'px"':'';
+      return '<div class="cx-call'+(c.node.ok===false?' bad':'')+'"'+indent+'><span class="cx-kind '+c.kind+'">'+label+'</span><b>'+escapeHtml(c.name)+'</b>'+at+'<span class="cx-meta">'+Number(c.node.latency_ms||0).toFixed(0)+' ms'+(bits.length?' · '+bits.join(' · '):'')+'</span>'+(c.node.error?'<span class="cx-err">'+escapeHtml(c.node.error)+'</span>':'')+'</div>';
     }
     return '<div class="cx-call'+(c.node.ok===false?' bad':'')+'"><span class="cx-kind tool">TOOL</span><b>'+escapeHtml(c.name)+'</b>'+at+'<span class="cx-meta">'+Number(c.node.latency_ms||0).toFixed(0)+' ms'+(c.node.chars?' · '+Number(c.node.chars)+' chars':'')+'</span>'+(c.node.error?'<span class="cx-err">'+escapeHtml(c.node.error)+'</span>':'')+'</div>';
   }
@@ -671,7 +677,16 @@ function toolsBlock(tools){
 }
 function operationsBlock(operations){
   const list=operations||[];if(!list.length)return '';
-  return '<div class="llm sec-ops"><h3>Knowledge operations</h3>'+list.map(opHtml).join('')+'</div>';
+  const byId={};for(const o of list){if(o.id)byId[o.id]=o;}
+  const children={};const roots=[];
+  for(const o of list){
+    if(o.parent_id&&byId[o.parent_id])(children[o.parent_id]=children[o.parent_id]||[]).push(o);
+    else roots.push(o);
+  }
+  function render(o,depth){
+    return opHtml(o,depth)+(children[o.id]||[]).map(c=>render(c,depth+1)).join('');
+  }
+  return '<div class="llm sec-ops"><h3>Knowledge operations</h3>'+roots.map(o=>render(o,0)).join('')+'</div>';
 }
 function opKind(o){
   const k=String(o.kind||'');
@@ -705,14 +720,15 @@ function opMeta(o){
   if(a.mmr)bits.push('mmr');
   return bits.join(' · ');
 }
-function opHtml(o){
+function opHtml(o,depth){
   const kind=opKind(o);
   const meta=opMeta(o);
   const raw=o.attributes||{};
   const query=raw.query?('<div class="role"><span class="role-label">query</span><pre class="adata">'+escapeHtml(String(raw.query))+'</pre></div>'):'';
   const rest={};for(const k in raw)if(k!=='query')rest[k]=raw[k];
   const attrs=Object.keys(rest).length?('<div class="role"><span class="role-label">attributes</span><pre class="adata">'+escapeHtml(JSON.stringify(rest,null,2))+'</pre></div>'):'';
-  return '<details class="llm-call op '+kind.cls+'"><summary><span class="caret">▸</span><span class="cx-kind '+kind.cls+'">'+kind.label+'</span> <b>'+escapeHtml(o.name||o.kind||'op')+'</b> <span class="stat">'+Number(o.latency_ms||0).toFixed(1)+' ms'+(meta?' · '+escapeHtml(meta):'')+(o.ok===false?' · failed':'')+'</span></summary><div class="node-body">'+(o.error?'<div class="err-box">'+escapeHtml(o.error)+'</div>':'')+query+attrs+'</div></details>';
+  const indent=depth?' style="margin-left:'+(Number(depth)*16)+'px"':'';
+  return '<details class="llm-call op '+kind.cls+'"'+indent+'><summary><span class="caret">▸</span><span class="cx-kind '+kind.cls+'">'+kind.label+'</span> <b>'+escapeHtml(o.name||o.kind||'op')+'</b> <span class="stat">'+Number(o.latency_ms||0).toFixed(1)+' ms'+(meta?' · '+escapeHtml(meta):'')+(o.ok===false?' · failed':'')+'</span></summary><div class="node-body">'+(o.error?'<div class="err-box">'+escapeHtml(o.error)+'</div>':'')+query+attrs+'</div></details>';
 }
 function toolHtml(t){
   const ok=t.ok!==false;

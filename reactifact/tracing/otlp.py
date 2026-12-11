@@ -245,19 +245,31 @@ class OTLPTracer(Tracer):
             attr("reactifact.operation.kind", op.kind),
             attr("reactifact.operation.name", op.name),
             attr("reactifact.operation.ok", op.ok),
+            attr("reactifact.operation.depth", op.depth),
         ]
+        if op.parent_id:
+            attrs.append(attr("reactifact.operation.parent_id", op.parent_id))
         if op.step:
             attrs.append(attr("reactifact.operation.step", op.step))
         if op.attributes:
             attrs.append(attr("reactifact.operation.attributes", op.attributes))
         if op.error:
             attrs.append(attr("error.type", op.error))
+        operation_parent = parent_span_id
+        if op.parent_id:
+            for k, candidate in enumerate(span.operations):
+                if candidate.id == op.parent_id:
+                    operation_parent = span_id(
+                        f"{tid}:operation:{span_index}:{k}:"
+                        f"{candidate.kind}:{candidate.name}"
+                    )
+                    break
         return {
             "traceId": tid,
             "spanId": span_id(
                 f"{tid}:operation:{span_index}:{op_index}:{op.kind}:{op.name}"
             ),
-            "parentSpanId": parent_span_id,
+            "parentSpanId": operation_parent,
             "name": f"{op.kind}:{op.name}",
             "kind": 1,
             "startTimeUnixNano": unix_nanos(start),

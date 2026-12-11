@@ -221,6 +221,8 @@ class IngestReportArtifact(BaseModel):
     failures: list[dict[str, str]] = []
     embed_cache_hits: int = 0
     embed_cache_misses: int = 0
+    status: str = "ok"
+    error: str | None = None
 
 
 class IngestStep(Step):
@@ -274,6 +276,8 @@ def _artifact(
         ],
         embed_cache_hits=report.embed_cache_hits,
         embed_cache_misses=report.embed_cache_misses,
+        status=report.status,
+        error=report.error,
     )
 
 

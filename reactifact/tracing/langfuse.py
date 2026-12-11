@@ -332,6 +332,13 @@ class LangfuseTracer(Tracer):
         """One child observation per knowledge operation, so embedding/index/
         retrieval calls show up in Langfuse's waterfall with their metadata."""
         out: list[dict[str, Any]] = []
+        operation_ids = {
+            op.id: _span_id(
+                f"{trace_id}:operation:{span_index}:{k}:{op.kind}:{op.name}"
+            )
+            for k, op in enumerate(span.operations)
+            if op.id
+        }
         for k, op in enumerate(span.operations):
             start = op.started_at or span.started_at or run_start
             end = start + timedelta(milliseconds=op.latency_ms)
@@ -342,7 +349,15 @@ class LangfuseTracer(Tracer):
                 _attr("langfuse.observation.metadata.operation_kind", op.kind),
                 _attr("langfuse.observation.metadata.operation_name", op.name),
                 _attr("langfuse.observation.metadata.ok", op.ok),
+                _attr("langfuse.observation.metadata.operation_depth", op.depth),
             ]
+            if op.parent_id:
+                attrs.append(
+                    _attr(
+                        "langfuse.observation.metadata.operation_parent_id",
+                        op.parent_id,
+                    )
+                )
             if op.step:
                 attrs.append(_attr("langfuse.observation.metadata.step", op.step))
             if op.error:
@@ -357,7 +372,7 @@ class LangfuseTracer(Tracer):
                     "spanId": _span_id(
                         f"{trace_id}:operation:{span_index}:{k}:{op.kind}:{op.name}"
                     ),
-                    "parentSpanId": parent_span_id,
+                    "parentSpanId": operation_ids.get(op.parent_id, parent_span_id),
                     "name": f"{op.kind}:{op.name}",
                     "kind": 1,
                     "startTimeUnixNano": _unix_nanos(start),

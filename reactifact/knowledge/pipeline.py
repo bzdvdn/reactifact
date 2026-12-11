@@ -109,6 +109,21 @@ class IngestReport:
     documents_deleted: int = 0
     documents_failed: int = 0
     failures: list[IngestFailure] = field(default_factory=list)
+    #: Fatal run error. `pipeline.run()` raises instead of setting this; an
+    #: orchestrator such as `ingest_all` uses it to report a failed source.
+    error: str | None = None
+
+    @property
+    def status(self) -> Literal["ok", "partial", "failed"]:
+        """`ok` with no failed documents, `partial` if some failed, else
+        `failed` when the whole run errored or every document failed."""
+        if self.error:
+            return "failed"
+        if self.documents_failed <= 0:
+            return "ok"
+        if self.documents_ingested > self.documents_failed:
+            return "partial"
+        return "failed"
 
 
 PipelineResult = IngestReport
@@ -750,11 +765,7 @@ async def query(
             "query needs an embedder; pass embedder= when querying a bare index"
         )
     resolved_embedder = cast("Embedder", instrument_embedder(resolved_embedder))
-    vector = await resolved_embedder.embed(
-        Chunk(text=text, source_uri="knowledge:query")
-    )
     tracer = current_run_tracer()
-    started = time.monotonic()
     attributes = _retrieval_attributes(
         query_text=text,
         top_k=top_k,
@@ -767,7 +778,19 @@ async def query(
         rerank=rerank,
         mmr=mmr,
     )
+    scope = (
+        tracer.start_operation(
+            "retrieval",
+            "knowledge.query",
+            attributes=attributes,
+        )
+        if tracer is not None
+        else None
+    )
     try:
+        vector = await resolved_embedder.embed(
+            Chunk(text=text, source_uri="knowledge:query")
+        )
         hits = await _retrieve(
             index,
             vector,
@@ -784,24 +807,11 @@ async def query(
             embedder=resolved_embedder,
         )
     except Exception as exc:
-        if tracer is not None:
-            tracer.record_operation(
-                kind="retrieval",
-                name="knowledge.query",
-                latency_ms=(time.monotonic() - started) * 1000.0,
-                ok=False,
-                error=f"{type(exc).__name__}: {exc}",
-                attributes=attributes,
-            )
+        if scope is not None:
+            scope.finish(ok=False, error=f"{type(exc).__name__}: {exc}")
         raise
-    if tracer is not None:
-        tracer.record_operation(
-            kind="retrieval",
-            name="knowledge.query",
-            latency_ms=(time.monotonic() - started) * 1000.0,
-            ok=True,
-            attributes={**attributes, "hits": len(hits)},
-        )
+    if scope is not None:
+        scope.finish(attributes={"hits": len(hits)})
     return hits
 
 
@@ -845,7 +855,6 @@ async def query_by_vector(
     if embedder is not None:
         embedder = cast("Embedder", instrument_embedder(embedder))
     tracer = current_run_tracer()
-    started = time.monotonic()
     attributes = _retrieval_attributes(
         query_text=query_text or "",
         top_k=top_k,
@@ -857,6 +866,15 @@ async def query_by_vector(
         principals=principals,
         rerank=rerank,
         mmr=mmr,
+    )
+    scope = (
+        tracer.start_operation(
+            "retrieval",
+            "knowledge.query_by_vector",
+            attributes=attributes,
+        )
+        if tracer is not None
+        else None
     )
     try:
         hits = await _retrieve(
@@ -875,24 +893,11 @@ async def query_by_vector(
             embedder=embedder,
         )
     except Exception as exc:
-        if tracer is not None:
-            tracer.record_operation(
-                kind="retrieval",
-                name="knowledge.query_by_vector",
-                latency_ms=(time.monotonic() - started) * 1000.0,
-                ok=False,
-                error=f"{type(exc).__name__}: {exc}",
-                attributes=attributes,
-            )
+        if scope is not None:
+            scope.finish(ok=False, error=f"{type(exc).__name__}: {exc}")
         raise
-    if tracer is not None:
-        tracer.record_operation(
-            kind="retrieval",
-            name="knowledge.query_by_vector",
-            latency_ms=(time.monotonic() - started) * 1000.0,
-            ok=True,
-            attributes={**attributes, "hits": len(hits)},
-        )
+    if scope is not None:
+        scope.finish(attributes={"hits": len(hits)})
     return hits
 
 
@@ -1051,6 +1056,60 @@ def run(
     )
 
 
+@dataclass
+class IngestJob:
+    """One pipeline plus the `pipeline.run(**kwargs)` arguments for it."""
+
+    pipeline: KnowledgePipeline
+    run_kwargs: dict[str, Any] = field(default_factory=dict)
+
+
+async def ingest_all(
+    jobs: Sequence[KnowledgePipeline | IngestJob],
+    *,
+    max_concurrency: int = 1,
+) -> list[IngestReport]:
+    """Run several pipelines, reporting a failed source instead of raising.
+
+    Results keep the input order. A pipeline exception becomes a synthetic
+    report with `status="failed"`, `error="Type: message"` and a `run`-stage
+    `IngestFailure`. `max_concurrency=1` is the safe default: indexes and
+    state files often expect one writer per source.
+    """
+    if max_concurrency < 1:
+        raise ConfigError("max_concurrency must be >= 1")
+    normalized = [job if isinstance(job, IngestJob) else IngestJob(job) for job in jobs]
+    semaphore = asyncio.Semaphore(max_concurrency)
+
+    async def run_one(job: IngestJob) -> IngestReport:
+        async with semaphore:
+            started = time.monotonic()
+            try:
+                return await job.pipeline.run(**job.run_kwargs)
+            except Exception as exc:  # noqa: BLE001 — batch reports failures
+                message = f"{type(exc).__name__}: {exc}"
+                return IngestReport(
+                    documents_ingested=0,
+                    chunks_indexed=0,
+                    source_id=job.pipeline.source_id,
+                    duration_ms=(time.monotonic() - started) * 1000.0,
+                    documents_failed=1,
+                    failures=[IngestFailure(uri="", stage="run", error=message)],
+                    error=message,
+                )
+
+    return list(await asyncio.gather(*(run_one(job) for job in normalized)))
+
+
+def ingest_all_sync(
+    jobs: Sequence[KnowledgePipeline | IngestJob],
+    *,
+    max_concurrency: int = 1,
+) -> list[IngestReport]:
+    """Synchronous `ingest_all` for schedulers/scripts."""
+    return asyncio.run(ingest_all(jobs, max_concurrency=max_concurrency))
+
+
 def _accepts(target: Any, name: str) -> bool:
     """Whether a collaborator's callable accepts a keyword argument."""
     try:
@@ -1086,10 +1145,13 @@ def _now_iso() -> str:
 __all__ = [
     "MMR",
     "IngestFailure",
+    "IngestJob",
     "IngestProgress",
     "IngestReport",
     "KnowledgePipeline",
     "PipelineResult",
+    "ingest_all",
+    "ingest_all_sync",
     "query",
     "query_by_vector",
     "run",

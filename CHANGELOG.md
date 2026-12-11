@@ -42,6 +42,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   count and coloured timeline bars. The trace palette is now one colour per
   concept: teal artifacts/events, green steps, indigo LLM, amber tools,
   violet embedding, sky index, pink retrieval.
+- **Nested knowledge operations.** `OperationRun` carries `id`, `parent_id`
+  and `depth`; the tracer keeps a task-local operation stack, so embedding and
+  index calls nest under their `knowledge.query` (UI tree, Langfuse/OTLP parent
+  spans). Old traces read as flat operations.
+- **Ingest batch status and orchestration.** `IngestReport.status`
+  (`ok`/`partial`/`failed`) and `error`; `IngestJob` and
+  `ingest_all`/`ingest_all_sync` run several pipelines and return a failed
+  report instead of raising, keeping input order.
 - **Fuller operation attributes.** Retrieval records `filters`,
   `principals_count`, `min_score`, `max_per_document`, `rerank`/`mmr` (as
   booleans); index `search`/`keyword_search` records filters and principal

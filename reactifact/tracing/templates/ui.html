@@ -186,6 +186,7 @@ const state = {
   runs:[], facets:[], selected:new Set(), live:true, stats:null, columns:[]
 };
 let timer=null;
+let loading=false;
 const VIEWS_KEY='reactifact-views';
 const COLS_KEY='reactifact-columns';
 let VISIBLE_COLS=null;  // null = all configured columns visible
@@ -316,6 +317,8 @@ function renderFacets(){
 }
 
 async function load(){
+  if(loading)return;
+  loading=true;
   const q=filters();q.set('limit',state.limit);q.set('offset',state.offset);
   try{
     const res=await fetch('__BASE__/api/traces?'+q);
@@ -330,6 +333,8 @@ async function load(){
     const el=document.getElementById('runs');
     el.innerHTML='<div class="empty">Could not load traces — '+escapeHtml(err&&err.message?err.message:String(err))+'<div style="margin-top:12px"><button class="btn" id="retry">retry</button></div></div>';
     document.getElementById('retry').addEventListener('click',load);
+  }finally{
+    loading=false;
   }
 }
 

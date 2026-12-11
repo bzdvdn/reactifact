@@ -43,8 +43,10 @@ Langfuse или Postgres.
   обёртки автоматически;
   кастомные embedder/index — через
   `instrument_embedder`/`instrument_indexer`. Sync/инжест вне runtime
-  активного trace не имеют и остаются в логах. Langfuse и OTLP получают
-  child-span на каждую операцию, а их LLM-generation — `available_tools`/
+  активного trace не имеют и остаются в логах. У операций есть `id`,
+  `parent_id` и `depth`, поэтому embedding/index вкладываются в вызвавший их
+  `knowledge.query`. Langfuse и OTLP получают child-span на каждую операцию
+  (с правильным parent), а их LLM-generation — `available_tools`/
   `tool_calls`/`parse_mode` и параметры запроса.
 - **Тайминги и порядок** — вся причинная цепочка запуска по порядку. У span'ов
   агентов, шагов (`StepRun.started_at`), LLM-вызовов (`LLMCall.started_at`) и

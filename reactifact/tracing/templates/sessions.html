@@ -69,6 +69,7 @@
 </div>
 <script>
 const state={q:'',limit:25,offset:0,total:0,items:[]};
+let loading=false;
 function applyTheme(dark){document.documentElement.classList.toggle('dark',dark);document.getElementById('theme-label').textContent=dark?'Light mode':'Dark mode';try{localStorage.setItem('reactifact-theme',dark?'dark':'light');}catch(_){}}
 function initTheme(){let s=null;try{s=localStorage.getItem('reactifact-theme');}catch(_){}applyTheme(s?s==='dark':window.matchMedia('(prefers-color-scheme: dark)').matches);}
 document.getElementById('rows').addEventListener('click',async(e)=>{
@@ -102,6 +103,8 @@ function fmtRel(t){
   }catch(_){return '—';}
 }
 async function load(){
+  if(loading)return;
+  loading=true;
   const p=new URLSearchParams({limit:state.limit,offset:state.offset});
   if(state.q)p.set('q',state.q);
   try{
@@ -113,6 +116,8 @@ async function load(){
     const el=document.getElementById('rows');
     el.innerHTML='<div class="empty">Could not load sessions — '+escapeHtml(err&&err.message?err.message:String(err))+'<div style="margin-top:12px"><button class="btn" id="retry">retry</button></div></div>';
     document.getElementById('retry').addEventListener('click',load);
+  }finally{
+    loading=false;
   }
 }
 function render(){
