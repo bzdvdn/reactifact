@@ -28,6 +28,26 @@ result.errors.none()
 ```
 
 A fresh `Context`/`Runtime` is built on every `run()`, so a queued fault or the
+
+For a multi-round native tool loop, script the provider instead of inventing a
+new fake:
+
+```python
+# not-run: illustrative
+from reactifact.testing import ScriptedLLM
+
+llm = ScriptedLLM(
+    [
+        {"choices": [{"message": {"tool_calls": [...]}}]},
+        {"choices": [{"message": {"content": "done"}}]},
+    ],
+    raw=True,
+)
+```
+
+`QueueLLM` is the same class under a queue-flavoured name. Each `complete()`
+consumes one response; an empty queue raises loudly instead of repeating the
+last answer.
 tool-call recorder can't leak between runs.
 
 ## Sync or async

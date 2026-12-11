@@ -31,6 +31,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, cast
 
+from ..observe import current_run_tracer, instrument_embedder, instrument_indexer
 from ..providers import EmbeddingProvider
 from ._closers import aclose_of
 from .chunk import AutoChunker, Chunker
@@ -99,6 +100,8 @@ class IngestReport:
 
     documents_ingested: int
     chunks_indexed: int
+    source_id: str = ""
+    duration_ms: float = 0.0
     embed_cache_hits: int = 0
     embed_cache_misses: int = 0
     documents_changed: int = 0
@@ -297,6 +300,8 @@ class KnowledgePipeline:
                         embed_cache_misses=report.embed_cache_misses,
                     ),
                 )
+            report.source_id = self.source_id
+            report.duration_ms = (time.monotonic() - started) * 1000.0
             return report
 
     async def query(
@@ -380,8 +385,8 @@ class KnowledgePipeline:
             connector=self.connector,
             extractor=self.extractor,
             chunker=self.chunker,
-            embedder=self.embedder,
-            index=self.index,
+            embedder=cast("Embedder", instrument_embedder(self.embedder)),
+            index=cast("Indexer | None", instrument_indexer(self.index)),
             docstore=docstore,
             acl=self.acl,
             on_error=on_error,
@@ -629,8 +634,10 @@ async def _upsert(state: _RunState) -> None:
             state.pending, state.vectors, strict=True
         )
     ]
-    if isinstance(state.index, BatchIndexer):
-        await state.index.upsert_batch(items, source_id=state.source_id)
+    if isinstance(getattr(state.index, "_inner", state.index), BatchIndexer):
+        await cast("BatchIndexer", state.index).upsert_batch(
+            items, source_id=state.source_id
+        )
         return
     for chunk, vector, artifact_hash in items:
         await state.index.upsert(
@@ -658,6 +665,23 @@ def _commit(state: _RunState) -> None:
             state.source_id, state.signature, state.entries
         )
         state.docstore.save()
+
+
+def _retrieval_attributes(
+    *,
+    query_text: str,
+    top_k: int,
+    hybrid: bool,
+    source_id: str | None,
+) -> dict[str, Any]:
+    attributes: dict[str, Any] = {
+        "query": query_text,
+        "top_k": top_k,
+        "hybrid": hybrid,
+    }
+    if source_id:
+        attributes["source_id"] = source_id
+    return attributes
 
 
 async def query(
@@ -700,6 +724,7 @@ async def query(
         raise ConfigError("query text must not be empty")
     _validate_query(top_k, min_score, hybrid, max_per_document)
     index, resolved_source_id = _resolve_query_target(pipeline, source_id)
+    index = cast("Indexer", instrument_indexer(index))
     resolved_embedder = embedder
     if isinstance(pipeline, KnowledgePipeline):
         resolved_embedder = embedder or pipeline.embedder
@@ -707,24 +732,54 @@ async def query(
         raise ConfigError(
             "query needs an embedder; pass embedder= when querying a bare index"
         )
+    resolved_embedder = cast("Embedder", instrument_embedder(resolved_embedder))
     vector = await resolved_embedder.embed(
         Chunk(text=text, source_uri="knowledge:query")
     )
-    return await _retrieve(
-        index,
-        vector,
-        text=text,
+    tracer = current_run_tracer()
+    started = time.monotonic()
+    attributes = _retrieval_attributes(
+        query_text=text,
         top_k=top_k,
-        filters=filters,
         hybrid=hybrid,
-        principals=principals,
-        min_score=min_score,
-        rerank=rerank,
-        max_per_document=max_per_document,
-        mmr=mmr,
         source_id=resolved_source_id,
-        embedder=resolved_embedder,
     )
+    try:
+        hits = await _retrieve(
+            index,
+            vector,
+            text=text,
+            top_k=top_k,
+            filters=filters,
+            hybrid=hybrid,
+            principals=principals,
+            min_score=min_score,
+            rerank=rerank,
+            max_per_document=max_per_document,
+            mmr=mmr,
+            source_id=resolved_source_id,
+            embedder=resolved_embedder,
+        )
+    except Exception as exc:
+        if tracer is not None:
+            tracer.record_operation(
+                kind="retrieval",
+                name="knowledge.query",
+                latency_ms=(time.monotonic() - started) * 1000.0,
+                ok=False,
+                error=f"{type(exc).__name__}: {exc}",
+                attributes=attributes,
+            )
+        raise
+    if tracer is not None:
+        tracer.record_operation(
+            kind="retrieval",
+            name="knowledge.query",
+            latency_ms=(time.monotonic() - started) * 1000.0,
+            ok=True,
+            attributes={**attributes, "hits": len(hits)},
+        )
+    return hits
 
 
 async def query_by_vector(
@@ -763,21 +818,53 @@ async def query_by_vector(
     if mmr is not None and embedder is None:
         raise ConfigError("mmr with query_by_vector requires embedder=")
     index, resolved_source_id = _resolve_query_target(pipeline, source_id)
-    return await _retrieve(
-        index,
-        vector,
-        text=query_text or "",
+    index = cast("Indexer", instrument_indexer(index))
+    if embedder is not None:
+        embedder = cast("Embedder", instrument_embedder(embedder))
+    tracer = current_run_tracer()
+    started = time.monotonic()
+    attributes = _retrieval_attributes(
+        query_text=query_text or "",
         top_k=top_k,
-        filters=filters,
         hybrid=hybrid,
-        principals=principals,
-        min_score=min_score,
-        rerank=rerank,
-        max_per_document=max_per_document,
-        mmr=mmr,
         source_id=resolved_source_id,
-        embedder=embedder,
     )
+    try:
+        hits = await _retrieve(
+            index,
+            vector,
+            text=query_text or "",
+            top_k=top_k,
+            filters=filters,
+            hybrid=hybrid,
+            principals=principals,
+            min_score=min_score,
+            rerank=rerank,
+            max_per_document=max_per_document,
+            mmr=mmr,
+            source_id=resolved_source_id,
+            embedder=embedder,
+        )
+    except Exception as exc:
+        if tracer is not None:
+            tracer.record_operation(
+                kind="retrieval",
+                name="knowledge.query_by_vector",
+                latency_ms=(time.monotonic() - started) * 1000.0,
+                ok=False,
+                error=f"{type(exc).__name__}: {exc}",
+                attributes=attributes,
+            )
+        raise
+    if tracer is not None:
+        tracer.record_operation(
+            kind="retrieval",
+            name="knowledge.query_by_vector",
+            latency_ms=(time.monotonic() - started) * 1000.0,
+            ok=True,
+            attributes={**attributes, "hits": len(hits)},
+        )
+    return hits
 
 
 def _resolve_query_target(
@@ -871,20 +958,21 @@ async def _retrieve(
     if not hybrid:
         hits = dense
     else:
-        if not isinstance(index, KeywordIndexer):
+        if not isinstance(getattr(index, "_inner", index), KeywordIndexer):
             raise ConfigError(
                 "hybrid=True requires an index with keyword_search; "
                 "use hybrid=False for a dense-only index"
             )
+        keyword_index = cast("KeywordIndexer", index)
         keyword_kwargs: dict[str, Any] = {
             "top_k": candidate_k,
             "filters": filters,
             "principals": principals,
         }
-        if _accepts(index.keyword_search, "source_id"):
+        if _accepts(keyword_index.keyword_search, "source_id"):
             keyword_kwargs["source_id"] = source_id
         keyword_hits = _ranked(
-            await index.keyword_search(text, **keyword_kwargs),
+            await keyword_index.keyword_search(text, **keyword_kwargs),
             "keyword_rank",
         )
         hits = reciprocal_rank_fusion(dense, keyword_hits)

@@ -6,6 +6,7 @@ but without `web`, so that importing the package does not pull in FastAPI.
 """
 
 from ..decisions import Decision
+from ..observe import instrument_embedder, instrument_indexer
 from ..tools import ToolRun
 from .columns import TraceColumn
 from .diff import TraceDiff, diff_traces
@@ -15,6 +16,7 @@ from .models import (
     AgentSpan,
     ArtifactRef,
     LLMCall,
+    OperationRun,
     RelationRef,
     RunTrace,
     StepRun,
@@ -42,6 +44,7 @@ __all__ = [
     "CompositeTracer",
     "Decision",
     "LLMCall",
+    "OperationRun",
     "LangfuseTracer",
     "OTLPTracer",
     "PostgresStore",
@@ -62,6 +65,8 @@ __all__ = [
     "TraceSink",
     "TraceStore",
     "diff_traces",
+    "instrument_embedder",
+    "instrument_indexer",
     "keep_trace",
     "TraceStoreProtocol",
     "ToolRun",

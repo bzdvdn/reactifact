@@ -59,6 +59,30 @@ def test_custom_endpoint_requires_a_base_url():
     assert reasons == ["missing_base_url"]
 
 
+def test_embedder_signature_distinguishes_endpoints():
+    first = EmbeddingSpec(
+        base_url="https://a.example/v1",
+        model="nomic-embed-text",
+        allow_anonymous=True,
+    ).build()
+    second = EmbeddingSpec(
+        base_url="https://b.example/v1",
+        model="nomic-embed-text",
+        allow_anonymous=True,
+    ).build()
+    same = EmbeddingSpec(
+        base_url="https://a.example/v1",
+        model="nomic-embed-text",
+        allow_anonymous=True,
+    ).build()
+
+    assert isinstance(first, OpenAICompatEmbedder)
+    assert isinstance(second, OpenAICompatEmbedder)
+    assert isinstance(same, OpenAICompatEmbedder)
+    assert first.signature == same.signature
+    assert first.signature != second.signature
+
+
 def test_missing_key_is_reported_and_required_raises(monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     reasons, on_error = _reasons()

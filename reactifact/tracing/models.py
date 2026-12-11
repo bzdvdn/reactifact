@@ -45,6 +45,16 @@ class LLMCall(BaseModel):
     model: str = ""
     messages: list[dict[str, Any]] = Field(default_factory=list)
     response: str = ""
+    #: Tool names offered in the request (from `LLMRequest.extra["tools"]`).
+    #: Empty means the model had no tools to call.
+    available_tools: list[str] = Field(default_factory=list)
+    #: Raw `message.tool_calls` entries the model returned (native wire shape).
+    tool_calls: list[dict[str, Any]] = Field(default_factory=list)
+    #: How the call was parsed by the caller: `native`, `textual`, or empty.
+    parse_mode: str = ""
+    temperature: float | None = None
+    max_tokens: int | None = None
+    response_format: dict[str, Any] | None = None
     #: Fingerprint of the prompt template behind this call, if the caller set
     #: `LLMRequest.prompt_hash` (`PromptTemplate.hash`). Empty when unset.
     prompt_hash: str = ""
@@ -126,6 +136,26 @@ class StepRun(BaseModel):
     started_at: datetime | None = None
 
 
+class OperationRun(BaseModel):
+    """A traced non-LLM call made inside a step (embedding, index, retrieval).
+
+    Knowledge collaborators use this for `embed`/`embed_batch`,
+    `index.search`/`upsert` and the higher-level retrieval call. Text payloads
+    and vectors are never stored; attributes carry counts, sizes and result
+    counts only.
+    """
+
+    agent: str = ""
+    step: str = ""
+    kind: str = ""
+    name: str = ""
+    latency_ms: float = 0.0
+    ok: bool = True
+    error: str | None = None
+    attributes: dict[str, Any] = Field(default_factory=dict)
+    started_at: datetime | None = None
+
+
 class TraceLimits(BaseModel):
     """Write-time limits for one recorded run.
 
@@ -138,6 +168,7 @@ class TraceLimits(BaseModel):
     max_spans: int | None = 5000
     max_refs_per_span: int | None = 50
     max_llm_calls_per_span: int | None = 20
+    max_operations_per_span: int | None = 50
     #: Per-artifact/response text cap. `None` disables the clip.
     max_data_chars: int | None = 1500
     #: Cap on explainability decisions per run.
@@ -161,6 +192,8 @@ class AgentSpan(BaseModel):
     produces: list[StepRun] = Field(default_factory=list)
     #: Tool executions that happened during this agent run (name/latency/status).
     tools: list[ToolRun] = Field(default_factory=list)
+    #: Non-LLM calls (embedding/index/retrieval) made inside the step.
+    operations: list[OperationRun] = Field(default_factory=list)
     reads: list[ArtifactRef] = Field(default_factory=list)
     writes: list[ArtifactRef] = Field(default_factory=list)
     relations: list[RelationRef] = Field(default_factory=list)
@@ -221,6 +254,13 @@ class RunTrace(BaseModel):
         for span in self.spans:
             calls.extend(span.llm_calls)
         return calls
+
+    @property
+    def operations(self) -> list[OperationRun]:
+        operations: list[OperationRun] = []
+        for span in self.spans:
+            operations.extend(span.operations)
+        return operations
 
     def add_span(self, span: AgentSpan) -> None:
         self.spans.append(span)

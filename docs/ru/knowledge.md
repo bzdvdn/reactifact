@@ -60,6 +60,16 @@ report = await pipeline.run(
 )
 ```
 
+`ProviderEmbedder` принимает опциональный `dimensions=`: каждый вектор обязан
+иметь этот размер, а количество векторов — совпадать с числом чанков, поэтому
+смена модели падает до записи в Qdrant/SQLite. Размер входит в `signature`,
+поэтому persistent embedding-кэш не переиспользуется при смене размерности.
+
+Передайте тот же размер индексу (`QdrantIndex(..., dimensions=1536)` /
+`SqliteIndex(..., dimensions=1536)` / `PgVectorIndex(..., dimensions=1536)` /
+`ChromaIndex(..., dimensions=1536)`), чтобы падать ещё и на границе
+хранилища — до любого upsert и с явной ошибкой «expected 1536».
+
 `connector` — любой объект с `source_id` и асинхронным `fetch()`, возвращающим
 `RawDocument`. Добавьте `list_documents()` и `fetch(uris=...)`, чтобы
 инкрементальные запуски не скачивали неизменившиеся тела:
@@ -260,7 +270,7 @@ rerank = llm_reranker(
 | `SqliteIndex` | один файл | zero infrastructure, brute-force косинус; поддерживает keyword-поиск |
 | `QdrantIndex` | удалённо | минимальный REST-клиент (без SDK); коллекция создаётся по требованию; hybrid сужает выдачу на сервере, затем BM25 ранжирует локально |
 | `PgVectorIndex` | Postgres | extra `pg`; нужен `CREATE EXTENSION vector`; косинус; серверные metadata/ACL-фильтры и keyword-поиск через `tsvector` |
-| `ChromaIndex` | локальная папка / удалённый клиент | опциональный extra `chromadb`; косинусное расстояние; только dense (`hybrid=True` даёт `ConfigError`); `client=` переиспользует существующий Chroma-клиент |
+| `ChromaIndex` | локальная папка / удалённый клиент | опциональный extra `chromadb`; косинусное расстояние; только dense (`hybrid=True` даёт `ConfigError`); опциональный `dimensions=`; `client=` переиспользует существующий Chroma-клиент |
 
 Все бэкенды реализуют детерминированные point id, per-source `reconcile`,
 фильтры по metadata и опциональную видимость по ACL. Point id включает

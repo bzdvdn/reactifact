@@ -213,6 +213,7 @@ class IngestReportArtifact(BaseModel):
     source_id: str
     documents_ingested: int
     chunks_indexed: int
+    duration_ms: float = 0.0
     documents_changed: int = 0
     documents_skipped: int = 0
     documents_deleted: int = 0
@@ -262,6 +263,7 @@ def _artifact(
         source_id=pipeline.source_id,
         documents_ingested=report.documents_ingested,
         chunks_indexed=report.chunks_indexed,
+        duration_ms=report.duration_ms,
         documents_changed=report.documents_changed,
         documents_skipped=report.documents_skipped,
         documents_deleted=report.documents_deleted,

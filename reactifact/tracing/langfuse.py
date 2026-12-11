@@ -106,6 +106,11 @@ class LangfuseTracer(Tracer):
                     trace_id, agent_span_id, trace_attrs, run_start, i, span
                 )
             )
+            spans.extend(
+                self._operation_spans(
+                    trace_id, agent_span_id, trace_attrs, run_start, i, span
+                )
+            )
             for j, call in enumerate(span.llm_calls):
                 spans.append(
                     self._llm_span(
@@ -191,6 +196,21 @@ class LangfuseTracer(Tracer):
                             "error": t.error,
                         }
                         for t in span.tools
+                    ],
+                )
+            )
+        if span.operations:
+            attrs.append(
+                _attr(
+                    "langfuse.observation.metadata.operations",
+                    [
+                        {
+                            "kind": op.kind,
+                            "name": op.name,
+                            "latency_ms": op.latency_ms,
+                            "ok": op.ok,
+                        }
+                        for op in span.operations
                     ],
                 )
             )
@@ -300,6 +320,53 @@ class LangfuseTracer(Tracer):
             )
         return out
 
+    def _operation_spans(
+        self,
+        trace_id: str,
+        parent_span_id: str,
+        trace_attrs: list[dict[str, Any]],
+        run_start: datetime,
+        span_index: int,
+        span: AgentSpan,
+    ) -> list[dict[str, Any]]:
+        """One child observation per knowledge operation, so embedding/index/
+        retrieval calls show up in Langfuse's waterfall with their metadata."""
+        out: list[dict[str, Any]] = []
+        for k, op in enumerate(span.operations):
+            start = op.started_at or span.started_at or run_start
+            end = start + timedelta(milliseconds=op.latency_ms)
+            attrs = [
+                *trace_attrs,
+                _attr("langfuse.observation.type", "span"),
+                _attr("langfuse.observation.metadata.agent", span.agent),
+                _attr("langfuse.observation.metadata.operation_kind", op.kind),
+                _attr("langfuse.observation.metadata.operation_name", op.name),
+                _attr("langfuse.observation.metadata.ok", op.ok),
+            ]
+            if op.step:
+                attrs.append(_attr("langfuse.observation.metadata.step", op.step))
+            if op.error:
+                attrs.append(_attr("langfuse.observation.metadata.error", op.error))
+            if op.attributes:
+                attrs.append(
+                    _attr("langfuse.observation.metadata.attributes", op.attributes)
+                )
+            out.append(
+                {
+                    "traceId": trace_id,
+                    "spanId": _span_id(
+                        f"{trace_id}:operation:{span_index}:{k}:{op.kind}:{op.name}"
+                    ),
+                    "parentSpanId": parent_span_id,
+                    "name": f"{op.kind}:{op.name}",
+                    "kind": 1,
+                    "startTimeUnixNano": _unix_nanos(start),
+                    "endTimeUnixNano": _unix_nanos(end),
+                    "attributes": attrs,
+                }
+            )
+        return out
+
     def _llm_span(
         self,
         trace_id: str,
@@ -325,6 +392,27 @@ class LangfuseTracer(Tracer):
         ]
         if call.error:
             attrs.append(_attr("langfuse.observation.metadata.error", call.error))
+        if call.available_tools:
+            attrs.append(
+                _attr(
+                    "langfuse.observation.metadata.available_tools",
+                    call.available_tools,
+                )
+            )
+        if call.tool_calls:
+            attrs.append(
+                _attr("langfuse.observation.metadata.tool_calls", call.tool_calls)
+            )
+        if call.parse_mode:
+            attrs.append(
+                _attr("langfuse.observation.metadata.parse_mode", call.parse_mode)
+            )
+        if call.temperature is not None:
+            attrs.append(_attr("gen_ai.request.temperature", call.temperature))
+        if call.max_tokens is not None:
+            attrs.append(_attr("gen_ai.request.max_tokens", call.max_tokens))
+        if call.response_format:
+            attrs.append(_attr("gen_ai.request.response_format", call.response_format))
         return {
             "traceId": trace_id,
             "spanId": _span_id(f"{trace_id}:llm:{span_index}:{call_index}:{agent}"),

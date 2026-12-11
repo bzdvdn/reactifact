@@ -36,7 +36,8 @@ class PgVectorIndex:
 
     `dsn` is a psycopg connection string; alternatively `dsn_env` names an
     environment variable holding it. The table is created on demand and the
-    embedding dimension is inferred from the first upsert. `text_search_config`
+    embedding dimension is inferred from the first upsert, or pinned up front
+    with ``dimensions=``. `text_search_config`
     is the Postgres text-search configuration used by the GIN index and
     `keyword_search` (``simple`` works across languages; ``english`` adds
     stemming).

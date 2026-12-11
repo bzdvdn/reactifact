@@ -106,6 +106,61 @@ def test_work_density_css_keeps_group_headers_visible():
     assert "position:sticky" in css
 
 
+def test_operations_are_filterable_coloured_and_on_the_timeline():
+    html = _ui_run_html()
+    assert "['rag','rag']" in html
+    assert "['embedding','embedding']" in html
+    assert "['index','index']" in html
+    assert "function operationsBlock" in html
+    assert "Knowledge operations" in html
+    assert "knowledge ops" in html
+    assert "OperationRun" in html
+    assert "function opKind" in html
+    assert "function opMeta" in html
+    assert "cx-kind '+kind.cls" in html
+    assert '<span class="cx-kind tool">TOOL</span>' in html
+    assert '<span class="cx-kind llm">LLM</span>' in html
+    assert "llm-call tool" in html
+    assert "llm-call llm" in html
+    assert "s.operations||[]).length+' knowledge ops'" in html
+    assert "kind:o.kind==='retrieval'?'rag':o.kind" in html
+    assert "sw-embedding" in html
+    assert "if(a.query)" in html
+    assert "q.slice(0,60)" in html
+    assert 'role-label">query' in html
+    assert "if(k!=='query')" in html
+
+    root = Path(reactifact.__file__).parent
+    css = (root / "tracing" / "templates" / "app.css").read_text()
+    for token in ("--embed:", "--index:", "--rag:"):
+        assert token in css
+    assert ".cx-kind.embedding" in css
+    assert ".cx-kind.index" in css
+    assert ".cx-kind.rag" in css
+    assert ".tl-bar.embedding" in css
+    assert ".tl-bar.index" in css
+    assert ".tl-bar.rag" in css
+    assert ".quick-filters .btn.llm{" in css
+    assert "--artifact:" in css
+    assert "--artifact:#0f766e" in css
+    assert "--artifact:#5eead4" in css
+    assert "--index:#0284c7" in css
+    assert "--index:#38bdf8" in css
+    assert "--span:" in css
+    assert "html.dark .tl-bar{color:#0e0f14;}" in css
+    assert "background:var(--artifact-soft);color:var(--artifact)" in css
+    assert ".tl-bar.spanbar{background:var(--span);}" in css
+    assert ".tl-bar.llm{background:var(--llm);}" in css
+    assert ".art .tag.write" in css
+    assert ".llm-call.llm" in css
+    assert ".llm-call.tool" in css
+    assert ".llm-call.op.rag" in css
+    assert ".quick-filters .btn.tools{" in css
+    assert ".quick-filters .btn.rag{" in css
+    assert ".quick-filters .btn.llm.active" in css
+    assert "outline:2px solid var(--accent)" in css
+
+
 def test_decisions_shows_an_empty_state_instead_of_disappearing():
     html = _ui_run_html()
     assert "decision-empty" in html

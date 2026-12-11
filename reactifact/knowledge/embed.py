@@ -13,6 +13,7 @@ from typing import Any, Protocol, cast
 
 from ..providers import EmbeddingProvider
 from ._closers import aclose_of, close_of
+from .errors import ConfigError
 from .models import Chunk
 
 
@@ -76,6 +77,11 @@ class ProviderEmbedder:
 
     Batching and concurrency live here, so provider implementations stay the
     small `embed(texts)` contract the rest of reactifact already uses.
+
+    `dimensions=` is an optional deployment guard: every returned vector must
+    have that size, and the count must match the input chunks. The guard runs
+    before the index sees a bad vector, and the size is part of `signature`
+    so an embedding cache is not reused across model/dimension changes.
     """
 
     def __init__(
@@ -83,18 +89,29 @@ class ProviderEmbedder:
         provider: EmbeddingProvider,
         *,
         signature: str | None = None,
+        dimensions: int | None = None,
         batch_size: int = 32,
         max_concurrency: int = 4,
     ) -> None:
         if max_concurrency < 1:
             raise ValueError("max_concurrency must be >= 1")
+        if dimensions is not None and dimensions < 1:
+            raise ValueError("dimensions must be >= 1")
         self.provider = provider
+        self.dimensions = dimensions
         self.batch_size = batch_size
         self.max_concurrency = max_concurrency
-        model = getattr(provider, "model", "")
-        self.signature = signature or (
-            f"{type(provider).__name__}:{model}" if model else type(provider).__name__
-        )
+        base = signature or getattr(provider, "signature", "")
+        if not base:
+            model = getattr(provider, "model", "")
+            base = (
+                f"{type(provider).__name__}:{model}"
+                if model
+                else type(provider).__name__
+            )
+        if dimensions is not None:
+            base = f"{base}:dimensions={dimensions}"
+        self.signature = base
 
     async def embed(self, chunk: Chunk) -> list[float]:
         """Embed one chunk through the provider."""
@@ -118,6 +135,19 @@ class ProviderEmbedder:
         vectors: list[list[float]] = []
         for result in results:
             vectors.extend(result)
+        if len(vectors) != len(chunks):
+            raise ConfigError(
+                f"embedding model returned {len(vectors)} vectors for "
+                f"{len(chunks)} chunks"
+            )
+        if self.dimensions is not None:
+            for vector in vectors:
+                if len(vector) != self.dimensions:
+                    raise ConfigError(
+                        "embedding model returned a "
+                        f"{len(vector)}-dimensional vector, but expected "
+                        f"{self.dimensions}"
+                    )
         return vectors
 
     async def aclose(self) -> None:

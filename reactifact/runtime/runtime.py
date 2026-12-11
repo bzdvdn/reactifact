@@ -8,7 +8,7 @@ import sys
 import time
 import uuid
 import warnings
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -164,7 +164,7 @@ class Runtime:
         max_concurrency: int | None = None,
         session: Session | None = None,
         budget: Budget | None = None,
-        tracer: Tracer | list[Tracer] | None = None,
+        tracer: Tracer | Iterable[Tracer] | None = None,
         scheduler: Scheduler | None = None,
         isolate_errors: bool = False,
         on_agent_error: Callable[[Group, Event, BaseException], None] | None = None,

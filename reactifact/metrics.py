@@ -70,6 +70,8 @@ _HELP = {
     "reactifact_tool_calls_total": "Tool executions, by tool and status.",
     "reactifact_tool_errors_total": "Tool executions that failed.",
     "reactifact_tool_latency_seconds": "Tool execution latency.",
+    "reactifact_operations_total": "Knowledge operations, by kind/name/status.",
+    "reactifact_operation_latency_seconds": "Knowledge operation latency.",
     "reactifact_decisions_total": "Explainability decisions, by code.",
     "reactifact_invocations_total": "Invocation claims/replays/completions.",
 }
@@ -235,6 +237,20 @@ class MetricsTracer(Tracer):
                     "reactifact_tool_latency_seconds",
                     tool.latency_ms / 1000.0,
                     tool=tool.tool,
+                )
+            for operation in span.operations:
+                status = "ok" if operation.ok else "error"
+                metrics.increment(
+                    "reactifact_operations_total",
+                    kind=operation.kind,
+                    op=operation.name,
+                    status=status,
+                )
+                metrics.observe(
+                    "reactifact_operation_latency_seconds",
+                    operation.latency_ms / 1000.0,
+                    kind=operation.kind,
+                    op=operation.name,
                 )
 
     def _record_artifacts(self, span: AgentSpan) -> None:

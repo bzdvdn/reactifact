@@ -33,11 +33,13 @@ CREATE INDEX IF NOT EXISTS idx_points_source ON points(source_id);
 class SqliteIndex:
     """Persistent index backed by one SQLite file (or `:memory:`)."""
 
-    def __init__(self, path: str) -> None:
+    def __init__(self, path: str, *, dimensions: int | None = None) -> None:
+        if dimensions is not None and dimensions < 1:
+            raise ValueError("dimensions must be >= 1")
         self.path = path
         self._lock = threading.Lock()
         self._connection: sqlite3.Connection | None = None
-        self._dimensions: int | None = None
+        self._dimensions: int | None = dimensions
 
     def _connect(self) -> sqlite3.Connection:
         if self.path != ":memory:":
@@ -63,10 +65,9 @@ class SqliteIndex:
                 stored = len(json.loads(row[0]))
                 if stored != size:
                     raise ConfigError(
-                        f"sqlite index is {stored}-dimensional, but a "
-                        f"{size}-dimensional vector arrived"
+                        f"sqlite index is {stored}-dimensional, but expected {size}"
                     )
-        self._dimensions = size
+            self._dimensions = size
 
     async def upsert(
         self,

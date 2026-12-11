@@ -26,8 +26,23 @@ A `RunTrace` is one run of the runtime (until `astream`/`run` ends):
   renders explicit `consumes → produces` lists, mutes declared-but-not-run
   items, and a click on any chip filters the visible spans.
 - **LLM calls** (`LLMCall`) — prompts, responses (truncated), token usage,
-  latency, and the step that made the call (`LLMCall.step`), so the waterfall
-  nests it under that step.
+  latency, the step that made the call (`LLMCall.step`), the tools offered in
+  the request (`available_tools`) and the raw `tool_calls` the model returned,
+  so "the model did not call the tool" vs "the tool was never passed" is
+  visible without re-running; `temperature`/`max_tokens`/`response_format` are
+  recorded too; the Work view nests the call under that step.
+- **Knowledge operations** (`OperationRun`) — non-LLM, non-tool work inside a
+  step, recorded when a trace is active: embedding calls (`kind="embedding"`), index
+  search/upsert/keyword/count (`kind="index"`) and
+  `knowledge.query`/`query_by_vector` (`kind="retrieval"`). Attributes carry
+  counts, dimensions, cache hits, `top_k`, result counts and — for retrieval and
+  keyword search — the query text (redacted and clipped); embedding texts and
+  vectors are never recorded. `KnowledgePipeline` and
+  `query()` install the wrappers automatically; custom embedders/indexes use
+  `instrument_embedder`/`instrument_indexer`. Sync/ingestion outside the
+  runtime has no active trace and stays in logs. Langfuse and OTLP emit a
+  child span per operation, and their LLM generation spans carry
+  `available_tools`/`tool_calls`/`parse_mode` plus request parameters.
 - **Timing and ordering** — the whole causal chain of a run, in order. Group
   spans, steps (`StepRun.started_at`), LLM calls (`LLMCall.started_at`) and tools
   (`ToolRun.started_at`) carry wall-clock starts, so the timeline can place

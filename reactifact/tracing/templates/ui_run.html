@@ -195,7 +195,7 @@ function setupDiagram(){
     io.observe(card);
   }else loadDiagram();
 }
-function tile(k,v){return '<div class="stat-tile"><div class="k">'+k+'</div><div class="v">'+v+'</div></div>';}
+function tile(k,v,title){return '<div class="stat-tile"'+(title?' title="'+escapeHtml(title)+'"':'')+'><div class="k">'+k+'</div><div class="v">'+v+'</div></div>';}
 function fmtTime(t){try{const d=typeof t==='number'?new Date(t*1000):new Date(t);return d.toLocaleString();}catch(_){return '—';}}
 function escapeHtml(s){return String(s??'').replace(/[&<>"']/g,(ch)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
 function debounce(fn,ms){let t;return(...a)=>{clearTimeout(t);t=setTimeout(()=>fn(...a),ms||150);};}
@@ -278,6 +278,8 @@ function render(t){
   const llmMs=spans.reduce((a,s)=>a+(s.llm_calls||[]).reduce((b,c)=>b+(Number(c.latency_ms)||0),0),0);
   const toolCalls=spans.reduce((a,s)=>a+(s.tools||[]).length,0);
   const toolMs=spans.reduce((a,s)=>a+(s.tools||[]).reduce((b,x)=>b+(Number(x.latency_ms)||0),0),0);
+  const ops=spans.reduce((a,s)=>a+(s.operations||[]).length,0);
+  const opsMs=spans.reduce((a,s)=>a+(s.operations||[]).reduce((b,x)=>b+(Number(x.latency_ms)||0),0),0);
   const errors=spans.filter(s=>s.error).length;
   document.getElementById('meta').innerHTML=
     tile('duration',Number(t.duration_ms).toFixed(1)+' <small>ms</small>')+
@@ -285,6 +287,7 @@ function render(t){
     tile('spans',String(spans.length))+
     tile('llm',llmCalls+' · '+llmMs.toFixed(0)+' <small>ms</small>')+
     tile('tools',toolCalls+' · '+toolMs.toFixed(0)+' <small>ms</small>')+
+    tile('knowledge ops',ops+' · '+opsMs.toFixed(0)+' <small>ms</small>','embedding, index and retrieval calls (OperationRun) — tools and LLM calls are counted separately')+
     tile('errors',String(errors))+
     tile('tokens',String(tokens))+
     tile('session',escapeHtml(t.session_id||'—'))+
@@ -400,6 +403,9 @@ function spanMatches(s,f){
   if(QUICK_FILTER==='slow'&&!(Number(s.latency_ms)>=SLOW_MS))return false;
   if(QUICK_FILTER==='llm'&&!(s.llm_calls||[]).length)return false;
   if(QUICK_FILTER==='tools'&&!(s.tools||[]).length)return false;
+  if(QUICK_FILTER==='rag'&&!(s.operations||[]).some(o=>o.kind==='retrieval'))return false;
+  if(QUICK_FILTER==='embedding'&&!(s.operations||[]).some(o=>o.kind==='embedding'))return false;
+  if(QUICK_FILTER==='index'&&!(s.operations||[]).some(o=>o.kind==='index'))return false;
   if(QUICK_FILTER==='writes'&&!(s.writes||[]).length)return false;
   if(CHIP_FILTER){
     const k=CHIP_FILTER.kind,v=CHIP_FILTER.value,c=s.contract||{};
@@ -413,25 +419,27 @@ function spanMatches(s,f){
   for(const p of (s.produces||[]))hay.push(p.name||'');
   for(const a of (s.reads||[]).concat(s.writes||[]))hay.push(a.data_type||'',a.data||'');
   for(const c of (s.llm_calls||[]))hay.push(c.provider||'',c.model||'',c.step||'',c.response||'',...(c.messages||[]).map(m=>m.content||''));
+  for(const o of (s.operations||[]))hay.push(o.kind||'',o.name||'',o.step||'',JSON.stringify(o.attributes||{}));
   return hay.join(' ').toLowerCase().includes(f);
 }
-const QUICK_FILTERS=[['errors','errors'],['slow','slow > 1s'],['llm','llm'],['tools','tools'],['writes','writes']];
+const QUICK_FILTERS=[['errors','errors'],['slow','slow > 1s'],['llm','llm'],['tools','tools'],['rag','rag'],['embedding','embedding'],['index','index'],['writes','writes']];
 function renderWorkSummary(spans){
   const el=document.getElementById('work-summary');if(!el)return;
   const total=Number((TRACE&&TRACE.duration_ms)||0);
   const llm=spans.reduce((n,s)=>n+(s.llm_calls||[]).length,0);
   const tools=spans.reduce((n,s)=>n+(s.tools||[]).length,0);
+  const ops=spans.reduce((n,s)=>n+(s.operations||[]).length,0);
   const errors=spans.filter(s=>s.error).length;
   const slow=spans.filter(s=>Number(s.latency_ms)>=SLOW_MS).length;
   const time=total>=1000?(total/1000).toFixed(2)+' s':Math.round(total)+' ms';
   el.innerHTML='<span><b>'+spans.length+'</b> spans</span><span>'+time+'</span>'+
-    '<span><b>'+llm+'</b> llm</span><span><b>'+tools+'</b> tools</span>'+
+    '<span><b>'+llm+'</b> llm</span><span><b>'+tools+'</b> tools</span><span><b>'+ops+'</b> knowledge ops</span>'+
     (slow?'<span class="warn"><b>'+slow+'</b> slow</span>':'')+
     (errors?'<span class="err"><b>'+errors+'</b> errors</span>':'');
 }
 function renderQuickFilters(){
   const el=document.getElementById('quick-filters');if(!el)return;
-  el.innerHTML=QUICK_FILTERS.map(([k,label])=>'<button class="btn sm'+(QUICK_FILTER===k?' active':'')+'" data-quick-filter="'+k+'">'+label+'</button>').join('')+
+  el.innerHTML=QUICK_FILTERS.map(([k,label])=>'<button class="btn sm '+k+(QUICK_FILTER===k?' active':'')+'" data-quick-filter="'+k+'">'+label+'</button>').join('')+
     ((QUICK_FILTER||CHIP_FILTER||FILTER)?'<button class="btn sm" data-clear-filters>clear</button>':'');
 }
 function renderWork(){
@@ -478,6 +486,16 @@ function renderCausal(spans){
   function call(c){
     const at=c.parent?'<span class="cx-at">step: '+escapeHtml(c.parent)+'</span>':'';
     if(c.kind==='llm')return '<div class="cx-call"><span class="cx-kind llm">LLM</span><b>'+escapeHtml(c.name)+'</b>'+at+'<span class="cx-meta">'+Number(c.node.prompt_tokens||0)+'→'+Number(c.node.completion_tokens||0)+' tok · '+Number(c.node.latency_ms||0).toFixed(0)+' ms</span>'+(c.node.error?'<span class="cx-err">'+escapeHtml(c.node.error)+'</span>':'')+'</div>';
+    if(c.kind==='rag'||c.kind==='embedding'||c.kind==='index'){
+      const a=c.node.attributes||{};const bits=[];
+      if(a.hits!=null)bits.push('hits '+a.hits);
+      if(a.top_k!=null)bits.push('top_k '+a.top_k);
+      if(a.texts!=null)bits.push('texts '+a.texts);
+      if(a.dimensions!=null)bits.push(a.dimensions+'d');
+      if(a.cached!=null)bits.push('cached '+a.cached);
+      const label=c.kind==='rag'?'RAG':c.kind.toUpperCase();
+      return '<div class="cx-call'+(c.node.ok===false?' bad':'')+'"><span class="cx-kind '+c.kind+'">'+label+'</span><b>'+escapeHtml(c.name)+'</b>'+at+'<span class="cx-meta">'+Number(c.node.latency_ms||0).toFixed(0)+' ms'+(bits.length?' · '+bits.join(' · '):'')+'</span>'+(c.node.error?'<span class="cx-err">'+escapeHtml(c.node.error)+'</span>':'')+'</div>';
+    }
     return '<div class="cx-call'+(c.node.ok===false?' bad':'')+'"><span class="cx-kind tool">TOOL</span><b>'+escapeHtml(c.name)+'</b>'+at+'<span class="cx-meta">'+Number(c.node.latency_ms||0).toFixed(0)+' ms'+(c.node.chars?' · '+Number(c.node.chars)+' chars':'')+'</span>'+(c.node.error?'<span class="cx-err">'+escapeHtml(c.node.error)+'</span>':'')+'</div>';
   }
   let html='<div class="cx-list">';
@@ -486,6 +504,7 @@ function renderCausal(spans){
     const calls=[];
     for(const c of (s.llm_calls||[]))calls.push({kind:'llm',name:c.model||c.provider||'llm',parent:c.step||'',node:c});
     for(const t of (s.tools||[]))calls.push({kind:'tool',name:t.tool||'tool',parent:t.produce||'',node:t});
+    for(const o of (s.operations||[]))calls.push({kind:o.kind==='retrieval'?'rag':o.kind,name:o.name||o.kind,parent:o.step||'',node:o});
     let body='';
     for(const p of (s.produces||[])){
       const kids=[];for(const c of calls){if(c.parent&&c.parent===p.name){kids.push(c);c._used=true;}}
@@ -520,6 +539,14 @@ function tlRow(e,total){
   return '<div class="'+cls+'" data-span="'+(e.idx??'')+'"><div class="tl-label" title="'+e.title+'">'+e.label+'</div>'+
     '<div class="tl-track-wrap"><div class="tl-track"><div class="tl-bar '+e.cls+'" style="left:'+left+'%;width:'+width+'%" title="'+e.title+'"><span class="lbl">'+e.dur.toFixed(0)+' ms</span></div></div></div></div>';
 }
+function tlSub(c){
+  if(c.kind==='llm')return 'llm · '+Number(c.node.prompt_tokens||0)+'→'+Number(c.node.completion_tokens||0)+' tok';
+  if(c.kind==='tool')return 'tool'+(c.node.chars?' · '+Number(c.node.chars)+' chars':'');
+  const a=c.node.attributes||{};
+  if(c.kind==='rag')return 'rag · '+(a.hits!=null?a.hits+' hits':'query');
+  if(c.kind==='embedding')return 'embedding · '+(a.texts!=null?a.texts+' texts':'');
+  return c.kind+(a.hits!=null?' · '+a.hits+' hits':'');
+}
 function renderTimeline(spans){
   const el=document.getElementById('agents');
   if(!spans.length){el.innerHTML='<div class="empty">no spans match</div>';return;}
@@ -540,28 +567,25 @@ function renderTimeline(spans){
     const steps=(s.produces||[]).map(p=>({kind:'step',name:p.name,start:tlStart(p,origin,r.start),dur:Number(p.latency_ms)||0,node:p}));
     const llms=(s.llm_calls||[]).map(c=>({kind:'llm',name:c.model||c.provider||'llm',start:tlStart(c,origin,r.start),dur:Number(c.latency_ms)||0,parent:c.step||'',node:c}));
     const tools=(s.tools||[]).map(x=>({kind:'tool',name:x.tool,start:tlStart(x,origin,r.start),dur:Number(x.latency_ms)||0,parent:x.produce||'',node:x}));
+    const ops=(s.operations||[]).map(o=>({kind:o.kind==='retrieval'?'rag':o.kind,name:o.name||o.kind,start:tlStart(o,origin,r.start),dur:Number(o.latency_ms)||0,parent:o.step||'',node:o}));
     const used=new Set();
     for(const st of steps){
       items.push({level:1,start:st.start,dur:st.dur,idx:s._idx,cls:'step',
         label:escapeHtml(st.name)+' <span class="sub">step · '+Number(st.node.operations||0)+' ops</span>',
         title:escapeHtml(st.name+' — step · '+Number(st.node.operations||0)+' ops · '+st.dur.toFixed(1)+' ms')});
-      for(const c of [...llms,...tools]){
+      for(const c of [...llms,...tools,...ops]){
         if(c.parent&&c.parent===st.name){
           used.add(c);
-          const sub=c.kind==='llm'
-            ? 'llm · '+Number(c.node.prompt_tokens||0)+'→'+Number(c.node.completion_tokens||0)+' tok'
-            : 'tool'+(c.node.chars?' · '+Number(c.node.chars)+' chars':'');
+          const sub=tlSub(c);
           items.push({level:2,start:c.start,dur:c.dur,idx:s._idx,cls:c.kind+(c.node.ok===false?' err':''),
             label:escapeHtml(c.name)+' <span class="sub">'+sub+'</span>',
             title:escapeHtml(c.name+' — '+sub+' · '+c.dur.toFixed(1)+' ms')});
         }
       }
     }
-    for(const c of [...llms,...tools]){
+    for(const c of [...llms,...tools,...ops]){
       if(used.has(c))continue;
-      const sub=c.kind==='llm'
-        ? 'llm · '+Number(c.node.prompt_tokens||0)+'→'+Number(c.node.completion_tokens||0)+' tok'
-        : 'tool'+(c.node.chars?' · '+Number(c.node.chars)+' chars':'');
+      const sub=tlSub(c);
       items.push({level:1,start:c.start,dur:c.dur,idx:s._idx,cls:c.kind+(c.node.ok===false?' err':''),
         label:escapeHtml(c.name)+' <span class="sub">'+sub+'</span>',
         title:escapeHtml(c.name+' — '+sub+' · '+c.dur.toFixed(1)+' ms')});
@@ -570,7 +594,7 @@ function renderTimeline(spans){
   let total=Number(run.duration_ms)||0;
   for(const it of items)total=Math.max(total,it.start+it.dur);total=Math.max(total,1);
   const ticks=[0,0.25,0.5,0.75,1].map(p=>'<span class="tl-tick" style="left:'+(p*100)+'%">'+Math.round(total*p)+' ms</span>').join('');
-  const legend='<div class="tl-legend"><span><i class="sw-span"></i>span</span><span><i class="sw-step"></i>step</span><span><i class="sw-llm"></i>llm</span><span><i class="sw-tool"></i>tool</span></div>';
+  const legend='<div class="tl-legend"><span><i class="sw-span"></i>span</span><span><i class="sw-step"></i>step</span><span><i class="sw-llm"></i>llm</span><span><i class="sw-tool"></i>tool</span><span><i class="sw-rag"></i>rag</span><span><i class="sw-embedding"></i>embedding</span><span><i class="sw-index"></i>index</span></div>';
   el.innerHTML='<div class="timeline">'+legend+'<div class="tl-axis">'+ticks+'</div>'+items.map(e=>tlRow(e,total)).join('')+'</div>';
 }
 function agentHtml(agent,list){
@@ -612,8 +636,8 @@ function spanHtml(s){
   return '<details class="node" data-span="'+(s._idx??'')+'"><summary>'+
     '<span class="caret">▸</span><span class="s-dot '+(ok?'ok':'err')+'"></span>'+
     trigger+ranBlock+
-    '<span class="stat span-stat">'+Number(s.latency_ms).toFixed(1)+' ms · '+(s.llm_calls||[]).length+' llm'+(toolCount?' · '+toolCount+' tools':'')+(ok?'':' · failed')+'</span></summary>'+
-    '<div class="node-body">'+errBlock+io+producesBlock(s.produces,c)+toolsBlock(s.tools)+(llm?'<div class="llm"><h3>LLM calls</h3>'+llm+'</div>':'')+'</div></details>';
+    '<span class="stat span-stat">'+Number(s.latency_ms).toFixed(1)+' ms · '+(s.llm_calls||[]).length+' llm'+(toolCount?' · '+toolCount+' tools':'')+((s.operations||[]).length?' · '+(s.operations||[]).length+' knowledge ops':'')+(ok?'':' · failed')+'</span></summary>'+
+    '<div class="node-body">'+errBlock+io+producesBlock(s.produces,c)+toolsBlock(s.tools)+operationsBlock(s.operations)+(llm?'<div class="llm sec-llm"><h3>LLM calls</h3>'+llm+'</div>':'')+'</div></details>';
 }
 function producesBlock(list,contract){
   const actual=list||[];const declared=(contract&&contract.produces)||[];
@@ -624,10 +648,11 @@ function producesBlock(list,contract){
     if(!p)return '<div class="produce-row muted"><span class="chip produce muted">'+escapeHtml(n)+'</span><span class="muted">did not run</span></div>';
     return '<div class="produce-row"><span class="chip produce" data-filter-kind="produce" data-filter-value="'+escapeHtml(n)+'">'+escapeHtml(n)+'</span><span class="muted">'+Number(p.operations||0)+' ops · '+Number(p.latency_ms||0).toFixed(1)+' ms</span></div>';
   }).join('');
-  return '<div class="llm"><h3>Steps</h3>'+rows+'</div>';
+  return '<div class="llm sec-steps"><h3>Steps</h3>'+rows+'</div>';
 }
 function artHtml(a){
-  const op=('<span class="tag">'+escapeHtml(a.op_type||'read')+'</span>');
+  const opType=a.op_type||'read';
+  const op=('<span class="tag '+(opType==='read'?'read':'write')+'">'+escapeHtml(opType)+'</span>');
   const type=a.data_type?'<span class="atype">['+escapeHtml(a.data_type)+']</span>':'';
   let data='';let more='';
   if(a.data){
@@ -642,7 +667,39 @@ function artHtml(a){
 }
 function toolsBlock(tools){
   const list=tools||[];if(!list.length)return '';
-  return '<div class="llm"><h3>Tool calls</h3>'+list.map(toolHtml).join('')+'</div>';
+  return '<div class="llm sec-tools"><h3>Tool calls</h3>'+list.map(toolHtml).join('')+'</div>';
+}
+function operationsBlock(operations){
+  const list=operations||[];if(!list.length)return '';
+  return '<div class="llm sec-ops"><h3>Knowledge operations</h3>'+list.map(opHtml).join('')+'</div>';
+}
+function opKind(o){
+  const k=String(o.kind||'');
+  if(k==='retrieval')return {cls:'rag',label:'RAG'};
+  if(k==='embedding')return {cls:'embedding',label:'EMBEDDING'};
+  if(k==='index')return {cls:'index',label:'INDEX'};
+  return {cls:'',label:k.toUpperCase()||'OP'};
+}
+function opMeta(o){
+  const a=o.attributes||{};const bits=[];
+  if(a.query){const q=String(a.query).replace(/\s+/g,' ').trim();if(q)bits.push('"'+ (q.length>60?q.slice(0,60)+'…':q) +'"');}
+  if(a.hits!=null)bits.push(a.hits+' hits');
+  if(a.count!=null)bits.push(a.count+' count');
+  if(a.top_k!=null)bits.push('top_k '+a.top_k);
+  if(a.texts!=null)bits.push(a.texts+' texts');
+  if(a.dimensions!=null)bits.push(a.dimensions+'d');
+  if(a.cached!=null)bits.push('cached '+a.cached);
+  if(a.hybrid!=null)bits.push(a.hybrid?'hybrid':'dense');
+  return bits.join(' · ');
+}
+function opHtml(o){
+  const kind=opKind(o);
+  const meta=opMeta(o);
+  const raw=o.attributes||{};
+  const query=raw.query?('<div class="role"><span class="role-label">query</span><pre class="adata">'+escapeHtml(String(raw.query))+'</pre></div>'):'';
+  const rest={};for(const k in raw)if(k!=='query')rest[k]=raw[k];
+  const attrs=Object.keys(rest).length?('<div class="role"><span class="role-label">attributes</span><pre class="adata">'+escapeHtml(JSON.stringify(rest,null,2))+'</pre></div>'):'';
+  return '<details class="llm-call op '+kind.cls+'"><summary><span class="caret">▸</span><span class="cx-kind '+kind.cls+'">'+kind.label+'</span> <b>'+escapeHtml(o.name||o.kind||'op')+'</b> <span class="stat">'+Number(o.latency_ms||0).toFixed(1)+' ms'+(meta?' · '+escapeHtml(meta):'')+(o.ok===false?' · failed':'')+'</span></summary><div class="node-body">'+(o.error?'<div class="err-box">'+escapeHtml(o.error)+'</div>':'')+query+attrs+'</div></details>';
 }
 function toolHtml(t){
   const ok=t.ok!==false;
@@ -650,7 +707,7 @@ function toolHtml(t){
   const args=t.args?('<div class="role"><span class="role-label">args</span><pre class="adata">'+escapeHtml(JSON.stringify(t.args,null,2))+'</pre></div>'):'';
   const output=t.output?('<div class="role assistant"><span class="role-label">output</span><pre class="adata">'+escapeHtml(t.output)+'</pre></div>'):'';
   const err=t.error?'<div class="err-box">'+escapeHtml(t.error)+'</div>':'';
-  return '<details class="llm-call"><summary><span class="caret">▸</span>'+produce+
+  return '<details class="llm-call tool"><summary><span class="caret">▸</span><span class="cx-kind tool">TOOL</span>'+produce+
     '<b>'+escapeHtml(t.tool||'tool')+'</b>'+
     '<span class="stat">'+Number(t.latency_ms||0).toFixed(1)+' ms · '+Number(t.chars||0)+' chars'+
     (ok?'':' · failed')+'</span></summary>'+
@@ -658,8 +715,11 @@ function toolHtml(t){
 }
 function llmHtml(c){
   const detail=(c.messages||[]).map(m=>'<div class="role '+escapeHtml(m.role)+'"><span class="role-label">'+escapeHtml(m.role)+'</span>'+escapeHtml(m.content||'')+'</div>').join('');
-  return '<details class="llm-call"><summary><span class="caret">▸</span><b>'+escapeHtml(c.provider||'llm')+'</b> <span class="muted">'+escapeHtml(c.model||'')+'</span> <span class="stat">'+c.prompt_tokens+' in / '+c.completion_tokens+' out · '+Number(c.latency_ms).toFixed(1)+' ms'+(c.error?' · err':'')+'</span></summary>'+
-    '<div class="node-body">'+(c.error?'<div class="err-box">'+escapeHtml(c.error)+'</div>':'')+detail+(c.response?'<div class="role assistant"><span class="role-label">response</span>'+escapeHtml(c.response)+'</div>':'')+'</div></details>';
+  const offered=(c.available_tools||[]).length?'<div class="role"><span class="role-label">tools offered</span><pre class="adata">'+escapeHtml((c.available_tools||[]).join(', '))+'</pre></div>':'';
+  const requested=(c.tool_calls||[]).length?'<div class="role"><span class="role-label">tool calls</span><pre class="adata">'+escapeHtml(JSON.stringify(c.tool_calls,null,2))+'</pre></div>':'';
+  const request= [c.temperature!=null?'temp '+c.temperature:'',c.max_tokens!=null?'max '+c.max_tokens+' tokens':'',c.parse_mode?'parsed '+c.parse_mode:''].filter(Boolean).join(' · ');
+  return '<details class="llm-call llm"><summary><span class="caret">▸</span><span class="cx-kind llm">LLM</span><b>'+escapeHtml(c.provider||'llm')+'</b> <span class="muted">'+escapeHtml(c.model||'')+'</span> <span class="stat">'+c.prompt_tokens+' in / '+c.completion_tokens+' out · '+Number(c.latency_ms).toFixed(1)+' ms'+(request?' · '+escapeHtml(request):'')+(c.error?' · err':'')+'</span></summary>'+
+    '<div class="node-body">'+(c.error?'<div class="err-box">'+escapeHtml(c.error)+'</div>':'')+offered+requested+detail+(c.response?'<div class="role assistant"><span class="role-label">response</span>'+escapeHtml(c.response)+'</div>':'')+'</div></details>';
 }
 
 const DIAGRAMS=[];

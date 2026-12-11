@@ -14,6 +14,7 @@ from .models import (
     AgentSpan,
     ArtifactRef,
     LLMCall,
+    OperationRun,
     RelationRef,
     RunTrace,
     StepRun,
@@ -113,6 +114,7 @@ def span_insert_values(
         jsonify([tool.model_dump(mode="json") for tool in span.tools]),
         span.event_artifact_id,
         jsonify(span.contract.model_dump(mode="json")),
+        jsonify([op.model_dump(mode="json") for op in span.operations]),
     )
 
 
@@ -132,6 +134,7 @@ def span_from_row(row: Sequence[Any]) -> AgentSpan:
         tools=[ToolRun(**item) for item in _json(row[11])],
         event_artifact_id=row[12],
         contract=AgentContract(**_json(row[13])),
+        operations=[OperationRun(**item) for item in _json(row[14])],
     )
 
 

@@ -62,6 +62,7 @@ class QdrantIndex:
         url: str,
         collection: str,
         *,
+        dimensions: int | None = None,
         api_token: str | None = None,
         api_token_env: str | None = None,
         retries: int = 3,
@@ -69,8 +70,10 @@ class QdrantIndex:
         verify: bool | str = True,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
+        if dimensions is not None and dimensions < 1:
+            raise ValueError("dimensions must be >= 1")
         self.collection = collection
-        self._dimensions: int | None = None
+        self._dimensions: int | None = dimensions
         self.client = HttpClient(
             base_url=url,
             api_token=api_token,
@@ -107,7 +110,8 @@ class QdrantIndex:
             return
         for chunk, _, _ in items:
             self._validate_metadata(chunk.metadata)
-        await self._ensure_collection(len(items[0][1]))
+        expected = self._dimensions or len(items[0][1])
+        await self._ensure_collection(expected)
         for _, vector, _ in items:
             check_dimensions(self._dimensions, vector, backend="qdrant")
         points = [
@@ -387,7 +391,7 @@ class QdrantIndex:
         if size is not None and size != dimensions:
             raise ConfigError(
                 f"qdrant collection {self.collection!r} is {size}-dimensional, "
-                f"but a {dimensions}-dimensional vector arrived"
+                f"but expected {dimensions}"
             )
         self._dimensions = size if size is not None else dimensions
 

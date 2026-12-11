@@ -6,6 +6,59 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 
 ## [Unreleased]
 
+## [0.37.0] — 2026-12-11
+
+### Added
+
+- **`ProviderEmbedder(dimensions=...)`.** The knowledge adapter now enforces
+  the configured vector size and the number of returned vectors, and carries
+  the size in its `signature`; an app no longer needs a
+  `DimensionCheckedEmbedder` subclass to guard a model swap before Qdrant or
+  SQLite is written.
+- **Embedder cache identity includes the endpoint.** `OpenAICompatEmbedder`
+  exposes a `signature` with a hashed base URL, and `ProviderEmbedder` prefers
+  a provider signature over `type:model`. Switching `AI_EMBEDDING_ENDPOINT`
+  no longer reuses vectors from another endpoint under the same model name.
+- **Index-level dimension guards.** `QdrantIndex(..., dimensions=N)` and
+  `SqliteIndex(..., dimensions=N)` reject a wrong vector before any write and
+  name the expected size; an existing collection/index with a different size
+  fails with `collection ... is X-dimensional, but expected N`.
+- **`LLMCall` records the tool surface.** `available_tools`, raw `tool_calls`,
+  `parse_mode` (`native`/`textual`), `temperature`, `max_tokens` and
+  `response_format` make "the model saw no tool" distinguishable from "the
+  model saw the tool and did not call it".
+- **Knowledge operations in traces.** `OperationRun` records embedding,
+  index (`search`/`upsert`/`keyword_search`/`count`) and
+  `knowledge.query`/`query_by_vector` calls on the agent span, with
+  latency/status/counts/dimensions/cache hits. Retrieval rows carry the
+  (redacted, clipped) query text and `source_id`, so a trace shows what was
+  asked, not only how many hits came back.
+  `KnowledgePipeline` and `query()` install `instrument_embedder`/
+  `instrument_indexer` automatically; outside a traced runtime they are
+  pass-through, so sync/ingestion stays in logs. `TraceLimits` adds
+  `max_operations_per_span`. The Work view shows a **Knowledge operations**
+  block (tools and LLM calls stay in their own sections) with a kind badge,
+  `rag`/`embedding`/`index` quick filters, a per-span operation
+  count and coloured timeline bars. The trace palette is now one colour per
+  concept: teal artifacts/events, green steps, indigo LLM, amber tools,
+  violet embedding, sky index, pink retrieval.
+- **Langfuse/OTLP parity for the new trace data.** Both exporters emit a child
+  span per `OperationRun` and carry the operation attributes; LLM generation
+  spans include `available_tools`, `tool_calls`, `parse_mode`, `temperature`,
+  `max_tokens` and `response_format`.
+- **`ChromaIndex(dimensions=...)`.** Chroma now accepts the same explicit
+  preflight size as Qdrant/SQLite/PgVector, instead of only pinning the size on
+  the first upsert.
+- **`CompositeTracer` is a `Tracer`.** `Runtime(tracer=...)` accepts a
+  `CompositeTracer` or any iterable of tracers without wrapping it again, so
+  its `TraceLimits` are preserved.
+- **Testing helpers.** `reactifact.testing.ScriptedLLM`/`QueueLLM` queue
+  `LLMResponse`, strings or raw OpenAI bodies (`raw=True`), including native
+  `tool_calls`, for multi-round deterministic tests.
+- **`IngestReport` carries `source_id` and `duration_ms`**, so a sync
+  orchestrator no longer has to wrap every pipeline just to record which source
+  ran and how long it took.
+
 ## [0.36.3] — 2026-12-11
 
 ### Fixed

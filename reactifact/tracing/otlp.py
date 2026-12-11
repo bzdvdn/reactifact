@@ -29,7 +29,7 @@ import httpx
 from .._httpx import LoopBoundClient
 from ..tools import ToolRun
 from ._otlp import attr, span_id, trace_id, type_summary, unix_nanos
-from .models import AgentSpan, LLMCall, RunTrace
+from .models import AgentSpan, LLMCall, OperationRun, RunTrace
 from .tracer import Tracer
 
 
@@ -100,6 +100,12 @@ class OTLPTracer(Tracer):
                         tid, agent_span_id, run_start, i, k, span.agent, span, tool
                     )
                 )
+            for k, op in enumerate(span.operations):
+                spans.append(
+                    self._operation_span(
+                        tid, agent_span_id, run_start, i, k, span.agent, span, op
+                    )
+                )
 
         body = {
             "resourceSpans": [
@@ -154,6 +160,21 @@ class OTLPTracer(Tracer):
                     ),
                 )
             )
+        if span.operations:
+            attrs.append(
+                attr(
+                    "reactifact.operations",
+                    [
+                        {
+                            "kind": op.kind,
+                            "name": op.name,
+                            "latency_ms": op.latency_ms,
+                            "ok": op.ok,
+                        }
+                        for op in span.operations
+                    ],
+                )
+            )
         return {
             "traceId": tid,
             "spanId": span_id(f"{tid}:span:{index}:{span.agent}"),
@@ -204,6 +225,46 @@ class OTLPTracer(Tracer):
             "attributes": attrs,
         }
 
+    def _operation_span(
+        self,
+        tid: str,
+        parent_span_id: str,
+        run_start: datetime,
+        span_index: int,
+        op_index: int,
+        agent: str,
+        span: AgentSpan,
+        op: OperationRun,
+    ) -> dict[str, Any]:
+        start = op.started_at or span.started_at or run_start
+        end = start + timedelta(milliseconds=op.latency_ms)
+        op_name = {"embedding": "embeddings"}.get(op.kind, op.kind)
+        attrs = [
+            attr("gen_ai.operation.name", op_name),
+            attr("gen_ai.agent.name", agent),
+            attr("reactifact.operation.kind", op.kind),
+            attr("reactifact.operation.name", op.name),
+            attr("reactifact.operation.ok", op.ok),
+        ]
+        if op.step:
+            attrs.append(attr("reactifact.operation.step", op.step))
+        if op.attributes:
+            attrs.append(attr("reactifact.operation.attributes", op.attributes))
+        if op.error:
+            attrs.append(attr("error.type", op.error))
+        return {
+            "traceId": tid,
+            "spanId": span_id(
+                f"{tid}:operation:{span_index}:{op_index}:{op.kind}:{op.name}"
+            ),
+            "parentSpanId": parent_span_id,
+            "name": f"{op.kind}:{op.name}",
+            "kind": 1,
+            "startTimeUnixNano": unix_nanos(start),
+            "endTimeUnixNano": unix_nanos(end),
+            "attributes": attrs,
+        }
+
     def _llm_span(
         self,
         tid: str,
@@ -226,6 +287,18 @@ class OTLPTracer(Tracer):
         ]
         if call.error:
             attrs.append(attr("error.type", call.error))
+        if call.available_tools:
+            attrs.append(attr("reactifact.llm.available_tools", call.available_tools))
+        if call.tool_calls:
+            attrs.append(attr("reactifact.llm.tool_calls", call.tool_calls))
+        if call.parse_mode:
+            attrs.append(attr("reactifact.llm.parse_mode", call.parse_mode))
+        if call.temperature is not None:
+            attrs.append(attr("gen_ai.request.temperature", call.temperature))
+        if call.max_tokens is not None:
+            attrs.append(attr("gen_ai.request.max_tokens", call.max_tokens))
+        if call.response_format:
+            attrs.append(attr("gen_ai.request.response_format", call.response_format))
         return {
             "traceId": tid,
             "spanId": span_id(f"{tid}:llm:{span_index}:{call_index}:{agent}"),

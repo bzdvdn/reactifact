@@ -17,11 +17,14 @@ from reactifact.runtime import Runtime
 from reactifact.tracing import (
     AgentSpan,
     ArtifactRef,
+    CompositeTracer,
     LLMCall,
+    OperationRun,
     RecordingLLM,
     RelationRef,
     RunTrace,
     StepRun,
+    TraceLimits,
     Tracer,
     TraceStore,
 )
@@ -2025,3 +2028,341 @@ def test_llm_delta_from_child_task_reports_the_agent():
 
     assert len(tracer.seen) == 2
     assert {agent for agent, _ in tracer.seen} == {"delta"}
+
+
+class _RawToolLLM(LLMProvider):
+    def __init__(self, response: LLMResponse) -> None:
+        self.response = response
+
+    async def complete(self, request: LLMRequest) -> LLMResponse:
+        return self.response
+
+    async def stream(self, request: LLMRequest):
+        yield LLMResponseChunk(text="")
+
+
+def test_recording_llm_captures_available_tools_and_request_params():
+    response = LLMResponse(
+        text="",
+        raw={
+            "choices": [
+                {
+                    "message": {
+                        "tool_calls": [
+                            {
+                                "id": "c1",
+                                "type": "function",
+                                "function": {"name": "search", "arguments": "{}"},
+                            }
+                        ]
+                    }
+                }
+            ]
+        },
+        usage={"prompt_tokens": 3, "completion_tokens": 2},
+    )
+    calls: list[LLMCall] = []
+    recording = RecordingLLM(_RawToolLLM(response), calls.append, lambda: "agent")
+    request = LLMRequest(
+        messages=[Message("user", "hi")],
+        temperature=0.2,
+        max_tokens=128,
+        response_format={"type": "json_object"},
+        extra={
+            "tools": [
+                {"type": "function", "function": {"name": "search"}},
+                {"type": "function", "function": {"name": "read"}},
+            ]
+        },
+    )
+
+    asyncio.run(recording.complete(request))
+
+    call = calls[0]
+    assert call.available_tools == ["search", "read"]
+    assert call.tool_calls[0]["id"] == "c1"
+    assert call.parse_mode == "native"
+    assert call.temperature == 0.2
+    assert call.max_tokens == 128
+    assert call.response_format == {"type": "json_object"}
+
+
+def test_recording_llm_marks_textual_tool_markup():
+    response = LLMResponse(
+        text='<tool_call>{"name": "search", "arguments": {}}</tool_call>'
+    )
+    calls: list[LLMCall] = []
+    recording = RecordingLLM(_RawToolLLM(response), calls.append, lambda: "agent")
+
+    asyncio.run(recording.complete(LLMRequest(messages=[Message("user", "hi")])))
+
+    assert calls[0].parse_mode == "textual"
+    assert calls[0].tool_calls == []
+
+
+def test_composite_tracer_is_a_tracer_and_keeps_limits():
+    composite = CompositeTracer([Tracer()], limits=TraceLimits(max_spans=1))
+
+    assert isinstance(composite, Tracer)
+    assert composite.limits.max_spans == 1
+    runtime = Runtime(Context(), tracer=composite)
+    assert runtime._trace._max_spans == 1
+
+
+def test_knowledge_wrappers_record_embedding_and_index_operations():
+    from reactifact.knowledge import Chunk, HashEmbedder, MemoryIndex
+    from reactifact.observe import instrument_embedder, instrument_indexer
+    from reactifact.tracing.tracer import (
+        RunTracer,
+        reset_current_agent,
+        set_current_agent,
+    )
+
+    ctx = Context()
+    run_tracer = RunTracer(ctx, Tracer())
+    run_tracer.begin_turn(session_id="s")
+    agent_token = set_current_agent("rag")
+
+    embedder = instrument_embedder(HashEmbedder(dimensions=4))
+    index = instrument_indexer(MemoryIndex())
+    chunk = Chunk(text="hello", source_uri="a")
+
+    vector = asyncio.run(embedder.embed(chunk))
+    asyncio.run(index.upsert(chunk, vector, source_id="s", artifact_hash="h"))
+    asyncio.run(index.search(vector, top_k=1))
+    reset_current_agent(agent_token)
+
+    from reactifact.events import Event, EventType
+
+    span = run_tracer.record_span(
+        Agent("rag"),
+        Event(EventType.ARTIFACT_CREATED, "Chunk", "a"),
+        [],
+        1.0,
+    )
+
+    assert span is not None
+    assert [op.kind for op in span.operations] == [
+        "embedding",
+        "index",
+        "index",
+    ]
+    assert all(op.agent == "rag" for op in span.operations)
+    assert span.operations[0].attributes["dimensions"] == 4
+    assert span.operations[2].attributes["hits"] == 1
+    assert run_tracer._pending_ops == {}
+
+
+def test_trace_store_roundtrips_operations(tmp_path):
+    store = TraceStore(str(tmp_path / "ops.db"))
+    trace = RunTrace(
+        id="ops",
+        session_id="s",
+        spans=[
+            AgentSpan(
+                agent="rag",
+                operations=[
+                    OperationRun(
+                        agent="rag",
+                        step="Retrieve",
+                        kind="retrieval",
+                        name="knowledge.query",
+                        latency_ms=12.5,
+                        attributes={"hits": 2, "query": "refund"},
+                    )
+                ],
+            )
+        ],
+    )
+
+    asyncio.run(store.export(trace))
+    loaded = asyncio.run(store.get("ops"))
+
+    assert loaded is not None
+    assert loaded.operations[0].kind == "retrieval"
+    assert loaded.operations[0].attributes["hits"] == 2
+
+
+def test_langfuse_exports_operations_and_llm_tool_surface():
+    from reactifact.tracing import LangfuseTracer
+
+    client = FakeClient()
+    tracer = LangfuseTracer(
+        public_key="pk",
+        secret_key="sk",
+        host="http://langfuse.local",
+        client=client,
+    )
+    run(
+        tracer.on_turn_end(
+            RunTrace(
+                id="tr-ops",
+                outcome="completed",
+                spans=[
+                    AgentSpan(
+                        agent="rag",
+                        operations=[
+                            OperationRun(
+                                agent="rag",
+                                step="Retrieve",
+                                kind="retrieval",
+                                name="knowledge.query",
+                                latency_ms=12.5,
+                                attributes={"query": "refund", "hits": 2},
+                            )
+                        ],
+                        llm_calls=[
+                            LLMCall(
+                                agent="rag",
+                                provider="fake",
+                                model="m",
+                                available_tools=["search"],
+                                tool_calls=[
+                                    {"id": "c1", "name": "search", "arguments": "{}"}
+                                ],
+                                parse_mode="native",
+                                temperature=0.2,
+                                max_tokens=100,
+                                response_format={"type": "json_object"},
+                            )
+                        ],
+                    )
+                ],
+            )
+        )
+    )
+
+    _, body = client.requests[0]
+    spans = body["resourceSpans"][0]["scopeSpans"][0]["spans"]
+    by_name = {s["name"]: s for s in spans}
+
+    def attr(span: dict, key: str):
+        for a in span["attributes"]:
+            if a["key"] == key:
+                return a["value"]
+        raise KeyError(key)
+
+    agent = by_name["rag"]
+    summary = json.loads(
+        attr(agent, "langfuse.observation.metadata.operations")["stringValue"]
+    )
+    assert summary == [
+        {
+            "kind": "retrieval",
+            "name": "knowledge.query",
+            "latency_ms": 12.5,
+            "ok": True,
+        }
+    ]
+
+    op = by_name["retrieval:knowledge.query"]
+    assert op["parentSpanId"] == agent["spanId"]
+    assert attr(op, "langfuse.observation.metadata.operation_kind") == {
+        "stringValue": "retrieval"
+    }
+    assert attr(op, "langfuse.observation.metadata.operation_name") == {
+        "stringValue": "knowledge.query"
+    }
+    assert json.loads(
+        attr(op, "langfuse.observation.metadata.attributes")["stringValue"]
+    ) == {"query": "refund", "hits": 2}
+
+    llm = by_name["llm:m"]
+    assert json.loads(
+        attr(llm, "langfuse.observation.metadata.available_tools")["stringValue"]
+    ) == ["search"]
+    assert (
+        json.loads(
+            attr(llm, "langfuse.observation.metadata.tool_calls")["stringValue"]
+        )[0]["name"]
+        == "search"
+    )
+    assert attr(llm, "langfuse.observation.metadata.parse_mode") == {
+        "stringValue": "native"
+    }
+    assert attr(llm, "gen_ai.request.temperature") == {"doubleValue": 0.2}
+    assert attr(llm, "gen_ai.request.max_tokens") == {"intValue": "100"}
+    assert json.loads(attr(llm, "gen_ai.request.response_format")["stringValue"]) == {
+        "type": "json_object"
+    }
+
+
+def test_otlp_exports_operations_and_llm_tool_surface():
+    from reactifact.tracing import OTLPTracer
+
+    client = FakeClient()
+    tracer = OTLPTracer(
+        endpoint="http://localhost:4318/v1/traces",
+        client=client,
+    )
+    run(
+        tracer.on_turn_end(
+            RunTrace(
+                id="tr-ops",
+                outcome="completed",
+                spans=[
+                    AgentSpan(
+                        agent="rag",
+                        operations=[
+                            OperationRun(
+                                agent="rag",
+                                kind="embedding",
+                                name="HashEmbedder.embed_batch",
+                                latency_ms=3.5,
+                                attributes={"texts": 1, "dimensions": 8},
+                            )
+                        ],
+                        llm_calls=[
+                            LLMCall(
+                                agent="rag",
+                                provider="fake",
+                                model="m",
+                                available_tools=["search"],
+                                tool_calls=[{"id": "c1", "name": "search"}],
+                                parse_mode="textual",
+                                temperature=0.0,
+                                max_tokens=50,
+                            )
+                        ],
+                    )
+                ],
+            )
+        )
+    )
+
+    _, body = client.requests[0]
+    spans = body["resourceSpans"][0]["scopeSpans"][0]["spans"]
+    by_name = {s["name"]: s for s in spans}
+
+    def attr(node: dict, key: str):
+        for a in node["attributes"]:
+            if a["key"] == key:
+                return a["value"]
+        raise KeyError(key)
+
+    agent = by_name["invoke_agent rag"]
+    operations = json.loads(attr(agent, "reactifact.operations")["stringValue"])
+    assert operations == [
+        {
+            "kind": "embedding",
+            "name": "HashEmbedder.embed_batch",
+            "latency_ms": 3.5,
+            "ok": True,
+        }
+    ]
+
+    op = by_name["embedding:HashEmbedder.embed_batch"]
+    assert op["parentSpanId"] == agent["spanId"]
+    assert attr(op, "gen_ai.operation.name") == {"stringValue": "embeddings"}
+    assert json.loads(attr(op, "reactifact.operation.attributes")["stringValue"]) == {
+        "texts": 1,
+        "dimensions": 8,
+    }
+
+    llm = by_name["chat m"]
+    assert json.loads(attr(llm, "reactifact.llm.available_tools")["stringValue"]) == [
+        "search"
+    ]
+    assert attr(llm, "reactifact.llm.parse_mode") == {"stringValue": "textual"}
+    assert attr(llm, "gen_ai.request.temperature") == {"doubleValue": 0.0}
+    assert attr(llm, "gen_ai.request.max_tokens") == {"intValue": "50"}

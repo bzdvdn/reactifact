@@ -191,3 +191,21 @@ def test_chroma_index_rejects_reserved_metadata() -> None:
                 artifact_hash="h1",
             )
         )
+
+
+def test_chroma_index_enforces_explicit_dimensions() -> None:
+    from reactifact.knowledge import ConfigError
+
+    with pytest.raises(ValueError, match="dimensions must be >= 1"):
+        ChromaIndex(collection="kb", dimensions=0, client=FakeClient())
+
+    index = ChromaIndex(collection="kb", dimensions=2, client=FakeClient())
+    with pytest.raises(ConfigError, match="2-dimensional"):
+        asyncio.run(
+            index.upsert(
+                Chunk(text="refund", source_uri="a.md"),
+                [1.0, 0.0, 0.0],
+                source_id="docs",
+                artifact_hash="h1",
+            )
+        )

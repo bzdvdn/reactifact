@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+import httpx
 import pytest
 from reactifact import Progress, RuntimeResources
 from reactifact.eval import RetrievalCase
@@ -29,6 +30,7 @@ from reactifact.knowledge import (
     MemoryIndex,
     PipelineError,
     ProviderEmbedder,
+    QdrantIndex,
     RawDocument,
     SearchHit,
     SectionsChunker,
@@ -46,6 +48,7 @@ from reactifact.knowledge import (
 )
 from reactifact.knowledge.diversity import mmr_select
 from reactifact.providers import (
+    EmbeddingProvider,
     FakeEmbedder,
     FakeLLM,
     LLMRequest,
@@ -161,6 +164,50 @@ def test_provider_embedder_uses_core_provider() -> None:
     assert len(vectors) == 5
     assert all(len(vector) == 8 for vector in vectors)
     assert embedder.signature.startswith("FakeEmbedder")
+
+
+def test_provider_embedder_enforces_dimensions_and_signature() -> None:
+    embedder = ProviderEmbedder(FakeEmbedder(dim=8), dimensions=8)
+
+    vectors = asyncio.run(
+        embedder.embed_batch([Chunk(text=str(i), source_uri=str(i)) for i in range(3)])
+    )
+
+    assert len(vectors) == 3
+    assert all(len(vector) == 8 for vector in vectors)
+    assert embedder.dimensions == 8
+    assert embedder.signature.endswith(":dimensions=8")
+    assert CachingEmbedder(embedder).signature == embedder.signature
+
+
+def test_provider_embedder_rejects_the_wrong_dimension() -> None:
+    embedder = ProviderEmbedder(FakeEmbedder(dim=8), dimensions=3)
+
+    with pytest.raises(ConfigError, match="expected 3"):
+        asyncio.run(embedder.embed(Chunk(text="x", source_uri="file://x")))
+
+
+def test_provider_embedder_rejects_a_vector_count_mismatch() -> None:
+    class ShortProvider(EmbeddingProvider):
+        async def embed(self, texts: list[str]) -> list[list[float]]:
+            return [[0.0, 0.0, 0.0] for _ in texts[:-1]]
+
+    embedder = ProviderEmbedder(ShortProvider(), dimensions=3)
+
+    with pytest.raises(ConfigError, match="returned 1 vectors for 2 chunks"):
+        asyncio.run(
+            embedder.embed_batch(
+                [
+                    Chunk(text="a", source_uri="file://a"),
+                    Chunk(text="b", source_uri="file://b"),
+                ]
+            )
+        )
+
+
+def test_provider_embedder_dimensions_must_be_positive() -> None:
+    with pytest.raises(ValueError, match="dimensions must be >= 1"):
+        ProviderEmbedder(FakeEmbedder(dim=8), dimensions=0)
 
 
 def test_memory_index_roundtrip_and_reconcile() -> None:
@@ -933,6 +980,55 @@ def test_pipeline_accepts_a_sqlite_docstore(tmp_path: Path) -> None:
     assert store.last_run("test").ok is True
 
 
+def test_sqlite_index_enforces_configured_dimensions(tmp_path: Path) -> None:
+    index = SqliteIndex(str(tmp_path / "dims-configured.db"), dimensions=3)
+    asyncio.run(
+        index.upsert(
+            Chunk(text="a", source_uri="a"),
+            [1.0, 0.0, 0.0],
+            source_id="s",
+            artifact_hash="h",
+        )
+    )
+
+    with pytest.raises(ConfigError, match="3-dimensional"):
+        asyncio.run(
+            index.upsert(
+                Chunk(text="b", source_uri="b"),
+                [1.0, 0.0, 0.0, 0.0],
+                source_id="s",
+                artifact_hash="h",
+            )
+        )
+
+
+def test_qdrant_index_checks_configured_dimensions_before_upsert() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(
+                200,
+                json={"result": {"config": {"params": {"vectors": {"size": 4}}}}},
+            )
+        return httpx.Response(500)
+
+    index = QdrantIndex(
+        "http://qdrant.test",
+        "knowledge",
+        dimensions=3,
+        transport=httpx.MockTransport(handler),
+    )
+
+    with pytest.raises(ConfigError, match="expected 3"):
+        asyncio.run(
+            index.upsert(
+                Chunk(text="a", source_uri="a"),
+                [1.0, 0.0, 0.0],
+                source_id="s",
+                artifact_hash="h",
+            )
+        )
+
+
 def test_indexes_reject_dimension_mismatches(tmp_path: Path) -> None:
     for index in (MemoryIndex(), SqliteIndex(str(tmp_path / "dims.db"))):
         asyncio.run(
@@ -1287,3 +1383,73 @@ def test_index_source_applies_principals_and_require_principals() -> None:
 
     with pytest.raises(ConfigError, match="principals"):
         asyncio.run(IndexSource(pipeline, require_principals=True).asearch("refund"))
+
+
+def test_ingest_report_carries_source_and_duration() -> None:
+    pipeline = KnowledgePipeline(
+        DictConnector({}),
+        embedder=HashEmbedder(dimensions=8),
+        index=MemoryIndex(),
+        source_id="reports",
+    )
+
+    report = asyncio.run(pipeline.run())
+
+    assert report.source_id == "reports"
+    assert report.duration_ms >= 0.0
+
+
+def test_query_records_retrieval_operations_with_the_query_text() -> None:
+    from reactifact import Agent, Context
+    from reactifact.events import Event, EventType
+    from reactifact.tracing import Tracer
+    from reactifact.tracing.tracer import (
+        RunTracer,
+        reset_current_agent,
+        set_current_agent,
+    )
+
+    pipeline = KnowledgePipeline(
+        DictConnector({"a.md": _doc("a.md", "# A\n\nrefund policy")}),
+        embedder=HashEmbedder(dimensions=32),
+        index=MemoryIndex(),
+        source_id="kb",
+    )
+    asyncio.run(pipeline.run())
+    vector = asyncio.run(
+        pipeline.embedder.embed(Chunk(text="refund", source_uri="knowledge:query"))
+    )
+
+    run_tracer = RunTracer(Context(), Tracer())
+    run_tracer.begin_turn(session_id="s")
+    token = set_current_agent("rag")
+    asyncio.run(pipeline.query("refund", top_k=2))
+    asyncio.run(pipeline.query("refund", top_k=2, hybrid=True))
+    asyncio.run(pipeline.query_by_vector(vector, query_text="refund", top_k=2))
+    reset_current_agent(token)
+
+    span = run_tracer.record_span(
+        Agent("rag"),
+        Event(EventType.ARTIFACT_CREATED, "Chunk", "a"),
+        [],
+        1.0,
+    )
+
+    assert span is not None
+    retrieval = [op for op in span.operations if op.kind == "retrieval"]
+    assert [op.name for op in retrieval] == [
+        "knowledge.query",
+        "knowledge.query",
+        "knowledge.query_by_vector",
+    ]
+    assert all(op.attributes["query"] == "refund" for op in retrieval)
+    assert all(op.attributes["source_id"] == "kb" for op in retrieval)
+    assert all(op.attributes["hits"] == 1 for op in retrieval)
+
+    keyword = [
+        op
+        for op in span.operations
+        if op.kind == "index" and op.name.endswith("keyword_search")
+    ]
+    assert keyword
+    assert keyword[-1].attributes["query"] == "refund"

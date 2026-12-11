@@ -16,6 +16,7 @@ from reactifact.tracing.models import (
     AgentSpan,
     ArtifactRef,
     LLMCall,
+    OperationRun,
     RelationRef,
     RunTrace,
 )
@@ -60,7 +61,20 @@ def test_metrics_tracer_records_a_turn():
     trace = RunTrace(
         outcome="completed",
         spans=[
-            AgentSpan(agent="a", latency_ms=1500.0, llm_calls=[_call()]),
+            AgentSpan(
+                agent="a",
+                latency_ms=1500.0,
+                llm_calls=[_call()],
+                operations=[
+                    OperationRun(
+                        agent="a",
+                        kind="retrieval",
+                        name="knowledge.query",
+                        latency_ms=12.0,
+                        attributes={"hits": 2},
+                    )
+                ],
+            ),
         ],
     )
 
@@ -77,6 +91,14 @@ def test_metrics_tracer_records_a_turn():
     assert (
         'reactifact_llm_tokens_total{kind="completion",model="m",provider="p"} 5'
         in text
+    )
+    assert (
+        'reactifact_operations_total{kind="retrieval",op="knowledge.query",'
+        'status="ok"} 1' in text
+    )
+    assert (
+        'reactifact_operation_latency_seconds_bucket{kind="retrieval",'
+        'op="knowledge.query",le="+Inf"} 1' in text
     )
 
 

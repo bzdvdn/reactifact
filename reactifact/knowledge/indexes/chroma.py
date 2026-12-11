@@ -57,7 +57,8 @@ class ChromaIndex:
 
     IDs are deterministic (``point_id``), so re-upserting identical content
     replaces instead of duplicating. Reconcile is per source and uses the
-    reserved ``__source``/``__uri``/``__hash`` metadata fields.
+    reserved ``__source``/``__uri``/``__hash`` metadata fields. `dimensions=`
+    pins the expected vector size; without it the first upsert does.
     """
 
     def __init__(
@@ -65,11 +66,14 @@ class ChromaIndex:
         path: str = ".reactifact/chroma",
         collection: str = "knowledge",
         *,
+        dimensions: int | None = None,
         client: Any | None = None,
     ) -> None:
+        if dimensions is not None and dimensions < 1:
+            raise ValueError("dimensions must be >= 1")
         self.path = path
         self.collection = collection
-        self._dimensions: int | None = None
+        self._dimensions: int | None = dimensions
         if client is None:
             chromadb = require_extra(
                 "knowledge.indexes.ChromaIndex",

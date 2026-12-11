@@ -22,6 +22,10 @@ Traces, spans and stores. The narrative guide is [Observability](../en/observabi
 
 ::: reactifact.tracing.LLMCall
 
+### `OperationRun`
+
+::: reactifact.tracing.OperationRun
+
 ### `RelationRef`
 
 ::: reactifact.tracing.RelationRef
@@ -105,6 +109,14 @@ Traces, spans and stores. The narrative guide is [Observability](../en/observabi
 ### `Decision`
 
 ::: reactifact.tracing.Decision
+
+### `instrument_embedder`
+
+::: reactifact.tracing.instrument_embedder
+
+### `instrument_indexer`
+
+::: reactifact.tracing.instrument_indexer
 
 ## Langfuse
 

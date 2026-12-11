@@ -30,6 +30,25 @@ result.errors.none()
 На каждый `run()` создаётся свежий `Context`/`Runtime`, поэтому поставленный
 сбой или рекордер вызовов тулов не утекают между прогонами.
 
+Для многораундового native-tool-loop скриптуйте провайдера, а не пишите новый
+fake:
+
+```python
+# not-run: illustrative
+from reactifact.testing import ScriptedLLM
+
+llm = ScriptedLLM(
+    [
+        {"choices": [{"message": {"tool_calls": [...]}}]},
+        {"choices": [{"message": {"content": "done"}}]},
+    ],
+    raw=True,
+)
+```
+
+`QueueLLM` — тот же класс под «очередным» именем. Каждый `complete()` съедает
+один ответ; пустая очередь падает явно, а не повторяет последний ответ.
+
 ## Sync или async
 
 `run()`/`turn()` — асинхронные; `run_sync()`/`turn_sync()` — то же самое для

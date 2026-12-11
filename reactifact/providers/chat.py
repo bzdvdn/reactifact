@@ -3,6 +3,7 @@ Mistral, OpenRouter) and factories from env."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import AsyncIterator, Callable
 from typing import Any
@@ -207,6 +208,18 @@ class OpenAICompatEmbedder(EmbeddingProvider):
 
     def _get_client(self) -> httpx.AsyncClient:
         return self._http.get()
+
+    @property
+    def signature(self) -> str:
+        """Stable cache identity for one model + endpoint pair.
+
+        A model name alone is not enough: two self-hosted endpoints can serve
+        different weights under the same name. The URL is hashed so a cache
+        key never leaks an internal hostname.
+        """
+        endpoint = self.base_url.rstrip("/").encode("utf-8")
+        digest = hashlib.sha256(endpoint).hexdigest()[:12]
+        return f"{type(self).__name__}:{self.model}@{digest}"
 
     async def embed(self, texts: list[str]) -> list[list[float]]:
         async def _call() -> list[list[float]]:

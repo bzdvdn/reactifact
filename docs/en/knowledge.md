@@ -60,6 +60,16 @@ report = await pipeline.run(
 )
 ```
 
+`ProviderEmbedder` accepts an optional `dimensions=`: every vector must have
+that size and the count must match the chunks, so a model swap fails before
+Qdrant/SQLite is written. The size is part of the embedder `signature`, so a
+persistent embedding cache is not reused across dimension changes.
+
+Pass the same size to the index (`QdrantIndex(..., dimensions=1536)` /
+`SqliteIndex(..., dimensions=1536)` / `PgVectorIndex(..., dimensions=1536)` /
+`ChromaIndex(..., dimensions=1536)`) to fail at the storage boundary too —
+before any upsert and with an explicit "expected 1536" error.
+
 `connector` is any object with a `source_id` and an async `fetch()` returning
 `RawDocument`s. Add `list_documents()` and `fetch(uris=...)` to make
 incremental runs skip downloading unchanged bodies:
@@ -260,18 +270,19 @@ rerank = llm_reranker(
 | `SqliteIndex` | one file | zero infrastructure, brute-force cosine; supports keyword search |
 | `QdrantIndex` | remote | raw REST client (no SDK); collection created on demand; hybrid narrows server-side then BM25-ranks locally |
 | `PgVectorIndex` | Postgres | `pg` extra; requires `CREATE EXTENSION vector`; cosine; server-side metadata/ACL filters and `tsvector` keyword search |
-| `ChromaIndex` | local dir / remote client | optional `chromadb` extra; cosine distance; dense only (`hybrid=True` raises `ConfigError`); pass `client=` to reuse an existing Chroma client |
+| `ChromaIndex` | local dir / remote client | optional `chromadb` extra; cosine distance; dense only (`hybrid=True` raises `ConfigError`); optional `dimensions=`; pass `client=` to reuse an existing Chroma client |
 
 All backends implement deterministic point IDs, per-source `reconcile`,
 metadata filters and optional ACL visibility. Point IDs include the chunker's
 `chunk_index`, so identical bodies in two sections stay distinct. Switching backends does not change
 the pipeline.
 
-Built-in indexes validate vector dimensionality: the first upsert pins the
-size, and a later vector of a different size raises `ConfigError` before
-anything is written. A changed embedding model therefore fails at the boundary
-instead of deep inside a database client. `ChromaIndex` additionally relies on
-Chroma's own collection check for existing data.
+Built-in indexes validate vector dimensionality: `dimensions=` pins the
+expected size up front, otherwise the first upsert does; a later vector of a
+different size raises `ConfigError` before anything is written. A changed
+embedding model therefore fails at the boundary instead of deep inside a
+database client. `ChromaIndex` additionally relies on Chroma's own collection
+check for existing data.
 
 Optional capabilities are runtime-checkable protocols, not `getattr` probes:
 `KeywordIndexer` (`keyword_search`), `BatchIndexer` (`upsert_batch`) and

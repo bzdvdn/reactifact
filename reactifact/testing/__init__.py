@@ -30,6 +30,7 @@ from .golden import (
     replay_resources,
 )
 from .lab import Scenario, ScenarioLab, ScenarioReport, ScenarioResult, current_result
+from .llm import QueueLLM, ScriptedLLM
 from .mock import ResourceFault
 from .record import Mode, mode_from_env
 from .registry import ScenarioCase, collect, scenario
@@ -43,6 +44,7 @@ __all__ = [
     "LLMAssertions",
     "Mode",
     "PathAssertions",
+    "QueueLLM",
     "RelationAssertions",
     "ResourceFault",
     "Scenario",
@@ -52,6 +54,7 @@ __all__ = [
     "ScenarioReport",
     "ScenarioResult",
     "ScenarioSkip",
+    "ScriptedLLM",
     "TestChat",
     "TestPipeline",
     "ToolAssertions",

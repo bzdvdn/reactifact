@@ -27,8 +27,23 @@ Langfuse или Postgres.
   запускались, показаны приглушённо; клик по чипу оставляет только спаны,
   связанные с этим consume/produce/tool.
 - **LLM-вызовы** (`LLMCall`) — промпты, ответы (урезанные), расход токенов,
-  задержки и шаг, сделавший вызов (`LLMCall.step`), поэтому waterfall
-  вкладывает его в этот шаг.
+  задержки, шаг (`LLMCall.step`), инструменты, переданные в запросе
+  (`available_tools`), и сырые `tool_calls` от модели — видно, «модель не
+  вызвала инструмент» или «инструмент ей не передали»; `temperature`/
+  `max_tokens`/`response_format` тоже записываются. Waterfall вкладывает вызов
+  в этот шаг.
+- **Knowledge-операции** (`OperationRun`) — не-LLM и не-tool работа внутри шага
+  при активном trace: embedding (`kind="embedding"`), index search/upsert/keyword/count
+  (`kind="index"`) и `knowledge.query`/`query_by_vector` (`kind="retrieval"`).
+  В attributes — counts, dimensions, cache hits, `top_k`, число результатов и
+  текст retrieval/keyword-запроса (проходит redactor и обрезку); тексты
+  embedding'а и векторы не пишутся. `KnowledgePipeline` и `query()` ставят
+  обёртки автоматически;
+  кастомные embedder/index — через
+  `instrument_embedder`/`instrument_indexer`. Sync/инжест вне runtime
+  активного trace не имеют и остаются в логах. Langfuse и OTLP получают
+  child-span на каждую операцию, а их LLM-generation — `available_tools`/
+  `tool_calls`/`parse_mode` и параметры запроса.
 - **Тайминги и порядок** — вся причинная цепочка запуска по порядку. У span'ов
   агентов, шагов (`StepRun.started_at`), LLM-вызовов (`LLMCall.started_at`) и
   инструментов (`ToolRun.started_at`) есть wall-clock старт, поэтому timeline

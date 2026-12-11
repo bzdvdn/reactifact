@@ -27,14 +27,17 @@ from typing import TYPE_CHECKING, Any
 from ..consume import CorrelatedConsume
 from ..decisions import Decision
 from ..invocation import Invocation
+from ..observe import reset_active_trace, set_active_trace
 from ..patches import Create, Link, Unlink, Update
 from ..providers import LLMProvider, LLMRequest, LLMResponse, LLMResponseChunk
 from ..tools import ToolRun, current_produce_name
+from ..tools.native import looks_like_tool_markup
 from .models import (
     AgentContract,
     AgentSpan,
     ArtifactRef,
     LLMCall,
+    OperationRun,
     RelationRef,
     RunTrace,
     StepRun,
@@ -111,6 +114,44 @@ def _clip(value: str, limit: int | None = TRACE_TRUNCATE) -> str:
     if limit is None or len(value) <= limit:
         return value
     return value[:limit] + "…"
+
+
+def _available_tool_names(request: LLMRequest) -> list[str]:
+    """Names in `LLMRequest.extra["tools"]` (the OpenAI tool payload)."""
+    raw = request.extra.get("tools") if request.extra else None
+    if not isinstance(raw, (list, tuple)):
+        return []
+    names: list[str] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        function = item.get("function")
+        name = function.get("name") if isinstance(function, dict) else item.get("name")
+        if isinstance(name, str) and name:
+            names.append(name)
+    return names
+
+
+def _raw_tool_calls(response: LLMResponse | None) -> list[dict[str, Any]]:
+    """The native `message.tool_calls` entries, unchanged."""
+    if response is None or not isinstance(response.raw, dict):
+        return []
+    choices = response.raw.get("choices")
+    if not isinstance(choices, list) or not choices:
+        return []
+    message = choices[0].get("message") if isinstance(choices[0], dict) else None
+    calls = message.get("tool_calls") if isinstance(message, dict) else None
+    if not isinstance(calls, list):
+        return []
+    return [dict(item) for item in calls if isinstance(item, dict)]
+
+
+def _parse_mode(response: LLMResponse | None, calls: list[dict[str, Any]]) -> str:
+    if calls:
+        return "native"
+    if response is not None and looks_like_tool_markup(response.text):
+        return "textual"
+    return ""
 
 
 def _message_fields(message: Any) -> tuple[str, Any]:
@@ -377,18 +418,25 @@ class RecordingLLM(LLMProvider):
         started_at: datetime,
     ) -> None:
         usage = dict(response.usage if response is not None else {})
+        raw_calls = _raw_tool_calls(response)
         call = LLMCall(
             agent=self._agent_of(),
             step=current_produce_name(),
             provider=self._provider,
             model=self._model,
             messages=_clip_messages(request.messages, self._redactor),
-            prompt_hash=request.prompt_hash,
             response=(
                 _redact(_clip(response.text, self._truncate), self._redactor)
                 if response is not None
                 else ""
             ),
+            available_tools=_available_tool_names(request),
+            tool_calls=raw_calls,
+            parse_mode=_parse_mode(response, raw_calls),
+            temperature=request.temperature,
+            max_tokens=request.max_tokens,
+            response_format=request.response_format,
+            prompt_hash=request.prompt_hash,
             prompt_tokens=int(usage.get("prompt_tokens") or usage.get("prompt") or 0),
             completion_tokens=int(
                 usage.get("completion_tokens") or usage.get("completion") or 0
@@ -400,7 +448,7 @@ class RecordingLLM(LLMProvider):
         self._on_call(call)
 
 
-class CompositeTracer:
+class CompositeTracer(Tracer):
     """Distributes events to all passed observers (local + Langfuse)."""
 
     def __init__(
@@ -529,6 +577,8 @@ class RunTracer:
         self.tracer = tracer
         self._agent_by_task: dict[asyncio.Task[Any], str] = {}
         self._pending_llm: dict[str, list[LLMCall]] = {}
+        self._pending_ops: dict[str, list[OperationRun]] = {}
+        self._active_token: Token[Any | None] | None = None
         self._trace_data_cache: dict[tuple[str, int], str] = {}
         self._redactor = getattr(context.resources, "redactor", None)
         self._truncate: int | None = TRACE_TRUNCATE
@@ -555,6 +605,7 @@ class RunTracer:
         self._max_spans = limits.max_spans
         self._max_refs = limits.max_refs_per_span
         self._max_llm = limits.max_llm_calls_per_span
+        self._max_ops = limits.max_operations_per_span
         self._max_decisions = limits.max_decisions
         self._truncate = limits.max_data_chars
         self.truncated = False
@@ -592,6 +643,58 @@ class RunTracer:
 
     def _record_llm(self, call: LLMCall) -> None:
         self._pending_llm.setdefault(call.agent, []).append(call)
+
+    def _clean_attributes(self, attributes: dict[str, Any]) -> dict[str, Any]:
+        cleaned: dict[str, Any] = {}
+        for key, value in attributes.items():
+            if isinstance(value, str):
+                cleaned[key] = _redact(_clip(value, self._truncate), self._redactor)
+            elif isinstance(value, (list, tuple)):
+                cleaned[key] = [
+                    _redact(_clip(str(item), self._truncate), self._redactor)
+                    for item in value
+                ]
+            else:
+                cleaned[key] = value
+        return cleaned
+
+    def record_operation(
+        self,
+        *,
+        kind: str,
+        name: str,
+        latency_ms: float,
+        ok: bool = True,
+        error: str | None = None,
+        attributes: dict[str, Any] | None = None,
+    ) -> None:
+        """Records one knowledge/embedding/index call for the current span."""
+        if self.tracer is None:
+            return
+        try:
+            agent = self._current_agent_name()
+            if not agent:
+                return
+            self._pending_ops.setdefault(agent, []).append(
+                OperationRun(
+                    agent=agent,
+                    step=current_produce_name(),
+                    kind=kind,
+                    name=name,
+                    latency_ms=round(latency_ms, 1),
+                    ok=ok,
+                    error=(
+                        _redact(_clip(error, self._truncate), self._redactor)
+                        if error
+                        else None
+                    ),
+                    attributes=self._clean_attributes(attributes or {}),
+                    started_at=datetime.now(UTC)
+                    - timedelta(milliseconds=max(0.0, latency_ms)),
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 — best-effort observability
+            _swallow_tracing_error("record_operation", exc)
 
     def _record_llm_delta(
         self, delta: str, provider: str, model: str, streamed: bool
@@ -764,6 +867,7 @@ class RunTracer:
             )
         self.run_id = str(uuid.uuid4())
         self.spans = []
+        self._pending_ops = {}
         self.decisions = []
         self.truncated = False
         self.scope = scope
@@ -772,6 +876,7 @@ class RunTracer:
         self.metadata = dict(metadata or {})
         self._trace_data_cache = {}
         self.started_at = datetime.now(UTC)
+        self._active_token = set_active_trace(self)
         try:
             self.tracer.on_turn_begin(
                 self.run_id, session_id=session_id, started_at=datetime.now(UTC)
@@ -883,6 +988,10 @@ class RunTracer:
             if self._max_llm is not None and len(llm_calls) > self._max_llm:
                 self.truncated = True
                 llm_calls = llm_calls[: self._max_llm]
+            operations = self._pending_ops.pop(agent.name, [])
+            if self._max_ops is not None and len(operations) > self._max_ops:
+                self.truncated = True
+                operations = operations[: self._max_ops]
             if self._max_refs is not None and tools is not None:
                 tools = tools[: self._max_refs]
             declared_consumes = getattr(agent, "consumes", None) or []
@@ -931,6 +1040,7 @@ class RunTracer:
                     for name, operations, latency, started_at in (produces or [])
                 ],
                 tools=tools or [],
+                operations=operations,
                 reads=self.read_refs(reads),
                 latency_ms=latency_ms,
                 llm_calls=llm_calls,
@@ -955,6 +1065,12 @@ class RunTracer:
     async def end_turn(
         self, *, session_id: str, duration_ms: float, outcome: str
     ) -> None:
+        if self._active_token is not None:
+            from contextlib import suppress
+
+            with suppress(ValueError):
+                reset_active_trace(self._active_token)
+            self._active_token = None
         if self.tracer is None:
             return
         trace = RunTrace(
