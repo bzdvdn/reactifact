@@ -20,6 +20,7 @@ from .assertions import (
     ToolAssertions,
 )
 from .client import TestChat, TestPipeline
+from .events import EventCallback, ScenarioEvent
 from .exceptions import AssertionFailure, ScenarioError, ScenarioSkip
 from .fault import ToolCallRecord, ToolCallRecorder, ToolFault
 from .golden import (
@@ -41,6 +42,7 @@ __all__ = [
     "ArtifactAssertions",
     "AssertionFailure",
     "ErrorAssertions",
+    "EventCallback",
     "GoldenRun",
     "LLMAssertions",
     "Mode",
@@ -52,6 +54,7 @@ __all__ = [
     "Scenario",
     "ScenarioCase",
     "ScenarioError",
+    "ScenarioEvent",
     "ScenarioLab",
     "ScenarioReport",
     "ScenarioResult",

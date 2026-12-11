@@ -501,3 +501,48 @@ def test_scenario_report_counts_operations():
     assert data["operations"] == 3
     assert data["embedding_calls"] == 1
     assert "knowledge ops" in report.render()
+
+
+class BoomStep(Step):
+    artifact_type = Report
+
+    async def run(self, call: StepInvocation) -> Patch | None:
+        raise RuntimeError("boom")
+
+
+class BoomAgent(Agent):
+    name = "boom"
+    steps = [BoomStep()]
+
+
+def test_scenario_lab_streams_agent_errors_through_on_event():
+    events = []
+    lab = scenario_lab(
+        [Agent(BoomAgent(), on=[Consume(Problem)])],
+        resources=RuntimeResources(),
+        on_event=events.append,
+    )
+
+    result = run(lab.run(Problem(text="check")))
+
+    started = [e for e in events if e.kind == "agent_start"]
+    failed = [e for e in events if e.kind == "agent_end" and e.error]
+    assert started and started[0].agent == "boom"
+    assert failed and "boom" in failed[0].error
+    assert any(e.kind == "turn_end" for e in events)
+    assert result.errors.count() >= 1
+
+
+def test_scenario_lab_event_callback_errors_do_not_break_the_run():
+    def broken_callback(event):
+        raise RuntimeError("reporter is broken")
+
+    lab = scenario_lab(
+        [Agent(BoomAgent(), on=[Consume(Problem)])],
+        resources=RuntimeResources(),
+        on_event=broken_callback,
+    )
+
+    result = run(lab.run(Problem(text="check")))
+
+    assert result.errors.count() >= 1

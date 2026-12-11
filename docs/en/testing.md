@@ -99,6 +99,32 @@ Everything a scenario needs to assert is a property on `ScenarioResult`
 Failures raise `AssertionFailure` with the observed data inlined, so a failing
 test is debuggable from the pytest output alone.
 
+### Watching a run live
+
+An isolated agent error is recorded on the span and normally surfaces only in
+`result.errors`/`result.explain()` after the turn. Pass `on_event=` to see it
+while the run is still going:
+
+```python
+from reactifact.testing import ScenarioEvent
+
+def show(event: ScenarioEvent) -> None:
+    if event.error:
+        print(event.render())
+
+lab = ScenarioLab(app, on_event=show)
+```
+
+Events are `turn_start`, `agent_start`, `agent_end`, `agent_retry`, `tool_end`
+and `turn_end`; `agent_end.error` and `tool_end.error` carry the failure
+immediately. `on_event` is also accepted by `Scenario` (via
+`lab.scenario()`), and exceptions raised inside the callback never break the
+run.
+
+The `reactifact scenario` CLI prints each scenario's result (and failure
+traceback/state) as soon as that scenario finishes, and `--live` streams agent
+starts/errors during the run; it defaults to on when stdout is a TTY.
+
 ### Provenance is an assertion, not a convention
 
 The typed artifact graph is the reason to use reactifact, so the harness asserts

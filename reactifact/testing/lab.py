@@ -26,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import copy
 from collections.abc import Callable, Sequence
+from contextlib import suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -47,8 +48,8 @@ from reactifact.resources import (
     call_resources_factory,
 )
 from reactifact.streaming import ProgressEvent, QueueEvent
-from reactifact.tools import ToolOutput
-from reactifact.tracing.models import RunTrace
+from reactifact.tools import ToolOutput, ToolRun
+from reactifact.tracing.models import AgentSpan, RunTrace
 from reactifact.tracing.tracer import Tracer
 
 from .assertions import (
@@ -60,6 +61,11 @@ from .assertions import (
     PathAssertions,
     RelationAssertions,
     ToolAssertions,
+)
+from .events import (
+    EventCallback,
+    ScenarioEvent,
+    current_event_sink,
 )
 from .fault import FaultInstaller, ToolCallRecord, ToolCallRecorder, ToolFault
 from .golden import GoldenRun, assert_golden, assert_golden_file
@@ -86,14 +92,93 @@ def _drain_events(queue: QueueEvent) -> list[ProgressEvent]:
 
 
 class _CapturingTracer(Tracer):
-    """Captures the single `RunTrace` a scenario's one `arun()` produces."""
+    """Captures the single `RunTrace` a scenario's one `arun()` produces and
+    forwards live events to `on_event` (or the CLI's installed sink)."""
 
-    def __init__(self) -> None:
+    def __init__(self, on_event: EventCallback | None = None) -> None:
         super().__init__()
         self.trace: RunTrace | None = None
+        self._on_event = on_event
+
+    def _emit(self, event: ScenarioEvent) -> None:
+        callback = self._on_event or current_event_sink()
+        if callback is None:
+            return
+        with suppress(Exception):  # observability is best-effort
+            callback(event)
+
+    def on_turn_begin(
+        self,
+        run_id: str,
+        *,
+        session_id: str,
+        started_at: object,
+    ) -> None:
+        self._emit(
+            ScenarioEvent(
+                "turn_start",
+                data={"run_id": run_id, "session_id": session_id},
+            )
+        )
+
+    def on_agent_start(self, agent: Agent, event: object, reads: object) -> None:
+        self._emit(
+            ScenarioEvent("agent_start", agent=getattr(agent, "name", str(agent)))
+        )
+
+    def on_agent_retry(
+        self,
+        agent: Agent,
+        attempt: int,
+        error: BaseException,
+    ) -> None:
+        self._emit(
+            ScenarioEvent(
+                "agent_retry",
+                agent=getattr(agent, "name", str(agent)),
+                error=f"{type(error).__name__}: {error}",
+                data={"attempt": attempt},
+            )
+        )
+
+    def on_tool_end(self, run: ToolRun) -> None:
+        self._emit(
+            ScenarioEvent(
+                "tool_end",
+                tool=run.tool,
+                ok=run.ok,
+                error=run.error or "",
+                latency_ms=run.latency_ms,
+            )
+        )
+
+    def on_span(self, span: AgentSpan) -> None:
+        self._emit(
+            ScenarioEvent(
+                "agent_end",
+                agent=span.agent,
+                step=span.produces[0].name if span.produces else "",
+                ok=not span.error,
+                error=span.error or "",
+                latency_ms=span.latency_ms,
+                data={
+                    "tools": len(span.tools),
+                    "operations": len(span.operations),
+                    "llm_calls": len(span.llm_calls),
+                },
+            )
+        )
 
     async def on_turn_end(self, trace: RunTrace) -> None:
         self.trace = trace
+        self._emit(
+            ScenarioEvent(
+                "turn_end",
+                ok=trace.outcome == "completed",
+                latency_ms=trace.duration_ms,
+                data={"outcome": trace.outcome},
+            )
+        )
 
 
 @dataclass
@@ -409,10 +494,12 @@ class ScenarioLab:
         isolate_errors: bool = True,
         mode: Mode = "live",
         recording_path: str | Path = "scenario_calls.jsonl",
+        on_event: EventCallback | None = None,
     ) -> None:
         self._app = application
         self._agents = list(application.pipeline.groups)
         self._isolate_errors = isolate_errors
+        self._on_event = on_event
         self._mode: Mode = mode
         self._recording_path = Path(recording_path)
         self._faults: list[ToolFault] = []
@@ -556,6 +643,7 @@ class ScenarioLab:
             isolate_errors=self._isolate_errors,
             context=context,
             max_iterations=max_iterations,
+            on_event=self._on_event,
         )
 
     def run_sync(self, *seed: Any, max_iterations: int = 100) -> ScenarioResult:
@@ -580,6 +668,7 @@ class ScenarioLab:
             take_faults=self._take_faults,
             take_resource_faults=self._take_resource_faults,
             context=context,
+            on_event=self._on_event,
         )
 
     def _take_faults(self) -> list[ToolFault]:
@@ -603,6 +692,7 @@ async def _execute_turn(
     isolate_errors: bool,
     context: Context,
     max_iterations: int,
+    on_event: EventCallback | None = None,
 ) -> ScenarioResult:
     """Runs one turn to completion: install faults/recorder, `runtime.arun()`,
     restore the tools/resources, return the result. Shared by
@@ -610,7 +700,7 @@ async def _execute_turn(
     that builds a `Runtime`.
     """
     recorder = ToolCallRecorder()
-    tracer = _CapturingTracer()
+    tracer = _CapturingTracer(on_event)
     runtime = application.runtime(
         context,
         tracer=tracer,
@@ -666,6 +756,7 @@ class Scenario:
         take_faults: Callable[[], list[ToolFault]],
         take_resource_faults: Callable[[], list[ResourceFault]],
         context: Context,
+        on_event: EventCallback | None = None,
     ) -> None:
         self._app = application
         self._agents = agents
@@ -673,6 +764,7 @@ class Scenario:
         self._take_faults = take_faults
         self._take_resource_faults = take_resource_faults
         self.context = context
+        self._on_event = on_event
         self.all_traces: list[RunTrace] = []
         self.all_calls: list[ToolCallRecord] = []
         self.all_progress_events: list[ProgressEvent] = []
@@ -688,6 +780,7 @@ class Scenario:
             isolate_errors=self._isolate_errors,
             context=self.context,
             max_iterations=max_iterations,
+            on_event=self._on_event,
         )
         if result.trace is not None:
             self.all_traces.append(result.trace)

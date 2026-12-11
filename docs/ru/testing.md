@@ -77,6 +77,31 @@ result = lab.run_sync(Seed(n=21))          # asyncio.run(lab.run(...))
 Падения бросают `AssertionFailure` с вписанными наблюдаемыми данными — падающий
 тест отлаживается прямо из вывода pytest.
 
+### Смотреть прогон вживую
+
+Изолированная ошибка агента пишется в span и обычно всплывает только в
+`result.errors`/`result.explain()` после хода. Передайте `on_event=`, чтобы
+увидеть её, пока прогон ещё идёт:
+
+```python
+from reactifact.testing import ScenarioEvent
+
+def show(event: ScenarioEvent) -> None:
+    if event.error:
+        print(event.render())
+
+lab = ScenarioLab(app, on_event=show)
+```
+
+События: `turn_start`, `agent_start`, `agent_end`, `agent_retry`, `tool_end`,
+`turn_end`; `agent_end.error` и `tool_end.error` сразу несут ошибку.
+`on_event` принимает и `Scenario` (через `lab.scenario()`), а исключение внутри
+колбэка не ломает прогон.
+
+CLI `reactifact scenario` печатает результат сценария (и traceback/состояние
+падения) сразу после его завершения, а `--live` стримит старты агентов и
+ошибки во время прогона; по умолчанию включён, когда stdout — TTY.
+
 ### Провенанс — это ассерт, а не соглашение
 
 Типизированный граф артефактов — причина использовать reactifact, поэтому

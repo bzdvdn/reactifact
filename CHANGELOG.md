@@ -49,6 +49,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 - **Embedder identity in traces.** Embedding operations carry
   `provider_signature` and `model`, so an endpoint/model change is visible
   next to the cache hit/miss counts.
+- **Live scenario events.** `ScenarioLab(..., on_event=...)` streams
+  `ScenarioEvent`s (`agent_start`, `agent_end` with the isolated error,
+  `tool_end`, retries, turn boundaries) while the run is still going; the CLI
+  prints each scenario's failure immediately and `--live` streams agent starts/
+  errors (default on for a TTY).
 - **Operation assertions and report counts.** `reactifact.testing` adds
   `result.operations` (`called`, `count`, `with_attr`, `never_called`) and
   `ScenarioReport.operations`/`embedding_calls`/`index_calls`/`retrieval_calls`.

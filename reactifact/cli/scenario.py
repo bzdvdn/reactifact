@@ -22,10 +22,12 @@ import os
 import sys
 import time
 import traceback
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
 
+from ..testing.events import ScenarioEvent, reset_event_sink, set_event_sink
 from ..testing.exceptions import ScenarioSkip
 from ..testing.lab import current_result
 from ..testing.record import MODE_ENV_VAR
@@ -83,8 +85,19 @@ class ScenarioRun:
         )
 
 
-async def _run_one(case: ScenarioCase) -> _Outcome:
+def _console_event(event: ScenarioEvent) -> None:
+    """Live console reporter: agent starts and failures only."""
+    if event.kind == "agent_start" or event.error:
+        print("  " + event.render())
+
+
+async def _run_one(
+    case: ScenarioCase,
+    *,
+    live: bool = False,
+) -> _Outcome:
     """Runs one scenario and classifies it: status is one of PASS/FAIL/ERROR/SKIP."""
+    token = set_event_sink(_console_event) if live else None
     try:
         result = case.func()
         if inspect.isawaitable(result):
@@ -95,7 +108,11 @@ async def _run_one(case: ScenarioCase) -> _Outcome:
         return _Outcome(FAIL, str(exc) or type(exc).__name__, exc, _state())
     except Exception as exc:  # noqa: BLE001 — report, don't crash the run
         return _Outcome(ERROR, f"{type(exc).__name__}: {exc}", exc, _state())
-    return _Outcome(PASS)
+    else:
+        return _Outcome(PASS)
+    finally:
+        if token is not None:
+            reset_event_sink(token)
 
 
 def _state() -> str:
@@ -153,16 +170,29 @@ def _print_failure(case: ScenarioCase, outcome: _Outcome, *, show_state: bool) -
         print(outcome.state)
 
 
-def run_cases(cases: list[ScenarioCase]) -> ScenarioRun:
-    """Runs scenarios in order and collects their outcomes (shared with `check`)."""
+def run_cases(
+    cases: list[ScenarioCase],
+    *,
+    on_outcome: Callable[[ScenarioOutcome], None] | None = None,
+    live: bool = False,
+) -> ScenarioRun:
+    """Runs scenarios in order and collects their outcomes (shared with `check`).
+
+    `on_outcome` is called as soon as each scenario finishes, so an interactive
+    CLI can print a failure before the remaining scenarios run. `live` streams
+    agent starts/errors from inside each scenario to the console.
+    """
     counts = {PASS: 0, FAIL: 0, ERROR: 0, SKIP: 0}
     outcomes: list[ScenarioOutcome] = []
     for case in cases:
         started = time.monotonic()
-        outcome = asyncio.run(_run_one(case))
+        outcome = asyncio.run(_run_one(case, live=live))
         elapsed = time.monotonic() - started
         counts[outcome.status] += 1
-        outcomes.append(ScenarioOutcome(case, outcome, elapsed))
+        row = ScenarioOutcome(case, outcome, elapsed)
+        outcomes.append(row)
+        if on_outcome is not None:
+            on_outcome(row)
 
     return ScenarioRun(outcomes=outcomes, counts=counts)
 
@@ -197,8 +227,25 @@ def cmd_scenario(args: argparse.Namespace) -> int:
         print("no scenarios found (check the module path and -k filter)")
         return 1
 
-    run = run_cases(cases)
-    render_run(run, show_state=not args.no_state)
+    live = args.live if args.live is not None else sys.stdout.isatty()
+    failure_header = False
+
+    def stream(row: ScenarioOutcome) -> None:
+        nonlocal failure_header
+        print(
+            f"{_styled_status(row.outcome.status)} {row.case.name} ({row.elapsed:.2f}s)"
+        )
+        if row.outcome.status == SKIP and row.outcome.detail:
+            print(f"      {row.outcome.detail}")
+        if row.outcome.status in (FAIL, ERROR):
+            if not failure_header:
+                print()
+                print(f" {FAILURES_TITLE} ".center(_WIDTH, "="))
+                failure_header = True
+            _print_failure(row.case, row.outcome, show_state=not args.no_state)
+
+    run = run_cases(cases, on_outcome=stream, live=live)
+    print(f"\n{run.summary()}")
     return 0 if run.ok else 1
 
 
@@ -216,6 +263,15 @@ def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None
         "--filter",
         default=None,
         help="only run scenarios whose name contains this substring",
+    )
+    p_scenario.add_argument(
+        "--live",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help=(
+            "stream agent starts and isolated errors while a scenario runs "
+            "(default: on when stdout is a TTY)"
+        ),
     )
     p_scenario.add_argument(
         "--mode",

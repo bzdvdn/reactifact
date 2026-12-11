@@ -106,3 +106,15 @@ def test_without_mode_flag_leaves_env_var_untouched(capsys, monkeypatch):
     main(["scenario", FIXTURE_MODULE, "-k", "passes"])
 
     assert MODE_ENV_VAR not in os.environ
+
+
+def test_failure_detail_is_printed_before_the_next_scenario(capsys):
+    """Streaming output: the traceback/state lands right after the failing
+    scenario, not in a batch after every scenario has run."""
+    code = main(["scenario", FIXTURE_MODULE, "-k", "fixture:"])
+    out = capsys.readouterr().out
+
+    assert code == 1
+    failure_detail = out.index("math is broken")
+    next_status = out.index("FAIL  fixture: fails after a run")
+    assert failure_detail < next_status
