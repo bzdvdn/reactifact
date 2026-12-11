@@ -47,7 +47,13 @@ from ..streaming import (
 )
 from ..tools import ToolRun, begin_tool_runs, end_tool_runs, tool_runs
 from ..tracing.models import AgentSpan
-from ..tracing.tracer import CompositeTracer, RunTracer, Tracer
+from ..tracing.tracer import (
+    CompositeTracer,
+    RunTracer,
+    Tracer,
+    reset_current_agent,
+    set_current_agent,
+)
 from .budget import TurnBudget
 from .events import RunEventCollector
 from .loop import run_generations
@@ -968,6 +974,7 @@ class Runtime:
                 attempt_patch: Patch | None = None
                 attempt_slot: Effects | None = None
                 attempt_error: BaseException | None = None
+                agent_token = set_current_agent(agent.name)
                 try:
                     if timeout is not None:
                         async with asyncio.timeout(timeout):
@@ -990,6 +997,7 @@ class Runtime:
                             },
                         )
                 finally:
+                    reset_current_agent(agent_token)
                     # A failed attempt's effects are discarded: only the
                     # successful attempt's slot below becomes the patch.
                     runs = produce_runs()
@@ -1044,6 +1052,7 @@ class Runtime:
                 on_end=self._trace.tool_ended,
                 recorder=self.context.resources.tool_recorder,
             )
+            fallback_token = set_current_agent(agent.name)
             try:
                 if timeout is not None:
                     async with asyncio.timeout(timeout):
@@ -1056,6 +1065,7 @@ class Runtime:
             except Exception as exc:
                 fallback_error = exc
             finally:
+                reset_current_agent(fallback_token)
                 end_produce_runs(produce_runs_token)
                 end_tool_runs(tool_runs_token)
                 reset_effects(effects_token)

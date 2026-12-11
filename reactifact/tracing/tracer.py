@@ -8,7 +8,7 @@ with one or more sinks (`TraceStore`, later Langfuse/Postgres) and on
 
 `RecordingLLM` is a wrapper over the LLM provider: while tracing is enabled, it intercepts
 `complete()` and writes `LLMCall` (tokens from `usage`, attribution to the agent via
-`asyncio.current_task()`). Producers know nothing about it — they simply
+a ContextVar inherited by child tasks). Producers know nothing about it — they simply
 call `context.resources.llm` as before.
 """
 
@@ -20,6 +20,7 @@ import logging
 import time
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterable, Mapping
+from contextvars import ContextVar, Token
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -55,6 +56,25 @@ logger = logging.getLogger(__name__)
 
 #: Up to what size to truncate artifact/response data in a trace.
 TRACE_TRUNCATE = 1500
+
+#: Agent currently executing in this asyncio context. Child tasks created
+#: inside `agent.run()` (gather/create_task/TaskGroup, `asyncio.to_thread`)
+#: inherit it, so `RecordingLLM` can attribute calls without per-task
+#: registration.
+_CURRENT_AGENT: ContextVar[str] = ContextVar("reactifact_current_agent", default="")
+
+
+def set_current_agent(name: str) -> Token[str]:
+    """Marks `name` as the current agent for this asyncio context."""
+    return _CURRENT_AGENT.set(name)
+
+
+def reset_current_agent(token: Token[str]) -> None:
+    _CURRENT_AGENT.reset(token)
+
+
+def current_agent_name() -> str:
+    return _CURRENT_AGENT.get()
 
 
 def _swallow_tracing_error(where: str, exc: BaseException) -> None:
@@ -559,6 +579,12 @@ class RunTracer:
             self._agent_by_task.pop(task, None)
 
     def _current_agent_name(self) -> str:
+        agent = current_agent_name()
+        if agent:
+            return agent
+        # Backward-compatible fallback for detached tasks explicitly
+        # registered by a caller; child tasks of an agent inherit the
+        # ContextVar instead.
         task = asyncio.current_task()
         if task is None:
             return ""

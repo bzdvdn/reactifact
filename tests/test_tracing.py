@@ -1816,3 +1816,212 @@ def test_trace_diagram_sequence_source_is_optional(tmp_path):
     lazy = client.get("/api/traces/r1/diagram?sequence=false").json()
     assert lazy["mermaid"] == ""
     assert "flowchart" in lazy["provenance"]
+
+
+class TraceBody(BaseModel):
+    text: str
+
+
+async def _two_llm_calls(context: Context):
+    from reactifact.structured import structured_llm
+
+    return await asyncio.gather(
+        structured_llm(context.resources.llm, schema=TraceBody, user="one"),
+        structured_llm(context.resources.llm, schema=TraceBody, user="two"),
+    )
+
+
+def _body_text(bodies) -> str:
+    return "|".join(body.text if body is not None else "" for body in bodies)
+
+
+def _run_and_trace(agents, tmp_path, name):
+    store = TraceStore(str(tmp_path / f"{name}.db"))
+    ctx = Context(resources=RuntimeResources(llm=ReplyLLM()))
+    runtime = Runtime(ctx, agents=agents, tracer=Tracer(store=store))
+    ctx.create(Question(text="hi"))
+    asyncio.run(runtime.arun())
+    trace_id = run(store.query())["items"][0]["id"]
+    trace = run(store.get(trace_id))
+    assert trace is not None
+    return runtime, trace
+
+
+class GatherStep(Step):
+    select = (Question,)
+    produces = (Answer,)
+
+    async def run(self, context: Context, question: Question) -> Answer:
+        return Answer(text=_body_text(await _two_llm_calls(context)))
+
+
+def test_gather_child_tasks_are_attributed_to_the_agent(tmp_path):
+    runtime, trace = _run_and_trace(
+        [Agent("gatherer", steps=[GatherStep()])], tmp_path, "gather"
+    )
+
+    span = next(s for s in trace.spans if s.agent == "gatherer")
+    assert len(span.llm_calls) == 2
+    assert {call.agent for call in span.llm_calls} == {"gatherer"}
+    assert len(trace.llm_calls) == 2
+    assert sum(call.prompt_tokens for call in trace.llm_calls) == 24
+    assert sum(call.completion_tokens for call in trace.llm_calls) == 14
+    assert runtime._trace._pending_llm == {}
+
+
+class CreateTaskStep(Step):
+    select = (Question,)
+    produces = (Answer,)
+
+    async def run(self, context: Context, question: Question) -> Answer:
+        from reactifact.structured import structured_llm
+
+        async def one(user: str):
+            return await structured_llm(
+                context.resources.llm, schema=TraceBody, user=user
+            )
+
+        first, second = await asyncio.gather(
+            asyncio.create_task(one("one")),
+            asyncio.create_task(one("two")),
+        )
+        return Answer(text=_body_text((first, second)))
+
+
+def test_create_task_children_are_attributed(tmp_path):
+    _, trace = _run_and_trace(
+        [Agent("creator", steps=[CreateTaskStep()])], tmp_path, "create_task"
+    )
+
+    span = next(s for s in trace.spans if s.agent == "creator")
+    assert len(span.llm_calls) == 2
+    assert {call.agent for call in span.llm_calls} == {"creator"}
+
+
+class TaskGroupStep(Step):
+    select = (Question,)
+    produces = (Answer,)
+
+    async def run(self, context: Context, question: Question) -> Answer:
+        from reactifact.structured import structured_llm
+
+        bodies: list[TraceBody | None] = []
+
+        async def one(user: str):
+            bodies.append(
+                await structured_llm(context.resources.llm, schema=TraceBody, user=user)
+            )
+
+        async with asyncio.TaskGroup() as group:
+            group.create_task(one("one"))
+            group.create_task(one("two"))
+        return Answer(text=_body_text(bodies))
+
+
+def test_task_group_children_are_attributed(tmp_path):
+    _, trace = _run_and_trace(
+        [Agent("grouped", steps=[TaskGroupStep()])], tmp_path, "task_group"
+    )
+
+    span = next(s for s in trace.spans if s.agent == "grouped")
+    assert len(span.llm_calls) == 2
+    assert {call.agent for call in span.llm_calls} == {"grouped"}
+
+
+class GatherAgentA(Agent):
+    async def run(self, event, context):
+        await _two_llm_calls(context)
+        return Patch().create(Answer(text="A"))
+
+
+class GatherAgentB(Agent):
+    async def run(self, event, context):
+        await _two_llm_calls(context)
+        return Patch().create(Answer(text="B"))
+
+
+def test_parallel_agents_keep_separate_attribution(tmp_path):
+    _, trace = _run_and_trace(
+        [
+            Agent(GatherAgentA(), on=[Consume(Question)]),
+            Agent(GatherAgentB(), on=[Consume(Question)]),
+        ],
+        tmp_path,
+        "parallel_agents",
+    )
+
+    spans = {span.agent: span for span in trace.spans}
+    assert set(spans) == {"GatherAgentA", "GatherAgentB"}
+    for name, span in spans.items():
+        assert len(span.llm_calls) == 2
+        assert {call.agent for call in span.llm_calls} == {name}
+
+
+class FailingStep(Step):
+    select = (Question,)
+    produces = (Answer,)
+
+    async def run(self) -> None:
+        raise RuntimeError("boom")
+
+
+class FallbackLLMStep(Step):
+    produces = (Answer,)
+
+    async def run(self, context: Context) -> Answer:
+        from reactifact.structured import structured_llm
+
+        body = await structured_llm(
+            context.resources.llm, schema=TraceBody, user="fallback"
+        )
+        return Answer(text=body.text if body is not None else "")
+
+
+def test_fallback_llm_call_is_attributed(tmp_path):
+    _, trace = _run_and_trace(
+        [
+            Agent(
+                "fallbacker",
+                steps=[FailingStep()],
+                fallback=FallbackLLMStep(),
+            )
+        ],
+        tmp_path,
+        "fallback",
+    )
+
+    span = next(s for s in trace.spans if s.agent == "fallbacker")
+    assert len(span.llm_calls) == 1
+    assert span.llm_calls[0].agent == "fallbacker"
+
+
+class DeltaTracer(Tracer):
+    def __init__(self) -> None:
+        self.seen: list[tuple[str, str]] = []
+
+    @property
+    def wants_llm_deltas(self) -> bool:
+        return True
+
+    def on_llm_delta(
+        self,
+        agent: str,
+        step: str,
+        delta: str,
+        provider: str,
+        model: str,
+        streamed: bool,
+    ) -> None:
+        self.seen.append((agent, delta))
+
+
+def test_llm_delta_from_child_task_reports_the_agent():
+    tracer = DeltaTracer()
+    ctx = Context(resources=RuntimeResources(llm=ReplyLLM()))
+    runtime = Runtime(ctx, agents=[Agent("delta", steps=[GatherStep()])], tracer=tracer)
+    ctx.create(Question(text="hi"))
+
+    asyncio.run(runtime.arun())
+
+    assert len(tracer.seen) == 2
+    assert {agent for agent, _ in tracer.seen} == {"delta"}

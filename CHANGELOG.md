@@ -6,6 +6,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 
 ## [Unreleased]
 
+## [0.36.3] — 2026-12-11
+
+### Fixed
+
+- **LLM calls from child tasks keep their agent attribution.** `RunTracer`
+  now uses a ContextVar set around `agent.run()` (and `run_fallback`), which
+  `asyncio.gather`/`create_task`/`TaskGroup` and `asyncio.to_thread` inherit.
+  Previously a call made in a child task landed under the empty agent key, so
+  it disappeared from `AgentSpan.llm_calls`, `RunTrace.llm_calls`, token
+  totals and `on_llm_delta`; fallback steps had the same gap.
+
 ## [0.36.2] — 2026-12-10
 
 ### Added
