@@ -1,0 +1,5 @@
+{
+  "window_days": 30,
+  "auto_refund_limit": 100.0,
+  "currency": "USD"
+}

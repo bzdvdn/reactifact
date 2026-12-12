@@ -26,6 +26,7 @@ transport and session persistence come from the framework.
 | `knowledge_base` | connector → chunks → index, incremental state, hybrid query | ingestion/CLI |
 | `medic_lab` | competing hypotheses, scoring, HITL steering | domain service |
 | `devops` | HITL tools, authz, per-user memory, traces | closest to production; demo auth |
+| `support` | typed refund flow: fan-out/join, deterministic decision, HITL approval, nested knowledge traces | CLI + small web console |
 | `workspaces` | two LLM domains, one process, one shared trace store, scoped dashboards + admin | composition reference |
 | `code_review` | deterministic diff rules + optional LLM, linked report | CLI/worker |
 | `repair` | stage-driven replanning, budget, HITL | domain web app |

@@ -12,6 +12,7 @@ wheels/
 # Runtime artifacts (session storage, long-term memory)
 sessions/
 memory/
+.reactifact/
 
 # Tooling caches
 .pytest_cache/

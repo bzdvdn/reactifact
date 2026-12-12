@@ -1,0 +1,206 @@
+"""Application assembly for Northstar Support.
+
+The pipeline declares artifacts and wake contracts; `build_app` attaches the
+services, budget and trace store. The same app runs as a CLI, a chat session or
+the FastAPI transport in `web.py`.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+from reactifact import (
+    Application,
+    Budget,
+    Chat,
+    Join,
+    PendingQuestion,
+    Pipeline,
+    RunConfig,
+    RuntimeResources,
+)
+from reactifact.recipes import ApprovalDecision, InterpretApproval
+from reactifact.tracing import Tracer
+
+from examples.support.models import Decision, Order, Policy, Question, Reply
+from examples.support.services import OrderRepository, PolicyBook
+from examples.support.steps import (
+    ask_or_answer,
+    decide,
+    finalize,
+    lookup_order,
+    retrieve_policy,
+)
+
+ROOT = Path(__file__).resolve().parent
+DEFAULT_DATA = ROOT / "data"
+
+PIPELINE = Pipeline(
+    seed_type=Question,
+    answer_type=Reply,
+    # The approval loop revisits PendingQuestion/ApprovalDecision once.
+    allow_cycles=[PendingQuestion, ApprovalDecision],
+    name="northstar-support",
+)
+PIPELINE.on(Question, lookup_order, name="lookup-order")
+PIPELINE.on(Question, retrieve_policy, name="retrieve-policy")
+PIPELINE.on(
+    Join(Order, Policy, key=lambda data: data.order_id, debounce=True),
+    decide,
+    name="decide",
+    # A Join may wake once per arriving artifact; serialize the two passes so
+    # the second sees the first Decision and returns without recomputing.
+    concurrency_limit=1,
+)
+PIPELINE.on(Decision, ask_or_answer, name="reply")
+PIPELINE.on(PendingQuestion, InterpretApproval(), name="interpret-approval")
+PIPELINE.on(ApprovalDecision, finalize, name="finalize")
+
+
+def build_llm() -> Any | None:
+    """Optional prose provider; without one the replies are deterministic."""
+    from reactifact.providers import from_env
+
+    return from_env(max_tokens=400)
+
+
+def build_resources(
+    *,
+    llm: Any | None = None,
+    data_dir: str | Path | None = None,
+) -> RuntimeResources:
+    data = Path(data_dir) if data_dir else DEFAULT_DATA
+    resources = RuntimeResources(llm=llm)
+    resources.register(OrderRepository, OrderRepository(data / "orders.json"))
+    resources.register(PolicyBook, PolicyBook(data))
+    return resources
+
+
+def build_app(
+    *,
+    llm: Any | None = None,
+    data_dir: str | Path | None = None,
+    trace_store: Any | None = None,
+) -> Application:
+    tracer = Tracer(store=trace_store) if trace_store is not None else None
+    return PIPELINE.to_application(
+        config=RunConfig(
+            resources=build_resources(llm=llm, data_dir=data_dir),
+            budget=Budget(max_runs=50),
+            tracer=tracer,
+        )
+    )
+
+
+def seed_question(
+    text: str,
+    session_id: str = "",
+    request: Mapping[str, Any] | None = None,
+) -> Question:
+    """Chat seed hook: parse ORD-… from the message into the typed artifact."""
+    return Question(text=text, order_id=OrderRepository.order_id_in(text))
+
+
+def terminal_reply(context: Any, msg_id: str) -> dict[str, Any]:
+    """Project the turn into a chat payload, including a pending approval."""
+    pending = [
+        q
+        for q in context.pending_questions()
+        if q.data.kind == "approval" and not q.data.answered
+    ]
+    if pending:
+        question = pending[0]
+        return {
+            "reply": question.data.question,
+            "waiting": True,
+            "question": question.data.model_dump(mode="json"),
+            "order_id": question.data.notes.get("order_id", ""),
+            "amount": question.data.notes.get("amount", 0.0),
+            "citations": question.data.notes.get("citations", []),
+        }
+    replies = [r for r in context.list_artifacts(Reply) if r.data.query_id == msg_id]
+    if not replies:
+        # A resumed PendingQuestion becomes the turn's msg_id, while the reply
+        # still points at the original Question. The session context is scoped
+        # to this conversation, so the latest reply is the right projection.
+        replies = context.list_artifacts(Reply)
+    if not replies:
+        return {"reply": "No reply assembled.", "waiting": False}
+    reply = max(replies, key=lambda item: item.created_at)
+    return {
+        "reply": reply.data.text,
+        "waiting": False,
+        "order_id": reply.data.order_id,
+        "amount": reply.data.amount,
+        "approved": reply.data.approved,
+        "needs_approval": reply.data.needs_approval,
+        "escalated": reply.data.escalated,
+        "citations": reply.data.citations,
+    }
+
+
+def support_state(context: Any) -> dict[str, Any]:
+    """Chat history for the UI: only the user question and the final reply."""
+    messages: list[dict[str, Any]] = []
+    for artifact in context.list_artifacts():
+        data = artifact.data
+        if isinstance(data, Question):
+            messages.append({"role": "user", "text": data.text})
+        elif isinstance(data, Reply):
+            messages.append({"role": "assistant", "text": data.text})
+    pending = context.latest_pending_question()
+    if pending is not None and not pending.data.answered:
+        messages.append({"role": "assistant", "text": pending.data.question})
+    replies = context.list_artifacts(Reply)
+    last = max(replies, key=lambda item: item.created_at) if replies else None
+    return {
+        "messages": messages,
+        "last": (
+            {
+                "order_id": last.data.order_id,
+                "text": last.data.text,
+                "amount": last.data.amount,
+                "approved": last.data.approved,
+                "escalated": last.data.escalated,
+                "citations": last.data.citations,
+            }
+            if last is not None
+            else None
+        ),
+        "waiting": bool(pending is not None and not pending.data.answered),
+    }
+
+
+def build_chat(
+    *,
+    store: Any,
+    llm: Any | None = None,
+    data_dir: str | Path | None = None,
+    trace_store: Any | None = None,
+) -> Chat:
+    """Open the app as a sessionful chat with HITL resume enabled."""
+    app = build_app(llm=llm, data_dir=data_dir, trace_store=trace_store)
+    return app.chat(
+        store=store,
+        resume_pending=True,
+        reply=terminal_reply,
+        session_state=support_state,
+        seed_factory=seed_question,
+        # A short, typed terminal reply: no app-specific state dump in the chat.
+        memory=None,
+    )
+
+
+__all__ = [
+    "DEFAULT_DATA",
+    "PIPELINE",
+    "build_app",
+    "build_chat",
+    "build_llm",
+    "build_resources",
+    "seed_question",
+    "support_state",
+    "terminal_reply",
+]

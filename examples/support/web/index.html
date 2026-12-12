@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Northstar Support — typed refund agent</title>
+<style>
+  :root{
+    --bg:#0b0e12; --panel:#12171d; --panel-2:#171d25; --line:#242c36;
+    --text:#e7edf4; --muted:#8c9aab; --faint:#617083;
+    --mint:#5eead4; --mint-2:#0f766e; --mint-soft:#0d2b29;
+    --amber:#fbbf24; --amber-soft:#3a2a10;
+    --red:#f97c7c; --red-soft:#3c1718;
+    --blue:#8b93ff; --blue-soft:#232448;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,sans-serif;
+    --shadow:0 1px 2px rgba(0,0,0,.35),0 12px 40px rgba(0,0,0,.22);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 var(--sans)}
+  a{color:var(--mint);text-decoration:none}
+  .top{display:flex;align-items:center;gap:14px;padding:14px 22px;border-bottom:1px solid var(--line);background:rgba(11,14,18,.86);backdrop-filter:blur(10px);position:sticky;top:0;z-index:5}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:.2px}
+  .mark{width:28px;height:28px;border-radius:9px;background:linear-gradient(135deg,var(--mint),#3b82f6);display:grid;place-items:center;color:#04110f;font-size:16px;font-weight:800}
+  .brand small{display:block;color:var(--muted);font-size:11px;font-weight:500;letter-spacing:.4px;text-transform:uppercase}
+  .nav{margin-left:auto;display:flex;align-items:center;gap:8px}
+  .btn{border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:9px;padding:7px 12px;font:inherit;font-size:12.5px;cursor:pointer;transition:.15s}
+  .btn:hover{border-color:var(--mint-2);background:var(--panel-2)}
+  .btn.primary{background:var(--mint);border-color:var(--mint);color:#04110f;font-weight:650}
+  .btn.primary:hover{filter:brightness(1.06)}
+  .btn.ghost{background:transparent}
+  .wrap{max-width:1180px;margin:0 auto;padding:22px;display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:18px}
+  @media (max-width:900px){.wrap{grid-template-columns:1fr}.side{order:-1}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);overflow:hidden}
+  .card-head{display:flex;align-items:center;gap:9px;padding:13px 16px;border-bottom:1px solid var(--line);font-weight:650}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--mint);box-shadow:0 0 0 3px var(--mint-soft)}
+  .hint{color:var(--muted);font-weight:400;font-size:12px}
+  .chat{padding:18px;display:flex;flex-direction:column;gap:12px;min-height:420px;max-height:58vh;overflow:auto}
+  .msg{max-width:86%;padding:11px 14px;border-radius:13px;white-space:pre-wrap;line-height:1.5}
+  .msg.user{align-self:flex-end;background:var(--blue-soft);border:1px solid #3a3b66}
+  .msg.assistant{align-self:flex-start;background:var(--panel-2);border:1px solid var(--line)}
+  .msg.status{align-self:flex-start;color:var(--muted);font-style:italic;background:transparent;border:0;padding:2px 4px}
+  .msg .meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+  .pill{font:10.5px var(--mono);border-radius:6px;padding:2px 7px;background:var(--panel);border:1px solid var(--line);color:var(--muted)}
+  .pill.ok{color:var(--mint);border-color:var(--mint-2);background:var(--mint-soft)}
+  .pill.warn{color:var(--amber);border-color:#5a431a;background:var(--amber-soft)}
+  .pill.bad{color:var(--red);border-color:#5a2626;background:var(--red-soft)}
+  .composer{display:flex;gap:9px;padding:14px 16px;border-top:1px solid var(--line);background:var(--panel-2)}
+  .composer input{flex:1;min-width:0;padding:10px 12px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--text);font:inherit}
+  .composer input:focus{outline:2px solid var(--mint-2);outline-offset:1px;border-color:var(--mint-2)}
+  .suggest{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 14px}
+  .suggest button{border:1px dashed var(--line);background:transparent;color:var(--muted);border-radius:8px;padding:6px 9px;font:11.5px var(--mono);cursor:pointer}
+  .suggest button:hover{color:var(--mint);border-color:var(--mint-2)}
+  .approval{padding:13px 16px;border-top:1px solid var(--line);background:var(--amber-soft);display:none;gap:9px;align-items:center;flex-wrap:wrap}
+  .approval.show{display:flex}
+  .approval .text{flex:1;min-width:200px;color:#fde7b0;font-size:12.5px}
+  .side{display:flex;flex-direction:column;gap:14px}
+  .panel{padding:14px 16px}
+  .k{font-size:10.5px;letter-spacing:.5px;text-transform:uppercase;color:var(--faint);margin-bottom:5px}
+  .v{font-size:15px;font-weight:650;font-variant-numeric:tabular-nums}
+  .v.mono{font-family:var(--mono);font-size:13px}
+  .row{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid var(--line)}
+  .row:last-child{border-bottom:0}
+  .flow{display:flex;flex-direction:column;gap:6px;padding:14px 16px}
+  .step{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted)}
+  .step b{color:var(--text);font-weight:600}
+  .badge{font:10px var(--mono);border-radius:5px;padding:1px 6px;background:var(--mint-soft);color:var(--mint)}
+  .badge.blue{background:var(--blue-soft);color:var(--blue)}
+  .badge.amber{background:var(--amber-soft);color:var(--amber)}
+  .cite{display:block;font:11.5px var(--mono);color:var(--muted);padding:5px 0;border-bottom:1px solid var(--line)}
+  .cite:last-child{border-bottom:0}
+  .empty{color:var(--faint);font-size:12.5px;padding:6px 0}
+  .err{color:var(--red);font-size:12.5px;padding:8px 0}
+  .trace-row{margin-top:14px;padding-top:11px;border-top:1px solid var(--line);font-size:12.5px}
+  .btn:disabled{opacity:.45;cursor:not-allowed;filter:none}
+  @media (max-width:600px){
+    .top{padding:12px 14px;flex-wrap:wrap}
+    .brand small{display:none}
+    .nav{width:100%;margin-left:0;justify-content:flex-end}
+    .wrap{padding:12px;gap:12px}
+    .chat{max-height:50vh;padding:14px}
+    .msg{max-width:94%}
+    .composer{padding:12px}
+    .approval .btn{flex:1}
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="mark">N</span><span>Northstar Support<small>typed refund agent · reactifact</small></span></div>
+  <nav class="nav">
+    <a class="btn ghost" href="/traces">Traces</a>
+    <a class="btn ghost" href="/contracts">Contracts</a>
+    <button class="btn" id="new-session">New conversation</button>
+  </nav>
+</header>
+
+<main class="wrap">
+  <section class="card">
+    <div class="card-head"><span class="dot"></span>Support conversation <span class="hint" id="sid"></span></div>
+    <div class="chat" id="messages"></div>
+    <div class="suggest">
+      <button data-sample="My AeroPress arrived cracked. Order ORD-1042 — can I get a refund?">ORD-1042 · auto refund</button>
+      <button data-sample="I'd like a refund for ORD-2087.">ORD-2087 · manager approval</button>
+      <button data-sample="I want to return ORD-3301, it's been a while.">ORD-3301 · outside window</button>
+    </div>
+    <div class="approval" id="approval">
+      <div class="text" id="approval-text"></div>
+      <button class="btn primary" data-answer="yes, approve it">Approve refund</button>
+      <button class="btn" data-answer="no, decline it">Decline</button>
+    </div>
+    <div class="composer">
+      <input id="input" placeholder="Ask about a refund, e.g. ORD-1042…" autofocus/>
+      <button class="btn primary" id="send">Send</button>
+    </div>
+  </section>
+
+  <aside class="side">
+    <section class="card">
+      <div class="card-head">Decision context <span class="hint">last reply</span></div>
+      <div class="panel" id="context">
+        <div class="empty">No decision yet. Try a sample order.</div>
+      </div>
+    </section>
+    <section class="card">
+      <div class="card-head">How it routes</div>
+      <div class="flow">
+        <div class="step"><span class="badge blue">QUESTION</span><b>lookup order</b> + <b>retrieve policy</b></div>
+        <div class="step"><span class="badge">JOIN</span>order + policy by order id</div>
+        <div class="step"><span class="badge amber">DECISION</span>refund arithmetic in Python</div>
+        <div class="step"><span class="badge blue">REPLY</span>or <b>manager approval</b> → reply</div>
+      </div>
+    </section>
+    <section class="card">
+      <div class="card-head">Why this is auditable</div>
+      <div class="panel" style="color:var(--muted);font-size:12.5px">
+        The refund amount comes from <code>Decision</code>, not the model. Every reply links
+        <code>supported_by</code> to its decision and policy; the trace keeps the nested
+        embedding/index calls and the approval. Open <a href="/traces">Traces</a> to inspect the run.
+      </div>
+    </section>
+  </aside>
+</main>
+
+<script>
+const messagesEl = document.getElementById("messages");
+const input = document.getElementById("input");
+const approval = document.getElementById("approval");
+const approvalText = document.getElementById("approval-text");
+const contextEl = document.getElementById("context");
+let sid = localStorage["northstar-session"] || (localStorage["northstar-session"] = crypto.randomUUID().replace(/-/g, "").slice(0, 24));
+let lastPayload = null;
+let busy = false;
+let statusEl = null;
+
+function setSid() { document.getElementById("sid").textContent = "session " + sid.slice(0, 8); }
+function escapeHtml(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function setStatus(text) {
+  if (!statusEl) statusEl = add("status", "");
+  statusEl.textContent = text;
+}
+function clearStatus() {
+  if (statusEl) { statusEl.remove(); statusEl = null; }
+}
+function showWelcome() {
+  add("assistant", "Hi — I can check a refund against the order and the policy. Try a sample order below, or ask about ORD-1042.");
+}
+function add(kind, text, payload) {
+  const el = document.createElement("div");
+  el.className = "msg " + kind;
+  el.textContent = text;
+  if (payload) {
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    if (payload.order_id) meta.innerHTML += `<span class="pill">${escapeHtml(payload.order_id)}</span>`;
+    if (payload.amount) meta.innerHTML += `<span class="pill">$${Number(payload.amount).toFixed(2)}</span>`;
+    if (payload.waiting) meta.innerHTML += `<span class="pill warn">waiting for approval</span>`;
+    else if (payload.approved === true) meta.innerHTML += `<span class="pill ok">approved</span>`;
+    else if (payload.approved === false) meta.innerHTML += `<span class="pill bad">not approved</span>`;
+    if (payload.escalated) meta.innerHTML += `<span class="pill">manager</span>`;
+    for (const c of payload.citations || []) meta.innerHTML += `<span class="pill">${escapeHtml(c)}</span>`;
+    if (meta.innerHTML) el.appendChild(meta);
+  }
+  messagesEl.appendChild(el);
+  el.scrollIntoView({block: "end", behavior: "smooth"});
+  return el;
+}
+function renderContext(payload) {
+  lastPayload = payload;
+  if (!payload) return;
+  if (payload.waiting) {
+    approval.classList.add("show");
+    approvalText.textContent = payload.reply || "Manager approval required.";
+  } else {
+    approval.classList.remove("show");
+  }
+  const amount = payload.amount ? `$${Number(payload.amount).toFixed(2)}` : "—";
+  const state = payload.waiting ? "needs approval" : (payload.approved ? "approved" : "not approved");
+  const cls = payload.waiting ? "warn" : (payload.approved ? "ok" : "bad");
+  const cites = (payload.citations || []).map(c => `<span class="cite">${escapeHtml(c)}</span>`).join("") || '<div class="empty">no citations</div>';
+  contextEl.innerHTML = `
+    <div class="row"><span class="k">order</span><span class="v mono">${escapeHtml(payload.order_id || "—")}</span></div>
+    <div class="row"><span class="k">refund</span><span class="v">${amount}</span></div>
+    <div class="row"><span class="k">state</span><span class="pill ${cls}">${state}</span></div>
+    <div style="margin-top:12px"><div class="k">policy evidence</div>${cites}</div>
+    <div class="trace-row"><a href="/traces?session_id=${encodeURIComponent(sid)}" target="_blank" rel="noreferrer">Open trace →</a></div>`;
+}
+async function send(text) {
+  if (busy || !text.trim()) return;
+  busy = true;
+  const sendBtn = document.getElementById("send");
+  sendBtn.disabled = true;
+  add("user", text);
+  input.value = "";
+  setStatus("… thinking");
+  try {
+    const resp = await fetch("/api/chat/stream", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({message: text, session_id: sid}),
+    });
+    if (!resp.ok || !resp.body) throw new Error("HTTP " + resp.status);
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    while (true) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, {stream: true});
+      let idx;
+      while ((idx = buffer.indexOf("\n\n")) !== -1) {
+        const frame = buffer.slice(0, idx); buffer = buffer.slice(idx + 2);
+        let event = null, data = "";
+        for (const line of frame.split("\n")) {
+          if (line.startsWith("event:")) event = line.slice(6).trim();
+          else if (line.startsWith("data:")) data = line.slice(5).trim();
+        }
+        if (!data) continue;
+        const payload = JSON.parse(data);
+        if (event === "status") {
+          setStatus("… " + (payload.message || "working"));
+        } else if (event === "message") {
+          clearStatus();
+          add("assistant", payload.reply || payload.message || "", payload);
+          renderContext(payload);
+        }
+      }
+    }
+  } catch (err) {
+    clearStatus();
+    add("status", "Could not reach the support service: " + err.message);
+  } finally {
+    busy = false;
+    sendBtn.disabled = false;
+  }
+}
+function reset() {
+  messagesEl.innerHTML = "";
+  contextEl.innerHTML = '<div class="empty">No decision yet. Try a sample order.</div>';
+  approval.classList.remove("show");
+  clearStatus();
+  showWelcome();
+}
+async function newSession() {
+  await fetch("/api/runs/" + sid, {method: "DELETE"});
+  sid = localStorage["northstar-session"] = crypto.randomUUID().replace(/-/g, "").slice(0, 24);
+  setSid(); reset();
+}
+async function loadHistory() {
+  try {
+    const state = await (await fetch("/api/runs/" + sid)).json();
+    const messages = state.messages || [];
+    for (const m of messages) add(m.role === "user" ? "user" : "assistant", m.text);
+    if (!messages.length) showWelcome();
+    if (state.last) renderContext(state.last);
+    if (state.waiting) approval.classList.add("show");
+  } catch (_) {
+    showWelcome();
+  }
+}
+document.getElementById("send").addEventListener("click", () => send(input.value));
+input.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); send(input.value); } });
+document.querySelectorAll("[data-sample]").forEach(b => b.addEventListener("click", () => send(b.dataset.sample)));
+document.querySelectorAll("[data-answer]").forEach(b => b.addEventListener("click", () => send(b.dataset.answer)));
+document.getElementById("new-session").addEventListener("click", newSession);
+
+setSid();
+loadHistory();
+</script>
+</body>
+</html>

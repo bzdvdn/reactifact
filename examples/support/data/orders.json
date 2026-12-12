@@ -1,0 +1,34 @@
+[
+  {
+    "order_id": "ORD-1042",
+    "customer": "Maya Chen",
+    "item": "AeroPress Go",
+    "total": 89.0,
+    "status": "delivered",
+    "days_since_delivery": 6
+  },
+  {
+    "order_id": "ORD-2087",
+    "customer": "Sam Patel",
+    "item": "Fellow Stagg EKG",
+    "total": 349.0,
+    "status": "delivered",
+    "days_since_delivery": 3
+  },
+  {
+    "order_id": "ORD-3301",
+    "customer": "Nina Kovacs",
+    "item": "Baratza Encore",
+    "total": 169.0,
+    "status": "delivered",
+    "days_since_delivery": 45
+  },
+  {
+    "order_id": "ORD-4410",
+    "customer": "Alex Rivera",
+    "item": "Hario V60",
+    "total": 24.5,
+    "status": "in_transit",
+    "days_since_delivery": 0
+  }
+]

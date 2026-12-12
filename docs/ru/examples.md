@@ -26,6 +26,7 @@ SSE-транспорт и сохранение сессий берёт из фр
 | `knowledge_base` | connector → chunks → index, инкрементальное состояние, hybrid query | ingestion/CLI |
 | `medic_lab` | конкурирующие гипотезы, скоринг, HITL steering | доменный сервис |
 | `devops` | HITL-инструменты, authz, per-user memory, трейсы | ближе всего к production; demo auth |
+| `support` | типизированный refund-флоу: fan-out/join, детерминированное решение, HITL-одобрение, вложенные knowledge-трейсы | CLI + небольшая web-консоль |
 | `workspaces` | два LLM-домена, один процесс, общий trace store, scoped-дашборды + admin | эталон композиции |
 | `code_review` | детерминированные правила по diff + опциональный LLM, связанный отчёт | CLI/worker |
 | `repair` | stage-driven replanning, бюджет, HITL | доменное web-приложение |

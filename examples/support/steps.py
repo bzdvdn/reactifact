@@ -1,0 +1,348 @@
+"""Steps for the support pipeline — the whole domain logic, no graph wiring.
+
+`lookup_order` and `retrieve_policy` both react to `Question`; `decide` waits
+for both via a `Join`; `ask_or_answer` either replies or asks a manager; the
+approval recipe turns the answer into `ApprovalDecision`; `finalize` closes the
+reply. The model never computes the refund.
+"""
+
+from __future__ import annotations
+
+from reactifact import Artifact, Context, Ensure, PendingQuestion, Progress, step, tool
+from reactifact.interaction import Ask
+from reactifact.interrupt import QuestionKind
+from reactifact.providers import LLMProvider
+from reactifact.recipes import ApprovalDecision
+from reactifact.tools import ToolOutput, execute_tool
+
+from examples.support.models import Decision, Order, Policy, Question, Reply
+from examples.support.services import OrderRepository, PolicyBook
+
+CURRENCY_SYMBOLS = {"USD": "$", "EUR": "€", "GBP": "£"}
+
+
+def money(amount: float, currency: str = "USD") -> str:
+    return f"{CURRENCY_SYMBOLS.get(currency, currency + ' ')}{amount:,.2f}"
+
+
+@tool
+async def fetch_order(order_id: str, orders: OrderRepository) -> ToolOutput:
+    """Fetch one order from the CRM; returns a typed `Order` payload."""
+    order = orders.get(order_id)
+    if order is None:
+        return ToolOutput(
+            text=f"Order {order_id} not found",
+            error="not_found",
+        )
+    return ToolOutput(
+        data=order.model_dump(mode="json"),
+        text=f"{order.order_id}: {order.item} — {money(order.total, order.currency)}",
+    )
+
+
+@step(produces=(Order, Reply))
+async def lookup_order(
+    question: Artifact[Question],
+    progress: Progress,
+) -> Ensure[Order] | Ensure[Reply] | None:
+    """Resolve the order id from the question, or terminate with a clear reply."""
+    progress("Looking up the order…")
+    order_id = question.data.order_id or OrderRepository.order_id_in(question.data.text)
+    if not order_id:
+        return Ensure(
+            Reply(
+                order_id="",
+                query_id=question.id,
+                text=(
+                    "I can help with a refund, but I need an order id "
+                    "(for example ORD-1042)."
+                ),
+            ),
+            id=f"reply:missing-order:{question.id}",
+        )
+    output = await execute_tool(fetch_order, {"order_id": order_id})
+    if not output.ok:
+        return Ensure(
+            Reply(
+                order_id=order_id,
+                query_id=question.id,
+                text=(
+                    f"I couldn't find order {order_id}. "
+                    "Please check the id and try again."
+                ),
+            ),
+            id=f"reply:not-found:{question.id}",
+        )
+    order = Order(**output.data)
+    order.query_id = question.id
+    return Ensure(
+        order,
+        id=f"order:{question.id}",
+        links=(("derived_from", question),),
+    )
+
+
+@step()
+async def retrieve_policy(
+    question: Artifact[Question],
+    policies: PolicyBook,
+    progress: Progress,
+) -> Ensure[Policy] | None:
+    """Retrieve the policy sections for this question; runs in parallel with order lookup."""
+    progress("Searching the refund policy…")
+    order_id = question.data.order_id or OrderRepository.order_id_in(question.data.text)
+    policy = await policies.lookup(
+        question.data.text,
+        order_id=order_id,
+        query_id=question.id,
+    )
+    return Ensure(
+        policy,
+        id=f"policy:{question.id}",
+        links=(("derived_from", question),),
+    )
+
+
+@step()
+async def decide(
+    order: Artifact[Order],
+    policy: Artifact[Policy],
+    context: Context,
+    progress: Progress,
+) -> Ensure[Decision] | None:
+    """Deterministic refund arithmetic and policy gate."""
+    # A Join is an AND across types, so it may wake once per arriving artifact.
+    # The first pass commits the Decision; the second is a no-op, not a retry.
+    if any(
+        item.data.order_id == order.data.order_id
+        for item in context.list_artifacts(Decision)
+    ):
+        return None
+    progress("Checking the refund window…")
+    data = order.data
+    rules = policy.data
+    if data.status != "delivered":
+        return Ensure(
+            Decision(
+                order_id=data.order_id,
+                query_id=data.query_id,
+                approved=False,
+                needs_approval=False,
+                amount=0.0,
+                currency=data.currency,
+                reason=(
+                    f"Order {data.order_id} is {data.status.replace('_', ' ')}, "
+                    "so it is not ready for a refund yet."
+                ),
+                window_days=rules.window_days,
+                auto_refund_limit=rules.auto_refund_limit,
+            ),
+            id=f"decision:{order.id}",
+            links=(("calculated_from", order), ("calculated_from", policy)),
+        )
+    if data.days_since_delivery > rules.window_days:
+        return Ensure(
+            Decision(
+                order_id=data.order_id,
+                query_id=data.query_id,
+                approved=False,
+                needs_approval=False,
+                amount=0.0,
+                currency=data.currency,
+                reason=(
+                    f"Order {data.order_id} was delivered {data.days_since_delivery} "
+                    f"days ago, outside the {rules.window_days}-day refund window."
+                ),
+                window_days=rules.window_days,
+                auto_refund_limit=rules.auto_refund_limit,
+            ),
+            id=f"decision:{order.id}",
+            links=(("calculated_from", order), ("calculated_from", policy)),
+        )
+    needs_approval = data.total > rules.auto_refund_limit
+    progress("Calculating the refund…")
+    return Ensure(
+        Decision(
+            order_id=data.order_id,
+            query_id=data.query_id,
+            approved=not needs_approval,
+            needs_approval=needs_approval,
+            amount=data.total,
+            currency=data.currency,
+            reason=(
+                f"The order is inside the {rules.window_days}-day window; "
+                f"the refund is {money(data.total, data.currency)}."
+                if not needs_approval
+                else (
+                    f"{money(data.total, data.currency)} exceeds the "
+                    f"{money(rules.auto_refund_limit, data.currency)} "
+                    "auto-approval limit."
+                )
+            ),
+            window_days=rules.window_days,
+            auto_refund_limit=rules.auto_refund_limit,
+        ),
+        id=f"decision:{order.id}",
+        links=(("calculated_from", order), ("calculated_from", policy)),
+    )
+
+
+def _deterministic_reply(
+    decision: Decision,
+    order: Order,
+    policy: Policy,
+    *,
+    manager_decision: ApprovalDecision | None = None,
+) -> str:
+    amount = money(decision.amount, decision.currency)
+    if manager_decision is not None and decision.needs_approval:
+        if manager_decision.allows():
+            return (
+                f"A manager approved your {amount} refund for order "
+                f"{decision.order_id} ({order.item}). It will be returned to your "
+                "original payment method in 3–5 business days. "
+                f"Policy: {', '.join(policy.citations) or 'refund policy'}."
+            )
+        return (
+            f"A manager reviewed the request for order {decision.order_id} and "
+            f"did not approve the {amount} refund. "
+            f"Reason: {manager_decision.reason or 'no reason recorded'}."
+        )
+    if not decision.approved:
+        return f"{decision.reason} If you think this is a mistake, I can ask a manager to review it."
+    return (
+        f"Your {amount} refund for order {decision.order_id} ({order.item}) is "
+        "approved. It will be returned to your original payment method in "
+        f"3–5 business days. Policy: {', '.join(policy.citations) or 'refund policy'}."
+    )
+
+
+async def _compose(
+    llm: LLMProvider | None,
+    decision: Decision,
+    order: Order,
+    policy: Policy,
+    *,
+    manager_decision: ApprovalDecision | None = None,
+) -> str:
+    """The model may phrase the reply; the code owns the facts.
+
+    We only accept an LLM reply if it keeps the order id and exact amount; a
+    missing provider, an error, or a dropped fact falls back to the deterministic
+    text. The amount is never taken from the model.
+    """
+    base = _deterministic_reply(
+        decision, order, policy, manager_decision=manager_decision
+    )
+    if llm is None:
+        return base
+    try:
+        text = await llm.reply(
+            system=(
+                "You are a concise, warm support agent. Rephrase the verified "
+                "answer. Do not invent numbers, dates, or policy terms. Keep the "
+                "exact order id and amount."
+            ),
+            user=base,
+        )
+    except Exception:
+        return base
+    if not text:
+        return base
+    required = [decision.order_id, money(decision.amount, decision.currency)]
+    return text if all(token in text for token in required) else base
+
+
+@step(produces=(Reply, PendingQuestion))
+async def ask_or_answer(
+    decision: Artifact[Decision],
+    order: Artifact[Order],
+    policy: Artifact[Policy],
+    progress: Progress,
+    llm: LLMProvider | None = None,
+) -> Ask | Ensure[Reply] | None:
+    """Reply automatically, or ask a manager when the amount needs approval."""
+    data = decision.data
+    if data.needs_approval:
+        progress("Waiting for manager approval…")
+        amount = money(data.amount, data.currency)
+        return Ask(
+            f"A {amount} refund for order {data.order_id} ({order.data.item}) "
+            f"exceeds the {money(data.auto_refund_limit, data.currency)} "
+            "auto-approval limit. Manager approval is required — do you approve it?",
+            kind=QuestionKind.APPROVAL,
+            notes={
+                "order_id": data.order_id,
+                "amount": data.amount,
+                "currency": data.currency,
+                "decision_id": decision.id,
+                "citations": list(policy.data.citations),
+            },
+            id=f"approval:{decision.id}",
+        )
+    progress("Composing the reply…")
+    text = await _compose(llm, data, order.data, policy.data)
+    return Ensure(
+        Reply(
+            order_id=data.order_id,
+            query_id=data.query_id,
+            text=text,
+            amount=data.amount,
+            currency=data.currency,
+            approved=data.approved,
+            needs_approval=False,
+            citations=list(policy.data.citations),
+        ),
+        id=f"reply:{decision.id}",
+        links=(("supported_by", decision), ("supported_by", policy)),
+    )
+
+
+@step()
+async def finalize(
+    answer: Artifact[ApprovalDecision],
+    decision: Artifact[Decision],
+    order: Artifact[Order],
+    policy: Artifact[Policy],
+    progress: Progress,
+    llm: LLMProvider | None = None,
+) -> Ensure[Reply] | None:
+    """Turn a manager's answer into the final reply, with the decision recorded."""
+    progress(
+        "Finalizing the approved refund…"
+        if answer.data.allows()
+        else "Recording the decision…"
+    )
+    approved = answer.data.allows()
+    text = await _compose(
+        llm,
+        decision.data,
+        order.data,
+        policy.data,
+        manager_decision=answer.data,
+    )
+    return Ensure(
+        Reply(
+            order_id=decision.data.order_id,
+            query_id=decision.data.query_id,
+            text=text,
+            amount=decision.data.amount,
+            currency=decision.data.currency,
+            approved=approved,
+            needs_approval=False,
+            citations=list(policy.data.citations),
+            escalated=True,
+        ),
+        id=f"reply:{decision.id}",
+        links=(("supported_by", decision), ("supported_by", answer)),
+    )
+
+
+__all__ = [
+    "ask_or_answer",
+    "decide",
+    "finalize",
+    "lookup_order",
+    "money",
+    "retrieve_policy",
+]
