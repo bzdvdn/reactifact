@@ -188,3 +188,11 @@ def test_trace_pages_guard_against_overlapping_loads():
     run_page = (root / "ui_run.html").read_text()
     assert "let loadingMore=false;" in run_page
     assert "if(!TRACE||loadingMore)return;" in run_page
+
+
+def test_trace_pages_default_to_the_dark_theme():
+    root = Path(reactifact.__file__).parent / "tracing" / "templates"
+    for name in ("ui.html", "ui_run.html", "sessions.html"):
+        html = (root / name).read_text()
+        assert "var d=s?s==='dark':true;" in html
+        assert "applyTheme(s?s==='dark':true);" in html

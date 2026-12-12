@@ -1,4 +1,4 @@
-site_name: reactifact
+site_name: Reactifact
 site_description: "Reactive, artifact-driven agent runtime: agents transform versioned, typed, provenance-aware artifacts inside an evolving context"
 site_url: https://bzdvdn.github.io/reactifact/
 repo_name: bzdvdn/reactifact
@@ -37,8 +37,8 @@ theme:
     - search.highlight
     - content.code.copy
     - content.action.edit
-  logo: img/reactifact-hero.svg
-  favicon: img/reactifact-hero.svg
+  logo: img/reactifact-mark-header.svg
+  favicon: img/reactifact-favicon.svg
 
 markdown_extensions:
   - admonition

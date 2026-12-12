@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/img/reactifact-hero.png" alt="reactifact — typed artifacts, reactive steps, auditable state" width="800">
+  <img src="docs/img/reactifact-hero.png" alt="Reactifact — your types are the graph, your runs are the receipt" width="1000">
 </p>
 
 **Agents that can prove their answers.** reactifact is a Python runtime for

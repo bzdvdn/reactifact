@@ -6,13 +6,13 @@
 <title>reactifact sessions</title>
 <link rel="icon" type="image/svg+xml" href="__BASE__/traces/assets/favicon.svg"/>
 <link rel="stylesheet" href="__BASE__/traces/assets/app.css"/>
-<script>(function(){try{var s=localStorage.getItem('reactifact-theme');var d=s?s==='dark':window.matchMedia('(prefers-color-scheme: dark)').matches;document.documentElement.classList.toggle('dark',d);}catch(e){document.documentElement.classList.add('dark');}})();</script>
+<script>(function(){try{var s=localStorage.getItem('reactifact-theme');var d=s?s==='dark':true;document.documentElement.classList.toggle('dark',d);}catch(e){document.documentElement.classList.add('dark');}})();</script>
 </head>
 <body>
 <div class="app" id="app">
   <aside class="sidebar">
     <a class="brand" href="__BASE__/traces">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="5" cy="12" r="2.6" fill="currentColor"/><circle cx="19" cy="5" r="2.6" fill="currentColor"/><circle cx="19" cy="19" r="2.6" fill="currentColor"/><path d="M7.4 11 16.6 6M7.4 13l9.2 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <svg width="22" height="22" viewBox="0 0 512 512" fill="none" aria-hidden="true"><defs><mask id="brand-r"><g stroke="#fff" stroke-width="38" stroke-linecap="round" stroke-linejoin="round"><line x1="150" y1="100" x2="150" y2="420"/><line x1="150" y1="100" x2="300" y2="100"/><path d="M300 100 C368 100 390 140 390 195 C390 250 368 290 300 290"/><line x1="300" y1="290" x2="389" y2="415"/></g><path d="M414 455 L375 439 L403 404 Z" fill="#fff"/><circle cx="150" cy="420" r="17" fill="#000"/></mask></defs><rect width="512" height="512" fill="currentColor" mask="url(#brand-r)"/><circle cx="150" cy="420" r="23" stroke="currentColor" stroke-width="8"/></svg>
       <span class="name">reactifact <em>traces</em></span>
     </a>
     <nav class="nav">
@@ -71,7 +71,7 @@
 const state={q:'',limit:25,offset:0,total:0,items:[]};
 let loading=false;
 function applyTheme(dark){document.documentElement.classList.toggle('dark',dark);document.getElementById('theme-label').textContent=dark?'Light mode':'Dark mode';try{localStorage.setItem('reactifact-theme',dark?'dark':'light');}catch(_){}}
-function initTheme(){let s=null;try{s=localStorage.getItem('reactifact-theme');}catch(_){}applyTheme(s?s==='dark':window.matchMedia('(prefers-color-scheme: dark)').matches);}
+function initTheme(){let s=null;try{s=localStorage.getItem('reactifact-theme');}catch(_){}applyTheme(s?s==='dark':true);}
 document.getElementById('rows').addEventListener('click',async(e)=>{
   const btn=e.target.closest('[data-del-session]');if(!btn)return;
   const id=btn.getAttribute('data-del-session');
