@@ -5,8 +5,8 @@
 
 `reactifact.knowledge` превращает разнородные документы в индексируемый корпус,
 не добавляя второй агентский фреймворк. Слой **code-first**: коннектор — это
-объект, конфигурация — обычный Python, а YAML-загрузчика, CLI, реестра плагинов
-и type strings нет.
+объект, конфигурация — обычный Python, а YAML-загрузчика, реестра плагинов
+и type strings нет. CLI — тонкий runner над теми же объектами.
 
 Слой сознательно отделён от реактивного ядра. `reactifact` никогда его не
 импортирует; knowledge импортирует core-протоколы и переиспользует эмбеддер,
@@ -453,6 +453,8 @@ pipeline = KnowledgePipeline(
 | `FilesystemConnector` | текстовые файлы в каталоге; content-хэши; fetch по URI |
 | `HttpConnector` | явные URL или sitemap; отпечатки `ETag`/`Last-Modified`; `httpx` — core-зависимость |
 | `S3Connector` | один бакет с опциональным префиксом; листинг по `ETag`; `knowledge-s3` (`boto3`) |
+| `GcsConnector` | один бакет; листинг по generation/ETag; `knowledge-gcs` (`google-cloud-storage`) |
+| `AzureBlobConnector` | один контейнер; листинг по ETag; `knowledge-azure` (`azure-storage-blob`) |
 
 | Экстрактор | Вход | Extra |
 | --- | --- | --- |
@@ -462,6 +464,9 @@ pipeline = KnowledgePipeline(
 | `JsonExtractor` | JSON-объекты/массивы → секции | — |
 | `PdfExtractor` | одна секция на страницу PDF | `knowledge-pdf` (`pypdf`) |
 | `DocxExtractor` | заголовки, абзацы и таблицы DOCX | `knowledge-office` (`python-docx`) |
+| `XlsxExtractor` | одна секция на лист, строки `a | b | c` | `knowledge-office` (`openpyxl`) |
+| `PptxExtractor` | одна секция на слайд: заголовок, текст, таблицы | `knowledge-office` (`python-pptx`) |
+| `XmlExtractor` | листья с путями (`root/item/name: …`) | `knowledge-xml` (`defusedxml`) |
 
 `AutoExtractor` выбирает по content type, затем по суффиксу URI. Опциональные
 экстракторы импортируются лениво, а ошибка называет нужный extra.
@@ -491,11 +496,89 @@ pipeline = KnowledgePipeline(
 референсные реализации одного контракта; адаптер под Milvus — это просто ещё
 один класс, переданный как `index=`.
 
+## CLI, расписание и ledger заданий
+
+`reactifact knowledge sync` прогоняет зарегистрированные источники один раз и
+выходит — это примитив для cron, Kubernetes CronJob и Celery/Dramatiq:
+
+```bash
+reactifact knowledge sync myapp.knowledge:REGISTRY --all --incremental \
+  --state .reactifact/knowledge/state.sqlite3 \
+  --jobs-db .reactifact/knowledge/jobs.sqlite3 --json
+```
+
+Реестр — это dict `{source_id: factory}` или любой объект с
+`build(source_id)`. Пайплайны собираются внутри runner'а, поэтому клиенты
+биндутся к его loop-у и закрываются там же.
+
+Каждый запуск сначала клеймится в **ledger заданий**. По умолчанию — SQLite
+(`.reactifact/knowledge/jobs.sqlite3`), с `--dsn`/
+`REACTIFACT_KNOWLEDGE_JOBS_DSN` — Postgres (extra `pg`). Partial unique index по
+`(source_id) WHERE status IN ('queued','running')` превращает повторный enqueue
+в возврат активного задания; `run_specs_sync` отдаёт по нему
+`IngestStatus.SKIPPED`.
+
+```bash
+reactifact knowledge jobs --source confluence --status failed --limit 20
+```
+
+Env (флаги побеждают): `REACTIFACT_KNOWLEDGE_REGISTRY`, `_SOURCES`, `_STATE`,
+`_JOBS_DB`, `_JOBS_DSN`, `_CRON`, `_TZ`, `_INCREMENTAL`, `_JSON`.
+
+`--cron "*/15 * * * *" --tz Europe/Moscow` включает single-process планировщик
+(extra `knowledge-scheduler`, `croniter`). Он сознательно не HA: для флота —
+Kubernetes CronJob с `concurrencyPolicy: Forbid` или Celery beat. Ledger всё
+равно не даст двум воркерам делать один источник одновременно.
+
+Для Celery/Dramatiq вызывайте runner напрямую:
+
+```python
+from reactifact.knowledge import IngestSpec, PostgresJobLedger, run_specs_sync
+
+reports = run_specs_sync(
+    [IngestSpec("confluence")],
+    registry,
+    ledger=PostgresJobLedger(dsn),
+    worker="celery@ingest-1",
+)
+```
+
+`failure_kind(exc)` относит `SourceError`, таймауты и ошибки соединения к
+`TRANSIENT`, остальное — к `PERMANENT`, чтобы очередь ретраила только то, что
+может завершиться успешно.
+
+## Offload-политика
+
+Парсинг нагружает CPU, а sync-клиенты блокируют; ни то, ни другое не должно
+исполняться на loop-е вызывающего. `OffloadPolicy` задаёт, где что работает:
+
+```python
+from reactifact.knowledge import OffloadMode, OffloadPolicy
+
+pipeline = KnowledgePipeline(
+    connector,
+    embedder=embedder,
+    offload=OffloadPolicy(
+        io=OffloadMode.THREAD,       # S3/GCS/Azure, запись docstore
+        parsers=OffloadMode.THREAD,  # PDF/DOCX/XLSX/PPTX/XML (по умолчанию)
+    ),
+)
+```
+
+- `INLINE` — вызывающий уже изолировал работу (Celery prefork, CLI);
+- `THREAD` — по умолчанию; loop остаётся отзывчивым (GIL общий);
+- `PROCESS` — настоящий параллелизм для парсеров; экстракторы должны
+  пиклиться.
+
+Встроенные экстракторы — `OffloadedExtractor`: `extract_sync` идёт через
+политику, а async `extract` не меняется. Свои async-экстракторы работают
+inline; оберните их или отправьте в свой executor.
+
 ## Страница статуса (опциональный FastAPI router)
 
 Индексация — фоновая задача, а не агентский запуск, поэтому она не попадает в
 `RunTrace`. У knowledge-слоя есть отдельный read-only router, который читает
-ledger запусков из `DocStore`:
+историю запусков из `DocStore` и, если передан, ledger заданий:
 
 ```python
 from fastapi import FastAPI
@@ -503,16 +586,26 @@ from reactifact.knowledge.web import create_knowledge_router
 
 app = FastAPI()
 app.include_router(
-    create_knowledge_router(docstore, index=pipeline.index),
+    create_knowledge_router(docstore, index=pipeline.index, ledger=ledger),
     prefix="/knowledge",
 )
 ```
 
-- `GET /knowledge/` — последний запуск по каждому источнику, счётчики
-  документов/чанков, ошибки, embed-cache hits и история последних запусков.
-- `GET /knowledge/api/knowledge/status` — те же данные в JSON.
+- `GET /knowledge/` — задания (статус, attempt, длительность, docs/chunks,
+  ошибка, cancel) и история запусков по источникам.
+- `GET /knowledge/api/knowledge/status` — данные по источникам в JSON.
+- `GET /knowledge/api/knowledge/jobs` — `?source=&status=&limit=`.
+- `GET /knowledge/api/knowledge/jobs/{id}` — одно задание с отчётом.
+- `POST /knowledge/api/knowledge/jobs/{id}/cancel` — запросить отмену; runner
+  опрашивает ledger и останавливается между документами.
 - `index` опционален; если передан, страница показывает тип бэкенда и
-  `count()`.
+  `count()`. `ledger` опционален; без него страница показывает только историю.
+
+В приложении с пайплайном это монтируется одной строкой:
+
+```python
+app = application.http(knowledge=(docstore, pipeline.index, ledger))
+```
 
 Нужен extra `web` (`pip install "reactifact[web]"`); монтируется независимо от
 traces-router. Дашборд traces по-прежнему описывает агентские запуски, а
@@ -520,7 +613,8 @@ traces-router. Дашборд traces по-прежнему описывает а
 
 ## Чего здесь сознательно нет
 
-- YAML-пайплайнов и CLI `knowledge`.
+- YAML-пайплайнов и собственного брокера/планировщика (CLI — one-shot или
+  single-process `--cron`; флот — Celery/Dramatiq).
 - Реестра плагинов и type strings.
 - Синтеза ответов, реранка и чата — используйте `reactifact.quick.rag`,
   `reactifact.providers` и `reactifact.recipes`.

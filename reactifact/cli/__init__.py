@@ -54,6 +54,7 @@ from . import (
     doctor,
     eval,
     graph,
+    knowledge,
     new,
     replay,
     run,
@@ -95,6 +96,7 @@ def build_parser() -> argparse.ArgumentParser:
         dev,
         check,
         daemon,
+        knowledge,
         run,
         doctor,
     ):

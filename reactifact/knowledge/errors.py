@@ -24,6 +24,10 @@ class PipelineError(KnowledgeError):
     """Raised when a stage fails during a pipeline run, with stage context."""
 
 
+class IngestCancelled(PipelineError):
+    """Raised when a cooperative cancellation stops an ingest run."""
+
+
 class ConfigError(KnowledgeError):
     """Raised for an invalid pipeline configuration."""
 

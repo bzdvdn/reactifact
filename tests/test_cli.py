@@ -65,6 +65,7 @@ def test_build_parser_registers_every_subcommand():
         "check",
         "daemon",
         "doctor",
+        "knowledge",
         "demo",
         "run",
     }

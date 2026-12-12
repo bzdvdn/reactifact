@@ -6,13 +6,13 @@ import io
 
 from ..._extras import require_extra
 from ..models import Document, RawDocument, Section
-from .base import document_title
+from .base import OffloadedExtractor, document_title
 
 
-class PdfExtractor:
+class PdfExtractor(OffloadedExtractor):
     """Extracts one section per PDF page (requires the ``knowledge-pdf`` extra)."""
 
-    async def extract(self, document: RawDocument) -> Document:
+    def extract_sync(self, document: RawDocument) -> Document:
         """Render pages as `Page N` sections."""
         pypdf = require_extra("PdfExtractor", "pypdf", "knowledge-pdf")
         reader = pypdf.PdfReader(io.BytesIO(document.data))

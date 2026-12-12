@@ -16,9 +16,20 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
+from enum import StrEnum
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+
+class IngestStatus(StrEnum):
+    """Lifecycle status of one knowledge ingest run/job."""
+
+    OK = "ok"
+    PARTIAL = "partial"
+    FAILED = "failed"
+    SKIPPED = "skipped"
+
 
 CCT_SCHEMA_VERSION = 1
 """Current Canonical Content Tree schema version (bumped only by RFC)."""
@@ -180,6 +191,7 @@ def content_hash(document: RawDocument) -> str:
 __all__ = [
     "CCT_SCHEMA_VERSION",
     "Chunk",
+    "IngestStatus",
     "Document",
     "DocumentMeta",
     "RawDocument",

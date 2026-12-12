@@ -68,6 +68,10 @@ Incremental ingestion and retrieval. The narrative guide is [Knowledge base](../
 
 ::: reactifact.knowledge.DocumentMeta
 
+### `IngestStatus`
+
+::: reactifact.knowledge.IngestStatus
+
 ### `RawDocument`
 
 ::: reactifact.knowledge.RawDocument
@@ -104,6 +108,10 @@ Incremental ingestion and retrieval. The narrative guide is [Knowledge base](../
 
 ## Connectors
 
+### `AzureBlobConnector`
+
+::: reactifact.knowledge.AzureBlobConnector
+
 ### `Connector`
 
 ::: reactifact.knowledge.Connector
@@ -111,6 +119,10 @@ Incremental ingestion and retrieval. The narrative guide is [Knowledge base](../
 ### `FilesystemConnector`
 
 ::: reactifact.knowledge.FilesystemConnector
+
+### `GcsConnector`
+
+::: reactifact.knowledge.GcsConnector
 
 ### `HttpConnector`
 
@@ -157,6 +169,18 @@ Incremental ingestion and retrieval. The narrative guide is [Knowledge base](../
 ### `PdfExtractor`
 
 ::: reactifact.knowledge.PdfExtractor
+
+### `PptxExtractor`
+
+::: reactifact.knowledge.PptxExtractor
+
+### `XlsxExtractor`
+
+::: reactifact.knowledge.XlsxExtractor
+
+### `XmlExtractor`
+
+::: reactifact.knowledge.XmlExtractor
 
 ## DocStore
 
@@ -235,6 +259,10 @@ Incremental ingestion and retrieval. The narrative guide is [Knowledge base](../
 ### `KeywordIndexer`
 
 ::: reactifact.knowledge.KeywordIndexer
+
+### `PgVectorIndex`
+
+::: reactifact.knowledge.PgVectorIndex
 
 ### `MemoryIndex`
 
@@ -342,6 +370,10 @@ Incremental ingestion and retrieval. The narrative guide is [Knowledge base](../
 
 ::: reactifact.knowledge.ConfigError
 
+### `IngestCancelled`
+
+::: reactifact.knowledge.IngestCancelled
+
 ### `KnowledgeError`
 
 ::: reactifact.knowledge.KnowledgeError
@@ -353,3 +385,89 @@ Incremental ingestion and retrieval. The narrative guide is [Knowledge base](../
 ### `SourceError`
 
 ::: reactifact.knowledge.SourceError
+
+## Offload
+
+### `DEFAULT_IO_OFFLOAD`
+
+::: reactifact.knowledge.DEFAULT_IO_OFFLOAD
+
+### `DEFAULT_PARSER_OFFLOAD`
+
+::: reactifact.knowledge.DEFAULT_PARSER_OFFLOAD
+
+### `OffloadMode`
+
+::: reactifact.knowledge.OffloadMode
+
+### `OffloadPolicy`
+
+::: reactifact.knowledge.OffloadPolicy
+
+### `run_blocking`
+
+::: reactifact.knowledge.run_blocking
+
+### `run_cpu`
+
+::: reactifact.knowledge.run_cpu
+
+### `run_with`
+
+::: reactifact.knowledge.run_with
+
+## Tasks
+
+### `DictRegistry`
+
+::: reactifact.knowledge.DictRegistry
+
+### `FailureKind`
+
+::: reactifact.knowledge.FailureKind
+
+### `PipelineRegistry`
+
+::: reactifact.knowledge.PipelineRegistry
+
+### `failure_kind`
+
+::: reactifact.knowledge.failure_kind
+
+### `run_specs`
+
+::: reactifact.knowledge.run_specs
+
+### `run_specs_sync`
+
+::: reactifact.knowledge.run_specs_sync
+
+## Ledger
+
+### `IngestSpec`
+
+::: reactifact.knowledge.IngestSpec
+
+### `JobLedger`
+
+::: reactifact.knowledge.JobLedger
+
+### `JobRecord`
+
+::: reactifact.knowledge.JobRecord
+
+### `JobStatus`
+
+::: reactifact.knowledge.JobStatus
+
+### `NullLedger`
+
+::: reactifact.knowledge.NullLedger
+
+### `PostgresJobLedger`
+
+::: reactifact.knowledge.PostgresJobLedger
+
+### `SqliteJobLedger`
+
+::: reactifact.knowledge.SqliteJobLedger

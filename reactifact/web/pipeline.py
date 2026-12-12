@@ -367,6 +367,7 @@ def create_http_app(
     validate: bool = True,
     gzip: bool = True,
     invocations: InvocationStore | None = None,
+    knowledge: Any | None = None,
     **fastapi_kwargs: Any,
 ) -> Any:
     """A ready FastAPI app around a typed `Application`.
@@ -379,6 +380,10 @@ def create_http_app(
     `traces=True` requires `RunConfig(traces=True)` (or pass a `TraceStore`/path
     explicitly); otherwise there is no store to mount. `dependencies=` applies
     to every router (auth, tenancy, etc.).
+
+    `knowledge=(docstore, index, ledger)` mounts the ingestion status page and
+    job endpoints at `/knowledge`; index and ledger are optional. Without it no
+    knowledge router is added.
     """
     require_extra("web.create_http_app", "fastapi", "web")
     # The explicit check below keeps the FastAPI-style RuntimeError message;
@@ -464,6 +469,23 @@ def create_http_app(
             store = TraceStore(str(store))
         if store is not None:
             app.include_router(create_trace_router(store), dependencies=deps)
+
+    if knowledge is not None:
+        from ..knowledge.web import create_knowledge_router
+
+        if isinstance(knowledge, (tuple, list)):
+            docstore, *rest = knowledge
+            index = rest[0] if rest else None
+            ledger = rest[1] if len(rest) > 1 else None
+        else:
+            docstore = knowledge
+            index = None
+            ledger = None
+        app.include_router(
+            create_knowledge_router(docstore, index=index, ledger=ledger),
+            prefix="/knowledge",
+            dependencies=deps,
+        )
 
     install_error_handlers(app)
     if gzip:

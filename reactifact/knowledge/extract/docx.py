@@ -7,15 +7,17 @@ from pathlib import Path
 
 from ..._extras import require_extra
 from ..models import Document, RawDocument, Section
-from .base import document_title
+from ._ooxml import check_ooxml
+from .base import OffloadedExtractor, document_title
 
 
-class DocxExtractor:
+class DocxExtractor(OffloadedExtractor):
     """Extracts DOCX headings, paragraphs and tables (``knowledge-office``)."""
 
-    async def extract(self, document: RawDocument) -> Document:
+    def extract_sync(self, document: RawDocument) -> Document:
         """Render DOCX headings/paragraphs as sections and tables as appendices."""
         docx = require_extra("DocxExtractor", "docx", "knowledge-office")
+        check_ooxml(document.data)
         parsed = docx.Document(io.BytesIO(document.data))
         title = document_title(document)
         sections: list[Section] = []

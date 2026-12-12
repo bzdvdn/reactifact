@@ -6,6 +6,39 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 
 ## [Unreleased]
 
+## [0.38.0] — 2026-12-12
+
+### Added
+
+- **More knowledge formats and stores.** `XlsxExtractor` (one section per
+  sheet), `PptxExtractor` (one per slide), `XmlExtractor` (path-addressed
+  leaves, `defusedxml`), plus `GcsConnector` and `AzureBlobConnector` with
+  generation/ETag fingerprints. New extras `knowledge-gcs`,
+  `knowledge-azure`, `knowledge-xml`; `knowledge-office` now ships
+  `openpyxl` and `python-pptx`.
+- **Offload policy.** `OffloadMode` (`inline`/`thread`/`process`) and
+  `OffloadPolicy`; built-in extractors are `OffloadedExtractor`s that run
+  `extract_sync` off the caller's loop, and docstore commits follow
+  `OffloadPolicy.io`. `KnowledgePipeline(offload=...)` applies it to the
+  default `AutoExtractor`.
+- **`reactifact knowledge sync|jobs`.** One-shot runner for cron, Kubernetes
+  CronJob and Celery/Dramatiq; `--cron` for a single-process scheduler
+  (`knowledge-scheduler` extra), environment configuration, `--json` and
+  stable exit codes.
+- **Job ledger and worker contract.** `IngestSpec`, `PipelineRegistry`,
+  `run_specs`/`run_specs_sync`, `FailureKind`/`failure_kind`, `IngestStatus`
+  and `IngestReport.skipped`. `SqliteJobLedger` (default),
+  `PostgresJobLedger` (`pg`) and `NullLedger`; a partial unique index over
+  active rows prevents two runs of one source.
+- **`/knowledge` jobs UI.** `GET /api/knowledge/jobs` (filter by source/status),
+  job detail and cancel (cooperative: the runner polls the ledger and stops
+  between documents); the page shows status, duration, docs/chunks, attempts
+  and errors. Mount with
+  `create_http_app(knowledge=(docstore, index, ledger))`.
+- **OOXML guards.** Zip-bomb and size checks before DOCX/XLSX/PPTX parsing;
+  `XlsxExtractor(max_cells=...)` and `XmlExtractor(max_nodes=...)` reject
+  pathological inputs.
+
 ## [0.37.0] — 2026-12-11
 
 ### Added

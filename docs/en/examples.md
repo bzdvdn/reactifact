@@ -75,6 +75,8 @@ uv run python ./examples/knowledge/chat.py   # interactive CLI
 uv run python -m examples.knowledge.eval    # offline retrieval metrics
 ```
 
+![CLI demo: asking "how much does gpu cost in total?" — search, compute, verify, and answer with sources.](../img/knowledge-cli-demo.gif)
+
 Key files: `agents/` (planner, search, evidence, calculate, evaluate + the `PIPELINE`), `assistant.py` (`PIPELINE.to_application()` → `app.chat()`), `web.py`.
 
 ## `knowledge_base` — code-first ingestion and retrieval
@@ -221,6 +223,8 @@ uv run python -m examples.forklab.main            # happy path
 uv run python -m examples.forklab.main --mermaid  # merged provenance graph
 uv run python -m examples.forklab.main --conflict # explicit MergeConflict + policy
 ```
+
+![forklab demo: two strategies investigate on separate forks and merge; a conflicting edit raises MergeConflict and re-merges under a policy.](../img/forklab-demo.gif)
 
 The same pattern is the natural base for rewriting `medic_lab`: hypotheses
 become real forks instead of tag-routed channels.

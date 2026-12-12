@@ -7,20 +7,24 @@ import io
 import json
 
 from ..models import Document, RawDocument, Section
-from .base import document_title
+from ..offload import OffloadPolicy
+from .base import OffloadedExtractor, document_title
 
 
-class CsvExtractor:
+class CsvExtractor(OffloadedExtractor):
     """Turns CSV rows into Markdown table sections.
 
     Rows are grouped so a large export does not become one unwieldy section;
     headings carry the row range, which doubles as a citation coordinate.
     """
 
-    def __init__(self, rows_per_section: int = 100) -> None:
+    def __init__(
+        self, rows_per_section: int = 100, policy: OffloadPolicy | None = None
+    ) -> None:
+        super().__init__(policy)
         self.rows_per_section = max(1, rows_per_section)
 
-    async def extract(self, document: RawDocument) -> Document:
+    def extract_sync(self, document: RawDocument) -> Document:
         """Render a CSV document as `(rows N-M)` table sections."""
         text = document.data.decode("utf-8-sig", errors="replace")
         rows = list(csv.reader(io.StringIO(text)))
@@ -49,10 +53,10 @@ class CsvExtractor:
         return Document(uri=document.uri, title=title, sections=tuple(sections))
 
 
-class JsonExtractor:
+class JsonExtractor(OffloadedExtractor):
     """Turns JSON into heading/body sections without flattening the structure."""
 
-    async def extract(self, document: RawDocument) -> Document:
+    def extract_sync(self, document: RawDocument) -> Document:
         """Render object keys or array items as sections."""
         value = json.loads(document.data.decode("utf-8", errors="replace"))
         title = document_title(document)

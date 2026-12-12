@@ -75,6 +75,8 @@ uv run python ./examples/knowledge/chat.py   # интерактивный CLI
 uv run python -m examples.knowledge.eval    # метрики retrieval без API-ключа
 ```
 
+![CLI-демо: «сколько всего стоит gpu?» — поиск, расчёт, проверка и ответ с источниками.](../img/knowledge-cli-demo.gif)
+
 Ключевые файлы: `agents/` (planner, search, evidence, calculate, evaluate + `PIPELINE`), `assistant.py` (`PIPELINE.to_application()` → `app.chat()`), `web.py`.
 
 ## `knowledge_base` — code-first индексация и поиск
@@ -222,6 +224,8 @@ uv run python -m examples.forklab.main            # счастливый пут�
 uv run python -m examples.forklab.main --mermaid  # граф провенанса слияния
 uv run python -m examples.forklab.main --conflict # явный MergeConflict + политика
 ```
+
+![Демо forklab: две стратегии исследуют на отдельных форках и сливаются; конфликтующее изменение вызывает MergeConflict и затем сливается по политике.](../img/forklab-demo.gif)
 
 Тот же паттерн — естественная основа для переписывания `medic_lab`: гипотезы
 становятся настоящими форками вместо tag-маршрутизации каналов.

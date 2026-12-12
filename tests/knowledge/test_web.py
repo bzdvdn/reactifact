@@ -8,9 +8,11 @@ from fastapi.testclient import TestClient
 from reactifact.knowledge import (
     Chunk,
     DocStore,
+    IngestSpec,
     JsonDocStore,
     MemoryIndex,
     RunRecord,
+    SqliteJobLedger,
 )
 from reactifact.knowledge.web import create_knowledge_router
 
@@ -87,3 +89,31 @@ def test_knowledge_page_without_runs(tmp_path: Path) -> None:
     response = client.get("/knowledge/")
     assert response.status_code == 200
     assert "reactifact knowledge" in response.text
+
+
+def test_knowledge_jobs_endpoints(tmp_path: Path) -> None:
+    ledger = SqliteJobLedger(tmp_path / "jobs.sqlite3")
+    job = asyncio.run(ledger.enqueue(IngestSpec("docs")))
+    assert job is not None
+    app = FastAPI()
+    app.include_router(
+        create_knowledge_router(_store(tmp_path), ledger=ledger),
+        prefix="/knowledge",
+    )
+    client = TestClient(app)
+
+    jobs = client.get("/knowledge/api/knowledge/jobs").json()
+    assert jobs[0]["source_id"] == "docs"
+    assert jobs[0]["status"] == "queued"
+
+    detail = client.get(f"/knowledge/api/knowledge/jobs/{job.id}")
+    assert detail.status_code == 200
+    assert detail.json()["id"] == job.id
+
+    cancelled = client.post(f"/knowledge/api/knowledge/jobs/{job.id}/cancel")
+    assert cancelled.json() == {"ok": True, "id": job.id}
+    assert client.get(f"/knowledge/api/knowledge/jobs/{job.id}").json()[
+        "cancel_requested"
+    ]
+
+    assert client.get("/knowledge/api/knowledge/jobs/missing").status_code == 404

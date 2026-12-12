@@ -131,3 +131,23 @@ def test_http_fails_fast_on_a_broken_contract():
 
     with pytest.raises(RuntimeError, match="contracts are invalid"):
         Application(pipeline, validate=False).http()
+
+
+def test_http_mounts_the_knowledge_jobs_page(tmp_path):
+    from reactifact.knowledge import IngestSpec, JsonDocStore, SqliteJobLedger
+
+    docstore = JsonDocStore(tmp_path / "state.json")
+    ledger = SqliteJobLedger(tmp_path / "jobs.sqlite3")
+    job = __import__("asyncio").run(ledger.enqueue(IngestSpec("docs")))
+    assert job is not None
+
+    app = Application(_pipeline()).http(knowledge=(docstore, None, ledger))
+    client = TestClient(app)
+
+    page = client.get("/knowledge")
+    assert page.status_code == 200
+    assert "reactifact knowledge" in page.text
+
+    jobs = client.get("/knowledge/api/knowledge/jobs")
+    assert jobs.status_code == 200
+    assert jobs.json()[0]["source_id"] == "docs"

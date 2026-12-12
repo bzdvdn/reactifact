@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>reactifact knowledge</title>
 <style>
-:root{color-scheme:light dark;--bg:#f6f7fb;--card:#fff;--text:#15171c;--muted:#6b7280;--line:#e5e7eb;--ok:#0a7d43;--bad:#b42318;--accent:#4f46e5}
-@media(prefers-color-scheme:dark){:root{--bg:#0f1117;--card:#171a22;--text:#e8eaf0;--muted:#9aa3b2;--line:#262b36;--ok:#3ddc84;--bad:#ff6b6b;--accent:#8b8cff}}
+:root{color-scheme:light dark;--bg:#f6f7fb;--card:#fff;--text:#15171c;--muted:#6b7280;--line:#e5e7eb;--ok:#0a7d43;--bad:#b42318;--warn:#b45309;--accent:#4f46e5}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1117;--card:#171a22;--text:#e8eaf0;--muted:#9aa3b2;--line:#262b36;--ok:#3ddc84;--bad:#ff6b6b;--warn:#fbbf24;--accent:#8b8cff}}
 *{box-sizing:border-box}
 body{margin:0;font:14px/1.5 ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text)}
 main{max-width:1100px;margin:0 auto;padding:32px 20px 64px}
@@ -20,7 +20,8 @@ h1{font-size:22px;margin:0}
 .card h2{font-size:16px;margin:0 0 4px}
 .kv{display:flex;gap:18px;flex-wrap:wrap;color:var(--muted);margin:8px 0}
 .kv b{color:var(--text);font-weight:600}
-.ok{color:var(--ok)}.bad{color:var(--bad)}
+.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}
+button{font:inherit;background:transparent;border:1px solid var(--line);color:inherit;border-radius:6px;padding:2px 8px;cursor:pointer}button:hover{border-color:var(--accent);color:var(--accent)}
 .err{margin-top:10px;padding:10px;border-radius:8px;background:color-mix(in srgb,var(--bad) 12%,transparent);color:var(--bad);white-space:pre-wrap}
 table{width:100%;border-collapse:collapse;margin-top:12px;font-size:13px}
 th,td{text-align:left;padding:7px 8px;border-top:1px solid var(--line)}
@@ -42,6 +43,10 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
     <div class="stat">last chunks<b id="n-chunks">–</b></div>
     <div class="stat">last deleted<b id="n-deleted">–</b></div>
   </div>
+  <section class="card" id="jobs-card">
+    <h2>Jobs <span class="sub" style="font-size:12px">last 20</span></h2>
+    <div id="jobs"><div class="empty">Loading jobs…</div></div>
+  </section>
   <div id="sources"><div class="empty">Loading knowledge status…</div></div>
 </main>
 <script>
@@ -108,6 +113,62 @@ function render(state) {
   }).join('');
 }
 
+function jobStatus(job) {
+  const cls = job.status === 'ok' ? 'ok'
+    : (job.status === 'failed' || job.status === 'partial') ? 'bad'
+    : (job.status === 'running' || job.status === 'queued') ? 'warn' : 'sub';
+  return `<span class="${cls}">${esc(job.status)}</span>`;
+}
+function jobDuration(job) {
+  const ms = Number((job.stats || {}).duration_ms || 0);
+  return ms ? (ms / 1000).toFixed(2) + 's' : '—';
+}
+function renderJobs(jobs) {
+  const host = document.getElementById('jobs');
+  if (!jobs.length) {
+    host.innerHTML = '<div class="empty">No jobs yet. Run <code>reactifact knowledge sync</code>.</div>';
+    return;
+  }
+  const rows = jobs.map((job) => {
+    const stats = job.stats || {};
+    const active = job.status === 'queued' || job.status === 'running';
+    return `<tr>
+      <td><code>${esc(job.id.slice(0, 8))}</code></td>
+      <td>${esc(job.source_id)}</td>
+      <td>${jobStatus(job)}</td>
+      <td>${esc(job.started_at || '—')}</td>
+      <td>${jobDuration(job)}</td>
+      <td>${num(stats.documents_ingested)}</td>
+      <td>${num(stats.chunks_indexed)}</td>
+      <td>${num(job.attempt)}</td>
+      <td>${esc(job.error || '')}</td>
+      <td>${active ? `<button data-cancel="${esc(job.id)}">cancel</button>` : ''}</td>
+    </tr>`;
+  }).join('');
+  host.innerHTML = `<table>
+    <thead><tr><th>id</th><th>source</th><th>status</th><th>started</th><th>duration</th><th>docs</th><th>chunks</th><th>attempt</th><th>error</th><th></th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table>`;
+}
+async function loadJobs() {
+  try {
+    const res = await fetch(BASE + '/api/knowledge/jobs?limit=20', {cache: 'no-store'});
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    renderJobs(await res.json());
+  } catch (err) {
+    document.getElementById('jobs').innerHTML =
+      '<div class="err">' + esc(err.message) + '</div>';
+  }
+}
+async function cancelJob(id) {
+  if (!confirm('Cancel job ' + id.slice(0, 8) + '?')) return;
+  await fetch(BASE + '/api/knowledge/jobs/' + id + '/cancel', {method: 'POST'});
+  loadJobs();
+}
+document.getElementById('jobs').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-cancel]');
+  if (btn) cancelJob(btn.getAttribute('data-cancel'));
+});
 async function load() {
   try {
     const res = await fetch(BASE + '/api/knowledge/status', {cache: 'no-store'});
@@ -119,7 +180,8 @@ async function load() {
   }
 }
 load();
-setInterval(load, 5000);
+loadJobs();
+setInterval(() => { load(); loadJobs(); }, 5000);
 </script>
 </body>
 </html>

@@ -2,7 +2,7 @@
   <img src="docs/img/reactifact-hero.png" alt="Reactifact — your types are the graph, your runs are the receipt" width="1000">
 </p>
 
-**Agents that can prove their answers.** reactifact is a Python runtime for
+**Agents that can prove their answers.** Reactifact is a Python runtime for
 typed, reactive agents: you declare artifacts and steps, the runtime derives the
 path — no graph to wire. Contracts, scenarios, evals, traces and replay are
 built in, local-first, with three core dependencies and no API key.
@@ -86,6 +86,23 @@ the hash of the exact state that produced them. The whole demo lives in
 
 ![reactifact demo --web: the answer, its provenance graph, the trace detail and the generated contracts page with the wiring table](docs/img/demo-web.gif)
 
+## A real agent: the refund example
+
+[`examples/support`](examples/support) is the production-shaped version of the
+same idea: a typed `Question` fans out into `fetch_order` (a `@tool`) and
+`retrieve_policy`, a `Join` waits for both, `decide` computes the refund in
+Python, and a manager approval arrives as the next chat turn. The LLM is
+optional and only phrases the verified answer — the amount never comes from the
+model.
+
+![Northstar support: a refund question, the manager approval card, the decision context and the nested knowledge operations in the trace](docs/img/support-demo.gif)
+
+```bash
+uv run python -m examples.support.web   # chat UI + /traces + /contracts
+```
+
+Full walkthrough: [`examples/support/README.md`](examples/support/README.md).
+
 ## One pipeline, four surfaces
 
 The same typed pipeline runs as a library, CLI, HTTP service, daemon or MCP
@@ -95,7 +112,7 @@ tool. Web and MCP are adapters, not the core.
 from reactifact import Application, Pipeline, RunConfig
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="qa")
-pipeline.on(Question, [...], name="answer")
+pipeline.on(Question, answer, name="answer")   # a @step, defined below
 app = pipeline.to_application(config=RunConfig(traces=True))
 
 app.pipeline                             # the Pipeline definition
@@ -180,10 +197,8 @@ examples, domain vocabulary and the confidence threshold. `ApprovalDecision`
 records `policy_hash`, and downstream code still checks
 `decision.allows(min_confidence=0.8)` — ambiguity never auto-approves.
 
-LLM calls are provider methods now: a step takes `llm: LLMProvider` and calls
-`await llm.structured(Schema, user=...)` (or `llm.reply`, `llm.structured_json`,
-`llm.chat`). The function helpers (`structured_llm(llm, ...)`, `llm_reply(llm, ...)`)
-remain for callers that prefer a free function.
+LLM calls are provider methods: a step takes `llm: LLMProvider` and calls
+`llm.structured` / `llm.reply` — see [An agent step](#an-agent-step).
 
 ## Define a step, run it
 
@@ -225,6 +240,52 @@ reactifact run app:pipeline "why did cloud spend jump in Q2?"
 
 `run` writes `.reactifact/traces.db` by default; `reactifact trace` renders the
 latest run. Use `--no-trace` to skip it.
+
+### An agent step
+
+A step can take an `LLMProvider`; the runtime injects it, so the wiring does not
+change:
+
+```python
+from reactifact import LLMProvider, step
+
+class Draft(BaseModel):
+    text: str
+    citations: list[str] = []
+
+@step
+async def draft(question: Question, llm: LLMProvider) -> Draft:
+    draft = await llm.structured(Draft, user=question.text)
+    if draft is None:
+        raise ValueError("the model did not return a valid Draft")
+    return draft
+```
+
+`llm.structured` returns a **validated artifact**, not a string, so the next
+step reads `Draft` fields directly. `FakeLLM` and `ReplayLLM` keep it testable
+without a key.
+
+The production shape is stricter: **the model phrases, the code owns the
+facts.** In the refund example the amount is computed and checked before the
+model sees it, and a reply is accepted only if it preserves the order id and the
+exact amount:
+
+```python
+from examples.support.models import Decision, Reply   # models from the refund example
+
+@step
+async def compose(decision: Decision, llm: LLMProvider) -> Reply:
+    text = await llm.reply(
+        system="Phrase the verified answer. Do not change the amount.",
+        user=decision.model_dump_json(),
+    ) or ""
+    return Reply(
+        order_id=decision.order_id,
+        text=text,
+        amount=decision.amount,   # the number stays computed
+        approved=decision.approved,
+    )
+```
 
 ## Proof you can run
 
@@ -274,7 +335,7 @@ when any stage fails. The same loop is available as code (`pipeline.validate()`,
 
 ## What makes it different
 
-| Traditional agent (LangGraph / CrewAI / LangChain) | reactifact |
+| Traditional agent (LangGraph / CrewAI / LangChain) | Reactifact |
 | --- | --- |
 | A program follows a graph / plan | Agents **react** to state changes |
 | Messages and dicts | **Typed, versioned artifacts** (`Claim`, `Evidence`, `Answer`) |
@@ -288,7 +349,7 @@ when any stage fails. The same loop is available as code (`pipeline.validate()`,
 | A web framework is the app | **One pipeline**, then CLI / HTTP / daemon / MCP adapters |
 | Pulls in a framework's dependency tree | **3 core deps**: `pydantic`, `httpx`, `python-dotenv` |
 
-Full breakdown, including where reactifact is *not* the right choice:
+Full breakdown, including where Reactifact is *not* the right choice:
 [docs/en/comparison.md](docs/en/comparison.md).
 
 ## Who this is for
@@ -309,7 +370,7 @@ Full breakdown, including where reactifact is *not* the right choice:
 shorter and just as correct.
 
 **Not a connector library or a managed platform.** If you need dozens of
-managed SaaS sources, LlamaIndex is the better tool. reactifact’s `Source` layer
+managed SaaS sources, LlamaIndex is the better tool. Reactifact’s `Source` layer
 is deliberately small and code-first: filesystem, CSV, embeddings, web, MCP.
 
 ## Reference implementations
@@ -319,6 +380,7 @@ part of the runtime.
 
 | Example | What it proves |
 | --- | --- |
+| [`support`](examples/support) | typed refund flow: fan-out/join, deterministic decision, HITL approval, nested knowledge traces |
 | [`fintech_audit`](examples/fintech_audit) | computed numbers, provenance, reproducible hash, no API key |
 | [`knowledge`](examples/knowledge) | multi-source retrieval, calculation, verification, citations |
 | [`forklab`](examples/forklab) | deterministic branch/merge and explicit conflict handling |
@@ -327,37 +389,6 @@ part of the runtime.
 | [`repair`](examples/repair) | budget-aware replanning |
 | [`approval_gate`](examples/approval_gate.py) | HITL approval in a chat turn |
 | [`masking`](examples/masking) | prompt masking: placeholders leave, originals stay |
-
-### fintech_audit — the receipt, end to end
-
-A transactions CSV, a budget CSV and a policy doc, **no API key**. The model
-never produces the number; plain Python does, and the answer links to its
-evidence:
-
-```text
-cloud spend:        $45,000   (2026-04 $12k, 2026-05 $15k, 2026-06 $18k)
-variance vs budget: +12.5%    budget $40,000, policy threshold 10% → over
-answer:             Q2 cloud spend was $45,000 against a $40,000 budget (+12.5%) — ...
-citations:          budget.csv, transactions.csv, policy.md
-audit:              Answer —supported_by→ {Variance, Spend, Table, Policy}
-context sha256:     24449f6f…
-```
-
-![fintech_audit demo: the variance, the answer, and the reproducible context hash — a second run prints the same hash.](docs/img/fintech-audit-short.gif)
-
-### knowledge — multi-source retrieval with a computed sum
-
-A harder, multi-source version — docs plus a CSV, computed sum, verified answer,
-no key required — is [`examples/knowledge`](examples/knowledge):
-
-![CLI demo: asking "how much does gpu cost in total?" — search, compute, verify, answer with sources.](docs/img/knowledge-cli-demo.gif)
-
-### forklab — branch, merge, conflict
-
-Two strategies explore on separate forks and merge cleanly; if they edit the
-same artifact differently, reactifact raises `MergeConflict` instead of guessing:
-
-![forklab demo: two strategies investigate on separate forks and merge; a conflicting edit raises MergeConflict, then re-merges under an explicit policy.](docs/img/forklab-demo.gif)
 
 ## Optional knowledge layer
 
@@ -376,7 +407,10 @@ await pipeline.run(incremental=True)
 hits = await pipeline.query("how do I install it?", top_k=5, hybrid=True)
 ```
 
-No YAML pipeline, CLI or plugin registry. See
+Formats: Markdown, HTML, CSV, JSON, PDF, DOCX, XLSX, PPTX and XML. Stores:
+filesystem, HTTP, S3, GCS and Azure (all optional extras). Runs are claimed in a
+job ledger, and `reactifact knowledge sync|jobs` plus the `/knowledge` page cover
+scheduling and ops. See
 [Knowledge base](docs/en/knowledge.md) (or [по-русски](docs/ru/knowledge.md)).
 
 ## In the box
@@ -449,6 +483,7 @@ Upgrading from 0.34? Read the [0.35 migration guide](docs/en/migration-0.35.md)
 - `medic_lab` — hypothesis laboratory: competing hypotheses scored, HITL steering, honest report.
 - `devops` — HITL tool agents + LLM tool router + trace dashboard.
 - `workspaces` — two LLM domains (`research`, `ops`) in one process, one shared trace store, scoped dashboards + optional admin.
+- `support` — typed refund flow: fan-out/join, deterministic decision, HITL approval, nested knowledge traces (CLI + web console).
 - `code_review` — deterministic-first diff review: rules + optional LLM findings → linked report.
 - `repair` — budget-aware replanning (chat/data in Russian by design).
 - `chat` — minimal offline single-model multi-turn conversation.
@@ -464,10 +499,10 @@ Upgrading from 0.34? Read the [0.35 migration guide](docs/en/migration-0.35.md)
 - [Quickstart](docs/en/quickstart.md) — demo, CLI, HTTP, daemon and MCP in a few lines.
 - [Migrating](docs/en/migrating.md) — from LangGraph / CrewAI / LlamaIndex /
   plain Python: concept map, port-one-node, interop, checklist.
-- [Why reactifact](docs/en/why-reactifact.md) — why the graph is derived rather
+- [Why Reactifact](docs/en/why-reactifact.md) — why the graph is derived rather
   than drawn, why determinism, why provenance.
-- [Comparison](docs/en/comparison.md) — reactifact vs LangGraph/CrewAI, feature
-  by feature, and when *not* to use reactifact.
+- [Comparison](docs/en/comparison.md) — Reactifact vs LangGraph/CrewAI, feature
+  by feature, and when *not* to use Reactifact.
 - [docs/decisions/README.md](docs/decisions/README.md) — accepted architecture
   decisions and the rationale behind the current model.
 - [docs/constitution.md](docs/constitution.md) — the historical design rationale

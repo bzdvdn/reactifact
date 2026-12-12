@@ -5,8 +5,9 @@ Every class and function on this page is rendered from its docstring in the
 
 `reactifact.knowledge` turns heterogeneous documents into a searchable index
 without adding a second agent framework. It is **code-first**: a connector is
-an object, configuration is ordinary Python, and there is no YAML loader, CLI,
-plugin registry or type-string factory.
+an object, configuration is ordinary Python, and there is no YAML loader,
+plugin registry or type-string factory. The CLI is a thin runner over the same
+objects.
 
 The layer is intentionally separate from the reactive core. `reactifact` never
 imports it; it imports core protocols and reuses the embedder already wired
@@ -451,6 +452,8 @@ the corpus as empty and reconciling it away.
 | `FilesystemConnector` | text files under a directory; content hashes; per-URI fetch |
 | `HttpConnector` | explicit URLs or a sitemap; `ETag`/`Last-Modified` fingerprints; `httpx` is a core dependency |
 | `S3Connector` | one bucket with an optional prefix; `ETag` listing; `knowledge-s3` (`boto3`) |
+| `GcsConnector` | one bucket; generation/ETag listing; `knowledge-gcs` (`google-cloud-storage`) |
+| `AzureBlobConnector` | one container; ETag listing; `knowledge-azure` (`azure-storage-blob`) |
 
 | Extractor | Input | Extra |
 | --- | --- | --- |
@@ -460,6 +463,9 @@ the corpus as empty and reconciling it away.
 | `JsonExtractor` | JSON objects/arrays → sections | — |
 | `PdfExtractor` | one section per PDF page | `knowledge-pdf` (`pypdf`) |
 | `DocxExtractor` | DOCX headings, paragraphs, tables | `knowledge-office` (`python-docx`) |
+| `XlsxExtractor` | one section per sheet, rows as `a | b | c` | `knowledge-office` (`openpyxl`) |
+| `PptxExtractor` | one section per slide: title, text, tables | `knowledge-office` (`python-pptx`) |
+| `XmlExtractor` | path-addressed leaves (`root/item/name: …`) | `knowledge-xml` (`defusedxml`) |
 
 `AutoExtractor` dispatches by content type, then by URI suffix. Optional
 extractors are imported lazily and the error names the extra to install.
@@ -489,11 +495,89 @@ There is no registry to extend — implement the protocol and pass an instance:
 are reference implementations of the same contract; a Milvus adapter is just
 another class passed as `index=`.
 
+## CLI, scheduling and the job ledger
+
+`reactifact knowledge sync` runs the registered sources once and exits — the
+primitive cron, a Kubernetes CronJob, and Celery/Dramatiq all call:
+
+```bash
+reactifact knowledge sync myapp.knowledge:REGISTRY --all --incremental \
+  --state .reactifact/knowledge/state.sqlite3 \
+  --jobs-db .reactifact/knowledge/jobs.sqlite3 --json
+```
+
+The registry is a `{source_id: factory}` dict or any object with
+`build(source_id)`. Pipelines are built inside the runner, so their clients bind
+to the runner's loop and close there.
+
+Every run is claimed in a **job ledger** before it starts. The ledger is SQLite
+by default (`.reactifact/knowledge/jobs.sqlite3`) and Postgres with
+`--dsn`/`REACTIFACT_KNOWLEDGE_JOBS_DSN` (the ``pg`` extra). A partial unique
+index over `(source_id) WHERE status IN ('queued','running')` makes a second
+enqueue return the active job instead of starting a duplicate;
+`run_specs_sync` reports that as `IngestStatus.SKIPPED`.
+
+```bash
+reactifact knowledge jobs --source confluence --status failed --limit 20
+```
+
+Environment (flags win): `REACTIFACT_KNOWLEDGE_REGISTRY`, `_SOURCES`, `_STATE`,
+`_JOBS_DB`, `_JOBS_DSN`, `_CRON`, `_TZ`, `_INCREMENTAL`, `_JSON`.
+
+`--cron "*/15 * * * *" --tz Europe/Moscow` turns the command into a
+single-process scheduler (`knowledge-scheduler` extra, `croniter`). It is
+deliberately not HA: use a Kubernetes CronJob with
+`concurrencyPolicy: Forbid`, or Celery beat, for a fleet. The ledger still
+prevents two workers from running one source at the same time.
+
+For Celery/Dramatiq, call the runner directly:
+
+```python
+from reactifact.knowledge import IngestSpec, PostgresJobLedger, run_specs_sync
+
+reports = run_specs_sync(
+    [IngestSpec("confluence")],
+    registry,
+    ledger=PostgresJobLedger(dsn),
+    worker="celery@ingest-1",
+)
+```
+
+`failure_kind(exc)` classifies `SourceError`, timeouts and connection errors as
+`TRANSIENT` and everything else as `PERMANENT`, so a queue retries only what can
+succeed.
+
+## Offload policy
+
+Parsing is CPU-bound and the sync clients block; neither may run on the caller's
+event loop. `OffloadPolicy` names where each kind runs:
+
+```python
+from reactifact.knowledge import OffloadMode, OffloadPolicy
+
+pipeline = KnowledgePipeline(
+    connector,
+    embedder=embedder,
+    offload=OffloadPolicy(
+        io=OffloadMode.THREAD,       # S3/GCS/Azure, docstore writes
+        parsers=OffloadMode.THREAD,  # PDF/DOCX/XLSX/PPTX/XML (default)
+    ),
+)
+```
+
+- `INLINE` — the caller already isolated the work (Celery prefork, CLI);
+- `THREAD` — default; the loop stays responsive (the GIL is still shared);
+- `PROCESS` — true parallelism for parsers; requires picklable extractors.
+
+Built-in extractors are `OffloadedExtractor`s: `extract_sync` runs through the
+policy, while the async `extract` API is unchanged. Custom async extractors run
+inline; wrap them or submit them to your own executor.
+
 ## Status page (optional FastAPI router)
 
 Ingestion is a background job, not an agent run, so it does not go into
 `RunTrace`. The knowledge layer ships a separate read-only router that reads the
-`DocStore` run ledger:
+`DocStore` run history and, when configured, the job ledger:
 
 ```python
 from fastapi import FastAPI
@@ -501,16 +585,26 @@ from reactifact.knowledge.web import create_knowledge_router
 
 app = FastAPI()
 app.include_router(
-    create_knowledge_router(docstore, index=pipeline.index),
+    create_knowledge_router(docstore, index=pipeline.index, ledger=ledger),
     prefix="/knowledge",
 )
 ```
 
-- `GET /knowledge/` — per-source last run, document/chunk counts, errors,
-  embed-cache hits, and the recent run history.
-- `GET /knowledge/api/knowledge/status` — the same data as JSON.
+- `GET /knowledge/` — jobs (status, attempt, duration, docs/chunks, error,
+  cancel) and per-source run history.
+- `GET /knowledge/api/knowledge/status` — per-source data as JSON.
+- `GET /knowledge/api/knowledge/jobs` — `?source=&status=&limit=`.
+- `GET /knowledge/api/knowledge/jobs/{id}` — one job with its report.
+- `POST /knowledge/api/knowledge/jobs/{id}/cancel` — request cancellation; the
+  runner polls the ledger and stops between documents.
 - `index` is optional; when given, the page also shows the backend type and
-  `count()`.
+  `count()`. `ledger` is optional; without it the page shows run history only.
+
+With the pipeline app, mount it in one line:
+
+```python
+app = application.http(knowledge=(docstore, pipeline.index, ledger))
+```
 
 It requires the `web` extra (`pip install "reactifact[web]"`) and is mounted
 independently from the traces router. The traces dashboard keeps describing
@@ -518,7 +612,8 @@ agent runs; `/knowledge` describes corpus builds.
 
 ## What is intentionally absent
 
-- YAML pipelines and a `knowledge` CLI.
+- YAML pipelines and a broker/scheduler of its own (the CLI is one-shot or a
+  single-process `--cron`; Celery/Dramatiq own the fleet).
 - A plugin registry / type strings.
 - Answer synthesis, reranking and chat — use `reactifact.quick.rag`,
   `reactifact.providers` and `reactifact.recipes`.

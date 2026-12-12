@@ -6,16 +6,16 @@ import html as html_module
 import re
 
 from ..models import Document, RawDocument, Section
-from .base import document_title
+from .base import OffloadedExtractor, document_title
 
 _HTML_HEADING_RE = re.compile(r"(?is)<h([1-6])[^>]*>(.*?)</h\1>")
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
 
 
-class MarkdownExtractor:
+class MarkdownExtractor(OffloadedExtractor):
     """Splits plain text or Markdown on heading lines (`#`..`######`)."""
 
-    async def extract(self, document: RawDocument) -> Document:
+    def extract_sync(self, document: RawDocument) -> Document:
         """Split a text document into heading-anchored sections."""
         text = document.data.decode("utf-8", errors="replace")
         sections: list[Section] = []
@@ -48,10 +48,10 @@ class MarkdownExtractor:
         return Document(uri=document.uri, title=title, sections=tuple(sections))
 
 
-class HtmlExtractor:
+class HtmlExtractor(OffloadedExtractor):
     """Extracts heading/body pairs from a static HTML document."""
 
-    async def extract(self, document: RawDocument) -> Document:
+    def extract_sync(self, document: RawDocument) -> Document:
         """Split an HTML document on its heading tags."""
         text = document.data.decode("utf-8", errors="replace")
         parts = _HTML_HEADING_RE.split(text)
