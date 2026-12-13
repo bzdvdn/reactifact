@@ -312,6 +312,13 @@ source_modules = [
     "reactifact.tools",
 ]
 forbidden_modules = ["reactifact.knowledge"]
+# Two deliberate knowledge adapters live in core packages but only activate
+# when the optional knowledge layer is used: the `reactifact knowledge` CLI and
+# `create_http_app(knowledge=...)`. Everything else stays independent.
+ignore_imports = [
+    "reactifact.cli.knowledge -> reactifact.knowledge.*",
+    "reactifact.web.pipeline -> reactifact.knowledge.web",
+]
 
 [[tool.importlinter.contracts]]
 name = "Recipes stay independent of app/transport layers"
