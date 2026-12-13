@@ -78,8 +78,8 @@ provider embedder instead of the toy classes above.
 | `S3Connector` | one bucket; `ETag`; `knowledge-s3` (`boto3`) |
 | `GcsConnector` | one bucket; generation/ETag; `knowledge-gcs` |
 | `AzureBlobConnector` | one container; `ETag`; `knowledge-azure` |
-| `GitLabConnector` | one project or a group; `globs`/`exclude_globs`; project include/exclude; blob-SHA listing; raw fetch; no mirror |
-| `ConfluenceConnector` | spaces/page ids; version fingerprints; allowlist; card/full |
+| `GitLabConnector` | one project or a group; `globs`/`exclude_globs`; project include/exclude; blob-SHA listing; raw fetch; no mirror; optional `include_last_commit` |
+| `ConfluenceConnector` | spaces/page ids; version fingerprints; `allowed_spaces` allowlist; `include_children="auto"`; card/full |
 | `InMemoryConnector` | `{uri: text}` mapping for tests, profiles, static docs |
 
 `AutoExtractor` dispatches by content type, then URI suffix:
@@ -216,8 +216,11 @@ query_source = IndexSource.from_index(
 
 `SqliteDocumentArchive` is the zero-config backend; `PostgresDocumentArchive`
 uses the `pg` extra. The pipeline writes changed documents and reconciles
-removed URIs only after a successful run. ACL filtering still happens in
-`query()`; the archive is not an authorization bypass.
+removed URIs only after a successful run. `Document.metadata` (sourceUrl, path,
+page id, update time) is stored with the text; `IndexSource.resolve_document`
+returns it, and `asearch` with `expand="section"|"document"` preloads it into
+`SourceRef.metadata`. ACL filtering still happens in `query()`; the archive is
+not an authorization bypass.
 
 ## Indexes and retrieval
 

@@ -72,7 +72,12 @@ class XmlExtractor(OffloadedExtractor):
                 body = []
                 walk(child, f"{root.tag}/{tag}{suffix}", 1, body)
                 sections.append(Section(heading=f"{tag}{suffix}", body="\n".join(body)))
-        return Document(uri=document.uri, title=title, sections=tuple(sections))
+        return Document(
+            uri=document.uri,
+            title=title,
+            sections=tuple(sections),
+            metadata=document.metadata,
+        )
 
 
 __all__ = ["XmlExtractor"]

@@ -454,7 +454,18 @@ Pipeline записывает каждый успешно извлечённый
 запуска удаляет URI, которых больше нет, по тем же правилам «не удалять при
 ошибке», что и индекс. `PostgresDocumentArchive(dsn)` использует extra
 ``pg`` для флота воркеров; для другого backend реализуйте протокол
-`DocumentArchive`.
+`DocumentArchive`. Существующие SQLite/Postgres-архивы 0.38 мигрируются на
+месте колонкой `metadata` (старые строки читаются как `{}`).
+
+`Document.metadata` несёт исходные детали (`sourceUrl`, path, project, page
+id, время обновления, …). Экстракторы копируют его из
+`RawDocument.metadata`; архив сохраняет, а `IndexSource.resolve_document(ref)`
+возвращает весь `Document` (текст и метаданные). При
+`expand="section"|"document"` `asearch` заранее кладёт метаданные архива в
+`SourceRef.metadata`, поэтому `sourceUrl`/`path` доступны без второго вызова.
+Встроенные `archive.get_text(uri)` и
+`reactifact.knowledge.document_text(document)` дают плоский текст для
+citation store.
 
 Query-only процесс может вообще не создавать коннектор:
 
@@ -469,9 +480,9 @@ source = IndexSource.from_index(
 
 `IndexSource.from_index` ищет по индексу и резолвит секции/документы из
 архива; `scope_source_id` ограничивает одним источником, по умолчанию поиск
-идёт по всем. Архив хранит только текст; ACL-фильтры по-прежнему выполняются
-в `query()` до возврата ref, поэтому архив не должен становиться обходным
-путём к документам, которые пользователю недоступны.
+идёт по всем. Архив хранит текст и метаданные; ACL-фильтры по-прежнему
+выполняются в `query()` до возврата ref, поэтому архив не должен становиться
+обходным путём к документам, которые пользователю недоступны.
 
 ## Свои коннекторы и индексы
 
@@ -500,8 +511,8 @@ pipeline = KnowledgePipeline(
 | `S3Connector` | один бакет с опциональным префиксом; листинг по `ETag`; `knowledge-s3` (`boto3`) |
 | `GcsConnector` | один бакет; листинг по generation/ETag; `knowledge-gcs` (`google-cloud-storage`) |
 | `AzureBlobConnector` | один контейнер; листинг по ETag; `knowledge-azure` (`azure-storage-blob`) |
-| `GitLabConnector` | один проект или целая группа; globs/exclude globs; листинг по blob SHA; raw fetch; без локального mirror (`httpx`) |
-| `ConfluenceConnector` | spaces и/или page ids; версия как fingerprint; allowlist пространств; режим card/full (`httpx`) |
+| `GitLabConnector` | один проект или целая группа; globs/exclude globs; листинг по blob SHA; raw fetch; без локального mirror; опциональный `include_last_commit` (`httpx`) |
+| `ConfluenceConnector` | spaces и/или page ids; версия как fingerprint; allowlist `allowed_spaces`; `include_children="auto"`; режим card/full (`httpx`) |
 | `InMemoryConnector` | mapping `{uri: text}` для тестов, профилей и статических документов |
 
 | Экстрактор | Вход | Extra |

@@ -45,7 +45,12 @@ class MarkdownExtractor(OffloadedExtractor):
             Section(heading=current_heading, body="\n".join(current_body).strip())
         )
         title = first_heading or document_title(document)
-        return Document(uri=document.uri, title=title, sections=tuple(sections))
+        return Document(
+            uri=document.uri,
+            title=title,
+            sections=tuple(sections),
+            metadata=document.metadata,
+        )
 
 
 class HtmlExtractor(OffloadedExtractor):
@@ -67,7 +72,12 @@ class HtmlExtractor(OffloadedExtractor):
             sections.append(Section(heading=heading, body=body))
 
         title = sections[0].heading if sections else document_title(document)
-        return Document(uri=document.uri, title=title, sections=tuple(sections))
+        return Document(
+            uri=document.uri,
+            title=title,
+            sections=tuple(sections),
+            metadata=document.metadata,
+        )
 
 
 def _strip_tags(text: str) -> str:

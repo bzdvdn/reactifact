@@ -183,3 +183,19 @@ def test_optional_extractors_name_their_extra() -> None:
                     )
                 )
             )
+
+
+def test_extractors_preserve_raw_document_metadata() -> None:
+    raw = RawDocument.from_text(
+        step_id="doc:1",
+        uri="guide.md",
+        text="# Guide\n\nBody",
+        metadata={"sourceUrl": "https://example.test/guide", "path": "docs/guide.md"},
+    )
+
+    parsed = asyncio.run(AutoExtractor().extract(raw))
+
+    assert parsed.metadata == {
+        "sourceUrl": "https://example.test/guide",
+        "path": "docs/guide.md",
+    }

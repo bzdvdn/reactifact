@@ -62,7 +62,12 @@ class XlsxExtractor(OffloadedExtractor):
                     sections.append(
                         Section(heading=worksheet.title, body="\n".join(rows))
                     )
-            return Document(uri=document.uri, title=title, sections=tuple(sections))
+            return Document(
+                uri=document.uri,
+                title=title,
+                sections=tuple(sections),
+                metadata=document.metadata,
+            )
         finally:
             workbook.close()
 

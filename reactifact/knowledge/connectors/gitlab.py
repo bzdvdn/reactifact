@@ -6,6 +6,7 @@ import asyncio
 import fnmatch
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote, urlparse
 
@@ -24,6 +25,7 @@ class _Entry:
     path: str
     uri: str
     fingerprint: str
+    updated_at: datetime | None = None
 
 
 class GitLabConnector:
@@ -56,6 +58,7 @@ class GitLabConnector:
         token: str | None = None,
         source_id: str | None = None,
         extensions: Sequence[str] = (".md", ".txt"),
+        include_last_commit: bool = False,
         globs: Sequence[str] | None = None,
         exclude_globs: Sequence[str] | None = None,
         project_include_globs: Sequence[str] | None = None,
@@ -78,6 +81,7 @@ class GitLabConnector:
         self.path = path.strip("/")
         self.source_id = source_id or f"gitlab:{self.project or self.group}"
         self.extensions = tuple(extension.lower() for extension in extensions)
+        self.include_last_commit = include_last_commit
         self.globs = tuple(globs) if globs else None
         self.exclude_globs = tuple(exclude_globs) if exclude_globs else None
         self.project_include_globs = (
@@ -121,6 +125,7 @@ class GitLabConnector:
                 step_id=f"{entry.project}::{entry.path}",
                 fingerprint=entry.fingerprint,
                 content_type=content_type_for(entry.path),
+                updated_at=entry.updated_at,
             )
             for entry in entries
         ]
@@ -178,6 +183,101 @@ class GitLabConnector:
             page += 1
         return projects
 
+    async def _tree_with_last_commit(
+        self, project: str
+    ) -> list[tuple[dict[str, object], datetime | None]]:
+        """Blob entries plus their last commit date.
+
+        GitLab's tree API exposes `last_commit` only when `with_last_commit` is
+        used, and that flag cannot be combined with `recursive`, so directories
+        are traversed breadth-first. Older self-hosted versions that reject the
+        flag fall back to one commits request per file.
+        """
+        try:
+            return await self._tree_with_last_commit_bfs(project)
+        except SourceError as exc:
+            if exc.status_code not in (400, 404):
+                raise
+            return await self._tree_with_commit_fallback(project)
+
+    async def _tree_with_last_commit_bfs(
+        self, project: str
+    ) -> list[tuple[dict[str, object], datetime | None]]:
+        queue = [self.path] if self.path else [""]
+        found: list[tuple[dict[str, object], datetime | None]] = []
+        while queue:
+            directory = queue.pop(0)
+            page = 1
+            while True:
+                params: dict[str, str | int] = {
+                    "ref": self.ref,
+                    "per_page": _PAGE_SIZE,
+                    "page": page,
+                    "with_last_commit": "true",
+                }
+                if directory:
+                    params["path"] = directory
+                response = await self._request(
+                    "GET",
+                    f"{self._api}/projects/{_segment(project)}/repository/tree",
+                    params=params,
+                )
+                payload = response.json()
+                if not isinstance(payload, list):
+                    raise SourceError("GitLab tree response is not a JSON array")
+                for item in payload:
+                    if not isinstance(item, dict):
+                        continue
+                    path = str(item.get("path") or "")
+                    if item.get("type") == "tree":
+                        queue.append(path)
+                    elif item.get("type") == "blob" and self._wanted(path):
+                        found.append((item, _parse_last_commit(item)))
+                next_page = response.headers.get("x-next-page", "").strip()
+                if next_page.isdigit():
+                    page = int(next_page)
+                    continue
+                if len(payload) < _PAGE_SIZE:
+                    break
+                page += 1
+        return found
+
+    async def _tree_with_commit_fallback(
+        self, project: str
+    ) -> list[tuple[dict[str, object], datetime | None]]:
+        items = await self._tree(project)
+        semaphore = asyncio.Semaphore(self.max_concurrency)
+
+        async def one(
+            item: dict[str, object],
+        ) -> tuple[dict[str, object], datetime | None]:
+            path = str(item.get("path") or "")
+            async with semaphore:
+                return item, await self._last_commit_date(project, path)
+
+        return list(await asyncio.gather(*(one(item) for item in items)))
+
+    async def _last_commit_date(self, project: str, path: str) -> datetime | None:
+        try:
+            response = await self._request(
+                "GET",
+                f"{self._api}/projects/{_segment(project)}/repository/commits",
+                params={"path": path, "ref": self.ref, "per_page": 1},
+            )
+        except SourceError as exc:
+            if exc.status_code == 404:
+                return None
+            raise
+        payload = response.json()
+        if not isinstance(payload, list) or not payload:
+            return None
+        first = payload[0]
+        return (
+            _parse_last_commit({"last_commit": first})
+            if isinstance(first, dict)
+            else None
+        )
+
     async def _tree(self, project: str) -> list[dict[str, object]]:
         page = 1
         items: list[dict[str, object]] = []
@@ -217,7 +317,12 @@ class GitLabConnector:
     async def _entries(self) -> list[_Entry]:
         entries: list[_Entry] = []
         for project in await self._projects():
-            for item in await self._tree(project):
+            tree = (
+                await self._tree_with_last_commit(project)
+                if self.include_last_commit
+                else [(item, None) for item in await self._tree(project)]
+            )
+            for item, updated_at in tree:
                 path = str(item.get("path") or "")
                 entries.append(
                     _Entry(
@@ -225,6 +330,7 @@ class GitLabConnector:
                         path=path,
                         uri=self._uri(project, path),
                         fingerprint=str(item.get("id") or item.get("checksum") or path),
+                        updated_at=updated_at,
                     )
                 )
         return sorted(entries, key=lambda entry: entry.uri)
@@ -236,17 +342,22 @@ class GitLabConnector:
             f"/repository/files/{quote(entry.path, safe='')}/raw",
             params={"ref": self.ref},
         )
+        metadata: dict[str, object] = {
+            "sourceUrl": entry.uri,
+            "project": entry.project,
+            "path": entry.path,
+            "title": Path(entry.path).stem,
+        }
+        if entry.updated_at is not None:
+            updated_at = entry.updated_at.isoformat()
+            metadata["updated_at"] = updated_at
+            metadata["last_commit_date"] = updated_at
         return RawDocument(
             step_id=f"{entry.project}::{entry.path}",
             uri=entry.uri,
             content_type=content_type_for(entry.path),
             data=response.content,
-            metadata={
-                "sourceUrl": entry.uri,
-                "project": entry.project,
-                "path": entry.path,
-                "title": Path(entry.path).stem,
-            },
+            metadata=metadata,
         )
 
     def _uri(self, project: str, path: str) -> str:
@@ -324,6 +435,19 @@ def _web_root(api_base: str) -> str:
     if not parsed.scheme or not parsed.netloc:
         return "https://gitlab.com"
     return f"{parsed.scheme}://{parsed.netloc}"
+
+
+def _parse_last_commit(item: dict[str, object]) -> datetime | None:
+    commit = item.get("last_commit")
+    if not isinstance(commit, dict):
+        return None
+    value = commit.get("committed_date") or commit.get("created_at")
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
 
 
 __all__ = ["GitLabConnector"]

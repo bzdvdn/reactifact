@@ -165,7 +165,10 @@ resources = RuntimeResources(sources={"kb": source})
 
 `IndexSource` supports `expand="section"|"document"`, ACL `principals`,
 `max_per_document`, `mmr`, `rerank` and `top_k`; a query-only process can use
-`IndexSource.from_index(index, embedder, archive=...)` without a connector.
+`IndexSource.from_index(index, embedder, archive=...)` without a connector;
+with `expand="section"|"document"` the archived `Document.metadata` is merged
+into each `SourceRef.metadata`, and `resolve_document(ref)` returns the whole
+document.
 `fan_out_sources` and `materialize_doc` then work unchanged. The full ingestion
 surface, archive and CLI are in `reactifact-knowledge` and
 `docs/en/knowledge.md`.

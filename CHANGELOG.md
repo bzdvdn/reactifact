@@ -4,6 +4,30 @@ All notable changes to **reactifact** are documented here as releases are cut.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 [SemVer](https://semver.org/) with `rc` marks for pre-releases.
 
+## [0.38.1] — 2026-12-14
+
+### Added
+
+- **`Document.metadata` end to end.** `Document` now carries the connector's
+  metadata (`sourceUrl`, path, project, page id, update time, …); built-in
+  extractors copy it from `RawDocument.metadata`, and `SqliteDocumentArchive` /
+  `PostgresDocumentArchive` persist it (with an automatic column migration for
+  existing 0.38 archives). `IndexSource.resolve_document(ref)` returns the
+  whole `Document`, and `asearch` merges archived metadata into
+  `SourceRef.metadata` for `expand="section"|"document"`.
+- **`document_text` / `archive.get_text`.** A flat text body for a `Document`
+  (exported from `reactifact.knowledge`) and a text read on the built-in
+  archives, so a citation store no longer needs a custom adapter.
+- **Confluence allowlist and automatic children.** `allowed_spaces=` filters
+  both enumerated spaces and explicit `page_ids` (defaults to `spaces`, so the
+  old behaviour is unchanged); `include_children="auto"` fetches child pages
+  only when the storage HTML contains a `children`/`pagetree` macro.
+- **GitLab last-commit metadata.** `GitLabConnector(include_last_commit=True)`
+  records the last commit date in `DocumentMeta.updated_at` and in
+  `RawDocument.metadata["updated_at"]`/`["last_commit_date"]`; it traverses the
+  tree non-recursively (GitLab's `with_last_commit` cannot combine with
+  `recursive`) and falls back to the commits API on older servers.
+
 ## [0.38.0] — 2026-12-13
 
 ### Added

@@ -17,7 +17,7 @@ from pydantic import BaseModel
 from .. import Progress, Step
 from ..sources import Source, SourceRef
 from .archive import DocumentArchive
-from .chunk import section_text
+from .chunk import document_text, section_text
 from .connectors import ListingConnector
 from .diversity import MMR
 from .embed import Embedder
@@ -27,14 +27,6 @@ from .models import Document, RawDocument, SearchHit, Section
 from .pipeline import IngestProgress, IngestReport, KnowledgePipeline
 from .pipeline import query as run_query
 from .rerank import RerankFn
-
-
-def _document_text(document: Document) -> str:
-    return "\n\n".join(
-        text
-        for section in document.sections
-        if (text := section_text(document, section))
-    )
 
 
 class IndexSource(Source):
@@ -171,6 +163,12 @@ class IndexSource(Source):
                 mmr=self.mmr,
                 principals=principals,
             )
+        document_metadata: dict[str, dict[str, Any]] = {}
+        if self.archive is not None and self.expand != "chunk":
+            documents = await self.archive.list_documents(self._scope_source_id())
+            document_metadata = {
+                document.uri: document.metadata for document in documents
+            }
         refs: list[SourceRef] = []
         for hit in hits:
             self._remember(hit)
@@ -183,6 +181,7 @@ class IndexSource(Source):
                     title=str(hit.metadata.get("title") or hit.source_uri),
                     excerpt=hit.text[:200],
                     metadata={
+                        **(document_metadata.get(hit.source_uri) or {}),
                         **hit.metadata,
                         "retrieval": {
                             "score_kind": hit.score_kind,
@@ -194,6 +193,13 @@ class IndexSource(Source):
                 )
             )
         return refs
+
+    def _scope_source_id(self) -> str | None:
+        return (
+            self.pipeline.source_id
+            if self.pipeline is not None
+            else self.scope_source_id
+        )
 
     def _remember(self, hit: SearchHit) -> None:
         key = hit.chunk_id
@@ -210,7 +216,7 @@ class IndexSource(Source):
                 return cached.text
             archived = await self._archived(ref.locator)
             if archived is not None:
-                return _document_text(archived)
+                return document_text(archived)
             raw = await self._fetch_raw(ref.locator)
             if raw is None:
                 raise KnowledgeError(
@@ -219,10 +225,14 @@ class IndexSource(Source):
                 )
             return raw.data.decode("utf-8", errors="replace")
 
-        document = await self._extract(ref.locator)
+        document = await self.resolve_document(ref)
         if self.expand == "document":
-            return _document_text(document)
+            return document_text(document)
         return section_text(document, self._section_for(ref, document))
+
+    async def resolve_document(self, ref: SourceRef) -> Document:
+        """Resolve a ref to the whole extracted document (text + metadata)."""
+        return await self._extract(ref.locator)
 
     def _section_for(self, ref: SourceRef, document: Document) -> Section:
         index = ref.metadata.get("section_index")
@@ -258,12 +268,7 @@ class IndexSource(Source):
     async def _archived(self, uri: str) -> Document | None:
         if self.archive is None:
             return None
-        source_id = (
-            self.pipeline.source_id
-            if self.pipeline is not None
-            else self.scope_source_id
-        )
-        return await self.archive.get(uri, source_id=source_id)
+        return await self.archive.get(uri, source_id=self._scope_source_id())
 
     async def _fetch_raw(self, uri: str) -> RawDocument | None:
         pipeline = self.pipeline
@@ -379,4 +384,5 @@ __all__ = [
     "IngestReportArtifact",
     "IngestRequest",
     "IngestStep",
+    "document_text",
 ]

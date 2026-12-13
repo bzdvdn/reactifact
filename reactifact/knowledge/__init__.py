@@ -35,6 +35,7 @@ from .bridge import (
     IngestReportArtifact,
     IngestRequest,
     IngestStep,
+    document_text,
 )
 from .chunk import AutoChunker, Chunker, SectionsChunker, SizeChunker
 from .connectors import (
@@ -194,6 +195,7 @@ __all__ = [
     "JsonDocStore",
     "Document",
     "DocumentMeta",
+    "document_text",
     "DocxExtractor",
     "Embedder",
     "EmbeddingCache",

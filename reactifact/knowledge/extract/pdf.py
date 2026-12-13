@@ -28,7 +28,12 @@ class PdfExtractor(OffloadedExtractor):
         declared = getattr(metadata, "title", None) if metadata is not None else None
         if declared:
             title = str(declared)
-        return Document(uri=document.uri, title=title, sections=tuple(sections))
+        return Document(
+            uri=document.uri,
+            title=title,
+            sections=tuple(sections),
+            metadata=document.metadata,
+        )
 
 
 __all__ = ["PdfExtractor"]

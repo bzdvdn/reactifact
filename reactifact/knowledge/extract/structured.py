@@ -30,7 +30,7 @@ class CsvExtractor(OffloadedExtractor):
         rows = list(csv.reader(io.StringIO(text)))
         title = document_title(document)
         if not rows:
-            return Document(uri=document.uri, title=title)
+            return Document(uri=document.uri, title=title, metadata=document.metadata)
         header = rows[0]
         width = len(header)
         sections: list[Section] = []
@@ -50,7 +50,12 @@ class CsvExtractor(OffloadedExtractor):
                     body="\n".join(lines),
                 )
             )
-        return Document(uri=document.uri, title=title, sections=tuple(sections))
+        return Document(
+            uri=document.uri,
+            title=title,
+            sections=tuple(sections),
+            metadata=document.metadata,
+        )
 
 
 class JsonExtractor(OffloadedExtractor):
@@ -64,6 +69,7 @@ class JsonExtractor(OffloadedExtractor):
             uri=document.uri,
             title=title,
             sections=tuple(_json_sections(value, title)),
+            metadata=document.metadata,
         )
 
 

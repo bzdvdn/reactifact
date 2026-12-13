@@ -452,7 +452,18 @@ The pipeline writes each successfully extracted document to the archive and
 reconciles removed URIs after a successful run, using the same
 keep-on-failure rules as the index. `PostgresDocumentArchive(dsn)` uses the
 ``pg`` extra for a worker fleet; implement the `DocumentArchive` protocol for
-another backend.
+another backend. Existing 0.38 SQLite/Postgres archives are migrated in place
+with a `metadata` column (old rows read as `{}`).
+
+`Document.metadata` carries the connector's source details (`sourceUrl`, path,
+project, page id, update time, …). Extractors copy it from
+`RawDocument.metadata`; the archive stores it, and
+`IndexSource.resolve_document(ref)` returns the whole `Document` (text plus
+metadata). With `expand="section"|"document"`, `asearch` also preloads the
+archived metadata into `SourceRef.metadata`, so `sourceUrl`/`path` are available
+without a second call (when an archive is configured). The built-in
+`archive.get_text(uri)` and `reactifact.knowledge.document_text(document)`
+give a flat text body for a citation store.
 
 A query-only process can skip the connector entirely:
 
@@ -467,9 +478,9 @@ source = IndexSource.from_index(
 
 `IndexSource.from_index` searches the index and resolves sections/documents
 from the archive; `scope_source_id` targets one indexed source, while the
-default searches all. The archive stores text only; ACL filters still run in
-`query()` before a ref is returned, so do not use the archive as a back door to
-documents the caller may not see.
+default searches all. The archive stores text and metadata; ACL filters still
+run in `query()` before a ref is returned, so do not use the archive as a back
+door to documents the caller may not see.
 
 ## Custom connectors and indexes
 
@@ -498,8 +509,8 @@ the corpus as empty and reconciling it away.
 | `S3Connector` | one bucket with an optional prefix; `ETag` listing; `knowledge-s3` (`boto3`) |
 | `GcsConnector` | one bucket; generation/ETag listing; `knowledge-gcs` (`google-cloud-storage`) |
 | `AzureBlobConnector` | one container; ETag listing; `knowledge-azure` (`azure-storage-blob`) |
-| `GitLabConnector` | one project or a whole group; globs/exclude globs; blob-SHA listing; raw fetch; no local mirror (`httpx`) |
-| `ConfluenceConnector` | spaces and/or page ids; version fingerprints; space allowlist; card/full page mode (`httpx`) |
+| `GitLabConnector` | one project or a whole group; globs/exclude globs; blob-SHA listing; raw fetch; no local mirror; optional `include_last_commit` (`httpx`) |
+| `ConfluenceConnector` | spaces and/or page ids; version fingerprints; `allowed_spaces` allowlist; `include_children="auto"`; card/full page mode (`httpx`) |
 | `InMemoryConnector` | a `{uri: text}` mapping for tests, profiles and static docs |
 
 | Extractor | Input | Extra |

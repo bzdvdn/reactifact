@@ -234,4 +234,20 @@ def _split_by_chars(text: str, size: int, overlap_chars: int) -> list[str]:
     return parts
 
 
-__all__ = ["AutoChunker", "Chunker", "SectionsChunker", "SizeChunker"]
+def document_text(document: Document) -> str:
+    """The document's sections joined into one text body."""
+    return "\n\n".join(
+        text
+        for section in document.sections
+        if (text := section_text(document, section))
+    )
+
+
+__all__ = [
+    "AutoChunker",
+    "Chunker",
+    "SectionsChunker",
+    "SizeChunker",
+    "document_text",
+    "section_text",
+]

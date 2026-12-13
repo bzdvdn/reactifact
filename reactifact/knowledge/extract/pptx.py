@@ -58,13 +58,17 @@ class PptxExtractor(OffloadedExtractor):
                 )
         if not sections:
             return Document(
-                uri=document.uri, title=document_title(document), sections=()
+                uri=document.uri,
+                title=document_title(document),
+                sections=(),
+                metadata=document.metadata,
             )
         declared = getattr(getattr(presentation, "core_properties", None), "title", "")
         return Document(
             uri=document.uri,
             title=str(declared or document_title(document)),
             sections=tuple(sections),
+            metadata=document.metadata,
         )
 
 

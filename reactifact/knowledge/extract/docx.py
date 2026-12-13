@@ -51,7 +51,12 @@ class DocxExtractor(OffloadedExtractor):
             ]
             if rows:
                 sections.append(Section(heading=f"Table {index}", body="\n".join(rows)))
-        return Document(uri=document.uri, title=title, sections=tuple(sections))
+        return Document(
+            uri=document.uri,
+            title=title,
+            sections=tuple(sections),
+            metadata=document.metadata,
+        )
 
 
 __all__ = ["DocxExtractor"]

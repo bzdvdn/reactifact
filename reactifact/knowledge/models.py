@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
+from datetime import datetime
 from enum import StrEnum
 from typing import Any, Literal
 
@@ -100,6 +101,8 @@ class DocumentMeta(BaseModel):
     step_id: str
     fingerprint: str
     content_type: str | None = None
+    #: Source-side update time when the listing exposes it (GitLab last commit).
+    updated_at: datetime | None = None
 
 
 class Section(BaseModel):
@@ -120,6 +123,9 @@ class Document(BaseModel):
     uri: str
     title: str
     sections: tuple[Section, ...] = Field(default_factory=tuple)
+    #: Connector/extractor details (sourceUrl, path, page id, updated_at, …).
+    #: Kept JSON-safe by the connectors; the archive stores it verbatim.
+    metadata: dict[str, Any] = Field(default_factory=dict)
 
 
 class Chunk(BaseModel):

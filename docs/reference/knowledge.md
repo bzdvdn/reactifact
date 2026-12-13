@@ -98,6 +98,10 @@ Incremental ingestion and retrieval. The narrative guide is [Knowledge base](../
 
 ::: reactifact.knowledge.Chunker
 
+### `document_text`
+
+::: reactifact.knowledge.document_text
+
 ### `SectionsChunker`
 
 ::: reactifact.knowledge.SectionsChunker

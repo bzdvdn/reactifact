@@ -22,6 +22,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
+from .chunk import document_text
 from .models import Document, Section
 
 _SCHEMA = (
@@ -31,6 +32,7 @@ _SCHEMA = (
         uri        TEXT NOT NULL,
         title      TEXT NOT NULL,
         sections   TEXT NOT NULL,
+        metadata   TEXT NOT NULL DEFAULT '{}',
         updated_at TEXT NOT NULL,
         PRIMARY KEY (source_id, uri)
     )
@@ -40,6 +42,19 @@ _SCHEMA = (
         ON archived_documents(uri)
     """,
 )
+
+
+def _migrate_sqlite(connection: sqlite3.Connection) -> None:
+    """Add the metadata column to an archive created by 0.38.0."""
+    columns = {
+        str(row[1])
+        for row in connection.execute("PRAGMA table_info(archived_documents)")
+    }
+    if "metadata" not in columns:
+        connection.execute(
+            "ALTER TABLE archived_documents "
+            "ADD COLUMN metadata TEXT NOT NULL DEFAULT '{}'"
+        )
 
 
 class DocumentArchive(Protocol):
@@ -79,6 +94,7 @@ class SqliteDocumentArchive:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         connection = sqlite3.connect(self.path, check_same_thread=False)
         connection.executescript(";".join(_SCHEMA))
+        _migrate_sqlite(connection)
         return connection
 
     def _get_connection(self) -> sqlite3.Connection:
@@ -97,19 +113,28 @@ class SqliteDocumentArchive:
             [section.model_dump(mode="json") for section in document.sections],
             ensure_ascii=False,
         )
+        metadata = json.dumps(document.metadata, ensure_ascii=False, default=str)
         connection = self._get_connection()
         with self._lock, connection:
             connection.execute(
                 """
                 INSERT INTO archived_documents
-                    (source_id, uri, title, sections, updated_at)
-                VALUES (?, ?, ?, ?, ?)
+                    (source_id, uri, title, sections, metadata, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
                 ON CONFLICT(source_id, uri) DO UPDATE SET
                     title = excluded.title,
                     sections = excluded.sections,
+                    metadata = excluded.metadata,
                     updated_at = excluded.updated_at
                 """,
-                (source_id, document.uri, document.title, sections, _now()),
+                (
+                    source_id,
+                    document.uri,
+                    document.title,
+                    sections,
+                    metadata,
+                    _now(),
+                ),
             )
 
     async def get(self, uri: str, *, source_id: str | None = None) -> Document | None:
@@ -120,17 +145,24 @@ class SqliteDocumentArchive:
         with self._lock:
             if source_id is None:
                 row = connection.execute(
-                    "SELECT uri, title, sections FROM archived_documents "
+                    "SELECT uri, title, sections, metadata "
+                    "FROM archived_documents "
                     "WHERE uri = ? ORDER BY source_id LIMIT 1",
                     (uri,),
                 ).fetchone()
             else:
                 row = connection.execute(
-                    "SELECT uri, title, sections FROM archived_documents "
+                    "SELECT uri, title, sections, metadata "
+                    "FROM archived_documents "
                     "WHERE source_id = ? AND uri = ?",
                     (source_id, uri),
                 ).fetchone()
         return _row_to_document(row) if row is not None else None
+
+    async def get_text(self, uri: str, *, source_id: str | None = None) -> str | None:
+        """The archived document's flat text, or `None` when absent."""
+        document = await self.get(uri, source_id=source_id)
+        return document_text(document) if document is not None else None
 
     async def list_documents(self, source_id: str | None = None) -> list[Document]:
         return await asyncio.to_thread(self._list, source_id)
@@ -140,13 +172,13 @@ class SqliteDocumentArchive:
         with self._lock:
             if source_id is None:
                 rows = connection.execute(
-                    "SELECT uri, title, sections FROM archived_documents "
-                    "ORDER BY source_id, uri"
+                    "SELECT uri, title, sections, metadata "
+                    "FROM archived_documents ORDER BY source_id, uri"
                 ).fetchall()
             else:
                 rows = connection.execute(
-                    "SELECT uri, title, sections FROM archived_documents "
-                    "WHERE source_id = ? ORDER BY uri",
+                    "SELECT uri, title, sections, metadata "
+                    "FROM archived_documents WHERE source_id = ? ORDER BY uri",
                     (source_id,),
                 ).fetchall()
         return [_row_to_document(row) for row in rows]
@@ -181,7 +213,7 @@ class SqliteDocumentArchive:
 
 
 def _row_to_document(row: Sequence[object]) -> Document:
-    uri, title, raw_sections = row
+    uri, title, raw_sections, *rest = row
     if isinstance(raw_sections, str):
         try:
             values = json.loads(raw_sections)
@@ -192,7 +224,22 @@ def _row_to_document(row: Sequence[object]) -> Document:
     else:
         values = []
     sections = tuple(Section(**item) for item in values if isinstance(item, dict))
-    return Document(uri=str(uri), title=str(title), sections=sections)
+    raw_metadata = rest[0] if rest else None
+    if isinstance(raw_metadata, str):
+        try:
+            metadata = json.loads(raw_metadata)
+        except json.JSONDecodeError:
+            metadata = {}
+    elif isinstance(raw_metadata, dict):
+        metadata = raw_metadata
+    else:
+        metadata = {}
+    return Document(
+        uri=str(uri),
+        title=str(title),
+        sections=sections,
+        metadata=metadata if isinstance(metadata, dict) else {},
+    )
 
 
 class PostgresDocumentArchive:
@@ -205,6 +252,7 @@ class PostgresDocumentArchive:
             uri        TEXT NOT NULL,
             title      TEXT NOT NULL,
             sections   JSONB NOT NULL,
+            metadata   JSONB NOT NULL DEFAULT '{}'::jsonb,
             updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
             PRIMARY KEY (source_id, uri)
         )
@@ -212,6 +260,10 @@ class PostgresDocumentArchive:
         """
         CREATE INDEX IF NOT EXISTS archived_documents_uri
             ON archived_documents(uri)
+        """,
+        """
+        ALTER TABLE archived_documents
+            ADD COLUMN IF NOT EXISTS metadata JSONB NOT NULL DEFAULT '{}'::jsonb
         """,
     )
 
@@ -245,6 +297,7 @@ class PostgresDocumentArchive:
         import psycopg.types.json  # type: ignore[import-not-found]
 
         sections = [section.model_dump(mode="json") for section in document.sections]
+        metadata = dict(document.metadata)
         connection = self._connect()
         try:
             cursor = connection.cursor()
@@ -252,11 +305,12 @@ class PostgresDocumentArchive:
                 cursor.execute(
                     """
                     INSERT INTO archived_documents
-                        (source_id, uri, title, sections, updated_at)
-                    VALUES (%s, %s, %s, %s, now())
+                        (source_id, uri, title, sections, metadata, updated_at)
+                    VALUES (%s, %s, %s, %s, %s, now())
                     ON CONFLICT(source_id, uri) DO UPDATE SET
                         title = EXCLUDED.title,
                         sections = EXCLUDED.sections,
+                        metadata = EXCLUDED.metadata,
                         updated_at = now()
                     """,
                     (
@@ -264,6 +318,7 @@ class PostgresDocumentArchive:
                         document.uri,
                         document.title,
                         psycopg.types.json.Jsonb(sections),
+                        psycopg.types.json.Jsonb(metadata),
                     ),
                 )
             finally:
@@ -282,13 +337,15 @@ class PostgresDocumentArchive:
             try:
                 if source_id is None:
                     cursor.execute(
-                        "SELECT uri, title, sections FROM archived_documents "
+                        "SELECT uri, title, sections, metadata "
+                        "FROM archived_documents "
                         "WHERE uri = %s ORDER BY source_id LIMIT 1",
                         (uri,),
                     )
                 else:
                     cursor.execute(
-                        "SELECT uri, title, sections FROM archived_documents "
+                        "SELECT uri, title, sections, metadata "
+                        "FROM archived_documents "
                         "WHERE source_id = %s AND uri = %s",
                         (source_id, uri),
                     )
@@ -298,6 +355,11 @@ class PostgresDocumentArchive:
         finally:
             connection.close()
         return _row_to_document(row) if row is not None else None
+
+    async def get_text(self, uri: str, *, source_id: str | None = None) -> str | None:
+        """The archived document's flat text, or `None` when absent."""
+        document = await self.get(uri, source_id=source_id)
+        return document_text(document) if document is not None else None
 
     async def list_documents(self, source_id: str | None = None) -> list[Document]:
         return await asyncio.to_thread(self._list, source_id)
@@ -309,13 +371,13 @@ class PostgresDocumentArchive:
             try:
                 if source_id is None:
                     cursor.execute(
-                        "SELECT uri, title, sections FROM archived_documents "
-                        "ORDER BY source_id, uri"
+                        "SELECT uri, title, sections, metadata "
+                        "FROM archived_documents ORDER BY source_id, uri"
                     )
                 else:
                     cursor.execute(
-                        "SELECT uri, title, sections FROM archived_documents "
-                        "WHERE source_id = %s ORDER BY uri",
+                        "SELECT uri, title, sections, metadata "
+                        "FROM archived_documents WHERE source_id = %s ORDER BY uri",
                         (source_id,),
                     )
                 rows = cursor.fetchall()

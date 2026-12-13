@@ -27,6 +27,7 @@ _PAGE_LINK = re.compile(
     r"/(?:pages/viewpage\.action\?pageId=|wiki/spaces/[^/]+/pages/)(\d+)"
 )
 _PAGE_ID = re.compile(r"^\d{1,20}$")
+_CHILDREN_MACRO = re.compile(r"""ac:name\s*=\s*["'](?:children|pagetree)["']""", re.I)
 
 
 class ConfluenceConnector:
@@ -38,10 +39,13 @@ class ConfluenceConnector:
     ``HtmlExtractor`` owns the conversion. The page version is the incremental
     fingerprint.
 
-    ``spaces`` is an allowlist: when non-empty, pages from any other space are
-    skipped. An empty ``spaces`` sequence allows every space for explicit
-    ``page_ids`` (useful for a single-page reader); configure spaces for a
-    corpus-wide sync so a misconfigured token cannot index the whole wiki.
+    ``spaces`` selects which spaces to enumerate. ``allowed_spaces`` is a
+    separate allowlist applied to every candidate, including explicit
+    ``page_ids``: pass it when a page-id reader still needs a space boundary.
+    It defaults to ``spaces`` (the previous behaviour); an explicit empty
+    sequence allows every space. ``include_children="auto"`` fetches child
+    pages only when the storage HTML contains a ``children``/``pagetree``
+    macro; ``True`` fetches them for every page, ``False`` never does.
     """
 
     def __init__(
@@ -51,9 +55,10 @@ class ConfluenceConnector:
         token: str | None = None,
         spaces: Sequence[str] = (),
         page_ids: Sequence[str] = (),
+        allowed_spaces: Sequence[str] | None = None,
         mode: ContentMode = "card",
         max_pages: int = 1000,
-        include_children: bool = False,
+        include_children: bool | Literal["auto"] = False,
         source_id: str = "confluence",
         headers: dict[str, str] | None = None,
         timeout: float = 30.0,
@@ -73,6 +78,13 @@ class ConfluenceConnector:
         self.base_url = base_url.rstrip("/")
         self.spaces = tuple(space for space in spaces if space)
         self.page_ids = tuple(str(page) for page in page_ids if str(page))
+        self.allowed_spaces = (
+            tuple(space for space in allowed_spaces if space)
+            if allowed_spaces is not None
+            else self.spaces
+        )
+        if include_children not in (True, False, "auto"):
+            raise ValueError("include_children must be True, False or 'auto'")
         self.mode = mode
         self.max_pages = max(1, max_pages)
         self.include_children = include_children
@@ -230,7 +242,9 @@ class ConfluenceConnector:
         source_url = f"{self.base_url}/pages/viewpage.action?pageId={page_id}"
         title = str(meta.get("title") or f"Confluence page {page_id}")
         space_name = str(meta.get("spaceName") or "")
-        children = await self._children(page_id) if self.include_children else []
+        children = (
+            await self._children(page_id) if self._want_children(storage_text) else []
+        )
         if self.mode == "full":
             content = storage_text
             if children:
@@ -273,12 +287,19 @@ class ConfluenceConnector:
             if isinstance(page, dict) and page.get("id")
         ]
 
+    def _want_children(self, storage_html: str) -> bool:
+        if self.include_children is True:
+            return True
+        if self.include_children is False:
+            return False
+        return bool(_CHILDREN_MACRO.search(storage_html))
+
     def _allowed_space(self, page: dict[str, object]) -> bool:
-        if not self.spaces:
+        if not self.allowed_spaces:
             return True
         key = str(page.get("spaceKey") or "")
         name = str(page.get("spaceName") or "")
-        return any(space in (key, name) for space in self.spaces)
+        return any(space in (key, name) for space in self.allowed_spaces)
 
     async def _request(
         self,
