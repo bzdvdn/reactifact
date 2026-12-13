@@ -20,6 +20,7 @@ app/
   resources.py       # RuntimeResources / per-user factory
   config.py          # Settings + build_run_config
   main.py            # app = build_app() / FastAPI wiring
+  knowledge/         # optional: build_pipeline + REGISTRY (reactifact-knowledge)
 tests/
   test_pipeline.py
 ```
@@ -33,6 +34,12 @@ Keep the boundaries:
   dependencies;
 - **config** maps environment/settings into `RunConfig`;
 - **main** builds the `Application` and transport.
+
+If the app ingests a document corpus, `knowledge/` holds the connector,
+embedder and index wiring plus the `REGISTRY` used by
+`reactifact knowledge sync`; steps receive only `IndexSource`, never the
+ingestion pipeline. See `reactifact-knowledge` (and `reactifact-rag` for the
+query-time sources) and `docs/en/knowledge.md#putting-it-in-an-app`.
 
 ## Canonical modules
 

@@ -1,6 +1,6 @@
 ---
 name: reactifact-observability
-description: Observe and persist reactifact runs — traces and TraceStore/PostgresStore, Prometheus metrics, session save/resume and checkpoints, deterministic replay and branching, the graph/trace/context CLI (including trace --wiring/--dsn/--scope), wiring overlays and Mermaid visualization. Use whenever the user asks to log, trace, monitor, debug, persist, resume, replay, branch, or visualize a reactifact pipeline, or to serve a traces/metrics UI or dashboard. Not for writing tests (`reactifact-testing`) or quality evals (`reactifact-eval`).
+description: Observe and persist reactifact runs — traces and TraceStore/PostgresStore, Prometheus metrics, session save/resume and checkpoints, deterministic replay and branching, the graph/trace/context CLI (including trace --wiring/--dsn/--scope), wiring overlays and Mermaid visualization, plus the knowledge ingestion job ledger/`/knowledge` page. Use whenever the user asks to log, trace, monitor, debug, persist, resume, replay, branch, or visualize a reactifact pipeline, to serve a traces/metrics UI or dashboard, or to inspect knowledge ingestion jobs. Not for writing tests (`reactifact-testing`) or quality evals (`reactifact-eval`).
 ---
 
 # Observability, persistence and replay
@@ -65,6 +65,32 @@ wiring table, artifact inventory, artifact-first flow, group graph and
 collapsed contract tree; `contracts` on a `Pipeline` keeps its seed/answer
 schemas and validated wiring. CLI: `reactifact contracts <module|module:factory>
 --format table`, `--snapshot PATH`, `--diff PATH --fail-on-drift`.
+
+## Knowledge ingestion jobs
+
+Corpus builds are background jobs, not agent runs, so they do **not** go into
+`RunTrace`. `reactifact.knowledge` keeps its own `DocStore` run history and a
+`JobLedger` (`SqliteJobLedger` by default, `PostgresJobLedger` for a fleet):
+
+```python
+# not-run: illustrative
+from fastapi import FastAPI
+from reactifact.knowledge.web import create_knowledge_router
+
+app = FastAPI()
+app.include_router(
+    create_knowledge_router(docstore, index=pipeline.index, ledger=ledger),
+    prefix="/knowledge",
+)
+```
+
+The page shows jobs (status, attempt, duration, docs/chunks, error, cancel) and
+per-source run history. `application.http(knowledge=(docstore, index, ledger))`
+mounts it in one line. CLI: `reactifact knowledge sync|jobs --jobs-db ...`;
+`failure_kind(exc)` tells a queue whether a failed ingest is transient or
+permanent. `/knowledge` is independent of `/traces`: agent runs and corpus
+builds have different lifecycles. See `docs/en/knowledge.md` and
+`examples/knowledge_formats`.
 
 ## Metrics
 
@@ -198,6 +224,8 @@ code, `reactifact.viz.blueprint(agents)`, `trace_to_mermaid(trace)` and
 ## Where to look
 
 - `docs/en/observability.md`, `docs/en/durability.md`, `docs/en/replay.md`,
-  `docs/en/viz.md`.
+  `docs/en/viz.md`, `docs/en/knowledge.md`.
 - `create_trace_router(store)` from `reactifact.tracing.web` for a traces UI,
   or `reactifact dev` for a local app with `/contracts` and `/traces`.
+- `create_knowledge_router(...)` from `reactifact.knowledge.web` for ingestion
+  jobs, or `examples/knowledge_formats` for a runnable offline version.

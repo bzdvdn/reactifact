@@ -1,0 +1,98 @@
+from __future__ import annotations
+
+import asyncio
+
+from reactifact.knowledge import (
+    Document,
+    HashEmbedder,
+    IndexSource,
+    IngestReport,
+    InMemoryConnector,
+    KnowledgePipeline,
+    MemoryIndex,
+    Section,
+    SqliteDocumentArchive,
+    ingest_all,
+)
+
+
+def _document(uri: str, body: str) -> Document:
+    return Document(
+        uri=uri,
+        title=uri,
+        sections=(Section(heading="Body", body=body),),
+    )
+
+
+def test_sqlite_archive_round_trips_and_reconciles(tmp_path) -> None:
+    archive = SqliteDocumentArchive(tmp_path / "archive.sqlite3")
+    asyncio.run(archive.put("docs", _document("a.md", "alpha")))
+    asyncio.run(archive.put("docs", _document("b.md", "beta")))
+
+    stored = asyncio.run(archive.get("a.md", source_id="docs"))
+    assert stored is not None
+    assert stored.sections[0].body == "alpha"
+    assert [
+        document.uri for document in asyncio.run(archive.list_documents("docs"))
+    ] == [
+        "a.md",
+        "b.md",
+    ]
+
+    asyncio.run(archive.reconcile("docs", {"a.md"}))
+    assert asyncio.run(archive.get("b.md", source_id="docs")) is None
+    asyncio.run(archive.aclose())
+
+
+def test_pipeline_archive_powers_a_query_only_index_source(tmp_path) -> None:
+    archive = SqliteDocumentArchive(tmp_path / "archive.sqlite3")
+    index = MemoryIndex()
+    pipeline = KnowledgePipeline(
+        InMemoryConnector(
+            {"guide.md": "# Guide\n\nRefunds are available within 30 days."}
+        ),
+        embedder=HashEmbedder(dimensions=16),
+        index=index,
+        archive=archive,
+    )
+    try:
+        report = asyncio.run(pipeline.run())
+        assert report.documents_ingested == 1
+
+        source = IndexSource.from_index(
+            index,
+            pipeline.embedder,
+            archive=archive,
+            expand="document",
+        )
+        refs = asyncio.run(source.asearch("refund", limit=3))
+        assert refs
+        text = asyncio.run(source.resolve(refs[0]))
+        assert "Refunds are available within 30 days." in text
+    finally:
+        asyncio.run(pipeline.aclose())
+
+
+class _ClosingPipeline:
+    source_id = "fake"
+
+    def __init__(self) -> None:
+        self.closed = False
+
+    async def run(self, **kwargs) -> IngestReport:
+        del kwargs
+        return IngestReport(1, 1, source_id=self.source_id)
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+def test_ingest_all_can_close_owned_pipelines() -> None:
+    kept = _ClosingPipeline()
+    asyncio.run(ingest_all([kept]))
+    assert kept.closed is False
+
+    owned = _ClosingPipeline()
+    reports = asyncio.run(ingest_all([owned], close=True))
+    assert reports[0].chunks_indexed == 1
+    assert owned.closed is True

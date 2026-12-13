@@ -116,6 +116,10 @@ Incremental ingestion and retrieval. The narrative guide is [Knowledge base](../
 
 ::: reactifact.knowledge.Connector
 
+### `ConfluenceConnector`
+
+::: reactifact.knowledge.ConfluenceConnector
+
 ### `FilesystemConnector`
 
 ::: reactifact.knowledge.FilesystemConnector
@@ -124,9 +128,17 @@ Incremental ingestion and retrieval. The narrative guide is [Knowledge base](../
 
 ::: reactifact.knowledge.GcsConnector
 
+### `GitLabConnector`
+
+::: reactifact.knowledge.GitLabConnector
+
 ### `HttpConnector`
 
 ::: reactifact.knowledge.HttpConnector
+
+### `InMemoryConnector`
+
+::: reactifact.knowledge.InMemoryConnector
 
 ### `ListingConnector`
 
@@ -442,6 +454,20 @@ Incremental ingestion and retrieval. The narrative guide is [Knowledge base](../
 
 ::: reactifact.knowledge.run_specs_sync
 
+## Archive
+
+### `DocumentArchive`
+
+::: reactifact.knowledge.DocumentArchive
+
+### `PostgresDocumentArchive`
+
+::: reactifact.knowledge.PostgresDocumentArchive
+
+### `SqliteDocumentArchive`
+
+::: reactifact.knowledge.SqliteDocumentArchive
+
 ## Ledger
 
 ### `IngestSpec`
@@ -471,3 +497,9 @@ Incremental ingestion and retrieval. The narrative guide is [Knowledge base](../
 ### `SqliteJobLedger`
 
 ::: reactifact.knowledge.SqliteJobLedger
+
+## Scheduling
+
+### `KnowledgeRefresher`
+
+::: reactifact.knowledge.KnowledgeRefresher

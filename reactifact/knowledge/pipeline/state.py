@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from ..archive import DocumentArchive
 from ..chunk import Chunker
 from ..connectors import Connector
 from ..docstore import DocEntry, DocStore
@@ -54,6 +55,7 @@ class _RunState:
     embedder: Embedder
     index: Indexer | None
     docstore: DocStore | None
+    archive: DocumentArchive | None
     acl: list[str] | None
     on_error: str = "fail_fast"
     on_progress: Callable[[IngestProgress], None] | None = None

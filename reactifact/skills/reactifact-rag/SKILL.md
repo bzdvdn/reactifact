@@ -1,6 +1,6 @@
 ---
 name: reactifact-rag
-description: Retrieve external content in reactifact — configure Sources (filesystem, CSV, web), use the reactifact.knowledge ingestion/retrieval layer (connectors, extractors, hybrid search, MMR, metrics), fan out and rank with fan_out_sources, materialize documents with provenance, and compose RAG, routing, plan-execute and reflection recipes. Use whenever a reactifact pipeline must search files/documents/the web, do retrieval-augmented generation, resolve citations, or when the user mentions sources, retrieval, RAG, chunking, embeddings, knowledge ingestion or a scout/resolver step. Not for prompt or tool-loop design (`reactifact-llm`).
+description: Retrieve external content in reactifact — configure Sources (filesystem, CSV, web), fan out with fan_out_sources, materialize documents with provenance, resolve citations, and compose RAG, routing, plan-execute and reflection recipes. Use whenever a reactifact pipeline must search files/documents/the web, do retrieval-augmented generation, resolve citations, or when the user mentions sources, retrieval, RAG, or a scout/resolver step. For corpus ingestion, connectors, indexes, jobs and archives use reactifact-knowledge. Not for prompt or tool-loop design (reactifact-llm).
 ---
 
 # Retrieval and recipes in reactifact
@@ -21,9 +21,10 @@ Register sources on `RuntimeResources(sources={...})`; an agent retrieves via
 | `CSVSource(root, source_id=..., scorer=...)` | lexical over rows; `resolve` returns a row dict |
 | `WebSource(urls=[...])` | fetch + keyword |
 
-Vector retrieval is the optional knowledge layer (`KnowledgePipeline` +
-`IndexSource`), not a built-in `Source`; a custom `Source` may still override
-`asearch` for embeddings.
+For a maintained corpus, the optional knowledge layer provides
+`IndexSource` (a normal `Source` over a `KnowledgePipeline` index). Ingestion,
+connectors, indexes, archives and jobs are documented in the
+`reactifact-knowledge` skill; this skill consumes the result.
 
 `SourceRef` (an artifact you can save and link) carries `source_id`, `locator`,
 `fragment`, `score`, `title`, `excerpt`, `query_id`, `metadata`; `fragment`
@@ -140,91 +141,109 @@ It creates the document with a stable id and links it `materialized_from →
 SourceRef` (configurable relation). A missing source or resolve failure is a
 `None`, not a crash.
 
-## Knowledge layer (`reactifact.knowledge`)
+## Knowledge-backed retrieval
 
-Use `reactifact.knowledge` when retrieval is over a maintained document corpus
-rather than a handful of rows: it owns ingestion (`Connector -> RawDocument ->
-Document -> Chunk -> Embedder -> Index`), incremental fingerprints, hybrid
-search, ACLs and retrieval metrics. It is imported lazily and adds no runtime
-dependencies.
+Use `reactifact-knowledge` when retrieval is over a maintained corpus rather
+than a handful of rows. It owns `KnowledgePipeline`, connectors, extractors,
+indexes, incremental `DocStore`, archive, offload, jobs and `/knowledge`. This
+skill uses the index as a regular source:
 
 ```python
-import asyncio
-from reactifact.eval import RetrievalCase
-from reactifact.knowledge import (
-    HashEmbedder, KnowledgePipeline, MemoryIndex, RawDocument,
-    evaluate_pipeline,
-)
+# not-run: illustrative — pipeline is built by the ingestion app
+from reactifact import RuntimeResources
+from reactifact.knowledge import IndexSource
 
-class DictConnector:
-    source_id = "docs"
-    def __init__(self, docs):
-        self.docs = docs
-    async def fetch(self):
-        return [
-            RawDocument.from_text(step_id=uri, uri=uri, text=text, title=uri)
-            for uri, text in self.docs.items()
-        ]
-
-pipeline = KnowledgePipeline(
-    DictConnector({
-        "guide.md": "# Install\n\nRun pip install reactifact.\n\n"
-                    "# Refunds\n\nRefunds within 30 days.",
-    }),
-    embedder=HashEmbedder(dimensions=64),
-    index=MemoryIndex(),
+source = IndexSource(
+    pipeline,
+    hybrid=True,
+    principals=["alice"],
+    require_principals=True,
+    expand="section",
 )
-report = asyncio.run(pipeline.run())
-hits = asyncio.run(pipeline.query("refund", top_k=2, hybrid=True))
-assert report.chunks_indexed > 0
-assert hits and hits[0].chunk_id
-assert all(hit.score_kind == "rrf" for hit in hits)
-
-metrics = asyncio.run(
-    evaluate_pipeline(
-        pipeline,
-        [RetrievalCase("refund", ["guide.md"])],
-        k=1,
-    )
-)
-assert metrics.aggregate()["mrr"] == 1.0
+resources = RuntimeResources(sources={"kb": source})
 ```
 
-### Ingestion
-
-| Built-in | Notes |
-| --- | --- |
-| `FilesystemConnector` | text files under a directory; content hashes |
-| `HttpConnector` | explicit URLs or a sitemap; `ETag`/`Last-Modified` |
-| `S3Connector` | one bucket; `ETag`; optional `knowledge-s3` |
-
-`AutoExtractor` handles Markdown/HTML/CSV/JSON out of the box; PDF and DOCX
-need `knowledge-pdf` (`pypdf`) and `knowledge-office` (`python-docx`).
-
-`run(incremental=True, state_path=...)` keeps fingerprints in `DocStore`
-(`JsonDocStore` by default, `SqliteDocStore` for scale). For large corpora use
-`run(batch_size=N)` to bound memory and `on_error="collect"` to isolate bad
-documents; `on_progress` receives `IngestProgress` events.
-
-### Query
-
-`query(text, ...)` supports `hybrid=True`, `filters`, `principals` (ACL),
-`max_per_document`, `mmr=MMR(lambda_=0.3)` and `rerank`. Hits carry retrieval
-provenance: `dense_rank`, `keyword_rank`, `rerank_rank`, `score_kind` and a
-stable `chunk_id`. `query_by_vector` reuses a precomputed query vector; MMR
-then needs `embedder=`.
-
-### Bridging into agents
-
-`IndexSource(pipeline, expand="section", principals=["alice"],
-require_principals=True)` exposes the index as a regular `Source` for
-`fan_out_sources` / `materialize_doc`. `expand` returns the parent
-section/document on `resolve`; `principals` applies ACL filtering to every
-search, and `require_principals` turns a missing identity into an error.
+`IndexSource` supports `expand="section"|"document"`, ACL `principals`,
+`max_per_document`, `mmr`, `rerank` and `top_k`; a query-only process can use
+`IndexSource.from_index(index, embedder, archive=...)` without a connector.
+`fan_out_sources` and `materialize_doc` then work unchanged. The full ingestion
+surface, archive and CLI are in `reactifact-knowledge` and
+`docs/en/knowledge.md`.
 
 `reactifact.eval` ships retrieval metrics (recall, precision, MRR, nDCG, hit
 rate); `reactifact.knowledge.eval` adds `cases_from_dataset` for dataset-driven
 retrieval evals.
+
+## Query rewrite (write your own step)
+
+There is deliberately no generic `QueryPlanner` recipe. Rewrite scope, prompts
+and output artifacts are domain decisions; a small `Step` is clearer than a
+configuration DSL. `TurnContext` supplies the history, `structured_llm` supplies
+tolerant JSON/retry and the honest `None` fallback, and `asyncio.gather` covers
+the composite case.
+
+A standalone rewrite:
+
+```python
+# not-run: illustrative — ResearchTurn/RewrittenQuery/key are app types
+from pydantic import BaseModel
+from reactifact import Ensure, Step
+from reactifact.providers import LLMProvider
+from reactifact.recipes import TurnContext
+from reactifact.structured import structured_llm
+
+class RewriteBody(BaseModel):
+    query: str
+
+class RewriteQuery(Step):
+    produces = (RewrittenQuery,)
+
+    async def run(
+        self,
+        turn: ResearchTurn,
+        ctx: TurnContext,
+        llm: LLMProvider | None,
+    ) -> Ensure:
+        body = await structured_llm(
+            llm,
+            schema=RewriteBody,
+            system="Rewrite the search query; keep names, resolve pronouns.",
+            user=f"History:\n{format_recent(ctx.history)}\n\nQuestion: {turn.text}",
+            attempts=1,
+            temperature=0.0,
+            max_tokens=160,
+        )
+        query = body.query.strip()[:300] if body else turn.text[:300]
+        return Ensure(
+            RewrittenQuery(query_id=turn.query_id, search_query=query),
+            id=RewrittenQueryKey(turn.query_id),
+        )
+```
+
+A composite rewrite + scope is just two calls in parallel:
+
+```python
+# not-run: illustrative — app types; domain routing stays a separate step
+import asyncio
+
+rewrite, scope = await asyncio.gather(
+    structured_llm(llm, schema=RewriteBody, system=..., user=..., attempts=1),
+    structured_llm(llm, schema=ScopeBody, system=..., user=..., attempts=1),
+)
+return Ensure(
+    QueryPlan(
+        query_id=decision.query_id,
+        search_query=rewrite.query if rewrite else decision.query[:300],
+        scope=scope.scope if scope else "in_scope",
+    ),
+    id=QueryPlanKey(decision.query_id),
+)
+```
+
+`scope`/`domain` routing is not query rewriting: keep the branch that chooses
+meta/rag/smalltalk/off-topic as a normal `Router`/`Pipeline.branch`. If a step
+needs extra context (user, tenant), read it from `CurrentRequest` or pass it in
+the prompt builder; do not make the recipe know the domain model.
 
 ## Recipes (ready-made patterns)
 
@@ -257,5 +276,8 @@ use `Select.all().unscoped()` on a step-scoped history read when a step needs ev
 ## Where to look
 
 - `references/sources.md` — every source, `SourceRef`, and `fan_out_sources`.
-- `docs/en/sources.md`, `docs/en/recipes.md`, `docs/en/knowledge.md`.
-- Examples: `examples/knowledge`, `examples/fintech_audit`.
+- `docs/en/sources.md`, `docs/en/recipes.md`.
+- `reactifact-knowledge` — ingestion, connectors, indexes, archive, jobs and
+  the `/knowledge` page; `docs/en/knowledge.md` is the narrative guide.
+- Examples: `examples/knowledge` (multi-source RAG), `examples/fintech_audit`.
+  For formats/jobs see `examples/knowledge_formats` in `reactifact-knowledge`.

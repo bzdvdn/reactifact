@@ -40,7 +40,8 @@ synchronously).
 `scorer(text, query) -> float` defaults to token overlap; pass
 `recipes.keyword_score` (with `use_stems=True` for Russian) for better matching.
 For vector search use `reactifact.knowledge` (`KnowledgePipeline` +
-`IndexSource`), or subclass `Source` and override `asearch`. `WebSource`
+`IndexSource`; see the `reactifact-knowledge` skill), or subclass `Source` and
+override `asearch`. `WebSource`
 fetches lazily and accepts an
 injectable `transport` (e.g. httpx `MockTransport`) for hermetic tests.
 

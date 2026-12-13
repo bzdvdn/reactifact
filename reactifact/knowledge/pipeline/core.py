@@ -31,6 +31,7 @@ from typing import Any, Literal, cast
 from ...observe import instrument_embedder, instrument_indexer
 from ...providers import EmbeddingProvider
 from .._closers import aclose_of
+from ..archive import DocumentArchive
 from ..chunk import AutoChunker, Chunker
 from ..connectors import Connector
 from ..diversity import MMR
@@ -89,6 +90,7 @@ class KnowledgePipeline:
         extractor: Extractor | None = None,
         chunker: Chunker | None = None,
         index: Indexer | None = None,
+        archive: DocumentArchive | None = None,
         offload: OffloadPolicy | None = None,
         source_id: str | None = None,
         acl: Sequence[str] | None = None,
@@ -107,6 +109,7 @@ class KnowledgePipeline:
         self.chunker = chunker or AutoChunker()
         self.embedder = embedder
         self.index = index
+        self.archive = archive
         self.acl = list(acl) if acl else None
         if document_concurrency < 1:
             raise ConfigError("document_concurrency must be >= 1")
@@ -293,7 +296,7 @@ class KnowledgePipeline:
 
     async def aclose(self) -> None:
         """Close owned HTTP clients, if the collaborators expose `aclose`."""
-        for collaborator in (self.connector, self.index, self.embedder):
+        for collaborator in (self.connector, self.index, self.embedder, self.archive):
             closer = aclose_of(collaborator)
             if closer is not None:
                 await closer()
@@ -316,6 +319,7 @@ class KnowledgePipeline:
             embedder=cast("Embedder", instrument_embedder(self.embedder)),
             index=cast("Indexer | None", instrument_indexer(self.index)),
             docstore=docstore,
+            archive=self.archive,
             acl=self.acl,
             on_error=on_error,
             on_progress=on_progress,

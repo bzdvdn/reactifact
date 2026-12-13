@@ -126,6 +126,28 @@ runtime решал, что запускать?**
   [comparison.md §3](comparison.md#provenance)
   за разобранным примером.
 
+## Индексация knowledge
+
+- `ModuleNotFoundError: openpyxl` / `pptx` / `defusedxml` — установите
+  соответствующий extra: `pip install "reactifact[knowledge-office]"`
+  (DOCX/XLSX/PPTX) или `"reactifact[knowledge-xml]"` (XML). Для PDF —
+  `knowledge-pdf`.
+- `unsupported content type ...` — `AutoExtractor` выбирает по
+  `RawDocument.content_type`, затем по суффиксу URI. Свой коннектор должен
+  выставлять правильный тип (или отдавать поддерживаемый суффикс); для
+  смешанной локальной папки нужен байтовый `ListingConnector` (см.
+  `examples/knowledge_formats`).
+- Страница `/knowledge` пуста, а CLI показывает задания — router и CLI читают
+  разные хранилища. Укажите им один `DocStore` (`--state` по умолчанию JSON)
+  и один ledger (`--jobs-db`/`--dsn`).
+- Запуск помечен `skipped` — для этого источника уже есть задание в статусе
+  `queued`/`running`; partial unique index в ledger не даёт запустить дубль.
+  Смотрите `reactifact knowledge jobs`.
+- Источник падает сразу — проверьте id в registry и фабрику:
+  `reactifact knowledge sync module:REGISTRY` перечисляет
+  зарегистрированные id в ошибке, а фабрика должна создавать пайплайн внутри
+  event loop запуска.
+
 ## Детерминированное воспроизведение проблемы
 
 Когда понятно, *что* произошло, `reactifact.testing.ScenarioLab` позволяет

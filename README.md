@@ -1,13 +1,13 @@
 <p align="center">
-  <img src="docs/img/reactifact-hero.png" alt="Reactifact — your types are the graph, your runs are the receipt" width="1000">
+  <a href="https://bzdvdn.github.io/reactifact/">
+    <img src="docs/img/reactifact-hero-animated.gif" alt="Reactifact — one context: typed artifacts, provenance and replay" width="1000">
+  </a>
 </p>
 
-**Agents that can prove their answers.** Reactifact is a Python runtime for
+Reactifact is a Python runtime for
 typed, reactive agents: you declare artifacts and steps, the runtime derives the
 path — no graph to wire. Contracts, scenarios, evals, traces and replay are
 built in, local-first, with three core dependencies and no API key.
-
-> **Your types are the graph. Your runs are the receipt.**
 
 [![CI](https://github.com/bzdvdn/reactifact/actions/workflows/ci.yml/badge.svg)](https://github.com/bzdvdn/reactifact/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/bzdvdn/reactifact/graph/badge.svg)](https://codecov.io/gh/bzdvdn/reactifact)
@@ -37,6 +37,10 @@ built in, local-first, with three core dependencies and no API key.
 - **The whole loop is built in.** Contracts, scenarios, dataset evals, traces,
   replay and branching live in the same runtime — no second stack for testing or
   observability.
+
+<p align="center">
+  <img src="docs/img/reactifact-hero.png" alt="Reactifact context: typed artifacts, steps, provenance links, commit history and a replayable context hash" width="1000">
+</p>
 
 ## Sixty seconds, no API key
 
@@ -383,6 +387,7 @@ part of the runtime.
 | [`support`](examples/support) | typed refund flow: fan-out/join, deterministic decision, HITL approval, nested knowledge traces |
 | [`fintech_audit`](examples/fintech_audit) | computed numbers, provenance, reproducible hash, no API key |
 | [`knowledge`](examples/knowledge) | multi-source retrieval, calculation, verification, citations |
+| [`knowledge_formats`](examples/knowledge_formats) | XLSX/PPTX/XML, GCS/Azure, job ledger, CLI and `/knowledge` page |
 | [`forklab`](examples/forklab) | deterministic branch/merge and explicit conflict handling |
 | [`devops`](examples/devops) | HITL tool agents, tool router, trace dashboard |
 | [`workspaces`](examples/workspaces) | two LLM domains, one process, one shared trace store, scoped dashboards |
@@ -407,8 +412,14 @@ await pipeline.run(incremental=True)
 hits = await pipeline.query("how do I install it?", top_k=5, hybrid=True)
 ```
 
+Build it into an app: run ingestion from a worker/CLI, register
+`IndexSource` for agents, and mount `/knowledge` for operators. See
+[Putting it in an app](docs/en/knowledge.md#putting-it-in-an-app); a runnable
+offline version is [`examples/knowledge_formats`](examples/knowledge_formats).
+
 Formats: Markdown, HTML, CSV, JSON, PDF, DOCX, XLSX, PPTX and XML. Stores:
-filesystem, HTTP, S3, GCS and Azure (all optional extras). Runs are claimed in a
+filesystem, HTTP, S3, GCS, Azure, GitLab and Confluence (optional extras for
+cloud/office formats). Runs are claimed in a
 job ledger, and `reactifact knowledge sync|jobs` plus the `/knowledge` page cover
 scheduling and ops. See
 [Knowledge base](docs/en/knowledge.md) (or [по-русски](docs/ru/knowledge.md)).
@@ -440,8 +451,9 @@ scheduling and ops. See
   MCP both ways (`create_mcp_server`, `mcp_stdio_tools`, `mcp_http_tools`).
 - **Agent Skills** — bundled instructions for Claude Code, Cursor, Codex,
   Copilot: `reactifact`, `reactifact-agents`, `reactifact-llm`,
-  `reactifact-rag`, `reactifact-testing`, `reactifact-eval`,
-  `reactifact-observability`, `reactifact-from-langchain`.
+  `reactifact-rag`, `reactifact-knowledge`, `reactifact-testing`,
+  `reactifact-eval`, `reactifact-observability`,
+  `reactifact-from-langchain`.
 
 ## Start here
 
@@ -480,6 +492,7 @@ Upgrading from 0.34? Read the [0.35 migration guide](docs/en/migration-0.35.md)
 - `starter_app` — copy-pasteable FastAPI app: structured call, RAG, tools, session chat (`CHAT_PIPELINE.to_application().chat()`).
 - `knowledge` — multi-source chat: search → evidence → claim verification → answer, with CSV calculation.
 - `knowledge_base` — real ingestion: connector → chunks → SQLite/Qdrant, incremental state, hybrid query.
+- `knowledge_formats` — mixed formats (XLSX/PPTX/XML), GCS/Azure stores, job ledger, CLI and `/knowledge` page.
 - `medic_lab` — hypothesis laboratory: competing hypotheses scored, HITL steering, honest report.
 - `devops` — HITL tool agents + LLM tool router + trace dashboard.
 - `workspaces` — two LLM domains (`research`, `ops`) in one process, one shared trace store, scoped dashboards + optional admin.

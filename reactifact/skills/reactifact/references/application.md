@@ -118,6 +118,16 @@ Chat-only hooks (`store`, `memory`, `reply`, `session_state`,
 `await chat.session("u1")` returns a read-only `SessionView` with
 `.context`/`.checkpoints()` for tests; it does not call the resource factory.
 
+## Knowledge ingestion is not a transport
+
+If the app owns a document corpus, keep ingestion out of the request path:
+build one pipeline in the composition root for `IndexSource` queries, put the
+pipelines/registry in `knowledge/`, and run ingestion from a worker/CLI
+(`run_specs_sync` or `reactifact knowledge sync`). Mount the operator page with
+`app.http(knowledge=(docstore, index, ledger))` or
+`create_knowledge_router(...)`. See `reactifact-knowledge` and
+`docs/en/knowledge.md#putting-it-in-an-app`.
+
 `app.as_tool()` requires `seed_type` and `answer_type`; `create_mcp_server` from
 `reactifact.mcp` can expose that tool over MCP (optional `mcp` extra).
 

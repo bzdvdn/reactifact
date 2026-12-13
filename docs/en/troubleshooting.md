@@ -124,6 +124,25 @@ This isn't a failure case — it's what provenance is for (§15, §34):
   see [comparison.md §3](comparison.md#3-provenance-bolt-on-vs-built-in) for
   the worked example.
 
+## Knowledge ingestion
+
+- `ModuleNotFoundError: openpyxl` / `pptx` / `defusedxml` — install the
+  matching extra: `pip install "reactifact[knowledge-office]"` (DOCX/XLSX/PPTX)
+  or `"reactifact[knowledge-xml]"` (XML). PDF needs `knowledge-pdf`.
+- `unsupported content type ...` — `AutoExtractor` dispatches on
+  `RawDocument.content_type`, then the URI suffix. A custom connector must set
+  the right type (or return a supported suffix); a mixed local folder needs a
+  bytes-aware `ListingConnector` (see `examples/knowledge_formats`).
+- The `/knowledge` page is empty but the CLI shows jobs — the router and the
+  CLI are reading different stores. Point both at the same `DocStore`
+  (`--state` is JSON by default) and the same ledger (`--jobs-db`/`--dsn`).
+- A run is reported `skipped` — another job for the same source is already
+  `queued`/`running`; the ledger's partial unique index prevents a duplicate.
+  Inspect with `reactifact knowledge jobs`.
+- A source fails immediately — check its registry id and factory:
+  `reactifact knowledge sync module:REGISTRY` lists registered ids in the
+  error, and the factory must build the pipeline inside the runner's loop.
+
 ## Reproducing a problem deterministically
 
 Once you know *what* happened, `reactifact.testing.ScenarioLab` lets you pin

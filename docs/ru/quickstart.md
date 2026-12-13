@@ -569,6 +569,26 @@ asyncio.run(main())
 извлечение evidence, верификация claim'ов, детерминированные вычисления,
 keyword-триггерный skill. Запуск: `.venv/bin/python examples/knowledge/chat.py`.
 
+### Когда корпус нужно индексировать, а не только искать
+
+`FileSystemSource` — stateless лексический источник по `.md`/`.txt`. Для
+поддерживаемого корпуса (PDF/XLSX/PPTX/XML), инкрементального state,
+объектных хранилищ и страницы заданий используйте `reactifact.knowledge`:
+
+```bash
+uv add "reactifact[knowledge,knowledge-office,knowledge-xml]"
+reactifact knowledge sync myapp.knowledge:REGISTRY --source docs \
+  --state var/knowledge/state.json --jobs-db var/knowledge/jobs.sqlite3
+```
+
+Затем зарегистрируйте `IndexSource(pipeline, hybrid=True)` в
+`RuntimeResources(sources={...})` для агентов и смонтируйте
+`create_knowledge_router(docstore, index=pipeline.index, ledger=ledger)` на
+`/knowledge`. Полная сборка (extras форматов/хранилищ, `--cron`,
+`run_specs_sync`, lifecycle) — в
+[Базе знаний: как встроить в приложение](knowledge.md#putting-it-in-an-app);
+запускаемая офлайн-версия — `examples/knowledge_formats`.
+
 ## 3. Чат-бот с сохраняемыми сессиями {: #3-a-session-persisted-chat-bot }
 
 `Chat` сам владеет сессиями, циклом хода и восстановлением истории — ваше

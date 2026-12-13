@@ -574,6 +574,26 @@ source that produced it.
 extraction, claim verification, deterministic calculation, a keyword-triggered
 skill. Run it: `.venv/bin/python examples/knowledge/chat.py`.
 
+### When the corpus needs ingestion, not just search
+
+`FileSystemSource` is a stateless lexical source over `.md`/`.txt`. For a
+maintained corpus (PDF/XLSX/PPTX/XML), incremental state, object stores and a
+jobs page, use `reactifact.knowledge`:
+
+```bash
+uv add "reactifact[knowledge,knowledge-office,knowledge-xml]"
+reactifact knowledge sync myapp.knowledge:REGISTRY --source docs \
+  --state var/knowledge/state.json --jobs-db var/knowledge/jobs.sqlite3
+```
+
+Then register `IndexSource(pipeline, hybrid=True)` in
+`RuntimeResources(sources={...})` for agents and mount
+`create_knowledge_router(docstore, index=pipeline.index, ledger=ledger)` at
+`/knowledge`. The complete wiring (formats/stores extras, `--cron`,
+`run_specs_sync`, lifecycle) is in
+[Knowledge base: putting it in an app](knowledge.md#putting-it-in-an-app); a
+runnable offline version is `examples/knowledge_formats`.
+
 ## 3. A session-persisted chat bot
 
 `Chat` owns sessions, the turn loop, and history reconstruction — your app

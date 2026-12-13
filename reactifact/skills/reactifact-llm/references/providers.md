@@ -65,7 +65,7 @@ a provider argument `LLMSpec` does not expose:
 `EmbeddingProvider`; `KnowledgePipeline` expects an `Embedder`, so wrap it with
 `ProviderEmbedder(resources.embedder)` or use
 `KnowledgePipeline.from_resources(resources, connector)` (see the
-`reactifact-rag` skill).
+`reactifact-knowledge` skill).
 
 ## Resource lifetime
 

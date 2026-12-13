@@ -20,13 +20,17 @@ into `reactifact.Source` / `reactifact.Step`.
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from .._closers import aclose_of
 from ..errors import ConfigError
 from .reports import IngestFailure, IngestReport
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from . import KnowledgePipeline
@@ -44,6 +48,7 @@ async def ingest_all(
     jobs: Sequence[KnowledgePipeline | IngestJob],
     *,
     max_concurrency: int = 1,
+    close: bool = False,
 ) -> list[IngestReport]:
     """Run several pipelines, reporting a failed source instead of raising.
 
@@ -51,6 +56,10 @@ async def ingest_all(
     report with `status="failed"`, `error="Type: message"` and a `run`-stage
     `IngestFailure`. `max_concurrency=1` is the safe default: indexes and
     state files often expect one writer per source.
+
+    With ``close=True`` each pipeline is closed in the same event loop after
+    its run, including when it failed. Use it when this function owns the
+    pipelines (a worker/script); leave it off when the caller reuses them.
     """
     if max_concurrency < 1:
         raise ConfigError("max_concurrency must be >= 1")
@@ -73,6 +82,18 @@ async def ingest_all(
                     failures=[IngestFailure(uri="", stage="run", error=message)],
                     error=message,
                 )
+            finally:
+                if close:
+                    closer = aclose_of(job.pipeline)
+                    if closer is not None:
+                        try:
+                            await closer()
+                        except Exception:  # noqa: BLE001 — close must not mask a report
+                            logger.warning(
+                                "knowledge pipeline close failed for %s",
+                                job.pipeline.source_id,
+                                exc_info=True,
+                            )
 
     return list(await asyncio.gather(*(run_one(job) for job in normalized)))
 
@@ -81,6 +102,7 @@ def ingest_all_sync(
     jobs: Sequence[KnowledgePipeline | IngestJob],
     *,
     max_concurrency: int = 1,
+    close: bool = False,
 ) -> list[IngestReport]:
     """Synchronous `ingest_all` for schedulers/scripts."""
-    return asyncio.run(ingest_all(jobs, max_concurrency=max_concurrency))
+    return asyncio.run(ingest_all(jobs, max_concurrency=max_concurrency, close=close))

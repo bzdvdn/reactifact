@@ -25,6 +25,11 @@ connector is an object, and configuration is ordinary Python.
 
 from __future__ import annotations
 
+from .archive import (
+    DocumentArchive,
+    PostgresDocumentArchive,
+    SqliteDocumentArchive,
+)
 from .bridge import (
     IndexSource,
     IngestReportArtifact,
@@ -34,10 +39,13 @@ from .bridge import (
 from .chunk import AutoChunker, Chunker, SectionsChunker, SizeChunker
 from .connectors import (
     AzureBlobConnector,
+    ConfluenceConnector,
     Connector,
     FilesystemConnector,
     GcsConnector,
+    GitLabConnector,
     HttpConnector,
+    InMemoryConnector,
     ListingConnector,
     S3Connector,
 )
@@ -149,6 +157,7 @@ from .rerank import (
     llm_reranker,
     render_rerank_prompt,
 )
+from .scheduling import KnowledgeRefresher, RefreshFn
 from .tasks import (
     DictRegistry,
     FailureKind,
@@ -172,12 +181,16 @@ __all__ = [
     "Chunker",
     "ConfigError",
     "Connector",
+    "ConfluenceConnector",
     "DEFAULT_RERANK_SYSTEM",
     "DEFAULT_IO_OFFLOAD",
     "DEFAULT_PARSER_OFFLOAD",
     "DictRegistry",
     "DocEntry",
     "DocStore",
+    "DocumentArchive",
+    "PostgresDocumentArchive",
+    "SqliteDocumentArchive",
     "JsonDocStore",
     "Document",
     "DocumentMeta",
@@ -188,10 +201,12 @@ __all__ = [
     "FailureKind",
     "FilesystemConnector",
     "GcsConnector",
+    "GitLabConnector",
     "FileEmbeddingCache",
     "HashEmbedder",
     "HtmlExtractor",
     "HttpConnector",
+    "InMemoryConnector",
     "InMemoryEmbeddingCache",
     "IndexSource",
     "Indexer",
@@ -212,6 +227,7 @@ __all__ = [
     "KeywordIndexer",
     "KnowledgeError",
     "KnowledgePipeline",
+    "KnowledgeRefresher",
     "ListingConnector",
     "MarkdownExtractor",
     "MMR",

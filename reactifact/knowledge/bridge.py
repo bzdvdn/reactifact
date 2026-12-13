@@ -10,19 +10,31 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from collections.abc import Callable, Sequence
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
 from .. import Progress, Step
 from ..sources import Source, SourceRef
+from .archive import DocumentArchive
 from .chunk import section_text
 from .connectors import ListingConnector
 from .diversity import MMR
+from .embed import Embedder
 from .errors import ConfigError, KnowledgeError
+from .indexes import Indexer
 from .models import Document, RawDocument, SearchHit, Section
 from .pipeline import IngestProgress, IngestReport, KnowledgePipeline
+from .pipeline import query as run_query
 from .rerank import RerankFn
+
+
+def _document_text(document: Document) -> str:
+    return "\n\n".join(
+        text
+        for section in document.sections
+        if (text := section_text(document, section))
+    )
 
 
 class IndexSource(Source):
@@ -36,13 +48,18 @@ class IndexSource(Source):
     `expand` controls what `resolve` returns: the matched chunk (`"chunk"`,
     default), its section (`"section"`) or the whole document (`"document"`).
     Section/document expansion re-fetches the document and runs the pipeline's
-    extractor, so no parent text is stored in the index.
+    extractor, or reads it from an optional `archive=`. `from_index()` builds a
+    query-only source over an existing index and embedder, with no connector.
     """
 
     def __init__(
         self,
-        pipeline: KnowledgePipeline,
+        pipeline: KnowledgePipeline | None = None,
         *,
+        index: Indexer | None = None,
+        embedder: Embedder | None = None,
+        archive: DocumentArchive | None = None,
+        scope_source_id: str | None = None,
         source_id: str | None = None,
         top_k: int = 10,
         hybrid: bool = False,
@@ -56,10 +73,29 @@ class IndexSource(Source):
         max_hits: int = 256,
         max_documents: int = 64,
     ) -> None:
-        super().__init__(source_id=source_id or f"knowledge:{pipeline.source_id}")
+        if pipeline is None and (index is None or embedder is None):
+            raise ConfigError(
+                "IndexSource needs a pipeline=, or both index= and embedder="
+            )
+        resolved_source = source_id or (
+            f"knowledge:{pipeline.source_id}"
+            if pipeline is not None
+            else "knowledge:index"
+        )
+        super().__init__(source_id=resolved_source)
         if expand not in ("chunk", "section", "document"):
             raise ConfigError("expand must be 'chunk', 'section' or 'document'")
         self.pipeline = pipeline
+        self.index = (
+            index if index is not None else (pipeline.index if pipeline else None)
+        )
+        self.embedder = (
+            embedder
+            if embedder is not None
+            else (pipeline.embedder if pipeline else None)
+        )
+        self.archive = archive
+        self.scope_source_id = scope_source_id
         self.top_k = top_k
         self.hybrid = hybrid
         self.min_score = min_score
@@ -81,6 +117,26 @@ class IndexSource(Source):
             "IndexSource requires async asearch (embedding is async)"
         )
 
+    @classmethod
+    def from_index(
+        cls,
+        index: Indexer,
+        embedder: Embedder,
+        *,
+        archive: DocumentArchive | None = None,
+        scope_source_id: str | None = None,
+        **kwargs: Any,
+    ) -> IndexSource:
+        """A query-only source over an existing index (no connector/pipeline)."""
+        return cls(
+            None,
+            index=index,
+            embedder=embedder,
+            archive=archive,
+            scope_source_id=scope_source_id,
+            **kwargs,
+        )
+
     async def asearch(self, query: str, limit: int = 10) -> list[SourceRef]:
         principals = self.principals() if callable(self.principals) else self.principals
         if principals is None and self.require_principals:
@@ -88,16 +144,33 @@ class IndexSource(Source):
                 "IndexSource.require_principals is set, but no principals "
                 "were resolved for this search"
             )
-        hits = await self.pipeline.query(
-            query,
-            top_k=limit or self.top_k,
-            hybrid=self.hybrid,
-            min_score=self.min_score,
-            rerank=self.rerank,
-            max_per_document=self.max_per_document,
-            mmr=self.mmr,
-            principals=principals,
-        )
+        if self.pipeline is not None:
+            hits = await self.pipeline.query(
+                query,
+                top_k=limit or self.top_k,
+                hybrid=self.hybrid,
+                min_score=self.min_score,
+                rerank=self.rerank,
+                max_per_document=self.max_per_document,
+                mmr=self.mmr,
+                principals=principals,
+            )
+        else:
+            if self.index is None or self.embedder is None:
+                raise ConfigError("query-only IndexSource needs index= and embedder=")
+            hits = await run_query(
+                self.index,
+                query,
+                embedder=self.embedder,
+                source_id=self.scope_source_id,
+                top_k=limit or self.top_k,
+                hybrid=self.hybrid,
+                min_score=self.min_score,
+                rerank=self.rerank,
+                max_per_document=self.max_per_document,
+                mmr=self.mmr,
+                principals=principals,
+            )
         refs: list[SourceRef] = []
         for hit in hits:
             self._remember(hit)
@@ -135,6 +208,9 @@ class IndexSource(Source):
             cached = self._hits.get(ref.fragment or ref.locator)
             if cached is not None:
                 return cached.text
+            archived = await self._archived(ref.locator)
+            if archived is not None:
+                return _document_text(archived)
             raw = await self._fetch_raw(ref.locator)
             if raw is None:
                 raise KnowledgeError(
@@ -145,11 +221,7 @@ class IndexSource(Source):
 
         document = await self._extract(ref.locator)
         if self.expand == "document":
-            return "\n\n".join(
-                text
-                for section in document.sections
-                if (text := section_text(document, section))
-            )
+            return _document_text(document)
         return section_text(document, self._section_for(ref, document))
 
     def _section_for(self, ref: SourceRef, document: Document) -> Section:
@@ -168,19 +240,40 @@ class IndexSource(Source):
         )
 
     async def _extract(self, uri: str) -> Document:
+        archived = await self._archived(uri)
+        if archived is not None:
+            return archived
+        pipeline = self.pipeline
+        if pipeline is None:
+            raise KnowledgeError(
+                f"cannot expand {uri!r}: query-only IndexSource needs archive="
+            )
         raw = await self._fetch_raw(uri)
         if raw is None:
             raise KnowledgeError(
                 f"cannot expand {uri!r}: the connector did not return it"
             )
-        return await self.pipeline.extractor.extract(raw)
+        return await pipeline.extractor.extract(raw)
+
+    async def _archived(self, uri: str) -> Document | None:
+        if self.archive is None:
+            return None
+        source_id = (
+            self.pipeline.source_id
+            if self.pipeline is not None
+            else self.scope_source_id
+        )
+        return await self.archive.get(uri, source_id=source_id)
 
     async def _fetch_raw(self, uri: str) -> RawDocument | None:
+        pipeline = self.pipeline
+        if pipeline is None:
+            return None
         cached = self._documents.get(uri)
         if cached is not None:
             self._documents.move_to_end(uri)
             return cached
-        connector = self.pipeline.connector
+        connector = pipeline.connector
         try:
             if isinstance(connector, ListingConnector):
                 documents = await connector.fetch(uris={uri})

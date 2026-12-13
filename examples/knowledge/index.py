@@ -60,11 +60,14 @@ class LazyKnowledgeSource(IndexSource):
         async with self._lock:
             if self._ready:
                 return
-            await self.pipeline.run(incremental=True, docstore=self.docstore)
+            pipeline = self.pipeline
+            if pipeline is None:
+                raise RuntimeError("LazyKnowledgeSource needs an ingestion pipeline")
+            await pipeline.run(incremental=True, docstore=self.docstore)
             self._ready = True
             logger.info(
                 "knowledge demo: indexed %s",
-                self.pipeline.source_id,
+                pipeline.source_id,
             )
 
     async def asearch(self, query: str, limit: int = 10) -> list[SourceRef]:

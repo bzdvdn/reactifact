@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img"
-     aria-label="reactifact — typed artifacts, reactive steps, auditable state">
+     aria-label="Reactifact — typed artifacts, reactive steps, auditable state">
   <defs>
     <linearGradient id="blob" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="#e4572e" stop-opacity="0.10"/>
@@ -158,7 +158,7 @@
 
   <!-- ================= RIGHT: wordmark ================= -->
   <g class="sans">
-    <text x="742" y="270" font-size="94" font-weight="800" fill="#14171c" letter-spacing="-3">reactifact</text>
+    <text x="742" y="270" font-size="94" font-weight="800" fill="#14171c" letter-spacing="-3">Reactifact</text>
     <text x="746" y="320" font-size="24" font-weight="500" fill="#5b6472">Typed artifacts. Reactive steps.</text>
     <text x="746" y="351" font-size="24" font-weight="500" fill="#5b6472">Auditable state.</text>
   </g>

@@ -1,6 +1,6 @@
 # Examples
 
-Fifteen runnable examples ship in `examples/` (in-repo, not packaged). Fourteen
+Seventeen runnable examples ship in `examples/` (in-repo, not packaged). Most
 are full applications; `tour` isolates the primitives. They are the reference
 implementations for the [recipes](recipes.md),
 [patterns](patterns.md) and the [port matrix](port-matrix.md) — canonical
@@ -24,6 +24,7 @@ transport and session persistence come from the framework.
 | `starter_app` | minimal FastAPI app over the `quick` cases | on-ramp; no auth/settings |
 | `knowledge` | multi-source RAG, evidence and deterministic CSV calculation | domain web app |
 | `knowledge_base` | connector → chunks → index, incremental state, hybrid query | ingestion/CLI |
+| `knowledge_formats` | XLSX/PPTX/XML extraction, GCS/Azure stores, job ledger, `knowledge sync` / `jobs`, `/knowledge` page | ingestion/CLI + small web |
 | `medic_lab` | competing hypotheses, scoring, HITL steering | domain service |
 | `devops` | HITL tools, authz, per-user memory, traces | closest to production; demo auth |
 | `support` | typed refund flow: fan-out/join, deterministic decision, HITL approval, nested knowledge traces | CLI + small web console |
@@ -95,6 +96,35 @@ uv run python examples/knowledge_base/build.py --docs docs/en --qdrant-url http:
 
 Key files: `build.py` (connector, pipeline wiring, query). See
 [Knowledge base](knowledge.md).
+
+## `knowledge_formats` — mixed formats, stores and the job ledger
+
+**What it shows:** the 0.38 ingestion path end to end on one generated corpus:
+Markdown, CSV, XLSX, PPTX and XML through `AutoExtractor`; a binary-aware
+`ListingConnector`; GCS/Azure connector wiring behind the same registry; a
+`SqliteJobLedger` shared by `reactifact knowledge sync|jobs` and the
+`/knowledge` page; incremental state; and offloaded parsing. Everything runs
+offline with a deterministic embedder.
+
+```bash
+uv run python -m examples.knowledge_formats          # ingest + query
+uv run python -m examples.knowledge_formats extract  # CCT, format by format
+uv run python -m examples.knowledge_formats jobs     # ledger history
+uv run python -m examples.knowledge_formats serve    # http://127.0.0.1:8000/knowledge/
+```
+
+The framework CLI uses the same registry:
+
+```bash
+uv run reactifact knowledge sync examples.knowledge_formats.pipeline:REGISTRY \
+  --source corpus --state .reactifact/knowledge_formats/state.json \
+  --jobs-db .reactifact/knowledge_formats/jobs.sqlite3
+```
+
+Key files: `connector.py` (bytes + content types), `pipeline.py` (`REGISTRY`,
+paths, `run_ingest`), `main.py`, `web.py`. See
+[Knowledge base](knowledge.md) and the
+[example README](https://github.com/bzdvdn/reactifact/tree/master/examples/knowledge_formats).
 
 ## `medic_lab` — hypothesis laboratory
 

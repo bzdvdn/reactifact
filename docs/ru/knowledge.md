@@ -17,8 +17,10 @@ Connector -> RawDocument -> Document -> Chunk -> EmbeddingProvider -> Index
 ```
 
 Встроенный пример `examples/knowledge` использует этот слой для текстового
-корпуса. На уровне установки это просто core-пакет
-(`pip install "reactifact[knowledge]"`); extra не добавляет runtime-зависимостей.
+корпуса; `examples/knowledge_formats` проходит путь смешанных форматов,
+ledger заданий и `/knowledge` end to end. На уровне установки это просто
+core-пакет (`pip install "reactifact[knowledge]"`); extra не добавляет
+runtime-зависимостей.
 
 ## Source и Connector
 
@@ -395,7 +397,9 @@ for report in reports:
 `IngestReport(status="failed", error="Type: message", …)` с ошибкой стадии
 `run`, остальные источники при этом выполняются. `ingest_all_sync` —
 синхронная обёртка; `max_concurrency=1` безопасен по умолчанию, потому что
-индексы и state-файлы обычно ждут одного писателя на источник.
+индексы и state-файлы обычно ждут одного писателя на источник. Передайте
+`close=True`, если этот вызов владеет pipeline'ами: каждый закроется в том же
+loop после своего запуска, в том числе при ошибке.
 
 ## Мост в агентский рантайм
 
@@ -428,6 +432,47 @@ step = IngestStep(pipeline)  # возвращает IngestReportArtifact
 без identity. `require_principals=True` превращает отсутствие identity в
 `ConfigError`, а не в нефильтрованный поиск.
 
+## Полнотекстовый архив и query-only источники
+
+`DocStore` хранит fingerprints, а не текст. `IndexSource` с
+`expand="section"|"document"` обычно заново запрашивает документ у коннектора
+и повторно запускает экстрактор. Для API-источников (карточки Confluence,
+plugin cards) или медленных/офлайн-источников полезно хранить извлечённое
+Canonical Content Tree в опциональном архиве:
+
+```python
+from reactifact.knowledge import (
+    IndexSource, KnowledgePipeline, SqliteDocumentArchive,
+)
+
+archive = SqliteDocumentArchive("var/knowledge/documents.sqlite3")
+pipeline = KnowledgePipeline(connector, embedder=embedder, index=index, archive=archive)
+source = IndexSource(pipeline, expand="document", archive=archive)
+```
+
+Pipeline записывает каждый успешно извлечённый документ и после успешного
+запуска удаляет URI, которых больше нет, по тем же правилам «не удалять при
+ошибке», что и индекс. `PostgresDocumentArchive(dsn)` использует extra
+``pg`` для флота воркеров; для другого backend реализуйте протокол
+`DocumentArchive`.
+
+Query-only процесс может вообще не создавать коннектор:
+
+```python
+source = IndexSource.from_index(
+    index, embedder,
+    archive=archive,
+    scope_source_id="docs",   # без него — поиск по всем источникам индекса
+    expand="document",
+)
+```
+
+`IndexSource.from_index` ищет по индексу и резолвит секции/документы из
+архива; `scope_source_id` ограничивает одним источником, по умолчанию поиск
+идёт по всем. Архив хранит только текст; ACL-фильтры по-прежнему выполняются
+в `query()` до возврата ref, поэтому архив не должен становиться обходным
+путём к документам, которые пользователю недоступны.
+
 ## Свои коннекторы и индексы
 
 Встроенный `FilesystemConnector` закрывает обычный случай локальных документов:
@@ -455,6 +500,9 @@ pipeline = KnowledgePipeline(
 | `S3Connector` | один бакет с опциональным префиксом; листинг по `ETag`; `knowledge-s3` (`boto3`) |
 | `GcsConnector` | один бакет; листинг по generation/ETag; `knowledge-gcs` (`google-cloud-storage`) |
 | `AzureBlobConnector` | один контейнер; листинг по ETag; `knowledge-azure` (`azure-storage-blob`) |
+| `GitLabConnector` | один проект или целая группа; globs/exclude globs; листинг по blob SHA; raw fetch; без локального mirror (`httpx`) |
+| `ConfluenceConnector` | spaces и/или page ids; версия как fingerprint; allowlist пространств; режим card/full (`httpx`) |
+| `InMemoryConnector` | mapping `{uri: text}` для тестов, профилей и статических документов |
 
 | Экстрактор | Вход | Extra |
 | --- | --- | --- |
@@ -610,6 +658,89 @@ app = application.http(knowledge=(docstore, pipeline.index, ledger))
 Нужен extra `web` (`pip install "reactifact[web]"`); монтируется независимо от
 traces-router. Дашборд traces по-прежнему описывает агентские запуски, а
 `/knowledge` — сборку корпуса.
+
+## Как встроить в приложение {: #putting-it-in-an-app }
+
+У knowledge-ассистента две роли, даже если он запущен в одном процессе:
+
+- **ingest** — CLI/cron/worker, который пишет индекс и state;
+- **serve** — FastAPI/агентский процесс, который только читает индекс и
+  показывает `/knowledge`.
+
+Соберите их один раз в composition root (или lifespan приложения), а не на
+каждый запрос:
+
+```python
+from reactifact import RuntimeResources
+from reactifact.knowledge import IndexSource, SqliteDocStore, SqliteJobLedger
+
+docstore = SqliteDocStore("var/knowledge/state.sqlite3")
+pipeline = build_pipeline()          # коннектор + эмбеддер + индекс
+ledger = SqliteJobLedger("var/knowledge/jobs.sqlite3")
+kb = IndexSource(pipeline, hybrid=True)
+resources = RuntimeResources(sources={"kb": kb})
+
+# Application: страница заданий одной строкой
+http = application.http(knowledge=(docstore, pipeline.index, ledger))
+```
+
+```python
+# Ingest worker: cron, Kubernetes CronJob, Celery или Dramatiq.
+from reactifact.knowledge import (
+    DictRegistry, IngestSpec, SqliteJobLedger, run_specs_sync,
+)
+
+ledger = SqliteJobLedger("var/knowledge/jobs.sqlite3")
+reports = run_specs_sync(
+    [IngestSpec("docs", incremental=True)],
+    DictRegistry({"docs": build_pipeline}),
+    ledger=ledger,
+    worker="ingest-1",
+)
+```
+
+`build_pipeline` должен быть **фабрикой**, которая создаёт новый пайплайн (и
+его клиенты) внутри event loop воркера; `run_specs_sync` владеет им и
+закрывает его. В serve-процессе держите один пайплайн только для `IndexSource`
+— не передавайте этот объект между event loop'ами или процессами.
+
+Для небольшого однопроцессного приложения `KnowledgeRefresher` добавляет
+single-flight цикл «на старте + по интервалу» без брокера. Запускайте sync
+runner в отдельном потоке, чтобы health-check оставался отзывчивым:
+
+```python
+import asyncio
+from reactifact.knowledge import (
+    DictRegistry, KnowledgeRefresher, run_specs_sync,
+)
+
+refresher = KnowledgeRefresher(
+    lambda: asyncio.to_thread(
+        run_specs_sync, specs, DictRegistry({"docs": build_pipeline}),
+        ledger=ledger, worker="app-refresher",
+    ),
+    interval_seconds=600,
+)
+refresher.start()       # вызывать внутри lifespan приложения
+# await refresher.aclose() при остановке
+```
+
+Он сознательно не HA: ledger по-прежнему не даёт двум процессам запустить
+один источник. Для флота используйте CLI/cron или очередь.
+
+Ставьте только то, что индексируете: `knowledge` — базовый слой;
+`knowledge-pdf`, `knowledge-office` (DOCX/XLSX/PPTX), `knowledge-xml`,
+`knowledge-gcs` и `knowledge-azure` добавляют форматы/хранилища; `web` —
+router. Держите state, индекс и ledger в одном месте: страница читает тот
+`DocStore`, который вы ей передали, поэтому используйте тот же backend/путь,
+что и воркер (`--state` по умолчанию JSON; для SQLite передайте
+`SqliteDocStore` явно). Для флота перенесите ledger в
+`PostgresJobLedger`, а индекс — в Qdrant/PgVector.
+
+Полная офлайн-версия —
+[`examples/knowledge_formats`](https://github.com/bzdvdn/reactifact/tree/master/examples/knowledge_formats):
+сгенерированные Markdown/CSV/XLSX/PPTX/XML, SQLite ledger,
+`knowledge sync|jobs` и страница `/knowledge`.
 
 ## Чего здесь сознательно нет
 

@@ -160,6 +160,8 @@ async def _extract(state: _RunState) -> None:
                 _check_cancel(state)
                 document = await state.extractor.extract(artifact)
                 chunks = await state.chunker.chunk(document)
+                if state.archive is not None:
+                    await state.archive.put(state.source_id, document)
             except Exception as exc:  # noqa: BLE001 — per-document isolation
                 return job, None, exc
         return job, chunks, None
@@ -259,14 +261,15 @@ async def _upsert(state: _RunState) -> None:
 
 
 async def _reconcile(state: _RunState) -> None:
-    if state.index is None:
-        return
     if state.failed and state.docstore is None:
         # Without a DocStore there is no previous hash to keep failed
         # documents in `current`, so deletion would look like a corpus change
         # caused by a transient failure. Upserts already ran; skip deletions.
         return
-    await state.index.reconcile(state.source_id, state.current)
+    if state.index is not None:
+        await state.index.reconcile(state.source_id, state.current)
+    if state.archive is not None:
+        await state.archive.reconcile(state.source_id, set(state.current))
 
 
 async def _commit(state: _RunState) -> None:

@@ -1,6 +1,6 @@
 ---
 name: reactifact
-description: Build, extend, refactor, migrate/upgrade, review, inspect or debug Python agents with reactifact, the artifact-driven reactive runtime. Use this whenever the user mentions reactifact, artifacts, a Context, Group/Step/StepReaction/Consume, Pipeline.on, Effects, provenance, wiring/contracts, a reactive agent graph, CI gates (validate/contracts diff), or asks for an agent pipeline, recipe or multi-agent flow in Python — even when they do not name the framework. This is the entry point of the reactifact skill pack; it holds the mental model and routes to the focused skills (agents, llm, rag, testing, eval, observability, migration). Do not use it for generic Python questions that involve no agent pipeline.
+description: Build, extend, refactor, migrate/upgrade, review, inspect or debug Python agents with reactifact, the artifact-driven reactive runtime. Use this whenever the user mentions reactifact, artifacts, a Context, Group/Step/StepReaction/Consume, Pipeline.on, Effects, provenance, wiring/contracts, a reactive agent graph, CI gates (validate/contracts diff), or asks for an agent pipeline, recipe or multi-agent flow in Python — even when they do not name the framework. This is the entry point of the reactifact skill pack; it holds the mental model and routes to the focused skills (agents, llm, rag, knowledge, testing, eval, observability, migration). Do not use it for generic Python questions that involve no agent pipeline.
 ---
 
 # reactifact — the mental model and the working loop
@@ -287,6 +287,7 @@ mutate state or call agents directly, and turn those into the model above —
 | Register/inject app services into steps or tools | this skill | `reactifact/references/injection.md` |
 | Upgrade an existing reactifact app | this skill | `reactifact/references/migration-0.33.md`, `reactifact/references/migration-0.32.md` |
 | Retrieve from files/CSV/web/knowledge, RAG, fan-out | `reactifact-rag` | `reactifact-rag/references/sources.md` |
+| Build/refresh a knowledge corpus, connectors, indexes, jobs, `/knowledge` | `reactifact-knowledge` | `docs/en/knowledge.md`, `examples/knowledge_formats` |
 | Guardrails, prompt masking, authorization/scopes, per-tenant quota | this skill | `reactifact/references/trust-and-safety.md` |
 | Test/debug a pipeline deterministically | `reactifact-testing` | — |
 | Score quality over a dataset, CI gate | `reactifact-eval` | — |
@@ -400,4 +401,5 @@ Docs (when the skills are not enough): `docs/en/concepts.md`,
 - `references/migration-0.31.md` — 0.30 → 0.31 additive upgrade checklist.
 - `references/migration-0.30.md` — 0.22/older → 0.30 migration checklist.
 - The focused skills above, and the bundled examples in `examples/`
-  (`knowledge`, `repair`, `devops`, `forklab`, `fintech_audit`, `chat`).
+  (`knowledge`, `knowledge_formats`, `repair`, `devops`, `forklab`,
+  `fintech_audit`, `chat`).

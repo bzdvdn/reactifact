@@ -54,6 +54,7 @@ def test_skills_are_present() -> None:
         "reactifact-agents",
         "reactifact-llm",
         "reactifact-rag",
+        "reactifact-knowledge",
         "reactifact-testing",
         "reactifact-eval",
         "reactifact-observability",

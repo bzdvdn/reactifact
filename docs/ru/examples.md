@@ -1,8 +1,8 @@
 # Примеры
 
-В `examples/` живут пятнадцать запускаемых примеров (в репозитории, не в
-пайплайне сборки): четырнадцать полноценных приложений и `tour`, который
-изолирует примитивы. Это эталонные реализации
+В `examples/` живут запускаемые примеры (в репозитории, не в пайплайне
+сборки). Большинство — полноценные приложения; `tour` изолирует примитивы. Это
+эталонные реализации
 [рецептов](recipes.md), [паттернов](patterns.md) и
 [port-матрицы](port-matrix.md) — канонические примеры выставляют публичный пакет `agents/`
 (один агент на capability) + тонкие `web.py`/`chat.py`/`main.py`; общая сборка чата — в `assistant.py`; приватные стадии
@@ -24,6 +24,7 @@ SSE-транспорт и сохранение сессий берёт из фр
 | `starter_app` | минимальное FastAPI-приложение поверх `quick` | он-рамп; без auth/settings |
 | `knowledge` | multi-source RAG, evidence и детерминированный расчёт по CSV | доменное web-приложение |
 | `knowledge_base` | connector → chunks → index, инкрементальное состояние, hybrid query | ingestion/CLI |
+| `knowledge_formats` | извлечение XLSX/PPTX/XML, хранилища GCS/Azure, ledger заданий, `knowledge sync` / `jobs`, страница `/knowledge` | ingestion/CLI + небольшой web |
 | `medic_lab` | конкурирующие гипотезы, скоринг, HITL steering | доменный сервис |
 | `devops` | HITL-инструменты, authz, per-user memory, трейсы | ближе всего к production; demo auth |
 | `support` | типизированный refund-флоу: fan-out/join, детерминированное решение, HITL-одобрение, вложенные knowledge-трейсы | CLI + небольшая web-консоль |
@@ -95,6 +96,35 @@ uv run python examples/knowledge_base/build.py --docs docs/en --qdrant-url http:
 
 Ключевые файлы: `build.py` (коннектор, сборка пайплайна, запрос). См.
 [База знаний](knowledge.md).
+
+## `knowledge_formats` — форматы, хранилища и ledger заданий
+
+**Что показывает:** полный путь индексации 0.38 на одном сгенерированном
+корпусе: Markdown, CSV, XLSX, PPTX и XML через `AutoExtractor`; коннектор,
+читающий байты, а не только текст; GCS/Azure за тем же registry; общий
+`SqliteJobLedger` для `reactifact knowledge sync` / `jobs` и страницы
+`/knowledge`; инкрементальное состояние и offload парсинга. Всё работает
+офлайн с детерминированным эмбеддером.
+
+```bash
+uv run python -m examples.knowledge_formats          # ingest + запрос
+uv run python -m examples.knowledge_formats extract  # CCT по форматам
+uv run python -m examples.knowledge_formats jobs     # история ledger
+uv run python -m examples.knowledge_formats serve    # http://127.0.0.1:8000/knowledge/
+```
+
+CLI использует тот же registry:
+
+```bash
+uv run reactifact knowledge sync examples.knowledge_formats.pipeline:REGISTRY \
+  --source corpus --state .reactifact/knowledge_formats/state.json \
+  --jobs-db .reactifact/knowledge_formats/jobs.sqlite3
+```
+
+Ключевые файлы: `connector.py` (байты + content types), `pipeline.py`
+(`REGISTRY`, пути, `run_ingest`), `main.py`, `web.py`.
+`KNOWLEDGE_FORMATS_STORE=gcs|azure` переключает источник без изменения
+пайплайна. См. [База знаний](knowledge.md).
 
 ## `medic_lab` — лаборатория гипотез
 

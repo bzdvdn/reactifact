@@ -16,7 +16,7 @@
 | Что нужно | Начните с | Дальше |
 | --- | --- | --- |
 | Увидеть в деле (без API-ключа) | `reactifact demo` | [Quickstart](quickstart.md) |
-| Собрать knowledge-ассистента | [База знаний](knowledge.md) + `reactifact.quick.rag` | [Sources](sources.md), [Паттерны](patterns.md) |
+| Собрать knowledge-ассистента | [База знаний](knowledge.md) + `reactifact.quick.rag` / `examples/knowledge_formats` | [Sources](sources.md), [Примеры](examples.md) |
 | Ставить эксперименты с агентами | [Ветвление](branching.md) + пример `forklab` | [Eval](eval.md), [Replay](replay.md) |
 | Собрать web-приложение | `reactifact new app my-app` + [Quickstart](quickstart.md) | [Chat](chat.md), [FastAPI-шаблон](https://github.com/bzdvdn/reactifact/tree/master/reactifact/templates/fastapi_chat) |
 | Встроить в существующий код | [Quickstart](quickstart.md) / `reactifact.quick` | [Concepts](concepts.md), [Effects](effects.md) |

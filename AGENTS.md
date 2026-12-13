@@ -23,7 +23,8 @@ reactifact skills list
 ```
 
 Skills: `reactifact` (entry point + mental model), `reactifact-agents`,
-`reactifact-llm`, `reactifact-rag`, `reactifact-testing`, `reactifact-eval`,
+`reactifact-llm`, `reactifact-rag`, `reactifact-knowledge`,
+`reactifact-testing`, `reactifact-eval`,
 `reactifact-observability`, `reactifact-from-langchain`. If you are writing
 code that *uses* reactifact, read the matching skill first.
 

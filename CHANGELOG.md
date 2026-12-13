@@ -4,12 +4,28 @@ All notable changes to **reactifact** are documented here as releases are cut.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 [SemVer](https://semver.org/) with `rc` marks for pre-releases.
 
-## [Unreleased]
-
-## [0.38.0] — 2026-12-12
+## [0.38.0] — 2026-12-13
 
 ### Added
 
+- **GitLab, Confluence and in-memory connectors.** `GitLabConnector` reads a
+  project or a whole group directly (globs, project include/exclude,
+  blob-SHA fingerprints, raw file fetch, no local mirror);
+  `ConfluenceConnector` indexes spaces and/or page ids with version
+  fingerprints, a space allowlist and card/full content modes;
+  `InMemoryConnector` covers tests, product profiles and static documents.
+- **Full-text archive.** `SqliteDocumentArchive` / `PostgresDocumentArchive`
+  keep extracted documents for `IndexSource(expand="document",
+  archive=...)`; `KnowledgePipeline(archive=...)` writes and reconciles them.
+- **Query-only `IndexSource.from_index`.** Search an existing index and resolve
+  sections/documents from an archive without a connector or `_NullConnector`.
+- **`ingest_all(close=True)`.** Closes each pipeline in the same event loop
+  after its run, including failures, when the batch owns the pipelines.
+- **`KnowledgeRefresher`.** A single-flight startup/interval helper for small
+  in-process apps; it does not replace the ledger/cron for a fleet.
+- **`reactifact-knowledge` skill.** The ingestion surface (connectors,
+  extractors, indexes, archive, jobs) is now a focused skill; `reactifact-rag`
+  keeps query-time sources, citations and RAG recipes.
 - **More knowledge formats and stores.** `XlsxExtractor` (one section per
   sheet), `PptxExtractor` (one per slide), `XmlExtractor` (path-addressed
   leaves, `defusedxml`), plus `GcsConnector` and `AzureBlobConnector` with
