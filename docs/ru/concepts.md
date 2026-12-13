@@ -237,11 +237,15 @@ class PickStage(Step):
 
 Условие сужает, какие артефакты подходят входу:
 `Select.by_field`/`Select.by_status` для одного равенства,
-`Select.by_fields({...})` для mapping полей или дерево `Condition` внутри
+`Select.by_fields({...})` для mapping полей, `Select.by_id(...)`/
+`Select.by_key(...)` для одного точного id или дерево `Condition` внутри
 `Select.where(...)` для составных проверок.
 `Consume.by_field`/`by_status` используйте, когда условие должно также
 управлять пробуждением. Рантайм фильтрует до вызова `run()`, а
-`select.describe()` отдаёт условие контрактам и UI. См.
+`select.describe()` отдаёт условие контрактам и UI. Для per-parameter фильтров
+без `Annotated` используйте `@step(selects={name: Select})` /
+`Step(selects={...})`: неизвестные имена, коллабораторы, union нескольких типов
+и несовпадение типа отклоняются при создании шага. См.
 [patterns](patterns.md).
 
 `T` инжектит модель данных, а `Artifact[T]` — handle (id, версия, для `Edit`/

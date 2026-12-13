@@ -231,11 +231,15 @@ chooses *which* artifact a parameter reads and is not a gate.
 
 A condition narrows which artifacts match an input:
 `Select.by_field`/`Select.by_status` for one equality, `Select.by_fields({...})`
-for a field mapping, or a `Condition` tree inside `Select.where(...)` for
+for a field mapping, `Select.by_id(...)`/`Select.by_key(...)` for one exact id,
+or a `Condition` tree inside `Select.where(...)` for
 compound checks. Use `Consume.by_field`/`by_status` when
 the condition should also gate the agent wake.
 The runtime filters before calling `run()`, and `select.describe()` exposes the
-condition to contracts and UIs. See [patterns](patterns.md#filtering-inputs-with-conditions).
+condition to contracts and UIs. For per-parameter filters without `Annotated`,
+use `@step(selects={name: Select})` / `Step(selects={...})`: unknown names,
+collaborators, multi-type unions and bound-type mismatches are rejected when the
+step is built. See [patterns](patterns.md#filtering-inputs-with-conditions).
 
 `T` injects the data model, while `Artifact[T]` injects the handle (id, version,
 for `Edit`/links). Add `| None` to either form when the input may be absent:

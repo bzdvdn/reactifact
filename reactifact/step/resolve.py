@@ -546,20 +546,44 @@ def _resolve_arg(
     *,
     step_name: str = "",
     join: CorrelatedConsume | None = None,
+    param_selects: Mapping[str, Select] | None = None,
 ) -> Any:
     """Resolve one parameter from collaborators, services or artifacts."""
     raw_annotation = annotation
     select = _select_meta(raw_annotation)
+    param_select = (param_selects or {}).get(name)
+    if param_select is not None:
+        if select is not None:
+            raise TypeError(
+                f"step {step_name!r}: parameter {name!r} has both an "
+                "`Annotated[..., Select]` and a `selects=` entry; keep one"
+            )
+        if is_latest_metadata(raw_annotation):
+            raise TypeError(
+                f"step {step_name!r}: parameter {name!r} is an ambient "
+                "`Latest()` read and cannot use `selects=`"
+            )
+        select = param_select
     unscoped = _is_unscoped(annotation)
     annotation = _strip_annotated(annotation)
     injected = _resolve_injected(name, annotation, call)
     if injected is not _MISSING:
+        if param_select is not None:
+            raise TypeError(
+                f"step {step_name!r}: `selects[{name!r}]` targets a built-in "
+                "collaborator, not an artifact input"
+            )
         return injected
     # A keyed or `Injected[...]` parameter is an explicit resource agent:
     # missing optional -> None, missing required -> LookupError. Never fall
     # through to artifact lookup — an optional one would otherwise pick up the
     # trigger artifact.
     if from_key_of(raw_annotation) is not None or is_injected(raw_annotation):
+        if param_select is not None:
+            raise TypeError(
+                f"step {step_name!r}: `selects[{name!r}]` targets an injected "
+                "resource, not an artifact input"
+            )
         service = _resolve_service(call, raw_annotation)
         if service is None and not _annotation_optional(raw_annotation):
             missing = _missing_service_type(raw_annotation)
@@ -567,6 +591,11 @@ def _resolve_arg(
                 raise MissingResourceError(name, missing, step_name=step_name)
         return service
     if (service := _resolve_service(call, raw_annotation)) is not None:
+        if param_select is not None:
+            raise TypeError(
+                f"step {step_name!r}: `selects[{name!r}]` targets a registered "
+                "resource, not an artifact input"
+            )
         return service
     if not _annotation_optional(raw_annotation):
         missing = _missing_service_type(raw_annotation)
@@ -665,6 +694,7 @@ async def invoke_step(step: Step, call: StepInvocation) -> Any:
             scope_value,
             step_name=step.name,
             join=join,
+            param_selects=getattr(step, "param_selects", None),
         )
         for param in params
     }

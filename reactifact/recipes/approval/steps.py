@@ -20,19 +20,21 @@ from .policy import ApprovalPolicy
 class InterpretApproval(Step):
     """Turn one answered approval question into an `ApprovalDecision`."""
 
-    selects = (
-        Select.idempotent(
-            PendingQuestion,
-            id_of=lambda question: f"approval:{question.id}",
-            condition=lambda question: (
-                question.data.answered and question.data.kind in APPROVAL_KINDS
-            ),
-        ),
-    )
     produces = (ApprovalDecision,)
 
     def __init__(self, policy: ApprovalPolicy | None = None):
-        super().__init__(artifact_type=ApprovalDecision)
+        super().__init__(
+            artifact_type=ApprovalDecision,
+            selects={
+                "question": Select.idempotent(
+                    PendingQuestion,
+                    id_of=lambda question: f"approval:{question.id}",
+                    condition=lambda question: (
+                        question.data.answered and question.data.kind in APPROVAL_KINDS
+                    ),
+                ),
+            },
+        )
         self.policy = policy or ApprovalPolicy()
 
     async def run(
@@ -64,7 +66,6 @@ class ClarifyApproval(Step):
     buttons. One round only; a still-ambiguous answer stays ambiguous.
     """
 
-    selects = (ApprovalDecision,)
     produces = (PendingQuestion,)
     question_text = (
         "I couldn't read that as a clear approval. "

@@ -7,7 +7,7 @@ import hashlib
 import inspect
 import json
 import warnings
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from typing import (
     TYPE_CHECKING,
@@ -31,13 +31,16 @@ from ..invocation import (
     current_step_context,
     current_step_invocation,
 )
-from ..select import Select, SelectSpec
+from ..select import Select, SelectSpec, TypedSelect
 from .inputs import (
     _derive_consumes,
+    _merge_param_selects,
     _merge_read_only_consumes,
     _normalize_consumes,
     _normalize_on,
+    _normalize_param_selects,
     _normalize_selects,
+    _param_types,
 )
 from .instructions import Drop, Edit, Emit, Ensure, Relate
 from .produces import _normalize_types, infer_produces
@@ -73,10 +76,12 @@ class Step:
     `Create` against the union of `produces` across the group's steps.
 
     Inputs are the typed parameters of `run`/the `@step` function. Selection
-    metadata is attached with `Annotated[T, Select...]`; an agent's `consumes`
-    decides when the group wakes. `call.trigger` is the artifact behind the
-    current event — guaranteed live for CREATED/UPDATED/STALE events; for a
-    DELETED event it is `None` (use `call.event`).
+    metadata is attached with `Annotated[T, Select...]` or
+    `selects={parameter_name: Select}` (per-parameter, validated against the
+    signature); an agent's `consumes` decides when the group wakes.
+    `call.trigger` is the artifact behind the current event — guaranteed live
+    for CREATED/UPDATED/STALE events; for a DELETED event it is `None` (use
+    `call.event`).
     """
 
     #: Output contract: the artifact types this step may create. The first is
@@ -88,8 +93,12 @@ class Step:
     #: it; the runtime does not gate deletes on it.
     deletes: tuple[ArtifactType, ...] = ()
     #: Derived input contract. Public code declares inputs with annotations:
-    #: `policy: Annotated[Doc, Select.by_field(...)]`.
+    #: `policy: Annotated[Doc, Select.by_field(...)]`; pass
+    #: `selects={name: Select}` to `Step(...)` / `@step(...)` for per-parameter
+    #: filters (the class attribute itself stays the derived tuple).
     selects: tuple[Any, ...] | None = None
+    #: Per-parameter selections from `selects={name: Select}` (empty otherwise).
+    param_selects: dict[str, Select]
     #: Dynamic run condition, evaluated `pre` (before input resolution) and
     #: `post` (after inputs are collected). A denied guard skips the step
     #: without running it or reporting missing inputs.
@@ -158,6 +167,7 @@ class Step:
         | ArtifactType
         | Sequence[Select | type[Select[Any]] | Consume | ArtifactType]
         | None = None,
+        selects: Mapping[str, Select | TypedSelect] | None = None,
         _inputs: (
             Select
             | type[Select[Any]]
@@ -230,33 +240,67 @@ class Step:
             )
         self.deletes = resolved_deletes or ()
 
-        supplied = [value for value in (select, _inputs) if value is not None]
+        supplied = [value for value in (select, selects, _inputs) if value is not None]
         if len(supplied) > 1:
             raise TypeError(
-                "Step takes one input contract: select= or the internal _inputs=, "
-                "not both"
+                "Step takes one input contract: select=, selects= or the "
+                "internal _inputs=, not both"
             )
-        raw_inputs = select if select is not None else _inputs
-        explicit = self._normalize_selects(raw_inputs)
-        if explicit is None:
-            explicit = self._normalize_selects(self._class_input_attr("selects"))
-        if explicit is None:
-            explicit = self._normalize_selects(self._class_input_attr("select"))
+        class_selects = self._class_input_attr("selects")
+        if isinstance(class_selects, Mapping):
+            raise TypeError(
+                "Step.selects is the derived input contract; pass a "
+                "per-parameter mapping as Step(selects={...}) or "
+                "@step(selects={...})"
+            )
+        raw_param_selects = selects
+        param_selects = (
+            _normalize_param_selects(raw_param_selects)
+            if isinstance(raw_param_selects, Mapping)
+            else None
+        )
+        if param_selects is not None and (select is not None or _inputs is not None):
+            raise TypeError(
+                "Step takes one input contract: select= or selects=, not both"
+            )
         resolved_consumes: tuple[Consume, ...] | None
-        self._explicit_inputs = explicit is not None
-        if explicit is not None:
-            # Explicit `select`/`selects` are gate/selection contracts; whether
-            # an input must exist is `Select.required`, not the declaration
-            # style. Presence still does not gate an explicit step.
-            resolved_consumes = (
-                self._merge_read_only_consumes(explicit, type(self).run)
-                if type(self).run is not Step.run
-                else explicit
+        if param_selects is not None:
+            target = type(self).run if type(self).run is not Step.run else None
+            if target is None:
+                raise TypeError(
+                    "selects= needs a Step.run() with typed parameters; "
+                    "use @step(selects=...) for a function step"
+                )
+            _param_types(
+                target,
+                param_selects,
+                step_name=name or type(self).__name__,
             )
-        elif type(self).run is not Step.run:
-            resolved_consumes = self._derive_consumes(type(self).run)
+            resolved_consumes = _merge_param_selects(target, param_selects)
+            self.param_selects = dict(param_selects)
+            self._explicit_inputs = True
         else:
-            resolved_consumes = None
+            self.param_selects = {}
+            raw_inputs = select if select is not None else _inputs
+            explicit = self._normalize_selects(raw_inputs)
+            if explicit is None:
+                explicit = self._normalize_selects(self._class_input_attr("selects"))
+            if explicit is None:
+                explicit = self._normalize_selects(self._class_input_attr("select"))
+            self._explicit_inputs = explicit is not None
+            if explicit is not None:
+                # Explicit `select`/`selects` are gate/selection contracts; whether
+                # an input must exist is `Select.required`, not the declaration
+                # style. Presence still does not gate an explicit step.
+                resolved_consumes = (
+                    self._merge_read_only_consumes(explicit, type(self).run)
+                    if type(self).run is not Step.run
+                    else explicit
+                )
+            elif type(self).run is not Step.run:
+                resolved_consumes = self._derive_consumes(type(self).run)
+            else:
+                resolved_consumes = None
         self.selects = (
             tuple(Select.from_consume(consume) for consume in resolved_consumes)
             if resolved_consumes is not None

@@ -90,7 +90,6 @@ async def _maybe_await(value: Any) -> Any:
 
 
 class MapWorker(Step):
-    selects = (MapTask,)
     produces = (MapResult,)
 
     def __init__(self, fn: MapFn, *, on_error: Literal["fail_fast", "collect"]):

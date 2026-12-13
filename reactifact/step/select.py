@@ -85,6 +85,14 @@ class TypedSelect:
     def by_status(self, value: Any) -> Select:
         return Select.by_status(self.artifact_type, value)
 
+    def by_id(self, artifact_id: str) -> Select:
+        """Read the artifact with this exact id."""
+        return Select.by_id(self.artifact_type, artifact_id)
+
+    def by_key(self, key: ArtifactKey[Any], *values: object) -> Select:
+        """Read the artifact whose id the key derives (`AnswerKey(qid)`)."""
+        return Select.by_key(self.artifact_type, key, *values)
+
     def where(self, *conditions: Condition | Callable[[Artifact[Any]], bool]) -> Select:
         return Select.where(self.artifact_type, *conditions)
 
@@ -334,6 +342,63 @@ class Select(Selector, Generic[_T]):
         return cls(
             artifact_type=artifact_type,
             condition=Condition.equals("status", value),
+            **kwargs,
+        )
+
+    @overload
+    @classmethod
+    def by_id(cls, artifact_id: str, **kwargs: Any) -> Self: ...
+
+    @overload
+    @classmethod
+    def by_id(
+        cls, artifact_type: ArtifactType, artifact_id: str, **kwargs: Any
+    ) -> Self: ...
+
+    @classmethod
+    def by_id(cls, *args: Any, **kwargs: Any) -> Self:
+        """Match one exact artifact id.
+
+        Canonical: `Annotated[Answer, Select.by_id("answer:42")]`. The internal
+        form `Select.by_id(ArtifactType, "answer:42")` is also accepted.
+        """
+        artifact_type, artifact_id = _split_id_args(args)
+        return cls(
+            artifact_type=artifact_type,
+            condition=_id_condition(artifact_id),
+            **kwargs,
+        )
+
+    @overload
+    @classmethod
+    def by_key(cls, key: ArtifactKey[Any], *values: object, **kwargs: Any) -> Self: ...
+
+    @overload
+    @classmethod
+    def by_key(
+        cls,
+        artifact_type: ArtifactType,
+        key: ArtifactKey[Any],
+        *values: object,
+        **kwargs: Any,
+    ) -> Self: ...
+
+    @classmethod
+    def by_key(cls, *args: Any, **kwargs: Any) -> Self:
+        """Match the id an `ArtifactKey` derives.
+
+        `Annotated[Answer, Select.by_key(AnswerKey, qid)]` reads the artifact
+        with `AnswerKey(qid)`. The internal form with a leading artifact type
+        is also accepted.
+
+        Define the key at module level when the step module uses
+        `from __future__ import annotations`: the annotation is evaluated
+        later, so a function-local key is not visible to it.
+        """
+        artifact_type, key, values = _split_key_args(args)
+        return cls(
+            artifact_type=artifact_type,
+            condition=_id_condition(key(*values)),
             **kwargs,
         )
 
@@ -741,6 +806,38 @@ def _split_field_args(args: tuple[Any, ...]) -> tuple[Any, str, Any]:
     if len(args) == 2:
         return None, args[0], args[1]
     raise TypeError("Select.by_field takes (field, value) or (type, field, value)")
+
+
+def _split_id_args(args: tuple[Any, ...]) -> tuple[Any, str]:
+    if len(args) == 2:
+        artifact_type, artifact_id = args
+    elif len(args) == 1:
+        artifact_type, artifact_id = None, args[0]
+    else:
+        raise TypeError("Select.by_id takes (id) or (type, id)")
+    if not isinstance(artifact_id, str) or not artifact_id:
+        raise TypeError("Select.by_id expects a non-empty artifact id string")
+    return artifact_type, artifact_id
+
+
+def _split_key_args(
+    args: tuple[Any, ...],
+) -> tuple[Any, ArtifactKey[Any], tuple[Any, ...]]:
+    if args and isinstance(args[0], ArtifactKey):
+        return None, args[0], args[1:]
+    if len(args) >= 2 and isinstance(args[1], ArtifactKey):
+        return args[0], args[1], args[2:]
+    raise TypeError(
+        "Select.by_key takes (key, *values) or (type, key, *values) with an ArtifactKey"
+    )
+
+
+def _id_condition(artifact_id: str) -> Condition:
+    """A declarative `id == ...` condition with a stable contract label."""
+    return Condition.predicate(
+        lambda artifact: artifact.id == artifact_id,
+        label=f"id == {artifact_id!r}",
+    )
 
 
 def _split_fields_args(

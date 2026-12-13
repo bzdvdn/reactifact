@@ -28,6 +28,9 @@ class Doc(BaseModel):
     text: str
 
 
+DOC_KEY = ArtifactKey(Doc, prefix="doc", field="kind")
+
+
 class Trigger(BaseModel):
     text: str
 
@@ -78,6 +81,59 @@ def test_select_by_field_filters_the_parameter():
     asyncio.run(runtime.arun())
 
     assert ctx.latest(Answer).data.text == "policy"
+
+
+def test_select_by_id_filters_the_parameter():
+    @step(produces=Answer)
+    async def pick(doc: Annotated[Doc, Select.by_id("doc:2")]) -> Answer:
+        return Answer(text=doc.text)
+
+    ctx = Context()
+    ctx.create(Doc(kind="draft", text="first"), id="doc:1")
+    ctx.create(Doc(kind="policy", text="second"), id="doc:2")
+    runtime = Runtime(
+        ctx,
+        agents=[Agent(steps=[pick], on=[Consume(Doc)], name="pick")],
+    )
+    asyncio.run(runtime.arun())
+
+    assert ctx.latest(Answer).data.text == "second"
+
+
+def test_select_by_key_derives_the_artifact_id():
+    @step(produces=Answer)
+    async def pick(
+        doc: Annotated[Doc, Select[Doc].by_key(DOC_KEY, "policy")],
+    ) -> Answer:
+        return Answer(text=doc.text)
+
+    ctx = Context()
+    ctx.create(Doc(kind="draft", text="draft"), id="doc:draft")
+    ctx.create(Doc(kind="policy", text="policy"), id="doc:policy")
+    runtime = Runtime(
+        ctx,
+        agents=[Agent(steps=[pick], on=[Consume(Doc)], name="pick")],
+    )
+    asyncio.run(runtime.arun())
+
+    assert ctx.latest(Answer).data.text == "policy"
+
+
+def test_select_by_id_and_by_key_describe_the_contract():
+    key = ArtifactKey(Answer, prefix="answer", field="query_id")
+
+    by_id = Select[Answer].by_id("answer:42")
+    assert by_id.artifact_type is Answer
+    assert by_id.describe().condition == "id == 'answer:42'"
+
+    by_key = Select[Answer].by_key(key, "42")
+    assert by_key.artifact_type is Answer
+    assert by_key.describe().condition == "id == 'answer:42'"
+
+    with pytest.raises(TypeError, match="by_id"):
+        Select.by_id("")
+    with pytest.raises(TypeError, match="by_key"):
+        Select.by_key("not-a-key")
 
 
 def test_step_on_collects_reads_without_gating():

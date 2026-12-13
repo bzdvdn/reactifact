@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import (
     Any,
     cast,
@@ -22,10 +22,15 @@ from .core import (
     infer_produces,
     return_uses_change_instruction,
 )
+from .core.inputs import (
+    _merge_param_selects,
+    _normalize_param_selects,
+    _param_types,
+)
 from .guard import Guard
 from .invocation import StepInvocation
 from .resolve import invoke_step
-from .select import Select
+from .select import Select, TypedSelect
 
 
 @overload
@@ -44,6 +49,7 @@ def step(
     | ArtifactType
     | Sequence[Select | type[Select[Any]] | Consume | ArtifactType]
     | None = None,
+    selects: Mapping[str, Select | TypedSelect] | None = None,
     guard: Guard | Sequence[Guard] | Callable[..., Any] | None = None,
     timeout: float | None = None,
     provenance: RelationName | str | bool | None = None,
@@ -67,6 +73,7 @@ def step(
     | ArtifactType
     | Sequence[Select | type[Select[Any]] | Consume | ArtifactType]
     | None = None,
+    selects: Mapping[str, Select | TypedSelect] | None = None,
     guard: Guard | Sequence[Guard] | Callable[..., Any] | None = None,
     timeout: float | None = None,
     provenance: RelationName | str | bool | None = None,
@@ -90,7 +97,8 @@ def step(
     `artifact_type` is the 0.1.x spelling kept for compatibility (the same as a
     one-element `produces`).
     — put extra creates in `produces`; inputs come from the typed signature,
-    with `Annotated[T, Select...]` for non-default selection.
+    with `Annotated[T, Select...]` for non-default selection, or
+    `selects={parameter_name: Select}` to narrow individual parameters by name.
 
     The function may take a typed signature (the canonical form) or one
     low-level `inv: StepInvocation` (any annotated name) — parameter annotations are artifact types (`T`, `list[T]`,
@@ -149,6 +157,14 @@ def step(
                 "Emit[T] / Ensure[T] (Edit/Drop/Relate infer no creates)" + hint
             )
 
+        param_selects = _normalize_param_selects(selects)
+        if param_selects is not None and select is not None:
+            raise TypeError("@step takes select= or selects=, not both")
+        mapped_inputs: tuple[Any, ...] | None = None
+        if param_selects is not None:
+            _param_types(func, param_selects, step_name=name or func.__name__)
+            mapped_inputs = _merge_param_selects(func, param_selects)
+
         class _FunctionStep(Step):
             _func: Callable[..., Any]
 
@@ -158,7 +174,7 @@ def step(
         instance = _FunctionStep(
             produces=final_produces,
             deletes=deletes,
-            _inputs=select,
+            _inputs=mapped_inputs if param_selects is not None else select,
             guard=guard,
             timeout=timeout,
             provenance=chosen_provenance,
@@ -171,17 +187,23 @@ def step(
         )
         # Keep the function for `Step.name` (a readable trace/log label).
         instance._func = func
-        existing = instance.wake_specs()
-        resolved_consumes: tuple[Any, ...] | None
-        if existing is not None:
-            resolved_consumes = Step._merge_read_only_consumes(existing, func)
+        if param_selects is not None:
+            instance.param_selects = dict(param_selects)
+            instance.selects = tuple(
+                Select.from_consume(consume) for consume in mapped_inputs or ()
+            )
         else:
-            resolved_consumes = Step._derive_consumes(func)
-        instance.selects = (
-            tuple(Select.from_consume(consume) for consume in resolved_consumes)
-            if resolved_consumes is not None
-            else None
-        )
+            existing = instance.wake_specs()
+            resolved_consumes: tuple[Any, ...] | None
+            if existing is not None:
+                resolved_consumes = Step._merge_read_only_consumes(existing, func)
+            else:
+                resolved_consumes = Step._derive_consumes(func)
+            instance.selects = (
+                tuple(Select.from_consume(consume) for consume in resolved_consumes)
+                if resolved_consumes is not None
+                else None
+            )
         return instance
 
     return decorator

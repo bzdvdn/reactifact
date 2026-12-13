@@ -203,12 +203,29 @@ the step runs. `Consume` is the advanced runtime form.
 | `Annotated[Doc, Select.by_field("kind", "policy")]` | one-field filter |
 | `Annotated[Doc, Select.by_fields({"kind": "policy", "status": "ready"})]` | multi-field filter |
 | `Annotated[Doc, Select.by_status("ready")]` | `status == "ready"` |
+| `Annotated[Doc, Select.by_id("doc:42")]` | one exact artifact id |
+| `Annotated[Answer, Select.by_key(AnswerKey, qid)]` | the id an `ArtifactKey` derives |
+| `@step(selects={"doc": Select[Doc].by_field(...)})` | per-parameter filter by name, no `Annotated` |
 | `Annotated[Doc, Select.where(...)]` | compound condition |
 | `Annotated[Doc, Select.on_create()]` / `on_update()` | lifecycle |
 | `Annotated[Event, Select.after_delete(Scratch)]` | delete event; take `event: Event` |
 | `Annotated[Answer, Select.idempotent(AnswerKey)]` | only while the target id is absent |
 | `Select[Trigger].idempotent(AnswerKey)` in `pipeline.on(...)` | react to the trigger, gated by the target id |
 | `Annotated[list[Artifact[Answer]], Select.all().unscoped()]` | cross-turn history |
+
+`@step(selects={name: Select})` (or `Step(selects={...})`) narrows individual
+parameters by name without `Annotated`. It is validated at construction: an
+unknown name, a collaborator/resource, a multi-type union, a `Latest()` read, or
+a `Select` whose bound type differs from the annotation raises `TypeError`; a
+`selects` entry and an `Annotated[..., Select]` on the same parameter conflict.
+Use it when two parameters share a type; `Annotated` remains the canonical
+inline form, and `select=` is the type-level contract.
+
+Parameters **not** named in `selects` keep their normal derivation — resources
+and collaborators are still injected, and other typed artifacts are read-only
+inputs that must exist when the step runs (a scalar of the trigger's type still
+prefers the trigger). Add them to `selects` (even as `Select[T]`) if they should
+gate the step too.
 
 `on=` remains the only wake mechanism. `Select.join(...)`/`Select.absent(...)`
 express the work-flow condition; `Select[T].read_only()` keeps a type as input

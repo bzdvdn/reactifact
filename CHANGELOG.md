@@ -25,6 +25,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   cancelling a slow producer, one `error` frame on a producer crash, a
   terminal `done`, and no error frame for a client disconnect.
   `create_chat_router` gains `error_event=` and `heartbeat=`.
+- **`Select.by_id` and `Select.by_key`.** A typed input can read one exact
+  artifact instead of the latest match: `Annotated[Answer,
+  Select.by_id("answer:42")]` or
+  `Annotated[Answer, Select.by_key(AnswerKey, qid)]`. The contract describes
+  the condition as `id == ...`; define the key at module level when the step
+  module uses `from __future__ import annotations`.
+- **Per-parameter `selects=` mapping.** `@step(selects={"doc": Select[Doc]...})`
+  and `Step(selects={...})` narrow individual inputs by parameter name without
+  `Annotated`; construction validates unknown names, collaborators, multi-type
+  unions and bound-type mismatches, and rejects a conflicting inline `Select`.
 - **GitLab, Confluence and in-memory connectors.** `GitLabConnector` reads a
   project or a whole group directly (globs, project include/exclude,
   blob-SHA fingerprints, raw file fetch, no local mirror);

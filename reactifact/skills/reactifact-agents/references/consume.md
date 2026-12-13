@@ -13,7 +13,7 @@ Choose deliberately:
 | --- | --- |
 | wake a step on one type, read the rest | `on = T` (or `Select[T]...`); every other parameter is a read |
 | gate only when a value matches | `Consume.by_field`/`by_status` on the agent, `Select.by_field`/`by_status` on a step |
-| filter a step input | `Annotated[T, Select.by_field(...)]`, `Select.by_fields({...})`, `Select.where(...)` |
+| filter a step input | `Annotated[T, Select.by_field(...)]`, `Select.by_fields({...})`, `Select.by_id(...)`, `Select.by_key(Key, ...)`, `Select.where(...)` |
 | require a stable target id to be absent | `Annotated[T, Select.idempotent(...)]` / `IdempotentConsume` |
 | require several correlated artifacts | `JoinConsume` on the agent |
 
@@ -28,7 +28,10 @@ Choose deliberately:
 | `Annotated[T, Select.on_create()]` / `on_update()` | one lifecycle event |
 | `Annotated[Event, Select.after_delete(T)]` | the delete read; take `event: Event` |
 | `Annotated[T, Select.by_status("ready")]` / `by_field("kind", "x")` | one-field input condition |
+| `Annotated[T, Select.by_id("doc:42")]` | one exact artifact id |
+| `Annotated[T, Select.by_key(Key, ...)]` | the id an `ArtifactKey` derives |
 | `Annotated[T, Select.where(...)]` | compound input condition |
+| `@step(selects={"param": Select[T]...})` | per-parameter filter by name; validated at construction |
 | `Annotated[T, Select.idempotent(T, id_of=...)]` | only while the derived target id is absent |
 | `Annotated[list[Artifact[T]], Select.all().unscoped()]` | cross-turn history |
 

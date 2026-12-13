@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 import inspect
 import types
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import (
     Annotated,
     Any,
@@ -118,6 +118,149 @@ def _normalize_selects(value: Any) -> tuple[Consume, ...] | None:
     return tuple(specs)
 
 
+_PARAM_SKIP_NAMES = frozenset(
+    {
+        "self",
+        "call",
+        "step_call",
+        "context",
+        "effects",
+        "progress",
+        "request",
+        "event",
+        "invocation",
+        "inputs",
+        "trigger",
+    }
+)
+
+
+def _normalize_param_selects(value: Any) -> dict[str, Select] | None:
+    """Normalize the per-parameter `selects={name: Select}` mapping."""
+    if value is None:
+        return None
+    if not isinstance(value, Mapping):
+        raise TypeError(
+            "selects= takes a mapping {parameter_name: Select}; "
+            "use select= for a type-level selection"
+        )
+    resolved: dict[str, Select] = {}
+    for name, item in value.items():
+        if not isinstance(name, str) or not name:
+            raise TypeError("selects= keys must be non-empty parameter names")
+        if isinstance(item, TypedSelect):
+            item = item.to_select()
+        if not isinstance(item, Select):
+            raise TypeError(
+                f"selects[{name!r}] must be a Select (e.g. Select[Doc].by_field(...))"
+            )
+        resolved[name] = item
+    return resolved or None
+
+
+def _param_types(
+    target: Callable[..., Any],
+    mapping: Mapping[str, Select],
+    *,
+    step_name: str = "",
+) -> dict[str, list[type]]:
+    """Validate `selects={name: Select}` against a step signature.
+
+    Raises `TypeError` for an unknown parameter, a collaborator/resource, a
+    multi-type union, a `Latest()` ambient read, or a `Select` whose bound type
+    does not match the annotation.
+    """
+    try:
+        hints = get_type_hints(target, include_extras=True)
+        signature = inspect.signature(target)
+    except Exception as exc:  # noqa: BLE001 — a bad annotation is a config error
+        raise TypeError(
+            f"selects= needs resolvable annotations for "
+            f"{step_name or target!r}; define Select keys at module level "
+            "when using `from __future__ import annotations`"
+        ) from exc
+    params = {p.name: p for p in signature.parameters.values() if p.name != "self"}
+    unknown = sorted(set(mapping) - set(params))
+    if unknown:
+        available = sorted(name for name in params if name not in _PARAM_SKIP_NAMES)
+        raise TypeError(
+            f"selects= names unknown parameter(s) {unknown}; "
+            f"available parameters: {available}"
+        )
+    artifact_types: dict[str, list[type]] = {}
+    for name, param in params.items():
+        annotation = hints.get(name, param.annotation)
+        if name in _PARAM_SKIP_NAMES or is_latest_metadata(annotation):
+            continue
+        if name in mapping and get_origin(annotation) is Annotated:
+            metadata = get_args(annotation)[1:]
+            if any(isinstance(meta, Select) for meta in metadata):
+                raise TypeError(
+                    f"selects[{name!r}] conflicts with Annotated[..., Select] on "
+                    f"{name!r}; keep one"
+                )
+        types_, _, _ = _annotation_types(annotation)
+        if types_:
+            artifact_types[name] = types_
+    not_inputs = sorted(set(mapping) - set(artifact_types))
+    if not_inputs:
+        raise TypeError(
+            f"selects= can only narrow artifact inputs; {not_inputs} is a "
+            "collaborator, resource or non-artifact parameter"
+        )
+    for name, select in mapping.items():
+        types_ = artifact_types[name]
+        if len(types_) != 1:
+            names = ", ".join(t.__name__ for t in types_)
+            raise TypeError(
+                f"selects[{name!r}] needs one artifact type, but {name} is "
+                f"annotated with {names}; narrow the annotation first"
+            )
+        declared = select.artifact_type
+        artifact_type = types_[0]
+        if declared is not None and not (
+            artifact_type is declared
+            or (isinstance(declared, type) and issubclass(artifact_type, declared))
+            or (isinstance(artifact_type, type) and issubclass(declared, artifact_type))
+        ):
+            raise TypeError(
+                f"selects[{name!r}] is Select[{declared.__name__}], but {name} "
+                f"is annotated {artifact_type.__name__}"
+            )
+    return artifact_types
+
+
+def _param_select_consumes(
+    target: Callable[..., Any], mapping: Mapping[str, Select]
+) -> tuple[Consume, ...]:
+    """Runtime input specs for a validated per-parameter `selects=` mapping."""
+    hints = get_type_hints(target, include_extras=True)
+    signature = inspect.signature(target)
+    params = {p.name: p for p in signature.parameters.values()}
+    consumes: list[Consume] = []
+    for name, select in mapping.items():
+        annotation = hints.get(name, params[name].annotation)
+        types_, is_collection, optional = _annotation_types(annotation)
+        consume = select.to_consume(types_[0])
+        if is_collection and not getattr(consume, "collection", False):
+            consume = copy.copy(consume)
+            consume.collection = True
+        if optional and getattr(consume, "required", True):
+            consume = copy.copy(consume)
+            consume.required = False
+        consumes.append(consume)
+    return tuple(consumes)
+
+
+def _merge_param_selects(
+    target: Callable[..., Any], mapping: Mapping[str, Select]
+) -> tuple[Consume, ...]:
+    """Mapped per-parameter selections plus read-only derived inputs."""
+    explicit = _param_select_consumes(target, mapping)
+    derived = _derive_consumes(target, skip=frozenset(mapping)) or ()
+    return (*explicit, *(_read_only_consume(spec) for spec in derived))
+
+
 def _normalize_on(value: Any) -> tuple[Consume, ...] | None:
     """Normalize `on=`; a standalone `Select` must name its type."""
     if value is None:
@@ -143,24 +286,30 @@ def _normalize_on(value: Any) -> tuple[Consume, ...] | None:
     return tuple(specs) or None
 
 
-def _derive_consumes(target: Callable[..., Any]) -> tuple[Consume, ...] | None:
-    """Derive consumes from a typed run()/function signature."""
+def _derive_consumes(
+    target: Callable[..., Any], *, skip: frozenset[str] = frozenset()
+) -> tuple[Consume, ...] | None:
+    """Derive consumes from a typed run()/function signature.
+
+    `skip` excludes parameters already claimed by an explicit per-parameter
+    `selects=` mapping.
+    """
     try:
         hints = get_type_hints(target, include_extras=True)
         signature = inspect.signature(target)
     except Exception:  # noqa: BLE001 — unresolved annotations -> no derivation
         return None
-    skip = {
+    skipped = {
         "self",
         "call",
         "step_call",
         "context",
         "effects",
         "inputs",
-    }
+    } | set(skip)
     specs: list[Consume] = []
     for name, param in signature.parameters.items():
-        if name in skip:
+        if name in skipped:
             continue
         annotation = hints.get(name, param.annotation)
         if from_key_of(annotation) is not None or is_injected(annotation):
@@ -245,9 +394,13 @@ __all__ = [
     "_annotation_types",
     "_as_consume",
     "_derive_consumes",
+    "_merge_param_selects",
     "_merge_read_only_consumes",
     "_normalize_consumes",
     "_normalize_on",
+    "_normalize_param_selects",
     "_normalize_selects",
+    "_param_select_consumes",
+    "_param_types",
     "_read_only_consume",
 ]
