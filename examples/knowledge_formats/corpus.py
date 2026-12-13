@@ -14,6 +14,7 @@ stays small. Five formats cover the 0.38 extractor set:
 from __future__ import annotations
 
 import csv
+import importlib
 from pathlib import Path
 
 DEFAULT_ROOT = Path(".reactifact/knowledge_formats/corpus")
@@ -88,8 +89,7 @@ def _write_xlsx(path: Path) -> None:
         ) from exc
 
     workbook = Workbook()
-    orders = workbook.active
-    orders.title = "Orders"
+    orders = workbook.create_sheet("Orders")
     orders.append(["order_id", "amount", "status"])
     orders.append(["ORD-1042", 349.0, "approved"])
     orders.append(["ORD-2087", 42.5, "refunded"])
@@ -99,18 +99,26 @@ def _write_xlsx(path: Path) -> None:
     notes.append(["note", "value"])
     notes.append(["manager approval", "above $100"])
     notes.append(["settlement", "five business days"])
+    default = workbook.active
+    if default is not None:
+        workbook.remove(default)
     workbook.save(path)
 
 
 def _write_pptx(path: Path) -> None:
     try:
-        from pptx import Presentation
-        from pptx.util import Inches
+        # Imported dynamically so type-checking the example does not require the
+        # optional `knowledge-office` extra (python-pptx has no stubs).
+        pptx = importlib.import_module("pptx")
+        pptx_util = importlib.import_module("pptx.util")
     except ModuleNotFoundError as exc:  # pragma: no cover - extra-gated
         raise ImportError(
             "PPTX needs the knowledge-office extra: pip install "
             '"reactifact[knowledge-office]"'
         ) from exc
+
+    Presentation = pptx.Presentation
+    Inches = pptx_util.Inches
 
     presentation = Presentation()
     first = presentation.slides.add_slide(presentation.slide_layouts[5])

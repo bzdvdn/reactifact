@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import inspect
 import os
 import sys
 
@@ -130,7 +131,9 @@ async def _extract() -> int:
     finally:
         closer = getattr(connector, "aclose", None)
         if callable(closer):
-            await closer()
+            result = closer()
+            if inspect.isawaitable(result):
+                await result
     return 0
 
 
