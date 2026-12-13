@@ -84,9 +84,44 @@ await assistant.history(session_id="user-1")   # поток на данный м
 `await chat.answer(...)` возвращает типизированный `answer_type`, а не
 транспортный payload.
 
-`status_kinds` выбирает, какие kinds progress-событий становятся `status`-кадрами;
-`status_filter(event)` дополнительно фильтрует по `event.data` (например, по
-`agent` или `tool`) до отправки кадра в Chat.
+`status_kinds` выбирает, какие kinds progress-событий становятся кадрами. По
+умолчанию `("status", "tool")`: progress-событие `tool` становится `tool`-кадром,
+остальные — `status`-кадром. `status_filter(event)` дополнительно фильтрует по
+`event.data` (например, по имени одного инструмента) до отправки кадра.
+
+```python
+async for frame in assistant.stream("hi", session_id="s1"):
+    if frame.kind == "tool":
+        show_tool_step(frame.message, frame.data)  # {"tool", "phase", "ok", …}
+    elif frame.kind == "status":
+        show_status(frame.message, frame.data)     # {"source", "count", …}
+```
+
+`tool`-кадры порождают `ToolUse`, `ToolUseHITL` и `run_tool_loop`
+(`phase="start"`/`"end"`, `tool`, `ok`, `latency_ms`), поэтому UI рисует шаг на
+вызов без разбора строк. `ChatEvent.data` несёт исходный `ProgressEvent.data`, а
+`ChatEvent.source_kind` сохраняет kind производителя (`status`, `agent`, `tool`
+или собственный kind приложения). Обновляете клиент с 0.37? Смотрите
+[гайд миграции 0.38](migration-0.38.md) — кадры, SSE-дефолты и отключалки.
+
+**SSE-хелперы.** `reactifact.web` экспортирует `sse(event, data, id=, retry=)`,
+`SSEEvent`, `sse_stream(events, heartbeat=15)` и
+`create_sse_response(events, …)`:
+
+```python
+from reactifact.web import SSEEvent, create_sse_response
+
+async def frames():
+    async for frame in assistant.stream(text, session_id=sid):
+        yield SSEEvent(frame.kind, {"message": frame.message, "data": frame.data})
+
+return create_sse_response(frames(), done_event="done", heartbeat=15)
+```
+
+`create_sse_response` добавляет `Cache-Control: no-cache` и
+`X-Accel-Buffering: no`, шлёт комментарии `: ping`, пока продюсер молчит (не
+отменяя его), превращает падение продюсера в один `error`-кадр
+(`code`/`message`) и не считает отключение клиента ошибкой.
 
 `RunConfig.lifespan` и `RunConfig.resources` не слоистые. Используйте
 `lifespan` для одного app-wide `RuntimeResources` и входите в `async with app`;

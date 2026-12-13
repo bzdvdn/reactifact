@@ -205,6 +205,10 @@ async function send(text) {
         if (!statusEl) { statusEl = addTo("status", ""); }
         statusEl.textContent = "… " + payload.message;
         statusShownAt = performance.now();
+      } else if (event === "tool") {
+        if (!statusEl) { statusEl = addTo("status", ""); }
+        statusEl.textContent = "⚙ " + payload.message;
+        statusShownAt = performance.now();
       } else if (event === "message") {
         await removeStatus();
         if ((payload.images || []).length) addImages(payload.images);

@@ -66,6 +66,20 @@ def test_announce_is_noop_without_subscribers():
     assert isinstance(ctx._hub, EventHub)
 
 
+def test_progress_kind_constants_are_strings():
+    from reactifact.streaming import ProgressKind
+
+    assert ProgressKind.STATUS == "status"
+    assert ProgressKind.AGENT == "agent"
+    assert ProgressKind.TOOL == "tool"
+    assert str(ProgressKind.TOOL) == "tool"
+    event = ProgressEvent(kind=ProgressKind.TOOL, message="x", data={"tool": "q"})
+    assert event.to_dict()["kind"] == "tool"
+    assert event.to_dict()["data"] == {"tool": "q"}
+    # App-defined kinds stay allowed.
+    assert ProgressEvent(kind="custom").to_dict()["kind"] == "custom"
+
+
 def test_astream_leaves_no_pending_tasks_after_consuming():
     """Regression: the runner used to leave a cancelled-but-unawaited
     ``queue.get()``/``done.wait()`` future pending, which surfaced as

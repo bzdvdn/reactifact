@@ -28,7 +28,7 @@ from ..patches import (
 )
 from ..relations import RelationGraph
 from ..resources import RuntimeResources
-from ..streaming import EventHub, ProgressEvent, QueueEvent
+from ..streaming import EventHub, ProgressEvent, ProgressKind, QueueEvent
 from .index import dependents_of, recompute_stale, reindex_by_type
 from .serialization import (
     CONTEXT_FORMAT_VERSION as CONTEXT_FORMAT_VERSION,
@@ -175,12 +175,19 @@ class Context:
 
     # ---- announce: agent progress events streamed out ----
 
-    def announce(self, message: str, *, kind: str = "status", **data: Any) -> None:
+    def announce(
+        self,
+        message: str,
+        *,
+        kind: ProgressKind | str = ProgressKind.STATUS,
+        **data: Any,
+    ) -> None:
         """Publishes a progress event to active streams (no-op without subscribers).
 
-        `kind` is a category for the application: "status" (domain agent statuses),
-        "agent" (internal, from framework producers like ToolUse).
-        The application itself decides which kinds to show the user.
+        `kind` is normally a `ProgressKind`: "status" (domain agent statuses),
+        "agent" (internal framework statuses), or "tool" (tool lifecycle).
+        Custom string kinds are still allowed; the application decides which
+        kinds to show the user.
         """
         if self._hub.has_subscribers:
             self._hub.publish(

@@ -65,6 +65,8 @@ async def main() -> None:
         async for event in chat.stream(text, session_id=session_id):
             if event.kind == "status":
                 print(f"   {event.message}")
+            elif event.kind == "tool":
+                print(f"   ⚙ {event.message}")
             elif event.kind == "message":
                 payload = dict(event.payload or {})
 

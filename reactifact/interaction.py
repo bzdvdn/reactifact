@@ -21,6 +21,7 @@ from typing import Any
 
 from .effects import Effects, Handle, current_effects
 from .interrupt import PendingAction, PendingQuestion, QuestionKind, schema_json
+from .streaming import ProgressKind
 
 
 def _active(effects: Effects | None) -> Effects:
@@ -101,8 +102,8 @@ class Progress:
             return Edit(project, estimate=estimate)
 
     It is a thin view over `Context.announce`: immediate, synchronous and a
-    no-op without subscribers. `kind` defaults to `"status"`; `**data` is the
-    payload attached to the `ProgressEvent`.
+    no-op without subscribers. `kind` defaults to `ProgressKind.STATUS`;
+    `**data` is the payload attached to the `ProgressEvent`.
 
     This channel is not state: announcements are never committed or replayed.
     When a status must survive, be queried or show up in the run's receipt,
@@ -114,7 +115,13 @@ class Progress:
     def __init__(self, emit: Any) -> None:
         self._emit = emit
 
-    def __call__(self, message: str, *, kind: str = "status", **data: Any) -> None:
+    def __call__(
+        self,
+        message: str,
+        *,
+        kind: ProgressKind | str = ProgressKind.STATUS,
+        **data: Any,
+    ) -> None:
         self._emit(message, kind=kind, **data)
 
 

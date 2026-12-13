@@ -4,25 +4,40 @@ import asyncio
 import contextlib
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from enum import StrEnum
 from typing import Any, ClassVar, Literal
+
+
+class ProgressKind(StrEnum):
+    """Standard values for `ProgressEvent.kind`.
+
+    Applications may still pass any string, but framework producers use these
+    constants so a client can filter robustly (especially `TOOL`).
+    """
+
+    RUN_START = "run_start"
+    STATUS = "status"
+    AGENT = "agent"
+    TOOL = "tool"
+    RUN_END = "run_end"
 
 
 @dataclass
 class ProgressEvent:
     """Progress event that agents publish into the stream (aggregate statuses).
 
-    Candidate kinds: "status" (Thinking…, Searching in …, Found N…, Composing answer…).
-    The app renders them in the chat; `data` holds the details (source, count, …).
+    `kind` is normally a `ProgressKind`; custom app kinds are still allowed.
+    `data` holds the details (source, count, tool, phase, …).
     """
 
-    kind: str
+    kind: ProgressKind | str
     message: str = ""
     data: dict[str, Any] = field(default_factory=dict)
     timestamp: datetime = field(default_factory=lambda: datetime.now(UTC))
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "kind": self.kind,
+            "kind": str(self.kind),
             "message": self.message,
             "data": self.data,
             "timestamp": self.timestamp.isoformat(),
@@ -348,6 +363,7 @@ __all__ = [
     "GenerationStart",
     "LLMDelta",
     "ProgressEvent",
+    "ProgressKind",
     "QueueEvent",
     "RUN_EVENT_MODES",
     "RunEnd",

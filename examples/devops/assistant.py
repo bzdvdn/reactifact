@@ -127,7 +127,7 @@ def open_assistant(app: Application, *, store: SessionStore) -> Chat:
         reply=terminal_reply,
         session_state=session_state,
         create_message=create_message,
-        status_kinds=("status", "agent"),
+        status_kinds=("status", "agent", "tool"),
         # Memory indexing is an outbound side effect: the step commits an
         # intent, and the recipe's dispatcher writes it after the report commits.
         dispatcher=MemoryStore.dispatch,

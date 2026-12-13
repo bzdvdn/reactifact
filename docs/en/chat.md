@@ -82,9 +82,45 @@ The facade mirrors `Application` where it matters:
 `await chat.answer(...)` returns the typed `answer_type` instead of the
 transport payload.
 
-`status_kinds` selects which progress event kinds become `status` frames;
-`status_filter(event)` can additionally filter by `event.data` (for example
-`agent` or `tool`) before Chat emits the frame.
+`status_kinds` selects which progress event kinds become frames. The default
+is `("status", "tool")`: a `tool` progress event becomes a `tool` frame and
+anything else a `status` frame. `status_filter(event)` can additionally filter
+on `event.data` (for example one tool name) before Chat emits the frame.
+
+```python
+async for frame in assistant.stream("hi", session_id="s1"):
+    if frame.kind == "tool":
+        show_tool_step(frame.message, frame.data)  # {"tool", "phase", "ok", …}
+    elif frame.kind == "status":
+        show_status(frame.message, frame.data)     # {"source", "count", …}
+```
+
+Tool lifecycle frames come from `ToolUse`, `ToolUseHITL` and `run_tool_loop`
+(`phase="start"`/`"end"`, `tool`, `ok`, `latency_ms`), so a UI can render a
+step per call without parsing strings. `ChatEvent.data` carries the original
+`ProgressEvent.data`; `ChatEvent.source_kind` keeps the producer's kind
+(`status`, `agent`, `tool`, or an app-defined one). Upgrading a client from
+0.37? See the [0.38 migration guide](migration-0.38.md) for the frame and SSE
+changes and the opt-outs.
+
+**SSE helpers.** `reactifact.web` exports `sse(event, data, id=, retry=)`,
+`SSEEvent`, `sse_stream(events, heartbeat=15)` and
+`create_sse_response(events, …)`:
+
+```python
+from reactifact.web import SSEEvent, create_sse_response
+
+async def frames():
+    async for frame in assistant.stream(text, session_id=sid):
+        yield SSEEvent(frame.kind, {"message": frame.message, "data": frame.data})
+
+return create_sse_response(frames(), done_event="done", heartbeat=15)
+```
+
+`create_sse_response` adds `Cache-Control: no-cache` and
+`X-Accel-Buffering: no`, emits `: ping` comments while the producer is idle
+(without cancelling it), turns a producer crash into one `error` frame
+(`code`/`message`), and does not report a client disconnect as an error.
 
 `RunConfig.lifespan` and `RunConfig.resources` are not layered. Use `lifespan`
 for one app-wide `RuntimeResources` and enter `async with app`; use a per-turn

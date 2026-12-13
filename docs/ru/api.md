@@ -213,6 +213,9 @@ Freeze-тест фиксирует и top-level набор, и `__all__` кан�
 
 ## Чат-слой (reactifact.chat + reactifact.web)
 
+Обновляетесь с 0.37? В [гайде миграции 0.38](migration-0.38.md) — новый кадр
+`tool`, SSE-дефолты и отключалки.
+
 | Символ | Роль |
 | --- | --- |
 | `ChatReply` | декларативный terminal reply: `ChatReply(Answer, field="query_id", render=..., extra=..., empty=...)`; `app.chat(reply=ChatReply(...))` убирает ручной `reply(ctx, msg_id)` и позволяет переиспользовать `extra` в `Transcript.state` |
@@ -220,17 +223,19 @@ Freeze-тест фиксирует и top-level набор, и `__all__` кан�
 | `InvocationStore` (`reactifact.invocation`) | контракт durable claim/replay: `claim_invocation`, `finish_invocation(..., claim_id=)`, `get_invocation`, `delete_invocation`; `SessionStore` его реализует, HTTP-адаптер принимает как `invocations=` |
 | `Invocation` | транспорт-нейтральная идентичность запуска: `Invocation.new(idempotency_key=..., scope=...)`; инжектится в шаги по типу, лежит на `RunResult`, принимается `Application`/`Runtime` и `Chat`. С записями `SessionStore` завершённый чат-вызов воспроизводит message id вместо повторного запуска; chat-ключи скоупятся по сессии, а устаревший `running`-claim можно перехватить |
 | `Turn` (`recipes.conversation`) | chat-специализация `Invocation`: `Turn.new(session_id, idempotency_key=...)`; передай `turn.invocation` в `Chat.invoke`/`stream` |
-| `ChatEvent` | один транспорт-нейтральный фрейм; `kind` — закрытый `Literal["session","status","message"]`, схема интроспектируема |
+| `ChatEvent` | один транспорт-нейтральный фрейм; `kind` — `ChatEventKind` (`session`/`status`/`tool`/`message`), схема интроспектируема; `data` несёт `ProgressEvent.data`, `source_kind` — kind производителя |
+| `ChatEventKind` / `ProgressKind` (`reactifact.streaming`) | строковые enum'ы kinds чат-кадров и progress-событий (`run_start`, `status`, `agent`, `tool`, `run_end`); собственные progress-kinds приложения остаются строками |
 | `run_message(runtime, text, *, user_message, reply)` | строительный блок хода: создать вход → стримить статусы → терминальный ответ |
 | `default_session_state(ctx, user_message)` | универсальный читатель истории (любой артефакт с `.text`) плюс последний pending-вопрос как assistant-сообщение с `waiting: true` |
 | `reactifact.contracts.web.create_contracts_router(agents, *, prefix=, title=, username=, password=)` | opt-in FastAPI-роутер: `/contracts` HTML (Wiring-таблица + artifact-first flow + group graph + свёрнутое дерево контрактов), `/api/contracts` JSON (с `wiring`), `/contracts.md` Markdown; `agents` может быть zero-arg фабрикой; `agents=` остаётся алиасом |
 | `install_error_handlers(app, *, extra=…)` | отображает `AuthorizationError`/`GuardrailViolation`/`QuotaExceeded`/`MergeConflict` в JSON-ответы (403/422/429/409) с `{"error": {"code", "message", "request_id", "trace_id"}}`; `extra` добавляет/переопределяет. `create_*_app` ставит его вместе с `install_request_id`. |
 | `install_request_id(app)` | middleware, проставляющий `X-Request-ID` (и `request.state.request_id`) в каждом ответе; error envelope переиспользует его и `X-Reactifact-Run-Id`, когда он есть |
-| `create_chat_router(assistant, *, event_names=…, forward_kinds=…, payload_shaper=…, done_event=…, request_factory=…)` | FastAPI `APIRouter` SSE-контракта (`/api/chat/stream`, `/api/runs/{id}`, `/api/health`) — нужен extra `web`. **Словарь wire-событий настраивается** (переименовать kinds, отфильтровать, изменить payload, добавить терминальный фрейм); `request_factory(request)` строит request-маппинг хода из FastAPI `Request` (ходы с учётом идентичности/ACL); схема событий публикуется в OpenAPI `responses` маршрута |
+| `create_chat_router(assistant, *, event_names=…, forward_kinds=…, payload_shaper=…, done_event=…, error_event=…, heartbeat=…, request_factory=…)` | FastAPI `APIRouter` SSE-контракта (`/api/chat/stream`, `/api/runs/{id}`, `/api/health`) — нужен extra `web`. **Словарь wire-событий настраивается** (переименовать kinds, отфильтровать, изменить payload, добавить терминальный фрейм); `error_event`/`heartbeat` задают кадр ошибки и keep-alive ping'и; `request_factory(request)` строит request-маппинг хода из FastAPI `Request` (ходы с учётом идентичности/ACL); схема событий публикуется в OpenAPI `responses` маршрута |
 | `create_pipeline_router(pipeline, *, prefix=, routes_override=, request_factory=, max_iterations=, with_health=, invocations=)` | FastAPI `APIRouter` для типизированного `Application`: `POST /run` (body `seed_type`, response `answer_type`), `POST /stream` (SSE `progress`…`done`/`error`), `GET /health`; валидация/OpenAPI/`/docs` выводятся из моделей пайплайна. `PipelineRoutes` переопределяет пути. `invocations=` включает `Idempotency-Key` на `POST /run`: завершённый run переигрывает сохранённый ответ, running-ключ даёт 409, failed можно повторить, повтор ключа с другим body даёт 422; `/stream` отклоняет заголовок |
 | `create_chat_app(chat, *, prefix="/api", routes=, traces=, contracts=True, dependencies=, validate=True)` | готовое FastAPI-приложение для `Chat`: сессии, история, clear, SSE, contracts и traces. `ChatRoutes` даёт DEVOPS-стиль `/chat`, `/chat/stream`, `/chat/history`, `/chat/clear` |
 | `create_http_app(pipeline, *, title=, version=, prefix=, traces=, contracts=True, dependencies=, request_factory=, validate=True, gzip=True, invocations=)` | готовое FastAPI-приложение вокруг `Application`: pipeline-роутер + contracts-страница + trace dashboard + error handlers; `validate=True` падает на старте при разорванном контракте; `dependencies=` применяется ко всем роутерам |
-| `reactifact.web.sse(event, data)` | один SSE-фрейм |
+| `reactifact.web.sse(event, data, *, id=, retry=)` · `SSEEvent(event, data, id=, retry=)` | один SSE-фрейм; `SSEEvent` — транспорт-нейтральный dataclass, который отдаёт продюсер |
+| `reactifact.web.sse_stream(events, *, heartbeat=15.0)` · `create_sse_response(events, *, heartbeat=, error_event=, done_event=, headers=, **kwargs)` | кодирует поток `SSEEvent` с keep-alive `: ping` (медленный продюсер не отменяется); обёртка FastAPI `StreamingResponse` превращает падение продюсера в один `error`-кадр (`code`/`message`), завершает `done` и считает отключение клиента отменой, а не ошибкой |
 
 ## Визуализация (reactifact.viz + python -m reactifact)
 

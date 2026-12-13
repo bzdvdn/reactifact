@@ -14,12 +14,13 @@ from .common import (
     DEFAULT_EVENT_NAMES,
     ChatMessage,
     ChatRoutes,
+    SSEEvent,
     _check_path,
     _default_payload,
     _routes,
+    create_sse_response,
     install_error_handlers,
     install_request_id,
-    sse,
 )
 
 if TYPE_CHECKING:
@@ -36,6 +37,8 @@ def create_chat_router(
     forward_kinds: Sequence[str] | None = None,
     payload_shaper: Callable[[ChatEvent], Mapping[str, Any]] | None = None,
     done_event: str | None = None,
+    error_event: str | None = "error",
+    heartbeat: float | None = 15.0,
     request_factory: Callable[
         [Request], Mapping[str, Any] | Awaitable[Mapping[str, Any]]
     ]
@@ -60,6 +63,10 @@ def create_chat_router(
     - `payload_shaper(event) -> mapping` — reshape a frame's payload.
     - `done_event` — emit one extra terminal frame (e.g. `"done"`) when the
       stream ends.
+    - `error_event` — the frame emitted if the turn crashes mid-stream
+      (`"error"` with `code`/`message`; `None` drops it and ends the stream).
+    - `heartbeat` — seconds of silence after which a `: ping` comment keeps
+      the connection open; `None`/`0` disables it.
     - `request_factory(request) -> mapping` — build the per-turn `request=`
       mapping (the same one `Chat.stream` takes) from the incoming
       FastAPI `Request`, e.g. the authenticated user for ACL/identity-aware
@@ -119,20 +126,24 @@ def create_chat_router(
         async def chat_stream(req: ChatMessage, request: Request) -> StreamingResponse:
             turn_request = await _turn_request(request)
 
-            async def stream() -> AsyncIterator[str]:
+            async def stream() -> AsyncIterator[SSEEvent]:
                 async for event in assistant.stream(
                     req.message, req.session_id, request=turn_request
                 ):
                     if forward is not None and event.kind not in forward:
                         continue
-                    yield sse(names.get(event.kind, event.kind), dict(shaper(event)))
+                    yield SSEEvent(names.get(event.kind, event.kind), shaper(event))
                 if done_event:
-                    yield sse(done_event, {})
+                    yield SSEEvent(done_event, {})
 
-            return StreamingResponse(
-                stream(),
-                media_type="text/event-stream",
-                headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+            return cast(
+                StreamingResponse,
+                create_sse_response(
+                    stream(),
+                    heartbeat=heartbeat,
+                    error_event=error_event,
+                    done_event=None,
+                ),
             )
 
         chat_stream.__annotations__ = {

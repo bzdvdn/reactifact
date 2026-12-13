@@ -88,6 +88,9 @@ async function send(text) {
       if (event === "status") {
         if (!statusEl) { statusEl = addTo("status", ""); }
         statusEl.textContent = "… " + payload.message;
+      } else if (event === "tool") {
+        if (!statusEl) { statusEl = addTo("status", ""); }
+        statusEl.textContent = "⚙ " + payload.message;
       } else if (event === "message") {
         if (statusEl) { statusEl.remove(); statusEl = null; }
         add("assistant", payload.reply);

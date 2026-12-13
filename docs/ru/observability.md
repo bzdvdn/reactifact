@@ -641,11 +641,26 @@ async def run(self, question: Artifact[Question], progress: Progress) -> Evidenc
 диспетчеры, рецепты); шагу, которому нужно только объявить статус, лучше
 принимать `Progress`, а не весь `Context`.
 
+`kind` — обычно константа `ProgressKind`: `STATUS` (прогресс приложения),
+`AGENT` (внутренний для фреймворка), `TOOL` (жизненный цикл инструмента), плюс
+`RUN_START`/`RUN_END` самого runtime; собственный строковый kind приложения тоже
+работает. Производители инструментов (`ToolUse`, `ToolUseHITL`, `run_tool_loop`)
+шлют `TOOL` с `phase` (`start`/`end`), `tool`, `ok` и `latency_ms` в `data`,
+поэтому UI рисует шаг на вызов без разбора сообщений:
+
 ```python
 async for event in runtime.astream():
-    if event.kind == "status":
-        yield sse("status", {"message": event.message})
+    if event.kind == "tool":
+        yield sse("tool", {"message": event.message, "data": event.data})
+    elif event.kind == "status":
+        yield sse("status", {"message": event.message, "data": event.data})
 ```
+
+`Chat` переводит тот же раскол в `ChatEventKind.TOOL`, сохраняет `event.data` в
+`ChatEvent.data`, а `reactifact.web.create_sse_response(events, …)` оборачивает
+поток `SSEEvent` в keep-alive комментарии `: ping`, один `error`-кадр при падении
+продюсера и терминальный `done`. Обработка нового кадра и SSE-дефолтов на
+клиенте — в [гайде миграции 0.38](migration-0.38.md).
 
 `announce` — не лог, а *первоклассный канал UI*, который web-демо потребляют
 буквально.

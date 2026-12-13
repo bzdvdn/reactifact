@@ -102,6 +102,8 @@ async def run_question(ctx: Context, runtime: Any, text: str) -> None:
         async for event in runtime.astream():
             if event.kind == "status":
                 print(f"   {event.message}")
+            elif event.kind == "tool":
+                print(f"   ⚙ {event.message}")
         if ctx.list_artifacts(ResearchReport):
             return
         pending = ctx.latest_pending_question()

@@ -699,9 +699,10 @@ provider or `None`, and no `Context` is needed outside a step.
   callers can collect documents/cards without re-parsing the loop.
 - `on_event` receives `round_start`, `round_end`, `tool_call`, `tool_result`,
   `final`; `round_end` carries `finish_reason`, the raw text and parsed tool
-  names. The same progress is published through
-  `Context.announce(kind="agent")` when the source is a `Context`, so a
-  `Chat(status_kinds=("status", "agent"))` streams it without a custom loop.
+  names. Tool calls are published through `Context.announce(kind="tool")` when
+  the source is a `Context`, so the default `Chat()` (or an explicit
+  `Chat(status_kinds=("status", "tool"))`) streams them without a custom loop;
+  `round_start`/`round_end` stay `agent`.
 - `ToolLoopResult.stop_reason` is `completed`, `max_rounds`, `budget`,
   `provider_error` or `fallback`; `error` carries the provider failure detail.
   Tool failures are also typed: `ToolOutput.failed(ToolError(code=, message=,

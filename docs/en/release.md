@@ -21,11 +21,17 @@ entry when the version is bumped:
 
 ## Upgrading
 
-0.35.0 has a [migration guide](migration-0.35.md); 0.33.0 has [its own](migration-0.33.md); 0.31.0 has [its own](migration-0.31.md); 0.30.0 has [its own](migration-0.30.md); 0.25.0 has [its own](migration-0.25.md); 0.24.0 has [its own](migration-0.24.md); 0.23.0 has [its own](migration-0.23.md); 0.20.0 has [its own](migration-0.20.md). `CHANGELOG.md`
+0.38.0 has a [migration guide](migration-0.38.md); 0.35.0 has [its own](migration-0.35.md); 0.33.0 has [its own](migration-0.33.md); 0.31.0 has [its own](migration-0.31.md); 0.30.0 has [its own](migration-0.30.md); 0.25.0 has [its own](migration-0.25.md); 0.24.0 has [its own](migration-0.24.md); 0.23.0 has [its own](migration-0.23.md); 0.20.0 has [its own](migration-0.20.md). `CHANGELOG.md`
 remains the source of truth for what changed between versions, and breaking
 entries are marked per the rule above. A few changes worth knowing if you're
 crossing them (see also [migrating.md](migrating.md) for porting from other
 frameworks):
+
+- **0.38.0** — the chat wire gained a `tool` frame (tool calls moved off the
+  internal `agent` kind), `create_chat_router` enables keep-alive `: ping`
+  comments and an `error` frame by default, and `ChatEventKind` is a string
+  enum. See the [0.38 migration guide](migration-0.38.md) for the client-side
+  checklist and the opt-outs.
 
 - **0.35.0** — breaking authoring cleanup: `Step.on`/`Pipeline.agent(...)` are
   gone, `Group(on=...)`/`StepReaction` own the wake contract, `Select.when`

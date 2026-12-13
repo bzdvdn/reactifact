@@ -306,3 +306,41 @@ def test_kubectl_get_returns_logs_for_a_specific_pod():
     pod = out.data["pods"][0]
     assert pod["name"] == "worker-2f1"
     assert pod["last_state"] == "Terminated (OOMKilled)"
+
+
+def test_chat_streams_tool_frames_to_the_web_client():
+    """Regression: the devops `Chat` must forward `tool` frames (the web UI
+    renders them as `event: tool`); an explicit `status_kinds` used to drop
+    them."""
+    from examples.devops.assistant import build_assistant
+    from reactifact import SessionStore
+    from reactifact.checkpoints import InMemoryKVBackend
+
+    CALLS.clear()
+    llm = ScriptedLLM(
+        [
+            '{"target":"k8s"}',
+            '{"type":"tool_call","tool":"kubectl_get","args":{"resource":"pods","namespace":"default"}}',
+            '{"type":"answer","text":"Под worker-2f1 в CrashLoopBackOff."}',
+        ]
+    )
+    chat = build_assistant(
+        store=SessionStore(InMemoryKVBackend()),
+        resources=lambda _ctx: register_clients(RuntimeResources(llm=llm)),
+    )
+
+    async def run():
+        return [
+            event async for event in chat.stream("почему падает под?", session_id="s1")
+        ]
+
+    events = asyncio.run(run())
+
+    kinds = [event.kind for event in events]
+    assert "tool" in kinds
+    tool_frames = [event for event in events if event.kind == "tool"]
+    assert tool_frames[0].data["tool"] == "kubectl_get"
+    assert tool_frames[0].data["phase"] == "start"
+    assert tool_frames[-1].data["phase"] == "end"
+    assert tool_frames[-1].data["ok"] is True
+    assert kinds[-1] == "message"

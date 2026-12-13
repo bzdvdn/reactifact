@@ -362,7 +362,10 @@ Docs (when the skills are not enough): `docs/en/concepts.md`,
   across every turn instead of only the current `scope`.
 - **Effects** — the low-level step-scoped escape hatch; compiled into one `Patch`.
 - **Progress** — an ephemeral UI status from a step (`ProgressEvent`, never
-  committed); inject `progress: Progress` or use `self.progress`.
+  committed); inject `progress: Progress` or use `self.progress`. `kind` is a
+  `ProgressKind` (`status`, `agent`, `tool`); tool loops announce `tool` with
+  `phase`/`tool`/`ok`/`latency_ms`, and `Chat` forwards `status`+`tool` as
+  distinct frames.
 - **CurrentRequest** — read-only `Mapping` of `Runtime.arun(request=...)`,
   injected by type.
 - **TurnContext** — a recipe artifact with the current query, previous query,

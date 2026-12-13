@@ -6,7 +6,9 @@ The package is the lazy boundary between the runtime and HTTP:
 - `create_pipeline_router` / `create_http_app` — typed, stateless runs;
 - `create_workspace_app` / `Workspace` — several apps, scoped traces, one mount;
 - `ChatRoutes` / `PipelineRoutes` — path overrides;
-- `sse` / `install_error_handlers` — shared transport helpers.
+- `sse` / `SSEEvent` / `sse_stream` / `create_sse_response` — shared transport
+  helpers (frame encoding, keep-alive pings, error/done frames);
+- `install_error_handlers` / `install_request_id` — app wiring.
 
 FastAPI is imported only when a factory is called, so the core package stays
 free of the `web` extra.
@@ -20,9 +22,12 @@ from .common import (
     ChatMessage,
     ChatRoutes,
     PipelineRoutes,
+    SSEEvent,
+    create_sse_response,
     install_error_handlers,
     install_request_id,
     sse,
+    sse_stream,
 )
 from .pipeline import create_http_app, create_pipeline_router
 from .workspace import AdminRoutes, Workspace, create_workspace_app
@@ -33,13 +38,16 @@ __all__ = [
     "ChatMessage",
     "ChatRoutes",
     "PipelineRoutes",
+    "SSEEvent",
     "Workspace",
     "create_chat_app",
     "create_chat_router",
     "create_http_app",
     "create_pipeline_router",
+    "create_sse_response",
     "create_workspace_app",
     "install_error_handlers",
     "install_request_id",
     "sse",
+    "sse_stream",
 ]

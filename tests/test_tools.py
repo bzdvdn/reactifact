@@ -692,10 +692,19 @@ def test_hitl_destructive_tool_requires_approval_then_runs():
     assert "delete_pod" not in calls
 
     ctx.resume(questions[0].id, {"approved": True})
-    asyncio.run(runtime.arun())
+
+    async def collect_resume():
+        return [event async for event in runtime.astream()]
+
+    events = asyncio.run(collect_resume())
 
     assert calls["delete_pod"] == [{"name": "web-1"}]
     assert ctx.list_artifacts(K8sReport)[0].data.text == "Под web-1 удалён"
+    # The approved call is still a visible tool step for the UI.
+    tool_events = [event for event in events if event.kind == "tool"]
+    assert [event.data["phase"] for event in tool_events] == ["start", "end"]
+    assert tool_events[0].data["tool"] == "delete_pod"
+    assert tool_events[1].data["ok"] is True
 
 
 def test_hitl_destructive_tool_denied_is_not_executed():

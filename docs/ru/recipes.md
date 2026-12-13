@@ -704,9 +704,10 @@ effects.create(Answer(text=result.text))
   документы/карточки можно собирать без повторного парсинга цикла.
 - `on_event` получает `round_start`, `round_end`, `tool_call`, `tool_result`,
   `final`; `round_end` содержит `finish_reason`, сырой текст и имена
-  распарсенных тулов. Тот же прогресс публикуется через
-  `Context.announce(kind="agent")`, когда источник — `Context`, поэтому
-  `Chat(status_kinds=("status", "agent"))` стримит его без своего цикла.
+  распарсенных тулов. Вызовы инструментов публикуются через
+  `Context.announce(kind="tool")`, когда источник — `Context`, поэтому
+  дефолтный `Chat()` (или явный `Chat(status_kinds=("status", "tool"))`)
+  стримит их без своего цикла; `round_start`/`round_end` остаются `agent`.
 - `ToolLoopResult.stop_reason` — `completed`, `max_rounds`, `budget`,
   `provider_error` или `fallback`; `error` содержит детали отказа провайдера.
   Ошибки тулов тоже типизированы: `ToolOutput.failed(ToolError(code=, message=,

@@ -13,11 +13,10 @@ Run:  .venv/bin/python examples/forklab/web.py
 
 from __future__ import annotations
 
-import json
 import sys
 from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 if __package__ in (None, ""):  # run as a script — add repo root to sys.path
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -29,6 +28,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from reactifact.providers import LLMProvider, from_env
 from reactifact.viz import context_to_mermaid
+from reactifact.web import SSEEvent, create_sse_response
 
 from examples.forklab.pipeline import (
     evaluate_runtime,
@@ -55,10 +55,6 @@ class AskRequest(BaseModel):
     topic: str | None = None
 
 
-def _sse(event: str, data: dict[str, Any]) -> str:
-    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
-
-
 def create_app(llm: LLMProvider | None = None) -> FastAPI:
     """App factory. `llm` is for tests; by default it comes from `.env` (§68)."""
     active_llm = llm if llm is not None else build_llm()
@@ -72,9 +68,9 @@ def create_app(llm: LLMProvider | None = None) -> FastAPI:
     async def ask_stream(req: AskRequest) -> StreamingResponse:
         topic = req.topic or "thermal energy recovery in HVAC design"
 
-        async def stream() -> AsyncIterator[str]:
+        async def stream() -> AsyncIterator[SSEEvent]:
             try:
-                yield _sse(
+                yield SSEEvent(
                     "status",
                     {"message": "preparing base + two forks (depth / breadth)"},
                 )
@@ -85,28 +81,32 @@ def create_app(llm: LLMProvider | None = None) -> FastAPI:
                     req.message, topic, name="breadth", kind="breadth", llm=active_llm
                 )
 
-                yield _sse("status", {"message": "depth branch: investigating…"})
+                yield SSEEvent("status", {"message": "depth branch: investigating…"})
                 async for event in investigate_runtime(depth).astream():
                     if event.kind == "status":
-                        yield _sse("status", {"message": event.message})
+                        yield SSEEvent("status", {"message": event.message})
 
-                yield _sse("status", {"message": "breadth branch: investigating…"})
+                yield SSEEvent("status", {"message": "breadth branch: investigating…"})
                 async for event in investigate_runtime(breadth).astream():
                     if event.kind == "status":
-                        yield _sse("status", {"message": event.message})
+                        yield SSEEvent("status", {"message": event.message})
 
-                yield _sse("status", {"message": "merging branches (three-way, §40)…"})
+                yield SSEEvent(
+                    "status", {"message": "merging branches (three-way, §40)…"}
+                )
                 merge_forks(depth, breadth)
 
                 async for event in evaluate_runtime(depth).astream():
                     if event.kind == "status":
-                        yield _sse("status", {"message": event.message})
+                        yield SSEEvent("status", {"message": event.message})
 
                 data = result_data(depth)
                 if not data["answer"]:  # honest fallback, §59
-                    yield _sse("message", {"reply": FALLBACK_REPLY, "waiting": False})
+                    yield SSEEvent(
+                        "message", {"reply": FALLBACK_REPLY, "waiting": False}
+                    )
                     return
-                yield _sse(
+                yield SSEEvent(
                     "result",
                     {
                         **data,
@@ -114,13 +114,9 @@ def create_app(llm: LLMProvider | None = None) -> FastAPI:
                     },
                 )
             except Exception:  # the pipeline crashed — an honest fallback (§59)
-                yield _sse("message", {"reply": FALLBACK_REPLY, "waiting": False})
+                yield SSEEvent("message", {"reply": FALLBACK_REPLY, "waiting": False})
 
-        return StreamingResponse(
-            stream(),
-            media_type="text/event-stream",
-            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-        )
+        return cast(StreamingResponse, create_sse_response(stream(), done_event=None))
 
     web_dir = ROOT / "web"
     if web_dir.exists():

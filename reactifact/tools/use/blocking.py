@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from ...artifacts import Artifact, ArtifactKey
 from ...context import Context
 from ...effects import Effects
+from ...streaming import ProgressKind
 from ...structured import structured_llm
 from ..base import Tool, tool_progress
 from .base import (
@@ -184,7 +185,7 @@ class ToolUse(_ToolUseAgentBase):
         deadline = context.resources.budget_deadline
         tracker = context.resources.budget_tracker
         executed = 0
-        self.progress("Deciding next action…", kind="agent", agent=self.name)
+        self.progress("Deciding next action…", kind=ProgressKind.AGENT, agent=self.name)
         for round_index in range(self.max_steps):
             await self._emit_event(
                 "round_start",
@@ -231,7 +232,13 @@ class ToolUse(_ToolUseAgentBase):
                 else None
             )
             message = progress_text or f"Calling tool '{decision.tool}'…"
-            self.progress(message, kind="agent", tool=decision.tool)
+            self.progress(
+                message,
+                kind=ProgressKind.TOOL,
+                phase="start",
+                tool=decision.tool,
+                agent=self.name,
+            )
             await self._emit_event(
                 "tool_call",
                 {
@@ -240,8 +247,28 @@ class ToolUse(_ToolUseAgentBase):
                     "message": message,
                 },
             )
-            result = await self._run_tool(
-                available, decision.tool, decision.args, context=context
+            started = time.monotonic()
+            try:
+                result = await self._run_tool(
+                    available, decision.tool, decision.args, context=context
+                )
+            except Exception:
+                self.progress(
+                    f"Tool '{decision.tool}' failed",
+                    kind=ProgressKind.TOOL,
+                    phase="end",
+                    tool=decision.tool,
+                    ok=False,
+                    latency_ms=round((time.monotonic() - started) * 1000, 1),
+                )
+                raise
+            self.progress(
+                f"Tool '{decision.tool}' finished",
+                kind=ProgressKind.TOOL,
+                phase="end",
+                tool=decision.tool,
+                ok=True,
+                latency_ms=round((time.monotonic() - started) * 1000, 1),
             )
             await self._emit_event(
                 "tool_result",

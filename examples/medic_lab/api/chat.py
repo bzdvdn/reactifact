@@ -7,15 +7,15 @@ Kept decoupled from the app factory: the router receives the built `app`
 
 from __future__ import annotations
 
-import json
 from collections.abc import AsyncIterator, Callable
-from typing import Any
+from typing import Any, cast
 
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 from reactifact import Application, SessionStore
 from reactifact.interrupt import PendingQuestion
+from reactifact.web import SSEEvent, create_sse_response
 
 from ..agents import medic_lab_scheduler
 from ..models import Question, ResearchReport
@@ -29,10 +29,6 @@ class ChatRequest(BaseModel):
 class AnswerRequest(BaseModel):
     session_id: str
     reply: str
-
-
-def _sse(event: str, data: dict[str, Any]) -> str:
-    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
 def _report_payload(report: ResearchReport) -> dict[str, Any]:
@@ -50,24 +46,26 @@ def _steer_payload(question: PendingQuestion) -> dict[str, Any]:
     return {"reply": question.question, "waiting": True, "steer": True, "sources": []}
 
 
-async def _run_and_stream(ctx: Any, runtime: Any, msg_id: str) -> AsyncIterator[str]:
+async def _run_and_stream(
+    ctx: Any, runtime: Any, msg_id: str
+) -> AsyncIterator[SSEEvent]:
     """Runs until a steering question or the final report; yields SSE statuses."""
     guard = 0
     while guard < 60:
         async for event in runtime.astream():
             if event.kind == "status":
-                yield _sse("status", {"message": event.message})
+                yield SSEEvent("status", {"message": event.message})
         reports = [
             r
             for r in ctx.list_artifacts(ResearchReport)
             if r.data.question_id == msg_id
         ]
         if reports:
-            yield _sse("message", _report_payload(reports[0].data))
+            yield SSEEvent("message", _report_payload(reports[0].data))
             return
         pending = ctx.latest_pending_question()
         if pending is not None:
-            yield _sse("message", _steer_payload(pending.data))
+            yield SSEEvent("message", _steer_payload(pending.data))
             return
         guard += 1
 
@@ -108,17 +106,13 @@ def create_router(
             Question(text=req.message, session_id=req.session_id)
         )
 
-        async def stream() -> AsyncIterator[str]:
-            yield _sse("session", {"session_id": req.session_id})
+        async def stream() -> AsyncIterator[SSEEvent]:
+            yield SSEEvent("session", {"session_id": req.session_id})
             async for frame in _run_and_stream(session.context, runtime, msg.id):
                 yield frame
             await session.save()
 
-        return StreamingResponse(
-            stream(),
-            media_type="text/event-stream",
-            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-        )
+        return cast(StreamingResponse, create_sse_response(stream(), done_event=None))
 
     @router.post("/api/chat/answer")
     async def chat_answer(req: AnswerRequest) -> StreamingResponse:
@@ -141,9 +135,9 @@ def create_router(
             # steering question or assemble the report, instead of dead-ending.
             active_question = await _latest_question()
 
-        async def stream() -> AsyncIterator[str]:
+        async def stream() -> AsyncIterator[SSEEvent]:
             if active_question is None:
-                yield _sse(
+                yield SSEEvent(
                     "message",
                     {
                         "reply": "Nothing to continue — ask a new question.",
@@ -159,11 +153,7 @@ def create_router(
                 yield frame
             await session.save()
 
-        return StreamingResponse(
-            stream(),
-            media_type="text/event-stream",
-            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-        )
+        return cast(StreamingResponse, create_sse_response(stream(), done_event=None))
 
     @router.get("/api/runs/{session_id}")
     async def runs(session_id: str) -> JSONResponse:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -11,6 +12,7 @@ from ...effects import Effects
 from ...events import Event
 from ...interaction import Ask
 from ...interrupt import PendingQuestion, QuestionKind
+from ...streaming import ProgressKind
 from ...structured import structured_llm
 from ..base import Tool
 from .base import (
@@ -218,12 +220,38 @@ class ToolUseHITL(_ToolUseAgentBase):
             else answer.strip().lower() in ("yes", "y", "approve", "approved", "true")
         )
         if approved:
-            result = await self._run_tool(
-                self.tools,
-                tool_id,
-                args,
-                context=context,
-                allow_destructive=True,
+            context.announce(
+                f"Calling tool '{tool_id}'…",
+                kind=ProgressKind.TOOL,
+                phase="start",
+                tool=tool_id,
+            )
+            started = time.monotonic()
+            try:
+                result = await self._run_tool(
+                    self.tools,
+                    tool_id,
+                    args,
+                    context=context,
+                    allow_destructive=True,
+                )
+            except Exception:
+                context.announce(
+                    f"Tool '{tool_id}' failed",
+                    kind=ProgressKind.TOOL,
+                    phase="end",
+                    tool=tool_id,
+                    ok=False,
+                    latency_ms=round((time.monotonic() - started) * 1000, 1),
+                )
+                raise
+            context.announce(
+                f"Tool '{tool_id}' finished",
+                kind=ProgressKind.TOOL,
+                phase="end",
+                tool=tool_id,
+                ok=True,
+                latency_ms=round((time.monotonic() - started) * 1000, 1),
             )
         else:
             result = f"Tool '{tool_id}' call was not approved by the user."
@@ -376,10 +404,33 @@ class ToolUseHITL(_ToolUseAgentBase):
             )
             return
         context.announce(
-            f"Calling tool '{decision.tool}'…", kind="agent", tool=decision.tool
+            f"Calling tool '{decision.tool}'…",
+            kind=ProgressKind.TOOL,
+            phase="start",
+            tool=decision.tool,
         )
-        result = await self._run_tool(
-            self.tools, decision.tool, decision.args, context=context
+        started = time.monotonic()
+        try:
+            result = await self._run_tool(
+                self.tools, decision.tool, decision.args, context=context
+            )
+        except Exception:
+            context.announce(
+                f"Tool '{decision.tool}' failed",
+                kind=ProgressKind.TOOL,
+                phase="end",
+                tool=decision.tool,
+                ok=False,
+                latency_ms=round((time.monotonic() - started) * 1000, 1),
+            )
+            raise
+        context.announce(
+            f"Tool '{decision.tool}' finished",
+            kind=ProgressKind.TOOL,
+            phase="end",
+            tool=decision.tool,
+            ok=True,
+            latency_ms=round((time.monotonic() - started) * 1000, 1),
         )
         self._observe(effects, qid, step, result)
 

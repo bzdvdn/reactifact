@@ -640,11 +640,26 @@ SSE stream. `Context.announce` stays available for code that already holds a
 `Context` (servers, dispatchers, recipes); a step that only needs to announce
 should take `Progress` instead of the whole `Context`.
 
+`kind` is normally a `ProgressKind` constant: `STATUS` (app progress), `AGENT`
+(framework-internal), `TOOL` (tool lifecycle), plus the runtime's `RUN_START`/
+`RUN_END`; an app-defined string still works. Tool producers (`ToolUse`,
+`ToolUseHITL`, `run_tool_loop`) emit `TOOL` with `phase` (`start`/`end`), `tool`,
+`ok` and `latency_ms` in `data`, so a UI can draw one step per call instead of
+parsing messages:
+
 ```python
 async for event in runtime.astream():
-    if event.kind == "status":
-        yield sse("status", {"message": event.message})
+    if event.kind == "tool":
+        yield sse("tool", {"message": event.message, "data": event.data})
+    elif event.kind == "status":
+        yield sse("status", {"message": event.message, "data": event.data})
 ```
+
+`Chat` maps the same split to `ChatEventKind.TOOL`, keeps `event.data` on
+`ChatEvent.data`, and `reactifact.web.create_sse_response(events, …)` wraps an
+`SSEEvent` stream with keep-alive `: ping` comments, one `error` frame on a
+producer crash, and a terminal `done`. Client-side handling of the new frame
+and the SSE defaults is in the [0.38 migration guide](migration-0.38.md).
 
 `announce` is not a log — it is a *first-class UI channel* that the web demos
 consume verbatim.

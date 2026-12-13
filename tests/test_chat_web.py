@@ -145,11 +145,152 @@ def test_web_router_contract(tmp_path):
 def test_chat_event_kind_is_a_closed_literal(tmp_path):
     import pytest
     from pydantic import ValidationError
-    from reactifact.chat import ChatEvent
+    from reactifact.chat import ChatEvent, ChatEventKind
 
     assert ChatEvent(kind="status").kind == "status"
+    assert ChatEventKind.TOOL == "tool"
     with pytest.raises(ValidationError):
         ChatEvent(kind="bogus")
+
+
+def test_chat_tool_progress_becomes_a_tool_frame(tmp_path):
+    """`kind="tool"` progress is a distinct frame carrying its `data`."""
+    from reactifact import Patch
+
+    class ToolAgent(Agent):
+        async def run(self, event, context):
+            context.announce(
+                "Calling tool 'lookup'…",
+                kind="tool",
+                tool="lookup",
+                phase="start",
+            )
+            context.announce(
+                "Tool 'lookup' finished",
+                kind="tool",
+                tool="lookup",
+                phase="end",
+                ok=True,
+            )
+            return Patch().create(A(text="answer"))
+
+    store = SessionStore(FileKVBackend(os.path.join(tmp_path, "sess")))
+    assistant = make_chat(
+        store=store,
+        agents=[ToolAgent(Agent("tools", on=[Consume(Q)]))],
+        user_message=Q,
+        reply=lambda ctx, msg_id: {"reply": "answer", "waiting": False},
+        max_concurrency=1,
+    )
+
+    events = _drain(assistant.stream("hi", session_id="s1"))
+
+    assert [event.kind for event in events] == ["session", "tool", "tool", "message"]
+    assert events[1].data == {"tool": "lookup", "phase": "start"}
+    assert events[1].source_kind == "tool"
+    assert events[2].data["ok"] is True
+    assert events[2].message == "Tool 'lookup' finished"
+
+
+def test_chat_status_progress_keeps_its_data(tmp_path):
+    from reactifact import Patch
+
+    class StatusAgent(Agent):
+        async def run(self, event, context):
+            context.announce("Found 3 matches", kind="status", source="brain", count=3)
+            return Patch().create(A(text="answer"))
+
+    store = SessionStore(FileKVBackend(os.path.join(tmp_path, "sess")))
+    assistant = make_chat(
+        store=store,
+        agents=[StatusAgent(Agent("status", on=[Consume(Q)]))],
+        user_message=Q,
+        reply=lambda ctx, msg_id: {"reply": "answer", "waiting": False},
+        max_concurrency=1,
+    )
+
+    events = _drain(assistant.stream("hi", session_id="s1"))
+
+    status = next(event for event in events if event.kind == "status")
+    assert status.message == "Found 3 matches"
+    assert status.data == {"source": "brain", "count": 3}
+    assert status.source_kind == "status"
+
+
+def test_sse_frame_carries_id_and_retry():
+    from reactifact.web import sse
+
+    frame = sse("status", {"message": "hi"}, id="7", retry=1000)
+    assert frame == ('event: status\nid: 7\nretry: 1000\ndata: {"message": "hi"}\n\n')
+
+
+def test_sse_stream_emits_heartbeat_while_idle():
+    from reactifact.web import SSEEvent, sse_stream
+
+    async def produce():
+        await asyncio.sleep(0.05)
+        yield SSEEvent("message", {"reply": "ok"})
+
+    async def run():
+        return [chunk async for chunk in sse_stream(produce(), heartbeat=0.01)]
+
+    chunks = asyncio.run(run())
+
+    assert chunks[0] == ": ping\n\n"
+    assert any(chunk.startswith("event: message") for chunk in chunks)
+
+
+def test_create_sse_response_turns_a_crash_into_an_error_frame():
+    from reactifact.web import SSEEvent, create_sse_response
+
+    async def produce():
+        yield SSEEvent("status", {"message": "one"})
+        raise RuntimeError("boom")
+
+    async def run():
+        response = create_sse_response(produce(), heartbeat=None)
+        return "".join([chunk async for chunk in response.body_iterator])
+
+    body = asyncio.run(run())
+
+    assert "event: status" in body
+    assert "event: error" in body
+    assert '"code": "RuntimeError"' in body
+    assert '"message": "boom"' in body
+    assert body.endswith("event: done\ndata: {}\n\n")
+
+
+def test_web_router_streams_tool_frames(tmp_path):
+    from reactifact import Patch
+
+    class ToolAgent(Agent):
+        async def run(self, event, context):
+            context.announce(
+                "Calling tool 'lookup'…", kind="tool", tool="lookup", phase="start"
+            )
+            return Patch().create(A(text="answer"))
+
+    store = SessionStore(FileKVBackend(os.path.join(tmp_path, "sess")))
+    assistant = make_chat(
+        store=store,
+        agents=[ToolAgent(Agent("tools", on=[Consume(Q)]))],
+        user_message=Q,
+        reply=lambda ctx, msg_id: {"reply": "answer", "waiting": False},
+        max_concurrency=1,
+    )
+    app = FastAPI()
+    app.include_router(create_chat_router(assistant))
+    client = TestClient(app)
+
+    with client.stream(
+        "POST", "/api/chat/stream", json={"message": "hi", "session_id": "s1"}
+    ) as response:
+        body = "".join(response.iter_text())
+
+    assert "event: tool" in body
+    assert '"tool": "lookup"' in body
+    assert '"phase": "start"' in body
+    assert '"source_kind": "tool"' in body
 
 
 def test_web_router_custom_vocabulary(tmp_path):

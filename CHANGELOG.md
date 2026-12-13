@@ -8,6 +8,23 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 
 ### Added
 
+- **`ProgressKind` and a `tool` progress kind.** `reactifact.streaming`
+  exports a `ProgressKind` string enum (`RUN_START`, `STATUS`, `AGENT`,
+  `TOOL`, `RUN_END`); custom app kinds remain plain strings. `ToolUse`,
+  `ToolUseHITL` and `run_tool_loop` now announce `kind="tool"` with
+  `phase="start"`/`"end"`, `tool`, `ok` and `latency_ms`, instead of a broad
+  `agent` status.
+- **A distinct `tool` chat frame.** `ChatEventKind` is a string enum
+  (`session`/`status`/`tool`/`message`), `ChatEvent` carries the original
+  `ProgressEvent.data` and `source_kind`, and `Chat` forwards `status` and
+  `tool` by default (deduplicated by kind, message and data). The canonical
+  router emits `tool` frames with `{"message", "data", "source_kind"}`.
+- **SSE helpers.** `reactifact.web` now exports `SSEEvent`,
+  `sse(..., id=, retry=)`, `sse_stream(events, heartbeat=…)` and
+  `create_sse_response(events, …)`: keep-alive `: ping` comments without
+  cancelling a slow producer, one `error` frame on a producer crash, a
+  terminal `done`, and no error frame for a client disconnect.
+  `create_chat_router` gains `error_event=` and `heartbeat=`.
 - **GitLab, Confluence and in-memory connectors.** `GitLabConnector` reads a
   project or a whole group directly (globs, project include/exclude,
   blob-SHA fingerprints, raw file fetch, no local mirror);
@@ -54,6 +71,44 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 - **OOXML guards.** Zip-bomb and size checks before DOCX/XLSX/PPTX parsing;
   `XlsxExtractor(max_cells=...)` and `XmlExtractor(max_nodes=...)` reject
   pathological inputs.
+
+### Changed
+
+- **`reactifact.chat` is a package now.** The 1.6k-line module is split into
+  `events`, `reply`, `turn`, `memory`, `engine` and `facade`; the public
+  surface (`Chat`, `ChatEvent`, `ChatEventKind`, `ChatReply`, `ChatMemory`,
+  `ChatConfigError`, `run_message`, `default_session_state`, `SummarizeFn`) is
+  unchanged, so `from reactifact.chat import …` keeps working.
+- **The FastAPI chat template and the medic-lab / fork-lab examples** build
+  their SSE responses with `SSEEvent` / `create_sse_response` instead of a
+  hand-rolled `_sse` + `StreamingResponse`; the devops/repair clients and
+  console loops render the new `tool` frames.
+
+### Breaking
+
+See the [0.38 migration guide](docs/en/migration-0.38.md) for the client-side
+checklist and opt-outs.
+
+- **`tool` frames are on by default.** `Chat` forwards `("status", "tool")`
+  progress kinds, so the canonical SSE stream gained an `event: tool` frame.
+  A client that maps unknown kinds to its terminal reply must handle `tool` or
+  ignore it; `status_kinds=("status",)` / `forward_kinds=(...)` restore the old
+  three-frame contract.
+- **Tool announcements moved from `agent` to `tool`.** `ToolUse`, `ToolUseHITL`
+  and `run_tool_loop` publish `kind="tool"` with `phase`, `tool`, `ok` and
+  `latency_ms`; an app that opted into `agent` to show «Calling tool…» must add
+  `"tool"` to `status_kinds`.
+- **`create_chat_router` enables keep-alive and error frames.** The stream sends
+  `: ping` comments after 15s idle and one `error` frame on a mid-stream crash;
+  disable with `heartbeat=None` / `error_event=None`. Progress payloads may
+  also carry `data` and `source_kind`.
+- **`ChatEventKind` is a `StrEnum`.** Comparisons still work, but
+  `ChatEvent.model_dump()["kind"]` is an enum member (use `mode="json"` or
+  `str(kind)`), and the OpenAPI schema references `$defs/ChatEventKind` instead
+  of an inline enum — regenerate generated clients.
+- **`reactifact.chat` is a package.** Imports are unchanged; `__module__` now
+  points at `reactifact.chat.events`/`facade`/…, and pickles written by 0.38
+  require 0.38+ (0.37 pickles still load).
 
 ## [0.37.0] — 2026-12-11
 

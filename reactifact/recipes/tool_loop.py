@@ -36,6 +36,7 @@ from typing import Any, Literal
 from ..context import Context
 from ..providers import LLMProvider, LLMResponse
 from ..resources import RuntimeResources
+from ..streaming import ProgressKind
 from ..tools import Tool, ToolError, ToolOutput, execute_tool
 from ..tools.base import tool_progress
 from ..tools.native import (
@@ -372,11 +373,16 @@ async def run_tool_loop(
             and tracker.exhausted(budget) is not None
         )
 
-    async def emit(name: str, payload: dict[str, Any]) -> None:
+    async def emit(
+        name: str,
+        payload: dict[str, Any],
+        *,
+        kind: ProgressKind | str = ProgressKind.AGENT,
+    ) -> None:
         message = str(payload.get("message", name))
         data = {key: value for key, value in payload.items() if key != "message"}
         if context is not None:
-            context.announce(message, kind="agent", **data)
+            context.announce(message, kind=kind, **data)
         if on_event is not None:
             result = on_event(name, payload)
             if inspect.isawaitable(result):
@@ -493,7 +499,9 @@ async def run_tool_loop(
                     "message": progress_text or f"Calling tool '{call.name}'…",
                     "tool": call.name,
                     "args": call.args,
+                    "phase": "start",
                 },
+                kind=ProgressKind.TOOL,
             )
         batch = (
             await _execute(
@@ -534,9 +542,12 @@ async def run_tool_loop(
                         else f"Tool '{observation.name}' returned {len(content)} chars"
                     ),
                     "tool": observation.name,
+                    "phase": "end",
+                    "ok": not observation.error,
                     "error": bool(observation.error),
                     "chars": len(content),
                 },
+                kind=ProgressKind.TOOL,
             )
             history.append(
                 {
