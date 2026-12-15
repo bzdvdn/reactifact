@@ -313,8 +313,10 @@ since retrying a misconfiguration just delays the real error. Pass
 falls back on failure — a provider outage, a rate limit, or a missing key while
 another provider works. Any exception falls back by default; `should_fallback=`
 narrows it (e.g. `retryable_only` skips a 4xx, which would repeat everywhere).
-Only `complete()` fails over — `stream()` uses the first provider. An
-`on_fallback(provider, exc)` callback fires before moving on.
+`stream()` also fails over when a provider fails before yielding its first
+chunk; a failure after a chunk was delivered propagates (a mid-stream fallback
+cannot replay the prefix). An `on_fallback(provider, exc)` callback fires before
+moving on.
 
 **Exact cache.** `CachingLLM(provider)` keys every `complete()` by the whole
 request (model, messages, temperature, …) and answers a repeat without calling

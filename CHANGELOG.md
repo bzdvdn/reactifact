@@ -4,6 +4,50 @@ All notable changes to **reactifact** are documented here as releases are cut.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 [SemVer](https://semver.org/) with `rc` marks for pre-releases.
 
+## [0.39.0] — 2026-12-15
+
+### Added
+
+- **Canonical hashing module (`reactifact.hashing`).** One canonical JSON
+  profile (`canonical_json`: sorted keys, compact separators, UTF-8, no
+  NaN/Infinity) plus `content_hash`, `sha256_hex`, domain-separated
+  `domain_hash` / `verify_domain_hash` (`sha256:<hex>`) and `HASH_PREFIX`.
+  Artifact payload hashing and commit ids now delegate to the shared helper.
+- **`Context.apply_patch(patch, author=, message=)`.** Applies a `Patch`
+  atomically as one commit outside a runtime turn (optimistic `expected_version`
+  validation, writes, commit log/events); empty patches are rejected. The
+  runtime's `PatchApplicator.apply` delegates to the same `reactifact.patcher`
+  implementation.
+- **`Context.erase(artifact_id, reason=)` and `Tombstone`.** Unlike `delete`,
+  erasure removes the artifact's payload from state, every retained version,
+  relations and history (commits touching it are scrubbed to content-free
+  deletes and serialized blobs no longer carry it), leaving a content-free
+  `Tombstone` artifact (`tombstone:<artifact_id>`) as an audit marker.
+- **`MemoryStore` metadata and namespace hand-off.** `MemoryRecord.metadata`
+  carries JSON metadata through `put` / `remember` / `remember_artifact`;
+  `record_hash(record)` is a stable content fingerprint (namespace/timestamps
+  excluded); `export_namespace` / `import_namespace(records, dry_run=…)` move
+  or mirror a namespace.
+
+### Changed
+
+- **Memory recipes accept `provenance=` and link to the trigger.**
+  `WindowSummarizer`, `WindowPruner` and `RollingDigestSummarizer` forward
+  `provenance=` to `Step` instead of requiring a post-construction attribute
+  patch; the summarizers also resolve `trigger`, so `provenance=DERIVED_FROM`
+  now creates real `derived_from` edges from the created summary/digest to the
+  artifact that woke the fold.
+- **`RouterLLM.stream()` failover.** The provider failover wrapper now moves to
+  the next provider when a stream fails before yielding its first chunk; once a
+  chunk was delivered the error propagates (no mid-stream replay).
+- **Trace dashboard layout.** The sidebar is narrower (`220px`, collapsed
+  `54px`), `main` uses tighter horizontal padding without a `1760px` ceiling,
+  and table cells/columns are tighter so fewer columns trigger horizontal
+  scrolling.
+- Canonical JSON hashing rejects `NaN` / `Infinity` values with `ValueError`
+  instead of serializing non-standard JSON tokens. Hashes for valid JSON
+  payloads are unchanged.
+
 ## [0.38.1] — 2026-12-14
 
 ### Added

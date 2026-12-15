@@ -140,6 +140,27 @@ site. `MemoryStore.dispatch` resolves the registered store from
 `context.resources` and performs the write after the commit. Unknown action
 kinds are ignored, so it can be composed with other dispatchers.
 
+`metadata` is a JSON-safe dict carried on the record (`put`/`remember`/
+`remember_artifact(metadata=…)`), and `record_hash(record)` gives a stable
+fingerprint excluding namespace and timestamps. For backup/hand-off, a
+namespace can be exported and imported elsewhere:
+
+```python
+from reactifact.recipes import record_hash
+
+record = await memory.remember(
+    "prefers concise answers",
+    key="tone",
+    metadata={"source": "crm", "external_id": "42"},
+)
+exported = await memory.export_namespace()
+await other_store.import_namespace(exported, dry_run=True)
+await other_store.import_namespace(exported)
+```
+
+Later records with the same key win; `dry_run=True` validates/counts without
+writing.
+
 ## `map_reduce` — fan out typed tasks, then reduce (§24)
 
 ```python
@@ -409,6 +430,9 @@ steps = [WindowPruner(Msg, keep=8)]
 `WindowPruner` is also standalone-useful and accepts the same single type or
 sequence of types.
 
+`provenance=` is forwarded to `Step`; with `provenance=DERIVED_FROM` the
+created summary is linked to the message that woke the step.
+
 See `tests/test_recipes_memory.py` for the runnable cases.
 
 ## `RollingDigestSummarizer` — one growing memory instead of per-round checkpoints (§27, §37)
@@ -474,6 +498,9 @@ ChatGroup = Group(
 - Don't pair this with `WindowPruner`: pruning deletes without folding first,
   which loses the content this recipe means to condense. It manages its own
   raw window and needs nothing else.
+- `provenance=` is forwarded to `Step`; with `provenance=DERIVED_FROM` the
+  refreshed digest is linked (`derived_from`) to the message that triggered
+  the fold.
 
 ### `llm_digest_summarizer` and `ChatMemory.from_transcript`
 

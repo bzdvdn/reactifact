@@ -280,6 +280,22 @@ session.context.compact(keep_commits=50, keep_versions=2)
   `RollingDigestSummarizer`, [Recipes](recipes.md)); `compact` ограничивает
   *историю*, а не рабочий набор.
 
+## Стирание артефакта
+
+`Context.delete` убирает текущий артефакт, но оставляет историю.
+`Context.erase(artifact_id, reason=…)` — путь удаления payload'а (GDPR /
+takedown): он удаляет текущий артефакт, все хранимые версии, рёбра связей и
+вычищает коммиты, которые несли payload (они становятся content-free
+`Delete`-операциями); сериализованные `blobs` его больше не содержат.
+Content-free `Tombstone`-артефакт (`tombstone:<artifact_id>`) сохраняет id
+артефакта, тип, версию, content hash и причину.
+
+`erase` локален для этого `Context`: форки, чекпоинты и уже сохранённые в
+другом месте снапшоты сессий — отдельные копии. Для `AppendBackend` нужно
+переписать/скомпактить сессию (или удалить ключ), чтобы убрать старые
+append-записи. Записи `MemoryStore` стираются отдельно (`delete` /
+`forget_source` / `forget`), а трейсы `Context.erase` не затрагивает.
+
 ## См. также
 
 - [Модель исполнения](scheduler-semantics.md) — цикл поколений и его явные

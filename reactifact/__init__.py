@@ -38,6 +38,7 @@ from .daemon import Daemon
 from .decisions import Decision
 from .di import Depends, FromKey, Inject, Injected
 from .effects import Effects, Handle
+from .erasure import Tombstone
 from .events import Event, EventType
 from .group import Agent, Group, StepReaction
 from .interaction import Progress
@@ -128,6 +129,7 @@ __all__ = [
     "Artifact",
     "ArtifactKey",
     "ArtifactConflict",
+    "Tombstone",
     "Budget",
     "Chat",
     "BudgetTracker",

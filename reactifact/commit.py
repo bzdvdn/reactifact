@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-import hashlib
-import json
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from . import hashing
 from .patches import Operation, operation_from_dict
 
 
@@ -74,10 +73,7 @@ def compute_commit_id(commit: Commit) -> str:
         "reads": [read.to_dict() for read in commit.reads],
         "writes": [write.to_dict() for write in commit.writes],
     }
-    canonical = json.dumps(
-        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-    )
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return hashing.content_hash(payload)
 
 
 @dataclass

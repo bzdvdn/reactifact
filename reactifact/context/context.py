@@ -22,6 +22,7 @@ from ..patches import (
     Create,
     Delete,
     Link,
+    Patch,
     Relation,
     Unlink,
     Update,
@@ -42,6 +43,7 @@ from .serialization import (
 
 if TYPE_CHECKING:
     from ..branching import MergePolicy
+    from ..erasure import Tombstone
     from ..request import CurrentRequest
 
 TData = TypeVar("TData", bound=BaseModel)
@@ -315,6 +317,74 @@ class Context:
             )
         )
         return True
+
+    def erase(
+        self,
+        artifact_id: str,
+        *,
+        reason: str = "erasure",
+    ) -> Tombstone | None:
+        """Erases an artifact's payload from state, history and snapshots.
+
+        Unlike `delete` (which only drops the current pointer and keeps
+        history for audit), `erase` removes every retained version, drops
+        relations touching the artifact and rewrites historical commits so the
+        artifact's payload is no longer serialized. A content-free `Tombstone`
+        artifact (`tombstone:<artifact_id>`) is left in the context as an audit
+        marker. External copies (forks, checkpoints already saved elsewhere)
+        are not reached — callers own those stores.
+        """
+        from ..erasure import Tombstone
+
+        artifact = self._artifacts.get(artifact_id)
+        versions = self._store.history(artifact_id)
+        if artifact is None and not versions:
+            return None
+        last = versions[-1] if versions else None
+        tombstone = Tombstone(
+            artifact_id=artifact_id,
+            data_type=(
+                artifact.data_type
+                if artifact is not None
+                else (last.data_type if last is not None else "")
+            ),
+            version=(
+                artifact.version
+                if artifact is not None
+                else (last.version if last is not None else None)
+            ),
+            content_hash=(
+                artifact.content_hash
+                if artifact is not None
+                else (last.content_hash if last is not None else None)
+            ),
+            reason=reason,
+        )
+        self._artifacts.pop(artifact_id, None)
+        self._stale.discard(artifact_id)
+        for ids in self._by_type.values():
+            ids.discard(artifact_id)
+        self._store.purge(artifact_id)
+        for relation in list(self._relations.values()):
+            if artifact_id in (relation.source_id, relation.target_id):
+                self._relations.unlink(
+                    relation.source_id, relation.relation, relation.target_id
+                )
+        self._log.scrub_artifact(artifact_id)
+        self._events.append(
+            Event(
+                type=EventType.ARTIFACT_DELETED,
+                artifact_type=type(tombstone),
+                artifact_id=artifact_id,
+            )
+        )
+        tombstone_id = f"tombstone:{artifact_id}"
+        existing = self._artifacts.get(tombstone_id)
+        if existing is None:
+            self.create(tombstone, id=tombstone_id)
+        else:
+            self.update(tombstone_id, tombstone)
+        return tombstone
 
     @overload
     def list_artifacts(self, artifact_type: None = None) -> list[Artifact[Any]]: ...
@@ -635,6 +705,34 @@ class Context:
         from ..branching.ops import merge_contexts
 
         merge_contexts(self, other, message=message, policies=policies)
+
+    def apply_patch(
+        self,
+        patch: Patch,
+        *,
+        author: str = "system",
+        message: str = "Applied patch",
+    ) -> Commit:
+        """Applies a `Patch` atomically as one commit on this Context.
+
+        All operations are validated (optimistic versions) before any is
+        applied, then written logs the commit with `reads`/`writes`. This is
+        the direct (non-runtime) counterpart of a step's effects: useful for
+        imports, migrations and tooling that mutate a Context outside a turn.
+        An empty patch is rejected because it would create an empty commit.
+        """
+        if patch.is_empty():
+            raise ValueError("cannot apply an empty patch")
+        from ..patcher import apply_operations
+
+        commit = Commit(
+            author=author,
+            message=message,
+            operations=list(patch.operations),
+        )
+        commit.writes = apply_operations(self, patch, commit)
+        self.log_commit(commit)
+        return commit
 
     def log_commit(self, commit: Commit) -> None:
         """Applies the commit to the repository: fills in parent/version, moves head."""

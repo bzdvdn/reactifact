@@ -128,10 +128,13 @@ graduates to `Consume`/`Step`/`Effects` with nothing to rewrite. See
 | `ArtifactKey` | stable typed id scheme: `ArtifactKey(Answer, prefix="answer", field="query_id")` → `answer:<id>`; bound string for `Ensure`/`Emit`/`Context.create`, unbound key for `Select.idempotent(AnswerKey)`; explicit prefix survives model renames |
 | `Guard` | step run condition: `@step(guard=Guard.idempotent(AnswerKey))`, `Guard.field(...)`, `Guard.ready(...)`, `Guard.has(...)`, `Guard.all/any/not_`, `Guard.custom(...)`; `pre` runs before input resolution, `post` on collected inputs; a denial skips the step without `MissingInputError` |
 | `ArtifactConflict` | optimistic-concurrency failure: `effects.update(..., expected_version=…)` / `Context.update` expected a different version; the runtime validates the whole generation before applying any patch |
+| `reactifact.hashing` (`canonical_json`, `content_hash`, `sha256_hex`, `domain_hash`, `verify_domain_hash`, `HASH_PREFIX`) | shared canonical JSON profile and versioned/domain-separated hashing; `ArtifactVersion.content_hash` and commit ids delegate to it; `NaN`/`Infinity` are rejected |
 | `register_type(Model, *, type_id=, aliases=, migrate=)` (`reactifact.types`) | stable persisted type identity: a rename/move of a model no longer breaks loading old sessions/commits/events. `type_id_of`/`resolve`/`migrate_payload`; default id is the qualified name |
 | `Patch` | the runtime's compiled change-set (transport); steps write effects (`effects`/`inv.effects`), `Patch` is assembled by the runtime |
 | `reactifact.operations` (`Create`/`Update`/`Delete`/`Link`/`Unlink`/`Relation`) | the compiled operations a patch carries (§12) |
 | `Create`, `Update`, `Delete`, `Link`, `Unlink`, `Relation` | op records from which patches are built |
+| `Context.apply_patch(patch, author=, message=)` | applies a `Patch` atomically as one commit without a runtime turn (validation + writes + commit log/events); rejects empty patches |
+| `Context.erase` / `Tombstone` | purges an artifact's payload from state, retained versions, relations and commit history (serialized blobs no longer carry it) and leaves a content-free `Tombstone` audit artifact; unlike `delete`, history is scrubbed |
 
 ## Groups & steps
 
@@ -344,7 +347,7 @@ current event loop**, so one provider instance stays usable across repeated
 | `LLMResponse`, `LLMResponseChunk` | one completion result / one streamed chunk returned by a provider |
 | `*_from_env(**overrides)` | low-level `.env`-driven wiring that returns `None` when unconfigured |
 | `CachingLLM`, `KVCache` (`reactifact.cache`) | exact cache for `complete()`: a repeated request is answered without the provider (`cache=` to persist), a hit is not charged to the budget; not semantic, `stream()` uncached |
-| `RouterLLM`, `retryable_only` (`reactifact.routing`) | provider failover: try providers in order, fall back on failure (`should_fallback=`/`on_fallback=`); only `complete()` |
+| `RouterLLM`, `retryable_only` (`reactifact.routing`) | provider failover: try providers in order, fall back on failure (`should_fallback=`/`on_fallback=`); `complete()` always, `stream()` only before the first chunk |
 | `from_env(**overrides)` | demo shortcut, not a settings layer: `OPENROUTER_API_KEY` first, else `OPENAI_BASE_URL`, else `None`; use `LLMSpec` for apps |
 | `FakeLLM`, `FakeEmbedder`, `ScriptedLLM`/`QueueLLM` | deterministic stand-ins for tests/demos; `ScriptedLLM(responses=[...], raw=True)` queues OpenAI bodies (including `tool_calls`) for multi-round loops |
 

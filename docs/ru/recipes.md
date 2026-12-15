@@ -138,6 +138,27 @@ async def remember(report: Artifact[Report]) -> Ensure[PendingAction]:
 `context.resources` и выполняет запись после коммита. Неизвестные kinds
 игнорируются, поэтому его можно комбинировать с другими dispatcher'ами.
 
+`metadata` — JSON-совместимый dict на записи (`put`/`remember`/
+`remember_artifact(metadata=…)`), а `record_hash(record)` даёт стабильный
+fingerprint без namespace и таймстемпов. Для бэкапа/передачи namespace можно
+экспортировать и импортировать в другое место:
+
+```python
+from reactifact.recipes import record_hash
+
+record = await memory.remember(
+    "prefers concise answers",
+    key="tone",
+    metadata={"source": "crm", "external_id": "42"},
+)
+exported = await memory.export_namespace()
+await other_store.import_namespace(exported, dry_run=True)
+await other_store.import_namespace(exported)
+```
+
+При совпадении ключа побеждает более поздняя запись; `dry_run=True` проверяет
+и считает без записи.
+
 ## `map_reduce` — fan-out типизированных задач и reduce (§24)
 
 ```python
@@ -410,6 +431,9 @@ steps = [WindowPruner(Msg, keep=8)]
 `WindowPruner` полезен и сам по себе и принимает тот же один тип или
 последовательность типов.
 
+`provenance=` прокидывается в `Step`; с `provenance=DERIVED_FROM` созданный
+summary линкуется к сообщению, которое разбудило шаг.
+
 Рабочие кейсы — в `tests/test_recipes_memory.py`.
 
 ## `RollingDigestSummarizer` — одна растущая память вместо чекпоинтов по раундам (§27, §37)
@@ -476,6 +500,9 @@ ChatGroup = Group(
 - Не комбинируйте с `WindowPruner`: он удаляет без предварительного
   сворачивания, а значит теряет контент, который этот рецепт должен
   сохранить. Свой сырой хвост он ограничивает сам, ничего больше не нужно.
+- `provenance=` прокидывается в `Step`; с `provenance=DERIVED_FROM` обновлённый
+  дайджест линкуется (`derived_from`) к сообщению, которое запустило
+  сворачивание.
 
 ### `llm_digest_summarizer` и `ChatMemory.from_transcript`
 

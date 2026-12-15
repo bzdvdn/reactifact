@@ -132,10 +132,13 @@ Freeze-тест фиксирует и top-level набор, и `__all__` кан�
 | `ArtifactKey` | стабильная типизированная схема id: `ArtifactKey(Answer, prefix="answer", field="query_id")` → `answer:<id>`; bound-строка для `Ensure`/`Emit`/`Context.create`, unbound-ключ для `Select.idempotent(AnswerKey)`; явный prefix переживает переименование модели |
 | `Guard` | условие запуска шага: `@step(guard=Guard.idempotent(AnswerKey))`, `Guard.field(...)`, `Guard.ready(...)`, `Guard.has(...)`, `Guard.all/any/not_`, `Guard.custom(...)`; `pre` — до разрешения входов, `post` — на собранных входах; отказ пропускает шаг без `MissingInputError` |
 | `ArtifactConflict` | конфликт optimistic-concurrency: `effects.update(..., expected_version=…)` / `Context.update` ожидал другую версию; runtime проверяет всю generation до применения хоть одного patch |
+| `reactifact.hashing` (`canonical_json`, `content_hash`, `sha256_hex`, `domain_hash`, `verify_domain_hash`, `HASH_PREFIX`) | общий canonical JSON и версионированное/доменное хэширование; `ArtifactVersion.content_hash` и id коммитов делегируют сюда; `NaN`/`Infinity` отклоняются |
 | `register_type(Model, *, type_id=, aliases=, migrate=)` (`reactifact.types`) | стабильная персистентная идентичность типа: переименование/перенос модели больше не ломает загрузку старых сессий/коммитов/событий. `type_id_of`/`resolve`/`migrate_payload`; дефолтный id — qualified name |
 | `Patch` | скомпилированный набор изменений рантайма (транспорт); шаги пишут эффекты (`effects`/`inv.effects`), `Patch` собирает рантайм |
 | `reactifact.operations` (`Create`/`Update`/`Delete`/`Link`/`Unlink`/`Relation`) | скомпилированные операции, которые несёт патч (§12) |
 | `Create`, `Update`, `Delete`, `Link`, `Unlink`, `Relation` | записи операций, из которых строятся патчи |
+| `Context.apply_patch(patch, author=, message=)` | применяет `Patch` атомарно одним коммитом вне хода runtime (валидация версий, writes, commit log/events); пустой патч отклоняется |
+| `Context.erase` / `Tombstone` | удаляет payload артефакта из состояния, всех версий, связей и истории (коммиты чистятся до content-free delete, сериализованные blobs его больше не содержат) и оставляет `Tombstone`-артефакт без содержимого; в отличие от `delete`, история вычищается |
 
 ## Агенты и шаги
 
@@ -346,7 +349,7 @@ OTLP/Langfuse-приёмников.
 | `LLMResponse`, `LLMResponseChunk` | результат одной генерации / один поточный чанк, возвращаемые провайдером |
 | `*_from_env(**overrides)` | low-level подключение из `.env`; возвращает `None`, если не настроено |
 | `CachingLLM`, `KVCache` (`reactifact.cache`) | точный кэш `complete()`: повторный запрос отвечается без провайдера (`cache=` — для персистентности), хит не списывается бюджетом; не семантический, `stream()` не кэшируется |
-| `RouterLLM`, `retryable_only` (`reactifact.routing`) | failover провайдеров: пробует по порядку, переходит при сбое (`should_fallback=`/`on_fallback=`); только `complete()` |
+| `RouterLLM`, `retryable_only` (`reactifact.routing`) | failover провайдеров: пробует по порядку, переходит при сбое (`should_fallback=`/`on_fallback=`); `complete()` всегда, `stream()` только до первого чанка |
 | `from_env(**overrides)` | demo-shortcut, не settings-слой: сперва `OPENROUTER_API_KEY`, иначе `OPENAI_BASE_URL`, иначе `None`; для приложений используйте `LLMSpec` |
 | `FakeLLM`, `FakeEmbedder`, `ScriptedLLM`/`QueueLLM` | детерминированные заглушки для тестов/демо; `ScriptedLLM(responses=[...], raw=True)` отдаёт OpenAI-тела (включая `tool_calls`) для многораундовых циклов |
 

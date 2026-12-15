@@ -12,7 +12,15 @@ from typing import Any
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Agent, Artifact, Consume, Context, RuntimeResources, Select
+from reactifact import (
+    DERIVED_FROM,
+    Agent,
+    Artifact,
+    Consume,
+    Context,
+    RuntimeResources,
+    Select,
+)
 from reactifact.contracts import describe_contracts
 from reactifact.recipes import RollingDigestSummarizer, WindowPruner, WindowSummarizer
 from reactifact.runtime import Runtime
@@ -400,3 +408,66 @@ def test_summarizer_merges_multiple_message_types():
     ctx = asyncio.run(_arun())
     summaries = sorted(ctx.list_artifacts(Summary), key=lambda s: s.data.round)
     assert [s.data.round for s in summaries] == [1, 2]
+
+
+def test_memory_recipes_accept_provenance_in_init() -> None:
+    window = WindowSummarizer(
+        Msg,
+        Summary,
+        summarize=_offline_summarize,
+        build=_build,
+        provenance=DERIVED_FROM,
+    )
+    assert window.provenance == DERIVED_FROM
+
+    digest = RollingDigestSummarizer(
+        Msg,
+        Digest,
+        summarize=_offline_digest,
+        build=_build_digest,
+        provenance=DERIVED_FROM,
+    )
+    assert digest.provenance == DERIVED_FROM
+
+    pruner = WindowPruner(Msg, provenance=True)
+    assert pruner.provenance == DERIVED_FROM
+
+    default = RollingDigestSummarizer(
+        Msg, Digest, summarize=_offline_digest, build=_build_digest
+    )
+    assert default.provenance is None
+
+
+def test_digest_provenance_links_created_digest_to_trigger() -> None:
+    flow = Agent(
+        Agent(
+            "digest-prov",
+            steps=[
+                RollingDigestSummarizer(
+                    Msg,
+                    Digest,
+                    summarize=_offline_digest,
+                    build=_build_digest,
+                    window=4,
+                    trigger=6,
+                    provenance=DERIVED_FROM,
+                ),
+            ],
+        ),
+        on=[Consume(Msg)],
+    )
+
+    async def _arun() -> tuple[Context, list[str]]:
+        ctx = Context()
+        runtime = Runtime(ctx, agents=[flow])
+        ids: list[str] = []
+        for i in range(8):
+            created = ctx.create(Msg(role="user", text=f"msg {i}"))
+            ids.append(created.id)
+            await runtime.arun()
+        return ctx, ids
+
+    ctx, ids = asyncio.run(_arun())
+    targets = [artifact.id for artifact in ctx.related("digest", "derived_from")]
+    # The fold fires when the 7th message arrives (trigger=6).
+    assert targets == [ids[6]]

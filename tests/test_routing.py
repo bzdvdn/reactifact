@@ -158,3 +158,81 @@ def test_router_works_inside_a_runtime():
     assert isinstance(agent, Agent)
     assert ctx.latest(Answer) is not None
     assert ctx.latest(Answer).data.text == "answered"
+
+
+class StreamBoom(LLMProvider):
+    def __init__(self, exc: BaseException, *, fail_after_chunk: bool = False) -> None:
+        self.exc = exc
+        self.fail_after_chunk = fail_after_chunk
+        self.model = "stream-boom"
+        self.calls = 0
+
+    async def complete(self, request: LLMRequest) -> LLMResponse:
+        raise self.exc
+
+    async def stream(self, request: LLMRequest):
+        self.calls += 1
+        if self.fail_after_chunk:
+            yield LLMResponseChunk(text="partial")
+        raise self.exc
+
+
+class StreamOK(LLMProvider):
+    def __init__(self, chunks: list[str]) -> None:
+        self.chunks = chunks
+        self.model = "stream-ok"
+        self.calls = 0
+
+    async def complete(self, request: LLMRequest) -> LLMResponse:
+        raise AssertionError("complete not expected")
+
+    async def stream(self, request: LLMRequest):
+        self.calls += 1
+        for text in self.chunks:
+            yield LLMResponseChunk(text=text)
+
+
+def test_stream_falls_back_before_the_first_chunk() -> None:
+    async def go():
+        primary = StreamBoom(ConnectionError("down"))
+        secondary = StreamOK(["a", "b"])
+        seen: list = []
+        router = RouterLLM(
+            [primary, secondary], on_fallback=lambda p, e: seen.append((p, e))
+        )
+        chunks = [chunk.text async for chunk in router.stream(_req())]
+        return primary, secondary, seen, chunks
+
+    primary, secondary, seen, chunks = asyncio.run(go())
+    assert chunks == ["a", "b"]
+    assert primary.calls == 1 and secondary.calls == 1
+    assert [provider for provider, _ in seen] == [primary]
+
+
+def test_stream_does_not_fall_back_after_yielding_a_chunk() -> None:
+    async def go():
+        primary = StreamBoom(ConnectionError("mid"), fail_after_chunk=True)
+        secondary = StreamOK(["never"])
+        router = RouterLLM([primary, secondary])
+        received: list[str] = []
+        with pytest.raises(ConnectionError, match="mid"):
+            async for chunk in router.stream(_req()):
+                received.append(chunk.text)
+        return primary, secondary, received
+
+    primary, secondary, received = asyncio.run(go())
+    assert received == ["partial"]
+    assert secondary.calls == 0
+
+
+def test_stream_respects_should_fallback() -> None:
+    async def go():
+        primary = StreamBoom(_http_error(400))
+        secondary = StreamOK(["never"])
+        router = RouterLLM([primary, secondary], should_fallback=retryable_only)
+        with pytest.raises(httpx.HTTPStatusError):
+            async for _ in router.stream(_req()):
+                pass
+        return secondary
+
+    assert asyncio.run(go()).calls == 0

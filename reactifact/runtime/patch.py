@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from ..artifacts import ArtifactConflict, artifact_content_hash
+from ..artifacts import ArtifactConflict
 from ..commit import Commit, Write
 from ..context import Context
 from ..group import Agent
 from ..guardrails import GuardrailViolation
-from ..patches import Create, Delete, Link, Patch, Unlink, Update
+from ..patcher import apply_operations
+from ..patches import Create, Delete, Patch, Update
 
 
 class PatchApplicator:
@@ -137,56 +138,7 @@ class PatchApplicator:
 
     def apply(self, patch: Patch, commit: Commit) -> list[Write]:
         """Apply a patch's operations to the Context and return its writes."""
-        self.validate_versions([patch])
-        writes: list[Write] = []
-        for op in patch.operations:
-            if isinstance(op, Create):
-                if op.id is not None and self.context.get(op.id) is not None:
-                    upserted = self.context.update(op.id, op.data)
-                    assert upserted is not None
-                    op.artifact_id = op.id
-                    writes.append(
-                        Write(
-                            op.id,
-                            upserted.version,
-                            "update",
-                            artifact_content_hash(op.data),
-                        )
-                    )
-                else:
-                    created = self.context.create(op.data, id=op.id)
-                    op.artifact_id = created.id
-                    writes.append(
-                        Write(
-                            op.artifact_id,
-                            created.version,
-                            "create",
-                            artifact_content_hash(op.data),
-                        )
-                    )
-            elif isinstance(op, Update):
-                updated = self.context.update(op.artifact_id, op.new_data)
-                if updated is not None:
-                    writes.append(
-                        Write(
-                            op.artifact_id,
-                            updated.version,
-                            "update",
-                            artifact_content_hash(op.new_data),
-                        )
-                    )
-            elif isinstance(op, Delete):
-                removed = self.context.get(op.artifact_id)
-                version = removed.version if removed is not None else 0
-                self.context.delete(op.artifact_id)
-                writes.append(Write(op.artifact_id, version, "delete"))
-            elif isinstance(op, Link):
-                self.context.link(op.artifact_id, op.relation, op.target_id)
-            elif isinstance(op, Unlink):
-                self.context.unlink(op.artifact_id, op.relation, op.target_id)
-            else:
-                raise ValueError(f"Unknown operation: {op}")
-        return writes
+        return apply_operations(self.context, patch, commit)
 
 
 __all__ = ["PatchApplicator"]

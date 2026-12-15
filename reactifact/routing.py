@@ -11,18 +11,20 @@ narrow it (e.g. `retryable_only` skips a 4xx, which is a client problem that
 would repeat on every provider). `on_fallback(provider, exc)` is called just
 before moving on, for logging/metrics.
 
-Only `complete()` fails over — `stream()` uses the first provider, because a
-mid-stream fallback can't replay what the caller already consumed.
+Both `complete()` and `stream()` fail over: a stream switches to the next
+provider only when it fails before yielding its first chunk; once any chunk was
+delivered a failure propagates, because a mid-stream fallback can't replay what
+the caller already consumed.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import AsyncIterator, Callable, Iterable
 from typing import Any
 
 import httpx
 
-from .providers import LLMProvider, LLMRequest, LLMResponse
+from .providers import LLMProvider, LLMRequest, LLMResponse, LLMResponseChunk
 
 #: A provider that raises is discarded; this sees the exception.
 FallbackPredicate = Callable[[BaseException], bool]
@@ -76,9 +78,23 @@ class RouterLLM(LLMProvider):
                     self._on_fallback(provider, exc)
         raise AssertionError("unreachable")  # pragma: no cover
 
-    def stream(self, request: LLMRequest) -> Any:
-        # No mid-stream fallback: the caller already consumed the prefix.
-        return self._providers[0].stream(request)
+    def stream(self, request: LLMRequest) -> AsyncIterator[LLMResponseChunk]:
+        return self._stream(request)
+
+    async def _stream(self, request: LLMRequest) -> AsyncIterator[LLMResponseChunk]:
+        last = len(self._providers) - 1
+        for index, provider in enumerate(self._providers):
+            yielded = False
+            try:
+                async for chunk in provider.stream(request):
+                    yielded = True
+                    yield chunk
+                return
+            except Exception as exc:  # noqa: BLE001 — decide by predicate, then re-raise
+                if yielded or index == last or not self._should_fallback(exc):
+                    raise
+                if self._on_fallback is not None:
+                    self._on_fallback(provider, exc)
 
     async def aclose(self) -> None:
         for provider in self._providers:

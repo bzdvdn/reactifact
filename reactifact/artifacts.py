@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import hashlib
-import json
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -10,6 +8,7 @@ from typing import Any, Generic, TypeVar, cast
 
 from pydantic import BaseModel
 
+from . import hashing
 from .types import migrate_payload, resolve, type_id_of
 
 TData = TypeVar("TData", bound=BaseModel)
@@ -65,13 +64,7 @@ class ArtifactKey(Generic[TData]):
 
 def payload_content_hash(payload: dict[str, Any]) -> str:
     """sha256 over a canonical JSON payload (content addressing)."""
-    canonical = json.dumps(
-        payload,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-    )
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return hashing.content_hash(payload)
 
 
 def artifact_content_hash(data: BaseModel) -> str:
@@ -370,6 +363,22 @@ class ArtifactStore:
 
     def delete(self, artifact_id: str) -> bool:
         return self._current.pop(artifact_id, None) is not None
+
+    def purge(self, artifact_id: str) -> bool:
+        """Removes an artifact's current pointer, every retained version and
+        its content-hash index entries. Irreversible."""
+        existed = self._current.pop(artifact_id, None) is not None
+        versions = self._versions.pop(artifact_id, [])
+        if versions:
+            existed = True
+        for record in versions:
+            key = (record.data_type, record.content_hash)
+            entries = self._by_content.get(key)
+            if entries is not None:
+                entries.discard((artifact_id, record.version))
+                if not entries:
+                    del self._by_content[key]
+        return existed
 
     def current_version(self, artifact_id: str) -> int | None:
         return self._current.get(artifact_id)

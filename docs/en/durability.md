@@ -276,6 +276,22 @@ Two honest consequences:
   messages), use the memory recipes (`WindowPruner`, `RollingDigestSummarizer`,
   [Recipes](recipes.md)); `compact` bounds the *history*, not the working set.
 
+## Erasing an artifact
+
+`Context.delete` drops the current artifact but retains its history.
+`Context.erase(artifact_id, reason=…)` is the payload-removal path (GDPR /
+takedown): it purges the current artifact, every retained version, relation
+edges touching it, and scrubs the commits that carried its payload (they become
+content-free `Delete` operations); serialized `blobs` no longer contain it. A
+content-free `Tombstone` artifact (`tombstone:<artifact_id>`) records the
+artifact id, data type, version, content hash and reason.
+
+`erase` is local to that `Context`: forks, checkpoints and session snapshots
+already persisted elsewhere are separate copies — for an `AppendBackend`,
+rewrite/compact the session (or delete the key) to drop old appended entries.
+`MemoryStore` records are erased separately (`delete` / `forget_source` /
+`forget`), and traces are not touched by `Context.erase`.
+
 ## Related
 
 - [Execution model](scheduler-semantics.md) — the generation loop and its

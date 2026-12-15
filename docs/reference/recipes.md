@@ -218,6 +218,10 @@ Reusable agent shapes. Recipes are documented by example in [Recipes](../en/reci
 
 ::: reactifact.recipes.MemoryStore
 
+### `record_hash`
+
+::: reactifact.recipes.record_hash
+
 ## Memory
 
 ### `RollingDigestSummarizer`

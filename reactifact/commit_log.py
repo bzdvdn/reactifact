@@ -199,6 +199,57 @@ class CommitLog:
         }
         return dropped
 
+    def scrub_artifact(self, artifact_id: str) -> int:
+        """Rewrites history so no payload of `artifact_id` remains.
+
+        Every `Create`/`Update` targeting the artifact becomes a content-free
+        `Delete`; relations and read/write references to it are dropped, and a
+        compaction baseline entry is removed. Commit ids/parent links are kept
+        (the chain shape is unchanged) and the log becomes irreversible below
+        the point where the artifact was first written. Returns the number of
+        commits rewritten.
+        """
+        rewritten = 0
+        for commit in self._commits:
+            changed = False
+            new_ops: list[Any] = []
+            for op in commit.operations:
+                target: str | None = None
+                if isinstance(op, Create):
+                    target = op.artifact_id or op.id
+                elif isinstance(op, Update):
+                    target = op.artifact_id
+                if target == artifact_id:
+                    new_ops.append(Delete(artifact_id=artifact_id))
+                    changed = True
+                    continue
+                if isinstance(op, (Link, Unlink)) and artifact_id in (
+                    op.artifact_id,
+                    op.target_id,
+                ):
+                    changed = True
+                    continue
+                new_ops.append(op)
+            if not changed:
+                continue
+            commit.operations = new_ops
+            commit.writes = [w for w in commit.writes if w.artifact_id != artifact_id]
+            commit.reads = [r for r in commit.reads if r.artifact_id != artifact_id]
+            rewritten += 1
+        if self._baseline is not None and artifact_id in self._baseline:
+            del self._baseline[artifact_id]
+            rewritten += 1
+        if self._baseline_relations is not None:
+            self._baseline_relations = {
+                key: rel
+                for key, rel in self._baseline_relations.items()
+                if artifact_id not in (rel.source_id, rel.target_id)
+            }
+        if rewritten:
+            self._dict_cache = {}
+            self._rebuild_indices()
+        return rewritten
+
     def _head_at(self, version: int) -> str | None:
         """Head commit id as of `version` (baseline-aware)."""
         if version <= 0:

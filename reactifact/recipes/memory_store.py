@@ -37,7 +37,7 @@ import asyncio
 import builtins
 import hashlib
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -45,6 +45,7 @@ from urllib.parse import quote
 
 from pydantic import BaseModel, Field
 
+from .. import hashing
 from ..checkpoints import KVBackend
 from ..interrupt import PendingAction
 from ..step import Ensure
@@ -97,6 +98,7 @@ class MemoryRecord(BaseModel):
     value: dict[str, Any] = Field(default_factory=dict)
     text: str = ""
     tags: dict[str, str] = Field(default_factory=dict)
+    metadata: dict[str, Any] = Field(default_factory=dict)
     kind: str = "fact"
     source_session: str = ""
     source_artifact: str = ""
@@ -113,6 +115,15 @@ class MemoryHit:
 
     def to_dict(self) -> dict[str, Any]:
         return {"score": round(self.score, 4), **self.record.model_dump(mode="json")}
+
+
+def record_hash(record: MemoryRecord) -> str:
+    """Stable content fingerprint of a record (namespace/timestamps excluded)."""
+    payload = record.model_dump(
+        mode="json",
+        exclude={"namespace", "created_at", "updated_at", "expires_at"},
+    )
+    return hashing.content_hash(payload)
 
 
 def _default_score(record: MemoryRecord, query: str) -> float:
@@ -179,6 +190,7 @@ class MemoryStore:
         namespace: str | None = None,
         text: str | None = None,
         tags: Mapping[str, str] | None = None,
+        metadata: Mapping[str, Any] | None = None,
         ttl_seconds: float | None = None,
         kind: str | None = None,
         source_session: str | None = None,
@@ -204,6 +216,11 @@ class MemoryStore:
                     text if text is not None else (existing.text if existing else "")
                 ),
                 tags=dict(tags or (existing.tags if existing else {})),
+                metadata=dict(
+                    metadata
+                    if metadata is not None
+                    else (existing.metadata if existing is not None else {})
+                ),
                 kind=(
                     kind
                     if kind is not None
@@ -242,6 +259,7 @@ class MemoryStore:
         key: str | None = None,
         value: Mapping[str, Any] | BaseModel | None = None,
         tags: Mapping[str, str] | None = None,
+        metadata: Mapping[str, Any] | None = None,
         ttl_seconds: float | None = None,
         kind: str = "fact",
         source_session: str = "",
@@ -273,6 +291,7 @@ class MemoryStore:
             namespace=namespace,
             text=searchable,
             tags=tags,
+            metadata=metadata,
             ttl_seconds=ttl_seconds,
             kind=kind,
             source_session=source_session,
@@ -387,6 +406,7 @@ class MemoryStore:
         text: str | None = None,
         value: Mapping[str, Any] | None = None,
         tags: Mapping[str, str] | None = None,
+        metadata: Mapping[str, Any] | None = None,
         ttl_seconds: float | None = None,
         namespace: str | None = None,
         kind: str = "summary",
@@ -414,6 +434,7 @@ class MemoryStore:
             namespace=namespace,
             text=text,
             tags=tags,
+            metadata=metadata,
             ttl_seconds=ttl_seconds,
             kind=kind,
             source_session=source_session,
@@ -530,6 +551,44 @@ class MemoryStore:
             source_version=source_version if isinstance(source_version, int) else None,
         )
 
+    async def export_namespace(
+        self, *, namespace: str | None = None
+    ) -> builtins.list[MemoryRecord]:
+        """All unexpired records in one namespace for backup or hand-off."""
+        return await self.list(namespace=namespace)
+
+    async def import_namespace(
+        self,
+        records: Sequence[MemoryRecord | Mapping[str, Any]],
+        *,
+        namespace: str | None = None,
+        dry_run: bool = False,
+    ) -> int:
+        """Writes validated records into one namespace; returns the count.
+
+        Later records with the same key win. `dry_run=True` validates and
+        counts without touching the backend.
+        """
+        resolved_ns = self._ns(namespace)
+        prepared: dict[str, MemoryRecord] = {}
+        for raw in records:
+            record = (
+                raw
+                if isinstance(raw, MemoryRecord)
+                else MemoryRecord.model_validate(raw)
+            )
+            if not record.key.strip():
+                raise ValueError("memory key must be non-empty")
+            prepared[record.key] = record.model_copy(update={"namespace": resolved_ns})
+        if dry_run:
+            return len(prepared)
+        async with self._lock:
+            for key, record in prepared.items():
+                await self.backend.set(
+                    self._key(resolved_ns, key), record.model_dump(mode="json")
+                )
+        return len(prepared)
+
     async def forget_source(
         self, source_session: str, *, namespace: str | None = None
     ) -> int:
@@ -571,6 +630,7 @@ def _unquote_key(storage_key: str, prefix: str) -> str:
 __all__ = [
     "MEMORY_ACTION",
     "MemoryHit",
+    "record_hash",
     "MemoryRecord",
     "MemoryStore",
     "Searcher",

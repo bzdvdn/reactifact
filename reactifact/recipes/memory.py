@@ -39,6 +39,7 @@ from pydantic import BaseModel
 from ..artifacts import Artifact
 from ..context import Context
 from ..prompts import PromptTemplate
+from ..provenance import RelationName
 from ..resources import RuntimeResources
 from ..step import Drop, Emit, Step
 from ..step.select import Select
@@ -135,12 +136,13 @@ class WindowSummarizer(Step, Generic[MsgT, SummaryT]):
         fallback: Callable[[str], str] = _default_fallback,
         order_key: Callable[[Artifact[MsgT]], Any] = lambda a: a.created_at,
         id_of: Callable[[int], str] = lambda round_no: f"summary:{round_no}",
+        provenance: RelationName | str | bool | None = None,
     ):
         if window < 1:
             raise ValueError("window must be >= 1")
         if every < 1:
             raise ValueError("every must be >= 1")
-        super().__init__(artifact_type=artifact_type)
+        super().__init__(artifact_type=artifact_type, provenance=provenance)
         self.message_types = _message_types(message_type)
         self.message_type = message_type
         self.summarize = summarize
@@ -152,7 +154,9 @@ class WindowSummarizer(Step, Generic[MsgT, SummaryT]):
         self.order_key = order_key
         self.id_of = id_of
 
-    async def run(self, context: Context) -> Emit | None:
+    async def run(
+        self, context: Context, trigger: Artifact[Any] | None = None
+    ) -> Emit | None:
         messages = _collect_messages(context, self.message_types)
         count = len(messages)
         round_no = count // self.every
@@ -192,11 +196,12 @@ class WindowPruner(Step, Generic[MsgT]):
         *,
         keep: int = 8,
         order_key: Callable[[Artifact[MsgT]], Any] = lambda a: a.created_at,
+        provenance: RelationName | str | bool | None = None,
     ):
         if keep < 0:
             raise ValueError("keep must be >= 0")
         message_types = _message_types(message_type)
-        super().__init__(produces=(), deletes=message_types)
+        super().__init__(produces=(), deletes=message_types, provenance=provenance)
         self.message_types = message_types
         self.message_type = message_type
         self.keep = keep
@@ -258,6 +263,7 @@ class RollingDigestSummarizer(Step, Generic[MsgT, SummaryT]):
         order_key: Callable[[Artifact[MsgT]], Any] = lambda a: a.created_at,
         digest_id: str = "digest",
         select: Select | Sequence[Select] | None = None,
+        provenance: RelationName | str | bool | None = None,
     ):
         if window < 0:
             raise ValueError("window must be >= 0")
@@ -272,6 +278,7 @@ class RollingDigestSummarizer(Step, Generic[MsgT, SummaryT]):
             artifact_type=artifact_type,
             deletes=message_types,
             select=select,
+            provenance=provenance,
         )
         self.message_types = message_types
         self.message_type = message_type
@@ -284,7 +291,9 @@ class RollingDigestSummarizer(Step, Generic[MsgT, SummaryT]):
         self.order_key = order_key
         self.digest_id = digest_id
 
-    async def run(self, context: Context) -> list[Emit | Drop] | None:
+    async def run(
+        self, context: Context, trigger: Artifact[Any] | None = None
+    ) -> list[Emit | Drop] | None:
         messages = sorted(
             _collect_messages(context, self.message_types), key=self.order_key
         )
