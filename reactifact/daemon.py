@@ -29,7 +29,6 @@ from ._pipeline import PipelineDefinition
 from .application import Application
 from .config import RunConfig
 from .flow import Flow
-from .flow._reactive import Flow as LegacyFlow
 
 logger = logging.getLogger("reactifact.daemon")
 
@@ -73,7 +72,7 @@ class Daemon:
                         "Pass config= only with a Flow/Pipeline, not an Application"
                     )
                 self.app = pipeline
-            elif isinstance(pipeline, (Flow, LegacyFlow)):
+            elif isinstance(pipeline, Flow):
                 self.app = pipeline.compile(config=config)
             else:
                 self.app = Application(pipeline, config=config)

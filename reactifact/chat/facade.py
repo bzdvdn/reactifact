@@ -87,9 +87,8 @@ class Chat:
         parent_app: Any | None = None
         from ..application import Application
         from ..flow import Flow
-        from ..flow._reactive import Flow as LegacyFlow
 
-        if isinstance(pipeline, (Flow, LegacyFlow)):
+        if isinstance(pipeline, Flow):
             pipeline._require_endpoints()
             pipeline = pipeline.pipeline
         if isinstance(pipeline, Application):

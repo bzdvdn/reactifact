@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 from pydantic import BaseModel
 from reactifact import Artifact, DeletionEvent, Flow, Port
@@ -12,6 +14,7 @@ class Ticket(BaseModel):
 
 
 class Check(BaseModel):
+    topic: str = "refund"
     covered: bool
 
 
@@ -229,3 +232,64 @@ def test_typed_flow_connect_binds_typed_input_port() -> None:
     result = flow.run(Ticket(text="hello"))
     answer = result.latest(Reply)
     assert answer is not None and answer.data.text == "HELLO"
+
+
+def test_typed_flow_traces_use_group_names_and_keep_columns(tmp_path) -> None:
+    from reactifact.config import RunConfig
+    from reactifact.tracing import Tracer, TraceStore
+
+    flow = Flow("traced")
+
+    def check_policy(ticket: Ticket) -> Check:
+        return Check(covered="refund" in ticket.text)
+
+    def draft(check: Check) -> Reply:
+        return Reply(text=check.topic)
+
+    ticket = flow.input(Ticket)
+    check = flow.node(
+        check_policy,
+        inputs={"ticket": ticket},
+        name="check",
+    )
+    reply = flow.node(draft, inputs={"check": check}, name="reply")
+    flow.output(reply)
+
+    store = TraceStore(str(tmp_path / "traces.db"))
+    app = flow.compile(config=RunConfig(tracer=Tracer(store=store)))
+    result = app.run(Ticket(text="refund"))
+
+    items = asyncio.run(store.query())["items"]
+    assert len(items) == 1
+    trace = asyncio.run(store.get(items[0]["id"]))
+    assert trace is not None
+    assert [span.agent for span in trace.spans] == ["check", "reply"]
+    assert result.latest(Reply) is not None
+
+
+def test_typed_flow_works_with_chat_and_daemon_adapters() -> None:
+    from reactifact import Chat, Daemon
+    from reactifact.checkpoints import InMemoryKVBackend
+    from reactifact.session import SessionStore
+
+    flow = Flow("support")
+
+    def decide(ticket: Ticket) -> Reply:
+        return Reply(text=f"approve: {ticket.text}")
+
+    ticket = flow.input(Ticket)
+    reply = flow.node(decide, inputs={"ticket": ticket}, name="decide")
+    flow.output(reply)
+
+    chat = Chat(flow, store=SessionStore(InMemoryKVBackend()))
+    payload = asyncio.run(chat.invoke("refund", session_id="s1"))
+    assert payload["reply"] == "approve: refund"
+
+    daemon = Daemon(
+        flow,
+        seed_source=lambda _tick: Ticket(text="refund"),
+        run_once=True,
+        interval=0,
+        install_signal_handlers=False,
+    )
+    assert asyncio.run(daemon.serve()) == 1
