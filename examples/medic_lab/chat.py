@@ -20,7 +20,7 @@ from reactifact.providers import openai_llm, openrouter_llm
 from reactifact.sources import FileSystemSource, Source, WebSource
 from reactifact.tracing import Tracer, TraceStore
 
-from examples.medic_lab.agents import PIPELINE, medic_lab_scheduler
+from examples.medic_lab.agents import FLOW, medic_lab_scheduler
 from examples.medic_lab.models import Question, ResearchReport
 
 ROOT = Path(__file__).resolve().parent
@@ -87,7 +87,7 @@ def build_resources(llm: Any = _UNSET) -> RuntimeResources:
 
 def build_app(*, tracer: Any | None = None) -> Application:
     """The runnable app: one place for the research budget and scheduler config."""
-    return PIPELINE.to_application(
+    return FLOW.compile(
         config=RunConfig(
             budget=Budget(max_runs=400),
             max_concurrency=6,

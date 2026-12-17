@@ -7,8 +7,8 @@ import time
 from typing import Any
 
 from pydantic import BaseModel
-from reactifact import Context, Group, RetryPolicy, Step
-from reactifact.runtime import Runtime
+from reactifact import Artifact, Context, RetryPolicy
+from reactifact.flow.legacy import Flow
 
 
 class Job(BaseModel):
@@ -19,62 +19,58 @@ class Done(BaseModel):
     text: str
 
 
-class FlakyStep(Step):
-    produces = (Done,)
+def _build_flaky_flow() -> tuple[Flow, dict[str, int]]:
+    calls = {"count": 0}
+    flow = Flow(name="flaky")
 
-    def __init__(self) -> None:
-        super().__init__()
-        self.calls = 0
-
-    async def run(self, job: Job) -> Done:
-        self.calls += 1
-        if self.calls == 1:
+    @flow.node(
+        provenance=None,
+        name="flaky",
+        retry=RetryPolicy(max_attempts=2, backoff=0),
+    )
+    async def flaky(job: Job) -> Artifact[Done]:
+        calls["count"] += 1
+        if calls["count"] == 1:
             raise RuntimeError("transient upstream failure")
-        return Done(text=job.text.upper())
+        return Artifact(Done(text=job.text.upper()), id="done:retry")
+
+    flow.start(flaky).finish(flaky)
+    return flow, calls
 
 
-class SlowStep(Step):
-    produces = (Done,)
-    timeout = 0.01
+def _build_slow_flow() -> Flow:
+    flow = Flow(name="slow")
 
-    async def run(self, job: Job) -> Done:
+    @flow.node(provenance=None, name="slow", timeout=0.01)
+    async def slow(job: Job) -> Artifact[Done]:
         await asyncio.sleep(0.2)
-        return Done(text=job.text)
+        return Artifact(Done(text=job.text), id="done:slow")
+
+    flow.start(slow).finish(slow)
+    return flow
 
 
 async def run_resilience() -> dict[str, Any]:
-    flaky = FlakyStep()
+    flaky_flow, calls = _build_flaky_flow()
     context = Context()
     context.create(Job(text="retry me"), id="job:retry")
-    runtime = Runtime(
-        context,
-        groups=[
-            Group(
-                steps=[flaky],
-                on=Job,
-                name="flaky",
-                retry=RetryPolicy(max_attempts=2, backoff=0),
-            )
-        ],
-    )
+    app = flaky_flow.compile(validate=False)
     started = time.monotonic()
-    await runtime.arun()
+    await app.runtime(context).arun()
     retry_ms = (time.monotonic() - started) * 1000
 
     slow_context = Context()
     slow_context.create(Job(text="too slow"), id="job:slow")
     timed_out = False
     try:
-        await Runtime(
-            slow_context,
-            groups=[Group(steps=[SlowStep()], on=Job, name="slow")],
-        ).arun()
+        slow_app = _build_slow_flow().compile(validate=False)
+        await slow_app.runtime(slow_context).arun()
     except TimeoutError:
         timed_out = True
 
     done = context.latest(Done)
     return {
-        "attempts": flaky.calls,
+        "attempts": calls["count"],
         "answer": done.data.text if done is not None else None,
         "retry_ms": round(retry_ms, 1),
         "timed_out": timed_out,

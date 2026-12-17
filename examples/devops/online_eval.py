@@ -26,7 +26,7 @@ from typing import Any
 if __package__ in (None, ""):  # running as a script — add src to sys.path
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from examples.devops.agents import Route
+from examples.devops.agents.router import build_route_flow
 from examples.devops.models import UserMsg
 from reactifact import Context, RuntimeResources
 from reactifact.eval import (
@@ -38,7 +38,6 @@ from reactifact.eval import (
     online_evaluate,
 )
 from reactifact.metrics import Metrics
-from reactifact.pipeline import Pipeline
 from reactifact.tracing import Tracer, TraceStore
 
 #: Artifact types a routed run may produce (the specialist problems + help).
@@ -93,19 +92,8 @@ def build_evaluator(
     return OnlineEvaluator(store, devops_online_config(**overrides), metrics=metrics)
 
 
-#: Only the router: this demo is about scoring the served run.
-_ROUTE_PIPELINE = Pipeline(
-    name="online-eval",
-    seed_type=UserMsg,
-    extra_terminal_types=[
-        "K8sProblem",
-        "GitlabProblem",
-        "AnsibleProblem",
-        "ChatReply",
-    ],
-)
-_ROUTE_PIPELINE.mount(Route)
-ROUTE_APP = _ROUTE_PIPELINE.to_application()
+#: Only the routing half: this demo is about scoring the served run.
+ROUTE_APP = build_route_flow(name="online-eval").compile()
 
 
 def _run_offline(store: TraceStore, text: str) -> None:

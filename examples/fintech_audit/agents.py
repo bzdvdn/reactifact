@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from reactifact import Artifact, Context, Emit, Ensure, Select, step
+from reactifact import Artifact, BaseNode, Context, Linked, Select
 from reactifact.recipes import fan_out_sources
 from reactifact.sources import SourceRef
 
@@ -27,15 +27,24 @@ from examples.fintech_audit.models import (
 POLICY_THRESHOLD = 0.10
 
 
-@step(produces=SourceRef)
-async def search_sources(context: Context, question: Artifact[Question]) -> None:
-    await fan_out_sources(context, question.data.text, owner_id=question.id, limit=5)
+class SearchSources(BaseNode):
+    """Query the configured sources and emit ranked, scoped `SourceRef`s."""
+
+    def __init__(self) -> None:
+        super().__init__(produces=SourceRef, select=[Question], name="search_sources")
+
+    async def run(self, context: Context, question: Artifact[Question]) -> None:
+        await fan_out_sources(
+            context, question.data.text, owner_id=question.id, limit=5
+        )
 
 
-@step
+search_sources = SearchSources()
+
+
 async def materialize(
     context: Context, ref: Artifact[SourceRef]
-) -> Emit[Table | Policy] | None:
+) -> Linked[Artifact[Table]] | Linked[Artifact[Policy]] | None:
     """Resolves a `SourceRef` into a `Table` (CSV) or a `Policy` (Markdown)."""
     source = context.resources.get_source(ref.data.source_id)
     if source is None:
@@ -45,18 +54,21 @@ async def materialize(
     except Exception:  # a missing/unreadable source is a None, not a crash
         return None
 
+    doc_id = f"doc:{ref.data.locator}"
     if ref.data.metadata.get("structured") and isinstance(content, dict):
-        document: Table | Policy = Table(
+        table = Table(
             columns=list(content.get("columns", [])),
             rows=list(content.get("rows", [])),
             locator=ref.data.locator,
         )
-    else:
-        document = Policy(text=str(content), locator=ref.data.locator)
-    return Emit(
-        document,
-        id=f"doc:{ref.data.locator}",
-        links=(("materialized_from", ref),),
+        return Linked(
+            Artifact(table, id=doc_id),
+            links=[("materialized_from", ref)],
+        )
+    policy = Policy(text=str(content), locator=ref.data.locator)
+    return Linked(
+        Artifact(policy, id=doc_id),
+        links=[("materialized_from", ref)],
     )
 
 
@@ -76,11 +88,10 @@ def _budget_for(table: Table, category: str) -> float | None:
     return None
 
 
-@step()
 async def compute_spend(
     table: Artifact[Table],
     question: Artifact[Question],
-) -> Ensure[Spend] | None:
+) -> Linked[Artifact[Spend]] | None:
     """Sums `cloud` spend by month — deterministic arithmetic, not a model."""
     if not table.data.locator.endswith("transactions.csv"):
         return None
@@ -96,14 +107,15 @@ async def compute_spend(
         total += float(amount)
         by_month[month] = by_month.get(month, 0.0) + float(amount)
 
-    return Ensure(
-        Spend(category="cloud", total=total, by_month=by_month),
-        source=question,
-        links=(("calculated_from", table),),
+    return Linked(
+        Artifact(
+            Spend(category="cloud", total=total, by_month=by_month),
+            id=f"spend:{question.id}",
+        ),
+        links=[("calculated_from", table)],
     )
 
 
-@step()
 async def compute_variance(
     spend: Artifact[Spend],
     question: Artifact[Question],
@@ -111,7 +123,7 @@ async def compute_variance(
         Artifact[Table],
         Select[Table].when(lambda a: a.data.locator.endswith("budget.csv")),
     ],
-) -> Ensure[Variance] | None:
+) -> Linked[Artifact[Variance]] | None:
     """Actual vs budget, and whether the variance crosses the policy line."""
     budget = _budget_for(budget_table.data, spend.data.category)
     if budget is None:
@@ -119,20 +131,22 @@ async def compute_variance(
 
     actual = spend.data.total
     pct = (actual - budget) / budget if budget else 0.0
-    return Ensure(
-        Variance(
-            category=spend.data.category,
-            actual=actual,
-            budget=budget,
-            pct=pct,
-            threshold=POLICY_THRESHOLD,
-            within_policy=abs(pct) <= POLICY_THRESHOLD,
+    return Linked(
+        Artifact(
+            Variance(
+                category=spend.data.category,
+                actual=actual,
+                budget=budget,
+                pct=pct,
+                threshold=POLICY_THRESHOLD,
+                within_policy=abs(pct) <= POLICY_THRESHOLD,
+            ),
+            id=f"variance:{question.id}",
         ),
-        source=question,
-        links=(
+        links=[
             ("calculated_from", spend),
             ("calculated_from", budget_table),
-        ),
+        ],
     )
 
 
@@ -159,12 +173,11 @@ def _citations(context: Context, variance: Artifact[Variance]) -> list[str]:
     return locators
 
 
-@step()
 async def answer(
     context: Context,
     variance: Artifact[Variance],
     question: Artifact[Question],
-) -> Ensure[AuditAnswer]:
+) -> Linked[Artifact[AuditAnswer]]:
     """States the computed figures in prose, citing the sources it rests on."""
     v = variance.data
     verdict = "exceeds" if not v.within_policy else "is within"
@@ -184,19 +197,22 @@ async def answer(
     policy = context.latest(Policy)
     if policy is not None:
         links.append(("supported_by", policy))
-    return Ensure(
-        AuditAnswer(
-            text=text,
-            figures={"actual": v.actual, "budget": v.budget, "pct": v.pct},
-            citations=_citations(context, variance),
+    return Linked(
+        Artifact(
+            AuditAnswer(
+                text=text,
+                figures={"actual": v.actual, "budget": v.budget, "pct": v.pct},
+                citations=_citations(context, variance),
+            ),
+            id=f"auditanswer:{question.id}",
         ),
-        source=question,
-        links=tuple(links),
+        links=links,
     )
 
 
 __all__ = [
     "POLICY_THRESHOLD",
+    "SearchSources",
     "answer",
     "compute_spend",
     "compute_variance",

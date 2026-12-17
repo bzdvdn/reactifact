@@ -16,7 +16,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from reactifact.contracts.web import create_contracts_router
 from reactifact.tracing.web import create_trace_router
 
-from app.agent.pipeline import build_pipeline
+from app.agent.pipeline import build_flow
 from app.api.routes.chat import router as chat_router
 from app.bootstrap import (
     build_assistant_from_settings,
@@ -31,10 +31,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     settings.validate_runtime()
 
-    pipeline = build_pipeline(timeout=settings.agent_timeout_seconds)
+    flow = build_flow(timeout=settings.agent_timeout_seconds)
     store = build_session_store(settings)
     trace_store = build_trace_store(settings)
-    assistant = build_assistant_from_settings(settings, store, trace_store, pipeline)
+    assistant = build_assistant_from_settings(settings, store, trace_store, flow)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -76,7 +76,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     if settings.contracts_enabled:
         app.include_router(
-            create_contracts_router(pipeline.describe()),
+            create_contracts_router(flow.describe()),
             dependencies=[Depends(get_current_user)],
         )
     return app

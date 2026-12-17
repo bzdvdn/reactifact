@@ -1,4 +1,4 @@
-"""The six repair stages, one `@step` function per stage.
+"""The six repair stages, one Flow node per stage.
 
 `examples.repair.agents` re-exports these private stages; the public path is
 the `RepairFlow` agent.

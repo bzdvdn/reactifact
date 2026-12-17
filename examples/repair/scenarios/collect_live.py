@@ -9,7 +9,7 @@ from reactifact import RunConfig
 from reactifact.providers import LLMProvider, openrouter_llm
 from reactifact.testing import ScenarioLab, ScenarioSkip, mode_from_env, scenario
 
-from ..agents import PIPELINE
+from ..agents import FLOW
 from ..models import Project, UserMsg
 from ._common import FIXTURE, ModelStub, load_recorded_model, resources
 
@@ -37,9 +37,7 @@ async def collect_stage_against_the_model() -> None:
         )
 
     lab = ScenarioLab(
-        PIPELINE.to_application(
-            config=RunConfig(resources=lambda _context: resources(llm))
-        ),
+        FLOW.compile(config=RunConfig(resources=lambda _context: resources(llm))),
         mode=mode,
         recording_path=FIXTURE,
     )

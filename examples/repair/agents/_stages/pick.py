@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
-
-from reactifact import Artifact, Edit, Emit, LLMProvider, Progress, step
+from reactifact import Artifact, BaseNode, Injected, LLMProvider, Progress
 
 from ...models import ChatReply, Project, UserMsg
 from ...services.images import ImageRenderSettings
@@ -12,14 +10,18 @@ from ..common import _parse_pick, _reply, _wants_more_options
 from .redesign import _handle_style_change, _regenerate_options
 
 
-@step(produces=(Project, ChatReply))
-async def pick_stage(
+async def _pick_stage(
     user: Artifact[UserMsg] | None,
     project: Artifact[Project] | None,
     progress: Progress,
     llm: LLMProvider | None,
-    previews: ImageRenderSettings,
-) -> Any:
+    previews: Injected[ImageRenderSettings],
+) -> (
+    Artifact[Project]
+    | Artifact[ChatReply]
+    | tuple[Artifact[Project], Artifact[ChatReply]]
+    | None
+):
     """Parses the user's choice → plan."""
     if user is None or project is None or project.data.stage != "design_choice":
         return None
@@ -48,20 +50,26 @@ async def pick_stage(
             previews=previews,
         )
     return (
-        Edit(
-            project,
-            design_choice=pick.name,
-            palette=pick.palette,
-            stage="plan",
-            handled_msg=user.id,
-            plan=[],
-            estimate=None,
+        Artifact(
+            data.model_copy(
+                update={
+                    "design_choice": pick.name,
+                    "palette": pick.palette,
+                    "stage": "plan",
+                    "handled_msg": user.id,
+                    "plan": [],
+                    "estimate": None,
+                }
+            ),
+            id=project.id,
         ),
-        Emit(
+        Artifact(
             _reply(user.id, f"Отлично, «{pick.name}». Составляю план…"),
             id=f"reply:{user.id}",
         ),
     )
 
+
+pick_stage = BaseNode.from_callable(_pick_stage, name="pick_stage")
 
 __all__ = ["pick_stage"]

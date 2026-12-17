@@ -114,3 +114,64 @@ def test_examples_do_not_teach_removed_or_legacy_api() -> None:
             if pattern.search(text):
                 problems.append(f"{path.relative_to(ROOT)}: {label}")
     assert not problems, "\n".join(problems)
+
+
+_LEGACY_AUTHORING = {
+    "Step",
+    "Group",
+    "Pipeline",
+    "StepReaction",
+    "StepInvocation",
+    "Ensure",
+    "Emit",
+    "Edit",
+    "Drop",
+    "Relate",
+    "Ask",
+    "Act",
+    "Resume",
+    "step",
+}
+
+
+def test_examples_and_templates_use_flow_not_legacy_authoring() -> None:
+    """Examples teach the current surface: Flow + BaseNode/NodeGroup + typed results."""
+    problems: list[str] = []
+    for path in sorted([*EXAMPLES.rglob("*.py"), *TEMPLATES.rglob("*.py")]):
+        if "__pycache__" in path.parts:
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        rel = path.relative_to(ROOT)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module == "reactifact":
+                bad = sorted(
+                    alias.name
+                    for alias in node.names
+                    if alias.name in _LEGACY_AUTHORING
+                )
+                if bad:
+                    problems.append(f"{rel}:{node.lineno}: imports {bad}")
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                for decorator in node.decorator_list:
+                    target = decorator
+                    if isinstance(target, ast.Call):
+                        target = target.func
+                    if isinstance(target, ast.Name) and target.id == "step":
+                        problems.append(f"{rel}:{node.lineno}: @step")
+            if isinstance(node, ast.Call):
+                func = node.func
+                name = (
+                    func.id
+                    if isinstance(func, ast.Name)
+                    else func.attr
+                    if isinstance(func, ast.Attribute)
+                    else ""
+                )
+                if name in _LEGACY_AUTHORING:
+                    problems.append(f"{rel}:{node.lineno}: {name}(...)")
+                if name == "to_application":
+                    problems.append(f"{rel}:{node.lineno}: to_application()")
+    assert not problems, (
+        "Examples/templates should use Flow, BaseNode/NodeGroup and typed results:\n"
+        + "\n".join(problems)
+    )

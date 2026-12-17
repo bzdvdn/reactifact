@@ -3,7 +3,15 @@
 from __future__ import annotations
 
 from pydantic import BaseModel
-from reactifact import Artifact, Context, Edit, Emit, Relate, Scope, Step
+from reactifact import (
+    Artifact,
+    BaseNode,
+    Context,
+    Effects,
+    Linked,
+    Scope,
+)
+from reactifact.flow.types import LinkSpec
 from reactifact.recipes import fan_out_sources, materialize_doc
 from reactifact.sources import SourceRef
 from reactifact.structured import StructuredLLM
@@ -43,7 +51,7 @@ _hypotheses_prompt = StructuredLLM(HypothesesOut, system=SYSTEM_RESEARCHER)
 _extract_prompt = StructuredLLM(Body, system=SYSTEM_EXTRACTOR)
 
 
-class Generator(Step):
+class Generator(BaseNode):
     """Question → competing hypotheses.
 
     With an LLM available, four alternatives are proposed for *this* question
@@ -65,7 +73,7 @@ class Generator(Step):
         self,
         context: Context,
         question: Artifact[Question],
-    ) -> list[Emit] | None:
+    ) -> list[Linked[Artifact[Hypothesis]]] | None:
         question_id = question.id
         if context.list_artifacts(Hypothesis):
             return None  # already generated
@@ -102,25 +110,27 @@ class Generator(Step):
                 kind="status",
             )
 
-        hypotheses: list[Emit] = []
+        hypotheses: list[Linked[Artifact[Hypothesis]]] = []
         for i, statement in enumerate(statements):
             hyp_id = f"hyp:{question_id}:{i}"
             hypotheses.append(
-                Emit(
-                    Hypothesis(
-                        question_id=question_id, statement=statement, status="open"
+                Linked(
+                    Artifact(
+                        Hypothesis(
+                            question_id=question_id, statement=statement, status="open"
+                        ),
+                        id=hyp_id,
                     ),
-                    id=hyp_id,
                     links=(("answers", question_id),),
                 )
             )
         return hypotheses
 
 
-class Investigator(Step):
+class Investigator(BaseNode):
     """Per-hypothesis channel: search sources tagged with the hypothesis."""
 
-    produces = (SourceRef, SearchDone)
+    produces = (SourceRef, SearchDone, Hypothesis)
     scope = Scope("question_id", owner=Question, key=scope_key)
 
     async def run(
@@ -128,7 +138,7 @@ class Investigator(Step):
         context: Context,
         hyp_art: Artifact[Hypothesis],
         question: Artifact[Question],
-    ) -> list[Emit | Edit] | None:
+    ) -> list[Artifact[SearchDone] | Artifact[Hypothesis]] | None:
         hyp = hyp_art.data
         depth = question.data.depth
         marker = f"searched:{hyp_art.id}:{depth}"
@@ -164,8 +174,8 @@ class Investigator(Step):
                 f"  «{sid}» → {n} pages", kind="status", count=n, source=sid
             ),
         )
-        results: list[Emit | Edit] = [
-            Emit(
+        results: list[Artifact[SearchDone] | Artifact[Hypothesis]] = [
+            Artifact(
                 SearchDone(
                     hypothesis_id=hyp_art.id, round=depth, question_id=hyp.question_id
                 ),
@@ -173,11 +183,16 @@ class Investigator(Step):
             )
         ]
         if hyp.status == "open":
-            results.append(Edit(hyp_art, status="investigating"))
+            results.append(
+                Artifact(
+                    hyp.model_copy(update={"status": "investigating"}),
+                    id=hyp_art.id,
+                )
+            )
         return results
 
 
-class Resolver(Step):
+class Resolver(BaseNode):
     """Lazy materialization: a ref → page text (Reference → Artifact, §6)."""
 
     produces = (TypedDoc,)
@@ -204,7 +219,7 @@ class Resolver(Step):
         return None
 
 
-class ExtractEvidence(Step):
+class ExtractEvidence(BaseNode):
     """Evidence from a page; polarity decided by content vs each hypothesis.
 
     Topic-agnostic (§66): a page supports the hypotheses it agrees with
@@ -214,7 +229,9 @@ class ExtractEvidence(Step):
 
     produces = (Evidence,)
 
-    async def run(self, context: Context, doc_art: Artifact[TypedDoc]) -> Emit:
+    async def run(
+        self, context: Context, doc_art: Artifact[TypedDoc]
+    ) -> Linked[Artifact[Evidence]]:
         doc = doc_art.data
         body = await _extract_prompt.call(
             context.resources.llm,
@@ -229,26 +246,28 @@ class ExtractEvidence(Step):
             source=doc.path,
             score=doc.score,
         )
-        links: list[tuple[str, object]] = [("extracted_from", doc_art)]
+        links: list[LinkSpec] = [("extracted_from", doc_art)]
         # deterministic support/contradiction per hypothesis (§67, §36)
         for hyp_art in hypotheses_of(context, doc.question_id):
             if token_support(doc.content, hyp_art.data.statement) < 0.05:
                 continue  # page does not address this hypothesis — coverage only
             same_stance = negatory(doc.content) == negatory(hyp_art.data.statement)
             links.append(("supports" if same_stance else "contradicts", hyp_art))
-        return Emit(evidence, id=evidence_id, links=tuple(links))
+        return Linked(Artifact(evidence, id=evidence_id), links=links)
 
 
-class ClaimBuilder(Step):
+class ClaimBuilder(BaseNode):
     """Evidence → claims with confidence against the page (§35)."""
 
     produces = (Claim,)
 
-    async def run(self, context: Context, ev_art: Artifact[Evidence]) -> list[Emit]:
+    async def run(
+        self, context: Context, ev_art: Artifact[Evidence]
+    ) -> list[Linked[Artifact[Claim]]]:
         evidence = ev_art.data
         docs = context.related(ev_art.id, relation="extracted_from")
         doc_text = docs[0].data.content if docs else ""
-        claims_out: list[Emit] = []
+        claims_out: list[Linked[Artifact[Claim]]] = []
         for i, sentence in enumerate(split_sentences(evidence.text)):
             support = token_support(sentence, doc_text)
             confidence = round(min(1.0, 0.3 + 0.7 * support), 2)
@@ -259,29 +278,35 @@ class ClaimBuilder(Step):
             )
             claim_id = f"claim:{ev_art.id}:{i}"
             claims_out.append(
-                Emit(
-                    Claim(
-                        question_id=evidence.question_id,
-                        hypothesis_id=evidence.hypothesis_id,
-                        text=sentence,
-                        confidence=confidence,
-                        status=status,
+                Linked(
+                    Artifact(
+                        Claim(
+                            question_id=evidence.question_id,
+                            hypothesis_id=evidence.hypothesis_id,
+                            text=sentence,
+                            confidence=confidence,
+                            status=status,
+                        ),
+                        id=claim_id,
                     ),
-                    id=claim_id,
                     links=(("derived_from", ev_art),),
                 )
             )
         return claims_out
 
 
-class CrossChecker(Step):
+class CrossChecker(BaseNode):
     """Cross-hypothesis contradictions (§36): similar wording, opposite polarity."""
 
     produces = (Claim,)
 
-    async def run(self, context: Context, claim_art: Artifact[Claim]) -> list[Relate]:
+    async def run(
+        self,
+        context: Context,
+        claim_art: Artifact[Claim],
+        effects: Effects,
+    ) -> None:
         claim = claim_art.data
-        relations: list[Relate] = []
         for other in context.list_artifacts(Claim):
             if (
                 other.id == claim_art.id
@@ -292,5 +317,5 @@ class CrossChecker(Step):
             if token_support(claim.text, other.data.text) >= 0.3 and negatory(
                 claim.text
             ) != negatory(other.data.text):
-                relations.append(Relate(claim_art.id, "contradicted_by", other.id))
-        return relations
+                effects.link(claim_art.id, "contradicted_by", other.id)
+        return None

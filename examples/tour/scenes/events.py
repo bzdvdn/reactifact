@@ -6,14 +6,8 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 from pydantic import BaseModel
-from reactifact import (
-    Context,
-    Group,
-    Progress,
-    RuntimeResources,
-    Step,
-    tool,
-)
+from reactifact import Context, Progress, RuntimeResources, tool
+from reactifact.flow.legacy import Flow
 from reactifact.providers import (
     LLMProvider,
     LLMRequest,
@@ -21,7 +15,6 @@ from reactifact.providers import (
     LLMResponseChunk,
     Message,
 )
-from reactifact.runtime import Runtime
 from reactifact.streaming import (
     ArtifactWrite,
     CustomEvent,
@@ -57,36 +50,37 @@ async def echo_tool(text: str) -> str:
     return text
 
 
-class EchoStep(Step):
-    produces = (Answer,)
+FLOW = Flow(name="events")
 
-    async def run(
-        self,
-        question: Question,
-        progress: Progress,
-        llm: LLMProvider | None,
-    ) -> Answer:
-        progress("calling the model…", source="tour")
-        await execute_tool(echo_tool, {"text": question.text})
-        assert llm is not None
-        text = "".join(
-            [
-                chunk.text
-                async for chunk in llm.stream(
-                    LLMRequest(messages=[Message.user(question.text)])
-                )
-            ]
-        )
-        return Answer(text=text)
+
+@FLOW.node(provenance=None, name="events")
+async def echo(
+    question: Question,
+    progress: Progress,
+    llm: LLMProvider | None,
+) -> Answer:
+    progress("calling the model…", source="tour")
+    await execute_tool(echo_tool, {"text": question.text})
+    assert llm is not None
+    text = "".join(
+        [
+            chunk.text
+            async for chunk in llm.stream(
+                LLMRequest(messages=[Message.user(question.text)])
+            )
+        ]
+    )
+    return Answer(text=text)
+
+
+FLOW.start(echo).finish(echo)
 
 
 async def run_events() -> dict[str, Any]:
     context = Context(resources=RuntimeResources(llm=EchoLLM()))
     context.create(Question(text="hi"), id="question:1")
-    runtime = Runtime(
-        context,
-        groups=[Group(steps=[EchoStep()], on=Question, name="events")],
-    )
+    app = FLOW.compile(validate=False)
+    runtime = app.runtime(context)
 
     events = [
         event

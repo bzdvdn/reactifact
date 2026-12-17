@@ -41,14 +41,21 @@ from .effects import Effects, Handle
 from .erasure import Tombstone
 from .events import Event, EventType
 from .flow import (
+    AnyOfPort,
     BaseNode,
     Deleted,
     Deletion,
+    DeletionEvent,
     Flow,
     Human,
+    InputPort,
     Linked,
     NodeGroup,
+    NodeHandle,
     Outbox,
+    Port,
+    TypeInfo,
+    TypeRegistry,
 )
 from .group import Group, StepReaction
 from .interaction import Progress
@@ -136,9 +143,16 @@ except _PackageNotFoundError:  # source checkout without an installed distributi
 
 __all__ = [
     "Unscoped",
+    "AnyOfPort",
     "BaseNode",
+    "DeletionEvent",
     "Flow",
+    "InputPort",
+    "NodeHandle",
     "NodeGroup",
+    "Port",
+    "TypeInfo",
+    "TypeRegistry",
     "Artifact",
     "ArtifactKey",
     "ArtifactConflict",

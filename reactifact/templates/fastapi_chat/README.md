@@ -21,32 +21,35 @@ and the assistant returns the honest fallback instead of guessing.
 
 ## Canonical wiring
 
-There is one pipeline object per app, and the same object feeds the runtime and
+There is one Flow object per app, and the same object feeds the runtime and
 the contracts page:
 
 ```python
-pipeline = Pipeline(seed_type=UserQuery, answer_type=Answer, name="chat")
-pipeline.on(UserQuery, answer, name="answer", timeout=timeout)
-app = pipeline.to_application(config=run_config)
+flow = Flow(name="chat")
+query = flow.input(UserQuery)
+answer_node = flow.node(
+    answer, inputs={"query": query}, name="answer", timeout=timeout
+)
+flow.output(answer_node)
+app = flow.compile(config=run_config)
 
-create_contracts_router(pipeline.describe())
+create_contracts_router(flow.describe())
 ```
 
-`pipeline.on` is the single-step form; use `Group`/`pipeline.mount` only when
-several steps share a wake contract or policy. The module-level `pipeline` in
-`app/agent/pipeline.py` exists for the CLI, not for runtime use.
+The module-level `flow` in `app/agent/pipeline.py` exists for the CLI, not
+for runtime use.
 
 ## Inspect and gate
 
 ```bash
-uv run reactifact validate app.agent.pipeline:pipeline --strict
-uv run reactifact contracts app.agent.pipeline:pipeline --format table
-uv run reactifact contracts app.agent.pipeline:pipeline --snapshot wiring.json
-uv run reactifact trace data/traces.db --wiring app.agent.pipeline:pipeline
+uv run reactifact validate app.agent.pipeline:flow --strict
+uv run reactifact contracts app.agent.pipeline:flow --format table
+uv run reactifact contracts app.agent.pipeline:flow --snapshot wiring.json
+uv run reactifact trace data/traces.db --wiring app.agent.pipeline:flow
 ```
 
 The `/contracts` page is mounted behind the same auth and is built from
-`pipeline.describe()` — it cannot drift from the chat runtime.
+`flow.describe()` — it cannot drift from the chat runtime.
 
 ## What is in the box
 
@@ -62,10 +65,10 @@ app/
     routes/chat.py     # POST /api/chat/stream, GET history, DELETE session
   models.py            # UserQuery, Answer, AnswerBody, User
   agent/
-    prompts.py         # prompts live outside steps
-    steps/answer.py    # one typed @step: query -> Ensure(Answer)
+    prompts.py         # prompts live outside nodes
+    steps/answer.py    # one typed Flow node: query -> Artifact[Answer]
     resources.py       # per-turn RuntimeResources + principal/authz
-    pipeline.py        # build_pipeline, module-level pipeline, Chat facade
+    pipeline.py        # build_flow, module-level flow, Chat facade
 tests/
   conftest.py          # TestClient, settings, auth headers
   test_chat_sse.py     # SSE + history + 401 + contracts auth

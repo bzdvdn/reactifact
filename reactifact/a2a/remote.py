@@ -31,10 +31,10 @@ from ..artifacts import Artifact
 from ..consume import Consume
 from ..context import Context
 from ..effects import Effects
+from ..flow.groups import NodeGroup
+from ..flow.nodes import BaseNode
 from ..group import Group
-from ..interaction import Ask
 from ..interrupt import PendingQuestion, QuestionKind
-from ..step import Step
 from .client import A2AClient
 from .models import Message, Task
 
@@ -62,7 +62,7 @@ def _reply_text(result: Task | Message) -> str:
     return "\n".join(part.as_text() for a in result.artifacts for part in a.parts)
 
 
-class A2ARemoteProduce(Step):
+class A2ARemoteProduce(BaseNode):
     """A `Step` that delegates its trigger to a remote A2An agent.
 
     `output_type` is the artifact created from the reply (default builder calls
@@ -131,16 +131,18 @@ class A2ARemoteProduce(Step):
                 else "The remote agent needs more input."
             )
             input_id = data.notes.get("a2a_input_id", "") if resuming else trigger.id
-            Ask(
-                question,
-                kind=QuestionKind.CLARIFY,
-                notes={
-                    "a2a_agent": self._name,
-                    "a2a_task_id": result.id,
-                    "a2a_context_id": result.contextId,
-                    "a2a_input_id": input_id,
-                },
-            ).apply(effects)
+            effects.create(
+                PendingQuestion(
+                    question=question,
+                    kind=QuestionKind.CLARIFY,
+                    notes={
+                        "a2a_agent": self._name,
+                        "a2a_task_id": result.id,
+                        "a2a_context_id": result.contextId,
+                        "a2a_input_id": input_id,
+                    },
+                )
+            )
             return
         effects.create(self._build_output(_reply_text(result), source))
 
@@ -180,7 +182,7 @@ def remote_agent(
             and artifact.data.notes.get("a2a_agent") == name
         ),
     )
-    return Group(Group(name, steps=[produce]), on=[*consumes, resume], name=name)
+    return NodeGroup(name=name, nodes=[produce], on=[*consumes, resume])
 
 
 __all__ = [

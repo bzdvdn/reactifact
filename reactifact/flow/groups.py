@@ -10,10 +10,15 @@ recipes.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import cast
 
+from ..context import Context
 from ..events import Event
 from ..group import Group
+from ..policy import RetryPolicy
+from ..triggers import Trigger
+from .nodes import BaseNode
+from .types import WakeSpec
 
 
 class NodeGroup(Group):
@@ -21,48 +26,47 @@ class NodeGroup(Group):
 
     def __init__(
         self,
-        unit: Any | None = None,
+        unit: str | BaseNode | Group | None = None,
         *,
-        nodes: Sequence[Any] | None = None,
-        steps: Sequence[Any] | None = None,
-        on: Any | None = None,
+        nodes: Sequence[BaseNode] | None = None,
+        steps: Sequence[BaseNode] | None = None,
+        on: WakeSpec | None = None,
         name: str | None = None,
-        retry: Any = None,
+        retry: RetryPolicy | None = None,
         timeout: float | None = None,
-        fallback: Any = None,
+        fallback: BaseNode | None = None,
         fallback_on: Sequence[type[BaseException]] | None = None,
         fallback_skip: Sequence[type[BaseException]] | None = None,
         priority: int | None = None,
         concurrency_limit: int | None = None,
         capabilities: Sequence[str] | None = None,
-        triggers: Any | None = None,
-        wakes: bool | Callable[[Event, Any], bool] | None = None,
+        triggers: list[Trigger] | None = None,
+        wakes: bool | Callable[[Event, Context | None], bool] | None = None,
     ) -> None:
         if nodes is not None and steps is not None:
             raise TypeError("NodeGroup takes nodes= or steps=, not both")
         members = nodes if nodes is not None else steps
-        kwargs: dict[str, Any] = {
-            "name": name,
-            "on": on,
-            "retry": retry,
-            "timeout": timeout,
-            "fallback": fallback,
-            "fallback_on": fallback_on,
-            "fallback_skip": fallback_skip,
-            "priority": priority,
-            "concurrency_limit": concurrency_limit,
-            "capabilities": capabilities,
-            "triggers": triggers,
-            "wakes": wakes,
-        }
-        if members is not None:
-            kwargs["steps"] = list(members)
-        super().__init__(unit, **kwargs)
+        super().__init__(
+            unit,
+            triggers,
+            priority,
+            name=name,
+            steps=members,
+            on=on,
+            wakes=wakes,
+            retry=retry,
+            timeout=timeout,
+            fallback=fallback,
+            fallback_on=fallback_on,
+            fallback_skip=fallback_skip,
+            concurrency_limit=concurrency_limit,
+            capabilities=capabilities,
+        )
 
     @property
-    def nodes(self) -> tuple[Any, ...]:
+    def nodes(self) -> tuple[BaseNode, ...]:
         """The member ``BaseNode`` objects (canonical new-model name)."""
-        return tuple(self.steps or ())
+        return tuple(cast(BaseNode, step) for step in (self.steps or ()))
 
 
 __all__ = ["NodeGroup"]

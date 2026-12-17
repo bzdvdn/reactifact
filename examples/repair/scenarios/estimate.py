@@ -6,7 +6,7 @@ from __future__ import annotations
 from reactifact import RunConfig
 from reactifact.testing import ScenarioLab, scenario
 
-from ..agents import PIPELINE
+from ..agents import FLOW
 from ..models import Estimate, PlanStep, Project
 from ._common import resources
 
@@ -14,9 +14,7 @@ from ._common import resources
 @scenario("repair: estimate stage prices the plan from the catalog")
 async def estimate_prices_from_catalog() -> None:
     lab = ScenarioLab(
-        PIPELINE.to_application(
-            config=RunConfig(resources=lambda _context: resources())
-        )
+        FLOW.compile(config=RunConfig(resources=lambda _context: resources()))
     )
 
     plan = [

@@ -1,7 +1,7 @@
 """Experimental function-first node authoring helpers.
 
-This module backs the additive ``Pipeline.node`` / ``Pipeline.start`` /
-``Pipeline.finish`` surface.  Nodes are plain typed callables: typed parameters
+This module backs the additive ``Flow.node`` / ``Flow.start`` /
+``Flow.finish`` surface.  Nodes are plain typed callables: typed parameters
 declare artifact inputs/resources, return annotations declare artifact models,
 ``Artifact[T]``/``Human[T]``/``Linked[T]``/``Outbox[T]`` results, and artifact
 edges/provenance are derived from those declarations.
@@ -11,24 +11,33 @@ from __future__ import annotations
 
 import inspect
 import types
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable
 from dataclasses import dataclass
-from typing import Annotated, Any, Union, cast, get_args, get_origin, get_type_hints
+from typing import (
+    Annotated,
+    Any,
+    TypeGuard,
+    Union,
+    cast,
+    get_args,
+    get_origin,
+    get_type_hints,
+)
 
 from pydantic import BaseModel
 
 from ..artifacts import Artifact
 from ..consume import Consume
-from ..context import Context
 from ..effects import Effects, Handle
 from ..events import Event
-from ..interaction import Act, Ask, Progress, Resume
+from ..interaction import Act, Ask, Resume
 from ..interrupt import PendingAction, PendingQuestion
 from ..patches import Create, Patch
 from ..provenance import DERIVED_FROM, RelationName
 from ..request import CurrentRequest
 from ..resources import RuntimeResources
 from ..step import Step, StepInvocation
+from ..step.annotations import Scope
 from ..step.core import return_uses_change_instruction
 from ..step.core.inputs import (
     _merge_param_selects,
@@ -39,21 +48,20 @@ from ..step.core.instructions import Drop, Edit, Emit, Ensure, Relate
 from ..step.select import Select
 from ..types import type_id_of
 from .primitives import Deleted, Deletion, Human, Linked, Outbox
+from .types import NodeCallable, ParamSelects
 
 #: Parameter names that the low-level step resolver reserves or treats as
 #: ambient runtime services rather than typed node data.
 _RESERVED_PARAMS = frozenset(
-    {"call", "step_call", "trigger", "inputs", "context", "effects", "self"}
+    {"call", "step_call", "trigger", "inputs", "effects", "self"}
 )
 
 #: Low-level state/effect/event objects are intentionally not part of the
 #: node surface.  ``Artifact[T]`` is allowed when identity/update is needed.
-_FORBIDDEN_PARAM_TYPES: tuple[type[Any], ...] = (
-    Context,
+_FORBIDDEN_PARAM_TYPES: tuple[type[object], ...] = (
     Effects,
     StepInvocation,
     Event,
-    Progress,
     CurrentRequest,
     RuntimeResources,
 )
@@ -70,8 +78,8 @@ class _ReturnInfo:
 
 @dataclass(frozen=True)
 class _PreparedNode:
-    wrapped: Any
-    return_annotation: Any
+    wrapped: NodeCallable
+    return_annotation: object
     produces: tuple[type[BaseModel], ...]
     human_answers: tuple[type[BaseModel], ...]
     deletes: tuple[type[BaseModel], ...]
@@ -79,7 +87,7 @@ class _PreparedNode:
     gated: dict[str, bool]
 
 
-def _is_forbidden(annotation: Any) -> bool:
+def _is_forbidden(annotation: object) -> bool:
     """Whether an annotation mentions a low-level object hidden from nodes."""
     origin = get_origin(annotation)
     if origin is Annotated:
@@ -95,26 +103,28 @@ def _is_forbidden(annotation: Any) -> bool:
     )
 
 
-def _is_bare_artifact(annotation: Any) -> bool:
+def _is_bare_artifact(annotation: object) -> bool:
     if get_origin(annotation) is Annotated:
         return _is_bare_artifact(get_args(annotation)[0])
     return annotation is Artifact
 
 
-def _annotation_metadata(annotation: Any) -> tuple[Any, tuple[Any, ...]]:
+def _annotation_metadata(
+    annotation: object,
+) -> tuple[object, tuple[object, ...]]:
     if get_origin(annotation) is Annotated:
         args = get_args(annotation)
         return args[0], tuple(args[1:])
     return annotation, ()
 
 
-def _unwrap_annotation(annotation: Any) -> Any:
+def _unwrap_annotation(annotation: object) -> object:
     while get_origin(annotation) is Annotated:
         annotation = get_args(annotation)[0]
     return annotation
 
 
-def _generic_arg(annotation: Any, wrapper: Any) -> Any:
+def _generic_arg(annotation: object, wrapper: object) -> object:
     base = _unwrap_annotation(annotation)
     if get_origin(base) is wrapper:
         args = get_args(base)
@@ -122,11 +132,11 @@ def _generic_arg(annotation: Any, wrapper: Any) -> Any:
     return None
 
 
-def _is_model_type(value: Any) -> bool:
+def _is_model_type(value: object) -> TypeGuard[type[BaseModel]]:
     return isinstance(value, type) and issubclass(value, BaseModel)
 
 
-def _return_info(annotation: Any) -> _ReturnInfo | None:
+def _return_info(annotation: object) -> _ReturnInfo | None:
     """Artifact outputs and HITL answer types carried by a return annotation.
 
     Creates are inferred from model returns (``Model``, ``tuple[Model, ...]``),
@@ -183,25 +193,29 @@ def _return_info(annotation: Any) -> _ReturnInfo | None:
         )
     if origin is Artifact:
         args = get_args(annotation)
-        if len(args) != 1 or not _is_model_type(args[0]):
+        arg = args[0] if len(args) == 1 else None
+        if not _is_model_type(arg):
             return None
-        return _ReturnInfo((args[0],), ())
+        return _ReturnInfo((arg,), ())
     if origin is Linked:
         args = get_args(annotation)
         return _return_info(args[0]) if len(args) == 1 else None
     if origin is Human:
         args = get_args(annotation)
-        if len(args) != 1 or not _is_model_type(args[0]):
+        arg = args[0] if len(args) == 1 else None
+        if not _is_model_type(arg):
             return None
-        return _ReturnInfo((PendingQuestion,), (args[0],))
+        return _ReturnInfo((PendingQuestion,), (arg,))
     if origin is Deleted:
         args = get_args(annotation)
-        if len(args) != 1 or not _is_model_type(args[0]):
+        arg = args[0] if len(args) == 1 else None
+        if not _is_model_type(arg):
             return None
-        return _ReturnInfo((Deletion,), (), (args[0],))
+        return _ReturnInfo((Deletion,), (), (arg,))
     if origin is Outbox:
         args = get_args(annotation)
-        if len(args) != 1 or not _is_model_type(args[0]):
+        arg = args[0] if len(args) == 1 else None
+        if not _is_model_type(arg):
             return None
         return _ReturnInfo((PendingAction,), ())
     if isinstance(annotation, type) and issubclass(annotation, BaseModel):
@@ -209,7 +223,7 @@ def _return_info(annotation: Any) -> _ReturnInfo | None:
     return None
 
 
-def _relation_metadata(metadata: tuple[Any, ...]) -> str | None:
+def _relation_metadata(metadata: tuple[object, ...]) -> str | None:
     for item in metadata:
         if isinstance(item, RelationName):
             return str(item)
@@ -218,25 +232,27 @@ def _relation_metadata(metadata: tuple[Any, ...]) -> str | None:
     return None
 
 
-def _gate_metadata(metadata: tuple[Any, ...]) -> bool:
+def _gate_metadata(metadata: tuple[object, ...]) -> bool:
     select = next((item for item in metadata if isinstance(item, Select)), None)
     return True if select is None else bool(select.gate)
 
 
-def callable_key(fn: Any) -> tuple[int, int] | tuple[int, None]:
+def callable_key(fn: object) -> tuple[int, int] | tuple[int, None]:
     """Stable lookup key for a callable used as a node reference."""
     if inspect.ismethod(fn):
         return (id(fn.__self__), id(fn.__func__))
     return (id(fn), None)
 
 
-def _target_for_annotations(fn: Any) -> Any:
+def _target_for_annotations(fn: NodeCallable) -> object:
     if inspect.isfunction(fn) or inspect.ismethod(fn):
         return fn
-    return fn.__call__
+    return type(fn).__call__
 
 
-def normalize_provenance(value: Any) -> str | None:
+def normalize_provenance(
+    value: RelationName | str | bool | None,
+) -> str | None:
     """Normalize the node-level ``provenance=`` default relation."""
     if value is None or value is False:
         return None
@@ -246,30 +262,28 @@ def normalize_provenance(value: Any) -> str | None:
         return str(value)
     if isinstance(value, str):
         if not value:
-            raise TypeError("Pipeline.node provenance= must be non-empty")
+            raise TypeError("Flow.node provenance= must be non-empty")
         return value
     raise TypeError(
-        "Pipeline.node provenance= must be a RelationName, string, bool or None"
+        "Flow.node provenance= must be a RelationName, string, bool or None"
     )
 
 
 def _make_callable_wrapper(
-    fn: Callable[..., Any],
-    target: Any,
+    fn: NodeCallable,
+    target: object,
 ) -> _PreparedNode:
     """Validate and wrap a typed callable for the node-first surface."""
     try:
         hints = get_type_hints(target, include_extras=True)
     except Exception as exc:  # noqa: BLE001 - surface the annotation problem
         raise TypeError(
-            f"Pipeline.node: cannot resolve annotations for {fn!r}: {exc}"
+            f"Flow.node: cannot resolve annotations for {fn!r}: {exc}"
         ) from exc
     try:
         signature = inspect.signature(fn)
     except (TypeError, ValueError) as exc:
-        raise TypeError(
-            f"Pipeline.node: cannot inspect callable {fn!r}: {exc}"
-        ) from exc
+        raise TypeError(f"Flow.node: cannot inspect callable {fn!r}: {exc}") from exc
 
     relations: dict[str, str | None] = {}
     gated: dict[str, bool] = {}
@@ -279,28 +293,28 @@ def _make_callable_wrapper(
             inspect.Parameter.VAR_KEYWORD,
         ):
             raise TypeError(
-                "Pipeline.node: node callables cannot use *args/**kwargs; "
+                "Flow.node: node callables cannot use *args/**kwargs; "
                 "declare typed artifact/resource parameters explicitly"
             )
         if param.name in _RESERVED_PARAMS:
             raise TypeError(
-                f"Pipeline.node: parameter name {param.name!r} is reserved; "
+                f"Flow.node: parameter name {param.name!r} is reserved; "
                 "name the typed input explicitly (artifact type + parameter name)"
             )
-        annotation = hints.get(param.name, param.annotation)
+        annotation: object = hints.get(param.name, param.annotation)
         if annotation is inspect.Parameter.empty or annotation is Any:
             raise TypeError(
-                f"Pipeline.node: parameter {param.name!r} on {fn!r} needs "
+                f"Flow.node: parameter {param.name!r} on {fn!r} needs "
                 "a type annotation (artifact or resource type)"
             )
         if _is_bare_artifact(annotation):
             raise TypeError(
-                f"Pipeline.node: parameter {param.name!r} on {fn!r} uses bare "
+                f"Flow.node: parameter {param.name!r} on {fn!r} uses bare "
                 "Artifact; annotate the artifact type as Artifact[Model]"
             )
         if _is_forbidden(annotation):
             raise TypeError(
-                f"Pipeline.node: parameter {param.name!r} on {fn!r} uses a "
+                f"Flow.node: parameter {param.name!r} on {fn!r} uses a "
                 "low-level Context/Effects/Event object; nodes are typed "
                 "functions over artifacts and injected resources"
             )
@@ -308,38 +322,39 @@ def _make_callable_wrapper(
         relations[param.name] = _relation_metadata(metadata)
         gated[param.name] = _gate_metadata(metadata)
 
-    return_annotation = hints.get("return", signature.return_annotation)
+    return_annotation: object = hints.get("return", signature.return_annotation)
     if return_annotation is inspect.Signature.empty or return_annotation is Any:
         raise TypeError(
-            f"Pipeline.node: {fn!r} needs a return annotation naming the "
+            f"Flow.node: {fn!r} needs a return annotation naming the "
             "artifact model(s) it produces (or Artifact/Human/Linked/Outbox)"
         )
 
     name = getattr(fn, "__name__", None) or type(fn).__name__
 
-    async def invoke(*args: Any, **kwargs: Any) -> Any:
+    async def invoke(*args: object, **kwargs: object) -> object:
         result = fn(*args, **kwargs)
         if inspect.isawaitable(result):
-            result = await result
+            result = await cast(Awaitable[object], result)
         return result
 
-    invoke.__name__ = name
-    invoke.__qualname__ = getattr(fn, "__qualname__", name)
-    invoke.__doc__ = getattr(fn, "__doc__", None)
-    invoke.__module__ = getattr(fn, "__module__", invoke.__module__)
-    cast(Any, invoke).__signature__ = signature
-    invoke.__annotations__ = dict(hints)
+    wrapper = cast(Any, invoke)
+    wrapper.__name__ = name
+    wrapper.__qualname__ = getattr(fn, "__qualname__", name)
+    wrapper.__doc__ = getattr(fn, "__doc__", None)
+    wrapper.__module__ = getattr(fn, "__module__", invoke.__module__)
+    wrapper.__signature__ = signature
+    wrapper.__annotations__ = dict(hints)
 
     if return_uses_change_instruction(invoke):
         raise TypeError(
-            "Pipeline.node: return instructions (Ensure/Emit/Edit/Drop/Relate/"
+            "Flow.node: return instructions (Ensure/Emit/Edit/Drop/Relate/"
             "Ask/Act/Resume/Patch) are not part of the node-first flow API; "
             "return artifact model(s), Artifact, Human, Linked or Outbox"
         )
     info = _return_info(return_annotation)
     if info is None or not info.produces:
         raise TypeError(
-            f"Pipeline.node: {fn!r} must return a Pydantic artifact model "
+            f"Flow.node: {fn!r} must return a Pydantic artifact model "
             "(or tuple/list/optional of them, or Artifact[T], Linked[T], "
             "Human[Answer], Outbox[Payload])"
         )
@@ -354,7 +369,7 @@ def _make_callable_wrapper(
     )
 
 
-def _normalize_link_relation(relation: Any) -> str:
+def _normalize_link_relation(relation: object) -> str:
     if isinstance(relation, RelationName):
         return str(relation)
     if isinstance(relation, str) and relation:
@@ -365,7 +380,7 @@ def _normalize_link_relation(relation: Any) -> str:
     )
 
 
-def _link_target_id(target: Any) -> str:
+def _link_target_id(target: object) -> str:
     if isinstance(target, str) and target:
         return target
     value = getattr(target, "id", None)
@@ -377,22 +392,22 @@ def _link_target_id(target: Any) -> str:
     )
 
 
-def _human_answer_type(result: Human[Any], annotation: Any) -> type[BaseModel]:
-    candidates: list[Any] = [getattr(result, "__orig_class__", None), annotation]
+def _human_answer_type(result: Human[Any], annotation: object) -> type[BaseModel]:
+    candidates: list[object] = [getattr(result, "__orig_class__", None), annotation]
     base = _unwrap_annotation(annotation)
     if get_origin(base) in (types.UnionType, Union):
         candidates.extend(part for part in get_args(base) if part is not type(None))
     for candidate in candidates:
         inner = _generic_arg(candidate, Human)
         if _is_model_type(inner):
-            return cast(type[BaseModel], inner)
+            return inner
     raise TypeError(
-        "Pipeline.node: Human requests need a typed answer model; annotate the "
+        "Flow.node: Human requests need a typed answer model; annotate the "
         "node return as -> Human[Answer] or instantiate Human[Answer](...)"
     )
 
 
-def _result_annotation_parts(annotation: Any, count: int) -> list[Any]:
+def _result_annotation_parts(annotation: object, count: int) -> list[object]:
     base = _unwrap_annotation(annotation)
     origin = get_origin(base)
     if origin in (tuple, list):
@@ -407,8 +422,8 @@ def _result_annotation_parts(annotation: Any, count: int) -> list[Any]:
 class BaseNode(Step):
     """A Step whose result application/links come from the node contract."""
 
-    _func: Callable[..., Any]
-    _return_annotation: Any = None
+    _func: NodeCallable
+    _return_annotation: object = None
     _param_relations: dict[str, str | None] = {}
     _param_gated: dict[str, bool] = {}
     _default_relation: str | None = None
@@ -418,10 +433,10 @@ class BaseNode(Step):
     @classmethod
     def from_callable(
         cls,
-        fn: Callable[..., Any],
+        fn: NodeCallable,
         *,
         name: str | None = None,
-        selects: Mapping[str, Any] | None = None,
+        selects: ParamSelects | None = None,
         provenance: RelationName | str | bool | None = DERIVED_FROM,
     ) -> BaseNode:
         """Build a reusable BaseNode from a typed callable (recipe helper)."""
@@ -434,7 +449,7 @@ class BaseNode(Step):
 
     def _apply_result(
         self,
-        result: Any,
+        result: object,
         effects: Effects,
         call: StepInvocation | None = None,
     ) -> None:
@@ -463,7 +478,7 @@ class BaseNode(Step):
     def _apply_human(
         self,
         result: Human[Any],
-        annotation: Any,
+        annotation: object,
         effects: Effects,
         call: StepInvocation | None,
         created: list[str],
@@ -513,7 +528,7 @@ class BaseNode(Step):
     def _apply_deleted(
         self,
         result: Deleted[Any],
-        annotation: Any,
+        annotation: object,
         effects: Effects,
         created: list[str],
         deleted: list[str],
@@ -547,13 +562,13 @@ class BaseNode(Step):
 
     def _apply_node_result(
         self,
-        result: Any,
+        result: object,
         effects: Effects,
         call: StepInvocation | None,
         created: list[str],
         deleted: list[str],
         *,
-        annotation: Any = None,
+        annotation: object | None = None,
     ) -> None:
         if result is None:
             return
@@ -591,7 +606,7 @@ class BaseNode(Step):
         if isinstance(result, Artifact):
             if not isinstance(result.data, BaseModel):
                 raise TypeError(
-                    "Pipeline.node: returning Artifact requires a Pydantic "
+                    "Flow.node: returning Artifact requires a Pydantic "
                     f"model payload, got {type(result.data).__name__}"
                 )
             if isinstance(result.data, (PendingAction, PendingQuestion)):
@@ -635,7 +650,7 @@ class BaseNode(Step):
             created.extend(self._created_ids_since(effects, before))
             return
         raise TypeError(
-            "Pipeline.node: nodes must return an artifact model, Artifact, "
+            "Flow.node: nodes must return an artifact model, Artifact, "
             f"Linked, Human, Outbox or Deleted, got {type(result).__name__}; "
             "Ensure/Emit/Edit/Drop/Relate/Ask/Act instructions belong to "
             "the low-level step API"
@@ -729,34 +744,33 @@ def make_human_bridge(
     return consume, bridge
 
 
-def prepare_node(fn: Any) -> _PreparedNode:
+def prepare_node(fn: object) -> _PreparedNode:
     """Validate a node callable and return wrapper, outputs and metadata."""
     if inspect.isclass(fn):
         raise TypeError(
-            "Pipeline.node: pass a function, bound method or callable instance, "
+            "Flow.node: pass a function, bound method or callable instance, "
             "not a class; construct the class and pass the instance or "
             "instance.method instead"
         )
     if isinstance(fn, Step):
         raise TypeError(
-            "Pipeline.node: pass a typed callable, not a low-level Step; "
-            "this experimental authoring form derives the step contract from "
-            "the signature"
+            "Flow.node: pass a typed callable, not a low-level Step; "
+            "the node contract is derived from its signature"
         )
     if not callable(fn):
-        raise TypeError(
-            f"Pipeline.node: expected a callable node, got {type(fn).__name__}"
-        )
-    target = _target_for_annotations(fn)
-    return _make_callable_wrapper(fn, target)
+        raise TypeError(f"Flow.node: expected a callable node, got {type(fn).__name__}")
+    call = cast(NodeCallable, fn)
+    target = _target_for_annotations(call)
+    return _make_callable_wrapper(call, target)
 
 
 def build_node_step(
-    fn: Any,
+    fn: NodeCallable,
     *,
-    selects: Mapping[str, Any] | None = None,
+    selects: ParamSelects | None = None,
     provenance: RelationName | str | bool | None = DERIVED_FROM,
-) -> tuple[Any, BaseNode, tuple[Any, ...]]:
+    scope: Scope | str | None = None,
+) -> tuple[NodeCallable, BaseNode, tuple[Consume, ...]]:
     """Return the callable wrapper, Step and gate contracts."""
     prepared = prepare_node(fn)
     wrapped = prepared.wrapped
@@ -765,6 +779,7 @@ def build_node_step(
         produces=prepared.produces,
         deletes=prepared.deletes,
         provenance=None,
+        scope=scope,
         once=True,
     )
     node_step.name = name
@@ -793,7 +808,7 @@ def build_node_step(
     gates = node_step.gate_specs() or ()
     if not any(consume.artifact_type is not None for consume in gates):
         raise TypeError(
-            f"Pipeline.node: {fn!r} has no typed artifact input; a node needs "
+            f"Flow.node: {fn!r} has no typed artifact input; a node needs "
             "at least one artifact parameter to wake on"
         )
     return wrapped, node_step, gates
@@ -811,11 +826,20 @@ def infer_seed(step: Step, seed: type[BaseModel] | None = None) -> type[BaseMode
     types_ = tuple(dict.fromkeys(item.artifact_type for item in gates))
     if seed is not None:
         if not isinstance(seed, type) or not issubclass(seed, BaseModel):
-            raise TypeError("Pipeline.start: seed= must be a Pydantic model class")
-        if seed not in types_:
-            names = ", ".join(getattr(t, "__name__", str(t)) for t in types_) or "none"
+            raise TypeError("Flow.start: seed= must be a Pydantic model class")
+        all_types = tuple(
+            dict.fromkeys(
+                item.artifact_type
+                for item in (step.gate_specs() or ())
+                if item.artifact_type is not None
+            )
+        )
+        if seed not in all_types:
+            names = (
+                ", ".join(getattr(t, "__name__", str(t)) for t in all_types) or "none"
+            )
             raise TypeError(
-                f"Pipeline.start: start node {step.name!r} does not require "
+                f"Flow.start: start node {step.name!r} does not read "
                 f"{seed.__name__} (typed inputs: {names})"
             )
         return seed
@@ -823,7 +847,7 @@ def infer_seed(step: Step, seed: type[BaseModel] | None = None) -> type[BaseMode
         return cast(type[BaseModel], types_[0])
     names = ", ".join(getattr(t, "__name__", str(t)) for t in types_) or "none"
     raise TypeError(
-        f"Pipeline.start: cannot infer one seed type for start node "
+        f"Flow.start: cannot infer one seed type for start node "
         f"{step.name!r} (required artifact inputs: {names}); annotate extra "
         "inputs as read-only with Select.read_only() or pass seed=Model"
     )
@@ -834,13 +858,13 @@ def infer_answer(step: Step, answer: type[BaseModel] | None = None) -> type[Base
     produced = tuple(step.produces or ())
     if answer is not None:
         if not isinstance(answer, type) or not issubclass(answer, BaseModel):
-            raise TypeError("Pipeline.finish: answer= must be a Pydantic model class")
+            raise TypeError("Flow.finish: answer= must be a Pydantic model class")
         if answer not in produced:
             names = (
                 ", ".join(getattr(t, "__name__", str(t)) for t in produced) or "none"
             )
             raise TypeError(
-                f"Pipeline.finish: finish node {step.name!r} does not produce "
+                f"Flow.finish: finish node {step.name!r} does not produce "
                 f"{answer.__name__} (produces: {names})"
             )
         return answer
@@ -848,7 +872,7 @@ def infer_answer(step: Step, answer: type[BaseModel] | None = None) -> type[Base
         return produced[0]
     names = ", ".join(getattr(t, "__name__", str(t)) for t in produced) or "none"
     raise TypeError(
-        f"Pipeline.finish: cannot infer one answer type for finish node "
+        f"Flow.finish: cannot infer one answer type for finish node "
         f"{step.name!r} (produces: {names}); pass answer=Model"
     )
 

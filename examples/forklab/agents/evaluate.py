@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from reactifact import Artifact, Emit, LLMProvider, Progress, step
+from reactifact import Artifact, Linked, LLMProvider, Progress
 from reactifact.structured import structured_llm
 
 from ..models import Answer, AnswerBody, Evidence, Question
@@ -11,13 +11,12 @@ from ..prompts import synthesis_prompt
 TOPN = 3
 
 
-@step()
 async def evaluate(
     evidences: list[Artifact[Evidence]],
     question: Question | None,
     llm: LLMProvider | None,
     progress: Progress,
-) -> Emit[Answer] | None:
+) -> Linked[Artifact[Answer]] | None:
     """Deterministic ranking + links; LLM wording on top of the merged state."""
     if not evidences:
         return None
@@ -44,9 +43,11 @@ async def evaluate(
             **rendered.as_kwargs(),
         )
         text = body.text if body is not None else facts
-    return Emit(
-        Answer(text=text, sources=[e.data.source for e in top]),
-        id="answer:merged",
+    return Linked(
+        Artifact(
+            Answer(text=text, sources=[e.data.source for e in top]),
+            id="answer:merged",
+        ),
         links=tuple(("supported_by", evidence) for evidence in ranked),
     )
 

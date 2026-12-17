@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import Any, Literal, TypedDict, Unpack
+from typing import Any, Literal, TypedDict, Unpack, cast
 
 from ..artifacts import ArtifactKey
 from ..consume import Consume
@@ -241,7 +241,7 @@ class _ToolUseGroupBase(NodeGroup):
             )
         tool_agent = NodeGroup(
             f"{display_name}:tool",
-            steps=[self.tool_step],
+            steps=[cast(BaseNode, self.tool_step)],
             priority=self.priority,
             wakes=self.wakes,
             retry=self.retry,
@@ -268,7 +268,7 @@ class _ToolUseGroupBase(NodeGroup):
             ]
             finish_agent = NodeGroup(
                 f"{display_name}:finish",
-                steps=self.follow_steps,
+                steps=cast(Sequence[BaseNode], self.follow_steps),
                 priority=self.priority,
                 wakes=self.wakes,
                 retry=self.retry,

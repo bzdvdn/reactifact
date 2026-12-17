@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from reactifact import (
     Artifact,
     Context,
-    Edit,
-    Emit,
+    Linked,
     LLMProvider,
     Progress,
-    Relate,
-    step,
 )
 from reactifact.structured import structured_llm
 
@@ -25,12 +24,11 @@ from .common import (
 )
 
 
-@step(name="evidence_builder")
 async def extract_evidence(
     doc_artifact: Artifact[TypedDoc],
     progress: Progress,
     llm: LLMProvider | None,
-) -> Emit[Evidence]:
+) -> Linked[Artifact[Evidence]]:
     """A key fact from the document (schema → fact, §18)."""
     doc = doc_artifact.data
     progress(f"Extracting key facts from «{doc.path}»...", path=doc.path)
@@ -45,14 +43,16 @@ async def extract_evidence(
         else truncate_at_word(" ".join(doc.content.split()), 200)
     )
     evidence_id = f"evidence:{doc.query_id}:{doc.path}"
-    return Emit(
-        Evidence(
-            query_id=doc.query_id,
-            text=text,
-            source=f"{doc.source_id}:{doc.path}",
-            score=doc.score,
+    return Linked(
+        Artifact(
+            Evidence(
+                query_id=doc.query_id,
+                text=text,
+                source=f"{doc.source_id}:{doc.path}",
+                score=doc.score,
+            ),
+            id=evidence_id,
         ),
-        id=evidence_id,
         links=(("extracted_from", doc_artifact),),
     )
 
@@ -64,15 +64,11 @@ def _similarity(a: str, b: str) -> float:
     return len(ta & tb) / min(len(ta), len(tb))
 
 
-@step(
-    name="verifier",
-    scope="query_id",
-)
 async def verify_claims(
     context: Context,
     evidence_art: Artifact[Evidence],
     claims: list[Artifact[Claim]],
-) -> list[Emit[Claim] | Relate | Edit]:
+) -> list[Linked[Artifact[Claim]] | Artifact[Claim]]:
     """Builds verifiable claims from a fact and computes their confirmation (§35)."""
     evidence = evidence_art.data
     doc = source_doc_of(context, evidence_art)
@@ -103,7 +99,7 @@ async def verify_claims(
             ) != has_negation(other.data.text):
                 conflicting.update({aid, other.id})
 
-    results: list[Emit | Relate | Edit] = []
+    results: list[Linked[Artifact[Claim]] | Artifact[Claim]] = []
     for aid, sentence in new_items:
         support = token_support(sentence, doc_text)
         confidence = round(
@@ -115,30 +111,38 @@ async def verify_claims(
             if support >= 0.6
             else ("weak" if support >= 0.35 else "unverified")
         )
+        links: list[tuple[str, Any]] = [("derived_from", evidence_art)]
+        for bid, b_text in new_items:
+            if aid == bid:
+                continue
+            if _similarity(sentence, b_text) >= 0.5 and has_negation(
+                sentence
+            ) != has_negation(b_text):
+                links.append(("contradicted_by", bid))
         results.append(
-            Emit(
-                Claim(
-                    query_id=evidence.query_id,
-                    text=sentence,
-                    confidence=confidence,
-                    status=status,
-                    conflict=aid in conflicting,
+            Linked(
+                Artifact(
+                    Claim(
+                        query_id=evidence.query_id,
+                        text=sentence,
+                        confidence=confidence,
+                        status=status,
+                        conflict=aid in conflicting,
+                    ),
+                    id=aid,
                 ),
-                id=aid,
-                links=(("derived_from", evidence_art),),
+                links=tuple(links),
             )
         )
 
-    for i, (aid, a_text) in enumerate(new_items):
-        for bid, b_text in new_items[i + 1 :]:
-            if _similarity(a_text, b_text) >= 0.5 and has_negation(
-                a_text
-            ) != has_negation(b_text):
-                results.append(Relate(aid, "contradicted_by", bid))
-                results.append(Relate(bid, "contradicted_by", aid))
     for other in claims:
         if other.id in conflicting and not other.data.conflict:
-            results.append(Edit(other, conflict=True))
+            results.append(
+                Artifact(
+                    other.data.model_copy(update={"conflict": True}),
+                    id=other.id,
+                )
+            )
     return results
 
 

@@ -27,7 +27,7 @@ from reactifact.tracing.web import create_trace_router
 from reactifact.web import create_chat_router
 
 from examples.support.models import Decision, Order, Question, Reply
-from examples.support.pipeline import PIPELINE, build_chat, build_llm
+from examples.support.pipeline import FLOW, build_chat, build_llm
 
 ROOT = Path(__file__).resolve().parent
 
@@ -91,7 +91,7 @@ def create_app(
     app.include_router(create_chat_router(chat))
     app.include_router(
         create_contracts_router(
-            PIPELINE.groups,
+            FLOW.groups,
             title="Northstar Support — contracts",
         )
     )

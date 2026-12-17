@@ -2,7 +2,7 @@
 
 import asyncio
 
-from examples.devops.agents import Route
+from examples.devops.agents import FLOW
 from examples.devops.models import UserMsg
 from examples.devops.online_eval import (
     build_evaluator,
@@ -15,13 +15,16 @@ from reactifact.eval import EvalInput, Example, online_evaluate
 from reactifact.runtime import Runtime
 from reactifact.tracing import Tracer, TraceStore
 
+_ROUTING_NAMES = {"route", "k8s", "gitlab", "ansible", "reply"}
+
 
 def _offline_store(tmp_path, texts):
     store = TraceStore(str(tmp_path / "traces.db"))
+    groups = [group for group in FLOW.groups if group.name in _ROUTING_NAMES]
     for text in texts:
         context = Context(resources=RuntimeResources())
         context.create(UserMsg(text=text))
-        asyncio.run(Runtime(context, groups=[Route], tracer=Tracer(store=store)).arun())
+        asyncio.run(Runtime(context, groups=groups, tracer=Tracer(store=store)).arun())
     return store
 
 

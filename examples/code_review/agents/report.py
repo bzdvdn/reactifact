@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 
-from reactifact import Artifact, Emit, step
+from reactifact import Artifact, Linked
 
 from ..models import FileReview, ReviewReport
 
@@ -37,18 +37,19 @@ def render_report(request_id: str, reviews: list[FileReview]) -> ReviewReport:
     )
 
 
-@step(scope="request_id")
 async def build_report(
     review: Artifact[FileReview],
     reviews: list[Artifact[FileReview]],
-) -> Emit[ReviewReport]:
+) -> Linked[Artifact[ReviewReport]]:
     request_id = review.data.request_id
     artifacts = [
         artifact for artifact in reviews if artifact.data.request_id == request_id
     ]
-    return Emit(
-        render_report(request_id, [artifact.data for artifact in artifacts]),
-        id=f"review-report:{request_id}",
+    return Linked(
+        Artifact(
+            render_report(request_id, [artifact.data for artifact in artifacts]),
+            id=f"review-report:{request_id}",
+        ),
         links=tuple(("reviewed", artifact) for artifact in artifacts),
     )
 

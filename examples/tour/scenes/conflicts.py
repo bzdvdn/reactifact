@@ -8,13 +8,13 @@ from pydantic import BaseModel
 from reactifact import (
     Artifact,
     ArtifactConflict,
+    BaseNode,
     Context,
     Effects,
-    Group,
     MergeConflict,
-    Step,
+    RunConfig,
 )
-from reactifact.runtime import Runtime
+from reactifact.flow.legacy import Flow
 
 
 class Note(BaseModel):
@@ -25,7 +25,7 @@ class Trigger(BaseModel):
     text: str
 
 
-class Writer(Step):
+class Writer(BaseNode):
     produces = (Note,)
 
     def __init__(self, text: str):
@@ -45,18 +45,26 @@ class Writer(Step):
         )
 
 
+def _build_flow() -> Flow:
+    flow = Flow(name="conflicts")
+    writer_a = Writer("a")
+    writer_b = Writer("b")
+    flow.node(writer_a, on=Trigger, name="writer-a")
+    flow.node(writer_b, on=Trigger, name="writer-b")
+    flow.start(writer_a, seed=Trigger).finish(writer_a, answer=Note)
+    return flow
+
+
 async def run_conflicts() -> dict[str, Any]:
     context = Context()
     context.create(Note(text="base"), id="note:1")
     context.create(Trigger(text="go"), id="trigger:1")
-    runtime = Runtime(
-        context,
-        groups=[
-            Group(steps=[Writer("a")], on=Trigger, name="writer-a"),
-            Group(steps=[Writer("b")], on=Trigger, name="writer-b"),
-        ],
-        max_concurrency=2,
+    flow = _build_flow()
+    app = flow.compile(
+        config=RunConfig(max_concurrency=2),
+        validate=False,
     )
+    runtime = app.runtime(context)
 
     conflict_raised = False
     conflict_actual = None

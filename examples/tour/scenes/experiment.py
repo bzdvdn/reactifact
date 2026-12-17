@@ -6,9 +6,10 @@ from collections.abc import Mapping
 from typing import Any
 
 from pydantic import BaseModel
-from reactifact import Context, Group, Step
+from reactifact import Context
 from reactifact.eval.dataset import Dataset
 from reactifact.experiments import Experiment
+from reactifact.flow.legacy import Flow
 
 
 class Question(BaseModel):
@@ -19,22 +20,25 @@ class Answer(BaseModel):
     text: str
 
 
-class UpperStep(Step):
-    produces = (Answer,)
-
-    async def run(self, question: Question) -> Answer:
-        return Answer(text=question.text.upper())
+UPPER_FLOW = Flow(name="upper")
 
 
-class LowerStep(Step):
-    produces = (Answer,)
-
-    async def run(self, question: Question) -> Answer:
-        return Answer(text=question.text.lower())
+@UPPER_FLOW.node(provenance=None, name="upper")
+async def upper(question: Question) -> Answer:
+    return Answer(text=question.text.upper())
 
 
-UpperGroup = Group(steps=[UpperStep()], on=Question, name="upper")
-LowerGroup = Group(steps=[LowerStep()], on=Question, name="lower")
+UPPER_FLOW.start(upper).finish(upper)
+
+LOWER_FLOW = Flow(name="lower")
+
+
+@LOWER_FLOW.node(provenance=None, name="lower")
+async def lower(question: Question) -> Answer:
+    return Answer(text=question.text.lower())
+
+
+LOWER_FLOW.start(lower).finish(lower)
 
 
 def _seed(context: Context, inputs: Mapping[str, Any]) -> None:
@@ -61,7 +65,7 @@ async def run_experiment_scene() -> dict[str, Any]:
     )
     result = await Experiment(
         base=Context(),
-        variants={"upper": UpperGroup, "lower": LowerGroup},
+        variants={"upper": UPPER_FLOW.groups, "lower": LOWER_FLOW.groups},
         dataset=dataset,
         seed=_seed,
         evaluators=[_exact],

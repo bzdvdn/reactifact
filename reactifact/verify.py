@@ -33,9 +33,9 @@ from pydantic import BaseModel, Field
 from .artifacts import Artifact
 from .context import Context
 from .eval import MetricFn, core_metrics
-from .interaction import Ask
+from .flow.nodes import BaseNode
+from .flow.primitives import Linked
 from .interrupt import PendingQuestion, QuestionKind
-from .step import Emit, Step
 
 #: Used when neither the agent nor `RuntimeResources.verification_threshold` sets one.
 DEFAULT_THRESHOLD = 0.7
@@ -65,7 +65,7 @@ class VerificationFailed(BaseModel):
     skipped: list[str] = Field(default_factory=list)
 
 
-class Verify(Step):
+class Verify(BaseNode):
     """Scores a live `Answer`-shaped artifact with `eval.py` metrics.
 
     `threshold`: explicit per-instance cutoff. `None` (default) resolves at
@@ -142,7 +142,17 @@ class Verify(Step):
         self,
         context: Context,
         trigger: Artifact[Any] | None,
-    ) -> Emit | list[Emit] | tuple[Emit, Ask] | None:
+    ) -> (
+        Linked[Artifact[VerificationResult]]
+        | list[
+            Linked[Artifact[VerificationResult]] | Linked[Artifact[VerificationFailed]]
+        ]
+        | tuple[
+            Linked[Artifact[VerificationResult]],
+            Artifact[PendingQuestion],
+        ]
+        | None
+    ):
         answer = trigger
         if answer is None or not self._matches(answer.data):
             return None
@@ -163,18 +173,20 @@ class Verify(Step):
         threshold = self._resolve_threshold(context)
         passed = overall >= threshold and not required_failed
         answer_version = answer.version
-        result = Emit(
-            VerificationResult(
-                answer_id=answer.id,
-                answer_version=answer_version,
-                overall=round(overall, 4),
-                threshold=threshold,
-                passed=passed,
-                metrics=scored,
-                skipped=skipped,
-                required_failed=required_failed,
+        result = Linked(
+            Artifact(
+                VerificationResult(
+                    answer_id=answer.id,
+                    answer_version=answer_version,
+                    overall=round(overall, 4),
+                    threshold=threshold,
+                    passed=passed,
+                    metrics=scored,
+                    skipped=skipped,
+                    required_failed=required_failed,
+                ),
+                id=f"verification:{answer.id}:{answer_version}",
             ),
-            id=f"verification:{answer.id}:{answer_version}",
             links=(("verifies", answer),),
         )
         if passed:
@@ -183,16 +195,18 @@ class Verify(Step):
         if self.on_fail == "retry":
             return [
                 result,
-                Emit(
-                    VerificationFailed(
-                        answer_id=answer.id,
-                        answer_version=answer_version,
-                        overall=round(overall, 4),
-                        threshold=threshold,
-                        required_failed=required_failed,
-                        skipped=skipped,
+                Linked(
+                    Artifact(
+                        VerificationFailed(
+                            answer_id=answer.id,
+                            answer_version=answer_version,
+                            overall=round(overall, 4),
+                            threshold=threshold,
+                            required_failed=required_failed,
+                            skipped=skipped,
+                        ),
+                        id=f"verification-failed:{answer.id}:{answer_version}",
                     ),
-                    id=f"verification-failed:{answer.id}:{answer_version}",
                     links=(("verifies", answer),),
                 ),
             ]
@@ -202,17 +216,19 @@ class Verify(Step):
             reason += f"; required failed: {', '.join(required_failed)}"
         if skipped:
             reason += f"; skipped: {', '.join(skipped)}"
-        return result, Ask(
-            self.question.format(reason=reason),
-            kind=QuestionKind.APPROVE,
+        return result, Artifact(
+            PendingQuestion(
+                question=self.question.format(reason=reason),
+                kind=QuestionKind.APPROVE,
+                notes={
+                    "answer_id": answer.id,
+                    "overall": overall,
+                    "threshold": threshold,
+                    "required_failed": required_failed,
+                    "skipped": skipped,
+                },
+            ),
             id=f"verification-approval:{answer.id}:{answer_version}",
-            notes={
-                "answer_id": answer.id,
-                "overall": overall,
-                "threshold": threshold,
-                "required_failed": required_failed,
-                "skipped": skipped,
-            },
         )
 
 

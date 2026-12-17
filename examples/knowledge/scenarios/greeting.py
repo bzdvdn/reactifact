@@ -6,7 +6,7 @@ from __future__ import annotations
 from reactifact import RunConfig
 from reactifact.testing import ScenarioLab, scenario
 
-from ..agents import PIPELINE
+from ..agents import FLOW
 from ..models import ChatReply, UserQuery
 from ._common import resources
 
@@ -14,9 +14,7 @@ from ._common import resources
 @scenario("knowledge: greeting fast-path skips the model")
 async def greeting_skips_the_model() -> None:
     lab = ScenarioLab(
-        PIPELINE.to_application(
-            config=RunConfig(resources=lambda _context: resources())
-        )
+        FLOW.compile(config=RunConfig(resources=lambda _context: resources()))
     )
 
     result = await lab.run(UserQuery(text="hello"))

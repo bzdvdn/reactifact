@@ -5,8 +5,8 @@ Run it offline:
     python -m examples.approval_gate
 
 The reusable part lives in `reactifact.recipes` (`InterpretApproval`,
-`ClarifyApproval`, `ApprovalDecision`). `DeployOnApproval` below is deliberately
-domain code: it decides what "approve" means for this app.
+`ClarifyApproval`, `ApprovalDecision`). `deploy_on_approval` below is
+deliberately domain code: it decides what "approve" means for this app.
 """
 
 from __future__ import annotations
@@ -15,14 +15,8 @@ import asyncio
 from typing import Any
 
 from pydantic import BaseModel
-from reactifact import (
-    Chat,
-    Group,
-    PendingQuestion,
-    Pipeline,
-    Step,
-)
-from reactifact.interaction import Ask
+from reactifact import Artifact, Chat, PendingQuestion
+from reactifact.flow.legacy import Flow
 from reactifact.interrupt import QuestionKind
 from reactifact.recipes import ApprovalDecision, ClarifyApproval, InterpretApproval
 
@@ -36,45 +30,48 @@ class Deployment(BaseModel):
     text: str
 
 
-class AskApproval(Step):
-    """Ask a human to confirm the request."""
-
-    async def run(self, request: Request) -> Ask:
-        return Ask(
-            f"Deploy {request.text!r} to production?",
-            kind=QuestionKind.APPROVAL,
-            notes={"request": request.text},
-        )
-
-
-class DeployOnApproval(Step):
-    """Domain example: only an explicit `approve` runs the action."""
-
-    produces = (Deployment,)
-
-    async def run(
-        self, decision: ApprovalDecision, request: Request
-    ) -> Deployment | None:
-        if not decision.allows():
-            return None
-        return Deployment(text=f"deployed {request.text!r}")
-
-
-PIPELINE = Pipeline(
-    seed_type=Request,
-    answer_type=Deployment,
+FLOW = Flow(
+    name="approval-gate",
     allow_cycles=[PendingQuestion, ApprovalDecision],
 )
+
+
+@FLOW.node(on=Request, name="ask")
+async def ask_approval(request: Artifact[Request]) -> Artifact[PendingQuestion]:
+    """Ask a human to confirm the request with a free-text approval question."""
+    return Artifact(
+        PendingQuestion(
+            question=f"Deploy {request.data.text!r} to production?",
+            kind=QuestionKind.APPROVAL,
+            notes={"request": request.data.text},
+        ),
+        id=f"ask:{request.id}",
+    )
+
+
+async def deploy_on_approval(
+    decision: ApprovalDecision, request: Artifact[Request]
+) -> Artifact[Deployment] | None:
+    """Domain example: only an explicit `approve` runs the action."""
+    if not decision.allows():
+        return None
+    return Artifact(
+        Deployment(text=f"deployed {request.data.text!r}"),
+        id=f"deployment:{request.id}",
+    )
+
+
 # One group per wake contract: ask, interpret, then clarify/deploy.
-PIPELINE.on(Request, AskApproval(), name="ask")
-PIPELINE.on(PendingQuestion, InterpretApproval(), name="interpret")
-PIPELINE.on(
-    ApprovalDecision,
-    Group(steps=[ClarifyApproval(), DeployOnApproval()], name="decide"),
+FLOW.node(InterpretApproval(), on=PendingQuestion, name="interpret")
+FLOW.node_group(
+    [ClarifyApproval(), deploy_on_approval],
+    on=ApprovalDecision,
+    name="decide",
 )
+FLOW.start(ask_approval).finish(deploy_on_approval)
 
 #: The runnable app; `Chat` is opened from it.
-APP = PIPELINE.to_application()
+APP = FLOW.compile()
 
 
 def build_chat() -> Chat:

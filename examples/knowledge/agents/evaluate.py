@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import logging
 
-from reactifact import Artifact, Context, Emit, Group, Select, step
+from reactifact import Artifact, Context, Linked, NodeGroup, Select
+from reactifact.flow.types import LinkSpec
 from reactifact.recipes import StatusMachine, StatusState, match_skills
 from reactifact.sources import SourceRef
 from reactifact.structured import structured_llm
@@ -68,8 +69,8 @@ class EvaluateTurn(StatusMachine[ResearchTurn]):
 
 
 #: Deterministic turn overseer: one agent around the status-machine step.
-ProgressEvaluator = Group(
-    steps=[EvaluateTurn()],
+ProgressEvaluator = NodeGroup(
+    nodes=[EvaluateTurn()],
     on=[
         ResearchTurn,
         SourceRef,
@@ -86,11 +87,6 @@ ProgressEvaluator = Group(
 )
 
 
-@step(
-    name="answer_builder",
-    produces=Answer,
-    scope="query_id",
-)
 async def build_answer(
     context: Context,
     turn: ResearchTurn,
@@ -98,7 +94,7 @@ async def build_answer(
     claims: list[Artifact[Claim]],
     calculations: list[Artifact[Calculation]],
     spreadsheets: list[Artifact[Spreadsheet]],
-) -> Emit | None:
+) -> Linked[Artifact[Answer]] | None:
     """Projection of all the query's evidence into an answer (§17, §34)."""
     query_id = turn.query_id
     if not evidences and not calculations:
@@ -194,10 +190,13 @@ async def build_answer(
         sources=sources,
     )
     answer_id = f"answer:{query_id}"
-    links = [("supported_by", artifact) for artifact in (*evidences, *calculations)]
-    return Emit(
-        Answer(query_id=query_id, text=text, sources=sources),
-        id=answer_id,
+    links: list[LinkSpec] = [("supported_by", artifact) for artifact in evidences]
+    links.extend(("supported_by", artifact) for artifact in calculations)
+    return Linked(
+        Artifact(
+            Answer(query_id=query_id, text=text, sources=sources),
+            id=answer_id,
+        ),
         links=tuple(links),
     )
 

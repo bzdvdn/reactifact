@@ -5,17 +5,9 @@ from __future__ import annotations
 from typing import Any
 
 from pydantic import BaseModel
-from reactifact import (
-    Artifact,
-    Budget,
-    Context,
-    Emit,
-    Group,
-    RuntimeResources,
-    step,
-)
+from reactifact import Artifact, Budget, Context, RuntimeResources
+from reactifact.flow.legacy import Flow
 from reactifact.providers import LLMProvider
-from reactifact.runtime import Runtime
 from reactifact.structured import llm_reply
 
 
@@ -27,11 +19,14 @@ class TourBrief(BaseModel):
     text: str
 
 
-@step
+FLOW = Flow(name="model")
+
+
+@FLOW.node(provenance=None, name="model")
 async def write_brief(
     facts: Artifact[TourFacts],
     llm: LLMProvider | None,
-) -> Emit[TourBrief]:
+) -> Artifact[TourBrief]:
     prompt = "Summarize these framework tour facts in one sentence:\n" + "\n".join(
         f"- {line}" for line in facts.data.lines
     )
@@ -42,7 +37,10 @@ async def write_brief(
     )
     if text is None:
         text = "Offline tour: " + "; ".join(facts.data.lines)
-    return Emit(TourBrief(text=text.strip()), id="brief:1")
+    return Artifact(TourBrief(text=text.strip()), id="brief:1")
+
+
+FLOW.start(write_brief).finish(write_brief)
 
 
 async def run_model(provider: LLMProvider | None) -> dict[str, Any]:
@@ -57,12 +55,8 @@ async def run_model(provider: LLMProvider | None) -> dict[str, Any]:
         ),
         id="facts:1",
     )
-    runtime = Runtime(
-        context,
-        groups=[Group(steps=[write_brief], on=TourFacts, name="model")],
-        budget=Budget(max_runs=10),
-    )
-    await runtime.arun()
+    app = FLOW.compile(budget=Budget(max_runs=10), validate=False)
+    await app.runtime(context).arun()
     brief = context.latest(TourBrief)
     assert brief is not None
     return {

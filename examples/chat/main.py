@@ -14,12 +14,13 @@ Run:  .venv/bin/python -m examples.chat.main
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+from typing import Annotated, Any
 
-from reactifact import Chat, Pipeline, Select, step
+from reactifact import Chat, Select
 from reactifact.chat import ChatMemory
 from reactifact.checkpoints import InMemoryKVBackend
 from reactifact.context import Context
+from reactifact.flow.legacy import Flow
 from reactifact.recipes.conversation import Conversation, ConversationMessage
 from reactifact.session import SessionStore
 
@@ -27,8 +28,13 @@ KEEP = 4  # ChatMemory keeps the last N messages
 SESSION_ID = "demo"
 
 
-@step()
-async def echo(message: ConversationMessage) -> ConversationMessage:
+CHAT_FLOW = Flow(name="chat", allow_cycles=[ConversationMessage])
+
+
+@CHAT_FLOW.node
+async def echo(
+    message: Annotated[ConversationMessage, Select.by_field("role", "user")],
+) -> ConversationMessage:
     """A deterministic stand-in for a real assistant (no LLM)."""
     return ConversationMessage(
         role="assistant",
@@ -37,17 +43,11 @@ async def echo(message: ConversationMessage) -> ConversationMessage:
     )
 
 
-#: The declarative structure; `Chat` owns sessions and the transport hooks.
-PIPELINE = Pipeline(
-    seed_type=ConversationMessage,
-    name="chat",
-    allow_cycles=[ConversationMessage],
-)
-PIPELINE.on(Select[ConversationMessage].by_field("role", "user"), echo, name="echo")
+CHAT_FLOW.start(echo).finish(echo)
 
 
 #: The runnable app: one definition, one place for validation and settings.
-APP = PIPELINE.to_application()
+APP = CHAT_FLOW.compile()
 
 
 def _reply(ctx: Context, msg_id: str) -> dict[str, Any]:

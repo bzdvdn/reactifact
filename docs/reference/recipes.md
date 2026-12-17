@@ -4,6 +4,12 @@
 
 Reusable agent shapes. Recipes are documented by example in [Recipes](../en/recipes.md); this page renders their public classes.
 
+## Agent
+
+### `create_tool_agent`
+
+::: reactifact.recipes.create_tool_agent
+
 ## Models
 
 ### `Approval`

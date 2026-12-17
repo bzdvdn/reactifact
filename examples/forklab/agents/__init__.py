@@ -1,39 +1,42 @@
 """forklab agents — one per fork strategy, one for the merge."""
 
-from reactifact import Group, Pipeline, Select
+from reactifact import Select
+from reactifact.flow.legacy import Flow
 
 from ..models import Answer, Evidence, Question, Review, Strategy
 from .evaluate import evaluate
 from .investigate import investigate
 
 #: Each fork gets its own one-function agent.
-InvestigateGroup = Group(
-    steps=[investigate],
+INVESTIGATE_FLOW = Flow(
+    name="forklab:investigate",
+    extra_seed_types=[Strategy],
+    extra_terminal_types=[Evidence],
+)
+INVESTIGATE_FLOW.node(
+    investigate,
     on=[
         Select[Strategy].by_field("branch", "depth"),
         Select[Strategy].by_field("branch", "breadth"),
     ],
     name="investigate",
+    provenance=None,
 )
+INVESTIGATE_FLOW.start(investigate, seed=Question).finish(investigate, answer=Evidence)
+InvestigateGroup = INVESTIGATE_FLOW.groups[0]
 
 #: Runs on the merged context and produces the final Answer.
-EvaluateGroup = Group(steps=[evaluate], on=Review, name="evaluate")
-
-#: The two reusable definitions; each fork and the merged state run one.
-INVESTIGATE = Pipeline(
-    name="forklab:investigate",
-    seed_type=Question,
-    answer_type=Answer,
-    extra_seed_types=[Strategy],
-    extra_terminal_types=[Evidence],
-)
-INVESTIGATE.mount([InvestigateGroup])
-EVALUATE = Pipeline(
+EVALUATE_FLOW = Flow(
     name="forklab:evaluate",
-    seed_type=Question,
-    answer_type=Answer,
     extra_seed_types=[Evidence, Review],
 )
-EVALUATE.mount([EvaluateGroup])
+EVALUATE_FLOW.node(evaluate, on=Review, name="evaluate", provenance=None)
+EVALUATE_FLOW.start(evaluate, seed=Question).finish(evaluate, answer=Answer)
+EvaluateGroup = EVALUATE_FLOW.groups[0]
 
-__all__ = ["EVALUATE", "INVESTIGATE", "EvaluateGroup", "InvestigateGroup"]
+__all__ = [
+    "EVALUATE_FLOW",
+    "INVESTIGATE_FLOW",
+    "EvaluateGroup",
+    "InvestigateGroup",
+]

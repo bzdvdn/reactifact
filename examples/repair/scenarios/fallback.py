@@ -13,7 +13,7 @@ from __future__ import annotations
 from reactifact import RunConfig
 from reactifact.testing import ScenarioLab, scenario
 
-from ..agents import PIPELINE
+from ..agents import FLOW
 from ..models import ChatReply, PlanStep, Project, UserMsg
 from ._common import ModelStub, resources
 
@@ -21,7 +21,7 @@ from ._common import ModelStub, resources
 @scenario("repair: assistant falls back to the plan when the model is down")
 async def assistant_falls_back_when_model_is_down() -> None:
     lab = ScenarioLab(
-        PIPELINE.to_application(
+        FLOW.compile(
             config=RunConfig(
                 resources=lambda _context: resources(ModelStub("stub-model"))
             ),

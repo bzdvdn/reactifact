@@ -7,6 +7,7 @@ from __future__ import annotations
 import importlib
 from typing import TYPE_CHECKING, Any
 
+from ..flow import Flow
 from ..group import Group
 from ..pipeline import Pipeline, PipelineDefinition
 
@@ -93,26 +94,30 @@ def as_agents(value: Any, spec: str) -> list[Group]:
     )
 
 
-def load_definition(spec: str) -> PipelineDefinition | Any | None:
-    """Resolve a Pipeline/Application definition, if the spec names one."""
+def load_definition(spec: str) -> PipelineDefinition | Flow | Any | None:
+    """Resolve a Pipeline/Flow/Application definition, if the spec names one."""
     if ":" not in spec:
         return None
     value = load_source(spec)
-    if isinstance(value, PipelineDefinition):
+    if isinstance(value, (PipelineDefinition, Flow)):
         return value
     pipeline = getattr(value, "pipeline", None)
-    if isinstance(pipeline, PipelineDefinition):
+    if isinstance(pipeline, (PipelineDefinition, Flow)):
         return value
     return None
 
 
-def load_pipeline(spec: str) -> Pipeline:
-    """Resolves `module:attr` (or its zero-argument factory) to a `Pipeline`."""
+def load_pipeline(spec: str) -> PipelineDefinition | Flow:
+    """Resolves `module:attr` (or its zero-argument factory) to a definition."""
     value = load_source(spec)
+    if isinstance(value, Flow):
+        return value
     pipeline = getattr(value, "pipeline", value)
-    if not isinstance(pipeline, Pipeline):
+    if isinstance(pipeline, Flow):
+        return pipeline
+    if not isinstance(pipeline, (Pipeline, PipelineDefinition)):
         raise SystemExit(
-            f"{spec!r} must resolve to a Pipeline, got {type(value).__name__}"
+            f"{spec!r} must resolve to a Flow or Pipeline, got {type(value).__name__}"
         )
     return pipeline
 

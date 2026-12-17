@@ -20,7 +20,7 @@ from reactifact import (
 )
 from reactifact.providers import LLMProvider
 
-from .agents import EVALUATE, INVESTIGATE
+from .agents import EVALUATE_FLOW, INVESTIGATE_FLOW
 from .models import (
     Answer,
     Evidence,
@@ -38,10 +38,10 @@ def _new_context(llm: LLMProvider | None) -> Context:
 
 
 #: The runnable apps for each half of the flow.
-INVESTIGATE_APP = INVESTIGATE.to_application(
+INVESTIGATE_APP = INVESTIGATE_FLOW.compile(
     config=RunConfig(budget=Budget(max_runs=5)),
 )
-EVALUATE_APP = EVALUATE.to_application(
+EVALUATE_APP = EVALUATE_FLOW.compile(
     config=RunConfig(budget=Budget(max_runs=5)),
 )
 

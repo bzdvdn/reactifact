@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
-from examples.repair.agents import PIPELINE
+from examples.repair.agents import FLOW
 from examples.repair.models import ChatReply, Project, UserMsg
 from examples.repair.services import Catalog, ImageRenderSettings
 from reactifact import (
@@ -111,8 +111,8 @@ def build_assistant(
     llm: Any | None,
     tracer: Tracer | None = None,
 ) -> Chat:
-    """Compile `PIPELINE` and open its `Chat` with the repair hooks."""
-    app = PIPELINE.to_application(
+    """Compile `FLOW` and open its `Chat` with the repair hooks."""
+    app = FLOW.compile(
         config=RunConfig(
             resources=lambda _ctx: build_resources(llm),
             budget=Budget(max_runs=200),

@@ -1,567 +1,766 @@
-"""Flow — the clean node-first authoring surface (experimental core).
+"""Flow — typed-port event flow.
 
-A `Flow` is the new, single authoring object replacing the old
-`Pipeline`/`Step`/`Group` public vocabulary:
+This is the first cut of the explicit-port authoring model:
 
-- nodes are plain typed callables registered with ``flow.node(fn, ...)`` or
-  ``@flow.node``;
-- connected artifacts are derived from typed inputs/outputs and ``Select``;
-- results are typed primitives: ``Model``, ``Artifact[T]``, ``Linked[T]``,
-  ``Human[T]``, ``Outbox[T]``, ``Deleted[T]``;
-- ``flow.start(...)`` / ``flow.finish(...)`` infer the input/output contracts;
-- ``flow.node_group(...)`` groups several nodes under one wake contract,
-  policy and atomic commit;
-- ``flow.compile(...)`` builds the runnable application boundary.
+- nodes have typed input/output ports;
+- ``branch``/``case`` selects one variant of a union result;
+- ``any_of`` joins alternative ports;
+- edges carry lifecycle events (``created``/``updated``/``changed``/``deleted``);
+- types live in a per-flow registry;
 
-The implementation currently compiles onto the existing runtime/Group/Step
-machinery; the old public authoring names remain temporarily available while
-recipes/tools and the repository are migrated to this surface.
+Execution currently compiles onto the existing reactive runtime machinery.
+That keeps provenance, replay, sessions, tracing and adapters working while
+the scheduler is replaced underneath without changing the flow API.
 """
 
 from __future__ import annotations
 
+import inspect
+import types
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+from functools import reduce
+from operator import or_
 from pathlib import Path
-from typing import Any, TypeVar, cast, overload
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Generic,
+    Literal,
+    TypeAlias,
+    TypeVar,
+    Union,
+    cast,
+    get_args,
+    get_origin,
+    get_type_hints,
+)
 
 from pydantic import BaseModel
 
 from ..application import Application
+from ..artifacts import Artifact
 from ..budget import Budget
 from ..config import RunConfig
-from ..group import Group
+from ..consume import Consume
+from ..events import EventType
+from ..interrupt import PendingAction, PendingQuestion
 from ..pipeline import Pipeline
+from ..policy import RetryPolicy
 from ..provenance import DERIVED_FROM, RelationName
 from ..resources import ResourcesSpec
 from ..runtime import RunResult
-from .groups import NodeGroup
-from .nodes import (
-    BaseNode,
-    build_node_step,
-    callable_key,
-    infer_answer,
-    infer_seed,
-    make_human_bridge,
-)
+from ..step.annotations import Scope
+from ..types import type_id_of
+from ._reactive import Flow as LegacyFlow
+from .nodes import BaseNode
 
-_UNSET: Any = object()
-_F = TypeVar("_F", bound=Callable[..., Any])
+if TYPE_CHECKING:
+    from ..contracts.report import ContractReport
+    from ..contracts.wiring import ArtifactWiring, WiringReport
+    from ..group import Group
+    from ..tracing import Tracer, TraceStoreProtocol
+    from ..validate import ValidationReport
+
+T = TypeVar("T")
+U = TypeVar("U", bound=BaseModel)
+EventKind: TypeAlias = Literal["created", "updated", "changed", "deleted"]
+
+
+class DeletionEvent(Generic[T]):
+    """Typed deletion notification carrying identity, not payload."""
+
+    def __init__(
+        self,
+        artifact_id: str,
+        *,
+        artifact_type: str = "",
+        version: int = 0,
+        reason: str = "",
+    ) -> None:
+        self.artifact_id = artifact_id
+        self.artifact_type = artifact_type
+        self.version = version
+        self.reason = reason
+
+    def __repr__(self) -> str:
+        return (
+            f"DeletionEvent({self.artifact_id!r}, version={self.version}, "
+            f"reason={self.reason!r})"
+        )
+
+
+@dataclass(frozen=True)
+class TypeInfo:
+    model: type[BaseModel]
+    name: str
+    type_id: str
+
+
+class TypeRegistry:
+    """Per-flow registry of artifact models used by nodes and ports."""
+
+    def __init__(self) -> None:
+        self._by_model: dict[type[BaseModel], TypeInfo] = {}
+
+    def register(
+        self,
+        model: type[U],
+        *,
+        name: str | None = None,
+        type_id: str | None = None,
+    ) -> type[U]:
+        if not isinstance(model, type) or not issubclass(model, BaseModel):
+            raise TypeError(f"flow type must be a pydantic model, got {model!r}")
+        existing = self._by_model.get(model)
+        if existing is None:
+            self._by_model[model] = TypeInfo(
+                model=model,
+                name=name or model.__name__,
+                type_id=type_id or str(type_id_of(model)),
+            )
+        elif name is not None and existing.name != name:
+            self._by_model[model] = replace(existing, name=name)
+        return model
+
+    def get(self, model: type[BaseModel]) -> TypeInfo | None:
+        return self._by_model.get(model)
+
+    def models(self) -> tuple[type[BaseModel], ...]:
+        return tuple(self._by_model)
+
+    def descriptions(self) -> tuple[TypeInfo, ...]:
+        return tuple(self._by_model.values())
+
+
+@dataclass(frozen=True)
+class Port(Generic[T]):
+    """Typed output/input port of a flow node."""
+
+    flow: Flow = field(repr=False, compare=False)
+    base_model: Any = field(repr=False)
+    event: EventKind = "created"
+    node: NodeHandle[Any] | None = field(default=None, repr=False, compare=False)
+    trigger: bool = True
+    name: str | None = None
+    is_input: bool = False
+    watch: bool = False
+
+    @property
+    def model(self) -> Any:
+        if self.event != "deleted":
+            return self.base_model
+        base = self.base_model
+        if isinstance(base, type):
+            return DeletionEvent[base]  # type: ignore[valid-type]
+        return DeletionEvent
+
+    @property
+    def created(self) -> Port[T]:
+        return replace(self, event="created")
+
+    @property
+    def updated(self) -> Port[T]:
+        return replace(self, event="updated")
+
+    @property
+    def changed(self) -> Port[T]:
+        return replace(self, event="changed")
+
+    @property
+    def deleted(self) -> Port[DeletionEvent[T]]:
+        return cast(
+            Port[DeletionEvent[T]],
+            replace(self, event="deleted", base_model=self.base_model),
+        )
+
+    def readonly(self) -> Port[T]:
+        """Deliver the input without using this port as a wake trigger."""
+        return replace(self, trigger=False)
+
+    def case(self, model: type[U]) -> Port[U]:
+        allowed = _union_parts(self.base_model)
+        if allowed and model not in allowed:
+            names = ", ".join(t.__name__ for t in allowed)
+            raise TypeError(
+                f"port returns {names}; cannot select case {model.__name__}"
+            )
+        return cast(Port[U], replace(self, base_model=model, node=self.node))
+
+
+@dataclass(frozen=True)
+class InputPort(Generic[T]):
+    node: NodeHandle[Any]
+    model: Any
+    param: str | None = None
+
+
+class AnyOfPort(Generic[T]):
+    """Fan-in port that wakes on any of the wrapped output ports."""
+
+    def __init__(self, *ports: PortLike) -> None:
+        if not ports:
+            raise ValueError("any_of needs at least one port")
+        self.ports = tuple(_as_source_port(port) for port in ports)
+
+    @property
+    def flow(self) -> Flow:
+        return self.ports[0].flow
+
+    def __repr__(self) -> str:
+        return f"AnyOfPort({self.ports!r})"
+
+
+PortLike: TypeAlias = "Port[Any] | NodeHandle[Any] | AnyOfPort[Any]"
+
+
+class NodeHandle(Generic[T]):
+    """Handle for a registered node and its typed output ports."""
+
+    def __init__(self, spec: _NodeSpec) -> None:
+        self.spec = spec
+
+    @property
+    def flow(self) -> Flow:
+        return self.spec.flow
+
+    @property
+    def name(self) -> str:
+        return self.spec.name
+
+    @property
+    def fn(self) -> Callable[..., Any]:
+        return self.spec.fn
+
+    @property
+    def created(self) -> Port[T]:
+        return Port(
+            self.flow,
+            base_model=self.spec.port_model,
+            event="created",
+            node=self,
+            name=self.spec.name,
+        )
+
+    @property
+    def updated(self) -> Port[T]:
+        return self.created.updated
+
+    @property
+    def changed(self) -> Port[T]:
+        return self.created.changed
+
+    @property
+    def deleted(self) -> Port[DeletionEvent[T]]:
+        return self.created.deleted
+
+    def readonly(self) -> Port[T]:
+        return self.created.readonly()
+
+    def in_(self, model: type[U], *, param: str | None = None) -> InputPort[U]:
+        return InputPort(node=cast(NodeHandle[Any], self), model=model, param=param)
+
+    def case(self, model: type[U]) -> Port[U]:
+        if model not in self.spec.return_types:
+            names = ", ".join(t.__name__ for t in self.spec.return_types) or "none"
+            raise TypeError(
+                f"node {self.name!r} returns {names}; cannot select {model.__name__}"
+            )
+        return Port(
+            self.flow,
+            base_model=model,
+            event="created",
+            node=cast(NodeHandle[Any], self),
+            name=f"{self.name}.{model.__name__}",
+        )
 
 
 @dataclass
-class _FlowNodeEntry:
-    callable: Any
-    key: Any
-    step: BaseNode
-    group: Group
+class _NodeSpec:
+    flow: Flow
+    fn: Callable[..., Any]
+    name: str
+    hints: dict[str, Any]
+    signature: inspect.Signature
+    return_types: tuple[type[BaseModel], ...]
+    port_model: Any
+    bindings: dict[str, PortLike] = field(default_factory=dict)
+    provenance: RelationName | str | bool | None = DERIVED_FROM
+    scope: Scope | str | None = None
+    priority: int | None = None
+    concurrency_limit: int | None = None
+    capabilities: Sequence[str] | None = None
+    retry: RetryPolicy | None = None
+    timeout: float | None = None
+
+
+@dataclass
+class _RecipeSpec:
+    unit: Any
+    source: Port[Any]
+    output_type: type[BaseModel] | None
+    name: str
 
 
 class Flow:
-    """One typed flow: nodes, start/finish contracts and compilation.
+    """Typed-port event flow prototype.
 
-    Mutable authoring object; ``compile()`` validates and freezes the wiring in
-    the runnable ``Application``.  A ``Flow`` has no separate ``seed_type`` /
-    ``answer_type`` constructor settings: those contracts are inferred from the
-    node marked with ``start(...)`` and the node marked with ``finish(...)``.
+    The flow description is explicit: inputs, nodes, branches, any-of ports,
+    recipe outputs and outputs. Connections are validated by concrete types;
+    lifecycle event ports select created/updated/changed/deleted delivery.
     """
 
     def __init__(
         self,
+        name: str = "flow",
         *,
-        name: str | None = None,
         allow_cycles: bool | Sequence[type | str] = False,
     ) -> None:
-        self._pipeline = Pipeline(name=name, allow_cycles=allow_cycles)
-        self._nodes: list[_FlowNodeEntry] = []
-        self._start: _FlowNodeEntry | None = None
-        self._finish: _FlowNodeEntry | None = None
+        self.name = name
+        self.allow_cycles = allow_cycles
+        self.types = TypeRegistry()
+        self._nodes: list[_NodeSpec] = []
+        self._recipes: list[_RecipeSpec] = []
+        self._inputs: list[Port[Any]] = []
+        self._outputs: list[PortLike] = []
 
-    @property
-    def name(self) -> str:
-        return self._pipeline.name
+    # ------------------------------------------------------------------ types
+    def register_type(
+        self,
+        model: type[U],
+        *,
+        name: str | None = None,
+        type_id: str | None = None,
+    ) -> type[U]:
+        return self.types.register(model, name=name, type_id=type_id)
 
-    @property
-    def pipeline(self) -> Pipeline:
-        """The underlying compiled definition (advanced/introspection)."""
-        return self._pipeline
+    # ------------------------------------------------------------------ ports
+    def input(self, model: type[U], *, name: str | None = None) -> Port[U]:
+        registered = self.types.register(model)
+        port: Port[Any] = Port(
+            self,
+            base_model=registered,
+            event="created",
+            name=name or model.__name__,
+            is_input=True,
+        )
+        self._inputs.append(port)
+        return cast(Port[U], port)
 
-    @property
-    def seed_type(self) -> type[BaseModel] | None:
-        return self._pipeline.seed_type
-
-    @property
-    def answer_type(self) -> type[BaseModel] | None:
-        return self._pipeline.answer_type
-
-    @property
-    def seed_types(self) -> tuple[type | str, ...]:
-        return self._pipeline.seed_types
-
-    @property
-    def terminal_types(self) -> tuple[type | str, ...]:
-        return self._pipeline.terminal_types
-
-    # --------------------------------------------------------------- nodes
-    def _entry(self, fn: Any) -> _FlowNodeEntry:
-        key = callable_key(fn)
-        for entry in self._nodes:
-            if entry.key == key:
-                return entry
-        raise TypeError(
-            "Flow.start/finish: callable is not registered; call flow.node(fn) first"
+    def watch(self, model: type[U], *, name: str | None = None) -> Port[U]:
+        info = self.types.register(model)
+        return cast(
+            Port[U],
+            Port(
+                self,
+                base_model=info,
+                event="created",
+                name=name or f"watch:{model.__name__}",
+                watch=True,
+            ),
         )
 
-    def _register_entry(
-        self,
-        fn: Any,
-        *,
-        step: BaseNode,
-        group: Group,
-        marker_base: str,
-    ) -> _FlowNodeEntry:
-        key = callable_key(fn)
-        if any(entry.key == key for entry in self._nodes):
-            raise ValueError(f"Flow {self.name!r}: node callable is already registered")
-        step._human_marker_base = marker_base
-        entry = _FlowNodeEntry(fn, key, step, group)
-        self._nodes.append(entry)
-        for index, answer_type in enumerate(getattr(step, "_human_answers", ())):
-            consume, bridge = make_human_bridge(step, answer_type, index=index)
-            self._pipeline.on(
-                [consume],
-                bridge,
-                name=f"{group.name}:human:{answer_type.__name__}:{index}",
-            )
-        return entry
+    def any_of(self, *ports: PortLike) -> AnyOfPort[Any]:
+        return AnyOfPort(*ports)
 
-    @overload
+    # ------------------------------------------------------------------ nodes
     def node(
         self,
-        fn: BaseNode,
+        fn: Callable[..., T],
         *,
         name: str | None = None,
-        on: Any | None = None,
-        selects: Mapping[str, Any] | None = None,
+        inputs: Mapping[str, PortLike] | None = None,
         provenance: RelationName | str | bool | None = DERIVED_FROM,
-        retry: Any = None,
-        timeout: float | None = None,
+        scope: Scope | str | None = None,
         priority: int | None = None,
         concurrency_limit: int | None = None,
         capabilities: Sequence[str] | None = None,
-    ) -> BaseNode: ...
-
-    @overload
-    def node(
-        self,
-        fn: _F,
-        *,
-        name: str | None = None,
-        on: Any | None = None,
-        selects: Mapping[str, Any] | None = None,
-        provenance: RelationName | str | bool | None = DERIVED_FROM,
-        retry: Any = None,
+        retry: RetryPolicy | None = None,
         timeout: float | None = None,
-        priority: int | None = None,
-        concurrency_limit: int | None = None,
-        capabilities: Sequence[str] | None = None,
-    ) -> _F: ...
-
-    @overload
-    def node(
-        self,
-        fn: None = None,
-        *,
-        name: str | None = None,
-        on: Any | None = None,
-        selects: Mapping[str, Any] | None = None,
-        provenance: RelationName | str | bool | None = DERIVED_FROM,
-        retry: Any = None,
-        timeout: float | None = None,
-        priority: int | None = None,
-        concurrency_limit: int | None = None,
-        capabilities: Sequence[str] | None = None,
-    ) -> Callable[[_F], _F]: ...
-
-    def node(
-        self,
-        fn: Any = None,
-        *,
-        name: str | None = None,
-        on: Any | None = None,
-        selects: Mapping[str, Any] | None = None,
-        provenance: RelationName | str | bool | None = DERIVED_FROM,
-        retry: Any = None,
-        timeout: float | None = None,
-        priority: int | None = None,
-        concurrency_limit: int | None = None,
-        capabilities: Sequence[str] | None = None,
-    ) -> Any:
-        """Register a typed callable node and return it unchanged.
-
-        Supports both ``flow.node(fn, ...)`` and ``@flow.node`` /
-        ``@flow.node(...)``.  One node becomes an implicit singleton scheduling
-        unit; use ``flow.node_group([...])`` when several nodes must share a
-        wake contract, policy and atomic commit.
-        """
-        if fn is None:
-
-            def decorator(func: Callable[..., Any]) -> Callable[..., Any]:
-                return self.node(
-                    func,
-                    name=name,
-                    selects=selects,
-                    provenance=provenance,
-                    retry=retry,
-                    timeout=timeout,
-                    priority=priority,
-                    concurrency_limit=concurrency_limit,
-                    capabilities=capabilities,
-                )
-
-            return decorator
-
-        if isinstance(fn, BaseNode):
-            node_step = fn
-            gates = node_step.gate_specs() or ()
-            handle: Any = fn
-        else:
-            _wrapped, node_step, gates = build_node_step(
-                fn, selects=selects, provenance=provenance
-            )
-            handle = fn
-        wake: Any = list(gates) if on is None else on
-        group = self._pipeline.on(
-            wake,
-            node_step,
-            name=name,
-            retry=retry,
-            timeout=timeout,
-            priority=priority,
-            concurrency_limit=concurrency_limit,
-            capabilities=capabilities,
-        )
-        assert isinstance(group, Group)
-        marker_base = f"{self.name}:{group.name}:{len(self._nodes)}"
-        self._register_entry(
-            handle, step=node_step, group=group, marker_base=marker_base
-        )
-        return handle
-
-    def node_group(
-        self,
-        nodes: Sequence[Callable[..., Any]],
-        *,
-        on: Any | None = None,
-        name: str | None = None,
-        retry: Any = None,
-        timeout: float | None = None,
-        priority: int | None = None,
-        concurrency_limit: int | None = None,
-        capabilities: Sequence[str] | None = None,
-    ) -> Group:
-        """Group several typed callable nodes as one scheduling/commit unit.
-
-        The group wakes on the union of each node's gated inputs unless ``on=``
-        narrows/overrides the wake contract.  All nodes share the supplied
-        retry/timeout/priority/concurrency policy and commit atomically when
-        they run in the same generation.
-        """
-        if not nodes:
-            raise ValueError("Flow.node_group needs at least one node")
-        built: list[tuple[Any, BaseNode, tuple[Any, ...]]] = []
-        for fn in nodes:
-            if isinstance(fn, BaseNode):
-                node_step = fn
-                gates = node_step.gate_specs() or ()
-                handle: Any = fn
-            else:
-                _wrapped, node_step, gates = build_node_step(fn)
-                handle = fn
-            built.append((handle, node_step, gates))
-        group_name = name or f"{built[0][1].name}_group"
-        if any(existing.name == group_name for existing in self._pipeline.groups):
-            raise ValueError(
-                f"Flow {self.name!r}: group name {group_name!r} is used more "
-                "than once; pass name= to distinguish groups"
-            )
-        if on is None:
-            triggers: list[Any] = []
-            for _fn, _step, gates in built:
-                triggers.extend(gates)
-            wake: Any = triggers
-        else:
-            wake = on
-        group = NodeGroup(
-            nodes=[step for _fn, step, _gates in built],
-            on=wake,
-            name=group_name,
-            retry=retry,
-            timeout=timeout,
-            priority=priority,
-            concurrency_limit=concurrency_limit,
-            capabilities=capabilities,
-        )
-        self._pipeline.mount(group)
-        for index, (fn, node_step, _gates) in enumerate(built):
-            marker_base = f"{self.name}:{group.name}:{len(self._nodes)}:{index}"
-            self._register_entry(
-                fn, step=node_step, group=group, marker_base=marker_base
-            )
-        return group
-
-    def include(
-        self,
-        unit: Any,
-        *,
-        name: str | None = None,
-        prefix: str = "",
-        on: Any | None = None,
-    ) -> list[Any]:
-        """Include a recipe fragment, NodeGroup, BaseNode or sequence.
-
-        New recipes expose ``flow_groups(*, name=...)`` returning ``NodeGroup``
-        (or BaseNode) objects; a single BaseNode is wrapped as a singleton
-        group. Included groups are mounted into this Flow and their nodes are
-        registered for ``start()`` / ``finish()``.
-        """
-        groups: list[Any]
-        provider = getattr(unit, "flow_groups", None)
-        if callable(provider):
-            provider_name = name or getattr(unit, "name", "recipe")
-            if on is not None:
-                try:
-                    groups = list(provider(name=provider_name, consumes=on))
-                except TypeError:
-                    groups = list(provider(name=provider_name))
-            else:
-                groups = list(provider(name=provider_name))
-        elif isinstance(unit, BaseNode):
-            node_step = unit
-            gates = node_step.gate_specs() or ()
-            if not any(getattr(c, "artifact_type", None) is not None for c in gates):
-                raise TypeError(
-                    "Flow.include: BaseNode needs at least one typed artifact input"
-                )
-            groups = [
-                NodeGroup(
-                    nodes=[node_step],
-                    on=list(gates),
-                    name=name or f"{node_step.name}_group",
-                )
-            ]
-        elif isinstance(unit, NodeGroup):
-            groups = [unit]
-        elif isinstance(unit, (list, tuple)):
-            mounted: list[Any] = []
-            for item in unit:
-                mounted.extend(self.include(item, name=name, prefix=prefix, on=on))
-            return mounted
-        else:
+    ) -> NodeHandle[T]:
+        if self._find_node(fn) is not None:
+            raise ValueError(f"Flow {self.name!r}: callable already registered")
+        try:
+            hints = get_type_hints(fn, include_extras=True)
+        except Exception as exc:  # noqa: BLE001
+            raise TypeError(f"cannot resolve annotations for {fn!r}: {exc}") from exc
+        signature = inspect.signature(fn)
+        return_annotation = hints.get("return", signature.return_annotation)
+        info = _return_info(return_annotation)
+        if info is None or not info.produces:
             raise TypeError(
-                "Flow.include expects a BaseNode, NodeGroup, recipe with "
-                f"flow_groups(), or a sequence; got {type(unit).__name__}"
+                f"Flow.node: {fn!r} needs a typed artifact return annotation"
             )
-        mounted_groups: list[Any] = []
-        for group in groups:
-            if isinstance(group, BaseNode):
-                group = NodeGroup(
-                    nodes=[group],
-                    on=list(group.gate_specs() or ()),
-                    name=f"{group.name}_group",
-                )
-            if not isinstance(group, Group):
-                raise TypeError(
-                    "recipe flow_groups() must return NodeGroup/BaseNode objects, "
-                    f"got {type(group).__name__}"
-                )
-            if prefix:
-                group.name = f"{prefix}:{group.name}"
-            self._pipeline.mount(group)
-            for step in group.steps or ():
-                if not isinstance(step, BaseNode):
-                    raise TypeError(
-                        "NodeGroup members must be BaseNode instances, "
-                        f"got {type(step).__name__}"
-                    )
-                marker_base = f"{self.name}:{group.name}:{len(self._nodes)}"
-                self._register_entry(
-                    step, step=step, group=group, marker_base=marker_base
-                )
-            mounted_groups.append(group)
-        return mounted_groups
+        return_types = tuple(
+            t for t in info.produces if isinstance(t, type) and issubclass(t, BaseModel)
+        )
+        for model in return_types:
+            self.types.register(model)
+        port_model = _port_model(return_types)
+        node_name = name or str(getattr(fn, "__name__", None) or type(fn).__name__)
+        spec = _NodeSpec(
+            flow=self,
+            fn=fn,
+            name=node_name,
+            hints=hints,
+            signature=signature,
+            return_types=return_types,
+            port_model=port_model,
+            provenance=provenance,
+            scope=scope,
+            priority=priority,
+            concurrency_limit=concurrency_limit,
+            capabilities=capabilities,
+            retry=retry,
+            timeout=timeout,
+        )
+        self._nodes.append(spec)
+        if inputs:
+            for param, source in inputs.items():
+                self._bind_input(spec, param, source)
+        return NodeHandle(spec)
+
+    def connect(
+        self,
+        source: PortLike,
+        target: InputPort[Any],
+        *,
+        relate: RelationName | str | None = None,
+    ) -> Flow:
+        spec = target.node.spec
+        param = target.param or self._resolve_param(spec, target.model)
+        self._bind_input(spec, param, source)
+        if relate is not None:
+            # Prototype adapter: old Flow expresses provenance per node, so a
+            # per-edge relation is applied as the target node's relation.
+            spec.provenance = relate
+        return self
 
     def branch(
         self,
+        source: NodeHandle[T] | Port[T],
         *,
-        on: type[BaseModel] | Any,
-        key: Callable[[Any], Any],
-        cases: Mapping[Any, Any],
-        default: Any | None = None,
-        names: Mapping[Any, str] | None = None,
-    ) -> list[Any]:
-        """Bind typed nodes to the value of an artifact field/route.
+        cases: Mapping[str, type[BaseModel]],
+    ) -> dict[str, Port[Any]]:
+        port = _as_source_port(source)
+        result: dict[str, Port[Any]] = {}
+        for label, model in cases.items():
+            result[label] = (
+                port.case(model) if isinstance(port, Port) else source.case(model)
+            )
+        return result
 
-        Each case value is a callable/BaseNode or a sequence of them. The case's
-        node(s) run only on the matching event (the old conditional-edge
-        pattern); all nodes are registered for start/finish lookup.
+    def _include_recipe(
+        self,
+        unit: Any,
+        *,
+        source: Port[Any],
+        output_type: type[U] | None = None,
+        name: str | None = None,
+    ) -> Port[U]:
+        """Mount a legacy fragment recipe and expose its typed output port.
+
+        Prototype adapter: recipes still provide ``flow_groups`` on the old
+        engine; later they become real fragment builders with explicit ports.
         """
-        self._pipeline._check_mutable()
-        ordered: list[tuple[Any, BaseNode]] = []
-        prepared_cases: dict[Any, list[BaseNode]] = {}
-        for case, members in cases.items():
-            if isinstance(members, BaseNode) or callable(members):
-                items = [members]
-            elif isinstance(members, Sequence) and not isinstance(
-                members, (str, bytes)
-            ):
-                items = list(members)
-            else:
-                raise TypeError(
-                    f"Flow.branch case {case!r} expects a callable/BaseNode "
-                    "or a sequence of them"
-                )
-            steps: list[BaseNode] = []
-            for item in items:
-                if isinstance(item, BaseNode):
-                    step = item
-                    handle: Any = item
-                elif callable(item):
-                    _wrapped, step, _gates = build_node_step(item)
-                    handle = item
-                else:
-                    raise TypeError(
-                        "Flow.branch cases accept typed callables or BaseNode "
-                        f"objects, got {type(item).__name__}"
-                    )
-                ordered.append((handle, step))
-                steps.append(step)
-            if not steps:
-                raise ValueError(f"Flow.branch case {case!r} has no nodes")
-            prepared_cases[case] = steps
-        bound = self._pipeline.branch(
-            on=on,
-            key=key,
-            cases=prepared_cases,
-            default=default,
-            names=names,
+        self.types.register(source.base_model)
+        if output_type is not None:
+            self.types.register(output_type)
+        recipe_name = name or getattr(unit, "name", None) or type(unit).__name__
+        self._recipes.append(
+            _RecipeSpec(
+                unit=unit,
+                source=source,
+                output_type=output_type,
+                name=str(recipe_name),
+            )
         )
-        if len(bound) != len(ordered):
-            # Pipeline.branch flattens one group per prepared BaseNode.
-            raise RuntimeError("Flow.branch wiring mismatch")
-        for (handle, _prepared), group in zip(ordered, bound, strict=True):
-            raw_steps = group.steps or ()
-            actual = cast(BaseNode, raw_steps[0]) if raw_steps else _prepared
-            marker_base = f"{self.name}:{group.name}:{len(self._nodes)}"
-            self._register_entry(
-                handle, step=actual, group=group, marker_base=marker_base
-            )
-        return bound
+        model: Any = output_type if output_type is not None else source.base_model
+        return cast(
+            Port[U],
+            Port(
+                self,
+                base_model=model,
+                event="created",
+                name=f"{recipe_name}.out",
+            ),
+        )
 
-    def stage(
-        self,
-        name: str,
-        *,
-        reopen: bool = False,
-        wake: Any = "turn",
-    ) -> Any:
-        """Start a named quiescence-barrier stage (context manager)."""
-        return self._pipeline.stage(name, reopen=reopen, wake=wake)
+    # ------------------------------------------------------------- compile/dsl
+    def output(self, port: NodeHandle[Any] | Port[Any]) -> Flow:
+        self._outputs.append(port)
+        return self
 
-    # ---------------------------------------------------------- start/finish
-    def start(
-        self,
-        node: Callable[..., Any] | BaseNode,
-        *,
-        seed: type[BaseModel] | None = None,
-    ) -> Flow:
-        """Mark a registered node as the entry point; infer the seed contract."""
-        entry = self._entry(node)
-        try:
-            seed_type = infer_seed(entry.step, seed)
-        except TypeError:
-            if seed is None or any(
-                consume.artifact_type is not None
-                for consume in (entry.step.gate_specs() or ())
+    def _find_node(self, fn: Callable[..., Any]) -> _NodeSpec | None:
+        for spec in self._nodes:
+            if spec.fn is fn or (
+                inspect.ismethod(fn)
+                and inspect.ismethod(spec.fn)
+                and fn.__self__ is spec.fn.__self__
+                and fn.__func__ is spec.fn.__func__
             ):
-                raise
-            if not issubclass(seed, BaseModel):
-                raise
-            seed_type = seed
-        if self._start is not None and self._start.key != entry.key:
-            raise ValueError(
-                f"Flow {self.name!r}: start is already set to another node"
-            )
-        if (
-            self._pipeline.seed_type is not None
-            and self._pipeline.seed_type is not seed_type
-        ):
-            current = self._pipeline.seed_type
-            raise ValueError(
-                f"Flow {self.name!r}: start seed {seed_type.__name__} conflicts "
-                f"with seed_type={getattr(current, '__name__', current)!r}"
-            )
-        self._start = entry
-        self._pipeline.seed_type = seed_type
-        self._pipeline._wiring_cache = None
-        return self
+                return spec
+        return None
 
-    def finish(
+    def _resolve_param(self, spec: _NodeSpec, model: Any) -> str:
+        matches: list[str] = []
+        for name in spec.signature.parameters:
+            if name not in spec.hints:
+                continue
+            ann = _annotation_model(spec.hints[name])
+            if _compatible_model(model, ann):
+                matches.append(name)
+        if len(matches) == 1:
+            return matches[0]
+        names = ", ".join(matches) or "none"
+        raise TypeError(
+            f"Flow {self.name!r}: cannot resolve input port for node "
+            f"{spec.name!r} and type {model!r}; matching parameters: {names}; "
+            "pass param=..."
+        )
+
+    def _bind_input(self, spec: _NodeSpec, param: str, source: PortLike) -> None:
+        if param not in spec.signature.parameters:
+            raise TypeError(
+                f"Flow {self.name!r}: node {spec.name!r} has no parameter {param!r}"
+            )
+        annotation = spec.hints.get(param, spec.signature.parameters[param].annotation)
+        _validate_binding(self.name, spec.name, param, annotation, source)
+        spec.bindings[param] = source
+
+    def _wake_for_spec(self, spec: _NodeSpec) -> list[Consume] | None:
+        consumes: list[Consume] = []
+        for source in spec.bindings.values():
+            for port in _ports_in(source):
+                if port.event == "deleted":
+                    raise NotImplementedError(
+                        "Flow prototype: deleted edges are typed, but the "
+                        "execution adapter on the old reactive runtime does not "
+                        "deliver deletion events yet"
+                    )
+                if not port.trigger:
+                    continue
+                event_types = _event_types(port.event)
+                for model in _union_parts(port.base_model):
+                    if not isinstance(model, type) or not issubclass(model, BaseModel):
+                        continue
+                    consumes.append(Consume(model, event_types=event_types))
+        return consumes or None
+
+    def _terminal_models(self) -> tuple[type | str, ...]:
+        """Terminal artifact types inferred from outputs and built-in effects."""
+        models: list[type | str] = []
+        for output in self._outputs:
+            for port in _ports_in(output):
+                models.extend(_union_parts(port.base_model))
+        for spec in self._nodes:
+            for model in spec.return_types:
+                if model in (PendingAction, PendingQuestion):
+                    models.append(model)
+        if self._recipes:
+            # Recipes such as HITL tool agents pause on pending interactions;
+            # those are terminal states from the flow's point of view.
+            models.extend((PendingAction, PendingQuestion))
+        return tuple(dict.fromkeys(models))
+
+    def _build_flow(self) -> LegacyFlow:
+        flow = LegacyFlow(
+            name=self.name,
+            allow_cycles=self.allow_cycles,
+            extra_terminal_types=self._terminal_models(),
+        )
+        for spec in self._nodes:
+            wake = self._wake_for_spec(spec)
+            flow.node(
+                spec.fn,
+                name=spec.name,
+                on=wake,
+                provenance=spec.provenance,
+                scope=spec.scope,
+                priority=spec.priority,
+                concurrency_limit=spec.concurrency_limit,
+                capabilities=spec.capabilities,
+                retry=spec.retry,
+                timeout=spec.timeout,
+            )
+        mounted_steps: list[BaseNode] = []
+        for recipe in self._recipes:
+            source = recipe.source
+            if source.event == "deleted":
+                raise NotImplementedError(
+                    "Flow prototype: deleted recipe inputs are not wired "
+                    "on the old reactive runtime yet"
+                )
+            wake = [
+                Consume(
+                    model,
+                    event_types=_event_types(source.event),
+                )
+                for model in _union_parts(source.base_model)
+                if isinstance(model, type) and issubclass(model, BaseModel)
+            ]
+            groups = flow.include(recipe.unit, on=wake, name=recipe.name)
+            for group in groups:
+                for step in group.steps or ():
+                    if isinstance(step, BaseNode):
+                        mounted_steps.append(step)
+
+        start_spec = self._start_spec()
+        if start_spec is not None:
+            seed_model = self._seed_model(start_spec)
+            flow.start(start_spec.fn, seed=seed_model)
+        elif mounted_steps:
+            seed = self._input_seed_model()
+            if seed is not None:
+                flow.start(mounted_steps[0], seed=seed)
+            else:
+                flow.start(mounted_steps[0])
+        else:
+            raise TypeError(f"Flow {self.name!r}: no nodes to start")
+
+        answer_model, finish_spec = self._finish_target()
+        if finish_spec is not None:
+            flow.finish(finish_spec.fn, answer=answer_model)
+        else:
+            finish_step = next(
+                (
+                    step
+                    for step in reversed(mounted_steps)
+                    if answer_model in (step.produces or ())
+                ),
+                None,
+            )
+            if finish_step is None:
+                raise TypeError(
+                    f"Flow {self.name!r}: no node produces output "
+                    f"{answer_model.__name__}"
+                )
+            flow.finish(finish_step, answer=answer_model)
+        return flow
+
+    def _start_spec(self) -> _NodeSpec | None:
+        input_ids = {id(port) for port in self._inputs}
+        for spec in self._nodes:
+            for source in spec.bindings.values():
+                if any(id(port) in input_ids for port in _ports_in(source)):
+                    return spec
+        if any(
+            any(id(port) in input_ids for port in _ports_in(recipe.source))
+            for recipe in self._recipes
+        ):
+            return None
+        return self._nodes[0] if self._nodes else None
+
+    def _input_seed_model(self) -> type[BaseModel] | None:
+        if self._inputs:
+            model = self._inputs[0].base_model
+            if isinstance(model, type) and issubclass(model, BaseModel):
+                return model
+        return None
+
+    def _seed_model(self, start: _NodeSpec) -> type[BaseModel]:
+        seed = self._input_seed_model()
+        if seed is not None:
+            return seed
+        for source in start.bindings.values():
+            for port in _ports_in(source):
+                if port.is_input and isinstance(port.base_model, type):
+                    return cast(type[BaseModel], port.base_model)
+        for annotation in start.hints.values():
+            model = _annotation_model(annotation)
+            if isinstance(model, type) and issubclass(model, BaseModel):
+                return model
+        raise TypeError(
+            f"Flow {self.name!r}: cannot infer seed model for "
+            f"{start.name!r}; call flow.input(Model)"
+        )
+
+    def _finish_target(self) -> tuple[type[BaseModel], _NodeSpec | None]:
+        if not self._outputs:
+            if self._nodes:
+                spec = self._nodes[-1]
+                return spec.return_types[0], spec
+            raise TypeError(f"Flow {self.name!r}: no output port")
+        last = self._outputs[-1]
+        if isinstance(last, NodeHandle):
+            if not last.spec.return_types:
+                raise TypeError(
+                    f"Flow {self.name!r}: output node {last.name!r} has no "
+                    "artifact return type"
+                )
+            return last.spec.return_types[0], last.spec
+        port = _as_source_port(last)
+        if not isinstance(port, Port):
+            raise TypeError(f"Flow {self.name!r}: output port must come from a node")
+        finish_model = port.base_model
+        if not isinstance(finish_model, type) or not issubclass(
+            finish_model, BaseModel
+        ):
+            raise TypeError(
+                f"Flow {self.name!r}: output port must name a concrete model class"
+            )
+        return finish_model, port.node.spec if port.node is not None else None
+
+    # ------------------------------------------------------------- delegation
+    @property
+    def groups(self) -> list[Group]:
+        return self._build_flow().groups
+
+    @property
+    def pipeline(self) -> Pipeline:
+        return self._build_flow().pipeline
+
+    @property
+    def seed_type(self) -> type[BaseModel] | None:
+        return self._build_flow().seed_type
+
+    @property
+    def seed_field(self) -> str:
+        return self._build_flow().seed_field
+
+    @property
+    def answer_type(self) -> type[BaseModel] | None:
+        return self._build_flow().answer_type
+
+    @property
+    def seed_types(self) -> tuple[type | str, ...]:
+        return self._build_flow().seed_types
+
+    @property
+    def terminal_types(self) -> tuple[type | str, ...]:
+        return self._build_flow().terminal_types
+
+    def _require_endpoints(self) -> None:
+        self._build_flow()._require_endpoints()
+
+    def validate(
         self,
-        node: Callable[..., Any] | BaseNode,
         *,
-        answer: type[BaseModel] | None = None,
-    ) -> Flow:
-        """Mark a registered node as terminal; infer the answer contract."""
-        entry = self._entry(node)
-        answer_type = infer_answer(entry.step, answer)
-        if self._finish is not None and self._finish.key != entry.key:
-            raise ValueError(
-                f"Flow {self.name!r}: finish is already set to another node"
-            )
-        if (
-            self._pipeline.answer_type is not None
-            and self._pipeline.answer_type is not answer_type
-        ):
-            current = self._pipeline.answer_type
-            raise ValueError(
-                f"Flow {self.name!r}: finish answer {answer_type.__name__} "
-                f"conflicts with answer_type="
-                f"{getattr(current, '__name__', current)!r}"
-            )
-        self._finish = entry
-        self._pipeline.answer_type = answer_type
-        self._pipeline._wiring_cache = None
-        return self
+        budget: Budget | None = None,
+        extra_seed_types: Sequence[type | str] = (),
+        extra_terminal_types: Sequence[type | str] = (),
+        resource_types: Sequence[type] = (),
+        allow_cycles: bool | Sequence[type | str] | None = None,
+    ) -> ValidationReport:
+        return self._build_flow().validate(
+            budget=budget,
+            extra_seed_types=extra_seed_types,
+            extra_terminal_types=extra_terminal_types,
+            resource_types=resource_types,
+            allow_cycles=allow_cycles,
+        )
 
-    # ------------------------------------------------------------- inspection
-    def validate(self, **kwargs: Any) -> Any:
-        return self._pipeline.validate(**kwargs)
+    def wiring(self, *, validate: bool = True) -> WiringReport:
+        return self._build_flow().wiring(validate=validate)
 
-    def wiring(self, *, validate: bool = True) -> Any:
-        return self._pipeline.wiring(validate=validate)
-
-    def describe(self) -> Any:
-        return self._pipeline.describe()
+    def describe(self) -> ContractReport:
+        return self._build_flow().describe()
 
     def mermaid(self, *, with_stages: bool = True) -> str:
-        return self._pipeline.mermaid(with_stages=with_stages)
+        return self._build_flow().mermaid(with_stages=with_stages)
 
-    def artifacts(self) -> Any:
-        return self._pipeline.artifacts()
-
-    # -------------------------------------------------------------- compile
-    def _require_endpoints(self) -> None:
-        missing = []
-        if self._start is None:
-            missing.append("start(...)")
-        if self._finish is None:
-            missing.append("finish(...)")
-        if missing:
-            raise ValueError(
-                f"Flow {self.name!r} needs {' and '.join(missing)} before "
-                "compile()/run()"
-            )
+    def artifacts(self) -> tuple[ArtifactWiring, ...]:
+        return self._build_flow().artifacts()
 
     def compile(
         self,
@@ -569,29 +768,18 @@ class Flow:
         config: RunConfig | None = None,
         resources: ResourcesSpec = None,
         budget: Budget | None = None,
-        tracer: Any = None,
-        traces: bool | str | Path | Any | None = None,
+        tracer: Tracer | None = None,
+        traces: bool | str | Path | TraceStoreProtocol | None = None,
         validate: bool = True,
         strict: bool = False,
         resource_types: Sequence[type] = (),
     ) -> Application:
-        """Validate/freeze this flow and return its runnable application."""
-        self._require_endpoints()
-        base = config or RunConfig()
-        updates: dict[str, Any] = {}
-        if resources is not None:
-            updates["resources"] = resources
-        if budget is not None:
-            updates["budget"] = budget
-        if tracer is not None:
-            updates["tracer"] = tracer
-        if traces is not None:
-            updates["traces"] = traces
-        if updates:
-            base = replace(base, **updates)
-        return Application(
-            self._pipeline,
-            base,
+        return self._build_flow().compile(
+            config=config,
+            resources=resources,
+            budget=budget,
+            tracer=tracer,
+            traces=traces,
             validate=validate,
             strict=strict,
             resource_types=resource_types,
@@ -599,19 +787,21 @@ class Flow:
 
     def run(
         self,
-        seed: Any,
+        seed: BaseModel | Artifact[Any],
         *,
         config: RunConfig | None = None,
         resources: ResourcesSpec = None,
         budget: Budget | None = None,
-        tracer: Any = None,
-        traces: bool | str | Path | Any | None = None,
+        tracer: Tracer | None = None,
+        traces: bool | str | Path | TraceStoreProtocol | None = None,
         validate: bool = True,
         strict: bool = False,
         resource_types: Sequence[type] = (),
-        **run_kwargs: Any,
+        max_iterations: int = 100,
+        request: Mapping[str, object] | None = None,
+        invocation: Any | None = None,
+        tick: int | None = None,
     ) -> RunResult:
-        """One-line compile-and-run convenience for simple scripts."""
         app = self.compile(
             config=config,
             resources=resources,
@@ -622,23 +812,31 @@ class Flow:
             strict=strict,
             resource_types=resource_types,
         )
-        return app.run(seed, **run_kwargs)
+        return app.run(
+            seed,
+            max_iterations=max_iterations,
+            request=request,
+            invocation=invocation,
+            tick=tick,
+        )
 
     async def arun(
         self,
-        seed: Any,
+        seed: BaseModel | Artifact[Any],
         *,
         config: RunConfig | None = None,
         resources: ResourcesSpec = None,
         budget: Budget | None = None,
-        tracer: Any = None,
-        traces: bool | str | Path | Any | None = None,
+        tracer: Tracer | None = None,
+        traces: bool | str | Path | TraceStoreProtocol | None = None,
         validate: bool = True,
         strict: bool = False,
         resource_types: Sequence[type] = (),
-        **run_kwargs: Any,
+        max_iterations: int = 100,
+        request: Mapping[str, object] | None = None,
+        invocation: Any | None = None,
+        tick: int | None = None,
     ) -> RunResult:
-        """Async one-line compile-and-run convenience."""
         app = self.compile(
             config=config,
             resources=resources,
@@ -649,7 +847,170 @@ class Flow:
             strict=strict,
             resource_types=resource_types,
         )
-        return await app.arun(seed, **run_kwargs)
+        return await app.arun(
+            seed,
+            max_iterations=max_iterations,
+            request=request,
+            invocation=invocation,
+            tick=tick,
+        )
 
 
-__all__ = ["BaseNode", "Flow"]
+# ----------------------------------------------------------------- helpers
+
+
+def _ports_in(source: PortLike) -> tuple[Port[Any], ...]:
+    if isinstance(source, AnyOfPort):
+        out: list[Port[Any]] = []
+        for item in source.ports:
+            out.extend(_ports_in(item))
+        return tuple(out)
+    port = _as_source_port(source)
+    return (port,) if isinstance(port, Port) else ()
+
+
+def _as_source_port(source: PortLike) -> Port[Any] | NodeHandle[Any]:
+    if isinstance(source, AnyOfPort):
+        raise TypeError("AnyOfPort cannot be used where a single port is required")
+    if isinstance(source, NodeHandle):
+        return source.created
+    return source
+
+
+def _union_parts(model: Any) -> tuple[type[Any], ...]:
+    if model is None:
+        return ()
+    origin = get_origin(model)
+    if origin in (types.UnionType, Union):
+        result: list[type[Any]] = []
+        for part in get_args(model):
+            if part is type(None):
+                continue
+            if isinstance(part, type):
+                result.append(part)
+            else:
+                result.extend(_union_parts(part))
+        return tuple(dict.fromkeys(result))
+    if isinstance(model, type):
+        return (model,)
+    return ()
+
+
+def _port_model(return_types: tuple[type[BaseModel], ...]) -> Any:
+    if len(return_types) == 1:
+        return return_types[0]
+    if not return_types:
+        return None
+    return reduce(or_, return_types)
+
+
+def _annotation_model(annotation: Any) -> Any:
+    while (
+        get_origin(annotation) is not None
+        and get_origin(annotation).__name__ == "Annotated"
+    ):  # noqa: E501
+        from typing import get_args as _ga
+
+        annotation = _ga(annotation)[0]
+    origin = get_origin(annotation)
+    if origin in (types.UnionType, Union):
+        parts = [p for p in get_args(annotation) if p is not type(None)]
+        if len(parts) == 1:
+            return _annotation_model(parts[0])
+        return annotation
+    if origin is Artifact:
+        args = get_args(annotation)
+        return _annotation_model(args[0]) if args else Any
+    if origin is list:
+        args = get_args(annotation)
+        return _annotation_model(args[0]) if args else Any
+    return annotation
+
+
+def _compatible_model(source_model: Any, target_annotation: Any) -> bool:
+    target = target_annotation
+    if target is None or target is Any:
+        return True
+    if get_origin(target) is DeletionEvent or (
+        isinstance(target, type) and issubclass(target, DeletionEvent)
+    ):
+        target_parts = get_args(target)
+        return get_origin(source_model) is DeletionEvent and (
+            not target_parts
+            or (
+                len(target_parts) == 1
+                and _compatible_model(get_args(source_model)[0], target_parts[0])
+            )
+        )
+    # deleted source can only bind to a DeletionEvent annotation
+    if get_origin(source_model) is DeletionEvent:
+        return False
+    target_inner = _annotation_model(target)
+    target_parts = _union_parts(target_inner)
+    if not target_parts:
+        return False
+    source_parts = _union_parts(_annotation_model(source_model))
+    if not source_parts:
+        return False
+    return all(
+        any(issubclass(src, tgt) for tgt in target_parts) for src in source_parts
+    )
+
+
+def _validate_binding(
+    flow_name: str,
+    node_name: str,
+    param: str,
+    annotation: Any,
+    source: PortLike,
+) -> None:
+    if isinstance(source, AnyOfPort):
+        for port in source.ports:
+            _validate_binding(flow_name, node_name, param, annotation, port)
+        return
+    port = _as_source_port(source)
+    if isinstance(port, NodeHandle):
+        port = port.created
+    if port is None:
+        return
+    source_model = port.model
+    # If target is Artifact[...] or model, check the payload type.
+    target = annotation
+    if get_origin(target) is list:
+        # collection input: each artifact still has the element model
+        target = get_args(target)[0]
+    if not _compatible_model(source_model, target):
+        raise TypeError(
+            f"Flow {flow_name!r}: cannot connect {port.name or 'port'} "
+            f"({source_model!r}) to {node_name}.{param} ({annotation!r})"
+        )
+
+
+def _event_types(event: EventKind) -> tuple[EventType, ...]:
+    if event == "created":
+        return (EventType.ARTIFACT_CREATED,)
+    if event == "updated":
+        return (EventType.ARTIFACT_UPDATED,)
+    if event == "changed":
+        return (EventType.ARTIFACT_CREATED, EventType.ARTIFACT_UPDATED)
+    if event == "deleted":
+        return (EventType.ARTIFACT_DELETED,)
+    raise ValueError(f"unknown event kind {event!r}")
+
+
+def _return_info(annotation: Any) -> Any:
+    from .nodes import _return_info as old_return_info
+
+    return old_return_info(annotation)
+
+
+__all__ = [
+    "AnyOfPort",
+    "DeletionEvent",
+    "InputPort",
+    "NodeHandle",
+    "Port",
+    "TypeInfo",
+    "TypeRegistry",
+    "Flow",
+]

@@ -91,6 +91,7 @@ from ..tools.native import (
     parse_textual_tool_calls,
     parse_tool_calls_with_textual,
 )
+from .agent import create_tool_agent
 from .approval import (
     Approval,
     ApprovalDecision,
@@ -157,7 +158,8 @@ from .text import EN_STOPWORDS, keyword_score, stem, stem_words
 from .tool_loop import ToolLoopResult, ToolObservation, run_tool_loop
 
 __all__ = [
-    # approval
+    # agent / approval
+    "create_tool_agent",
     "Approval",
     "ApprovalDecision",
     "ApprovalFlow",

@@ -28,6 +28,7 @@ from .reply import ChatReply
 if TYPE_CHECKING:
     from ..application import Application
     from ..contracts.report import ContractReport
+    from ..flow import Flow
     from ..pipeline import PipelineDefinition
     from ..validate import ValidationReport
 
@@ -52,7 +53,7 @@ class Chat:
 
     def __init__(
         self,
-        pipeline: PipelineDefinition | Application,
+        pipeline: PipelineDefinition | Flow | Application,
         *,
         config: RunConfig | None = None,
         validate: bool = True,
@@ -85,7 +86,12 @@ class Chat:
         app_overrides: Mapping[type[Any], Any] = {}
         parent_app: Any | None = None
         from ..application import Application
+        from ..flow import Flow
+        from ..flow.legacy import Flow as LegacyFlow
 
+        if isinstance(pipeline, (Flow, LegacyFlow)):
+            pipeline._require_endpoints()
+            pipeline = pipeline.pipeline
         if isinstance(pipeline, Application):
             app = pipeline
             if config is None:

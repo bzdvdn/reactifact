@@ -9,15 +9,15 @@ the whole decision path in the trace.
 Question
    ├── fetch_order (@tool) ─> Order ─┐
    └── retrieve_policy ─────> Policy ─┴─> decide ─> Decision ─┬─> Reply
-                                                              └─> Ask (approval)
+                                                              └─> PendingQuestion (approval)
                                                                    └─> ApprovalDecision
                                                                         └─> Reply
 ```
 
-There is no graph object and no `Command(goto=...)`: `Pipeline.on(...)` mounts
-steps on artifact types, and `Join(Order, Policy, key=order_id)` waits for the
-two pieces of one order. The refund amount comes from `Decision`; the optional
-LLM only phrases the reply.
+There is no graph object and no `Command(goto=...)`: `FLOW.node(...)` mounts
+typed nodes on artifact types, and `Join(Order, Policy, key=order_id)` waits for
+the two pieces of one order. The refund amount comes from `Decision`; the
+optional LLM only phrases the reply.
 
 ## Run
 
@@ -73,7 +73,7 @@ support/
 ├── models.py       # Question, Order, Policy, Decision, Reply
 ├── services.py     # OrderRepository + PolicyBook (knowledge retrieval)
 ├── steps.py        # fetch_order tool → policy → decide → ask/reply → finalize
-├── pipeline.py     # Pipeline, resources, Chat hooks
+├── pipeline.py     # FLOW, resources, Chat hooks
 ├── main.py         # offline CLI walkthrough
 ├── web.py          # FastAPI: chat + traces + contracts
 ├── web/index.html  # small support console
@@ -83,9 +83,9 @@ support/
 
 ## Design notes
 
-- **No mutable shared state.** Each step declares typed artifact inputs and
-  returns an `Ensure`/`Emit`/`Ask`; the runtime compiles the effects into one
-  atomic patch.
+- **No mutable shared state.** Each node declares typed artifact inputs and
+  returns typed artifacts (`Artifact`, `Linked`, `PendingQuestion`); the
+  runtime compiles the effects into one atomic patch.
 - **No manual routing.** The typed `fetch_order` tool and policy retrieval both
   react to `Question`; the join is declared by the key they share, not by an edge.
 - **Tools are traceable.** `fetch_order` is a normal `@tool` with an injected
@@ -93,9 +93,10 @@ support/
   the nested knowledge operations.
 - **The model does not compute money.** `decide` is ordinary Python over
   `Order` and `Policy`; `Decision.reason` is what the reply cites.
-- **Human-in-the-loop is state.** The over-limit branch returns `Ask`; the
-  approval recipe turns the next chat message into `ApprovalDecision`, and
-  `finalize` closes the reply. No separate HITL endpoint.
+- **Human-in-the-loop is state.** The over-limit branch returns a
+  `PendingQuestion(kind="approval")`; the approval recipe turns the next chat
+  message into `ApprovalDecision`, and `finalize` closes the reply. No separate
+  HITL endpoint.
 - **Trace, not logs.** `retrieve_policy` runs `knowledge.query` inside the
   turn, so `/traces` shows `knowledge.query` with nested embedding/index calls,
   the decision, the approval, and the reply provenance.

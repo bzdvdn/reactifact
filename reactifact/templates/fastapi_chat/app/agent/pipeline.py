@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
-from reactifact import Chat, Pipeline, RunConfig, SessionStore
+from reactifact import Chat, Flow, RunConfig, SessionStore
 from reactifact.chat import ChatMemory
 from reactifact.recipes.conversation import MessageSpec, Transcript
 
@@ -23,15 +23,22 @@ _TRANSCRIPT = Transcript(
 )
 
 
-def build_pipeline(*, timeout: float | None = None) -> Pipeline:
-    """The chat definition: seed/answer models plus the answer reaction."""
-    pipeline = Pipeline(seed_type=UserQuery, answer_type=Answer, name="chat")
-    pipeline.on(UserQuery, answer, name="answer", timeout=timeout)
-    return pipeline
+def build_flow(*, timeout: float | None = None) -> Flow:
+    """The chat definition: seed/answer models plus the answer node."""
+    flow = Flow(name="chat")
+    query = flow.input(UserQuery)
+    answer_node = flow.node(
+        answer,
+        inputs={"query": query},
+        name="answer",
+        timeout=timeout,
+    )
+    flow.output(answer_node)
+    return flow
 
 
 #: The settings-independent definition; CLI `contracts`/`validate` can load it.
-pipeline = build_pipeline()
+flow = build_flow()
 
 
 def session_state(ctx: Any) -> dict[str, Any]:
@@ -56,11 +63,11 @@ def build_assistant(
     *,
     settings: Settings,
     store: SessionStore,
-    definition: Pipeline,
+    definition: Flow,
     config: RunConfig,
     memory: ChatMemory | None,
 ) -> Chat:
-    app = definition.to_application(
+    app = definition.compile(
         config=replace(
             config,
             resources=lambda ctx: build_resources(settings, ctx.request),
@@ -78,8 +85,8 @@ def build_assistant(
 
 __all__ = [
     "build_assistant",
-    "build_pipeline",
+    "build_flow",
+    "flow",
     "make_reply",
-    "pipeline",
     "session_state",
 ]

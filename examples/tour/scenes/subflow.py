@@ -5,14 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from pydantic import BaseModel
-from reactifact import (
-    Artifact,
-    Context,
-    Group,
-    Step,
-    run_subflow,
-)
-from reactifact.runtime import Runtime
+from reactifact import Artifact, Context, run_subflow
+from reactifact.flow.legacy import Flow
 from reactifact.tracing import Tracer
 
 
@@ -32,49 +26,47 @@ class Final(BaseModel):
     relations: int
 
 
-class ChildStep(Step):
-    produces = (Answer,)
-
-    async def run(self, question: Question) -> Answer:
-        return Answer(text=question.text.upper())
+CHILD_FLOW = Flow(name="child")
 
 
-class ParentStep(Step):
-    produces = (Final,)
+@CHILD_FLOW.node(provenance=None, name="child")
+async def child(question: Question) -> Answer:
+    return Answer(text=question.text.upper())
 
-    async def run(self, context: Context, trigger: Artifact[Question]) -> Final:
-        result = await run_subflow(
-            context,
-            agents=[
-                Group(
-                    steps=[ChildStep()],
-                    on=Question,
-                    name="child",
-                )
-            ],
-            input=trigger,
-            output_type=Answer,
-            link="supported_by",
-            source=trigger,
-        )
-        assert result.output is not None
-        return Final(
-            text=result.output.data.text,
-            child_run_id=result.run_id,
-            parent_run_id=result.parent_run_id,
-            child_outputs=len(result.outputs),
-            relations=len(result.context.relations()),
-        )
+
+CHILD_FLOW.start(child).finish(child)
+
+PARENT_FLOW = Flow(name="parent")
+
+
+@PARENT_FLOW.node(provenance=None, name="parent")
+async def parent(context: Context, question: Artifact[Question]) -> Final:
+    result = await run_subflow(
+        context,
+        agents=CHILD_FLOW.groups,
+        input=question,
+        output_type=Answer,
+        link="supported_by",
+        source=question,
+    )
+    assert result.output is not None
+    return Final(
+        text=result.output.data.text,
+        child_run_id=result.run_id,
+        parent_run_id=result.parent_run_id,
+        child_outputs=len(result.outputs),
+        relations=len(result.context.relations()),
+    )
+
+
+PARENT_FLOW.start(parent).finish(parent)
 
 
 async def run_subflow_scene() -> dict[str, Any]:
     context = Context()
     context.create(Question(text="hello from subflow"), id="question:1")
-    runtime = Runtime(
-        context,
-        groups=[Group(steps=[ParentStep()], on=Question, name="parent")],
-        tracer=Tracer(),
-    )
+    app = PARENT_FLOW.compile(tracer=Tracer(), validate=False)
+    runtime = app.runtime(context)
 
     await runtime.arun()
     final = context.latest(Final)

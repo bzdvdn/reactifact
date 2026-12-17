@@ -1,43 +1,43 @@
 # Minimal reactifact agent
 
-One typed `@step`, one `Pipeline`, no web layer and no API key. It is the
+One typed Flow node, no web layer and no API key. It is the
 smallest project that still exercises the real runtime: a `Question` seed, an
 `Answer` artifact, provenance and a trace.
 
 ```bash
 uv sync
-uv run reactifact run main:pipeline "hello"
+uv run reactifact run main:flow "hello"
 uv run reactifact trace
 ```
 
 `reactifact run` writes `.reactifact/traces.db`. `reactifact trace` renders the
-latest run; add `--why` to see skipped work or `--wiring main:pipeline` to
+latest run; add `--why` to see skipped work or `--wiring main:flow` to
 overlay the run on the declared wiring.
 
 ## Canonical wiring
 
-`pipeline.on(trigger, step)` declares the wake contract for one step:
+`flow.node` registers a typed callable bound to typed input ports:
 
 ```python
-pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.on(Question, answer, name="answer")
+flow = Flow(name="agent")
+question = flow.input(Question)
+answer_node = flow.node(answer, inputs={"question": question}, name="answer")
+flow.output(answer_node)
 
-app = pipeline.to_application()   # runnable Application
+app = flow.compile()  # runnable Application
 ```
 
-Use `Group(steps=[...], on=...)` and `pipeline.mount(group)` when several steps
-share one policy or wake contract. `pipeline.on` is the shorter form for a
-single step; both produce the same scheduling group.
+Each node reads from explicit input ports; no global type-based wake rules.
 
 ## Inspect and gate
 
 ```bash
-uv run reactifact validate main:pipeline --strict
-uv run reactifact contracts main:pipeline --format table
-uv run reactifact contracts main:pipeline --snapshot wiring.json
+uv run reactifact validate main:flow --strict
+uv run reactifact contracts main:flow --format table
+uv run reactifact contracts main:flow --snapshot wiring.json
 ```
 
-`pipeline.wiring()` is the same view in Python (`why`, `artifact`, `filter`,
+`flow.wiring()` is the same view in Python (`why`, `artifact`, `filter`,
 `diff`, `overlay`). The contracts page is opt-in; this template does not add a
 web layer.
 

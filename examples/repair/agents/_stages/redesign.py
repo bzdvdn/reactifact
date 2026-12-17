@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any
-
-from reactifact import Artifact, Edit, Emit, LLMProvider, Progress
+from reactifact import Artifact, LLMProvider, Progress
 from reactifact.recipes import changed_fields
 
-from ...models import Project, ProjectInfo, UserMsg
+from ...models import ChatReply, Project, ProjectInfo, UserMsg
 from ...services.geometry import ensure_geometry
 from ...services.images import ImageRenderSettings
 from ..common import _extract_info, _reply
@@ -22,12 +20,15 @@ async def _regenerate_options(
     llm: LLMProvider | None,
     progress: Progress,
     previews: ImageRenderSettings,
-) -> Any:
+) -> tuple[Artifact[Project], Artifact[ChatReply]]:
     """The human rejected the current options — ask for a fresh set."""
     if llm is None:
         return (
-            Edit(project, handled_msg=msg.id),
-            Emit(
+            Artifact(
+                data.model_copy(update={"handled_msg": msg.id}),
+                id=project.id,
+            ),
+            Artifact(
                 _reply(
                     msg.id,
                     "Без модели не могу придумать новые варианты. Выберите один "
@@ -46,8 +47,11 @@ async def _regenerate_options(
     )
     if options is None:
         return (
-            Edit(project, handled_msg=msg.id),
-            Emit(
+            Artifact(
+                data.model_copy(update={"handled_msg": msg.id}),
+                id=project.id,
+            ),
+            Artifact(
                 _reply(
                     msg.id,
                     "Не удалось подобрать другие варианты. Попробуйте ещё раз.",
@@ -60,8 +64,11 @@ async def _regenerate_options(
         for i, option in enumerate(options)
     )
     return (
-        Edit(project, design_options=options, handled_msg=msg.id),
-        Emit(
+        Artifact(
+            data.model_copy(update={"design_options": options, "handled_msg": msg.id}),
+            id=project.id,
+        ),
+        Artifact(
             _reply(
                 msg.id,
                 f"Вот другие варианты:\n{previews_text}",
@@ -80,7 +87,7 @@ async def _handle_style_change(
     llm: LLMProvider | None,
     progress: Progress,
     previews: ImageRenderSettings,
-) -> Any:
+) -> Artifact[ChatReply] | tuple[Artifact[Project], Artifact[ChatReply]]:
     """A message at the choice stage without a number — likely a style/palette change.
 
     Extract updated facts; if something actually changed — regenerate the
@@ -114,7 +121,7 @@ async def _handle_style_change(
         new_info, llm=llm, progress=progress, previews=previews
     )
     if options is None:
-        return Emit(
+        return Artifact(
             _reply(msg.id, "Не удалось обновить варианты. Попробуйте ещё раз."),
             id=f"reply:{msg.id}",
         )
@@ -122,13 +129,17 @@ async def _handle_style_change(
         f"{i + 1}. {o.name} — {o.description}" for i, o in enumerate(options)
     )
     return (
-        Edit(
-            project,
-            info=new_info,
-            design_options=options,
-            handled_msg=msg.id,
+        Artifact(
+            project.data.model_copy(
+                update={
+                    "info": new_info,
+                    "design_options": options,
+                    "handled_msg": msg.id,
+                }
+            ),
+            id=project.id,
         ),
-        Emit(
+        Artifact(
             _reply(
                 msg.id,
                 f"Обновил варианты:\n{previews_text}",
@@ -139,8 +150,8 @@ async def _handle_style_change(
     )
 
 
-def _hint(msg_id: str) -> Emit:
-    return Emit(
+def _hint(msg_id: str) -> Artifact[ChatReply]:
+    return Artifact(
         _reply(msg_id, "Выберите номер варианта, например: 1"),
         id=f"reply:{msg_id}",
     )

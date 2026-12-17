@@ -27,6 +27,7 @@ POLICY = PermissionPolicy(
         # Ansible (the route refuses before the agent even starts).
         "analyst": {
             "run:route",
+            "run:reply",
             "run:k8s",
             "run:gitlab",
             "run:render",

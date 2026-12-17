@@ -17,10 +17,10 @@ from reactifact import (
     Chat,
     Join,
     PendingQuestion,
-    Pipeline,
     RunConfig,
     RuntimeResources,
 )
+from reactifact.flow.legacy import Flow
 from reactifact.recipes import ApprovalDecision, InterpretApproval
 from reactifact.tracing import Tracer
 
@@ -37,26 +37,26 @@ from examples.support.steps import (
 ROOT = Path(__file__).resolve().parent
 DEFAULT_DATA = ROOT / "data"
 
-PIPELINE = Pipeline(
-    seed_type=Question,
-    answer_type=Reply,
+FLOW = Flow(
     # The approval loop revisits PendingQuestion/ApprovalDecision once.
     allow_cycles=[PendingQuestion, ApprovalDecision],
     name="northstar-support",
 )
-PIPELINE.on(Question, lookup_order, name="lookup-order")
-PIPELINE.on(Question, retrieve_policy, name="retrieve-policy")
-PIPELINE.on(
-    Join(Order, Policy, key=lambda data: data.order_id, debounce=True),
+FLOW.node(lookup_order, on=Question, name="lookup-order", provenance=None)
+FLOW.node(retrieve_policy, on=Question, name="retrieve-policy", provenance=None)
+FLOW.node(
     decide,
+    on=Join(Order, Policy, key=lambda data: data.order_id, debounce=True),
     name="decide",
     # A Join may wake once per arriving artifact; serialize the two passes so
     # the second sees the first Decision and returns without recomputing.
     concurrency_limit=1,
+    provenance=None,
 )
-PIPELINE.on(Decision, ask_or_answer, name="reply")
-PIPELINE.on(PendingQuestion, InterpretApproval(), name="interpret-approval")
-PIPELINE.on(ApprovalDecision, finalize, name="finalize")
+FLOW.node(ask_or_answer, on=Decision, name="reply", provenance=None)
+FLOW.node(InterpretApproval(), on=PendingQuestion, name="interpret-approval")
+FLOW.node(finalize, on=ApprovalDecision, name="finalize", provenance=None)
+FLOW.start(lookup_order).finish(finalize)
 
 
 def build_llm() -> Any | None:
@@ -85,7 +85,7 @@ def build_app(
     trace_store: Any | None = None,
 ) -> Application:
     tracer = Tracer(store=trace_store) if trace_store is not None else None
-    return PIPELINE.to_application(
+    return FLOW.compile(
         config=RunConfig(
             resources=build_resources(llm=llm, data_dir=data_dir),
             budget=Budget(max_runs=50),
@@ -195,7 +195,7 @@ def build_chat(
 
 __all__ = [
     "DEFAULT_DATA",
-    "PIPELINE",
+    "FLOW",
     "build_app",
     "build_chat",
     "build_llm",

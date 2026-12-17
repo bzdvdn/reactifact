@@ -1,13 +1,7 @@
 import asyncio
 
 import pytest
-from examples.devops.agents import (
-    AnsibleGroups,
-    GitlabGroups,
-    K8sGroups,
-    Render,
-    Route,
-)
+from examples.devops.agents import FLOW
 from examples.devops.guardrails import (
     ProductionChangeGuardrail,
     SecretRedactionGuardrail,
@@ -42,18 +36,20 @@ class ScriptedLLM(LLMProvider):
         yield LLMResponse(text="")
 
 
+_ROUTING_NAMES = {"route", "k8s", "gitlab", "ansible", "reply"}
+
+
+def _routing_groups():
+    """Only the router + branch cases (no specialist tool recipes)."""
+    return [group for group in FLOW.groups if group.name in _ROUTING_NAMES]
+
+
 def build_runtime(llm):
     resources = register_clients(RuntimeResources(llm=llm))
     ctx = Context(resources=resources)
     runtime = Runtime(
         ctx,
-        groups=[
-            Route,
-            *K8sGroups,
-            *GitlabGroups,
-            *AnsibleGroups,
-            Render,
-        ],
+        groups=[group for group in FLOW.groups if group.name != "memory"],
         budget=Budget(max_runs=200, max_tool_calls=12),
     )
     return ctx, runtime
@@ -186,14 +182,14 @@ def test_custom_guardrail_blocks_prod_change_without_ticket():
     ctx = Context(resources=RuntimeResources(guardrails=devops_guardrail_policy()))
     ctx.create(UserMsg(text="delete the prod pods"))
     with pytest.raises(GuardrailViolation):
-        asyncio.run(Runtime(ctx, groups=[Route]).arun())
+        asyncio.run(Runtime(ctx, groups=_routing_groups()).arun())
     assert ctx.list_artifacts(K8sProblem) == []
 
 
 def test_custom_guardrail_allows_a_ticketed_change():
     ctx = Context(resources=RuntimeResources(guardrails=devops_guardrail_policy()))
     ctx.create(UserMsg(text="delete the prod pods CHG-1042"))
-    asyncio.run(Runtime(ctx, groups=[Route]).arun())
+    asyncio.run(Runtime(ctx, groups=_routing_groups()).arun())
     assert ctx.list_artifacts(K8sProblem)
 
 
@@ -220,7 +216,7 @@ def test_secret_redaction_guardrail_rewrites_the_model():
 def test_builtin_pii_guardrail_redacts_a_produced_problem():
     ctx = Context(resources=RuntimeResources(guardrails=devops_guardrail_policy()))
     ctx.create(UserMsg(text="pods crash, mail me at ops@corp.com"))
-    asyncio.run(Runtime(ctx, groups=[Route]).arun())
+    asyncio.run(Runtime(ctx, groups=_routing_groups()).arun())
     problem = ctx.list_artifacts(K8sProblem)[0]
     assert "[REDACTED:email]" in problem.data.text
 
@@ -239,7 +235,7 @@ def test_flag_policy_allows_and_does_not_raise():
         )
     )
     ctx.create(UserMsg(text="delete the prod pods"))
-    asyncio.run(Runtime(ctx, groups=[Route]).arun())
+    asyncio.run(Runtime(ctx, groups=_routing_groups()).arun())
     assert ctx.list_artifacts(K8sProblem)
 
 

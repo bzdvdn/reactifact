@@ -16,26 +16,33 @@ from reactifact import (
     SUPPORTED_BY,
     Artifact,
     BaseNode,
+    Chat,
     Context,
+    Daemon,
     Deleted,
     Deletion,
     FakeLLM,
-    Flow,
     Human,
     Linked,
     NodeGroup,
     Outbox,
     PendingAction,
     PendingQuestion,
+    Progress,
     RetryPolicy,
+    RunConfig,
     RuntimeResources,
     Select,
     StagedSchedule,
     tool,
 )
+from reactifact.checkpoints import InMemoryKVBackend
+from reactifact.flow.legacy import Flow
 from reactifact.group.tool import ToolUseGroup
 from reactifact.recipes.plan_execute import PlanExecute
+from reactifact.session import SessionStore
 from reactifact.tools.use import ToolAnswer, ToolUse
+from reactifact.tracing import Tracer, TraceStore
 
 
 class Ticket(BaseModel):
@@ -396,3 +403,81 @@ def test_flow_include_runs_a_migrated_composite_recipe() -> None:
 
     final = result.latest(FinalAnswer)
     assert final is not None and final.data.text == "DO SHIP"
+
+
+def test_flow_node_can_inject_context_and_progress() -> None:
+    flow = Flow(name="injected")
+    seen: list[str] = []
+
+    @flow.node(name="decorated")
+    def check(ticket: Ticket, context: Context, progress: Progress) -> Check:
+        assert context.resources is not None
+        seen.append(ticket.text)
+        progress("checking")
+        return Check(topic="refund", covered=True)
+
+    @flow.node(on=Check)
+    def reply(check: Check) -> Reply:
+        return Reply(text=check.topic)
+
+    flow.start(check).finish(reply)
+    assert flow.groups[0].name == "decorated"
+    result = flow.run(Ticket(text="refund"))
+    assert seen == ["refund"]
+    out = result.latest(Reply)
+    assert out is not None and out.data.text == "refund"
+
+
+def test_flow_extra_contract_types_are_reported() -> None:
+    flow = Flow(name="extra", extra_seed_types=[Target], extra_terminal_types=[Check])
+
+    def make_reply(ticket: Ticket) -> Reply:
+        return Reply(text=ticket.text)
+
+    flow.node(make_reply, on=Ticket)
+    flow.start(make_reply, seed=Ticket).finish(make_reply)
+    assert flow.seed_types == (Ticket, Target)
+    assert flow.terminal_types == (Reply, Check)
+
+
+def test_flow_traces_use_group_names_and_keep_columns(tmp_path) -> None:
+    flow = Flow(name="traced")
+
+    @flow.node(name="check")
+    def check_policy(ticket: Ticket) -> Check:
+        return Check(topic="refund", covered="refund" in ticket.text)
+
+    @flow.node(name="reply")
+    def draft(check: Check) -> Reply:
+        return Reply(text=check.topic)
+
+    flow.start(check_policy).finish(draft)
+    store = TraceStore(str(tmp_path / "traces.db"))
+    app = flow.compile(config=RunConfig(tracer=Tracer(store=store)))
+    result = app.run(Ticket(text="refund"))
+
+    items = asyncio.run(store.query())["items"]
+    assert len(items) == 1
+    trace = asyncio.run(store.get(items[0]["id"]))
+    assert trace is not None
+    agents = [span.agent for span in trace.spans]
+    assert agents == ["check", "reply"]
+    assert any(w.op_type == "create" for span in trace.spans for w in span.writes)
+    assert result.latest(Reply) is not None
+
+
+def test_flow_works_directly_with_chat_and_daemon_adapters() -> None:
+    flow = _support_flow()
+    chat = Chat(flow, store=SessionStore(InMemoryKVBackend()))
+    assert isinstance(chat, Chat)
+    payload = asyncio.run(chat.invoke("refund", session_id="s1"))
+    assert payload["reply"] == "approve: refund"
+
+    daemon = Daemon(
+        flow,
+        seed_source=lambda _tick: Ticket(text="refund"),
+        run_once=True,
+        interval=0,
+        install_signal_handlers=False,
+    )
+    assert asyncio.run(daemon.serve()) == 1

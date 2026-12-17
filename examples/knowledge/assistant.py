@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
-from examples.knowledge.agents import PIPELINE
+from examples.knowledge.agents import FLOW
 from examples.knowledge.index import KnowledgeBackend, build_backend
 from examples.knowledge.models import (
     Answer,
@@ -162,8 +162,8 @@ def build_assistant(
     backend: KnowledgeBackend | None = None,
     trace_store: TraceStore | None = None,
 ) -> Chat:
-    """Compile `PIPELINE` and open its `Chat` with the knowledge hooks."""
-    app = PIPELINE.to_application(
+    """Compile `FLOW` and open its `Chat` with the knowledge hooks."""
+    app = FLOW.compile(
         config=RunConfig(
             resources=lambda _ctx: build_resources(llm=llm, backend=backend),
             budget=Budget(max_runs=200),

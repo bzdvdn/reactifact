@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
-
-from reactifact import Artifact, Edit, Emit, LLMProvider, Progress, step
+from reactifact import Artifact, BaseNode, Injected, LLMProvider, Progress
 
 from ...models import ChatReply, Project, UserMsg
 from ...services.facts import FACT_LABELS, REQUIRED_FACTS
@@ -15,17 +13,20 @@ from ..common import _extract_info, _reply
 from ..design import _make_design_options
 
 
-@step(produces=(Project, ChatReply))
-async def collect_stage(
-    user: Artifact[UserMsg] | None,
+async def _collect_stage(
+    user: Artifact[UserMsg],
     project: Artifact[Project] | None,
     progress: Progress,
     llm: LLMProvider | None,
-    previews: ImageRenderSettings,
-) -> Any:
+    previews: Injected[ImageRenderSettings],
+) -> (
+    Project
+    | Artifact[Project]
+    | Artifact[ChatReply]
+    | tuple[Artifact[Project], Artifact[ChatReply]]
+    | None
+):
     """Extracts facts; once all the required ones are present — designs and design_choice."""
-    if user is None:
-        return None
     if project is None:
         return Project()
     data = project.data
@@ -37,8 +38,11 @@ async def collect_stage(
     fast = fast_reply(user.data.text)
     if fast is not None:
         return (
-            Edit(project, handled_msg=user.id),
-            Emit(_reply(user.id, fast), id=f"reply:{user.id}"),
+            Artifact(
+                data.model_copy(update={"handled_msg": user.id}),
+                id=project.id,
+            ),
+            Artifact(_reply(user.id, fast), id=f"reply:{user.id}"),
         )
 
     info = ensure_geometry(
@@ -48,8 +52,11 @@ async def collect_stage(
     if missing:
         labeled = ", ".join(FACT_LABELS[f] for f in missing)
         return (
-            Edit(project, info=info, handled_msg=user.id),
-            Emit(
+            Artifact(
+                data.model_copy(update={"info": info, "handled_msg": user.id}),
+                id=project.id,
+            ),
+            Artifact(
                 _reply(user.id, f"Уточните, пожалуйста: {labeled}."),
                 id=f"reply:{user.id}",
             ),
@@ -60,8 +67,11 @@ async def collect_stage(
     )
     if options is None:
         return (
-            Edit(project, info=info, handled_msg=user.id),
-            Emit(
+            Artifact(
+                data.model_copy(update={"info": info, "handled_msg": user.id}),
+                id=project.id,
+            ),
+            Artifact(
                 _reply(
                     user.id,
                     "Не удалось подобрать варианты дизайна. Попробуйте ещё "
@@ -75,14 +85,18 @@ async def collect_stage(
         f"{i + 1}. {o.name} — {o.description}" for i, o in enumerate(options)
     )
     return (
-        Edit(
-            project,
-            info=info,
-            design_options=options,
-            stage="design_choice",
-            handled_msg=user.id,
+        Artifact(
+            data.model_copy(
+                update={
+                    "info": info,
+                    "design_options": options,
+                    "stage": "design_choice",
+                    "handled_msg": user.id,
+                }
+            ),
+            id=project.id,
         ),
-        Emit(
+        Artifact(
             _reply(
                 user.id,
                 f"Выберите вариант:\n{previews_text}",
@@ -92,5 +106,7 @@ async def collect_stage(
         ),
     )
 
+
+collect_stage = BaseNode.from_callable(_collect_stage, name="collect_stage")
 
 __all__ = ["collect_stage"]

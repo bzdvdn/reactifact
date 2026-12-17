@@ -7,7 +7,7 @@ the other, and every entry points back at the session/artifact it came from.
 
 import asyncio
 
-from examples.devops.agents import PIPELINE
+from examples.devops.agents import FLOW
 from examples.devops.models import AnsibleReport, ChatReply, K8sReport, UserMsg
 from examples.devops.policy import POLICY, PRINCIPALS
 from examples.devops.resources import build_resources
@@ -35,7 +35,7 @@ def build_runtime(resources, dispatcher=MemoryStore.dispatch):
     ctx = Context(resources=resources)
     runtime = Runtime(
         ctx,
-        groups=list(PIPELINE.groups),
+        groups=list(FLOW.groups),
         dispatcher=dispatcher,
         budget=Budget(max_runs=200, max_tool_calls=12),
     )

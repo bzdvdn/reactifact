@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from pydantic import BaseModel
-from reactifact import Context, Emit, NodeGroup, Step
+from reactifact import Artifact, BaseNode, Context, NodeGroup
 from reactifact.recipes.swarm import Handoff, swarm
 
 
@@ -17,33 +17,39 @@ class Answer(BaseModel):
     text: str
 
 
-class TriageStep(Step):
-    produces = (Handoff,)
-
-    async def run(self, question: Question) -> Emit:
-        return Emit(
-            Handoff(
-                to="billing",
-                reason="refund request",
-                payload={"text": question.text},
-            ),
-            id="handoff:triage",
-        )
+async def triage(question: Question) -> Artifact[Handoff]:
+    return Artifact(
+        Handoff(
+            to="billing",
+            reason="refund request",
+            payload={"text": question.text},
+        ),
+        id="handoff:triage",
+    )
 
 
-class BillingStep(Step):
-    produces = (Answer,)
+async def billing(handoff: Handoff) -> Answer:
+    return Answer(text=f"billing handled: {handoff.payload['text']}")
 
-    async def run(self, handoff: Handoff) -> Answer:
-        return Answer(text=f"billing handled: {handoff.payload['text']}")
+
+TRIAGE_GROUP = NodeGroup(
+    nodes=[BaseNode.from_callable(triage, provenance=None)],
+    on=Question,
+    name="triage",
+)
+BILLING_GROUP = NodeGroup(
+    nodes=[BaseNode.from_callable(billing, provenance=None)],
+    on=Handoff,
+    name="billing",
+)
 
 
 async def run_swarm_scene() -> dict[str, Any]:
     result = await swarm(
         Context(),
         agents={
-            "triage": NodeGroup(steps=[TriageStep()], on=Question, name="triage"),
-            "billing": NodeGroup(steps=[BillingStep()], on=Handoff, name="billing"),
+            "triage": TRIAGE_GROUP,
+            "billing": BILLING_GROUP,
         },
         start="triage",
         input=Question(text="refund please"),

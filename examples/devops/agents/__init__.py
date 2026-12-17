@@ -1,13 +1,14 @@
-"""Devops demo agents: a chat router, three LLM specialists, render and memory.
+"""Devops demo agents: router branch, three specialists, render and memory.
 
-Each public capability is one `Group`; the app-level `Pipeline` at the bottom
-wires every agent to the artifacts that wake it and builds one reusable
-`PIPELINE`. Reactions stay artifact-driven: a problem/report artifact is
-created, and the bound steps run.
+The flow is explicit: typed input/output ports, union branch by result type,
+an ``any_of`` fan-in for reports, and reusable agent recipes.
 """
 
-from reactifact import Group, PendingAction, PendingQuestion, Pipeline
-from reactifact.group import HITLToolGroup
+from __future__ import annotations
+
+from reactifact import Flow
+from reactifact.provenance import DERIVED_FROM, SUPPORTED_BY
+from reactifact.recipes import create_tool_agent
 
 from ..models import (
     AnsibleProblem,
@@ -37,65 +38,78 @@ def _announce_answer(answer: str) -> str:
     return f"Accepted: «{answer}». Checking…"
 
 
-#: k8s diagnostics: read-only tools + an approval-gated restart.
-_K8sGroup = HITLToolGroup(
-    name="k8s",
-    system=K8S_SYSTEM,
-    tools=[kubectl_get, kubectl_restart],
-    follow_steps=[build_k8s_report],
-    max_steps=4,
-    max_asks=1,
-    resume_announce=_announce_answer,
-)
+def build_flow() -> Flow:
+    """Build the devops flow: branch routing, specialists, render/memory."""
+    flow = Flow(name="devops")
+    msg = flow.input(UserMsg)
+    route = flow.node(route_problem, inputs={"msg": msg}, name="route")
+    k8s = route.case(K8sProblem)
+    gitlab = route.case(GitlabProblem)
+    ansible = route.case(AnsibleProblem)
+    reply = route.case(ChatReply)
 
-#: GitLab problem triage: MR/commit search and CI pipeline status.
-_GitlabGroup = HITLToolGroup(
-    name="gitlab",
-    system=GITLAB_SYSTEM,
-    tools=[gitlab_search, gitlab_pipeline],
-    follow_steps=[build_gitlab_report],
-    max_steps=4,
-    max_asks=1,
-    resume_announce=_announce_answer,
-)
+    k8s_report = create_tool_agent(
+        flow,
+        source=k8s,
+        output=K8sReport,
+        system=K8S_SYSTEM,
+        tools=[kubectl_get, kubectl_restart],
+        finish=build_k8s_report,
+        hitl=True,
+        name="k8s",
+        max_steps=4,
+        max_asks=1,
+        resume_announce=_announce_answer,
+    )
+    gitlab_report = create_tool_agent(
+        flow,
+        source=gitlab,
+        output=GitlabReport,
+        system=GITLAB_SYSTEM,
+        tools=[gitlab_search, gitlab_pipeline],
+        finish=build_gitlab_report,
+        hitl=True,
+        name="gitlab",
+        max_steps=4,
+        max_asks=1,
+        resume_announce=_announce_answer,
+    )
+    ansible_report = create_tool_agent(
+        flow,
+        source=ansible,
+        output=AnsibleReport,
+        system=ANSIBLE_SYSTEM,
+        tools=[ansible_run],
+        finish=build_ansible_report,
+        hitl=True,
+        name="ansible",
+        max_steps=4,
+        max_asks=1,
+        resume_announce=_announce_answer,
+    )
 
-#: Ansible problem triage: playbook dry-run.
-_AnsibleGroup = HITLToolGroup(
-    name="ansible",
-    system=ANSIBLE_SYSTEM,
-    tools=[ansible_run],
-    follow_steps=[build_ansible_report],
-    max_steps=4,
-    max_asks=1,
-    resume_announce=_announce_answer,
-)
+    reports = flow.any_of(k8s_report, gitlab_report, ansible_report)
 
-#: The devops definition: one Pipeline owns every reaction in the app.
-PIPELINE = Pipeline(
-    seed_type=UserMsg,
-    answer_type=ChatReply,
-    extra_terminal_types=[PendingAction, PendingQuestion],
-    name="devops",
-)
-Route = PIPELINE.on(UserMsg, route_problem, name="route")
-#: Each specialist is a fragment: a tool phase and a finish phase.
-K8sGroups = PIPELINE.on(K8sProblem, _K8sGroup)
-GitlabGroups = PIPELINE.on(GitlabProblem, _GitlabGroup)
-AnsibleGroups = PIPELINE.on(AnsibleProblem, _AnsibleGroup)
-Render = PIPELINE.on(
-    [K8sReport, GitlabReport, AnsibleReport], render_reply, name="render"
-)
-Memory = PIPELINE.on(
-    [K8sReport, GitlabReport, AnsibleReport], remember_report, name="memory"
-)
+    render = flow.node(
+        render_reply,
+        inputs={"report": reports},
+        name="render",
+        provenance=SUPPORTED_BY,
+    )
+    flow.node(
+        remember_report,
+        inputs={"report": reports, "user": msg.readonly()},
+        name="memory",
+        provenance=DERIVED_FROM,
+        priority=10,
+    )
 
-__all__ = [
-    "AnsibleGroups",
-    "GITLAB_SYSTEM",
-    "GitlabGroups",
-    "K8sGroups",
-    "Memory",
-    "PIPELINE",
-    "Render",
-    "Route",
-]
+    flow.output(reply)
+    flow.output(render)
+    return flow
+
+
+#: The devops definition: one typed flow owns every reaction in the app.
+FLOW = build_flow()
+
+__all__ = ["FLOW", "build_flow"]

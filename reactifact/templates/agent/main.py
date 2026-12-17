@@ -1,8 +1,8 @@
-"""A minimal reactifact agent: one typed step, no web, no API key.
+"""A minimal reactifact agent: one typed node, no web, no API key.
 
 Run it with the CLI (and get a trace):
 
-    reactifact run main:pipeline "hello"
+    reactifact run main:flow "hello"
 
 Or directly:
 
@@ -12,7 +12,7 @@ Or directly:
 from __future__ import annotations
 
 from pydantic import BaseModel
-from reactifact import Pipeline, step
+from reactifact import Flow
 
 
 class Question(BaseModel):
@@ -23,15 +23,16 @@ class Answer(BaseModel):
     text: str
 
 
-@step
 def answer(question: Question) -> Answer:
     return Answer(text=question.text.upper())
 
 
-pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.on(Question, answer, name="answer")
+flow = Flow(name="agent")
+question = flow.input(Question)
+answer_node = flow.node(answer, inputs={"question": question}, name="answer")
+flow.output(answer_node)
 
 
 if __name__ == "__main__":
-    result = pipeline.to_application().run(Question(text="hello from reactifact"))
+    result = flow.run(Question(text="hello from reactifact"))
     print(result.latest(Answer).data.text)

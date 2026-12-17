@@ -1,6 +1,6 @@
 """The outbox demo: one node normally, two producers for same-generation dedupe."""
 
-from reactifact import Flow
+from reactifact.flow.legacy import Flow
 
 from ..models import Order, Receipt
 from .order import process_order, process_order_mirror

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from reactifact import Budget, Chat, Pipeline, RunConfig, SessionStore
+from reactifact import Budget, Chat, Flow, RunConfig, SessionStore
 from reactifact.chat import ChatMemory
 from reactifact.checkpoints import (
     FileKVBackend,
@@ -73,7 +73,7 @@ def build_assistant_from_settings(
     settings: Settings,
     store: SessionStore,
     trace_store: TraceStore,
-    pipeline: Pipeline,
+    pipeline: Flow,
 ) -> Chat:
     return build_assistant(
         settings=settings,

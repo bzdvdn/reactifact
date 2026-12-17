@@ -27,6 +27,8 @@ from typing import Any
 
 from .application import Application
 from .config import RunConfig
+from .flow import Flow
+from .flow.legacy import Flow as LegacyFlow
 from .pipeline import PipelineDefinition
 
 logger = logging.getLogger("reactifact.daemon")
@@ -42,7 +44,7 @@ class Daemon:
 
     def __init__(
         self,
-        pipeline: PipelineDefinition | Application | None = None,
+        pipeline: PipelineDefinition | Flow | Application | None = None,
         *,
         config: RunConfig | None = None,
         seed_source: SeedSource | None = None,
@@ -68,9 +70,11 @@ class Daemon:
             if isinstance(pipeline, Application):
                 if config is not None:
                     raise TypeError(
-                        "Pass config= only with a Pipeline, not an Application"
+                        "Pass config= only with a Flow/Pipeline, not an Application"
                     )
                 self.app = pipeline
+            elif isinstance(pipeline, (Flow, LegacyFlow)):
+                self.app = pipeline.compile(config=config)
             else:
                 self.app = Application(pipeline, config=config)
             self.pipeline = self.app.pipeline

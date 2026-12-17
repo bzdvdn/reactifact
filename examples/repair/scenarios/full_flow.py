@@ -20,7 +20,7 @@ from __future__ import annotations
 from reactifact import RunConfig
 from reactifact.testing import ScenarioLab, scenario
 
-from ..agents import PIPELINE
+from ..agents import FLOW
 from ..models import Estimate, Project, ProjectInfo, UserMsg
 from ..services.geometry import ensure_geometry
 from ._common import resources
@@ -39,9 +39,7 @@ ROOM_INFO = ensure_geometry(
 @scenario("repair: full flow from facts to approval (multi-turn)")
 async def full_flow_reaches_approval() -> None:
     lab = ScenarioLab(
-        PIPELINE.to_application(
-            config=RunConfig(resources=lambda _context: resources())
-        )
+        FLOW.compile(config=RunConfig(resources=lambda _context: resources()))
     )
     convo = lab.scenario()
 

@@ -24,13 +24,8 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from pydantic import BaseModel, Field
-from reactifact import (
-    Context,
-    PendingQuestion,
-    Pipeline,
-    RuntimeResources,
-    Step,
-)
+from reactifact import BaseNode, Context, PendingQuestion, RuntimeResources
+from reactifact.flow.legacy import Flow
 from reactifact.group import HITLToolGroup
 from reactifact.providers import (
     LLMProvider,
@@ -79,33 +74,32 @@ class ChangeReport(BaseModel):
     commits: list[str] = Field(default_factory=list)
 
 
-class BuildChangeReport(Step):
-    produces = (ChangeReport,)
-
-    async def run(self, answer: ToolAnswer) -> ChangeReport:
-        return ChangeReport(summary=answer.text, commits=list(COMMITS))
+async def build_change_report(answer: ToolAnswer) -> ChangeReport:
+    return ChangeReport(summary=answer.text, commits=list(COMMITS))
 
 
-RepoGroups = HITLToolGroup(
+BuildChangeReport = BaseNode.from_callable(
+    build_change_report, name="BuildChangeReport"
+)
+
+_REPO_GROUP = HITLToolGroup(
     name="repo",
     system=(
         "You are a coding agent. Read files and run tests freely; commit only "
         "when the ticket asks you to."
     ),
     tools=[read_file, run_tests, git_commit],
-    follow_steps=[BuildChangeReport()],
-).pipeline_groups(name="repo", consumes=[Ticket])
-RepoGroup = RepoGroups[0]
+    follow_steps=[BuildChangeReport],
+)
 
 #: The reusable definition and its runnable app.
-PIPELINE = Pipeline(
-    name="repo",
-    seed_type=Ticket,
-    answer_type=ChangeReport,
-    allow_cycles=[PendingQuestion, Observation],
+FLOW = Flow(name="repo", allow_cycles=[PendingQuestion, Observation])
+RepoGroups = FLOW.include(_REPO_GROUP, on=Ticket, name="repo")
+RepoGroup = RepoGroups[0]
+FLOW.start(RepoGroups[0].nodes[0], seed=Ticket).finish(
+    RepoGroups[-1].nodes[0], answer=ChangeReport
 )
-PIPELINE.mount([*RepoGroups])
-APP = PIPELINE.to_application()
+APP = FLOW.compile()
 
 
 class ScriptedLLM(LLMProvider):

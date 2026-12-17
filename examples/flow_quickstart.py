@@ -8,14 +8,7 @@ from __future__ import annotations
 from typing import Annotated
 
 from pydantic import BaseModel
-from reactifact import (
-    SUPPORTED_BY,
-    Artifact,
-    Flow,
-    Linked,
-    RuntimeResources,
-    Select,
-)
+from reactifact import SUPPORTED_BY, Artifact, Flow, Linked, RuntimeResources
 
 
 class Ticket(BaseModel):
@@ -35,23 +28,15 @@ class Reply(BaseModel):
     text: str
 
 
-flow = Flow(name="support")
-
-
-@flow.node
 def check_policy(ticket: Ticket) -> PolicyCheck:
     covered = "refund" in ticket.text.lower()
     return PolicyCheck(topic="refund" if covered else "other", covered=covered)
 
 
-@flow.node(
-    selects={"check": Select[PolicyCheck].by_field("topic", "refund")},
-)
 def decide(check: PolicyCheck) -> Decision:
     return Decision(verdict="approve" if check.covered else "escalate")
 
 
-@flow.node
 def draft_reply(
     decision: Annotated[Artifact[Decision], SUPPORTED_BY],
     ticket: Ticket,
@@ -62,7 +47,16 @@ def draft_reply(
     )
 
 
-flow.start(check_policy).finish(draft_reply)
+flow = Flow(name="support")
+ticket = flow.input(Ticket)
+check = flow.node(check_policy, inputs={"ticket": ticket}, name="check_policy")
+decision = flow.node(decide, inputs={"check": check}, name="decide")
+reply = flow.node(
+    draft_reply,
+    inputs={"decision": decision, "ticket": ticket.readonly()},
+    name="draft_reply",
+)
+flow.output(reply)
 
 
 def main() -> None:

@@ -15,7 +15,7 @@ from pathlib import Path
 from reactifact import RunConfig, RuntimeResources
 from reactifact.providers import LLMProvider
 
-from .agents import PIPELINE
+from .agents import FLOW
 from .models import ReviewReport, ReviewRequest
 
 DEMO_DIFF = """\
@@ -38,7 +38,7 @@ def run_review(
     llm: LLMProvider | None = None,
 ) -> ReviewReport | None:
     """Run the review pipeline; returns the final report (or None)."""
-    app = PIPELINE.to_application(config=RunConfig(resources=RuntimeResources(llm=llm)))
+    app = FLOW.compile(config=RunConfig(resources=RuntimeResources(llm=llm)))
     result = app.run(ReviewRequest(diff=diff, instructions=instructions))
     report = result.context.latest(ReviewReport)
     return report.data if report is not None else None

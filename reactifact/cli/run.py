@@ -12,7 +12,8 @@ from pydantic import BaseModel
 
 from ..application import Application
 from ..config import RunConfig
-from ..pipeline import Pipeline
+from ..flow import Flow
+from ..pipeline import PipelineDefinition
 from .common import DEFAULT_TRACE_PATH, load_attr, load_pipeline
 
 
@@ -23,15 +24,23 @@ def _load_model(spec: str) -> type[BaseModel]:
     return value
 
 
+def _build_runner(
+    definition: PipelineDefinition | Flow, config: RunConfig
+) -> Application:
+    if isinstance(definition, Flow):
+        return definition.compile(config=config)
+    return Application(definition, config=config)
+
+
 def _configure_trace(
-    pipeline: Pipeline, args: argparse.Namespace
+    definition: PipelineDefinition | Flow, args: argparse.Namespace
 ) -> tuple[Application, str | None, Any | None]:
     """Returns the runner, the trace path and a store to close."""
     if args.no_trace:
-        return Application(pipeline), None, None
+        return _build_runner(definition, RunConfig()), None, None
 
     path = args.trace or DEFAULT_TRACE_PATH
-    runner = Application(pipeline, config=RunConfig(traces=path))
+    runner = _build_runner(definition, RunConfig(traces=path))
     return runner, path, runner.trace_store
 
 
@@ -58,7 +67,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     seed_type = _load_model(args.seed) if args.seed else runner.seed_type
     if seed_type is None:
         raise SystemExit(
-            "pass --seed module:Model (or set seed_type= on the Pipeline) "
+            "pass --seed module:Model (or define Flow.start(...) on the Flow) "
             "so the CLI knows how to build the seed artifact"
         )
 
@@ -104,16 +113,16 @@ def cmd_run(args: argparse.Namespace) -> int:
 
 
 def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    p_run = sub.add_parser("run", help="run a Pipeline with one seed artifact")
-    p_run.add_argument("pipeline", help="module:attr resolving to a Pipeline")
-    p_run.add_argument("text", nargs="?", help="seed text (uses Pipeline.seed_type)")
+    p_run = sub.add_parser("run", help="run a Flow with one seed artifact")
+    p_run.add_argument("pipeline", help="module:attr resolving to a Flow")
+    p_run.add_argument("text", nargs="?", help="seed text (uses Flow.seed_type)")
     p_run.add_argument("--seed", metavar="MODEL", help="module:Model for the seed")
     p_run.add_argument("--json", help="seed as JSON")
     p_run.add_argument("--json-file", help="read the seed JSON from a file")
     p_run.add_argument(
         "--show",
         metavar="MODEL",
-        help="print the latest artifact of this model (default: Pipeline.answer_type)",
+        help="print the latest artifact of this model (default: Flow.answer_type)",
     )
     trace = p_run.add_mutually_exclusive_group()
     trace.add_argument(

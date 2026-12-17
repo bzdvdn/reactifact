@@ -13,7 +13,7 @@ from reactifact.providers import LLMProvider
 from .directory import EMPLOYEES, employee_table
 from .models import Analysis, DirectoryRequest, Report, TopEmployee
 from .offline import OfflineAnalyst, RecordingProvider
-from .pipeline import JSON_PIPELINE, TEXT_PIPELINE
+from .pipeline import JSON_FLOW, TEXT_FLOW
 from .policy import build_llm
 
 PII_FIELDS = ("name", "email", "phone", "ssn")
@@ -42,8 +42,8 @@ def run_demo(
     """
     provider = RecordingProvider(inner if inner is not None else OfflineAnalyst())
     events: list[MaskEvent] = []
-    pipeline = JSON_PIPELINE if structured else TEXT_PIPELINE
-    app = pipeline.to_application(
+    flow = JSON_FLOW if structured else TEXT_FLOW
+    app = flow.compile(
         config=RunConfig(
             resources=RuntimeResources(llm=build_llm(provider, events.append))
         )

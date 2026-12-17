@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from reactifact import Artifact, Ensure, LLMProvider, Scope, step
+from reactifact import Artifact, LLMProvider
 from reactifact.structured import structured_llm
 
 from ..models import ChangedFile, FileReview, Finding, ReviewBody, ReviewRequest
@@ -80,12 +80,11 @@ def _dedupe(findings: list[Finding]) -> list[Finding]:
     return result
 
 
-@step(scope=Scope("request_id", owner=ReviewRequest))
 async def review_file(
     file: Artifact[ChangedFile],
     request: Artifact[ReviewRequest],
     llm: LLMProvider | None,
-) -> Ensure[FileReview]:
+) -> Artifact[FileReview]:
     findings = _deterministic(file.data.path, file.data.patch)
 
     if llm is not None:
@@ -110,14 +109,13 @@ async def review_file(
                 for finding in body.findings
             )
 
-    return Ensure(
+    return Artifact(
         FileReview(
             request_id=file.data.request_id,
             path=file.data.path,
             findings=_dedupe(findings),
         ),
-        source=file,
-        prefix="review",
+        id=f"review:{file.id}",
     )
 
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 
-from reactifact import Artifact, Emit, step
+from reactifact import Artifact
 
 from ..models import ChangedFile, ReviewRequest
 
@@ -64,12 +64,11 @@ def added_lines(patch: str) -> Iterator[tuple[int, str]]:
             new_line += 1
 
 
-@step
 async def parse_diff(
     request: Artifact[ReviewRequest],
-) -> list[Emit[ChangedFile]]:
+) -> list[Artifact[ChangedFile]]:
     return [
-        Emit(
+        Artifact(
             ChangedFile(request_id=request.id, path=path, patch=patch),
             id=f"file:{request.id}:{index}",
         )

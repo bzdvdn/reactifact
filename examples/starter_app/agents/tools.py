@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from reactifact import Flow
+from reactifact.flow.legacy import Flow
 from reactifact.group import ToolUseGroup
 from reactifact.tools.use import ToolAnswer
 

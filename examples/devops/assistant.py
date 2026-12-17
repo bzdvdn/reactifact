@@ -13,7 +13,7 @@ from typing import Any
 from uuid import uuid4
 
 from dotenv import load_dotenv
-from examples.devops.agents import PIPELINE
+from examples.devops.agents import FLOW
 from examples.devops.guardrails import devops_guardrail_policy, screen
 from examples.devops.models import ChatReply, UserMsg
 from reactifact import Application, Budget, Chat, RunConfig, SessionStore
@@ -110,7 +110,7 @@ def build_application(
     workspace_id: str = "",
 ) -> Application:
     """The devops `Application` without a chat transport (workspaces, tools)."""
-    return PIPELINE.to_application(
+    return FLOW.compile(
         config=RunConfig(
             resources=resources,
             budget=BUDGET,
@@ -143,7 +143,7 @@ def build_assistant(
     tracer: Tracer | None = None,
     workspace_id: str = "",
 ) -> Chat:
-    """Build `PIPELINE` and open its `Chat` with the devops hooks."""
+    """Build `FLOW` and open its `Chat` with the devops hooks."""
     app = build_application(
         resources=resources, tracer=tracer, workspace_id=workspace_id
     )

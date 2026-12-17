@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from reactifact import Artifact, Context, Edit, Scope, Select, step
+from reactifact import Artifact, BaseNode, Context, Scope, Select
 from reactifact.sources import SourceRef
 
 from ..models import (
@@ -115,28 +115,42 @@ def evaluate_hypothesis(
     }
 
 
-@step(
-    select=(
+class Evaluator(BaseNode):
+    """Deterministic scorer; re-runs as each channel round materializes."""
+
+    produces = (Hypothesis,)
+    selects = (
         Select[Hypothesis],
         Select[Evidence],
         Select[Claim],
         Select[TypedDoc],
         Select[SearchDone],
-    ),
-    produces=Hypothesis,
-    scope=Scope("question_id", owner=Question, key=scope_key),
-)
-async def evaluate(
-    context: Context,
-    question: Artifact[Question],
-) -> list[Edit]:
-    """Deterministic scorer; re-runs as each channel round materializes."""
-    question_id = question.id
-    depth = question.data.depth
-    edits: list[Edit] = []
-    for hyp_art in hypotheses_of(context, question_id):
-        if channel_done(context, hyp_art, depth):
-            fields = evaluate_hypothesis(context, hyp_art)
-            if fields is not None:
-                edits.append(Edit(hyp_art, **fields))
-    return edits
+    )
+    scope = Scope("question_id", owner=Question, key=scope_key)
+
+    def __init__(self) -> None:
+        super().__init__(name="evaluate")
+
+    async def run(
+        self,
+        context: Context,
+        question: Artifact[Question],
+    ) -> list[Artifact[Hypothesis]]:
+        question_id = question.id
+        depth = question.data.depth
+        edits: list[Artifact[Hypothesis]] = []
+        for hyp_art in hypotheses_of(context, question_id):
+            if channel_done(context, hyp_art, depth):
+                fields = evaluate_hypothesis(context, hyp_art)
+                if fields is not None:
+                    edits.append(
+                        Artifact(
+                            hyp_art.data.model_copy(update=fields),
+                            id=hyp_art.id,
+                        )
+                    )
+        return edits
+
+
+#: The evaluator node instance used by the evaluator group.
+evaluate = Evaluator()

@@ -8,14 +8,11 @@ from typing import Any
 from pydantic import BaseModel
 from reactifact import (
     Artifact,
+    BaseNode,
     Context,
-    Edit,
-    Emit,
     Scope,
     Select,
-    Step,
 )
-from reactifact.interaction import Ask
 from reactifact.interrupt import PendingQuestion
 from reactifact.structured import StructuredLLM
 
@@ -73,7 +70,7 @@ def _ranking_block(context: Context, question_id: str) -> str:
     return "\n".join(lines)
 
 
-class Steer(Step):
+class Steer(BaseNode):
     """HITL (§60): when every hypothesis is terminal, ask the human.
 
     Uses a stable artifact id, so concurrent invocations in one generation
@@ -89,7 +86,7 @@ class Steer(Step):
         self,
         context: Context,
         question: Artifact[Question],
-    ) -> Ask | None:
+    ) -> Artifact[PendingQuestion] | None:
         question_id = question.id
         if context.list_artifacts(ResearchReport):
             return None
@@ -101,29 +98,33 @@ class Steer(Step):
         steer_id = f"steer:{question_id}:{question.data.depth}"
         if context.get(steer_id) is not None:
             return None  # same round already steering (idempotent, §42)
-        return Ask(
-            "All hypotheses have been evaluated. Deepen one, "
-            "or stop for the final report?\n\n"
-            f"{_ranking_block(context, question_id)}\n\n"
-            "Reply with a number (0-3) to deepen that hypothesis, "
-            "or «stop» for the report.",
-            kind="steer",
-            notes={"question_id": question_id},
+        return Artifact(
+            PendingQuestion(
+                question=(
+                    "All hypotheses have been evaluated. Deepen one, "
+                    "or stop for the final report?\n\n"
+                    f"{_ranking_block(context, question_id)}\n\n"
+                    "Reply with a number (0-3) to deepen that hypothesis, "
+                    "or «stop» for the report."
+                ),
+                kind="steer",
+                notes={"question_id": question_id},
+            ),
             id=steer_id,
         )
 
 
-class Deepen(Step):
+class Deepen(BaseNode):
     """Human answer: deepen hypothesis N (reopens its channel) or stop."""
 
     selects = (Select.by_field(PendingQuestion, "answered", True),)
-    produces = (PendingQuestion,)
+    produces = (PendingQuestion, Hypothesis, Question)
 
     async def run(
         self,
         context: Context,
         q_art: Artifact[PendingQuestion],
-    ) -> list[Edit] | None:
+    ) -> list[Artifact[Hypothesis] | Artifact[Question]] | None:
         q = q_art.data
         if not q.answered or q.kind != "steer":
             return None
@@ -145,7 +146,12 @@ class Deepen(Step):
                         kind="status",
                         hypothesis=hyp_art.id,
                     )
-                    edits = [Edit(hyp_art, status="open")]
+                    edits: list[Artifact[Hypothesis] | Artifact[Question]] = [
+                        Artifact(
+                            hyp_art.data.model_copy(update={"status": "open"}),
+                            id=hyp_art.id,
+                        )
+                    ]
                     question = context.get(question_id)
                     if question is not None and isinstance(question.data, Question):
                         if context.resources.llm is not None:
@@ -161,7 +167,12 @@ class Deepen(Step):
                             existing = dict(question.data.deepen_queries or {})
                             existing[hyp_art.id] = queries
                             updates["deepen_queries"] = existing
-                        edits.append(Edit(question, **updates))
+                        edits.append(
+                            Artifact(
+                                question.data.model_copy(update=updates),
+                                id=question.id,
+                            )
+                        )
                     return edits
         return None
 
@@ -185,7 +196,7 @@ class Deepen(Step):
         return [q.strip() for q in body.questions if q.strip()] if body else []
 
 
-class Reporter(Step):
+class Reporter(BaseNode):
     """Builds the report when the human stops or the depth budget is exhausted."""
 
     selects = (Select[Hypothesis], Select[PendingQuestion])
@@ -196,7 +207,7 @@ class Reporter(Step):
         self,
         context: Context,
         question: Artifact[Question],
-    ) -> Emit[ResearchReport] | None:
+    ) -> Artifact[ResearchReport] | None:
         question_id = question.id
         if context.list_artifacts(ResearchReport):
             return None
@@ -262,7 +273,7 @@ class Reporter(Step):
                 uncertainty_ = "insufficient evidence."
         else:
             uncertainty_ = "see the ranked hypotheses below."
-        return Emit(
+        return Artifact(
             ResearchReport(
                 question_id=question_id,
                 answer=synthesized,

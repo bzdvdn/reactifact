@@ -2,30 +2,20 @@
 
 from __future__ import annotations
 
-from typing import Any
-
-from reactifact import (
-    Artifact,
-    Edit,
-    Emit,
-    LLMProvider,
-    Progress,
-    step,
-)
+from reactifact import Artifact, BaseNode, LLMProvider, Progress
 from reactifact.structured import llm_reply
 
 from ...models import ChatReply, Project, UserMsg
 from ..common import _assistant_context, _conversation_text, _reply
 
 
-@step(produces=(Project, ChatReply))
-async def assistant_stage(
+async def _assistant_stage(
     user: Artifact[UserMsg] | None,
     project: Artifact[Project] | None,
     history: list[Artifact[UserMsg | ChatReply]],
     progress: Progress,
     llm: LLMProvider | None,
-) -> Any:
+) -> tuple[Artifact[ChatReply], Artifact[Project]] | None:
     """Open-ended dialogue after approval."""
     if user is None or project is None or project.data.stage != "assistant":
         return None
@@ -63,8 +53,11 @@ async def assistant_stage(
         # not parse — still answer from the plan, not a canned placeholder.
         text = _assistant_fallback(data)
     return (
-        Emit(_reply(user.id, text), id=f"reply:{user.id}"),
-        Edit(project, handled_msg=user.id),
+        Artifact(_reply(user.id, text), id=f"reply:{user.id}"),
+        Artifact(
+            data.model_copy(update={"handled_msg": user.id}),
+            id=project.id,
+        ),
     )
 
 
@@ -82,5 +75,7 @@ def _assistant_fallback(project: Project) -> str:
         "цены из сметы — отвечу по плану."
     )
 
+
+assistant_stage = BaseNode.from_callable(_assistant_stage, name="assistant_stage")
 
 __all__ = ["assistant_stage"]

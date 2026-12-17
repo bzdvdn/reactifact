@@ -16,8 +16,8 @@ from .kinds import Kind
 from .models import Analysis, DirectoryRequest, Report, TopEmployee
 from .offline import OfflineAnalyst, RecordingProvider, analyse, report
 from .pipeline import (
-    JSON_PIPELINE,
-    TEXT_PIPELINE,
+    JSON_FLOW,
+    TEXT_FLOW,
     AnalyzeDirectory,
     AnalyzeDirectoryJson,
 )
@@ -42,14 +42,14 @@ __all__ = [
     "DirectoryRequest",
     "EMPLOYEES",
     "Employee",
-    "JSON_PIPELINE",
+    "JSON_FLOW",
     "Kind",
     "PHONE",
     "QUESTIONS",
     "RecordingProvider",
     "Report",
     "SYSTEM",
-    "TEXT_PIPELINE",
+    "TEXT_FLOW",
     "TopEmployee",
     "aliases",
     "analyse",

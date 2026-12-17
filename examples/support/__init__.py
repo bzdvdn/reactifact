@@ -15,10 +15,10 @@ Web:  .venv/bin/python -m examples.support.web
 """
 
 from examples.support.pipeline import (
-    PIPELINE,
+    FLOW,
     build_app,
     build_chat,
     build_resources,
 )
 
-__all__ = ["PIPELINE", "build_app", "build_chat", "build_resources"]
+__all__ = ["FLOW", "build_app", "build_chat", "build_resources"]

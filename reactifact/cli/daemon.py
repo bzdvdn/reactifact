@@ -10,18 +10,27 @@ from typing import Any
 
 from ..application import Application
 from ..config import RunConfig
-from ..pipeline import Pipeline
+from ..flow import Flow
+from ..pipeline import PipelineDefinition
 from .common import DEFAULT_TRACE_PATH, load_attr, load_pipeline
 
 
+def _build_runner(
+    definition: PipelineDefinition | Flow, config: RunConfig
+) -> Application:
+    if isinstance(definition, Flow):
+        return definition.compile(config=config)
+    return Application(definition, config=config)
+
+
 def _configure_trace(
-    pipeline: Pipeline, args: argparse.Namespace
+    definition: PipelineDefinition | Flow, args: argparse.Namespace
 ) -> tuple[Application, str | None, Any | None]:
     if args.no_trace:
-        return Application(pipeline), None, None
+        return _build_runner(definition, RunConfig()), None, None
 
     path = args.trace or DEFAULT_TRACE_PATH
-    runner = Application(pipeline, config=RunConfig(traces=path))
+    runner = _build_runner(definition, RunConfig(traces=path))
     return runner, path, runner.trace_store
 
 
@@ -60,9 +69,9 @@ def cmd_daemon(args: argparse.Namespace) -> int:
 
 def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p_daemon = sub.add_parser(
-        "daemon", help="run a Pipeline on an interval, with graceful shutdown"
+        "daemon", help="run a Flow on an interval, with graceful shutdown"
     )
-    p_daemon.add_argument("pipeline", help="module:attr resolving to a Pipeline")
+    p_daemon.add_argument("pipeline", help="module:attr resolving to a Flow")
     p_daemon.add_argument(
         "--seed",
         required=True,

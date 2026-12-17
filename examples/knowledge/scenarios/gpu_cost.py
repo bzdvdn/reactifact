@@ -9,7 +9,7 @@ from __future__ import annotations
 from reactifact import RunConfig
 from reactifact.testing import ScenarioLab, scenario
 
-from ..agents import PIPELINE
+from ..agents import FLOW
 from ..models import Answer, Calculation, UserQuery
 from ._common import GPU_COST_QUESTION, resources
 
@@ -17,9 +17,7 @@ from ._common import GPU_COST_QUESTION, resources
 @scenario("knowledge: gpu cost answer is computed, not guessed")
 async def gpu_cost_answer_is_computed_not_guessed() -> None:
     lab = ScenarioLab(
-        PIPELINE.to_application(
-            config=RunConfig(resources=lambda _context: resources())
-        )
+        FLOW.compile(config=RunConfig(resources=lambda _context: resources()))
     )
 
     result = await lab.run(UserQuery(text=GPU_COST_QUESTION))

@@ -35,8 +35,9 @@ def test_new_agent_creates_a_minimal_project(tmp_path):
     assert (destination / "README.md").is_file()
     assert not (destination / "app").exists()
     main_source = (destination / "main.py").read_text()
-    assert "Pipeline" in main_source
-    assert "pipeline.on(" in main_source
+    assert "Flow" in main_source
+    assert "flow.node(" in main_source
+    assert "flow.output(" in main_source
     assert "pipeline.add(" not in main_source
     assert 'name = "demo-agent"' in (destination / "pyproject.toml").read_text()
     assert (destination / "README.md").read_text().startswith("# demo-agent\n")
@@ -60,7 +61,8 @@ def test_new_daemon_uses_the_destination_name(tmp_path):
     assert 'name = "worker"' in (destination / "pyproject.toml").read_text()
     assert (destination / "README.md").read_text().startswith("# worker\n")
     runner = (destination / "app" / "runner.py").read_text()
-    assert "pipeline.on(" in runner
+    assert "flow.node(" in runner
+    assert "build_flow(" in runner
     assert "pipeline.add(" not in runner
 
 
@@ -71,7 +73,8 @@ def test_new_app_uses_the_destination_name(tmp_path):
     assert 'name = "my-app"' in (destination / "pyproject.toml").read_text()
     assert (destination / "README.md").read_text().startswith("# my app\n")
     pipeline = (destination / "app" / "agent" / "pipeline.py").read_text()
-    assert "pipeline.on(" in pipeline
+    assert "flow.node(" in pipeline
+    assert "build_flow(" in pipeline
     assert "Pipeline.add" not in pipeline
 
 

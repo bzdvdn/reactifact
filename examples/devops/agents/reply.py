@@ -2,17 +2,9 @@
 
 from __future__ import annotations
 
-from reactifact import step
-from reactifact.provenance import SUPPORTED_BY
-
 from ..models import AnsibleReport, ChatReply, GitlabReport, K8sReport
 
 
-@step(
-    name="render",
-    scope="query_id",
-    provenance=SUPPORTED_BY,
-)
 async def render_reply(
     report: K8sReport | GitlabReport | AnsibleReport,
 ) -> ChatReply:

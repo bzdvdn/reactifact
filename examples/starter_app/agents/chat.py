@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from reactifact import Artifact, Flow, LLMProvider
+from reactifact import Artifact, LLMProvider
+from reactifact.flow.legacy import Flow
 from reactifact.structured import llm_reply
 
 from ..models import ChatReply, Question

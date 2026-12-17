@@ -25,15 +25,9 @@ from pathlib import Path
 if __package__ in (None, ""):  # run as a script — add the repo root to sys.path
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from reactifact import (
-    Application,
-    Budget,
-    Context,
-    Pipeline,
-    RunConfig,
-    RuntimeResources,
-)
+from reactifact import Application, Budget, Context, RunConfig, RuntimeResources
 from reactifact.audit import build_report, context_hash, report_to_markdown
+from reactifact.flow.legacy import Flow
 from reactifact.recipes import keyword_score
 from reactifact.sources import CSVSource, FileSystemSource, SourceRef
 
@@ -55,18 +49,17 @@ from examples.fintech_audit.models import (
 
 STEPS = [search_sources, materialize, compute_spend, compute_variance, answer]
 
-#: The reusable definition: one deterministic agent, typed seed and answer.
-PIPELINE = Pipeline(
-    seed_type=Question,
-    answer_type=AuditAnswer,
-    extra_terminal_types=[Policy],
+#: The reusable definition: one deterministic flow, typed seed and answer.
+FLOW = Flow(
     name="fintech-audit",
+    extra_terminal_types=[Policy],
 )
-PIPELINE.on(Question, search_sources, name="search")
-PIPELINE.on(SourceRef, materialize, name="materialize")
-PIPELINE.on(Table, compute_spend, name="spend")
-PIPELINE.on(Spend, compute_variance, name="variance")
-PIPELINE.on(Variance, answer, name="answer")
+FLOW.node(search_sources, on=Question, name="search")
+FLOW.node(materialize, on=SourceRef, name="materialize", provenance=None)
+FLOW.node(compute_spend, on=Table, name="spend", provenance=None)
+FLOW.node(compute_variance, on=Spend, name="variance", provenance=None)
+FLOW.node(answer, on=Variance, name="answer", provenance=None)
+FLOW.start(search_sources).finish(answer)
 
 DATA = Path(__file__).parent / "data"
 QUESTION = "What is the Q2 cloud spend variance, and does policy require approval?"
@@ -88,7 +81,7 @@ def build_resources() -> RuntimeResources:
 
 def build_app() -> Application:
     """The app: one place for validation and the run budget."""
-    return PIPELINE.to_application(config=RunConfig(budget=Budget(max_runs=50)))
+    return FLOW.compile(config=RunConfig(budget=Budget(max_runs=50)))
 
 
 async def run_pipeline() -> Context:

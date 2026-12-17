@@ -1,6 +1,7 @@
 """medic-lab agents — thin containers, example-local (§48)."""
 
-from reactifact import Group, PendingQuestion, Pipeline, Select
+from reactifact import NodeGroup, PendingQuestion, Select
+from reactifact.flow.legacy import Flow
 from reactifact.scheduler import Scheduler, relation_balance_metric, uncertainty_policy
 from reactifact.sources import SourceRef
 
@@ -24,98 +25,107 @@ from ._stages import (
 )
 from ._steer import Deepen, Reporter, Steer
 
+#: The reusable definition behind the console and the web app.
+FLOW = Flow(name="medic-lab")
+
+_GENERATOR = Generator()
+_INVESTIGATOR = Investigator()
+_RESOLVER = Resolver()
+_EVIDENCE_EXTRACTOR = ExtractEvidence()
+_CLAIM_BUILDER = ClaimBuilder()
+_CROSS_CHECKER = CrossChecker()
+_STEER = Steer()
+_DEEPEN = Deepen()
+_REPORTER = Reporter()
+
 #: LLM-bound producers run at most two at a time (§66).
-GeneratorGroup = Group(
-    steps=[Generator()],
+GeneratorGroup = NodeGroup(
+    nodes=[_GENERATOR],
     on=Question,
     name="generator",
     concurrency_limit=2,
 )
 
-InvestigatorGroup = Group(
-    steps=[Investigator()],
+InvestigatorGroup = NodeGroup(
+    nodes=[_INVESTIGATOR],
     on=Select[Hypothesis].by_field("status", "open"),
     name="investigator",
 )
 
-ResolverGroup = Group(
-    steps=[Resolver()],
+ResolverGroup = NodeGroup(
+    nodes=[_RESOLVER],
     on=SourceRef,
     name="resolver",
 )
 
-EvidenceGroup = Group(
-    steps=[ExtractEvidence()],
+EvidenceGroup = NodeGroup(
+    nodes=[_EVIDENCE_EXTRACTOR],
     on=TypedDoc,
     name="evidence_extractor",
     concurrency_limit=2,  # LLM-bound producers (§66)
 )
 
-ClaimsGroup = Group(
-    steps=[ClaimBuilder()],
+ClaimsGroup = NodeGroup(
+    nodes=[_CLAIM_BUILDER],
     on=Evidence,
     name="claim_builder",
 )
 
-CrossCheckGroup = Group(
-    steps=[CrossChecker()],
+CrossCheckGroup = NodeGroup(
+    nodes=[_CROSS_CHECKER],
     on=Claim,
     name="cross_checker",
     priority=50,
 )
 
-EvaluatorGroup = Group(
-    steps=[evaluate],
+EvaluatorGroup = NodeGroup(
+    nodes=[evaluate],
     on=[Hypothesis, Evidence, Claim, TypedDoc, SearchDone],
     name="evaluator",
     priority=100,
 )
 
-SteerGroup = Group(
-    steps=[Steer()],
+SteerGroup = NodeGroup(
+    nodes=[_STEER],
     on=[Hypothesis, Claim, Evidence],
     name="steer",
     priority=100,
 )
 
-DeepenGroup = Group(
-    steps=[Deepen()],
+DeepenGroup = NodeGroup(
+    nodes=[_DEEPEN],
     on=Select[PendingQuestion].by_field("answered", True),
     name="deepen",
     concurrency_limit=2,  # LLM-bound producers (§66)
 )
 
-ReporterGroup = Group(
-    steps=[Reporter()],
+ReporterGroup = NodeGroup(
+    nodes=[_REPORTER],
     on=[Hypothesis, PendingQuestion],
     name="reporter",
     concurrency_limit=2,  # LLM-bound producers (§66)
     priority=100,
 )
 
+_AGENTS: list[NodeGroup] = [
+    GeneratorGroup,
+    InvestigatorGroup,
+    ResolverGroup,
+    EvidenceGroup,
+    ClaimsGroup,
+    CrossCheckGroup,
+    EvaluatorGroup,
+    SteerGroup,
+    DeepenGroup,
+    ReporterGroup,
+]
 
-def medic_lab_agents() -> list[Group]:
-    return [
-        GeneratorGroup,
-        InvestigatorGroup,
-        ResolverGroup,
-        EvidenceGroup,
-        ClaimsGroup,
-        CrossCheckGroup,
-        EvaluatorGroup,
-        SteerGroup,
-        DeepenGroup,
-        ReporterGroup,
-    ]
+FLOW.include(_AGENTS)
+FLOW.start(_GENERATOR).finish(_REPORTER)
 
 
-#: The reusable definition behind the console and the web app.
-PIPELINE = Pipeline(
-    name="medic-lab",
-    seed_type=Question,
-    answer_type=ResearchReport,
-)
-PIPELINE.mount(medic_lab_agents())
+def medic_lab_agents() -> list[NodeGroup]:
+    return list(_AGENTS)
 
 
 def medic_lab_scheduler() -> Scheduler:

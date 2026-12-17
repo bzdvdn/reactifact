@@ -1,11 +1,11 @@
-"""Demo-assistant agents — one public agent per capability.
+"""Demo-assistant agents — one public agent group per capability.
 
-The runtime schedules by artifact availability; each public name is an
-`Group` that states the wake contract, while the agent functions hold
-the domain logic.
+The runtime schedules by artifact availability; each public name is a
+`NodeGroup`/`Group` with its wake contract, built from the shared typed `FLOW`.
 """
 
-from reactifact import Group, Pipeline, Select
+from reactifact import Select
+from reactifact.flow.legacy import Flow
 from reactifact.sources import SourceRef
 
 from ..models import (
@@ -18,46 +18,85 @@ from ..models import (
     UserQuery,
 )
 from .calculate import calculate_aggregate
-from .evaluate import ProgressEvaluator, build_answer
+from .evaluate import ProgressEvaluator as _ProgressEvaluator
+from .evaluate import build_answer
 from .evidence import extract_evidence, verify_claims
 from .planner import plan
-from .search import resolve_table, resolve_text, search_sources
+from .search import (
+    ResolveTextNode,
+    SearchSourcesNode,
+    resolve_table,
+)
+
+#: The reusable typed flow: `FLOW.compile(...)` → `Application`/`Chat`.
+FLOW = Flow(name="knowledge", extra_terminal_types=(Answer,))
 
 #: Router: greeting/direct → ChatReply, research → ResearchTurn.
-Planner = Group(steps=[plan], on=UserQuery, name="planner")
+FLOW.node(plan, on=UserQuery, name="planner")
 
 #: Fan-out over sources: refs → SourceRef + search-complete marker.
-SearchScout = Group(steps=[search_sources], on=ResearchTurn, name="search_scout")
+FLOW.node(SearchSourcesNode(), on=ResearchTurn, name="search_scout")
 
 #: Lazy materialization of a text link into a typed document.
-Resolver = Group(
-    steps=[resolve_text],
+FLOW.node(
+    ResolveTextNode(),
     on=Select[SourceRef].when(lambda a: not a.data.metadata.get("structured")),
     name="resolver",
 )
 
 #: Lazy materialization of a structured ref into a spreadsheet (§29).
-TableResolver = Group(
-    steps=[resolve_table],
+FLOW.node(
+    resolve_table,
     on=Select[SourceRef].when(lambda a: bool(a.data.metadata.get("structured"))),
     name="table_resolver",
+    provenance=None,
 )
 
 #: Extracts key facts from a document.
-EvidenceBuilder = Group(steps=[extract_evidence], on=TypedDoc, name="evidence_builder")
+FLOW.node(extract_evidence, on=TypedDoc, name="evidence_builder", provenance=None)
 
 #: Verifies facts: builds claims with confidence and finds contradictions.
-Verifier = Group(steps=[verify_claims], on=Evidence, name="verifier")
+FLOW.node(
+    verify_claims,
+    on=Evidence,
+    name="verifier",
+    scope="query_id",
+    provenance=None,
+)
 
 #: Computes over the spreadsheet if the question asks for an aggregate.
-Calculator = Group(steps=[calculate_aggregate], on=Spreadsheet, name="calculator")
+FLOW.node(
+    calculate_aggregate,
+    on=Spreadsheet,
+    name="calculator",
+    scope="query_id",
+    provenance=None,
+)
+
+#: Deterministic turn overseer: one agent around the status-machine node.
+FLOW.include(_ProgressEvaluator)
 
 #: Assembles the answer once the turn becomes answerable (§17).
-AnswerBuilder = Group(
-    steps=[build_answer],
+FLOW.node(
+    build_answer,
     on=Select[ResearchTurn].by_field("status", "answerable"),
     name="answer_builder",
+    scope="query_id",
+    provenance=None,
 )
+
+FLOW.start(plan).finish(plan, answer=ChatReply)
+
+_GROUPS = {group.name: group for group in FLOW.groups}
+Planner = _GROUPS["planner"]
+SearchScout = _GROUPS["search_scout"]
+Resolver = _GROUPS["resolver"]
+TableResolver = _GROUPS["table_resolver"]
+EvidenceBuilder = _GROUPS["evidence_builder"]
+Verifier = _GROUPS["verifier"]
+Calculator = _GROUPS["calculator"]
+ProgressEvaluator = _GROUPS["progress_evaluator"]
+AnswerBuilder = _GROUPS["answer_builder"]
 
 #: The full pipeline, in no particular order — the runtime schedules by
 #: reaction to state changes, not by this list's order.
@@ -73,21 +112,12 @@ AGENTS = [
     AnswerBuilder,
 ]
 
-#: The reusable definition: `PIPELINE.to_application()` → `.run()`/`.chat()`.
-PIPELINE = Pipeline(
-    name="knowledge",
-    seed_type=UserQuery,
-    answer_type=ChatReply,
-    extra_terminal_types=[Answer],
-)
-PIPELINE.mount(AGENTS)
-
 __all__ = [
     "AGENTS",
     "AnswerBuilder",
     "Calculator",
     "EvidenceBuilder",
-    "PIPELINE",
+    "FLOW",
     "Planner",
     "ProgressEvaluator",
     "Resolver",

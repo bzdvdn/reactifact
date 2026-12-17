@@ -2,25 +2,24 @@
 
 from __future__ import annotations
 
-from reactifact import Artifact, Ensure, LLMProvider, step
+from reactifact import Artifact, LLMProvider
 from reactifact.structured import structured_llm
 
 from app.agent.prompts import ANSWER_SYSTEM
 from app.models import Answer, AnswerBody, UserQuery
 
 
-@step
 async def answer(
     query: Artifact[UserQuery],
     llm: LLMProvider | None,
-) -> Ensure[Answer] | None:
+) -> Artifact[Answer] | None:
     """Turn a non-empty query into one idempotent answer.
 
     The typed signature is the whole contract: `Artifact[UserQuery]` is the
-    step input, `LLMProvider | None` is injected from resources, and the
-    returned `Ensure` expresses "create once from this query" without touching
-    `Effects` or inventing the answer id by hand. An empty query or an offline
-    provider returns `None` — no fake answer artifact.
+    node input, `LLMProvider | None` is injected from resources, and the
+    returned `Artifact` gives the answer one stable id per query without
+    touching `Effects`. An empty query or an offline provider returns `None`
+    — no fake answer artifact.
     """
     if not query.data.text.strip():
         return None
@@ -32,10 +31,9 @@ async def answer(
     )
     if body is None:
         return None
-    return Ensure(
+    return Artifact(
         Answer(query_id=query.id, text=body.text),
-        source=query,
-        prefix="answer",
+        id=f"answer:{query.id}",
     )
 
 

@@ -1,10 +1,8 @@
-"""plan stage — the plan prompt, its driver, and the Step (§41)."""
+"""plan stage — the plan prompt, its driver, and the node (§41)."""
 
 from __future__ import annotations
 
-from typing import Any
-
-from reactifact import Artifact, Edit, LLMProvider, Progress, step
+from reactifact import Artifact, BaseNode, LLMProvider, Progress
 from reactifact.prompts import PromptTemplate
 from reactifact.structured import structured_llm
 
@@ -68,17 +66,21 @@ async def _make_plan(
     return result.steps
 
 
-@step(produces=Project)
-async def plan_stage(
+async def _plan_stage(
     project: Artifact[Project],
     progress: Progress,
     llm: LLMProvider | None,
-) -> Any:
+) -> Artifact[Project] | None:
     """Plan (LLM + geometry) → estimate."""
     if project.data.stage != "plan" or project.data.plan:
         return None
     steps = await _make_plan(llm, progress, project.data)
-    return Edit(project, plan=steps, stage="estimate")
+    return Artifact(
+        project.data.model_copy(update={"plan": steps, "stage": "estimate"}),
+        id=project.id,
+    )
 
+
+plan_stage = BaseNode.from_callable(_plan_stage, name="plan_stage")
 
 __all__ = ["plan_stage"]

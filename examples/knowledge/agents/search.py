@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from reactifact import Artifact, Context, Emit, step
+from reactifact import Artifact, BaseNode, Context, Linked
 from reactifact.recipes import fan_out_sources, materialize_doc
 from reactifact.sources import SourceRef
 
@@ -10,16 +10,11 @@ from ..models import ResearchTurn, SearchDone, Spreadsheet, TypedDoc
 from .common import SCOUT_LIMIT
 
 
-@step(
-    name="search_scout",
-    produces=(SourceRef, SearchDone),
-    scope="query_id",
-)
 async def search_sources(
     context: Context,
     turn: ResearchTurn,
     searches: list[Artifact[SearchDone]],
-) -> Emit | None:
+) -> Artifact[SearchDone] | None:
     """Fan-out over all configured sources, with idempotency (§24, §42)."""
     if searches:
         return None
@@ -40,13 +35,28 @@ async def search_sources(
             source=sid,
         ),
     )
-    return Emit(SearchDone(query_id=turn.query_id), id=f"scouted:{turn.query_id}")
+    return Artifact(SearchDone(query_id=turn.query_id), id=f"scouted:{turn.query_id}")
 
 
-@step(
-    name="resolver",
-    produces=TypedDoc,
-)
+class SearchSourcesNode(BaseNode):
+    """Flow node wrapper declaring both created types (`SourceRef`, `SearchDone`)."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            produces=(SourceRef, SearchDone),
+            name="search_sources",
+            scope="query_id",
+        )
+
+    async def run(
+        self,
+        context: Context,
+        turn: ResearchTurn,
+        searches: list[Artifact[SearchDone]],
+    ) -> Artifact[SearchDone] | None:
+        return await search_sources(context, turn, searches)
+
+
 async def resolve_text(context: Context, ref_artifact: Artifact[SourceRef]) -> None:
     """Lazy materialization of a text ref (§6); text documents only."""
     ref = ref_artifact.data
@@ -73,11 +83,20 @@ async def resolve_text(context: Context, ref_artifact: Artifact[SourceRef]) -> N
     return None
 
 
-@step(name="table_resolver")
+class ResolveTextNode(BaseNode):
+    """Flow node wrapper for the effects-only `materialize_doc` recipe helper."""
+
+    def __init__(self) -> None:
+        super().__init__(produces=TypedDoc, name="resolver")
+
+    async def run(self, context: Context, ref_artifact: Artifact[SourceRef]) -> None:
+        await resolve_text(context, ref_artifact)
+
+
 async def resolve_table(
     context: Context,
     ref_artifact: Artifact[SourceRef],
-) -> Emit[Spreadsheet] | None:
+) -> Linked[Artifact[Spreadsheet]] | None:
     """Spreadsheet: structured data stays structured, not text (§29)."""
     ref = ref_artifact.data
     source = context.resources.get_source(ref.source_id)
@@ -96,17 +115,25 @@ async def resolve_table(
     columns = list(payload.get("columns", []))
     rows = [list(row) for row in payload.get("rows", [])]
     sheet_id = f"sheet:{ref.stable_id()}"
-    return Emit(
-        Spreadsheet(
-            source_id=ref.source_id,
-            path=ref.locator,
-            columns=columns,
-            rows=rows,
-            query_id=ref.query_id,
+    return Linked(
+        Artifact(
+            Spreadsheet(
+                source_id=ref.source_id,
+                path=ref.locator,
+                columns=columns,
+                rows=rows,
+                query_id=ref.query_id,
+            ),
+            id=sheet_id,
         ),
-        id=sheet_id,
         links=(("materialized_from", ref_artifact),),
     )
 
 
-__all__ = ["resolve_table", "resolve_text", "search_sources"]
+__all__ = [
+    "ResolveTextNode",
+    "SearchSourcesNode",
+    "resolve_table",
+    "resolve_text",
+    "search_sources",
+]

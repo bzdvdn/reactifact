@@ -22,10 +22,11 @@ APP_RUN_ONCE=true uv run python -m app.main
 `app/runner.py` exposes the settings-independent definition and one app builder:
 
 ```python
-pipeline = build_pipeline()                       # module-level for the CLI
+flow = build_flow()  # module-level for the CLI
+
 
 def build_app(settings):
-    return build_pipeline(timeout=settings.agent_timeout_seconds).to_application(
+    return build_flow(timeout=settings.agent_timeout_seconds).compile(
         config=build_run_config(settings)
     )
 ```
@@ -46,13 +47,13 @@ tick.
 ## Inspect and gate
 
 ```bash
-uv run reactifact validate app.runner:pipeline --strict
-uv run reactifact contracts app.runner:pipeline --format table
-uv run reactifact contracts app.runner:pipeline --snapshot wiring.json
-uv run reactifact trace data/traces.db --wiring app.runner:pipeline
+uv run reactifact validate app.runner:flow --strict
+uv run reactifact contracts app.runner:flow --format table
+uv run reactifact contracts app.runner:flow --snapshot wiring.json
+uv run reactifact trace data/traces.db --wiring app.runner:flow
 ```
 
-`pipeline.wiring()`/`why`/`overlay` are available in Python for the same
+`flow.wiring()`/`why`/`overlay` are available in Python for the same
 diagnostics.
 
 ## What is in the box
@@ -60,8 +61,8 @@ diagnostics.
 ```text
 app/
   main.py       # signal handling + Application.daemon
-  runner.py     # pipeline, RunConfig, build_app, run_once
-  monitor.py    # the monitor @step
+  runner.py     # flow, RunConfig, build_app, run_once
+  monitor.py    # the monitor Flow node
   models.py     # Tick, Report
   prompts.py    # prompt text outside the step
   resources.py  # per-run RuntimeResources (LLM + service principal)

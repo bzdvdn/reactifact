@@ -1,10 +1,15 @@
-"""devops router — a question becomes the right LLM agent's problem artifact."""
+"""devops router — a question becomes the right LLM agent's problem artifact.
+
+The router returns the concrete typed problem (or a direct reply) union; the
+flow branches on the returned model type, so no technical decision artifact
+or converter nodes are needed.
+"""
 
 from __future__ import annotations
 
 import logging
 
-from reactifact import Artifact, LLMProvider, Progress, step
+from reactifact import Artifact, Flow, LLMProvider, Progress
 from reactifact.authz import Access
 from reactifact.recipes import MemoryStore
 
@@ -20,19 +25,14 @@ from .common import HELP_TEXT, route_target
 logger = logging.getLogger(__name__)
 
 
-@step(name="route")
 async def route_problem(
     msg: Artifact[UserMsg],
     access: Access,
     memory: MemoryStore | None,
     llm: LLMProvider | None,
     progress: Progress,
-) -> K8sProblem | GitlabProblem | AnsibleProblem | ChatReply | None:
-    """Base chat: question → problem artifact of the relevant LLM agent (§48).
-
-    The LLM makes the routing decision (routing is reasoning, §68); if the LLM
-    is unavailable or did not answer — the keyword fallback (§67).
-    """
+) -> K8sProblem | GitlabProblem | AnsibleProblem | ChatReply:
+    """Base chat: question → the matching specialist's problem artifact."""
     progress("Parsing the question…")
 
     memory_text = ""
@@ -65,4 +65,16 @@ async def route_problem(
     return ChatReply(query_id=msg.id, text=HELP_TEXT)
 
 
-__all__ = ["route_problem"]
+def build_route_flow(*, name: str) -> Flow:
+    """The reusable routing half: UserMsg -> typed problem/reply outputs."""
+    flow = Flow(name=name)
+    msg = flow.input(UserMsg)
+    route = flow.node(route_problem, inputs={"msg": msg}, name="route")
+    flow.output(route.case(K8sProblem))
+    flow.output(route.case(GitlabProblem))
+    flow.output(route.case(AnsibleProblem))
+    flow.output(route.case(ChatReply))
+    return flow
+
+
+__all__ = ["build_route_flow", "route_problem"]

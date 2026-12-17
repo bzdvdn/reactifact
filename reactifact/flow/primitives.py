@@ -1,4 +1,4 @@
-"""Typed result primitives for the experimental node-first flow API.
+"""Typed result primitives for the node-first Flow API.
 
 ``Linked`` attaches explicit/dynamic provenance links to a node result;
 ``Human`` asks a person for a typed answer; ``Outbox`` records a typed outbox
@@ -10,15 +10,16 @@ context artifacts/effects the low-level Step API uses.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any, ClassVar, Generic, TypeVar
+from typing import ClassVar, Generic, TypeVar
 
 from pydantic import BaseModel
 
 from ..artifacts import Artifact
-from ..provenance import RelationName
 from ..types import register as register_type
+from .types import LinkSpec
 
 T = TypeVar("T")
+TModel = TypeVar("TModel", bound=BaseModel)
 
 
 class Linked(Generic[T]):
@@ -34,7 +35,7 @@ class Linked(Generic[T]):
         self,
         value: T,
         *,
-        links: Sequence[tuple[RelationName | str, Any]] = (),
+        links: Sequence[LinkSpec] = (),
     ) -> None:
         self.value = value
         self.links = tuple(links)
@@ -43,7 +44,7 @@ class Linked(Generic[T]):
         return f"Linked({self.value!r}, links={self.links!r})"
 
 
-class Human(Generic[T]):
+class Human(Generic[TModel]):
     """Ask a person a question whose answer is validated as ``T``.
 
     Return this from a node annotated ``-> Human[T]``.  The compiler creates a
@@ -57,21 +58,21 @@ class Human(Generic[T]):
         question: str,
         *,
         kind: str = "general",
-        notes: Mapping[str, Any] | None = None,
+        notes: Mapping[str, object] | None = None,
         id: str | None = None,
     ) -> None:
         if not question:
             raise ValueError("Human question must be a non-empty string")
         self.question = question
         self.kind = kind
-        self.notes = dict(notes or {})
+        self.notes: dict[str, object] = dict(notes or {})
         self.id = id
 
     def __repr__(self) -> str:
         return f"Human({self.question!r}, kind={self.kind!r})"
 
 
-class Outbox(Generic[T]):
+class Outbox(Generic[TModel]):
     """A typed outbox intent whose payload is ``T``.
 
     The compiler creates a ``PendingAction`` (idempotent by
@@ -82,7 +83,7 @@ class Outbox(Generic[T]):
 
     def __init__(
         self,
-        payload: T,
+        payload: TModel,
         *,
         kind: str | None = None,
         idempotency_key: str,
@@ -124,7 +125,7 @@ class Deletion(BaseModel):
 register_type(Deletion, type_id=Deletion.TYPE_ID)
 
 
-class Deleted(Generic[T]):
+class Deleted(Generic[TModel]):
     """Typed result that removes an existing artifact from active state.
 
     ``target`` is the artifact handle or its id. The node compiler emits a
@@ -135,7 +136,7 @@ class Deleted(Generic[T]):
 
     def __init__(
         self,
-        target: Artifact[Any] | str,
+        target: Artifact[TModel] | str,
         *,
         reason: str = "",
     ) -> None:

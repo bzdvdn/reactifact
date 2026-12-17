@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from reactifact import Artifact, Emit, Progress, step
+from reactifact import Artifact, Linked, Progress
 
 from ..models import Calculation, ResearchTurn, Spreadsheet
 from .common import interesting_column_re
@@ -58,15 +58,11 @@ def numeric_column(sheet: Spreadsheet) -> tuple[str | None, list[float]]:
     return chosen, values
 
 
-@step(
-    name="calculator",
-    scope="query_id",
-)
 async def calculate_aggregate(
     sheet_art: Artifact[Spreadsheet],
     turn: ResearchTurn,
     progress: Progress,
-) -> Emit[Calculation] | None:
+) -> Linked[Artifact[Calculation]] | None:
     """Computes over the spreadsheet if asked for an aggregate (§29, §67)."""
     sheet = sheet_art.data
     func = aggregate_intent(turn.text)
@@ -92,15 +88,17 @@ async def calculate_aggregate(
     value = round(value, 2) if isinstance(value, float) else value
     progress(f"Computing: {description} = {value}", path=sheet.path)
     calc_id = f"calc:{sheet.query_id}:{sheet_art.id}"
-    return Emit(
-        Calculation(
-            query_id=sheet.query_id,
-            description=description,
-            value=value,
-            column=column,
-            rows=len(values),
+    return Linked(
+        Artifact(
+            Calculation(
+                query_id=sheet.query_id,
+                description=description,
+                value=value,
+                column=column,
+                rows=len(values),
+            ),
+            id=calc_id,
         ),
-        id=calc_id,
         links=(("derived_from", sheet_art),),
     )
 

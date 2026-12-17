@@ -7,14 +7,15 @@ originals in the artifact.
 
 from __future__ import annotations
 
-from reactifact import Message, Pipeline, Step
+from reactifact import BaseNode, Message
+from reactifact.flow.legacy import Flow
 from reactifact.providers import LLMProvider
 
 from .models import Analysis, DirectoryRequest, Report
 from .prompts import SYSTEM, build_user
 
 
-class AnalyzeDirectory(Step):
+class AnalyzeDirectory(BaseNode):
     """Free-text path: `llm.chat` and a text artifact."""
 
     async def run(self, request: DirectoryRequest, llm: LLMProvider) -> Analysis:
@@ -27,7 +28,7 @@ class AnalyzeDirectory(Step):
         return Analysis(text=response.text if response is not None else "")
 
 
-class AnalyzeDirectoryJson(Step):
+class AnalyzeDirectoryJson(BaseNode):
     """Typed path: `llm.structured` and a validated `Report`."""
 
     async def run(self, request: DirectoryRequest, llm: LLMProvider) -> Report:
@@ -42,16 +43,20 @@ class AnalyzeDirectoryJson(Step):
         return report
 
 
-TEXT_PIPELINE = Pipeline(seed_type=DirectoryRequest, answer_type=Analysis)
-TEXT_PIPELINE.on(DirectoryRequest, AnalyzeDirectory(), name="analyze")
+TEXT_FLOW = Flow(name="masking-text")
+_TEXT_NODE = AnalyzeDirectory()
+TEXT_FLOW.node(_TEXT_NODE)
+TEXT_FLOW.start(_TEXT_NODE).finish(_TEXT_NODE)
 
-JSON_PIPELINE = Pipeline(seed_type=DirectoryRequest, answer_type=Report)
-JSON_PIPELINE.on(DirectoryRequest, AnalyzeDirectoryJson(), name="analyze")
+JSON_FLOW = Flow(name="masking-json")
+_JSON_NODE = AnalyzeDirectoryJson()
+JSON_FLOW.node(_JSON_NODE)
+JSON_FLOW.start(_JSON_NODE).finish(_JSON_NODE)
 
 
 __all__ = [
     "AnalyzeDirectory",
     "AnalyzeDirectoryJson",
-    "JSON_PIPELINE",
-    "TEXT_PIPELINE",
+    "JSON_FLOW",
+    "TEXT_FLOW",
 ]

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from reactifact import Artifact, Emit, LLMProvider, Progress, step
+from reactifact import Artifact, LLMProvider, Progress
 from reactifact.structured import structured_llm
 
 from ..models import Evidence, EvidenceBody, Question, Strategy
@@ -46,19 +46,18 @@ async def _wording(
     return body.text if body is not None else snippet
 
 
-@step()
 async def investigate(
     strategy: Artifact[Strategy],
     question: Question | None,
     llm: LLMProvider | None,
     progress: Progress,
-) -> list[Emit[Evidence]] | Emit[Evidence] | None:
+) -> list[Artifact[Evidence]] | Artifact[Evidence] | None:
     """Depth: one strong finding; breadth: several weaker ones."""
     data = strategy.data
     if data.kind == "depth":
         progress("depth: wording 1 finding…")
         doc_id, snippet, quality = _CATALOG[0]
-        return Emit(
+        return Artifact(
             Evidence(
                 branch=data.branch,
                 source=doc_id,
@@ -68,12 +67,12 @@ async def investigate(
             id=f"evidence:{data.branch}:{doc_id}",
         )
     if data.kind == "breadth":
-        findings: list[Emit[Evidence]] = []
+        findings: list[Artifact[Evidence]] = []
         for offset in range(1, min(4, len(_CATALOG))):
             progress(f"breadth: wording finding {offset}/{min(3, len(_CATALOG) - 1)}…")
             doc_id, snippet, quality = _CATALOG[offset]
             findings.append(
-                Emit(
+                Artifact(
                     Evidence(
                         branch=data.branch,
                         source=doc_id,

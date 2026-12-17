@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-from reactifact import Artifact, Ensure, LLMProvider, step
+from reactifact import Artifact, Linked, LLMProvider
 from reactifact.structured import structured_llm
 
 from app.models import Report, ReportBody, Tick
 from app.prompts import MONITOR_SYSTEM
 
 
-@step
-async def monitor(tick: Artifact[Tick], llm: LLMProvider | None) -> Ensure[Report]:
+async def monitor(
+    tick: Artifact[Tick], llm: LLMProvider | None
+) -> Linked[Artifact[Report]]:
     """One honest status note per tick (offline-safe)."""
     if llm is None:
         text = f"tick {tick.data.sequence}: no LLM configured"
@@ -26,10 +27,12 @@ async def monitor(tick: Artifact[Tick], llm: LLMProvider | None) -> Ensure[Repor
             if body is not None
             else f"tick {tick.data.sequence}: no report from LLM"
         )
-    return Ensure(
-        Report(sequence=tick.data.sequence, text=text),
-        source=tick,
-        prefix="report",
+    return Linked(
+        Artifact(
+            Report(sequence=tick.data.sequence, text=text),
+            id=f"report:{tick.id}",
+        ),
+        links=[("supported_by", tick)],
     )
 
 

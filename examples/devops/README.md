@@ -3,8 +3,8 @@
 An ops chat that routes a free-form complaint to a specialist agent (k8s /
 GitLab / Ansible), each with its own tool and its own report builder. The
 one domain twist: when an agent is mid-investigation and needs a value the
-user never gave (a namespace, a project, a role), it asks — `Ask(...)`
-→ `PendingQuestion` — and the *next* user message resumes that question
+user never gave (a namespace, a project, a role), it asks — `PendingQuestion`
+— and the *next* user message resumes that question
 instead of starting a new problem (`create_message` in `web.py`/`chat.py`
 checks for a pending question first). `HITLToolGroup` + `ToolUseHITL` do the
 reactive ask/resume loop; routing itself is a separate structured LLM step
@@ -14,14 +14,14 @@ reactive ask/resume loop; routing itself is a separate structured LLM step
 
 ```
 devops/
-├── assistant.py      # Application(PIPELINE) -> app.chat(): hooks, resources, memory
+├── assistant.py      # FLOW.compile() -> app.chat(): hooks, resources, memory
 ├── chat.py           # CLI entry (terminal loop over the Chat)
 ├── web.py            # FastAPI/SSE app + trace dashboard (create_trace_router)
 ├── models.py         # artifact types (UserMsg, *Problem, *Report) + tool results
 ├── policy.py         # demo identities + PermissionPolicy (pure)
 ├── resources.py      # per-user RuntimeResources (principal, memory, guardrails, clients)
-├── agents/            # public agents: Route, K8s/Gitlab/Ansible, Render, Memory
-│   ├── __init__.py    #   composition + PIPELINE
+├── agents/            # FLOW: branch router + specialist tool recipes + render/memory
+│   ├── __init__.py    #   composition + FLOW
 │   ├── router.py      #   UserMsg → the right *Problem
 │   ├── reports.py     #   tool loop → *Report
 │   ├── memory.py      #   *Report → PendingAction
@@ -234,7 +234,7 @@ Sessions are per-user by convention (`admin1:<uuid>`, stored under that key in
 resources = build_resources(llm, "admin1")   # MemoryStore(namespace="user:admin1")
 ctx = Context(resources=resources)
 ctx.create(UserMsg(text="проверь под", session_id="admin1:s1"))
-app = Application(PIPELINE)
+app = FLOW.compile()
 await app.runtime(ctx, dispatcher=MemoryStore.dispatch).arun()
 ```
 

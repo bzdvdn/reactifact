@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from reactifact import Application, Budget, Pipeline, RunConfig
+from reactifact import Application, Budget, Flow, RunConfig
 
 from app.config import Settings
 from app.models import Report, Tick
@@ -23,18 +23,21 @@ def build_budget(settings: Settings) -> Budget:
     )
 
 
-def build_pipeline(*, timeout: float | None = None) -> Pipeline:
-    pipeline = Pipeline(
-        seed_type=Tick,
-        answer_type=Report,
-        name="daemon-monitor",
+def build_flow(*, timeout: float | None = None) -> Flow:
+    flow = Flow(name="daemon-monitor")
+    tick = flow.input(Tick)
+    monitor_node = flow.node(
+        monitor,
+        inputs={"tick": tick},
+        name="monitor",
+        timeout=timeout,
     )
-    pipeline.on(Tick, monitor, name="monitor", timeout=timeout)
-    return pipeline
+    flow.output(monitor_node)
+    return flow
 
 
 #: The settings-independent definition; CLI `contracts`/`validate` can load it.
-pipeline = build_pipeline()
+flow = build_flow()
 
 
 def build_run_config(settings: Settings) -> RunConfig:
@@ -47,7 +50,7 @@ def build_run_config(settings: Settings) -> RunConfig:
 
 def build_app(settings: Settings) -> Application:
     """One runnable app: the pipeline, budget, resources and trace store."""
-    return build_pipeline(timeout=settings.agent_timeout_seconds).to_application(
+    return build_flow(timeout=settings.agent_timeout_seconds).compile(
         config=build_run_config(settings)
     )
 
@@ -66,9 +69,9 @@ async def run_once(settings: Settings, sequence: int) -> Report | None:
 __all__ = [
     "build_app",
     "build_budget",
-    "build_pipeline",
+    "build_flow",
     "build_run_config",
     "next_tick",
-    "pipeline",
+    "flow",
     "run_once",
 ]

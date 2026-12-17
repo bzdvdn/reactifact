@@ -18,29 +18,18 @@ from pathlib import Path
 if __package__ in (None, ""):  # running as a script — add src to sys.path
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from examples.devops.agents import Route
+from examples.devops.agents.router import build_route_flow
 from examples.devops.guardrails import (
     ProductionChangeGuardrail,
     devops_guardrail_policy,
 )
 from examples.devops.models import K8sProblem, UserMsg
-from reactifact import Context, Pipeline, RuntimeResources
+from reactifact import Context, RuntimeResources
 from reactifact.guardrails import GuardrailViolation
 from reactifact.metrics import Metrics
 
-#: Only the router: the safety demo is about the guardrail, not the full flow.
-_ROUTE_PIPELINE = Pipeline(
-    name="safety",
-    seed_type=UserMsg,
-    extra_terminal_types=[
-        "K8sProblem",
-        "GitlabProblem",
-        "AnsibleProblem",
-        "ChatReply",
-    ],
-)
-_ROUTE_PIPELINE.mount(Route)
-ROUTE_APP = _ROUTE_PIPELINE.to_application()
+#: Only the routing half: the safety demo is about the guardrail, not the full flow.
+ROUTE_APP = build_route_flow(name="safety").compile()
 
 
 def _show(label: str, value: str) -> None:

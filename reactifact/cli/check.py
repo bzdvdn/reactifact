@@ -29,6 +29,7 @@ from reactifact.group import Group
 from ..application import Application
 from ..budget import Budget
 from ..eval import Dataset, core_metrics, evaluate, from_metric
+from ..flow import Flow
 from ..pipeline import Pipeline, PipelineDefinition
 from ..step import Step
 from ..testing.record import MODE_ENV_VAR
@@ -51,20 +52,20 @@ def _load_object(spec: str) -> Any:
             return getattr(module, attr)
         except AttributeError as exc:
             raise SystemExit(f"reactifact check: {spec!r} not found") from exc
-    for candidate in ("pipeline", "PIPELINE"):
+    for candidate in ("flow", "FLOW", "pipeline", "PIPELINE"):
         value = getattr(module, candidate, None)
-        if isinstance(value, Pipeline):
+        if isinstance(value, (Flow, Pipeline)):
             return value
     raise SystemExit(
-        f"reactifact check: no Pipeline at {spec!r}; pass an explicit "
-        "target like my_app.pipeline:pipeline"
+        f"reactifact check: no Flow at {spec!r}; pass an explicit "
+        "target like my_app.pipeline:flow"
     )
 
 
 def _units(obj: Any) -> tuple[list[Step], list[Any]]:
-    """Splits a Pipeline/Step/Group/list into steps and groups."""
-    if isinstance(obj, PipelineDefinition):
-        # A Pipeline already exposes its groups in dispatch order.
+    """Splits a Flow/Pipeline/Step/Group/list into steps and groups."""
+    if isinstance(obj, (Flow, PipelineDefinition)):
+        # A definition already exposes its groups in dispatch order.
         return [], list(obj.groups)
     if isinstance(obj, Step):
         return [obj], []
@@ -94,7 +95,7 @@ def _units(obj: Any) -> tuple[list[Step], list[Any]]:
     )
 
 
-def _seed(pipeline: PipelineDefinition, inputs: Mapping[str, Any]) -> Any:
+def _seed(pipeline: PipelineDefinition | Flow, inputs: Mapping[str, Any]) -> Any:
     seed_type = pipeline.seed_type
     if seed_type is None:
         raise SystemExit(
@@ -146,7 +147,7 @@ def _contracts(
         raise SystemExit(f"reactifact check: no steps or groups found at {spec!r}")
     inferred_seeds: list[type | str] = list(seeds)
     inferred_terminal: list[type | str] = list(terminal)
-    if isinstance(obj, Pipeline):
+    if isinstance(obj, (Flow, Pipeline)):
         if obj.seed_type is not None and not inferred_seeds:
             inferred_seeds.append(obj.seed_type)
         if obj.answer_type is not None and not inferred_terminal:
@@ -191,7 +192,7 @@ def _scenarios(
 
 
 def _evals(
-    pipeline: PipelineDefinition,
+    pipeline: PipelineDefinition | Flow,
     dataset_path: str,
     *,
     gates: Mapping[str, float],
@@ -203,8 +204,11 @@ def _evals(
     }
 
     def target(inputs: Mapping[str, Any]) -> Any:
-
-        return Application(pipeline).run(_seed(pipeline, inputs))
+        seed = _seed(pipeline, inputs)
+        app = (
+            pipeline.compile() if isinstance(pipeline, Flow) else Application(pipeline)
+        )
+        return app.run(seed)
 
     report = evaluate(dataset, target, evaluators)
     passed = report.passed(gates, overall=overall)
@@ -271,7 +275,9 @@ def cmd_check(args: argparse.Namespace) -> int:
     )
 
     target_obj = _load_object(target_spec) if target_spec else None
-    pipeline = target_obj if isinstance(target_obj, PipelineDefinition) else None
+    pipeline = (
+        target_obj if isinstance(target_obj, (Flow, PipelineDefinition)) else None
+    )
 
     if not args.no_contracts and contracts_spec is not None:
         ok = (

@@ -20,14 +20,8 @@ from dataclasses import dataclass
 from typing import Annotated, Any, Protocol
 
 from pydantic import BaseModel
-from reactifact import (
-    Context,
-    Group,
-    ResourceKey,
-    RuntimeResources,
-    Step,
-)
-from reactifact.runtime import Runtime
+from reactifact import BaseNode, Context, ResourceKey, RuntimeResources
+from reactifact.flow.legacy import Flow
 
 #: Two budgets of the same runtime class: only the key disambiguates them.
 PRIMARY_BUDGET = ResourceKey["TokenBudget"]("primary_budget")
@@ -86,9 +80,7 @@ Providers = Annotated[list[DocProvider], DOCUMENT_PROVIDERS]
 BriefFormat = Annotated[Callable[[str, str], str], BRIEF_FORMAT]
 
 
-class BuildBrief(Step):
-    produces = (Brief,)
-
+class BuildBrief(BaseNode):
     async def run(
         self,
         ticket: Ticket,
@@ -101,6 +93,12 @@ class BuildBrief(Step):
         docs = " + ".join(provider.fetch(ticket.topic) for provider in providers)
         text = format_brief(primary.spend(len(docs)), docs)
         return Brief(text=f"{clock.now()} {text} [{archive.spend(len(providers))}]")
+
+
+FLOW = Flow(name="brief")
+_BUILD_BRIEF = BuildBrief()
+FLOW.node(_BUILD_BRIEF, name="brief")
+FLOW.start(_BUILD_BRIEF).finish(_BUILD_BRIEF)
 
 
 def build_resources() -> RuntimeResources:
@@ -123,10 +121,8 @@ def build_resources() -> RuntimeResources:
 async def run_keyed_resources() -> dict[str, Any]:
     ctx = Context(resources=build_resources())
     ctx.create(Ticket(topic="worker restart"))
-    await Runtime(
-        ctx,
-        groups=[Group(steps=[BuildBrief()], on=Ticket, name="brief")],
-    ).arun()
+    app = FLOW.compile(validate=False)
+    await app.runtime(ctx).arun()
     brief = ctx.latest(Brief)
     assert brief is not None
     return {"text": brief.data.text}

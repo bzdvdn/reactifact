@@ -6,12 +6,7 @@ Run offline: ``.venv/bin/python -m examples.crew.main``.
 from __future__ import annotations
 
 from pydantic import BaseModel
-from reactifact import (
-    Application,
-    Flow,
-    LLMProvider,
-    RuntimeResources,
-)
+from reactifact import Application, Flow, LLMProvider, RuntimeResources
 from reactifact.structured import llm_reply
 
 
@@ -33,25 +28,19 @@ class Reply(BaseModel):
     text: str
 
 
-FLOW = Flow(name="support-crew")
-
-
-@FLOW.node
-async def check_policy(ticket: Ticket) -> PolicyCheck:
+def check_policy(ticket: Ticket) -> PolicyCheck:
     text = ticket.text.lower()
     if "refund" in text:
         return PolicyCheck(topic="refund", covered=True)
     return PolicyCheck(topic="other", covered=False)
 
 
-@FLOW.node
 async def decide(check: PolicyCheck) -> Decision:
     if check.covered:
         return Decision(verdict="approve", reason="refund policy covers this request")
     return Decision(verdict="escalate", reason="needs a human review")
 
 
-@FLOW.node
 async def draft_reply(
     decision: Decision,
     ticket: Ticket,
@@ -67,7 +56,16 @@ async def draft_reply(
     return Reply(text=text or f"Decision: {verdict}. Reason: {reason}.")
 
 
-FLOW.start(check_policy).finish(draft_reply)
+FLOW = Flow(name="support-crew")
+ticket = FLOW.input(Ticket)
+check = FLOW.node(check_policy, inputs={"ticket": ticket}, name="check_policy")
+decision = FLOW.node(decide, inputs={"check": check}, name="decide")
+reply = FLOW.node(
+    draft_reply,
+    inputs={"decision": decision, "ticket": ticket.readonly()},
+    name="draft_reply",
+)
+FLOW.output(reply)
 
 
 def build_app(resources: RuntimeResources | None = None) -> Application:

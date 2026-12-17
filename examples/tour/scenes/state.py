@@ -5,17 +5,8 @@ from __future__ import annotations
 from typing import Annotated, Any, cast
 
 from pydantic import BaseModel
-from reactifact import (
-    Artifact,
-    Budget,
-    Context,
-    Edit,
-    Emit,
-    Group,
-    Select,
-    Step,
-)
-from reactifact.runtime import Runtime
+from reactifact import Artifact, BaseNode, Budget, Context, Select
+from reactifact.flow.legacy import Flow
 
 
 class Seed(BaseModel):
@@ -27,47 +18,43 @@ class Draft(BaseModel):
     revision: int = 0
 
 
-class StartDraft(Step):
-    produces = (Draft,)
-
-    async def run(self, seed: Seed) -> Emit:
-        return Emit(Draft(text=seed.text), id="draft:1")
+async def start_draft(seed: Seed) -> Artifact[Draft]:
+    return Artifact(Draft(text=seed.text), id="draft:1")
 
 
-class PolishDraft(Step):
-    produces = (Draft,)
+async def polish_draft(
+    draft: Annotated[
+        Artifact[Draft], Select[Draft].when(lambda a: a.data.revision < 2)
+    ],
+) -> Artifact[Draft]:
+    return Artifact(
+        draft.data.model_copy(
+            update={
+                "text": draft.data.text + "!",
+                "revision": draft.data.revision + 1,
+            }
+        ),
+        id=draft.id,
+    )
 
-    async def run(
-        self,
-        draft: Annotated[
-            Artifact[Draft], Select[Draft].when(lambda a: a.data.revision < 2)
-        ],
-    ) -> Edit:
-        return Edit(
-            draft,
-            text=draft.data.text + "!",
-            revision=draft.data.revision + 1,
-        )
+
+_START = BaseNode.from_callable(start_draft, provenance=None)
+_POLISH = BaseNode.from_callable(polish_draft, provenance=None)
+
+FLOW = Flow(name="state", allow_cycles=[Draft])
+FLOW.node_group(
+    [_START, _POLISH],
+    on=[Seed, Select[Draft].when(lambda a: a.data.revision < 2)],
+    name="state",
+)
+FLOW.start(_START).finish(_POLISH)
 
 
 async def run_state() -> dict[str, Any]:
     context = Context()
     context.create(Seed(text="versioned artifacts"), id="seed:1")
-    runtime = Runtime(
-        context,
-        groups=[
-            Group(
-                steps=[StartDraft(), PolishDraft()],
-                on=[
-                    Seed,
-                    Select[Draft].when(lambda a: a.data.revision < 2),
-                ],
-                name="state",
-            )
-        ],
-        budget=Budget(max_runs=20),
-    )
-    await runtime.arun()
+    app = FLOW.compile(budget=Budget(max_runs=20), validate=False)
+    await app.runtime(context).arun()
 
     draft = context.latest(Draft)
     assert draft is not None

@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 from pydantic import BaseModel
-from reactifact import Artifact, Context, step
-from reactifact.provenance import DERIVED_FROM
+from reactifact import Artifact, Context
 from reactifact.tools.use import ToolAnswer
 
 from ..models import AnsibleReport, GitlabReport, K8sReport
@@ -25,7 +24,6 @@ def _build(
     return report_type(query_id=qid, text=answer.data.text)
 
 
-@step(provenance=DERIVED_FROM)
 async def build_k8s_report(
     context: Context, answer: Artifact[ToolAnswer]
 ) -> K8sReport | None:
@@ -33,7 +31,6 @@ async def build_k8s_report(
     return report if isinstance(report, K8sReport) else None
 
 
-@step(provenance=DERIVED_FROM)
 async def build_gitlab_report(
     context: Context, answer: Artifact[ToolAnswer]
 ) -> GitlabReport | None:
@@ -41,7 +38,6 @@ async def build_gitlab_report(
     return report if isinstance(report, GitlabReport) else None
 
 
-@step(provenance=DERIVED_FROM)
 async def build_ansible_report(
     context: Context, answer: Artifact[ToolAnswer]
 ) -> AnsibleReport | None:

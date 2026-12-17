@@ -30,9 +30,10 @@ from .audit import context_hash
 from .budget import Budget
 from .config import RunConfig
 from .context import Context
-from .pipeline import Pipeline
+from .flow.legacy import Flow as LegacyFlow
+from .flow.legacy import Linked
 from .selector import Condition
-from .step import Ensure, Select, step
+from .step import Select
 
 QUESTION = "What is the Q2 cloud spend variance, and does policy require approval?"
 THRESHOLD = 0.10
@@ -99,11 +100,10 @@ def _cell(table: Table, row: list[str], column: str) -> str | None:
     return row[index] if index < len(row) else None
 
 
-@step
 def compute_spend(
     table: Artifact[Table],
     question: Artifact[Question],
-) -> Ensure[Spend]:
+) -> Linked[Artifact[Spend]]:
     """Sum cloud spend by month — deterministic arithmetic, not a model."""
     total = 0.0
     by_month: dict[str, float] = {}
@@ -118,21 +118,22 @@ def compute_spend(
         total += value
         by_month[month] = by_month.get(month, 0.0) + value
 
-    return Ensure(
-        Spend(category="cloud", total=total, by_month=by_month),
-        source=question,
-        links=(("calculated_from", table),),
+    return Linked(
+        Artifact(
+            Spend(category="cloud", total=total, by_month=by_month),
+            id=f"spend:{question.id}",
+        ),
+        links=(("calculated_from", table), ("derived_from", question)),
     )
 
 
-@step
 def compute_variance(
     spend: Artifact[Spend],
     question: Artifact[Question],
     budget_table: Annotated[
         Artifact[Table], Select.where(Condition.equals("locator", "budget.csv"))
     ],
-) -> Ensure[Variance] | None:
+) -> Linked[Artifact[Variance]] | None:
     """Actual vs budget, and the policy verdict — again, plain Python."""
     budget: float | None = None
     for row in budget_table.data.rows:
@@ -145,19 +146,22 @@ def compute_variance(
 
     actual = spend.data.total
     pct = (actual - budget) / budget if budget else 0.0
-    return Ensure(
-        Variance(
-            category=spend.data.category,
-            actual=actual,
-            budget=budget,
-            pct=pct,
-            threshold=THRESHOLD,
-            within_policy=abs(pct) <= THRESHOLD,
+    return Linked(
+        Artifact(
+            Variance(
+                category=spend.data.category,
+                actual=actual,
+                budget=budget,
+                pct=pct,
+                threshold=THRESHOLD,
+                within_policy=abs(pct) <= THRESHOLD,
+            ),
+            id=f"variance:{question.id}",
         ),
-        source=question,
         links=(
             ("calculated_from", spend),
             ("calculated_from", budget_table),
+            ("derived_from", question),
         ),
     )
 
@@ -172,13 +176,12 @@ def _citations(
     return locators
 
 
-@step
 def answer(
     context: Context,
     variance: Artifact[Variance],
     question: Artifact[Question],
     policy: Artifact[Policy],
-) -> Ensure[Answer]:
+) -> Linked[Artifact[Answer]]:
     """State the computed figures and link the answer to what supports them."""
     v = variance.data
     verdict = "exceeds" if not v.within_policy else "is within"
@@ -196,41 +199,41 @@ def answer(
         policy,
     ]
     links = tuple(("supported_by", artifact) for artifact in supported)
-    return Ensure(
-        Answer(
-            text=text,
-            figures={"actual": v.actual, "budget": v.budget, "pct": v.pct},
-            citations=_citations(context, variance, policy),
+    return Linked(
+        Artifact(
+            Answer(
+                text=text,
+                figures={"actual": v.actual, "budget": v.budget, "pct": v.pct},
+                citations=_citations(context, variance, policy),
+            ),
+            id=f"answer:{question.id}",
         ),
-        source=question,
         links=(*links, ("derived_from", question)),
     )
 
 
-#: The three steps in dependency order; the pipeline wires each wake type.
+#: The three nodes in dependency order; the flow wires each wake type.
 STEPS = [compute_spend, compute_variance, answer]
 
 #: The reusable definition behind `reactifact demo` and `demo --web`.
-PIPELINE = Pipeline(
+FLOW = LegacyFlow(
     name="demo",
-    seed_type=Question,
-    answer_type=Answer,
     extra_seed_types=[Table, Policy],
 )
-PIPELINE.on(
-    Select[Table].where(Condition.equals("locator", "transactions.csv")),
+FLOW.node(
     compute_spend,
+    on=Select[Table].where(Condition.equals("locator", "transactions.csv")),
     name="compute_spend",
+    provenance=None,
 )
-PIPELINE.on(Spend, compute_variance, name="compute_variance")
-PIPELINE.on(Variance, answer, name="answer")
+FLOW.node(compute_variance, on=Spend, name="compute_variance", provenance=None)
+FLOW.node(answer, on=Variance, name="answer", provenance=None)
+FLOW.start(compute_spend, seed=Question).finish(answer, answer=Answer)
 
 
 def build_app(*, tracer: Any | None = None) -> Application:
     """Build the demo app; `tracer=` records it (used by `demo --web`)."""
-    return PIPELINE.to_application(
-        config=RunConfig(budget=Budget(max_runs=20), tracer=tracer)
-    )
+    return FLOW.compile(config=RunConfig(budget=Budget(max_runs=20), tracer=tracer))
 
 
 def _seed(context: Context) -> None:
@@ -354,7 +357,7 @@ def render(*, plain: bool = False) -> str:
 
 
 __all__ = [
-    "PIPELINE",
+    "FLOW",
     "STEPS",
     "Answer",
     "Policy",

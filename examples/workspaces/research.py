@@ -35,10 +35,6 @@ RESEARCH_SYSTEM = (
 )
 
 
-RESEARCH_FLOW = Flow(name="research")
-
-
-@RESEARCH_FLOW.node
 async def research_answer(
     question: Artifact[ResearchQuestion],
     llm: LLMProvider | None,
@@ -47,7 +43,14 @@ async def research_answer(
     return ResearchReply(text=text or OFFLINE_REPLY)
 
 
-RESEARCH_FLOW.start(research_answer).finish(research_answer)
+RESEARCH_FLOW = Flow(name="research")
+_question = RESEARCH_FLOW.input(ResearchQuestion)
+_answer = RESEARCH_FLOW.node(
+    research_answer,
+    inputs={"question": _question},
+    name="research_answer",
+)
+RESEARCH_FLOW.output(_answer)
 
 
 def build_research_application(

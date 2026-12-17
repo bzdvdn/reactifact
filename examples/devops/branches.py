@@ -21,24 +21,24 @@ from __future__ import annotations
 import asyncio
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 from pydantic import BaseModel
 from reactifact import (
+    SUPPORTED_BY,
     Application,
     Artifact,
+    BaseNode,
     Budget,
     Context,
-    Emit,
-    Group,
+    Linked,
     MergeConflict,
-    Pipeline,
+    NodeGroup,
     RunConfig,
     RuntimeResources,
     Select,
-    Step,
-    step,
 )
+from reactifact.flow.legacy import Flow
 from reactifact.tracing import Tracer, TraceStore
 
 from .models import (
@@ -61,20 +61,22 @@ class MergeSignal(BaseModel):
     """The fan-in barrier: compose runs after this signal, not on a report."""
 
 
-@step
 async def plan(
     msg: UserMsg,
-) -> list[Emit[K8sProblem | GitlabProblem | AnsibleProblem]]:
+) -> tuple[
+    Artifact[K8sProblem],
+    Artifact[GitlabProblem],
+    Artifact[AnsibleProblem],
+]:
     """One question → three independent problem artifacts."""
     qid = f"q:{msg.text[:12]}"
-    return [
-        Emit(K8sProblem(text=msg.text, query_id=qid), id=f"k8s:{qid}"),
-        Emit(GitlabProblem(text=msg.text, query_id=qid), id=f"gitlab:{qid}"),
-        Emit(AnsibleProblem(text=msg.text, query_id=qid), id=f"ansible:{qid}"),
-    ]
+    return (
+        Artifact(K8sProblem(text=msg.text, query_id=qid), id=f"k8s:{qid}"),
+        Artifact(GitlabProblem(text=msg.text, query_id=qid), id=f"gitlab:{qid}"),
+        Artifact(AnsibleProblem(text=msg.text, query_id=qid), id=f"ansible:{qid}"),
+    )
 
 
-@step
 async def investigate_k8s(problem: K8sProblem) -> K8sReport:
     return K8sReport(
         query_id=problem.query_id,
@@ -82,7 +84,6 @@ async def investigate_k8s(problem: K8sProblem) -> K8sReport:
     )
 
 
-@step
 async def investigate_gitlab(problem: GitlabProblem) -> GitlabReport:
     return GitlabReport(
         query_id=problem.query_id,
@@ -90,7 +91,6 @@ async def investigate_gitlab(problem: GitlabProblem) -> GitlabReport:
     )
 
 
-@step
 async def investigate_ansible(problem: AnsibleProblem) -> AnsibleReport:
     return AnsibleReport(
         query_id=problem.query_id,
@@ -98,27 +98,26 @@ async def investigate_ansible(problem: AnsibleProblem) -> AnsibleReport:
     )
 
 
-@step(select=(Select[MergeSignal],))
 async def compose(
-    k8s: Artifact[K8sReport],
-    gitlab: Artifact[GitlabReport],
-    ansible: Artifact[AnsibleReport],
-) -> Emit[ChatReply]:
+    _signal: MergeSignal,
+    k8s: Annotated[Artifact[K8sReport], Select[K8sReport].read_only()],
+    gitlab: Annotated[Artifact[GitlabReport], Select[GitlabReport].read_only()],
+    ansible: Annotated[Artifact[AnsibleReport], Select[AnsibleReport].read_only()],
+) -> Linked[ChatReply]:
     """After merge: all three reports are in one context, compose the reply."""
-    return Emit(
+    return Linked(
         ChatReply(
             query_id=k8s.data.query_id,
             text="\n".join([k8s.data.text, gitlab.data.text, ansible.data.text]),
         ),
         links=(
-            ("supported_by", k8s),
-            ("supported_by", gitlab),
-            ("supported_by", ansible),
+            (SUPPORTED_BY, k8s),
+            (SUPPORTED_BY, gitlab),
+            (SUPPORTED_BY, ansible),
         ),
     )
 
 
-@step
 async def signal_merge(
     k8s: K8sReport,
     gitlab: GitlabReport,
@@ -128,44 +127,69 @@ async def signal_merge(
     return MergeSignal()
 
 
-Compose = Group(
-    steps=[compose],
+_PLAN = BaseNode.from_callable(plan, provenance=None)
+_INVESTIGATE_K8S = BaseNode.from_callable(investigate_k8s)
+_INVESTIGATE_GITLAB = BaseNode.from_callable(investigate_gitlab)
+_INVESTIGATE_ANSIBLE = BaseNode.from_callable(investigate_ansible)
+_SIGNAL_MERGE = BaseNode.from_callable(signal_merge)
+_COMPOSE = BaseNode.from_callable(compose, provenance=None)
+
+Compose = NodeGroup(
+    nodes=[_COMPOSE],
     on=MergeSignal,
     name="compose",
 )
 
 
-def _group_steps(unit: Step | Group) -> list[Step]:
-    return list(unit.steps or ()) if isinstance(unit, Group) else [unit]
+def _unit_steps(unit: BaseNode | NodeGroup) -> list[BaseNode]:
+    if isinstance(unit, NodeGroup):
+        return [step for step in unit.steps or () if isinstance(step, BaseNode)]
+    return [unit]
 
 
 def _app(
-    steps: list[Step | Group],
+    steps: list[BaseNode | NodeGroup],
     *,
     seeds: list[type[Any]] | None = None,
 ) -> Application:
-    pipeline = Pipeline(
-        name="branch",
-        seed_type=UserMsg,
-        answer_type=ChatReply,
-        extra_seed_types=seeds or (),
-        # A dynamic slice: every artifact its steps produce is an output.
-        extra_terminal_types=[
+    produced = list(
+        dict.fromkeys(
             produced
             for unit in steps
-            for step in _group_steps(unit)
+            for step in _unit_steps(unit)
             for produced in step.produces or ()
-        ],
+        )
     )
-    pipeline.mount(steps)
-    return pipeline.to_application(
+    flow = Flow(
+        name="branch",
+        extra_seed_types=seeds or (),
+        # A dynamic slice: every artifact its nodes produce is an output.
+        extra_terminal_types=produced,
+    )
+    handles: list[BaseNode] = []
+    for unit in steps:
+        if isinstance(unit, NodeGroup):
+            flow.include(unit)
+            handles.extend(_unit_steps(unit))
+        else:
+            flow.include(unit, name=unit.name)
+            handles.append(unit)
+    if handles:
+        flow.start(handles[0])
+        last = handles[-1]
+        if last.produces:
+            flow.finish(last, answer=last.produces[0])
+        else:
+            flow.finish(last)
+    return flow.compile(
         config=RunConfig(budget=Budget(max_runs=10)),
+        validate=False,
     )
 
 
 def _run(
     context: Context,
-    steps: list[Step | Group],
+    steps: list[BaseNode | NodeGroup],
     tracer: Tracer,
     *,
     branch: str,
@@ -185,11 +209,11 @@ def reactive_scenario(tracer: Tracer) -> Context:
     base.create(UserMsg(text="checkout is down: k8s, gitlab and ansible please"))
     runtime = _app(
         [
-            plan,
-            investigate_k8s,
-            investigate_gitlab,
-            investigate_ansible,
-            signal_merge,
+            _PLAN,
+            _INVESTIGATE_K8S,
+            _INVESTIGATE_GITLAB,
+            _INVESTIGATE_ANSIBLE,
+            _SIGNAL_MERGE,
             Compose,
         ],
         seeds=[UserMsg],
@@ -203,7 +227,7 @@ def clean_scenario(tracer: Tracer) -> tuple[Context, str]:
     base = Context(resources=RuntimeResources())
     base.create(UserMsg(text="checkout is down: k8s, gitlab and ansible please"))
 
-    base_run = _run(base, [plan], tracer, branch="plan")
+    base_run = _run(base, [_PLAN], tracer, branch="plan")
 
     forks: list[tuple[str, Context]] = []
     problem_types = {
@@ -212,9 +236,9 @@ def clean_scenario(tracer: Tracer) -> tuple[Context, str]:
         "ansible": AnsibleProblem,
     }
     for name, investigate in (
-        ("k8s", investigate_k8s),
-        ("gitlab", investigate_gitlab),
-        ("ansible", investigate_ansible),
+        ("k8s", _INVESTIGATE_K8S),
+        ("gitlab", _INVESTIGATE_GITLAB),
+        ("ansible", _INVESTIGATE_ANSIBLE),
     ):
         fork = base.branch(name=name)
         problem = fork.latest(problem_types[name])

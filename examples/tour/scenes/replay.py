@@ -7,15 +7,9 @@ from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel
-from reactifact import (
-    Context,
-    Group,
-    RuntimeResources,
-    Step,
-    tool,
-)
+from reactifact import Context, RuntimeResources, tool
+from reactifact.flow.legacy import Flow
 from reactifact.replay import RecordingToolRecorder
-from reactifact.runtime import Runtime
 
 
 class Question(BaseModel):
@@ -32,35 +26,34 @@ async def echo(text: str) -> str:
     return text
 
 
-class EchoStep(Step):
-    produces = (Answer,)
+FLOW = Flow(name="agent")
 
-    async def run(self, question: Question) -> Answer:
-        # A direct tool.execute is instrumented the same way as execute_tool.
-        output = await echo.execute({"text": question.text})
-        return Answer(text=output.text)
+
+@FLOW.node(provenance=None, name="agent")
+async def echo_step(question: Question) -> Answer:
+    # A direct tool.execute is instrumented the same way as execute_tool.
+    output = await echo.execute({"text": question.text})
+    return Answer(text=output.text)
+
+
+FLOW.start(echo_step).finish(echo_step)
 
 
 async def _run_replay(directory: Path) -> dict[str, Any]:
     recording = str(directory / "tools.jsonl")
+    app = FLOW.compile(validate=False)
 
     recorded_context = Context(
         resources=RuntimeResources(tool_recorder=RecordingToolRecorder(recording))
     )
     recorded_context.create(Question(text="replay me"), id="question:1")
-    recorded_runtime = Runtime(
-        recorded_context,
-        groups=[Group(steps=[EchoStep()], on=Question, name="agent")],
-    )
+    recorded_runtime = app.runtime(recorded_context)
     await recorded_runtime.arun()
     recorded = recorded_context.list_artifacts(Answer)[0].data.text
 
     replay_context = Context()
     replay_context.create(Question(text="replay me"), id="question:1")
-    replay_runtime = Runtime(
-        replay_context,
-        groups=[Group(steps=[EchoStep()], on=Question, name="agent")],
-    )
+    replay_runtime = app.runtime(replay_context)
     await replay_runtime.replay_run(tool_recording=recording)
     replayed = replay_context.list_artifacts(Answer)[0].data.text
 

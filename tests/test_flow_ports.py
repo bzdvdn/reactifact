@@ -1,0 +1,231 @@
+"""Prototype typed-port Flow API."""
+
+from __future__ import annotations
+
+import pytest
+from pydantic import BaseModel
+from reactifact import Artifact, DeletionEvent, Flow, Port
+
+
+class Ticket(BaseModel):
+    text: str
+
+
+class Check(BaseModel):
+    covered: bool
+
+
+class Reply(BaseModel):
+    text: str
+
+
+class Other(BaseModel):
+    text: str
+
+
+class Trigger(BaseModel):
+    text: str
+
+
+class Job(BaseModel):
+    text: str
+
+
+class Report(BaseModel):
+    text: str
+
+
+class SeenCreated(BaseModel):
+    count: int = 0
+
+
+class SeenUpdated(BaseModel):
+    count: int = 0
+
+
+class SeenChanged(BaseModel):
+    count: int = 0
+
+
+class SeenDeleted(BaseModel):
+    artifact_id: str
+
+
+def test_typed_flow_explicit_ports_and_registry() -> None:
+    flow = Flow("support")
+    ticket = flow.input(Ticket)
+
+    def check_policy(ticket: Ticket) -> Check:
+        return Check(covered="refund" in ticket.text)
+
+    def reply(check: Check, ticket: Ticket) -> Reply:
+        return Reply(text=f"{check.covered}:{ticket.text}")
+
+    check = flow.node(
+        check_policy,
+        inputs={"ticket": ticket},
+        name="check",
+    )
+    out = flow.node(
+        reply,
+        inputs={"check": check, "ticket": ticket.readonly()},
+        name="reply",
+    )
+    flow.output(out)
+
+    assert [info.name for info in flow.types.descriptions()] == [
+        "Ticket",
+        "Check",
+        "Reply",
+    ]
+    assert [group.name for group in flow.groups] == ["check", "reply"]
+
+    result = flow.run(Ticket(text="refund"))
+    answer = result.latest(Reply)
+    assert answer is not None
+    assert answer.data.text == "True:refund"
+
+
+def test_typed_flow_rejects_wrong_port_types_and_cases() -> None:
+    flow = Flow("invalid")
+    ticket = flow.input(Ticket)
+
+    def check_policy(ticket: Ticket) -> Check:
+        return Check(covered=True)
+
+    def reply(check: Check) -> Reply:
+        return Reply(text=str(check.covered))
+
+    check = flow.node(check_policy, inputs={"ticket": ticket}, name="check")
+    with pytest.raises(TypeError, match="cannot connect"):
+        flow.node(reply, inputs={"check": ticket}, name="reply")
+    with pytest.raises(TypeError, match="cannot select"):
+        check.case(Reply)
+
+
+def test_typed_flow_union_branch_cases_are_typed_ports() -> None:
+    flow = Flow("branch")
+    message = flow.input(Trigger)
+
+    def route(message: Trigger) -> Ticket | Other:
+        return Ticket(text=message.text) if message.text else Other(text="other")
+
+    def on_ticket(ticket: Ticket) -> Reply:
+        return Reply(text=f"ticket:{ticket.text}")
+
+    node = flow.node(route, inputs={"message": message}, name="route")
+    ticket_case = node.case(Ticket)
+    other_case = node.case(Other)
+    assert isinstance(ticket_case, Port)
+    assert isinstance(other_case, Port)
+    with pytest.raises(TypeError, match="cannot select"):
+        node.case(Reply)
+
+    out = flow.node(on_ticket, inputs={"ticket": ticket_case}, name="on_ticket")
+    flow.output(out)
+    result = flow.run(Trigger(text="hello"))
+    answer = result.latest(Reply)
+    assert answer is not None and answer.data.text == "ticket:hello"
+
+
+def test_typed_flow_any_of_binds_each_alternative() -> None:
+    flow = Flow("anyof")
+    ticket = flow.input(Ticket)
+
+    def make_check(ticket: Ticket) -> Check:
+        return Check(covered="refund" in ticket.text)
+
+    def seen(check: Check) -> Reply:
+        return Reply(text=str(check.covered))
+
+    node = flow.node(make_check, inputs={"ticket": ticket}, name="make")
+    checks = flow.any_of(node.created, node.updated)
+    out = flow.node(seen, inputs={"check": checks}, name="seen")
+    flow.output(out)
+    result = flow.run(Ticket(text="refund"))
+    answer = result.latest(Reply)
+    assert answer is not None and answer.data.text == "True"
+
+
+def test_typed_flow_lifecycle_event_ports() -> None:
+    flow = Flow("events")
+    job = flow.input(Job)
+
+    def create_report(job: Job) -> Report:
+        return Report(text=job.text)
+
+    create = flow.node(create_report, inputs={"job": job}, name="create")
+
+    def update_report(report: Artifact[Report]) -> Artifact[Report]:
+        return Artifact(Report(text=report.data.text + "!"), id=report.id)
+
+    update = flow.node(
+        update_report,
+        inputs={"report": create.created},
+        name="update",
+    )
+
+    def seen_created(report: Artifact[Report]) -> SeenCreated:
+        return SeenCreated(count=1)
+
+    def seen_updated(report: Artifact[Report]) -> SeenUpdated:
+        return SeenUpdated(count=1)
+
+    def seen_changed(report: Artifact[Report]) -> SeenChanged:
+        return SeenChanged(count=1)
+
+    created = flow.node(seen_created, inputs={"report": create.created}, name="c")
+    updated = flow.node(seen_updated, inputs={"report": update.updated}, name="u")
+    changed = flow.node(seen_changed, inputs={"report": update.changed}, name="ch")
+    flow.output(created).output(updated).output(changed)
+
+    result = flow.run(Job(text="hi"))
+    assert len(result.context.list_artifacts(SeenCreated)) == 1
+    assert len(result.context.list_artifacts(SeenUpdated)) == 1
+    assert len(result.context.list_artifacts(SeenChanged)) == 1
+    report = result.context.latest(Report)
+    assert report is not None and report.data.text == "hi!"
+
+
+def test_typed_flow_deleted_port_requires_deletion_event_type() -> None:
+    flow = Flow("deleted")
+    job = flow.input(Job)
+
+    def make_report(job: Job) -> Report:
+        return Report(text=job.text)
+
+    def cleanup(event: DeletionEvent[Report]) -> SeenDeleted:
+        return SeenDeleted(artifact_id=event.artifact_id)
+
+    report = flow.node(make_report, inputs={"job": job}, name="report")
+    with pytest.raises(TypeError, match="cannot connect"):
+        flow.node(cleanup, inputs={"event": report.created}, name="bad")
+
+    deleted = report.deleted
+    assert deleted.event == "deleted"
+    assert deleted.model == DeletionEvent[Report]
+
+    good_flow = Flow("good-deleted")
+    good_job = good_flow.input(Job)
+    good_report = good_flow.node(make_report, inputs={"job": good_job}, name="report")
+    good = good_flow.node(
+        cleanup, inputs={"event": good_report.deleted}, name="cleanup"
+    )
+    good_flow.output(good)
+    with pytest.raises(NotImplementedError, match="deleted"):
+        good_flow.compile()
+
+
+def test_typed_flow_connect_binds_typed_input_port() -> None:
+    flow = Flow("connect")
+    ticket = flow.input(Ticket)
+
+    def reply(ticket: Ticket) -> Reply:
+        return Reply(text=ticket.text.upper())
+
+    out = flow.node(reply, name="reply")
+    flow.connect(ticket, out.in_(Ticket))
+    flow.output(out)
+    result = flow.run(Ticket(text="hello"))
+    answer = result.latest(Reply)
+    assert answer is not None and answer.data.text == "HELLO"

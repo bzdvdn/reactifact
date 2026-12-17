@@ -8,8 +8,7 @@ reply. The model never computes the refund.
 
 from __future__ import annotations
 
-from reactifact import Artifact, Context, Ensure, PendingQuestion, Progress, step, tool
-from reactifact.interaction import Ask
+from reactifact import Artifact, Context, Linked, PendingQuestion, Progress, tool
 from reactifact.interrupt import QuestionKind
 from reactifact.providers import LLMProvider
 from reactifact.recipes import ApprovalDecision
@@ -40,16 +39,15 @@ async def fetch_order(order_id: str, orders: OrderRepository) -> ToolOutput:
     )
 
 
-@step(produces=(Order, Reply))
 async def lookup_order(
     question: Artifact[Question],
     progress: Progress,
-) -> Ensure[Order] | Ensure[Reply] | None:
+) -> Linked[Artifact[Order]] | Artifact[Reply] | None:
     """Resolve the order id from the question, or terminate with a clear reply."""
     progress("Looking up the order…")
     order_id = question.data.order_id or OrderRepository.order_id_in(question.data.text)
     if not order_id:
-        return Ensure(
+        return Artifact(
             Reply(
                 order_id="",
                 query_id=question.id,
@@ -62,7 +60,7 @@ async def lookup_order(
         )
     output = await execute_tool(fetch_order, {"order_id": order_id})
     if not output.ok:
-        return Ensure(
+        return Artifact(
             Reply(
                 order_id=order_id,
                 query_id=question.id,
@@ -75,19 +73,17 @@ async def lookup_order(
         )
     order = Order(**output.data)
     order.query_id = question.id
-    return Ensure(
-        order,
-        id=f"order:{question.id}",
-        links=(("derived_from", question),),
+    return Linked(
+        Artifact(order, id=f"order:{question.id}"),
+        links=[("derived_from", question)],
     )
 
 
-@step()
 async def retrieve_policy(
     question: Artifact[Question],
     policies: PolicyBook,
     progress: Progress,
-) -> Ensure[Policy] | None:
+) -> Linked[Artifact[Policy]] | None:
     """Retrieve the policy sections for this question; runs in parallel with order lookup."""
     progress("Searching the refund policy…")
     order_id = question.data.order_id or OrderRepository.order_id_in(question.data.text)
@@ -96,20 +92,18 @@ async def retrieve_policy(
         order_id=order_id,
         query_id=question.id,
     )
-    return Ensure(
-        policy,
-        id=f"policy:{question.id}",
-        links=(("derived_from", question),),
+    return Linked(
+        Artifact(policy, id=f"policy:{question.id}"),
+        links=[("derived_from", question)],
     )
 
 
-@step()
 async def decide(
     order: Artifact[Order],
     policy: Artifact[Policy],
     context: Context,
     progress: Progress,
-) -> Ensure[Decision] | None:
+) -> Linked[Artifact[Decision]] | None:
     """Deterministic refund arithmetic and policy gate."""
     # A Join is an AND across types, so it may wake once per arriving artifact.
     # The first pass commits the Decision; the second is a no-op, not a retry.
@@ -122,68 +116,75 @@ async def decide(
     data = order.data
     rules = policy.data
     if data.status != "delivered":
-        return Ensure(
-            Decision(
-                order_id=data.order_id,
-                query_id=data.query_id,
-                approved=False,
-                needs_approval=False,
-                amount=0.0,
-                currency=data.currency,
-                reason=(
-                    f"Order {data.order_id} is {data.status.replace('_', ' ')}, "
-                    "so it is not ready for a refund yet."
+        return Linked(
+            Artifact(
+                Decision(
+                    order_id=data.order_id,
+                    query_id=data.query_id,
+                    approved=False,
+                    needs_approval=False,
+                    amount=0.0,
+                    currency=data.currency,
+                    reason=(
+                        f"Order {data.order_id} is {data.status.replace('_', ' ')}, "
+                        "so it is not ready for a refund yet."
+                    ),
+                    window_days=rules.window_days,
+                    auto_refund_limit=rules.auto_refund_limit,
                 ),
-                window_days=rules.window_days,
-                auto_refund_limit=rules.auto_refund_limit,
+                id=f"decision:{order.id}",
             ),
-            id=f"decision:{order.id}",
-            links=(("calculated_from", order), ("calculated_from", policy)),
+            links=[("calculated_from", order), ("calculated_from", policy)],
         )
     if data.days_since_delivery > rules.window_days:
-        return Ensure(
-            Decision(
-                order_id=data.order_id,
-                query_id=data.query_id,
-                approved=False,
-                needs_approval=False,
-                amount=0.0,
-                currency=data.currency,
-                reason=(
-                    f"Order {data.order_id} was delivered {data.days_since_delivery} "
-                    f"days ago, outside the {rules.window_days}-day refund window."
+        return Linked(
+            Artifact(
+                Decision(
+                    order_id=data.order_id,
+                    query_id=data.query_id,
+                    approved=False,
+                    needs_approval=False,
+                    amount=0.0,
+                    currency=data.currency,
+                    reason=(
+                        f"Order {data.order_id} was delivered "
+                        f"{data.days_since_delivery} days ago, outside the "
+                        f"{rules.window_days}-day refund window."
+                    ),
+                    window_days=rules.window_days,
+                    auto_refund_limit=rules.auto_refund_limit,
                 ),
-                window_days=rules.window_days,
-                auto_refund_limit=rules.auto_refund_limit,
+                id=f"decision:{order.id}",
             ),
-            id=f"decision:{order.id}",
-            links=(("calculated_from", order), ("calculated_from", policy)),
+            links=[("calculated_from", order), ("calculated_from", policy)],
         )
     needs_approval = data.total > rules.auto_refund_limit
     progress("Calculating the refund…")
-    return Ensure(
-        Decision(
-            order_id=data.order_id,
-            query_id=data.query_id,
-            approved=not needs_approval,
-            needs_approval=needs_approval,
-            amount=data.total,
-            currency=data.currency,
-            reason=(
-                f"The order is inside the {rules.window_days}-day window; "
-                f"the refund is {money(data.total, data.currency)}."
-                if not needs_approval
-                else (
-                    f"{money(data.total, data.currency)} exceeds the "
-                    f"{money(rules.auto_refund_limit, data.currency)} "
-                    "auto-approval limit."
-                )
+    return Linked(
+        Artifact(
+            Decision(
+                order_id=data.order_id,
+                query_id=data.query_id,
+                approved=not needs_approval,
+                needs_approval=needs_approval,
+                amount=data.total,
+                currency=data.currency,
+                reason=(
+                    f"The order is inside the {rules.window_days}-day window; "
+                    f"the refund is {money(data.total, data.currency)}."
+                    if not needs_approval
+                    else (
+                        f"{money(data.total, data.currency)} exceeds the "
+                        f"{money(rules.auto_refund_limit, data.currency)} "
+                        "auto-approval limit."
+                    )
+                ),
+                window_days=rules.window_days,
+                auto_refund_limit=rules.auto_refund_limit,
             ),
-            window_days=rules.window_days,
-            auto_refund_limit=rules.auto_refund_limit,
+            id=f"decision:{order.id}",
         ),
-        id=f"decision:{order.id}",
-        links=(("calculated_from", order), ("calculated_from", policy)),
+        links=[("calculated_from", order), ("calculated_from", policy)],
     )
 
 
@@ -253,52 +254,57 @@ async def _compose(
     return text if all(token in text for token in required) else base
 
 
-@step(produces=(Reply, PendingQuestion))
 async def ask_or_answer(
     decision: Artifact[Decision],
     order: Artifact[Order],
     policy: Artifact[Policy],
     progress: Progress,
     llm: LLMProvider | None = None,
-) -> Ask | Ensure[Reply] | None:
+) -> Artifact[PendingQuestion] | Linked[Artifact[Reply]] | None:
     """Reply automatically, or ask a manager when the amount needs approval."""
     data = decision.data
     if data.needs_approval:
         progress("Waiting for manager approval…")
         amount = money(data.amount, data.currency)
-        return Ask(
-            f"A {amount} refund for order {data.order_id} ({order.data.item}) "
-            f"exceeds the {money(data.auto_refund_limit, data.currency)} "
-            "auto-approval limit. Manager approval is required — do you approve it?",
-            kind=QuestionKind.APPROVAL,
-            notes={
-                "order_id": data.order_id,
-                "amount": data.amount,
-                "currency": data.currency,
-                "decision_id": decision.id,
-                "citations": list(policy.data.citations),
-            },
+        return Artifact(
+            PendingQuestion(
+                question=(
+                    f"A {amount} refund for order {data.order_id} ({order.data.item}) "
+                    f"exceeds the {money(data.auto_refund_limit, data.currency)} "
+                    "auto-approval limit. Manager approval is required — "
+                    "do you approve it?"
+                ),
+                kind=QuestionKind.APPROVAL,
+                notes={
+                    "order_id": data.order_id,
+                    "amount": data.amount,
+                    "currency": data.currency,
+                    "decision_id": decision.id,
+                    "citations": list(policy.data.citations),
+                },
+            ),
             id=f"approval:{decision.id}",
         )
     progress("Composing the reply…")
     text = await _compose(llm, data, order.data, policy.data)
-    return Ensure(
-        Reply(
-            order_id=data.order_id,
-            query_id=data.query_id,
-            text=text,
-            amount=data.amount,
-            currency=data.currency,
-            approved=data.approved,
-            needs_approval=False,
-            citations=list(policy.data.citations),
+    return Linked(
+        Artifact(
+            Reply(
+                order_id=data.order_id,
+                query_id=data.query_id,
+                text=text,
+                amount=data.amount,
+                currency=data.currency,
+                approved=data.approved,
+                needs_approval=False,
+                citations=list(policy.data.citations),
+            ),
+            id=f"reply:{decision.id}",
         ),
-        id=f"reply:{decision.id}",
-        links=(("supported_by", decision), ("supported_by", policy)),
+        links=[("supported_by", decision), ("supported_by", policy)],
     )
 
 
-@step()
 async def finalize(
     answer: Artifact[ApprovalDecision],
     decision: Artifact[Decision],
@@ -306,7 +312,7 @@ async def finalize(
     policy: Artifact[Policy],
     progress: Progress,
     llm: LLMProvider | None = None,
-) -> Ensure[Reply] | None:
+) -> Linked[Artifact[Reply]] | None:
     """Turn a manager's answer into the final reply, with the decision recorded."""
     progress(
         "Finalizing the approved refund…"
@@ -321,20 +327,22 @@ async def finalize(
         policy.data,
         manager_decision=answer.data,
     )
-    return Ensure(
-        Reply(
-            order_id=decision.data.order_id,
-            query_id=decision.data.query_id,
-            text=text,
-            amount=decision.data.amount,
-            currency=decision.data.currency,
-            approved=approved,
-            needs_approval=False,
-            citations=list(policy.data.citations),
-            escalated=True,
+    return Linked(
+        Artifact(
+            Reply(
+                order_id=decision.data.order_id,
+                query_id=decision.data.query_id,
+                text=text,
+                amount=decision.data.amount,
+                currency=decision.data.currency,
+                approved=approved,
+                needs_approval=False,
+                citations=list(policy.data.citations),
+                escalated=True,
+            ),
+            id=f"reply:{decision.id}",
         ),
-        id=f"reply:{decision.id}",
-        links=(("supported_by", decision), ("supported_by", answer)),
+        links=[("supported_by", decision), ("supported_by", answer)],
     )
 
 

@@ -2,19 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Any
 
 from pydantic import BaseModel
-from reactifact import (
-    Context,
-    Group,
-    PendingQuestion,
-    Select,
-    Step,
-)
-from reactifact.interaction import Ask
-from reactifact.interrupt import QuestionKind
-from reactifact.runtime import Runtime
+from reactifact import Context, Human
+from reactifact.flow.legacy import Flow
 
 
 class RefundRequest(BaseModel):
@@ -31,47 +23,33 @@ class Decision(BaseModel):
     text: str
 
 
-class AskApproval(Step):
-    async def run(self, request: RefundRequest) -> Ask:
-        return Ask(
-            f"Approve refund of {request.amount} for {request.order_id}?",
-            kind=QuestionKind.APPROVE,
-            schema=Approval,
-            notes={"order_id": request.order_id},
-            id="approval:refund",
-        )
+FLOW = Flow(name="refunds")
 
 
-class Publish(Step):
-    produces = (Decision,)
+@FLOW.node(provenance=None, name="refunds")
+async def ask_approval(request: RefundRequest) -> Human[Approval]:
+    return Human(
+        f"Approve refund of {request.amount} for {request.order_id}?",
+        kind="approval",
+        notes={"order_id": request.order_id},
+        id="approval:refund",
+    )
 
-    async def run(
-        self,
-        question: Annotated[PendingQuestion, Select.by_field("answered", True)],
-    ) -> Decision:
-        state = "approved" if question.approved() else "rejected"
-        note = (
-            question.resolution_data.get("note", "") if question.resolution_data else ""
-        )
-        return Decision(text=f"{state}: {note}".strip())
+
+@FLOW.node(provenance=None, name="refunds-publish")
+async def publish(approval: Approval) -> Decision:
+    state = "approved" if approval.approved else "rejected"
+    return Decision(text=f"{state}: {approval.note}".strip())
+
+
+FLOW.start(ask_approval).finish(publish)
 
 
 async def run_hitl() -> dict[str, Any]:
     context = Context()
     context.create(RefundRequest(order_id="A-17", amount=4200), id="refund:1")
-    runtime = Runtime(
-        context,
-        groups=[
-            Group(
-                steps=[AskApproval(), Publish()],
-                on=[
-                    RefundRequest,
-                    Select[PendingQuestion].by_field("answered", True),
-                ],
-                name="refunds",
-            )
-        ],
-    )
+    app = FLOW.compile(validate=False)
+    runtime = app.runtime(context)
 
     await runtime.arun()
     question = context.latest_pending_question()

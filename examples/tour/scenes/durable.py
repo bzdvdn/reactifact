@@ -7,10 +7,10 @@ from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel
-from reactifact import Budget, Emit, Group, Step
+from reactifact import Artifact, Budget
 from reactifact.checkpoints import SQLiteKVBackend
+from reactifact.flow.legacy import Flow
 from reactifact.replay import replay_context
-from reactifact.runtime import Runtime
 from reactifact.session import SessionStore
 
 
@@ -22,11 +22,15 @@ class Done(BaseModel):
     text: str
 
 
-class FinishJob(Step):
-    produces = (Done,)
+FLOW = Flow(name="durable")
 
-    async def run(self, job: Job) -> Emit:
-        return Emit(Done(text=job.text.upper()), id="done:1")
+
+@FLOW.node(provenance=None, name="durable")
+async def finish_job(job: Job) -> Artifact[Done]:
+    return Artifact(Done(text=job.text.upper()), id="done:1")
+
+
+FLOW.start(finish_job).finish(finish_job)
 
 
 async def _run_durable(path: Path) -> dict[str, Any]:
@@ -45,12 +49,8 @@ async def _run_durable(path: Path) -> dict[str, Any]:
     try:
         session = await store.open("tour")
         loaded = session.loaded
-        runtime = Runtime(
-            session.context,
-            groups=[Group(steps=[FinishJob()], on=Job, name="durable")],
-            session=session,
-            budget=Budget(max_runs=10),
-        )
+        app = FLOW.compile(budget=Budget(max_runs=10), validate=False)
+        runtime = app.runtime(session.context, session=session)
         await runtime.arun()
         done = session.context.latest(Done)
         assert done is not None
