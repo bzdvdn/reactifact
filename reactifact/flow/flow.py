@@ -45,7 +45,7 @@ from ..application import Application
 from ..artifacts import Artifact
 from ..budget import Budget
 from ..config import RunConfig
-from ..consume import Consume
+from ..consume import Consume, CorrelatedConsume
 from ..events import EventType
 from ..interrupt import PendingAction, PendingQuestion
 from ..policy import RetryPolicy
@@ -135,6 +135,12 @@ class TypeRegistry:
 
 
 @dataclass(frozen=True)
+class _JoinSpec:
+    key: Callable[[Any], Any]
+    debounce: bool = False
+
+
+@dataclass(frozen=True)
 class Port(Generic[T]):
     """Typed output/input port of a flow node."""
 
@@ -150,6 +156,7 @@ class Port(Generic[T]):
         default=None, repr=False, compare=False
     )
     debounced: bool = False
+    join: _JoinSpec | None = field(default=None, repr=False, compare=False)
 
     @property
     def model(self) -> Any:
@@ -185,6 +192,7 @@ class Port(Generic[T]):
             watch=self.watch,
             condition=self.condition,
             debounced=self.debounced,
+            join=self.join,
         )
         return port
 
@@ -224,6 +232,7 @@ class Port(Generic[T]):
             watch=self.watch,
             condition=self.condition,
             debounced=self.debounced,
+            join=self.join,
         )
         return port
 
@@ -402,6 +411,49 @@ class Flow:
 
     def any_of(self, *ports: PortLike) -> AnyOfPort[Any]:
         return AnyOfPort(*ports)
+
+    @overload
+    def join(
+        self,
+        first: Port[T],
+        second: Port[U],
+        /,
+        *,
+        key: Callable[[Any], Any] | None = None,
+        debounce: bool = False,
+    ) -> tuple[Port[T], Port[U]]: ...
+
+    @overload
+    def join(
+        self,
+        *ports: Port[Any],
+        key: Callable[[Any], Any] | None = None,
+        debounce: bool = False,
+    ) -> tuple[Port[Any], ...]: ...
+
+    def join(
+        self,
+        *ports: Port[Any],
+        key: Callable[[Any], Any] | None = None,
+        debounce: bool = False,
+    ) -> tuple[Port[Any], ...]:
+        """Correlate trigger ports into one all-of wake group.
+
+        Destructure the result and bind the ports as node inputs:
+
+            order, policy = flow.join(order_port, policy_port,
+                                      key=lambda data: data.order_id)
+
+        The node wakes once for a key when every joined type is present; a
+        complete group is debounced when ``debounce=True``.
+        """
+        if len(ports) < 2:
+            raise ValueError("Flow.join needs at least two ports")
+        spec = _JoinSpec(
+            key=key or (lambda _data: None),
+            debounce=debounce,
+        )
+        return tuple(replace(port, join=spec) for port in ports)
 
     # ------------------------------------------------------------------ nodes
     @overload
@@ -654,6 +706,7 @@ class Flow:
 
     def _wake_for_spec(self, spec: _NodeSpec) -> list[Consume] | None:
         consumes: list[Consume] = []
+        join_ports: dict[int, tuple[_JoinSpec, list[Port[Any]]]] = {}
         for source in spec.bindings.values():
             for port in _ports_in(source):
                 if port.event == "deleted":
@@ -663,6 +716,10 @@ class Flow:
                         "deliver deletion events yet"
                     )
                 if not port.trigger:
+                    continue
+                if port.join is not None:
+                    entry = join_ports.setdefault(id(port.join), (port.join, []))
+                    entry[1].append(port)
                     continue
                 event_types = _event_types(port.event)
                 condition = _port_condition(port)
@@ -677,6 +734,30 @@ class Flow:
                             debounce=port.debounced,
                         )
                     )
+        for join_spec, ports in join_ports.values():
+            require: list[type[BaseModel]] = []
+            conditions: dict[type[BaseModel], Callable[[Any], bool]] = {}
+            events: list[EventType] = []
+            for port in ports:
+                events.extend(_event_types(port.event))
+                predicate = port.condition
+                for model in _union_parts(port.base_model):
+                    if not isinstance(model, type) or not issubclass(model, BaseModel):
+                        continue
+                    require.append(model)
+                    if predicate is not None:
+                        conditions[model] = predicate
+            if not require:
+                continue
+            consumes.append(
+                CorrelatedConsume(
+                    key=join_spec.key,
+                    require=tuple(dict.fromkeys(require)),
+                    require_conditions=conditions or None,
+                    event_types=tuple(dict.fromkeys(events)),
+                    debounce=join_spec.debounce,
+                )
+            )
         return consumes or None
 
     def _terminal_models(self) -> tuple[type | str, ...]:

@@ -15,13 +15,12 @@ from reactifact import (
     Application,
     Budget,
     Chat,
+    Flow,
     PendingQuestion,
     RunConfig,
     RuntimeResources,
 )
-from reactifact._step import Join
-from reactifact.flow._reactive import Flow
-from reactifact.recipes import ApprovalDecision, InterpretApproval
+from reactifact.recipes import ApprovalDecision, add_approval_interpreter
 from reactifact.tracing import Tracer
 
 from examples.support.models import Decision, Order, Policy, Question, Reply
@@ -42,21 +41,67 @@ FLOW = Flow(
     allow_cycles=[PendingQuestion, ApprovalDecision],
     name="northstar-support",
 )
-FLOW.node(lookup_order, on=Question, name="lookup-order", provenance=None)
-FLOW.node(retrieve_policy, on=Question, name="retrieve-policy", provenance=None)
-FLOW.node(
+_question = FLOW.input(Question)
+_order_node = FLOW.node(
+    lookup_order,
+    inputs={"question": _question},
+    name="lookup-order",
+    provenance=None,
+)
+_policy_node = FLOW.node(
+    retrieve_policy,
+    inputs={"question": _question},
+    name="retrieve-policy",
+    provenance=None,
+)
+_order = _order_node.case(Order)
+_reply_direct = _order_node.case(Reply)
+_policy = _policy_node.case(Policy)
+_order_join, _policy_join = FLOW.join(
+    _order,
+    _policy,
+    key=lambda data: data.order_id,
+    debounce=True,
+)
+_decision_node = FLOW.node(
     decide,
-    on=Join(Order, Policy, key=lambda data: data.order_id, debounce=True),
+    inputs={"order": _order_join, "policy": _policy_join},
     name="decide",
-    # A Join may wake once per arriving artifact; serialize the two passes so
-    # the second sees the first Decision and returns without recomputing.
     concurrency_limit=1,
     provenance=None,
 )
-FLOW.node(ask_or_answer, on=Decision, name="reply", provenance=None)
-FLOW.node(InterpretApproval(), on=PendingQuestion, name="interpret-approval")
-FLOW.node(finalize, on=ApprovalDecision, name="finalize", provenance=None)
-FLOW.start(lookup_order).finish(finalize)
+_decision = _decision_node.case(Decision)
+_reply_node = FLOW.node(
+    ask_or_answer,
+    inputs={
+        "decision": _decision,
+        "order": _order.readonly(),
+        "policy": _policy.readonly(),
+    },
+    name="reply",
+    provenance=None,
+)
+_pending = _reply_node.case(PendingQuestion)
+_reply_auto = _reply_node.case(Reply)
+_approval = add_approval_interpreter(
+    FLOW,
+    source=_pending.changed,
+    name="interpret-approval",
+)
+_final = FLOW.node(
+    finalize,
+    inputs={
+        "answer": _approval,
+        "decision": _decision.readonly(),
+        "order": _order.readonly(),
+        "policy": _policy.readonly(),
+    },
+    name="finalize",
+    provenance=None,
+)
+FLOW.output(_reply_direct)
+FLOW.output(_reply_auto)
+FLOW.output(_final)
 
 
 def build_llm() -> Any | None:
