@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from pydantic import BaseModel
@@ -9,12 +10,11 @@ from reactifact import (
     Artifact,
     ArtifactConflict,
     Context,
-    Effects,
+    Flow,
     MergeConflict,
     RunConfig,
+    Updated,
 )
-from reactifact.flow._reactive import Flow
-from reactifact.flow.nodes import BaseNode
 
 
 class Note(BaseModel):
@@ -25,33 +25,40 @@ class Trigger(BaseModel):
     text: str
 
 
-class Writer(BaseNode):
-    produces = (Note,)
-
-    def __init__(self, text: str):
-        self.text = text
-        super().__init__()
-
-    async def run(
-        self,
-        trigger: Trigger,
-        note: Artifact[Note],
-        effects: Effects,
-    ) -> None:
-        effects.update(
-            note,
+def _writer(
+    text: str,
+) -> Callable[[Trigger, Artifact[Note] | None], Awaitable[Updated[Note] | None]]:
+    async def write(
+        signal: Trigger,
+        note: Artifact[Note] | None,
+    ) -> Updated[Note] | None:
+        if note is None:
+            return None
+        return Updated(
+            Note(text=text),
+            id=note.id,
             expected_version=note.version,
-            text=self.text,
         )
+
+    write.__name__ = f"writer_{text}"
+    return write
 
 
 def _build_flow() -> Flow:
     flow = Flow(name="conflicts")
-    writer_a = Writer("a")
-    writer_b = Writer("b")
-    flow.node(writer_a, on=Trigger, name="writer-a")
-    flow.node(writer_b, on=Trigger, name="writer-b")
-    flow.start(writer_a, seed=Trigger).finish(writer_a, answer=Note)
+    trigger = flow.input(Trigger)
+    note = flow.input(Note)
+    writer_a = flow.node(
+        _writer("a"),
+        inputs={"signal": trigger, "note": note.readonly()},
+        name="writer-a",
+    )
+    flow.node(
+        _writer("b"),
+        inputs={"signal": trigger, "note": note.readonly()},
+        name="writer-b",
+    )
+    flow.output(writer_a)
     return flow
 
 
@@ -92,10 +99,11 @@ async def run_conflicts() -> dict[str, Any]:
         policies={Note: lambda a, b: Note(text=f"{a.text}+{b.text}")},
     )
     merged = left.get("note:1")
+    artifact = context.get("note:1")
     return {
         "conflict_raised": conflict_raised,
         "conflict_actual": conflict_actual,
-        "artifact_after": context.get("note:1").data.text,  # type: ignore[union-attr]
+        "artifact_after": artifact.data.text if artifact is not None else None,
         "merge_conflict": merge_conflict,
         "merged": merged.data.text if merged is not None else None,
     }

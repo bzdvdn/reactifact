@@ -50,6 +50,7 @@ FROZEN: dict[str, frozenset[str]] = {
             "Port",
             "TypeInfo",
             "TypeRegistry",
+            "Updated",
             "Handle",
             "Human",
             "Deleted",
@@ -323,6 +324,7 @@ FROZEN: dict[str, frozenset[str]] = {
             "Port",
             "TypeInfo",
             "TypeRegistry",
+            "Updated",
         }
     ),
     "reactifact.guardrails": frozenset(

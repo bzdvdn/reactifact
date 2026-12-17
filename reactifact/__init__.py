@@ -54,6 +54,7 @@ from .flow import (
     Port,
     TypeInfo,
     TypeRegistry,
+    Updated,
 )
 from .interaction import Progress
 from .interrupt import PendingAction, PendingQuestion
@@ -118,6 +119,7 @@ __all__ = [
     "Port",
     "TypeInfo",
     "TypeRegistry",
+    "Updated",
     "Artifact",
     "ArtifactKey",
     "ArtifactConflict",

@@ -43,11 +43,12 @@ from ..events import Event
 from ..interaction import Act, Ask, Resume
 from ..interrupt import PendingAction, PendingQuestion
 from ..patches import Create, Patch
+from ..patches import Update as UpdatePatch
 from ..provenance import DERIVED_FROM, RelationName
 from ..request import CurrentRequest
 from ..resources import RuntimeResources
 from ..types import type_id_of
-from .primitives import Deleted, Deletion, Human, Linked, Outbox
+from .primitives import Deleted, Deletion, Human, Linked, Outbox, Updated
 from .types import NodeCallable, ParamSelects
 
 #: Parameter names that the low-level step resolver reserves or treats as
@@ -206,6 +207,12 @@ def _return_info(annotation: object) -> _ReturnInfo | None:
         if not _is_model_type(arg):
             return None
         return _ReturnInfo((PendingQuestion,), (arg,))
+    if origin is Updated:
+        args = get_args(annotation)
+        arg = args[0] if len(args) == 1 else None
+        if not _is_model_type(arg):
+            return None
+        return _ReturnInfo((arg,), ())
     if origin is Deleted:
         args = get_args(annotation)
         arg = args[0] if len(args) == 1 else None
@@ -599,6 +606,16 @@ class BaseNode(Step):
             return
         if isinstance(result, Outbox):
             self._apply_outbox(result, effects, created)
+            return
+        if isinstance(result, Updated):
+            expected = result.expected_version
+            if expected is None:
+                current = effects._context.get(result.id)
+                expected = current.version if current is not None else None
+            effects.operations.append(
+                UpdatePatch(result.id, result.data, expected_version=expected)
+            )
+            created.append(result.id)
             return
         if isinstance(result, Deleted):
             self._apply_deleted(result, annotation, effects, created, deleted)

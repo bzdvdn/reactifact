@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from .primitives import Deleted, Deletion, Human, Linked, Outbox
+from .primitives import Deleted, Deletion, Human, Linked, Outbox, Updated
 
 if TYPE_CHECKING:
     from .flow import (
@@ -37,6 +37,7 @@ __all__ = [
     "Port",
     "TypeInfo",
     "TypeRegistry",
+    "Updated",
 ]
 
 _GRAPH_EXPORTS = {

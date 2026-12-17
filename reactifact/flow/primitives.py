@@ -153,4 +153,35 @@ class Deleted(Generic[TModel]):
         return f"Deleted({self.target!r}, reason={self.reason!r})"
 
 
-__all__ = ["Deleted", "Deletion", "Human", "Linked", "Outbox"]
+class Updated(Generic[TModel]):
+    """Optimistic update of an existing artifact version.
+
+    Return this from a node annotated ``-> Updated[T]``: the node compiler
+    emits an update for ``id`` with ``expected_version``, so a concurrent writer
+    that moved the artifact triggers ``ArtifactConflict`` instead of silently
+    overwriting it.
+    """
+
+    def __init__(
+        self,
+        data: TModel,
+        *,
+        id: str,
+        expected_version: int | None = None,
+    ) -> None:
+        if not isinstance(data, BaseModel):
+            raise TypeError("Updated data must be a Pydantic model")
+        if not id:
+            raise ValueError("Updated id must be non-empty")
+        self.data = data
+        self.id = id
+        self.expected_version = expected_version
+
+    def __repr__(self) -> str:
+        return (
+            f"Updated({self.data!r}, id={self.id!r}, "
+            f"expected_version={self.expected_version!r})"
+        )
+
+
+__all__ = ["Deleted", "Deletion", "Human", "Linked", "Outbox", "Updated"]
