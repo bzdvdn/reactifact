@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from ..._step.select import Select
 from ...artifacts import Artifact
 from ...context import Context
+from ...flow import Flow, Port
 from ...flow.nodes import BaseNode
 from ...flow.primitives import Human, Linked
 from ...interrupt import PendingQuestion, QuestionKind
@@ -127,4 +128,41 @@ class ApprovalFlow(list[BaseNode]):
         super().__init__(built)
 
 
-__all__ = ["ApprovalFlow", "ClarifyApproval", "InterpretApproval"]
+def add_approval_interpreter(
+    flow: Flow,
+    *,
+    source: Port[PendingQuestion],
+    policy: ApprovalPolicy | None = None,
+    name: str = "interpret",
+) -> Port[ApprovalDecision]:
+    """Mount `InterpretApproval` on a typed `PendingQuestion` port."""
+    return flow._include_recipe(
+        InterpretApproval(policy=policy),
+        source=source,
+        output_type=ApprovalDecision,
+        name=name,
+    )
+
+
+def add_approval_clarifier(
+    flow: Flow,
+    *,
+    source: Port[ApprovalDecision],
+    name: str = "clarify",
+) -> Port[PendingQuestion]:
+    """Mount `ClarifyApproval` on a typed `ApprovalDecision` port."""
+    return flow._include_recipe(
+        ClarifyApproval(),
+        source=source,
+        output_type=PendingQuestion,
+        name=name,
+    )
+
+
+__all__ = [
+    "ApprovalFlow",
+    "ClarifyApproval",
+    "InterpretApproval",
+    "add_approval_clarifier",
+    "add_approval_interpreter",
+]

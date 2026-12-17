@@ -15,10 +15,13 @@ import asyncio
 from typing import Any
 
 from pydantic import BaseModel
-from reactifact import Artifact, Chat, PendingQuestion
-from reactifact.flow._reactive import Flow
+from reactifact import Artifact, Chat, Flow, PendingQuestion
 from reactifact.interrupt import QuestionKind
-from reactifact.recipes import ApprovalDecision, ClarifyApproval, InterpretApproval
+from reactifact.recipes import (
+    ApprovalDecision,
+    add_approval_clarifier,
+    add_approval_interpreter,
+)
 
 
 class Request(BaseModel):
@@ -30,13 +33,6 @@ class Deployment(BaseModel):
     text: str
 
 
-FLOW = Flow(
-    name="approval-gate",
-    allow_cycles=[PendingQuestion, ApprovalDecision],
-)
-
-
-@FLOW.node(on=Request, name="ask")
 async def ask_approval(request: Artifact[Request]) -> Artifact[PendingQuestion]:
     """Ask a human to confirm the request with a free-text approval question."""
     return Artifact(
@@ -61,17 +57,34 @@ async def deploy_on_approval(
     )
 
 
-# One group per wake contract: ask, interpret, then clarify/deploy.
-FLOW.node(InterpretApproval(), on=PendingQuestion, name="interpret")
-FLOW.node_group(
-    [ClarifyApproval(), deploy_on_approval],
-    on=ApprovalDecision,
+flow = Flow(
+    name="approval-gate",
+    allow_cycles=[PendingQuestion, ApprovalDecision],
+)
+_request = flow.input(Request)
+_asked = flow.node(
+    ask_approval,
+    inputs={"request": _request},
+    name="ask",
+)
+_decision = add_approval_interpreter(
+    flow,
+    source=_asked.changed,
+    name="interpret",
+)
+add_approval_clarifier(flow, source=_decision, name="clarify")
+_deploy = flow.node(
+    deploy_on_approval,
+    inputs={"decision": _decision, "request": _request.readonly()},
     name="decide",
 )
-FLOW.start(ask_approval).finish(deploy_on_approval)
+flow.output(_deploy)
 
 #: The runnable app; `Chat` is opened from it.
-APP = FLOW.compile()
+APP = flow.compile()
+
+#: Compatibility alias.
+FLOW = flow
 
 
 def build_chat() -> Chat:

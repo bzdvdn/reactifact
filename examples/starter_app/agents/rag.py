@@ -1,14 +1,9 @@
-"""`rag` mode: search → materialize → answer as explicit reactive agents."""
+"""`rag` mode: typed search → materialize → answer over explicit Flow ports."""
 
 from __future__ import annotations
 
-from typing import Any
-
-from reactifact import Artifact, Context, Effects
-from reactifact.consume import Consume
-from reactifact.flow._reactive import Flow
-from reactifact.flow.nodes import BaseNode
-from reactifact.recipes import fan_out_sources, find_all, materialize_doc
+from reactifact import SUPPORTED_BY, Artifact, Context, Flow, Linked
+from reactifact.recipes import search_sources, source_ref_id
 from reactifact.sources import SourceRef
 from reactifact.structured import llm_reply as structured_reply
 
@@ -21,106 +16,89 @@ RAG_SYSTEM = (
 )
 
 
-class _SearchStep(BaseNode):
-    def __init__(self) -> None:
-        super().__init__(produces=SourceRef, select=[Question])
+async def search_docs(
+    context: Context,
+    question: Artifact[Question],
+) -> list[Artifact[SourceRef]]:
+    refs = await search_sources(
+        context,
+        question.data.text,
+        owner_id=question.id,
+        limit=5,
+    )
+    return [Artifact(ref, id=source_ref_id(ref, question.id)) for ref in refs]
 
-    async def run(
-        self,
-        context: Context,
-        effects: Effects,
-        trigger: Artifact[Any] | None,
-        inputs: list[Artifact[Any]],
-    ) -> None:
-        question = (
-            trigger
-            if isinstance(trigger, Artifact) and isinstance(trigger.data, Question)
-            else None
-        )
-        if question is None:
-            question = next(
-                (item for item in inputs if isinstance(item.data, Question)), None
-            )
-        if question is None:
-            return None
-        await fan_out_sources(
-            context,
-            question.data.text,
-            owner_id=question.id,
-            limit=5,
-        )
+
+async def resolve_doc(
+    context: Context,
+    ref: Artifact[SourceRef],
+) -> Linked[Artifact[Doc]] | None:
+    source = context.resources.get_source(ref.data.source_id)
+    if source is None:
         return None
-
-
-class _ResolveStep(BaseNode):
-    def __init__(self) -> None:
-        super().__init__(produces=Doc, select=[SourceRef])
-
-    async def run(
-        self,
-        context: Context,
-        effects: Effects,
-        trigger: Artifact[Any] | None,
-        inputs: list[Artifact[Any]],
-    ) -> None:
-        ref = (
-            trigger
-            if isinstance(trigger, Artifact) and isinstance(trigger.data, SourceRef)
-            else None
-        )
-        if ref is None:
-            return None
-        await materialize_doc(context, ref, doc_type=Doc)
+    try:
+        content = await source.resolve(ref.data)
+    except Exception:  # noqa: BLE001 — an unreadable source is omitted
         return None
-
-
-class _AnswerStep(BaseNode):
-    def __init__(self) -> None:
-        super().__init__(
-            produces=RagAnswer,
-            select=[Consume(Doc), Consume(Question, wakes=False)],
-        )
-
-    async def run(
-        self,
-        context: Context,
-        effects: Effects,
-        trigger: Artifact[Any] | None,
-        inputs: list[Artifact[Any]],
-    ) -> None:
-        question = context.latest(Question)
-        docs = find_all(inputs, Doc)
-        if question is None or not docs:
-            return None
-        prompt = "\n\n".join(f"[{doc.data.locator}]\n{doc.data.text}" for doc in docs)
-        text = await structured_reply(
-            context.resources.llm,
-            system=RAG_SYSTEM,
-            user=f"Question: {question.data.text}\n\nSources:\n{prompt}",
-        )
-        if not text:
-            return None
-        handle = effects.create_once_from(
-            question,
-            RagAnswer(
-                text=text,
-                sources=[doc.data.locator for doc in docs if doc.data.locator],
+    return Linked(
+        Artifact(
+            Doc(
+                text=str(content),
+                locator=ref.data.locator,
+                title=ref.data.title,
             ),
-        )
-        if handle is None:
-            return None
-        for doc in docs:
-            handle.link("supported_by", doc)
+            id=f"resolved:{ref.id}",
+        ),
+        links=[("materialized_from", ref)],
+    )
+
+
+async def answer_question(
+    context: Context,
+    question: Artifact[Question] | None,
+    docs: list[Artifact[Doc]],
+) -> Linked[RagAnswer] | None:
+    if question is None or not docs:
         return None
+    prompt = "\n\n".join(f"[{doc.data.locator}]\n{doc.data.text}" for doc in docs)
+    text = await structured_reply(
+        context.resources.llm,
+        system=RAG_SYSTEM,
+        user=f"Question: {question.data.text}\n\nSources:\n{prompt}",
+    )
+    if not text:
+        return None
+    return Linked(
+        RagAnswer(
+            text=text,
+            sources=[doc.data.locator for doc in docs if doc.data.locator],
+        ),
+        links=tuple((SUPPORTED_BY, doc) for doc in docs),
+    )
 
 
-RAG_FLOW = Flow(name="starter-rag")
-_SEARCH = _SearchStep()
-_RESOLVE = _ResolveStep()
-_ANSWER = _AnswerStep()
-RAG_FLOW.node(_SEARCH)
-RAG_FLOW.node(_RESOLVE)
-RAG_FLOW.node(_ANSWER)
-RAG_FLOW.start(_SEARCH).finish(_ANSWER)
+flow = Flow(name="starter-rag")
+_question = flow.input(Question)
+_search = flow.node(search_docs, inputs={"question": _question}, name="search")
+_docs = flow.node(resolve_doc, inputs={"ref": _search}, name="resolve")
+_answer = flow.node(
+    answer_question,
+    inputs={
+        "question": _question.readonly(),
+        "docs": _docs.created.changed.debounce(),
+    },
+    name="answer",
+)
+flow.output(_answer)
 
-__all__ = ["RAG_FLOW", "RAG_SYSTEM"]
+#: The starter RAG flow (compatibility name used by the app).
+RAG_FLOW = flow
+
+__all__ = [
+    "RAG_FLOW",
+    "RAG_SYSTEM",
+    "answer_question",
+    "flow",
+    "resolve_doc",
+    "search_docs",
+]

@@ -8,12 +8,11 @@ can walk the chain to an auditable record.
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Any
 
 from reactifact import Artifact, Context, Linked
-from reactifact._step import Select
-from reactifact.flow.nodes import BaseNode
-from reactifact.recipes import fan_out_sources
+from reactifact.recipes import search_sources as search_source_refs
+from reactifact.recipes import source_ref_id
 from reactifact.sources import SourceRef
 
 from examples.fintech_audit.models import (
@@ -29,19 +28,18 @@ from examples.fintech_audit.models import (
 POLICY_THRESHOLD = 0.10
 
 
-class SearchSources(BaseNode):
+async def search_sources(
+    context: Context,
+    question: Artifact[Question],
+) -> list[Artifact[SourceRef]]:
     """Query the configured sources and emit ranked, scoped `SourceRef`s."""
-
-    def __init__(self) -> None:
-        super().__init__(produces=SourceRef, select=[Question], name="search_sources")
-
-    async def run(self, context: Context, question: Artifact[Question]) -> None:
-        await fan_out_sources(
-            context, question.data.text, owner_id=question.id, limit=5
-        )
-
-
-search_sources = SearchSources()
+    refs = await search_source_refs(
+        context,
+        question.data.text,
+        owner_id=question.id,
+        limit=5,
+    )
+    return [Artifact(ref, id=source_ref_id(ref, question.id)) for ref in refs]
 
 
 async def materialize(
@@ -121,12 +119,15 @@ async def compute_spend(
 async def compute_variance(
     spend: Artifact[Spend],
     question: Artifact[Question],
-    budget_table: Annotated[
-        Artifact[Table],
-        Select[Table].when(lambda a: a.data.locator.endswith("budget.csv")),
-    ],
+    tables: list[Artifact[Table]],
 ) -> Linked[Artifact[Variance]] | None:
     """Actual vs budget, and whether the variance crosses the policy line."""
+    budget_table = next(
+        (table for table in tables if table.data.locator.endswith("budget.csv")),
+        None,
+    )
+    if budget_table is None:
+        return None
     budget = _budget_for(budget_table.data, spend.data.category)
     if budget is None:
         return None
@@ -214,7 +215,6 @@ async def answer(
 
 __all__ = [
     "POLICY_THRESHOLD",
-    "SearchSources",
     "answer",
     "compute_spend",
     "compute_variance",

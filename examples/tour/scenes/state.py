@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any, cast
+from typing import Any, cast
 
 from pydantic import BaseModel
-from reactifact import Artifact, Budget, Context
-from reactifact._step import Select
-from reactifact.flow._reactive import Flow
-from reactifact.flow.nodes import BaseNode
+from reactifact import Artifact, Budget, Context, Flow
 
 
 class Seed(BaseModel):
@@ -24,11 +21,7 @@ async def start_draft(seed: Seed) -> Artifact[Draft]:
     return Artifact(Draft(text=seed.text), id="draft:1")
 
 
-async def polish_draft(
-    draft: Annotated[
-        Artifact[Draft], Select[Draft].when(lambda a: a.data.revision < 2)
-    ],
-) -> Artifact[Draft]:
+async def polish_draft(draft: Artifact[Draft]) -> Artifact[Draft]:
     return Artifact(
         draft.data.model_copy(
             update={
@@ -40,16 +33,23 @@ async def polish_draft(
     )
 
 
-_START = BaseNode.from_callable(start_draft, provenance=None)
-_POLISH = BaseNode.from_callable(polish_draft, provenance=None)
-
-FLOW = Flow(name="state", allow_cycles=[Draft])
-FLOW.node_group(
-    [_START, _POLISH],
-    on=[Seed, Select[Draft].when(lambda a: a.data.revision < 2)],
-    name="state",
+flow = Flow(name="state", allow_cycles=[Draft])
+_seed = flow.input(Seed)
+_start = flow.node(
+    start_draft,
+    inputs={"seed": _seed},
+    name="state-start",
+    provenance=None,
 )
-FLOW.start(_START).finish(_POLISH)
+_polish = flow.node(
+    polish_draft,
+    inputs={"draft": _start.created.changed.where(lambda draft: draft.revision < 2)},
+    name="state-polish",
+    provenance=None,
+)
+flow.output(_polish)
+
+FLOW = flow
 
 
 async def run_state() -> dict[str, Any]:

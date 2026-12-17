@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import inspect
 import types
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import reduce
 from operator import or_
@@ -34,6 +34,7 @@ from typing import (
     get_args,
     get_origin,
     get_type_hints,
+    overload,
 )
 
 from pydantic import BaseModel
@@ -145,6 +146,10 @@ class Port(Generic[T]):
     name: str | None = None
     is_input: bool = False
     watch: bool = False
+    condition: Callable[[Any], bool] | None = field(
+        default=None, repr=False, compare=False
+    )
+    debounced: bool = False
 
     @property
     def model(self) -> Any:
@@ -178,12 +183,28 @@ class Port(Generic[T]):
             name=self.name,
             is_input=self.is_input,
             watch=self.watch,
+            condition=self.condition,
+            debounced=self.debounced,
         )
         return port
 
     def readonly(self) -> Port[T]:
         """Deliver the input without using this port as a wake trigger."""
         return replace(self, trigger=False)
+
+    def where(self, predicate: Callable[[T], bool]) -> Port[T]:
+        """Only wake on artifact data matching ``predicate``."""
+        if self.condition is not None:
+            previous = self.condition
+            combined = lambda value, _p=previous, _q=predicate: (  # noqa: E731
+                _p(value) and _q(value)
+            )
+            return replace(self, condition=combined)
+        return replace(self, condition=predicate)
+
+    def debounce(self) -> Port[T]:
+        """Collapse multiple matching events in one generation into one wake."""
+        return replace(self, debounced=True)
 
     def case(self, model: type[U]) -> Port[U]:
         allowed = _union_parts(self.base_model)
@@ -201,6 +222,8 @@ class Port(Generic[T]):
             name=self.name,
             is_input=self.is_input,
             watch=self.watch,
+            condition=self.condition,
+            debounced=self.debounced,
         )
         return port
 
@@ -381,9 +404,10 @@ class Flow:
         return AnyOfPort(*ports)
 
     # ------------------------------------------------------------------ nodes
+    @overload
     def node(
         self,
-        fn: Callable[..., T],
+        fn: Callable[..., U],
         *,
         name: str | None = None,
         inputs: Mapping[str, PortLike] | None = None,
@@ -394,7 +418,86 @@ class Flow:
         capabilities: Sequence[str] | None = None,
         retry: RetryPolicy | None = None,
         timeout: float | None = None,
-    ) -> NodeHandle[T]:
+    ) -> NodeHandle[U]: ...
+
+    @overload
+    def node(
+        self,
+        fn: Callable[..., Artifact[U]],
+        *,
+        name: str | None = None,
+        inputs: Mapping[str, PortLike] | None = None,
+        provenance: RelationName | str | bool | None = DERIVED_FROM,
+        scope: Scope | str | None = None,
+        priority: int | None = None,
+        concurrency_limit: int | None = None,
+        capabilities: Sequence[str] | None = None,
+        retry: RetryPolicy | None = None,
+        timeout: float | None = None,
+    ) -> NodeHandle[U]: ...
+
+    @overload
+    def node(
+        self,
+        fn: Callable[..., Awaitable[U]],
+        *,
+        name: str | None = None,
+        inputs: Mapping[str, PortLike] | None = None,
+        provenance: RelationName | str | bool | None = DERIVED_FROM,
+        scope: Scope | str | None = None,
+        priority: int | None = None,
+        concurrency_limit: int | None = None,
+        capabilities: Sequence[str] | None = None,
+        retry: RetryPolicy | None = None,
+        timeout: float | None = None,
+    ) -> NodeHandle[U]: ...
+
+    @overload
+    def node(
+        self,
+        fn: Callable[..., Awaitable[Artifact[U]]],
+        *,
+        name: str | None = None,
+        inputs: Mapping[str, PortLike] | None = None,
+        provenance: RelationName | str | bool | None = DERIVED_FROM,
+        scope: Scope | str | None = None,
+        priority: int | None = None,
+        concurrency_limit: int | None = None,
+        capabilities: Sequence[str] | None = None,
+        retry: RetryPolicy | None = None,
+        timeout: float | None = None,
+    ) -> NodeHandle[U]: ...
+
+    @overload
+    def node(
+        self,
+        fn: Callable[..., object],
+        *,
+        name: str | None = None,
+        inputs: Mapping[str, PortLike] | None = None,
+        provenance: RelationName | str | bool | None = DERIVED_FROM,
+        scope: Scope | str | None = None,
+        priority: int | None = None,
+        concurrency_limit: int | None = None,
+        capabilities: Sequence[str] | None = None,
+        retry: RetryPolicy | None = None,
+        timeout: float | None = None,
+    ) -> NodeHandle[Any]: ...
+
+    def node(
+        self,
+        fn: Callable[..., object],
+        *,
+        name: str | None = None,
+        inputs: Mapping[str, PortLike] | None = None,
+        provenance: RelationName | str | bool | None = DERIVED_FROM,
+        scope: Scope | str | None = None,
+        priority: int | None = None,
+        concurrency_limit: int | None = None,
+        capabilities: Sequence[str] | None = None,
+        retry: RetryPolicy | None = None,
+        timeout: float | None = None,
+    ) -> NodeHandle[Any]:
         if self._find_node(fn) is not None:
             raise ValueError(f"Flow {self.name!r}: callable already registered")
         try:
@@ -562,10 +665,18 @@ class Flow:
                 if not port.trigger:
                     continue
                 event_types = _event_types(port.event)
+                condition = _port_condition(port)
                 for model in _union_parts(port.base_model):
                     if not isinstance(model, type) or not issubclass(model, BaseModel):
                         continue
-                    consumes.append(Consume(model, event_types=event_types))
+                    consumes.append(
+                        Consume(
+                            model,
+                            condition=condition,
+                            event_types=event_types,
+                            debounce=port.debounced,
+                        )
+                    )
         return consumes or None
 
     def _terminal_models(self) -> tuple[type | str, ...]:
@@ -616,10 +727,13 @@ class Flow:
                     "Flow prototype: deleted recipe inputs are not wired "
                     "on the old reactive runtime yet"
                 )
+            condition = _port_condition(source)
             wake = [
                 Consume(
                     model,
+                    condition=condition,
                     event_types=_event_types(source.event),
+                    debounce=source.debounced,
                 )
                 for model in _union_parts(source.base_model)
                 if isinstance(model, type) and issubclass(model, BaseModel)
@@ -886,6 +1000,13 @@ class Flow:
 
 def _is_model_type(value: object) -> TypeGuard[type[BaseModel]]:
     return isinstance(value, type) and issubclass(value, BaseModel)
+
+
+def _port_condition(port: Port[Any]) -> Callable[[Artifact[Any]], bool] | None:
+    predicate = port.condition
+    if predicate is None:
+        return None
+    return lambda artifact: predicate(artifact.data)
 
 
 def _ports_in(source: PortLike) -> tuple[Port[Any], ...]:

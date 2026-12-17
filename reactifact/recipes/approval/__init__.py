@@ -25,7 +25,13 @@ from .models import (
     ApprovalIntent,
 )
 from .policy import APPROVAL_SYSTEM, APPROVAL_USER, ApprovalPolicy
-from .steps import ApprovalFlow, ClarifyApproval, InterpretApproval
+from .steps import (
+    ApprovalFlow,
+    ClarifyApproval,
+    InterpretApproval,
+    add_approval_clarifier,
+    add_approval_interpreter,
+)
 
 __all__ = [
     "APPROVAL_KINDS",
@@ -39,5 +45,7 @@ __all__ = [
     "ApprovalPolicy",
     "ClarifyApproval",
     "InterpretApproval",
+    "add_approval_clarifier",
+    "add_approval_interpreter",
     "classify_approval",
 ]

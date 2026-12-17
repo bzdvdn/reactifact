@@ -20,20 +20,17 @@ import io
 import os
 import sys
 import textwrap
-from typing import Annotated, Any
+from typing import Any
 
 from pydantic import BaseModel, Field
 
-from ._step import Select
 from .application import Application
 from .artifacts import Artifact
 from .audit import context_hash
 from .budget import Budget
 from .config import RunConfig
 from .context import Context
-from .flow import Linked
-from .flow._reactive import Flow as LegacyFlow
-from .selector import Condition
+from .flow import Flow, Linked
 
 QUESTION = "What is the Q2 cloud spend variance, and does policy require approval?"
 THRESHOLD = 0.10
@@ -130,11 +127,15 @@ def compute_spend(
 def compute_variance(
     spend: Artifact[Spend],
     question: Artifact[Question],
-    budget_table: Annotated[
-        Artifact[Table], Select.where(Condition.equals("locator", "budget.csv"))
-    ],
+    tables: list[Artifact[Table]],
 ) -> Linked[Artifact[Variance]] | None:
     """Actual vs budget, and the policy verdict — again, plain Python."""
+    budget_table = next(
+        (table for table in tables if table.data.locator == "budget.csv"),
+        None,
+    )
+    if budget_table is None:
+        return None
     budget: float | None = None
     for row in budget_table.data.rows:
         if _cell(budget_table.data, row, "category") == spend.data.category:
@@ -216,19 +217,40 @@ def answer(
 STEPS = [compute_spend, compute_variance, answer]
 
 #: The reusable definition behind `reactifact demo` and `demo --web`.
-FLOW = LegacyFlow(
-    name="demo",
-    extra_seed_types=[Table, Policy],
-)
-FLOW.node(
+FLOW = Flow(name="demo")
+_question = FLOW.input(Question)
+_tables = FLOW.input(Table)
+_policy = FLOW.input(Policy)
+_spend = FLOW.node(
     compute_spend,
-    on=Select[Table].where(Condition.equals("locator", "transactions.csv")),
+    inputs={
+        "table": _tables.where(lambda table: table.locator == "transactions.csv"),
+        "question": _question.readonly(),
+    },
     name="compute_spend",
     provenance=None,
 )
-FLOW.node(compute_variance, on=Spend, name="compute_variance", provenance=None)
-FLOW.node(answer, on=Variance, name="answer", provenance=None)
-FLOW.start(compute_spend, seed=Question).finish(answer, answer=Answer)
+_variance = FLOW.node(
+    compute_variance,
+    inputs={
+        "spend": _spend,
+        "question": _question.readonly(),
+        "tables": _tables.readonly(),
+    },
+    name="compute_variance",
+    provenance=None,
+)
+_answer = FLOW.node(
+    answer,
+    inputs={
+        "variance": _variance,
+        "question": _question.readonly(),
+        "policy": _policy.readonly(),
+    },
+    name="answer",
+    provenance=None,
+)
+FLOW.output(_answer)
 
 
 def build_app(*, tracer: Any | None = None) -> Application:

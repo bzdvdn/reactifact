@@ -42,6 +42,14 @@ Reusable agent shapes. Recipes are documented by example in [Recipes](../en/reci
 
 ::: reactifact.recipes.InterpretApproval
 
+### `add_approval_clarifier`
+
+::: reactifact.recipes.add_approval_clarifier
+
+### `add_approval_interpreter`
+
+::: reactifact.recipes.add_approval_interpreter
+
 ## Supervisor
 
 ### `ApprovalGate`

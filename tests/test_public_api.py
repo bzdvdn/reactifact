@@ -702,6 +702,8 @@ FROZEN: dict[str, frozenset[str]] = {
             "TurnFacts",
             "WindowPruner",
             "WindowSummarizer",
+            "add_approval_interpreter",
+            "add_approval_clarifier",
             "add_message",
             "changed_fields",
             "classify_approval",

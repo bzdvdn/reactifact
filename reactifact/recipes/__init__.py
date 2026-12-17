@@ -100,6 +100,8 @@ from .approval import (
     ApprovalPolicy,
     ClarifyApproval,
     InterpretApproval,
+    add_approval_clarifier,
+    add_approval_interpreter,
     classify_approval,
 )
 from .cleanup import (
@@ -168,6 +170,8 @@ __all__ = [
     "ApprovalPolicy",
     "ClarifyApproval",
     "InterpretApproval",
+    "add_approval_clarifier",
+    "add_approval_interpreter",
     "classify_approval",
     # inputs, cleanup, identity
     "SeedIdentity",

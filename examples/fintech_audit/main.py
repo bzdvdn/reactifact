@@ -25,11 +25,17 @@ from pathlib import Path
 if __package__ in (None, ""):  # run as a script — add the repo root to sys.path
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from reactifact import Application, Budget, Context, RunConfig, RuntimeResources
+from reactifact import (
+    Application,
+    Budget,
+    Context,
+    Flow,
+    RunConfig,
+    RuntimeResources,
+)
 from reactifact.audit import build_report, context_hash, report_to_markdown
-from reactifact.flow._reactive import Flow
 from reactifact.recipes import keyword_score
-from reactifact.sources import CSVSource, FileSystemSource, SourceRef
+from reactifact.sources import CSVSource, FileSystemSource
 
 from examples.fintech_audit.agents import (
     answer,
@@ -50,16 +56,46 @@ from examples.fintech_audit.models import (
 STEPS = [search_sources, materialize, compute_spend, compute_variance, answer]
 
 #: The reusable definition: one deterministic flow, typed seed and answer.
-FLOW = Flow(
-    name="fintech-audit",
-    extra_terminal_types=[Policy],
+FLOW = Flow(name="fintech-audit")
+_question = FLOW.input(Question)
+_search = FLOW.node(search_sources, inputs={"question": _question}, name="search")
+_materialized = FLOW.node(
+    materialize,
+    inputs={"ref": _search},
+    name="materialize",
+    provenance=None,
 )
-FLOW.node(search_sources, on=Question, name="search")
-FLOW.node(materialize, on=SourceRef, name="materialize", provenance=None)
-FLOW.node(compute_spend, on=Table, name="spend", provenance=None)
-FLOW.node(compute_variance, on=Spend, name="variance", provenance=None)
-FLOW.node(answer, on=Variance, name="answer", provenance=None)
-FLOW.start(search_sources).finish(answer)
+_tables = _materialized.case(Table)
+_policy = _materialized.case(Policy)
+_spend = FLOW.node(
+    compute_spend,
+    inputs={
+        "table": _tables.where(
+            lambda table: table.locator.endswith("transactions.csv")
+        ),
+        "question": _question.readonly(),
+    },
+    name="spend",
+    provenance=None,
+)
+_variance = FLOW.node(
+    compute_variance,
+    inputs={
+        "spend": _spend,
+        "question": _question.readonly(),
+        "tables": _tables.readonly(),
+    },
+    name="variance",
+    provenance=None,
+)
+_answer = FLOW.node(
+    answer,
+    inputs={"variance": _variance, "question": _question.readonly()},
+    name="answer",
+    provenance=None,
+)
+FLOW.output(_policy)
+FLOW.output(_answer)
 
 DATA = Path(__file__).parent / "data"
 QUESTION = "What is the Q2 cloud spend variance, and does policy require approval?"

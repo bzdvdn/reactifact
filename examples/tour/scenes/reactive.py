@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Any
 
 from pydantic import BaseModel
-from reactifact import Artifact, Budget, Context
-from reactifact._step import Latest, Select
-from reactifact.flow._reactive import Flow
-from reactifact.flow.nodes import BaseNode
+from reactifact import Artifact, Budget, Context, Flow
 
 
 class Topic(BaseModel):
@@ -41,7 +38,7 @@ async def fan_out_facts(topic: Topic) -> list[Artifact[Fact]]:
 async def collect_facts(
     facts: list[Artifact[Fact]],
     policy: Policy,
-    topic: Annotated[Topic, Latest()],
+    topic: Topic,
 ) -> Artifact[Digest]:
     return Artifact(
         Digest(
@@ -53,16 +50,28 @@ async def collect_facts(
     )
 
 
-_FAN_OUT = BaseNode.from_callable(fan_out_facts, provenance=None)
-_COLLECT = BaseNode.from_callable(collect_facts, provenance=None)
-
-FLOW = Flow(name="reactive")
-FLOW.node_group(
-    [_FAN_OUT, _COLLECT],
-    on=[Topic, Select[Fact].latest().debounce()],
-    name="reactive",
+flow = Flow(name="reactive")
+_topic = flow.input(Topic)
+_policy = flow.input(Policy)
+_fan_out = flow.node(
+    fan_out_facts,
+    inputs={"topic": _topic},
+    name="reactive-fanout",
+    provenance=None,
 )
-FLOW.start(_FAN_OUT).finish(_COLLECT)
+_collect = flow.node(
+    collect_facts,
+    inputs={
+        "facts": _fan_out.created.changed.debounce(),
+        "policy": _policy.readonly(),
+        "topic": _topic.readonly(),
+    },
+    name="reactive-collect",
+    provenance=None,
+)
+flow.output(_collect)
+
+FLOW = flow
 
 
 async def run_reactive() -> dict[str, Any]:
