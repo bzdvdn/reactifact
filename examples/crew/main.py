@@ -1,4 +1,4 @@
-"""A small CrewAI-style support crew ported to typed reactifact artifacts.
+"""A small CrewAI-style support crew ported to typed reactifact Flow nodes.
 
 Run offline: ``.venv/bin/python -m examples.crew.main``.
 """
@@ -8,11 +8,9 @@ from __future__ import annotations
 from pydantic import BaseModel
 from reactifact import (
     Application,
+    Flow,
     LLMProvider,
-    Pipeline,
-    RunConfig,
     RuntimeResources,
-    step,
 )
 from reactifact.structured import llm_reply
 
@@ -35,7 +33,10 @@ class Reply(BaseModel):
     text: str
 
 
-@step
+FLOW = Flow(name="support-crew")
+
+
+@FLOW.node
 async def check_policy(ticket: Ticket) -> PolicyCheck:
     text = ticket.text.lower()
     if "refund" in text:
@@ -43,14 +44,14 @@ async def check_policy(ticket: Ticket) -> PolicyCheck:
     return PolicyCheck(topic="other", covered=False)
 
 
-@step
+@FLOW.node
 async def decide(check: PolicyCheck) -> Decision:
     if check.covered:
         return Decision(verdict="approve", reason="refund policy covers this request")
     return Decision(verdict="escalate", reason="needs a human review")
 
 
-@step
+@FLOW.node
 async def draft_reply(
     decision: Decision,
     ticket: Ticket,
@@ -66,16 +67,11 @@ async def draft_reply(
     return Reply(text=text or f"Decision: {verdict}. Reason: {reason}.")
 
 
-PIPELINE = Pipeline(seed_type=Ticket, answer_type=Reply, name="support-crew")
-PIPELINE.on(Ticket, check_policy, name="policy")
-PIPELINE.on(PolicyCheck, decide, name="decide")
-PIPELINE.on(Decision, draft_reply, name="reply")
+FLOW.start(check_policy).finish(draft_reply)
 
 
 def build_app(resources: RuntimeResources | None = None) -> Application:
-    return PIPELINE.to_application(
-        config=RunConfig(resources=resources or RuntimeResources.from_env()),
-    )
+    return FLOW.compile(resources=resources or RuntimeResources.from_env())
 
 
 def main() -> None:

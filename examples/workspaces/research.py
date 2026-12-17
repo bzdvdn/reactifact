@@ -11,12 +11,11 @@ from reactifact import (
     Application,
     Artifact,
     Chat,
+    Flow,
     LLMProvider,
-    Pipeline,
     RunConfig,
     RuntimeResources,
     SessionStore,
-    step,
 )
 from reactifact.chat import ChatMemory
 from reactifact.structured import llm_reply
@@ -36,7 +35,10 @@ RESEARCH_SYSTEM = (
 )
 
 
-@step(name="research")
+RESEARCH_FLOW = Flow(name="research")
+
+
+@RESEARCH_FLOW.node
 async def research_answer(
     question: Artifact[ResearchQuestion],
     llm: LLMProvider | None,
@@ -45,12 +47,7 @@ async def research_answer(
     return ResearchReply(text=text or OFFLINE_REPLY)
 
 
-PIPELINE = Pipeline(
-    seed_type=ResearchQuestion,
-    answer_type=ResearchReply,
-    name="research",
-)
-PIPELINE.mount([research_answer])
+RESEARCH_FLOW.start(research_answer).finish(research_answer)
 
 
 def build_research_application(
@@ -59,7 +56,7 @@ def build_research_application(
     tracer: Tracer,
     workspace_id: str = "research",
 ) -> Application:
-    return PIPELINE.to_application(
+    return RESEARCH_FLOW.compile(
         config=RunConfig(
             resources=RuntimeResources(llm=llm),
             tracer=tracer,
@@ -89,7 +86,7 @@ def build_research_assistant(
 
 __all__ = [
     "OFFLINE_REPLY",
-    "PIPELINE",
+    "RESEARCH_FLOW",
     "RESEARCH_SYSTEM",
     "build_research_application",
     "build_research_assistant",

@@ -6,7 +6,7 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from reactifact import Context, Ensure, PendingAction, RuntimeResources
+from reactifact import Context, Outbox, PendingAction, RuntimeResources
 from reactifact.checkpoints import FileKVBackend, InMemoryKVBackend
 from reactifact.recipes.memory_store import MemoryStore
 
@@ -220,8 +220,8 @@ def test_forget_source_rejects_an_empty_session():
         asyncio.run(memory.forget_source("   "))
 
 
-def test_remember_later_is_a_return_style_step_instruction():
-    """The high-level spelling needs no Effects/Outbox at the call site."""
+def test_remember_later_is_a_typed_outbox_result():
+    """The high-level spelling needs no Effects/PendingAction at the call site."""
     from pydantic import BaseModel
 
     class Report(BaseModel):
@@ -236,13 +236,12 @@ def test_remember_later_is_a_return_style_step_instruction():
         source_session="admin1:s1",
     )
 
-    assert isinstance(instruction, Ensure)
+    assert isinstance(instruction, Outbox)
     assert instruction.id == f"action:memory:report:{report.id}"
-    assert isinstance(instruction.data, PendingAction)
-    assert instruction.data.kind == "memory.remember"
-    assert instruction.data.idempotency_key == f"memory:report:{report.id}"
-    assert instruction.data.payload["source_artifact"] == report.id
-    assert instruction.data.payload["source_session"] == "admin1:s1"
+    assert instruction.kind == "memory.remember"
+    assert instruction.idempotency_key == f"memory:report:{report.id}"
+    assert instruction.payload.source_artifact == report.id
+    assert instruction.payload.source_session == "admin1:s1"
 
 
 def test_memory_dispatch_indexes_a_committed_action():

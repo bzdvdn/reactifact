@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from reactifact import Artifact, Context, Effects, Group, Pipeline, Step
+from reactifact import Artifact, Context, Effects, Flow
 from reactifact.consume import Consume
+from reactifact.flow.nodes import BaseNode
 from reactifact.recipes import fan_out_sources, find_all, materialize_doc
 from reactifact.sources import SourceRef
 from reactifact.structured import llm_reply as structured_reply
@@ -19,7 +20,7 @@ RAG_SYSTEM = (
 )
 
 
-class _SearchStep(Step):
+class _SearchStep(BaseNode):
     def __init__(self) -> None:
         super().__init__(produces=SourceRef, select=[Question])
 
@@ -50,7 +51,7 @@ class _SearchStep(Step):
         return None
 
 
-class _ResolveStep(Step):
+class _ResolveStep(BaseNode):
     def __init__(self) -> None:
         super().__init__(produces=Doc, select=[SourceRef])
 
@@ -72,7 +73,7 @@ class _ResolveStep(Step):
         return None
 
 
-class _AnswerStep(Step):
+class _AnswerStep(BaseNode):
     def __init__(self) -> None:
         super().__init__(
             produces=RagAnswer,
@@ -112,17 +113,13 @@ class _AnswerStep(Step):
         return None
 
 
-RAG_PIPELINE = Pipeline(seed_type=Question, answer_type=RagAnswer, name="starter-rag")
-RAG_PIPELINE.mount(
-    [
-        Group(steps=[_SearchStep()], on=[Question], name="search"),
-        Group(steps=[_ResolveStep()], on=[SourceRef], name="resolve"),
-        Group(
-            steps=[_AnswerStep()],
-            on=[Consume(Doc), Consume(Question, wakes=False)],
-            name="answer",
-        ),
-    ]
-)
+RAG_FLOW = Flow(name="starter-rag")
+_SEARCH = _SearchStep()
+_RESOLVE = _ResolveStep()
+_ANSWER = _AnswerStep()
+RAG_FLOW.node(_SEARCH)
+RAG_FLOW.node(_RESOLVE)
+RAG_FLOW.node(_ANSWER)
+RAG_FLOW.start(_SEARCH).finish(_ANSWER)
 
-__all__ = ["RAG_PIPELINE", "RAG_SYSTEM"]
+__all__ = ["RAG_FLOW", "RAG_SYSTEM"]

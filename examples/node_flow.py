@@ -19,7 +19,7 @@ from reactifact import (
     DERIVED_FROM,
     SUPPORTED_BY,
     Artifact,
-    Pipeline,
+    Flow,
     Select,
 )
 
@@ -42,7 +42,7 @@ class Reply(BaseModel):
     text: str
 
 
-pipeline = Pipeline(name="support")
+pipeline = Flow(name="support")
 
 
 @pipeline.node
@@ -75,7 +75,7 @@ pipeline.start(check_policy).finish(draft_reply)
 
 
 def main() -> None:
-    result = pipeline.to_application().run(Ticket(text="I need a refund for order 42"))
+    result = pipeline.compile().run(Ticket(text="I need a refund for order 42"))
     reply = result.latest(Reply)
     assert reply is not None
     print(f"{reply.id}: {reply.data.text}")

@@ -471,7 +471,7 @@ class Flow:
     # ---------------------------------------------------------- start/finish
     def start(
         self,
-        node: Callable[..., Any],
+        node: Callable[..., Any] | BaseNode,
         *,
         seed: type[BaseModel] | None = None,
     ) -> Flow:
@@ -508,7 +508,7 @@ class Flow:
 
     def finish(
         self,
-        node: Callable[..., Any],
+        node: Callable[..., Any] | BaseNode,
         *,
         answer: type[BaseModel] | None = None,
     ) -> Flow:

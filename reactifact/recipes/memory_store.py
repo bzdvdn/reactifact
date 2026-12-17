@@ -20,14 +20,13 @@ artifact-aware `remember_artifact`:
 caller does not hand-manage a record id. The lower-level `put`/`get`/`list`/
 `search` methods remain public for migrations and custom indexes.
 
-For a write that must happen only after the artifact commits, a `@step`
-returns `remember_later(artifact, ...)` — an `Ensure(PendingAction)` the
-runtime writes like any other return value; the app passes
-`dispatcher=MemoryStore.dispatch` so the recipe performs the actual write
-after the generation commits:
+For a write that must happen only after the artifact commits, a flow node
+returns `remember_later(artifact, ...)` — an `Outbox` intent the runtime
+writes as a `PendingAction`; the app passes `dispatcher=MemoryStore.dispatch`
+so the recipe performs the actual write after the generation commits:
 
-    @step(produces=PendingAction)
-    async def remember(report: Artifact[Report]) -> Ensure:
+    @pipeline.node
+    async def remember(report: Artifact[Report]) -> Outbox[Any]:
         return memory.remember_later(report, key=f"report:{report.id}", ...)
 """
 
@@ -47,8 +46,8 @@ from pydantic import BaseModel, Field
 
 from .. import hashing
 from ..checkpoints import KVBackend
+from ..flow.primitives import Outbox
 from ..interrupt import PendingAction
-from ..step import Ensure
 from .text import keyword_score
 
 if TYPE_CHECKING:
@@ -57,6 +56,19 @@ if TYPE_CHECKING:
 
 #: Outbox action kind for `remember_later` / `MemoryStore.dispatch`.
 MEMORY_ACTION = "memory.remember"
+
+
+class _MemoryWritePayload(BaseModel):
+    key: str
+    text: str
+    kind: str
+    tags: dict[str, str] = Field(default_factory=dict)
+    ttl_seconds: float | None = None
+    source_session: str
+    source_artifact: str
+    source_version: int
+    data_type: str
+
 
 Searcher = Callable[["MemoryRecord", str], float]
 
@@ -452,20 +464,20 @@ class MemoryStore:
         tags: Mapping[str, str] | None,
         ttl_seconds: float | None,
         kind: str,
-    ) -> dict[str, Any]:
+    ) -> _MemoryWritePayload:
         if not key.strip():
             raise ValueError("memory key must be non-empty")
-        return {
-            "key": key,
-            "text": text if text is not None else _artifact_text(artifact),
-            "kind": kind,
-            "tags": dict(tags or {}),
-            "ttl_seconds": ttl_seconds,
-            "source_session": source_session,
-            "source_artifact": artifact.id,
-            "source_version": artifact.version,
-            "data_type": artifact.data_type,
-        }
+        return _MemoryWritePayload(
+            key=key,
+            text=text if text is not None else _artifact_text(artifact),
+            kind=kind,
+            tags=dict(tags or {}),
+            ttl_seconds=ttl_seconds,
+            source_session=source_session,
+            source_artifact=artifact.id,
+            source_version=artifact.version,
+            data_type=artifact.data_type,
+        )
 
     def remember_later(
         self,
@@ -477,19 +489,20 @@ class MemoryStore:
         tags: Mapping[str, str] | None = None,
         ttl_seconds: float | None = None,
         kind: str = "summary",
-    ) -> Ensure:
-        """Return an `Ensure(PendingAction)` for a post-commit memory write.
+    ) -> Outbox[Any]:
+        """Return an `Outbox` typed intent for a post-commit memory write.
 
-        Use it as a `@step` return value instead of wiring `Effects`/`Act`
+        Use it as a flow node return value instead of wiring `Effects`/`Act`
         at the call site:
 
-            @step(produces=PendingAction)
-            async def remember(report: Artifact[Report]) -> Ensure:
+            @pipeline.node
+            async def remember(report: Artifact[Report]) -> Outbox[Any]:
                 return memory.remember_later(
                     report, key=f"report:{report.id}", source_session=session_id
                 )
 
-        The runtime writes the action like any other return instruction;
+        The runtime writes an idempotent `PendingAction`
+        (`kind="memory.remember"`, id `action:memory:{key}`);
         `MemoryStore.dispatch` performs the actual write after the generation
         commits, so a failed turn never leaves a dangling memory entry.
         """
@@ -502,12 +515,12 @@ class MemoryStore:
             ttl_seconds=ttl_seconds,
             kind=kind,
         )
-        action = PendingAction(
+        return Outbox(
+            payload,
             kind=MEMORY_ACTION,
             idempotency_key=f"memory:{key}",
-            payload=payload,
+            id=f"action:memory:{key}",
         )
-        return Ensure(action, id=f"action:memory:{key}")
 
     @classmethod
     async def dispatch(cls, context: Context, action: Artifact[PendingAction]) -> None:

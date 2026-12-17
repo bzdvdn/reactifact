@@ -590,6 +590,28 @@ class Step:
         if isinstance(result, (Ask, Act, Resume)):
             result.apply(effects)
             return
+        # Typed Outbox result from the new Flow model may also be returned by
+        # legacy @step callables during migration; map it to the same
+        # idempotent PendingAction the flow node handler creates.
+        from ...flow.primitives import Outbox
+
+        if isinstance(result, Outbox):
+            from ...interrupt import PendingAction
+
+            payload = result.payload
+            if not hasattr(payload, "model_dump"):
+                raise TypeError("Outbox payload must be a Pydantic model")
+            kind = result.kind or type(payload).__name__.lower()
+            action = PendingAction(
+                kind=kind,
+                idempotency_key=result.idempotency_key,
+                payload=payload.model_dump(mode="json"),
+            )
+            effects.create_once(
+                action,
+                id=result.id or f"action:{result.idempotency_key}",
+            )
+            return
         if isinstance(result, Emit):
             handle = effects.create(result.data, id=result.id)
             for relation, target in result.links:

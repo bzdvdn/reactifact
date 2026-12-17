@@ -37,10 +37,10 @@ if __package__ in (None, ""):  # run as a script — add the repo root to sys.pa
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from dotenv import load_dotenv
-from examples.starter_app.agents import CHAT_PIPELINE, OFFLINE_REPLY
-from examples.starter_app.agents.rag import RAG_PIPELINE
-from examples.starter_app.agents.structured import STRUCTURED_PIPELINE
-from examples.starter_app.agents.tools import TOOLS_PIPELINE
+from examples.starter_app.agents import CHAT_FLOW, OFFLINE_REPLY
+from examples.starter_app.agents.rag import RAG_FLOW
+from examples.starter_app.agents.structured import STRUCTURED_FLOW
+from examples.starter_app.agents.tools import TOOLS_FLOW
 from examples.starter_app.models import (
     AnswerBody,
     AskRequest,
@@ -89,10 +89,10 @@ def create_app(
     trace_store = TraceStore(str(directory / "traces.db"))
     tracer = Tracer(store=trace_store)
 
-    structured_agent = STRUCTURED_PIPELINE.to_application(
+    structured_agent = STRUCTURED_FLOW.compile(
         config=RunConfig(resources=RuntimeResources(llm=provider), tracer=tracer),
     )
-    rag_app = RAG_PIPELINE.to_application(
+    rag_app = RAG_FLOW.compile(
         config=RunConfig(
             resources=RuntimeResources(
                 llm=provider,
@@ -109,10 +109,10 @@ def create_app(
             tracer=tracer,
         ),
     )
-    tools_app = TOOLS_PIPELINE.to_application(
+    tools_app = TOOLS_FLOW.compile(
         config=RunConfig(resources=RuntimeResources(llm=provider), tracer=tracer),
     )
-    chat_app = CHAT_PIPELINE.to_application(
+    chat_app = CHAT_FLOW.compile(
         config=RunConfig(resources=RuntimeResources(llm=provider), tracer=tracer),
     )
     chat_agent_instance = chat_app.chat(store=str(directory / "sessions"))

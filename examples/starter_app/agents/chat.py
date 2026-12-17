@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from reactifact import Artifact, LLMProvider, step
+from reactifact import Artifact, Flow, LLMProvider
 from reactifact.structured import llm_reply
 
 from ..models import ChatReply, Question
@@ -14,8 +14,10 @@ OFFLINE_REPLY = (
     "'rag' mode, which still cites your documents."
 )
 
+CHAT_FLOW = Flow(name="starter-chat")
 
-@step(name="chat")
+
+@CHAT_FLOW.node
 async def chat_reply(
     question: Artifact[Question],
     llm: LLMProvider | None,
@@ -28,4 +30,6 @@ async def chat_reply(
     return ChatReply(text=text or OFFLINE_REPLY)
 
 
-__all__ = ["OFFLINE_REPLY", "chat_reply"]
+CHAT_FLOW.start(chat_reply).finish(chat_reply)
+
+__all__ = ["CHAT_FLOW", "OFFLINE_REPLY", "chat_reply"]

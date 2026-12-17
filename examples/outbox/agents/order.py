@@ -1,29 +1,40 @@
-"""The step records the intent; it never performs the I/O."""
+"""The Flow node records an outbox intent; it never performs the I/O."""
 
 from __future__ import annotations
 
-from reactifact import Artifact, Emit, step
-from reactifact.interaction import Act
+from pydantic import BaseModel
+from reactifact import Artifact, Outbox
 
 from ..models import Order, Receipt
 
 
-@step
+class NotifyPayload(BaseModel):
+    to: str
+    order: str
+    total: float
+
+
 async def process_order(
     order: Artifact[Order],
-) -> tuple[Emit[Receipt], Act]:
+) -> tuple[Artifact[Receipt], Outbox[NotifyPayload]]:
     return (
-        Emit(
+        Artifact(
             Receipt(order_id=order.data.id, text=f"order {order.data.id} confirmed"),
             id=f"receipt:{order.data.id}",
         ),
-        Act(
-            "notify",
-            key=f"notify:{order.data.id}",
-            payload={
-                "to": order.data.customer,
-                "order": order.data.id,
-                "total": order.data.total,
-            },
+        Outbox(
+            NotifyPayload(
+                to=order.data.customer,
+                order=order.data.id,
+                total=order.data.total,
+            ),
+            kind="notify",
+            idempotency_key=f"notify:{order.data.id}",
         ),
     )
+
+
+async def process_order_mirror(
+    order: Artifact[Order],
+) -> tuple[Artifact[Receipt], Outbox[NotifyPayload]]:
+    return await process_order(order)

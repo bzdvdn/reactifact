@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from examples.crew.main import PIPELINE, Decision, Reply, Ticket, build_app
+from examples.crew.main import FLOW, Decision, Reply, Ticket, build_app
 from reactifact import RuntimeResources
 
 
@@ -18,7 +18,11 @@ def test_crew_example_offline_policy_and_reply():
     assert result.context.related(reply.id, "derived_from")
 
 
-def test_crew_example_pipeline_wiring():
-    assert PIPELINE.seed_type is Ticket
-    assert PIPELINE.answer_type is Reply
-    assert [group.name for group in PIPELINE.groups] == ["policy", "decide", "reply"]
+def test_crew_example_flow_wiring():
+    assert FLOW.seed_type is Ticket
+    assert FLOW.answer_type is Reply
+    assert [group.name for group in FLOW.pipeline.groups] == [
+        "check_policy",
+        "decide",
+        "draft_reply",
+    ]

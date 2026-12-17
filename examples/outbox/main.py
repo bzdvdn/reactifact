@@ -31,7 +31,7 @@ from reactifact import (
 from reactifact.checkpoints import InMemoryKVBackend
 from reactifact.replay import replay_context, replay_summary
 
-from examples.outbox.agents import DUPLICATE_PIPELINE, PIPELINE
+from examples.outbox.agents import DUPLICATE_FLOW, FLOW
 from examples.outbox.dispatcher import (
     SentLog,
     make_dispatcher,
@@ -41,8 +41,8 @@ from examples.outbox.dispatcher import (
 from examples.outbox.models import Order
 
 #: The runnable apps: one per pipeline shape.
-APP = PIPELINE.to_application()
-DUPLICATE_APP = DUPLICATE_PIPELINE.to_application()
+APP = FLOW.compile()
+DUPLICATE_APP = DUPLICATE_FLOW.compile()
 
 ACTION = "action:notify:42"
 

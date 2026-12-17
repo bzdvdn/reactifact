@@ -1,9 +1,8 @@
-"""`tools` mode: a ToolUseGroup bundled into a normal Pipeline."""
+"""`tools` mode: a ToolUse node group mounted in a normal Flow."""
 
 from __future__ import annotations
 
-from reactifact import Pipeline
-from reactifact.consume import Consume
+from reactifact import Flow
 from reactifact.group import ToolUseGroup
 from reactifact.tools.use import ToolAnswer
 
@@ -14,13 +13,10 @@ TOOLS_GROUP = ToolUseGroup(
     system="Use the add tool whenever arithmetic is needed.",
     tools=[add],
     name="assistant",
-).pipeline_groups(name="starter-tools", consumes=[Consume(Question)])[0]
-
-TOOLS_PIPELINE = Pipeline(
-    seed_type=Question,
-    answer_type=ToolAnswer,
-    name="starter-tools",
 )
-TOOLS_PIPELINE.mount([TOOLS_GROUP])
+TOOLS_FLOW = Flow(name="starter-tools")
+_TOOL_GROUPS = TOOLS_FLOW.include(TOOLS_GROUP, name="starter-tools", on=Question)
+_TOOL_NODE = _TOOL_GROUPS[0].nodes[0]
+TOOLS_FLOW.start(_TOOL_NODE, seed=Question).finish(_TOOL_NODE, answer=ToolAnswer)
 
-__all__ = ["TOOLS_GROUP", "TOOLS_PIPELINE"]
+__all__ = ["TOOLS_FLOW", "TOOLS_GROUP"]

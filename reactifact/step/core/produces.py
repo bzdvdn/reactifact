@@ -81,6 +81,10 @@ def _return_types(annotation: Any) -> tuple[type[BaseModel], ...] | None:
     if origin is Handle:
         args = get_args(annotation)
         return _return_types(args[0]) if args else None
+    from ...flow.primitives import Outbox
+
+    if origin is Outbox:
+        return (PendingAction,)
     if origin in (Edit, Drop, Relate):
         return ()
     if annotation is Ask:

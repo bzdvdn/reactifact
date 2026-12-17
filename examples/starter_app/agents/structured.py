@@ -1,26 +1,20 @@
-"""`agent` mode: one typed structured LLM step, wired as a normal Pipeline."""
+"""`agent` mode: one typed structured LLM step, wired as a normal Flow."""
 
 from __future__ import annotations
 
-from reactifact import Pipeline
+from reactifact import Flow
 from reactifact.recipes import llm_step
 
 from ..models import AnswerBody, Question
 
-STRUCTURED_PIPELINE = Pipeline(
-    seed_type=Question,
-    answer_type=AnswerBody,
-    name="starter-structured",
+STRUCTURED_FLOW = Flow(name="starter-structured")
+_ANSWER = llm_step(
+    "Answer the user's question in one short sentence.",
+    consumes=Question,
+    produces=AnswerBody,
+    name="answer",
 )
-STRUCTURED_PIPELINE.on(
-    Question,
-    llm_step(
-        "Answer the user's question in one short sentence.",
-        consumes=Question,
-        produces=AnswerBody,
-        name="answer",
-    ),
-    name="structured-answer",
-)
+STRUCTURED_FLOW.node(_ANSWER)
+STRUCTURED_FLOW.start(_ANSWER).finish(_ANSWER)
 
-__all__ = ["STRUCTURED_PIPELINE"]
+__all__ = ["STRUCTURED_FLOW"]

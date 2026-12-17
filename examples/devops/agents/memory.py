@@ -1,7 +1,7 @@
 """Curated devops memory: record an index intent, never write memory here.
 
 The step is pure: `MemoryStore.remember_later` returns an
-`Ensure(PendingAction)` with the summary and its provenance. The runtime
+`Outbox` pending action with the summary and its provenance. The runtime
 dispatches it **after** the generation commits
 (`dispatcher=MemoryStore.dispatch`), so a failed turn cannot leave a memory
 entry pointing at a report version that never existed.
@@ -9,7 +9,9 @@ entry pointing at a report version that never existed.
 
 from __future__ import annotations
 
-from reactifact import Artifact, Ensure, PendingAction, Scope, step
+from typing import Any
+
+from reactifact import Artifact, Outbox, Scope, step
 from reactifact.provenance import DERIVED_FROM
 from reactifact.recipes import MemoryStore
 
@@ -28,7 +30,7 @@ async def remember_report(
     report: Artifact[K8sReport | GitlabReport | AnsibleReport],
     user: Artifact[UserMsg] | None,
     memory: MemoryStore,
-) -> Ensure[PendingAction] | None:
+) -> Outbox[Any] | None:
     """Report → committed `PendingAction` with summary + source session."""
     text = getattr(report.data, "text", "") or ""
     if not text.strip():
