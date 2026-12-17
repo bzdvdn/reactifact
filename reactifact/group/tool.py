@@ -7,6 +7,8 @@ from typing import Any, Literal, TypedDict, Unpack
 
 from ..artifacts import ArtifactKey
 from ..consume import Consume
+from ..flow.groups import NodeGroup
+from ..flow.nodes import BaseNode
 from ..interrupt import PendingQuestion
 from ..step import Step
 from ..tools import Tool
@@ -24,7 +26,6 @@ from ..tools.use.base import (
     ToolEventHandler,
     ToolOutputRedactor,
 )
-from .group import Group
 
 
 class ToolUseOptions(TypedDict, total=False):
@@ -37,10 +38,10 @@ class ToolUseOptions(TypedDict, total=False):
     """
 
     name: str | None
-    follow_steps: Sequence[Step] | None
+    follow_steps: Sequence[Any] | None
     tool_on: Sequence[Any] | None
     finish_on: Sequence[Any] | None
-    tool_step: Step | None
+    tool_step: Any | None
     tool_name: str | None
     system: str | None
     tools: Sequence[Tool] | dict[str, Tool] | None
@@ -71,7 +72,7 @@ _BLOCKING_ONLY = frozenset(
 )
 
 
-class _ToolUseGroupBase(Group):
+class _ToolUseGroupBase(NodeGroup):
     """Shared constructor for `ToolUseGroup` and `HITLToolGroup`."""
 
     system: str = ""
@@ -98,7 +99,7 @@ class _ToolUseGroupBase(Group):
     def _extra_consumes(self, llm_name: str) -> tuple[Consume, ...]:
         return ()
 
-    def _make_tool_step(self, llm_name: str) -> Step:
+    def _make_tool_step(self, llm_name: str) -> BaseNode:
         return ToolUse(
             name=llm_name,
             system=self.system,
@@ -122,11 +123,11 @@ class _ToolUseGroupBase(Group):
         self,
         *,
         name: str | None = None,
-        steps: Sequence[Step] | None = None,
-        follow_steps: Sequence[Step] | None = None,
+        steps: Sequence[Any] | None = None,
+        follow_steps: Sequence[Any] | None = None,
         tool_on: Sequence[Any] | None = None,
         finish_on: Sequence[Any] | None = None,
-        tool_step: Step | None = None,
+        tool_step: Any | None = None,
         tool_name: str | None = None,
         system: str | None = None,
         tools: Sequence[Tool] | dict[str, Tool] | None = None,
@@ -157,8 +158,8 @@ class _ToolUseGroupBase(Group):
                 "ToolUseGroup takes follow_steps=, not steps=; the tool step "
                 "comes from tool_step= or the group settings"
             )
-        if tool_step is not None and not isinstance(tool_step, Step):
-            raise TypeError("tool_step= must be a ToolUse/ToolUseHITL Step")
+        if tool_step is not None and not isinstance(tool_step, (BaseNode, Step)):
+            raise TypeError("tool_step= must be a ToolUse/ToolUseHITL BaseNode")
         if system is not None:
             self.system = system
         if tools is not None:
@@ -222,7 +223,9 @@ class _ToolUseGroupBase(Group):
     def _tool_agent_consumes(self, llm_name: str) -> list[Consume]:
         return [*self._extra_consumes(llm_name)]
 
-    def pipeline_groups(self, *, name: str, consumes: Any | None = None) -> list[Group]:
+    def pipeline_groups(
+        self, *, name: str, consumes: Any | None = None
+    ) -> list[NodeGroup]:
         """Split the tool loop and the user's finish steps into agents."""
         llm_name = (
             getattr(self, "llm_name", None)
@@ -230,13 +233,13 @@ class _ToolUseGroupBase(Group):
             or (self.__class__.__name__.lower())
         )
         display_name = name or llm_name
-        domain = list(Step._normalize_consumes(consumes) or ())
+        domain = list(BaseNode._normalize_consumes(consumes) or ())
         if not domain:
             raise ValueError(
                 f"{type(self).__name__} {display_name!r} is mounted without consumes; "
                 "pass on= via Pipeline.on(trigger, fragment)"
             )
-        tool_agent = Group(
+        tool_agent = NodeGroup(
             f"{display_name}:tool",
             steps=[self.tool_step],
             priority=self.priority,
@@ -248,11 +251,11 @@ class _ToolUseGroupBase(Group):
         )
         tool_consumes = [
             *domain,
-            *list(Step._normalize_consumes(self.tool_on) or ()),
+            *list(BaseNode._normalize_consumes(self.tool_on) or ()),
             *self._tool_agent_consumes(llm_name),
         ]
         agents = [
-            Group(
+            NodeGroup(
                 tool_agent,
                 on=tool_consumes,
                 name=tool_agent.name,
@@ -261,9 +264,9 @@ class _ToolUseGroupBase(Group):
         if self.follow_steps:
             finish_consumes = [
                 Consume.by_field(ToolAnswer, "agent", llm_name),
-                *list(Step._normalize_consumes(self.finish_on) or ()),
+                *list(BaseNode._normalize_consumes(self.finish_on) or ()),
             ]
-            finish_agent = Group(
+            finish_agent = NodeGroup(
                 f"{display_name}:finish",
                 steps=self.follow_steps,
                 priority=self.priority,
@@ -274,9 +277,12 @@ class _ToolUseGroupBase(Group):
                 capabilities=self.capabilities,
             )
             agents.append(
-                Group(finish_agent, on=finish_consumes, name=finish_agent.name)
+                NodeGroup(finish_agent, on=finish_consumes, name=finish_agent.name)
             )
         return agents
+
+    def flow_groups(self, *, name: str, consumes: Any | None = None) -> list[NodeGroup]:
+        return self.pipeline_groups(name=name, consumes=consumes)
 
 
 class ToolUseGroup(_ToolUseGroupBase):
@@ -331,7 +337,7 @@ class HITLToolGroup(_ToolUseGroupBase):
             ),
         )
 
-    def _make_tool_step(self, llm_name: str) -> Step:
+    def _make_tool_step(self, llm_name: str) -> BaseNode:
         return ToolUseHITL(
             name=llm_name,
             system=self.system,

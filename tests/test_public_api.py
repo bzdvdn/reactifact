@@ -19,6 +19,7 @@ FROZEN: dict[str, frozenset[str]] = {
             "Application",
             "Artifact",
             "ArtifactConflict",
+            "BaseNode",
             "ArtifactKey",
             "Budget",
             "BudgetTracker",
@@ -46,11 +47,18 @@ FROZEN: dict[str, frozenset[str]] = {
             "EventType",
             "FakeEmbedder",
             "FakeLLM",
+            "Flow",
             "FunctionTool",
             "Group",
             "Guard",
             "GuardResult",
             "Handle",
+            "Human",
+            "Deleted",
+            "Deletion",
+            "Linked",
+            "NodeGroup",
+            "Outbox",
             "Inject",
             "Injected",
             "Invocation",
@@ -331,6 +339,18 @@ FROZEN: dict[str, frozenset[str]] = {
             "normalize_groups",
         }
     ),
+    "reactifact.flow": frozenset(
+        {
+            "BaseNode",
+            "Deleted",
+            "Deletion",
+            "Flow",
+            "Human",
+            "Linked",
+            "NodeGroup",
+            "Outbox",
+        }
+    ),
     "reactifact.guardrails": frozenset(
         {
             "DEFAULT_INJECTION_PATTERNS",
@@ -574,6 +594,11 @@ FROZEN: dict[str, frozenset[str]] = {
     "reactifact.pipeline": frozenset(
         {
             "Branch",
+            "Deleted",
+            "Deletion",
+            "Human",
+            "Linked",
+            "Outbox",
             "Pipeline",
             "PipelineDefinition",
             "PipelineFragment",

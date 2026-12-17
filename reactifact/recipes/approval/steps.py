@@ -6,18 +6,18 @@ from collections.abc import Sequence
 
 from ...artifacts import Artifact
 from ...context import Context
-from ...interaction import Ask
+from ...flow.nodes import BaseNode
+from ...flow.primitives import Human, Linked
 from ...interrupt import PendingQuestion, QuestionKind
 from ...provenance import DERIVED_FROM
 from ...providers import LLMProvider
-from ...step import Emit, Step
 from ...step.select import Select
 from .classify import classify_approval
 from .models import APPROVAL_KINDS, Approval, ApprovalDecision
 from .policy import ApprovalPolicy
 
 
-class InterpretApproval(Step):
+class InterpretApproval(BaseNode):
     """Turn one answered approval question into an `ApprovalDecision`."""
 
     produces = (ApprovalDecision,)
@@ -41,25 +41,27 @@ class InterpretApproval(Step):
         self,
         question: Artifact[PendingQuestion],
         llm: LLMProvider | None,
-    ) -> Emit | None:
+    ) -> Linked[Artifact[ApprovalDecision]] | None:
         data = question.data
         if data.kind not in APPROVAL_KINDS:
             return None
         decision_id = f"approval:{question.id}"
         intent = await classify_approval(llm, data, policy=self.policy)
-        return Emit(
-            ApprovalDecision(
-                question_id=question.id,
-                answer=data.answer_text(),
-                policy_hash=self.policy.policy_hash,
-                **intent.model_dump(),
+        return Linked(
+            Artifact(
+                ApprovalDecision(
+                    question_id=question.id,
+                    answer=data.answer_text(),
+                    policy_hash=self.policy.policy_hash,
+                    **intent.model_dump(),
+                ),
+                id=decision_id,
             ),
-            id=decision_id,
             links=((DERIVED_FROM, question),),
         )
 
 
-class ClarifyApproval(Step):
+class ClarifyApproval(BaseNode):
     """Ask a typed follow-up when an answer is ambiguous or conditional.
 
     The follow-up uses `Approval` (`{"approved": bool}`), so a UI can render two
@@ -76,7 +78,7 @@ class ClarifyApproval(Step):
         self,
         context: Context,
         decision: ApprovalDecision,
-    ) -> Ask | None:
+    ) -> Human[Approval] | None:
         if decision.decision not in {"ambiguous", "conditional"}:
             return None
         if decision.question_id.startswith("clarify:"):
@@ -86,16 +88,15 @@ class ClarifyApproval(Step):
         # the guard is semantic, not just an idempotency check.
         if context.get(follow_id) is not None:
             return None
-        return Ask(
+        return Human[Approval](
             self.question_text,
             kind=QuestionKind.APPROVAL,
-            schema=Approval,
             id=follow_id,
             notes={"approval_of": decision.question_id},
         )
 
 
-class ApprovalFlow(list[Step]):
+class ApprovalFlow(list[BaseNode]):
     """The approval machinery as a ready step list.
 
     `ApprovalFlow` hides `InterpretApproval` and `ClarifyApproval`:
@@ -107,7 +108,7 @@ class ApprovalFlow(list[Step]):
         pipeline = Pipeline()
         pipeline.mount([AskApproval(), *flow])
 
-    The result is a plain step list, not an `Group`: the runtime still
+    The result is a plain step list, not an `NodeGroup`: the runtime still
     derives scheduling from each step's `reads`. Pass `clarify=False` when
     the app handles ambiguous answers itself.
     """
@@ -116,10 +117,10 @@ class ApprovalFlow(list[Step]):
         self,
         *,
         policy: ApprovalPolicy | None = None,
-        steps: Sequence[Step] = (),
+        steps: Sequence[BaseNode] = (),
         clarify: bool = True,
     ):
-        built: list[Step] = [InterpretApproval(policy=policy)]
+        built: list[BaseNode] = [InterpretApproval(policy=policy)]
         if clarify:
             built.append(ClarifyApproval())
         built.extend(steps)

@@ -11,7 +11,9 @@ from typing_extensions import TypeVar
 
 from ...artifacts import Artifact, ArtifactKey
 from ...context import Context
-from ...step import Emit, Ensure, Scope, Step
+from ...effects import Effects
+from ...flow.nodes import BaseNode
+from ...step import Scope
 from ...step.select import Select
 from ._common import _windowed
 from .models import ConversationMessage
@@ -108,7 +110,7 @@ class TurnFacts(Generic[AssistantT]):
     previous_history: list[ConversationMessage] = field(default_factory=list)
 
 
-class TurnContextStep(Step, Generic[PayloadT, AssistantT]):
+class TurnContextStep(BaseNode, Generic[PayloadT, AssistantT]):
     """Builds one `TurnContext` artifact per user turn.
 
     The step reads the user-message type, renders the conversation with
@@ -187,8 +189,11 @@ class TurnContextStep(Step, Generic[PayloadT, AssistantT]):
         return specs
 
     async def run(
-        self, context: Context, trigger: Artifact[Any] | None
-    ) -> Emit | Ensure | None:
+        self,
+        context: Context,
+        trigger: Artifact[Any] | None,
+        effects: Effects,
+    ) -> Artifact[Any] | None:
         if trigger is None or not isinstance(trigger.data, self.user_type):
             return None
         query = self.render(trigger.data)
@@ -297,8 +302,9 @@ class TurnContextStep(Step, Generic[PayloadT, AssistantT]):
         if not artifact_id:
             raise ValueError("TurnContextStep id_of returned an empty id")
         if self.ensure:
-            return Ensure(payload, id=artifact_id)
-        return Emit(payload, id=artifact_id)
+            effects.create_once(payload, id=artifact_id)
+            return None
+        return Artifact(payload, id=artifact_id)
 
     def cleanup(
         self,

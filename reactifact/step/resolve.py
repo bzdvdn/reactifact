@@ -641,11 +641,40 @@ def _resolve_arg(
     return _resolve_selected(call, name, selected, step_name, handles=False)
 
 
-async def _call_target(target: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+async def _call_target(target: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any:
     result = target(*args, **kwargs)
     if inspect.isawaitable(result):
         result = await result
     return result
+
+
+def _record_param_artifacts(call: StepInvocation, name: str, value: Any) -> None:
+    """Record which artifacts backed one resolved parameter value."""
+    artifacts: list[Artifact[Any]] = []
+    seen: set[str] = set()
+
+    def add(artifact: Artifact[Any]) -> None:
+        if artifact.id not in seen:
+            artifacts.append(artifact)
+            seen.add(artifact.id)
+
+    def collect(item: Any) -> None:
+        if isinstance(item, Artifact):
+            add(item)
+            return
+        if isinstance(item, (list, tuple, set, frozenset)):
+            for child in item:
+                collect(child)
+            return
+        if isinstance(item, BaseModel):
+            candidates = [*call.inputs, *([call.trigger] if call.trigger else [])]
+            for artifact in candidates:
+                if artifact.data is item:
+                    add(artifact)
+                    return
+
+    collect(value)
+    call.resolved_params[name] = artifacts
 
 
 async def invoke_step(step: Step, call: StepInvocation) -> Any:
@@ -685,8 +714,9 @@ async def invoke_step(step: Step, call: StepInvocation) -> Any:
     if scope_value is None:
         scope_value = _scope_value(scope, call.trigger)
     join = step.join_spec(type(call.trigger.data)) if call.trigger is not None else None
-    kwargs = {
-        param.name: _resolve_arg(
+    kwargs: dict[str, Any] = {}
+    for param in params:
+        value = _resolve_arg(
             param.name,
             hints.get(param.name, param.annotation),
             call,
@@ -696,6 +726,6 @@ async def invoke_step(step: Step, call: StepInvocation) -> Any:
             join=join,
             param_selects=getattr(step, "param_selects", None),
         )
-        for param in params
-    }
+        kwargs[param.name] = value
+        _record_param_artifacts(call, param.name, value)
     return await _call_target(target, *prefix, **kwargs)

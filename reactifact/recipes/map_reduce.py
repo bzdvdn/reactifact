@@ -25,13 +25,13 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from reactifact.group import Group
+from reactifact.flow.groups import NodeGroup
 
 from ..artifacts import Artifact
 from ..budget import RunStats
 from ..context import Context
+from ..flow.nodes import BaseNode
 from ..runtime import Runtime
-from ..step import Emit, Step
 from ..step.select import Select
 
 MapFn = Any  # (item, index) -> model/mapping, sync or async
@@ -89,7 +89,7 @@ async def _maybe_await(value: Any) -> Any:
     return value
 
 
-class MapWorker(Step):
+class MapWorker(BaseNode):
     produces = (MapResult,)
 
     def __init__(self, fn: MapFn, *, on_error: Literal["fail_fast", "collect"]):
@@ -97,7 +97,7 @@ class MapWorker(Step):
         self.fn = fn
         self.on_error = on_error
 
-    async def run(self, task: MapTask) -> Emit:
+    async def run(self, task: MapTask) -> Artifact[Any]:
         try:
             value = await _maybe_await(self.fn(task.payload, task.index))
             payload = _payload(value)
@@ -107,7 +107,7 @@ class MapWorker(Step):
                 raise
             payload = {}
             error = f"{type(exc).__name__}: {exc}"
-        return Emit(
+        return Artifact(
             MapResult(
                 key=task.key,
                 index=task.index,
@@ -118,7 +118,7 @@ class MapWorker(Step):
         )
 
 
-class ReduceStep(Step):
+class ReduceStep(BaseNode):
     produces = (MapReduced,)
 
     def __init__(self, fn: ReduceFn, *, plan_id: str, key: str):
@@ -135,7 +135,7 @@ class ReduceStep(Step):
             )
         )
 
-    async def run(self, context: Context) -> Emit | None:
+    async def run(self, context: Context) -> Artifact[Any] | None:
         plan = context.get(self.plan_id)
         if plan is None or not isinstance(plan.data, MapPlan):
             return None
@@ -153,7 +153,7 @@ class ReduceStep(Step):
             artifact.data.payload for artifact in results if not artifact.data.error
         ]
         value = await _maybe_await(self.fn(successful))
-        return Emit(
+        return Artifact(
             MapReduced(
                 key=self.key,
                 payload=_payload(value),
@@ -217,8 +217,8 @@ async def map_reduce(
     child_runtime = Runtime(
         child,
         groups=[
-            Group(f"{name}-map", steps=[MapWorker(map_fn, on_error=on_error)]),
-            Group(
+            NodeGroup(f"{name}-map", steps=[MapWorker(map_fn, on_error=on_error)]),
+            NodeGroup(
                 f"{name}-reduce",
                 steps=[ReduceStep(reduce_fn, plan_id=plan.id, key=key)],
             ),

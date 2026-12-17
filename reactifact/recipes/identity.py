@@ -9,7 +9,7 @@ request is in flight, and that data is often richer than a bare `session_id`
 `contextvars.ContextVar` set right before that call is visible from there
 through `Runtime.arun()`: same asyncio task, no thread/task hop in between.
 
-`SeedIdentity` is the other half: a plain reactive `Step` that reads that
+`SeedIdentity` is the other half: a plain reactive `BaseNode` that reads that
 contextvar once per turn and writes it as an ordinary, create-or-refresh
 artifact into the *same* `Context` the turn's other artifacts live in —
 deliberately not a `resources`-side dict keyed by `session_id`:
@@ -20,7 +20,7 @@ rather than an unbounded process-lifetime dict.
 
     identity_var: ContextVar[RequestIdentity | None] = ContextVar("request", default=None)
 
-    class UserGroup(Group):
+    class UserGroup(NodeGroup):
         consumes = [Consume(Question)]
         steps = [
             SeedIdentity(UserContext, identity_var, identity_id="user_context",
@@ -44,15 +44,16 @@ from typing import Any, Generic, TypeVar
 from pydantic import BaseModel
 
 from ..artifacts import Artifact, ArtifactKey
+from ..effects import Effects
+from ..flow.nodes import BaseNode
 from ..request import CurrentRequest
-from ..step import Emit, Ensure, Step
 from ..step.annotations import Scope
 from ..step.select import Select
 
 IdentityT = TypeVar("IdentityT", bound=BaseModel)
 
 
-class SeedRequest(Step, Generic[IdentityT]):
+class SeedRequest(BaseNode, Generic[IdentityT]):
     """Seed an artifact from the current turn's ``CurrentRequest``.
 
     The common app pattern: the web layer puts a typed value into
@@ -101,8 +102,11 @@ class SeedRequest(Step, Generic[IdentityT]):
         return self._id(query)
 
     async def run(
-        self, request: CurrentRequest, trigger: Artifact[Any] | None
-    ) -> Ensure | None:
+        self,
+        request: CurrentRequest,
+        trigger: Artifact[Any] | None,
+        effects: Effects,
+    ) -> None:
         query = trigger
         if query is None:
             return None
@@ -113,10 +117,11 @@ class SeedRequest(Step, Generic[IdentityT]):
             data = raw if isinstance(raw, self._identity_type) else None
         if data is None:
             return None
-        return Ensure(data, id=self._id_for(query))
+        effects.create_once(data, id=self._id_for(query))
+        return None
 
 
-class SeedIdentity(Step, Generic[IdentityT]):
+class SeedIdentity(BaseNode, Generic[IdentityT]):
     """Writes `identity_var`'s current value as an `identity_type` artifact
     (id `identity_id`) once per turn.
 
@@ -144,7 +149,7 @@ class SeedIdentity(Step, Generic[IdentityT]):
         self._extract = extract
         self._fallback = fallback
 
-    async def run(self) -> Emit | None:
+    async def run(self) -> Artifact[Any] | None:
         raw = self._identity_var.get()
         identity: IdentityT | None
         if raw is not None and self._extract is not None:
@@ -155,7 +160,7 @@ class SeedIdentity(Step, Generic[IdentityT]):
             if self._fallback is None:
                 return None
             identity = self._fallback()
-        return Emit(identity, id=self._identity_id)
+        return Artifact(identity, id=self._identity_id)
 
 
 __all__ = ["SeedIdentity", "SeedRequest"]

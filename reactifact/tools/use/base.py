@@ -1,4 +1,4 @@
-"""Tool-use for LLM agents: \"LLM decides → tool → … → answer\" as a Step.
+"""Tool-use for LLM agents: \"LLM decides → tool → … → answer\" as a BaseNode.
 
 Two loop variants:
 - `ToolUse` — a blocking loop in a single produce (simple, atomic);
@@ -22,8 +22,8 @@ from pydantic import BaseModel, Field
 
 from ...artifacts import Artifact, ArtifactKey
 from ...context import Context
+from ...flow.nodes import BaseNode
 from ...provenance import DERIVED_FROM
-from ...step import Step
 from ..base import Tool
 from ..runlog import execute_tool
 
@@ -76,7 +76,7 @@ class _FinalAnswer(BaseModel):
     text: str = ""
 
 
-class _ToolUseAgentBase(Step):
+class _ToolUseAgentBase(BaseNode):
     """Shared plumbing for `ToolUse`/`ToolUseHITL`: tool registry + `_run_tool`.
 
     Both loops offer the same tool set the same way and execute a tool call

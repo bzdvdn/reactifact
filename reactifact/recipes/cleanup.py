@@ -6,7 +6,7 @@ read again once a terminal artifact exists for that key, and exist only to
 keep each stage's output typed and inspectable in between. Left alone,
 `Context` (and anything that checkpoints it wholesale, e.g. `SessionStore`)
 grows without bound as more turns/threads accumulate. Every app that has hit
-this has hand-rolled the same `Step` subclass: react to the
+this has hand-rolled the same `BaseNode` subclass: react to the
 terminal artifact, recover its correlation key, delete each scratch id if
 present. `EphemeralCleanup` (and `PrefixedEphemeralCleanup` for the common
 `f"{prefix}:{key}"` id shape, §42's own stable-id idiom) is that subclass,
@@ -28,14 +28,15 @@ from pydantic import BaseModel
 
 from ..artifacts import Artifact, ArtifactKey, ArtifactType
 from ..context import Context
-from ..step import Drop, Step
+from ..flow.nodes import BaseNode
+from ..flow.primitives import Deleted
 from ..step.annotations import Scope
 from ..step.select import Select
 
 TerminalT = TypeVar("TerminalT", bound=BaseModel)
 
 
-class EphemeralCleanup(Step, Generic[TerminalT]):
+class EphemeralCleanup(BaseNode, Generic[TerminalT]):
     """Deletes a set of "scratch" artifacts once a terminal artifact exists
     for their shared correlation key.
 
@@ -107,7 +108,7 @@ class EphemeralCleanup(Step, Generic[TerminalT]):
 
     async def run(
         self, context: Context, trigger: Artifact[Any] | None
-    ) -> list[Drop] | None:
+    ) -> list[Deleted[Any]] | None:
         terminal = trigger
         if terminal is None:
             return None
@@ -115,13 +116,13 @@ class EphemeralCleanup(Step, Generic[TerminalT]):
         if not correlation_id:
             return None
         return [
-            Drop(artifact_id)
+            Deleted(artifact_id, reason="cleanup")
             for artifact_id in self.scratch_ids(correlation_id)
             if context.get(artifact_id) is not None
         ]
 
 
-class CleanupStep(Step):
+class CleanupStep(BaseNode):
     """Base for steps that only delete scratch artifacts (no creates)."""
 
 
@@ -161,11 +162,11 @@ class ScopedCleanup(CleanupStep):
             name=name,
         )
 
-    async def run(self, trigger: Artifact[Any] | None) -> list[Drop] | None:
+    async def run(self, trigger: Artifact[Any] | None) -> list[Deleted[Any]] | None:
         if trigger is None:
             return None
         return [
-            Drop(artifact)
+            Deleted(artifact, reason="scoped-cleanup")
             for artifact_type in self.scratch_types
             for artifact in self.related_all(artifact_type)
             if artifact.id != trigger.id
@@ -207,16 +208,16 @@ class KeyedCleanup(CleanupStep):
 
     async def run(
         self, context: Context, trigger: Artifact[Any] | None
-    ) -> list[Drop] | None:
+    ) -> list[Deleted[Any]] | None:
         if trigger is None:
             return None
-        drops: list[Drop] = []
+        drops: list[Deleted[Any]] = []
         for key in self.scratch_keys:
             artifact_id = key.from_artifact(trigger)
             if artifact_id is None or artifact_id == trigger.id:
                 continue
             if context.get(artifact_id) is not None:
-                drops.append(Drop(artifact_id))
+                drops.append(Deleted(artifact_id, reason="cleanup"))
         return drops
 
 
@@ -260,13 +261,13 @@ class CleanupPlan(CleanupStep):
 
     async def run(
         self, context: Context, trigger: Artifact[Any] | None
-    ) -> list[Drop] | None:
+    ) -> list[Deleted[Any]] | None:
         if trigger is None:
             return None
-        drops: list[Drop] = []
+        drops: list[Deleted[Any]] = []
         for artifact_type in self.scoped_types:
             drops.extend(
-                Drop(artifact)
+                Deleted(artifact, reason="scoped-cleanup")
                 for artifact in self.related_all(artifact_type)
                 if artifact.id != trigger.id
             )
@@ -275,7 +276,7 @@ class CleanupPlan(CleanupStep):
             if artifact_id is None or artifact_id == trigger.id:
                 continue
             if context.get(artifact_id) is not None:
-                drops.append(Drop(artifact_id))
+                drops.append(Deleted(artifact_id, reason="cleanup"))
         return drops or None
 
 

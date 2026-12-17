@@ -22,7 +22,7 @@ round, as an audit trail the loop itself never re-reads past the latest one.
         async def rewrite(self, context, draft, feedback) -> Draft: ...
         async def finish(self, context, draft) -> Final: ...
 
-    flow = Group("reflection", on=[Consume(Topic), Consume(Draft), Consume(Review)], steps=MyLoop().produces())
+    flow = NodeGroup("reflection", on=[Consume(Topic), Consume(Draft), Consume(Review)], steps=MyLoop().produces())
 
 `draft_type` needs `topic_field`/`round_field`/`status_field` with defaults
 (e.g. `topic: str = ""`, `round: int = 0`, `status: str = "draft"`) —
@@ -48,7 +48,9 @@ from pydantic import BaseModel
 from ..artifacts import Artifact
 from ..consume import Consume
 from ..context import Context
-from ..step import Edit, Emit, Step
+from ..flow.groups import NodeGroup
+from ..flow.nodes import BaseNode
+from ..flow.primitives import Linked
 from ..step.select import Select
 from .inputs import correlation_id_of
 
@@ -63,7 +65,7 @@ FinalT = TypeVar("FinalT", bound=BaseModel)
 
 class ReflectionLoop(Generic[TopicT, DraftT, ReviewT, FinalT], ABC):
     """Subclass with the four domain hooks; `produces()` gives the four
-    `Step`s to wire into an `Group` (see module docstring)."""
+    `BaseNode`s to wire into an `NodeGroup` (see module docstring)."""
 
     topic_type: type[TopicT]
     draft_type: type[DraftT]
@@ -150,7 +152,7 @@ class ReflectionLoop(Generic[TopicT, DraftT, ReviewT, FinalT], ABC):
             options=options,
         )
 
-    def produces(self) -> list[Step]:
+    def produces(self) -> list[BaseNode]:
         return [_Draft(self), _Critic(self), _Rewrite(self), _Finalize(self)]
 
     def reads(self) -> list[Consume]:
@@ -166,7 +168,6 @@ class ReflectionLoop(Generic[TopicT, DraftT, ReviewT, FinalT], ABC):
     ) -> list[Any]:
         """One agent per phase: draft → critic → rewrite → finalize."""
         from ..consume import Consume
-        from ..group import Group
 
         phases: list[tuple[str, Any, Any]] = [
             ("draft", _Draft(self), self.topic_type),
@@ -175,9 +176,14 @@ class ReflectionLoop(Generic[TopicT, DraftT, ReviewT, FinalT], ABC):
             ("finalize", _Finalize(self), self.draft_type),
         ]
         return [
-            Group(Group(f"{name}:{phase}", steps=[step]), on=[Consume(artifact_type)])
+            NodeGroup(
+                NodeGroup(f"{name}:{phase}", steps=[step]), on=[Consume(artifact_type)]
+            )
             for phase, step, artifact_type in phases
         ]
+
+    def flow_groups(self, *, name: str = "") -> list[NodeGroup]:
+        return self.pipeline_groups(name=name or self.__class__.__name__.lower())
 
     def pipeline(
         self,
@@ -287,7 +293,7 @@ class _FuncReflection(ReflectionLoop[TopicT, DraftT, ReviewT, FinalT]):
         return cast("FinalT", result)
 
 
-class _Draft(Step):
+class _Draft(BaseNode):
     def __init__(self, owner: ReflectionLoop[Any, Any, Any, Any]):
         self.owner = owner
         super().__init__(
@@ -300,7 +306,9 @@ class _Draft(Step):
             ),
         )
 
-    async def run(self, context: Context, trigger: Artifact[Any] | None) -> Emit | None:
+    async def run(
+        self, context: Context, trigger: Artifact[Any] | None
+    ) -> Linked[Any] | None:
         owner = self.owner
         artifact = trigger
         if artifact is None:
@@ -322,18 +330,17 @@ class _Draft(Step):
                 owner.status_field: owner.draft_status,
             }
         )
-        return Emit(
-            stamped,
-            id=draft_id,
+        return Linked(
+            Artifact(stamped, id=draft_id),
             links=(("from_topic", topic_id),),
         )
 
 
-class _Critic(Step):
+class _Critic(BaseNode):
     def __init__(self, owner: ReflectionLoop[Any, Any, Any, Any]):
         self.owner = owner
         super().__init__(
-            artifact_type=owner.review_type,
+            produces=(owner.review_type, owner.draft_type),
             select=(
                 Select.idempotent(
                     owner.draft_type,
@@ -349,7 +356,7 @@ class _Critic(Step):
 
     async def run(
         self, context: Context, trigger: Artifact[Any] | None
-    ) -> list[Emit | Edit] | None:
+    ) -> list[Linked[Any] | Artifact[Any]] | None:
         owner = self.owner
         artifact = trigger
         if artifact is None:
@@ -377,16 +384,20 @@ class _Critic(Step):
         stamped = review_data.model_copy(
             update={owner.round_field: round_, owner.topic_field: topic_id}
         )
-        results: list[Emit | Edit] = [
-            Emit(stamped, id=review_id, links=(("reviews", draft),))
+        results: list[Linked[Any] | Artifact[Any]] = [
+            Linked(
+                Artifact(stamped, id=review_id),
+                links=(("reviews", draft),),
+            )
         ]
         if score >= owner.accept_at:
             fields: dict[str, Any] = {owner.status_field: owner.accepted_status}
-            results.append(Edit(draft, **fields))
+            updated = draft.data.model_copy(update=fields)
+            results.append(Artifact(updated, id=draft.id))
         return results
 
 
-class _Rewrite(Step):
+class _Rewrite(BaseNode):
     def __init__(self, owner: ReflectionLoop[Any, Any, Any, Any]):
         self.owner = owner
         super().__init__(
@@ -403,7 +414,9 @@ class _Rewrite(Step):
             ),
         )
 
-    async def run(self, context: Context, trigger: Artifact[Any] | None) -> Edit | None:
+    async def run(
+        self, context: Context, trigger: Artifact[Any] | None
+    ) -> Artifact[Any] | None:
         owner = self.owner
         artifact = trigger
         if artifact is None:
@@ -429,10 +442,11 @@ class _Rewrite(Step):
         update_fields[owner.round_field] = round_ + 1
         update_fields[owner.status_field] = owner.draft_status
         update_fields[owner.topic_field] = topic_id
-        return Edit(draft, **update_fields)
+        updated_data = draft.data.model_copy(update=update_fields)
+        return Artifact(updated_data, id=draft.id)
 
 
-class _Finalize(Step):
+class _Finalize(BaseNode):
     def __init__(self, owner: ReflectionLoop[Any, Any, Any, Any]):
         self.owner = owner
         super().__init__(
@@ -451,7 +465,9 @@ class _Finalize(Step):
             ),
         )
 
-    async def run(self, context: Context, trigger: Artifact[Any] | None) -> Emit | None:
+    async def run(
+        self, context: Context, trigger: Artifact[Any] | None
+    ) -> Linked[Any] | None:
         owner = self.owner
         artifact = trigger
         if artifact is None:
@@ -473,8 +489,7 @@ class _Finalize(Step):
         final_data = await owner.finish(context, draft)
         if hasattr(final_data, owner.topic_field):
             final_data = final_data.model_copy(update={owner.topic_field: topic_id})
-        return Emit(
-            final_data,
-            id=final_id,
+        return Linked(
+            Artifact(final_data, id=final_id),
             links=(("based_on", draft),),
         )

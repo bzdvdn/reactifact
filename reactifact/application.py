@@ -403,6 +403,17 @@ class Application:
         tick: int | None = None,
     ) -> tuple[Context, Runtime, RuntimeResources | None]:
         self._require_lifespan()
+        expected = tuple(
+            item for item in self.pipeline.seed_types if isinstance(item, type)
+        )
+        if expected:
+            data = seed.data if isinstance(seed, Artifact) else seed
+            if not isinstance(data, expected):
+                names = " or ".join(item.__name__ for item in expected)
+                raise TypeError(
+                    f"Application {self.name!r} expects a {names} seed, "
+                    f"got {type(data).__name__}"
+                )
         owned: RuntimeResources | None = None
         if self._resources_factory is not None:
             owned = call_resources_factory(

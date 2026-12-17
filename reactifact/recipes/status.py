@@ -10,7 +10,7 @@ from pydantic import BaseModel
 
 from ..artifacts import Artifact, ArtifactType
 from ..context import Context
-from ..step import Edit, Step
+from ..flow.nodes import BaseNode
 from ..step.select import Select
 
 StatusT = TypeVar("StatusT", bound=BaseModel)
@@ -61,7 +61,7 @@ NextStatus = Callable[[StatusState[Any]], str | None]
 TransitionHook = Callable[[Context, str, str, str], None]
 
 
-class StatusMachine(Step, Generic[StatusT]):
+class StatusMachine(BaseNode, Generic[StatusT]):
     """Deterministic `status` lifecycle for an artifact type (§67).
 
     Build one either with a constructor callback:
@@ -130,7 +130,7 @@ class StatusMachine(Step, Generic[StatusT]):
         # A status machine updates its target; it does not create it. Keep
         # `artifact_type` for target selection and viz, but declare no creates.
         super().__init__(
-            produces=(),
+            produces=(resolved,),
             select=select,
             name=name,
         )
@@ -191,7 +191,7 @@ class StatusMachine(Step, Generic[StatusT]):
         context: Context,
         trigger: Artifact[Any] | None,
         inputs: list[Artifact[Any]],
-    ) -> Edit | None:
+    ) -> Artifact[Any] | None:
         artifact = trigger
         if artifact is None:
             return None
@@ -224,5 +224,5 @@ class StatusMachine(Step, Generic[StatusT]):
         if expected is None or expected == current:
             return None
         self.on_transition(context, key, str(current), expected)
-        fields: dict[str, Any] = {self.status_field: expected}
-        return Edit(target, **fields)
+        updated = target.data.model_copy(update={self.status_field: expected})
+        return Artifact(updated, id=target.id)

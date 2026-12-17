@@ -18,8 +18,8 @@ from pydantic import BaseModel
 from ..artifacts import Artifact
 from ..context import Context
 from ..effects import Effects
+from ..flow.nodes import BaseNode
 from ..provenance import DERIVED_FROM, RelationName
-from ..step import Step
 from ..structured import structured_llm
 
 TIn = TypeVar("TIn", bound=BaseModel)
@@ -31,7 +31,7 @@ def _default_prompt(data: BaseModel) -> str:
     return text if isinstance(text, str) else ""
 
 
-class _LLMStep(Step, Generic[TIn, TOut]):
+class _LLMStep(BaseNode, Generic[TIn, TOut]):
     def __init__(
         self,
         *,
@@ -107,7 +107,7 @@ def llm_step(
     temperature: float | None = None,
     max_tokens: int | None = None,
     provenance: RelationName | str | bool | None = DERIVED_FROM,
-) -> Step:
+) -> BaseNode:
     """Build a typed structured-output `Step` for one LLM call.
 
     `consumes` and `produces` are the input/output pydantic models. `prompt`

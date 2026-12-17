@@ -38,11 +38,11 @@ to fill them in — the recipe stamps the real values on every create.
         async def on_approve(self, context, report) -> FinalReply: ...
         async def on_reject(self, context, report, answer) -> FinalReply: ...
 
-    class MySupervisor(Group):
+    class MySupervisor(NodeGroup):
         consumes = [Consume(Request), Consume(Task), Consume(SpecialistReport),
                     Consume(PendingQuestion)]
         steps = [MyRouter().produce(), Specialist(), MyGate().produce(),
-                 Step(PendingQuestion)]  # Router/ApprovalGate return Ask
+                 BaseNode(PendingQuestion)]  # Router/ApprovalGate return Ask
 
 The `PendingQuestion` entry is an inert placeholder: none of the real steps
 above is uniquely the one that creates it — `Router`/`ApprovalGate` create it
@@ -60,9 +60,9 @@ from pydantic import BaseModel
 
 from ..artifacts import Artifact
 from ..context import Context
-from ..interaction import Ask
+from ..flow.nodes import BaseNode
+from ..flow.primitives import Human, Linked
 from ..interrupt import PendingQuestion, QuestionKind
-from ..step import Emit, Step
 from ..step.select import Select
 
 RequestT = TypeVar("RequestT", bound=BaseModel)
@@ -71,6 +71,10 @@ ReportT = TypeVar("ReportT", bound=BaseModel)
 FinalT = TypeVar("FinalT", bound=BaseModel)
 
 _YES = {"y", "yes", "да", "ok", "okay", "approve", "approved", "true"}
+
+
+class _GateApprovalAnswer(BaseModel):
+    approved: bool
 
 
 class Router(Generic[RequestT, TaskT], ABC):
@@ -101,7 +105,7 @@ class Router(Generic[RequestT, TaskT], ABC):
         `thread_field`/`route_field` are stamped afterwards regardless."""
         return self.task_type()
 
-    def produce(self) -> Step:
+    def produce(self) -> BaseNode:
         return _RouteStep(self)
 
 
@@ -129,7 +133,7 @@ class ApprovalGate(Generic[ReportT, FinalT], ABC):
     def is_yes(self, answer: str) -> bool:
         return answer.strip().lower() in _YES
 
-    def produce(self) -> Step:
+    def produce(self) -> BaseNode:
         return _ApprovalStep(self)
 
     def _final_id(self, thread_id: str) -> str:
@@ -154,7 +158,7 @@ class ApprovalGate(Generic[ReportT, FinalT], ABC):
         return None
 
 
-class _RouteStep(Step):
+class _RouteStep(BaseNode):
     def __init__(self, owner: Router[Any, Any]):
         self.owner = owner
         super().__init__(
@@ -167,7 +171,9 @@ class _RouteStep(Step):
             ),
         )
 
-    async def run(self, context: Context, trigger: Artifact[Any] | None) -> Emit | None:
+    async def run(
+        self, context: Context, trigger: Artifact[Any] | None
+    ) -> Linked[Any] | None:
         owner = self.owner
         request = trigger
         if request is None or not isinstance(request.data, owner.request_type):
@@ -179,14 +185,13 @@ class _RouteStep(Step):
         task_data = owner.build_task(context, request, route).model_copy(
             update={owner.thread_field: request.id, owner.route_field: route}
         )
-        return Emit(
-            task_data,
-            id=task_id,
+        return Linked(
+            Artifact(task_data, id=task_id),
             links=(("for_request", request.id),),
         )
 
 
-class _ApprovalStep(Step):
+class _ApprovalStep(BaseNode):
     def __init__(self, owner: ApprovalGate[Any, Any]):
         self.owner = owner
         super().__init__(produces=(owner.final_type, PendingQuestion))
@@ -195,7 +200,7 @@ class _ApprovalStep(Step):
         self,
         context: Context,
         trigger: Artifact[Any] | None,
-    ) -> Ask | Emit | None:
+    ) -> Human[_GateApprovalAnswer] | Linked[Any] | None:
         owner = self.owner
         artifact = trigger
         if artifact is None:
@@ -219,7 +224,7 @@ class _ApprovalStep(Step):
             if q.data.kind == "approve" and q.data.notes.get("thread") == thread_id
         ]
         if not thread_questions:
-            return Ask(
+            return Human[_GateApprovalAnswer](
                 owner.approval_question(context, report),
                 kind=QuestionKind.APPROVE,
                 notes={"thread": thread_id},
@@ -235,8 +240,7 @@ class _ApprovalStep(Step):
         )
         if hasattr(final_data, owner.thread_field):
             final_data = final_data.model_copy(update={owner.thread_field: thread_id})
-        return Emit(
-            final_data,
-            id=owner._final_id(thread_id),
+        return Linked(
+            Artifact(final_data, id=owner._final_id(thread_id)),
             links=(("based_on", report),),
         )

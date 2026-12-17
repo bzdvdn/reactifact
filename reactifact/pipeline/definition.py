@@ -9,12 +9,13 @@ definition.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
-from typing import TYPE_CHECKING, Any
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, cast
 
 from pydantic import BaseModel
 
 from ..group import Group
+from ..provenance import DERIVED_FROM, RelationName
 from ..step import Step
 from .schedule import ReactiveSchedule, Schedule, Stage, StagedSchedule
 from .wiring import Branch, WiringMixin, _StageSpec
@@ -224,6 +225,18 @@ class PipelineDefinition:
         return report
 
 
+class _FlowNode:
+    """One registered node-first callable (experimental authoring form)."""
+
+    __slots__ = ("callable", "key", "step", "group")
+
+    def __init__(self, callable_obj: Any, key: Any, step: Step, group: Group):
+        self.callable = callable_obj
+        self.key = key
+        self.step = step
+        self.group = group
+
+
 class Pipeline(WiringMixin, PipelineDefinition):
     """A typed, reactive pipeline: author it, then pass it to `Application`.
 
@@ -254,6 +267,9 @@ class Pipeline(WiringMixin, PipelineDefinition):
         self._groups: list[Group] = []
         self._stages: list[_StageSpec] = []
         self._branches: list[Branch] = []
+        self._flow_nodes: list[_FlowNode] = []
+        self._flow_start: _FlowNode | None = None
+        self._flow_finish: _FlowNode | None = None
         self._wiring_cache: WiringReport | None = None
         self._current_stage: _StageSpec | None = None
         self._frozen = False
@@ -292,6 +308,148 @@ class Pipeline(WiringMixin, PipelineDefinition):
             strict=strict,
             resource_types=resource_types,
         )
+
+    def _flow_node(self, fn: Any) -> _FlowNode:
+        from ..flow.nodes import callable_key
+
+        key = callable_key(fn)
+        for item in self._flow_nodes:
+            if item.key == key:
+                return item
+        raise TypeError(
+            "Pipeline.start/finish: node callable is not registered; "
+            "register it with Pipeline.node(...) first"
+        )
+
+    def node(
+        self,
+        fn: Callable[..., Any] | None = None,
+        *,
+        name: str | None = None,
+        selects: Mapping[str, Any] | None = None,
+        provenance: RelationName | str | bool | None = DERIVED_FROM,
+        retry: Any = None,
+        timeout: float | None = None,
+        priority: int | None = None,
+        concurrency_limit: int | None = None,
+        capabilities: Sequence[str] | None = None,
+    ) -> Any:
+        """Register one typed callable as an experimental flow node.
+
+        Usable as ``pipeline.node(fn, ...)`` or ``@pipeline.node(...)``. The
+        callable's typed parameters declare artifact inputs and injected
+        resources; its return annotation declares artifacts/Artifact/Human/
+        Linked/Outbox results. ``selects=`` narrows input selection per
+        parameter; ``provenance=`` sets the default relation for unmarked gated
+        inputs (``None``/``False`` disables automatic links). The original
+        callable is returned unchanged, so it stays directly testable.
+        """
+        from ..flow.nodes import build_node_step, callable_key, make_human_bridge
+
+        if fn is None:
+
+            def decorator(func: Callable[..., Any]) -> Callable[..., Any]:
+                return cast(
+                    Callable[..., Any],
+                    self.node(
+                        func,
+                        name=name,
+                        selects=selects,
+                        provenance=provenance,
+                        retry=retry,
+                        timeout=timeout,
+                        priority=priority,
+                        concurrency_limit=concurrency_limit,
+                        capabilities=capabilities,
+                    ),
+                )
+
+            return decorator
+
+        self._check_mutable()
+        _wrapped, node_step, gates = build_node_step(
+            fn, selects=selects, provenance=provenance
+        )
+        key = callable_key(fn)
+        if any(item.key == key for item in self._flow_nodes):
+            raise ValueError(
+                f"Pipeline {self.name!r}: node callable is already registered"
+            )
+        group = self.on(
+            list(gates),
+            node_step,
+            name=name,
+            retry=retry,
+            timeout=timeout,
+            priority=priority,
+            concurrency_limit=concurrency_limit,
+            capabilities=capabilities,
+        )
+        assert isinstance(group, Group)
+        node_step._human_marker_base = (
+            f"{self.name}:{group.name}:{len(self._flow_nodes)}"
+        )
+        self._flow_nodes.append(_FlowNode(fn, key, node_step, group))
+        for index, answer_type in enumerate(getattr(node_step, "_human_answers", ())):
+            consume, bridge = make_human_bridge(node_step, answer_type, index=index)
+            self.on(
+                [consume],
+                bridge,
+                name=f"{group.name}:human:{answer_type.__name__}:{index}",
+            )
+        return fn
+
+    def start(
+        self,
+        node: Callable[..., Any],
+        *,
+        seed: type[BaseModel] | None = None,
+    ) -> Pipeline:
+        """Mark a registered node as the entry point and infer the seed type."""
+        from ..flow.nodes import infer_seed
+
+        self._check_mutable()
+        spec = self._flow_node(node)
+        seed_type = infer_seed(spec.step, seed)
+        if self._flow_start is not None and self._flow_start.key != spec.key:
+            raise ValueError(
+                f"Pipeline {self.name!r}: start is already set to another node"
+            )
+        if self.seed_type is not None and self.seed_type is not seed_type:
+            raise ValueError(
+                f"Pipeline {self.name!r}: start seed {seed_type.__name__} "
+                f"conflicts with seed_type={getattr(self.seed_type, '__name__', self.seed_type)!r}"
+            )
+        self._flow_start = spec
+        self.seed_type = seed_type
+        self._wiring_cache = None
+        return self
+
+    def finish(
+        self,
+        node: Callable[..., Any],
+        *,
+        answer: type[BaseModel] | None = None,
+    ) -> Pipeline:
+        """Mark a registered node as the terminal and infer the answer type."""
+        from ..flow.nodes import infer_answer
+
+        self._check_mutable()
+        spec = self._flow_node(node)
+        answer_type = infer_answer(spec.step, answer)
+        if self._flow_finish is not None and self._flow_finish.key != spec.key:
+            raise ValueError(
+                f"Pipeline {self.name!r}: finish is already set to another node"
+            )
+        if self.answer_type is not None and self.answer_type is not answer_type:
+            raise ValueError(
+                f"Pipeline {self.name!r}: finish answer {answer_type.__name__} "
+                f"conflicts with answer_type={getattr(self.answer_type, '__name__', self.answer_type)!r}"
+            )
+        self._flow_finish = spec
+        self.answer_type = answer_type
+        self._wiring_cache = None
+        return self
 
     @property
     def seed_types(self) -> tuple[type | str, ...]:
@@ -371,6 +529,12 @@ class Pipeline(WiringMixin, PipelineDefinition):
         strict: bool = False,
         resource_types: Sequence[type] = (),
     ) -> ValidationReport | None:
+        if self._flow_nodes and (self._flow_start is None or self._flow_finish is None):
+            missing = "start(...)" if self._flow_start is None else "finish(...)"
+            raise ValueError(
+                f"Pipeline {self.name!r} uses node-first authoring; call {missing} "
+                "before building an Application"
+            )
         if self._stages:
             empty = [spec.name for spec in self._stages if not spec.groups]
             if empty:

@@ -36,6 +36,12 @@ class PatchApplicator:
                 allowed_types.update((step.produces or ())[1:])
         if not allowed_types:
             return
+        # Deletion is the content-free audit marker emitted by the typed
+        # ``Deleted[T]`` result primitive; it is allowed as a system artifact
+        # alongside whichever node types a step declares.
+        from ..flow.primitives import Deletion
+
+        allowed_types.add(Deletion)
         for op in patch.operations:
             if isinstance(op, Create) and type(op.data) not in allowed_types:
                 raise ValueError(

@@ -19,7 +19,7 @@ The shapes are *not* interchangeable:
   separate `WindowPruner` cannot do this: it deletes without folding first, so
   using it in place of this recipe loses content instead of condensing it.
 
-All are plain `Step`s — put them in an `Group`'s `steps` list next to
+All are plain `BaseNode`s — put them in an `NodeGroup`'s `steps` list next to
 whatever else reacts to the message type.
 
 Domain owns *how* to summarize (the `summarize` callback) and *what* the
@@ -38,10 +38,11 @@ from pydantic import BaseModel
 
 from ..artifacts import Artifact
 from ..context import Context
+from ..flow.nodes import BaseNode
+from ..flow.primitives import Deleted
 from ..prompts import PromptTemplate
 from ..provenance import RelationName
 from ..resources import RuntimeResources
-from ..step import Drop, Emit, Step
 from ..step.select import Select
 from ..structured import OnStructuredError, llm_reply
 
@@ -102,7 +103,7 @@ def _default_digest_text(artifact: Artifact[Any]) -> str:
     return str(getattr(artifact.data, "text", artifact.data))
 
 
-class WindowSummarizer(Step, Generic[MsgT, SummaryT]):
+class WindowSummarizer(BaseNode, Generic[MsgT, SummaryT]):
     """Condenses the recent window of `message_type` artifacts into a summary
     artifact every `every` messages (§27).
 
@@ -156,7 +157,7 @@ class WindowSummarizer(Step, Generic[MsgT, SummaryT]):
 
     async def run(
         self, context: Context, trigger: Artifact[Any] | None = None
-    ) -> Emit | None:
+    ) -> Artifact[Any] | None:
         messages = _collect_messages(context, self.message_types)
         count = len(messages)
         round_no = count // self.every
@@ -172,10 +173,10 @@ class WindowSummarizer(Step, Generic[MsgT, SummaryT]):
         text = await self.summarize(context.resources, history)
         if text is None:
             text = self.fallback(history)
-        return Emit(self.build(round_no, text), id=summary_id)
+        return Artifact(self.build(round_no, text), id=summary_id)
 
 
-class WindowPruner(Step, Generic[MsgT]):
+class WindowPruner(BaseNode, Generic[MsgT]):
     """Deletes `message_type` artifacts older than `keep` (ordered by
     `order_key`, default `created_at`). Standalone-useful for bounding how
     many raw messages a context keeps.
@@ -207,7 +208,7 @@ class WindowPruner(Step, Generic[MsgT]):
         self.keep = keep
         self.order_key = order_key
 
-    async def run(self, context: Context) -> list[Drop] | None:
+    async def run(self, context: Context) -> list[Deleted[Any]] | None:
         messages = sorted(
             _collect_messages(context, self.message_types), key=self.order_key
         )
@@ -217,10 +218,10 @@ class WindowPruner(Step, Generic[MsgT]):
         old = messages[: max(0, len(messages) - self.keep)]
         if not old:
             return None
-        return [Drop(message.id) for message in old]
+        return [Deleted(message, reason="window-pruned") for message in old]
 
 
-class RollingDigestSummarizer(Step, Generic[MsgT, SummaryT]):
+class RollingDigestSummarizer(BaseNode, Generic[MsgT, SummaryT]):
     """Folds everything older than `window` into one growing digest, once the
     conversation exceeds `trigger` messages (§27, §37).
 
@@ -293,7 +294,7 @@ class RollingDigestSummarizer(Step, Generic[MsgT, SummaryT]):
 
     async def run(
         self, context: Context, trigger: Artifact[Any] | None = None
-    ) -> list[Emit | Drop] | None:
+    ) -> list[Any] | None:
         messages = sorted(
             _collect_messages(context, self.message_types), key=self.order_key
         )
@@ -307,11 +308,11 @@ class RollingDigestSummarizer(Step, Generic[MsgT, SummaryT]):
         text = await self.summarize(context.resources, previous_text, stale)
         if text is None:
             text = self.fallback(previous_text, stale)
-        # `Emit` with an existing id refreshes it (§42/§43), so one instruction
+        # `Artifact` with an existing id refreshes it (§42/§43), so one result
         # covers both the first fold and every later one.
         return [
-            Emit(self.build(text), id=self.digest_id),
-            *(Drop(message.id) for message in stale),
+            Artifact(self.build(text), id=self.digest_id),
+            *(Deleted(message, reason="digest-fold") for message in stale),
         ]
 
 

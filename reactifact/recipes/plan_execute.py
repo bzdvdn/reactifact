@@ -19,7 +19,7 @@ an LLM, that's on your hooks.
         async def execute_step(self, context, step, history) -> StepResult: ...
         async def finish(self, context, goal, results) -> FinalAnswer: ...
 
-    flow = Group("plan-execute", on=[Consume(Goal), Consume(PlanStep), Consume(StepResult)], steps=MyPlan().produces())
+    flow = NodeGroup("plan-execute", on=[Consume(Goal), Consume(PlanStep), Consume(StepResult)], steps=MyPlan().produces())
 
 `step_type` and `result_type` must each declare `goal_field`/`index_field`
 (defaults: `"goal"` / `"index"`, matching the ported example's own field
@@ -44,7 +44,9 @@ from pydantic import BaseModel
 from ..artifacts import Artifact
 from ..consume import Consume
 from ..context import Context
-from ..step import Emit, Step
+from ..flow.groups import NodeGroup
+from ..flow.nodes import BaseNode
+from ..flow.primitives import Linked
 from ..step.select import Select
 from .inputs import correlation_id_of
 
@@ -59,7 +61,7 @@ FinalT = TypeVar("FinalT", bound=BaseModel)
 
 class PlanExecute(Generic[GoalT, StepT, ResultT, FinalT], ABC):
     """Subclass with the three domain hooks; `produces()` gives the three
-    `Step`s to wire into an `Group` (see module docstring)."""
+    `BaseNode`s to wire into an `NodeGroup` (see module docstring)."""
 
     goal_type: type[GoalT]
     step_type: type[StepT]
@@ -135,7 +137,7 @@ class PlanExecute(Generic[GoalT, StepT, ResultT, FinalT], ABC):
             index_field=index_field,
         )
 
-    def produces(self) -> list[Step]:
+    def produces(self) -> list[BaseNode]:
         return [_Planner(self), _Executor(self), _Finisher(self)]
 
     def reads(self) -> list[Consume]:
@@ -151,7 +153,6 @@ class PlanExecute(Generic[GoalT, StepT, ResultT, FinalT], ABC):
     ) -> list[Any]:
         """One agent per phase: plan → execute → finish."""
         from ..consume import Consume
-        from ..group import Group
 
         phases: list[tuple[str, Any, list[Any]]] = [
             ("planner", _Planner(self), [self.goal_type]),
@@ -159,12 +160,15 @@ class PlanExecute(Generic[GoalT, StepT, ResultT, FinalT], ABC):
             ("finisher", _Finisher(self), [self.result_type]),
         ]
         return [
-            Group(
-                Group(f"{name}:{phase}", steps=[step]),
+            NodeGroup(
+                NodeGroup(f"{name}:{phase}", steps=[step]),
                 on=[Consume(artifact_type) for artifact_type in types],
             )
             for phase, step, types in phases
         ]
+
+    def flow_groups(self, *, name: str = "") -> list[NodeGroup]:
+        return self.pipeline_groups(name=name or self.__class__.__name__.lower())
 
     def pipeline(
         self,
@@ -262,44 +266,48 @@ class _FuncPlanExecute(PlanExecute[GoalT, StepT, ResultT, FinalT]):
         return cast("FinalT", result)
 
 
-class _Planner(Step):
+class _Planner(BaseNode):
     def __init__(self, owner: PlanExecute[Any, Any, Any, Any]):
         self.owner = owner
         super().__init__(artifact_type=owner.step_type)
 
     async def run(
         self, context: Context, trigger: Artifact[Any] | None
-    ) -> list[Emit] | None:
+    ) -> list[Linked[Any] | Artifact[Any]] | None:
         owner = self.owner
         goal = trigger
         if goal is None or not isinstance(goal.data, owner.goal_type):
             return None
-        # A plan is a set of Step artifacts, not one derived id: Select.idempotent
+        # A plan is a set of BaseNode artifacts, not one derived id: Select.idempotent
         # cannot express "no steps for this goal", so the guard stays explicit.
         if owner._ordered_steps(context, goal.id):
             return None  # already planned (§42)
         steps = await owner.plan(context, goal)
         return [
-            Emit(
-                step_data.model_copy(
-                    update={owner.goal_field: goal.id, owner.index_field: index}
+            Linked(
+                Artifact(
+                    step_data.model_copy(
+                        update={owner.goal_field: goal.id, owner.index_field: index}
+                    ),
+                    id=owner._step_id(goal.id, index),
                 ),
-                id=owner._step_id(goal.id, index),
                 links=(("from_goal", goal.id),),
             )
             for index, step_data in enumerate(steps)
         ]
 
 
-class _Executor(Step):
-    # Deliberately imperative: it must wake on both Step and StepResult events
+class _Executor(BaseNode):
+    # Deliberately imperative: it must wake on both BaseNode and StepResult events
     # (to advance one step per generation), which a single per-step Consume
     # cannot express.
     def __init__(self, owner: PlanExecute[Any, Any, Any, Any]):
         self.owner = owner
         super().__init__(artifact_type=owner.result_type)
 
-    async def run(self, context: Context, trigger: Artifact[Any] | None) -> Emit | None:
+    async def run(
+        self, context: Context, trigger: Artifact[Any] | None
+    ) -> Linked[Any] | None:
         owner = self.owner
         artifact = trigger
         if artifact is None:
@@ -322,15 +330,14 @@ class _Executor(Step):
                     owner.index_field: getattr(step.data, owner.index_field),
                 }
             )
-            return Emit(
-                stamped,
-                id=result_id,
+            return Linked(
+                Artifact(stamped, id=result_id),
                 links=(("executes", step),),
             )  # one step per generation; the new result re-triggers this
         return None
 
 
-class _Finisher(Step):
+class _Finisher(BaseNode):
     def __init__(self, owner: PlanExecute[Any, Any, Any, Any]):
         self.owner = owner
         super().__init__(
@@ -345,7 +352,9 @@ class _Finisher(Step):
             ),
         )
 
-    async def run(self, context: Context, trigger: Artifact[Any] | None) -> Emit | None:
+    async def run(
+        self, context: Context, trigger: Artifact[Any] | None
+    ) -> Linked[Any] | None:
         owner = self.owner
         artifact = trigger
         if artifact is None:
@@ -366,8 +375,7 @@ class _Finisher(Step):
         final_data = await owner.finish(context, goal, results)
         if hasattr(final_data, owner.goal_field):
             final_data = final_data.model_copy(update={owner.goal_field: goal_id})
-        return Emit(
-            final_data,
-            id=owner._final_id(goal_id),
+        return Linked(
+            Artifact(final_data, id=owner._final_id(goal_id)),
             links=tuple(("supported_by", result) for result in results),
         )

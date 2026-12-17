@@ -99,6 +99,10 @@ class StepInvocation:
     #: whole `inputs` working set). `provenance=` uses this so provenance points
     #: at what the step read, not at everything the agent could read.
     used: list[Artifact[Any]] = field(default_factory=list)
+    #: Per-parameter artifacts actually resolved by the typed resolver. Used by
+    #: annotation-selected provenance (for example a `SUPPORTED_BY` input);
+    #: defaults to empty for low-level calls that do not go through `invoke_step`.
+    resolved_params: dict[str, list[Artifact[Any]]] = field(default_factory=dict)
     #: The generic invocation (turn/tick/webhook) driving this run.
     invocation: Invocation | None = None
 

@@ -201,10 +201,10 @@ def test_stages_live_on_the_same_pipeline_object():
     assert app.pipeline is pipeline
 
 
-def test_flow_is_no_longer_exported():
+def test_flow_is_exported_as_the_new_authoring_surface():
     import reactifact
 
-    assert not hasattr(reactifact, "Flow")
+    assert reactifact.Flow is not None
 
 
 def test_runtime_rejects_an_application_but_chat_accepts_it():

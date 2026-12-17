@@ -40,6 +40,16 @@ from .di import Depends, Inject, Injected
 from .effects import Effects, Handle
 from .erasure import Tombstone
 from .events import Event, EventType
+from .flow import (
+    BaseNode,
+    Deleted,
+    Deletion,
+    Flow,
+    Human,
+    Linked,
+    NodeGroup,
+    Outbox,
+)
 from .group import Group, StepReaction
 from .interaction import Progress
 from .interrupt import PendingAction, PendingQuestion
@@ -126,6 +136,9 @@ except _PackageNotFoundError:  # source checkout without an installed distributi
 
 __all__ = [
     "Unscoped",
+    "BaseNode",
+    "Flow",
+    "NodeGroup",
     "Artifact",
     "ArtifactKey",
     "ArtifactConflict",
@@ -147,6 +160,9 @@ __all__ = [
     "Ensure",
     "Guard",
     "GuardResult",
+    "Human",
+    "Deleted",
+    "Deletion",
     "Relate",
     "Edit",
     "Drop",
@@ -157,6 +173,7 @@ __all__ = [
     "FunctionTool",
     "Handle",
     "Latest",
+    "Linked",
     "Link",
     "Message",
     "MergeConflict",
@@ -175,6 +192,7 @@ __all__ = [
     "StepReaction",
     "Application",
     "Pipeline",
+    "Outbox",
     "PipelineDefinition",
     "RunConfig",
     "Schedule",

@@ -10,7 +10,6 @@ from ...artifacts import Artifact, ArtifactKey
 from ...context import Context
 from ...effects import Effects
 from ...events import Event
-from ...interaction import Ask
 from ...interrupt import PendingQuestion, QuestionKind
 from ...streaming import ProgressKind
 from ...structured import structured_llm
@@ -303,11 +302,13 @@ class ToolUseHITL(_ToolUseAgentBase):
                 ),
             )
             return
-        Ask(
-            text,
-            kind=QuestionKind.CLARIFY,
-            notes={"query_id": qid, "agent": self.name},
-        ).apply(effects)
+        effects.create(
+            PendingQuestion(
+                question=text,
+                kind=QuestionKind.CLARIFY,
+                notes={"query_id": qid, "agent": self.name},
+            )
+        )
 
     def _handle_destructive(
         self,
@@ -356,17 +357,21 @@ class ToolUseHITL(_ToolUseAgentBase):
                 ),
             )
             return True
-        Ask(
-            f"Approve running destructive tool '{decision.tool}' with args "
-            f"{json.dumps(decision.args, ensure_ascii=False)}? (yes/no)",
-            kind=QuestionKind.APPROVE,
-            notes={
-                "query_id": qid,
-                "agent": self.name,
-                "tool_id": decision.tool,
-                "args": decision.args,
-            },
-        ).apply(effects)
+        effects.create(
+            PendingQuestion(
+                question=(
+                    f"Approve running destructive tool '{decision.tool}' with args "
+                    f"{json.dumps(decision.args, ensure_ascii=False)}? (yes/no)"
+                ),
+                kind=QuestionKind.APPROVE,
+                notes={
+                    "query_id": qid,
+                    "agent": self.name,
+                    "tool_id": decision.tool,
+                    "args": decision.args,
+                },
+            )
+        )
         return True
 
     async def _handle_tool_call(
