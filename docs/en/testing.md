@@ -6,7 +6,8 @@ artifacts, run the agents, assert on what happened**. It is separate from
 recording — but it plugs into `pytest` when you want it to.
 
 ```python
-from reactifact import Application, Pipeline, RunConfig
+from reactifact import Application, RunConfig
+from reactifact._pipeline import Pipeline
 from reactifact.testing import ScenarioLab
 
 pipeline = Pipeline(name="refunds")
@@ -66,7 +67,7 @@ building a `Pipeline` just to run it. It returns the `Runtime`, so the test can
 inspect the context, outcome and run stats:
 
 ```python
-from reactifact import Group
+from reactifact._group import Group
 from reactifact.consume import Consume
 from reactifact.testing import run_agents
 
@@ -246,7 +247,8 @@ needs no dummy `Step(...)` entries. Passing the model class makes it
 self-scheduling:
 
 ```python
-from reactifact import Group, Context, RuntimeResources
+from reactifact import Context, RuntimeResources
+from reactifact._group import Group
 from reactifact.consume import Consume
 from reactifact.verify import Verify
 

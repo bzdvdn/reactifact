@@ -15,7 +15,8 @@ from __future__ import annotations
 from typing import Annotated
 
 from pydantic import BaseModel
-from reactifact import DERIVED_FROM, SUPPORTED_BY, Artifact, Flow, Select
+from reactifact import DERIVED_FROM, SUPPORTED_BY, Artifact, Flow
+from reactifact._step import Select
 
 
 class Ticket(BaseModel):

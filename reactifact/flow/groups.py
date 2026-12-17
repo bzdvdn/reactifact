@@ -12,9 +12,9 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import cast
 
+from .._group import Group
 from ..context import Context
 from ..events import Event
-from ..group import Group
 from ..policy import RetryPolicy
 from ..triggers import Trigger
 from .nodes import BaseNode

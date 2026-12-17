@@ -58,7 +58,7 @@ is in how it's used, not its bare signature.
 
 ### @step
 
-::: reactifact.step
+::: reactifact._step
 
 ### Consume
 

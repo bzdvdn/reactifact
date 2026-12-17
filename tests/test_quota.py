@@ -3,15 +3,9 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import (
-    Consume,
-    Context,
-    FakeLLM,
-    Group,
-    RunOutcome,
-    RuntimeResources,
-    Step,
-)
+from reactifact import Consume, Context, FakeLLM, RunOutcome, RuntimeResources
+from reactifact._group import Group
+from reactifact._step import Step
 from reactifact.authz import Principal
 from reactifact.providers.contracts import (
     LLMProvider,

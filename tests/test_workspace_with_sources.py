@@ -2,7 +2,7 @@ import asyncio
 
 from pydantic import BaseModel
 from reactifact import Context, EventType, Patch, RuntimeResources, Trigger
-from reactifact.group import Group
+from reactifact._group import Group
 from reactifact.runtime import Runtime
 from reactifact.sources import Source, SourceRef
 

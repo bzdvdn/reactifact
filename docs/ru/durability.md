@@ -77,7 +77,8 @@ await app.runtime(session.context, session=session).arun()
 дублировал ([§42](../constitution.md)):
 
 ```python
-from reactifact import Artifact, Emit, step
+from reactifact import Artifact
+from reactifact._step import Emit, step
 
 
 @step

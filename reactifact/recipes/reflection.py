@@ -45,17 +45,17 @@ from typing import TYPE_CHECKING, Any, Generic, TypeVar, cast
 
 from pydantic import BaseModel
 
+from .._step.select import Select
 from ..artifacts import Artifact
 from ..consume import Consume
 from ..context import Context
 from ..flow.groups import NodeGroup
 from ..flow.nodes import BaseNode
 from ..flow.primitives import Linked
-from ..step.select import Select
 from .inputs import correlation_id_of
 
 if TYPE_CHECKING:
-    from ..pipeline import Pipeline
+    from .._pipeline import Pipeline
 
 TopicT = TypeVar("TopicT", bound=BaseModel)
 DraftT = TypeVar("DraftT", bound=BaseModel)
@@ -193,7 +193,7 @@ class ReflectionLoop(Generic[TopicT, DraftT, ReviewT, FinalT], ABC):
         answer_type: Any | None = None,
     ) -> Pipeline:
         """A `Pipeline` with this loop already mounted."""
-        from ..pipeline import Pipeline
+        from .._pipeline import Pipeline
 
         flow = Pipeline(
             name=name,

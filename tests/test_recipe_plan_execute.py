@@ -1,7 +1,8 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Application, Consume, Context, Group
+from reactifact import Application, Consume, Context
+from reactifact._group import Group
 from reactifact.recipes import PlanExecute
 from reactifact.runtime import Runtime
 

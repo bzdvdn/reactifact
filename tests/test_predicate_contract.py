@@ -5,16 +5,10 @@ from __future__ import annotations
 from typing import Any
 
 from pydantic import BaseModel
-from reactifact import (
-    Artifact,
-    Condition,
-    Consume,
-    Context,
-    Pipeline,
-    Select,
-    When,
-    step,
-)
+from reactifact import Artifact, Consume, Context
+from reactifact._pipeline import Pipeline
+from reactifact._step import Select, When, step
+from reactifact.selector import Condition
 
 
 class Doc(BaseModel):

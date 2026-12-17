@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from reactifact import Artifact, BaseNode, Context, Effects
+from reactifact import Artifact, Context, Effects
 from reactifact.consume import Consume
 from reactifact.flow.legacy import Flow
+from reactifact.flow.nodes import BaseNode
 from reactifact.recipes import fan_out_sources, find_all, materialize_doc
 from reactifact.sources import SourceRef
 from reactifact.structured import llm_reply as structured_reply

@@ -5,7 +5,9 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
-from reactifact import Budget, Chat, Consume, Group, RunConfig, SessionStore, step
+from reactifact import Budget, Chat, Consume, RunConfig, SessionStore
+from reactifact._group import Group
+from reactifact._step import step
 from reactifact.chat import ChatConfigError
 from reactifact.checkpoints import FileKVBackend, InMemoryKVBackend, SQLiteKVBackend
 from reactifact.web import create_chat_router
@@ -455,7 +457,7 @@ def test_disconnect_cancels_the_running_turn(tmp_path):
     """
     import contextlib
 
-    from reactifact import Step
+    from reactifact._step import Step
 
     state = {"started": False, "cancelled": False}
 
@@ -518,7 +520,8 @@ def test_web_extra_error_is_readable(tmp_path, monkeypatch):
     for mod in [m for m in sys.modules if m == "fastapi" or m.startswith("fastapi.")]:
         monkeypatch.delitem(sys.modules, mod)
     monkeypatch.setattr(builtins, "__import__", blocked)
-    from reactifact import Consume, step
+    from reactifact import Consume
+    from reactifact._step import step
 
     from tests._chat_helpers import make_chat
 
@@ -544,7 +547,7 @@ def test_web_extra_error_is_readable(tmp_path, monkeypatch):
 def test_runtime_crash_degrades_to_fallback_message(tmp_path, caplog):
     """A crashing produce must not escape as an exception from stream()."""
 
-    from reactifact import Step
+    from reactifact._step import Step
 
     class Boom(Step):
         produces = (A,)

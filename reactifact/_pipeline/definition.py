@@ -14,9 +14,9 @@ from typing import TYPE_CHECKING, Any, cast
 
 from pydantic import BaseModel
 
-from ..group import Group
+from .._group import Group
+from .._step import Step
 from ..provenance import DERIVED_FROM, RelationName
-from ..step import Step
 from .schedule import ReactiveSchedule, Schedule, Stage, StagedSchedule
 from .wiring import Branch, WiringMixin, _StageSpec
 

@@ -7,8 +7,8 @@ import asyncio
 import pytest
 from pydantic import BaseModel
 from reactifact import Context, RuntimeResources
+from reactifact._group import Group
 from reactifact.events import Event, EventType
-from reactifact.group import Group
 from reactifact.tracing import AgentSpan, RunTrace, TraceLimits, Tracer, TraceStore
 from reactifact.tracing.tracer import RunTracer
 

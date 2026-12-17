@@ -3,14 +3,9 @@
 from __future__ import annotations
 
 from pydantic import BaseModel
-from reactifact import (
-    Artifact,
-    BaseNode,
-    Context,
-    Effects,
-    Linked,
-    Scope,
-)
+from reactifact import Artifact, Context, Effects, Linked
+from reactifact._step import Scope
+from reactifact.flow.nodes import BaseNode
 from reactifact.flow.types import LinkSpec
 from reactifact.recipes import fan_out_sources, materialize_doc
 from reactifact.sources import SourceRef

@@ -11,16 +11,13 @@ from reactifact import (
     Chat,
     Consume,
     Context,
-    Group,
-    Pipeline,
-    ReactiveSchedule,
     RunConfig,
     RunOutcome,
     RuntimeResources,
-    Stage,
-    StagedSchedule,
-    Step,
 )
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline, ReactiveSchedule, Stage, StagedSchedule
+from reactifact._step import Step
 from reactifact.chat import ChatMemory
 from reactifact.checkpoints import InMemoryKVBackend
 from reactifact.runtime import Runtime

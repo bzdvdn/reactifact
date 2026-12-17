@@ -71,7 +71,7 @@ The common authoring surface is a return-style instruction: `Ensure`
 compiles the instruction into one atomic **`Patch`** — its compiled transport.
 
 ```python
-from reactifact import Ensure, step
+from reactifact._step import Ensure, step
 
 @step
 def answer(question: Question) -> Ensure[Answer]:
@@ -120,7 +120,8 @@ freezes the definition; `Runtime` remains the low-level per-turn engine used by
 adapters.
 
 ```python
-from reactifact import Group, Pipeline
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline
 
 pipeline = Pipeline(seed_type=UserMsg, name="repair")
 pipeline.on(
@@ -164,7 +165,8 @@ RepairFlow = pipeline
 receives typed inputs plus `effects: Effects` in `run()`:
 
 ```python
-from reactifact import Artifact, Effects, Progress, Step
+from reactifact import Artifact, Effects, Progress
+from reactifact._step import Step
 
 class EstimateStage(Step):
     produces = (Project,)
@@ -274,7 +276,8 @@ policy. A `Pipeline` declares who reacts to which artifact;
 same definition:
 
 ```python
-from reactifact import Application, Group
+from reactifact import Application
+from reactifact._group import Group
 pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="qa")
 pipeline.on(Question, classify, name="classify")
 pipeline.on(Route, answer, name="answer")

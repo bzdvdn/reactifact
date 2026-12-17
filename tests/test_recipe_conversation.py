@@ -8,7 +8,9 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Effects, Group, Step
+from reactifact import Effects
+from reactifact._group import Group
+from reactifact._step import Step
 from reactifact.consume import Consume
 from reactifact.context import Context
 from reactifact.recipes.conversation import (

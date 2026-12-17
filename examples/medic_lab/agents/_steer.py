@@ -6,13 +6,9 @@ import re
 from typing import Any
 
 from pydantic import BaseModel
-from reactifact import (
-    Artifact,
-    BaseNode,
-    Context,
-    Scope,
-    Select,
-)
+from reactifact import Artifact, Context
+from reactifact._step import Scope, Select
+from reactifact.flow.nodes import BaseNode
 from reactifact.interrupt import PendingQuestion
 from reactifact.structured import StructuredLLM
 

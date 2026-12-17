@@ -24,9 +24,10 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from pydantic import BaseModel, Field
-from reactifact import BaseNode, Context, PendingQuestion, RuntimeResources
+from reactifact import Context, PendingQuestion, RuntimeResources
+from reactifact._group import HITLToolGroup
 from reactifact.flow.legacy import Flow
-from reactifact.group import HITLToolGroup
+from reactifact.flow.nodes import BaseNode
 from reactifact.providers import (
     LLMProvider,
     LLMRequest,

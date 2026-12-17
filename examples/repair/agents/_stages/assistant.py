@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from reactifact import Artifact, BaseNode, LLMProvider, Progress
+from reactifact import Artifact, LLMProvider, Progress
+from reactifact.flow.nodes import BaseNode
 from reactifact.structured import llm_reply
 
 from ...models import ChatReply, Project, UserMsg

@@ -5,17 +5,10 @@ from __future__ import annotations
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import (
-    Artifact,
-    Consume,
-    Context,
-    Emit,
-    Group,
-    Handle,
-    PendingQuestion,
-    Pipeline,
-    step,
-)
+from reactifact import Artifact, Consume, Context, Handle, PendingQuestion
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline
+from reactifact._step import Emit, step
 from reactifact.interaction import Ask
 from reactifact.runtime import Runtime
 

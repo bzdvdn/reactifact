@@ -14,7 +14,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from .. import Progress, Step
+from .. import Progress
+from .._step import Step
 from ..sources import Source, SourceRef
 from .archive import DocumentArchive
 from .chunk import document_text, section_text

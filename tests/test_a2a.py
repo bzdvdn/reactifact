@@ -10,7 +10,9 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
-from reactifact import Consume, Context, Group, RuntimeResources, Step
+from reactifact import Consume, Context, RuntimeResources
+from reactifact._group import Group
+from reactifact._step import Step
 from reactifact.a2a import (
     A2AAgentTool,
     A2AClient,

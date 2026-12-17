@@ -6,8 +6,10 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Application, Consume, Group, Pipeline, Step
-from reactifact.pipeline import PipelineFragment
+from reactifact import Application, Consume
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline, PipelineFragment
+from reactifact._step import Step
 
 
 class Query(BaseModel):

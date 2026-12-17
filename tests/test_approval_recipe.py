@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 
-from reactifact import Application, Consume, FakeLLM, Group, PendingQuestion, Pipeline
+from reactifact import Application, Consume, FakeLLM, PendingQuestion
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline
 from reactifact.provenance import DERIVED_FROM
 from reactifact.recipes import (
     ApprovalDecision,

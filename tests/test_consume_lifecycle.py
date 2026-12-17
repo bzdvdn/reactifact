@@ -3,7 +3,8 @@ from __future__ import annotations
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Consume, Context, EventType, Step
+from reactifact import Consume, Context, EventType
+from reactifact._step import Step
 from reactifact.runtime import Runtime
 
 

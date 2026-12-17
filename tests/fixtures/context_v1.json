@@ -4,10 +4,9 @@
   "artifacts": {
     "question:legacy": {
       "id": "question:legacy",
-      "data_type": "reactifact.quick.models.Question",
+      "data_type": "tests._storage_models.Question",
       "data": {
-        "text": "legacy question",
-        "session_id": ""
+        "text": "legacy question"
       },
       "version": 0,
       "created_at": "2026-10-30T21:51:49.425483+00:00",
@@ -27,10 +26,9 @@
         {
           "type": "create",
           "data": {
-            "text": "legacy question",
-            "session_id": ""
+            "text": "legacy question"
           },
-          "data_type": "reactifact.quick.models.Question",
+          "data_type": "tests._storage_models.Question",
           "artifact_id": "question:legacy",
           "id": "question:legacy"
         }

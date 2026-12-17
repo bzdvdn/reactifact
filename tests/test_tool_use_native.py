@@ -6,7 +6,8 @@ import asyncio
 from collections.abc import AsyncIterator
 
 from pydantic import BaseModel
-from reactifact import Consume, Context, Group, RuntimeResources, tool
+from reactifact import Consume, Context, RuntimeResources, tool
+from reactifact._group import Group
 from reactifact.providers import LLMProvider, LLMRequest, LLMResponse, LLMResponseChunk
 from reactifact.runtime import Runtime
 from reactifact.tools.use import NativeToolUse, ToolAnswer, ToolUse

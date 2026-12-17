@@ -8,14 +8,8 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import (
-    Consume,
-    Context,
-    Group,
-    MergeConflict,
-    PendingAction,
-    RuntimeResources,
-)
+from reactifact import Consume, Context, MergeConflict, PendingAction, RuntimeResources
+from reactifact._group import Group
 from reactifact.effects import Effects
 from reactifact.interaction import Act
 from reactifact.replay import replay_summary

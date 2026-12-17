@@ -5,19 +5,10 @@ from __future__ import annotations
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import (
-    Artifact,
-    Consume,
-    Context,
-    Drop,
-    Group,
-    Patch,
-    Pipeline,
-    RuntimeResources,
-    Step,
-    StepInvocation,
-    step,
-)
+from reactifact import Artifact, Consume, Context, Patch, RuntimeResources
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline
+from reactifact._step import Drop, Step, StepInvocation, step
 from reactifact.recipes import StatusMachine
 from reactifact.runtime import Runtime
 from reactifact.tracing import Tracer

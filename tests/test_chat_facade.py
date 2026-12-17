@@ -9,15 +9,9 @@ from typing import Any
 
 import pytest
 from pydantic import BaseModel
-from reactifact import (
-    Application,
-    Chat,
-    Context,
-    Pipeline,
-    RunConfig,
-    RuntimeResources,
-    step,
-)
+from reactifact import Application, Chat, Context, RunConfig, RuntimeResources
+from reactifact._pipeline import Pipeline
+from reactifact._step import step
 
 
 class Question(BaseModel):

@@ -5,10 +5,11 @@ from __future__ import annotations
 import json
 
 from pydantic import BaseModel
-from reactifact import RetryPolicy, Step, tool
+from reactifact import RetryPolicy, tool
+from reactifact._group import Group
+from reactifact._step import Step
 from reactifact.cli import main
 from reactifact.contracts import describe_contracts
-from reactifact.group import Group
 
 
 class Question(BaseModel):
@@ -89,7 +90,9 @@ def test_contracts_cli(capsys):
 
 
 def test_read_contract_exposes_required_inputs():
-    from reactifact import Consume, Group, step
+    from reactifact import Consume
+    from reactifact._group import Group
+    from reactifact._step import step
 
     @step(produces=Answer)
     def make(trigger: Question, doc: Answer) -> Answer:
@@ -102,7 +105,9 @@ def test_read_contract_exposes_required_inputs():
 
 
 def test_group_contract_exposes_its_wake_contract():
-    from reactifact import Consume, Group, step
+    from reactifact import Consume
+    from reactifact._group import Group
+    from reactifact._step import step
 
     @step(produces=Answer)
     def make(trigger: Question) -> Answer:

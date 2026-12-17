@@ -24,14 +24,14 @@ import os
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, cast
 
-from reactifact.group import Group
+from reactifact._group import Group
 
+from .._pipeline import Pipeline, PipelineDefinition
+from .._step import Step
 from ..application import Application
 from ..budget import Budget
 from ..eval import Dataset, core_metrics, evaluate, from_metric
 from ..flow import Flow
-from ..pipeline import Pipeline, PipelineDefinition
-from ..step import Step
 from ..testing.record import MODE_ENV_VAR
 from ..testing.registry import collect
 from ..validate import validate_contracts

@@ -13,14 +13,14 @@ from reactifact import (
     Chat,
     Consume,
     Context,
-    Group,
     Invocation,
-    Pipeline,
     RunConfig,
     RuntimeResources,
-    Step,
     current_invocation,
 )
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline
+from reactifact._step import Step
 from reactifact.checkpoints import (
     FileKVBackend,
     InMemoryKVBackend,

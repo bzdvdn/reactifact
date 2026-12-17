@@ -53,14 +53,9 @@ of escape hatch for integrations.
 
 ```python
 from pydantic import BaseModel
-from reactifact import (
-    Artifact,
-    Context,
-    Emit,
-    Pipeline,
-    RuntimeResources,
-    step,
-)
+from reactifact import Artifact, Context, RuntimeResources
+from reactifact._step import Emit, step
+from reactifact._pipeline import Pipeline
 
 
 class Question(BaseModel):
@@ -241,7 +236,8 @@ selection raises with that guidance.
 ```python
 # not-run: illustrative
 from typing import Annotated
-from reactifact import Event, Select, step
+from reactifact import Event
+from reactifact._step import Select, step
 
 @step
 async def handle(
@@ -289,7 +285,7 @@ Side-effect-only steps still return their change:
 
 ```python
 # not-run: illustrative
-from reactifact import Drop, step
+from reactifact._step import Drop, step
 
 
 @step(produces=(), deletes=(Answer,))
@@ -338,7 +334,8 @@ target:
 ```python
 # not-run: illustrative — Document/Source are your models
 from pydantic import BaseModel
-from reactifact import ArtifactKey, Ensure, Guard, step
+from reactifact import ArtifactKey
+from reactifact._step import Ensure, Guard, step
 
 
 class Source(BaseModel):
@@ -410,7 +407,8 @@ For one function, wire the step directly:
 
 ```python
 from pydantic import BaseModel
-from reactifact import Pipeline, step
+from reactifact._step import step
+from reactifact._pipeline import Pipeline
 
 
 class Question(BaseModel):
@@ -437,7 +435,10 @@ Use a `Group` when two steps share the same wake contract and policy:
 
 ```python
 from pydantic import BaseModel
-from reactifact import Group, Pipeline, RetryPolicy, step
+from reactifact import RetryPolicy
+from reactifact._step import step
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline
 
 
 class Question(BaseModel):
@@ -511,7 +512,8 @@ A group has one wake contract; its steps do not have to share one trigger.
 
 ```python
 # not-run: illustrative
-from reactifact import Group, Select, StepReaction
+from reactifact._step import Select
+from reactifact._group import Group, StepReaction
 
 research = Group(
     steps=[
@@ -594,7 +596,8 @@ The fallback itself is a small step using the return-style primitive:
 # not-run: illustrative
 from typing import Any
 
-from reactifact import Artifact, Ensure, step
+from reactifact import Artifact
+from reactifact._step import Ensure, step
 
 
 def fallback_answer(text: str):

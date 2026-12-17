@@ -14,16 +14,14 @@ from reactifact import (
     Chat,
     Consume,
     Context,
-    Pipeline,
-    ReactiveSchedule,
     ResourceContext,
     RunConfig,
     RuntimeResources,
-    StagedSchedule,
-    Step,
     ValidationError,
 )
-from reactifact.group import Group
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline, ReactiveSchedule, StagedSchedule
+from reactifact._step import Step
 from reactifact.providers import FakeLLM, LLMProvider
 from reactifact.runtime import Runtime
 from reactifact.testing import run_agents
@@ -189,7 +187,7 @@ def test_pipeline_has_no_compile_method():
 
 
 def test_stages_live_on_the_same_pipeline_object():
-    from reactifact import StagedSchedule
+    from reactifact._pipeline import StagedSchedule
 
     pipeline = Pipeline(seed_type=Query, answer_type=Answer, name="staged")
     with pipeline.stage("collect"):

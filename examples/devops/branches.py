@@ -28,17 +28,17 @@ from reactifact import (
     SUPPORTED_BY,
     Application,
     Artifact,
-    BaseNode,
     Budget,
     Context,
     Linked,
     MergeConflict,
-    NodeGroup,
     RunConfig,
     RuntimeResources,
-    Select,
 )
+from reactifact._step import Select
+from reactifact.flow.groups import NodeGroup
 from reactifact.flow.legacy import Flow
+from reactifact.flow.nodes import BaseNode
 from reactifact.tracing import Tracer, TraceStore
 
 from .models import (

@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from pydantic import BaseModel
-from reactifact import Step
-from reactifact.group import Group
+from reactifact._group import Group
+from reactifact._step import Step
 
 
 class In(BaseModel):

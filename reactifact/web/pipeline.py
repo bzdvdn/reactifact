@@ -12,9 +12,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from .._extras import require_extra
+from .._pipeline import PipelineDefinition
 from ..application import Application
 from ..invocation import Invocation
-from ..pipeline import PipelineDefinition
 from .common import (
     PipelineRoutes,
     _check_path,

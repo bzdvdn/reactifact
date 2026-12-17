@@ -17,9 +17,9 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from ._group import Group, normalize_groups
 from .budget import Budget
 from .consume import Consume, CorrelatedConsume
-from .group import Group, normalize_groups
 
 Severity = Literal["error", "warning"]
 

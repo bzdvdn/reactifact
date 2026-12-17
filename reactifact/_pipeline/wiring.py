@@ -22,6 +22,9 @@ from typing import (
 
 from pydantic import BaseModel
 
+from .._group import Group
+from .._group.reaction import StepReaction
+from .._step import Step
 from ..branching.cases import (
     Case,
     case_label,
@@ -32,9 +35,6 @@ from ..branching.cases import (
 from ..consume import Consume
 from ..context import Context
 from ..events import Event
-from ..group import Group
-from ..group.reaction import StepReaction
-from ..step import Step
 from .schedule import WakeMode
 
 _T = TypeVar("_T", bound=BaseModel)

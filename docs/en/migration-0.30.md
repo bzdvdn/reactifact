@@ -229,7 +229,7 @@ are the only producers of an artifact.
 | `"detail"` in HTTP error body | `error.message` |
 | `MemoryStore.remember_from` | `remember_artifact` |
 | `ReflectionLoop`/`PlanExecute` `.group()` / `.consumes()` | `.pipeline_bindings()` / `.pipeline()` / `.reads()` |
-| `reactifact.step` module | `reactifact.agent.step` |
+| `reactifact._step` module | `reactifact.agent.step` |
 
 ## What stays
 

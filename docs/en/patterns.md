@@ -24,14 +24,10 @@ named set of steps behind one `consumes` contract and a retry/timeout/fallback/
 priority policy.
 
 ```python
-from reactifact import (
-    Application,
-    Group,
-    Pipeline,
-    RetryPolicy,
-    RunConfig,
-    Step,
-)
+from reactifact import Application, RetryPolicy, RunConfig
+from reactifact._step import Step
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline
 
 class Answerer(Step):
     async def run(self, question: Question) -> Answer:
@@ -123,7 +119,9 @@ after the intent is committed:
 ![The outbox: a step records a PendingAction (no I/O), the runtime commits it, and only after the commit a dispatcher calls the world once per stable id. Replay, retry and merge rebuild state from the commit chain and never re-send.](../img/outbox-flow.svg)
 
 ```python
-from reactifact import Artifact, Emit, PendingAction, Pipeline, Step, Application
+from reactifact import Artifact, PendingAction, Application
+from reactifact._step import Emit, Step
+from reactifact._pipeline import Pipeline
 from reactifact.consume import Consume
 from reactifact.interaction import Act
 
@@ -185,7 +183,7 @@ For "the model decides which tool to call" flows, use the built-in agents:
 
 ```python
 from reactifact.consume import Consume
-from reactifact.group import HITLToolGroup
+from reactifact._group import HITLToolGroup
 
 class OpsFlow(HITLToolGroup):
     name = "ops"
@@ -214,9 +212,11 @@ The tool loop and the step that turns its `ToolAnswer` into a domain artifact
 have different wake contracts. `follow_steps` makes that split explicit:
 
 ```python
-from reactifact import Group, Pipeline, Step
+from reactifact._step import Step
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline
 from reactifact.consume import Consume
-from reactifact.group import ToolUseGroup
+from reactifact._group import ToolUseGroup
 
 
 class Bridge(Step):
@@ -450,7 +450,8 @@ the step's own consumed type is the one exception: `trigger` is `None` there
 artifact disappears includes the event type explicitly:
 
 ```python
-from reactifact import Artifact, Context, Effects, Event, Select, Step
+from reactifact import Artifact, Context, Effects, Event
+from reactifact._step import Select, Step
 
 class ResetPlan(Step):
     produces = (Project,)
@@ -512,7 +513,8 @@ the group; the group wakes on the union and each step runs only when the event
 matches its own `on=`:
 
 ```python
-from reactifact import Group, Select, StepReaction
+from reactifact._step import Select
+from reactifact._group import Group, StepReaction
 
 research = Group(
     steps=[
@@ -556,7 +558,8 @@ only see a subset:
 ```python
 # not-run: illustrative
 from typing import Annotated
-from reactifact import Condition, Select, step
+from reactifact.selector import Condition
+from reactifact._step import Select, step
 
 active_policy = Condition.all_of(
     Condition.not_equals("status", "draft"),

@@ -1400,7 +1400,8 @@ def test_ingest_report_carries_source_and_duration() -> None:
 
 
 def test_query_records_retrieval_operations_with_the_query_text() -> None:
-    from reactifact import Context, Group
+    from reactifact import Context
+    from reactifact._group import Group
     from reactifact.events import Event, EventType
     from reactifact.tracing import Tracer
     from reactifact.tracing.tracer import (

@@ -106,7 +106,8 @@ asyncio.run(serve())
 сохраняются, стриминг и history готовы.
 
 ```python
-from reactifact import Pipeline, Application
+from reactifact import Application
+from reactifact._pipeline import Pipeline
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 pipeline.on(Question, answer, name="answer")
@@ -158,7 +159,8 @@ app = chat.http(
 запуск создаёт свежие `Context` + `Runtime`.
 
 ```python
-from reactifact import Pipeline, RunConfig, Application
+from reactifact import RunConfig, Application
+from reactifact._pipeline import Pipeline
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 pipeline.on(Question, answer, name="answer")
@@ -222,7 +224,9 @@ client.close()
 стартует только когда текущая успокоилась:
 
 ```python
-from reactifact import Group, Stage, Pipeline, Application
+from reactifact import Application
+from reactifact._group import Group
+from reactifact._pipeline import Stage, Pipeline
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 with pipeline.stage("collect"):
@@ -242,7 +246,7 @@ result = pipeline.to_application().run(Question(text="..."))
 
 ```python
 from pydantic import BaseModel
-from reactifact import step
+from reactifact._step import step
 
 
 class Route(BaseModel):
@@ -259,7 +263,7 @@ async def classify(question: Question) -> Route:
 монтируйте шаг с явным agent'ом:
 
 ```python
-from reactifact import Group
+from reactifact._group import Group
 from reactifact.consume import Consume
 
 AnswerFlow = Group(
@@ -319,7 +323,8 @@ http = app.http()
 
 ```python
 from pydantic import BaseModel
-from reactifact import Application, Pipeline, RunConfig, RuntimeResources
+from reactifact import Application, RunConfig, RuntimeResources
+from reactifact._pipeline import Pipeline
 from reactifact.recipes import llm_step
 
 
@@ -373,9 +378,10 @@ ask/tool/answer — модель на каждом шаге решает: выз
 import asyncio
 from pydantic import BaseModel
 
-from reactifact import Context, Pipeline, RuntimeResources, Application
+from reactifact import Context, RuntimeResources, Application
+from reactifact._pipeline import Pipeline
 from reactifact.consume import Consume
-from reactifact.group import HITLToolGroup
+from reactifact._group import HITLToolGroup
 from reactifact.tools import tool
 from reactifact.tools.use import ToolAnswer
 
@@ -474,7 +480,10 @@ resources.register(K8sClient, K8sClient())
 import asyncio
 from pydantic import BaseModel
 
-from reactifact import Artifact, Group, Context, Pipeline, RuntimeResources, step, Application
+from reactifact import Artifact, Context, RuntimeResources, Application
+from reactifact._step import step
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline
 from reactifact.consume import Consume
 from reactifact.recipes import fan_out_sources, materialize_doc, find, keyword_score
 from reactifact.sources import FileSystemSource, SourceRef
@@ -578,7 +587,10 @@ reactifact knowledge sync myapp.knowledge:REGISTRY --source docs \
 import asyncio
 from pydantic import BaseModel
 
-from reactifact import Artifact, Group, Chat, Pipeline, RuntimeResources, SessionStore, step
+from reactifact import Artifact, Chat, RuntimeResources, SessionStore
+from reactifact._step import step
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline
 from reactifact.consume import Consume
 from reactifact.checkpoints import FileKVBackend
 

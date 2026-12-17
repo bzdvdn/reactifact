@@ -6,19 +6,9 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import (
-    Application,
-    Artifact,
-    Consume,
-    Context,
-    Drop,
-    Edit,
-    Emit,
-    Ensure,
-    Pipeline,
-    Relate,
-    step,
-)
+from reactifact import Application, Artifact, Consume, Context
+from reactifact._pipeline import Pipeline
+from reactifact._step import Drop, Edit, Emit, Ensure, Relate, step
 from reactifact.runtime import Runtime
 
 

@@ -5,9 +5,10 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from reactifact import Application, Pipeline, RunConfig
+from reactifact import Application, RunConfig
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline
 from reactifact.budget import Budget
-from reactifact.group import Group
 from reactifact.resources import RuntimeResources
 from reactifact.testing import ScenarioLab
 

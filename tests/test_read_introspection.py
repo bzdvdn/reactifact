@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from pydantic import BaseModel
-from reactifact import ArtifactKey, Condition, Consume, Context, EventType, Select, Step
-from reactifact.group import Group
+from reactifact import ArtifactKey, Consume, Context, EventType
+from reactifact._group import Group
+from reactifact._step import Select, Step
+from reactifact.selector import Condition
 
 
 class Doc(BaseModel):

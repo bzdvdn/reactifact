@@ -59,14 +59,10 @@ def node(state):
 ```python
 import asyncio
 from pydantic import BaseModel
-from reactifact import (
-    Application,
-    Group,
-    Context,
-    Pipeline,
-    RuntimeResources,
-    step,
-)
+from reactifact import Application, Context, RuntimeResources
+from reactifact._step import step
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline
 
 
 class Question(BaseModel):

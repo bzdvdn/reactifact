@@ -1,6 +1,8 @@
 """medic-lab agents — thin containers, example-local (§48)."""
 
-from reactifact import NodeGroup, PendingQuestion, Select
+from reactifact import PendingQuestion
+from reactifact._step import Select
+from reactifact.flow.groups import NodeGroup
 from reactifact.flow.legacy import Flow
 from reactifact.scheduler import Scheduler, relation_balance_metric, uncertainty_policy
 from reactifact.sources import SourceRef

@@ -5,7 +5,9 @@ import json
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Context, Group, RuntimeResources, Step
+from reactifact import Context, RuntimeResources
+from reactifact._group import Group
+from reactifact._step import Step
 from reactifact.eval import (
     Dataset,
     EvalFailure,

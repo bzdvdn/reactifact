@@ -6,8 +6,9 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Consume, Context, Effects, RetryPolicy, Step
-from reactifact.group import Group
+from reactifact import Consume, Context, Effects, RetryPolicy
+from reactifact._group import Group
+from reactifact._step import Step
 from reactifact.runtime import Runtime
 
 

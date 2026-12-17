@@ -62,7 +62,7 @@ When the id or provenance must be explicit, return `Emit` instead of dropping
 to `effects`:
 
 ```python
-from reactifact import Emit
+from reactifact._step import Emit
 
 return Emit(
     Answer(text=...),
@@ -76,7 +76,7 @@ equivalent). When an existing artifact should be left untouched, return
 `Ensure` instead:
 
 ```python
-from reactifact import Ensure
+from reactifact._step import Ensure
 
 return Ensure(Answer(text=...), source=question, prefix="answer")
 # or: Ensure(Answer(text=...), id=f"answer:{question.id}")
@@ -88,7 +88,7 @@ when the artifact is actually created.
 For mutations, return `Edit`, `Drop` or `Relate` instead of calling effects:
 
 ```python
-from reactifact import Drop, Edit, Relate
+from reactifact._step import Drop, Edit, Relate
 
 return Edit(ticket, status="closed")          # effects.update
 return Drop(ticket)                            # effects.delete
@@ -210,7 +210,7 @@ the runtime does the compiling.
 A decorated function receives one `StepInvocation` and uses `inv.effects`:
 
 ```python
-from reactifact import StepInvocation, step
+from reactifact._step import StepInvocation, step
 
 @step(produces=Answer)
 async def answer_turn(inv: StepInvocation) -> None:

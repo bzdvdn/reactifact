@@ -12,7 +12,7 @@ opaque lambda. Runtime filtering is unchanged; the difference is that the
 condition is readable in contracts and diagnostics:
 
 ```python
-from reactifact import Condition, Read
+from reactifact.selector import Condition, Read
 
 active = Condition.all_of(
     Condition.not_equals("status", "draft"),

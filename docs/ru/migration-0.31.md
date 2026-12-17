@@ -12,7 +12,7 @@
 можно прочитать в контрактах и диагностике:
 
 ```python
-from reactifact import Condition, Read
+from reactifact.selector import Condition, Read
 
 active = Condition.all_of(
     Condition.not_equals("status", "draft"),

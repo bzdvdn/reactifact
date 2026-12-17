@@ -11,8 +11,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
-from ..group import Group, normalize_groups
-from ..step import Step
+from .._group import Group, normalize_groups
+from .._step import Step
 
 if TYPE_CHECKING:
     from ..runtime import Runtime

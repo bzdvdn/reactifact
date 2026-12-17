@@ -7,8 +7,9 @@ originals in the artifact.
 
 from __future__ import annotations
 
-from reactifact import BaseNode, Message
+from reactifact import Message
 from reactifact.flow.legacy import Flow
+from reactifact.flow.nodes import BaseNode
 from reactifact.providers import LLMProvider
 
 from .models import Analysis, DirectoryRequest, Report

@@ -7,14 +7,9 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 from pydantic import BaseModel
-from reactifact import (
-    Artifact,
-    Consume,
-    Context,
-    Ensure,
-    Group,
-    step,
-)
+from reactifact import Artifact, Consume, Context
+from reactifact._group import Group
+from reactifact._step import Ensure, step
 from reactifact.checkpoints import AppendBackend, KVBackend
 from reactifact.guardrails import Guardrail, GuardrailDecision, GuardrailPolicy
 from reactifact.knowledge import (

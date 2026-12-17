@@ -32,7 +32,9 @@ async def fails() -> None:
 @scenario("fixture: fails after a run")
 async def fails_after_run() -> None:
     """Runs a `ScenarioLab` then fails, so the CLI can show the run state."""
-    from reactifact import Application, Pipeline, Step
+    from reactifact import Application
+    from reactifact._pipeline import Pipeline
+    from reactifact._step import Step
     from reactifact.testing import ScenarioLab
 
     class Noop(Step):

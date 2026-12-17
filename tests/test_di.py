@@ -3,15 +3,9 @@
 from __future__ import annotations
 
 from pydantic import BaseModel
-from reactifact import (
-    Application,
-    FakeLLM,
-    LLMProvider,
-    Pipeline,
-    RunConfig,
-    RuntimeResources,
-    step,
-)
+from reactifact import Application, FakeLLM, LLMProvider, RunConfig, RuntimeResources
+from reactifact._pipeline import Pipeline
+from reactifact._step import step
 
 
 class Question(BaseModel):

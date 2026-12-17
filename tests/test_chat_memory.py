@@ -7,7 +7,10 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Chat, Group, Pipeline, Step, StepInvocation
+from reactifact import Chat
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline
+from reactifact._step import Step, StepInvocation
 from reactifact.chat import ChatMemory
 from reactifact.checkpoints import InMemoryKVBackend
 from reactifact.consume import Consume

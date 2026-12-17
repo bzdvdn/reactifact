@@ -5,7 +5,9 @@ from __future__ import annotations
 from typing import Any
 
 from pydantic import BaseModel
-from reactifact import Artifact, BaseNode, Context, NodeGroup
+from reactifact import Artifact, Context
+from reactifact.flow.groups import NodeGroup
+from reactifact.flow.nodes import BaseNode
 from reactifact.recipes.swarm import Handoff, swarm
 
 

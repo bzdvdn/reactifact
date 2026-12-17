@@ -7,16 +7,9 @@ from typing import Annotated
 
 import pytest
 from pydantic import BaseModel
-from reactifact import (
-    Consume,
-    Context,
-    Group,
-    Progress,
-    RuntimeResources,
-    Select,
-    Step,
-    step,
-)
+from reactifact import Consume, Context, Progress, RuntimeResources
+from reactifact._group import Group
+from reactifact._step import Select, Step, step
 from reactifact.runtime import Runtime
 
 

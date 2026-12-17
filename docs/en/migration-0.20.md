@@ -42,7 +42,8 @@ The class form keeps the same shape — declarations move onto the step and the
 body receives typed inputs:
 
 ```python
-from reactifact import Artifact, Effects, Produce, Step
+from reactifact import Artifact, Effects, Produce
+from reactifact._step import Step
 
 
 class Estimate(Produce):
@@ -56,7 +57,8 @@ class Estimate(Produce):
 becomes:
 
 ```python
-from reactifact import Artifact, Effects, Step
+from reactifact import Artifact, Effects
+from reactifact._step import Step
 
 
 class Estimate(Step):
@@ -86,7 +88,7 @@ The function form changes `@produce` to `@step`, and `call.effects` replaces
 `self.effects`:
 
 ```python
-from reactifact import step
+from reactifact._step import step
 
 
 # Answer and Evidence are your own models.

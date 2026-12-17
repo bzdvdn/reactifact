@@ -17,7 +17,7 @@
 reactifact всё ещё pre-1.0 (`0.41.0`), но не `rc` — поверхность ниже это
 стабильный контракт, а не движущаяся цель. Он **проверяется машиной**:
 `tests/test_public_api.py` фиксирует `reactifact.__all__` и экспорты
-канонических подмодулей (`reactifact.group`, `reactifact.step`, `reactifact.consume`,
+канонических подмодулей (`reactifact._group`, `reactifact._step`, `reactifact.consume`,
 `reactifact.chat`, `reactifact.tools.use`, `reactifact.eval`,
 `reactifact.recipes`, `reactifact.providers`, `reactifact.tracing`) и
 документированные публичные слои (`reactifact.knowledge`, `reactifact.quick`,
@@ -67,7 +67,7 @@ Top-level `reactifact` — удобный shortlist для core-примитив
 
 | Что | Канонический импорт |
 | --- | --- |
-| шаги, агенты, return-style инструкции, аннотации входов | `from reactifact.step import Select, SelectSpec, Step, step`; `from reactifact.group import Group, HITLToolGroup, ToolUseGroup`; `from reactifact import Condition` |
+| шаги, агенты, return-style инструкции, аннотации входов | `from reactifact._step import Select, SelectSpec, Step, step`; `from reactifact._group import Group, HITLToolGroup, ToolUseGroup`; `from reactifact.selector import Condition` |
 | advanced consume/runtime-specs (authoring — `Select`/`on=`) | `from reactifact.consume import Consume, IdempotentConsume, JoinConsume`; `Consume[T](T, condition=lambda artifact: ...)` типизирует предикат как `Artifact[T]`, а `Pipeline.branch(key=...)` типизируется из `on: type[T]` |
 | chat-хуки и память | `from reactifact.chat import Chat, ChatReply, ChatMemory` |
 | tool loops | `from reactifact.tools.use import ToolUse, NativeToolUse, ToolUseHITL` |
@@ -76,9 +76,9 @@ Top-level `reactifact` — удобный shortlist для core-примитив
 | рецепты | `from reactifact.recipes import ScopedCleanup, TurnContextStep` |
 | верификация | `from reactifact.verify import Verify` |
 
-`reactifact.step` и `reactifact.group` — канонические пакеты. `Step`, `Select`,
-`SelectSpec` и `step` импортируются из `reactifact.step` (или из верхнего
-`reactifact`), а `Group`, `ToolUseGroup`, `HITLToolGroup` — из `reactifact.group`.
+`reactifact._step` и `reactifact._group` — канонические пакеты. `Step`, `Select`,
+`SelectSpec` и `step` импортируются из `reactifact._step` (или из верхнего
+`reactifact`), а `Group`, `ToolUseGroup`, `HITLToolGroup` — из `reactifact._group`.
 `Group` — единственная группа: шаги, policy и `consumes` живут в одном
 объекте. `Group` также импортируется с top-level (`from reactifact import Group`).
 `Consume` — advanced runtime-spec (то, что строит `Select.to_consume()`);
@@ -190,7 +190,7 @@ Freeze-тест фиксирует и top-level набор, и `__all__` кан�
 | `PendingAction` | записанный внешний side effect (`kind`, `idempotency_key`, `payload`, `status`, `attempts`); выполняется один раз через `Runtime(dispatcher=...)`, затем `dispatched` / `failed` (`retry_action` возвращает в очередь) |
 
 `Group` — каноническая группа (шаги + `consumes` + policy); `Step` живёт
-в `reactifact.step`.
+в `reactifact._step`.
 
 ## Runtime
 

@@ -37,7 +37,8 @@
 получает типизированные входы:
 
 ```python
-from reactifact import Artifact, Effects, Produce, Step
+from reactifact import Artifact, Effects, Produce
+from reactifact._step import Step
 
 
 class Estimate(Produce):
@@ -51,7 +52,8 @@ class Estimate(Produce):
 становится:
 
 ```python
-from reactifact import Artifact, Effects, Step
+from reactifact import Artifact, Effects
+from reactifact._step import Step
 
 
 class Estimate(Step):
@@ -81,7 +83,7 @@ group = StepGroup(steps=[Estimate()])
 `call.effects`:
 
 ```python
-from reactifact import step
+from reactifact._step import step
 
 
 # Answer и Evidence — ваши собственные модели.

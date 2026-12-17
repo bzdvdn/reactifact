@@ -6,8 +6,8 @@ import asyncio
 
 from pydantic import BaseModel
 from reactifact import Context
+from reactifact._group import Group
 from reactifact.contracts import describe_contracts
-from reactifact.group import Group
 from reactifact.recipes.cleanup import PrefixedEphemeralCleanup, ScopedCleanup
 from reactifact.runtime import Runtime
 

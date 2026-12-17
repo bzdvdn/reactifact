@@ -47,7 +47,8 @@ async def answer(question: Question) -> Answer: ...
 
 ```python
 from typing import Annotated
-from reactifact import Event, Select, step
+from reactifact import Event
+from reactifact._step import Select, step
 
 @step(produces=Answer)
 async def answer(
@@ -156,7 +157,7 @@ tuple/list.
 `reactifact/read.py` удалён. Импортируйте `Select`/`SelectSpec`:
 
 ```python
-from reactifact.step import Select, SelectSpec, Step, step
+from reactifact._step import Select, SelectSpec, Step, step
 ```
 
 `Select.describe()` возвращает `SelectSpec` для контрактов и UI.
@@ -265,7 +266,7 @@ concurrency живут в `Application`/`RunConfig`; lab оставляет `mod
 
 ## Пакеты
 
-`reactifact.step` экспортирует `Step`, `Select`, `SelectSpec`, `Join` и `step`.
+`reactifact._step` экспортирует `Step`, `Select`, `SelectSpec`, `Join` и `step`.
 `reactifact.agent` экспортирует `Agent`, `ToolUseAgent` и `HITLToolAgent`. Канонический импорт — `from reactifact import Agent`; старый
 пакет `reactifact.agent` и декоратор `@agent` удалены.
 

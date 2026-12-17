@@ -11,7 +11,10 @@ from __future__ import annotations
 
 import inspect
 
-from reactifact import Artifact, Context, Group, Pipeline, Step
+from reactifact import Artifact, Context
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline
+from reactifact._step import Step
 from reactifact.application import Application
 from reactifact.runtime import Runtime
 

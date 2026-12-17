@@ -134,7 +134,10 @@ creates an `Answer`, the runtime runs to a fixpoint.
 ```python
 import asyncio
 from pydantic import BaseModel
-from reactifact import Application, Group, Context, Pipeline, RunConfig, step
+from reactifact import Application, Context, RunConfig
+from reactifact._step import step
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline
 
 
 class Question(BaseModel):
@@ -185,7 +188,8 @@ For example, the same `answer` step as a one-shot pipeline:
 
 ```python
 # not-run: illustrative — answer/Question/Answer from the example above
-from reactifact import Group, Pipeline
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 pipeline.on(Question, answer, name="answer")
@@ -210,7 +214,8 @@ flow.
 
 ```python
 from pydantic import BaseModel
-from reactifact import Pipeline, step
+from reactifact._step import step
+from reactifact._pipeline import Pipeline
 
 
 class Note(BaseModel):

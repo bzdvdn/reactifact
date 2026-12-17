@@ -61,7 +61,7 @@ async def run(self, question: Artifact[Question]) -> Answer:
 `Ensure`:
 
 ```python
-from reactifact import Emit, Ensure
+from reactifact._step import Emit, Ensure
 
 return Emit(
     Answer(text=...),
@@ -80,7 +80,7 @@ return Ensure(Answer(text=...), source=question, prefix="answer")
 Для мутаций возвращайте `Edit`, `Drop` или `Relate`, а не вызывайте effects:
 
 ```python
-from reactifact import Drop, Edit, Relate
+from reactifact._step import Drop, Edit, Relate
 
 return Edit(ticket, status="closed")          # effects.update
 return Drop(ticket)                            # effects.delete
@@ -200,7 +200,7 @@ guard → decide → describe (effects) → return None
 Декорированная функция получает `call` и использует `inv.effects`:
 
 ```python
-from reactifact import StepInvocation, step
+from reactifact._step import StepInvocation, step
 
 @step(produces=Answer)
 async def answer_turn(inv: StepInvocation) -> None:

@@ -5,17 +5,11 @@ from __future__ import annotations
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import (
-    Consume,
-    Context,
-    Group,
-    Guard,
-    GuardResult,
-    RuntimeResources,
-    Stage,
-    Step,
-)
-from reactifact.pipeline.schedule import StagedSchedule
+from reactifact import Consume, Context, RuntimeResources
+from reactifact._group import Group
+from reactifact._pipeline import Stage
+from reactifact._pipeline.schedule import StagedSchedule
+from reactifact._step import Guard, GuardResult, Step
 from reactifact.redaction import RegexRedactor
 from reactifact.runtime import Runtime
 from reactifact.tracing import Decision, RunTrace, Tracer, TraceStore

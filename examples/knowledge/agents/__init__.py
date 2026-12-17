@@ -4,7 +4,7 @@ The runtime schedules by artifact availability; each public name is a
 `NodeGroup`/`Group` with its wake contract, built from the shared typed `FLOW`.
 """
 
-from reactifact import Select
+from reactifact._step import Select
 from reactifact.flow.legacy import Flow
 from reactifact.sources import SourceRef
 

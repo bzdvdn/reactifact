@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Step
+from reactifact._step import Step
 
 
 class Primary(BaseModel):

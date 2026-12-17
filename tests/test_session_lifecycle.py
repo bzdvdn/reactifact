@@ -6,12 +6,8 @@ import asyncio
 import contextlib
 from pathlib import Path
 
-from reactifact import (
-    Consume,
-    Group,
-    Patch,
-    RuntimeResources,
-)
+from reactifact import Consume, Patch, RuntimeResources
+from reactifact._group import Group
 from reactifact.checkpoints import SQLiteKVBackend
 from reactifact.runtime import Runtime, cancel_run
 from reactifact.session import SessionStore

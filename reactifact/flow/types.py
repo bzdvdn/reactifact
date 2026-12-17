@@ -5,12 +5,12 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, TypeAlias
 
+from .._step.select import Select, TypedSelect
 from ..artifacts import Artifact, ArtifactType
 from ..branching.cases import Case
 from ..consume import Consume
 from ..effects import Handle
 from ..provenance import RelationName
-from ..step.select import Select, TypedSelect
 
 #: A plain typed Python callable accepted as a Flow node.
 NodeCallable: TypeAlias = Callable[..., object]

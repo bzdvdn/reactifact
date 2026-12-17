@@ -7,7 +7,9 @@ from contextlib import asynccontextmanager
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Application, FakeLLM, Pipeline, RunConfig, RuntimeResources, step
+from reactifact import Application, FakeLLM, RunConfig, RuntimeResources
+from reactifact._pipeline import Pipeline
+from reactifact._step import step
 from reactifact.tracing import SamplingPolicy
 
 

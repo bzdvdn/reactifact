@@ -6,8 +6,8 @@ import copy
 from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING, Any
 
+from .._pipeline import Pipeline
 from ..application import Application
-from ..pipeline import Pipeline
 from ..resources import RuntimeResources
 from ..runtime import RunResult
 

@@ -7,7 +7,8 @@ from dataclasses import replace
 from typing import Any
 
 from pydantic import BaseModel
-from reactifact import Chat, Pipeline, RunConfig
+from reactifact import Chat, RunConfig
+from reactifact._pipeline import Pipeline
 from reactifact.chat import ChatReply
 from reactifact.session import SessionStore
 

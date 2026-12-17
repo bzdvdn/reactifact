@@ -7,7 +7,10 @@ from enum import StrEnum
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Consume, Context, Event, EventType, Group, Pipeline, Step
+from reactifact import Consume, Context, Event, EventType
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline
+from reactifact._step import Step
 from reactifact.contracts import describe_contracts
 from reactifact.runtime import Runtime
 from reactifact.tracing import Tracer

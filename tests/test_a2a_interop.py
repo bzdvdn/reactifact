@@ -13,7 +13,9 @@ import asyncio
 import httpx
 import pytest
 from pydantic import BaseModel
-from reactifact import Consume, Group, Step
+from reactifact import Consume
+from reactifact._group import Group
+from reactifact._step import Step
 from reactifact.a2a import create_a2a_router
 from reactifact.a2a.models import UserMessage
 

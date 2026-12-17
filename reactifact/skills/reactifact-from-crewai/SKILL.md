@@ -49,7 +49,9 @@ provenance.
 
 ```python
 from pydantic import BaseModel
-from reactifact import Pipeline, RunConfig, RuntimeResources, step
+from reactifact import RunConfig, RuntimeResources
+from reactifact._step import step
+from reactifact._pipeline import Pipeline
 
 
 class Ticket(BaseModel):

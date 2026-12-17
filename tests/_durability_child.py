@@ -12,12 +12,11 @@ from reactifact import (
     Budget,
     Consume,
     Context,
-    Ensure,
-    Group,
     PendingAction,
     RuntimeResources,
-    step,
 )
+from reactifact._group import Group
+from reactifact._step import Ensure, step
 from reactifact.checkpoints import FileKVBackend, SQLiteKVBackend
 from reactifact.runtime import Runtime
 from reactifact.session import SessionStore

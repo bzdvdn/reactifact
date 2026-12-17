@@ -3,14 +3,9 @@
 from __future__ import annotations
 
 from pydantic import BaseModel
-from reactifact import (
-    Artifact,
-    Consume,
-    Ensure,
-    Group,
-    PendingAction,
-    step,
-)
+from reactifact import Artifact, Consume, PendingAction
+from reactifact._group import Group
+from reactifact._step import Ensure, step
 from reactifact.interaction import Act
 
 

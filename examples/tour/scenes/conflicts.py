@@ -8,13 +8,13 @@ from pydantic import BaseModel
 from reactifact import (
     Artifact,
     ArtifactConflict,
-    BaseNode,
     Context,
     Effects,
     MergeConflict,
     RunConfig,
 )
 from reactifact.flow.legacy import Flow
+from reactifact.flow.nodes import BaseNode
 
 
 class Note(BaseModel):

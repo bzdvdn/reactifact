@@ -10,10 +10,10 @@ checklist for removed names.
 
 | Removed | Replacement |
 | --- | --- |
-| `from reactifact import Agent` | `from reactifact import Group` (or `from reactifact.group import Group`) |
+| `from reactifact import Agent` | `from reactifact import Group` (or `from reactifact._group import Group`) |
 | `ToolUseAgent` | `ToolUseGroup` |
 | `HITLToolAgent` | `HITLToolGroup` |
-| `reactifact.agent` package | `reactifact.group` |
+| `reactifact.agent` package | `reactifact._group` |
 | `normalize_agents(...)` | `normalize_groups(...)` |
 | `group.agents()` | `group.as_units()` |
 | `pipeline.agents` / `application.agents` / `runtime.agents` | `.groups` |
@@ -27,7 +27,7 @@ flow = Agent("echo", steps=[Echo()], on=[Consume(Question)])
 pipeline.on(Question, ToolUseAgent(system="...", tools=[]))
 
 # after (0.40)
-from reactifact import Group
+from reactifact._group import Group
 flow = Group("echo", steps=[Echo()], on=[Consume(Question)])
 pipeline.on(Question, ToolUseGroup(system="...", tools=[]))
 ```

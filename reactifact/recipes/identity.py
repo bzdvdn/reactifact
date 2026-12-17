@@ -43,12 +43,12 @@ from typing import Any, Generic, TypeVar
 
 from pydantic import BaseModel
 
+from .._step.annotations import Scope
+from .._step.select import Select
 from ..artifacts import Artifact, ArtifactKey
 from ..effects import Effects
 from ..flow.nodes import BaseNode
 from ..request import CurrentRequest
-from ..step.annotations import Scope
-from ..step.select import Select
 
 IdentityT = TypeVar("IdentityT", bound=BaseModel)
 

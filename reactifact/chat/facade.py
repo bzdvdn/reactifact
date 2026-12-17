@@ -10,11 +10,11 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 
 from pydantic import BaseModel
 
+from .._group import Group, normalize_groups
 from ..artifacts import Artifact
 from ..budget import Budget
 from ..config import RunConfig
 from ..context import Context
-from ..group import Group, normalize_groups
 from ..invocation import Invocation
 from ..resources import RuntimeResources
 from ..runtime import Dispatcher, DispatchErrorHandler
@@ -26,10 +26,10 @@ from .memory import ChatMemory
 from .reply import ChatReply
 
 if TYPE_CHECKING:
+    from .._pipeline import PipelineDefinition
     from ..application import Application
     from ..contracts.report import ContractReport
     from ..flow import Flow
-    from ..pipeline import PipelineDefinition
     from ..validate import ValidationReport
 
 

@@ -5,7 +5,9 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
-from reactifact import Application, Pipeline, RunConfig, step
+from reactifact import Application, RunConfig
+from reactifact._pipeline import Pipeline
+from reactifact._step import step
 from reactifact.web import PipelineRoutes
 
 

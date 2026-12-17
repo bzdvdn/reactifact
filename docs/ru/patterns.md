@@ -24,14 +24,10 @@
 retry/timeout/fallback/priority.
 
 ```python
-from reactifact import (
-    Application,
-    Group,
-    Pipeline,
-    RetryPolicy,
-    RunConfig,
-    Step,
-)
+from reactifact import Application, RetryPolicy, RunConfig
+from reactifact._step import Step
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline
 
 class Answerer(Step):
     async def run(self, question: Question) -> Answer:
@@ -125,7 +121,9 @@ return Resume(question_artifact, RefundApproval(approved=True, note="ok"))
 ![Outbox: шаг записывает PendingAction (без I/O), runtime коммитит его, и только после коммита dispatcher один раз вызывает внешний мир на стабильный id. Replay, retry и merge пересобирают состояние из цепочки коммитов и ничего не пересылают.](../img/outbox-flow.svg)
 
 ```python
-from reactifact import Artifact, Emit, PendingAction, Pipeline, Step, Application
+from reactifact import Artifact, PendingAction, Application
+from reactifact._step import Emit, Step
+from reactifact._pipeline import Pipeline
 from reactifact.consume import Consume
 from reactifact.interaction import Act
 
@@ -189,7 +187,7 @@ Runtime дренирует каждый закоммиченный, но ещё 
 
 ```python
 from reactifact.consume import Consume
-from reactifact.group import HITLToolGroup
+from reactifact._group import HITLToolGroup
 
 class OpsFlow(HITLToolGroup):
     name = "ops"
@@ -218,9 +216,11 @@ pipeline.on(Project, OpsFlow())
 wake-контракты. `follow_steps` делает этот split явным:
 
 ```python
-from reactifact import Group, Pipeline, Step
+from reactifact._step import Step
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline
 from reactifact.consume import Consume
-from reactifact.group import ToolUseGroup
+from reactifact._group import ToolUseGroup
 
 
 class Bridge(Step):
@@ -453,7 +453,8 @@ pipeline.on(DecisionReply, DirectFinalize())
 артефакта, явно включает тип события:
 
 ```python
-from reactifact import Artifact, Context, Effects, Event, Select, Step
+from reactifact import Artifact, Context, Effects, Event
+from reactifact._step import Select, Step
 
 class ResetPlan(Step):
     produces = (Project,)
@@ -517,7 +518,8 @@ class Reply(Step):
 событие подходит под его `on=`:
 
 ```python
-from reactifact import Group, Select, StepReaction
+from reactifact._step import Select
+from reactifact._group import Group, StepReaction
 
 research = Group(
     steps=[
@@ -562,7 +564,8 @@ research.step(verify, on=Evidence)
 
 ```python
 # not-run: illustrative
-from reactifact import Condition, Select, step
+from reactifact.selector import Condition
+from reactifact._step import Select, step
 
 active_policy = Condition.all_of(
     Condition.not_equals("status", "draft"),

@@ -24,6 +24,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, Field
 
+from ._step import Select
 from .application import Application
 from .artifacts import Artifact
 from .audit import context_hash
@@ -33,7 +34,6 @@ from .context import Context
 from .flow.legacy import Flow as LegacyFlow
 from .flow.legacy import Linked
 from .selector import Condition
-from .step import Select
 
 QUESTION = "What is the Q2 cloud spend variance, and does policy require approval?"
 THRESHOLD = 0.10

@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Application, Pipeline, RunConfig, SessionStore, step
+from reactifact import Application, RunConfig, SessionStore
+from reactifact._pipeline import Pipeline
+from reactifact._step import step
 from reactifact.checkpoints import InMemoryKVBackend
 from reactifact.tracing import TraceStore
 from reactifact.web import AdminRoutes, Workspace, create_workspace_app

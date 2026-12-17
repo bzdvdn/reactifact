@@ -11,17 +11,9 @@ from __future__ import annotations
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import (
-    Consume,
-    Group,
-    Patch,
-    ResourceKey,
-    RuntimeResources,
-    Step,
-    StepInvocation,
-    step,
-    tool,
-)
+from reactifact import Consume, Patch, ResourceKey, RuntimeResources, tool
+from reactifact._group import Group
+from reactifact._step import Step, StepInvocation, step
 from reactifact.providers import LLMProvider, LLMRequest, LLMResponse
 from reactifact.tools.use import ToolAnswer, ToolUse
 

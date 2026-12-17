@@ -5,7 +5,8 @@ from __future__ import annotations
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Application, Context, Pipeline, RunConfig, RuntimeResources
+from reactifact import Application, Context, RunConfig, RuntimeResources
+from reactifact._pipeline import Pipeline
 from reactifact.providers import LLMProvider, LLMRequest, LLMResponse, LLMResponseChunk
 from reactifact.recipes import llm_step
 

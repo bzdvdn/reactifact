@@ -8,7 +8,10 @@ import time
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
-from reactifact import Application, Consume, Group, Pipeline, SessionStore, step
+from reactifact import Application, Consume, SessionStore
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline
+from reactifact._step import step
 from reactifact.checkpoints import InMemoryKVBackend
 from reactifact.web import create_pipeline_router
 

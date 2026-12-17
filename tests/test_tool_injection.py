@@ -12,15 +12,14 @@ from reactifact import (
     Consume,
     Context,
     Depends,
-    Group,
     Inject,
     Injected,
     RetryPolicy,
     RuntimeResources,
-    Step,
-    StepInvocation,
     tool,
 )
+from reactifact._group import Group
+from reactifact._step import Step, StepInvocation
 from reactifact.runtime import Runtime
 from reactifact.tools import ToolError, ToolOutput, execute_tool
 from reactifact.tools.use import ToolAnswer, ToolUse

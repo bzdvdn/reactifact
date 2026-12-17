@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from reactifact import Artifact, BaseNode, Injected, LLMProvider, Progress
+from reactifact import Artifact, Injected, LLMProvider, Progress
+from reactifact.flow.nodes import BaseNode
 
 from ...models import ChatReply, Project, UserMsg
 from ...services.facts import FACT_LABELS, REQUIRED_FACTS

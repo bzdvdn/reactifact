@@ -63,7 +63,8 @@ provenance is recorded explicitly:
 
 ```python
 # not-run: illustrative — define Question/Sentiment for real
-from reactifact import Ensure, LLMProvider, step
+from reactifact import LLMProvider
+from reactifact._step import Ensure, step
 from reactifact.structured import structured_llm
 
 
@@ -89,9 +90,9 @@ schema is derived from the signature):
 
 ```python
 # not-run: illustrative
-from reactifact import Pipeline
+from reactifact._pipeline import Pipeline
 from reactifact.consume import Consume
-from reactifact.group import ToolUseGroup
+from reactifact._group import ToolUseGroup
 from reactifact.tools import tool
 
 
@@ -117,7 +118,7 @@ answer, `max_steps`, and the sampling options. The loops also accept the
 `native_answer_ok`, `answer_id`/`answer_id_of`, `on_event`), so
 `tool_step=ToolUse(...)` is only needed for a subclass. `HITLToolGroup` rejects
 the blocking-only options at construction. Import `ToolUseGroup`/`HITLToolGroup`
-from `reactifact.group`.
+from `reactifact._group`.
 When the tool loop has final
 `steps`, mount it with `pipeline.on(trigger, flow)`: the tool phase and
 the finish phase become separate agents, so `consumes` stays on the mounted
@@ -172,7 +173,8 @@ needs a stable id:
 
 ```python
 # not-run: illustrative — Answer/Observation are your models
-from reactifact import Artifact, Context, Effects, Emit
+from reactifact import Artifact, Context, Effects
+from reactifact._step import Emit
 from reactifact.tools.use import Observation, ToolAnswer, ToolUse
 
 

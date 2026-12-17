@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from pydantic import BaseModel
-from reactifact import Pipeline, step
+from reactifact._pipeline import Pipeline
+from reactifact._step import step
 
 
 class Tick(BaseModel):

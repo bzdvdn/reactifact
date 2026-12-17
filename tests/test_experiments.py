@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Consume, Context, Group, Step
+from reactifact import Consume, Context
+from reactifact._group import Group
+from reactifact._step import Step
 from reactifact.eval.dataset import Dataset
 from reactifact.experiments import Experiment
 

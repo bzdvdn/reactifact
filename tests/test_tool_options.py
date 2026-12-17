@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from reactifact.group import HITLToolGroup, ToolUseGroup
+from reactifact._group import HITLToolGroup, ToolUseGroup
 from reactifact.tools.use import ToolUse, ToolUseHITL
 
 

@@ -14,7 +14,8 @@ LLM: входной артефакт → `structured_llm` → выходной �
 
 ```python
 from pydantic import BaseModel
-from reactifact import Application, Pipeline, RunConfig, RuntimeResources
+from reactifact import Application, RunConfig, RuntimeResources
+from reactifact._pipeline import Pipeline
 from reactifact.recipes import llm_step
 
 class Question(BaseModel):
@@ -70,7 +71,7 @@ evidence = find_all(inputs, Evidence)       # list[Artifact[Evidence]]
 артефакты и возвращает `Emit`:
 
 ```python
-from reactifact import Emit
+from reactifact._step import Emit
 from reactifact.recipes import search_sources, source_ref_id
 
 query = question.data.text
@@ -163,7 +164,8 @@ ambient-состояние рантайма. Передайте сессию и�
 из шага; рецепт сам формирует payload и dispatcher:
 
 ```python
-from reactifact import Artifact, Ensure, PendingAction, step, Application
+from reactifact import Artifact, PendingAction, Application
+from reactifact._step import Ensure, step
 
 @step
 async def remember(report: Artifact[Report]) -> Ensure[PendingAction]:
@@ -370,7 +372,7 @@ machine = StatusMachine.from_funcs(
 `TurnContext` и не собирают разговор заново.
 
 ```python
-from reactifact import Select
+from reactifact._step import Select
 from reactifact.recipes.conversation import TurnFacts, TurnContextStep
 
 def build_dialogue(facts: TurnFacts) -> DialogueContext:
@@ -491,7 +493,7 @@ summary линкуется к сообщению, которое разбуди�
 сообщения рецепт удаляет самостоятельно:
 
 ```python
-from reactifact import Select
+from reactifact._step import Select
 from reactifact.recipes import RollingDigestSummarizer, llm_digest_summarizer
 
 
@@ -594,7 +596,8 @@ downstream case-агент». `Pipeline.branch` выражает это без �
 case-агент сохраняет свои шаги и поздние триггеры.
 
 ```python
-from reactifact import Pipeline, Application
+from reactifact import Application
+from reactifact._pipeline import Pipeline
 
 pipeline = Pipeline(seed_type=ResearchTurn, name="research")
 pipeline.branch(
@@ -622,7 +625,7 @@ case-subgraph'ы. Несколько producers одного артефакта �
 stable id:
 
 ```python
-from reactifact import Select
+from reactifact._step import Select
 from reactifact.recipes import SeedRequest
 
 seed = SeedRequest(
@@ -656,7 +659,7 @@ scratch-артефакты этого scope, не трогая другие хо
 терминальный тип приложения.
 
 ```python
-from reactifact import Select
+from reactifact._step import Select
 from reactifact.recipes.cleanup import ScopedCleanup
 
 cleanup = ScopedCleanup(

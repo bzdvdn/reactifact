@@ -230,7 +230,7 @@ chat = app.chat()              # canonical: app.pipeline + app.config + app.vali
 | `"detail"` в HTTP error body | `error.message` |
 | `MemoryStore.remember_from` | `remember_artifact` |
 | `ReflectionLoop`/`PlanExecute` `.group()` / `.consumes()` | `.pipeline_bindings()` / `.pipeline()` / `.reads()` |
-| модуль `reactifact.step` | `reactifact.agent.step` |
+| модуль `reactifact._step` | `reactifact.agent.step` |
 
 ## Что остаётся
 

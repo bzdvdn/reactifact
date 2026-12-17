@@ -8,14 +8,9 @@ from typing import Annotated
 
 import pytest
 from pydantic import BaseModel
-from reactifact import (
-    Context,
-    Pipeline,
-    ResourceKey,
-    RuntimeResources,
-    Step,
-    tool,
-)
+from reactifact import Context, ResourceKey, RuntimeResources, tool
+from reactifact._pipeline import Pipeline
+from reactifact._step import Step
 from reactifact.runtime import Runtime
 from reactifact.tools import execute_tool
 

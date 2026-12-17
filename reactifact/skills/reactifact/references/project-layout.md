@@ -45,7 +45,8 @@ query-time sources) and `docs/en/knowledge.md#putting-it-in-an-app`.
 
 ```python
 # app/pipeline.py
-from reactifact import Group, Pipeline
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline
 from app.agents.answer import answer
 from app.models import Answer, Question
 

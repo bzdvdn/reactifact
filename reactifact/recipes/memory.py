@@ -36,6 +36,7 @@ from typing import Any, Generic, TypeVar
 
 from pydantic import BaseModel
 
+from .._step.select import Select
 from ..artifacts import Artifact
 from ..context import Context
 from ..flow.nodes import BaseNode
@@ -43,7 +44,6 @@ from ..flow.primitives import Deleted
 from ..prompts import PromptTemplate
 from ..provenance import RelationName
 from ..resources import RuntimeResources
-from ..step.select import Select
 from ..structured import OnStructuredError, llm_reply
 
 MsgT = TypeVar("MsgT", bound=BaseModel)

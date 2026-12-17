@@ -3,7 +3,9 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Consume, Context, Emit, Group, Step
+from reactifact import Consume, Context
+from reactifact._group import Group
+from reactifact._step import Emit, Step
 from reactifact.consume import IdempotentConsume
 from reactifact.runtime import Runtime
 

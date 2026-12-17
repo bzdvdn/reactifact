@@ -44,7 +44,9 @@ not an opaque lambda. `select.describe()` returns a `SelectSpec` with `mode`,
 ```python
 # not-run: illustrative
 from typing import Annotated
-from reactifact import Condition, Event, Select, step
+from reactifact import Event
+from reactifact.selector import Condition
+from reactifact._step import Select, step
 
 @step
 async def handle(
@@ -63,7 +65,8 @@ For a compound condition:
 ```python
 # not-run: illustrative
 from typing import Annotated
-from reactifact import Condition, Select
+from reactifact.selector import Condition
+from reactifact._step import Select
 
 ready = Annotated[
     Report,
@@ -133,7 +136,8 @@ turns:
 ```python
 # not-run: illustrative
 from typing import Annotated
-from reactifact import Artifact, Latest, Select, Unscoped
+from reactifact import Artifact
+from reactifact._step import Latest, Select, Unscoped
 
 async def run(
     question: Question,
@@ -154,7 +158,7 @@ sharing a correlation key, and feed all of them as inputs:
 
 ```python
 # not-run: illustrative
-from reactifact import Join, Select
+from reactifact._step import Join, Select
 from reactifact.consume import JoinConsume
 
 # step-level AND: waits for both types of one key
@@ -207,7 +211,7 @@ not re-fire it).
 
 ```python
 # not-run: illustrative
-from reactifact import Select
+from reactifact._step import Select
 
 Select.correlated(
     key=lambda d: d.thread_id,

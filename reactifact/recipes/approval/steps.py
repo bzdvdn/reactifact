@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from ..._step.select import Select
 from ...artifacts import Artifact
 from ...context import Context
 from ...flow.nodes import BaseNode
@@ -11,7 +12,6 @@ from ...flow.primitives import Human, Linked
 from ...interrupt import PendingQuestion, QuestionKind
 from ...provenance import DERIVED_FROM
 from ...providers import LLMProvider
-from ...step.select import Select
 from .classify import classify_approval
 from .models import APPROVAL_KINDS, Approval, ApprovalDecision
 from .policy import ApprovalPolicy

@@ -1,7 +1,9 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Consume, Context, Event, EventType, Group, Step, step
+from reactifact import Consume, Context, Event, EventType
+from reactifact._group import Group
+from reactifact._step import Step, step
 from reactifact.runtime import Runtime
 
 

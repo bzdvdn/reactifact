@@ -198,9 +198,11 @@ Wire the agent into an app through a `Pipeline` and `RunConfig`:
 
 ```python
 # not-run: illustrative
-from reactifact import Application, Group, Pipeline, RunConfig, RuntimeResources
+from reactifact import Application, RunConfig, RuntimeResources
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline
 from reactifact.consume import Consume
-from reactifact.group import ToolUseGroup
+from reactifact._group import ToolUseGroup
 
 resources = RuntimeResources(llm=from_env())
 resources.register(K8sClient, K8sClient())
@@ -222,9 +224,9 @@ merges them with its internal tool step instead of replacing it.
 
 ```python
 # not-run: illustrative
-from reactifact import Pipeline
+from reactifact._pipeline import Pipeline
 from reactifact.consume import Consume
-from reactifact.group import HITLToolGroup
+from reactifact._group import HITLToolGroup
 
 assistant = HITLToolGroup(
     system="Ask a clarifying question when the request is ambiguous.",

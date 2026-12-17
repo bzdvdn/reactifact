@@ -21,7 +21,7 @@ pip install "reactifact[mcp]"
 `@tool` взаимозаменяемы:
 
 ```python
-from reactifact import Group
+from reactifact._group import Group
 from reactifact.consume import Consume
 from reactifact.mcp import mcp_stdio_tools
 from reactifact.tools.use import ToolUse

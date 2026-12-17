@@ -74,7 +74,7 @@ class Evidence(BaseModel):
 транспорт.
 
 ```python
-from reactifact import Ensure, step
+from reactifact._step import Ensure, step
 
 @step
 def answer(question: Question) -> Ensure[Answer]:
@@ -124,7 +124,8 @@ capabilities. Движок может обернуть отдельный шаг
 низкоуровневым движком одного хода, который используют адаптеры.
 
 ```python
-from reactifact import Group, Pipeline
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline
 
 pipeline = Pipeline(seed_type=UserMsg, name="repair")
 pipeline.on(
@@ -171,7 +172,8 @@ RepairFlow = pipeline
 входы плюс `effects: Effects` в `run()`; входы задаются аннотациями:
 
 ```python
-from reactifact import Artifact, Effects, Progress, Step
+from reactifact import Artifact, Effects, Progress
+from reactifact._step import Step
 
 class EstimateStage(Step):
     produces = (Project,)
@@ -280,7 +282,8 @@ def answer(evidence: Evidence) -> Answer:
 тем же определением:
 
 ```python
-from reactifact import Application, Group
+from reactifact import Application
+from reactifact._group import Group
 pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="qa")
 pipeline.on(Question, classify, name="classify")
 pipeline.on(Route, answer, name="answer")

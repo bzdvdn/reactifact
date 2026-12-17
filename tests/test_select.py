@@ -7,18 +7,10 @@ from typing import Annotated
 
 import pytest
 from pydantic import BaseModel
-from reactifact import (
-    ArtifactKey,
-    Consume,
-    Context,
-    Event,
-    Group,
-    Pipeline,
-    Select,
-    Step,
-    TypedSelect,
-    step,
-)
+from reactifact import ArtifactKey, Consume, Context, Event
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline
+from reactifact._step import Select, Step, TypedSelect, step
 from reactifact.runtime import Runtime
 
 

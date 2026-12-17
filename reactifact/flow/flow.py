@@ -38,6 +38,8 @@ from typing import (
 
 from pydantic import BaseModel
 
+from .._pipeline import Pipeline
+from .._step.annotations import Scope
 from ..application import Application
 from ..artifacts import Artifact
 from ..budget import Budget
@@ -45,20 +47,18 @@ from ..config import RunConfig
 from ..consume import Consume
 from ..events import EventType
 from ..interrupt import PendingAction, PendingQuestion
-from ..pipeline import Pipeline
 from ..policy import RetryPolicy
 from ..provenance import DERIVED_FROM, RelationName
 from ..resources import ResourcesSpec
 from ..runtime import RunResult
-from ..step.annotations import Scope
 from ..types import type_id_of
 from ._reactive import Flow as LegacyFlow
 from .nodes import BaseNode
 
 if TYPE_CHECKING:
+    from .._group import Group
     from ..contracts.report import ContractReport
     from ..contracts.wiring import ArtifactWiring, WiringReport
-    from ..group import Group
     from ..tracing import Tracer, TraceStoreProtocol
     from ..validate import ValidationReport
 

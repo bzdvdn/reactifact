@@ -8,7 +8,9 @@ import asyncio
 import httpx
 import pytest
 from pydantic import BaseModel
-from reactifact import Consume, Context, Group, Step, StepInvocation
+from reactifact import Consume, Context
+from reactifact._group import Group
+from reactifact._step import Step, StepInvocation
 from reactifact.providers import (
     LLMProvider,
     LLMRequest,

@@ -26,12 +26,12 @@ from typing import Any, Generic, TypeVar, get_args, get_origin
 
 from pydantic import BaseModel
 
+from .._step.annotations import Scope
+from .._step.select import Select
 from ..artifacts import Artifact, ArtifactKey, ArtifactType
 from ..context import Context
 from ..flow.nodes import BaseNode
 from ..flow.primitives import Deleted
-from ..step.annotations import Scope
-from ..step.select import Select
 
 TerminalT = TypeVar("TerminalT", bound=BaseModel)
 

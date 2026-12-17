@@ -16,7 +16,8 @@ from __future__ import annotations
 import asyncio
 from typing import Annotated, Any
 
-from reactifact import Chat, Select
+from reactifact import Chat
+from reactifact._step import Select
 from reactifact.chat import ChatMemory
 from reactifact.checkpoints import InMemoryKVBackend
 from reactifact.context import Context

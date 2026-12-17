@@ -21,7 +21,8 @@ inside a step:
 
 ```python
 # not-run: illustrative
-from reactifact import Artifact, Context, Emit, step
+from reactifact import Artifact, Context
+from reactifact._step import Emit, step
 
 
 @step

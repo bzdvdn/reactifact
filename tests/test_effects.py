@@ -3,14 +3,9 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import (
-    Consume,
-    Context,
-    Group,
-    RuntimeResources,
-    Step,
-    StepInvocation,
-)
+from reactifact import Consume, Context, RuntimeResources
+from reactifact._group import Group
+from reactifact._step import Step, StepInvocation
 from reactifact.effects import Effects, Handle, current_effects
 from reactifact.interaction import Ask, Resume
 from reactifact.patches import Create, Link, Update

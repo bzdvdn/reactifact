@@ -16,12 +16,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from .._group import Group
+from .._step import Step
+from .._step.select import SelectSpec
 from ..branching.cases import case_label, case_matches
 from ..consume import Consume, CorrelatedConsume
-from ..group import Group
 from ..selector import describe_condition
-from ..step import Step
-from ..step.select import SelectSpec
 
 if TYPE_CHECKING:
     from .wiring import WiringReport

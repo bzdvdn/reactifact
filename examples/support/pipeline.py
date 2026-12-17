@@ -15,11 +15,11 @@ from reactifact import (
     Application,
     Budget,
     Chat,
-    Join,
     PendingQuestion,
     RunConfig,
     RuntimeResources,
 )
+from reactifact._step import Join
 from reactifact.flow.legacy import Flow
 from reactifact.recipes import ApprovalDecision, InterpretApproval
 from reactifact.tracing import Tracer

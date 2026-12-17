@@ -1,8 +1,9 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Consume, Context, Group, RuntimeResources, Step, StepInvocation
-from reactifact.group import HITLToolGroup, ToolUseGroup
+from reactifact import Consume, Context, RuntimeResources
+from reactifact._group import Group, HITLToolGroup, ToolUseGroup
+from reactifact._step import Step, StepInvocation
 from reactifact.providers import LLMProvider, LLMRequest, LLMResponse
 from reactifact.runtime import Runtime
 from reactifact.tools.agent import AgentAsTool, SubTask

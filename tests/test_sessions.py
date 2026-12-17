@@ -1,7 +1,8 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Consume, Context, Group, Patch, SessionStore
+from reactifact import Consume, Context, Patch, SessionStore
+from reactifact._group import Group
 from reactifact.checkpoints import FileKVBackend, SQLiteKVBackend
 from reactifact.runtime import Runtime
 

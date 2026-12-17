@@ -15,7 +15,8 @@ import json
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Context, Group
+from reactifact import Context
+from reactifact._group import Group
 from reactifact.checkpoints import FileKVBackend, SQLiteKVBackend
 from reactifact.cli import build_parser, main
 from reactifact.cli.common import load_agents, open_store

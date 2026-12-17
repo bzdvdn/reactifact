@@ -47,7 +47,8 @@ Use `Select` only when the default selection is not what you want:
 
 ```python
 from typing import Annotated
-from reactifact import Event, Select, step
+from reactifact import Event
+from reactifact._step import Select, step
 
 @step(produces=Answer)
 async def answer(
@@ -154,7 +155,7 @@ real evidence. A step with no gating inputs links every resolved input.
 `reactifact/read.py` was removed. Import `Select`/`SelectSpec` instead:
 
 ```python
-from reactifact.step import Select, SelectSpec, Step, step
+from reactifact._step import Select, SelectSpec, Step, step
 ```
 
 `Select.describe()` returns a `SelectSpec` for contracts and UIs.
@@ -265,7 +266,7 @@ isolation and fault injection. The pytest `scenario_lab` fixture takes an
 
 ## Packages
 
-`reactifact.step` exports `Step`, `Select`, `SelectSpec`, `Join` and `step`.
+`reactifact._step` exports `Step`, `Select`, `SelectSpec`, `Join` and `step`.
 `reactifact.agent` exports `Agent`, `ToolUseAgent` and `HITLToolAgent`. `from reactifact import Agent` is the canonical import; the old
 `reactifact.agent` package and `@agent` decorator are gone.
 

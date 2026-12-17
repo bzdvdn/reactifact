@@ -2,10 +2,10 @@ import asyncio
 from typing import Annotated
 
 from pydantic import BaseModel
-from reactifact import Artifact, Consume, Context, Effects, When, step
-from reactifact.group import Group
+from reactifact import Artifact, Consume, Context, Effects
+from reactifact._group import Group
+from reactifact._step import Step, When, step
 from reactifact.runtime import Runtime
-from reactifact.step import Step
 
 
 class Ticket(BaseModel):

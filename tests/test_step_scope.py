@@ -3,10 +3,10 @@ from typing import Annotated
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Artifact, Consume, Context, Effects, Scope
-from reactifact.group import Group
+from reactifact import Artifact, Consume, Context, Effects
+from reactifact._group import Group
+from reactifact._step import Latest, Scope, Step
 from reactifact.runtime import Runtime
-from reactifact.step import Latest, Step
 
 
 class Question(BaseModel):

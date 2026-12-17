@@ -25,11 +25,11 @@ from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from typing import Any
 
+from ._pipeline import PipelineDefinition
 from .application import Application
 from .config import RunConfig
 from .flow import Flow
 from .flow.legacy import Flow as LegacyFlow
-from .pipeline import PipelineDefinition
 
 logger = logging.getLogger("reactifact.daemon")
 

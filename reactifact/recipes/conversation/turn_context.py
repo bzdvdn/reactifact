@@ -9,12 +9,12 @@ from typing import TYPE_CHECKING, Any, Generic, cast
 from pydantic import BaseModel, Field
 from typing_extensions import TypeVar
 
+from ..._step import Scope
+from ..._step.select import Select
 from ...artifacts import Artifact, ArtifactKey
 from ...context import Context
 from ...effects import Effects
 from ...flow.nodes import BaseNode
-from ...step import Scope
-from ...step.select import Select
 from ._common import _windowed
 from .models import ConversationMessage
 from .views import MessageSpec, Transcript

@@ -10,11 +10,11 @@ from reactifact import (
     Event,
     EventType,
     FakeLLM,
-    Group,
     PendingQuestion,
     RuntimeResources,
-    Step,
 )
+from reactifact._group import Group
+from reactifact._step import Step
 from reactifact.scheduler import (
     Scheduler,
     relation_balance_metric,

@@ -17,15 +17,10 @@ the same ground-truth-free metrics inside a run.
 ```python
 import asyncio
 from pydantic import BaseModel
-from reactifact import (
-    Application,
-    Group,
-    Context,
-    FakeLLM,
-    Pipeline,
-    RuntimeResources,
-    step,
-)
+from reactifact import Application, Context, FakeLLM, RuntimeResources
+from reactifact._step import step
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline
 from reactifact.eval import (
     Dataset, answer_present, evaluate, from_metric, judge_relevance,
     summary_pass_rate,
@@ -204,7 +199,7 @@ self-scheduling:
 
 ```python
 # not-run: illustrative
-from reactifact import Group
+from reactifact._group import Group
 from reactifact.consume import Consume
 from reactifact.verify import Verify
 

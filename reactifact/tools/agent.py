@@ -34,7 +34,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from reactifact.group import Group
+from reactifact._group import Group
 
 from ..budget import Budget
 from ..context import Context

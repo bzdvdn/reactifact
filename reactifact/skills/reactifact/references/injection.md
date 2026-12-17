@@ -12,7 +12,9 @@ argument. The runtime resolves it from `RuntimeResources` by type.
 ```python
 # not-run: illustrative — Catalog is your app type
 from pydantic import BaseModel
-from reactifact import Application, Pipeline, RunConfig, RuntimeResources, step
+from reactifact import Application, RunConfig, RuntimeResources
+from reactifact._step import step
+from reactifact._pipeline import Pipeline
 
 
 class Question(BaseModel):
@@ -192,7 +194,8 @@ use `require` in the body:
 
 ```python
 # not-run: illustrative
-from reactifact import RuntimeResources, Step
+from reactifact import RuntimeResources
+from reactifact._step import Step
 
 class Build(Step):
     async def run(self, resources: RuntimeResources, ticket: Ticket) -> Brief:

@@ -26,6 +26,16 @@ from typing import (
 
 from pydantic import BaseModel
 
+from .._step import Step, StepInvocation
+from .._step.annotations import Scope
+from .._step.core import return_uses_change_instruction
+from .._step.core.inputs import (
+    _merge_param_selects,
+    _normalize_param_selects,
+    _param_types,
+)
+from .._step.core.instructions import Drop, Edit, Emit, Ensure, Relate
+from .._step.select import Select
 from ..artifacts import Artifact
 from ..consume import Consume
 from ..effects import Effects, Handle
@@ -36,16 +46,6 @@ from ..patches import Create, Patch
 from ..provenance import DERIVED_FROM, RelationName
 from ..request import CurrentRequest
 from ..resources import RuntimeResources
-from ..step import Step, StepInvocation
-from ..step.annotations import Scope
-from ..step.core import return_uses_change_instruction
-from ..step.core.inputs import (
-    _merge_param_selects,
-    _normalize_param_selects,
-    _param_types,
-)
-from ..step.core.instructions import Drop, Edit, Emit, Ensure, Relate
-from ..step.select import Select
 from ..types import type_id_of
 from .primitives import Deleted, Deletion, Human, Linked, Outbox
 from .types import NodeCallable, ParamSelects

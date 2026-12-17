@@ -100,14 +100,10 @@ from the same tracing hook, so one `Runtime` gives both traces and metrics:
 ```python
 import asyncio
 from pydantic import BaseModel
-from reactifact import (
-    Group,
-    Context,
-    Pipeline,
-    RunConfig,
-    RuntimeResources,
-    step,
-)
+from reactifact import Context, RunConfig, RuntimeResources
+from reactifact._step import step
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline
 from reactifact.metrics import Metrics, MetricsTracer
 
 

@@ -229,7 +229,7 @@ type = "forbidden"
 allow_indirect_imports = true
 source_modules = [
     "reactifact.artifacts",
-    "reactifact.group",
+    "reactifact._group",
     "reactifact.consume",
     "reactifact.effects",
     "reactifact.patches",
@@ -244,7 +244,6 @@ forbidden_modules = [
     "reactifact.tracing",
     "reactifact.chat",
     "reactifact.web",
-    "reactifact.quick",
     "reactifact.recipes",
     "reactifact.mcp",
     "reactifact.a2a",
@@ -260,7 +259,6 @@ forbidden_modules = [
     "reactifact.runtime",
     "reactifact.chat",
     "reactifact.web",
-    "reactifact.quick",
     "reactifact.recipes",
     "reactifact.mcp",
     "reactifact.a2a",
@@ -277,7 +275,6 @@ forbidden_modules = [
     "reactifact.runtime",
     "reactifact.chat",
     "reactifact.web",
-    "reactifact.quick",
     "reactifact.recipes",
     "reactifact.testing",
     "reactifact.tracing",
@@ -291,14 +288,13 @@ type = "forbidden"
 allow_indirect_imports = true
 source_modules = [
     "reactifact.artifacts",
-    "reactifact.group",
+    "reactifact._group",
     "reactifact.consume",
     "reactifact.effects",
     "reactifact.patches",
     "reactifact.context",
     "reactifact.runtime",
     "reactifact.providers",
-    "reactifact.quick",
     "reactifact.recipes",
     "reactifact.chat",
     "reactifact.web",
@@ -328,7 +324,6 @@ source_modules = ["reactifact.recipes"]
 forbidden_modules = [
     "reactifact.chat",
     "reactifact.web",
-    "reactifact.quick",
     "reactifact.tracing",
     "reactifact.mcp",
     "reactifact.a2a",

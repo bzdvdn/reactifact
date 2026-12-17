@@ -4,17 +4,9 @@ import asyncio
 from pathlib import Path
 
 from pydantic import BaseModel
-from reactifact import (
-    ArtifactKey,
-    Consume,
-    Context,
-    Effects,
-    Group,
-    RuntimeResources,
-    Select,
-    Step,
-    StepInvocation,
-)
+from reactifact import ArtifactKey, Consume, Context, Effects, RuntimeResources
+from reactifact._group import Group
+from reactifact._step import Select, Step, StepInvocation
 from reactifact.artifacts import Artifact
 from reactifact.recipes import (
     PrefixedEphemeralCleanup,

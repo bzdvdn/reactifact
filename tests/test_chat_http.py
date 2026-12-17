@@ -5,7 +5,9 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
-from reactifact import Chat, Pipeline, step
+from reactifact import Chat
+from reactifact._pipeline import Pipeline
+from reactifact._step import step
 from reactifact.web import ChatRoutes
 
 

@@ -6,10 +6,11 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Context, Group, Join, Select, Step
+from reactifact import Context
+from reactifact._group import Group
+from reactifact._step import Join, Select, Step, StepInvocation
 from reactifact.contracts import describe_contracts
 from reactifact.runtime import Runtime
-from reactifact.step import StepInvocation
 from reactifact.validate import validate_contracts
 
 

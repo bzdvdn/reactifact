@@ -4,17 +4,8 @@ from __future__ import annotations
 
 import pytest
 from pydantic import BaseModel
-from reactifact import (
-    DERIVED_FROM,
-    Artifact,
-    Context,
-    Drop,
-    Edit,
-    Emit,
-    Ensure,
-    Step,
-    step,
-)
+from reactifact import DERIVED_FROM, Artifact, Context
+from reactifact._step import Drop, Edit, Emit, Ensure, Step, step
 from reactifact.runtime import Runtime
 
 
@@ -141,7 +132,7 @@ def test_edit_and_drop_infer_no_creates():
 
 
 def test_class_step_infers_produces_from_run_return_annotation():
-    from reactifact import Step
+    from reactifact._step import Step
 
     class InferredStep(Step):
         async def run(self, question: Question) -> Answer:

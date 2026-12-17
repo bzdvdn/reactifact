@@ -13,15 +13,16 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 
-from reactifact.group import Group
+from reactifact._group import Group
 
+from ._pipeline.definition import PipelineDefinition
+from ._pipeline.wiring import Branch
+from ._step import Step
 from .artifacts import Artifact
 from .budget import Budget
 from .config import RunConfig
 from .context import Context
 from .invocation import Invocation
-from .pipeline.definition import PipelineDefinition
-from .pipeline.wiring import Branch
 from .policy import RetryPolicy
 from .request import CurrentRequest
 from .resources import (
@@ -31,7 +32,6 @@ from .resources import (
     call_resources_factory,
 )
 from .runtime import RunResult, Runtime
-from .step import Step
 from .tools import Tool, ToolError, ToolOutput
 
 if TYPE_CHECKING:

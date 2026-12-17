@@ -5,12 +5,12 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any, Literal, TypedDict, Unpack, cast
 
+from .._step import Step
 from ..artifacts import ArtifactKey
 from ..consume import Consume
 from ..flow.groups import NodeGroup
 from ..flow.nodes import BaseNode
 from ..interrupt import PendingQuestion
-from ..step import Step
 from ..tools import Tool
 from ..tools.use import (
     DeferredToolGroup,

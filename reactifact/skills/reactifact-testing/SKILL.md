@@ -15,7 +15,10 @@ injectable, the whole pipeline runs with no network.
 
 ```python
 from pydantic import BaseModel
-from reactifact import Group, Application, Pipeline, step
+from reactifact import Application
+from reactifact._step import step
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline
 from reactifact.testing import ScenarioLab
 
 

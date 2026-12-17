@@ -7,7 +7,9 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Budget, Consume, Context, Group, Step, StepInvocation
+from reactifact import Budget, Consume, Context
+from reactifact._group import Group
+from reactifact._step import Step, StepInvocation
 from reactifact.audit import context_hash
 from reactifact.runtime import Runtime
 

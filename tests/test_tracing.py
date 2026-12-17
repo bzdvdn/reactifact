@@ -5,7 +5,9 @@ from datetime import UTC, datetime
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Consume, Context, Group, Patch, RuntimeResources, Step
+from reactifact import Consume, Context, Patch, RuntimeResources
+from reactifact._group import Group
+from reactifact._step import Step
 from reactifact.providers import (
     LLMProvider,
     LLMRequest,

@@ -2,9 +2,9 @@ import asyncio
 
 from pydantic import BaseModel
 from reactifact import Context, Effects
-from reactifact.group import Group
+from reactifact._group import Group
+from reactifact._step import Step
 from reactifact.runtime import Runtime
-from reactifact.step import Step
 
 
 class A(BaseModel):

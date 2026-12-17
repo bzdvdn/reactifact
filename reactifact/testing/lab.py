@@ -34,12 +34,12 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
+from reactifact._group import Group
 from reactifact.application import Application
 from reactifact.audit import context_hash
 from reactifact.budget import RunStats
 from reactifact.config import RunConfig
 from reactifact.context import Context
-from reactifact.group import Group
 from reactifact.pricing import Pricer, cost_of
 from reactifact.resources import (
     ResourceContext,

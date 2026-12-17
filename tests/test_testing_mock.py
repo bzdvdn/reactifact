@@ -16,7 +16,9 @@ import time
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Consume, Group, ResourceKey, RuntimeResources, step, tool
+from reactifact import Consume, ResourceKey, RuntimeResources, tool
+from reactifact._group import Group
+from reactifact._step import step
 from reactifact.providers import LLMProvider, LLMRequest, LLMResponse
 from reactifact.testing import ScenarioError
 from reactifact.testing.mock import ResourceFault, ResourceFaultInstaller, _FailingProxy

@@ -19,6 +19,15 @@ from datetime import UTC, datetime
 from types import FunctionType
 from typing import Any, Self, cast
 
+from .._step.core import Step, _scope_matches, _scope_value
+from .._step.invocation import (
+    StepInvocation,
+    reset_step_context,
+    reset_step_invocation,
+    set_step_context,
+    set_step_invocation,
+)
+from .._step.resolve import invoke_step
 from ..artifacts import Artifact, ArtifactConflict, ArtifactType
 from ..authz import AuthorizationError
 from ..consume import Consume, CorrelatedConsume
@@ -31,15 +40,6 @@ from ..invocation import current_invocation
 from ..patches import Create, Link, Patch
 from ..policy import RetryPolicy
 from ..provenance import DERIVED_FROM
-from ..step.core import Step, _scope_matches, _scope_value
-from ..step.invocation import (
-    StepInvocation,
-    reset_step_context,
-    reset_step_invocation,
-    set_step_context,
-    set_step_invocation,
-)
-from ..step.resolve import invoke_step
 from ..tools import reset_current_produce, set_current_produce
 from ..triggers import Trigger
 from .reaction import StepReaction, normalize_reactions

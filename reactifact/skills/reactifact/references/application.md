@@ -14,14 +14,10 @@ dependency bag.
 
 ```python
 from pydantic import BaseModel
-from reactifact import (
-    Group,
-    Application,
-    Pipeline,
-    RunConfig,
-    RuntimeResources,
-    step,
-)
+from reactifact import Application, RunConfig, RuntimeResources
+from reactifact._step import step
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline
 
 
 class Question(BaseModel):

@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Group, PendingAction, Step, StepInvocation
+from reactifact import PendingAction
+from reactifact._group import Group
+from reactifact._step import Step, StepInvocation
 from reactifact.checkpoints import InMemoryKVBackend
 from reactifact.consume import Consume
 from reactifact.context import Context

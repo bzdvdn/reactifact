@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+from .._group import Group
 from ..artifacts import ArtifactConflict
 from ..commit import Commit, Write
 from ..context import Context
-from ..group import Group
 from ..guardrails import GuardrailViolation
 from ..patcher import apply_operations
 from ..patches import Create, Delete, Patch, Update

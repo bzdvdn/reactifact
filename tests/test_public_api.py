@@ -19,14 +19,12 @@ FROZEN: dict[str, frozenset[str]] = {
             "Application",
             "Artifact",
             "ArtifactConflict",
-            "BaseNode",
             "ArtifactKey",
             "Budget",
             "BudgetTracker",
             "CALCULATED_FROM",
             "CONTRADICTED_BY",
             "Chat",
-            "Condition",
             "Context",
             "ContextCheckpoint",
             "Create",
@@ -36,13 +34,9 @@ FROZEN: dict[str, frozenset[str]] = {
             "Decision",
             "Delete",
             "Depends",
-            "Drop",
             "EXTRACTED_FROM",
-            "Edit",
             "Effects",
             "EmbeddingProvider",
-            "Emit",
-            "Ensure",
             "Event",
             "EventType",
             "FakeEmbedder",
@@ -56,26 +50,20 @@ FROZEN: dict[str, frozenset[str]] = {
             "Port",
             "TypeInfo",
             "TypeRegistry",
-            "Group",
-            "Guard",
-            "GuardResult",
             "Handle",
             "Human",
             "Deleted",
             "Deletion",
             "Linked",
-            "NodeGroup",
             "Outbox",
             "Inject",
             "Injected",
             "Invocation",
             "InvocationStore",
-            "Join",
             "LLMProvider",
             "LLMRequest",
             "LLMResponse",
             "LLMResponseChunk",
-            "Latest",
             "Link",
             "MATERIALIZED_FROM",
             "MergeConflict",
@@ -83,14 +71,10 @@ FROZEN: dict[str, frozenset[str]] = {
             "Patch",
             "PendingAction",
             "PendingQuestion",
-            "Pipeline",
-            "PipelineDefinition",
             "Progress",
             "ProvenanceLink",
             "REFUTED_BY",
             "RESOLVED_FROM",
-            "ReactiveSchedule",
-            "Relate",
             "Relation",
             "RelationName",
             "ResourceContext",
@@ -105,33 +89,21 @@ FROZEN: dict[str, frozenset[str]] = {
             "RunStats",
             "RuntimeResources",
             "SUPPORTED_BY",
-            "Schedule",
-            "Scope",
-            "Select",
-            "SelectSpec",
             "Session",
             "SessionStore",
             "SessionView",
-            "Stage",
-            "StagedSchedule",
-            "Step",
-            "StepInvocation",
-            "StepReaction",
             "SubflowResult",
             "Tombstone",
             "Tool",
             "ToolError",
             "ToolOutput",
             "Trigger",
-            "TypedSelect",
             "Unlink",
-            "Unscoped",
             "Update",
             "ValidationError",
             "ValidationIssue",
             "ValidationReport",
             "View",
-            "When",
             "bind",
             "configure_logging",
             "current_invocation",
@@ -139,7 +111,6 @@ FROZEN: dict[str, frozenset[str]] = {
             "get_logger",
             "register_type",
             "run_subflow",
-            "step",
             "tool",
             "validate_contracts",
         }
@@ -337,19 +308,9 @@ FROZEN: dict[str, frozenset[str]] = {
             "trajectory_match",
         }
     ),
-    "reactifact.group": frozenset(
-        {
-            "Group",
-            "HITLToolGroup",
-            "StepReaction",
-            "ToolUseGroup",
-            "normalize_groups",
-        }
-    ),
     "reactifact.flow": frozenset(
         {
             "AnyOfPort",
-            "BaseNode",
             "Deleted",
             "Deletion",
             "DeletionEvent",
@@ -358,7 +319,6 @@ FROZEN: dict[str, frozenset[str]] = {
             "InputPort",
             "Linked",
             "NodeHandle",
-            "NodeGroup",
             "Outbox",
             "Port",
             "TypeInfo",
@@ -605,23 +565,6 @@ FROZEN: dict[str, frozenset[str]] = {
             "operation_from_dict",
         }
     ),
-    "reactifact.pipeline": frozenset(
-        {
-            "Branch",
-            "Deleted",
-            "Deletion",
-            "Human",
-            "Linked",
-            "Outbox",
-            "Pipeline",
-            "PipelineDefinition",
-            "PipelineFragment",
-            "ReactiveSchedule",
-            "Schedule",
-            "Stage",
-            "StagedSchedule",
-        }
-    ),
     "reactifact.providers": frozenset(
         {
             "AnthropicProvider",
@@ -706,23 +649,6 @@ FROZEN: dict[str, frozenset[str]] = {
             "RESOLVED_FROM",
             "RelationName",
             "SUPPORTED_BY",
-        }
-    ),
-    "reactifact.quick": frozenset(
-        {
-            "Answer",
-            "AnswerBuilder",
-            "Doc",
-            "DocBuilder",
-            "Question",
-            "QuickAgent",
-            "QuickRAG",
-            "QuickToolsAgent",
-            "RAG_ANSWER_SYSTEM",
-            "agent",
-            "chat_agent",
-            "rag",
-            "tools_agent",
         }
     ),
     "reactifact.recipes": frozenset(
@@ -861,28 +787,6 @@ FROZEN: dict[str, frozenset[str]] = {
             "WorkItem",
             "relation_balance_metric",
             "uncertainty_policy",
-        }
-    ),
-    "reactifact.step": frozenset(
-        {
-            "Drop",
-            "Edit",
-            "Emit",
-            "Ensure",
-            "Guard",
-            "GuardResult",
-            "Join",
-            "Latest",
-            "Relate",
-            "Scope",
-            "Select",
-            "SelectSpec",
-            "Step",
-            "StepInvocation",
-            "TypedSelect",
-            "Unscoped",
-            "When",
-            "step",
         }
     ),
     "reactifact.testing": frozenset(
@@ -1051,7 +955,7 @@ def test_every_export_exists(module_name: str) -> None:
 
 
 def test_select_is_the_canonical_input_contract():
-    from reactifact.step.select import Select, SelectSpec
+    from reactifact._step.select import Select, SelectSpec
 
     assert Select.by_field("kind", "policy").describe().condition == "kind == 'policy'"
     assert isinstance(SelectSpec("Doc"), SelectSpec)
@@ -1059,8 +963,10 @@ def test_select_is_the_canonical_input_contract():
 
 def test_removed_compatibility_aliases_are_not_importable():
     import reactifact
-    import reactifact.group as group
-    from reactifact import Artifact, Daemon, Pipeline, Step
+    import reactifact._group as group
+    from reactifact import Artifact, Daemon
+    from reactifact._pipeline import Pipeline
+    from reactifact._step import Step
 
     for name in ("Agent", "FromKey"):
         assert not hasattr(reactifact, name)

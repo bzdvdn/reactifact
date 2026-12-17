@@ -20,7 +20,7 @@ tools as a `list[Tool]` — the same `Tool` contract `ToolUse`/`ToolUseGroup` al
 take, so a remote MCP tool and a local `@tool` function are interchangeable:
 
 ```python
-from reactifact import Group
+from reactifact._group import Group
 from reactifact.consume import Consume
 from reactifact.mcp import mcp_stdio_tools
 from reactifact.tools.use import ToolUse

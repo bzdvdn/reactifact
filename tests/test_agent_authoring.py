@@ -6,18 +6,10 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import (
-    Application,
-    Chat,
-    Consume,
-    Context,
-    Group,
-    Pipeline,
-    RetryPolicy,
-    RunConfig,
-    Select,
-    Step,
-)
+from reactifact import Application, Chat, Consume, Context, RetryPolicy, RunConfig
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline
+from reactifact._step import Select, Step
 from reactifact.runtime import Runtime
 
 
@@ -170,9 +162,9 @@ def test_runtime_accepts_groups():
 
 
 def test_group_is_the_canonical_authoring_unit():
-    from reactifact import Group as TopLevelGroup
-    from reactifact.group import Group as PackageGroup
-    from reactifact.group import HITLToolGroup, ToolUseGroup
+    from reactifact._group import Group as PackageGroup
+    from reactifact._group import Group as TopLevelGroup
+    from reactifact._group import HITLToolGroup, ToolUseGroup
 
     assert Group is TopLevelGroup is PackageGroup
     assert ToolUseGroup.__name__ == "ToolUseGroup"
@@ -272,7 +264,7 @@ def test_chat_accepts_a_pipeline_without_answer_type():
 
 
 def test_tool_agent_constructor_takes_keywords():
-    from reactifact.group import HITLToolGroup
+    from reactifact._group import HITLToolGroup
 
     agent = Group(
         HITLToolGroup(

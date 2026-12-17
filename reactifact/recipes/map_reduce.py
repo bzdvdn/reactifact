@@ -27,12 +27,12 @@ from pydantic import BaseModel, Field
 
 from reactifact.flow.groups import NodeGroup
 
+from .._step.select import Select
 from ..artifacts import Artifact
 from ..budget import RunStats
 from ..context import Context
 from ..flow.nodes import BaseNode
 from ..runtime import Runtime
-from ..step.select import Select
 
 MapFn = Any  # (item, index) -> model/mapping, sync or async
 ReduceFn = Any  # (successful_payloads) -> model/mapping, sync or async

@@ -8,7 +8,9 @@ import asyncio
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
-from reactifact import Consume, Context, Group, Step, StepInvocation
+from reactifact import Consume, Context
+from reactifact._group import Group
+from reactifact._step import Step, StepInvocation
 from reactifact.metrics import Metrics, MetricsTracer, create_metrics_router
 from reactifact.resources import RuntimeResources
 from reactifact.runtime import Runtime

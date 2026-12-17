@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import logging
 
-from reactifact import Artifact, Context, Linked, NodeGroup, Select
+from reactifact import Artifact, Context, Linked
+from reactifact._step import Select
+from reactifact.flow.groups import NodeGroup
 from reactifact.flow.types import LinkSpec
 from reactifact.recipes import StatusMachine, StatusState, match_skills
 from reactifact.sources import SourceRef

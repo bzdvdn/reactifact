@@ -1,6 +1,7 @@
 """Repair assistant agent — a NodeGroup of staged Flow nodes (§71)."""
 
-from reactifact import NodeGroup, PendingQuestion
+from reactifact import PendingQuestion
+from reactifact.flow.groups import NodeGroup
 from reactifact.flow.legacy import Flow
 
 from ..models import ChatReply, Project, UserMsg

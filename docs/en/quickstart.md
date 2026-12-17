@@ -107,7 +107,8 @@ it with `app.chat()` — seed/answer types come from the pipeline, sessions are
 persisted, and streaming/history are ready.
 
 ```python
-from reactifact import Pipeline, Application
+from reactifact import Application
+from reactifact._pipeline import Pipeline
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 pipeline.on(Question, answer, name="answer")
@@ -161,7 +162,8 @@ serves it.
 exposes the definition as `app.pipeline`.
 
 ```python
-from reactifact import Pipeline, RunConfig, Application
+from reactifact import RunConfig, Application
+from reactifact._pipeline import Pipeline
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 pipeline.on(Question, answer, name="answer")
@@ -225,7 +227,9 @@ between stages — agents inside a stage stay reactive, and the next stage start
 only when the current one settles:
 
 ```python
-from reactifact import Group, Stage, Pipeline, Application
+from reactifact import Application
+from reactifact._group import Group
+from reactifact._pipeline import Stage, Pipeline
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 with pipeline.stage("collect"):
@@ -246,7 +250,7 @@ function's needs; the return annotation is its `produces`:
 
 ```python
 from pydantic import BaseModel
-from reactifact import step
+from reactifact._step import step
 
 
 class Route(BaseModel):
@@ -263,7 +267,7 @@ specific `Consume` (`by_field`, `debounce`, an approval event, …), mount the
 step with an explicit agent:
 
 ```python
-from reactifact import Group
+from reactifact._group import Group
 from reactifact.consume import Consume
 
 AnswerFlow = Group(
@@ -323,7 +327,8 @@ second facade, no hidden `Context`:
 
 ```python
 from pydantic import BaseModel
-from reactifact import Application, Pipeline, RunConfig, RuntimeResources
+from reactifact import Application, RunConfig, RuntimeResources
+from reactifact._pipeline import Pipeline
 from reactifact.recipes import llm_step
 
 
@@ -378,9 +383,10 @@ missing, ask" branch anywhere in your own code:
 import asyncio
 from pydantic import BaseModel
 
-from reactifact import Context, Pipeline, RuntimeResources, Application
+from reactifact import Context, RuntimeResources, Application
+from reactifact._pipeline import Pipeline
 from reactifact.consume import Consume
-from reactifact.group import HITLToolGroup
+from reactifact._group import HITLToolGroup
 from reactifact.tools import tool
 from reactifact.tools.use import ToolAnswer
 
@@ -479,7 +485,10 @@ citation string built by hand:
 import asyncio
 from pydantic import BaseModel
 
-from reactifact import Artifact, Group, Context, Pipeline, RuntimeResources, step, Application
+from reactifact import Artifact, Context, RuntimeResources, Application
+from reactifact._step import step
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline
 from reactifact.consume import Consume
 from reactifact.recipes import fan_out_sources, materialize_doc, find, keyword_score
 from reactifact.sources import FileSystemSource, SourceRef
@@ -583,7 +592,10 @@ SSE endpoint on your own FastAPI app:
 import asyncio
 from pydantic import BaseModel
 
-from reactifact import Artifact, Group, Chat, Pipeline, RuntimeResources, SessionStore, step
+from reactifact import Artifact, Chat, RuntimeResources, SessionStore
+from reactifact._step import step
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline
 from reactifact.consume import Consume
 from reactifact.checkpoints import FileKVBackend
 

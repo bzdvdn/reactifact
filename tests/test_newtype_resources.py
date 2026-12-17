@@ -7,9 +7,10 @@ from typing import NewType
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Context, Injected, RuntimeResources, Step, tool
+from reactifact import Context, Injected, RuntimeResources, tool
+from reactifact._step import Step
+from reactifact._step.resolve import MissingResourceError
 from reactifact.runtime import Runtime
-from reactifact.step.resolve import MissingResourceError
 from reactifact.tools import execute_tool
 
 

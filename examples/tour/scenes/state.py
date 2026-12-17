@@ -5,8 +5,10 @@ from __future__ import annotations
 from typing import Annotated, Any, cast
 
 from pydantic import BaseModel
-from reactifact import Artifact, BaseNode, Budget, Context, Select
+from reactifact import Artifact, Budget, Context
+from reactifact._step import Select
 from reactifact.flow.legacy import Flow
+from reactifact.flow.nodes import BaseNode
 
 
 class Seed(BaseModel):

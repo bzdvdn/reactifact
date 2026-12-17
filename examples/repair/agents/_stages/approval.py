@@ -5,14 +5,8 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any, TypeAlias
 
-from reactifact import (
-    Artifact,
-    BaseNode,
-    Effects,
-    LLMProvider,
-    PendingQuestion,
-    Progress,
-)
+from reactifact import Artifact, Effects, LLMProvider, PendingQuestion, Progress
+from reactifact.flow.nodes import BaseNode
 from reactifact.interrupt import QuestionKind
 from reactifact.recipes import changed_fields
 

@@ -4,15 +4,8 @@ import asyncio
 import contextlib
 
 from pydantic import BaseModel
-from reactifact import (
-    Budget,
-    Consume,
-    Context,
-    Group,
-    Patch,
-    RunOutcome,
-    RuntimeResources,
-)
+from reactifact import Budget, Consume, Context, Patch, RunOutcome, RuntimeResources
+from reactifact._group import Group
 from reactifact.runtime import Runtime, active_runs, cancel_run
 
 

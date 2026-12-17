@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from reactifact import Artifact, BaseNode, Progress
+from reactifact import Artifact, Progress
+from reactifact.flow.nodes import BaseNode
 
 from ...models import Project
 from ...services.catalog import Catalog

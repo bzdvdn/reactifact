@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Consume, Context, Group, Step, StepInvocation
+from reactifact import Consume, Context
+from reactifact._group import Group
+from reactifact._step import Step, StepInvocation
 from reactifact.audit import context_hash
 from reactifact.testing import assert_golden_file
 from reactifact.testing.exceptions import AssertionFailure

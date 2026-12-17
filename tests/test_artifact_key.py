@@ -4,15 +4,8 @@ from __future__ import annotations
 
 import pytest
 from pydantic import BaseModel
-from reactifact import (
-    Artifact,
-    ArtifactKey,
-    Context,
-    Ensure,
-    RuntimeResources,
-    Select,
-    Step,
-)
+from reactifact import Artifact, ArtifactKey, Context, RuntimeResources
+from reactifact._step import Ensure, Select, Step
 
 
 class Question(BaseModel):

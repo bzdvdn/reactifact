@@ -27,13 +27,13 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any
 
+from .._group import Group
 from ..artifacts import Artifact
 from ..consume import Consume
 from ..context import Context
 from ..effects import Effects
 from ..flow.groups import NodeGroup
 from ..flow.nodes import BaseNode
-from ..group import Group
 from ..interrupt import PendingQuestion, QuestionKind
 from .client import A2AClient
 from .models import Message, Task

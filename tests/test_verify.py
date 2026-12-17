@@ -2,7 +2,8 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Consume, Context, Group, PendingQuestion, RuntimeResources
+from reactifact import Consume, Context, PendingQuestion, RuntimeResources
+from reactifact._group import Group
 from reactifact.eval import answer_present
 from reactifact.runtime import Runtime
 from reactifact.verify import (

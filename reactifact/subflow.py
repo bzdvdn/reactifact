@@ -8,10 +8,10 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from ._group import Group
 from .artifacts import Artifact
 from .budget import Budget, RunStats
 from .context import Context
-from .group import Group
 from .runtime import Runtime
 
 

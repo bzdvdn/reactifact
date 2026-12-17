@@ -12,12 +12,11 @@ from reactifact import (
     FakeLLM,
     LLMProvider,
     PendingQuestion,
-    Pipeline,
     Progress,
     RuntimeResources,
-    Step,
-    step,
 )
+from reactifact._pipeline import Pipeline
+from reactifact._step import Step, step
 from reactifact.interaction import Act, Ask
 from reactifact.runtime import Runtime
 from reactifact.streaming import ProgressEvent

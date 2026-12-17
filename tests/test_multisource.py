@@ -1,7 +1,8 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Consume, Context, Group, Patch, RuntimeResources
+from reactifact import Consume, Context, Patch, RuntimeResources
+from reactifact._group import Group
 from reactifact.runtime import Runtime
 from reactifact.sources import FileSystemSource, SourceRef
 

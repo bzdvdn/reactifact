@@ -37,7 +37,9 @@ def test_scenario_lab_fixture_builds_a_lab(pytester: Pytester) -> None:
     _enable(pytester)
     pytester.makepyfile(
         test_fixture="""
-        from reactifact import Application, Pipeline, Step
+        from reactifact import Application
+        from reactifact._pipeline import Pipeline
+        from reactifact._step import Step
         from reactifact.testing import ScenarioLab
 
         class Noop(Step):

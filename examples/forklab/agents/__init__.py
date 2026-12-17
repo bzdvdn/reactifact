@@ -1,6 +1,6 @@
 """forklab agents — one per fork strategy, one for the merge."""
 
-from reactifact import Select
+from reactifact._step import Select
 from reactifact.flow.legacy import Flow
 
 from ..models import Answer, Evidence, Question, Review, Strategy

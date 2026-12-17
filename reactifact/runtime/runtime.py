@@ -13,6 +13,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
+from .._group import Group, normalize_groups
+from .._group.group import begin_produce_runs, end_produce_runs, produce_runs
+from .._step.resolve import MissingInputError
 from ..budget import Budget, BudgetTracker, RunOutcome, RunStats
 from ..commit import Commit, CommitRead
 from ..context import Context
@@ -25,8 +28,6 @@ from ..decisions import (
 )
 from ..effects import Effects, current_effects, reset_effects, set_effects
 from ..events import Event
-from ..group import Group, normalize_groups
-from ..group.group import begin_produce_runs, end_produce_runs, produce_runs
 from ..guardrails import GuardrailViolation
 from ..invocation import Invocation, reset_invocation, set_invocation
 from ..logging import get_logger, reset_context, set_context
@@ -36,7 +37,6 @@ from ..request import current_request, reset_request, set_request
 from ..resources import RuntimeResources
 from ..scheduler import Scheduler
 from ..session import Session
-from ..step.resolve import MissingInputError
 from ..streaming import (
     RUN_EVENT_MODES,
     CustomEvent,
@@ -59,7 +59,7 @@ from .events import RunEventCollector
 from .loop import run_generations
 
 if TYPE_CHECKING:
-    from ..pipeline.schedule import Schedule
+    from .._pipeline.schedule import Schedule
     from ..request import CurrentRequest
 from .outbox import (
     Dispatcher as Dispatcher,

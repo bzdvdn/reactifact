@@ -4,7 +4,9 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Consume, Context, FakeLLM, Group, RuntimeResources, Step
+from reactifact import Consume, Context, FakeLLM, RuntimeResources
+from reactifact._group import Group
+from reactifact._step import Step
 from reactifact.cli import main
 from reactifact.eval import (
     OnlineEvalConfig,

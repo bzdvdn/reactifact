@@ -13,7 +13,8 @@ traces, budgets, replay and provenance come from the normal runtime:
 
 ```python
 from pydantic import BaseModel
-from reactifact import Application, Pipeline, RunConfig, RuntimeResources
+from reactifact import Application, RunConfig, RuntimeResources
+from reactifact._pipeline import Pipeline
 from reactifact.recipes import llm_step
 
 class Question(BaseModel):
@@ -68,7 +69,7 @@ without touching the effect slot. Use it when the step wants to create the refs
 itself (for example, return a list of `Emit`s):
 
 ```python
-from reactifact import Emit
+from reactifact._step import Emit
 from reactifact.recipes import search_sources, source_ref_id
 
 query = question.data.text
@@ -164,7 +165,8 @@ When the write must happen **after** the artifact commits, return the
 instruction from a step; the recipe owns the action payload and the dispatcher:
 
 ```python
-from reactifact import Artifact, Ensure, PendingAction, step, Application
+from reactifact import Artifact, PendingAction, Application
+from reactifact._step import Ensure, step
 
 @step
 async def remember(report: Artifact[Report]) -> Ensure[PendingAction]:
@@ -369,7 +371,7 @@ bounded history, rolling digest and a follow-up flag. Downstream steps consume
 `TurnContext` and never reconstruct the conversation themselves.
 
 ```python
-from reactifact import Select
+from reactifact._step import Select
 from reactifact.recipes.conversation import TurnFacts, TurnContextStep
 
 def build_dialogue(facts: TurnFacts) -> DialogueContext:
@@ -489,7 +491,7 @@ conversation passes `trigger` messages, it folds everything older than
 folded messages itself:
 
 ```python
-from reactifact import Select
+from reactifact._step import Select
 from reactifact.recipes import RollingDigestSummarizer, llm_digest_summarizer
 
 
@@ -591,7 +593,8 @@ gets a conditional wake on the branch event, while the case agent keeps its
 own steps and later triggers.
 
 ```python
-from reactifact import Pipeline, Application
+from reactifact import Application
+from reactifact._pipeline import Pipeline
 
 pipeline = Pipeline(seed_type=ResearchTurn, name="research")
 pipeline.branch(
@@ -618,7 +621,7 @@ The web layer passes per-request data through `Runtime.arun(request=...)`;
 this recipe writes the typed value as an ordinary artifact with a stable id:
 
 ```python
-from reactifact import Select
+from reactifact._step import Select
 from reactifact.recipes import SeedRequest
 
 seed = SeedRequest(
@@ -652,7 +655,7 @@ scratch artifact in that scope, leaving other turns untouched. In the example,
 `Answer` is the app's terminal artifact type.
 
 ```python
-from reactifact import Select
+from reactifact._step import Select
 from reactifact.recipes.cleanup import ScopedCleanup
 
 cleanup = ScopedCleanup(

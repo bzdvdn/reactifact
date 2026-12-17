@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Chat, Consume, PendingQuestion, Pipeline, step
+from reactifact import Chat, Consume, PendingQuestion
+from reactifact._pipeline import Pipeline
+from reactifact._step import step
 from reactifact.interaction import Ask
 
 

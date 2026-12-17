@@ -5,7 +5,8 @@ from __future__ import annotations
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Consume, Context, Group, PendingQuestion, RuntimeResources
+from reactifact import Consume, Context, PendingQuestion, RuntimeResources
+from reactifact._group import Group
 from reactifact.runtime import Runtime
 from reactifact.tools import tool
 from reactifact.tools.use import Observation, ToolAnswer, ToolUse, ToolUseHITL

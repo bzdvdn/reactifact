@@ -10,7 +10,9 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from reactifact import Artifact, BaseNode, Context, Linked, Select
+from reactifact import Artifact, Context, Linked
+from reactifact._step import Select
+from reactifact.flow.nodes import BaseNode
 from reactifact.recipes import fan_out_sources
 from reactifact.sources import SourceRef
 

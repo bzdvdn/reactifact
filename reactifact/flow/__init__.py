@@ -9,8 +9,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from .groups import NodeGroup
-from .nodes import BaseNode
 from .primitives import Deleted, Deletion, Human, Linked, Outbox
 
 if TYPE_CHECKING:
@@ -27,7 +25,6 @@ if TYPE_CHECKING:
 
 __all__ = [
     "AnyOfPort",
-    "BaseNode",
     "Deleted",
     "Deletion",
     "DeletionEvent",
@@ -36,7 +33,6 @@ __all__ = [
     "InputPort",
     "Linked",
     "NodeHandle",
-    "NodeGroup",
     "Outbox",
     "Port",
     "TypeInfo",

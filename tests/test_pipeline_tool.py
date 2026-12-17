@@ -6,7 +6,9 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Application, Pipeline, step
+from reactifact import Application
+from reactifact._pipeline import Pipeline
+from reactifact._step import step
 
 
 class Question(BaseModel):

@@ -6,7 +6,9 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Daemon, Pipeline, step
+from reactifact import Daemon
+from reactifact._pipeline import Pipeline
+from reactifact._step import step
 
 
 class Tick(BaseModel):

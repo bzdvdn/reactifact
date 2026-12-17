@@ -20,8 +20,9 @@ from dataclasses import dataclass
 from typing import Annotated, Any, Protocol
 
 from pydantic import BaseModel
-from reactifact import BaseNode, Context, ResourceKey, RuntimeResources
+from reactifact import Context, ResourceKey, RuntimeResources
 from reactifact.flow.legacy import Flow
+from reactifact.flow.nodes import BaseNode
 
 #: Two budgets of the same runtime class: only the key disambiguates them.
 PRIMARY_BUDGET = ResourceKey["TokenBudget"]("primary_budget")

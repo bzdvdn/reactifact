@@ -1,7 +1,9 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Consume, Context, Group, PendingQuestion, Step, StepInvocation
+from reactifact import Consume, Context, PendingQuestion
+from reactifact._group import Group
+from reactifact._step import Step, StepInvocation
 from reactifact.recipes import ApprovalGate, Router
 from reactifact.runtime import Runtime
 

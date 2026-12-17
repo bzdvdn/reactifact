@@ -46,7 +46,9 @@ keeps **typed, versioned artifacts** — so a turn's provenance, the ability to
 mounts it as SSE on your FastAPI app. Configure it with a `Pipeline` and hooks:
 
 ```python
-from reactifact import Group, Pipeline, RuntimeResources, Application
+from reactifact import RuntimeResources, Application
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline
 from reactifact.consume import Consume
 from reactifact.checkpoints import SQLiteKVBackend
 from reactifact.recipes.conversation import (

@@ -4,7 +4,9 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Consume, Context, Group, RuntimeResources, Step
+from reactifact import Consume, Context, RuntimeResources
+from reactifact._group import Group
+from reactifact._step import Step
 from reactifact.authz import (
     Access,
     AuthorizationError,
@@ -176,7 +178,7 @@ def _write_resources(*capabilities: str) -> RuntimeResources:
 
 
 def test_runtime_denies_update_without_update_permission():
-    from reactifact import Edit
+    from reactifact._step import Edit
 
     class UpdateNote(Step):
         select = (Question,)
@@ -203,7 +205,7 @@ def test_runtime_denies_update_without_update_permission():
 
 
 def test_runtime_denies_delete_without_delete_permission():
-    from reactifact import Drop
+    from reactifact._step import Drop
 
     class DeleteNote(Step):
         select = (Question,)

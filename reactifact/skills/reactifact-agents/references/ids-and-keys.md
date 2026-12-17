@@ -27,7 +27,8 @@ returns the derived id (or `None` when the field is missing).
 
 ```python
 # not-run: illustrative — Question/Answer are your models
-from reactifact import ArtifactKey, Ensure, step
+from reactifact import ArtifactKey
+from reactifact._step import Ensure, step
 
 AnswerKey = ArtifactKey(Answer, prefix="answer", field="query_id")
 
@@ -50,7 +51,7 @@ Pass the key itself when the API should derive the target from the trigger:
 ```python
 # not-run: illustrative — Topic/Draft are your models
 from typing import Annotated
-from reactifact import Guard, Select, step
+from reactifact._step import Guard, Select, step
 
 AnswerKey = ArtifactKey(Answer, prefix="answer", field="query_id")
 

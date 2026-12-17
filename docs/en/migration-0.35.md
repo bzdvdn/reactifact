@@ -37,7 +37,8 @@ For several steps in one group where each step reacts to a different artifact,
 use `StepReaction`:
 
 ```python
-from reactifact import Group, Select, StepReaction
+from reactifact._step import Select
+from reactifact._group import Group, StepReaction
 
 start = Group(
     steps=[

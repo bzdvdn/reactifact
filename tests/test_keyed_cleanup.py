@@ -7,8 +7,8 @@ import asyncio
 import pytest
 from pydantic import BaseModel
 from reactifact import ArtifactKey, Context
+from reactifact._group import Group
 from reactifact.contracts import describe_contracts
-from reactifact.group import Group
 from reactifact.recipes.cleanup import KeyedCleanup
 from reactifact.runtime import Runtime
 

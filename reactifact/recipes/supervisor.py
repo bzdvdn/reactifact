@@ -58,12 +58,12 @@ from typing import Any, Generic, TypeVar
 
 from pydantic import BaseModel
 
+from .._step.select import Select
 from ..artifacts import Artifact
 from ..context import Context
 from ..flow.nodes import BaseNode
 from ..flow.primitives import Human, Linked
 from ..interrupt import PendingQuestion, QuestionKind
-from ..step.select import Select
 
 RequestT = TypeVar("RequestT", bound=BaseModel)
 TaskT = TypeVar("TaskT", bound=BaseModel)

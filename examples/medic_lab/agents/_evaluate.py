@@ -7,7 +7,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from reactifact import Artifact, BaseNode, Context, Scope, Select
+from reactifact import Artifact, Context
+from reactifact._step import Scope, Select
+from reactifact.flow.nodes import BaseNode
 from reactifact.sources import SourceRef
 
 from ..models import (

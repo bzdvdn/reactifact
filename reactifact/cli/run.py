@@ -10,10 +10,10 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from .._pipeline import PipelineDefinition
 from ..application import Application
 from ..config import RunConfig
 from ..flow import Flow
-from ..pipeline import PipelineDefinition
 from .common import DEFAULT_TRACE_PATH, load_attr, load_pipeline
 
 

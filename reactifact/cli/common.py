@@ -7,9 +7,9 @@ from __future__ import annotations
 import importlib
 from typing import TYPE_CHECKING, Any
 
+from .._group import Group
+from .._pipeline import Pipeline, PipelineDefinition
 from ..flow import Flow
-from ..group import Group
-from ..pipeline import Pipeline, PipelineDefinition
 
 #: Where `reactifact run` writes traces and `reactifact trace` reads them.
 DEFAULT_TRACE_PATH = ".reactifact/traces.db"

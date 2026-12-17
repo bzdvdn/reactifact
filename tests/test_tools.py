@@ -2,20 +2,11 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import (
-    Budget,
-    Consume,
-    Context,
-    Group,
-    PendingQuestion,
-    RuntimeResources,
-    Step,
-    StepInvocation,
-    tool,
-)
+from reactifact import Budget, Consume, Context, PendingQuestion, RuntimeResources, tool
+from reactifact._group import Group, HITLToolGroup, ToolUseGroup
+from reactifact._step import Step, StepInvocation
 from reactifact.artifacts import ArtifactKey
 from reactifact.effects import Effects
-from reactifact.group import HITLToolGroup, ToolUseGroup
 from reactifact.providers import LLMProvider, LLMRequest, LLMResponse
 from reactifact.runtime import Runtime
 from reactifact.tools import (

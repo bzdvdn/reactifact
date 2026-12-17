@@ -6,20 +6,11 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import (
-    ArtifactKey,
-    Consume,
-    Context,
-    Group,
-    Guard,
-    GuardResult,
-    RuntimeResources,
-    Step,
-    StepInvocation,
-    step,
-)
+from reactifact import ArtifactKey, Consume, Context, RuntimeResources
+from reactifact._group import Group
+from reactifact._step import Guard, GuardResult, Step, StepInvocation, step
+from reactifact._step.resolve import MissingInputError
 from reactifact.runtime import Runtime
-from reactifact.step.resolve import MissingInputError
 
 
 class Turn(BaseModel):

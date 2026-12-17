@@ -15,7 +15,6 @@ from reactifact import (
     DERIVED_FROM,
     SUPPORTED_BY,
     Artifact,
-    BaseNode,
     Chat,
     Context,
     Daemon,
@@ -24,7 +23,6 @@ from reactifact import (
     FakeLLM,
     Human,
     Linked,
-    NodeGroup,
     Outbox,
     PendingAction,
     PendingQuestion,
@@ -32,13 +30,15 @@ from reactifact import (
     RetryPolicy,
     RunConfig,
     RuntimeResources,
-    Select,
-    StagedSchedule,
     tool,
 )
+from reactifact._group.tool import ToolUseGroup
+from reactifact._pipeline import StagedSchedule
+from reactifact._step import Select
 from reactifact.checkpoints import InMemoryKVBackend
+from reactifact.flow.groups import NodeGroup
 from reactifact.flow.legacy import Flow
-from reactifact.group.tool import ToolUseGroup
+from reactifact.flow.nodes import BaseNode
 from reactifact.recipes.plan_execute import PlanExecute
 from reactifact.session import SessionStore
 from reactifact.tools.use import ToolAnswer, ToolUse

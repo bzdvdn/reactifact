@@ -8,7 +8,7 @@ full guide with examples is `docs/en/migration-0.40.md`.
 | Removed in 0.40 | Use instead |
 | --- | --- |
 | `Agent`, `ToolUseAgent`, `HITLToolAgent` | `Group`, `ToolUseGroup`, `HITLToolGroup` |
-| `reactifact.agent` package | `reactifact.group` |
+| `reactifact.agent` package | `reactifact._group` |
 | `normalize_agents(...)` | `normalize_groups(...)` |
 | `pipeline_agents(...)` fragment hook | `pipeline_groups(...)` |
 | `FromKey(KEY)` | `Annotated[T, KEY]` (the `ResourceKey` itself) |
@@ -25,7 +25,8 @@ full guide with examples is `docs/en/migration-0.40.md`.
 Wiring before and after:
 
 ```python
-from reactifact import Group, Pipeline
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 pipeline.mount([Group("answer", steps=[Answerer()], on=[Question])])

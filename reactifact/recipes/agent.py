@@ -27,8 +27,9 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
-from ..flow import BaseNode, Flow, Port
-from ..group import HITLToolGroup, ToolUseGroup
+from .._group import HITLToolGroup, ToolUseGroup
+from ..flow import Flow, Port
+from ..flow.nodes import BaseNode
 from ..tools import Tool
 
 InputT = TypeVar("InputT", bound=BaseModel)

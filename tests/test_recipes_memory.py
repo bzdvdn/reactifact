@@ -12,15 +12,9 @@ from typing import Any
 
 import pytest
 from pydantic import BaseModel
-from reactifact import (
-    DERIVED_FROM,
-    Artifact,
-    Consume,
-    Context,
-    Group,
-    RuntimeResources,
-    Select,
-)
+from reactifact import DERIVED_FROM, Artifact, Consume, Context, RuntimeResources
+from reactifact._group import Group
+from reactifact._step import Select
 from reactifact.contracts import describe_contracts
 from reactifact.recipes import RollingDigestSummarizer, WindowPruner, WindowSummarizer
 from reactifact.runtime import Runtime

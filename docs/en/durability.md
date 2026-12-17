@@ -76,7 +76,8 @@ Give steps a **stable id** so a re-run upserts instead of duplicating
 ([§42](../constitution.md)):
 
 ```python
-from reactifact import Artifact, Emit, step
+from reactifact import Artifact
+from reactifact._step import Emit, step
 
 
 @step

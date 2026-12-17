@@ -14,7 +14,7 @@ the docs site, rather than copied here by hand. Per-area pages:
 reactifact is pre-1.0 (`0.41.0`) but not `rc` — the surface below is the stable
 contract, not a moving target. It is **machine-checked**: `tests/test_public_api.py`
 pins `reactifact.__all__` and the canonical submodule exports
-(`reactifact.consume`, `reactifact.group`, `reactifact.step`, `reactifact.chat`,
+(`reactifact.consume`, `reactifact._group`, `reactifact._step`, `reactifact.chat`,
 `reactifact.tools.use`, `reactifact.eval`, `reactifact.recipes`,
 `reactifact.providers`, `reactifact.tracing`) and the documented public layers
 (`reactifact.knowledge`, `reactifact.quick`, `reactifact.masking`,
@@ -61,7 +61,7 @@ from there when you want the full surface:
 
 | What | Canonical import |
 | --- | --- |
-| steps, agents, return-style instructions, input annotations | `from reactifact.step import Select, SelectSpec, Step, step`; `from reactifact.group import Group, HITLToolGroup, ToolUseGroup`; `from reactifact import Condition` |
+| steps, agents, return-style instructions, input annotations | `from reactifact._step import Select, SelectSpec, Step, step`; `from reactifact._group import Group, HITLToolGroup, ToolUseGroup`; `from reactifact.selector import Condition` |
 | advanced consume/runtime specs (authoring uses `Select`/`on=`) | `from reactifact.consume import Consume, IdempotentConsume, JoinConsume`; `Consume[T](T, condition=lambda artifact: ...)` types the predicate as `Artifact[T]`, and `Pipeline.branch(key=...)` is typed from `on: type[T]` |
 | HITL/outbox instructions | `from reactifact.interaction import Act, Ask, Resume` |
 | chat hooks and memory | `from reactifact.chat import Chat, ChatReply, ChatMemory` |
@@ -71,10 +71,10 @@ from there when you want the full surface:
 | recipes | `from reactifact.recipes import CleanupPlan, ScopedCleanup, TurnContextStep` |
 | verification | `from reactifact.verify import Verify` |
 
-`reactifact.step` and `reactifact.group` are the canonical packages. Import
-`Step`, `Select`, `SelectSpec` and `step` from `reactifact.step` (or from the
+`reactifact._step` and `reactifact._group` are the canonical packages. Import
+`Step`, `Select`, `SelectSpec` and `step` from `reactifact._step` (or from the
 top-level `reactifact`), and `Group`, `ToolUseGroup`, `HITLToolGroup` from
-`reactifact.group`. `Group` is the only group: steps, policy and `consumes`
+`reactifact._group`. `Group` is the only group: steps, policy and `consumes`
 live on one object. `Group` is also the top-level import (`from reactifact import Group`).
 `Consume` is the advanced runtime spec (what `Select.to_consume()` builds); author
 wake-ups with `Select` and `on=`.
@@ -187,7 +187,7 @@ recommended authoring path**: new code uses `recipes.llm_step` plus explicit
 | `PendingAction` | the recorded outbound side effect (`kind`, `idempotency_key`, `payload`, `status`, `attempts`); performed once by `Runtime(dispatcher=...)`, then `dispatched` / `failed` (`retry_action` re-arms) |
 
 `Group` is the canonical group (steps + `consumes` + policy); `Step` lives
-in `reactifact.step`.
+in `reactifact._step`.
 
 ## Runtime
 

@@ -113,7 +113,8 @@ The same typed pipeline runs as a library, CLI, HTTP service, daemon or MCP
 tool. Web and MCP are adapters, not the core.
 
 ```python
-from reactifact import Application, Pipeline, RunConfig
+from reactifact import Application, RunConfig
+from reactifact._pipeline import Pipeline
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="qa")
 pipeline.on(Question, answer, name="answer")   # a @step, defined below
@@ -151,7 +152,8 @@ Approval is a `PendingQuestion`, not a separate service. Ask from a step, let
 ```python
 import asyncio
 
-from reactifact import Pipeline, step
+from reactifact._step import step
+from reactifact._pipeline import Pipeline
 from reactifact.interaction import Ask
 
 
@@ -208,7 +210,9 @@ LLM calls are provider methods: a step takes `llm: LLMProvider` and calls
 
 ```python
 from pydantic import BaseModel
-from reactifact import Application, Pipeline, step
+from reactifact import Application
+from reactifact._step import step
+from reactifact._pipeline import Pipeline
 
 class Question(BaseModel):
     text: str
@@ -251,7 +255,8 @@ A step can take an `LLMProvider`; the runtime injects it, so the wiring does not
 change:
 
 ```python
-from reactifact import LLMProvider, step
+from reactifact import LLMProvider
+from reactifact._step import step
 
 class Draft(BaseModel):
     text: str

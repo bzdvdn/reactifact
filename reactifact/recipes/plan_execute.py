@@ -41,17 +41,17 @@ from typing import TYPE_CHECKING, Any, Generic, TypeVar, cast
 
 from pydantic import BaseModel
 
+from .._step.select import Select
 from ..artifacts import Artifact
 from ..consume import Consume
 from ..context import Context
 from ..flow.groups import NodeGroup
 from ..flow.nodes import BaseNode
 from ..flow.primitives import Linked
-from ..step.select import Select
 from .inputs import correlation_id_of
 
 if TYPE_CHECKING:
-    from ..pipeline import Pipeline
+    from .._pipeline import Pipeline
 
 GoalT = TypeVar("GoalT", bound=BaseModel)
 StepT = TypeVar("StepT", bound=BaseModel)
@@ -184,7 +184,7 @@ class PlanExecute(Generic[GoalT, StepT, ResultT, FinalT], ABC):
         result = Application(pipeline, validate=False).run(Goal(text="..."))
         ```
         """
-        from ..pipeline import Pipeline
+        from .._pipeline import Pipeline
 
         flow = Pipeline(
             name=name,

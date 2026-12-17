@@ -6,18 +6,10 @@ from typing import NewType
 
 import pytest
 from pydantic import BaseModel
-from reactifact import (
-    Budget,
-    Consume,
-    Group,
-    Injected,
-    Pipeline,
-    Step,
-    StepReaction,
-    ValidationError,
-    step,
-    validate_contracts,
-)
+from reactifact import Budget, Consume, Injected, ValidationError, validate_contracts
+from reactifact._group import Group, StepReaction
+from reactifact._pipeline import Pipeline
+from reactifact._step import Step, step
 from reactifact.consume import JoinConsume
 
 

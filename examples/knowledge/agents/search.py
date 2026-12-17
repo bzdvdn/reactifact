@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from reactifact import Artifact, BaseNode, Context, Linked
+from reactifact import Artifact, Context, Linked
+from reactifact.flow.nodes import BaseNode
 from reactifact.recipes import fan_out_sources, materialize_doc
 from reactifact.sources import SourceRef
 

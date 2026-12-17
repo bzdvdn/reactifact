@@ -3,7 +3,8 @@ import time
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Budget, Consume, Context, Group, Patch
+from reactifact import Budget, Consume, Context, Patch
+from reactifact._group import Group
 from reactifact.runtime import Runtime
 
 

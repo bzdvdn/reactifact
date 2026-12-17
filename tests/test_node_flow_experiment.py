@@ -18,15 +18,14 @@ from reactifact import (
     Context,
     Deleted,
     Deletion,
-    Ensure,
     Human,
     Linked,
     Outbox,
     PendingAction,
     PendingQuestion,
-    Pipeline,
-    Select,
 )
+from reactifact._pipeline import Pipeline
+from reactifact._step import Ensure, Select
 
 
 class Ticket(BaseModel):

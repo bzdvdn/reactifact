@@ -13,12 +13,12 @@ from pydantic import BaseModel
 from reactifact import (
     Consume,
     Context,
-    Group,
     Patch,
     RuntimeResources,
     configure_logging,
     get_logger,
 )
+from reactifact._group import Group
 from reactifact.logging import JSONFormatter, bind, current_context
 from reactifact.runtime import Runtime
 

@@ -6,14 +6,10 @@ import json
 
 import pytest
 from pydantic import BaseModel
-from reactifact import (
-    Decision,
-    Group,
-    Pipeline,
-    Select,
-    StepReaction,
-    step,
-)
+from reactifact import Decision
+from reactifact._group import Group, StepReaction
+from reactifact._pipeline import Pipeline
+from reactifact._step import Select, step
 from reactifact.cli import main
 from reactifact.contracts import WiringReport, build_wiring
 from reactifact.tracing.models import AgentSpan, ArtifactRef, RunTrace, StepRun

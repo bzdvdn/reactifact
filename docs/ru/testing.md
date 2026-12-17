@@ -6,7 +6,8 @@
 реплеить запись — но при желании встраивается в `pytest`.
 
 ```python
-from reactifact import Application, Pipeline, RunConfig
+from reactifact import Application, RunConfig
+from reactifact._pipeline import Pipeline
 from reactifact.testing import ScenarioLab
 
 pipeline = Pipeline(name="refunds")
@@ -223,7 +224,8 @@ dummy-шаги `Step(...)` не нужны. Передача класса мод
 самопланирующимся:
 
 ```python
-from reactifact import Group, Context, RuntimeResources
+from reactifact import Context, RuntimeResources
+from reactifact._group import Group
 from reactifact.consume import Consume
 from reactifact.verify import Verify
 

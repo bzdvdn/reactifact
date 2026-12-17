@@ -8,10 +8,10 @@ from typing import Any, Generic, TypeVar, cast, get_args, get_origin
 
 from pydantic import BaseModel
 
+from .._step.select import Select
 from ..artifacts import Artifact, ArtifactType
 from ..context import Context
 from ..flow.nodes import BaseNode
-from ..step.select import Select
 
 StatusT = TypeVar("StatusT", bound=BaseModel)
 T = TypeVar("T", bound=BaseModel)

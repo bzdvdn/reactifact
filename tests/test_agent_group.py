@@ -7,7 +7,9 @@ import importlib
 import importlib.util
 
 from pydantic import BaseModel
-from reactifact import Consume, Context, EventType, Group, Select, Step, step
+from reactifact import Consume, Context, EventType
+from reactifact._group import Group
+from reactifact._step import Select, Step, step
 from reactifact.runtime import Runtime
 
 
@@ -53,7 +55,7 @@ def test_group_produces_is_the_union_in_declaration_order():
 
 
 def test_group_module_is_the_canonical_package():
-    assert importlib.util.find_spec("reactifact.group") is not None
+    assert importlib.util.find_spec("reactifact._group") is not None
     assert importlib.util.find_spec("reactifact.agent") is None
 
 
@@ -113,8 +115,8 @@ def test_typed_parameters_are_automatic_reads():
 
 
 def test_authoring_package_layout():
-    group_pkg = importlib.import_module("reactifact.group")
-    step_pkg = importlib.import_module("reactifact.step")
+    group_pkg = importlib.import_module("reactifact._group")
+    step_pkg = importlib.import_module("reactifact._step")
 
     assert group_pkg.Group is Group
     assert step_pkg.Step is Step

@@ -10,11 +10,11 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
+from .._group import Group
 from ..budget import Budget
 from ..consume import Consume
 from ..context import Context
 from ..events import Event
-from ..group import Group
 from ..invocation import Invocation
 from ..resources import RuntimeResources
 from ..runtime import Dispatcher, DispatchErrorHandler, Runtime

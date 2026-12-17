@@ -6,7 +6,8 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import ArtifactConflict, Consume, Context, Group
+from reactifact import ArtifactConflict, Consume, Context
+from reactifact._group import Group
 from reactifact.effects import Effects, current_effects
 from reactifact.operations import Update, operation_from_dict
 from reactifact.runtime import Runtime

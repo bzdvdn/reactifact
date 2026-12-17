@@ -6,7 +6,8 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Consume, Group, Patch, SessionStore
+from reactifact import Consume, Patch, SessionStore
+from reactifact._group import Group
 from reactifact.checkpoints import FileKVBackend
 from reactifact.commit import ContextCheckpoint
 from reactifact.replay import replay_context

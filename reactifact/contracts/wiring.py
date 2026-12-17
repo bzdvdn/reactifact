@@ -16,11 +16,11 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from .._group import Group
+from .._step import Step
+from .._step.select import SelectSpec
 from ..consume import Consume
-from ..group import Group
 from ..selector import describe_condition
-from ..step import Step
-from ..step.select import SelectSpec
 
 WIRING_SCHEMA_VERSION = 1
 

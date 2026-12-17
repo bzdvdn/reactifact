@@ -35,15 +35,10 @@ distinguishes chunks of one document and participates in `stable_id()`.
 ```python
 import asyncio
 from pydantic import BaseModel
-from reactifact import (
-    Application,
-    Group,
-    Context,
-    Effects,
-    Pipeline,
-    RuntimeResources,
-    step,
-)
+from reactifact import Application, Context, Effects, RuntimeResources
+from reactifact._step import step
+from reactifact._group import Group
+from reactifact._pipeline import Pipeline
 from reactifact.recipes import fan_out_sources
 from reactifact.sources import Source, SourceRef
 
@@ -117,7 +112,8 @@ To turn a ref into a real document with provenance, call `materialize_doc`:
 
 ```python
 # not-run: illustrative
-from reactifact import Artifact, Context, Emit, step
+from reactifact import Artifact, Context
+from reactifact._step import Emit, step
 from reactifact.recipes import materialize_doc
 
 
@@ -190,7 +186,7 @@ A standalone rewrite:
 ```python
 # not-run: illustrative — ResearchTurn/RewrittenQuery/key are app types
 from pydantic import BaseModel
-from reactifact import Ensure, Step
+from reactifact._step import Ensure, Step
 from reactifact.providers import LLMProvider
 from reactifact.recipes import TurnContext
 from reactifact.structured import structured_llm
