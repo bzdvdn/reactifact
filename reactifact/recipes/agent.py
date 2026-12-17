@@ -42,7 +42,7 @@ def create_tool_agent(
     name: str,
     source: Port[InputT],
     output: type[OutputT],
-    finish: Callable[..., Any] | BaseNode | Sequence[BaseNode],
+    finish: Callable[..., Any] | BaseNode | Sequence[BaseNode] | None = None,
     system: str = "",
     tools: Sequence[Tool] = (),
     hitl: bool = False,
@@ -63,8 +63,10 @@ def create_tool_agent(
     ``finish`` is the typed callable (or ``BaseNode``/sequence) that turns the
     loop's result into ``output``; for example a domain report builder.
     """
-    if isinstance(finish, BaseNode):
-        follow_steps: list[Any] = [finish]
+    if finish is None:
+        follow_steps: list[Any] = []
+    elif isinstance(finish, BaseNode):
+        follow_steps = [finish]
     elif callable(finish):
         follow_steps = [BaseNode.from_callable(finish, name=f"{name}:finish")]
     else:

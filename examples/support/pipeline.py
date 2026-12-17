@@ -20,7 +20,7 @@ from reactifact import (
     RuntimeResources,
 )
 from reactifact._step import Join
-from reactifact.flow.legacy import Flow
+from reactifact.flow._reactive import Flow
 from reactifact.recipes import ApprovalDecision, InterpretApproval
 from reactifact.tracing import Tracer
 

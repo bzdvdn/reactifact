@@ -2,8 +2,8 @@
 
 from reactifact import PendingQuestion
 from reactifact._step import Select
+from reactifact.flow._reactive import Flow
 from reactifact.flow.groups import NodeGroup
-from reactifact.flow.legacy import Flow
 from reactifact.scheduler import Scheduler, relation_balance_metric, uncertainty_policy
 from reactifact.sources import SourceRef
 

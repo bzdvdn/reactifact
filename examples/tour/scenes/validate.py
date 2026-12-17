@@ -5,8 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from pydantic import BaseModel
-from reactifact import validate_contracts
-from reactifact.flow.legacy import Flow
+from reactifact import Flow, validate_contracts
 
 
 class Question(BaseModel):
@@ -21,25 +20,36 @@ class Final(BaseModel):
     text: str
 
 
-PRODUCER_FLOW = Flow(name="validate-producer")
-
-
-@PRODUCER_FLOW.node(provenance=None, name="producer")
 async def middle_producer(item: Question) -> Middle:
     return Middle(text=item.text)
 
 
-PRODUCER_FLOW.start(middle_producer).finish(middle_producer)
+PRODUCER_FLOW = Flow(name="validate-producer")
+_producer_item = PRODUCER_FLOW.input(Question)
+PRODUCER_FLOW.output(
+    PRODUCER_FLOW.node(
+        middle_producer,
+        inputs={"item": _producer_item},
+        name="producer",
+        provenance=None,
+    )
+)
 
-FINISHER_FLOW = Flow(name="validate-finisher")
 
-
-@FINISHER_FLOW.node(provenance=None, name="finisher")
 async def finish(item: Middle) -> Final:
     return Final(text=item.text)
 
 
-FINISHER_FLOW.start(finish).finish(finish)
+FINISHER_FLOW = Flow(name="validate-finisher")
+_finisher_item = FINISHER_FLOW.input(Middle)
+FINISHER_FLOW.output(
+    FINISHER_FLOW.node(
+        finish,
+        inputs={"item": _finisher_item},
+        name="finisher",
+        provenance=None,
+    )
+)
 
 
 def run_validate_scene() -> dict[str, Any]:

@@ -6,10 +6,9 @@ from collections.abc import Mapping
 from typing import Any
 
 from pydantic import BaseModel
-from reactifact import Context
+from reactifact import Context, Flow
 from reactifact.eval.dataset import Dataset
 from reactifact.experiments import Experiment
-from reactifact.flow.legacy import Flow
 
 
 class Question(BaseModel):
@@ -20,25 +19,36 @@ class Answer(BaseModel):
     text: str
 
 
-UPPER_FLOW = Flow(name="upper")
-
-
-@UPPER_FLOW.node(provenance=None, name="upper")
 async def upper(question: Question) -> Answer:
     return Answer(text=question.text.upper())
 
 
-UPPER_FLOW.start(upper).finish(upper)
+UPPER_FLOW = Flow(name="upper")
+_upper_question = UPPER_FLOW.input(Question)
+UPPER_FLOW.output(
+    UPPER_FLOW.node(
+        upper,
+        inputs={"question": _upper_question},
+        name="upper",
+        provenance=None,
+    )
+)
 
-LOWER_FLOW = Flow(name="lower")
 
-
-@LOWER_FLOW.node(provenance=None, name="lower")
 async def lower(question: Question) -> Answer:
     return Answer(text=question.text.lower())
 
 
-LOWER_FLOW.start(lower).finish(lower)
+LOWER_FLOW = Flow(name="lower")
+_lower_question = LOWER_FLOW.input(Question)
+LOWER_FLOW.output(
+    LOWER_FLOW.node(
+        lower,
+        inputs={"question": _lower_question},
+        name="lower",
+        provenance=None,
+    )
+)
 
 
 def _seed(context: Context, inputs: Mapping[str, Any]) -> None:

@@ -20,9 +20,7 @@ from dataclasses import dataclass
 from typing import Annotated, Any, Protocol
 
 from pydantic import BaseModel
-from reactifact import Context, ResourceKey, RuntimeResources
-from reactifact.flow.legacy import Flow
-from reactifact.flow.nodes import BaseNode
+from reactifact import Context, Flow, ResourceKey, RuntimeResources
 
 #: Two budgets of the same runtime class: only the key disambiguates them.
 PRIMARY_BUDGET = ResourceKey["TokenBudget"]("primary_budget")
@@ -81,25 +79,29 @@ Providers = Annotated[list[DocProvider], DOCUMENT_PROVIDERS]
 BriefFormat = Annotated[Callable[[str, str], str], BRIEF_FORMAT]
 
 
-class BuildBrief(BaseNode):
-    async def run(
-        self,
-        ticket: Ticket,
-        clock: Clock,
-        primary: PrimaryBudget,
-        archive: ArchiveBudget,
-        providers: Providers,
-        format_brief: BriefFormat,
-    ) -> Brief:
-        docs = " + ".join(provider.fetch(ticket.topic) for provider in providers)
-        text = format_brief(primary.spend(len(docs)), docs)
-        return Brief(text=f"{clock.now()} {text} [{archive.spend(len(providers))}]")
+async def build_brief(
+    ticket: Ticket,
+    clock: Clock,
+    primary: PrimaryBudget,
+    archive: ArchiveBudget,
+    providers: Providers,
+    format_brief: BriefFormat,
+) -> Brief:
+    docs = " + ".join(provider.fetch(ticket.topic) for provider in providers)
+    text = format_brief(primary.spend(len(docs)), docs)
+    return Brief(text=f"{clock.now()} {text} [{archive.spend(len(providers))}]")
 
 
-FLOW = Flow(name="brief")
-_BUILD_BRIEF = BuildBrief()
-FLOW.node(_BUILD_BRIEF, name="brief")
-FLOW.start(_BUILD_BRIEF).finish(_BUILD_BRIEF)
+flow = Flow(name="brief")
+_ticket = flow.input(Ticket)
+_brief = flow.node(
+    build_brief,
+    inputs={"ticket": _ticket},
+    name="brief",
+)
+flow.output(_brief)
+
+FLOW = flow
 
 
 def build_resources() -> RuntimeResources:
@@ -137,7 +139,7 @@ __all__ = [
     "ARCHIVE_BUDGET",
     "BRIEF_FORMAT",
     "Brief",
-    "BuildBrief",
+    "build_brief",
     "Clock",
     "DOCUMENT_PROVIDERS",
     "DocProvider",

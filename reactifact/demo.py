@@ -31,8 +31,8 @@ from .audit import context_hash
 from .budget import Budget
 from .config import RunConfig
 from .context import Context
-from .flow.legacy import Flow as LegacyFlow
-from .flow.legacy import Linked
+from .flow import Linked
+from .flow._reactive import Flow as LegacyFlow
 from .selector import Condition
 
 QUESTION = "What is the Q2 cloud spend variance, and does policy require approval?"

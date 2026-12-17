@@ -27,7 +27,7 @@ if __package__ in (None, ""):  # run as a script — add the repo root to sys.pa
 
 from reactifact import Application, Budget, Context, RunConfig, RuntimeResources
 from reactifact.audit import build_report, context_hash, report_to_markdown
-from reactifact.flow.legacy import Flow
+from reactifact.flow._reactive import Flow
 from reactifact.recipes import keyword_score
 from reactifact.sources import CSVSource, FileSystemSource, SourceRef
 

@@ -28,9 +28,9 @@ from typing import (
     Generic,
     Literal,
     TypeAlias,
+    TypeGuard,
     TypeVar,
     Union,
-    cast,
     get_args,
     get_origin,
     get_type_hints,
@@ -169,10 +169,17 @@ class Port(Generic[T]):
 
     @property
     def deleted(self) -> Port[DeletionEvent[T]]:
-        return cast(
-            Port[DeletionEvent[T]],
-            replace(self, event="deleted", base_model=self.base_model),
+        port: Port[DeletionEvent[T]] = Port(
+            self.flow,
+            base_model=self.base_model,
+            event="deleted",
+            node=self.node,
+            trigger=self.trigger,
+            name=self.name,
+            is_input=self.is_input,
+            watch=self.watch,
         )
+        return port
 
     def readonly(self) -> Port[T]:
         """Deliver the input without using this port as a wake trigger."""
@@ -185,7 +192,17 @@ class Port(Generic[T]):
             raise TypeError(
                 f"port returns {names}; cannot select case {model.__name__}"
             )
-        return cast(Port[U], replace(self, base_model=model, node=self.node))
+        port: Port[U] = Port(
+            self.flow,
+            base_model=model,
+            event=self.event,
+            node=self.node,
+            trigger=self.trigger,
+            name=self.name,
+            is_input=self.is_input,
+            watch=self.watch,
+        )
+        return port
 
 
 @dataclass(frozen=True)
@@ -258,11 +275,12 @@ class NodeHandle(Generic[T]):
         return self.created.readonly()
 
     def in_(self, model: type[U], *, param: str | None = None) -> InputPort[U]:
-        return InputPort(node=cast(NodeHandle[Any], self), model=model, param=param)
+        return InputPort(node=self, model=model, param=param)
 
     def case(self, model: type[U]) -> Port[U]:
-        if model not in self.spec.return_types:
-            names = ", ".join(t.__name__ for t in self.spec.return_types) or "none"
+        produced = (*self.spec.return_types, *self.spec.human_answers)
+        if model not in produced:
+            names = ", ".join(t.__name__ for t in produced) or "none"
             raise TypeError(
                 f"node {self.name!r} returns {names}; cannot select {model.__name__}"
             )
@@ -270,7 +288,7 @@ class NodeHandle(Generic[T]):
             self.flow,
             base_model=model,
             event="created",
-            node=cast(NodeHandle[Any], self),
+            node=self,
             name=f"{self.name}.{model.__name__}",
         )
 
@@ -283,6 +301,7 @@ class _NodeSpec:
     hints: dict[str, Any]
     signature: inspect.Signature
     return_types: tuple[type[BaseModel], ...]
+    human_answers: tuple[type[BaseModel], ...]
     port_model: Any
     bindings: dict[str, PortLike] = field(default_factory=dict)
     provenance: RelationName | str | bool | None = DERIVED_FROM
@@ -337,7 +356,7 @@ class Flow:
     # ------------------------------------------------------------------ ports
     def input(self, model: type[U], *, name: str | None = None) -> Port[U]:
         registered = self.types.register(model)
-        port: Port[Any] = Port(
+        port: Port[U] = Port(
             self,
             base_model=registered,
             event="created",
@@ -345,20 +364,18 @@ class Flow:
             is_input=True,
         )
         self._inputs.append(port)
-        return cast(Port[U], port)
+        return port
 
     def watch(self, model: type[U], *, name: str | None = None) -> Port[U]:
         info = self.types.register(model)
-        return cast(
-            Port[U],
-            Port(
-                self,
-                base_model=info,
-                event="created",
-                name=name or f"watch:{model.__name__}",
-                watch=True,
-            ),
+        port: Port[U] = Port(
+            self,
+            base_model=info,
+            event="created",
+            name=name or f"watch:{model.__name__}",
+            watch=True,
         )
+        return port
 
     def any_of(self, *ports: PortLike) -> AnyOfPort[Any]:
         return AnyOfPort(*ports)
@@ -394,7 +411,12 @@ class Flow:
         return_types = tuple(
             t for t in info.produces if isinstance(t, type) and issubclass(t, BaseModel)
         )
-        for model in return_types:
+        human_answers = tuple(
+            t
+            for t in info.human_answers
+            if isinstance(t, type) and issubclass(t, BaseModel)
+        )
+        for model in (*return_types, *human_answers):
             self.types.register(model)
         port_model = _port_model(return_types)
         node_name = name or str(getattr(fn, "__name__", None) or type(fn).__name__)
@@ -405,6 +427,7 @@ class Flow:
             hints=hints,
             signature=signature,
             return_types=return_types,
+            human_answers=human_answers,
             port_model=port_model,
             provenance=provenance,
             scope=scope,
@@ -476,15 +499,13 @@ class Flow:
             )
         )
         model: Any = output_type if output_type is not None else source.base_model
-        return cast(
-            Port[U],
-            Port(
-                self,
-                base_model=model,
-                event="created",
-                name=f"{recipe_name}.out",
-            ),
+        port: Port[U] = Port(
+            self,
+            base_model=model,
+            event="created",
+            name=f"{recipe_name}.out",
         )
+        return port
 
     # ------------------------------------------------------------- compile/dsl
     def output(self, port: NodeHandle[Any] | Port[Any]) -> Flow:
@@ -564,9 +585,13 @@ class Flow:
         return tuple(dict.fromkeys(models))
 
     def _build_flow(self) -> LegacyFlow:
+        extra_seeds: list[type | str] = []
+        for input_port in self._inputs:
+            extra_seeds.extend(_union_parts(input_port.base_model))
         flow = LegacyFlow(
             name=self.name,
             allow_cycles=self.allow_cycles,
+            extra_seed_types=tuple(dict.fromkeys(extra_seeds)),
             extra_terminal_types=self._terminal_models(),
         )
         for spec in self._nodes:
@@ -664,8 +689,8 @@ class Flow:
             return seed
         for source in start.bindings.values():
             for port in _ports_in(source):
-                if port.is_input and isinstance(port.base_model, type):
-                    return cast(type[BaseModel], port.base_model)
+                if port.is_input and _is_model_type(port.base_model):
+                    return port.base_model
         for annotation in start.hints.values():
             model = _annotation_model(annotation)
             if isinstance(model, type) and issubclass(model, BaseModel):
@@ -857,6 +882,10 @@ class Flow:
 
 
 # ----------------------------------------------------------------- helpers
+
+
+def _is_model_type(value: object) -> TypeGuard[type[BaseModel]]:
+    return isinstance(value, type) and issubclass(value, BaseModel)
 
 
 def _ports_in(source: PortLike) -> tuple[Port[Any], ...]:

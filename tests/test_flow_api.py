@@ -36,8 +36,8 @@ from reactifact._group.tool import ToolUseGroup
 from reactifact._pipeline import StagedSchedule
 from reactifact._step import Select
 from reactifact.checkpoints import InMemoryKVBackend
+from reactifact.flow._reactive import Flow
 from reactifact.flow.groups import NodeGroup
-from reactifact.flow.legacy import Flow
 from reactifact.flow.nodes import BaseNode
 from reactifact.recipes.plan_execute import PlanExecute
 from reactifact.session import SessionStore

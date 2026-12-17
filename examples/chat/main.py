@@ -14,14 +14,12 @@ Run:  .venv/bin/python -m examples.chat.main
 from __future__ import annotations
 
 import asyncio
-from typing import Annotated, Any
+from typing import Any
 
-from reactifact import Chat
-from reactifact._step import Select
+from reactifact import Chat, Flow
 from reactifact.chat import ChatMemory
 from reactifact.checkpoints import InMemoryKVBackend
 from reactifact.context import Context
-from reactifact.flow.legacy import Flow
 from reactifact.recipes.conversation import Conversation, ConversationMessage
 from reactifact.session import SessionStore
 
@@ -29,14 +27,10 @@ KEEP = 4  # ChatMemory keeps the last N messages
 SESSION_ID = "demo"
 
 
-CHAT_FLOW = Flow(name="chat", allow_cycles=[ConversationMessage])
-
-
-@CHAT_FLOW.node
-async def echo(
-    message: Annotated[ConversationMessage, Select.by_field("role", "user")],
-) -> ConversationMessage:
+async def echo(message: ConversationMessage) -> ConversationMessage | None:
     """A deterministic stand-in for a real assistant (no LLM)."""
+    if message.role != "user":
+        return None
     return ConversationMessage(
         role="assistant",
         text=f"[echo] {message.text}",
@@ -44,7 +38,13 @@ async def echo(
     )
 
 
-CHAT_FLOW.start(echo).finish(echo)
+flow = Flow(name="chat", allow_cycles=[ConversationMessage])
+_message = flow.input(ConversationMessage)
+_echo_node = flow.node(echo, inputs={"message": _message}, name="echo")
+flow.output(_echo_node)
+
+#: The chat flow (compatibility name used by tests/docs).
+CHAT_FLOW = flow
 
 
 #: The runnable app: one definition, one place for validation and settings.

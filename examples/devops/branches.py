@@ -36,8 +36,8 @@ from reactifact import (
     RuntimeResources,
 )
 from reactifact._step import Select
+from reactifact.flow._reactive import Flow
 from reactifact.flow.groups import NodeGroup
-from reactifact.flow.legacy import Flow
 from reactifact.flow.nodes import BaseNode
 from reactifact.tracing import Tracer, TraceStore
 

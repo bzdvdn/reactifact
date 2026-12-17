@@ -6,8 +6,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 from pydantic import BaseModel
-from reactifact import Context, Progress, RuntimeResources, tool
-from reactifact.flow.legacy import Flow
+from reactifact import Context, Flow, Progress, RuntimeResources, tool
 from reactifact.providers import (
     LLMProvider,
     LLMRequest,
@@ -50,10 +49,6 @@ async def echo_tool(text: str) -> str:
     return text
 
 
-FLOW = Flow(name="events")
-
-
-@FLOW.node(provenance=None, name="events")
 async def echo(
     question: Question,
     progress: Progress,
@@ -73,7 +68,17 @@ async def echo(
     return Answer(text=text)
 
 
-FLOW.start(echo).finish(echo)
+flow = Flow(name="events")
+_question = flow.input(Question)
+_answer = flow.node(
+    echo,
+    inputs={"question": _question},
+    name="events",
+    provenance=None,
+)
+flow.output(_answer)
+
+FLOW = flow
 
 
 async def run_events() -> dict[str, Any]:

@@ -6,7 +6,7 @@ from typing import Any
 
 from reactifact import Artifact, Context, Effects
 from reactifact.consume import Consume
-from reactifact.flow.legacy import Flow
+from reactifact.flow._reactive import Flow
 from reactifact.flow.nodes import BaseNode
 from reactifact.recipes import fan_out_sources, find_all, materialize_doc
 from reactifact.sources import SourceRef

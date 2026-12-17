@@ -5,8 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from pydantic import BaseModel
-from reactifact import Artifact, Budget, Context, RuntimeResources
-from reactifact.flow.legacy import Flow
+from reactifact import Artifact, Budget, Context, Flow, RuntimeResources
 from reactifact.providers import LLMProvider
 from reactifact.structured import llm_reply
 
@@ -19,10 +18,6 @@ class TourBrief(BaseModel):
     text: str
 
 
-FLOW = Flow(name="model")
-
-
-@FLOW.node(provenance=None, name="model")
 async def write_brief(
     facts: Artifact[TourFacts],
     llm: LLMProvider | None,
@@ -40,7 +35,17 @@ async def write_brief(
     return Artifact(TourBrief(text=text.strip()), id="brief:1")
 
 
-FLOW.start(write_brief).finish(write_brief)
+flow = Flow(name="model")
+_facts = flow.input(TourFacts)
+_brief = flow.node(
+    write_brief,
+    inputs={"facts": _facts},
+    name="model",
+    provenance=None,
+)
+flow.output(_brief)
+
+FLOW = flow
 
 
 async def run_model(provider: LLMProvider | None) -> dict[str, Any]:

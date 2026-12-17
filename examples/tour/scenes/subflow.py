@@ -5,8 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from pydantic import BaseModel
-from reactifact import Artifact, Context, run_subflow
-from reactifact.flow.legacy import Flow
+from reactifact import Artifact, Context, Flow, run_subflow
 from reactifact.tracing import Tracer
 
 
@@ -26,20 +25,21 @@ class Final(BaseModel):
     relations: int
 
 
-CHILD_FLOW = Flow(name="child")
-
-
-@CHILD_FLOW.node(provenance=None, name="child")
 async def child(question: Question) -> Answer:
     return Answer(text=question.text.upper())
 
 
-CHILD_FLOW.start(child).finish(child)
+CHILD_FLOW = Flow(name="child")
+_child_question = CHILD_FLOW.input(Question)
+_child_answer = CHILD_FLOW.node(
+    child,
+    inputs={"question": _child_question},
+    name="child",
+    provenance=None,
+)
+CHILD_FLOW.output(_child_answer)
 
-PARENT_FLOW = Flow(name="parent")
 
-
-@PARENT_FLOW.node(provenance=None, name="parent")
 async def parent(context: Context, question: Artifact[Question]) -> Final:
     result = await run_subflow(
         context,
@@ -59,7 +59,15 @@ async def parent(context: Context, question: Artifact[Question]) -> Final:
     )
 
 
-PARENT_FLOW.start(parent).finish(parent)
+PARENT_FLOW = Flow(name="parent")
+_parent_question = PARENT_FLOW.input(Question)
+_parent_final = PARENT_FLOW.node(
+    parent,
+    inputs={"question": _parent_question},
+    name="parent",
+    provenance=None,
+)
+PARENT_FLOW.output(_parent_final)
 
 
 async def run_subflow_scene() -> dict[str, Any]:

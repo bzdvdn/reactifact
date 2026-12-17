@@ -13,7 +13,7 @@ from reactifact import (
     MergeConflict,
     RunConfig,
 )
-from reactifact.flow.legacy import Flow
+from reactifact.flow._reactive import Flow
 from reactifact.flow.nodes import BaseNode
 
 

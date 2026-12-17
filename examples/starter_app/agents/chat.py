@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from reactifact import Artifact, LLMProvider
-from reactifact.flow.legacy import Flow
+from reactifact import Artifact, Flow, LLMProvider
 from reactifact.structured import llm_reply
 
 from ..models import ChatReply, Question
@@ -15,10 +14,7 @@ OFFLINE_REPLY = (
     "'rag' mode, which still cites your documents."
 )
 
-CHAT_FLOW = Flow(name="starter-chat")
 
-
-@CHAT_FLOW.node
 async def chat_reply(
     question: Artifact[Question],
     llm: LLMProvider | None,
@@ -31,6 +27,16 @@ async def chat_reply(
     return ChatReply(text=text or OFFLINE_REPLY)
 
 
-CHAT_FLOW.start(chat_reply).finish(chat_reply)
+flow = Flow(name="starter-chat")
+_question = flow.input(Question)
+_reply = flow.node(
+    chat_reply,
+    inputs={"question": _question},
+    name="chat_reply",
+)
+flow.output(_reply)
 
-__all__ = ["CHAT_FLOW", "OFFLINE_REPLY", "chat_reply"]
+#: The starter chat flow (compatibility name used by the app).
+CHAT_FLOW = flow
+
+__all__ = ["CHAT_FLOW", "OFFLINE_REPLY", "chat_reply", "flow"]

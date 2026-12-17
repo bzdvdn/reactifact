@@ -5,19 +5,21 @@ from __future__ import annotations
 from reactifact import Artifact, Linked, LLMProvider, Progress
 from reactifact.structured import structured_llm
 
-from ..models import Answer, AnswerBody, Evidence, Question
+from ..models import Answer, AnswerBody, Evidence, Question, Review
 from ..prompts import synthesis_prompt
 
 TOPN = 3
 
 
 async def evaluate(
+    review: Review,
     evidences: list[Artifact[Evidence]],
     question: Question | None,
     llm: LLMProvider | None,
     progress: Progress,
 ) -> Linked[Artifact[Answer]] | None:
     """Deterministic ranking + links; LLM wording on top of the merged state."""
+    del review  # wake trigger: evaluation runs once the merged state is ready
     if not evidences:
         return None
     ranked = sorted(evidences, key=lambda evidence: evidence.data.score, reverse=True)

@@ -5,7 +5,7 @@ The runtime schedules by artifact availability; each public name is a
 """
 
 from reactifact._step import Select
-from reactifact.flow.legacy import Flow
+from reactifact.flow._reactive import Flow
 from reactifact.sources import SourceRef
 
 from ..models import (

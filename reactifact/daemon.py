@@ -29,7 +29,7 @@ from ._pipeline import PipelineDefinition
 from .application import Application
 from .config import RunConfig
 from .flow import Flow
-from .flow.legacy import Flow as LegacyFlow
+from .flow._reactive import Flow as LegacyFlow
 
 logger = logging.getLogger("reactifact.daemon")
 

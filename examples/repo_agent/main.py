@@ -24,16 +24,14 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from pydantic import BaseModel, Field
-from reactifact import Context, PendingQuestion, RuntimeResources
-from reactifact._group import HITLToolGroup
-from reactifact.flow.legacy import Flow
-from reactifact.flow.nodes import BaseNode
+from reactifact import Context, Flow, PendingQuestion, RuntimeResources
 from reactifact.providers import (
     LLMProvider,
     LLMRequest,
     LLMResponse,
     LLMResponseChunk,
 )
+from reactifact.recipes import create_tool_agent
 from reactifact.tools import tool
 from reactifact.tools.use import Observation, ToolAnswer
 
@@ -79,27 +77,25 @@ async def build_change_report(answer: ToolAnswer) -> ChangeReport:
     return ChangeReport(summary=answer.text, commits=list(COMMITS))
 
 
-BuildChangeReport = BaseNode.from_callable(
-    build_change_report, name="BuildChangeReport"
-)
-
-_REPO_GROUP = HITLToolGroup(
+#: The reusable definition and its runnable app.
+FLOW = Flow(name="repo", allow_cycles=[PendingQuestion, Observation])
+_ticket = FLOW.input(Ticket)
+_report = create_tool_agent(
+    FLOW,
     name="repo",
+    source=_ticket,
+    output=ChangeReport,
     system=(
         "You are a coding agent. Read files and run tests freely; commit only "
         "when the ticket asks you to."
     ),
     tools=[read_file, run_tests, git_commit],
-    follow_steps=[BuildChangeReport],
+    finish=build_change_report,
+    hitl=True,
 )
-
-#: The reusable definition and its runnable app.
-FLOW = Flow(name="repo", allow_cycles=[PendingQuestion, Observation])
-RepoGroups = FLOW.include(_REPO_GROUP, on=Ticket, name="repo")
+FLOW.output(_report)
+RepoGroups = FLOW.groups
 RepoGroup = RepoGroups[0]
-FLOW.start(RepoGroups[0].nodes[0], seed=Ticket).finish(
-    RepoGroups[-1].nodes[0], answer=ChangeReport
-)
 APP = FLOW.compile()
 
 

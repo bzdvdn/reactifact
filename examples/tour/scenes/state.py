@@ -7,7 +7,7 @@ from typing import Annotated, Any, cast
 from pydantic import BaseModel
 from reactifact import Artifact, Budget, Context
 from reactifact._step import Select
-from reactifact.flow.legacy import Flow
+from reactifact.flow._reactive import Flow
 from reactifact.flow.nodes import BaseNode
 
 

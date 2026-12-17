@@ -7,8 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel
-from reactifact import Context, RuntimeResources, tool
-from reactifact.flow.legacy import Flow
+from reactifact import Context, Flow, RuntimeResources, tool
 from reactifact.replay import RecordingToolRecorder
 
 
@@ -26,17 +25,23 @@ async def echo(text: str) -> str:
     return text
 
 
-FLOW = Flow(name="agent")
-
-
-@FLOW.node(provenance=None, name="agent")
 async def echo_step(question: Question) -> Answer:
     # A direct tool.execute is instrumented the same way as execute_tool.
     output = await echo.execute({"text": question.text})
     return Answer(text=output.text)
 
 
-FLOW.start(echo_step).finish(echo_step)
+flow = Flow(name="agent")
+_question = flow.input(Question)
+_answer = flow.node(
+    echo_step,
+    inputs={"question": _question},
+    name="agent",
+    provenance=None,
+)
+flow.output(_answer)
+
+FLOW = flow
 
 
 async def _run_replay(directory: Path) -> dict[str, Any]:

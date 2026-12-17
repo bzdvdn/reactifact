@@ -5,8 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from pydantic import BaseModel
-from reactifact import Context, Human
-from reactifact.flow.legacy import Flow
+from reactifact import Context, Flow, Human
 
 
 class RefundRequest(BaseModel):
@@ -23,10 +22,6 @@ class Decision(BaseModel):
     text: str
 
 
-FLOW = Flow(name="refunds")
-
-
-@FLOW.node(provenance=None, name="refunds")
 async def ask_approval(request: RefundRequest) -> Human[Approval]:
     return Human(
         f"Approve refund of {request.amount} for {request.order_id}?",
@@ -36,13 +31,28 @@ async def ask_approval(request: RefundRequest) -> Human[Approval]:
     )
 
 
-@FLOW.node(provenance=None, name="refunds-publish")
 async def publish(approval: Approval) -> Decision:
     state = "approved" if approval.approved else "rejected"
     return Decision(text=f"{state}: {approval.note}".strip())
 
 
-FLOW.start(ask_approval).finish(publish)
+flow = Flow(name="refunds")
+_request = flow.input(RefundRequest)
+_asked = flow.node(
+    ask_approval,
+    inputs={"request": _request},
+    name="refunds",
+    provenance=None,
+)
+_published = flow.node(
+    publish,
+    inputs={"approval": _asked.case(Approval)},
+    name="refunds-publish",
+    provenance=None,
+)
+flow.output(_published)
+
+FLOW = flow
 
 
 async def run_hitl() -> dict[str, Any]:

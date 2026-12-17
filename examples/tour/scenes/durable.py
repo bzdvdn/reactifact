@@ -7,9 +7,8 @@ from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel
-from reactifact import Artifact, Budget
+from reactifact import Artifact, Budget, Flow
 from reactifact.checkpoints import SQLiteKVBackend
-from reactifact.flow.legacy import Flow
 from reactifact.replay import replay_context
 from reactifact.session import SessionStore
 
@@ -22,15 +21,21 @@ class Done(BaseModel):
     text: str
 
 
-FLOW = Flow(name="durable")
-
-
-@FLOW.node(provenance=None, name="durable")
 async def finish_job(job: Job) -> Artifact[Done]:
     return Artifact(Done(text=job.text.upper()), id="done:1")
 
 
-FLOW.start(finish_job).finish(finish_job)
+flow = Flow(name="durable")
+_job = flow.input(Job)
+_done = flow.node(
+    finish_job,
+    inputs={"job": _job},
+    name="durable",
+    provenance=None,
+)
+flow.output(_done)
+
+FLOW = flow
 
 
 async def _run_durable(path: Path) -> dict[str, Any]:

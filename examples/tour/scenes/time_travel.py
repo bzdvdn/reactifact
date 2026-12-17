@@ -7,9 +7,8 @@ from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel
-from reactifact import SessionStore
+from reactifact import Flow, SessionStore
 from reactifact.checkpoints import FileKVBackend
-from reactifact.flow.legacy import Flow
 
 
 class Job(BaseModel):
@@ -20,15 +19,16 @@ class Done(BaseModel):
     text: str
 
 
-FLOW = Flow(name="time-travel")
-
-
-@FLOW.node(provenance=None, name="finish")
 async def finish(job: Job) -> Done:
     return Done(text=job.text.upper())
 
 
-FLOW.start(finish).finish(finish)
+flow = Flow(name="time-travel")
+_job = flow.input(Job)
+_finish = flow.node(finish, inputs={"job": _job}, name="finish", provenance=None)
+flow.output(_finish)
+
+FLOW = flow
 
 
 async def _run_time_travel(directory: Path) -> dict[str, Any]:

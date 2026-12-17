@@ -16,7 +16,7 @@ from typing import Any
 
 from pydantic import BaseModel
 from reactifact import Artifact, Chat, PendingQuestion
-from reactifact.flow.legacy import Flow
+from reactifact.flow._reactive import Flow
 from reactifact.interrupt import QuestionKind
 from reactifact.recipes import ApprovalDecision, ClarifyApproval, InterpretApproval
 

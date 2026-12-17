@@ -1,13 +1,12 @@
-"""Experimental function-first typed nodes on Pipeline.
+"""Typed-port Flow wired from plain callables with explicit ports.
 
 Run offline: ``.venv/bin/python -m examples.node_flow``.
 
-Nodes are plain typed callables: inputs come from annotations (artifact models,
-``Artifact[T]`` handles for ids, and injected resources), outputs from the return
-annotation. ``start`` and ``finish`` infer the pipeline contract; returning an
-``Artifact(data, id=...)`` sets the id explicitly (and refreshes that id if it
-already exists). Provenance is derived from inputs — ``derived_from`` by default,
-or a relation constant placed in ``Annotated[...]`` such as ``SUPPORTED_BY``.
+Nodes are plain typed callables: inputs are bound to typed ports, outputs from
+the return annotation. Returning an ``Artifact(data, id=...)`` sets the id
+explicitly (and refreshes that id if it already exists). Provenance is derived
+from inputs — ``derived_from`` by default, or a relation constant placed in
+``Annotated[...]`` such as ``SUPPORTED_BY``.
 """
 
 from __future__ import annotations
@@ -16,7 +15,6 @@ from typing import Annotated
 
 from pydantic import BaseModel
 from reactifact import DERIVED_FROM, SUPPORTED_BY, Artifact, Flow
-from reactifact._step import Select
 
 
 class Ticket(BaseModel):
@@ -42,9 +40,7 @@ def check_policy(ticket: Ticket) -> PolicyCheck:
     return PolicyCheck(topic="refund" if covered else "other", covered=covered)
 
 
-def decide(
-    check: Annotated[PolicyCheck, Select.by_field("topic", "refund")],
-) -> Decision:
+def decide(check: PolicyCheck) -> Decision:
     if check.covered:
         return Decision(verdict="approve", reason="refund policy covers it")
     return Decision(verdict="escalate", reason="needs a human check")

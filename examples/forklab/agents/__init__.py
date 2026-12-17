@@ -1,37 +1,40 @@
 """forklab agents — one per fork strategy, one for the merge."""
 
-from reactifact._step import Select
-from reactifact.flow.legacy import Flow
+from reactifact import Flow
 
 from ..models import Answer, Evidence, Question, Review, Strategy
 from .evaluate import evaluate
 from .investigate import investigate
 
 #: Each fork gets its own one-function agent.
-INVESTIGATE_FLOW = Flow(
-    name="forklab:investigate",
-    extra_seed_types=[Strategy],
-    extra_terminal_types=[Evidence],
-)
-INVESTIGATE_FLOW.node(
+INVESTIGATE_FLOW = Flow(name="forklab:investigate")
+_question = INVESTIGATE_FLOW.input(Question)
+_strategy = INVESTIGATE_FLOW.input(Strategy)
+_evidence = INVESTIGATE_FLOW.node(
     investigate,
-    on=[
-        Select[Strategy].by_field("branch", "depth"),
-        Select[Strategy].by_field("branch", "breadth"),
-    ],
+    inputs={"strategy": _strategy, "question": _question.readonly()},
     name="investigate",
     provenance=None,
 )
-INVESTIGATE_FLOW.start(investigate, seed=Question).finish(investigate, answer=Evidence)
+INVESTIGATE_FLOW.output(_evidence)
 InvestigateGroup = INVESTIGATE_FLOW.groups[0]
 
 #: Runs on the merged context and produces the final Answer.
-EVALUATE_FLOW = Flow(
-    name="forklab:evaluate",
-    extra_seed_types=[Evidence, Review],
+EVALUATE_FLOW = Flow(name="forklab:evaluate")
+_evaluate_question = EVALUATE_FLOW.input(Question)
+_review = EVALUATE_FLOW.input(Review)
+_evidence_collection = EVALUATE_FLOW.input(Evidence)
+_answer = EVALUATE_FLOW.node(
+    evaluate,
+    inputs={
+        "review": _review,
+        "question": _evaluate_question.readonly(),
+        "evidences": _evidence_collection.readonly(),
+    },
+    name="evaluate",
+    provenance=None,
 )
-EVALUATE_FLOW.node(evaluate, on=Review, name="evaluate", provenance=None)
-EVALUATE_FLOW.start(evaluate, seed=Question).finish(evaluate, answer=Answer)
+EVALUATE_FLOW.output(_answer)
 EvaluateGroup = EVALUATE_FLOW.groups[0]
 
 __all__ = [

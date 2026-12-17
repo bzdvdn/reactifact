@@ -7,8 +7,7 @@ import time
 from typing import Any
 
 from pydantic import BaseModel
-from reactifact import Artifact, Context, RetryPolicy
-from reactifact.flow.legacy import Flow
+from reactifact import Artifact, Context, Flow, RetryPolicy
 
 
 class Job(BaseModel):
@@ -21,32 +20,43 @@ class Done(BaseModel):
 
 def _build_flaky_flow() -> tuple[Flow, dict[str, int]]:
     calls = {"count": 0}
-    flow = Flow(name="flaky")
 
-    @flow.node(
-        provenance=None,
-        name="flaky",
-        retry=RetryPolicy(max_attempts=2, backoff=0),
-    )
     async def flaky(job: Job) -> Artifact[Done]:
         calls["count"] += 1
         if calls["count"] == 1:
             raise RuntimeError("transient upstream failure")
         return Artifact(Done(text=job.text.upper()), id="done:retry")
 
-    flow.start(flaky).finish(flaky)
+    flow = Flow(name="flaky")
+    job = flow.input(Job)
+    flow.output(
+        flow.node(
+            flaky,
+            inputs={"job": job},
+            name="flaky",
+            provenance=None,
+            retry=RetryPolicy(max_attempts=2, backoff=0),
+        )
+    )
     return flow, calls
 
 
 def _build_slow_flow() -> Flow:
-    flow = Flow(name="slow")
-
-    @flow.node(provenance=None, name="slow", timeout=0.01)
     async def slow(job: Job) -> Artifact[Done]:
         await asyncio.sleep(0.2)
         return Artifact(Done(text=job.text), id="done:slow")
 
-    flow.start(slow).finish(slow)
+    flow = Flow(name="slow")
+    job = flow.input(Job)
+    flow.output(
+        flow.node(
+            slow,
+            inputs={"job": job},
+            name="slow",
+            provenance=None,
+            timeout=0.01,
+        )
+    )
     return flow
 
 

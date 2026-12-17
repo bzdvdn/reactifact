@@ -18,8 +18,8 @@ from .offline import OfflineAnalyst, RecordingProvider, analyse, report
 from .pipeline import (
     JSON_FLOW,
     TEXT_FLOW,
-    AnalyzeDirectory,
-    AnalyzeDirectoryJson,
+    analyze_directory,
+    analyze_directory_json,
 )
 from .policy import PHONE, aliases, build_llm
 from .prompts import QUESTIONS, SYSTEM, build_user
@@ -34,8 +34,8 @@ from .runner import (
 )
 
 __all__ = [
-    "AnalyzeDirectory",
-    "AnalyzeDirectoryJson",
+    "analyze_directory",
+    "analyze_directory_json",
     "Analysis",
     "OfflineAnalyst",
     "DemoResult",
