@@ -8,7 +8,7 @@ only the new commits plus the current pending-event queue.
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import Any, Protocol, cast, runtime_checkable
 
 from .artifacts import Artifact
 from .checkpoints import AppendBackend
@@ -22,6 +22,13 @@ from .relations import RelationGraph
 #: replay (and log size) for long-lived sessions without an explicit
 #: `context.compact()`.
 DEFAULT_COMPACT_EVERY = 100
+
+
+@runtime_checkable
+class _SnapshotReplacer(Protocol):
+    """Optional internal hook: atomic snapshot write + append-log clear."""
+
+    async def _replace_snapshot(self, key: str, data: dict[str, Any]) -> None: ...
 
 
 async def save_append(
@@ -45,8 +52,15 @@ async def save_append(
     ):
         needs_snapshot = True
     if needs_snapshot:
-        await backend.set(key, cast(dict[str, Any], context.to_dict()))
-        await backend.clear_entries(key)
+        snapshot = cast(dict[str, Any], context.to_dict())
+        # Built-in append backends replace the snapshot and clear the log in
+        # one transaction; a crash must never leave the new snapshot alongside
+        # stale append entries that would be replayed on top of it.
+        if isinstance(backend, _SnapshotReplacer):
+            await backend._replace_snapshot(key, snapshot)
+        else:
+            await backend.set(key, snapshot)
+            await backend.clear_entries(key)
         context.mark_persisted(key=key)
         return
     new_commits = [

@@ -269,6 +269,27 @@ average; `on_fail="ask"` (default) raises a HITL
 records `overall`, `metrics`, `skipped`, `required_failed` and
 `answer_version`, and is linked to the answer with a `verifies` edge.
 
+## Protocol conformance
+
+Extension points are structural contracts, not framework-owned base classes
+(except where noted). The suite's minimal custom implementations live in
+`tests/test_protocol_conformance.py` and the focused test files; if a protocol
+gains a required member, these fixtures fail before user code does.
+
+| Protocol / surface | Minimal custom implementation / coverage |
+| --- | --- |
+| `Source` | `test_protocol_conformance.py` (subclass overriding `resolve` only; default `search`/`asearch`) |
+| `Connector` / `ListingConnector` | `test_protocol_conformance.py` (`isinstance` + `has_listing`) |
+| `LLMProvider` | `test_protocol_conformance.py` (`complete`, `stream`, default `structured`) |
+| `EmbeddingProvider` | `test_protocol_conformance.py` (`embed`, default `embed_one`) |
+| `Tool` | `test_protocol_conformance.py` (custom `Tool` subclass via `execute_tool`) |
+| `Tracer` | `test_protocol_conformance.py` (lifecycle hooks) + `tests/test_tracing.py` |
+| `KVBackend` / `AppendBackend` | `test_protocol_conformance.py` (sessions through both) + `tests/test_checkpoint.py` / `tests/test_session_append.py` |
+| `Guardrail` | `test_protocol_conformance.py` + `tests/test_guardrails.py` |
+| `Redactor` | `test_protocol_conformance.py` + `tests/test_redaction.py` |
+| `QuotaStore` | `test_protocol_conformance.py` + `tests/test_quota.py` |
+| `Scheduler` / custom async scheduler callable | `test_protocol_conformance.py` + `tests/test_scheduler.py` |
+
 ## Running tests
 
 Under pytest, opt in to the plugin so `async def` scenarios run without

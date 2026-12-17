@@ -226,3 +226,52 @@ def test_direct_tool_execute_records_and_replays(tmp_path):
 
     assert asyncio.run(record()) == "direct"
     assert asyncio.run(replay()) == "direct"
+
+
+def test_replay_run_save_flag_controls_session_persistence(tmp_path):
+    from reactifact.checkpoints import FileKVBackend
+    from reactifact.session import SessionStore
+
+    recording = str(tmp_path / "llm.jsonl")
+
+    async def record() -> None:
+        ctx = Context(
+            resources=RuntimeResources(
+                llm=ReplayLLM(
+                    recording,
+                    mode="record",
+                    inner=FakeLLM("replayed"),
+                    model="fake",
+                )
+            )
+        )
+        ctx.create(Question(text="question"), id="question:1")
+        runtime = Runtime(ctx, groups=[Group("agent", steps=[LLMStep()])])
+        await runtime.arun()
+
+    asyncio.run(record())
+
+    async def replay_and_reload(*, save: bool):
+        store = SessionStore(FileKVBackend(str(tmp_path / f"session-{save}")))
+        session = await store.open("s1", resources=RuntimeResources())
+        session.context.create(Question(text="question"), id="question:1")
+        await session.save()
+        runtime = Runtime(
+            session.context,
+            groups=[Group("agent", steps=[LLMStep()])],
+            session=session,
+        )
+        await runtime.replay_run(
+            llm_recording=recording,
+            model="fake",
+            save=save,
+        )
+        return await store.open("s1", resources=RuntimeResources())
+
+    detached = asyncio.run(replay_and_reload(save=False))
+    assert detached.context.list_artifacts(Answer) == []
+
+    persisted = asyncio.run(replay_and_reload(save=True))
+    assert [
+        artifact.data.text for artifact in persisted.context.list_artifacts(Answer)
+    ] == ["replayed"]

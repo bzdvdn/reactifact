@@ -4,6 +4,10 @@ These are not core primitives (Context/Artifact/Patch/Step stay minimal, the
 constitution's primitives-first rule). Instead they are ready-made patterns that
 keep reappearing across agent codebases and the bundled examples:
 
+- `llm_step` — a real `Step` for one structured LLM call: typed input →
+  `structured_llm` → typed output, stable `create_once_from` id and
+  `derived_from` provenance; wire it with `Pipeline.on(...)` — see
+  `recipes.llm`;
 - `find` / `find_all` — pick the typed artifact(s) out of a produce's
   `inputs` without repeating `next(... isinstance ...)` — see `recipes.inputs`;
 - `EphemeralCleanup` / `PrefixedEphemeralCleanup` / `ScopedCleanup` /
@@ -123,6 +127,7 @@ from .conversation import (
 )
 from .identity import SeedIdentity, SeedRequest
 from .inputs import correlation_id_of, find, find_all
+from .llm import llm_step
 from .map_reduce import (
     MapPlan,
     MapReduced,
@@ -237,6 +242,7 @@ __all__ = [
     # tool loop
     "ToolLoopResult",
     "ToolObservation",
+    "llm_step",
     "looks_like_tool_markup",
     "parse_textual_tool_calls",
     "parse_tool_calls_with_textual",

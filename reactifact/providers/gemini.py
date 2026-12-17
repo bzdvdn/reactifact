@@ -15,7 +15,7 @@ from typing import Any
 import httpx
 
 from .._httpx import LoopBoundClient
-from ._retry import with_retry
+from ._retry import with_retry, with_stream_retry
 from .chat import _network_knobs
 from .contracts import (
     LLMProvider,
@@ -116,6 +116,9 @@ class GeminiProvider(LLMProvider):
         if request.response_format:
             generation["response_mime_type"] = "application/json"
         payload["generationConfig"] = generation
+        for key, value in request.extra.items():
+            if key != "model":
+                payload[key] = value
         return payload
 
     def _parse(self, data: dict[str, Any]) -> LLMResponse:
@@ -140,6 +143,7 @@ class GeminiProvider(LLMProvider):
             response = await self._get_client().post(
                 f"{self.base_url}/{_model_path(model)}:generateContent",
                 json=self._payload(request, stream=False),
+                headers=request.headers or None,
             )
             response.raise_for_status()
             return self._parse(response.json())
@@ -150,13 +154,24 @@ class GeminiProvider(LLMProvider):
             base_delay=self.retry_backoff,
         )
 
-    async def stream(self, request: LLMRequest) -> AsyncIterator[LLMResponseChunk]:
+    def stream(self, request: LLMRequest) -> AsyncIterator[LLMResponseChunk]:
+        return with_stream_retry(
+            lambda: self._stream_once(request),
+            attempts=self.retry_attempts,
+            base_delay=self.retry_backoff,
+        )
+
+    async def _stream_once(
+        self, request: LLMRequest
+    ) -> AsyncIterator[LLMResponseChunk]:
         model = request.extra.get("model") or self.model
         usage: dict[str, Any] | None = None
+        finish_reason: str | None = None
         async with self._get_client().stream(
             "POST",
             f"{self.base_url}/{_model_path(model)}:streamGenerateContent?alt=sse",
             json=self._payload(request, stream=True),
+            headers=request.headers or None,
         ) as response:
             response.raise_for_status()
             async for line in response.aiter_lines():
@@ -175,16 +190,28 @@ class GeminiProvider(LLMProvider):
                         "prompt_tokens": meta.get("promptTokenCount", 0),
                         "completion_tokens": meta.get("candidatesTokenCount", 0),
                     }
-                for part in (
-                    (blob.get("candidates") or [{}])[0]
-                    .get("content", {})
-                    .get("parts", [])
-                ):
+                candidates = blob.get("candidates") or []
+                candidate = (
+                    candidates[0]
+                    if candidates and isinstance(candidates[0], dict)
+                    else {}
+                )
+                reason = candidate.get("finishReason")
+                if reason is not None:
+                    finish_reason = str(reason)
+                content = candidate.get("content") or {}
+                for part in content.get("parts", []) or []:
+                    if not isinstance(part, dict):
+                        continue
                     text = part.get("text")
                     if text:
                         yield LLMResponseChunk(text=text)
-        if usage:
-            yield LLMResponseChunk(text="", usage=usage)
+        if usage is not None or finish_reason is not None:
+            yield LLMResponseChunk(
+                text="",
+                finish_reason=finish_reason,
+                usage=usage,
+            )
 
     async def aclose(self) -> None:
         await self._http.aclose()

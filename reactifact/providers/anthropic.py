@@ -9,7 +9,7 @@ from typing import Any
 import httpx
 
 from .._httpx import LoopBoundClient
-from ._retry import with_retry
+from ._retry import with_retry, with_stream_retry
 from .contracts import (
     LLMProvider,
     LLMRequest,
@@ -112,6 +112,7 @@ class AnthropicProvider(LLMProvider):
             response = await self._get_client().post(
                 f"{self.base_url}/messages",
                 json=self._payload(request, stream=False),
+                headers=request.headers or None,
             )
             response.raise_for_status()
             data = response.json()
@@ -120,11 +121,15 @@ class AnthropicProvider(LLMProvider):
                 for block in data.get("content", [])
                 if block.get("type") == "text"
             )
+            raw_usage = data.get("usage") or {}
             return LLMResponse(
                 text=text,
                 raw=data,
                 finish_reason=data.get("stop_reason"),
-                usage=data.get("usage", {}),
+                usage={
+                    "prompt_tokens": int(raw_usage.get("input_tokens") or 0),
+                    "completion_tokens": int(raw_usage.get("output_tokens") or 0),
+                },
             )
 
         return await with_retry(
@@ -133,13 +138,24 @@ class AnthropicProvider(LLMProvider):
             base_delay=self.retry_backoff,
         )
 
-    async def stream(self, request: LLMRequest) -> AsyncIterator[LLMResponseChunk]:
+    def stream(self, request: LLMRequest) -> AsyncIterator[LLMResponseChunk]:
+        return with_stream_retry(
+            lambda: self._stream_once(request),
+            attempts=self.retry_attempts,
+            base_delay=self.retry_backoff,
+        )
+
+    async def _stream_once(
+        self, request: LLMRequest
+    ) -> AsyncIterator[LLMResponseChunk]:
         prompt_tokens = 0
         completion_tokens = 0
+        finish_reason: str | None = None
         async with self._get_client().stream(
             "POST",
             f"{self.base_url}/messages",
             json=self._payload(request, stream=True),
+            headers=request.headers or None,
         ) as response:
             response.raise_for_status()
             async for line in response.aiter_lines():
@@ -154,23 +170,32 @@ class AnthropicProvider(LLMProvider):
                     continue
                 blob_type = blob.get("type")
                 if blob_type == "message_start":
-                    usage = blob.get("message", {}).get("usage", {})
+                    usage = (blob.get("message") or {}).get("usage") or {}
                     prompt_tokens = int(usage.get("input_tokens") or 0)
                 elif blob_type == "content_block_delta":
-                    delta = blob.get("delta", {})
+                    delta = blob.get("delta") or {}
                     text = delta.get("text")
                     if text:
                         yield LLMResponseChunk(text=text)
                 elif blob_type == "message_delta":
-                    usage = blob.get("usage", {})
-                    completion_tokens = int(usage.get("output_tokens") or 0)
+                    delta = blob.get("delta") or {}
+                    reason = delta.get("stop_reason") or blob.get("stop_reason")
+                    if reason is not None:
+                        finish_reason = str(reason)
+                    usage = blob.get("usage") or {}
+                    if usage.get("output_tokens") is not None:
+                        completion_tokens = int(usage.get("output_tokens") or 0)
+        usage_payload: dict[str, Any] | None = None
         if prompt_tokens or completion_tokens:
+            usage_payload = {
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+            }
+        if usage_payload is not None or finish_reason is not None:
             yield LLMResponseChunk(
                 text="",
-                usage={
-                    "prompt_tokens": prompt_tokens,
-                    "completion_tokens": completion_tokens,
-                },
+                finish_reason=finish_reason,
+                usage=usage_payload,
             )
 
     async def aclose(self) -> None:

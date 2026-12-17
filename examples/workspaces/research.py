@@ -19,11 +19,10 @@ from reactifact import (
     step,
 )
 from reactifact.chat import ChatMemory
-from reactifact.quick import Question
 from reactifact.structured import llm_reply
 from reactifact.tracing import Tracer
 
-from .models import ResearchReply
+from .models import ResearchQuestion, ResearchReply
 
 OFFLINE_REPLY = (
     "No model is configured. Set OPENROUTER_API_KEY, or OPENAI_BASE_URL + "
@@ -39,7 +38,7 @@ RESEARCH_SYSTEM = (
 
 @step(name="research")
 async def research_answer(
-    question: Artifact[Question],
+    question: Artifact[ResearchQuestion],
     llm: LLMProvider | None,
 ) -> ResearchReply:
     text = await llm_reply(llm, system=RESEARCH_SYSTEM, user=question.data.text)
@@ -47,7 +46,7 @@ async def research_answer(
 
 
 PIPELINE = Pipeline(
-    seed_type=Question,
+    seed_type=ResearchQuestion,
     answer_type=ResearchReply,
     name="research",
 )

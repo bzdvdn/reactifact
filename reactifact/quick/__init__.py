@@ -1,12 +1,11 @@
-"""reactifact.quick — the 80% on-ramp: batteries-included agents, no ceremony.
+"""reactifact.quick — legacy compatibility facade (not the recommended on-ramp).
 
-`reactifact.quick` is *sugar*, not a second framework. Every object it returns
-is built from the same primitives the rest of reactifact uses
-(`Context`/`Artifact`/`Effects`/`Patch`/`Step`/`Consume`), and exposes the
-real `Group` (`.agent`/`.agents`) plus the `Context` a run produced
-(`.context`) — so the moment you need more than the facade offers, you graduate
-to hand-written steps without rewriting anything (see `docs/en/quickstart.md`
-for the ladder).
+New code should use `reactifact.recipes.llm_step`, the other recipes and
+explicit `Pipeline`/`Application` wiring. This module remains importable so
+existing callers keep working; every object is built from the same primitives
+(`Context`/`Artifact`/`Effects`/`Patch`/`Step`/`Consume`) and exposes the real
+`Group` and `Context`, so migration does not require a rewrite (see
+`docs/en/quickstart.md` for the current `llm_step` recipe).
 
 Four entry points cover the recurring first tasks:
 

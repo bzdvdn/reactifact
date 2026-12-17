@@ -1,12 +1,12 @@
-"""starter_app — a copy-pasteable app over the four `quick` cases.
+"""starter_app — a copy-pasteable app over four typed pipelines.
 
 One FastAPI process you can clone and run, covering the shapes most apps start
-with:
+with — all wired through ordinary `Pipeline`/`Application` objects:
 
-- **agent**  — `POST /api/ask {mode:"agent"}` one structured LLM call
-- **rag**    — `POST /api/ask {mode:"rag"}` retrieval over `knowledge/`, with citations
-- **tools**  — `POST /api/ask {mode:"tools"}` an LLM that can call a tool (`add`)
-- **chat**   — `POST /api/chat` a session-persisted chat (`Chat`)
+- **agent**  — `POST /api/ask {mode:"agent"}` `recipes.llm_step`
+- **rag**    — `POST /api/ask {mode:"rag"}` explicit search → resolve → answer
+- **tools**  — `POST /api/ask {mode:"tools"}` `ToolUseGroup` with the `add` tool
+- **chat**   — `POST /api/chat` a session-persisted `Chat`
 - plus a **trace dashboard** at `/traces` for every run above.
 
 **Provider selection** is `reactifact.providers.from_env()`, so the same code
@@ -38,14 +38,19 @@ if __package__ in (None, ""):  # run as a script — add the repo root to sys.pa
 
 from dotenv import load_dotenv
 from examples.starter_app.agents import CHAT_PIPELINE, OFFLINE_REPLY
+from examples.starter_app.agents.rag import RAG_PIPELINE
+from examples.starter_app.agents.structured import STRUCTURED_PIPELINE
+from examples.starter_app.agents.tools import TOOLS_PIPELINE
 from examples.starter_app.models import (
     AnswerBody,
     AskRequest,
     AskResponse,
     ChatRequest,
     ChatResponse,
+    Doc,
+    Question,
+    RagAnswer,
 )
-from examples.starter_app.tools import add
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from reactifact import (
@@ -54,8 +59,10 @@ from reactifact import (
     RuntimeResources,
     configure_logging,
 )
-from reactifact.quick import Doc, agent, rag, tools_agent
+from reactifact.recipes import keyword_score
 from reactifact.runtime import active_runs
+from reactifact.sources import FileSystemSource
+from reactifact.tools.use import ToolAnswer
 from reactifact.tracing import Tracer, TraceStore
 from reactifact.tracing.web import create_trace_router
 from reactifact.web import create_chat_router
@@ -82,18 +89,28 @@ def create_app(
     trace_store = TraceStore(str(directory / "traces.db"))
     tracer = Tracer(store=trace_store)
 
-    structured_agent = agent(
-        "Answer the user's question in one short sentence.",
-        AnswerBody,
-        llm=provider,
-        tracer=tracer,
+    structured_agent = STRUCTURED_PIPELINE.to_application(
+        config=RunConfig(resources=RuntimeResources(llm=provider), tracer=tracer),
     )
-    rag_app = rag({"docs": ROOT / "knowledge"}, llm=provider, tracer=tracer)
-    agent_with_tools = tools_agent(
-        "Use the add tool whenever arithmetic is needed.",
-        [add],
-        llm=provider,
-        tracer=tracer,
+    rag_app = RAG_PIPELINE.to_application(
+        config=RunConfig(
+            resources=RuntimeResources(
+                llm=provider,
+                sources={
+                    "docs": FileSystemSource(
+                        str(ROOT / "knowledge"),
+                        source_id="docs",
+                        scorer=lambda text, query: keyword_score(
+                            text, query, fold_plurals=True
+                        ),
+                    )
+                },
+            ),
+            tracer=tracer,
+        ),
+    )
+    tools_app = TOOLS_PIPELINE.to_application(
+        config=RunConfig(resources=RuntimeResources(llm=provider), tracer=tracer),
     )
     chat_app = CHAT_PIPELINE.to_application(
         config=RunConfig(resources=RuntimeResources(llm=provider), tracer=tracer),
@@ -132,16 +149,23 @@ def create_app(
     @app.post("/api/ask", response_model=AskResponse)
     async def ask(req: AskRequest) -> AskResponse:
         if req.mode == "agent":
-            body = await structured_agent.ask(req.question)
-            return AskResponse(mode="agent", text=body.text if body else OFFLINE_REPLY)
+            agent_result = await structured_agent.arun(Question(text=req.question))
+            body = agent_result.context.latest(AnswerBody)
+            return AskResponse(
+                mode="agent", text=body.data.text if body else OFFLINE_REPLY
+            )
         if req.mode == "rag":
-            answer = await rag_app.ask(req.question)
-            if answer is not None:
-                return AskResponse(mode="rag", text=answer.text, sources=answer.sources)
+            rag_result = await rag_app.arun(Question(text=req.question))
+            rag_answer = rag_result.context.latest(RagAnswer)
+            if rag_answer is not None:
+                return AskResponse(
+                    mode="rag",
+                    text=rag_answer.data.text,
+                    sources=rag_answer.data.sources,
+                )
             # No provider: the pipeline still retrieved and materialized the
-            # documents (`.context` is the graduation path) — answer with the
-            # matched passages themselves, still cited, instead of a shrug.
-            docs = rag_app.context.list_artifacts(Doc)
+            # documents — answer with the passages themselves, still cited.
+            docs = rag_result.context.list_artifacts(Doc)
             if docs:
                 return AskResponse(
                     mode="rag",
@@ -149,8 +173,12 @@ def create_app(
                     sources=[d.data.locator for d in docs],
                 )
             return AskResponse(mode="rag", text=OFFLINE_REPLY)
-        text = await agent_with_tools.ask(req.question)
-        return AskResponse(mode="tools", text=text or OFFLINE_REPLY)
+        tools_result = await tools_app.arun(Question(text=req.question))
+        answer = tools_result.context.latest(ToolAnswer)
+        return AskResponse(
+            mode="tools",
+            text=answer.data.text if answer is not None else OFFLINE_REPLY,
+        )
 
     @app.post("/api/chat", response_model=ChatResponse)
     async def chat(req: ChatRequest) -> ChatResponse:

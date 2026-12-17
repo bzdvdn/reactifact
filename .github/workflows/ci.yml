@@ -50,6 +50,43 @@ jobs:
       - name: Build (strict)
         run: uv run --group docs mkdocs build --strict -d /tmp/mkdocs_out
 
+  postgres:
+    name: postgres (TEST_PG_DSN)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: reactifact
+          POSTGRES_PASSWORD: reactifact
+          POSTGRES_DB: reactifact_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U reactifact -d reactifact_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.10.x"
+          python-version: "3.12"
+      - name: Install
+        run: uv sync --group pg
+      - name: Postgres integration tests
+        env:
+          TEST_PG_DSN: postgresql://reactifact:reactifact@localhost:5432/reactifact_test
+        run: |
+          uv run python -m pytest -q \
+            tests/test_checkpoint.py \
+            tests/test_tracing.py \
+            tests/test_trace_tags.py \
+            tests/knowledge/test_archive.py \
+            tests/knowledge/test_ledger_tasks.py \
+            tests/knowledge/test_pgvector.py
+
   a2a-interop:
     name: a2a interop (official a2a-sdk)
     runs-on: ubuntu-latest

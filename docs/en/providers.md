@@ -226,13 +226,24 @@ backing for the vendor factories. It supports:
 - `_network_knobs` — proxy/auth header/auth scheme resolved from
   `<PREFIX>_PROXY`/`<PREFIX>_AUTH_HEADER`/`<PREFIX>_AUTH_SCHEME` or explicit
   overrides.
-- `retry_attempts` (default `3`) — 429/5xx and transport errors (connection
-  reset, timeout) retry with exponential backoff; 4xx never retries.
-  `retry_backoff` (default `0.5` s) is the base delay. Applies
-  to `complete()` only, not `stream()` (a stream that fails mid-way can't be
-  retried without duplicating already-yielded chunks) — see
+- `retry_attempts` (default `3`) — 408/429 and all 5xx plus transport errors
+  (connection reset, timeout) retry with jittered exponential backoff;
+  non-retryable 4xx never retries. `retry_backoff` (default `0.5` s) is the
+  base delay; `Retry-After` (seconds or HTTP-date) overrides it for that retry
+  (capped at 60 s). Applies to `complete()`, media calls, and to `stream()`
+  only until the first chunk is yielded — after that a restart would duplicate
+  already-consumed text, so the error propagates; see
   [Reliability](#reliability) below.
-- `stream` for token-wise `LLMResponseChunk`s.
+- `stream` for token-wise `LLMResponseChunk`s. Terminal chunks carry
+  `finish_reason` and, when the provider reports it, `usage`.
+- `LLMRequest.headers` are merged into the per-call HTTP headers (overriding
+  provider defaults) by `OpenAICompatProvider`, `AnthropicProvider` and
+  `GeminiProvider`; `LLMRequest.extra` forwards provider-specific payload
+  fields (with `model` still acting as the model override).
+- Native tool calling (`native_complete`, `run_tool_loop`,
+  `ToolUse(mode="native")`) speaks the OpenAI-compatible `tools`/`tool_calls`
+  wire shape plus textual DSML/Hermes fallback. Anthropic and Gemini native
+  tool APIs are not mapped yet; use the default JSON `ToolUse` mode with them.
 
 11 of the vendor `*_llm` factories below (Cerebras, DeepSeek, Fireworks,
 GitHub Models, Groq, NVIDIA NIM, Perplexity, Qwen, Together, xAI, z.ai) are
@@ -304,10 +315,13 @@ IMAGE_MODEL=google/gemini-2.0-flash-exp:free
 **Retries.** Every provider (`OpenAICompatProvider`/`Embedder`, `AnthropicProvider`,
 `GeminiProvider`, `OpenAICompatImageProvider`, `OpenAICompatSpeech`/
 `Transcriber`, all four video providers) takes `retry_attempts` (default `3`)
-and retries 429/5xx and transport errors with exponential backoff via
-`reactifact.providers._retry.with_retry` — 4xx (auth/bad request) never retries,
-since retrying a misconfiguration just delays the real error. Pass
-`retry_attempts=1` to disable.
+and retries 408, 429 and all 5xx plus transport errors with jittered
+exponential backoff via `reactifact.providers._retry.with_retry`; a numeric or
+HTTP-date `Retry-After` header overrides the delay for that retry (capped at
+60 s). Non-retryable 4xx (auth/bad request) never retries, since retrying a
+misconfiguration just delays the real error. Pass `retry_attempts=1` to
+disable. Streaming calls use `with_stream_retry`: transient failures before
+the first chunk retry; after a chunk reaches the caller the error propagates.
 
 **Failover.** `RouterLLM([primary, secondary, …])` calls providers in order and
 falls back on failure — a provider outage, a rate limit, or a missing key while

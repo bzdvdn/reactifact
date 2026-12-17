@@ -183,3 +183,183 @@ def test_poll_gives_up_after_timeout_with_only_failures(monkeypatch):
     assert isinstance(result, VideoResult)
     assert result.status == "failed"
     assert result.error is not None
+
+
+def test_chat_stream_retries_transient_error_before_first_chunk(monkeypatch):
+    _no_sleep(monkeypatch)
+    calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return httpx.Response(503, text="try again")
+        return httpx.Response(
+            200,
+            content=(
+                b'data: {"choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}]}\n\n'
+                b"data: [DONE]\n\n"
+            ),
+            headers={"content-type": "text/event-stream"},
+        )
+
+    provider = OpenAICompatProvider(
+        base_url="https://llm.example/v1",
+        model="m",
+        transport=httpx.MockTransport(handler),
+    )
+
+    async def collect():
+        from reactifact.providers import LLMRequest, Message
+
+        return [
+            chunk
+            async for chunk in provider.stream(
+                LLMRequest(messages=[Message.user("hi")])
+            )
+        ]
+
+    chunks = asyncio.run(collect())
+    assert [chunk.text for chunk in chunks] == ["ok"]
+    assert chunks[0].finish_reason == "stop"
+    assert calls["n"] == 2
+
+
+def test_anthropic_complete_retries_transient_error(monkeypatch):
+    _no_sleep(monkeypatch)
+    from reactifact.providers import AnthropicProvider, LLMRequest, Message
+
+    calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return httpx.Response(529, text="overloaded")
+        return httpx.Response(
+            200,
+            json={
+                "content": [{"type": "text", "text": "ok"}],
+                "stop_reason": "end_turn",
+                "usage": {"input_tokens": 2, "output_tokens": 1},
+            },
+        )
+
+    provider = AnthropicProvider(
+        api_key="sk-ant",
+        transport=httpx.MockTransport(handler),
+    )
+    response = asyncio.run(provider.complete(LLMRequest(messages=[Message.user("hi")])))
+    assert response.text == "ok"
+    assert response.usage == {"prompt_tokens": 2, "completion_tokens": 1}
+    assert calls["n"] == 2
+
+
+def test_gemini_complete_retries_transient_error(monkeypatch):
+    _no_sleep(monkeypatch)
+    from reactifact.providers import LLMRequest, Message
+    from reactifact.providers.gemini import GeminiProvider
+
+    calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return httpx.Response(502, text="bad gateway")
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [
+                    {
+                        "content": {"parts": [{"text": "ok"}]},
+                        "finishReason": "STOP",
+                    }
+                ],
+                "usageMetadata": {
+                    "promptTokenCount": 2,
+                    "candidatesTokenCount": 1,
+                    "totalTokenCount": 3,
+                },
+            },
+        )
+
+    provider = GeminiProvider(
+        api_key="gem-key",
+        transport=httpx.MockTransport(handler),
+    )
+    response = asyncio.run(provider.complete(LLMRequest(messages=[Message.user("hi")])))
+    assert response.text == "ok"
+    assert response.usage["prompt_tokens"] == 2
+    assert calls["n"] == 2
+
+
+def test_anthropic_stream_retries_before_first_chunk(monkeypatch):
+    _no_sleep(monkeypatch)
+    from reactifact.providers import AnthropicProvider, LLMRequest, Message
+
+    calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return httpx.Response(503, text="try again")
+        return httpx.Response(
+            200,
+            content=(
+                b'data: {"type":"content_block_delta",'
+                b'"delta":{"type":"text_delta","text":"ok"}}\n\n'
+            ),
+            headers={"content-type": "text/event-stream"},
+        )
+
+    provider = AnthropicProvider(
+        api_key="sk-ant",
+        transport=httpx.MockTransport(handler),
+    )
+
+    async def collect():
+        return [
+            chunk
+            async for chunk in provider.stream(
+                LLMRequest(messages=[Message.user("hi")])
+            )
+        ]
+
+    chunks = asyncio.run(collect())
+    assert [chunk.text for chunk in chunks] == ["ok"]
+    assert calls["n"] == 2
+
+
+def test_gemini_stream_retries_before_first_chunk(monkeypatch):
+    _no_sleep(monkeypatch)
+    from reactifact.providers import LLMRequest, Message
+    from reactifact.providers.gemini import GeminiProvider
+
+    calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return httpx.Response(502, text="bad gateway")
+        return httpx.Response(
+            200,
+            content=(
+                b'data: {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]}\n\n'
+            ),
+            headers={"content-type": "text/event-stream"},
+        )
+
+    provider = GeminiProvider(
+        api_key="gem-key",
+        transport=httpx.MockTransport(handler),
+    )
+
+    async def collect():
+        return [
+            chunk
+            async for chunk in provider.stream(
+                LLMRequest(messages=[Message.user("hi")])
+            )
+        ]
+
+    chunks = asyncio.run(collect())
+    assert [chunk.text for chunk in chunks] == ["ok"]
+    assert calls["n"] == 2

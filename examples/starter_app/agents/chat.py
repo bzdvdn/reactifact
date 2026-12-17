@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 from reactifact import Artifact, LLMProvider, step
-from reactifact.quick import Question
 from reactifact.structured import llm_reply
 
-from ..models import ChatReply
+from ..models import ChatReply, Question
 
 #: Shown when no provider is configured or a call fails — never a fake answer.
 OFFLINE_REPLY = (

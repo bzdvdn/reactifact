@@ -70,7 +70,10 @@ class AppendBackend(KVBackend):
 
     Entries are opaque JSON dicts; `SessionStore` writes one per save with the
     new commits and the current pending-event queue. `clear_entries` is used
-    when the snapshot is rewritten (first save, compaction, rollback).
+    when the snapshot is rewritten (first save, compaction, rollback). That
+    rewrite must be atomic with clearing the log — the built-in SQLite/Postgres
+    backends do both in one transaction — so a crash cannot leave a new
+    snapshot alongside stale entries that would be replayed on top of it.
     """
 
     @abstractmethod
@@ -301,6 +304,26 @@ class _AsyncSQLite:
                 self._conn = await asyncio.to_thread(self._connect)
             return await asyncio.to_thread(self._exec_rowcount, sql, params)
 
+    def _exec_transaction(
+        self, statements: tuple[tuple[str, tuple[Any, ...]], ...]
+    ) -> None:
+        assert self._conn is not None
+        try:
+            for sql, params in statements:
+                self._conn.execute(sql, params)
+            self._conn.commit()
+        except Exception:
+            self._conn.rollback()
+            raise
+
+    async def execute_transaction(
+        self, statements: tuple[tuple[str, tuple[Any, ...]], ...]
+    ) -> None:
+        async with self._lock:
+            if self._conn is None:
+                self._conn = await asyncio.to_thread(self._connect)
+            await asyncio.to_thread(self._exec_transaction, statements)
+
     async def aclose(self) -> None:
         async with self._lock:
             if self._conn is not None:
@@ -333,6 +356,25 @@ class SQLiteKVBackend(AppendBackend):
             (key, json.dumps(data)),
         )
 
+    async def _replace_snapshot(self, key: str, data: dict[str, Any]) -> None:
+        """Atomically replaces a snapshot and clears its append log.
+
+        Compaction (`_persistence.save_append`) shrinks a session to one
+        snapshot plus an empty append log. Two independent statements leave a
+        crash window between them where load would replay old entries on top
+        of the new snapshot (duplicate commits, resurrected pending events);
+        one transaction closes it.
+        """
+        await self._sql.execute_transaction(
+            (
+                (
+                    "INSERT OR REPLACE INTO kv_entries (key, data) VALUES (?, ?)",
+                    (key, json.dumps(data)),
+                ),
+                ("DELETE FROM append_entries WHERE key = ?", (key,)),
+            )
+        )
+
     async def get(self, key: str) -> dict[str, Any] | None:
         rows = await self._sql.execute(
             "SELECT data FROM kv_entries WHERE key = ?", (key,)
@@ -347,8 +389,12 @@ class SQLiteKVBackend(AppendBackend):
         return rowcount > 0
 
     async def delete(self, key: str) -> None:
-        await self._sql.execute("DELETE FROM kv_entries WHERE key = ?", (key,))
-        await self._sql.execute("DELETE FROM append_entries WHERE key = ?", (key,))
+        await self._sql.execute_transaction(
+            (
+                ("DELETE FROM kv_entries WHERE key = ?", (key,)),
+                ("DELETE FROM append_entries WHERE key = ?", (key,)),
+            )
+        )
 
     async def keys(self) -> list[str]:
         rows = await self._sql.execute("SELECT key FROM kv_entries")
@@ -502,6 +548,30 @@ class PostgreSQLKVBackend(AppendBackend):
             "ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data",
             (key, json.dumps(data)),
         )
+
+    async def _replace_snapshot(self, key: str, data: dict[str, Any]) -> None:
+        """Atomically replaces a snapshot and clears its append log."""
+        payload = json.dumps(data)
+        async with self._lock:
+            for attempt in (0, 1):
+                try:
+                    conn = await self._connection()
+                    async with conn.cursor() as cur:
+                        await cur.execute(
+                            "INSERT INTO kv_entries (key, data) VALUES (%s, %s) "
+                            "ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data",
+                            (key, payload),
+                        )
+                        await cur.execute(
+                            "DELETE FROM append_entries WHERE key = %s", (key,)
+                        )
+                    await conn.commit()
+                    return
+                except self._psycopg.Error:
+                    await self._reset()
+                    if attempt:
+                        raise
+        raise AssertionError("unreachable")  # pragma: no cover
 
     async def get(self, key: str) -> dict[str, Any] | None:
         row = await self._run(

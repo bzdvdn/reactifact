@@ -16,10 +16,10 @@
 | Что нужно | Начните с | Дальше |
 | --- | --- | --- |
 | Увидеть в деле (без API-ключа) | `reactifact demo` | [Quickstart](quickstart.md) |
-| Собрать knowledge-ассистента | [База знаний](knowledge.md) + `reactifact.quick.rag` / `examples/knowledge_formats` | [Sources](sources.md), [Примеры](examples.md) |
+| Собрать knowledge-ассистента | [База знаний](knowledge.md) + рецепты `fan_out_sources`/`materialize_doc` / `examples/knowledge_formats` | [Sources](sources.md), [Примеры](examples.md) |
 | Ставить эксперименты с агентами | [Ветвление](branching.md) + пример `forklab` | [Eval](eval.md), [Replay](replay.md) |
 | Собрать web-приложение | `reactifact new app my-app` + [Quickstart](quickstart.md) | [Chat](chat.md), [FastAPI-шаблон](https://github.com/bzdvdn/reactifact/tree/master/reactifact/templates/fastapi_chat) |
-| Встроить в существующий код | [Quickstart](quickstart.md) / `reactifact.quick` | [Concepts](concepts.md), [Effects](effects.md) |
+| Встроить в существующий код | [Quickstart](quickstart.md) + `recipes.llm_step` | [Concepts](concepts.md), [Effects](effects.md) |
 | Понять модель | [Почему reactifact](why-reactifact.md) | [Concepts](concepts.md), [Сравнение](comparison.md) |
 | Эксплуатировать/отлаживать | [Observability](observability.md) | [Replay](replay.md), [CLI](viz.md) |
 

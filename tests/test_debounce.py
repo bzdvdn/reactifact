@@ -1,7 +1,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Consume, Context, Group, Step
+from reactifact import Consume, Context, Group, Patch, Step
 from reactifact.budget import Budget
 from reactifact.runtime import Runtime
 
@@ -121,3 +121,53 @@ def test_debounced_run_counts_as_one_against_max_runs_budget():
 
     assert runs == 1
     assert len(ctx.list_artifacts(Collected)) == 1
+
+
+def test_mixed_debounced_and_non_debounced_match_for_one_event_is_not_debounced():
+    context = Context()
+    runtime = Runtime(
+        context,
+        groups=[
+            Group(
+                MixedAgent(),
+                on=[Consume(Evidence, debounce=True), Consume(Evidence)],
+            )
+        ],
+    )
+    context.create(Evidence(text="a"))
+    context.create(Evidence(text="b"))
+
+    runs = asyncio.run(runtime.arun_once())
+
+    assert runs == 2
+    assert len(context.list_artifacts(Collected)) == 2
+
+
+class LastSeen(BaseModel):
+    text: str
+
+
+class LastWinsAgent(Group):
+    async def run(self, event, context):
+        item = context.get(event.artifact_id)
+        if item is None:
+            return None
+        return Patch().create(LastSeen(text=item.data.text))
+
+
+def test_debounced_last_matching_event_in_the_batch_wins():
+    context = Context()
+    runtime = Runtime(
+        context,
+        groups=[Group(LastWinsAgent(), on=[Consume(Evidence, debounce=True)])],
+    )
+    context.create(Evidence(text="first"))
+    context.create(Evidence(text="second"))
+    context.create(Evidence(text="third"))
+
+    runs = asyncio.run(runtime.arun_once())
+
+    assert runs == 1
+    seen = context.latest(LastSeen)
+    assert seen is not None
+    assert seen.data.text == "third"

@@ -30,10 +30,30 @@ class ChatResponse(BaseModel):
     reply: str
 
 
-class AnswerBody(BaseModel):
-    """Schema for the `agent` quick case."""
+class Question(BaseModel):
+    """Seed artifact shared by the three ask pipelines and chat."""
 
     text: str
+    session_id: str = ""
+
+
+class AnswerBody(BaseModel):
+    """Structured output for the `agent` mode."""
+
+    text: str
+
+
+class Doc(BaseModel):
+    """A materialized knowledge source for the RAG pipeline."""
+
+    text: str
+    locator: str = ""
+    title: str = ""
+
+
+class RagAnswer(BaseModel):
+    text: str
+    sources: list[str] = Field(default_factory=list)
 
 
 class ChatReply(BaseModel):

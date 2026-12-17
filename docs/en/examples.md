@@ -21,7 +21,8 @@ transport and session persistence come from the framework.
 
 | Example | What it teaches | Shape |
 | --- | --- | --- |
-| `starter_app` | minimal FastAPI app over the `quick` cases | on-ramp; no auth/settings |
+| `starter_app` | minimal FastAPI app over typed pipelines: `llm_step`, explicit RAG, tools, chat | on-ramp; no auth/settings |
+| `crew` | CrewAI-style support crew ported to typed reactive steps (deterministic policy + optional LLM) | migration reference |
 | `knowledge` | multi-source RAG, evidence and deterministic CSV calculation | domain web app |
 | `knowledge_base` | connector → chunks → index, incremental state, hybrid query | ingestion/CLI |
 | `knowledge_formats` | XLSX/PPTX/XML extraction, GCS/Azure stores, job ledger, `knowledge sync` / `jobs`, `/knowledge` page | ingestion/CLI + small web |
@@ -45,16 +46,18 @@ and `fintech_audit` (computed, reproducible answer). Examples stay deliberately
 focused; they do **not** all carry auth/settings. The production-shaped scaffold
 is `reactifact new app|daemon`, not another example.
 
-## `starter_app` — a copy-pasteable web app over the quick cases
+## `starter_app` — a copy-pasteable web app over typed pipelines
 
 **What it shows:** one FastAPI process you can clone and run, covering the
-shapes most apps start with — a structured call, RAG with citations, an LLM with
-tools, and a session-persisted chat — plus a trace dashboard for all of them.
-It's a thin skin over [`reactifact.quick`](quickstart.md#0-the-80-on-ramp-reactifactquick),
-and the provider is chosen by `from_env()`: no key → offline/deterministic
-fallbacks (RAG still answers from `knowledge/` with citations); `OPENROUTER_API_KEY`
-→ OpenRouter; `OPENAI_BASE_URL` → any OpenAI-compatible endpoint. Copy the
-directory and swap the domain.
+shapes most apps start with — a structured call (`recipes.llm_step`), RAG built
+from explicit `fan_out_sources`/`materialize_doc` steps with `supported_by`
+provenance, an LLM with tools (`ToolUseGroup`), and a session-persisted chat
+(`Chat`) — plus a trace dashboard for all of them. It uses no separate facade:
+every endpoint runs an `Application` over typed `Pipeline`/`Group`/`Step`
+wiring. The provider is chosen by `from_env()`: no key →
+offline/deterministic fallbacks (RAG still answers from `knowledge/` with
+citations); `OPENROUTER_API_KEY` → OpenRouter; `OPENAI_BASE_URL` → any
+OpenAI-compatible endpoint. Copy the directory and swap the domain.
 
 ```bash
 uv sync --extra web

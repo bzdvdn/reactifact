@@ -1,0 +1,87 @@
+{
+  "format_version": 2,
+  "version": 1,
+  "head_id": "388a0e487649693b786fa540c21f3fd186cfd00cabd05936a22ddf4c2e573385",
+  "artifacts": {
+    "question:1": {
+      "current": 0,
+      "versions": [
+        {
+          "version": 0,
+          "data_type": "tests._storage_models.Question",
+          "content_hash": "7fca78bae31dd5ab0cd1f414a0eb2c93911358ca49e5ed07b5716b77bfcf3b4f",
+          "commit_id": null,
+          "created_at": "2026-12-17T07:51:41.506217+00:00"
+        }
+      ]
+    },
+    "answer:question:1": {
+      "current": 0,
+      "versions": [
+        {
+          "version": 0,
+          "data_type": "tests._storage_models.Answer",
+          "content_hash": "c5d7d34f80dd337d994e0a412ac2a29b3e33ef9f14cdbb2c468b381ef19623eb",
+          "commit_id": "388a0e487649693b786fa540c21f3fd186cfd00cabd05936a22ddf4c2e573385",
+          "created_at": "2026-12-17T07:51:41.506790+00:00"
+        }
+      ]
+    }
+  },
+  "blobs": {
+    "tests._storage_models.Question:7fca78bae31dd5ab0cd1f414a0eb2c93911358ca49e5ed07b5716b77bfcf3b4f": {
+      "text": "checkpoint-040"
+    },
+    "tests._storage_models.Answer:c5d7d34f80dd337d994e0a412ac2a29b3e33ef9f14cdbb2c468b381ef19623eb": {
+      "text": "CHECKPOINT-040"
+    }
+  },
+  "relations": [],
+  "commits": [
+    {
+      "id": "388a0e487649693b786fa540c21f3fd186cfd00cabd05936a22ddf4c2e573385",
+      "author": "answerer",
+      "message": "Applied patch from agent 'answerer'",
+      "timestamp": "2026-12-17T07:51:41.506784+00:00",
+      "operations": [
+        {
+          "type": "create",
+          "artifact_id": "answer:question:1",
+          "id": "answer:question:1",
+          "data_ref": {
+            "type": "tests._storage_models.Answer",
+            "hash": "c5d7d34f80dd337d994e0a412ac2a29b3e33ef9f14cdbb2c468b381ef19623eb"
+          }
+        }
+      ],
+      "parent_id": null,
+      "parent_ids": [],
+      "context_version": 1,
+      "reads": [
+        {
+          "artifact_id": "question:1",
+          "version": 0
+        }
+      ],
+      "writes": [
+        {
+          "artifact_id": "answer:question:1",
+          "version": 0,
+          "op_type": "create",
+          "content_hash": "c5d7d34f80dd337d994e0a412ac2a29b3e33ef9f14cdbb2c468b381ef19623eb"
+        }
+      ]
+    }
+  ],
+  "commit_baseline": null,
+  "events": [],
+  "fork_name": "",
+  "base": null,
+  "step_cursors": {
+    "[\"answerer\", \"answer_question\", null]": {
+      "tests._storage_models.Question": {
+        "question:1": 0
+      }
+    }
+  }
+}

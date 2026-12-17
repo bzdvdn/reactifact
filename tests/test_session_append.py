@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import sqlite3
 
 import pytest
 from pydantic import BaseModel
@@ -264,3 +265,81 @@ def test_legacy_v1_fixture_loads_and_migrates():
     assert artifact is not None
     assert artifact.data.text == "legacy question"
     assert context.to_dict()["format_version"] == CONTEXT_FORMAT_VERSION
+
+
+def test_sqlite_replace_snapshot_is_atomic_on_transaction_failure(tmp_path):
+    """A failing second statement rolls the snapshot write back too."""
+
+    async def _run() -> None:
+        backend = SQLiteKVBackend(str(tmp_path / "sessions.db"))
+        try:
+            await backend.set("s", {"old": True})
+            await backend.append("s", {"commit": 1})
+            with pytest.raises(sqlite3.OperationalError):
+                await backend._sql.execute_transaction(
+                    (
+                        (
+                            "INSERT OR REPLACE INTO kv_entries (key, data) VALUES (?, ?)",
+                            ("s", '{"new": true}'),
+                        ),
+                        ("INSERT INTO missing_table VALUES (?)", (1,)),
+                    )
+                )
+            assert await backend.get("s") == {"old": True}
+            assert await backend.entries("s") == [{"commit": 1}]
+        finally:
+            await backend.aclose()
+
+    asyncio.run(_run())
+
+
+def test_branch_store_compaction_crash_at_replacement_boundary(tmp_path):
+    from reactifact.branching import BranchStore
+
+    async def prepare_and_crash(path: str, *, after: bool) -> None:
+        backend = SQLiteKVBackend(path)
+        store = BranchStore(backend, compact_every=2)
+        context = Context()
+        _commit(context, "a", "note:1")
+        await store.save_branch(context, session_id="s", name="left")
+        _commit(context, "b", "note:2")
+        await store.save_branch(context, session_id="s", name="left")
+        _commit(context, "c", "note:3")
+        original = backend._replace_snapshot
+
+        async def replace(key, data):
+            if not after:
+                raise RuntimeError("crash before replace")
+            await original(key, data)
+            raise RuntimeError("crash after replace")
+
+        backend._replace_snapshot = replace
+        with pytest.raises(RuntimeError, match="crash"):
+            await store.save_branch(context, session_id="s", name="left")
+        await backend.aclose()
+
+    async def _run() -> None:
+        before_path = str(tmp_path / "branches-before.db")
+        await prepare_and_crash(before_path, after=False)
+        backend = SQLiteKVBackend(before_path)
+        loaded_before = await BranchStore(backend).load_branch("s", "left")
+        assert loaded_before is not None
+        assert [note.data.text for note in loaded_before.list_artifacts(Note)] == [
+            "a",
+            "b",
+        ]
+        await backend.aclose()
+
+        after_path = str(tmp_path / "branches-after.db")
+        await prepare_and_crash(after_path, after=True)
+        backend = SQLiteKVBackend(after_path)
+        loaded_after = await BranchStore(backend).load_branch("s", "left")
+        assert loaded_after is not None
+        assert [note.data.text for note in loaded_after.list_artifacts(Note)] == [
+            "a",
+            "b",
+            "c",
+        ]
+        await backend.aclose()
+
+    asyncio.run(_run())

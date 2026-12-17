@@ -221,3 +221,34 @@ def test_agent_concurrency_limit_capped():
         ctx.create(Number(value=_))
     _asyncio.run(runtime.arun())
     assert tracker["peak"] <= 2, tracker
+
+
+def test_concurrent_arun_once_and_astream_on_same_runtime_raise():
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    class Hold(Group):
+        async def run(self, event, context):
+            started.set()
+            await release.wait()
+            return None
+
+    async def scenario() -> None:
+        ctx = Context()
+        runtime = Runtime(ctx, groups=[Group(Hold(), on=[Consume(Number)])])
+        ctx.create(Number(value=1))
+
+        first = asyncio.create_task(runtime.arun())
+        await started.wait()
+        with pytest.raises(RuntimeError, match="not reentrant"):
+            await runtime.arun_once()
+        with pytest.raises(RuntimeError, match="not reentrant"):
+            async for _ in runtime.astream():
+                pass
+        with pytest.raises(RuntimeError, match="not reentrant"):
+            async for _ in runtime.astream_events():
+                pass
+        release.set()
+        await first
+
+    asyncio.run(scenario())

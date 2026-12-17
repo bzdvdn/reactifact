@@ -47,10 +47,10 @@ with DI”, it is a much closer mental model than a task queue.
 | I want to… | Start with | Then |
 | --- | --- | --- |
 | See it run (no API key) | `reactifact demo` | [Quickstart](quickstart.md) |
-| Build a knowledge assistant | [Knowledge base](knowledge.md) + `reactifact.quick.rag` / `examples/knowledge_formats` | [Sources](sources.md), [Examples](examples.md) |
+| Build a knowledge assistant | [Knowledge base](knowledge.md) + recipes `fan_out_sources`/`materialize_doc` / `examples/knowledge_formats` | [Sources](sources.md), [Examples](examples.md) |
 | Run experiments with agents | [Branching](branching.md) + `forklab` example | [Eval](eval.md), [Replay](replay.md) |
 | Build a web app | `reactifact new app my-app` + [Quickstart](quickstart.md) | [Chat](chat.md), [FastAPI template](https://github.com/bzdvdn/reactifact/tree/master/reactifact/templates/fastapi_chat) |
-| Use it in existing code | [Quickstart](quickstart.md#0-the-80-on-ramp-reactifactquick) / `reactifact.quick` | [Concepts](concepts.md), [Effects](effects.md) |
+| Use it in existing code | [Quickstart](quickstart.md) + `recipes.llm_step` | [Concepts](concepts.md), [Effects](effects.md) |
 | Understand the model | [Why reactifact](why-reactifact.md) | [Concepts](concepts.md), [Comparison](comparison.md) |
 | Operate/debug a run | [Observability](observability.md) | [Replay](replay.md), [CLI](viz.md) |
 

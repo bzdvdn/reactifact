@@ -21,7 +21,8 @@ SSE-транспорт и сохранение сессий берёт из фр
 
 | Пример | Чему учит | Форма |
 | --- | --- | --- |
-| `starter_app` | минимальное FastAPI-приложение поверх `quick` | он-рамп; без auth/settings |
+| `starter_app` | минимальное FastAPI-приложение на типизированных пайплайнах: `llm_step`, явный RAG, tools, chat | он-рамп; без auth/settings |
+| `crew` | CrewAI-style support crew, портированный на типизированные реактивные шаги (детерминированная политика + опциональный LLM) | migration reference |
 | `knowledge` | multi-source RAG, evidence и детерминированный расчёт по CSV | доменное web-приложение |
 | `knowledge_base` | connector → chunks → index, инкрементальное состояние, hybrid query | ingestion/CLI |
 | `knowledge_formats` | извлечение XLSX/PPTX/XML, хранилища GCS/Azure, ledger заданий, `knowledge sync` / `jobs`, страница `/knowledge` | ingestion/CLI + небольшой web |
@@ -45,14 +46,16 @@ SSE-транспорт и сохранение сессий берёт из фр
 них **нет** обязательного auth/settings. Production-shape scaffold — это
 `reactifact new app|daemon`, а не ещё один пример.
 
-## `starter_app` — копипастибельное веб-приложение поверх quick-кейсов
+## `starter_app` — копипастибельное веб-приложение на типизированных пайплайнах
 
 **Что показывает:** один FastAPI-процесс, который можно склонировать и
-запустить: структурированный вызов, RAG с цитатами, LLM с тулами и чат с
-сессиями — плюс дашборд трасс по всем запускам. Это тонкая надстройка над
-[`reactifact.quick`](quickstart.md), а провайдер выбирается `from_env()`: без
-ключа → офлайн/детерминированные фолбэки (RAG всё равно отвечает из
-`knowledge/` с цитатами); `OPENROUTER_API_KEY` → OpenRouter;
+запустить: структурированный вызов (`recipes.llm_step`), RAG на явных шагах
+`fan_out_sources`/`materialize_doc` с провенансом `supported_by`, LLM с тулами
+(`ToolUseGroup`) и чат с сессиями (`Chat`) — плюс дашборд трасс по всем
+запускам. Никакого отдельного фасада: каждый endpoint запускает `Application`
+над типизированной проводкой `Pipeline`/`Group`/`Step`. Провайдер выбирается
+`from_env()`: без ключа → офлайн/детерминированные фолбэки (RAG всё равно
+отвечает из `knowledge/` с цитатами); `OPENROUTER_API_KEY` → OpenRouter;
 `OPENAI_BASE_URL` → любой OpenAI-совместимый эндпоинт. Копируй директорию и
 меняй домен.
 

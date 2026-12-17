@@ -1,14 +1,16 @@
-# starter_app — a copy-pasteable app over the four `quick` cases
+# starter_app — a copy-pasteable app over typed pipelines
 
 One FastAPI process covering the shapes most apps start with, so you can clone
-it, run it, and then swap the domain:
+it, run it, and then swap the domain. Every endpoint runs a normal
+`Application` over explicit `Pipeline`/`Group`/`Step` wiring — no separate
+facade:
 
-| endpoint | case | quick entry point |
+| endpoint | case | wiring |
 | --- | --- | --- |
-| `POST /api/ask {mode:"agent"}` | one structured LLM call | `quick.agent` |
-| `POST /api/ask {mode:"rag"}` | retrieval over `knowledge/`, with citations | `quick.rag` |
-| `POST /api/ask {mode:"tools"}` | an LLM that can call `add()` | `quick.tools_agent` |
-| `POST /api/chat` | session-persisted assistant | `quick.chat_agent` |
+| `POST /api/ask {mode:"agent"}` | one structured LLM call | `recipes.llm_step` + `Pipeline` |
+| `POST /api/ask {mode:"rag"}` | retrieval over `knowledge/`, with citations | explicit search → resolve → answer groups (`agents/rag.py`) |
+| `POST /api/ask {mode:"tools"}` | an LLM that can call `add()` | `ToolUseGroup` in `TOOLS_PIPELINE` |
+| `POST /api/chat` | session-persisted assistant | `CHAT_PIPELINE` + `Application.chat()` |
 | `GET /traces` | trace dashboard for every run above | `reactifact.tracing` |
 | `GET /api/ready` | readiness: in-flight turns (`active_runs()`) | `reactifact.runtime` |
 
@@ -51,11 +53,13 @@ drain before shutdown.
 
 ## What to keep when you copy it
 
-- `app.py` — the wiring: provider → `Tracer(TraceStore(...))` → the quick
-  objects → the FastAPI routes. Replace the domain (prompts, `knowledge/`,
-  tools), keep the edges.
-- `agents/` — the chat capability (`@step` + `Group`) and its `CHAT_PIPELINE`; `app.py`
-  builds `Application(CHAT_PIPELINE, ...)` and opens the web chat with `app.chat(...)`.
+- `app.py` — the wiring: provider → `Tracer(TraceStore(...))` → the four
+  `Application`s → the FastAPI routes. Replace the domain (prompts,
+  `knowledge/`, tools), keep the edges.
+- `agents/` — `structured.py` (`llm_step` pipeline), `rag.py` (explicit
+  search/resolve/answer groups), `tools.py` (`ToolUseGroup` pipeline) and
+  `chat.py` (`CHAT_PIPELINE`); `app.py` builds each `Application` and opens the
+  web chat with `app.chat(...)`.
 - `tools.py` — the `add` tool used by the tools case.
 - `models.py` — your wire/artifact models.
 - `.env` handling and the `/traces` mount are the two things people forget.
@@ -88,8 +92,10 @@ starter_app/
 
 ## See also
 
-- `docs/en/quickstart.md` §0 — the `quick` facade these endpoints wrap.
+- `docs/en/quickstart.md` §0 — the `llm_step` recipe behind the agent endpoint.
+- `docs/en/recipes.md` — `llm_step`, `fan_out_sources`, `materialize_doc` and
+  the other composable building blocks used here.
 - `examples/devops`, `examples/knowledge` — fuller apps on the same chat/trace
   contract, with HITL and richer agents.
-- `reactifact.quick` — `.agent`/`.context` on every object is the graduation
-  path from this app to hand-written typed `Group`/`@step` code.
+- `reactifact.quick` — legacy compatibility facade; new code should use
+  `recipes` and explicit typed `Pipeline`/`Group`/`@step` wiring.

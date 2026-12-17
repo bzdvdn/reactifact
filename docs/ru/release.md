@@ -26,6 +26,10 @@ Changelog). При бампе версии:
 выше. Несколько изменений, о которых стоит знать при переходе (см. также
 [migrating.md](migrating.md) для переноса с других фреймворков):
 
+- **0.41.0** — релиз conformance/hardening без breaking-изменений (storage
+  fixtures, атомарная компакция append-лога, персистентное `failed`-состояние
+  outbox, provider conformance по retry/usage/stream); migration-гайд не нужен.
+
 - **0.40.0** — консолидация API и последний запланированный breaking-релиз.
   Compatibility-алиасы `Agent`, `ToolUseAgent`, `HITLToolAgent`,
   `normalize_agents`, `pipeline_agents`, `FromKey`, `Pipeline.add`,

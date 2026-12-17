@@ -216,3 +216,63 @@ def test_gemini_env_factory_raw_key():
                 os.environ[k] = saved[k]
     assert provider is not None
     assert provider._headers["x-goog-api-key"] == "env-gem"
+
+
+def test_stream_propagates_finish_reason_and_request_headers():
+    seen: list[dict[str, str]] = []
+    sse = (
+        'data: {"candidates": [{"content": {"parts": [{"text": "hi"}]}}]}\n\n'
+        'data: {"candidates": [{"finishReason": "STOP", "content": {"parts": []}}], '
+        '"usageMetadata": {"promptTokenCount": 4, "candidatesTokenCount": 1}}\n\n'
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(dict(request.headers))
+        return httpx.Response(
+            200,
+            content=sse.encode(),
+            headers={"content-type": "text/event-stream"},
+        )
+
+    provider = GeminiProvider(
+        api_key="k",
+        transport=httpx.MockTransport(handler),
+    )
+
+    async def collect():
+        return [
+            chunk
+            async for chunk in provider.stream(
+                LLMRequest(
+                    messages=[Message.user("hi")],
+                    headers={"X-Trace": "gemini-1"},
+                )
+            )
+        ]
+
+    chunks = asyncio.run(collect())
+    assert [chunk.text for chunk in chunks] == ["hi", ""]
+    assert chunks[-1].finish_reason == "STOP"
+    assert chunks[-1].usage == {"prompt_tokens": 4, "completion_tokens": 1}
+    assert seen[0]["x-trace"] == "gemini-1"
+
+
+def test_request_extra_is_forwarded_to_the_gemini_payload():
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json=COMPLETION)
+
+    seen: dict = {}
+    provider = GeminiProvider(
+        api_key="k",
+        transport=httpx.MockTransport(handler),
+    )
+    asyncio.run(
+        provider.complete(
+            LLMRequest(
+                messages=[Message.user("hi")],
+                extra={"safetySettings": [{"category": "HARM_CATEGORY_HATE_SPEECH"}]},
+            )
+        )
+    )
+    assert seen["body"]["safetySettings"] == [{"category": "HARM_CATEGORY_HATE_SPEECH"}]

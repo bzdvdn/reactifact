@@ -1,9 +1,8 @@
 """Starter-app agents: the chat capability and its reusable pipeline."""
 
 from reactifact import Group, Pipeline
-from reactifact.quick import Question
 
-from ..models import ChatReply
+from ..models import ChatReply, Question
 from .chat import OFFLINE_REPLY, chat_reply
 
 #: The chat shape: one agent, typed seed and answer.

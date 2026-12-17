@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import sqlite3
 
+import pytest
 from reactifact.knowledge import (
     Document,
     HashEmbedder,
@@ -137,3 +139,38 @@ def test_ingest_all_can_close_owned_pipelines() -> None:
     reports = asyncio.run(ingest_all([owned], close=True))
     assert reports[0].chunks_indexed == 1
     assert owned.closed is True
+
+
+@pytest.mark.skipif(not os.environ.get("TEST_PG_DSN"), reason="TEST_PG_DSN not set")
+def test_postgres_archive_roundtrips_and_reconciles() -> None:
+    import uuid
+
+    pytest.importorskip("psycopg")
+    from reactifact.knowledge import PostgresDocumentArchive
+
+    source_id = f"pg-docs-{uuid.uuid4().hex[:8]}"
+    archive = PostgresDocumentArchive(os.environ["TEST_PG_DSN"])
+
+    async def scenario() -> None:
+        try:
+            await archive.put(source_id, _document("a.md", "alpha", sourceUrl="a.md"))
+            await archive.put(source_id, _document("b.md", "beta"))
+
+            stored = await archive.get("a.md", source_id=source_id)
+            assert stored is not None
+            assert stored.sections[0].body == "alpha"
+            assert stored.metadata == {"sourceUrl": "a.md"}
+            assert "alpha" in (
+                await archive.get_text("a.md", source_id=source_id) or ""
+            )
+            assert [
+                document.uri for document in await archive.list_documents(source_id)
+            ] == ["a.md", "b.md"]
+
+            await archive.reconcile(source_id, {"a.md"})
+            assert await archive.get("b.md", source_id=source_id) is None
+        finally:
+            await archive.reconcile(source_id, set())
+            await archive.aclose()
+
+    asyncio.run(scenario())

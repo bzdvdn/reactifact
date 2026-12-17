@@ -75,7 +75,8 @@ await assistant.invoke("what's the refund policy?", session_id="user-1")
 await assistant.history(session_id="user-1")   # поток на данный момент
 ```
 
-Готовый `quick.chat_agent(pipeline, store=…)` делает то же с дефолтами.
+`app.chat(store=…)` — прямая форма той же проводки; legacy-фасад
+`quick.chat_agent(pipeline, store=…)` оставлен только для совместимости.
 
 Фасад повторяет `Application` там, где это важно:
 `app.chat(config=RunConfig(traces=True|path))` открывает `TraceStore`,

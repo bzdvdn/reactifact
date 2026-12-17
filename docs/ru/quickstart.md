@@ -311,79 +311,56 @@ http = app.http()
 `{"error": {"code", "message", "request_id", "trace_id"}}`. Для встраивания в
 существующее приложение: `app.include_router(app.router(prefix="/agent"))`.
 
-## 0. Он-рамп для 80%: `reactifact.quick`
+## 0. Быстрый рецепт типизированного LLM-шага
 
-Большинство первых задач — одна из четырёх. `reactifact.quick` собирает каждую
-в несколько строк, но под капотом всё ещё строит **настоящих реактивных
-агентов**:
+Большинство первых агентов — один структурированный вызов LLM, поиск по
+источникам, инструменты или чат. Рекомендуемый вход — небольшой рецепт над теми
+же примитивами `Pipeline`, без второго фасада и скрытого `Context`:
 
 ```python
 from pydantic import BaseModel
-from reactifact import Pipeline
-from reactifact.quick import agent, rag, tools_agent, chat_agent
+from reactifact import Application, Pipeline, RunConfig, RuntimeResources
+from reactifact.recipes import llm_step
 
 
-class AnswerBody(BaseModel):
+class Question(BaseModel):
     text: str
 
 
-# 1) один структурированный вызов LLM
-qa = agent(system="Answer in one sentence.", schema=AnswerBody)
-body = await qa.ask("What are the three states of water?")   # AnswerBody | None
+class Answer(BaseModel):
+    text: str
 
-# 2) поиск по своим файлам, с провенансом
-r = rag({"docs": "./docs", "costs": "./costs.csv"})
-answer = await r.ask("what's the total gpu cost?")           # answer.text, answer.sources
 
-# 3) LLM с тулами (human=True → задаёт уточняющие вопросы)
-t = tools_agent("You are ops. Use the tools.", [check_status])  # @tool (§1)
-text = await t.ask("is checkout-api healthy?")
-
-# 4) чат-ассистент с сессиями (provider через llm=; store=None → в памяти)
-chat_pipeline = Pipeline(seed_type=Question)
-chat_pipeline.mount(answer_agent)          # ваш Group
-assistant = chat_agent(chat_pipeline, llm=provider)
-```
-
-Каждая точка входа принимает `llm=` — любой `LLMProvider` (`from_env()`,
-`openai_llm(...)`, `openrouter_llm(...)`, …). По умолчанию `from_env()`, так что
-настроенный `.env` просто работает; передайте явно, чтобы выбрать модель/эндпоинт.
-
-Это **сахар над теми же примитивами**, а не второй фреймворк. У каждого объекта
-есть настоящий `Group` и `Context` последнего запуска:
-
-```python
-qa.agent      # реактивный Group — можно смонтировать в свой Runtime
-qa.context    # артефакты/провенанс последнего ask()
-```
-
-`rag(...)` связывает каждый `Answer` по `supported_by` с использованными `Doc`,
-а каждый `Doc` — по `materialized_from` со своим `SourceRef` (тот же провенанс,
-что и в ручном пайплайне ниже). Когда сахара перестаёт хватать — спускайтесь к
-`Consume`/`Step`/`Effects`, переписывать нечего. Полная модель — в
-[Patterns](patterns.md).
-
-Удобнее ноутбук? [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/bzdvdn/reactifact/blob/master/examples/quickstart.ipynb)
-— [`examples/quickstart.ipynb`](https://github.com/bzdvdn/reactifact/blob/master/examples/quickstart.ipynb) проходит те же четыре кейса, по умолчанию офлайн.
-
-Свои модели артефактов — фасад параметризован, а не захардкожен:
-
-```python
-r = rag(
-    {"docs": "./docs"},
-    doc_type=MyDoc,          # должен принимать text/locator/title…
-    answer_type=MyAnswer,
-    # …или соберите сами и скажите, как читать тело/метку документа:
-    doc_factory=lambda ctx, ref, content: MyDoc(body=content, url=ref.data.locator),
-    answer_factory=lambda text, docs: MyAnswer(answer=text, citations=[d.data.url for d in docs]),
-    doc_text=lambda d: d.body,
-    doc_locator=lambda d: d.url,
+pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="qa")
+pipeline.on(
+    Question,
+    llm_step(
+        "Answer in one short sentence.",
+        consumes=Question,
+        produces=Answer,
+        prompt=lambda q: q.text,      # можно опустить -> data.text
+    ),
+    name="answer",
 )
-qa = agent("Answer briefly.", AnswerBody, question_type=MyQuestion)  # нужно поле `text`
+app = pipeline.to_application(
+    config=RunConfig(resources=RuntimeResources.from_env()),
+)
+result = app.run(Question(text="What are the three states of water?"))
+print(result.latest(Answer).data.text)
 ```
 
-Провенанс от формы моделей не зависит: ответ всё так же связывается
-`supported_by` с использованными документами.
+`llm_step(...)` возвращает настоящий `Step`: использует `structured_llm`
+(терпимый JSON-парсинг + один repair-повтор + честный `None` при ошибке),
+создаёт один типизированный артефакт со стабильным id `answer:<source-id>` и
+провенансом `derived_from`, участвует в контрактах, бюджетах, трейсах и replay
+как любой другой шаг. `RuntimeResources.from_env()` даёт настроенного
+провайдера или `None` офлайн — без фейкового ответа.
+
+Для инструментов используйте `ToolUseGroup`/`ToolUse`/`ToolUseHITL` (раздел 1
+ниже); для чата с сессиями — `app.chat(...)`; для поиска — рецепты
+(`fan_out_sources`, `materialize_doc`) поверх ваших `Source`. Legacy-фасад
+`reactifact.quick` остаётся импортируемым для совместимости, но новый код
+пишется на `llm_step`, рецептах и явной проводке `Pipeline`/`Application`.
 
 ## 1. Tool-calling агент (с human-in-the-loop)
 

@@ -59,6 +59,7 @@ def test_skills_are_present() -> None:
         "reactifact-eval",
         "reactifact-observability",
         "reactifact-from-langchain",
+        "reactifact-from-crewai",
     } <= names
 
 

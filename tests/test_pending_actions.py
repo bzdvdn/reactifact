@@ -267,3 +267,60 @@ def test_replay_summary_reports_action_states():
     summary = replay_summary(ctx)
     assert summary["dispatched_actions"] == 1
     assert summary["pending_actions"] == 0
+
+
+def test_flush_after_merge_persists_dispatch_across_reload(tmp_path) -> None:
+    from reactifact.checkpoints import SQLiteKVBackend
+    from reactifact.session import SessionStore
+
+    db = str(tmp_path / "outbox.sqlite3")
+    calls: list[str] = []
+
+    async def scenario() -> None:
+        backend = SQLiteKVBackend(db)
+        try:
+            session = await SessionStore(backend).open(
+                "s1", resources=RuntimeResources()
+            )
+            left = session.context.branch(name="left")
+            right = session.context.branch(name="right")
+            data = PendingAction(
+                kind="notify", idempotency_key="order:7", payload={"to": "x"}
+            )
+            left.create(data, id="action:order:7")
+            right.create(data.model_copy(deep=True), id="action:order:7")
+            session.context.merge(left)
+            session.context.merge(right)
+            await session.save()
+        finally:
+            await backend.aclose()
+
+        # Fresh process-like load: merge is pure state, so the action is still
+        # pending until an explicit flush with a dispatcher.
+        backend = SQLiteKVBackend(db)
+        try:
+            session = await SessionStore(backend).open(
+                "s1", resources=RuntimeResources()
+            )
+            runtime = Runtime(
+                session.context,
+                session=session,
+                dispatcher=_recording_dispatcher(calls),
+            )
+            assert await runtime.flush_pending_actions() == 1
+            assert calls == ["order:7"]
+        finally:
+            await backend.aclose()
+
+        backend = SQLiteKVBackend(db)
+        try:
+            session = await SessionStore(backend).open(
+                "s1", resources=RuntimeResources()
+            )
+            action = session.context.get("action:order:7")
+            assert action is not None
+            assert action.data.status == "dispatched"
+        finally:
+            await backend.aclose()
+
+    asyncio.run(scenario())

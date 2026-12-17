@@ -750,6 +750,7 @@ FROZEN: dict[str, frozenset[str]] = {
             "find_all",
             "keyword_score",
             "llm_digest_summarizer",
+            "llm_step",
             "llm_summarizer",
             "load_skills",
             "looks_like_follow_up",

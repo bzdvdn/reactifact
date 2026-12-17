@@ -169,3 +169,19 @@ def test_in_memory_cache_set_get_and_clear():
 def test_cache_key_is_stable_and_request_sensitive():
     assert cache_key("m", _req()) == cache_key("m", _req())
     assert cache_key("m", _req()) != cache_key("m", _req("different"))
+
+
+def test_request_headers_are_part_of_the_cache_key():
+    async def go():
+        inner = CountingLLM()
+        llm = CachingLLM(inner)
+        await llm.complete(_req())
+        await llm.complete(
+            LLMRequest(messages=[Message.user("hi")], headers={"X-Tenant": "b"})
+        )
+        return inner
+
+    assert asyncio.run(go()).calls == 2
+    assert cache_key("m", _req()) != cache_key(
+        "m", LLMRequest(messages=[Message.user("hi")], headers={"X-Tenant": "b"})
+    )

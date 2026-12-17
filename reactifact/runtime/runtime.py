@@ -27,6 +27,7 @@ from ..effects import Effects, current_effects, reset_effects, set_effects
 from ..events import Event
 from ..group import Group, normalize_groups
 from ..group.group import begin_produce_runs, end_produce_runs, produce_runs
+from ..guardrails import GuardrailViolation
 from ..invocation import Invocation, reset_invocation, set_invocation
 from ..logging import get_logger, reset_context, set_context
 from ..operations import Delete
@@ -608,7 +609,16 @@ class Runtime:
         # produce never does the I/O itself. Replay reconstructs state without
         # running the runtime, so it never re-dispatches; a retried produce
         # re-derives the same stable id and creates no second intent.
-        await self._outbox.drain_actions()
+        try:
+            await self._outbox.drain_actions()
+        except Exception:
+            # The dispatcher failure marked the action `failed`; persist that
+            # status (plus any earlier dispatched actions and the consumed
+            # trigger batch) before propagating so a restart sees the failed
+            # intent and can retry_action() it instead of reverting to pending.
+            if self.session is not None and self.session_save_policy == "per_commit":
+                await asyncio.shield(self.session.save())
+            raise
         # Persist at the generation boundary, *after* the consume, so the saved
         # queue is the at-rest one: this batch's triggers are gone and the next
         # generation's (emitted by this one's commits) remain. Saving before the
@@ -732,6 +742,30 @@ class Runtime:
                 continue
             if patch is None or patch.is_empty():
                 continue
+            self._patches.validate_types(patch, agent)
+            self._patches.enforce_authorization(patch)
+            try:
+                patch = self._patches.apply_guardrails(patch)
+            except GuardrailViolation as exc:
+                if not self.isolate_errors:
+                    raise
+                self._turn_budget.count_error()
+                logger.warning(
+                    "guardrail blocked group; isolated (isolate_errors=True)",
+                    extra={"agent": agent.name, "error": repr(exc)},
+                )
+                if self.on_agent_error is not None:
+                    self.on_agent_error(agent, event, exc)
+                self._trace.record_span(
+                    agent,
+                    event,
+                    reads,
+                    latency,
+                    error=exc,
+                    produces=produce_run_list,
+                    tools=tool_run_list,
+                )
+                continue
             span = self._trace.record_span(
                 agent,
                 event,
@@ -740,9 +774,6 @@ class Runtime:
                 produces=produce_run_list,
                 tools=tool_run_list,
             )
-            self._patches.validate_types(patch, agent)
-            self._patches.enforce_authorization(patch)
-            patch = self._patches.apply_guardrails(patch)
             patches_to_apply.append((patch, agent, reads, span))
         return patches_to_apply, runs
 
@@ -862,9 +893,14 @@ class Runtime:
         try:
             pending = self._outbox.pending_count()
             if pending:
-                await self._outbox.drain_actions()
-                if self.session is not None:
-                    await self.session.save()
+                try:
+                    await self._outbox.drain_actions()
+                finally:
+                    # Persist both success (`dispatched`) and a failed dispatch
+                    # (`failed` + any earlier dispatched actions) even though
+                    # drain_actions() re-raises the dispatcher exception.
+                    if self.session is not None:
+                        await self.session.save()
             return pending
         finally:
             self._exit_turn()

@@ -221,13 +221,25 @@ backoff: `retry_backoff` (по умолчанию `0.5` с) — базовая �
 - `_network_knobs` — proxy/auth-заголовок/auth-схема из
   `<PREFIX>_PROXY`/`<PREFIX>_AUTH_HEADER`/`<PREFIX>_AUTH_SCHEME` или явных
   overrides.
-- `retry_attempts` (по умолчанию `3`) — 429/5xx и сетевые ошибки (обрыв
-  соединения, таймаут) повторяются с экспоненциальным backoff; 4xx никогда
-  не повторяется. `retry_backoff` (по умолчанию `0.5` с) — базовая задержка.
-  Работает только для `complete()`, не для `stream()`
-  (стрим, упавший на середине, нельзя безопасно повторить без дублирования
-  уже отданных чанков) — см. [Надёжность](#reliability) ниже.
-- `stream` для посимвольных `LLMResponseChunk`.
+- `retry_attempts` (по умолчанию `3`) — 408/429 и все 5xx плюс сетевые ошибки
+  (обрыв соединения, таймаут) повторяются с джиттерным экспоненциальным
+  backoff; не-retryable 4xx никогда не повторяются. `retry_backoff` (по
+  умолчанию `0.5` с) — базовая задержка; `Retry-After` (секунды или HTTP-date)
+  перекрывает её для этого повтора (ограничен 60 с). Работает для
+  `complete()`, медиа-вызовов и для `stream()` только до отдачи первого
+  чанка — после этого перезапуск продублировал бы уже полученный текст,
+  поэтому ошибка пробрасывается; см. [Надёжность](#reliability) ниже.
+- `stream` для посимвольных `LLMResponseChunk`. Терминальные чанки несут
+  `finish_reason` и `usage`, когда провайдер его сообщает.
+- `LLMRequest.headers` подмешиваются в HTTP-заголовки конкретного вызова
+  (перекрывая дефолты провайдера) у `OpenAICompatProvider`,
+  `AnthropicProvider` и `GeminiProvider`; `LLMRequest.extra` пробрасывает
+  провайдер-специфичные поля payload (`model` остаётся override'ом модели).
+- Native tool-calling (`native_complete`, `run_tool_loop`,
+  `ToolUse(mode="native")`) использует OpenAI-совместимый wire-формат
+  `tools`/`tool_calls` плюс текстовый DSML/Hermes fallback. Нативные tool API
+  Anthropic и Gemini пока не замаплены; используйте с ними дефолтный
+  JSON-режим `ToolUse`.
 
 11 из вендорных `*_llm` фабрик ниже (Cerebras, DeepSeek, Fireworks, GitHub
 Models, Groq, NVIDIA NIM, Perplexity, Qwen, Together, xAI, z.ai) собраны из
@@ -300,11 +312,15 @@ IMAGE_MODEL=google/gemini-2.0-flash-exp:free
 **Ретраи.** У каждого провайдера (`OpenAICompatProvider`/`Embedder`,
 `AnthropicProvider`, `GeminiProvider`, `OpenAICompatImageProvider`,
 `OpenAICompatSpeech`/`Transcriber`, все четыре видео-провайдера) есть
-`retry_attempts` (по умолчанию `3`) — 429/5xx и сетевые ошибки повторяются с
-экспоненциальным backoff через `reactifact.providers._retry.with_retry`; 4xx
-(auth/bad request) никогда не повторяется, потому что повтор
+`retry_attempts` (по умолчанию `3`) — 408, 429 и все 5xx плюс сетевые ошибки
+повторяются с джиттерным экспоненциальным backoff через
+`reactifact.providers._retry.with_retry`; числовой или HTTP-date
+`Retry-After` перекрывает задержку этого повтора (ограничен 60 с).
+Не-retryable 4xx (auth/bad request) никогда не повторяются, потому что повтор
 неправильной настройки только откладывает реальную ошибку. `retry_attempts=1`
-отключает ретраи.
+отключает ретраи. Для стриминга используется `with_stream_retry`: транзиентные
+сбои до первого чанка повторяются, а после отданного чанка ошибка
+пробрасывается.
 
 **Failover.** `RouterLLM([primary, secondary, …])` вызывает провайдеров по
 порядку и переходит к следующему при сбое — недоступность провайдера, лимит

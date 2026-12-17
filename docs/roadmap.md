@@ -5,21 +5,26 @@ reactifact is pre-1.0, one maintainer. This page is the honest current state of
 [CHANGELOG.md](https://github.com/bzdvdn/reactifact/blob/master/CHANGELOG.md)
 for what's already shipped, release by release.
 
-_Last reviewed: 2026-12-16._
+_Last reviewed: 2026-12-17._
 
 ## Now
 
-- **0.40 — API consolidation (the last planned breaking release).** One
-  canonical name per concept, no compatibility aliases. `Agent`,
-  `ToolUseAgent`, `HITLToolAgent`, `FromKey`, `Pipeline.add`,
-  `pipeline_agents`, `normalize_agents`, the `reactifact.agent` package,
-  `agents=`/`schedule()` aliases, `Artifact.at/history/diff` bridges and
-  `Daemon.runner`/`Step.read_specs` are removed; see
-  [Migrating to 0.40.0](en/migration-0.40.md). All documented submodule
-  `__all__` sets are pinned by `tests/test_public_api.py`.
-- **Collect feedback from 0.39/0.40 users.** The support refund example,
+- **0.41 — semantics, durability, safety and provider hardening (no breaking
+  changes).** The release pins the execution contract (scheduler ordering,
+  budget deadlines, crash/resume, at-least-once/outbox idempotency, canonical
+  hashing, replay, branch/merge, storage migrations), guardrail/authz/quota/
+  masking surfaces, crash-atomic append-log compaction, persisted outbox
+  failure state, a 0.40 storage fixture corpus + live Postgres CI tier, and
+  provider conformance fixes (usage normalization, stream `finish_reason`,
+  per-call headers, retry semantics). All documented submodule `__all__` sets
+  remain pinned by `tests/test_public_api.py`; see the
+  [0.40 migration guide](en/migration-0.40.md) for the last breaking upgrade.
+- **Prepare 0.42 — 1.0 release candidate (no breaking changes).** Finish the
+  migration guide from 0.x, wheel/template smoke tests, documentation and
+  benchmark-free quickstart polish, and collect the first external case studies.
+- **Collect feedback from 0.40/0.41 users.** The support refund example,
   knowledge layer and contract/trace surfaces are the reference path. The next
-  two minor releases must stay breaking-free before 1.0.
+  minor release must stay breaking-free before 1.0.
 - **Keep the design docs current.** `docs/constitution.md` is historical; the
   current model is documented in [Concepts](en/concepts.md),
   [Why reactifact](en/why-reactifact.md) and [API](en/api.md). Accepted
@@ -33,14 +38,8 @@ _Last reviewed: 2026-12-16._
 
 ## Next
 
-- **0.41 — semantics, durability and safety hardening (no breaking changes).**
-  Pin and test the execution contract: scheduler ordering, budget deadlines,
-  crash/resume, at-least-once/outbox idempotency, canonical hashing, replay,
-  branch/merge, storage migrations and the guardrail/authz/quota/masking
-  surfaces.
-- **0.42 — 1.0 release candidate (no breaking changes).** Finish the migration
-  guide from 0.x, wheel/template smoke tests, documentation and benchmark-free
-  quickstart polish, and collect the first external case studies.
+- **0.42 — 1.0 release candidate (no breaking changes).** See the current
+  preparation focus above.
 - **Stable 1.0** — freeze the public API surface and commit to SemVer 1.x. The
   surface has three stability tiers:
   - **Core** (frozen hardest): `Context`/`Artifact` (frozen handle + version

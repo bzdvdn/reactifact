@@ -5,9 +5,13 @@ executes, in what *order*, and when it *stops*. Every statement here describes
 behavior that already exists in the implementation (constitution §21–§24,
 §41–§44, §54, §58–§59, §69) — it is a specification, not a roadmap.
 
-If the code and this page ever disagree, one of them is a bug. The tests in
-`tests/test_scheduler_semantics.py` pin the load-bearing claims so that a
-refactor that changes them fails CI instead of silently drifting this document.
+If the code and this page ever disagree, one of them is a bug. The contract
+suite pins the load-bearing claims so that a refactor that changes them fails
+CI instead of silently drifting this document: `tests/test_scheduler_semantics.py`
+(ordering, quiescence, budget precedence), `tests/test_scheduler.py`
+(`Scheduler`/`uncertainty_policy`), `tests/test_debounce.py`,
+`tests/test_budget.py`, `tests/test_concurrency.py`, `tests/test_runtime_errors.py`
+and `tests/test_durability_e2e.py` (cross-process crash/resume).
 
 ## 1. Vocabulary
 
@@ -234,12 +238,12 @@ decisions deterministically; see [Replay](replay.md).
 | Concept | Code | Constitution |
 | --- | --- | --- |
 | Generation loop | `reactifact/runtime/runtime.py` `_arun_once_impl`, `_arun_impl` | §21, §23, §24 |
-| Matching | `reactifact/triggers.py` `Trigger.matches`, `reactifact/agent/agent.py` `matching_triggers` | §22 |
+| Matching | `reactifact/triggers.py` `Trigger.matches`, `reactifact/group/group.py` `Group.matching_triggers` (`reactifact/pipeline/wiring.py` for branches) | §22 |
 | Debounce / order / budget slice | `reactifact/runtime/runtime.py` `_arun_once_impl` | §24, §58 |
 | Scheduling policy | `reactifact/scheduler.py` `Scheduler` | §26 |
 | Concurrency | `reactifact/runtime/runtime.py` `_dispatch` | §42, §58 |
-| Atomic commit / idempotency | `reactifact/runtime/runtime.py` `_commit_patches_to_apply`, `_apply_patch`; `reactifact/context/context.py` `create`/`update` | §41, §42, §43 |
-| Staleness | `context.py` `update` → `_dependents_of`, `stale_artifacts` | §43, §44 |
+| Atomic commit / idempotency | `reactifact/runtime/runtime.py` `_commit_patches_to_apply`; `reactifact/runtime/patch.py` `PatchApplicator.apply`; `reactifact/patcher.py` `apply_operations`; `reactifact/context/context.py` `create`/`update`/`apply_patch` | §41, §42, §43 |
+| Staleness | `reactifact/context/context.py` `update` → `reactifact/context/index.py` `dependents_of`, `stale_artifacts` | §43, §44 |
 | Budget / outcomes | `reactifact/budget.py` | §58 |
 | Failure model | `reactifact/runtime/runtime.py` `_execute`, `_enter_turn` | §59, §69 |
 | Observability | `reactifact/tracing/` | §54 |

@@ -4,6 +4,92 @@ All notable changes to **reactifact** are documented here as releases are cut.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 [SemVer](https://semver.org/) with `rc` marks for pre-releases.
 
+## [0.41.0] — 2026-12-17
+
+No breaking changes. This is a conformance and hardening release on the path
+from 0.40 to 1.0.
+
+### Added
+
+- **Cross-process durability and storage compatibility conformance.** New
+  subprocess crash/restart coverage exercises `SQLiteKVBackend` and
+  `FileKVBackend` sessions across pending-trigger survival, crashes after
+  saved generations, `per_turn` mid-turn rollback, persisted outbox retries,
+  and deadline/shutdown/cancel session state. A versioned 0.40 storage fixture
+  corpus now pins SQLite/file sessions, checkpoints, knowledge archive/ledger
+  and trace schemas, including future `format_version` rejection.
+- **Live PostgreSQL integration tier in CI.** The new `postgres` job runs the
+  shipped PostgreSQL stores and pgvector tests against a
+  `pgvector/pgvector:pg16` service container with `TEST_PG_DSN`; integration
+  coverage was added for `PostgreSQLKVBackend` sessions, archive, ledger and
+  compaction crash boundaries.
+- **`recipes.llm_step(...)` typed single-call recipe.** Additive export in
+  `reactifact.recipes` (public API freeze updated) that returns a real `Step`
+  around `structured_llm`: typed input artifact → typed output artifact, no
+  hidden `Context` or `.ask()`, stable `create_once_from` id, `derived_from`
+  provenance by default, honest `None` on provider/parse failure. Wire with
+  `Pipeline.on(...)` to get contracts, budgets, traces and replay from the
+  normal runtime.
+- **CrewAI onboarding and interop.** New `reactifact-from-crewai` skill
+  (concept map, incremental porting recipe, MCP coexistence) and a runnable
+  `examples/crew` support-crew port. Migration docs show the concrete
+  `app.as_tool()` + `create_mcp_server(...)` interop recipe for LangGraph/CrewAI,
+  and both EN/RU skill tables and the starter app/workspaces examples use
+  explicit typed pipelines instead of a separate facade.
+- **Protocol and safety contract coverage.** Minimal conformance fixtures and a
+  table cover `Source`, `Connector`/`ListingConnector`, `LLMProvider`,
+  `EmbeddingProvider`, `Tool`, `Tracer`, `KVBackend`/`AppendBackend`,
+  `Guardrail`, `Redactor`, `QuotaStore` and `Scheduler`; safety coverage adds
+  authz update/delete/tool-execute denial, custom guardrail/quota stores and
+  masking caveats.
+
+### Changed
+
+- **Provider retry semantics.** Transient retries now cover `408`, `429` and
+  all `5xx` plus transport errors, use jittered exponential backoff, honour a
+  numeric or HTTP-date `Retry-After` (capped at 60 s), and retry streaming
+  calls only until the first chunk is yielded. This applies to chat, embedding
+  and media providers; the knowledge HTTP client now uses the same retryable
+  status set; docs and tests were updated accordingly.
+- **Provider streaming and request controls.** OpenAI-compatible, Anthropic
+  and Gemini streams now propagate `finish_reason` and report usage on terminal
+  chunks. `LLMRequest.headers` is forwarded as per-call HTTP headers by all
+  built-in chat providers and included in the `CachingLLM` key;
+  `LLMRequest.extra` forwards provider-specific payload fields (including
+  Gemini). Docs now state the OpenAI-wire/DSML scope of native tool calling
+  rather than implying Anthropic/Gemini native tool APIs are mapped.
+- **Durability semantics.** Snapshot compaction for append backends
+  (`SQLiteKVBackend`, `PostgreSQLKVBackend`, `BranchStore`) is atomic with
+  clearing the append log; outbox failure state is persisted on session-backed
+  `per_commit` turns and `flush_pending_actions()`; deadlines, cancellation and
+  shutdown preserve the last committed generation and trigger batch according
+  to the active save policy. English/Russian durability docs and storage
+  fixture notes were updated.
+- **`reactifact.quick` is now a legacy compatibility facade.** It remains
+  importable and part of the 0.41 public surface (no breaking change), but docs,
+  quickstart, starter app, workspaces example and skills now teach
+  `recipes.llm_step` plus explicit `Pipeline`/`Application` wiring instead.
+- **Docs drift cleanup.** Fixed scheduler-semantics code-map references and
+  contract-test wording, added protocol conformance and storage fixture
+  documentation, and refreshed 0.40 upgrade/version references.
+
+### Fixed
+
+- **`GuardrailViolation` under `isolate_errors=True`** now drops only the
+  blocked agent's generation and calls `on_agent_error`, as documented, while
+  unrelated agents still commit.
+- **Outbox failure state** was previously only marked `failed` in memory before
+  the dispatcher exception propagated; it is now saved before re-raising.
+- **Append-log compaction crash window:** a crash between writing a new
+  snapshot and clearing old append entries could replay stale entries over the
+  new snapshot (duplicate commits / resurrected pending events). Replacement is
+  now a single backend transaction.
+- **Anthropic usage accounting** in non-streaming `complete()` now normalizes
+  `input_tokens`/`output_tokens` to `prompt_tokens`/`completion_tokens` so
+  budgets, quotas and traces count it correctly.
+- **Streaming `finish_reason`** is no longer dropped by the built-in chat
+  providers, including OpenAI terminal choice chunks that carried no text.
+
 ## [0.40.0] — 2026-12-17
 
 ### Breaking

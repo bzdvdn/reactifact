@@ -161,3 +161,61 @@ def test_llm_from_env_empty():
         for k, v in old.items():
             if v is not None:
                 os.environ[k] = v
+
+
+def test_stream_propagates_finish_reason_and_usage_chunks():
+    sse = (
+        'data: {"choices": [{"delta": {"content": "hi"}}]}\n\n'
+        'data: {"choices": [{"delta": {}, "finish_reason": "stop"}]}\n\n'
+        'data: {"choices": [], "usage": {"prompt_tokens": 3, "completion_tokens": 1}}\n\n'
+        "data: [DONE]\n\n"
+    )
+    provider = OpenAICompatProvider(
+        base_url="https://llm.example/v1",
+        model="test-model",
+        transport=httpx.MockTransport(
+            lambda req: httpx.Response(
+                200,
+                content=sse.encode(),
+                headers={"content-type": "text/event-stream"},
+            )
+        ),
+    )
+
+    async def collect():
+        return [
+            chunk
+            async for chunk in provider.stream(
+                LLMRequest(messages=[Message.user("hi")])
+            )
+        ]
+
+    chunks = asyncio.run(collect())
+    assert [chunk.text for chunk in chunks] == ["hi", "", ""]
+    assert chunks[1].finish_reason == "stop"
+    assert chunks[2].usage == {"prompt_tokens": 3, "completion_tokens": 1}
+
+
+def test_request_headers_are_sent_and_override_client_headers():
+    seen: list[dict[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(dict(request.headers))
+        return httpx.Response(200, json=COMPLETION)
+
+    provider = OpenAICompatProvider(
+        base_url="https://llm.example/v1",
+        model="test-model",
+        extra_headers={"X-Base": "base"},
+        transport=httpx.MockTransport(handler),
+    )
+    asyncio.run(
+        provider.complete(
+            LLMRequest(
+                messages=[Message.user("hi")],
+                headers={"X-Request": "req", "X-Base": "override"},
+            )
+        )
+    )
+    assert seen[0]["x-request"] == "req"
+    assert seen[0]["x-base"] == "override"

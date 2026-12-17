@@ -5,9 +5,14 @@
 уже существующее поведение реализации (конституция §21–§24, §41–§44, §54,
 §58–§59, §69) — это спецификация, а не роадмап.
 
-Если код и эта страница когда-нибудь разойдутся — баг в одном из них. Тесты в
-`tests/test_scheduler_semantics.py` фиксируют ключевые утверждения, чтобы
-рефакторинг, меняющий их, падал в CI, а не тихо расходился с документом.
+Если код и эта страница когда-нибудь разойдутся — баг в одном из них. Набор
+контрактных тестов фиксирует ключевые утверждения, чтобы рефакторинг, меняющий
+их, падал в CI, а не тихо расходился с документом:
+`tests/test_scheduler_semantics.py` (порядок, quiescence, приоритет бюджета),
+`tests/test_scheduler.py` (`Scheduler`/`uncertainty_policy`),
+`tests/test_debounce.py`, `tests/test_budget.py`, `tests/test_concurrency.py`,
+`tests/test_runtime_errors.py` и `tests/test_durability_e2e.py` (крэш/возобновление
+между процессами).
 
 ## 1. Термины
 
@@ -243,12 +248,12 @@
 | Понятие | Код | Конституция |
 | --- | --- | --- |
 | Цикл поколений | `reactifact/runtime/runtime.py` `_arun_once_impl`, `_arun_impl` | §21, §23, §24 |
-| Матчинг | `reactifact/triggers.py` `Trigger.matches`, `reactifact/agent/agent.py` `matching_triggers` | §22 |
+| Матчинг | `reactifact/triggers.py` `Trigger.matches`, `reactifact/group/group.py` `Group.matching_triggers` (`reactifact/pipeline/wiring.py` для веток) | §22 |
 | Debounce / порядок / обрезка бюджета | `reactifact/runtime/runtime.py` `_arun_once_impl` | §24, §58 |
 | Политика планирования | `reactifact/scheduler.py` `Scheduler` | §26 |
 | Конкурентность | `reactifact/runtime/runtime.py` `_dispatch` | §42, §58 |
-| Атомарный коммит / идемпотентность | `reactifact/runtime/runtime.py` `_commit_patches_to_apply`, `_apply_patch`; `reactifact/context/context.py` `create`/`update` | §41, §42, §43 |
-| Устаревание | `context.py` `update` → `_dependents_of`, `stale_artifacts` | §43, §44 |
+| Атомарный коммит / идемпотентность | `reactifact/runtime/runtime.py` `_commit_patches_to_apply`; `reactifact/runtime/patch.py` `PatchApplicator.apply`; `reactifact/patcher.py` `apply_operations`; `reactifact/context/context.py` `create`/`update`/`apply_patch` | §41, §42, §43 |
+| Устаревание | `reactifact/context/context.py` `update` → `reactifact/context/index.py` `dependents_of`, `stale_artifacts` | §43, §44 |
 | Бюджет / исходы | `reactifact/budget.py` | §58 |
 | Модель ошибок | `reactifact/runtime/runtime.py` `_execute`, `_enter_turn` | §59, §69 |
 | Наблюдаемость | `reactifact/tracing/` | §54 |

@@ -15,7 +15,7 @@ import httpx
 from .._httpx import LoopBoundClient
 from .errors import SourceError
 
-_RETRYABLE_STATUS = frozenset({429, 500, 502, 503, 504})
+_RETRYABLE_STATUS = frozenset({408, 429, *range(500, 600)})
 
 
 class HttpClient:

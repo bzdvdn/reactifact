@@ -34,7 +34,7 @@ reactifact, начните с [гайда миграции 0.40](migration-0.40.
 | `interrupt()` / `Command(resume=...)` | `Ask(...)` → `PendingQuestion`, ответ через `Resume(...)` |
 | subgraph / вложенный агент | `AgentAsTool` (изолированный вложенный рантайм) или `context.branch()` |
 | conditional router / supervisor | `Consume.condition` / `Consume.by_field`, или `recipes.Router` |
-| RAG-цепочка (retriever → prompt → LLM) | `Source` + `fan_out_sources` + `materialize_doc` + produces (`quick.rag` для простого случая) |
+| RAG-цепочка (retriever → prompt → LLM) | `Source` + `recipes.fan_out_sources` + `recipes.materialize_doc` + structured/LLM-шаг |
 | tool loop (`create_react_agent`) | `ToolUseGroup`/`ToolUse` (или `ToolUseHITL` для approval'ов), либо `reactifact.tools.native` / `recipes.run_tool_loop` |
 | `MemorySaver` + summary-узел | артефакты `Msg` + `context.view` + `recipes.WindowSummarizer`/`RollingDigestSummarizer` |
 | callbacks / LangSmith / Langfuse | нативные трейсы (`reactifact.tracing`) + `redactor=`, экспорт в Langfuse/OTLP/Postgres |
@@ -152,17 +152,22 @@ context.resume(question.id, "yes")
 ## 6. RAG-цепочка → источники
 
 ```python
-from reactifact.quick import rag
+from reactifact.recipes import fan_out_sources, materialize_doc
 
-r = rag({"docs": "./docs", "costs": "./costs.csv"})
-answer = await r.ask("what's the total gpu cost?")   # answer.text, answer.sources
+# внутри Step/Group: ищем по Sources, материализуем найденные документы,
+# затем отвечаем по ним и связываем Answer --supported_by--> Doc.
+refs = await fan_out_sources(context, query, owner_id=query_id, limit=5)
+docs = [
+    await materialize_doc(context, ref, doc_type=Doc)
+    for ref in refs
+]
 ```
 
-Для полного контроля соберите тот же пайплайн руками через `fan_out_sources` +
-`materialize_doc` и произведите `Answer`, связанный `supported_by` с
-документами (`examples/knowledge`). Поиск — это возможность `Source`
-(filesystem/CSV/web или `KnowledgePipeline` + `IndexSource` для векторного
-поиска), а не захардкоженная цепочка: меняете источник, агенты остаются.
+В starter app (`examples/starter_app/agents/rag.py`) это три обычных реактивных
+агента; `examples/knowledge` показывает полный пайплайн. Поиск — возможность
+`Source` (filesystem/CSV/web или `KnowledgePipeline` + `IndexSource` для
+векторного поиска), а не захардкоженная цепочка: меняете источник, агенты
+остаются.
 
 ## 7. Tool-циклы
 
@@ -179,10 +184,21 @@ answer = await r.ask("what's the total gpu cost?")   # answer.text, answer.sourc
 - **Зовите reactifact из узла.** Ваш LangGraph-узел может собрать `Context`,
   прогнать `Runtime` и вернуть результат — переносите по одному
   аудируемому/вычисляющему шагу.
-- **Отдайте reactifact наружу как MCP.** `create_mcp_server(tools, context=ctx)`
-  публикует ваши `Tool`'ы (и read-only ресурсы `context://artifacts/...`), так
-  что любой MCP-клиент — Claude, другой агентный фреймворк — может звать
-  reactifact-часть.
+- **Отдайте reactifact наружу как MCP.** `app.as_tool(...)` оборачивает
+  `Application` в `Tool`; `create_mcp_server([app.as_tool()], name="my-app")`
+  отдаёт его любому MCP-клиенту — Claude, LangGraph, CrewAI — при этом ваша
+  существующая оркестрация остаётся на месте:
+
+```python
+from reactifact.mcp import create_mcp_server
+
+# LangGraph/CrewAI-приложение вызывает этот MCP-tool без переписывания;
+# внутри reactifact `Tool` и MCP-инструменты композируются в обратную сторону.
+server = create_mcp_server([app.as_tool(name="ask_reactifact")], name="my-app")
+```
+
+  `create_mcp_server(tools, context=ctx)` также умеет отдавать read-only
+  ресурсы `context://artifacts/...`.
 - **Сосуществуйте по задаче.** Оставьте оркестрацию там, где она работает;
   применяйте reactifact там, где важнее всего провенанс, детерминизм и
   аудируемость (форма [fintech_audit](https://github.com/bzdvdn/reactifact/tree/master/examples/fintech_audit)).
@@ -232,7 +248,7 @@ answer = await r.ask("what's the total gpu cost?")   # answer.text, answer.sourc
 ## 12. Куда смотреть дальше
 
 - [Матрица портов](port-matrix.md) — канонический паттерн → пример reactifact.
-- [Быстрый старт](quickstart.md) — четыре `quick`-кейса в несколько строк.
+- [Быстрый старт](quickstart.md) — типизированный LLM-шаг, tools, RAG и чат в несколько строк.
 - [Семантика планировщика](scheduler-semantics.md) — контракт исполнения, на
   который вы переезжаете.
 - [Паттерны](patterns.md) / [Рецепты](recipes.md) — переиспользуемые блоки.

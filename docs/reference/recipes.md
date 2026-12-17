@@ -362,6 +362,12 @@ Reusable agent shapes. Recipes are documented by example in [Recipes](../en/reci
 
 ::: reactifact.recipes.run_tool_loop
 
+## Llm
+
+### `llm_step`
+
+::: reactifact.recipes.llm_step
+
 ## Constants and aliases
 
 ### `looks_like_tool_markup`

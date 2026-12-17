@@ -11,7 +11,7 @@ from typing import Any
 import httpx
 
 from .._httpx import LoopBoundClient
-from ._retry import with_retry
+from ._retry import with_retry, with_stream_retry
 from .contracts import (
     EmbeddingProvider,
     LLMProvider,
@@ -126,16 +126,18 @@ class OpenAICompatProvider(LLMProvider):
             response = await self._get_client().post(
                 f"{self.base_url}/chat/completions",
                 json=self._payload(request, stream=False),
+                headers=request.headers or None,
             )
             response.raise_for_status()
             data = response.json()
             choice = data["choices"][0]
-            content = choice.get("message", {}).get("content") or ""
+            message = choice.get("message") or {}
+            content = message.get("content") or ""
             return LLMResponse(
                 text=content,
                 raw=data,
                 finish_reason=choice.get("finish_reason"),
-                usage=data.get("usage", {}),
+                usage=data.get("usage") or {},
             )
 
         return await with_retry(
@@ -144,11 +146,21 @@ class OpenAICompatProvider(LLMProvider):
             base_delay=self.retry_backoff,
         )
 
-    async def stream(self, request: LLMRequest) -> AsyncIterator[LLMResponseChunk]:
+    def stream(self, request: LLMRequest) -> AsyncIterator[LLMResponseChunk]:
+        return with_stream_retry(
+            lambda: self._stream_once(request),
+            attempts=self.retry_attempts,
+            base_delay=self.retry_backoff,
+        )
+
+    async def _stream_once(
+        self, request: LLMRequest
+    ) -> AsyncIterator[LLMResponseChunk]:
         async with self._get_client().stream(
             "POST",
             f"{self.base_url}/chat/completions",
             json=self._payload(request, stream=True),
+            headers=request.headers or None,
         ) as response:
             response.raise_for_status()
             async for line in response.aiter_lines():
@@ -162,9 +174,16 @@ class OpenAICompatProvider(LLMProvider):
                 chunk_ = json.loads(data)
                 usage = chunk_.get("usage")
                 choices = chunk_.get("choices") or []
-                text = choices[0].get("delta", {}).get("content") if choices else None
-                if text or usage:
-                    yield LLMResponseChunk(text=text or "", usage=usage)
+                choice = choices[0] if choices and isinstance(choices[0], dict) else {}
+                delta = choice.get("delta") or {}
+                text = delta.get("content")
+                finish_reason = choice.get("finish_reason")
+                if text or usage or finish_reason:
+                    yield LLMResponseChunk(
+                        text=text or "",
+                        finish_reason=finish_reason,
+                        usage=usage,
+                    )
 
     async def aclose(self) -> None:
         await self._http.aclose()

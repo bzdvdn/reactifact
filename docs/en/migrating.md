@@ -33,7 +33,7 @@ needed). For the very old 0.1.x surface, use the
 | `interrupt()` / `Command(resume=...)` | `Ask(...)` → `PendingQuestion`, answered with `Resume(...)` |
 | subgraph / nested agent | `AgentAsTool` (isolated nested runtime) or `context.branch()` |
 | conditional router / supervisor | `Consume.condition` / `Consume.by_field`, or `recipes.Router` |
-| RAG chain (retriever → prompt → LLM) | `Source` + `fan_out_sources` + `materialize_doc` + produces (`quick.rag` for the simple case) |
+| RAG chain (retriever → prompt → LLM) | `Source` + `recipes.fan_out_sources` + `recipes.materialize_doc` + a structured/LM step |
 | tool loop (`create_react_agent`) | `ToolUseGroup`/`ToolUse` (or `ToolUseHITL` for approvals), or `reactifact.tools.native` / `recipes.run_tool_loop` |
 | `MemorySaver` + summary node | `Msg` artifacts + `context.view` + `recipes.WindowSummarizer`/`RollingDigestSummarizer` |
 | callbacks / LangSmith / Langfuse | native traces (`reactifact.tracing`) + `redactor=`, export to Langfuse/OTLP/Postgres |
@@ -149,17 +149,22 @@ that only runs after an approval) and `examples/devops`.
 ## 6. RAG chain → sources
 
 ```python
-from reactifact.quick import rag
+from reactifact.recipes import fan_out_sources, materialize_doc
 
-r = rag({"docs": "./docs", "costs": "./costs.csv"})
-answer = await r.ask("what's the total gpu cost?")   # answer.text, answer.sources
+# inside a Step/Group: search your Sources, materialize the matched docs,
+# then answer from those documents and link Answer --supported_by--> Doc.
+refs = await fan_out_sources(context, query, owner_id=query_id, limit=5)
+docs = [
+    await materialize_doc(context, ref, doc_type=Doc)
+    for ref in refs
+]
 ```
 
-For full control, compose the same pipeline by hand with `fan_out_sources` +
-`materialize_doc` and produce an `Answer` linked `supported_by` the documents
-(`examples/knowledge`). Retrieval is a `Source` capability
-(filesystem/CSV/web, or `KnowledgePipeline` + `IndexSource` for vector search),
-not a hardcoded chain — swap the source, keep the agents.
+The starter app (`examples/starter_app/agents/rag.py`) wires these as three
+ordinary reactive agents; `examples/knowledge` shows the full pipeline.
+Retrieval is a `Source` capability (filesystem/CSV/web, or `KnowledgePipeline`
++ `IndexSource` for vector search), not a hardcoded chain — swap the source,
+keep the agents.
 
 ## 7. Tool loops
 
@@ -176,9 +181,21 @@ not a hardcoded chain — swap the source, keep the agents.
 - **Call reactifact from a node.** Your LangGraph node can build a `Context`, run
   a `Runtime`, and return the result — move one auditable/calculating step at a
   time.
-- **Expose reactifact as MCP.** `create_mcp_server(tools, context=ctx)` publishes
-  your `Tool`s (and read-only `context://artifacts/...` resources) so any MCP
-  client — Claude, another agent framework — can call the reactifact part.
+- **Expose reactifact as MCP.** `app.as_tool(...)` wraps an `Application` as a
+  `Tool`; `create_mcp_server([app.as_tool()], name="my-app")` serves it to any
+  MCP client — Claude, LangGraph, CrewAI — while your existing graph keeps its
+  orchestration:
+
+```python
+from reactifact.mcp import create_mcp_server
+
+# Your LangGraph/CrewAI app can call this MCP tool without a rewrite; inside
+# reactifact, `Tool`s and MCP tools compose the other way too.
+server = create_mcp_server([app.as_tool(name="ask_reactifact")], name="my-app")
+```
+
+  `create_mcp_server(tools, context=ctx)` can also expose a context's read-only
+  `context://artifacts/...` resources.
 - **Coexist by concern.** Keep your orchestration where it works; use reactifact
   where provenance, determinism, and auditability matter most (the
   [fintech_audit](https://github.com/bzdvdn/reactifact/tree/master/examples/fintech_audit) shape).
@@ -228,7 +245,7 @@ not a hardcoded chain — swap the source, keep the agents.
 ## 12. Where to look next
 
 - [Port matrix](port-matrix.md) — canonical pattern → reactifact example.
-- [Quickstart](quickstart.md) — the four `quick` cases in a few lines.
+- [Quickstart](quickstart.md) — a typed LLM step, tools, RAG and chat in a few lines.
 - [Scheduler semantics](scheduler-semantics.md) — the execution contract you're
   moving onto.
 - [Patterns](patterns.md) / [Recipes](recipes.md) — reusable building blocks.

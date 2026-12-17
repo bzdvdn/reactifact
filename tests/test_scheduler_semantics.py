@@ -1,16 +1,18 @@
-"""Pins the execution contract documented in docs/en/scheduler-semantics.md.
+"""Execution-contract checks for docs/en/scheduler-semantics.md.
 
-These are intentionally narrow assertions on the load-bearing claims: ordering,
-snapshot/barrier behavior, no-op/idempotent state transitions, and quiescence.
-Broader scenarios live in test_concurrency.py / test_budget.py / test_debounce.py;
-this file exists so the *specification* cannot silently drift from the code.
+These are intentionally narrow assertions on ordering, snapshot/barrier
+behavior, no-op/idempotent state transitions, budget precedence and quiescence.
+The rest of the contract suite lives in test_scheduler.py (Scheduler),
+test_concurrency.py, test_budget.py, test_debounce.py, test_runtime_errors.py
+and test_durability_e2e.py; together they keep the specification from silently
+drifting from the code.
 """
 
 import asyncio
 
 from pydantic import BaseModel
 from reactifact import Consume, Context, Group, Patch
-from reactifact.budget import RunOutcome
+from reactifact.budget import Budget, RunOutcome
 from reactifact.events import EventType
 from reactifact.runtime import Runtime
 
@@ -122,3 +124,55 @@ def test_list_artifacts_preserves_insertion_order():
         "Item",
     ]
     assert [a.data.value for a in ctx.list_artifacts(Item)] == [1, 2]
+
+
+def test_budget_slice_drops_remaining_work_without_requeueing_events():
+    class Recorder(Group):
+        async def run(self, event, context):
+            item = context.get(event.artifact_id)
+            if item is None:
+                return None
+            return Patch().create(Other(text=f"from:{item.data.value}"))
+
+    ctx = Context()
+    ctx.create(Item(value=1), id="item:1")
+    ctx.create(Item(value=2), id="item:2")
+    runtime = Runtime(
+        ctx,
+        groups=[Group(Recorder(), on=[Consume(Item)])],
+        budget=Budget(max_runs=1),
+    )
+
+    runs = asyncio.run(runtime.arun())
+
+    assert runs == 1
+    assert runtime.outcome == RunOutcome.BUDGET_RUNS_EXCEEDED
+    assert [item.data.text for item in ctx.list_artifacts(Other)] == ["from:1"]
+    pending_ids = [event.artifact_id for event in ctx.pending_events()]
+    assert "item:2" not in pending_ids
+
+
+def test_budget_max_iterations_overrides_arun_argument():
+    class Chain(Group):
+        async def run(self, event, context):
+            artifact = context.get(event.artifact_id)
+            if artifact is None:
+                return None
+            if isinstance(artifact.data, Item):
+                return Patch().create(Other(text=str(artifact.data.value)))
+            return Patch().create(Item(value=int(artifact.data.text) + 1))
+
+    ctx = Context()
+    ctx.create(Item(value=1), id="item:1")
+    runtime = Runtime(
+        ctx,
+        groups=[Group(Chain(), on=[Consume(Item), Consume(Other)])],
+        budget=Budget(max_iterations=1),
+    )
+
+    total = asyncio.run(runtime.arun(max_iterations=10))
+
+    assert total == 1
+    assert runtime.last_stats is not None
+    assert runtime.last_stats.iterations == 1
+    assert runtime.outcome == RunOutcome.ITERATIONS_EXHAUSTED

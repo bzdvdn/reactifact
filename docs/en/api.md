@@ -11,7 +11,7 @@ the docs site, rather than copied here by hand. Per-area pages:
 
 ## Stability
 
-reactifact is pre-1.0 (`0.40.0`) but not `rc` — the surface below is the stable
+reactifact is pre-1.0 (`0.41.0`) but not `rc` — the surface below is the stable
 contract, not a moving target. It is **machine-checked**: `tests/test_public_api.py`
 pins `reactifact.__all__` and the canonical submodule exports
 (`reactifact.consume`, `reactifact.group`, `reactifact.step`, `reactifact.chat`,
@@ -89,12 +89,13 @@ the lifecycle consumes, `CurrentRequest`, the input annotations, and tools.
 The freeze test pins both the top-level set and the canonical submodule
 `__all__` lists.
 
-## Quick on-ramp (`reactifact.quick`)
+## Legacy compatibility facade (`reactifact.quick`)
 
-Thin sugar over the primitives below for the four common first tasks — every
-object exposes the real `.agent`/`.agents` and the run's `.context`, so it
-graduates to `Consume`/`Step`/`Effects` with nothing to rewrite. See
-[Quickstart §0](quickstart.md).
+`reactifact.quick` remains importable for compatibility, but it is **not the
+recommended authoring path**: new code uses `recipes.llm_step` plus explicit
+`Pipeline`/`Application` wiring (see [Quickstart §0](quickstart.md) and
+[Recipes](recipes.md)). The facade exposes `.agent`/`.agents` and the run's
+`.context` so existing callers keep working while they migrate.
 
 | Symbol | Role |
 | --- | --- |
@@ -213,8 +214,8 @@ in `reactifact.step`.
 
 ## Chat layer (reactifact.chat + reactifact.web)
 
-Upgrading from 0.37? The [0.38 migration guide](migration-0.38.md) covers the
-new `tool` frame, the SSE defaults and the opt-outs.
+Upgrading from 0.39? The [0.40 migration guide](migration-0.40.md) covers the
+removed compatibility aliases and the canonical `Group` vocabulary.
 
 | Symbol | Role |
 | --- | --- |
@@ -337,16 +338,16 @@ current event loop**, so one provider instance stays usable across repeated
 | --- | --- |
 | `LLMProvider`, `EmbeddingProvider` | the two contracts the core talks to; `LLMProvider` adds default `structured`/`structured_json`/`reply`/`chat` methods (they call `complete`, so tracing/budget still apply), and `EmbeddingProvider` adds `embed_one` |
 | `ImageProvider`, `SpeechProvider`, `TranscriberProvider`, `VideoProvider` | media contracts |
-| `OpenAICompatProvider`, `OpenAICompatEmbedder` + vendor factories (`openai_llm`, `anthropic_llm`, `deepseek_llm`, `groq_llm`, `mistral_llm`, `openrouter_llm`, `gemini_llm`, `ollama_llm`, `azure_llm`, …) | 20+ chat/embedder backends, all `retry_attempts=3` and `retry_backoff=0.5` by default (429/5xx/transport errors, exponential backoff — never on 4xx) |
+| `OpenAICompatProvider`, `OpenAICompatEmbedder` + vendor factories (`openai_llm`, `anthropic_llm`, `deepseek_llm`, `groq_llm`, `mistral_llm`, `openrouter_llm`, `gemini_llm`, `ollama_llm`, `azure_llm`, …) | 20+ chat/embedder backends, all `retry_attempts=3` and `retry_backoff=0.5` by default (408/429/5xx/transport errors, jittered exponential backoff, `Retry-After` capped at 60 s — never on non-retryable 4xx); streams retry only before the first chunk |
 | `PacedLLM`, `PacedEmbedder` (`reactifact.providers`) | transparent wrappers that space call starts by `min_interval` (seconds; `0` disables); applied by `LLMSpec`/`EmbeddingSpec(min_interval=...)`, usable with any provider |
 | `openrouter_embedder`, `openrouter_speech`, `groq_transcriber`, `together_embedder`, `fireworks_embedder`, `qwen_embedder`, `nvidia_embedder` | embeddings/TTS/STT for vendors whose non-chat endpoints are confirmed OpenAI-compatible (see [providers](providers.md)) |
 | `LLMSpec(...)` | canonical settings-shaped chat profile: `provider`/`model`/`base_url`/`api_key`/`api_key_env`/`proxy`/`timeout`/`max_tokens`/`retry_attempts`/`retry_backoff`/`min_interval`; `from_mapping(settings, prefix=...)` also accepts `model_name`, `api_token` and `api_token_env` aliases; `from_env(prefix=...)`, `build()` (returns `None` + `on_error`), `build_required()` (raises `ProviderConfigError` with `.reason`), `describe()` (credential-free); provider is inferred from the base URL when omitted; a positive `min_interval` wraps the result in `PacedLLM` |
 | `EmbeddingSpec(...)` | settings-shaped embedding profile: `openai`/`mistral`/`openrouter`/`together`/`fireworks`/`qwen`/`nvidia` or `custom`; same `from_mapping`/`from_env`/`build`/`build_required`/`describe` contract as `LLMSpec` (including the aliases and `retry_backoff`/`min_interval`), with optional provider inference from `base_url`; a positive `min_interval` wraps the result in `PacedEmbedder` |
 | `Message`, `Role` | one chat message; `role` is a closed `Literal` + `Message.system/user/assistant/tool` factories |
-| `LLMRequest` | one completion: `messages` + `temperature`/`max_tokens` — `None` = provider default (call overrides provider, provider `None` = field omitted) |
-| `LLMResponse`, `LLMResponseChunk` | one completion result / one streamed chunk returned by a provider |
+| `LLMRequest` | one completion: `messages` + `temperature`/`max_tokens`/`response_format`/`stop`/`headers`/`extra` — `None` = provider default (call overrides provider, provider `None` = field omitted); `headers` are per-call HTTP headers and part of the `CachingLLM` key; `extra` carries provider-specific payload fields (`model` overrides the model) |
+| `LLMResponse`, `LLMResponseChunk` | one completion result / one streamed chunk (`text`, optional `finish_reason` and `usage`) returned by a provider |
 | `*_from_env(**overrides)` | low-level `.env`-driven wiring that returns `None` when unconfigured |
-| `CachingLLM`, `KVCache` (`reactifact.cache`) | exact cache for `complete()`: a repeated request is answered without the provider (`cache=` to persist), a hit is not charged to the budget; not semantic, `stream()` uncached |
+| `CachingLLM`, `KVCache` (`reactifact.cache`) | exact cache for `complete()` keyed by model/messages/options/headers/extra: a repeated request is answered without the provider (`cache=` to persist), a hit is not charged to the budget; not semantic, `stream()` uncached |
 | `RouterLLM`, `retryable_only` (`reactifact.routing`) | provider failover: try providers in order, fall back on failure (`should_fallback=`/`on_fallback=`); `complete()` always, `stream()` only before the first chunk |
 | `from_env(**overrides)` | demo shortcut, not a settings layer: `OPENROUTER_API_KEY` first, else `OPENAI_BASE_URL`, else `None`; use `LLMSpec` for apps |
 | `FakeLLM`, `FakeEmbedder`, `ScriptedLLM`/`QueueLLM` | deterministic stand-ins for tests/demos; `ScriptedLLM(responses=[...], raw=True)` queues OpenAI bodies (including `tool_calls`) for multi-round loops |
@@ -355,6 +356,7 @@ current event loop**, so one provider instance stays usable across repeated
 
 | Symbol | Role |
 | --- | --- |
+| `llm_step(system, *, consumes, produces, prompt=, name=, attempts=2, temperature=, max_tokens=, provenance=)` | builds a real `Step` for one structured LLM call: typed input → `structured_llm` → typed output, stable `create_once_from` id, `derived_from` provenance, honest `None`; wire with `Pipeline.on(...)` |
 | `find(inputs, Model)` / `find_all(inputs, Model)` / `correlation_id_of(artifact, field, owner=)` | typed lookup in a step's `inputs`; `correlation_id_of` pulls a loop key (or the artifact id for its owner type) |
 | `search_sources(context, query, owner_id, …)` / `fan_out_sources(…, as_artifacts=False, effects=)` | `search_sources` is pure (ranked, scoped refs); `fan_out_sources` also writes create-or-refresh refs (`source_ref_id`) into the effect slot (or an explicit `effects=`) |
 | `materialize_doc(context, ref, doc_factory=None, *, doc_type=, refresh=, on_error=, relation=, effects=)` | lazy ref → document with provenance; accepts an artifact, `SourceRef` or handle; `effects=` selects an explicit slot |
@@ -373,7 +375,7 @@ current event loop**, so one provider instance stays usable across repeated
 | `Transcript` / `MessageSpec` / `TranscriptEntry` | read-only view for apps with *separate* types per side (`MessageSpec(Question, "user")`, `MessageSpec(FinalResponse, "assistant", render=…)`): merges typed turns by role into one `Message` list (`messages` / `state`), and `entries()` returns the ordered `TranscriptEntry(spec, artifact)` pairs |
 | `llm_summarizer(system=…)` | builds a `WindowSummarizer(summarize=…)` callback from a system prompt via `llm_reply` |
 | `run_tool_loop(context, *, system=None, user=None, messages=None, tools, max_rounds=…, parallel=True, mandatory=…, max_observation_chars=…, redact_tool_outputs=False, redact_output=…, retry_tool_errors=False, tool_retry_attempts=2, tool_retry_delay=0.5, parse_calls=…, fallback=…, on_tool_calls=…, on_event=…)` | opt-in native tool-calling loop over `reactifact.tools.native`: bounded rounds, parallel tool execution, mandatory-tool nudging, forced final answer; honours the turn's `Budget` (`max_tool_calls`, `max_seconds`, token/cost) between rounds; caps tool observations (`max_observation_chars`), optionally redacts them via `resources.redactor` or the source-aware `redact_output(ctx, call, text)`, retries `ToolError(retryable=True)` when `retry_tool_errors=True`, accepts a prepared `messages=` transcript (or `system=`/`user=`), a `parse_calls` codec (e.g. textual DSML), a `fallback` for markup answers, an `on_tool_calls` round callback and an `on_event` streaming hook; returns `ToolLoopResult` (text, transcript, `ToolObservation`s, `stop_reason`/`error`) |
-| `native_complete(source, *, messages, tools=…, temperature=, max_tokens=)` | one native tool-calling turn; `source` may be a `Context`, a `RuntimeResources`, an `LLMProvider` or `None`. Returns `None` on no provider/error; `run_tool_loop` wraps it for multiple rounds. |
+| `native_complete(source, *, messages, tools=…, temperature=, max_tokens=)` | one native tool-calling turn (OpenAI-compatible wire shape); `source` may be a `Context`, a `RuntimeResources`, an `LLMProvider` or `None`. Returns `None` on no provider/error; `run_tool_loop` wraps it for multiple rounds. Anthropic/Gemini native tool APIs are not mapped — use JSON `ToolUse` with them. |
 | `looks_like_tool_markup(text)` / `parse_textual_tool_calls(text)` / `parse_tool_calls_with_textual(response)` | opt-in helpers for providers that emit DSML/Hermes/XML tool-call markup instead of native `tool_calls`; pass the last one as `run_tool_loop(parse_calls=…)` |
 | `Approval` / `ApprovalIntent` / `ApprovalDecision` | typed yes/no answer; classifier result (`approve`/`reject`/`conditional`/`ambiguous` + confidence); durable decision with `allows(min_confidence=0.8)` and `policy_hash` |
 | `ApprovalPolicy` | one object for the prompt and vocabulary: `threshold`, `system`, `instructions`, `examples`, phrase/marker tuples, optional `prompt_builder`; `prompt()` and `policy_hash` |

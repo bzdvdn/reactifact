@@ -272,7 +272,8 @@ app.daemon(seed_source=next_tick, interval=60).serve()
 ```
 
 Тот же pipeline можно отдать как MCP-tool, CLI-команду или фоновый daemon;
-`reactifact.quick` остаётся однострочным входом для небольших скриптов.
+для первого небольшого структурированного вызова `recipes.llm_step` собирает
+настоящий `Step` в той же проводке.
 
 ## Что вы получаете
 

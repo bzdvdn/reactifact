@@ -267,8 +267,8 @@ app.daemon(seed_source=next_tick, interval=60).serve()
 ```
 
 The same pipeline can also be exposed as an MCP tool, a CLI command or a
-background daemon; `reactifact.quick` remains the one-call on-ramp for small
-scripts.
+background daemon; for the first small structured call, `recipes.llm_step`
+builds a real `Step` you keep in the same wiring.
 
 ## What you get
 

@@ -14,7 +14,7 @@
 
 ## Стабильность
 
-reactifact всё ещё pre-1.0 (`0.40.0`), но не `rc` — поверхность ниже это
+reactifact всё ещё pre-1.0 (`0.41.0`), но не `rc` — поверхность ниже это
 стабильный контракт, а не движущаяся цель. Он **проверяется машиной**:
 `tests/test_public_api.py` фиксирует `reactifact.__all__` и экспорты
 канонических подмодулей (`reactifact.group`, `reactifact.step`, `reactifact.consume`,
@@ -93,12 +93,13 @@ advanced runtime-spec’и: импортируйте их из `reactifact.consu
 lifecycle-consume’ов, `CurrentRequest`, аннотаций входов и инструментов.
 Freeze-тест фиксирует и top-level набор, и `__all__` канонических подмодулей.
 
-## Он-рамп (`reactifact.quick`)
+## Legacy-фасад совместимости (`reactifact.quick`)
 
-Тонкий сахар над примитивами ниже для четырёх частых первых задач — у каждого
-объекта есть настоящий `.agent`/`.agents` и `.context` запуска, поэтому он
-выпускается в `Consume`/`Step`/`Effects` без переписывания. См.
-[Быстрый старт §0](quickstart.md).
+`reactifact.quick` остаётся импортируемым ради совместимости, но это **не
+рекомендуемый путь для нового кода**: используйте `recipes.llm_step` и явную
+проводку `Pipeline`/`Application` (см. [Быстрый старт §0](quickstart.md) и
+[Рецепты](recipes.md)). У каждого объекта по-прежнему есть `.agent`/`.agents` и
+`.context` запуска, поэтому старые вызовы продолжают работать во время миграции.
 
 | Символ | Роль |
 | --- | --- |
@@ -216,8 +217,8 @@ Freeze-тест фиксирует и top-level набор, и `__all__` кан�
 
 ## Чат-слой (reactifact.chat + reactifact.web)
 
-Обновляетесь с 0.37? В [гайде миграции 0.38](migration-0.38.md) — новый кадр
-`tool`, SSE-дефолты и отключалки.
+Обновляетесь с 0.39? В [гайде миграции 0.40](migration-0.40.md) — удалённые
+compatibility-алиасы и канонический словарь `Group`.
 
 | Символ | Роль |
 | --- | --- |
@@ -339,16 +340,16 @@ OTLP/Langfuse-приёмников.
 | --- | --- |
 | `LLMProvider`, `EmbeddingProvider` | два контракта, с которыми говорит ядро; `LLMProvider` добавляет default-методы `structured`/`structured_json`/`reply`/`chat` (внутри вызывают `complete`, поэтому tracing/budget сохраняются), а `EmbeddingProvider` — `embed_one` |
 | `ImageProvider`, `SpeechProvider`, `TranscriberProvider`, `VideoProvider` | медиа-контракты |
-| `OpenAICompatProvider`, `OpenAICompatEmbedder` + вендорные фабрики (`openai_llm`, `anthropic_llm`, `deepseek_llm`, `groq_llm`, `mistral_llm`, `openrouter_llm`, `gemini_llm`, `ollama_llm`, `azure_llm`, …) | 20+ чат/эмбеддинг-бэкендов, у всех `retry_attempts=3` и `retry_backoff=0.5` по умолчанию (429/5xx/сетевые ошибки, экспоненциальный backoff — никогда на 4xx) |
+| `OpenAICompatProvider`, `OpenAICompatEmbedder` + вендорные фабрики (`openai_llm`, `anthropic_llm`, `deepseek_llm`, `groq_llm`, `mistral_llm`, `openrouter_llm`, `gemini_llm`, `ollama_llm`, `azure_llm`, …) | 20+ чат/эмбеддинг-бэкендов, у всех `retry_attempts=3` и `retry_backoff=0.5` по умолчанию (408/429/5xx/сетевые ошибки, джиттерный экспоненциальный backoff, `Retry-After` с ограничением 60 с — никогда на не-retryable 4xx); стримы ретраятся только до первого чанка |
 | `PacedLLM`, `PacedEmbedder` (`reactifact.providers`) | прозрачные обёртки, разносящие старты вызовов по `min_interval` (секунды; `0` выключает); применяются `LLMSpec`/`EmbeddingSpec(min_interval=...)`, работают с любым провайдером |
 | `openrouter_embedder`, `openrouter_speech`, `groq_transcriber`, `together_embedder`, `fireworks_embedder`, `qwen_embedder`, `nvidia_embedder` | эмбеддинги/TTS/STT для вендоров, чьи не-чат эндпоинты подтверждённо OpenAI-совместимы (см. [providers](providers.md)) |
 | `LLMSpec(...)` | канонический settings-профиль chat-провайдера: `provider`/`model`/`base_url`/`api_key`/`api_key_env`/`proxy`/`timeout`/`max_tokens`/`retry_attempts`/`retry_backoff`/`min_interval`; `from_mapping(settings, prefix=...)` также принимает алиасы `model_name`, `api_token`, `api_token_env`; `from_env(prefix=...)`, `build()` (`None` + `on_error`), `build_required()` (бросает `ProviderConfigError` с `.reason`), `describe()` (без секретов); provider выводится из base URL, если не задан; положительный `min_interval` оборачивает результат в `PacedLLM` |
 | `EmbeddingSpec(...)` | settings-профиль эмбеддингов: `openai`/`mistral`/`openrouter`/`together`/`fireworks`/`qwen`/`nvidia` или `custom`; тот же контракт `from_mapping`/`from_env`/`build`/`build_required`/`describe`, что у `LLMSpec` (включая алиасы и `retry_backoff`/`min_interval`), с опциональным inference provider по `base_url`; положительный `min_interval` оборачивает результат в `PacedEmbedder` |
 | `Message`, `Role` | одно chat-сообщение; `role` — закрытый `Literal` + фабрики `Message.system/user/assistant/tool` |
-| `LLMRequest` | одна генерация: `messages` + `temperature`/`max_tokens` — `None` = дефолт провайдера (вызов перекрывает провайдера, провайдер `None` = поле не отправляется) |
-| `LLMResponse`, `LLMResponseChunk` | результат одной генерации / один поточный чанк, возвращаемые провайдером |
+| `LLMRequest` | одна генерация: `messages` + `temperature`/`max_tokens`/`response_format`/`stop`/`headers`/`extra` — `None` = дефолт провайдера (вызов перекрывает провайдера, провайдер `None` = поле не отправляется); `headers` — HTTP-заголовки вызова и часть ключа `CachingLLM`; `extra` — провайдер-специфичные поля payload (`model` перекрывает модель) |
+| `LLMResponse`, `LLMResponseChunk` | результат одной генерации / один поточный чанк (`text`, опциональные `finish_reason` и `usage`), возвращаемые провайдером |
 | `*_from_env(**overrides)` | low-level подключение из `.env`; возвращает `None`, если не настроено |
-| `CachingLLM`, `KVCache` (`reactifact.cache`) | точный кэш `complete()`: повторный запрос отвечается без провайдера (`cache=` — для персистентности), хит не списывается бюджетом; не семантический, `stream()` не кэшируется |
+| `CachingLLM`, `KVCache` (`reactifact.cache`) | точный кэш `complete()`, ключ включает model/messages/опции/headers/extra: повторный запрос отвечается без провайдера (`cache=` — для персистентности), хит не списывается бюджетом; не семантический, `stream()` не кэшируется |
 | `RouterLLM`, `retryable_only` (`reactifact.routing`) | failover провайдеров: пробует по порядку, переходит при сбое (`should_fallback=`/`on_fallback=`); `complete()` всегда, `stream()` только до первого чанка |
 | `from_env(**overrides)` | demo-shortcut, не settings-слой: сперва `OPENROUTER_API_KEY`, иначе `OPENAI_BASE_URL`, иначе `None`; для приложений используйте `LLMSpec` |
 | `FakeLLM`, `FakeEmbedder`, `ScriptedLLM`/`QueueLLM` | детерминированные заглушки для тестов/демо; `ScriptedLLM(responses=[...], raw=True)` отдаёт OpenAI-тела (включая `tool_calls`) для многораундовых циклов |
@@ -357,6 +358,7 @@ OTLP/Langfuse-приёмников.
 
 | Символ | Роль |
 | --- | --- |
+| `llm_step(system, *, consumes, produces, prompt=, name=, attempts=2, temperature=, max_tokens=, provenance=)` | настоящий `Step` для одного структурированного вызова LLM: типизированный вход → `structured_llm` → типизированный выход, стабильный id через `create_once_from`, провенанс `derived_from`, честный `None`; подключается через `Pipeline.on(...)` |
 | `find(inputs, Model)` / `find_all(inputs, Model)` / `correlation_id_of(artifact, field, owner=)` | типизированный поиск в `inputs` шага; `correlation_id_of` достаёт ключ цикла (или id артефакта для owner-типа) |
 | `search_sources(context, query, owner_id, …)` / `fan_out_sources(…, as_artifacts=False, effects=)` | `search_sources` — чистый поиск (ранжированные refs); `fan_out_sources` дополнительно пишет create-or-refresh refs (`source_ref_id`) в эффект-слот (или явный `effects=`) |
 | `materialize_doc(context, ref, doc_factory=None, *, doc_type=, refresh=, on_error=, relation=, effects=)` | ленивый реф → документ с провенансом; принимает артефакт, `SourceRef` или handle; `effects=` задаёт явный слот |
@@ -375,7 +377,7 @@ OTLP/Langfuse-приёмников.
 | `Transcript` / `MessageSpec` / `TranscriptEntry` | read-only view для приложений с *разными* типами на стороны (`MessageSpec(Question, "user")`, `MessageSpec(FinalResponse, "assistant", render=…)`): сливает типизированные ходы по ролям в один `Message`-список (`messages` / `state`), а `entries()` возвращает упорядоченные пары `TranscriptEntry(spec, artifact)` |
 | `llm_summarizer(system=…)` | строит колбэк `WindowSummarizer(summarize=…)` из системного промпта через `llm_reply` |
 | `run_tool_loop(context, *, system=None, user=None, messages=None, tools, max_rounds=…, parallel=True, mandatory=…, max_observation_chars=…, redact_tool_outputs=False, redact_output=…, retry_tool_errors=False, tool_retry_attempts=2, tool_retry_delay=0.5, parse_calls=…, fallback=…, on_tool_calls=…, on_event=…)` | opt-in цикл native tool-calling поверх `reactifact.tools.native`: ограниченные раунды, параллельное выполнение тулов, дожим обязательного тула, форсированный финальный ответ; соблюдает `Budget` хода (`max_tool_calls`, `max_seconds`, токены/стоимость); ограничивает наблюдения (`max_observation_chars`), опционально редактирует их через `resources.redactor` или source-aware `redact_output(ctx, call, text)`, повторяет `ToolError(retryable=True)` при `retry_tool_errors=True`, принимает готовый `messages=`-транскрипт (или `system=`/`user=`), `parse_calls`-кодек (например, текстовый DSML), `fallback` для markup-ответов, round-callback `on_tool_calls` и `on_event`-хук для стриминга; возвращает `ToolLoopResult` (текст, транскрипт, `ToolObservation`, `stop_reason`/`error`) |
-| `native_complete(source, *, messages, tools=…, temperature=, max_tokens=)` | один native tool-calling ход; `source` — `Context`, `RuntimeResources`, `LLMProvider` или `None`. Возвращает `None` без провайдера/при ошибке; `run_tool_loop` оборачивает его для нескольких раундов. |
+| `native_complete(source, *, messages, tools=…, temperature=, max_tokens=)` | один native tool-calling ход (OpenAI-совместимый wire-формат); `source` — `Context`, `RuntimeResources`, `LLMProvider` или `None`. Возвращает `None` без провайдера/при ошибке; `run_tool_loop` оборачивает его для нескольких раундов. Нативные tool API Anthropic/Gemini не замаплены — используйте JSON `ToolUse`. |
 | `looks_like_tool_markup(text)` / `parse_textual_tool_calls(text)` / `parse_tool_calls_with_textual(response)` | opt-in хелперы для провайдеров, отдающих DSML/Hermes/XML-разметку вместо native `tool_calls`; последний передаётся как `run_tool_loop(parse_calls=…)` |
 | `Approval` / `ApprovalIntent` / `ApprovalDecision` | типизированный yes/no; результат классификатора (`approve`/`reject`/`conditional`/`ambiguous` + confidence); долговечное решение с `allows(min_confidence=0.8)` и `policy_hash` |
 | `ApprovalPolicy` | один объект для промпта и словаря: `threshold`, `system`, `instructions`, `examples`, фразы/маркеры, optional `prompt_builder`; `prompt()` и `policy_hash` |

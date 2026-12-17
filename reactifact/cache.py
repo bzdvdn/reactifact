@@ -47,6 +47,7 @@ def cache_key(model: str, request: LLMRequest) -> str:
         "temperature": request.temperature,
         "max_tokens": request.max_tokens,
         "stop": request.stop,
+        "headers": request.headers,
         "response_format": request.response_format,
         "extra": request.extra,
         "messages": [{"role": m.role, "content": m.content} for m in request.messages],

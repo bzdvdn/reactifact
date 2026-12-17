@@ -54,6 +54,7 @@ def test_anthropic_complete_maps_contract():
     )
     assert response.text == "привет от Claude"
     assert response.finish_reason == "end_turn"
+    assert response.usage == {"prompt_tokens": 5, "completion_tokens": 3}
 
 
 def test_anthropic_stream_text_deltas():
@@ -139,3 +140,71 @@ def test_anthropic_payload_omits_temperature_when_unset():
 
 def test_anthropic_llm_factory_requires_key():
     assert anthropic_llm() is None  # without ANTHROPIC_API_KEY — None
+
+
+def test_anthropic_complete_usage_counts_toward_budget_and_quota():
+    from reactifact.budget import BudgetLLM, BudgetTracker
+    from reactifact.quota import Quota, QuotaLLM, QuotaTracker
+
+    provider = make_provider()
+    budget = BudgetTracker()
+    quota = QuotaTracker(Quota(max_tokens=100))
+    tracked = QuotaLLM(
+        BudgetLLM(provider, budget),
+        quota,
+        key="tenant",
+    )
+
+    response = asyncio.run(
+        tracked.complete(LLMRequest(messages=[Message.user("hi")], temperature=0))
+    )
+
+    assert response.text == "привет от Claude"
+    assert budget.prompt_tokens == 5
+    assert budget.completion_tokens == 3
+    assert quota.usage("tenant").tokens == 8
+    assert quota.usage("tenant").calls == 1
+
+
+def test_anthropic_stream_propagates_stop_reason_and_request_headers():
+    seen: list[dict[str, str]] = []
+    sse = (
+        "event: message_start\n"
+        'data: {"type":"message_start","message":{"usage":{"input_tokens":6}}}\n\n'
+        "event: content_block_delta\n"
+        'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"ok"}}\n\n'
+        "event: message_delta\n"
+        'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},'
+        '"usage":{"output_tokens":2}}\n\n'
+        'event: message_stop\ndata: {"type":"message_stop"}\n\n'
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(dict(request.headers))
+        return httpx.Response(
+            200,
+            content=sse.encode(),
+            headers={"content-type": "text/event-stream"},
+        )
+
+    provider = AnthropicProvider(
+        api_key="test-key",
+        transport=httpx.MockTransport(handler),
+    )
+
+    async def collect():
+        return [
+            chunk
+            async for chunk in provider.stream(
+                LLMRequest(
+                    messages=[Message.user("hi")],
+                    headers={"X-Trace": "anthropic-1"},
+                )
+            )
+        ]
+
+    chunks = asyncio.run(collect())
+    assert [chunk.text for chunk in chunks] == ["ok", ""]
+    assert chunks[-1].finish_reason == "end_turn"
+    assert chunks[-1].usage == {"prompt_tokens": 6, "completion_tokens": 2}
+    assert seen[0]["x-trace"] == "anthropic-1"

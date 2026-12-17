@@ -4,6 +4,49 @@
 recur in every demo. Importing `reactifact.recipes` does not pull in additional
 dependencies — everything is built on the core.
 
+## `llm_step` — a typed single-call agent
+
+`llm_step(...)` builds a real `Step` for one structured LLM call — input
+artifact → `structured_llm` → output artifact. It owns no `Context` and has no
+`.ask()` method; `Pipeline.on(...)` wires it like any other step, so contracts,
+traces, budgets, replay and provenance come from the normal runtime:
+
+```python
+from pydantic import BaseModel
+from reactifact import Application, Pipeline, RunConfig, RuntimeResources
+from reactifact.recipes import llm_step
+
+class Question(BaseModel):
+    text: str
+
+class Answer(BaseModel):
+    text: str
+
+pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="qa")
+pipeline.on(
+    Question,
+    llm_step(
+        "Answer in one short sentence.",
+        consumes=Question,
+        produces=Answer,
+        prompt=lambda q: q.text,      # omitted -> data.text
+    ),
+    name="answer",
+)
+app = pipeline.to_application(
+    config=RunConfig(resources=RuntimeResources.from_env()),
+)
+result = app.run(Question(text="What are the three states of water?"))
+print(result.latest(Answer).data.text)
+```
+
+The output gets the stable id `answer:<source-id>` via
+`effects.create_once_from`, links to its input with `derived_from` provenance
+(disable with `provenance=None`), and returns `None` on no provider/unparseable
+reply. For tools, use `ToolUseGroup`/`ToolUse`/`ToolUseHITL` and
+`pipeline.on(...)`; `llm_step` is the small structured-call recipe, not a
+separate facade.
+
 ## `find` / `find_all` — locate typed artifacts in `inputs`
 
 A step whose agent declares more than one `Consume` type receives a flat

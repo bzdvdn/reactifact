@@ -50,6 +50,7 @@ OpenCode; Claude Code читает ещё и `.claude/skills/`, а проект�
 | `reactifact-eval` | Оценка качества по датасету: многоуровневые метрики, сопоставление типизированных траекторий, LLM-as-judge и CI-гейт. |
 | `reactifact-observability` | Трейсы и `TraceStore`/`PostgresStore`, метрики Prometheus, сессии/устойчивость, детерминированный replay и ветвление, CLI graph/trace (`--wiring`, `--dsn`, `--scope`) и wiring-overlay. |
 | `reactifact-from-langchain` | Порт кода LangChain/LangGraph: карта понятий и пошаговый рецепт миграции. |
+| `reactifact-from-crewai` | Порт CrewAI-команд/flow или сосуществование через MCP: карта понятий, рецепт миграции и запускаемый пример. |
 
 ## Если агент игнорирует скиллы
 

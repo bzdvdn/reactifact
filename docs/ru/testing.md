@@ -246,6 +246,28 @@ ctx = Context(resources=RuntimeResources(verification_threshold=0.8))
 `VerificationResult` хранит `overall`, `metrics`, `skipped`, `required_failed`
 и `answer_version` и связывается с ответом ребром `verifies`.
 
+## Соответствие протоколам
+
+Точки расширения — структурные контракты, а не принадлежащие фреймворку базовые
+классы (кроме отдельно оговорённых). Минимальные пользовательские реализации в
+наборе тестов живут в `tests/test_protocol_conformance.py` и профильных файлах;
+если протокол получит обязательный член, эти фикстуры упадут раньше кода
+пользователя.
+
+| Протокол / поверхность | Минимальная реализация / покрытие |
+| --- | --- |
+| `Source` | `test_protocol_conformance.py` (подкласс с одним `resolve`; дефолтные `search`/`asearch`) |
+| `Connector` / `ListingConnector` | `test_protocol_conformance.py` (`isinstance` + `has_listing`) |
+| `LLMProvider` | `test_protocol_conformance.py` (`complete`, `stream`, дефолтный `structured`) |
+| `EmbeddingProvider` | `test_protocol_conformance.py` (`embed`, дефолтный `embed_one`) |
+| `Tool` | `test_protocol_conformance.py` (кастомный подкласс `Tool` через `execute_tool`) |
+| `Tracer` | `test_protocol_conformance.py` (хуки жизненного цикла) + `tests/test_tracing.py` |
+| `KVBackend` / `AppendBackend` | `test_protocol_conformance.py` (сессии через оба) + `tests/test_checkpoint.py` / `tests/test_session_append.py` |
+| `Guardrail` | `test_protocol_conformance.py` + `tests/test_guardrails.py` |
+| `Redactor` | `test_protocol_conformance.py` + `tests/test_redaction.py` |
+| `QuotaStore` | `test_protocol_conformance.py` + `tests/test_quota.py` |
+| `Scheduler` / кастомный async-callable планировщика | `test_protocol_conformance.py` + `tests/test_scheduler.py` |
+
 ## Запуск тестов
 
 Под pytest подключите плагин, чтобы `async def`-сценарии шли без

@@ -754,7 +754,8 @@ the `/knowledge` page.
 - YAML pipelines and a broker/scheduler of its own (the CLI is one-shot or a
   single-process `--cron`; Celery/Dramatiq own the fleet).
 - A plugin registry / type strings.
-- Answer synthesis, reranking and chat — use `reactifact.quick.rag`,
+- Answer synthesis, reranking and chat — use `recipes.fan_out_sources` +
+  `recipes.materialize_doc` + `structured_llm`/`llm_reply`,
   `reactifact.providers` and `reactifact.recipes`.
 - Evaluation and tracing — use `reactifact.eval` and `reactifact.tracing`.
 

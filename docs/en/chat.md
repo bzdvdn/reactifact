@@ -73,7 +73,8 @@ await assistant.invoke("what's the refund policy?", session_id="user-1")
 await assistant.history(session_id="user-1")   # the thread so far
 ```
 
-A ready-made `quick.chat_agent(pipeline, store=…)` does the same with defaults.
+`app.chat(store=…)` is the direct form of the same wiring; the legacy
+`quick.chat_agent(pipeline, store=…)` facade is kept only for compatibility.
 
 The facade mirrors `Application` where it matters:
 `app.chat(config=RunConfig(traces=True|path))` opens a `TraceStore`,

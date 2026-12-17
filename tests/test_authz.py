@@ -154,3 +154,115 @@ def test_access_is_injectable_into_a_step():
     agent = Group("rewrite", steps=[Probe()])
     asyncio.run(Runtime(context, groups=[agent]).arun())
     assert context.latest(Note).data.text == "yes"
+
+
+# --------------------------------------------------------------------------- #
+# Runtime write gates and tool execution
+# --------------------------------------------------------------------------- #
+
+
+def _note_context() -> Context:
+    ctx = Context()
+    ctx.create(Question(text="go"), id="question:1")
+    ctx.create(Note(text="original"), id="note:1")
+    return ctx
+
+
+def _write_resources(*capabilities: str) -> RuntimeResources:
+    return RuntimeResources(
+        principal=_principal(*capabilities),
+        authorizer=PermissionPolicy({"writer": set(capabilities)}),
+    )
+
+
+def test_runtime_denies_update_without_update_permission():
+    from reactifact import Edit
+
+    class UpdateNote(Step):
+        select = (Question,)
+        produces = ()
+
+        async def run(self, question: Question) -> Edit[Note]:
+            return Edit("note:1", text="changed")
+
+    resources = _write_resources("run:*", "create:Note")
+    ctx = _note_context()
+    ctx.resources = resources
+    with pytest.raises(AuthorizationError, match="update"):
+        asyncio.run(
+            Runtime(
+                ctx,
+                groups=[
+                    Group(
+                        Group("updater", steps=[UpdateNote()]), on=[Consume(Question)]
+                    )
+                ],
+            ).arun()
+        )
+    assert ctx.get("note:1").data.text == "original"  # type: ignore[union-attr]
+
+
+def test_runtime_denies_delete_without_delete_permission():
+    from reactifact import Drop
+
+    class DeleteNote(Step):
+        select = (Question,)
+        produces = ()
+
+        async def run(self, question: Question) -> Drop[Note]:
+            return Drop("note:1")
+
+    resources = _write_resources("run:*", "create:Note", "update:Note")
+    ctx = _note_context()
+    ctx.resources = resources
+    with pytest.raises(AuthorizationError, match="delete"):
+        asyncio.run(
+            Runtime(
+                ctx,
+                groups=[
+                    Group(
+                        Group("deleter", steps=[DeleteNote()]), on=[Consume(Question)]
+                    )
+                ],
+            ).arun()
+        )
+    assert ctx.get("note:1") is not None
+
+
+def test_tool_loop_denies_tool_execution_without_execute_permission():
+    from reactifact import tool
+    from reactifact.providers import LLMProvider, LLMRequest, LLMResponse
+    from reactifact.tools.use import ToolUse
+
+    class Scripted(LLMProvider):
+        async def complete(self, request: LLMRequest) -> LLMResponse:
+            return LLMResponse(
+                text='{"type":"tool_call","tool":"echo","args":{"text":"hi"}}'
+            )
+
+        async def stream(self, request):
+            yield LLMResponse(text="")
+
+    @tool
+    async def echo(text: str) -> str:
+        """Echo."""
+        return text
+
+    resources = RuntimeResources(
+        principal=_principal("agent"),
+        authorizer=PermissionPolicy({"agent": {"run:*", "create:*"}}),
+        llm=Scripted(),
+    )
+    ctx = Context(resources=resources)
+    ctx.create(Question(text="go"), id="question:1")
+    runtime = Runtime(
+        ctx,
+        groups=[
+            Group(
+                Group("tool", steps=[ToolUse("call echo", [echo])]),
+                on=[Consume(Question)],
+            )
+        ],
+    )
+    with pytest.raises(AuthorizationError, match="execute"):
+        asyncio.run(runtime.arun())

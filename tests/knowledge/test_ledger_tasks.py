@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
 
 import pytest
@@ -177,3 +178,45 @@ def test_cancel_stops_a_running_source(tmp_path: Path) -> None:
     assert reports[0].reason == "cancelled"
     jobs = asyncio.run(ledger.list())
     assert jobs[0].status.value == "cancelled"
+
+
+@pytest.mark.skipif(not os.environ.get("TEST_PG_DSN"), reason="TEST_PG_DSN not set")
+def test_postgres_ledger_enqueue_claim_finish_and_dedupe() -> None:
+    import os
+    import uuid
+
+    pytest.importorskip("psycopg")
+    from reactifact.knowledge import PostgresJobLedger
+
+    source_id = f"pg-ledger-{uuid.uuid4().hex[:8]}"
+    ledger = PostgresJobLedger(os.environ["TEST_PG_DSN"])
+    spec = IngestSpec(source_id)
+
+    async def scenario() -> None:
+        first = await ledger.enqueue(spec)
+        second = await ledger.enqueue(spec)
+        assert first is not None
+        assert second is None
+
+        active = await ledger.active(source_id)
+        assert active is not None
+        assert active.id == first.id
+        assert active.status.value == "queued"
+
+        claimed = await ledger.claim(first.id, "worker-pg")
+        assert claimed is not None
+        assert claimed.attempt == 1
+        assert claimed.worker == "worker-pg"
+
+        report = IngestReport(
+            documents_ingested=2, chunks_indexed=5, source_id=source_id
+        )
+        await ledger.finish(first.id, report)
+        stored = await ledger.get(first.id)
+        assert stored is not None
+        assert stored.status.value == "ok"
+        assert stored.stats["chunks_indexed"] == 5
+        assert await ledger.active(source_id) is None
+        assert [job.id for job in await ledger.list(source_id=source_id)] == [first.id]
+
+    asyncio.run(scenario())

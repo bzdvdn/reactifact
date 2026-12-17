@@ -175,3 +175,151 @@ def test_require_extra_readable_error():
             assert "PostgreSQLKVBackend requires" in message
         else:  # pragma: no cover
             raise AssertionError("expected ImportError with the install hint")
+
+
+def test_postgres_session_append_backend_roundtrip():
+    dsn = os.environ.get("TEST_PG_DSN")
+    if not dsn:
+        pytest.skip("TEST_PG_DSN not set — skipping Postgres KV integration")
+    import uuid
+
+    import psycopg  # noqa: F401  (ensure the extra is installed)
+    from reactifact.checkpoints import PostgreSQLKVBackend
+    from reactifact.session import SessionStore
+
+    session_id = f"pg-session-{uuid.uuid4().hex[:8]}"
+
+    async def scenario() -> None:
+        backend = PostgreSQLKVBackend(dsn)
+        try:
+            store = SessionStore(backend)
+            ctx = Context()
+            await store.save_session(session_id, ctx)
+            assert await backend.entry_count(session_id) == 0
+
+            doc = ctx.create(Doc(title="work", content="hello"))
+            await store.save_session(session_id, ctx)
+            assert await backend.entry_count(session_id) == 1
+
+            loaded = await store.load_session(session_id)
+            assert loaded is not None
+            restored = loaded.get(doc.id)
+            assert restored is not None
+            assert restored.data.content == "hello"
+
+            await store.delete_session(session_id)
+            assert await store.load_session(session_id) is None
+        finally:
+            await backend.aclose()
+
+    asyncio.run(scenario())
+
+
+def test_postgres_compaction_boundary_crash_is_consistent():
+    dsn = os.environ.get("TEST_PG_DSN")
+    if not dsn:
+        pytest.skip("TEST_PG_DSN not set — skipping Postgres KV integration")
+    import uuid
+
+    import psycopg  # noqa: F401  (ensure the extra is installed)
+    from reactifact.checkpoints import PostgreSQLKVBackend
+    from reactifact.patches import Create
+    from reactifact.session import SessionStore
+
+    session_id = f"pg-compact-{uuid.uuid4().hex[:8]}"
+
+    async def scenario() -> None:
+        def commit_doc(context: Context, text: str, artifact_id: str) -> None:
+            context.apply_commit(
+                Commit(
+                    author="test",
+                    message=f"add {text}",
+                    operations=[
+                        Create(
+                            Doc(title=text, content="c"),
+                            id=artifact_id,
+                            artifact_id=artifact_id,
+                        )
+                    ],
+                )
+            )
+
+        # Prepare snapshot v0 + one append entry (v1).
+        backend = PostgreSQLKVBackend(dsn)
+        try:
+            store = SessionStore(backend, compact_every=None)
+            context = Context()
+            await store.save_session(session_id, context)
+            commit_doc(context, "a", "doc:1")
+            await store.save_session(session_id, context)
+            assert await backend.entry_count(session_id) == 1
+        finally:
+            await backend.aclose()
+
+        # Crash before the atomic snapshot+log replacement.
+        backend = PostgreSQLKVBackend(dsn)
+        try:
+            store = SessionStore(backend, compact_every=2)
+            loaded = await store.load_session(session_id)
+            assert loaded is not None
+            original = backend._replace_snapshot
+
+            async def crash_before(key, data):
+                raise RuntimeError("crash before replace")
+
+            backend._replace_snapshot = crash_before
+            with pytest.raises(RuntimeError, match="crash before replace"):
+                commit_doc(loaded, "b", "doc:2")
+                await store.save_session(session_id, loaded)
+            assert original is not None
+        finally:
+            await backend.aclose()
+
+        backend = PostgreSQLKVBackend(dsn)
+        try:
+            store = SessionStore(backend, compact_every=None)
+            loaded_before = await store.load_session(session_id)
+            assert loaded_before is not None
+            assert [doc.data.title for doc in loaded_before.list_artifacts(Doc)] == [
+                "a"
+            ]
+            assert await backend.entry_count(session_id) == 1
+        finally:
+            await backend.aclose()
+
+        # Crash after the replacement committed but before mark_persisted.
+        backend = PostgreSQLKVBackend(dsn)
+        try:
+            store = SessionStore(backend, compact_every=2)
+            loaded = await store.load_session(session_id)
+            assert loaded is not None
+            original = backend._replace_snapshot
+
+            async def crash_after(key, data):
+                await original(key, data)
+                raise RuntimeError("crash after replace")
+
+            backend._replace_snapshot = crash_after
+            with pytest.raises(RuntimeError, match="crash after replace"):
+                commit_doc(loaded, "b", "doc:2")
+                await store.save_session(session_id, loaded)
+        finally:
+            await backend.aclose()
+
+        backend = PostgreSQLKVBackend(dsn)
+        try:
+            store = SessionStore(backend, compact_every=None)
+            loaded_after = await store.load_session(session_id)
+            assert loaded_after is not None
+            assert [doc.data.title for doc in loaded_after.list_artifacts(Doc)] == [
+                "a",
+                "b",
+            ]
+            assert await backend.entry_count(session_id) == 0
+            assert await backend.get(session_id) is not None
+            await backend.delete(session_id)
+            assert await backend.get(session_id) is None
+        finally:
+            await backend.aclose()
+
+    asyncio.run(scenario())

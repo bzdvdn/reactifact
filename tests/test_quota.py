@@ -212,3 +212,34 @@ def test_quota_llm_stream_counts_call_and_usage():
 def test_quota_llm_forwards_attributes():
     llm = QuotaLLM(FakeLLM("forwarded"), QuotaTracker(Quota()), key="k")
     assert llm.response == "forwarded"
+
+
+class _RecordingStore:
+    def __init__(self):
+        self.windows = {}
+        self.reads = 0
+        self.writes = 0
+
+    def get(self, key):
+        self.reads += 1
+        return self.windows.get(key)
+
+    def set(self, key, window):
+        self.writes += 1
+        self.windows[key] = window
+
+
+def test_quota_uses_a_custom_store_and_records_usage():
+    store = _RecordingStore()
+    tracker = QuotaTracker(Quota(max_tokens=10), store=store)
+
+    assert tracker.exceeded("tenant:a") is None
+    tracker.record("tenant:a", tokens=4)
+    assert tracker.usage("tenant:a").tokens == 4
+    assert store.reads >= 2
+    assert store.writes >= 1
+    assert "tenant:a" in store.windows
+
+    tracker.record("tenant:a", tokens=7)
+    assert store.windows["tenant:a"].usage.tokens == 11
+    assert tracker.exceeded("tenant:a") is not None

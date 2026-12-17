@@ -51,6 +51,7 @@ whole team gets the same guidance.
 | `reactifact-eval` | Quality measurement over a dataset: multi-level metrics, typed trajectory matching, LLM-as-judge, and the CI gate. |
 | `reactifact-observability` | Traces and `TraceStore`/`PostgresStore`, Prometheus metrics, sessions/durability, deterministic replay and branching, the graph/trace CLI (`--wiring`, `--dsn`, `--scope`) and wiring overlays. |
 | `reactifact-from-langchain` | Porting LangChain/LangGraph code: the concept map and a step-by-step migration recipe. |
+| `reactifact-from-crewai` | Porting CrewAI crews/flows or coexisting via MCP: concept map, migration recipe and runnable example. |
 
 ## If an agent ignores the skills
 

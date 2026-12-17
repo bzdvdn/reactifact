@@ -315,79 +315,57 @@ and `/traces`. Every response carries `X-Request-ID`; `/run` adds
 `{"error": {"code", "message", "request_id", "trace_id"}}`. To mount it in an
 existing app, use `app.include_router(app.router(prefix="/agent"))`.
 
-## 0. The 80% on-ramp: `reactifact.quick`
+## 0. A fast typed LLM step recipe
 
-Most first tasks are one of four things. `reactifact.quick` wires each of them
-in a few lines, while still building **real reactive agents** under the hood:
+Most first agents are one structured LLM call, retrieval, tools, or chat. The
+recommended on-ramp is a small recipe over the same `Pipeline` primitives — no
+second facade, no hidden `Context`:
 
 ```python
 from pydantic import BaseModel
-from reactifact import Pipeline
-from reactifact.quick import agent, rag, tools_agent, chat_agent
+from reactifact import Application, Pipeline, RunConfig, RuntimeResources
+from reactifact.recipes import llm_step
 
 
-class AnswerBody(BaseModel):
+class Question(BaseModel):
     text: str
 
 
-# 1) one structured LLM call
-qa = agent(system="Answer in one sentence.", schema=AnswerBody)
-body = await qa.ask("What are the three states of water?")   # AnswerBody | None
+class Answer(BaseModel):
+    text: str
 
-# 2) retrieval over your own files, with provenance
-r = rag({"docs": "./docs", "costs": "./costs.csv"})
-answer = await r.ask("what's the total gpu cost?")           # answer.text, answer.sources
 
-# 3) an LLM with tools (human=True → asks clarifying questions instead)
-t = tools_agent("You are ops. Use the tools.", [check_status])  # a @tool (§1)
-text = await t.ask("is checkout-api healthy?")
-
-# 4) a session-persisted chat assistant (store=None → in-memory)
-chat_pipeline = Pipeline(seed_type=Question)
-chat_pipeline.mount(answer_agent)          # your Group
-assistant = chat_agent(chat_pipeline, llm=provider)
-```
-
-Every entry point takes `llm=` — any `LLMProvider`
-(`RuntimeResources.from_env()`, `LLMSpec.from_mapping(...).build_required()`,
-`openai_llm(...)`, …). It defaults to the env path, so a configured `.env`
-just works; pass `LLMSpec` explicitly for provider/model/key settings.
-
-This is **sugar over the same primitives**, not a second framework. Every
-object exposes the real `Group` and the `Context` the run produced:
-
-```python
-qa.agent      # the reactive Group — mount it on your own Runtime
-qa.context    # the artifacts/provenance of the last ask()
-```
-
-`rag(...)` links every `Answer` `supported_by` the `Doc`s it used, and each
-`Doc` `materialized_from` its `SourceRef` — the same provenance the
-hand-written pipeline below builds. When the facade no longer fits, drop to
-`Consume`/`Step`/`Effects` with nothing to rewrite. See
-[Patterns](patterns.md) for the full model.
-
-Prefer a notebook? [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/bzdvdn/reactifact/blob/master/examples/quickstart.ipynb)
-— [`examples/quickstart.ipynb`](https://github.com/bzdvdn/reactifact/blob/master/examples/quickstart.ipynb) walks the same four cases, offline by default.
-
-Bring your own artifact models — the facade is parameterized, not fixed:
-
-```python
-r = rag(
-    {"docs": "./docs"},
-    doc_type=MyDoc,          # must accept text/locator/title…
-    answer_type=MyAnswer,
-    # …or build them yourself and say how to read a doc's body/label:
-    doc_factory=lambda ctx, ref, content: MyDoc(body=content, url=ref.data.locator),
-    answer_factory=lambda text, docs: MyAnswer(answer=text, citations=[d.data.url for d in docs]),
-    doc_text=lambda d: d.body,
-    doc_locator=lambda d: d.url,
+pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="qa")
+pipeline.on(
+    Question,
+    llm_step(
+        "Answer in one short sentence.",
+        consumes=Question,
+        produces=Answer,
+        prompt=lambda q: q.text,      # omitted -> data.text
+    ),
+    name="answer",
 )
-qa = agent("Answer briefly.", AnswerBody, question_type=MyQuestion)  # needs a `text` field
+app = pipeline.to_application(
+    config=RunConfig(resources=RuntimeResources.from_env()),
+)
+result = app.run(Question(text="What are the three states of water?"))
+print(result.latest(Answer).data.text)
 ```
 
-Provenance is unaffected by the model shape: an answer is still linked
-`supported_by` the documents it used.
+`llm_step(...)` returns a real `Step`: it uses `structured_llm` (tolerant JSON
+parsing + one repair retry + honest `None` on failure), creates one typed
+artifact with a stable `answer:<source-id>` id and a `derived_from` provenance
+link, and participates in contracts, budgets, traces and replay like every
+other step. `RuntimeResources.from_env()` defaults to the configured provider
+and returns `None` offline — no fake answer.
+
+For tools use `ToolUseGroup`/`ToolUse`/`ToolUseHITL` (section 1 below); for a
+session-persisted chat use `app.chat(...)`; for retrieval use `recipes`
+(`fan_out_sources`, `materialize_doc`) over your `Source`s. The legacy
+`reactifact.quick` facade remains importable for compatibility, but new code
+should use `llm_step`, the recipes, and explicit `Pipeline`/`Application`
+wiring.
 
 ## 1. A tool-calling agent (with human-in-the-loop)
 

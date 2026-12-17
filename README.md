@@ -453,7 +453,7 @@ scheduling and ops. See
   Copilot: `reactifact`, `reactifact-agents`, `reactifact-llm`,
   `reactifact-rag`, `reactifact-knowledge`, `reactifact-testing`,
   `reactifact-eval`, `reactifact-observability`,
-  `reactifact-from-langchain`.
+  `reactifact-from-langchain`, `reactifact-from-crewai`.
 
 ## Start here
 
@@ -484,12 +484,13 @@ reactifact skills install          # teach your coding agent the model
 
 Then read [Quickstart](docs/en/quickstart.md) or [Concepts](docs/en/concepts.md).
 
-Upgrading from 0.34? Read the [0.35 migration guide](docs/en/migration-0.35.md)
-(`Step.on` → `Group`/`StepReaction`, `Pipeline.agent` → `Pipeline.on`).
+Upgrading from 0.39? Read the [0.40 migration guide](docs/en/migration-0.40.md)
+(removed compatibility aliases, canonical `Group` vocabulary).
 
 ## Examples (in-repo, not shipped)
 
-- `starter_app` — copy-pasteable FastAPI app: structured call, RAG, tools, session chat (`CHAT_PIPELINE.to_application().chat()`).
+- `starter_app` — copy-pasteable FastAPI app: `llm_step`, explicit RAG, tools, session chat (typed `Pipeline`/`Application`, no facade).
+- `crew` — CrewAI-style support crew ported to typed artifacts, deterministic policy and optional LLM phrasing.
 - `knowledge` — multi-source chat: search → evidence → claim verification → answer, with CSV calculation.
 - `knowledge_base` — real ingestion: connector → chunks → SQLite/Qdrant, incremental state, hybrid query.
 - `knowledge_formats` — mixed formats (XLSX/PPTX/XML), GCS/Azure stores, job ledger, CLI and `/knowledge` page.

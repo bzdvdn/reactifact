@@ -270,7 +270,7 @@ do not skip ahead, because a wrong artifact model is expensive to unwind.
 
 For an existing codebase, do steps 1–2 as a review first: find the places that
 mutate state or call agents directly, and turn those into the model above —
-`reactifact-from-langchain` has the mapping.
+`reactifact-from-langchain` and `reactifact-from-crewai` have the mappings.
 
 ## Routing table
 
@@ -294,6 +294,7 @@ mutate state or call agents directly, and turn those into the model above —
 | Traces, metrics, sessions, durability, CLI/viz, trace overlay | `reactifact-observability` | — |
 | Call or serve another agent over A2A (Agent2Group) | `reactifact.a2a` (module, not a skill) | `docs/en/a2a.md` |
 | Port LangChain/LangGraph code | `reactifact-from-langchain` | — |
+| Port CrewAI crews/flows | `reactifact-from-crewai` | — |
 
 The `docs/en/...` paths point into the reactifact repository (or the docs site
 https://bzdvdn.github.io/reactifact/): an installed skill bundle carries only

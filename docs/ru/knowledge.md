@@ -758,7 +758,8 @@ router. Держите state, индекс и ledger в одном месте: �
 - YAML-пайплайнов и собственного брокера/планировщика (CLI — one-shot или
   single-process `--cron`; флот — Celery/Dramatiq).
 - Реестра плагинов и type strings.
-- Синтеза ответов, реранка и чата — используйте `reactifact.quick.rag`,
+- Синтез ответов, реранк и чат — используйте `recipes.fan_out_sources` +
+  `recipes.materialize_doc` + `structured_llm`/`llm_reply`,
   `reactifact.providers` и `reactifact.recipes`.
 - Evaluation и tracing — используйте `reactifact.eval` и `reactifact.tracing`.
 

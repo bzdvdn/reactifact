@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "reactifact"
-version = "0.40.0"
+version = "0.41.0"
 description = "Reactive, artifact-driven agent runtime: agents transform versioned, typed, provenance-aware artifacts inside an evolving context"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -76,8 +76,8 @@ docs = [
 # deps by default (no `--extra` flag needed to boot the examples). Extras stay
 # for PyPI (`pip install reactifact[web]`). `mcp` joins the default groups too —
 # unlike `pg`, its tests need no external service (in-memory MCP transport), so
-# there's no reason not to run them for real in CI. `pg` stays opt-in; its own
-# test only checks the graceful ImportError path without psycopg installed.
+# there's no reason not to run them for real in CI. `pg` stays opt-in locally;
+# its integration tests run in the dedicated postgres CI job with TEST_PG_DSN.
 [dependency-groups]
 dev = [
     "ruff>=0.8",
@@ -162,10 +162,10 @@ testpaths = ["tests"]
 
 # Enforced by CI's `pytest --cov=reactifact --cov-fail-under=85` (see
 # .github/workflows/ci.yml). Current coverage is ~90%; 85% leaves headroom
-# for `reactifact/tracing/postgres.py`, whose own test intentionally only
-# checks the graceful-ImportError path without `psycopg` installed (`pg` is
-# an opt-in extra with no external service in CI) rather than needing a
-# per-file carve-out.
+# for `reactifact/tracing/postgres.py` and other `pg`-extra paths (the `pg`
+# extra is not installed in the default test matrix; the postgres CI job runs
+# the real integration tests against a pgvector/pgvector service container)
+# rather than needing a per-file carve-out.
 [tool.coverage.report]
 fail_under = 85
 

@@ -4,6 +4,50 @@
 которые повторяются во всех демо. Импорт `reactifact.recipes` не тянет лишних
 зависимостей — всё построено на ядре.
 
+## `llm_step` — типизированный агент на один вызов
+
+`llm_step(...)` создаёт настоящий `Step` для одного структурированного вызова
+LLM: входной артефакт → `structured_llm` → выходной артефакт. У него нет
+собственного `Context` и метода `.ask()`; `Pipeline.on(...)` подключает его как
+любой другой шаг, поэтому контракты, трейсы, бюджеты, replay и провенанс
+приходят из обычного runtime:
+
+```python
+from pydantic import BaseModel
+from reactifact import Application, Pipeline, RunConfig, RuntimeResources
+from reactifact.recipes import llm_step
+
+class Question(BaseModel):
+    text: str
+
+class Answer(BaseModel):
+    text: str
+
+pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="qa")
+pipeline.on(
+    Question,
+    llm_step(
+        "Answer in one short sentence.",
+        consumes=Question,
+        produces=Answer,
+        prompt=lambda q: q.text,      # можно опустить -> data.text
+    ),
+    name="answer",
+)
+app = pipeline.to_application(
+    config=RunConfig(resources=RuntimeResources.from_env()),
+)
+result = app.run(Question(text="What are the three states of water?"))
+print(result.latest(Answer).data.text)
+```
+
+Результат получает стабильный id `answer:<source-id>` через
+`effects.create_once_from`, связывается с входом провенансом `derived_from`
+(отключается `provenance=None`) и возвращает `None` без провайдера или при
+непарсящемся ответе. Для инструментов используйте
+`ToolUseGroup`/`ToolUse`/`ToolUseHITL` и `pipeline.on(...)`; `llm_step` — это
+небольшой рецепт структурированного вызова, а не отдельный фасад.
+
 ## `find` / `find_all` — поиск типизированных артефактов в `inputs`
 
 Если агент объявляет больше одного типа в `consumes`, шаг получает плоский

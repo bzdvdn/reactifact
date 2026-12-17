@@ -515,3 +515,20 @@ def test_zero_length_spans_are_ignored() -> None:
 
     assert inner.requests[0].messages[-1].content == "hello"
     assert response.text == "hello"
+
+
+def test_masking_does_not_cover_request_extra() -> None:
+    inner = EchoLLM()
+    masking = MaskingLLM(inner, detectors=[RegexDetector()], codec=_codec())
+    request = LLMRequest(
+        messages=[Message.user("write to user@example.com")],
+        extra={"reply_to": "user@example.com"},
+    )
+
+    response = asyncio.run(masking.complete(request))
+
+    sent = inner.requests[0]
+    assert sent.extra == {"reply_to": "user@example.com"}
+    assert "user@example.com" not in sent.messages[-1].content
+    assert "[[EMAIL:" in sent.messages[-1].content
+    assert response.text == "write to user@example.com"

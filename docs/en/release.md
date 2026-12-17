@@ -27,6 +27,10 @@ entries are marked per the rule above. A few changes worth knowing if you're
 crossing them (see also [migrating.md](migrating.md) for porting from other
 frameworks):
 
+- **0.41.0** — conformance and hardening release, no breaking changes (storage
+  fixtures, atomic append-log compaction, persistent outbox failure state,
+  provider retry/usage/stream conformance); no migration guide required.
+
 - **0.40.0** — API consolidation and the last planned breaking release. The
   compatibility aliases `Agent`, `ToolUseAgent`, `HITLToolAgent`,
   `normalize_agents`, `pipeline_agents`, `FromKey`, `Pipeline.add`,

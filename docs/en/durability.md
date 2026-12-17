@@ -35,7 +35,10 @@ the new commits plus the current pending-event queue. `FileKVBackend` and
 N saves the store rewrites the snapshot and clears the entries. The default is
 100; pass `compact_every=None` to keep the log until an explicit
 `context.compact()` or a checkout. `BranchStore` takes the same option per
-branch key.
+branch key. On the built-in SQLite/Postgres append backends that replacement is
+one transaction, so a crash leaves either the previous snapshot plus its log or
+the new snapshot alone — stale log entries are never replayed on top of a newer
+snapshot.
 
 With the default `session_save_policy="per_commit"`, the runtime saves at every
 **generation boundary**, *after* that generation's trigger batch is consumed.
@@ -104,8 +107,11 @@ def summarize(doc: Artifact[Msg]) -> Emit[Summary]:
   startup and periodically (in your app's own timer) so an action committed
   just before a crash is not stranded. Retry policy is the application's: a
   failing dispatcher marks the action `failed` (bumping `attempts`), fires
-  `Runtime(on_dispatch_error=...)` if set, and re-raises; `context.retry_action(
-  id)` re-arms it.
+  `Runtime(on_dispatch_error=...)` if set, and re-raises; on a session-backed
+  `per_commit` turn (and for `flush_pending_actions()`) the `failed` status and
+  any earlier dispatched actions are saved before the exception propagates, so
+  `context.retry_action(id)` after a restart re-arms the same intent. The
+  in-flight turn itself is rolled back only under `per_turn`.
 - **In-flight work.** A step that was mid-flight at the crash is simply
   re-run; only committed generations are durable.
 - **Budgets reset per run.** `Budget` counters (`max_runs`, `max_seconds`) are
@@ -237,7 +243,10 @@ generation boundary — the current generation finishes (its commit lands), no n
 one starts, and `RunOutcome.STOPPED` is set. `await runtime.ashutdown(timeout=…)`
 does that and waits for the turn, force-cancelling after `timeout`. It never
 closes shared `RuntimeResources`; close those in your own lifespan
-(`resources.aclose()` or a `ResourceScope`).
+(`resources.aclose()` or a `ResourceScope`). With a session, completed
+generations are already durable per `session_save_policy`; cancellation or a
+deadline leaves the in-flight generation's batch queued so the next `arun()`
+resumes it.
 
 The process's in-flight turns are visible read-only:
 
