@@ -35,8 +35,9 @@ from reactifact import (
     RunConfig,
     RuntimeResources,
 )
+from reactifact._group import Group as _Group
+from reactifact._pipeline import Pipeline as _Pipeline
 from reactifact._step import Select
-from reactifact.flow._reactive import Flow
 from reactifact.flow.groups import NodeGroup
 from reactifact.flow.nodes import BaseNode
 from reactifact.tracing import Tracer, TraceStore
@@ -152,39 +153,27 @@ def _app(
     *,
     seeds: list[type[Any]] | None = None,
 ) -> Application:
-    produced = list(
-        dict.fromkeys(
-            produced
-            for unit in steps
-            for step in _unit_steps(unit)
-            for produced in step.produces or ()
-        )
-    )
-    flow = Flow(
+    handles = [step for unit in steps for step in _unit_steps(unit)]
+    last = handles[-1] if handles else None
+    answer = last.produces[0] if last is not None and last.produces else None
+    pipeline = _Pipeline(
         name="branch",
-        extra_seed_types=seeds or (),
-        # A dynamic slice: every artifact its nodes produce is an output.
-        extra_terminal_types=produced,
+        seed_type=seeds[0] if seeds else None,
+        answer_type=answer,
     )
-    handles: list[BaseNode] = []
     for unit in steps:
         if isinstance(unit, NodeGroup):
-            flow.include(unit)
-            handles.extend(_unit_steps(unit))
+            pipeline.mount(unit)
         else:
-            flow.include(unit, name=unit.name)
-            handles.append(unit)
-    if handles:
-        flow.start(handles[0])
-        last = handles[-1]
-        if last.produces:
-            flow.finish(last, answer=last.produces[0])
-        else:
-            flow.finish(last)
-    return flow.compile(
-        config=RunConfig(budget=Budget(max_runs=10)),
-        validate=False,
-    )
+            gates = unit.gate_specs() or ()
+            pipeline.mount(
+                _Group(
+                    unit.name,
+                    steps=[unit],
+                    on=list(gates) if gates else None,
+                )
+            )
+    return Application(pipeline, RunConfig(budget=Budget(max_runs=10)), validate=False)
 
 
 def _run(
