@@ -7,7 +7,6 @@ import inspect
 import sys
 import time
 import uuid
-import warnings
 from collections.abc import AsyncIterator, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -176,11 +175,9 @@ class Runtime:
         post_turn: Callable[[Context], Any] | None = None,
         trace_scope: str = "",
         groups: Sequence[Any] | None = None,
-        agents: Sequence[Any] | None = None,
         steps: Sequence[Any] | None = None,
         pipeline: Any | None = None,
         turn_schedule: Schedule | None = None,
-        schedule: Schedule | None = None,
     ):
         if pipeline is not None:
             from ..application import Application
@@ -190,12 +187,10 @@ class Runtime:
                     "Runtime(pipeline=...) takes a Pipeline definition, not a "
                     "Application; pass app.pipeline"
                 )
-            if groups is not None or agents is not None or steps is not None:
-                raise TypeError(
-                    "Runtime takes pipeline= or groups=/agents=/steps=, not both"
-                )
+            if groups is not None or steps is not None:
+                raise TypeError("Runtime takes pipeline= or groups=/steps=, not both")
             groups = list(pipeline.groups)
-            if turn_schedule is None and schedule is None:
+            if turn_schedule is None:
                 turn_schedule = pipeline.turn_schedule
             # A pipeline's declared seeds/terminals are normal drain fodder.
             drain_expected = (
@@ -203,20 +198,10 @@ class Runtime:
                 *pipeline.seed_types,
                 *pipeline.terminal_types,
             )
-        if schedule is not None:
-            warnings.warn(
-                "Runtime(schedule=) is deprecated; use turn_schedule=",
-                DeprecationWarning,
-                stacklevel=2,
-            )
-            if turn_schedule is None:
-                turn_schedule = schedule
         self.context = context
         #: The scheduling units. `steps=` wraps each step in an implicit
-        #: group of one; `groups=` is explicit; `agents=` is the deprecated alias.
-        if groups is not None and agents is not None:
-            raise TypeError("Runtime takes groups= or agents=, not both")
-        self._groups = normalize_groups(steps=steps, groups=groups, agents=agents)
+        #: group of one; `groups=` is explicit.
+        self._groups = normalize_groups(steps=steps, groups=groups)
         self.max_concurrency = max_concurrency
         self.session = session
         self.budget = budget
@@ -283,7 +268,7 @@ class Runtime:
         # live there — Runtime just calls into it at a few points below.
         self._trace = RunTracer(context, self.tracer)
         self.outcome: RunOutcome = RunOutcome.COMPLETED
-        #: The groups this runtime dispatches (`agents` is a pure alias view).
+        #: Summary counters of the most recent run.
         self.last_stats: RunStats | None = None
         self._turn_budget = TurnBudget()
         self._turn_started = False
@@ -320,15 +305,6 @@ class Runtime:
         #: Set by `request_stop()`; checked between generations (§59/§69).
         self._stop_requested = asyncio.Event()
 
-    @property
-    def schedule(self) -> Schedule | None:
-        """Deprecated alias for `turn_schedule`."""
-        return self.turn_schedule
-
-    @schedule.setter
-    def schedule(self, value: Schedule | None) -> None:
-        self.turn_schedule = value
-
     def _enter_turn(self) -> None:
         if self._in_turn:
             raise RuntimeError(
@@ -353,15 +329,6 @@ class Runtime:
 
     @groups.setter
     def groups(self, units: Sequence[Any]) -> None:
-        self._groups = normalize_groups(groups=list(units))
-
-    @property
-    def agents(self) -> list[Group]:
-        """Deprecated alias for `groups`."""
-        return self._groups
-
-    @agents.setter
-    def agents(self, units: Sequence[Any]) -> None:
         self._groups = normalize_groups(groups=list(units))
 
     @property

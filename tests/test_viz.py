@@ -6,11 +6,11 @@ import asyncio
 
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Artifact,
     Consume,
     Context,
     Drop,
+    Group,
     Patch,
     Pipeline,
     RuntimeResources,
@@ -62,7 +62,7 @@ class AdvanceTurn(StatusMachine[Turn]):
         return "done"
 
 
-class DiagramAgent(Agent):
+class DiagramAgent(Group):
     name = "diagram"
     steps = [Echo(), AdvanceTurn()]
 
@@ -75,13 +75,13 @@ class FanOutStep(Step):
         return Answer(text=question.text)
 
 
-class StepDiagramAgent(Agent):
+class StepDiagramAgent(Group):
     name = "stepy"
     steps = [FanOutStep()]
 
 
 def test_blueprint_renders_agents_consumes_and_produces():
-    diagram = blueprint([Agent(DiagramAgent(), on=[Consume(Question)])])
+    diagram = blueprint([Group(DiagramAgent(), on=[Consume(Question)])])
     assert diagram.startswith("flowchart LR")
     assert "diagram" in diagram
     assert "Consume" in diagram
@@ -108,7 +108,7 @@ def test_blueprint_uses_a_function_step_name_not_the_internal_class():
     async def echo_step(question: Question) -> Answer:
         return Answer(text=question.text)
 
-    diagram = blueprint([Agent(Agent("fn", steps=[echo_step]), on=[Consume(Question)])])
+    diagram = blueprint([Group(Group("fn", steps=[echo_step]), on=[Consume(Question)])])
 
     assert "echo_step" in diagram
     assert "_FunctionStep" not in diagram
@@ -318,7 +318,7 @@ def make(t: Trigger, doc: Doc) -> Out:
 
 def test_pipeline_mermaid_uses_agent_consumes_not_step_reads():
     pipeline = Pipeline(seed_type=Trigger, answer_type=Out, name="viz")
-    pipeline.mount(Agent(steps=[make], on=[Consume(Trigger)], name="make"))
+    pipeline.mount(Group(steps=[make], on=[Consume(Trigger)], name="make"))
 
     diagram = pipeline.mermaid()
 

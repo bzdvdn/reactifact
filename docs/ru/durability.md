@@ -21,8 +21,7 @@ Payload артефактов content-addressed в снапшоте: `blobs` хр
 один раз под `(data_type, content_hash)`, записи артефактов держат version
 index, а commit-операции `Create`/`Update` ссылаются на те же blobs через
 `data_ref`. `ctx.artifact_version()` / `version_history()` / `find_versions()`
-читают это хранилище; `Artifact.at/history` остаются compatibility-мостами.
-Payload несёт `format_version`: данные от более новой версии reactifact
+читают это хранилище. Payload несёт `format_version`: данные от более новой версии reactifact
 отклоняются явно, старые проходят зарегистрированные миграции
 (`Context.from_dict`).
 

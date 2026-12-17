@@ -89,11 +89,6 @@ class Daemon:
         self.ticks = 0
 
     @property
-    def runner(self) -> Application | None:
-        """Deprecated alias for `app`."""
-        return self.app
-
-    @property
     def stop_event(self) -> asyncio.Event:
         if self._stop_event is None:
             self._stop_event = asyncio.Event()

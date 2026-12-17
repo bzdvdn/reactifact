@@ -3,7 +3,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Consume, Context, step
+from reactifact import Consume, Context, Group, step
 from reactifact.audit import (
     build_report,
     context_hash,
@@ -58,9 +58,9 @@ def _build() -> Context:
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[
-            Agent(Agent("g", steps=[gather]), on=[Consume(Question)]),
-            Agent(Agent("a", steps=[answer]), on=[Consume(Evidence)]),
+        groups=[
+            Group(Group("g", steps=[gather]), on=[Consume(Question)]),
+            Group(Group("a", steps=[answer]), on=[Consume(Evidence)]),
         ],
     )
     ctx.create(Question(text="q"), id="q")

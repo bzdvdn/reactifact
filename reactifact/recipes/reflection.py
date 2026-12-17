@@ -22,7 +22,7 @@ round, as an audit trail the loop itself never re-reads past the latest one.
         async def rewrite(self, context, draft, feedback) -> Draft: ...
         async def finish(self, context, draft) -> Final: ...
 
-    flow = Agent("reflection", on=[Consume(Topic), Consume(Draft), Consume(Review)], steps=MyLoop().produces())
+    flow = Group("reflection", on=[Consume(Topic), Consume(Draft), Consume(Review)], steps=MyLoop().produces())
 
 `draft_type` needs `topic_field`/`round_field`/`status_field` with defaults
 (e.g. `topic: str = ""`, `round: int = 0`, `status: str = "draft"`) —
@@ -63,7 +63,7 @@ FinalT = TypeVar("FinalT", bound=BaseModel)
 
 class ReflectionLoop(Generic[TopicT, DraftT, ReviewT, FinalT], ABC):
     """Subclass with the four domain hooks; `produces()` gives the four
-    `Step`s to wire into an `Agent` (see module docstring)."""
+    `Step`s to wire into an `Group` (see module docstring)."""
 
     topic_type: type[TopicT]
     draft_type: type[DraftT]
@@ -134,7 +134,8 @@ class ReflectionLoop(Generic[TopicT, DraftT, ReviewT, FinalT], ABC):
             finish=finish,
             accept_at=0.85,
         )
-        pipeline = Pipeline(seed_type=Topic).add(loop.produces())
+        pipeline = Pipeline(seed_type=Topic)
+        pipeline.mount(loop.produces())
         ```
         """
         return _FuncReflection(
@@ -177,9 +178,6 @@ class ReflectionLoop(Generic[TopicT, DraftT, ReviewT, FinalT], ABC):
             Group(Group(f"{name}:{phase}", steps=[step]), on=[Consume(artifact_type)])
             for phase, step, artifact_type in phases
         ]
-
-    #: Compatibility alias; `pipeline_groups` is canonical.
-    pipeline_agents = pipeline_groups
 
     def pipeline(
         self,

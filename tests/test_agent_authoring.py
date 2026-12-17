@@ -1,4 +1,4 @@
-"""`Agent`/structured `Pipeline`/`Application` authoring layer."""
+"""`Group`/structured `Pipeline`/`Application` authoring layer."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ import asyncio
 import pytest
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Application,
     Chat,
     Consume,
@@ -40,8 +39,8 @@ class Answerer(Step):
 
 def test_agent_with_steps_becomes_one_agent():
     retry = RetryPolicy(max_attempts=2)
-    agent = Agent(
-        Agent(
+    agent = Group(
+        Group(
             "main",
             steps=[Answerer()],
             retry=retry,
@@ -53,7 +52,6 @@ def test_agent_with_steps_becomes_one_agent():
     )
 
     assert agent.as_units() == [agent]
-    assert agent.agents() == [agent]  # compatibility alias
     assert agent.name == "main"
     assert agent.consumes[0].artifact_type is Question
     assert agent.retry is retry
@@ -64,14 +62,14 @@ def test_agent_with_steps_becomes_one_agent():
 
 def test_agent_rejects_empty_steps():
     with pytest.raises(ValueError, match="at least one step"):
-        Agent("bad", steps=[])
+        Group("bad", steps=[])
 
 
 class _Source:
-    """A minimal agent source: the interface Pipeline/Runtime expand."""
+    """A minimal group source: the interface Pipeline/Runtime expand."""
 
-    def agents(self) -> list[Agent]:
-        return [Agent("qa:main", steps=[Answerer()], on=[Consume(Question)])]
+    def as_units(self) -> list[Group]:
+        return [Group("qa:main", steps=[Answerer()], on=[Consume(Question)])]
 
 
 def test_pipeline_expands_agents_and_agent_sources():
@@ -82,14 +80,14 @@ def test_pipeline_expands_agents_and_agent_sources():
     )
     pipeline.mount(
         [
-            Agent("main", steps=[Answerer()], on=[Consume(Question)]),
+            Group("main", steps=[Answerer()], on=[Consume(Question)]),
             _Source(),
         ]
     )
 
     assert pipeline.name == "qa"
     assert pipeline.steps is None
-    assert [agent.name for agent in pipeline.agents] == ["main", "qa:main"]
+    assert [group.name for group in pipeline.groups] == ["main", "qa:main"]
     assert "flowchart LR" in pipeline.mermaid()
     assert pipeline.validate().ok
 
@@ -98,7 +96,7 @@ def test_agent_source_expands_in_runtime():
     context = Context()
     context.create(Question(text="hello"))
 
-    asyncio.run(Runtime(context, agents=[_Source()]).arun())
+    asyncio.run(Runtime(context, groups=[_Source()]).arun())
 
     assert context.latest(Answer).data.text == "HELLO"
 
@@ -107,22 +105,23 @@ def test_pipeline_mount_requires_on_for_a_prebuilt_agent():
     pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 
     with pytest.raises(TypeError, match="has no on="):
-        pipeline.mount(Agent("main", steps=[Answerer()]))
+        pipeline.mount(Group("main", steps=[Answerer()]))
 
-    pipeline.on(Question, Agent("main", steps=[Answerer()]))
-    assert [agent.name for agent in pipeline.agents] == ["main"]
+    pipeline.on(Question, Group("main", steps=[Answerer()]))
+    assert [group.name for group in pipeline.groups] == ["main"]
 
 
 def test_pipeline_mount_still_accepts_a_raw_step():
     pipeline = Pipeline(seed_type=Question, answer_type=Answer)
     pipeline.mount(Answerer())
 
-    assert [agent.name for agent in pipeline.agents] == ["Answerer"]
+    assert [group.name for group in pipeline.groups] == ["Answerer"]
 
 
-def test_pipeline_rejects_objects_without_agents():
+def test_pipeline_rejects_objects_without_as_units():
+    pipeline = Pipeline()
     with pytest.raises(TypeError, match=r"\.as_units\(\)"):
-        Pipeline().add([object()])
+        pipeline.mount([object()])
 
 
 def test_pipeline_requires_a_structure():
@@ -136,7 +135,7 @@ def test_application_runs_a_structured_pipeline():
         seed_type=Question,
         answer_type=Answer,
     )
-    pipeline.mount(Agent("main", steps=[Answerer()], on=[Consume(Question)]))
+    pipeline.mount(Group("main", steps=[Answerer()], on=[Consume(Question)]))
     runner = Application(pipeline)
 
     result = runner.run(Question(text="hello"))
@@ -148,8 +147,9 @@ def test_application_runs_a_structured_pipeline():
 
 
 def test_application_does_not_change_pipeline_running():
-    group = Agent("group", steps=[Answerer()], on=[Consume(Question)])
-    pipeline = Pipeline(seed_type=Question, answer_type=Answer).add([group])
+    group = Group("group", steps=[Answerer()], on=[Consume(Question)])
+    pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+    pipeline.mount([group])
     runner = Application(pipeline)
 
     assert runner.run(Question(text="x")).context.latest(Answer).data.text == "X"
@@ -159,61 +159,44 @@ def test_application_does_not_change_pipeline_running():
     )
 
 
-def test_runtime_accepts_agents():
-    agent = Agent("main", steps=[Answerer()])
+def test_runtime_accepts_groups():
+    group = Group("main", steps=[Answerer()])
     context = Context()
     context.create(Question(text="hello"))
 
-    asyncio.run(Runtime(context, agents=[agent]).arun())
+    asyncio.run(Runtime(context, groups=[group]).arun())
 
     assert context.latest(Answer).data.text == "HELLO"
 
 
-def test_group_is_the_canonical_name_for_agent():
-    from reactifact import Group
-    from reactifact.group import (
-        Group as GroupFromPackage,
-    )
-    from reactifact.group import (
-        HITLToolGroup,
-        ToolUseGroup,
-    )
+def test_group_is_the_canonical_authoring_unit():
+    from reactifact import Group as TopLevelGroup
+    from reactifact.group import Group as PackageGroup
+    from reactifact.group import HITLToolGroup, ToolUseGroup
 
-    assert Agent is Group is GroupFromPackage
+    assert Group is TopLevelGroup is PackageGroup
     assert ToolUseGroup.__name__ == "ToolUseGroup"
     assert HITLToolGroup.__name__ == "HITLToolGroup"
 
 
 def test_pipeline_group_is_the_canonical_wiring_call():
-    from reactifact import Group
-
     pipeline = Pipeline(seed_type=Question, answer_type=Answer)
     group = pipeline.on([Consume(Question)], Answerer(), name="answer")
 
     assert isinstance(group, Group)
     assert pipeline.groups == [group]
-    assert pipeline.agents == pipeline.groups
 
 
 def test_runtime_accepts_groups_and_rejects_groups_with_agents():
-    group = Agent("main", steps=[Answerer()])
+    group = Group("main", steps=[Answerer()])
     context = Context()
     context.create(Question(text="hello"))
 
     asyncio.run(Runtime(context, groups=[group]).arun())
     assert context.latest(Answer).data.text == "HELLO"
 
-    with pytest.raises(TypeError, match="groups= or agents="):
-        Runtime(Context(), groups=[group], agents=[group])
-
-
-def test_group_is_the_canonical_name_and_agent_is_an_alias():
-    from reactifact.agent import Agent as LegacyAgent
-    from reactifact.group import Group as CanonicalGroup
-
-    assert Group is Agent
-    assert LegacyAgent is Group
-    assert CanonicalGroup is Group
+    with pytest.raises(TypeError, match="unexpected keyword argument 'agents'"):
+        Runtime(Context(), groups=[group], agents=[group])  # type: ignore[call-arg]
 
 
 def test_on_is_the_canonical_wake_contract():
@@ -263,19 +246,7 @@ def test_pipeline_on_returns_a_group():
     group = pipeline.on(Question, Answerer(), name="answer")
 
     assert isinstance(group, Group)
-    assert pipeline.groups == pipeline.agents == [group]
-
-
-def test_runtime_accepts_groups_and_rejects_mixing_aliases():
-    group = Group("main", steps=[Answerer()])
-    context = Context()
-    context.create(Question(text="hello"))
-
-    asyncio.run(Runtime(context, groups=[group]).arun())
-
-    assert context.latest(Answer).data.text == "HELLO"
-    with pytest.raises(TypeError, match="groups= or agents="):
-        Runtime(Context(), groups=[group], agents=[group])
+    assert pipeline.groups == [group]
 
 
 def test_pipeline_to_application_is_the_canonical_boundary():
@@ -291,7 +262,7 @@ def test_pipeline_to_application_is_the_canonical_boundary():
 
 def test_chat_accepts_a_pipeline_without_answer_type():
     pipeline = Pipeline(seed_type=Question)
-    pipeline.mount(Agent("main", steps=[Answerer()], on=[Consume(Question)]))
+    pipeline.mount(Group("main", steps=[Answerer()], on=[Consume(Question)]))
     chat = Chat(pipeline=pipeline)
 
     assert asyncio.run(chat.invoke("hello", session_id="s1"))["reply"] == "HELLO"
@@ -301,10 +272,10 @@ def test_chat_accepts_a_pipeline_without_answer_type():
 
 
 def test_tool_agent_constructor_takes_keywords():
-    from reactifact.agent import HITLToolAgent
+    from reactifact.group import HITLToolGroup
 
-    agent = Agent(
-        HITLToolAgent(
+    agent = Group(
+        HITLToolGroup(
             name="qa",
             system="answer briefly",
             tools=[],
@@ -317,7 +288,7 @@ def test_tool_agent_constructor_takes_keywords():
         on=[Consume(Question)],
     )
 
-    assert isinstance(agent, Agent)
+    assert isinstance(agent, Group)
     assert agent.name == "qa"
     assert agent.system == "answer briefly"
     assert agent.max_steps == 3
@@ -333,7 +304,7 @@ def test_chat_accepts_a_pipeline():
         seed_type=Question,
         answer_type=Answer,
     )
-    pipeline.mount(Agent("main", steps=[Answerer()], on=[Consume(Question)]))
+    pipeline.mount(Group("main", steps=[Answerer()], on=[Consume(Question)]))
     chat = Chat(pipeline=pipeline)
 
     reply = asyncio.run(chat.invoke("hello", session_id="s1"))

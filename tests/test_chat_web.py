@@ -5,7 +5,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
-from reactifact import Agent, Budget, Chat, Consume, RunConfig, SessionStore, step
+from reactifact import Budget, Chat, Consume, Group, RunConfig, SessionStore, step
 from reactifact.chat import ChatConfigError
 from reactifact.checkpoints import FileKVBackend, InMemoryKVBackend, SQLiteKVBackend
 from reactifact.web import create_chat_router
@@ -28,7 +28,7 @@ async def make_answer(call):
 
 
 ASSISTANT_PROD = step(A)(make_answer)
-ANSWER_AGENT = Agent(Agent("a", steps=[ASSISTANT_PROD]), on=[Consume(Q)])
+ANSWER_AGENT = Group(Group("a", steps=[ASSISTANT_PROD]), on=[Consume(Q)])
 
 
 def make_assistant(tmp_path: str) -> Chat:
@@ -157,7 +157,7 @@ def test_chat_tool_progress_becomes_a_tool_frame(tmp_path):
     """`kind="tool"` progress is a distinct frame carrying its `data`."""
     from reactifact import Patch
 
-    class ToolAgent(Agent):
+    class ToolAgent(Group):
         async def run(self, event, context):
             context.announce(
                 "Calling tool 'lookup'…",
@@ -177,7 +177,7 @@ def test_chat_tool_progress_becomes_a_tool_frame(tmp_path):
     store = SessionStore(FileKVBackend(os.path.join(tmp_path, "sess")))
     assistant = make_chat(
         store=store,
-        agents=[ToolAgent(Agent("tools", on=[Consume(Q)]))],
+        agents=[ToolAgent(Group("tools", on=[Consume(Q)]))],
         user_message=Q,
         reply=lambda ctx, msg_id: {"reply": "answer", "waiting": False},
         max_concurrency=1,
@@ -195,7 +195,7 @@ def test_chat_tool_progress_becomes_a_tool_frame(tmp_path):
 def test_chat_status_progress_keeps_its_data(tmp_path):
     from reactifact import Patch
 
-    class StatusAgent(Agent):
+    class StatusAgent(Group):
         async def run(self, event, context):
             context.announce("Found 3 matches", kind="status", source="brain", count=3)
             return Patch().create(A(text="answer"))
@@ -203,7 +203,7 @@ def test_chat_status_progress_keeps_its_data(tmp_path):
     store = SessionStore(FileKVBackend(os.path.join(tmp_path, "sess")))
     assistant = make_chat(
         store=store,
-        agents=[StatusAgent(Agent("status", on=[Consume(Q)]))],
+        agents=[StatusAgent(Group("status", on=[Consume(Q)]))],
         user_message=Q,
         reply=lambda ctx, msg_id: {"reply": "answer", "waiting": False},
         max_concurrency=1,
@@ -263,7 +263,7 @@ def test_create_sse_response_turns_a_crash_into_an_error_frame():
 def test_web_router_streams_tool_frames(tmp_path):
     from reactifact import Patch
 
-    class ToolAgent(Agent):
+    class ToolAgent(Group):
         async def run(self, event, context):
             context.announce(
                 "Calling tool 'lookup'…", kind="tool", tool="lookup", phase="start"
@@ -273,7 +273,7 @@ def test_web_router_streams_tool_frames(tmp_path):
     store = SessionStore(FileKVBackend(os.path.join(tmp_path, "sess")))
     assistant = make_chat(
         store=store,
-        agents=[ToolAgent(Agent("tools", on=[Consume(Q)]))],
+        agents=[ToolAgent(Group("tools", on=[Consume(Q)]))],
         user_message=Q,
         reply=lambda ctx, msg_id: {"reply": "answer", "waiting": False},
         max_concurrency=1,
@@ -346,7 +346,7 @@ def test_web_router_request_factory_forwards_per_turn_context(tmp_path):
         return None
 
     prod = step(A)(capture)
-    agent = Agent(Agent("cap", steps=[prod]), on=[Consume(Q)])
+    agent = Group(Group("cap", steps=[prod]), on=[Consume(Q)])
     store = SessionStore(FileKVBackend(os.path.join(tmp_path, "sess")))
     assistant = make_chat(
         store=store,
@@ -386,7 +386,7 @@ def test_web_router_async_request_factory_is_awaited(tmp_path):
         return None
 
     prod = step(A)(capture)
-    agent = Agent(Agent("cap", steps=[prod]), on=[Consume(Q)])
+    agent = Group(Group("cap", steps=[prod]), on=[Consume(Q)])
     store = SessionStore(FileKVBackend(os.path.join(tmp_path, "sess")))
     assistant = make_chat(
         store=store,
@@ -424,7 +424,7 @@ def test_web_router_without_request_factory_has_no_request(tmp_path):
         return None
 
     prod = step(A)(capture)
-    agent = Agent(Agent("cap", steps=[prod]), on=[Consume(Q)])
+    agent = Group(Group("cap", steps=[prod]), on=[Consume(Q)])
     store = SessionStore(FileKVBackend(os.path.join(tmp_path, "sess")))
     assistant = make_chat(
         store=store,
@@ -470,14 +470,14 @@ def test_disconnect_cancels_the_running_turn(tmp_path):
                 state["cancelled"] = True
                 raise
 
-    class SlowAgent(Agent):
+    class SlowAgent(Group):
         name = "slow"
         steps = [Slow()]
 
     store = SessionStore(FileKVBackend(os.path.join(str(tmp_path), "sess")))
     assistant = make_chat(
         store=store,
-        agents=[Agent(SlowAgent(), on=[Consume(Q)])],
+        agents=[Group(SlowAgent(), on=[Consume(Q)])],
         user_message=Q,
         reply=lambda ctx, mid: {"reply": "done", "waiting": False},
         max_concurrency=1,
@@ -529,7 +529,7 @@ def test_web_extra_error_is_readable(tmp_path, monkeypatch):
     async def _m(call):
         return None
 
-    agent = Agent(Agent("a", steps=[step(_Q)(_m)]), on=[Consume(_Q)])
+    agent = Group(Group("a", steps=[step(_Q)(_m)]), on=[Consume(_Q)])
     with pytest.raises(ImportError, match=r"reactifact\[web\]"):
         create_chat_router(
             make_chat(
@@ -552,14 +552,14 @@ def test_runtime_crash_degrades_to_fallback_message(tmp_path, caplog):
         async def run(self, call):
             raise RuntimeError("boom inside the agent")
 
-    class BoomAgent(Agent):
+    class BoomAgent(Group):
         name = "boom"
         steps = [Boom()]
 
     store = SessionStore(FileKVBackend(os.path.join(str(tmp_path), "sess")))
     assistant = make_chat(
         store=store,
-        agents=[Agent(BoomAgent(), on=[Consume(Q)])],
+        agents=[Group(BoomAgent(), on=[Consume(Q)])],
         user_message=Q,
         reply=lambda ctx, mid: {"reply": "should not reach", "waiting": False},
         max_concurrency=1,

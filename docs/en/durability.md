@@ -20,7 +20,7 @@ Artifact payloads are content-addressed in the snapshot: `blobs` stores each
 payload once under `(data_type, content_hash)`, artifact entries hold a version
 index, and commit `Create`/`Update` operations reference the same blobs via
 `data_ref`. `ctx.artifact_version()` / `version_history()` / `find_versions()`
-read that store; `Artifact.at/history` remain compatibility bridges. The
+read that store. The
 payload carries a `format_version`; a payload from a newer reactifact is
 rejected explicitly, older ones (including v1 inline history) go through the
 registered migrations (`Context.from_dict`).

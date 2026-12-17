@@ -39,7 +39,7 @@ from reactifact.audit import context_hash
 from reactifact.budget import RunStats
 from reactifact.config import RunConfig
 from reactifact.context import Context
-from reactifact.group import Agent
+from reactifact.group import Group
 from reactifact.pricing import Pricer, cost_of
 from reactifact.resources import (
     ResourceContext,
@@ -121,14 +121,14 @@ class _CapturingTracer(Tracer):
             )
         )
 
-    def on_agent_start(self, agent: Agent, event: object, reads: object) -> None:
+    def on_agent_start(self, agent: Group, event: object, reads: object) -> None:
         self._emit(
             ScenarioEvent("agent_start", agent=getattr(agent, "name", str(agent)))
         )
 
     def on_agent_retry(
         self,
-        agent: Agent,
+        agent: Group,
         attempt: int,
         error: BaseException,
     ) -> None:
@@ -686,7 +686,7 @@ class ScenarioLab:
 async def _execute_turn(
     *,
     application: Application,
-    agents: Sequence[Agent],
+    agents: Sequence[Group],
     faults: list[ToolFault],
     resource_faults: list[ResourceFault],
     isolate_errors: bool,
@@ -751,7 +751,7 @@ class Scenario:
         self,
         *,
         application: Application,
-        agents: Sequence[Agent],
+        agents: Sequence[Group],
         isolate_errors: bool,
         take_faults: Callable[[], list[ToolFault]],
         take_resource_faults: Callable[[], list[ResourceFault]],
@@ -821,7 +821,7 @@ class Scenario:
 
     @property
     def path(self) -> PathAssertions:
-        """Agent path across every turn run so far, in order."""
+        """Group path across every turn run so far, in order."""
         return PathAssertions(_combined_trace(self.all_traces))
 
     @property

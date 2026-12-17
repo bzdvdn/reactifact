@@ -29,7 +29,7 @@ from .eval.dataset import Dataset, Example
 from .eval.evaluators import Evaluator
 from .eval.runner import Extractor, aevaluate, default_outputs
 from .eval.scoring import EvalReport, EvalResult
-from .group import Agent
+from .group import Group
 from .runtime import Runtime
 from .tracing import Tracer
 
@@ -40,7 +40,7 @@ OnResult = Callable[[str, EvalResult], None]
 @dataclass(frozen=True)
 class ExperimentVariant:
     name: str
-    agents: Sequence[Agent]
+    agents: Sequence[Group]
     description: str = ""
 
 
@@ -130,7 +130,7 @@ class Experiment:
         self,
         *,
         base: Context,
-        variants: Mapping[str, Sequence[Agent] | Agent | ExperimentVariant],
+        variants: Mapping[str, Sequence[Group] | Group | ExperimentVariant],
         dataset: Dataset | Iterable[Example | Mapping[str, Any]],
         seed: Seed,
         evaluators: Mapping[str, Evaluator] | Sequence[Evaluator],
@@ -154,7 +154,7 @@ class Experiment:
                         name=name,
                         agents=(
                             [value]
-                            if isinstance(value, (Agent, Agent))
+                            if isinstance(value, (Group, Group))
                             else list(value)
                         ),
                     )
@@ -189,7 +189,7 @@ class Experiment:
                 await seeded
             runtime = Runtime(
                 branch,
-                agents=list(variant.agents),
+                groups=list(variant.agents),
                 budget=self.budget,
                 tracer=self.tracer,
             )

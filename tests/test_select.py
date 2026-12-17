@@ -8,7 +8,6 @@ from typing import Annotated
 import pytest
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     ArtifactKey,
     Consume,
     Context,
@@ -76,7 +75,7 @@ def test_select_by_field_filters_the_parameter():
     ctx.create(Doc(kind="policy", text="policy"))
     runtime = Runtime(
         ctx,
-        agents=[Agent(steps=[pick], on=[Consume(Doc)], name="pick")],
+        groups=[Group(steps=[pick], on=[Consume(Doc)], name="pick")],
     )
     asyncio.run(runtime.arun())
 
@@ -93,7 +92,7 @@ def test_select_by_id_filters_the_parameter():
     ctx.create(Doc(kind="policy", text="second"), id="doc:2")
     runtime = Runtime(
         ctx,
-        agents=[Agent(steps=[pick], on=[Consume(Doc)], name="pick")],
+        groups=[Group(steps=[pick], on=[Consume(Doc)], name="pick")],
     )
     asyncio.run(runtime.arun())
 
@@ -112,7 +111,7 @@ def test_select_by_key_derives_the_artifact_id():
     ctx.create(Doc(kind="policy", text="policy"), id="doc:policy")
     runtime = Runtime(
         ctx,
-        agents=[Agent(steps=[pick], on=[Consume(Doc)], name="pick")],
+        groups=[Group(steps=[pick], on=[Consume(Doc)], name="pick")],
     )
     asyncio.run(runtime.arun())
 
@@ -146,7 +145,7 @@ def test_step_on_collects_reads_without_gating():
     ctx.create(Trigger(text="go"))
     runtime = Runtime(
         ctx,
-        agents=[Agent(steps=[answer], on=[Consume(Trigger)], name="answer")],
+        groups=[Group(steps=[answer], on=[Consume(Trigger)], name="answer")],
     )
     asyncio.run(runtime.arun())
 
@@ -203,12 +202,12 @@ def test_read_input_is_still_validated_as_required():
     def make(trigger: Trigger, doc: Doc) -> Answer:
         return Answer(text=doc.text)
 
-    agent = Agent(steps=[make], on=[Consume(Trigger)], name="make")
+    agent = Group(steps=[make], on=[Consume(Trigger)], name="make")
 
-    ok = validate_contracts(agents=[agent], seeds=[Trigger, Doc], terminal=[Answer])
+    ok = validate_contracts(groups=[agent], seeds=[Trigger, Doc], terminal=[Answer])
     assert ok.ok
 
-    missing = validate_contracts(agents=[agent], seeds=[Trigger], terminal=[Answer])
+    missing = validate_contracts(groups=[agent], seeds=[Trigger], terminal=[Answer])
     assert any(issue.code == "unknown_input" for issue in missing.issues)
 
 

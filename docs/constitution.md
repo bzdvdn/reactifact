@@ -2585,7 +2585,7 @@ from reactifact import (
     Effects,
     RuntimeResources,
     Step,
-    Agent,
+    Group as Agent,
 )
 from reactifact.runtime import Runtime
 from reactifact.sources import FileSystemSource, SourceRef

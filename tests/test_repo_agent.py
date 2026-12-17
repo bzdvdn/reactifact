@@ -15,7 +15,7 @@ from reactifact.runtime import Runtime
 
 def _context(script: list[str]) -> tuple[Context, Runtime]:
     context = Context(resources=RuntimeResources(llm=ScriptedLLM(script)))
-    runtime = Runtime(context, agents=[*RepoGroups], budget=Budget(max_runs=20))
+    runtime = Runtime(context, groups=[*RepoGroups], budget=Budget(max_runs=20))
     return context, runtime
 
 

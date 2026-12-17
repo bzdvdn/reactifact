@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
-from reactifact.group import Agent
+from reactifact.group import Group
 
 from ..budget import Budget
 from ..context import Context
@@ -99,7 +99,7 @@ class _A2AServer:
 
     def __init__(
         self,
-        agents: Sequence[Agent],
+        agents: Sequence[Group],
         *,
         context_factory: ContextFactory,
         create_message: CreateMessage,
@@ -151,7 +151,7 @@ class _A2AServer:
             context.resume(record.pending_id, text)
         else:
             record.seed_id = self._create_message(context, text)
-        runtime = Runtime(context, agents=list(self.agents), budget=self._budget)
+        runtime = Runtime(context, groups=list(self.agents), budget=self._budget)
         if on_event is None:
             await runtime.arun(max_iterations=self._max_iterations)
         else:
@@ -260,7 +260,7 @@ def _status_update(record: _TaskRecord, state: str, text: str) -> dict[str, Any]
 
 
 def _card(
-    agents: Sequence[Agent], *, name: str, description: str, url: str, version: str
+    agents: Sequence[Group], *, name: str, description: str, url: str, version: str
 ) -> AgentCard:
     skills: list[AgentSkill] = []
     for agent in agents:
@@ -288,7 +288,7 @@ def _card(
 
 
 def create_a2a_router(
-    agents: Sequence[Agent],
+    agents: Sequence[Group],
     *,
     name: str = "reactifact",
     description: str = "A reactifact agent, exposed over the Agent2Agent protocol.",

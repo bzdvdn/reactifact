@@ -13,7 +13,7 @@ import asyncio
 import httpx
 import pytest
 from pydantic import BaseModel
-from reactifact import Agent, Consume, Step
+from reactifact import Consume, Group, Step
 from reactifact.a2a import create_a2a_router
 from reactifact.a2a.models import UserMessage
 
@@ -35,7 +35,7 @@ class Echo(Step):
 
 
 def _app() -> FastAPI:
-    agent = Agent(Agent("echo", steps=[Echo()]), on=[Consume(UserMessage)])
+    agent = Group(Group("echo", steps=[Echo()]), on=[Consume(UserMessage)])
     app = FastAPI()
     app.include_router(create_a2a_router([agent], name="interop-echo"))
     return app

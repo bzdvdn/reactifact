@@ -39,12 +39,12 @@ def run_validate_scene() -> dict[str, Any]:
     finisher = Group(steps=[Finish()], on=Middle, name="finisher")
 
     good = validate_contracts(
-        agents=[producer, finisher],
+        groups=[producer, finisher],
         seeds=[Question],
         terminal=[Final],
     )
     bad = validate_contracts(
-        agents=[finisher],
+        groups=[finisher],
         seeds=[Question],
         terminal=[Final],
     )

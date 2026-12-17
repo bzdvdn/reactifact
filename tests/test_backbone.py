@@ -1,7 +1,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Consume, Context, EventType, Patch, Trigger
+from reactifact import Consume, Context, EventType, Group, Patch, Trigger
 from reactifact.commit import CommitRead, Write
 from reactifact.runtime import Runtime
 
@@ -18,7 +18,7 @@ class Answer(BaseModel):
     text: str
 
 
-class Researcher(Agent):
+class Researcher(Group):
     steps = []
 
     async def run(self, event, context):
@@ -28,7 +28,7 @@ class Researcher(Agent):
         return Patch().create(Evidence(content=q.data.text))
 
 
-class Answerer(Agent):
+class Answerer(Group):
     steps = []
 
     async def run(self, event, context):
@@ -42,9 +42,9 @@ def build_runtime():
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[
-            Agent(Researcher(), on=[Consume(Question)]),
-            Agent(Answerer(), on=[Consume(Evidence)]),
+        groups=[
+            Group(Researcher(), on=[Consume(Question)]),
+            Group(Answerer(), on=[Consume(Evidence)]),
         ],
     )
     question = ctx.create(Question(text="why"))
@@ -139,7 +139,7 @@ def test_reactive_doubling_provenance():
     class Number(BaseModel):
         value: int
 
-    class Doubler(Agent):
+    class Doubler(Group):
         def __init__(self):
             super().__init__(
                 name="doubler",
@@ -153,7 +153,7 @@ def test_reactive_doubling_provenance():
             return Patch().update(art.id, Number(value=art.data.value * 2))
 
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Doubler()])
+    runtime = Runtime(ctx, groups=[Doubler()])
     number = ctx.create(Number(value=5))
     assert asyncio.run(runtime.arun()) == 1
 

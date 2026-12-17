@@ -5,7 +5,7 @@ import json
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Agent, Context, RuntimeResources, Step
+from reactifact import Context, Group, RuntimeResources, Step
 from reactifact.eval import (
     Dataset,
     EvalFailure,
@@ -287,7 +287,7 @@ def test_evaluate_with_scenario_lab_target():
     from reactifact import Consume
     from reactifact.eval import trajectory_match
 
-    agent = Agent(Agent("bump", steps=[Bump()]), on=[Consume(Number)])
+    agent = Group(Group("bump", steps=[Bump()]), on=[Consume(Number)])
     lab = scenario_lab([agent])
     ds = Dataset.from_list(
         [

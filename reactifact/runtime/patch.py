@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from ..artifacts import ArtifactConflict
 from ..commit import Commit, Write
 from ..context import Context
-from ..group import Agent
+from ..group import Group
 from ..guardrails import GuardrailViolation
 from ..patcher import apply_operations
 from ..patches import Create, Delete, Patch, Update
@@ -19,7 +19,7 @@ class PatchApplicator:
     def __init__(self, context: Context) -> None:
         self.context = context
 
-    def validate_types(self, patch: Patch, group: Agent) -> None:
+    def validate_types(self, patch: Patch, group: Group) -> None:
         """Check that every Create matches the group steps' `produces`."""
         if group.steps is None:
             return
@@ -39,7 +39,7 @@ class PatchApplicator:
         for op in patch.operations:
             if isinstance(op, Create) and type(op.data) not in allowed_types:
                 raise ValueError(
-                    f"Agent '{group.name}' created artifact of type "
+                    f"Group '{group.name}' created artifact of type "
                     f"{type(op.data).__name__}, which is not declared in "
                     f"produces: {[t.__name__ for t in allowed_types]}. Declare "
                     "it via the step's `produces=(...)` (or by `produces` itself)."

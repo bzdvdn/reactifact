@@ -136,11 +136,6 @@ class Application:
         self.last_result: RunResult | None = None
 
     @property
-    def schedule(self) -> Any:
-        """Deprecated alias for `turn_schedule`."""
-        return self.turn_schedule
-
-    @property
     def steps(self) -> Sequence[Step] | None:
         return self.pipeline.steps
 
@@ -148,11 +143,6 @@ class Application:
     def groups(self) -> list[Group]:
         """The wiring units (canonical name)."""
         return self.pipeline.groups
-
-    @property
-    def agents(self) -> list[Group]:
-        """Deprecated alias for `groups`."""
-        return self.groups
 
     @property
     def branches(self) -> tuple[Branch, ...]:

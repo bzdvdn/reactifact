@@ -1,8 +1,8 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Consume, Context, RuntimeResources, Step, StepInvocation
-from reactifact.agent import HITLToolAgent, ToolUseAgent
+from reactifact import Consume, Context, Group, RuntimeResources, Step, StepInvocation
+from reactifact.group import HITLToolGroup, ToolUseGroup
 from reactifact.providers import LLMProvider, LLMRequest, LLMResponse
 from reactifact.runtime import Runtime
 from reactifact.tools.agent import AgentAsTool, SubTask
@@ -30,11 +30,11 @@ class MainReport(BaseModel):
 
 
 def sub_agent_factory():
-    class SubAgent(ToolUseAgent):
+    class SubAgent(ToolUseGroup):
         system = "Ты специалист-эксперт."
         tools = []
 
-    return Agent(SubAgent(), on=[Consume(SubTask)])
+    return Group(SubAgent(), on=[Consume(SubTask)])
 
 
 def test_agent_as_tool_returns_sub_agent_final_answer():
@@ -63,15 +63,15 @@ def test_agent_as_tool_returns_sub_agent_final_answer():
                 return None
             call.effects.create(MainReport(text=a.data.text))
 
-    class MainAgent(ToolUseAgent):
+    class MainAgent(ToolUseGroup):
         system = "Делегируй специалисту при необходимости."
         tools = [delegate]
         follow_steps = [BuildReport()]
 
     runtime = Runtime(
         ctx,
-        agents=[
-            *MainAgent().pipeline_agents(name="main", consumes=[Consume(Question)])
+        groups=[
+            *MainAgent().pipeline_groups(name="main", consumes=[Consume(Question)])
         ],
     )
     ctx.create(Question(text="сколько будет?"))
@@ -87,7 +87,7 @@ def test_agent_as_tool_isolated_from_parent_history():
     seen_inputs = []
 
     def sub_factory():
-        class RecordingSubAgent(Agent):
+        class RecordingSubAgent(Group):
             steps = []
 
             async def run(self, event, context):
@@ -101,7 +101,7 @@ def test_agent_as_tool_isolated_from_parent_history():
                     return None
                 return Patch().create(ToolAnswer(text=f"echo:{task.data.text}"))
 
-        return Agent(RecordingSubAgent(), on=[Consume(SubTask)])
+        return Group(RecordingSubAgent(), on=[Consume(SubTask)])
 
     delegate = AgentAsTool(
         name="echo",
@@ -127,15 +127,15 @@ def test_agent_as_tool_isolated_from_parent_history():
                 return None
             call.effects.create(MainReport(text=a.data.text))
 
-    class MainAgent(ToolUseAgent):
+    class MainAgent(ToolUseGroup):
         system = "агент"
         tools = [delegate]
         follow_steps = [BuildReport()]
 
     runtime = Runtime(
         ctx,
-        agents=[
-            *MainAgent().pipeline_agents(name="main", consumes=[Consume(Question)])
+        groups=[
+            *MainAgent().pipeline_groups(name="main", consumes=[Consume(Question)])
         ],
     )
     ctx.create(Question(text="parent question"))
@@ -151,11 +151,11 @@ def test_agent_as_tool_reports_unanswered_pending_question_instead_of_empty_text
     sub_llm = ScriptedLLM(['{"type":"ask","text":"Какой namespace?"}'])
 
     def hitl_sub_factory():
-        class SubAgent(HITLToolAgent):
+        class SubAgent(HITLToolGroup):
             system = "агент"
             tools = []
 
-        return Agent(SubAgent(), on=[Consume(SubTask)])
+        return Group(SubAgent(), on=[Consume(SubTask)])
 
     delegate = AgentAsTool(
         name="ask_hitl",
@@ -181,15 +181,15 @@ def test_agent_as_tool_reports_unanswered_pending_question_instead_of_empty_text
                 return None
             call.effects.create(MainReport(text=a.data.text))
 
-    class MainAgent(ToolUseAgent):
+    class MainAgent(ToolUseGroup):
         system = "агент"
         tools = [delegate]
         follow_steps = [BuildReport()]
 
     runtime = Runtime(
         ctx,
-        agents=[
-            *MainAgent().pipeline_agents(name="main", consumes=[Consume(Question)])
+        groups=[
+            *MainAgent().pipeline_groups(name="main", consumes=[Consume(Question)])
         ],
     )
     ctx.create(Question(text="почисти под"))

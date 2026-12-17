@@ -6,7 +6,7 @@ one domain twist: when an agent is mid-investigation and needs a value the
 user never gave (a namespace, a project, a role), it asks — `Ask(...)`
 → `PendingQuestion` — and the *next* user message resumes that question
 instead of starting a new problem (`create_message` in `web.py`/`chat.py`
-checks for a pending question first). `HITLToolAgent` + `ToolUseHITL` do the
+checks for a pending question first). `HITLToolGroup` + `ToolUseHITL` do the
 reactive ask/resume loop; routing itself is a separate structured LLM step
 (`StructuredLLM`), not folded into a specialist's own prompt.
 
@@ -96,7 +96,7 @@ async def kubectl_restart(
     return await k8s.restart(deployment, namespace)
 ```
 
-`HITLToolAgent` still offers it to the LLM, but a call pauses with a
+`HITLToolGroup` still offers it to the LLM, but a call pauses with a
 `PendingQuestion(kind="approve")`; nothing is executed until the user answers
 `yes`. Both entry points resume it (the web `create_message` and the CLI loop
 handle `clarify` and `approve` alike). Try:
@@ -204,7 +204,7 @@ flowchart LR
 
 Each specialist (`k8s`/`gitlab`/`ansible`) consumes its own `*Problem` type
 *and* `ToolAnswer`/`Observation`/`PendingQuestion` — the self-consume that
-lets `HITLToolAgent`'s reactive ask/resume loop keep running without the
+lets `HITLToolGroup`'s reactive ask/resume loop keep running without the
 specialist declaring that wiring itself (see `reactifact/agent/tool.py`).
 `render` fans in every `*Report` type into one `ChatReply`; a mandatory tool
 parameter that the router never captured is what forces the ask in the first

@@ -7,9 +7,9 @@ from typing import NewType
 import pytest
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Budget,
     Consume,
+    Group,
     Injected,
     Pipeline,
     Step,
@@ -49,17 +49,17 @@ class ConsumerStep(Step):
         return Final(text=item.text)
 
 
-def _producer() -> Agent:
-    return Agent("producer", steps=[ProducerStep()])
+def _producer() -> Group:
+    return Group("producer", steps=[ProducerStep()])
 
 
-def _consumer() -> Agent:
-    return Agent("consumer", steps=[ConsumerStep()])
+def _consumer() -> Group:
+    return Group("consumer", steps=[ConsumerStep()])
 
 
 def test_valid_contracts_are_clean():
     report = validate_contracts(
-        agents=[_producer(), _consumer()],
+        groups=[_producer(), _consumer()],
         seeds=[Question],
         terminal=[Final],
     )
@@ -72,7 +72,7 @@ def test_valid_contracts_are_clean():
 
 def test_unknown_input_is_an_error():
     report = validate_contracts(
-        agents=[_consumer()], seeds=[Question], terminal=[Final]
+        groups=[_consumer()], seeds=[Question], terminal=[Final]
     )
 
     assert report.ok is False
@@ -83,13 +83,13 @@ def test_unknown_input_is_an_error():
 
 
 def test_dead_output_is_a_warning_unless_terminal():
-    report = validate_contracts(agents=[_producer()], seeds=[Question], terminal=[])
+    report = validate_contracts(groups=[_producer()], seeds=[Question], terminal=[])
 
     assert report.ok is True
     assert any(issue.code == "dead_output" for issue in report.warnings)
 
     clean = validate_contracts(
-        agents=[_producer()], seeds=[Question], terminal=[Middle]
+        groups=[_producer()], seeds=[Question], terminal=[Middle]
     )
     assert clean.warnings == []
 
@@ -104,15 +104,15 @@ def test_read_only_step_input_keeps_an_artifact_alive():
         async def run(self, question: Question, middle: Middle) -> Final:
             return Final(text=f"{question.text}:{middle.text}")
 
-    reader = Agent(
-        Agent(
+    reader = Group(
+        Group(
             "reader",
             steps=[ReadsMiddle()],
         ),
         on=[Consume(Question)],
     )
     report = validate_contracts(
-        agents=[_producer(), reader],
+        groups=[_producer(), reader],
         seeds=[Question],
         terminal=[Final],
     )
@@ -129,15 +129,15 @@ def test_read_only_step_input_still_needs_a_producer():
         async def run(self, question: Question, middle: Middle) -> Final:
             return Final(text=f"{question.text}:{middle.text}")
 
-    reader = Agent(
-        Agent(
+    reader = Group(
+        Group(
             "reader",
             steps=[ReadsMissing()],
         ),
         on=[Consume(Question)],
     )
     report = validate_contracts(
-        agents=[reader],
+        groups=[reader],
         seeds=[Question],
         terminal=[Final],
     )
@@ -156,7 +156,7 @@ def test_never_scheduled_ignores_read_only_reads():
             return Final(text=question.text)
 
     report = validate_contracts(
-        agents=[Agent("readonly", steps=[ReadOnly()])],
+        groups=[Group("readonly", steps=[ReadOnly()])],
         seeds=[Question],
         terminal=[Final],
     )
@@ -166,7 +166,7 @@ def test_never_scheduled_ignores_read_only_reads():
 
 def test_duplicate_agent_names_are_errors():
     report = validate_contracts(
-        agents=[_producer(), _producer()],
+        groups=[_producer(), _producer()],
         seeds=[Question],
         terminal=[Middle],
     )
@@ -183,9 +183,9 @@ def test_cycle_without_budget_is_a_warning():
         async def run(self, item: Middle) -> Question:
             return Question(text=item.text)
 
-    cycle = Agent("cycle", steps=[CycleStep()])
+    cycle = Group("cycle", steps=[CycleStep()])
     report = validate_contracts(
-        agents=[_producer(), cycle],
+        groups=[_producer(), cycle],
         seeds=[Question],
         terminal=[Middle],
     )
@@ -201,9 +201,9 @@ def test_correlated_consume_requires_all_parts():
         async def run(self, item: Question) -> Final:
             return Final(text=item.text)
 
-    agent = Agent("join", steps=[Join()])
+    agent = Group("join", steps=[Join()])
     report = validate_contracts(
-        agents=[agent],
+        groups=[agent],
         seeds=[Question, Middle],
         terminal=[Final],
     )
@@ -224,7 +224,7 @@ def test_validate_contracts_accepts_raw_steps():
 def test_validate_contracts_merges_steps_and_groups_in_order():
     report = validate_contracts(
         steps=[ProducerStep()],
-        agents=[_consumer()],
+        groups=[_consumer()],
         seeds=[Question],
         terminal=[Final],
     )
@@ -235,7 +235,7 @@ def test_validate_contracts_rejects_wrong_types():
     with pytest.raises(TypeError, match="steps= accepts Step"):
         validate_contracts(steps=[_producer()])
     with pytest.raises(TypeError, match="accepts a Group"):
-        validate_contracts(agents=[ProducerStep()])
+        validate_contracts(groups=[ProducerStep()])
 
 
 def test_optional_read_guard_does_not_create_a_cycle():
@@ -245,9 +245,9 @@ def test_optional_read_guard_does_not_create_a_cycle():
         async def run(self, middle: Middle | None) -> Middle:
             return Middle(text=middle.text if middle else "new")
 
-    guard = Agent("guard", steps=[GuardStep()], on=[Consume(Question)])
+    guard = Group("guard", steps=[GuardStep()], on=[Consume(Question)])
     report = validate_contracts(
-        agents=[_producer(), guard],
+        groups=[_producer(), guard],
         seeds=[Question],
         terminal=[Middle],
     )
@@ -264,7 +264,7 @@ def test_cycle_with_a_bounded_budget_is_not_a_warning():
             return Question(text=item.text)
 
     report = validate_contracts(
-        agents=[_producer(), Agent("cycle", steps=[CycleStep()])],
+        groups=[_producer(), Group("cycle", steps=[CycleStep()])],
         seeds=[Question],
         terminal=[Middle],
         budget=Budget(max_runs=5),
@@ -281,16 +281,16 @@ def test_allow_cycles_declares_expected_loops():
         async def run(self, item: Middle) -> Question:
             return Question(text=item.text)
 
-    agents = [_producer(), Agent("cycle", steps=[CycleStep()])]
+    agents = [_producer(), Group("cycle", steps=[CycleStep()])]
 
     partial = validate_contracts(
-        agents=agents,
+        groups=agents,
         seeds=[Question],
         terminal=[Middle],
         allow_cycles=[Question],
     )
     expected = validate_contracts(
-        agents=agents,
+        groups=agents,
         seeds=[Question],
         terminal=[Middle],
         allow_cycles=[Question, Middle],
@@ -305,12 +305,12 @@ def test_step_gate_partly_outside_on_is_flagged():
     def read_middle(middle: Middle) -> Final:
         return Final(text=middle.text)
 
-    agent = Agent(
+    agent = Group(
         steps=[StepReaction(read_middle, on=[Middle, Question])],
         on=[Middle],
     )
     report = validate_contracts(
-        agents=[agent], seeds=[Question, Middle], terminal=[Final]
+        groups=[agent], seeds=[Question, Middle], terminal=[Final]
     )
 
     assert any(issue.code == "step_gate_not_in_on" for issue in report.warnings)
@@ -321,9 +321,9 @@ def test_step_with_only_unwoken_gated_inputs_is_flagged():
     def read_middle(middle: Middle) -> Final:
         return Final(text=middle.text)
 
-    agent = Agent(steps=[read_middle], on=[Consume(Question)])
+    agent = Group(steps=[read_middle], on=[Consume(Question)])
     report = validate_contracts(
-        agents=[agent], seeds=[Question, Middle], terminal=[Final]
+        groups=[agent], seeds=[Question, Middle], terminal=[Final]
     )
 
     assert any(issue.code == "step_unreachable" for issue in report.errors)
@@ -335,12 +335,15 @@ def test_groups_is_canonical_and_agents_is_an_alias():
         groups=[_producer()], seeds=[Question], terminal=[Middle]
     )
     agents_report = validate_contracts(
-        agents=[_producer()], seeds=[Question], terminal=[Middle]
+        groups=[_producer()], seeds=[Question], terminal=[Middle]
     )
     assert groups_report.to_dict() == agents_report.to_dict()
 
-    with pytest.raises(TypeError, match="groups= or agents="):
-        validate_contracts(groups=[_producer()], agents=[_producer()])
+    with pytest.raises(TypeError, match="unexpected keyword argument 'agents'"):
+        validate_contracts(
+            groups=[_producer()],
+            agents=[_producer()],  # type: ignore[call-arg]
+        )
 
 
 def test_pipeline_validate_can_suppress_cycle_warnings_for_quick_checks():
@@ -371,7 +374,7 @@ def test_per_step_reactions_do_not_create_a_group_self_cycle():
     def consume_middle(middle: Middle) -> Final:
         return Final(text=middle.text)
 
-    group = Agent(
+    group = Group(
         steps=[
             StepReaction(produce_middle, on=Question),
             StepReaction(consume_middle, on=Middle),
@@ -390,7 +393,7 @@ def test_explicit_group_wake_on_its_own_output_is_a_self_wake():
         async def run(self) -> Middle:
             return Middle(text="again")
 
-    agent = Agent(steps=[SelfWakeStep()], on=[Middle], name="self")
+    agent = Group(steps=[SelfWakeStep()], on=[Middle], name="self")
     report = validate_contracts(groups=[agent], seeds=[Middle], terminal=[Middle])
 
     assert any(issue.code == "self_wake" for issue in report.warnings)
@@ -405,7 +408,7 @@ def test_explicit_group_wake_on_its_own_output_is_a_self_wake():
 
 
 def test_a_required_read_filters_the_self_wake_event():
-    agent = Agent(steps=[ProducerStep()], on=[Middle], name="producer")
+    agent = Group(steps=[ProducerStep()], on=[Middle], name="producer")
     report = validate_contracts(groups=[agent], seeds=[Question], terminal=[Middle])
 
     assert not any(issue.code == "self_wake" for issue in report.warnings)

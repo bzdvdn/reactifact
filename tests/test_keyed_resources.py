@@ -1,4 +1,4 @@
-"""Typed DI for `ResourceKey` values: `Annotated[T, FromKey(KEY)]`."""
+"""Typed DI for `ResourceKey` values: `Annotated[T, KEY]`."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ import pytest
 from pydantic import BaseModel
 from reactifact import (
     Context,
-    FromKey,
     Pipeline,
     ResourceKey,
     RuntimeResources,
@@ -39,11 +38,11 @@ FORMAT = ResourceKey[Callable[[str], str]]("format")
 SETTINGS = ResourceKey[Settings]("settings")
 MISSING = ResourceKey[str]("missing")
 
-Primary = Annotated[str, FromKey(PRIMARY)]
-Providers = Annotated[list[str], FromKey(PROVIDERS)]
-Formatter = Annotated[Callable[[str], str], FromKey(FORMAT)]
-Config = Annotated[Settings, FromKey(SETTINGS)]
-OptionalMissing = Annotated[str | None, FromKey(MISSING)]
+Primary = Annotated[str, PRIMARY]
+Providers = Annotated[list[str], PROVIDERS]
+Formatter = Annotated[Callable[[str], str], FORMAT]
+Config = Annotated[Settings, SETTINGS]
+OptionalMissing = Annotated[str | None, MISSING]
 
 
 class Build(Step):
@@ -72,7 +71,7 @@ def _resources() -> RuntimeResources:
     return resources
 
 
-def test_from_key_injects_values_with_no_convenient_type():
+def test_resource_key_injects_values_with_no_convenient_type():
     context = Context(resources=_resources())
     context.create(Query(text="q"))
 
@@ -83,7 +82,7 @@ def test_from_key_injects_values_with_no_convenient_type():
     assert result.data.text == "cfg:[a,bprimaryq]:primary"
 
 
-def test_from_key_params_are_not_artifact_inputs():
+def test_resource_key_params_are_not_artifact_inputs():
     step = Build()
     assert [spec.artifact_type for spec in step.wake_specs() or ()] == [Query]
 
@@ -92,7 +91,7 @@ def test_from_key_params_are_not_artifact_inputs():
     assert pipeline.validate().ok
 
 
-def test_from_key_optional_missing_returns_none():
+def test_resource_key_optional_missing_returns_none():
     seen: list[str | None] = []
 
     class OptionalBuild(Step):
@@ -110,7 +109,7 @@ def test_from_key_optional_missing_returns_none():
     assert seen == [None]
 
 
-def test_from_key_required_missing_is_loud():
+def test_resource_key_required_missing_is_loud():
     class RequiredBuild(Step):
         produces = (Result,)
         select = (Query,)
@@ -124,11 +123,11 @@ def test_from_key_required_missing_is_loud():
         asyncio.run(Runtime(context, steps=[RequiredBuild()]).arun())
 
 
-def test_tool_from_key_is_excluded_from_schema_and_injected():
+def test_tool_resource_key_is_excluded_from_schema_and_injected():
     @tool
     async def echo(
         text: str,
-        suffix: Annotated[str, FromKey(PRIMARY)],
+        suffix: Annotated[str, PRIMARY],
     ) -> str:
         """Echo text with a keyed suffix."""
         return text + suffix

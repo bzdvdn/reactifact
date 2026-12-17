@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
-from reactifact import Agent, Application, Consume, FakeLLM, PendingQuestion, Pipeline
+from reactifact import Application, Consume, FakeLLM, Group, PendingQuestion, Pipeline
 from reactifact.provenance import DERIVED_FROM
 from reactifact.recipes import (
     ApprovalDecision,
@@ -41,8 +41,8 @@ def _intent(
 
 def test_approval_flow_binds_as_an_agent_with_an_explicit_wake_set():
     flow = ApprovalFlow()
-    agent = Agent(
-        Agent("approval", steps=list(flow)),
+    agent = Group(
+        Group("approval", steps=list(flow)),
         on=[Consume(PendingQuestion), Consume(ApprovalDecision)],
     )
 
@@ -104,9 +104,9 @@ def test_policy_prompt_and_hash_are_visible():
 
 def test_interpret_step_records_the_policy_hash():
     policy = ApprovalPolicy(instructions="custom")
-    result = Application(
-        Pipeline().add([InterpretApproval(policy=policy)]), validate=False
-    ).run(_question(resolution="yes"))
+    pipeline = Pipeline()
+    pipeline.mount([InterpretApproval(policy=policy)])
+    result = Application(pipeline, validate=False).run(_question(resolution="yes"))
     decision = result.context.latest(ApprovalDecision)
 
     assert decision is not None
@@ -141,9 +141,9 @@ def test_low_llm_confidence_is_never_approval():
 
 
 def test_interpret_step_creates_a_linked_decision():
-    result = Application(Pipeline().add([InterpretApproval()]), validate=False).run(
-        _question(resolution="yes")
-    )
+    pipeline = Pipeline()
+    pipeline.mount([InterpretApproval()])
+    result = Application(pipeline, validate=False).run(_question(resolution="yes"))
     decision = result.context.latest(ApprovalDecision)
 
     assert decision is not None
@@ -158,9 +158,9 @@ def test_clarify_step_asks_a_typed_follow_up_once():
         decision="ambiguous",
         confidence=0.2,
     )
-    result = Application(Pipeline().add([ClarifyApproval()]), validate=False).run(
-        ambiguous
-    )
+    pipeline = Pipeline()
+    pipeline.mount([ClarifyApproval()])
+    result = Application(pipeline, validate=False).run(ambiguous)
     pending = result.context.pending_questions()
 
     assert len(pending) == 1
@@ -177,9 +177,9 @@ def test_approve_does_not_trigger_clarification():
         decision="approve",
         confidence=0.95,
     )
-    result = Application(Pipeline().add([ClarifyApproval()]), validate=False).run(
-        approved
-    )
+    pipeline = Pipeline()
+    pipeline.mount([ClarifyApproval()])
+    result = Application(pipeline, validate=False).run(approved)
 
     assert result.context.pending_questions() == []
 

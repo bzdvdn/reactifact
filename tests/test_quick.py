@@ -4,12 +4,12 @@ import asyncio
 
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Application,
     Budget,
     Consume,
     Context,
     Effects,
+    Group,
     Pipeline,
     RunConfig,
     step,
@@ -259,7 +259,7 @@ async def echo_reply(call):
 
 def test_chat_agent_in_memory_session_and_history():
     pipeline = Pipeline(seed_type=Question)
-    pipeline.mount([Agent(steps=[echo_reply], on=[Consume(Question)], name="echo")])
+    pipeline.mount([Group(steps=[echo_reply], on=[Consume(Question)], name="echo")])
     assistant = chat_agent(pipeline, llm=FakeLLM())
 
     first = asyncio.run(assistant.invoke("hi", session_id="s1"))
@@ -289,7 +289,7 @@ async def llm_chat_reply(call):
 
 def test_chat_agent_passes_provider_to_the_turn():
     pipeline = Pipeline(seed_type=Question)
-    pipeline.mount(Agent(steps=[llm_chat_reply], on=[Consume(Question)], name="llm"))
+    pipeline.mount(Group(steps=[llm_chat_reply], on=[Consume(Question)], name="llm"))
     assistant = chat_agent(pipeline, llm=ScriptedLLM(['{"text":"from provider"}']))
 
     result = asyncio.run(assistant.invoke("hi", session_id="p"))
@@ -327,7 +327,7 @@ def test_quick_agent_composes_in_a_plain_runtime():
 
     ctx = Context(resources=RuntimeResources(llm=llm))
     ctx.create(Question(text="hello"))
-    asyncio.run(Runtime(ctx, agents=[qa.agent]).arun())
+    asyncio.run(Runtime(ctx, groups=[qa.agent]).arun())
     assert ctx.latest(AnswerBody) is not None
 
 
@@ -340,7 +340,7 @@ def test_context_is_available_before_ask():
 def test_chat_agent_reuses_an_application_config():
     """`chat_agent(app)` keeps the app's config instead of inventing one."""
     pipeline = Pipeline(seed_type=Question, answer_type=ChatReply)
-    pipeline.mount(Agent(steps=[echo_reply], on=[Consume(Question)], name="echo"))
+    pipeline.mount(Group(steps=[echo_reply], on=[Consume(Question)], name="echo"))
     app = Application(pipeline)
 
     assistant = chat_agent(app)
@@ -351,7 +351,7 @@ def test_chat_agent_reuses_an_application_config():
 
 def test_chat_agent_merges_application_config_overrides():
     pipeline = Pipeline(seed_type=Question, answer_type=ChatReply)
-    pipeline.mount(Agent(steps=[echo_reply], on=[Consume(Question)], name="echo"))
+    pipeline.mount(Group(steps=[echo_reply], on=[Consume(Question)], name="echo"))
     sentinel = object()
     app = Application(pipeline, config=RunConfig(tracer=sentinel))
 
@@ -363,7 +363,7 @@ def test_chat_agent_merges_application_config_overrides():
 
 def test_chat_agent_explicit_llm_wins_over_the_app_config():
     pipeline = Pipeline(seed_type=Question, answer_type=ChatReply)
-    pipeline.mount(Agent(steps=[echo_reply], on=[Consume(Question)], name="echo"))
+    pipeline.mount(Group(steps=[echo_reply], on=[Consume(Question)], name="echo"))
     app = Application(
         pipeline, config=RunConfig(resources=RuntimeResources(llm=FakeLLM()))
     )
@@ -376,7 +376,7 @@ def test_chat_agent_explicit_llm_wins_over_the_app_config():
 
 def test_chat_agent_explicit_resources_win_over_the_app_llm():
     pipeline = Pipeline(seed_type=Question, answer_type=ChatReply)
-    pipeline.mount(Agent(steps=[echo_reply], on=[Consume(Question)], name="echo"))
+    pipeline.mount(Group(steps=[echo_reply], on=[Consume(Question)], name="echo"))
     app = Application(
         pipeline, config=RunConfig(resources=RuntimeResources(llm=FakeLLM()))
     )
@@ -389,7 +389,7 @@ def test_chat_agent_explicit_resources_win_over_the_app_llm():
 
 def test_chat_agent_shares_the_app_trace_store_with_partial_overrides():
     pipeline = Pipeline(seed_type=Question, answer_type=ChatReply)
-    pipeline.mount(Agent(steps=[echo_reply], on=[Consume(Question)], name="echo"))
+    pipeline.mount(Group(steps=[echo_reply], on=[Consume(Question)], name="echo"))
     app = Application(pipeline, config=RunConfig(traces=True))
 
     assistant = chat_agent(app, budget=Budget(max_runs=3))

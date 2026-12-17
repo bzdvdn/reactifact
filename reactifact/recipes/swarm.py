@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 from ..artifacts import Artifact
 from ..budget import RunStats
 from ..context import Context
-from ..group import Agent
+from ..group import Group
 from ..subflow import run_subflow
 
 
@@ -81,7 +81,7 @@ def _final_of(
 
 async def swarm(
     parent: Context,
-    agents: Mapping[str, Agent] | None = None,
+    agents: Mapping[str, Group] | None = None,
     *,
     start: str,
     input: BaseModel | Artifact[Any],

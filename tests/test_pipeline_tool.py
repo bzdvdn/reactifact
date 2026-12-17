@@ -23,7 +23,9 @@ def answer(question: Question) -> Answer:
 
 
 def _pipeline() -> Pipeline:
-    return Pipeline(seed_type=Question, answer_type=Answer).add([answer])
+    pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+    pipeline.mount([answer])
+    return pipeline
 
 
 def test_as_tool_exposes_the_seed_schema_and_returns_the_answer():
@@ -50,7 +52,8 @@ def test_as_tool_defaults_name_and_description():
 
 
 def test_as_tool_requires_typed_models():
-    pipeline = Pipeline().add([answer])
+    pipeline = Pipeline()
+    pipeline.mount([answer])
 
     with pytest.raises(TypeError):
         Application(pipeline, validate=False).as_tool()

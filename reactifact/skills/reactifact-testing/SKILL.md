@@ -77,6 +77,16 @@ Every failure raises `AssertionFailure` with the observed data inlined, so the
 pytest output is the debug report. `result.explain()` prints artifacts, the
 relation graph, the agent path, tool/LLM calls and errors as one string.
 
+## Live events
+
+`ScenarioLab(app, on_event=callback)` and `Scenario(...)` deliver live
+`ScenarioEvent`s while a run is in progress: kinds `turn_start`, `agent_start`,
+`agent_end`, `agent_retry`, `tool_end`, `turn_end`. `event.agent` is the
+executed `Group.name` (the same value recorded on trace spans); the `agent_*`
+names mirror the observability vocabulary (`AgentSpan`, `RunEvent`), not a
+second authoring primitive. `ScenarioLab` has only the `on_event=` callback;
+`on_agent_start` and `on_agent_retry` are lower-level `Tracer` hooks.
+
 ## Faults and stubs
 
 Queue one-shot faults for the next run — no monkeypatching:

@@ -104,9 +104,10 @@ class ApprovalFlow(list[Step]):
             policy=policy,
             steps=[DeployOnApproval()],   # your domain action
         )
-        pipeline = Pipeline().add([AskApproval(), *flow])
+        pipeline = Pipeline()
+        pipeline.mount([AskApproval(), *flow])
 
-    The result is a plain step list, not an `Agent`: the runtime still
+    The result is a plain step list, not an `Group`: the runtime still
     derives scheduling from each step's `reads`. Pass `clarify=False` when
     the app handles ambiguous answers itself.
     """

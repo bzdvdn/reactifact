@@ -9,7 +9,6 @@ definition.
 
 from __future__ import annotations
 
-import warnings
 from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -84,11 +83,6 @@ class PipelineDefinition:
     @property
     def groups(self) -> list[Group]:
         raise NotImplementedError
-
-    @property
-    def agents(self) -> list[Group]:
-        """Deprecated alias for `groups`."""
-        return self.groups
 
     @property
     def branches(self) -> tuple[Branch, ...]:
@@ -229,15 +223,6 @@ class PipelineDefinition:
             self._frozen = True
         return report
 
-    def schedule(self) -> Schedule:
-        """Deprecated alias for `turn_schedule`."""
-        warnings.warn(
-            "Pipeline.schedule() is deprecated; use turn_schedule",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return self.turn_schedule
-
 
 class Pipeline(WiringMixin, PipelineDefinition):
     """A typed, reactive pipeline: author it, then pass it to `Application`.
@@ -326,11 +311,6 @@ class Pipeline(WiringMixin, PipelineDefinition):
         if self._stages:
             return [group for stage in self._stages for group in stage.groups]
         return _unique_groups(list(self._groups))
-
-    @property
-    def agents(self) -> list[Group]:
-        """Deprecated alias for `groups`."""
-        return self.groups
 
     @property
     def branches(self) -> tuple[Branch, ...]:

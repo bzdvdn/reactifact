@@ -4,7 +4,7 @@ A `Group` owns its steps, its policy (retry/timeout/fallback) and the
 artifacts that wake it (`on=` / `Consume`). `Pipeline.on(...)` always requires an
 explicit `on=...`; the low-level constructor can also clone another
 group or wrap a single step, which is what `Runtime(steps=...)` and
-imperative subclasses need. `Agent` remains as a compatibility alias.
+imperative subclasses need.
 """
 
 from __future__ import annotations
@@ -635,10 +635,6 @@ class Group(ABC):  # noqa: B024 — interface without abstract methods, run() ha
                     result.append(artifact_type)
         return tuple(result)
 
-    def agents(self) -> list[Group]:
-        """Deprecated alias for `as_units()`; use `as_units()`."""
-        return self.as_units()
-
     def branch_unmatched(
         self, event: Event, context: Context | None
     ) -> tuple[str, Any] | None:
@@ -909,17 +905,13 @@ def normalize_groups(
     *,
     steps: Sequence[Any] | None = None,
     groups: Sequence[Any] | None = None,
-    agents: Sequence[Any] | None = None,
 ) -> list[Group]:
     """Normalize `steps`/`groups` into scheduling units.
 
     A raw step becomes a group of one. `groups=` accepts a `Group` or an
-    object exposing `.as_units()` (or the legacy `.agents()`) and expands it
-    eagerly, in order. `agents=` is the deprecated alias for `groups=`.
+    object exposing `.as_units()` and expands it eagerly, in order.
     """
-    if groups is not None and agents is not None:
-        raise TypeError("normalize_groups takes groups= or agents=, not both")
-    units = groups if groups is not None else agents
+    units = groups
     result: list[Group] = []
 
     def add_unit(unit: Any, *, allow_step: bool) -> None:
@@ -934,10 +926,10 @@ def normalize_groups(
                 )
             result.append(Group(unit))
             return
-        source = getattr(unit, "as_units", None) or getattr(unit, "agents", None)
+        source = getattr(unit, "as_units", None)
         if not callable(source):
             raise TypeError(
-                "groups= expects a Group or an object with .as_units()/.agents(), "
+                "groups= expects a Group or an object with .as_units(), "
                 f"got {type(unit).__name__}"
             )
         expanded = source()
@@ -958,12 +950,7 @@ def normalize_groups(
     return result
 
 
-Agent = Group
-normalize_agents = normalize_groups
-
 __all__ = [
-    "Agent",
     "Group",
-    "normalize_agents",
     "normalize_groups",
 ]

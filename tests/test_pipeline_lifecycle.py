@@ -24,6 +24,11 @@ class Service:
         self.name = name
 
 
+def _mounted(pipeline: Pipeline, *steps: object) -> Pipeline:
+    pipeline.mount(list(steps))
+    return pipeline
+
+
 @step(select=Question)
 def with_service(question: Question, service: Service) -> Answer:
     return Answer(text=f"{service.name}:{question.text}")
@@ -40,7 +45,7 @@ def test_lifespan_resources_are_entered_and_closed():
         closed.append(True)
 
     runner = Application(
-        Pipeline().add([with_service]),
+        _mounted(Pipeline(), with_service),
         config=RunConfig(lifespan=lifespan),
         validate=False,
     )
@@ -62,7 +67,7 @@ def test_sync_run_requires_entering_a_lifespan_pipeline():
         yield RuntimeResources()
 
     runner = Application(
-        Pipeline().add([with_service]),
+        _mounted(Pipeline(), with_service),
         config=RunConfig(lifespan=lifespan),
         validate=False,
     )
@@ -72,7 +77,7 @@ def test_sync_run_requires_entering_a_lifespan_pipeline():
 
 def test_test_client_has_an_in_memory_trace_store():
     runner = Application(
-        Pipeline().add([with_service]),
+        _mounted(Pipeline(), with_service),
         config=RunConfig(resources=RuntimeResources(llm=FakeLLM())),
         validate=False,
     )
@@ -87,7 +92,7 @@ def test_test_client_has_an_in_memory_trace_store():
 
 
 def test_application_test_client_keeps_the_run_config():
-    pipeline = Pipeline(seed_type=Question, answer_type=Answer).add([with_service])
+    pipeline = _mounted(Pipeline(seed_type=Question, answer_type=Answer), with_service)
     runner = Application(
         pipeline,
         config=RunConfig(
@@ -103,7 +108,7 @@ def test_application_test_client_keeps_the_run_config():
 
 
 def test_application_accepts_run_config():
-    pipeline = Pipeline(seed_type=Question, answer_type=Answer).add([with_service])
+    pipeline = _mounted(Pipeline(seed_type=Question, answer_type=Answer), with_service)
     runner = Application(
         pipeline,
         config=RunConfig(
@@ -122,7 +127,7 @@ def test_application_accepts_run_config():
 
 def test_pipeline_answer_returns_the_typed_model():
     runner = Application(
-        Pipeline(seed_type=Question, answer_type=Answer).add([with_service]),
+        _mounted(Pipeline(seed_type=Question, answer_type=Answer), with_service),
         config=RunConfig(
             resources=RuntimeResources().with_overrides({Service: Service("typed")})
         ),
@@ -134,7 +139,7 @@ def test_pipeline_answer_returns_the_typed_model():
 
 def test_test_pipeline_answer_and_trace_sample():
     runner = Application(
-        Pipeline(answer_type=Answer).add([with_service]),
+        _mounted(Pipeline(answer_type=Answer), with_service),
         config=RunConfig(
             resources=RuntimeResources().with_overrides({Service: Service("test")}),
             traces=True,

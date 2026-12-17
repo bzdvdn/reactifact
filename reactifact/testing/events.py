@@ -20,7 +20,9 @@ class ScenarioEvent:
     `kind` is one of `turn_start`, `turn_end`, `agent_start`, `agent_end`,
     `agent_retry`, `tool_end`. `error` is a formatted string (type + message),
     and `data` carries small, JSON-friendly details such as tool/operation
-    counts.
+    counts. `agent` is the executed `Group.name` (the same value recorded on
+    trace spans); the `agent_*` kinds mirror the `RunTrace`/`RunEvent`
+    vocabulary.
     """
 
     kind: str

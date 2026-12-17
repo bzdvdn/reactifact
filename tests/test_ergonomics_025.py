@@ -21,7 +21,7 @@ from reactifact import (
     Unscoped,
     step,
 )
-from reactifact.agent import Agent
+from reactifact.group import Group
 from reactifact.recipes.conversation import TurnContext, TurnContextStep, TurnFacts
 from reactifact.runtime import Runtime
 
@@ -140,7 +140,7 @@ def test_side_effect_only_step_allows_empty_produces_and_reports_deletes():
 
     from reactifact.contracts import describe_contracts
 
-    report = describe_contracts([Agent(steps=[Cleanup()])]).to_dict()
+    report = describe_contracts([Group(steps=[Cleanup()])]).to_dict()
     step_contract = report["agents"][0]["steps"][0]
     assert step_contract["produces"] == []
     assert step_contract["deletes"] == ["Answer"]

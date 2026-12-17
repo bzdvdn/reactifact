@@ -23,7 +23,9 @@ def report(tick: Tick) -> Report:
 
 
 def _pipeline() -> Pipeline:
-    return Pipeline(seed_type=Tick, answer_type=Report).add([report])
+    pipeline = Pipeline(seed_type=Tick, answer_type=Report)
+    pipeline.mount([report])
+    return pipeline
 
 
 def test_pipeline_ticks_until_max_ticks():

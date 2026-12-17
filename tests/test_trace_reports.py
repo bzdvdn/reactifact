@@ -79,9 +79,9 @@ def test_trace_diff_reports_outcome_and_changes():
 
 
 def test_pipeline_traces_are_readable_from_the_result():
-    runner = Application(
-        Pipeline().add([answer]), config=RunConfig(traces=True), validate=False
-    )
+    pipeline = Pipeline()
+    pipeline.mount([answer])
+    runner = Application(pipeline, config=RunConfig(traces=True), validate=False)
     result = runner.run(Question(text="hi"))
     assert result.trace_id
     trace = asyncio.run(result.trace())

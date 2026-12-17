@@ -22,6 +22,11 @@ class Answer(BaseModel):
     text: str
 
 
+def _mounted(pipeline: Pipeline, *steps: object) -> Pipeline:
+    pipeline.mount(list(steps))
+    return pipeline
+
+
 class Service:
     def __init__(self, name: str):
         self.name = name
@@ -41,7 +46,7 @@ def test_registered_typed_resource_is_injected():
     resources = RuntimeResources()
     resources.register(Service, Service("base"))
     result = Application(
-        Pipeline().add([with_service]),
+        _mounted(Pipeline(), with_service),
         config=RunConfig(resources=resources),
         validate=False,
     ).run(Question(text="q"))
@@ -52,7 +57,7 @@ def test_pipeline_override_replaces_a_resource():
     resources = RuntimeResources()
     resources.register(Service, Service("base"))
     runner = Application(
-        Pipeline().add([with_service]),
+        _mounted(Pipeline(), with_service),
         config=RunConfig(resources=resources),
         validate=False,
     ).override(Service, Service("override"))
@@ -67,7 +72,7 @@ def test_pipeline_override_replaces_a_resource():
 def test_builtin_llm_is_resolved_by_protocol():
     resources = RuntimeResources(llm=FakeLLM())
     result = Application(
-        Pipeline().add([with_llm]),
+        _mounted(Pipeline(), with_llm),
         config=RunConfig(resources=resources),
         validate=False,
     ).run(Question(text="q"))
@@ -76,7 +81,7 @@ def test_builtin_llm_is_resolved_by_protocol():
 
 def test_pipeline_llm_shortcut():
     result = Application(
-        Pipeline().add([with_llm]),
+        _mounted(Pipeline(), with_llm),
         config=RunConfig(resources=RuntimeResources(llm=FakeLLM())),
         validate=False,
     ).run(Question(text="q"))
@@ -89,7 +94,7 @@ class OverrideLLM(FakeLLM):
 
 def test_override_wins_over_the_pipeline_llm():
     runner = Application(
-        Pipeline().add([with_llm]),
+        _mounted(Pipeline(), with_llm),
         config=RunConfig(resources=RuntimeResources(llm=FakeLLM())),
         validate=False,
     ).override(LLMProvider, OverrideLLM())

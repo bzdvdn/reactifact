@@ -3,7 +3,7 @@
 This is the OpenAPI-shaped view of a reactifact graph: not a run trace, but the
 declared surface a module exposes. It is intentionally read-only and
 deterministic — `reactifact contracts <module>` renders Markdown/JSON from the
-same `Agent` objects the runtime uses, so docs cannot drift from code.
+same `Group` objects the runtime uses, so docs cannot drift from code.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..branching.cases import case_label, case_matches
 from ..consume import Consume, CorrelatedConsume
-from ..group import Agent
+from ..group import Group
 from ..selector import describe_condition
 from ..step import Step
 from ..step.select import SelectSpec
@@ -90,7 +90,7 @@ class BranchContract:
 
 @dataclass(frozen=True)
 class ContractReport:
-    """The declared contract of one or more `Agent`s.
+    """The declared contract of one or more `Group`s.
 
     `seed_schema` / `answer_schema` are optional JSON Schemas attached by
     `Pipeline.describe()`; a plain `describe_contracts()` call leaves them
@@ -391,7 +391,7 @@ def _step_contract(step: Step) -> StepContract:
     )
 
 
-def _group_contract(group: Agent) -> AgentContract:
+def _group_contract(group: Group) -> AgentContract:
     steps = tuple(
         _step_contract(step) for step in (getattr(group, "steps", None) or ())
     )
@@ -428,7 +428,7 @@ def _branch_contract(branch: Any) -> BranchContract:
 
 
 def describe_contracts(
-    agents: Sequence[Agent] | None = None,
+    agents: Sequence[Group] | None = None,
     *,
     branches: Sequence[Any] = (),
 ) -> ContractReport:

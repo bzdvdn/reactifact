@@ -46,14 +46,18 @@ def tag(item: Artifact[Item], tag: Artifact[Tag]) -> Relate:
 
 
 def test_edit_updates_fields():
-    result = Application(Pipeline().add([rename])).run(Item(text="hello"))
+    pipeline = Pipeline()
+    pipeline.mount([rename])
+    result = Application(pipeline).run(Item(text="hello"))
     item = result.context.latest(Item)
     assert item is not None
     assert item.data.text == "HELLO"
 
 
 def test_drop_deletes_the_artifact():
-    result = Application(Pipeline().add([remove])).run(Item(text="bye"))
+    pipeline = Pipeline()
+    pipeline.mount([remove])
+    result = Application(pipeline).run(Item(text="bye"))
     assert result.context.latest(Item) is None
 
 

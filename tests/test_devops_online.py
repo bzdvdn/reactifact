@@ -21,7 +21,7 @@ def _offline_store(tmp_path, texts):
     for text in texts:
         context = Context(resources=RuntimeResources())
         context.create(UserMsg(text=text))
-        asyncio.run(Runtime(context, agents=[Route], tracer=Tracer(store=store)).arun())
+        asyncio.run(Runtime(context, groups=[Route], tracer=Tracer(store=store)).arun())
     return store
 
 

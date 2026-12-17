@@ -3,7 +3,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Consume, Context, Patch, Step, StepInvocation
+from reactifact import Consume, Context, Group, Patch, Step, StepInvocation
 from reactifact.runtime import Runtime
 
 
@@ -18,14 +18,14 @@ class Explode(Step):
         raise RuntimeError("boom inside the agent")
 
 
-class ExplodeAgent(Agent):
+class ExplodeAgent(Group):
     name = "explode"
     steps = [Explode()]
 
 
 def test_astream_propagates_agent_error():
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Agent(ExplodeAgent(), on=[Consume(Trigger)])])
+    runtime = Runtime(ctx, groups=[Group(ExplodeAgent(), on=[Consume(Trigger)])])
     ctx.create(Trigger())
 
     async def collect():
@@ -41,7 +41,7 @@ def test_astream_propagates_agent_error():
 
 def test_arun_propagates_agent_error():
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Agent(ExplodeAgent(), on=[Consume(Trigger)])])
+    runtime = Runtime(ctx, groups=[Group(ExplodeAgent(), on=[Consume(Trigger)])])
     ctx.create(Trigger())
     try:
         asyncio.run(runtime.arun())
@@ -65,7 +65,7 @@ class Survive(Step):
         return None
 
 
-class SurviveAgent(Agent):
+class SurviveAgent(Group):
     name = "survive"
     steps = [Survive()]
 
@@ -77,9 +77,9 @@ def test_isolate_errors_lets_other_agents_finish():
     caught: list[Exception] = []
     runtime = Runtime(
         ctx,
-        agents=[
-            Agent(ExplodeAgent(), on=[Consume(Trigger)]),
-            Agent(SurviveAgent(), on=[Consume(Trigger)]),
+        groups=[
+            Group(ExplodeAgent(), on=[Consume(Trigger)]),
+            Group(SurviveAgent(), on=[Consume(Trigger)]),
         ],
         isolate_errors=True,
         on_agent_error=lambda agent, event, exc: caught.append(exc),
@@ -98,7 +98,7 @@ def test_isolate_errors_lets_other_agents_finish():
 def test_isolate_errors_default_still_propagates():
     """isolate_errors defaults to False: existing fail-loud behavior is unchanged."""
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Agent(ExplodeAgent(), on=[Consume(Trigger)])])
+    runtime = Runtime(ctx, groups=[Group(ExplodeAgent(), on=[Consume(Trigger)])])
     ctx.create(Trigger())
     try:
         asyncio.run(runtime.arun())
@@ -127,7 +127,7 @@ class Flaky(Step):
         call.effects.create(Done())
 
 
-class FlakyAgent(Agent):
+class FlakyAgent(Group):
     name = "flaky"
     steps = [Flaky()]
 
@@ -142,7 +142,7 @@ def test_failed_generation_keeps_its_trigger_for_retry():
     """
     _attempts["n"] = 0
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Agent(FlakyAgent(), on=[Consume(Trigger)])])
+    runtime = Runtime(ctx, groups=[Group(FlakyAgent(), on=[Consume(Trigger)])])
     ctx.create(Trigger())
 
     try:
@@ -163,7 +163,7 @@ def test_failed_generation_keeps_its_trigger_for_retry():
 def test_arun_once_consumes_trigger_but_keeps_derived_event():
     """One generation: the trigger is consumed, its output's event is not."""
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Agent(SurviveAgent(), on=[Consume(Trigger)])])
+    runtime = Runtime(ctx, groups=[Group(SurviveAgent(), on=[Consume(Trigger)])])
     ctx.create(Trigger())
 
     runs = asyncio.run(runtime.arun_once())

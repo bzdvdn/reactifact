@@ -19,7 +19,7 @@ from typing import Any, Literal
 
 from .budget import Budget
 from .consume import Consume, CorrelatedConsume
-from .group import Agent, normalize_agents
+from .group import Group, normalize_groups
 
 Severity = Literal["error", "warning"]
 
@@ -112,7 +112,7 @@ def _types_of(specs: Iterable[Consume]) -> set[str]:
     return names
 
 
-def _wake_types(agent: Agent) -> set[str]:
+def _wake_types(agent: Group) -> set[str]:
     """Types that can wake the agent.
 
     An agent's explicit `consumes` wins; an agent around a raw agent derives
@@ -128,7 +128,7 @@ def _wake_types(agent: Agent) -> set[str]:
     )
 
 
-def _read_types(agent: Agent) -> set[str]:
+def _read_types(agent: Group) -> set[str]:
     """Every type the agent reads, including read-only inputs.
 
     Read-only step inputs (`Consume(..., wakes=False)`, or a typed param missing
@@ -144,7 +144,7 @@ def _read_types(agent: Agent) -> set[str]:
     return types
 
 
-def _cycle_read_types(agent: Agent) -> set[str]:
+def _cycle_read_types(agent: Group) -> set[str]:
     """Types that make a real scheduling cycle.
 
     Optional and collection reads are guards (`read_guard`): they let a step
@@ -213,7 +213,7 @@ def _step_may_run_on(step: Any, artifact: str) -> bool:
     return not required
 
 
-def _deleted_types(agent: Agent) -> set[str]:
+def _deleted_types(agent: Group) -> set[str]:
     return {
         _name(artifact_type)
         for step in agent.steps or ()
@@ -233,7 +233,7 @@ def _step_produced_types(step: Any) -> set[str]:
     return names
 
 
-def _produced_types(agent: Agent) -> set[str]:
+def _produced_types(agent: Group) -> set[str]:
     names: set[str] = set()
     for step in agent.steps or ():
         names.update(_step_produced_types(step))
@@ -282,7 +282,7 @@ def _staged_issues(
     stages: Iterable[Any],
     *,
     terminal: Iterable[type | str],
-    agents: Iterable[Agent],
+    agents: Iterable[Group],
 ) -> None:
     """Stage-order checks that only a `Pipeline` definition can provide.
 
@@ -299,7 +299,7 @@ def _staged_issues(
     for index, stage in enumerate(stage_list):
         if getattr(stage, "reopen", False):
             reopen.add(index)
-        for agent in getattr(stage, "agents", ()) or ():
+        for agent in getattr(stage, "groups", ()) or ():
             for artifact in _produced_types(agent):
                 produced.setdefault(artifact, []).append(index)
             for artifact in _wake_types(agent):
@@ -334,7 +334,7 @@ def _staged_issues(
             )
 
 
-def _scratch_issues(report: ValidationReport, agents: Iterable[Agent]) -> None:
+def _scratch_issues(report: ValidationReport, agents: Iterable[Group]) -> None:
     """Warn about `scratch=True` artifacts that no step/cleanup deletes."""
     agent_list = list(agents)
     deleted = {artifact for agent in agent_list for artifact in _deleted_types(agent)}
@@ -361,7 +361,6 @@ def validate_contracts(
     *,
     steps: Iterable[Any] | None = None,
     groups: Iterable[Any] | None = None,
-    agents: Iterable[Any] | None = None,
     seeds: Iterable[type | str] = (),
     terminal: Iterable[type | str] = (),
     resource_types: Iterable[type | str] = (),
@@ -372,7 +371,7 @@ def validate_contracts(
 
     Mirrors `Runtime`: `steps=` accepts raw `Step`s (each is wrapped in an
     implicit group of one) and `groups=` accepts scheduling units. They can be
-    passed together. `agents=` remains a compatibility alias for `groups=`.
+    passed together.
 
     - consumed type with no producer and not in `seeds` → **error**
       `unknown_input`;
@@ -397,12 +396,9 @@ def validate_contracts(
     Multiple producers of one artifact type are normal in a reactive graph;
     they are not reported as a contract problem.
     """
-    if groups is not None and agents is not None:
-        raise TypeError("validate_contracts takes groups= or agents=, not both")
-    units = groups if groups is not None else agents
-    agent_list = normalize_agents(
+    agent_list = normalize_groups(
         steps=list(steps) if steps is not None else None,
-        agents=list(units or ()),
+        groups=list(groups or ()),
     )
     seed_names = {_name(type_) for type_ in seeds}
     terminal_names = {_name(type_) for type_ in terminal}

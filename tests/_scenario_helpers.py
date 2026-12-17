@@ -6,14 +6,14 @@ from collections.abc import Sequence
 from typing import Any
 
 from reactifact import Application, Pipeline, RunConfig
-from reactifact.agent import Agent
 from reactifact.budget import Budget
+from reactifact.group import Group
 from reactifact.resources import RuntimeResources
 from reactifact.testing import ScenarioLab
 
 
 def application_for(
-    agents: Sequence[Agent],
+    agents: Sequence[Group],
     *,
     resources: RuntimeResources | Any | None = None,
     budget: Budget | None = None,
@@ -32,7 +32,7 @@ def application_for(
 
 
 def scenario_lab(
-    agents: Sequence[Agent],
+    agents: Sequence[Group],
     *,
     resources: RuntimeResources | Any | None = None,
     budget: Budget | None = None,

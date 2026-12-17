@@ -14,7 +14,7 @@ from ..budget import Budget
 from ..consume import Consume
 from ..context import Context
 from ..events import Event
-from ..group import Agent
+from ..group import Group
 from ..invocation import Invocation
 from ..resources import RuntimeResources
 from ..runtime import Dispatcher, DispatchErrorHandler, Runtime
@@ -81,7 +81,7 @@ class _ChatEngine:
         self,
         *,
         store: SessionStore,
-        agents: Sequence[Agent],
+        agents: Sequence[Group],
         user_message: type[BaseModel],
         reply: Callable[[Context, str], dict[str, Any]] | ChatReply,
         session_state: Callable[[Context], dict[str, Any]] | None = None,
@@ -94,7 +94,7 @@ class _ChatEngine:
         status_filter: Callable[[ProgressEvent], bool] | None = None,
         fallback_reply: str = "No reply assembled.",
         isolate_errors: bool = False,
-        on_agent_error: Callable[[Agent, Event, BaseException], None] | None = None,
+        on_agent_error: Callable[[Group, Event, BaseException], None] | None = None,
         session_save_policy: Literal["per_commit", "per_turn"] = "per_commit",
         memory: ChatMemory | None = None,
         dispatcher: Dispatcher | None = None,
@@ -189,7 +189,7 @@ class _ChatEngine:
                     await resources.aclose()
             raise
 
-    def memory_agents(self) -> list[Agent]:
+    def memory_agents(self) -> list[Group]:
         """The bounded-memory agent implied by `memory=`, or none."""
         memory = self._memory
         if memory is None:
@@ -228,8 +228,8 @@ class _ChatEngine:
         else:
             return []  # compaction-only: no message-level memory agent
         return [
-            Agent(
-                Agent("memory", steps=[produce]),
+            Group(
+                Group("memory", steps=[produce]),
                 on=[Consume.by_base(t) for t in message_types],
             )
         ]

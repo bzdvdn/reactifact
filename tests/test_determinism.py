@@ -3,7 +3,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Consume, Context, RuntimeResources, step
+from reactifact import Consume, Context, Group, RuntimeResources, step
 from reactifact.providers import LLMProvider, LLMRequest, LLMResponse
 from reactifact.replay import ReplayLLM, counter_ids, verify_run
 from reactifact.runtime import Runtime
@@ -35,13 +35,13 @@ async def random_data_produce(call):
 
 
 def _agent(produce_obj) -> object:
-    return Agent(Agent("a", steps=[produce_obj]), on=[Consume(Q)])
+    return Group(Group("a", steps=[produce_obj]), on=[Consume(Q)])
 
 
 async def _build(agent, resources):
     context = Context(resources=resources)
     context.create(Q(text="q"))  # also auto-id
-    await Runtime(context, agents=[agent]).arun()
+    await Runtime(context, groups=[agent]).arun()
     return context
 
 

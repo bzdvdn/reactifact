@@ -67,7 +67,7 @@ class QuickToolsAgent:
     """An LLM + tools agent, built by `tools_agent(...)`.
 
     `.ask()` runs one turn and returns the final text (or `None` when no
-    provider/reply); `.agent` is the resulting `Agent`, so it mounts on your own `Runtime`
+    provider/reply); `.agent` is the resulting `Group`, so it mounts on your own `Runtime`
     unchanged.
     """
 

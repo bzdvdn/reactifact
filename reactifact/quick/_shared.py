@@ -10,7 +10,7 @@ from pydantic import BaseModel
 from ..artifacts import Artifact
 from ..budget import Budget
 from ..context import Context
-from ..group import Agent
+from ..group import Group
 from ..providers import LLMProvider, from_env
 from ..recipes import find
 from ..resources import RuntimeResources
@@ -21,12 +21,12 @@ from .models import Question
 
 async def _arun(
     context: Context,
-    agents: Sequence[Agent],
+    agents: Sequence[Group],
     *,
     budget: Budget | None,
     tracer: Any,
 ) -> None:
-    await Runtime(context, agents=list(agents), budget=budget, tracer=tracer).arun()
+    await Runtime(context, groups=list(agents), budget=budget, tracer=tracer).arun()
 
 
 def _default_resources(

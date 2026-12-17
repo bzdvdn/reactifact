@@ -5,41 +5,46 @@ reactifact is pre-1.0, one maintainer. This page is the honest current state of
 [CHANGELOG.md](https://github.com/bzdvdn/reactifact/blob/master/CHANGELOG.md)
 for what's already shipped, release by release.
 
-_Last reviewed: 2026-12-03._
+_Last reviewed: 2026-12-16._
 
 ## Now
 
-- **Stabilize the 0.33 authoring model.** 0.33 shipped `Agent` as the single
-  group, typed inputs, `Step.on`/`Select`, and return-style
-  `Ensure`/`Emit`/`Edit`/`Drop`/`Relate`. Remaining work is closing migration,
-  docs and skill gaps, collecting feedback, and freezing the vocabulary before
-  1.0. No new authoring constructs unless a migration gap proves one is needed.
-- **Finish the artifact-state compatibility edges.** `Artifact` is a frozen
-  handle over an append-only `ArtifactStore`; `Context.artifact_version` /
-  `version_history` / `find_versions` are canonical, persistence is v2
-  (`blobs` + version index + commit `data_ref`), and compaction is
-  authoritative. Remaining work is closing compatibility edges and docs.
-- **Keep the design docs current.** `docs/constitution.md` is now marked
-  historical; the current model is documented in [Concepts](en/concepts.md),
+- **0.40 — API consolidation (the last planned breaking release).** One
+  canonical name per concept, no compatibility aliases. `Agent`,
+  `ToolUseAgent`, `HITLToolAgent`, `FromKey`, `Pipeline.add`,
+  `pipeline_agents`, `normalize_agents`, the `reactifact.agent` package,
+  `agents=`/`schedule()` aliases, `Artifact.at/history/diff` bridges and
+  `Daemon.runner`/`Step.read_specs` are removed; see
+  [Migrating to 0.40.0](en/migration-0.40.md). All documented submodule
+  `__all__` sets are pinned by `tests/test_public_api.py`.
+- **Collect feedback from 0.39/0.40 users.** The support refund example,
+  knowledge layer and contract/trace surfaces are the reference path. The next
+  two minor releases must stay breaking-free before 1.0.
+- **Keep the design docs current.** `docs/constitution.md` is historical; the
+  current model is documented in [Concepts](en/concepts.md),
   [Why reactifact](en/why-reactifact.md) and [API](en/api.md). Accepted
-  decisions since the 0.25 constitution are recorded in
-  [Architecture decisions](decisions/README.md): derived graph, Agent-owned
-  wake contract, `Select` vs `Consume`, return-style first, and the
-  single-process boundary.
-- **Keep the example set small.** The repo keeps the reference applications
-  (`devops`, `knowledge`, `forklab`, `repair`, `medic_lab`, `fintech_audit`,
-  `starter_app`, `chat`, `approval_gate`) instead of maintaining every
-  historical pattern demo.
-- **MCP hardening** (more transport coverage, more real-server testing) before
-  adding new integration surfaces.
+  decisions live in [Architecture decisions](decisions/README.md).
+- **Keep the example set small.** The two flagship walkthroughs are
+  `examples/support` (HITL, tools and trace) and `examples/fintech_audit`
+  (computed answer, citations and deterministic replay); the other examples
+  stay reference demos rather than a maintained catalogue.
+- **MCP hardening** (transport coverage and real-server tests) before adding
+  new integration surfaces.
 
 ## Next
 
-- **Stable 1.0** — freeze the public API surface, commit to semver guarantees,
-  and close out breaking changes before they accumulate further. The surface
-  has three stability tiers:
+- **0.41 — semantics, durability and safety hardening (no breaking changes).**
+  Pin and test the execution contract: scheduler ordering, budget deadlines,
+  crash/resume, at-least-once/outbox idempotency, canonical hashing, replay,
+  branch/merge, storage migrations and the guardrail/authz/quota/masking
+  surfaces.
+- **0.42 — 1.0 release candidate (no breaking changes).** Finish the migration
+  guide from 0.x, wheel/template smoke tests, documentation and benchmark-free
+  quickstart polish, and collect the first external case studies.
+- **Stable 1.0** — freeze the public API surface and commit to SemVer 1.x. The
+  surface has three stability tiers:
   - **Core** (frozen hardest): `Context`/`Artifact` (frozen handle + version
-    store)/`Effects`/`Patch`/`Step`/`Agent`/`Source`/`Provenance`/HITL
+    store)/`Effects`/`Patch`/`Step`/`Group`/`Source`/`Provenance`/HITL
     (`PendingQuestion`, `human.ask`/`resume`), plus `RuntimeResources`'s own
     extension points — `context_builder` (`reactifact.context_builder`) and
     `verification_threshold` (`reactifact.verify`) count as core because
@@ -47,18 +52,18 @@ _Last reviewed: 2026-12-03._
   - **"In the box"** (stable, evolves faster than core): `Tool`/`ToolUse`/
     `ToolUseHITL` (including the destructive-tool approval gate),
     `reactifact.tools.native`, `reactifact.tools.agent.AgentAsTool`, `verify.Verify`'s metric
-    surface, MCP, tracing/observability, providers. Same semver discipline, a
-    lower bar for additive capability.
+    surface, MCP, A2A, tracing/observability, providers, knowledge, quick,
+    masking, web and testing. Same SemVer discipline, a lower bar for additive
+    capability.
   - **Recipes** (`reactifact.recipes`, [docs/en/recipes.md](en/recipes.md)) —
     frozen at 1.0, explicitly the layer meant to keep growing fastest post-1.0;
     new recipes are additive, framework-internal moves stay off their public
     surface.
 
-- **More `Source` integrations** — today's built-in sources are filesystem,
-  CSV, embeddings and `WebSource` (see the `knowledge` example). The `Source`
-  protocol (`reactifact/sources.py`) is intentionally small so this grows by
-  adding implementations, not by changing the abstraction: direct API sources,
-  SQL and keyword search are the concrete gaps.
+- **Post-1.0 additive work** — more `Source`/`Connector` implementations (SQL,
+  direct APIs, keyword search), a first-party dispatcher/relay recipe or
+  optional package if real demand appears, and richer receipt/audit export
+  formats. New integrations live outside the core package.
 
 ## Non-goals (for now)
 
@@ -72,6 +77,9 @@ opposite promise:
 - **No large pre-built agent/tool marketplace.** The `Source` and MCP
   abstractions stay small and composable rather than growing a plugin
   ecosystem to compete on integration count.
+- **No distributed/worker-pool runtime before 1.0.** The current contract is
+  single-process with durable sessions and an optional outbox dispatcher;
+  scale-out, if it comes, belongs in a separate optional package.
 
 ## Contributing to the direction
 

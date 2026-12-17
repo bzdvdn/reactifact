@@ -6,12 +6,12 @@ import asyncio
 
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Application,
     Artifact,
     Chat,
     Consume,
     Context,
+    Group,
     Pipeline,
     ReactiveSchedule,
     RunConfig,
@@ -88,14 +88,14 @@ def _pipeline(stages: list[Stage]) -> Pipeline:
     pipeline = Pipeline(seed_type=Seed, answer_type=C)
     for stage in stages:
         with pipeline.stage(stage.name, reopen=stage.reopen, wake=stage.wake):
-            for agent in stage.agents:
+            for agent in stage.groups:
                 pipeline.mount(agent)
     return pipeline
 
 
 def test_staged_pipeline_flattens_agents_and_uses_a_staged_schedule():
-    a = Agent(Agent("a", steps=[MakeA()]), on=[Consume(Seed)])
-    b = Agent(Agent("b", steps=[MakeB()]), on=[Consume(A)])
+    a = Group(Group("a", steps=[MakeA()]), on=[Consume(Seed)])
+    b = Group(Group("b", steps=[MakeB()]), on=[Consume(A)])
     pipeline = _pipeline(
         [
             Stage("one", [a]),
@@ -103,8 +103,8 @@ def test_staged_pipeline_flattens_agents_and_uses_a_staged_schedule():
         ]
     )
 
-    assert pipeline.agents == [a, b]
-    assert pipeline.agents == [a, b]
+    assert pipeline.groups == [a, b]
+    assert pipeline.groups == [a, b]
     assert isinstance(pipeline.turn_schedule, StagedSchedule)
     flat = Pipeline()
     flat.mount([a, b])
@@ -133,15 +133,15 @@ def test_staged_runner_runs_each_stage_to_completion():
         [
             Stage(
                 "one",
-                [Agent(Agent("a", steps=[TrackA()]), on=[Consume(Seed)])],
+                [Group(Group("a", steps=[TrackA()]), on=[Consume(Seed)])],
             ),
             Stage(
                 "two",
-                [Agent(Agent("b", steps=[TrackB()]), on=[Consume(A)])],
+                [Group(Group("b", steps=[TrackB()]), on=[Consume(A)])],
             ),
             Stage(
                 "three",
-                [Agent(Agent("c", steps=[TrackC()]), on=[Consume(B)])],
+                [Group(Group("c", steps=[TrackC()]), on=[Consume(B)])],
             ),
         ]
     )
@@ -166,19 +166,19 @@ def test_later_stage_sees_an_artifact_whose_event_was_consumed_earlier():
         [
             Stage(
                 "one",
-                [Agent(Agent("a", steps=[MakeA()]), on=[Consume(Seed)])],
+                [Group(Group("a", steps=[MakeA()]), on=[Consume(Seed)])],
             ),
             Stage(
                 "two",
                 [
-                    Agent(
-                        Agent(
+                    Group(
+                        Group(
                             "reader",
                             steps=[AlsoConsumesA()],
                         ),
                         on=[Consume(A)],
                     ),
-                    Agent(Agent("b", steps=[MakeB()]), on=[Consume(A)]),
+                    Group(Group("b", steps=[MakeB()]), on=[Consume(A)]),
                 ],
             ),
         ]
@@ -203,14 +203,14 @@ def test_reopen_lets_a_later_stage_feed_an_earlier_one():
             Stage(
                 "one",
                 [
-                    Agent(Agent("a", steps=[MakeA()]), on=[Consume(Seed)]),
-                    Agent(Agent("feedback", steps=[FeedBack()]), on=[Consume(B)]),
+                    Group(Group("a", steps=[MakeA()]), on=[Consume(Seed)]),
+                    Group(Group("feedback", steps=[FeedBack()]), on=[Consume(B)]),
                 ],
                 reopen=True,
             ),
             Stage(
                 "two",
-                [Agent(Agent("b", steps=[MakeB()]), on=[Consume(A)])],
+                [Group(Group("b", steps=[MakeB()]), on=[Consume(A)])],
             ),
         ]
     )
@@ -235,9 +235,9 @@ def test_chat_uses_the_pipeline_schedule():
 
     pipeline = Pipeline(seed_type=Seed, answer_type=B)
     with pipeline.stage("one"):
-        pipeline.mount(Agent(Agent("a", steps=[TrackA()]), on=[Consume(Seed)]))
+        pipeline.mount(Group(Group("a", steps=[TrackA()]), on=[Consume(Seed)]))
     with pipeline.stage("two"):
-        pipeline.mount(Agent(Agent("b", steps=[TrackB()]), on=[Consume(A)]))
+        pipeline.mount(Group(Group("b", steps=[TrackB()]), on=[Consume(A)]))
     chat = Chat(
         pipeline=pipeline,
         store=SessionStore(InMemoryKVBackend()),
@@ -261,20 +261,20 @@ def test_pipeline_requires_agents_to_build():
         raise AssertionError("expected ValueError")
 
 
-def test_stage_requires_agents():
+def test_stage_requires_groups():
     try:
         Stage("empty", [])
     except ValueError as exc:
-        assert "agent" in str(exc)
+        assert "group" in str(exc)
     else:  # pragma: no cover
         raise AssertionError("expected ValueError")
 
 
 def test_staged_stop_reports_stopped() -> None:
-    stage = Stage("make", [Agent(Agent("a", steps=[MakeA()]), on=[Consume(Seed)])])
+    stage = Stage("make", [Group(Group("a", steps=[MakeA()]), on=[Consume(Seed)])])
     runtime = Runtime(
         Context(),
-        agents=list(stage.agents),
+        groups=list(stage.groups),
         turn_schedule=StagedSchedule([stage]),
     )
     runtime.request_stop()
@@ -285,11 +285,11 @@ def test_staged_stop_reports_stopped() -> None:
 
 
 def test_second_staged_run_on_the_same_context_is_quiescent():
-    one = Stage("one", [Agent(Agent("a", steps=[MakeA()]), on=[Consume(Seed)])])
-    two = Stage("two", [Agent(Agent("b", steps=[MakeB()]), on=[Consume(A)])])
+    one = Stage("one", [Group(Group("a", steps=[MakeA()]), on=[Consume(Seed)])])
+    two = Stage("two", [Group(Group("b", steps=[MakeB()]), on=[Consume(A)])])
     runtime = Runtime(
         Context(resources=RuntimeResources()),
-        agents=[*one.agents, *two.agents],
+        groups=[*one.groups, *two.groups],
         turn_schedule=StagedSchedule([one, two]),
     )
     runtime.context.create(Seed(text="x"))
@@ -319,12 +319,12 @@ def test_stage_wake_context_can_see_a_long_lived_artifact():
     def run_with(wake: str) -> int:
         stage = Stage(
             "one",
-            [Agent(Agent("a", steps=[MakeFromSettings()]), on=[Consume(Settings)])],
+            [Group(Group("a", steps=[MakeFromSettings()]), on=[Consume(Settings)])],
             wake=wake,
         )
         runtime = Runtime(
             Context(resources=RuntimeResources()),
-            agents=list(stage.agents),
+            groups=list(stage.groups),
             turn_schedule=StagedSchedule([stage]),
         )
         runtime.context.create(Settings(text="config"))
@@ -351,13 +351,13 @@ def test_stage_wake_events_skips_the_synthetic_pass():
             Stage(
                 "one",
                 [
-                    Agent(Agent("a", steps=[MakeA()]), on=[Consume(Seed)]),
-                    Agent(Agent("early", steps=[AlsoConsumesA()]), on=[Consume(A)]),
+                    Group(Group("a", steps=[MakeA()]), on=[Consume(Seed)]),
+                    Group(Group("early", steps=[AlsoConsumesA()]), on=[Consume(A)]),
                 ],
             ),
             Stage(
                 "two",
-                [Agent(Agent("b", steps=[MakeB()]), on=[Consume(A)])],
+                [Group(Group("b", steps=[MakeB()]), on=[Consume(A)])],
                 wake="events",
             ),
         ]
@@ -371,12 +371,12 @@ def test_stage_wake_events_skips_the_synthetic_pass():
 
 
 def test_runtime_agents_outside_stages_run_in_a_tail_stage():
-    one = Stage("one", [Agent(Agent("a", steps=[MakeA()]), on=[Consume(Seed)])])
-    two = Stage("two", [Agent(Agent("b", steps=[MakeB()]), on=[Consume(A)])])
-    extra = Agent(Agent("c", steps=[MakeC()]), on=[Consume(B)])
+    one = Stage("one", [Group(Group("a", steps=[MakeA()]), on=[Consume(Seed)])])
+    two = Stage("two", [Group(Group("b", steps=[MakeB()]), on=[Consume(A)])])
+    extra = Group(Group("c", steps=[MakeC()]), on=[Consume(B)])
     runtime = Runtime(
         Context(resources=RuntimeResources()),
-        agents=[*one.agents, *two.agents, extra],
+        groups=[*one.groups, *two.groups, extra],
         turn_schedule=StagedSchedule([one, two]),
     )
     runtime.context.create(Seed(text="x"))
@@ -396,12 +396,12 @@ def test_tail_stage_name_does_not_collide_with_a_user_stage():
 
     stage = Stage(
         "extras",
-        [Agent(Agent("a", steps=[MakeA()]), on=[Consume(Seed)])],
+        [Group(Group("a", steps=[MakeA()]), on=[Consume(Seed)])],
     )
-    extra = Agent(Agent("c", steps=[FromA()]), on=[Consume(A)])
+    extra = Group(Group("c", steps=[FromA()]), on=[Consume(A)])
     runtime = Runtime(
         Context(resources=RuntimeResources()),
-        agents=[*stage.agents, Agent(extra)],
+        groups=[*stage.groups, Group(extra)],
         turn_schedule=StagedSchedule([stage]),
     )
     runtime.context.create(Seed(text="x"))
@@ -416,15 +416,15 @@ def test_chat_memory_runs_in_a_staged_pipeline():
         [
             Stage(
                 "one",
-                [Agent(Agent("a", steps=[MakeA()]), on=[Consume(Seed)])],
+                [Group(Group("a", steps=[MakeA()]), on=[Consume(Seed)])],
             ),
             Stage(
                 "two",
-                [Agent(Agent("b", steps=[MakeB()]), on=[Consume(A)])],
+                [Group(Group("b", steps=[MakeB()]), on=[Consume(A)])],
             ),
             Stage(
                 "three",
-                [Agent(Agent("c", steps=[MakeC()]), on=[Consume(B)])],
+                [Group(Group("c", steps=[MakeC()]), on=[Consume(B)])],
             ),
         ]
     )
@@ -443,12 +443,12 @@ def test_chat_memory_runs_in_a_staged_pipeline():
 
 
 def test_tail_coverage_is_by_agent_name():
-    first = Agent(Agent("a", steps=[MakeA()]), on=[Consume(Seed)])
-    same_name = Agent(Agent("a", steps=[MakeA()]), on=[Consume(Seed)])
+    first = Group(Group("a", steps=[MakeA()]), on=[Consume(Seed)])
+    same_name = Group(Group("a", steps=[MakeA()]), on=[Consume(Seed)])
     stage = Stage("one", [first])
     runtime = Runtime(
         Context(resources=RuntimeResources()),
-        agents=[first, same_name],
+        groups=[first, same_name],
         turn_schedule=StagedSchedule([stage]),
     )
     runtime.context.create(Seed(text="x"))
@@ -568,7 +568,7 @@ def test_post_turn_runs_once_after_the_schedule():
         calls.append(len(context.pending_events()))
 
     pipeline = _pipeline(
-        [Stage("one", [Agent(Agent("a", steps=[MakeA()]), on=[Consume(Seed)])])]
+        [Stage("one", [Group(Group("a", steps=[MakeA()]), on=[Consume(Seed)])])]
     )
     context = Context()
     context.create(Seed(text="x"))
@@ -626,7 +626,7 @@ def test_post_turn_changes_are_saved_with_per_commit():
             [
                 Stage(
                     "one",
-                    [Agent(Agent("a", steps=[MakeA()]), on=[Consume(Seed)])],
+                    [Group(Group("a", steps=[MakeA()]), on=[Consume(Seed)])],
                 )
             ]
         )

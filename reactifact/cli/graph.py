@@ -21,7 +21,7 @@ def cmd_graph(args: argparse.Namespace) -> int:
         from ..validate import validate_contracts
 
         report = validate_contracts(
-            agents=agents,
+            groups=agents,
             seeds=args.seed or config.seeds,
             terminal=args.terminal or config.terminal,
             budget=budget_from_config(config),

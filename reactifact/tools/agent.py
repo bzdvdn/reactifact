@@ -34,7 +34,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from reactifact.group import Agent
+from reactifact.group import Group
 
 from ..budget import Budget
 from ..context import Context
@@ -61,7 +61,7 @@ class AgentAsTool(Tool):
         *,
         name: str,
         description: str,
-        agent_factory: Callable[[], Agent],
+        agent_factory: Callable[[], Group],
         resources: RuntimeResources,
         input_type: type[BaseModel] = SubTask,
         output_type: type[BaseModel] | None = None,
@@ -92,7 +92,7 @@ class AgentAsTool(Tool):
         sub_context = Context(resources=self.resources)
         sub_agent = self.agent_factory()
         sub_runtime = Runtime(
-            sub_context, agents=[sub_agent], budget=Budget(max_runs=self.max_runs)
+            sub_context, groups=[sub_agent], budget=Budget(max_runs=self.max_runs)
         )
         sub_context.create(self.input_type(text=query))
         await sub_runtime.arun()

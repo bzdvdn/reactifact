@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Agent, Consume, Context, RuntimeResources, Step
+from reactifact import Consume, Context, Group, RuntimeResources, Step
 from reactifact.guardrails import (
     DenyListGuardrail,
     GuardrailPolicy,
@@ -34,13 +34,13 @@ class Rewrite(Step):
 
 
 def _group():
-    return Agent(Agent("rewrite", steps=[Rewrite()]), on=[Consume(Question)])
+    return Group(Group("rewrite", steps=[Rewrite()]), on=[Consume(Question)])
 
 
 def _run(resources, text: str):
     ctx = Context(resources=resources)
     ctx.create(Question(text=text))
-    asyncio.run(Runtime(ctx, agents=[_group()]).arun())
+    asyncio.run(Runtime(ctx, groups=[_group()]).arun())
     return ctx
 
 

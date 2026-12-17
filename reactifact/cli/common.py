@@ -7,7 +7,7 @@ from __future__ import annotations
 import importlib
 from typing import TYPE_CHECKING, Any
 
-from ..group import Agent
+from ..group import Group
 from ..pipeline import Pipeline, PipelineDefinition
 
 #: Where `reactifact run` writes traces and `reactifact trace` reads them.
@@ -34,7 +34,7 @@ def load_attr(spec: str) -> Any:
 
 def _call_factory(value: Any, spec: str) -> Any:
     """Call a `module:build_pipeline` factory once, if the attr is callable."""
-    if callable(value) and not isinstance(value, Agent):
+    if callable(value) and not isinstance(value, Group):
         try:
             return value()
         except TypeError as exc:
@@ -65,12 +65,12 @@ def load_source(spec: str) -> Any:
     return _call_factory(value, spec)
 
 
-def as_agents(value: Any, spec: str) -> list[Agent]:
-    """Normalize an Agent/Pipeline/Application/list into scheduling units."""
-    if isinstance(value, Agent):
+def as_agents(value: Any, spec: str) -> list[Group]:
+    """Normalize an Group/Pipeline/Application/list into scheduling units."""
+    if isinstance(value, Group):
         return [value]
     if isinstance(value, (list, tuple)):
-        result: list[Agent] = []
+        result: list[Group] = []
         for item in value:
             result.extend(as_agents(item, spec))
         if not result:
@@ -88,7 +88,7 @@ def as_agents(value: Any, spec: str) -> list[Agent]:
     if pipeline is not None:
         return as_agents(pipeline, spec)
     raise SystemExit(
-        f"{spec!r} must resolve to Agent, Pipeline, Application or a list; "
+        f"{spec!r} must resolve to Group, Pipeline, Application or a list; "
         f"got {type(value).__name__}"
     )
 
@@ -117,7 +117,7 @@ def load_pipeline(spec: str) -> Pipeline:
     return pipeline
 
 
-def load_agents(spec: str) -> list[Agent]:
+def load_agents(spec: str) -> list[Group]:
     module_name, has_attr, attr = spec.partition(":")
     try:
         module = importlib.import_module(module_name)
@@ -130,22 +130,22 @@ def load_agents(spec: str) -> list[Agent]:
     if has_attr:
         return as_agents(load_source(spec), spec)
 
-    agents = [value for value in vars(module).values() if isinstance(value, Agent)]
+    agents = [value for value in vars(module).values() if isinstance(value, Group)]
     if not agents:
         # The demos instantiate their agents inline — synthesize the blueprint
-        # from every Agent subclass defined in the module (stateless containers).
+        # from every Group subclass defined in the module (stateless containers).
         classes = [
             value
             for _name, value in sorted(vars(module).items())
             if isinstance(value, type)
-            and issubclass(value, Agent)
-            and value is not Agent
+            and issubclass(value, Group)
+            and value is not Group
             and value.__module__ == module_name
         ]
         agents = [cls() for cls in classes]
     if not agents:
         raise SystemExit(
-            f"no Agent instances or Agent subclasses found in "
+            f"no Group instances or Group subclasses found in "
             f'{module_name!r}; use the "module:Attr" form'
         )
     return agents

@@ -1,7 +1,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Consume, Context, Patch, RuntimeResources
+from reactifact import Consume, Context, Group, Patch, RuntimeResources
 from reactifact.runtime import Runtime
 from reactifact.sources import FileSystemSource, SourceRef
 
@@ -18,7 +18,7 @@ class TypedDoc(BaseModel):
     content: str
 
 
-class SearchScout(Agent):
+class SearchScout(Group):
     """Fan-out across sources: each source searches in its own way (§8)."""
 
     steps = []
@@ -35,7 +35,7 @@ class SearchScout(Agent):
         return patch
 
 
-class TypedResolver(Agent):
+class TypedResolver(Group):
     """Materializes a lazy reference into a typed artifact."""
 
     steps = []
@@ -75,9 +75,9 @@ def build_multisource(tmp_path):
     ctx = Context(resources=RuntimeResources(sources=sources))
     runtime = Runtime(
         ctx,
-        agents=[
-            Agent(SearchScout(), on=[Consume(Question)]),
-            Agent(TypedResolver(), on=[Consume(SourceRef)]),
+        groups=[
+            Group(SearchScout(), on=[Consume(Question)]),
+            Group(TypedResolver(), on=[Consume(SourceRef)]),
         ],
     )
     return ctx, runtime
@@ -147,7 +147,7 @@ def test_patch_create_idempotent_by_id():
 
     from reactifact import EventType, Trigger
 
-    class Counter(Agent):
+    class Counter(Group):
         def __init__(self):
             super().__init__(
                 name="counter",
@@ -158,7 +158,7 @@ def test_patch_create_idempotent_by_id():
             return Patch().create(Number(value=42), id="the-number")
 
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Counter()])
+    runtime = Runtime(ctx, groups=[Counter()])
 
     ctx.create(Question(text="a"))
     asyncio.run(runtime.arun())

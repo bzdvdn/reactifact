@@ -44,8 +44,7 @@ pipeline.on(Question, answer, name="answer")
   own wake contract inside the group; the group wakes on the union.
 - `mount(group|fragment|sequence)` adds an already-built unit; use it when the group already declares `on=` or you are mounting a fragment/sequence. `pipeline.on` is point wiring, not a replacement for `mount`.
 - A pipeline fragment (tool loop, recipe) exposes `pipeline_groups(...)`;
-  `pipeline.on(trigger, fragment)` calls it (`pipeline_agents` remains a
-  compatibility alias, deprecated for new code).
+  `pipeline.on(trigger, fragment)` calls it.
 - Multiple agents may consume the same type; several producers of one type
   are normal.
 

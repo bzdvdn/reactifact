@@ -22,25 +22,20 @@ if TYPE_CHECKING:
 class Stage:
     """One staged execution phase.
 
-    Agents inside a stage are fully reactive; the next stage starts only after
+    Groups inside a stage are fully reactive; the next stage starts only after
     this one settles. `reopen=True` lets an event produced by a later stage
     re-enter this stage (bounded by the turn's generation budget).
     """
 
     name: str
-    agents: tuple[Group, ...]
+    groups: tuple[Group, ...]
     reopen: bool
     wake: WakeMode
-
-    @property
-    def groups(self) -> tuple[Group, ...]:
-        """The stage's groups (canonical name; `agents` is the alias)."""
-        return self.agents
 
     def __init__(
         self,
         name: str,
-        agents: Sequence[Group | Any],
+        groups: Sequence[Group | Any],
         reopen: bool = False,
         wake: WakeMode = "turn",
     ) -> None:
@@ -48,15 +43,15 @@ class Stage:
             raise ValueError("Stage.name must be a non-empty string")
         if wake not in ("turn", "context", "events"):
             raise ValueError("Stage.wake must be 'turn', 'context' or 'events'")
-        units = list(agents)
+        units = list(groups)
         resolved = normalize_groups(
             steps=[unit for unit in units if isinstance(unit, Step)],
             groups=[unit for unit in units if not isinstance(unit, Step)],
         )
         if not resolved:
-            raise ValueError(f"Stage {name!r} needs at least one agent")
+            raise ValueError(f"Stage {name!r} needs at least one group")
         object.__setattr__(self, "name", name)
-        object.__setattr__(self, "agents", tuple(resolved))
+        object.__setattr__(self, "groups", tuple(resolved))
         object.__setattr__(self, "reopen", reopen)
         object.__setattr__(self, "wake", wake)
 

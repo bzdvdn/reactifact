@@ -6,7 +6,6 @@ import copy
 import hashlib
 import inspect
 import json
-import warnings
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from typing import (
@@ -110,8 +109,8 @@ class Step:
     #: Primary-output alias, used by `Step(Foo)`/`@step(Foo)` and 0.1.x code.
     artifact_type: ArtifactType | None = None
     #: Hard per-step deadline, in seconds. The runtime cancels this step when
-    #: it passes; the agent then fails (and `Agent.retry`, if set, may retry
-    #: the whole agent). `Agent.timeout` remains the outer bound.
+    #: it passes; the agent then fails (and `Group.retry`, if set, may retry
+    #: the whole agent). `Group.timeout` remains the outer bound.
     timeout: float | None = None
     #: Scheduling priority within a generation (lower runs earlier), copied to
     #: the implicit group that `Runtime(steps=...)` creates.
@@ -125,7 +124,7 @@ class Step:
     #: are allowed.
     provenance: RelationName | str | bool | None = None
     #: Retry policy for this step, copied to the implicit group created by
-    #: `Runtime(steps=...)`. `Agent` remains for shared retry across steps.
+    #: `Runtime(steps=...)`. `Group` remains for shared retry across steps.
     retry: RetryPolicy | None = None
     #: Stable id for return-style creates: when true, a created model gets
     #: `type:trigger:content-hash` instead of a random id, so a re-trigger
@@ -423,15 +422,6 @@ class Step:
             if artifact_type is None or artifact_type in consume.require:
                 return consume
         return None
-
-    def read_specs(self) -> tuple[Consume, ...] | None:
-        """Deprecated alias for `Step.wake_specs()`."""
-        warnings.warn(
-            "Step.read_specs() is deprecated; use Step.wake_specs()",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return self.wake_specs()
 
     def bind(self, owner: Any) -> Step:
         """Bind a `@step`-decorated method to its owning instance."""

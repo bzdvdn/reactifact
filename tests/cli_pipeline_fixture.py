@@ -19,9 +19,12 @@ def answer(question: Question) -> Answer:
     return Answer(text=question.text.upper())
 
 
-pipeline = Pipeline(seed_type=Question, answer_type=Answer).add([answer])
+pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+pipeline.mount([answer])
 
 
 def build_pipeline() -> Pipeline:
     """A zero-argument factory, like an app's DI-aware `build_pipeline()`."""
-    return Pipeline(seed_type=Question, answer_type=Answer).add([answer])
+    pipeline = Pipeline(seed_type=Question, answer_type=Answer)
+    pipeline.mount([answer])
+    return pipeline

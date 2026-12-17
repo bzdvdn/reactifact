@@ -121,6 +121,13 @@ immediately. `on_event` is also accepted by `Scenario` (via
 `lab.scenario()`), and exceptions raised inside the callback never break the
 run.
 
+Here `event.agent` is the name of the executed `Group` (`Group.name`), the same
+value recorded on trace spans; the `agent_*` event kinds mirror the
+observability vocabulary (`AgentSpan`, `RunEvent`), not a second authoring
+primitive. `ScenarioLab` exposes only the `on_event=` callback — the hook names
+`on_agent_start` / `on_agent_retry` belong to the lower-level `Tracer`
+protocol.
+
 The `reactifact scenario` CLI prints each scenario's result (and failure
 traceback/state) as soon as that scenario finishes, and `--live` streams agent
 starts/errors during the run; it defaults to on when stdout is a TTY.

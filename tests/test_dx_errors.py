@@ -51,6 +51,6 @@ def test_missing_input_says_when_nothing_produces_it():
     context = Context()
     context.create(A(value=1))
     with pytest.raises(TypeError) as error:
-        Runtime(context, steps=[lonely], agents=[]).run()
+        Runtime(context, steps=[lonely], groups=[]).run()
     message = str(error.value)
     assert "No step in this runtime produces it" in message

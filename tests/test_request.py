@@ -3,7 +3,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Consume, Context, current_request, step
+from reactifact import Consume, Context, Group, current_request, step
 from reactifact.runtime import Runtime
 
 
@@ -25,9 +25,9 @@ def test_call_request_is_available_inside_produces():
         call.effects.create(Out(text="ok"))
         return None
 
-    agent = Agent(Agent("a", steps=[p]), on=[Consume(In)])
+    agent = Group(Group("a", steps=[p]), on=[Consume(In)])
     ctx = Context()
-    runtime = Runtime(ctx, agents=[agent])
+    runtime = Runtime(ctx, groups=[agent])
     ctx.create(In(text="hi"))
     asyncio.run(runtime.arun(request={"user": "bob", "tenant": "acme"}))
 
@@ -44,9 +44,9 @@ def test_request_is_empty_when_not_passed_and_reset_after():
         call.effects.create(Out(text="ok"))
         return None
 
-    agent = Agent(Agent("a", steps=[p]), on=[Consume(In)])
+    agent = Group(Group("a", steps=[p]), on=[Consume(In)])
     ctx = Context()
-    runtime = Runtime(ctx, agents=[agent])
+    runtime = Runtime(ctx, groups=[agent])
     ctx.create(In(text="hi"))
     asyncio.run(runtime.arun())
 
@@ -69,7 +69,7 @@ def test_chat_invoke_passes_request_to_produces(tmp_path):
         call.effects.create(Out(text="ok"))
         return None
 
-    agent = Agent(Agent("a", steps=[p]), on=[Consume(In)])
+    agent = Group(Group("a", steps=[p]), on=[Consume(In)])
     assistant = make_chat(
         store=SessionStore(FileKVBackend(str(tmp_path / "sessions"))),
         agents=[agent],

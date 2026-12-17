@@ -14,11 +14,11 @@ tool's JSON schema and is not derived as a step artifact.
 describes what actually happens (a registered collaborator is injected, not a
 provider callable being invoked).
 
-Use `FromKey(KEY)` when the resource is registered under a `ResourceKey` — two
-instances of one type, a protocol/callable, or a value with no useful
+Use `Annotated[T, KEY]` when the resource is registered under a `ResourceKey`
+— two instances of one type, a protocol/callable, or a value with no useful
 injectable type:
 
-    providers: Annotated[list[DocumentProvider], FromKey(DOCUMENT_PROVIDERS)]
+    providers: Annotated[list[DocumentProvider], DOCUMENT_PROVIDERS]
 """
 
 from __future__ import annotations
@@ -77,41 +77,19 @@ def is_injected(annotation: Any) -> bool:
 
 
 def from_key_of(annotation: Any) -> Any | None:
-    """The `ResourceKey` carried by `Annotated[T, KEY]`, if any.
-
-    `Annotated[T, FromKey(KEY)]` is the legacy spelling and keeps working.
-    """
+    """The `ResourceKey` carried by `Annotated[T, KEY]`, if any."""
     if get_origin(annotation) is not Annotated:
         return None
     from .resources import ResourceKey
 
     for meta in get_args(annotation)[1:]:
-        if isinstance(meta, FromKey):
-            return meta.key
         if isinstance(meta, ResourceKey):
             return meta
     return None
 
 
-class FromKey:
-    """Marks `Annotated[T, FromKey(resource_key)]` as a keyed resource.
-
-    Use it when two resources share one type, or when the dependency has no
-    useful type of its own:
-
-        DOCUMENT_PROVIDERS = ResourceKey[list[DocumentProvider]]("providers")
-        providers: Annotated[list[DocumentProvider], FromKey(DOCUMENT_PROVIDERS)]
-    """
-
-    __slots__ = ("key",)
-
-    def __init__(self, key: Any):
-        self.key = key
-
-
 __all__ = [
     "Depends",
-    "FromKey",
     "Inject",
     "Injected",
     "is_injected",

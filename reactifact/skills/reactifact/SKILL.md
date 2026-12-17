@@ -285,7 +285,7 @@ mutate state or call agents directly, and turn those into the model above —
 | Stable artifact ids and idempotency | `reactifact-agents` | `reactifact-agents/references/ids-and-keys.md` |
 | Project layout and scaffolding | this skill | `reactifact/references/project-layout.md` |
 | Register/inject app services into steps or tools | this skill | `reactifact/references/injection.md` |
-| Upgrade an existing reactifact app | this skill | `reactifact/references/migration-0.33.md`, `reactifact/references/migration-0.32.md` |
+| Upgrade an existing reactifact app | this skill | `reactifact/references/migration.md` |
 | Retrieve from files/CSV/web/knowledge, RAG, fan-out | `reactifact-rag` | `reactifact-rag/references/sources.md` |
 | Build/refresh a knowledge corpus, connectors, indexes, jobs, `/knowledge` | `reactifact-knowledge` | `docs/en/knowledge.md`, `examples/knowledge_formats` |
 | Guardrails, prompt masking, authorization/scopes, per-tenant quota | this skill | `reactifact/references/trust-and-safety.md` |
@@ -398,11 +398,9 @@ Docs (when the skills are not enough): `docs/en/concepts.md`,
 - `references/project-layout.md` — generated app/daemon layout and CLI checks.
 - `references/injection.md` — typed resources, `Injected`/`NewType`/`ResourceKey`,
   overrides and ownership.
-- `references/migration-0.33.md` — 0.32 → 0.33 upgrade checklist (Group owns
-  `on=`, typed inputs and `Select`; `Consume` remains advanced).
-- `references/migration-0.32.md` — 0.31 → 0.32 upgrade checklist (keyed DI, required services, memory callbacks).
-- `references/migration-0.31.md` — 0.30 → 0.31 additive upgrade checklist.
-- `references/migration-0.30.md` — 0.22/older → 0.30 migration checklist.
+- `references/migration.md` — current 0.39 → 0.40 upgrade checklist (removed
+  compatibility aliases and canonical replacements); older guides live in
+  `docs/en/migrating.md`.
 - The focused skills above, and the bundled examples in `examples/`
   (`knowledge`, `knowledge_formats`, `repair`, `devops`, `forklab`,
   `fintech_audit`, `chat`).

@@ -14,7 +14,7 @@ from ..artifacts import Artifact
 from ..budget import Budget
 from ..config import RunConfig
 from ..context import Context
-from ..group import Agent, normalize_agents
+from ..group import Group, normalize_groups
 from ..invocation import Invocation
 from ..resources import RuntimeResources
 from ..runtime import Dispatcher, DispatchErrorHandler
@@ -466,16 +466,16 @@ class Chat:
         return await self._engine.history(session_id=session_id)
 
     @property
-    def memory_agents(self) -> list[Agent]:
+    def memory_agents(self) -> list[Group]:
         """The Chat-owned memory agents (empty when `memory=` is unset)."""
         return self._engine.memory_agents()
 
-    def effective_agents(self, *, with_memory: bool = True) -> list[Agent]:
+    def effective_agents(self, *, with_memory: bool = True) -> list[Group]:
         """The agents that actually run, optionally including Chat memory."""
         agents = list(self.agents)
         if with_memory:
             agents.extend(self._engine.memory_agents())
-        return normalize_agents(agents=agents)
+        return normalize_groups(groups=agents)
 
     def validate(self, *, with_memory: bool = True) -> ValidationReport:
         """Static contract check for this chat (no run, no LLM).

@@ -6,7 +6,7 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Agent, ArtifactConflict, Consume, Context
+from reactifact import ArtifactConflict, Consume, Context, Group
 from reactifact.effects import Effects, current_effects
 from reactifact.operations import Update, operation_from_dict
 from reactifact.runtime import Runtime
@@ -57,7 +57,7 @@ def test_update_operation_roundtrips_expected_version():
     assert restored.new_data.text == "v2"
 
 
-class Writer(Agent):
+class Writer(Group):
     def __init__(self, text: str):
         super().__init__(name=text)
         self.text = text
@@ -79,9 +79,9 @@ def test_parallel_writers_conflict_before_any_commit():
     context.create(Trigger(text="go"), id="trigger:1")
     runtime = Runtime(
         context,
-        agents=[
-            Agent(Writer("a"), on=[Consume(Trigger)]),
-            Agent(Writer("b"), on=[Consume(Trigger)]),
+        groups=[
+            Group(Writer("a"), on=[Consume(Trigger)]),
+            Group(Writer("b"), on=[Consume(Trigger)]),
         ],
         max_concurrency=2,
     )

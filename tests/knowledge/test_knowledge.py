@@ -1400,7 +1400,7 @@ def test_ingest_report_carries_source_and_duration() -> None:
 
 
 def test_query_records_retrieval_operations_with_the_query_text() -> None:
-    from reactifact import Agent, Context
+    from reactifact import Context, Group
     from reactifact.events import Event, EventType
     from reactifact.tracing import Tracer
     from reactifact.tracing.tracer import (
@@ -1458,7 +1458,7 @@ def test_query_records_retrieval_operations_with_the_query_text() -> None:
     reset_current_agent(token)
 
     span = run_tracer.record_span(
-        Agent("rag"),
+        Group("rag"),
         Event(EventType.ARTIFACT_CREATED, "Chunk", "a"),
         [],
         1.0,

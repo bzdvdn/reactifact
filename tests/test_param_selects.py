@@ -8,9 +8,9 @@ from typing import Annotated
 import pytest
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Consume,
     Context,
+    Group,
     Progress,
     RuntimeResources,
     Select,
@@ -54,7 +54,7 @@ def run_step(step_obj: Step, *types: type[BaseModel]) -> Context:
             ctx.create(model_type())
     runtime = Runtime(
         ctx,
-        agents=[Agent(steps=[step_obj], on=[Consume(t) for t in types], name="s")],
+        groups=[Group(steps=[step_obj], on=[Consume(t) for t in types], name="s")],
     )
     asyncio.run(runtime.arun())
     return ctx
@@ -169,7 +169,7 @@ def test_selects_mapping_keeps_unlisted_resources():
     ctx = Context(resources=resources)
     ctx.create(Doc(kind="draft", text="draft"))
     ctx.create(Doc(kind="policy", text="policy"))
-    runtime = Runtime(ctx, agents=[Agent(steps=[pick], on=[Consume(Doc)], name="s")])
+    runtime = Runtime(ctx, groups=[Group(steps=[pick], on=[Consume(Doc)], name="s")])
     asyncio.run(runtime.arun())
 
     assert ctx.latest(Answer).data.text == "policy"
@@ -248,7 +248,7 @@ def test_selects_mapping_rejects_a_registered_pydantic_resource_at_runtime():
     ctx.create(Doc(kind="policy", text="policy"))
     runtime = Runtime(
         ctx,
-        agents=[Agent(steps=[pick], on=[Consume(Doc)], name="s")],
+        groups=[Group(steps=[pick], on=[Consume(Doc)], name="s")],
     )
 
     with pytest.raises(TypeError, match="registered resource"):

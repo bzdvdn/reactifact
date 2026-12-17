@@ -117,7 +117,7 @@ answer, `max_steps`, and the sampling options. The loops also accept the
 `native_answer_ok`, `answer_id`/`answer_id_of`, `on_event`), so
 `tool_step=ToolUse(...)` is only needed for a subclass. `HITLToolGroup` rejects
 the blocking-only options at construction. Import `ToolUseGroup`/`HITLToolGroup`
-from `reactifact.group`; the `reactifact.agent` package is a deprecated alias.
+from `reactifact.group`.
 When the tool loop has final
 `steps`, mount it with `pipeline.on(trigger, flow)`: the tool phase and
 the finish phase become separate agents, so `consumes` stays on the mounted
@@ -301,5 +301,5 @@ about the task. Compose it **outside** the cache; see
 - `references/tools.md` — `@tool`, `Tool`, `ToolOutput`, `ToolUseGroup` internals.
 - `reactifact/references/injection.md` — typed services,
   `Injected`/`NewType`/`ResourceKey`, overrides and ownership.
-- `reactifact/references/migration-0.32.md` — 0.31 → 0.32 upgrades (keyed DI, required services, memory callbacks).
+- `reactifact/references/migration.md` — current 0.40 upgrade checklist (canonical names and removed aliases).
 - `docs/en/providers.md`, `docs/en/recipes.md`, `docs/en/api.md`.

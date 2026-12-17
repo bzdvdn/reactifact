@@ -149,10 +149,10 @@ async def _run_stage(
 def _tail_stage(runtime: Runtime, stages: tuple[Stage, ...]) -> Stage | None:
     """A final stage for runtime agents no stage names.
 
-    `Runtime(agents=...)` is the dispatch contract: an agent passed there must
+    `Runtime(groups=...)` is the dispatch contract: a group passed there must
     run even when a `StagedSchedule` only names some of them. Chat-owned agents
     (e.g. `ChatMemory`) and adapter additions land here. Coverage is by name so
-    a callable `agents=` factory returning fresh instances is not duplicated.
+    a callable `groups=` factory returning fresh instances is not duplicated.
     """
     covered = {agent.name for stage in stages for agent in stage.groups}
     extras = [agent for agent in runtime.groups if agent.name not in covered]

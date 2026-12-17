@@ -6,7 +6,7 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Agent, Consume, Context, Patch, RetryPolicy, Step, step
+from reactifact import Consume, Context, Group, Patch, RetryPolicy, Step, step
 from reactifact.effects import current_effects
 from reactifact.runtime import Runtime
 from reactifact.tracing import Tracer
@@ -20,7 +20,7 @@ class Answer(BaseModel):
     text: str
 
 
-class FlakyAgent(Agent):
+class FlakyAgent(Group):
     def __init__(self, failures: int, **kwargs):
         super().__init__(**kwargs)
         self.failures = failures
@@ -35,20 +35,20 @@ class FlakyAgent(Agent):
         return Patch().create(Answer(text="ok"))
 
 
-class SlowAgent(Agent):
+class SlowAgent(Group):
     async def run(self, event, context):
         await asyncio.sleep(0.2)
         return Patch().create(Answer(text="late"))
 
 
-def _runtime(agent: Agent, **kwargs) -> Runtime:
+def _runtime(agent: Group, **kwargs) -> Runtime:
     context = Context()
     context.create(Question(text="q"))
-    return Runtime(context, agents=[agent], **kwargs)
+    return Runtime(context, groups=[agent], **kwargs)
 
 
 def test_retry_succeeds_and_discards_failed_effects():
-    agent = Agent(
+    agent = Group(
         FlakyAgent(2, retry=RetryPolicy(max_attempts=3, backoff=0)),
         on=[Consume(Question)],
     )
@@ -64,7 +64,7 @@ def test_retry_succeeds_and_discards_failed_effects():
 
 
 def test_retry_exhausted_raises_by_default():
-    agent = Agent(
+    agent = Group(
         FlakyAgent(5, retry=RetryPolicy(max_attempts=2, backoff=0)),
         on=[Consume(Question)],
     )
@@ -78,7 +78,7 @@ def test_retry_exhausted_raises_by_default():
 
 
 def test_retry_exhausted_isolated_reports_one_error():
-    agent = Agent(
+    agent = Group(
         FlakyAgent(5, retry=RetryPolicy(max_attempts=2, backoff=0)),
         on=[Consume(Question)],
     )
@@ -100,14 +100,14 @@ def test_retry_exhausted_isolated_reports_one_error():
 
 
 def test_timeout_raises_timeout_error():
-    agent = Agent(SlowAgent(timeout=0.01), on=[Consume(Question)])
+    agent = Group(SlowAgent(timeout=0.01), on=[Consume(Question)])
     runtime = _runtime(agent)
 
     with pytest.raises(TimeoutError):
         asyncio.run(runtime.arun())
 
 
-class SlowOnceAgent(Agent):
+class SlowOnceAgent(Group):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.calls = 0
@@ -120,7 +120,7 @@ class SlowOnceAgent(Agent):
 
 
 def test_timeout_is_retried_by_default():
-    agent = Agent(
+    agent = Group(
         SlowOnceAgent(
             timeout=0.01,
             retry=RetryPolicy(max_attempts=2, backoff=0),
@@ -135,7 +135,7 @@ def test_timeout_is_retried_by_default():
 
 
 def test_non_retryable_error_is_not_retried():
-    agent = Agent(
+    agent = Group(
         FlakyAgent(
             5,
             retry=RetryPolicy(max_attempts=3, backoff=0, retry_on=(ValueError,)),
@@ -151,7 +151,7 @@ def test_non_retryable_error_is_not_retried():
 
 
 def test_no_policy_means_one_attempt():
-    agent = Agent(FlakyAgent(1), on=[Consume(Question)])
+    agent = Group(FlakyAgent(1), on=[Consume(Question)])
     runtime = _runtime(agent)
 
     with pytest.raises(RuntimeError, match="fail 1"):
@@ -171,7 +171,7 @@ class RetryTracer(Tracer):
 
 def test_retry_hook_reports_each_failed_attempt():
     tracer = RetryTracer()
-    agent = Agent(
+    agent = Group(
         FlakyAgent(2, retry=RetryPolicy(max_attempts=3, backoff=0)),
         on=[Consume(Question)],
     )
@@ -187,13 +187,13 @@ def test_retry_hook_reports_each_failed_attempt():
 
 def test_Agent_accepts_policy_and_validates_timeout():
     policy = RetryPolicy(max_attempts=2, backoff=0)
-    agent = Agent("a", retry=policy, timeout=1.0)
+    agent = Group("a", retry=policy, timeout=1.0)
 
     assert agent.retry is policy
     assert agent.timeout == 1.0
 
     with pytest.raises(ValueError, match="timeout"):
-        Agent("a", timeout=0)
+        Group("a", timeout=0)
 
 
 @pytest.mark.parametrize(
@@ -246,8 +246,8 @@ class SlowStep(Step):
 def test_step_timeout_fails_agent_and_discards_prior_steps():
     context = Context()
     context.create(Question(text="q"))
-    agent = Agent("a", steps=[FirstStep(), SlowStep()])
-    runtime = Runtime(context, agents=[agent])
+    agent = Group("a", steps=[FirstStep(), SlowStep()])
+    runtime = Runtime(context, groups=[agent])
 
     with pytest.raises(TimeoutError):
         asyncio.run(runtime.arun())
@@ -264,7 +264,7 @@ def test_decorator_step_timeout():
 
     context = Context()
     context.create(Question(text="q"))
-    runtime = Runtime(context, agents=[Agent("a", steps=[slow])])
+    runtime = Runtime(context, groups=[Group("a", steps=[slow])])
 
     with pytest.raises(TimeoutError):
         asyncio.run(runtime.arun())
@@ -290,14 +290,14 @@ class SlowOnceStep(Step):
 
 def test_agent_retry_reruns_the_whole_agent_after_step_timeout():
     step_instance = SlowOnceStep()
-    agent = Agent(
+    agent = Group(
         "a",
         steps=[step_instance],
         retry=RetryPolicy(max_attempts=2, backoff=0),
     )
     context = Context()
     context.create(Question(text="q"))
-    runtime = Runtime(context, agents=[agent])
+    runtime = Runtime(context, groups=[agent])
 
     assert asyncio.run(runtime.arun()) == 1
     assert step_instance.calls == 2

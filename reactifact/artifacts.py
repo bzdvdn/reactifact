@@ -138,8 +138,8 @@ def compute_dict_diff(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any
 class Artifact(Generic[TData]):
     """An immutable snapshot/handle for one artifact version.
 
-    `data` is a Pydantic payload; `_store` is an internal reference used by the
-    deprecated `history`/`at`/`diff` bridges. Mutation goes through `Context`.
+    `data` is a Pydantic payload; `_store` is an internal reference used for
+    legacy serialization. Mutation goes through `Context`.
     """
 
     id: str
@@ -177,9 +177,21 @@ class Artifact(Generic[TData]):
         object.__setattr__(self, "created_by_commit", created_by_commit)
         object.__setattr__(self, "_store", store)
 
-    @property
-    def history(self) -> list[TData]:
-        """Previous versions (deprecated bridge; use `Context.version_history`)."""
+    def to_dict(self) -> dict[str, Any]:
+        """Legacy v1 serialization; `Context.to_dict` still uses it."""
+        previous = self._previous_versions()
+        return {
+            "id": self.id,
+            "data_type": self.data_type,
+            "data": self.data.model_dump(mode="json"),
+            "version": self.version,
+            "created_at": self.created_at.isoformat(),
+            "updated_at": self.updated_at.isoformat(),
+            "history": [data.model_dump(mode="json") for data in previous],
+            "created_by_commit": self.created_by_commit,
+        }
+
+    def _previous_versions(self) -> list[TData]:
         if self._store is None:
             return []
         return cast(
@@ -190,47 +202,6 @@ class Artifact(Generic[TData]):
                 if record.version < self.version
             ],
         )
-
-    def get_all_versions(self) -> list[TData]:
-        """All retained versions, including the current one (deprecated bridge)."""
-        return self.history + [self.data]
-
-    def at(self, version: int) -> TData:
-        """One retained version (deprecated bridge; use `Context.artifact_version`)."""
-        if version == self.version:
-            return self.data
-        if self._store is not None:
-            record = self._store.version(self.id, version)
-            if record is not None:
-                return cast(TData, record.data)
-        raise ValueError(
-            f"version {version} is not available for artifact {self.id!r} "
-            f"(current={self.version})"
-        )
-
-    def diff(self, old_version: int, new_version: int) -> dict[str, Any]:
-        """Diff two retained versions by list index (deprecated bridge)."""
-        versions = self.get_all_versions()
-        if old_version < 0 or new_version >= len(versions) or old_version > new_version:
-            raise ValueError(
-                f"Invalid version indices: old={old_version}, new={new_version}"
-            )
-        return compute_dict_diff(
-            versions[old_version].model_dump(), versions[new_version].model_dump()
-        )
-
-    def to_dict(self) -> dict[str, Any]:
-        """Legacy v1 serialization; `Context.to_dict` still uses it."""
-        return {
-            "id": self.id,
-            "data_type": self.data_type,
-            "data": self.data.model_dump(mode="json"),
-            "version": self.version,
-            "created_at": self.created_at.isoformat(),
-            "updated_at": self.updated_at.isoformat(),
-            "history": [v.model_dump(mode="json") for v in self.history],
-            "created_by_commit": self.created_by_commit,
-        }
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> Artifact[Any]:
@@ -492,7 +463,7 @@ class ArtifactStore:
     def from_artifacts(cls, artifacts: dict[str, Artifact[Any]]) -> ArtifactStore:
         store = cls()
         for artifact_id, artifact in artifacts.items():
-            history = artifact.history
+            history = artifact._previous_versions()
             first_version = artifact.version - len(history)
             records: list[ArtifactVersion] = []
             for offset, data in enumerate([*history, artifact.data]):

@@ -8,7 +8,7 @@ from typing import Any, Generic
 from pydantic import BaseModel
 from typing_extensions import TypeVar
 
-from ..artifacts import Artifact
+from ..artifacts import Artifact, ArtifactType
 from ..events import EventType
 from ..selector import Condition, Selector
 from ..triggers import Trigger
@@ -27,17 +27,17 @@ class Consume(Selector, Generic[_T]):
     or passed to the constructor.
 
     `wakes` (default `True`): whether this `Consume` also contributes to the
-    agent's `triggers` (`Agent.matches()` — does the agent run at all).
+    agent's `triggers` (`Group.matches()` — does the agent run at all).
     `False` means "read this as input, but don't wake up on it" — e.g. an
     agent that should run when a `Question` arrives but also wants the
     existing `ConversationHistory` as input, without re-running once per
     history artifact. For the *declarative* style (`consumes`/`produces`,
     the common case), this covers the one real reason to decouple "what
-    wakes me" from "what I read" without reaching for `Agent`'s separate
+    wakes me" from "what I read" without reaching for `Group`'s separate
     `triggers=` override. `triggers=` itself still exists and is not
-    deprecated — it's the only option for the *imperative* style (an `Agent`
+    deprecated — it's the only option for the *imperative* style (an `Group`
     subclass that overrides `run()` directly and has no `consumes` at all to
-    attach a condition to; see `Agent.triggers`'s own docstring).
+    attach a condition to; see `Group.triggers`'s own docstring).
 
     `include_subclasses` (default `False`): wake on artifacts whose type is a
     subclass of `artifact_type`, not only the exact type — the declarative
@@ -62,8 +62,10 @@ class Consume(Selector, Generic[_T]):
     which is Runtime-level state neither of them has access to.
     """
 
-    artifact_type: type[_T] | None
-    condition: Callable[[Artifact[_T]], bool] | None
+    # Match `Selector`'s mutable attribute types (generic constructor params
+    # stay on `__init__`/factories; narrow attribute overrides are unsound).
+    artifact_type: ArtifactType | None
+    condition: Callable[[Artifact[Any]], bool] | None
     wakes: bool = True
     debounce: bool = False
     #: Whether this input must exist before the step can run. Collections and
@@ -174,7 +176,7 @@ class Consume(Selector, Generic[_T]):
         """Converts into a list of triggers for automatic reaction.
 
         Empty when `wakes=False` — this `Consume` still feeds
-        `Agent._collect_inputs()`, it just never causes `Agent.matches()`
+        `Group._collect_inputs()`, it just never causes `Group.matches()`
         to fire on its own.
         """
         if not self.wakes:

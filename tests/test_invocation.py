@@ -8,12 +8,12 @@ import time
 import pytest
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Application,
     Artifact,
     Chat,
     Consume,
     Context,
+    Group,
     Invocation,
     Pipeline,
     RunConfig,
@@ -72,7 +72,7 @@ def test_invocation_is_injected_into_steps_and_results():
             return A(query_id=invocation.id, text=question.text)
 
     pipeline = Pipeline(seed_type=Q, answer_type=A)
-    pipeline.mount(Agent(Agent("remember", steps=[Remember()]), on=[Consume(Q)]))
+    pipeline.mount(Group(Group("remember", steps=[Remember()]), on=[Consume(Q)]))
     inv = Invocation.new()
     result = Application(pipeline, config=RunConfig(resources=RuntimeResources())).run(
         Q(text="hello"), invocation=inv
@@ -105,8 +105,8 @@ def _assistant() -> tuple[Chat, SessionStore]:
     assistant = make_chat(
         store=store,
         agents=[
-            Agent(
-                Agent(
+            Group(
+                Group(
                     "answerer",
                     steps=[Answerer()],
                 ),
@@ -207,7 +207,7 @@ def test_chat_passes_the_invocation_into_steps():
     store = SessionStore(InMemoryKVBackend())
     assistant = make_chat(
         store=store,
-        agents=[Agent(Agent("remember", steps=[Remember()]), on=[Consume(Q)])],
+        agents=[Group(Group("remember", steps=[Remember()]), on=[Consume(Q)])],
         user_message=Q,
         reply=lambda context, msg_id: {
             "reply": context.latest(A).data.text,
@@ -335,7 +335,7 @@ def test_invocation_is_recorded_on_the_run_trace():
 
     sink = Sink()
     pipeline = Pipeline(seed_type=Q, answer_type=A)
-    pipeline.mount(Agent(Agent("answerer", steps=[Answerer()]), on=[Consume(Q)]))
+    pipeline.mount(Group(Group("answerer", steps=[Answerer()]), on=[Consume(Q)]))
     inv = Invocation.new(
         idempotency_key="trace-key", scope="tenant-1", metadata={"ui": "web"}
     )
@@ -374,7 +374,7 @@ def test_trace_store_roundtrips_invocation_fields(tmp_path):
 
     store = TraceStore(str(tmp_path / "traces.db"))
     pipeline = Pipeline(seed_type=Q, answer_type=A)
-    pipeline.mount(Agent(Agent("answerer", steps=[Answerer()]), on=[Consume(Q)]))
+    pipeline.mount(Group(Group("answerer", steps=[Answerer()]), on=[Consume(Q)]))
     inv = Invocation.new(idempotency_key="persisted-key", scope="tenant-2")
     result = Application(
         pipeline,
@@ -404,7 +404,7 @@ def test_invocation_metrics_count_claims_and_replays():
 
     assistant = make_chat(
         store=store,
-        agents=[Agent(Agent("answerer", steps=[Answerer()]), on=[Consume(Q)])],
+        agents=[Group(Group("answerer", steps=[Answerer()]), on=[Consume(Q)])],
         user_message=Q,
         reply=reply,
     )

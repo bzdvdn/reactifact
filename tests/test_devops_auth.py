@@ -35,7 +35,7 @@ def build_runtime(resources, dispatcher=MemoryStore.dispatch):
     ctx = Context(resources=resources)
     runtime = Runtime(
         ctx,
-        agents=list(PIPELINE.agents),
+        groups=list(PIPELINE.groups),
         dispatcher=dispatcher,
         budget=Budget(max_runs=200, max_tool_calls=12),
     )

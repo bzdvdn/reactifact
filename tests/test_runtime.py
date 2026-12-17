@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Agent, Consume, Context, EventType, Patch, Step, Trigger
+from reactifact import Consume, Context, EventType, Group, Patch, Step, Trigger
 from reactifact.runtime import Runtime
 
 
@@ -10,7 +10,7 @@ class Number(BaseModel):
     value: int
 
 
-class Doubler(Agent):
+class Doubler(Group):
     def __init__(self):
         super().__init__(
             name="doubler", triggers=[Trigger(EventType.ARTIFACT_CREATED, Number)]
@@ -24,7 +24,7 @@ class Doubler(Agent):
         return Patch().update(artifact.id, Number(value=new_value))
 
 
-class Logger(Agent):
+class Logger(Group):
     def __init__(self):
         super().__init__(
             name="logger", triggers=[Trigger(EventType.ARTIFACT_UPDATED, Number)]
@@ -37,7 +37,7 @@ class Logger(Agent):
         return None
 
 
-class ThresholdAgent(Agent):
+class ThresholdAgent(Group):
     def __init__(self):
         super().__init__(
             name="threshold_agent",
@@ -58,7 +58,7 @@ class Marker(BaseModel):
     pass
 
 
-class AsyncDoubler(Agent):
+class AsyncDoubler(Group):
     def __init__(self):
         super().__init__(
             name="async_doubler", triggers=[Trigger(EventType.ARTIFACT_CREATED, Number)]
@@ -74,7 +74,7 @@ class AsyncDoubler(Agent):
 
 def test_reactive_doubling():
     ws = Context()
-    runtime = Runtime(ws, agents=[Doubler(), Logger()])
+    runtime = Runtime(ws, groups=[Doubler(), Logger()])
     ws.create(Number(value=5))
     total_runs = runtime.run()  # synchronous wrapper
     assert total_runs == 2
@@ -85,7 +85,7 @@ def test_reactive_doubling():
 
 def test_trigger_condition():
     ws = Context()
-    runtime = Runtime(ws, agents=[ThresholdAgent()])
+    runtime = Runtime(ws, groups=[ThresholdAgent()])
 
     ws.create(Number(value=5))
     total_runs = runtime.run()
@@ -100,7 +100,7 @@ def test_trigger_condition():
 
 def test_async_group():
     ws = Context()
-    runtime = Runtime(ws, agents=[AsyncDoubler()])
+    runtime = Runtime(ws, groups=[AsyncDoubler()])
     ws.create(Number(value=7))
     total_runs = asyncio.run(runtime.arun())  # async run
     assert total_runs == 1
@@ -110,7 +110,7 @@ def test_async_group():
 
 def test_produces_validation_rejects_unknown_type():
     ctx = Context()
-    runtime = Runtime(ctx, agents=[])
+    runtime = Runtime(ctx, groups=[])
 
     class WrongOutput(BaseModel):
         text: str
@@ -121,14 +121,14 @@ def test_produces_validation_rejects_unknown_type():
     class Output(BaseModel):
         text: str
 
-    class BadAgent(Agent):
+    class BadAgent(Group):
         name = "bad_agent"
         steps = [Step(Output)]  # only Output declared
 
         async def run(self, event, context):
             return Patch().create(WrongOutput(text="wrong"))
 
-    runtime.register(Agent(BadAgent(), on=[Consume(Input)]))
+    runtime.register(Group(BadAgent(), on=[Consume(Input)]))
     ctx.create(Input(text="hello"))
 
     with pytest.raises(ValueError):

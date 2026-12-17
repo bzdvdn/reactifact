@@ -4,6 +4,45 @@ All notable changes to **reactifact** are documented here as releases are cut.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 [SemVer](https://semver.org/) with `rc` marks for pre-releases.
 
+## [0.40.0] — 2026-12-17
+
+### Breaking
+
+- **API consolidation: one canonical name per concept.** Removed the remaining
+  compatibility aliases before 1.0: `Agent`, `ToolUseAgent`,
+  `HITLToolAgent`, `normalize_agents`, `pipeline_agents` (including the
+  fragment fallback), `FromKey`, `Pipeline.add`, `Daemon.runner`,
+  `Step.read_specs`, the `reactifact.agent` package, and the
+  `Artifact.at/history/diff/get_all_versions` bridges. Use `Group`,
+  `ToolUseGroup`, `HITLToolGroup`, `normalize_groups`, `pipeline_groups`,
+  `Annotated[T, KEY]`, `pipeline.mount(...)`, `daemon.app`,
+  `step.wake_specs()`, and `Context.artifact_version`/`version_history`/
+  `find_versions`; see the [0.40 migration guide](docs/en/migration-0.40.md).
+- **`agents=` / `schedule=` aliases removed.** `Runtime` and
+  `validate_contracts` take `groups=` only; `Runtime` takes `turn_schedule=`
+  only; `Runtime.agents` / `Pipeline.agents` / `Application.agents` /
+  `PipelineDefinition.agents` are gone in favour of `.groups`, and
+  `Runtime.schedule` / `Application.schedule` / `Pipeline.schedule()` are gone
+  in favour of `.turn_schedule`.
+- **`Stage` speaks `groups`.** Its dataclass field and constructor keyword are
+  `groups` (and `stage.groups`), not `agents`.
+- **`Group.agents()` and `.agents()` source fallback removed.** Use
+  `Group.as_units()` / `.as_units()`.
+
+### Changed
+
+- **The public API freeze test now pins 43 documented modules**, including the
+  optional `knowledge`, `quick`, `masking`, `audit`, `redaction`, `viz`, `web`,
+  `testing`, `mcp`, `a2a`, `replay`, `verify`, `metrics`, `guardrails`,
+  `authz`, and `quota` surfaces (`tests/test_public_api.py`).
+- **Docs and skills use the canonical vocabulary.** Removed alias instructions
+  from API docs, quickstart, durability/concepts pages, examples and current
+  skills; added `docs/en/migration-0.40.md` and `docs/ru/migration-0.40.md`
+  and refreshed the roadmap for the path to 1.0. Removed the stale 0.30–0.33
+  migration checklists from the bundled `reactifact` skill; the skill now ships
+  one current `references/migration.md` (with the full guides remaining in
+  `docs/en/migration-*.md`).
+
 ## [0.39.0] — 2026-12-15
 
 ### Added

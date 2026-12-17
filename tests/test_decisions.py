@@ -6,9 +6,9 @@ import asyncio
 
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Consume,
     Context,
+    Group,
     Guard,
     GuardResult,
     RuntimeResources,
@@ -61,7 +61,7 @@ def test_guard_denial_is_recorded_as_a_decision():
     context.create(Turn(query_id="q1", status="researching"))
     runtime = Runtime(
         context,
-        agents=[Agent(Agent("answer", steps=[Guarded()]), on=[Consume(Turn)])],
+        groups=[Group(Group("answer", steps=[Guarded()]), on=[Consume(Turn)])],
         tracer=tracer,
     )
 
@@ -89,7 +89,7 @@ def test_missing_input_is_recorded_as_a_decision():
     context.create(Turn(query_id="q1"))
     runtime = Runtime(
         context,
-        agents=[Agent(Agent("answer", steps=[NeedsEvidence()]), on=[Consume(Turn)])],
+        groups=[Group(Group("answer", steps=[NeedsEvidence()]), on=[Consume(Turn)])],
         tracer=tracer,
         isolate_errors=True,
     )
@@ -108,7 +108,7 @@ def test_event_without_a_consumer_is_recorded():
     tracer, sink = _tracer()
     context = Context(resources=RuntimeResources())
     context.create(Turn(query_id="q1"))
-    runtime = Runtime(context, agents=[], tracer=tracer)
+    runtime = Runtime(context, groups=[], tracer=tracer)
 
     asyncio.run(runtime.arun())
 
@@ -131,13 +131,13 @@ def test_stage_enter_and_settle_are_recorded():
     context.create(Turn(query_id="q1"))
     runtime = Runtime(
         context,
-        agents=[Agent(Agent("answer", steps=[MakeAnswer()]), on=[Consume(Turn)])],
+        groups=[Group(Group("answer", steps=[MakeAnswer()]), on=[Consume(Turn)])],
         tracer=tracer,
         turn_schedule=StagedSchedule(
             [
                 Stage(
                     "one",
-                    [Agent(Agent("answer", steps=[MakeAnswer()]), on=[Consume(Turn)])],
+                    [Group(Group("answer", steps=[MakeAnswer()]), on=[Consume(Turn)])],
                 )
             ]
         ),
@@ -198,7 +198,7 @@ def test_decision_text_goes_through_the_redactor():
     context.create(Turn(query_id="q1"))
     runtime = Runtime(
         context,
-        agents=[Agent(Agent("answer", steps=[Guarded()]), on=[Consume(Turn)])],
+        groups=[Group(Group("answer", steps=[Guarded()]), on=[Consume(Turn)])],
         tracer=tracer,
     )
 
@@ -226,7 +226,7 @@ def test_decisions_are_counted_by_metrics_tracer():
     context.create(Turn(query_id="q1"))
     runtime = Runtime(
         context,
-        agents=[Agent(Agent("answer", steps=[Guarded()]), on=[Consume(Turn)])],
+        groups=[Group(Group("answer", steps=[Guarded()]), on=[Consume(Turn)])],
         tracer=MetricsTracer(metrics),
     )
 

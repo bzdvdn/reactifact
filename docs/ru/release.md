@@ -21,10 +21,18 @@ Changelog). При бампе версии:
 
 ## Обновление между версиями
 
-Для 0.38.0 есть [migration-гайд](migration-0.38.md); для 0.33.0 — [свой](migration-0.33.md); для 0.31.0 — [свой](migration-0.31.md); для 0.30.0 — [свой](migration-0.30.md); для 0.25.0 — [свой](migration-0.25.md); для 0.24.0 — [свой](migration-0.24.md); для 0.23.0 — [свой](migration-0.23.md); для 0.20.0 — [свой](migration-0.20.md). Источник истины
+Для 0.40.0 есть [migration-гайд](migration-0.40.md); для 0.38.0 — [свой](migration-0.38.md); для 0.33.0 — [свой](migration-0.33.md); для 0.31.0 — [свой](migration-0.31.md); для 0.30.0 — [свой](migration-0.30.md); для 0.25.0 — [свой](migration-0.25.md); для 0.24.0 — [свой](migration-0.24.md); для 0.23.0 — [свой](migration-0.23.md); для 0.20.0 — [свой](migration-0.20.md). Источник истины
 о том, что изменилось, — `CHANGELOG.md`; ломающие изменения помечены по правилу
 выше. Несколько изменений, о которых стоит знать при переходе (см. также
 [migrating.md](migrating.md) для переноса с других фреймворков):
+
+- **0.40.0** — консолидация API и последний запланированный breaking-релиз.
+  Compatibility-алиасы `Agent`, `ToolUseAgent`, `HITLToolAgent`,
+  `normalize_agents`, `pipeline_agents`, `FromKey`, `Pipeline.add`,
+  `Daemon.runner`, `Step.read_specs` и
+  `Artifact.at/history/diff/get_all_versions` удалены вместе с пакетом
+  `reactifact.agent` и алиасами `agents=`/`schedule()`. См.
+  [migration-гайд 0.40](migration-0.40.md).
 
 - **0.38.0** — в чат-протоколе появился кадр `tool` (вызовы инструментов
   переехали с внутреннего `agent`), `create_chat_router` по умолчанию шлёт

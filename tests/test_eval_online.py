@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Agent, Consume, Context, FakeLLM, RuntimeResources, Step
+from reactifact import Consume, Context, FakeLLM, Group, RuntimeResources, Step
 from reactifact.cli import main
 from reactifact.eval import (
     OnlineEvalConfig,
@@ -40,13 +40,13 @@ class Answerer(Step):
 
 
 def _group():
-    return Agent(Agent("answerer", steps=[Answerer()]), on=[Consume(Question)])
+    return Group(Group("answerer", steps=[Answerer()]), on=[Consume(Question)])
 
 
 def _run_once() -> Context:
     ctx = Context(resources=RuntimeResources())
     ctx.create(Question(text="hello"))
-    asyncio.run(Runtime(ctx, agents=[_group()]).arun())
+    asyncio.run(Runtime(ctx, groups=[_group()]).arun())
     return ctx
 
 
@@ -56,7 +56,7 @@ def _store_with_runs(tmp_path, count=3) -> TraceStore:
     for _ in range(count):
         ctx = Context(resources=RuntimeResources())
         ctx.create(Question(text="hello"))
-        asyncio.run(Runtime(ctx, agents=[_group()], tracer=Tracer(store=store)).arun())
+        asyncio.run(Runtime(ctx, groups=[_group()], tracer=Tracer(store=store)).arun())
     return store
 
 

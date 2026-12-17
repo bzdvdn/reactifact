@@ -1,7 +1,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Consume, Context, Step
+from reactifact import Consume, Context, Group, Step
 from reactifact.budget import Budget
 from reactifact.runtime import Runtime
 
@@ -31,15 +31,15 @@ class RecordCollected(Step):
         )
 
 
-class DebouncedCollector(Agent):
+class DebouncedCollector(Group):
     steps = [RecordCollected()]
 
 
-class NonDebouncedCollector(Agent):
+class NonDebouncedCollector(Group):
     steps = [RecordCollected()]
 
 
-class MixedAgent(Agent):
+class MixedAgent(Group):
     """Evidence is debounced, Marker isn't — proves debounce is scoped to
     the `Consume` it's set on, not the whole agent."""
 
@@ -54,7 +54,7 @@ def test_debounce_collapses_multiple_events_into_one_run():
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[Agent(DebouncedCollector(), on=[Consume(Evidence, debounce=True)])],
+        groups=[Group(DebouncedCollector(), on=[Consume(Evidence, debounce=True)])],
     )
 
     ctx.create(Evidence(text="a"))
@@ -74,7 +74,7 @@ def test_without_debounce_each_event_runs_separately():
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[Agent(NonDebouncedCollector(), on=[Consume(Evidence)])],
+        groups=[Group(NonDebouncedCollector(), on=[Consume(Evidence)])],
     )
 
     ctx.create(Evidence(text="a"))
@@ -89,8 +89,8 @@ def test_debounce_is_scoped_to_its_own_consume_not_the_whole_group():
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[
-            Agent(MixedAgent(), on=[Consume(Evidence, debounce=True), Consume(Marker)])
+        groups=[
+            Group(MixedAgent(), on=[Consume(Evidence, debounce=True), Consume(Marker)])
         ],
     )
 
@@ -111,7 +111,7 @@ def test_debounced_run_counts_as_one_against_max_runs_budget():
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[Agent(DebouncedCollector(), on=[Consume(Evidence, debounce=True)])],
+        groups=[Group(DebouncedCollector(), on=[Consume(Evidence, debounce=True)])],
     )
 
     ctx.create(Evidence(text="a"))

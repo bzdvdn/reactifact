@@ -14,7 +14,6 @@ from typing import (
     TYPE_CHECKING,
     Any,
     Protocol,
-    Self,
     TypeVar,
     cast,
     overload,
@@ -54,10 +53,8 @@ class PipelineFragment(Protocol):
 
 
 def _fragment_provider(unit: Any) -> Any:
-    """The canonical `pipeline_groups` hook, with `pipeline_agents` compat."""
-    return getattr(unit, "pipeline_groups", None) or getattr(
-        unit, "pipeline_agents", None
-    )
+    """The canonical `pipeline_groups` hook."""
+    return getattr(unit, "pipeline_groups", None)
 
 
 def _step_consumes(agent: Group) -> list[Consume]:
@@ -338,11 +335,6 @@ class WiringMixin:
             return [group for stage in self._stages for group in stage.groups]
         return list(self._groups)
 
-    @property
-    def agents(self) -> list[Group]:
-        """Deprecated alias for `groups`."""
-        return self.groups
-
     def _all_groups(self) -> list[Group]:
         return self.groups
 
@@ -579,7 +571,7 @@ class WiringMixin:
                 for item in sub_groups:
                     produced.extend(self.mount(item, name=name, prefix=prefix))
                 return produced
-            source = getattr(unit, "as_units", None) or getattr(unit, "agents", None)
+            source = getattr(unit, "as_units", None)
             if not callable(source):
                 raise TypeError(
                     "Pipeline.mount expects Group, Step, a sub-pipeline, a "
@@ -611,17 +603,6 @@ class WiringMixin:
             else:
                 mounted.append(self._add(agent))
         return mounted
-
-    def add(
-        self,
-        unit: Group | Step | PipelineFragment | Sequence[Any],
-        *,
-        name: str | None = None,
-        prefix: str = "",
-    ) -> Self:
-        """Legacy alias for `mount`, returning `self` for fluent authoring."""
-        self.mount(unit, name=name, prefix=prefix)
-        return self
 
     def branch(
         self,

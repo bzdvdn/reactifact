@@ -7,12 +7,12 @@ import asyncio
 from pydantic import BaseModel
 from reactifact import (
     SUPPORTED_BY,
-    Agent,
     Artifact,
     Budget,
     Consume,
     Context,
     Effects,
+    Group,
     step,
 )
 from reactifact.runtime import Runtime
@@ -51,7 +51,7 @@ def explicit(input: Artifact[Input], effects: Effects) -> None:
 
 def run(agents, seed: list[tuple[str, int]]) -> Context:
     context = Context()
-    runtime = Runtime(context, agents=agents, budget=Budget(max_runs=10))
+    runtime = Runtime(context, groups=agents, budget=Budget(max_runs=10))
     for artifact_id, value in seed:
         context.create(Input(value=value), id=artifact_id)
     asyncio.run(runtime.arun())
@@ -68,30 +68,30 @@ def edges(context: Context, artifact_type: type[BaseModel]) -> list[tuple[str, s
 
 
 def test_provenance_points_at_the_input_the_step_resolved():
-    context = run([Agent("a", steps=[auto])], [("in", 1)])
+    context = run([Group("a", steps=[auto])], [("in", 1)])
     assert edges(context, Output) == [("derived_from", "in")]
 
 
 def test_provenance_off_by_default():
-    context = run([Agent("a", steps=[manual])], [("in", 1)])
+    context = run([Group("a", steps=[manual])], [("in", 1)])
     assert edges(context, Output) == []
 
 
 def test_provenance_accepts_a_relation_constant():
-    context = run([Agent("a", steps=[named_relation])], [("in", 1)])
+    context = run([Group("a", steps=[named_relation])], [("in", 1)])
     assert edges(context, Output) == [("supported_by", "in")]
 
 
 def test_provenance_uses_the_latest_match_not_every_input():
     context = run(
-        [Agent("a", steps=[auto])],
+        [Group("a", steps=[auto])],
         [("old", 1), ("new", 2)],
     )
     assert edges(context, Output) == [("derived_from", "new")]
 
 
 def test_explicit_link_wins_over_provenance():
-    context = run([Agent("a", steps=[explicit])], [("in", 1)])
+    context = run([Group("a", steps=[explicit])], [("in", 1)])
     assert edges(context, Output) == [("custom", "in")]
 
 
@@ -143,7 +143,7 @@ def test_provenance_links_all_gated_inputs():
     context.create(Trigger(value=1), id="trigger")
     context.create(ContextDoc(text="context"), id="doc")
 
-    asyncio.run(Runtime(context, agents=[Agent("a", steps=[from_trigger])]).arun())
+    asyncio.run(Runtime(context, groups=[Group("a", steps=[from_trigger])]).arun())
 
     assert edges(context, Answer) == [
         ("derived_from", "trigger"),
@@ -156,9 +156,9 @@ def test_provenance_links_every_input_when_the_step_is_all_read_only():
     context.create(LeftDoc(text="left"), id="left")
     context.create(RightDoc(text="right"), id="right")
     context.create(Signal(), id="signal")
-    agent = Agent(steps=[compose_read_only], on=[Consume(Signal)], name="compose")
+    agent = Group(steps=[compose_read_only], on=[Consume(Signal)], name="compose")
 
-    asyncio.run(Runtime(context, agents=[agent]).arun())
+    asyncio.run(Runtime(context, groups=[agent]).arun())
 
     assert edges(context, Answer) == [
         ("derived_from", "left"),

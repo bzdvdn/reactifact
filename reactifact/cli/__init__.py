@@ -133,7 +133,7 @@ def main(argv: list[str] | None = None) -> int:
         print("  reactifact contracts <module>  static contracts (md/json)")
         print("  reactifact check <pipeline>    contracts + scenarios + evals\n")
         print("Inspect a run:")
-        print("  reactifact graph   <module:Agent> static blueprint")
+        print("  reactifact graph   <module:Group> static blueprint")
         print("  reactifact trace   <trace.db>       run diagram\n")
         print("Advanced:")
         print("  reactifact context <sessions.sqlite3>  live provenance graph")

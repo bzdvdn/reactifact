@@ -45,9 +45,10 @@ async def _test_checkpoint_roundtrip():
     restored_doc = ws2.list_artifacts(Doc)[0]
     assert restored_doc.id == doc.id
     assert restored_doc.data.content == "Updated"
-    # check the history
-    assert len(restored_doc.history) == 1
-    assert restored_doc.history[0].content == "Hello"
+    # check the version history
+    versions = ws2.version_history(restored_doc.id)
+    assert len(versions) == 2
+    assert versions[0].data.content == "Hello"
     # check the commits
     commits = ws2.commit_log()
     assert len(commits) == 1

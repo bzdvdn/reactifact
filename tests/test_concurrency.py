@@ -3,7 +3,7 @@ import time
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Agent, Budget, Consume, Context, Patch
+from reactifact import Budget, Consume, Context, Group, Patch
 from reactifact.runtime import Runtime
 
 
@@ -14,14 +14,14 @@ class Number(BaseModel):
 def test_priority_orders_sequential_runs():
     order: list[str] = []
 
-    class Alpha(Agent):
+    class Alpha(Group):
         priority = -5
 
         async def run(self, event, context):
             order.append("alpha")
             return None
 
-    class Omega(Agent):
+    class Omega(Group):
         priority = 10
 
         async def run(self, event, context):
@@ -31,9 +31,9 @@ def test_priority_orders_sequential_runs():
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[
-            Agent(Omega(), on=[Consume(Number)]),
-            Agent(Alpha(), on=[Consume(Number)]),
+        groups=[
+            Group(Omega(), on=[Consume(Number)]),
+            Group(Alpha(), on=[Consume(Number)]),
         ],
     )  # registered out of order
     ctx.create(Number(value=1))
@@ -46,7 +46,7 @@ def test_parallel_fanout_runs_concurrently():
     calls = 0
     lock = asyncio.Lock()
 
-    class Sleepy(Agent):
+    class Sleepy(Group):
         priority = 0
 
         async def run(self, event, context):
@@ -59,10 +59,10 @@ def test_parallel_fanout_runs_concurrently():
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[
-            Agent(Sleepy(), on=[Consume(Number)]),
-            Agent(Sleepy(), on=[Consume(Number)]),
-            Agent(Sleepy(), on=[Consume(Number)]),
+        groups=[
+            Group(Sleepy(), on=[Consume(Number)]),
+            Group(Sleepy(), on=[Consume(Number)]),
+            Group(Sleepy(), on=[Consume(Number)]),
         ],
         max_concurrency=3,
     )
@@ -80,7 +80,7 @@ def test_parallel_respects_semaphore_cap():
     active = 0
     peak = 0
 
-    class Blocked(Agent):
+    class Blocked(Group):
         async def run(self, event, context):
             nonlocal active, peak
             active += 1
@@ -92,7 +92,7 @@ def test_parallel_respects_semaphore_cap():
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[Agent(Blocked(), on=[Consume(Number)])] * 5,
+        groups=[Group(Blocked(), on=[Consume(Number)])] * 5,
         max_concurrency=2,
     )
     ctx.create(Number(value=1))
@@ -102,7 +102,7 @@ def test_parallel_respects_semaphore_cap():
 
 
 def test_parallel_snapshot_and_provenance():
-    class Double(Agent):
+    class Double(Group):
         priority = 0
 
         async def run(self, event, context):
@@ -110,7 +110,7 @@ def test_parallel_snapshot_and_provenance():
             await asyncio.sleep(0.02)
             return Patch().create(Number(value=number.data.value * 2))
 
-    class Triple(Agent):
+    class Triple(Group):
         priority = 1
 
         async def run(self, event, context):
@@ -121,9 +121,9 @@ def test_parallel_snapshot_and_provenance():
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[
-            Agent(Double(), on=[Consume(Number)]),
-            Agent(Triple(), on=[Consume(Number)]),
+        groups=[
+            Group(Double(), on=[Consume(Number)]),
+            Group(Triple(), on=[Consume(Number)]),
         ],
         max_concurrency=2,
         budget=Budget(max_runs=2),
@@ -143,13 +143,13 @@ def test_concurrent_arun_on_same_runtime_raises():
     """Two concurrent arun() calls on one Runtime would race on shared turn
     state (budget/outcome) — the second call is rejected instead."""
 
-    class Slow(Agent):
+    class Slow(Group):
         async def run(self, event, context):
             await asyncio.sleep(0.05)
             return None
 
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Agent(Slow(), on=[Consume(Number)])])
+    runtime = Runtime(ctx, groups=[Group(Slow(), on=[Consume(Number)])])
     ctx.create(Number(value=1))
 
     async def go() -> None:
@@ -168,11 +168,11 @@ def test_dispatch_waits_for_slow_siblings_before_raising_on_error():
     them before the exception propagates."""
     finished: list[str] = []
 
-    class Failing(Agent):
+    class Failing(Group):
         async def run(self, event, context):
             raise ValueError("boom")
 
-    class Slow(Agent):
+    class Slow(Group):
         async def run(self, event, context):
             await asyncio.sleep(0.05)
             finished.append("slow")
@@ -181,10 +181,10 @@ def test_dispatch_waits_for_slow_siblings_before_raising_on_error():
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[
-            Agent(Failing(), on=[Consume(Number)]),
-            Agent(Slow(), on=[Consume(Number)]),
-            Agent(Slow(), on=[Consume(Number)]),
+        groups=[
+            Group(Failing(), on=[Consume(Number)]),
+            Group(Slow(), on=[Consume(Number)]),
+            Group(Slow(), on=[Consume(Number)]),
         ],
         max_concurrency=3,
     )
@@ -203,7 +203,7 @@ def test_agent_concurrency_limit_capped():
 
     tracker = {"active": 0, "peak": 0}
 
-    class Tiered(Agent):
+    class Tiered(Group):
         concurrency_limit = 2
 
         async def run(self, event, context):
@@ -215,7 +215,7 @@ def test_agent_concurrency_limit_capped():
 
     ctx = Context()
     runtime = Runtime(
-        ctx, agents=[Agent(Tiered(), on=[Consume(Number)])] * 6
+        ctx, groups=[Group(Tiered(), on=[Consume(Number)])] * 6
     )  # global cap None — only the tier applies
     for _ in range(6):
         ctx.create(Number(value=_))

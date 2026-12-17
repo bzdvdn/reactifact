@@ -69,7 +69,7 @@ from fastapi import FastAPI
 from reactifact.a2a import create_a2a_router
 
 app = FastAPI()
-app.include_router(create_a2a_router(PIPELINE.agents, name="ops-agent"))
+app.include_router(create_a2a_router(PIPELINE.groups, name="ops-agent"))
 ```
 
 Отдаёт `GET /.well-known/agent-card.json` (и устаревший `/.well-known/agent.json`)
@@ -96,7 +96,7 @@ def reply(ctx, seed_id):
     answer = ctx.latest(Answer)
     return answer.data.text if answer else ""
 
-app.include_router(create_a2a_router(PIPELINE.agents, create_message=create_message, reply=reply))
+app.include_router(create_a2a_router(PIPELINE.groups, create_message=create_message, reply=reply))
 ```
 
 ## Интероп

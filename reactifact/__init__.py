@@ -36,11 +36,11 @@ from .consume import Consume, IdempotentConsume
 from .context import Context, ProvenanceLink, View
 from .daemon import Daemon
 from .decisions import Decision
-from .di import Depends, FromKey, Inject, Injected
+from .di import Depends, Inject, Injected
 from .effects import Effects, Handle
 from .erasure import Tombstone
 from .events import Event, EventType
-from .group import Agent, Group, StepReaction
+from .group import Group, StepReaction
 from .interaction import Progress
 from .interrupt import PendingAction, PendingQuestion
 from .invocation import Invocation, InvocationStore, current_invocation
@@ -141,7 +141,6 @@ __all__ = [
     "Decision",
     "Delete",
     "Depends",
-    "FromKey",
     "EmbeddingProvider",
     "Effects",
     "Emit",
@@ -168,7 +167,6 @@ __all__ = [
     "current_invocation",
     "Join",
     "Patch",
-    "Agent",
     "Group",
     "Condition",
     "Select",

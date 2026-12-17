@@ -1,7 +1,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Consume, Context, Event, EventType, Step, step
+from reactifact import Consume, Context, Event, EventType, Group, Step, step
 from reactifact.runtime import Runtime
 
 
@@ -65,14 +65,14 @@ class BestEffortReactor(Step):
         call.effects.create(DraftAnswer(query_id="q", source=source))
 
 
-class FinalAgent(Agent):
+class FinalAgent(Group):
     steps = [FinalizeWithDocuments()]
 
 
 def test_reacts_to_with_trigger_needs_no_guard():
     ctx = Context()
     runtime = Runtime(
-        ctx, agents=[Agent(FinalAgent(), on=[Consume(ResolvedDocuments)])]
+        ctx, groups=[Group(FinalAgent(), on=[Consume(ResolvedDocuments)])]
     )
 
     ctx.create(ResolvedDocuments(query_id="q1", text="doc"))
@@ -84,7 +84,7 @@ def test_reacts_to_with_trigger_needs_no_guard():
     assert drafts[0].data.source == "documents"
 
 
-class TwoTypeAgent(Agent):
+class TwoTypeAgent(Group):
     steps = [TwoTypeReactor()]
 
 
@@ -92,8 +92,8 @@ def test_reacts_to_with_several_types_resolves_whichever_fired():
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[
-            Agent(
+        groups=[
+            Group(
                 TwoTypeAgent(), on=[Consume(ResolvedDocuments), Consume(DecisionReply)]
             )
         ],
@@ -108,7 +108,7 @@ def test_reacts_to_with_several_types_resolves_whichever_fired():
     assert drafts == {"q1": "ResolvedDocuments", "q2": "DecisionReply"}
 
 
-class BestEffortAgent(Agent):
+class BestEffortAgent(Group):
     steps = [BestEffortReactor()]
 
 
@@ -116,7 +116,7 @@ def test_trigger_without_reacts_to_is_best_effort_not_gating():
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[Agent(BestEffortAgent(), on=[Consume(ResolvedDocuments)])],
+        groups=[Group(BestEffortAgent(), on=[Consume(ResolvedDocuments)])],
     )
 
     ctx.create(ResolvedDocuments(query_id="q1", text="doc"))
@@ -155,7 +155,7 @@ def test_resolve_produce_call_trigger_is_none_without_event():
     with no specific triggering event) — nothing to resolve `trigger` from,
     but a produce with no `reacts_to` still runs."""
     ctx = Context()
-    runs, trigger = Agent._resolve_produce_call(BestEffortReactor(), None, ctx)
+    runs, trigger = Group._resolve_produce_call(BestEffortReactor(), None, ctx)
     assert runs is True
     assert trigger is None
 
@@ -170,7 +170,7 @@ def test_resolve_produce_call_skips_when_the_artifact_was_deleted_meanwhile():
     ctx.delete(doc.id)
     stale_event = Event(EventType.ARTIFACT_CREATED, ResolvedDocuments, doc.id)
 
-    runs, trigger = Agent._resolve_produce_call(
+    runs, trigger = Group._resolve_produce_call(
         FinalizeWithDocuments(), stale_event, ctx
     )
     assert runs is False
@@ -186,7 +186,7 @@ def test_resolve_produce_call_deleted_event_still_runs_with_trigger_none():
     ctx.delete(marker.id)
     deleted_event = Event(EventType.ARTIFACT_DELETED, Marker, marker.id)
 
-    runs, trigger = Agent._resolve_produce_call(DeletionAware(), deleted_event, ctx)
+    runs, trigger = Group._resolve_produce_call(DeletionAware(), deleted_event, ctx)
     assert runs is True
     assert trigger is None
 
@@ -196,7 +196,7 @@ def decorated_with_trigger(call):
     return DraftAnswer(query_id=call.trigger.data.query_id, source="decorated")
 
 
-class DecoratedAgent(Agent):
+class DecoratedAgent(Group):
     steps = [decorated_with_trigger]
 
 
@@ -204,7 +204,7 @@ def test_produce_decorator_accepts_trigger():
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[Agent(DecoratedAgent(), on=[Consume(ResolvedDocuments)])],
+        groups=[Group(DecoratedAgent(), on=[Consume(ResolvedDocuments)])],
     )
 
     ctx.create(ResolvedDocuments(query_id="q1", text="doc"))

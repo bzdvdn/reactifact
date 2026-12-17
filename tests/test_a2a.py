@@ -10,7 +10,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
-from reactifact import Agent, Consume, Context, RuntimeResources, Step
+from reactifact import Consume, Context, Group, RuntimeResources, Step
 from reactifact.a2a import (
     A2AAgentTool,
     A2AClient,
@@ -67,7 +67,7 @@ class AskOrAnswer(Step):
 
 
 def _echo_group():
-    return Agent(Agent("echo", steps=[Echo()]), on=[Consume(UserMessage)])
+    return Group(Group("echo", steps=[Echo()]), on=[Consume(UserMessage)])
 
 
 def _app(agents):
@@ -187,7 +187,7 @@ def test_server_stream_cancels_run_when_the_client_disconnects():
     from reactifact.a2a.models import MessageSendParams
     from reactifact.a2a.server import _A2AServer, default_create_message, default_reply
 
-    slow = Agent(Agent("slow", steps=[Slow()]), on=[Consume(UserMessage)])
+    slow = Group(Group("slow", steps=[Slow()]), on=[Consume(UserMessage)])
     server = _A2AServer(
         [slow],
         context_factory=Context,
@@ -215,8 +215,8 @@ def test_server_stream_cancels_run_when_the_client_disconnects():
 
 
 def test_hitl_input_required_then_resume():
-    agent = Agent(
-        Agent(
+    agent = Group(
+        Group(
             "asker",
             steps=[AskOrAnswer()],
         ),
@@ -360,7 +360,7 @@ def test_remote_agent_runs_as_a_local_node():
         try:
             ctx = Context(resources=RuntimeResources())
             ctx.create(Question(text="hello"))
-            await Runtime(ctx, agents=[node]).arun()
+            await Runtime(ctx, groups=[node]).arun()
             answer = ctx.latest(Answer)
             assert answer is not None
             assert answer.data.text == "HELLO"
@@ -371,8 +371,8 @@ def test_remote_agent_runs_as_a_local_node():
 
 
 def test_remote_agent_maps_input_required_to_hitl():
-    asker = Agent(
-        Agent(
+    asker = Group(
+        Group(
             "asker",
             steps=[AskOrAnswer()],
         ),
@@ -386,7 +386,7 @@ def test_remote_agent_maps_input_required_to_hitl():
         try:
             ctx = Context(resources=RuntimeResources())
             ctx.create(Question(text="please help"))
-            runtime = Runtime(ctx, agents=[node])
+            runtime = Runtime(ctx, groups=[node])
             await runtime.arun()
 
             questions = list(ctx.pending_questions())

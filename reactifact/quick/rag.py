@@ -14,7 +14,7 @@ from ..budget import Budget
 from ..consume import Consume
 from ..context import Context
 from ..effects import Effects
-from ..group import Agent
+from ..group import Group
 from ..providers import LLMProvider
 from ..recipes import fan_out_sources, find_all, keyword_score, materialize_doc
 from ..resources import RuntimeResources
@@ -313,18 +313,18 @@ class QuickRAG(Generic[TAnswer]):
         answer_builder = answer_factory or _default_answer_builder(
             answer_type, resolved_doc_locator
         )
-        self.agents: list[Agent] = [
-            Agent(
+        self.agents: list[Group] = [
+            Group(
                 steps=[_search_produce(limit, question_type)],
                 on=[Consume(question_type)],
                 name="search",
             ),
-            Agent(
+            Group(
                 steps=[_resolve_produce(doc_type, doc_builder)],
                 on=[Consume(SourceRef)],
                 name="resolve",
             ),
-            Agent(
+            Group(
                 steps=[
                     _answer_produce(
                         answer_system,

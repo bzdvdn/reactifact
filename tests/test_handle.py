@@ -6,7 +6,6 @@ import asyncio
 
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Artifact,
     Consume,
     Context,
@@ -29,8 +28,8 @@ class Answer(BaseModel):
     text: str
 
 
-def run(ctx: Context, agent: Agent) -> None:
-    asyncio.run(Runtime(ctx, agents=[agent]).arun())
+def run(ctx: Context, agent: Group) -> None:
+    asyncio.run(Runtime(ctx, groups=[agent]).arun())
 
 
 def test_pipeline_agent_accepts_a_step_and_returns_the_agent():
@@ -41,9 +40,9 @@ def test_pipeline_agent_accepts_a_step_and_returns_the_agent():
     pipeline = Pipeline(seed_type=Question, answer_type=Answer)
     agent = pipeline.on([Consume(Question)], answer, name="answer")
 
-    assert isinstance(agent, Agent)
+    assert isinstance(agent, Group)
     assert agent.name == "answer"
-    assert pipeline.agents == [agent]
+    assert pipeline.groups == [agent]
 
 
 def test_pipeline_agent_accepts_a_group():
@@ -62,7 +61,7 @@ def test_pipeline_agent_accepts_a_group():
     )
 
     assert agent.steps == [first, second]
-    assert pipeline.agents == [agent]
+    assert pipeline.groups == [agent]
 
 
 def test_pipeline_agent_infers_on_for_a_single_input_step():
@@ -84,7 +83,7 @@ def test_returned_handle_infers_its_created_type_and_is_not_recreated():
 
     ctx = Context()
     ctx.create(Question(text="deploy"))
-    run(ctx, Agent(steps=[ask], on=[Consume(Question)], name="ask"))
+    run(ctx, Group(steps=[ask], on=[Consume(Question)], name="ask"))
 
     assert ctx.has_pending_question()
     assert len(ctx.list_artifacts(PendingQuestion)) == 1
@@ -111,7 +110,7 @@ def test_handle_can_be_combined_with_other_return_instructions():
     ctx.create(Question(text="deploy"), id="q")
     run(
         ctx,
-        Agent(steps=[ask_and_reply], on=[Consume(Question)], name="ask"),
+        Group(steps=[ask_and_reply], on=[Consume(Question)], name="ask"),
     )
 
     assert ctx.has_pending_question()

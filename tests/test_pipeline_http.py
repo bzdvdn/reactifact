@@ -115,7 +115,8 @@ def test_http_route_paths_can_be_overridden():
 
 
 def test_http_needs_a_typed_pipeline():
-    pipeline = Pipeline().add([answer])
+    pipeline = Pipeline()
+    pipeline.mount([answer])
 
     with pytest.raises(ValueError):
         Application(pipeline, validate=False).http()

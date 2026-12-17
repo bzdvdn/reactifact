@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Agent, Consume, Context, Patch, Step
+from reactifact import Consume, Context, Group, Patch, Step
 from reactifact.runtime import Runtime
 
 
@@ -15,7 +15,7 @@ class Output(BaseModel):
 
 
 # --- Imperative agent (as before, run is overridden) ---
-class SimpleAgent(Agent):
+class SimpleAgent(Group):
     steps = [Step(Output)]
 
     async def run(self, event, context):
@@ -27,9 +27,9 @@ class SimpleAgent(Agent):
 
 def test_auto_triggers_from_consumes():
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Agent(SimpleAgent(), on=[Consume(Input)])])
+    runtime = Runtime(ctx, groups=[Group(SimpleAgent(), on=[Consume(Input)])])
 
-    agent = runtime.agents[0]
+    agent = runtime.groups[0]
     assert len(agent.triggers) == 2  # created and updated
 
     ctx.create(Input(text="hello"))
@@ -84,11 +84,11 @@ class UndeclaredMultiCreateProduce(Step):
 
 
 def test_also_creates_widens_the_agents_allowed_create_types():
-    class MultiAgent(Agent):
+    class MultiAgent(Group):
         steps = [MultiCreateProduce()]
 
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Agent(MultiAgent(), on=[Consume(Input)])])
+    runtime = Runtime(ctx, groups=[Group(MultiAgent(), on=[Consume(Input)])])
     ctx.create(Input(text="hello"))
     asyncio.run(runtime.arun())
 
@@ -97,11 +97,11 @@ def test_also_creates_widens_the_agents_allowed_create_types():
 
 
 def test_create_of_an_undeclared_type_is_rejected_even_without_also_creates():
-    class UndeclaredMultiAgent(Agent):
+    class UndeclaredMultiAgent(Group):
         steps = [UndeclaredMultiCreateProduce()]
 
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Agent(UndeclaredMultiAgent(), on=[Consume(Input)])])
+    runtime = Runtime(ctx, groups=[Group(UndeclaredMultiAgent(), on=[Consume(Input)])])
     ctx.create(Input(text="hello"))
     with pytest.raises(ValueError, match="not declared in produces"):
         asyncio.run(runtime.arun())
@@ -123,7 +123,7 @@ class RecordMixed(Step):
         )
 
 
-class MixedAgent(Agent):
+class MixedAgent(Group):
     steps = [RecordMixed()]
 
 
@@ -135,11 +135,11 @@ def test_consume_wakes_false_feeds_inputs_without_triggering():
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[
-            Agent(MixedAgent(), on=[Consume(Input), Consume(Passive, wakes=False)])
+        groups=[
+            Group(MixedAgent(), on=[Consume(Input), Consume(Passive, wakes=False)])
         ],
     )
-    agent = runtime.agents[0]
+    agent = runtime.groups[0]
 
     assert len(agent.triggers) == 2  # created+updated, from Input only
     assert all(t.artifact_type is Input for t in agent.triggers)
@@ -178,7 +178,7 @@ class MarkerChildB(MarkerBase):
     pass
 
 
-class BaseRecorder(Agent):
+class BaseRecorder(Group):
     steps = [Step(Output)]
 
     async def run(self, event, context):
@@ -192,7 +192,7 @@ def test_consume_by_base_wakes_on_subclasses():
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[Agent(BaseRecorder(), on=[Consume.by_base(MarkerBase)])],
+        groups=[Group(BaseRecorder(), on=[Consume.by_base(MarkerBase)])],
     )
 
     ctx.create(MarkerChildA(text="a"))
@@ -207,7 +207,7 @@ def test_exact_consume_does_not_wake_on_subclasses():
         consumes = [Consume(MarkerBase)]
 
     ctx = Context()
-    runtime = Runtime(ctx, agents=[ExactRecorder()])
+    runtime = Runtime(ctx, groups=[ExactRecorder()])
 
     ctx.create(MarkerChildA(text="a"))
     asyncio.run(runtime.arun())
@@ -216,7 +216,7 @@ def test_exact_consume_does_not_wake_on_subclasses():
 
 
 def test_consume_by_base_reads_all_subclass_artifacts():
-    class Collector(Agent):
+    class Collector(Group):
         steps = [Step(Output)]
 
         async def run(self, event, context):
@@ -225,7 +225,7 @@ def test_consume_by_base_reads_all_subclass_artifacts():
 
     ctx = Context()
     runtime = Runtime(
-        ctx, agents=[Agent(Collector(), on=[Consume.by_base(MarkerBase)])]
+        ctx, groups=[Group(Collector(), on=[Consume.by_base(MarkerBase)])]
     )
     ctx.create(MarkerChildA(text="a"))
     ctx.create(MarkerChildB(text="b"))

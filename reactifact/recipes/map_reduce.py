@@ -25,7 +25,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from reactifact.group import Agent
+from reactifact.group import Group
 
 from ..artifacts import Artifact
 from ..budget import RunStats
@@ -216,9 +216,9 @@ async def map_reduce(
 
     child_runtime = Runtime(
         child,
-        agents=[
-            Agent(f"{name}-map", steps=[MapWorker(map_fn, on_error=on_error)]),
-            Agent(
+        groups=[
+            Group(f"{name}-map", steps=[MapWorker(map_fn, on_error=on_error)]),
+            Group(
                 f"{name}-reduce",
                 steps=[ReduceStep(reduce_fn, plan_id=plan.id, key=key)],
             ),

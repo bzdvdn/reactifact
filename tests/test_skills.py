@@ -235,17 +235,8 @@ def test_bundled_skills_do_not_teach_removed_api() -> None:
         "pipeline.bind",
         "data_only",
     )
-    # Historical migration pages name the removed form on purpose.
-    historical = {
-        "migration-0.30.md",
-        "migration-0.31.md",
-        "migration-0.32.md",
-        "migration-0.33.md",
-    }
     for skill in _skill_dirs():
         for path in skill.rglob("*.md"):
-            if path.name in historical:
-                continue
             text = path.read_text(encoding="utf-8")
             for token in removed:
                 assert token not in text, f"{path} still teaches {token!r}"

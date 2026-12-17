@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Agent, Consume, Context, step
+from reactifact import Consume, Context, Group, step
 from reactifact.runtime import Runtime
 from reactifact.testing import (
     AssertionFailure,
@@ -37,7 +37,7 @@ def _run() -> Context:
     context = Context()
     runtime = Runtime(
         context,
-        agents=[Agent(Agent("a", steps=[answer]), on=[Consume(Question)])],
+        groups=[Group(Group("a", steps=[answer]), on=[Consume(Question)])],
     )
     context.create(Question(text="q"), id="q")
     asyncio.run(runtime.arun())

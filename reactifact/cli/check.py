@@ -24,7 +24,7 @@ import os
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, cast
 
-from reactifact.group import Agent
+from reactifact.group import Group
 
 from ..application import Application
 from ..budget import Budget
@@ -62,13 +62,13 @@ def _load_object(spec: str) -> Any:
 
 
 def _units(obj: Any) -> tuple[list[Step], list[Any]]:
-    """Splits a Pipeline/Step/Agent/list into steps and agents."""
+    """Splits a Pipeline/Step/Group/list into steps and groups."""
     if isinstance(obj, PipelineDefinition):
-        # A Pipeline already exposes its agents in dispatch order.
-        return [], list(obj.agents)
+        # A Pipeline already exposes its groups in dispatch order.
+        return [], list(obj.groups)
     if isinstance(obj, Step):
         return [obj], []
-    if isinstance(obj, Agent):
+    if isinstance(obj, Group):
         return [], [obj]
     if isinstance(obj, (list, tuple)):
         steps: list[Step] = []
@@ -76,20 +76,20 @@ def _units(obj: Any) -> tuple[list[Step], list[Any]]:
         for item in obj:
             if isinstance(item, Step):
                 steps.append(item)
-            elif isinstance(item, Agent):
+            elif isinstance(item, Group):
                 groups.append(item)
             else:
-                source = getattr(item, "agents", None) or getattr(item, "agents", None)
+                source = getattr(item, "as_units", None)
                 if not callable(source):
                     raise SystemExit(
                         "reactifact check: a list target may contain only "
-                        "Step/Agent instances or an agent source"
+                        "Step/Group instances or a group source"
                     )
                 expand = cast("Callable[[], Sequence[Any]]", source)
                 groups.extend(expand())
         return steps, groups
     raise SystemExit(
-        "reactifact check: expected a Pipeline, Step, Agent or a list of them, "
+        "reactifact check: expected a Pipeline, Step, Group or a list of them, "
         f"got {type(obj).__name__}"
     )
 
@@ -330,7 +330,7 @@ def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None
         "--contracts",
         default=None,
         metavar="MODULE[:ATTR]",
-        help="check a Pipeline/Step/Agent/list instead of the positional target",
+        help="check a Pipeline/Step/Group/list instead of the positional target",
     )
     p_check.add_argument(
         "--seed",

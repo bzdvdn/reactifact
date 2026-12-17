@@ -1,7 +1,7 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Agent, Application, Consume, Context
+from reactifact import Application, Consume, Context, Group
 from reactifact.recipes import PlanExecute
 from reactifact.runtime import Runtime
 
@@ -49,13 +49,13 @@ class Flow(PlanExecute[Goal, PlanStep, StepResult, FinalAnswer]):
 
 
 def make_runtime(ctx: Context) -> Runtime:
-    class FlowAgent(Agent):
+    class FlowAgent(Group):
         steps = Flow().produces()
 
     return Runtime(
         ctx,
-        agents=[
-            Agent(
+        groups=[
+            Group(
                 FlowAgent(), on=[Consume(Goal), Consume(PlanStep), Consume(StepResult)]
             )
         ],
@@ -131,7 +131,7 @@ def test_from_funcs_builds_a_pipeline_without_subclassing():
             + " | ".join(r.data.output for r in results)
         ),
     )
-    agents = flow.pipeline_agents(name="plan-execute")
+    agents = flow.pipeline_groups(name="plan-execute")
     assert [agent.name for agent in agents] == [
         "plan-execute:planner",
         "plan-execute:executor",

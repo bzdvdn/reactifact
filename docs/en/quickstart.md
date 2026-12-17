@@ -16,9 +16,9 @@ uv add reactifact                 # core + CLI; FastAPI stays optional
 uv run reactifact skills install  # teach your coding agent the model
 ```
 
-Upgrading from 0.34? The [0.35 migration guide](migration-0.35.md) covers `Step.on`,
-`Pipeline.agent` and the `Group`/`StepReaction` split before you port a real
-project.
+Upgrading from 0.39? The [0.40 migration guide](migration-0.40.md) covers the
+removed compatibility aliases (`Agent`, `FromKey`, `Pipeline.add`, `agents=`)
+before you port a real project.
 
 Or start from the one-file agent template (no web, no API key):
 

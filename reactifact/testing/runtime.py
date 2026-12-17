@@ -23,7 +23,7 @@ def run_agents(
     """Run explicit agents on `context` once; returns the used `Runtime`.
 
     This is the test-friendly low-level path: seed a `Context` yourself, pass
-    one `Agent` (or a sequence / raw agents through `agents=`), and inspect
+    one `Group` (or a sequence / raw groups through `agents=`), and inspect
     the context/runtime after the turn. `Runtime` itself stays available as
     `reactifact.runtime.Runtime` for more control.
     """
@@ -31,7 +31,7 @@ def run_agents(
         agents = [agents]
     runtime = Runtime(
         context,
-        agents=list(agents) if agents is not None else None,
+        groups=list(agents) if agents is not None else None,
         **runtime_kwargs,
     )
     asyncio.run(
@@ -58,7 +58,7 @@ async def arun_agents(
         agents = [agents]
     runtime = Runtime(
         context,
-        agents=list(agents) if agents is not None else None,
+        groups=list(agents) if agents is not None else None,
         **runtime_kwargs,
     )
     await runtime.arun(

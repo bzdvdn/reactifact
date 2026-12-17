@@ -25,7 +25,7 @@ def create_contracts_router(
 ) -> APIRouter:
     """Serve the static agent contracts as a FastAPI page + JSON + Markdown.
 
-    `agents` is a sequence of `Agent`s, a ready `ContractReport` (e.g.
+    `agents` is a sequence of `Group`s, a ready `ContractReport` (e.g.
     `Pipeline.describe()`), or a zero-arg callable returning either — for
     dynamic registries. Routes (relative to `prefix`): `/contracts` (HTML),
     `/api/contracts` (JSON, including seed/answer schemas when the report has

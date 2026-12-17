@@ -23,7 +23,7 @@ from reactifact import (
     Step,
     ValidationError,
 )
-from reactifact.agent import Agent
+from reactifact.group import Group
 from reactifact.providers import FakeLLM, LLMProvider
 from reactifact.runtime import Runtime
 from reactifact.testing import run_agents
@@ -93,13 +93,13 @@ def test_pipeline_builds_a_runnable_app():
 
 def test_pipeline_wiring_builds_an_app():
     flow = Pipeline(seed_type=Query, answer_type=Answer, name="echo")
-    flow.on(Query, Agent("echo", steps=[Echo()]))
+    flow.on(Query, Group("echo", steps=[Echo()]))
 
     app = Application(flow)
 
     assert isinstance(app, Application)
     assert app.pipeline.name == "echo"
-    assert [agent.name for agent in app.agents] == ["echo"]
+    assert [agent.name for agent in app.groups] == ["echo"]
     assert app.run(Query(text="hi")).latest(Answer).data.text == "HI"
 
 
@@ -144,7 +144,7 @@ def test_runtime_accepts_a_pipeline_definition():
 
     runtime = Runtime(context, pipeline=pipeline)
 
-    assert runtime.agents == pipeline.agents
+    assert runtime.groups == pipeline.groups
     asyncio.run(runtime.arun())
     assert context.latest(Answer).data.text == "HELLO"
 
@@ -154,7 +154,7 @@ def test_runtime_pipeline_is_exclusive_with_agents_and_steps():
     context = Context()
 
     with pytest.raises(TypeError, match="not both"):
-        Runtime(context, pipeline=pipeline, agents=pipeline.agents)
+        Runtime(context, pipeline=pipeline, groups=pipeline.groups)
     with pytest.raises(TypeError, match="not both"):
         Runtime(context, pipeline=pipeline, steps=[Echo()])
 
@@ -193,7 +193,7 @@ def test_stages_live_on_the_same_pipeline_object():
 
     pipeline = Pipeline(seed_type=Query, answer_type=Answer, name="staged")
     with pipeline.stage("collect"):
-        pipeline.on(Query, Agent("echo", steps=[Echo()]))
+        pipeline.on(Query, Group("echo", steps=[Echo()]))
 
     assert [stage.name for stage in pipeline.stages] == ["collect"]
     assert isinstance(pipeline.turn_schedule, StagedSchedule)
@@ -221,19 +221,19 @@ def test_runtime_rejects_an_application_but_chat_accepts_it():
 
 def test_pipeline_init_is_metadata_only():
     with pytest.raises(TypeError):
-        Pipeline(agents=[Agent("echo", steps=[Echo()])])
+        Pipeline(agents=[Group("echo", steps=[Echo()])])
     with pytest.raises(TypeError):
         Pipeline(steps=[Echo()])
 
 
 def test_pipeline_exposes_one_agent_per_unit():
     pipeline = Pipeline(seed_type=Query, answer_type=Answer)
-    agent = pipeline.on(Query, Agent("echo", steps=[Echo()]))
+    agent = pipeline.on(Query, Group("echo", steps=[Echo()]))
 
-    assert pipeline.agents == [agent]
-    assert pipeline.agents == [agent]
+    assert pipeline.groups == [agent]
     assert agent.consumes[0].artifact_type is Query
-    assert pipeline.add(Agent("echo2", steps=[Echo()], on=[Consume(Query)])) is pipeline
+    pipeline.mount(Group("echo2", steps=[Echo()], on=[Consume(Query)]))
+    assert [group.name for group in pipeline.groups] == ["echo", "echo2"]
 
 
 def test_application_derives_the_turn_schedule_from_stages():
@@ -243,21 +243,21 @@ def test_application_derives_the_turn_schedule_from_stages():
 
     staged = Pipeline(seed_type=Query, answer_type=Answer)
     with staged.stage("echo"):
-        staged.mount(Agent("echo", steps=[Echo()], on=[Consume(Query)]))
+        staged.mount(Group("echo", steps=[Echo()], on=[Consume(Query)]))
     assert isinstance(staged.turn_schedule, StagedSchedule)
     assert isinstance(Application(staged).turn_schedule, StagedSchedule)
 
 
 def test_runtime_accepts_explicit_agents():
     pipeline = Pipeline(seed_type=Query, answer_type=Answer)
-    agent = pipeline.on(Query, Agent("echo", steps=[Echo()]))
+    agent = pipeline.on(Query, Group("echo", steps=[Echo()]))
     context = Context()
     context.create(Query(text="hello"))
 
-    runtime = Runtime(context, agents=[agent])
+    runtime = Runtime(context, groups=[agent])
 
-    assert runtime.agents == [agent]
-    assert runtime.agents == [agent]
+    assert runtime.groups == [agent]
+    assert runtime.groups == [agent]
     asyncio.run(runtime.arun())
     assert context.latest(Answer).data.text == "HELLO"
 
@@ -289,9 +289,9 @@ def test_run_agents_runs_explicit_agents_on_a_context():
     context = Context()
     context.create(Query(text="hello"))
 
-    runtime = run_agents(context, list(pipeline.agents))
+    runtime = run_agents(context, list(pipeline.groups))
 
-    assert runtime.agents == pipeline.agents
+    assert runtime.groups == pipeline.groups
     assert context.latest(Answer).data.text == "HELLO"
 
 
@@ -324,9 +324,9 @@ def test_run_agents_accepts_a_single_agent():
     context = Context()
     context.create(Query(text="hello"))
 
-    runtime = run_agents(context, pipeline.agents[0])
+    runtime = run_agents(context, pipeline.groups[0])
 
-    assert runtime.agents == [pipeline.agents[0]]
+    assert runtime.groups == [pipeline.groups[0]]
     assert context.latest(Answer).data.text == "HELLO"
 
 
@@ -338,7 +338,7 @@ def test_app_runtime_binds_the_config_to_an_existing_context():
     runtime = app.runtime(context)
 
     assert runtime.context is context
-    assert runtime.agents == app.agents
+    assert runtime.groups == app.groups
     assert runtime.max_concurrency == 2
     asyncio.run(runtime.arun())
     assert context.latest(Answer).data.text == "HELLO"
@@ -521,7 +521,8 @@ def test_application_passes_the_config_budget_to_cycle_validation():
         async def run(self, answer: Answer) -> Query:
             return Query(text=answer.text)
 
-    pipeline = Pipeline(seed_type=Query, answer_type=Answer).add([Echo(), Back()])
+    pipeline = Pipeline(seed_type=Query, answer_type=Answer)
+    pipeline.mount([Echo(), Back()])
 
     unbounded = Application(pipeline)
     bounded = Application(pipeline, config=RunConfig(budget=Budget(max_runs=5)))
@@ -560,7 +561,8 @@ def test_pipeline_owns_allow_cycles():
         seed_type=Query,
         answer_type=Answer,
         allow_cycles=True,
-    ).add([Echo(), Back()])
+    )
+    pipeline.mount([Echo(), Back()])
 
     app = Application(pipeline)
 

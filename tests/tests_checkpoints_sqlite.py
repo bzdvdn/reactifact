@@ -36,5 +36,6 @@ async def _test_sqlite_checkpoint_roundtrip():
     restored_doc = ws2.list_artifacts(Doc)[0]
     assert restored_doc.id == doc.id
     assert restored_doc.data.content == "Updated"
-    assert len(restored_doc.history) == 1
-    assert restored_doc.history[0].content == "Hello"
+    versions = ws2.version_history(restored_doc.id)
+    assert len(versions) == 2
+    assert versions[0].data.content == "Hello"

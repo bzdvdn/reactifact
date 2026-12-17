@@ -6,9 +6,9 @@ import json
 
 from pydantic import BaseModel
 from reactifact import RetryPolicy, Step, tool
-from reactifact.agent import Agent
 from reactifact.cli import main
 from reactifact.contracts import describe_contracts
+from reactifact.group import Group
 
 
 class Question(BaseModel):
@@ -36,7 +36,7 @@ class Answerer(Step):
         return Answer(text=question.text)
 
 
-GROUPS = [Agent("answer", steps=[Answerer()])]
+GROUPS = [Group("answer", steps=[Answerer()])]
 
 
 def test_contract_report_has_steps_consumes_and_tools():

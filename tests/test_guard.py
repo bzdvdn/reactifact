@@ -7,10 +7,10 @@ import asyncio
 import pytest
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     ArtifactKey,
     Consume,
     Context,
+    Group,
     Guard,
     GuardResult,
     RuntimeResources,
@@ -122,7 +122,7 @@ def test_pre_guard_runs_before_required_inputs():
 
     runtime = Runtime(
         context,
-        agents=[Agent(Agent("answer", steps=[AnswerStep()]), on=[Consume(Turn)])],
+        groups=[Group(Group("answer", steps=[AnswerStep()]), on=[Consume(Turn)])],
     )
     asyncio.run(runtime.arun())
 
@@ -136,7 +136,7 @@ def test_pre_guard_does_not_hide_a_real_missing_input():
 
     runtime = Runtime(
         context,
-        agents=[Agent(Agent("answer", steps=[AnswerStep()]), on=[Consume(Turn)])],
+        groups=[Group(Group("answer", steps=[AnswerStep()]), on=[Consume(Turn)])],
     )
     with pytest.raises(MissingInputError):
         asyncio.run(runtime.arun())
@@ -157,9 +157,9 @@ def test_post_guard_skips_when_inputs_are_incomplete():
 
     runtime = Runtime(
         context,
-        agents=[
-            Agent(
-                Agent(
+        groups=[
+            Group(
+                Group(
                     "needs-evidence",
                     steps=[NeedsEvidence()],
                 ),

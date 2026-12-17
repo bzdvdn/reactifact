@@ -12,8 +12,8 @@ import asyncio
 
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Consume,
+    Group,
     Patch,
     ResourceKey,
     RuntimeResources,
@@ -91,7 +91,7 @@ class BuildReport(Step):
         return None
 
 
-class K8sAgent(Agent):
+class K8sAgent(Group):
     name = "k8s"
     steps = [
         ToolUse(name="k8s", system="Use the kubectl tool.", tools=[kubectl]),
@@ -113,7 +113,7 @@ def _resources() -> RuntimeResources:
 def test_run_happy_path_reports_artifacts_path_llm_and_tools():
     tool_calls.clear()
     lab = scenario_lab(
-        [Agent(K8sAgent(), on=[Consume(Problem), Consume(ToolAnswer)])],
+        [Group(K8sAgent(), on=[Consume(Problem), Consume(ToolAnswer)])],
         resources=_resources,
     )
 
@@ -134,7 +134,7 @@ def test_run_happy_path_reports_artifacts_path_llm_and_tools():
 def test_events_not_contains_and_kind_filtering():
     tool_calls.clear()
     lab = scenario_lab(
-        [Agent(K8sAgent(), on=[Consume(Problem), Consume(ToolAnswer)])],
+        [Group(K8sAgent(), on=[Consume(Problem), Consume(ToolAnswer)])],
         resources=_resources,
     )
 
@@ -151,7 +151,7 @@ def test_events_not_contains_and_kind_filtering():
 
 def test_fresh_context_per_run_does_not_leak_state():
     lab = scenario_lab(
-        [Agent(K8sAgent(), on=[Consume(Problem), Consume(ToolAnswer)])],
+        [Group(K8sAgent(), on=[Consume(Problem), Consume(ToolAnswer)])],
         resources=_resources,
     )
 
@@ -170,7 +170,7 @@ def test_fail_injects_a_tool_error_then_recovers_on_retry():
     """
     tool_calls.clear()
     lab = scenario_lab(
-        [Agent(K8sAgent(), on=[Consume(Problem), Consume(ToolAnswer)])],
+        [Group(K8sAgent(), on=[Consume(Problem), Consume(ToolAnswer)])],
         resources=lambda: RuntimeResources(
             llm=ScriptedLLM(
                 [
@@ -195,7 +195,7 @@ def test_fail_injects_a_tool_error_then_recovers_on_retry():
 
 def test_fault_is_one_shot_and_tools_are_restored_after_run():
     lab = scenario_lab(
-        [Agent(K8sAgent(), on=[Consume(Problem), Consume(ToolAnswer)])],
+        [Group(K8sAgent(), on=[Consume(Problem), Consume(ToolAnswer)])],
         resources=_resources,
     )
     tool_use = next(p for p in K8sAgent.steps if isinstance(p, ToolUse))
@@ -214,7 +214,7 @@ def test_fault_is_one_shot_and_tools_are_restored_after_run():
 def test_scenario_turn_shares_context_and_aggregates_across_turns():
     tool_calls.clear()
     lab = scenario_lab(
-        [Agent(K8sAgent(), on=[Consume(Problem), Consume(ToolAnswer)])],
+        [Group(K8sAgent(), on=[Consume(Problem), Consume(ToolAnswer)])],
         resources=lambda: RuntimeResources(
             llm=ScriptedLLM(
                 [
@@ -246,7 +246,7 @@ def test_scenario_turn_shares_context_and_aggregates_across_turns():
 def test_result_report_totals_and_render():
     tool_calls.clear()
     lab = scenario_lab(
-        [Agent(K8sAgent(), on=[Consume(Problem), Consume(ToolAnswer)])],
+        [Group(K8sAgent(), on=[Consume(Problem), Consume(ToolAnswer)])],
         resources=lambda: RuntimeResources(
             llm=UsageLLM(
                 [
@@ -289,7 +289,7 @@ def test_result_report_totals_and_render():
 def test_scenario_report_aggregates_across_turns():
     tool_calls.clear()
     lab = scenario_lab(
-        [Agent(K8sAgent(), on=[Consume(Problem), Consume(ToolAnswer)])],
+        [Group(K8sAgent(), on=[Consume(Problem), Consume(ToolAnswer)])],
         resources=lambda: RuntimeResources(
             llm=UsageLLM(
                 [
@@ -335,7 +335,7 @@ async def run_dynamic_tools(call: StepInvocation) -> None:
     return None
 
 
-class DynamicToolsAgent(Agent):
+class DynamicToolsAgent(Group):
     name = "dynamic"
     steps = [run_dynamic_tools]
 
@@ -348,7 +348,7 @@ def test_fail_covers_tools_registered_as_typed_resources():
     resources.register(DECISION_TOOLS, [kubectl])
 
     lab = scenario_lab(
-        [Agent(DynamicToolsAgent(), on=[Consume(Problem)])],
+        [Group(DynamicToolsAgent(), on=[Consume(Problem)])],
         resources=resources,
     )
     lab.fail("kubectl", ConnectionError("typed tool down"), times=1)
@@ -367,7 +367,7 @@ def test_fail_covers_tools_registered_as_typed_resources():
 def test_run_sync_matches_the_async_api():
     tool_calls.clear()
     lab = scenario_lab(
-        [Agent(K8sAgent(), on=[Consume(Problem), Consume(ToolAnswer)])],
+        [Group(K8sAgent(), on=[Consume(Problem), Consume(ToolAnswer)])],
         resources=_resources,
     )
 
@@ -380,7 +380,7 @@ def test_run_sync_matches_the_async_api():
 def test_turn_sync_matches_the_async_api():
     tool_calls.clear()
     lab = scenario_lab(
-        [Agent(K8sAgent(), on=[Consume(Problem), Consume(ToolAnswer)])],
+        [Group(K8sAgent(), on=[Consume(Problem), Consume(ToolAnswer)])],
         resources=lambda: RuntimeResources(
             llm=ScriptedLLM(
                 [
@@ -401,7 +401,7 @@ def test_turn_sync_matches_the_async_api():
 def test_explain_dumps_artifacts_path_tools_and_llm():
     tool_calls.clear()
     lab = scenario_lab(
-        [Agent(K8sAgent(), on=[Consume(Problem), Consume(ToolAnswer)])],
+        [Group(K8sAgent(), on=[Consume(Problem), Consume(ToolAnswer)])],
         resources=_resources,
     )
 
@@ -419,7 +419,7 @@ def test_explain_dumps_artifacts_path_tools_and_llm():
 def test_scenario_explain_aggregates_across_turns():
     tool_calls.clear()
     lab = scenario_lab(
-        [Agent(K8sAgent(), on=[Consume(Problem), Consume(ToolAnswer)])],
+        [Group(K8sAgent(), on=[Consume(Problem), Consume(ToolAnswer)])],
         resources=lambda: RuntimeResources(
             llm=ScriptedLLM(
                 [
@@ -444,7 +444,7 @@ def test_scenario_explain_aggregates_across_turns():
 def test_stub_tool_returns_a_canned_output():
     tool_calls.clear()
     lab = scenario_lab(
-        [Agent(K8sAgent(), on=[Consume(Problem), Consume(ToolAnswer)])],
+        [Group(K8sAgent(), on=[Consume(Problem), Consume(ToolAnswer)])],
         resources=_resources,
     )
     lab.stub_tool("kubectl", text="canned status")
@@ -460,7 +460,7 @@ def test_stub_tool_returns_a_canned_output():
 def test_fail_when_narrows_the_fault_to_matching_args():
     tool_calls.clear()
     lab = scenario_lab(
-        [Agent(K8sAgent(), on=[Consume(Problem), Consume(ToolAnswer)])],
+        [Group(K8sAgent(), on=[Consume(Problem), Consume(ToolAnswer)])],
         resources=_resources,
     )
     lab.fail(
@@ -510,7 +510,7 @@ class BoomStep(Step):
         raise RuntimeError("boom")
 
 
-class BoomAgent(Agent):
+class BoomAgent(Group):
     name = "boom"
     steps = [BoomStep()]
 
@@ -518,7 +518,7 @@ class BoomAgent(Agent):
 def test_scenario_lab_streams_agent_errors_through_on_event():
     events = []
     lab = scenario_lab(
-        [Agent(BoomAgent(), on=[Consume(Problem)])],
+        [Group(BoomAgent(), on=[Consume(Problem)])],
         resources=RuntimeResources(),
         on_event=events.append,
     )
@@ -538,7 +538,7 @@ def test_scenario_lab_event_callback_errors_do_not_break_the_run():
         raise RuntimeError("reporter is broken")
 
     lab = scenario_lab(
-        [Agent(BoomAgent(), on=[Consume(Problem)])],
+        [Group(BoomAgent(), on=[Consume(Problem)])],
         resources=RuntimeResources(),
         on_event=broken_callback,
     )

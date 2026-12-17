@@ -146,7 +146,7 @@ def test_join_appears_in_static_contracts():
 
 def test_join_step_is_reachable_without_explicit_consumes():
     report = validate_contracts(
-        agents=[_group(JoinStep())],
+        groups=[_group(JoinStep())],
         seeds=[Report, Question],
     )
     assert not any(issue.code == "step_unreachable" for issue in report.issues)

@@ -278,9 +278,6 @@ class _ToolUseGroupBase(Group):
             )
         return agents
 
-    #: Compatibility alias; `pipeline_groups` is canonical.
-    pipeline_agents = pipeline_groups
-
 
 class ToolUseGroup(_ToolUseGroupBase):
     """Ordinary LLM tool loop: blocking, no HITL."""
@@ -353,12 +350,7 @@ class HITLToolGroup(_ToolUseGroupBase):
         )
 
 
-ToolUseAgent = ToolUseGroup
-HITLToolAgent = HITLToolGroup
-
 __all__ = [
-    "HITLToolAgent",
     "HITLToolGroup",
-    "ToolUseAgent",
     "ToolUseGroup",
 ]

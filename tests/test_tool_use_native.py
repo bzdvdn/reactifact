@@ -6,7 +6,7 @@ import asyncio
 from collections.abc import AsyncIterator
 
 from pydantic import BaseModel
-from reactifact import Agent, Consume, Context, RuntimeResources, tool
+from reactifact import Consume, Context, Group, RuntimeResources, tool
 from reactifact.providers import LLMProvider, LLMRequest, LLMResponse, LLMResponseChunk
 from reactifact.runtime import Runtime
 from reactifact.tools.use import NativeToolUse, ToolAnswer, ToolUse
@@ -65,8 +65,8 @@ async def search(q: str) -> str:
 def _run(tool_step: ToolUse, bodies: list[dict], question: Question) -> Context:
     context = Context(resources=RuntimeResources(llm=ScriptedNativeLLM(bodies)))
     context.create(question)
-    group = Agent(Agent("tool", steps=[tool_step]), on=[Consume(Question)])
-    asyncio.run(Runtime(context, agents=[group]).arun())
+    group = Group(Group("tool", steps=[tool_step]), on=[Consume(Question)])
+    asyncio.run(Runtime(context, groups=[group]).arun())
     return context
 
 
@@ -100,14 +100,14 @@ def test_native_tool_progress_template_is_announced():
     )
     context.create(Question(text="goal"))
     queue = context.subscribe()
-    group = Agent(
-        Agent(
+    group = Group(
+        Group(
             "tool",
             steps=[ToolUse("use search", [search], mode="native")],
         ),
         on=[Consume(Question)],
     )
-    asyncio.run(Runtime(context, agents=[group]).arun())
+    asyncio.run(Runtime(context, groups=[group]).arun())
     events = []
     while not queue.empty():
         events.append(queue.get_nowait())
@@ -126,8 +126,8 @@ def test_native_tool_progress_emits_on_event():
         )
     )
     context.create(Question(text="goal"))
-    group = Agent(
-        Agent(
+    group = Group(
+        Group(
             "tool",
             steps=[
                 ToolUse(
@@ -140,7 +140,7 @@ def test_native_tool_progress_emits_on_event():
         ),
         on=[Consume(Question)],
     )
-    asyncio.run(Runtime(context, agents=[group]).arun())
+    asyncio.run(Runtime(context, groups=[group]).arun())
 
     assert any(
         name == "tool_call" and payload["message"] == "Looking up a"

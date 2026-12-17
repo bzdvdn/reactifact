@@ -8,7 +8,7 @@ import asyncio
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
-from reactifact import Agent, Consume, Context, Step, StepInvocation
+from reactifact import Consume, Context, Group, Step, StepInvocation
 from reactifact.metrics import Metrics, MetricsTracer, create_metrics_router
 from reactifact.resources import RuntimeResources
 from reactifact.runtime import Runtime
@@ -214,12 +214,12 @@ class Bump(Step):
 
 
 def test_metrics_tracer_runs_inside_a_runtime():
-    agent: Agent = Agent(Agent("bump", steps=[Bump()]), on=[Consume(Number)])
+    agent: Group = Group(Group("bump", steps=[Bump()]), on=[Consume(Number)])
     metrics = Metrics()
     ctx = Context(resources=RuntimeResources(metrics=metrics))
     ctx.create(Number(value=0))
 
-    asyncio.run(Runtime(ctx, agents=[agent], tracer=MetricsTracer(metrics)).arun())
+    asyncio.run(Runtime(ctx, groups=[agent], tracer=MetricsTracer(metrics)).arun())
 
     text = metrics.render()
     assert 'reactifact_runs_total{outcome="completed"} 1' in text

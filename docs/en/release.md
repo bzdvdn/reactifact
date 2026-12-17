@@ -21,11 +21,19 @@ entry when the version is bumped:
 
 ## Upgrading
 
-0.38.0 has a [migration guide](migration-0.38.md); 0.35.0 has [its own](migration-0.35.md); 0.33.0 has [its own](migration-0.33.md); 0.31.0 has [its own](migration-0.31.md); 0.30.0 has [its own](migration-0.30.md); 0.25.0 has [its own](migration-0.25.md); 0.24.0 has [its own](migration-0.24.md); 0.23.0 has [its own](migration-0.23.md); 0.20.0 has [its own](migration-0.20.md). `CHANGELOG.md`
+0.40.0 has a [migration guide](migration-0.40.md); 0.38.0 has [its own](migration-0.38.md); 0.35.0 has [its own](migration-0.35.md); 0.33.0 has [its own](migration-0.33.md); 0.31.0 has [its own](migration-0.31.md); 0.30.0 has [its own](migration-0.30.md); 0.25.0 has [its own](migration-0.25.md); 0.24.0 has [its own](migration-0.24.md); 0.23.0 has [its own](migration-0.23.md); 0.20.0 has [its own](migration-0.20.md). `CHANGELOG.md`
 remains the source of truth for what changed between versions, and breaking
 entries are marked per the rule above. A few changes worth knowing if you're
 crossing them (see also [migrating.md](migrating.md) for porting from other
 frameworks):
+
+- **0.40.0** — API consolidation and the last planned breaking release. The
+  compatibility aliases `Agent`, `ToolUseAgent`, `HITLToolAgent`,
+  `normalize_agents`, `pipeline_agents`, `FromKey`, `Pipeline.add`,
+  `Daemon.runner`, `Step.read_specs` and
+  `Artifact.at/history/diff/get_all_versions` are removed, together with the
+  `reactifact.agent` package and the `agents=`/`schedule()` aliases. See the
+  [0.40 migration guide](migration-0.40.md).
 
 - **0.38.0** — the chat wire gained a `tool` frame (tool calls moved off the
   internal `agent` kind), `create_chat_router` enables keep-alive `: ping`
@@ -202,8 +210,9 @@ leaving pre-1.0 and shipping **1.0.0**:
 **1.0 criteria** (all of the above, plus):
 
 - [ ] Two consecutive minor releases with no `### Breaking` entry.
-- [ ] Every documented submodule `__all__` is pinned by the freeze test and
-      reflected in `docs/en/api.md`.
+- [ ] Every documented submodule `__all__` — including optional knowledge,
+      quick, masking, audit, redaction, viz, web, testing, MCP and A2A surfaces
+      — is pinned by the freeze test and reflected in `docs/en/api.md`.
 - [ ] The safety/eval/observability surfaces (guardrails, authz, quota, eval,
       online eval, metrics, tracing) each have usage docs and tests.
 - [ ] No `rc`/`Unreleased`-only guarantees leak into the contract.

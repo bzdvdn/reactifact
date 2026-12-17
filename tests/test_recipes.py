@@ -5,11 +5,11 @@ from pathlib import Path
 
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     ArtifactKey,
     Consume,
     Context,
     Effects,
+    Group,
     RuntimeResources,
     Select,
     Step,
@@ -67,11 +67,11 @@ def test_fan_out_sources_builds_owner_tagged_refs(tmp_path):
             call.effects.create(Job(query_id="job1", text="scouted"), id="marker:job1")
             return None
 
-    class Engine(Agent):
+    class Engine(Group):
         steps = [Scout(), Step(Job)]
 
     ctx = Context(resources=RuntimeResources(sources={"papers": build_pages(tmp_path)}))
-    runtime = Runtime(ctx, agents=[Agent(Engine(), on=(Consume(Job),))])
+    runtime = Runtime(ctx, groups=[Group(Engine(), on=(Consume(Job),))])
     ctx.create(Job(query_id="job1", status="pending"))
     asyncio.run(runtime.arun())
 
@@ -116,13 +116,13 @@ def test_materialize_doc_builds_doc_with_provenance(tmp_path):
             )
             return None
 
-    class Engine(Agent):
+    class Engine(Group):
         steps = [Scout(), Resolver()]
 
     ctx = Context(resources=RuntimeResources(sources={"papers": build_pages(tmp_path)}))
     runtime = Runtime(
         ctx,
-        agents=[Agent(Engine(), on=[Consume(Job), Consume(SourceRef)])],
+        groups=[Group(Engine(), on=[Consume(Job), Consume(SourceRef)])],
     )
     ctx.create(Job(query_id="q1", status="pending"))
     asyncio.run(runtime.arun())
@@ -153,13 +153,13 @@ class Survey(StatusMachine[Job]):
         return "done" if jobs and any(j.data.text for j in jobs) else None
 
 
-class Engine(Agent):
+class Engine(Group):
     steps = [Fill(), Survey()]
 
 
 def test_status_machine_advances_lifecycle():
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Agent(Engine(), on=[Consume(Job)])])
+    runtime = Runtime(ctx, groups=[Group(Engine(), on=[Consume(Job)])])
     ctx.create(Job(query_id="q1", status="pending"))
     asyncio.run(runtime.arun())
     job = ctx.list_artifacts(Job)[0]
@@ -221,7 +221,7 @@ class Cleanup(PrefixedEphemeralCleanup[Final]):
         return terminal_artifact_id[len("final:") :]
 
 
-class CleanupEngine(Agent):
+class CleanupEngine(Group):
     steps = [MakeScratch(), MakeFinal(), Cleanup()]
 
 
@@ -229,8 +229,8 @@ def test_ephemeral_cleanup_deletes_scratch_once_terminal_exists():
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[
-            Agent(
+        groups=[
+            Group(
                 CleanupEngine(),
                 on=[Consume(Question), Consume(Scratch), Consume(Final)],
             )
@@ -252,8 +252,8 @@ def test_ephemeral_cleanup_is_idempotent_when_scratch_already_gone():
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[
-            Agent(
+        groups=[
+            Group(
                 CleanupEngine(),
                 on=[Consume(Question), Consume(Scratch), Consume(Final)],
             )
@@ -289,11 +289,11 @@ def test_seed_identity_writes_the_contextvar_value_as_an_artifact():
 
     identity_var: ContextVar[UserContext | None] = ContextVar("identity", default=None)
 
-    class IdentityAgent(Agent):
+    class IdentityAgent(Group):
         steps = [SeedIdentity(UserContext, identity_var, identity_id="user_context")]
 
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Agent(IdentityAgent(), on=[Consume(Question)])])
+    runtime = Runtime(ctx, groups=[Group(IdentityAgent(), on=[Consume(Question)])])
     token = identity_var.set(UserContext(uid="alice"))
     try:
         ctx.create(Question(text="hi"))
@@ -307,7 +307,7 @@ def test_seed_identity_writes_the_contextvar_value_as_an_artifact():
 
 
 def test_seed_request_reads_a_request_key_and_writes_a_fixed_id():
-    class IdentityAgent(Agent):
+    class IdentityAgent(Group):
         steps = [
             SeedRequest(
                 UserContext,
@@ -318,7 +318,7 @@ def test_seed_request_reads_a_request_key_and_writes_a_fixed_id():
         ]
 
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Agent(IdentityAgent(), on=[Consume(Question)])])
+    runtime = Runtime(ctx, groups=[Group(IdentityAgent(), on=[Consume(Question)])])
     question = ctx.create(Question(text="hi"))
     asyncio.run(runtime.arun(request={"user": UserContext(uid="alice")}))
 
@@ -351,7 +351,7 @@ def test_seed_request_build_can_key_by_query_and_apply_a_fallback():
             query_id=query.id,
         )
 
-    class IdentityAgent(Agent):
+    class IdentityAgent(Group):
         steps = [
             SeedRequest(
                 TurnUser,
@@ -363,7 +363,7 @@ def test_seed_request_build_can_key_by_query_and_apply_a_fallback():
         ]
 
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Agent(IdentityAgent(), on=[Consume(UserQuery)])])
+    runtime = Runtime(ctx, groups=[Group(IdentityAgent(), on=[Consume(UserQuery)])])
     query = ctx.create(UserQuery(session_id="s1"))
     asyncio.run(runtime.arun())
 
@@ -398,7 +398,7 @@ def test_seed_identity_extracts_from_a_richer_envelope():
         "identity", default=None
     )
 
-    class IdentityAgent(Agent):
+    class IdentityAgent(Group):
         steps = [
             SeedIdentity(
                 UserContext,
@@ -409,7 +409,7 @@ def test_seed_identity_extracts_from_a_richer_envelope():
         ]
 
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Agent(IdentityAgent(), on=[Consume(Question)])])
+    runtime = Runtime(ctx, groups=[Group(IdentityAgent(), on=[Consume(Question)])])
     token = identity_var.set(
         RequestIdentity(session_id="s1", user=UserContext(uid="bob"))
     )
@@ -429,7 +429,7 @@ def test_seed_identity_uses_the_fallback_when_the_contextvar_is_unset():
 
     identity_var: ContextVar[UserContext | None] = ContextVar("identity", default=None)
 
-    class IdentityAgent(Agent):
+    class IdentityAgent(Group):
         steps = [
             SeedIdentity(
                 UserContext,
@@ -440,7 +440,7 @@ def test_seed_identity_uses_the_fallback_when_the_contextvar_is_unset():
         ]
 
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Agent(IdentityAgent(), on=[Consume(Question)])])
+    runtime = Runtime(ctx, groups=[Group(IdentityAgent(), on=[Consume(Question)])])
     # No identity_var.set(...) — the contextvar keeps its default (None).
     ctx.create(Question(text="hi"))
     asyncio.run(runtime.arun())
@@ -455,11 +455,11 @@ def test_seed_identity_skips_the_write_when_unset_and_no_fallback():
 
     identity_var: ContextVar[UserContext | None] = ContextVar("identity", default=None)
 
-    class IdentityAgent(Agent):
+    class IdentityAgent(Group):
         steps = [SeedIdentity(UserContext, identity_var, identity_id="user_context")]
 
     ctx = Context()
-    runtime = Runtime(ctx, agents=[Agent(IdentityAgent(), on=[Consume(Question)])])
+    runtime = Runtime(ctx, groups=[Group(IdentityAgent(), on=[Consume(Question)])])
     ctx.create(Question(text="hi"))
     asyncio.run(runtime.arun())
 
@@ -688,10 +688,10 @@ def test_status_machine_from_funcs_and_state_status():
         next_status=lambda state: "done" if state.status == "pending" else None,
         on_transition=lambda ctx, key, old, new: transitions.append((key, old, new)),
     )
-    group = Agent(Agent("status", steps=[machine]), on=[Consume(Job)])
+    group = Group(Group("status", steps=[machine]), on=[Consume(Job)])
     ctx = Context()
     ctx.create(Job(query_id="func", status="pending"))
-    asyncio.run(Runtime(ctx, agents=[group]).arun())
+    asyncio.run(Runtime(ctx, groups=[group]).arun())
 
     assert ctx.list_artifacts(Job)[0].data.status == "done"
     assert transitions == [("func", "pending", "done")]
@@ -705,7 +705,7 @@ def test_status_machine_builds_an_agent_with_explicit_consumes():
         select=Select[Job],
     )
 
-    agent = Agent(Agent("status-agent", steps=[machine]), on=[Consume(Job)])
+    agent = Group(Group("status-agent", steps=[machine]), on=[Consume(Job)])
 
     assert agent.name == "status-agent"
     assert agent.steps == [machine]
@@ -719,11 +719,11 @@ def test_status_machine_advances_the_latest_target_for_a_key():
             "done" if state.target.data.text == "newest" else None
         ),
     )
-    group = Agent(Agent("status", steps=[machine]), on=[Consume(Job)])
+    group = Group(Group("status", steps=[machine]), on=[Consume(Job)])
     ctx = Context()
     first = ctx.create(Job(query_id="same", status="pending", text="old"))
     second = ctx.create(Job(query_id="same", status="pending", text="newest"))
-    asyncio.run(Runtime(ctx, agents=[group]).arun())
+    asyncio.run(Runtime(ctx, groups=[group]).arun())
 
     assert ctx.get(first.id).data.status == "pending"
     assert ctx.get(second.id).data.status == "done"
@@ -744,8 +744,8 @@ def test_status_machine_scopes_inputs_through_owner_key():
         def next_status(self, state):
             return "done" if state.any(Marker) else None
 
-    group = Agent(
-        Agent(
+    group = Group(
+        Group(
             "keyed-status",
             steps=[KeyedMachine()],
         ),
@@ -754,7 +754,7 @@ def test_status_machine_scopes_inputs_through_owner_key():
     ctx = Context()
     ctx.create(KeyedJob(key="k1"))
     ctx.create(Marker(key="k1"))
-    asyncio.run(Runtime(ctx, agents=[group]).arun())
+    asyncio.run(Runtime(ctx, groups=[group]).arun())
 
     assert ctx.latest(KeyedJob).data.status == "done"
 

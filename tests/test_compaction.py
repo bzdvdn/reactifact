@@ -7,7 +7,7 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Agent, Budget, Consume, Context, Step, StepInvocation
+from reactifact import Budget, Consume, Context, Group, Step, StepInvocation
 from reactifact.audit import context_hash
 from reactifact.runtime import Runtime
 
@@ -28,7 +28,7 @@ class Increment(Step):
         call.effects.create(Number(value=trigger.data.value + 1), id="counter")
 
 
-class IncrementAgent(Agent):
+class IncrementAgent(Group):
     name = "increment"
     steps = [Increment()]
 
@@ -37,7 +37,7 @@ def _built(max_runs: int = 6) -> Context:
     ctx = Context()
     runtime = Runtime(
         ctx,
-        agents=[Agent(IncrementAgent(), on=[Consume(Number)])],
+        groups=[Group(IncrementAgent(), on=[Consume(Number)])],
         budget=Budget(max_runs=max_runs),
     )
     ctx.create(Number(value=0))
@@ -127,7 +127,9 @@ def test_keep_versions_trims_history_without_changing_version_or_hash():
     counter = ctx.get("counter")
     assert counter is not None
     assert counter.version == before  # absolute version unchanged
-    assert len(counter.history) == 1  # history trimmed
+    assert ctx.artifact_version(counter.id, before) is not None
+    assert ctx.artifact_version(counter.id, before - 1) is not None
+    assert ctx.artifact_version(counter.id, before - 2) is None  # history trimmed
     assert context_hash(ctx) == digest
 
 

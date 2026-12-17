@@ -4,10 +4,10 @@ import asyncio
 
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Budget,
     Consume,
     Context,
+    Group,
     RuntimeResources,
     Step,
     StepInvocation,
@@ -42,7 +42,7 @@ class Pass(Step):
         return None
 
 
-class PassAgent(Agent):
+class PassAgent(Group):
     name = "pass"
     steps = [Pass()]
 
@@ -54,7 +54,7 @@ async def _aran_session(tmp_path: str) -> tuple[SessionStore, str]:
     ctx.create(Seed(text="go"))
     runtime = Runtime(
         ctx,
-        agents=[Agent(PassAgent(), on=[Consume(Seed)])],
+        groups=[Group(PassAgent(), on=[Consume(Seed)])],
         budget=Budget(max_runs=5),
     )
     await runtime.arun()

@@ -42,10 +42,9 @@ directory). Groups read them; they never persist them.
 An `Artifact` is an immutable handle `(id, version, data, content_hash, …)`
 where `data` is a `pydantic` model. Artifacts are **first-class objects**, not
 string blobs. Every revision lives in the context's `ArtifactStore`; reads via
-`Context.artifact_version`/`version_history`/`find_versions`, while
-`Artifact.at/history` are compatibility bridges. Mutation is `Context.update`
-(or effects), never mutating `artifact.data` in place — the content hash is the
-identity.
+`Context.artifact_version`/`version_history`/`find_versions`. Mutation is
+`Context.update` (or effects), never mutating `artifact.data` in place — the
+content hash is the identity.
 
 ```python
 class Evidence(BaseModel):

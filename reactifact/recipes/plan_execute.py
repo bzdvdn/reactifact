@@ -19,7 +19,7 @@ an LLM, that's on your hooks.
         async def execute_step(self, context, step, history) -> StepResult: ...
         async def finish(self, context, goal, results) -> FinalAnswer: ...
 
-    flow = Agent("plan-execute", on=[Consume(Goal), Consume(PlanStep), Consume(StepResult)], steps=MyPlan().produces())
+    flow = Group("plan-execute", on=[Consume(Goal), Consume(PlanStep), Consume(StepResult)], steps=MyPlan().produces())
 
 `step_type` and `result_type` must each declare `goal_field`/`index_field`
 (defaults: `"goal"` / `"index"`, matching the ported example's own field
@@ -59,7 +59,7 @@ FinalT = TypeVar("FinalT", bound=BaseModel)
 
 class PlanExecute(Generic[GoalT, StepT, ResultT, FinalT], ABC):
     """Subclass with the three domain hooks; `produces()` gives the three
-    `Step`s to wire into an `Agent` (see module docstring)."""
+    `Step`s to wire into an `Group` (see module docstring)."""
 
     goal_type: type[GoalT]
     step_type: type[StepT]
@@ -119,7 +119,8 @@ class PlanExecute(Generic[GoalT, StepT, ResultT, FinalT], ABC):
             execute_step=execute_step,
             finish=finish,
         )
-        pipeline = Pipeline(seed_type=Goal).add(flow.produces())
+        pipeline = Pipeline(seed_type=Goal)
+        pipeline.mount(flow.produces())
         ```
         """
         return _FuncPlanExecute(
@@ -164,9 +165,6 @@ class PlanExecute(Generic[GoalT, StepT, ResultT, FinalT], ABC):
             )
             for phase, step, types in phases
         ]
-
-    #: Compatibility alias; `pipeline_groups` is canonical.
-    pipeline_agents = pipeline_groups
 
     def pipeline(
         self,

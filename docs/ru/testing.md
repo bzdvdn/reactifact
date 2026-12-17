@@ -98,6 +98,12 @@ lab = ScenarioLab(app, on_event=show)
 `on_event` принимает и `Scenario` (через `lab.scenario()`), а исключение внутри
 колбэка не ломает прогон.
 
+Здесь `event.agent` — имя выполненной `Group` (`Group.name`), то же значение,
+что записывается в спаны трейса; kinds `agent_*` повторяют словарь
+наблюдаемости (`AgentSpan`, `RunEvent`), а не вводят отдельный authoring-примитив.
+У `ScenarioLab` публичный хук один — `on_event=`; имена `on_agent_start` /
+`on_agent_retry` относятся к низкоуровневому протоколу `Tracer`.
+
 CLI `reactifact scenario` печатает результат сценария (и traceback/состояние
 падения) сразу после его завершения, а `--live` стримит старты агентов и
 ошибки во время прогона; по умолчанию включён, когда stdout — TTY.

@@ -5,10 +5,10 @@ import contextlib
 
 from pydantic import BaseModel
 from reactifact import (
-    Agent,
     Budget,
     Consume,
     Context,
+    Group,
     Patch,
     RunOutcome,
     RuntimeResources,
@@ -37,7 +37,7 @@ def _ctx_with_question() -> Context:
 def test_hard_deadline_cancels_a_hung_agent_and_keeps_the_batch():
     started = asyncio.Event()
 
-    class Hang(Agent):
+    class Hang(Group):
         steps = []
 
         async def run(self, event, context):
@@ -49,7 +49,7 @@ def test_hard_deadline_cancels_a_hung_agent_and_keeps_the_batch():
         context = _ctx_with_question()
         runtime = Runtime(
             context,
-            agents=[Agent(Hang(), on=[Consume(Question)])],
+            groups=[Group(Hang(), on=[Consume(Question)])],
             budget=Budget(max_seconds=0.1),
         )
         runs = await runtime.arun()
@@ -66,14 +66,14 @@ def test_hard_deadline_cancels_a_hung_agent_and_keeps_the_batch():
 def test_request_stop_ends_at_the_next_boundary():
     holder: dict[str, Runtime] = {}
 
-    class First(Agent):
+    class First(Group):
         steps = []
 
         async def run(self, event, context):
             holder["runtime"].request_stop()  # stop after this generation
             return Patch().create(Step1(text="one"))
 
-    class Second(Agent):
+    class Second(Group):
         steps = []
 
         async def run(self, event, context):
@@ -83,9 +83,9 @@ def test_request_stop_ends_at_the_next_boundary():
         context = _ctx_with_question()
         runtime = Runtime(
             context,
-            agents=[
-                Agent(First(), on=[Consume(Question)]),
-                Agent(Second(), on=[Consume(Step1)]),
+            groups=[
+                Group(First(), on=[Consume(Question)]),
+                Group(Second(), on=[Consume(Step1)]),
             ],
         )
         holder["runtime"] = runtime
@@ -102,7 +102,7 @@ def test_request_stop_ends_at_the_next_boundary():
 def test_registry_tracks_and_clears_in_flight_runs():
     started = asyncio.Event()
 
-    class Slow(Agent):
+    class Slow(Group):
         steps = []
 
         async def run(self, event, context):
@@ -112,7 +112,7 @@ def test_registry_tracks_and_clears_in_flight_runs():
 
     async def scenario():
         context = _ctx_with_question()
-        runtime = Runtime(context, agents=[Agent(Slow(), on=[Consume(Question)])])
+        runtime = Runtime(context, groups=[Group(Slow(), on=[Consume(Question)])])
         task = asyncio.create_task(runtime.arun())
         await started.wait()
         during = active_runs()
@@ -128,7 +128,7 @@ def test_registry_tracks_and_clears_in_flight_runs():
 def test_cancel_run_cancels_a_specific_turn():
     started = asyncio.Event()
 
-    class Hang(Agent):
+    class Hang(Group):
         steps = []
 
         async def run(self, event, context):
@@ -138,7 +138,7 @@ def test_cancel_run_cancels_a_specific_turn():
 
     async def scenario():
         context = _ctx_with_question()
-        runtime = Runtime(context, agents=[Agent(Hang(), on=[Consume(Question)])])
+        runtime = Runtime(context, groups=[Group(Hang(), on=[Consume(Question)])])
         task = asyncio.create_task(runtime.arun())
         await started.wait()
         run_id = active_runs()[0].run_id
@@ -154,7 +154,7 @@ def test_cancel_run_cancels_a_specific_turn():
 def test_ashutdown_waits_for_the_turn_to_finish():
     started = asyncio.Event()
 
-    class Slow(Agent):
+    class Slow(Group):
         steps = []
 
         async def run(self, event, context):
@@ -164,7 +164,7 @@ def test_ashutdown_waits_for_the_turn_to_finish():
 
     async def scenario():
         context = _ctx_with_question()
-        runtime = Runtime(context, agents=[Agent(Slow(), on=[Consume(Question)])])
+        runtime = Runtime(context, groups=[Group(Slow(), on=[Consume(Question)])])
         task = asyncio.create_task(runtime.arun())
         await started.wait()
         await runtime.ashutdown()
@@ -181,7 +181,7 @@ def test_ashutdown_waits_for_the_turn_to_finish():
 def test_ashutdown_timeout_force_cancels():
     started = asyncio.Event()
 
-    class Hang(Agent):
+    class Hang(Group):
         steps = []
 
         async def run(self, event, context):
@@ -191,7 +191,7 @@ def test_ashutdown_timeout_force_cancels():
 
     async def scenario():
         context = _ctx_with_question()
-        runtime = Runtime(context, agents=[Agent(Hang(), on=[Consume(Question)])])
+        runtime = Runtime(context, groups=[Group(Hang(), on=[Consume(Question)])])
         task = asyncio.create_task(runtime.arun())
         await started.wait()
         await runtime.ashutdown(timeout=0.05)

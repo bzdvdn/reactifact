@@ -1,4 +1,4 @@
-"""`Agent` is the single group: steps, policy and the wake contract."""
+"""`Group` is the single scheduling unit: steps, policy and the wake contract."""
 
 from __future__ import annotations
 
@@ -6,9 +6,8 @@ import asyncio
 import importlib
 import importlib.util
 
-import pytest
 from pydantic import BaseModel
-from reactifact import Agent, Consume, Context, EventType, Select, Step, step
+from reactifact import Consume, Context, EventType, Group, Select, Step, step
 from reactifact.runtime import Runtime
 
 
@@ -47,19 +46,19 @@ def test_group_produces_is_the_union_in_declaration_order():
         async def run(self) -> tuple[Upper, Lower]:
             return Upper(text="u"), Lower(text="l")
 
-    group = Agent(steps=[BothStep(), UpperStep(), LowerStep()])
+    group = Group(steps=[BothStep(), UpperStep(), LowerStep()])
 
     assert group.produces == (Upper, Lower)
-    assert Agent().produces == ()
+    assert Group().produces == ()
 
 
-def test_agent_module_is_the_canonical_package():
-    assert importlib.util.find_spec("reactifact.binding") is None
-    assert importlib.util.find_spec("reactifact.agent") is not None
+def test_group_module_is_the_canonical_package():
+    assert importlib.util.find_spec("reactifact.group") is not None
+    assert importlib.util.find_spec("reactifact.agent") is None
 
 
 def test_unbound_agent_derives_its_trigger_set_from_steps():
-    agent = Agent("derived", steps=[UpperStep()])
+    agent = Group("derived", steps=[UpperStep()])
 
     assert [trigger.artifact_type for trigger in agent.triggers] == [
         Question,
@@ -69,8 +68,8 @@ def test_unbound_agent_derives_its_trigger_set_from_steps():
 
 
 def test_agent_unit_clones_and_overrides_consumes():
-    base = Agent("derived-class", steps=[UpperStep()])
-    bound = Agent(base, on=[Consume(Question)])
+    base = Group("derived-class", steps=[UpperStep()])
+    bound = Group(base, on=[Consume(Question)])
 
     assert bound.name == "derived-class"
     assert [spec.artifact_type for spec in bound.consumes] == [Question]
@@ -82,7 +81,7 @@ def test_agent_unit_clones_and_overrides_consumes():
 
 
 def test_agent_accepts_a_single_step_unit():
-    agent = Agent(UpperStep())
+    agent = Group(UpperStep())
 
     assert agent.name == "UpperStep"
     assert agent.steps == [agent.steps[0]]
@@ -100,11 +99,8 @@ def test_step_select_declaration():
     assert upper.wake_specs()[0].artifact_type is Question
 
 
-def test_read_specs_is_a_deprecated_alias():
-    with pytest.warns(DeprecationWarning, match="wake_specs"):
-        specs = UpperStep().read_specs()
-    assert specs is not None
-    assert specs[0].artifact_type is Question
+def test_read_specs_is_removed():
+    assert not hasattr(UpperStep(), "read_specs")
 
 
 def test_typed_parameters_are_automatic_reads():
@@ -117,10 +113,10 @@ def test_typed_parameters_are_automatic_reads():
 
 
 def test_authoring_package_layout():
-    agent_pkg = importlib.import_module("reactifact.agent")
+    group_pkg = importlib.import_module("reactifact.group")
     step_pkg = importlib.import_module("reactifact.step")
 
-    assert agent_pkg.Agent is Agent
+    assert group_pkg.Group is Group
     assert step_pkg.Step is Step
     assert step_pkg.step is step
 
@@ -148,18 +144,18 @@ def test_read_after_delete_is_event_only():
 
 
 def test_agent_runs_its_steps_together():
-    agent = Agent(Agent("shout", steps=[UpperStep(), LowerStep()]), on=[Question])
+    agent = Group(Group("shout", steps=[UpperStep(), LowerStep()]), on=[Question])
     context = Context()
     context.create(Question(text="Hello"))
 
-    asyncio.run(Runtime(context, agents=[agent]).arun())
+    asyncio.run(Runtime(context, groups=[agent]).arun())
 
     assert context.latest(Upper).data.text == "HELLO"
     assert context.latest(Lower).data.text == "hello"
 
 
 def test_agent_subclass_can_declare_steps_as_methods():
-    class QAAgent(Agent):
+    class QAAgent(Group):
         name = "qa"
 
         def __init__(self, suffix: str):
@@ -170,7 +166,7 @@ def test_agent_subclass_can_declare_steps_as_methods():
         async def upper(self, question: Question) -> Upper:
             return Upper(text=question.text.upper() + self.suffix)
 
-    phase = Agent(QAAgent("!"), on=[Consume(Question)])
+    phase = Group(QAAgent("!"), on=[Consume(Question)])
 
     assert phase.steps is not None
     assert len(phase.steps) == 1
@@ -179,6 +175,6 @@ def test_agent_subclass_can_declare_steps_as_methods():
     context = Context()
     context.create(Question(text="hello"))
 
-    asyncio.run(Runtime(context, agents=[phase]).arun())
+    asyncio.run(Runtime(context, groups=[phase]).arun())
 
     assert context.latest(Upper).data.text == "HELLO!"

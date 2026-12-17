@@ -31,7 +31,7 @@ from ..artifacts import Artifact
 from ..consume import Consume
 from ..context import Context
 from ..effects import Effects
-from ..group import Agent
+from ..group import Group
 from ..interaction import Ask
 from ..interrupt import PendingQuestion, QuestionKind
 from ..step import Step
@@ -156,8 +156,8 @@ def remote_agent(
     card_url: str | None = None,
     headers: dict[str, str] | None = None,
     client: Any | None = None,
-) -> Agent:
-    """Builds an `Agent` that runs a remote A2An agent as a scheduled node.
+) -> Group:
+    """Builds an `Group` that runs a remote A2An agent as a scheduled node.
 
     `consumes` are the local artifact types that wake it; `output_type` is what
     it produces. A `PendingQuestion` resume is wired automatically (scoped by
@@ -180,7 +180,7 @@ def remote_agent(
             and artifact.data.notes.get("a2a_agent") == name
         ),
     )
-    return Agent(Agent(name, steps=[produce]), on=[*consumes, resume], name=name)
+    return Group(Group(name, steps=[produce]), on=[*consumes, resume], name=name)
 
 
 __all__ = [

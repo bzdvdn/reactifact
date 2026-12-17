@@ -54,8 +54,10 @@ def test_rate_is_deterministic_per_run_id():
 
 
 def test_pipeline_trace_sample_zero_drops_successful_runs():
+    pipeline = Pipeline()
+    pipeline.mount([answer])
     runner = Application(
-        Pipeline().add([answer]),
+        pipeline,
         config=RunConfig(traces=True, trace_sample=SamplingPolicy(rate=0.0)),
         validate=False,
     )

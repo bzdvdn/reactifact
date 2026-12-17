@@ -11,7 +11,7 @@ from ..budget import Budget
 from ..consume import Consume
 from ..context import Context
 from ..effects import Effects
-from ..group import Agent
+from ..group import Group
 from ..providers import LLMProvider
 from ..step import Step
 from ..structured import structured_llm
@@ -84,7 +84,7 @@ def _structured_produce(
 
 
 class QuickAgent(Generic[TSchema]):
-    """One LLM call → one typed artifact, as a real reactive `Agent`.
+    """One LLM call → one typed artifact, as a real reactive `Group`.
 
     Built by `agent(...)`. `ask()` is the convenience path (fresh `Context`,
     create the `Question`, run, return the model); `.agent` and `.context` are
@@ -114,7 +114,7 @@ class QuickAgent(Generic[TSchema]):
         # Eager, so `.context` is a real `Context`, never `None` — the run
         # replaces it, but callers (and type checkers) never see a `None`.
         self.context: Context = Context(resources=self.resources)
-        self.agent = Agent(
+        self.agent = Group(
             steps=[
                 _structured_produce(
                     schema,
@@ -155,7 +155,7 @@ def agent(
     """A one-shot structured agent: `system` prompt + pydantic `schema`.
 
     Equivalent to the hand-written `structured_llm` pattern, but materialized as
-    a reactive `Agent` (so it composes, traces, and re-runs on state like any
+    a reactive `Group` (so it composes, traces, and re-runs on state like any
     other). Returns `None` from `.ask()` on the same honest-failure contract the
     rest of reactifact uses (no provider / provider error / unparseable reply).
 

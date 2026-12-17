@@ -2,7 +2,7 @@ import asyncio
 
 from pydantic import BaseModel
 from reactifact import Context, EventType, Patch, RuntimeResources, Trigger
-from reactifact.agent import Agent
+from reactifact.group import Group
 from reactifact.providers import FakeEmbedder
 from reactifact.runtime import Runtime
 
@@ -16,7 +16,7 @@ class EnrichedText(BaseModel):
     embedding: list[float]
 
 
-class TextProcessor(Agent):
+class TextProcessor(Group):
     def __init__(self):
         super().__init__(
             "text_processor", triggers=[Trigger(EventType.ARTIFACT_CREATED, TextData)]
@@ -35,7 +35,7 @@ class TextProcessor(Agent):
 
 def test_agent_uses_embedder():
     ws = Context(resources=RuntimeResources(embedder=FakeEmbedder(dim=4)))
-    runtime = Runtime(ws, agents=[TextProcessor()])
+    runtime = Runtime(ws, groups=[TextProcessor()])
 
     ws.create(TextData(text="hello"))
     asyncio.run(runtime.arun())
