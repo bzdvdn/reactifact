@@ -6,7 +6,7 @@ from typing import Any
 
 from ...artifacts import Artifact
 from ...context import Context
-from ...flow import Flow, Human, Linked, NodeHandle, Port
+from ...flow import Flow, FlowStage, Human, Linked, NodeHandle, Port
 from ...interrupt import PendingQuestion, QuestionKind
 from ...provenance import DERIVED_FROM
 from .classify import classify_approval
@@ -19,7 +19,7 @@ def _source_port(source: Port[Any] | NodeHandle[Any]) -> Port[Any]:
 
 
 def add_approval_interpreter(
-    flow: Flow,
+    flow: Flow | FlowStage,
     *,
     source: Port[PendingQuestion] | NodeHandle[PendingQuestion],
     policy: ApprovalPolicy | None = None,
@@ -65,7 +65,7 @@ def add_approval_interpreter(
 
 
 def add_approval_clarifier(
-    flow: Flow,
+    flow: Flow | FlowStage,
     *,
     source: Port[ApprovalDecision] | NodeHandle[ApprovalDecision],
     name: str = "clarify",

@@ -10,7 +10,7 @@ from pydantic import BaseModel
 
 from ..artifacts import Artifact
 from ..context import Context
-from ..flow import Flow, NodeHandle, Port, Updated
+from ..flow import Flow, FlowStage, NodeHandle, Port, Updated
 
 StatusT = TypeVar("StatusT", bound=BaseModel)
 T = TypeVar("T", bound=BaseModel)
@@ -51,7 +51,7 @@ TransitionHook = Callable[[Context, str, str, str], None]
 
 
 def add_status_transition(
-    flow: Flow,
+    flow: Flow | FlowStage,
     *,
     source: Port[StatusT] | NodeHandle[StatusT],
     next_status: NextStatus,

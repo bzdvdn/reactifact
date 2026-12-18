@@ -11,7 +11,7 @@ from typing_extensions import TypeVar
 
 from ...artifacts import Artifact
 from ...context import Context
-from ...flow import Flow, NodeHandle, Port
+from ...flow import Flow, FlowStage, NodeHandle, Port
 from ._common import _windowed
 from .models import ConversationMessage
 from .views import MessageSpec, Transcript
@@ -108,7 +108,7 @@ class TurnFacts(Generic[AssistantT]):
 
 
 def add_turn_context(
-    flow: Flow,
+    flow: Flow | FlowStage,
     *,
     source: Port[Any] | NodeHandle[Any],
     user_type: type[BaseModel],

@@ -20,7 +20,7 @@ from pydantic import BaseModel
 
 from ..artifacts import Artifact
 from ..context import Context
-from ..flow import Flow, Linked, Port
+from ..flow import Flow, FlowStage, Linked, Port
 from ..provenance import DERIVED_FROM, RelationName
 from ..structured import structured_llm
 
@@ -34,7 +34,7 @@ def _default_prompt(data: BaseModel) -> str:
 
 
 def llm_step(
-    flow: Flow,
+    flow: Flow | FlowStage,
     *,
     system: str,
     source: Port[TIn],

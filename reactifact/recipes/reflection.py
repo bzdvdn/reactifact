@@ -52,7 +52,7 @@ from pydantic import BaseModel
 
 from ..artifacts import Artifact
 from ..context import Context
-from ..flow import Flow, Linked, NodeHandle, Port
+from ..flow import Flow, FlowStage, Linked, NodeHandle, Port
 from .inputs import correlation_id_of
 
 TopicT = TypeVar("TopicT", bound=BaseModel)
@@ -242,7 +242,7 @@ class _FuncReflection(ReflectionLoop[TopicT, DraftT, ReviewT, FinalT]):
 
 
 def add_reflection_loop(
-    flow: Flow,
+    flow: Flow | FlowStage,
     loop: ReflectionLoop[Any, Any, Any, Any],
     *,
     source: Port[Any] | NodeHandle[Any],

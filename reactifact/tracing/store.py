@@ -209,7 +209,8 @@ class TraceStore:
                 tools TEXT NOT NULL DEFAULT '[]',
                 event_artifact_id TEXT NOT NULL DEFAULT '',
                 contract TEXT NOT NULL DEFAULT '{}',
-                operations TEXT NOT NULL DEFAULT '[]'
+                operations TEXT NOT NULL DEFAULT '[]',
+                stage TEXT NOT NULL DEFAULT ''
             );
             CREATE TABLE IF NOT EXISTS tags (
                 name TEXT PRIMARY KEY,
@@ -270,6 +271,10 @@ class TraceStore:
         if "operations" not in cols:
             self._conn.execute(
                 "ALTER TABLE spans ADD COLUMN operations TEXT NOT NULL DEFAULT '[]'"
+            )
+        if "stage" not in cols:
+            self._conn.execute(
+                "ALTER TABLE spans ADD COLUMN stage TEXT NOT NULL DEFAULT ''"
             )
         run_cols = {row[1] for row in self._conn.execute("PRAGMA table_info(runs)")}
         if "scope" not in run_cols:
@@ -466,8 +471,8 @@ class TraceStore:
                 self._conn.execute(
                     "INSERT INTO spans (run_id, agent, event_type, event_artifact_type, "
                     "latency_ms, error, started_at, reads, writes, relations, llm_calls, "
-                    "produces, tools, event_artifact_id, contract, operations) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "produces, tools, event_artifact_id, contract, operations, stage) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     span_insert_values(
                         trace.id,
                         span,
@@ -874,7 +879,7 @@ class TraceStore:
         span_sql = (
             "SELECT agent, event_type, event_artifact_type, latency_ms, error, started_at, "
             "reads, writes, relations, llm_calls, produces, tools, "
-            "event_artifact_id, contract, operations "
+            "event_artifact_id, contract, operations, stage "
             "FROM spans WHERE run_id = ? ORDER BY id"
         )
         span_args: tuple[Any, ...] = (trace_id,)

@@ -48,7 +48,7 @@ from pydantic import BaseModel
 
 from ..artifacts import Artifact
 from ..context import Context
-from ..flow import Flow, Linked, NodeHandle, Port
+from ..flow import Flow, FlowStage, Linked, NodeHandle, Port
 
 GoalT = TypeVar("GoalT", bound=BaseModel)
 StepT = TypeVar("StepT", bound=BaseModel)
@@ -208,7 +208,7 @@ class _FuncPlanExecute(PlanExecute[GoalT, StepT, ResultT, FinalT]):
 
 
 def add_plan_execute(
-    flow: Flow,
+    flow: Flow | FlowStage,
     runner: PlanExecute[Any, Any, Any, Any],
     *,
     source: Port[Any] | NodeHandle[Any],

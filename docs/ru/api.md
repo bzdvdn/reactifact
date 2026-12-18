@@ -52,6 +52,8 @@ app = flow.compile(config=RunConfig(traces=True))
 | Символ | Роль |
 | --- | --- |
 | `Flow(name="flow", *, allow_cycles=False)` | объект авторинга типизированного графа |
+| `flow.stage(name="", *, reopen=False, wake="turn")` | открыть именованную стадию исполнения и вернуть builder `FlowStage` (`stage.node(...)`, `stage.output(...)`); рецепты принимают `Flow` или `FlowStage` |
+| `flow.stages` | скомпилированные runtime-`Stage` в порядке объявления |
 | `flow.input(Model)` | объявить внешний типизированный входной порт |
 | `flow.watch(Model)` | observe-only типизированный порт |
 | `flow.node(fn, *, name=, inputs=, provenance=, scope=, priority=, concurrency_limit=, capabilities=, retry=, timeout=)` | смонтировать sync/async typed callable; возвращает `NodeHandle` |
@@ -60,7 +62,7 @@ app = flow.compile(config=RunConfig(traces=True))
 | `flow.any_of(*ports)` / `flow.join(*ports, key=..., debounce=...)` | fan-in альтернатив / коррелированный all-of барьер |
 | `flow.connect(source, target)` | привязать source-порт к input-порту ноды |
 | `flow.output(port)` | пометить терминальный порт |
-| `flow.groups` / `flow.pipeline` | кэшированные скомпилированные группы / снимок определения |
+| `flow.groups` / `flow.pipeline` | кэшированные скомпилированные группы / снимок определения (`turn_schedule` — `StagedSchedule`, если объявлены стадии) |
 | `flow.validate(...)` / `flow.wiring(...)` / `flow.describe()` / `flow.mermaid()` / `flow.artifacts()` | статический контракт/инспекция |
 | `flow.compile(...)` / `flow.run(...)` / `flow.arun(...)` | собрать `Application` или запустить свежий контекст |
 

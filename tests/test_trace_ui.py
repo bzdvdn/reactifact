@@ -196,3 +196,24 @@ def test_trace_pages_default_to_the_dark_theme():
         html = (root / name).read_text()
         assert "var d=s?s==='dark':true;" in html
         assert "applyTheme(s?s==='dark':true);" in html
+
+
+def test_trace_ui_shows_writes_and_groups_by_stage():
+    html = _ui_run_html()
+    assert "function writeTypes" in html
+    assert "function outputChips" in html
+    assert "no writes" in html
+    assert "function renderTree" in html
+    assert "s.stage" in html
+    assert 'details class="stage"' in html
+    assert "stage-body" in html
+    assert "outBlock" in html
+    assert "outputChips(s,3,true)" in html
+    assert "limitedChips('write'" in html
+    assert "writeTypes(s).includes(v)" in html
+    assert "<b>'+writes+'</b> writes" in html
+    root = Path(reactifact.__file__).parent
+    css = (root / "tracing" / "templates" / "app.css").read_text()
+    assert ".chip.write" in css
+    assert "details.stage" in css
+    assert ".stage-body" in css

@@ -52,6 +52,8 @@ app = flow.compile(config=RunConfig(traces=True))
 | Symbol | Role |
 | --- | --- |
 | `Flow(name="flow", *, allow_cycles=False)` | typed graph authoring object |
+| `flow.stage(name="", *, reopen=False, wake="turn")` | open a named execution stage and return a `FlowStage` builder (`stage.node(...)`, `stage.output(...)`); recipes accept `Flow` or `FlowStage` |
+| `flow.stages` | compiled runtime `Stage` values in declaration order |
 | `flow.input(Model)` | declare an external typed input port |
 | `flow.watch(Model)` | observe-only typed port |
 | `flow.node(fn, *, name=, inputs=, provenance=, scope=, priority=, concurrency_limit=, capabilities=, retry=, timeout=)` | mount a sync/async typed callable; returns `NodeHandle` |
@@ -60,7 +62,7 @@ app = flow.compile(config=RunConfig(traces=True))
 | `flow.any_of(*ports)` / `flow.join(*ports, key=..., debounce=...)` | alternative fan-in / correlated all-of barrier |
 | `flow.connect(source, target)` | bind a source port to a node input port |
 | `flow.output(port)` | mark a terminal port |
-| `flow.groups` / `flow.pipeline` | cached compiled native groups / compiled definition snapshot |
+| `flow.groups` / `flow.pipeline` | cached compiled native groups / compiled definition snapshot (`turn_schedule` is `StagedSchedule` when stages are declared) |
 | `flow.validate(...)` / `flow.wiring(...)` / `flow.describe()` / `flow.mermaid()` / `flow.artifacts()` | static contract/inspection |
 | `flow.compile(...)` / `flow.run(...)` / `flow.arun(...)` | build `Application` or run a fresh context |
 

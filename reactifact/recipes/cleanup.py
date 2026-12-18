@@ -17,7 +17,7 @@ from pydantic import BaseModel
 
 from ..artifacts import Artifact, ArtifactKey
 from ..context import Context
-from ..flow import Deleted, Flow, NodeHandle, Port
+from ..flow import Deleted, Flow, FlowStage, NodeHandle, Port
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -45,7 +45,7 @@ def _deleted_annotation(types: Sequence[type[BaseModel]]) -> Any:
 
 
 def _mount(
-    flow: Flow,
+    flow: Flow | FlowStage,
     *,
     source: Port[T] | NodeHandle[T],
     terminal_model: type[BaseModel],
@@ -71,7 +71,7 @@ def _mount(
 
 
 def add_scoped_cleanup(
-    flow: Flow,
+    flow: Flow | FlowStage,
     *,
     source: Port[T] | NodeHandle[T],
     scratch_types: Sequence[type[BaseModel]],
@@ -104,7 +104,7 @@ def add_scoped_cleanup(
 
 
 def add_keyed_cleanup(
-    flow: Flow,
+    flow: Flow | FlowStage,
     *,
     source: Port[T] | NodeHandle[T],
     scratch_keys: Sequence[ArtifactKey[Any]],
@@ -137,7 +137,7 @@ def add_keyed_cleanup(
 
 
 def add_cleanup_plan(
-    flow: Flow,
+    flow: Flow | FlowStage,
     *,
     source: Port[T] | NodeHandle[T],
     scoped: Sequence[type[BaseModel]] = (),
@@ -180,7 +180,7 @@ def add_cleanup_plan(
 
 
 def add_ephemeral_cleanup(
-    flow: Flow,
+    flow: Flow | FlowStage,
     *,
     source: Port[T] | NodeHandle[T],
     correlation_of: Callable[[str], str | None],
@@ -211,7 +211,7 @@ def add_ephemeral_cleanup(
 
 
 def add_prefixed_cleanup(
-    flow: Flow,
+    flow: Flow | FlowStage,
     *,
     source: Port[T] | NodeHandle[T],
     scratch_prefixes: Sequence[str],

@@ -1111,6 +1111,7 @@ class RunTracer:
             ]
             span = AgentSpan(
                 agent=agent.name,
+                stage=str(getattr(agent, "stage", "") or ""),
                 event_type=event.type.value,
                 event_artifact_type=(
                     event.artifact_type.__name__

@@ -186,6 +186,8 @@ class AgentSpan(BaseModel):
     """A single agent execution within a run (§54)."""
 
     agent: str
+    #: Declared Flow stage name, when the run uses staged execution.
+    stage: str = ""
     event_type: str = ""
     #: The artifact type whose change triggered this agent (its matched
     #: ``Consume``) — e.g. ``DraftAnswer`` vs ``FinalResponse`` for an agent that

@@ -115,6 +115,7 @@ def span_insert_values(
         span.event_artifact_id,
         jsonify(span.contract.model_dump(mode="json")),
         jsonify([op.model_dump(mode="json") for op in span.operations]),
+        span.stage,
     )
 
 
@@ -135,6 +136,7 @@ def span_from_row(row: Sequence[Any]) -> AgentSpan:
         event_artifact_id=row[12],
         contract=AgentContract(**_json(row[13])),
         operations=[OperationRun(**item) for item in _json(row[14])],
+        stage=str(row[15] or "") if len(row) > 15 else "",
     )
 
 

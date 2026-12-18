@@ -32,7 +32,7 @@ from ..artifacts import Artifact
 from ..context import Context
 from ..effects import current_effects
 from ..events import Event, EventType
-from ..flow import Flow, Port
+from ..flow import Flow, FlowStage, Port
 from ..interrupt import PendingQuestion
 from ..tools import Tool
 from ..tools.use import Observation, ToolAnswer, ToolUse, ToolUseHITL
@@ -70,7 +70,7 @@ def _return_annotation(*models: type[BaseModel]) -> Any:
 
 
 def _mount_tool_loop(
-    flow: Flow,
+    flow: Flow | FlowStage,
     *,
     name: str,
     source: Port[Any],
@@ -242,7 +242,7 @@ def _mount_tool_loop(
 
 
 def create_tool_agent(
-    flow: Flow,
+    flow: Flow | FlowStage,
     *,
     name: str,
     source: Port[InputT],

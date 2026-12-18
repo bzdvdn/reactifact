@@ -526,3 +526,18 @@ details.llm-call summary:hover{background:var(--hover);}
 .cx-step-head{display:flex;align-items:center;gap:7px;font-size:12px;}
 .cx-kind.step{background:var(--ok-soft);color:var(--ok);}
 .cx-step .cx-calls{margin-top:4px;padding-left:2px;}
+
+/* ---------- stage + artifact outputs ---------- */
+details.stage{border:1px solid var(--border-strong);border-radius:var(--r-md);background:var(--panel-alt);overflow:visible;}
+details.stage>summary{display:flex;align-items:center;gap:9px;padding:9px 12px;cursor:pointer;font-size:13px;background:var(--panel-alt);border-radius:var(--r-md);list-style:none;}
+details.stage>summary::-webkit-details-marker{display:none;}
+details.stage>summary:hover{background:var(--hover);}
+details.stage>summary b{font-weight:650;}
+.stage-body{display:flex;flex-direction:column;gap:10px;padding:10px 12px 12px;border-top:1px solid var(--border);}
+details.stage .agent{background:var(--panel);}
+.chip.write{background:var(--artifact-soft);color:var(--artifact);border-radius:6px;padding:1px 7px;}
+.chip.write.muted{background:transparent;color:var(--muted);border:1px dashed var(--border-strong);}
+.ran-out{display:inline-flex;align-items:center;gap:5px;min-width:0;flex-wrap:wrap;}
+.cx-badge.stage{color:var(--artifact);background:var(--artifact-soft);border-color:transparent;}
+.cx-out{display:inline-flex;align-items:center;gap:5px;margin-left:4px;color:var(--muted);}
+.cx-out .chip{font-size:10.5px;padding:0 6px;}

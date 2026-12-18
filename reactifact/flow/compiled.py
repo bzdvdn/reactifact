@@ -11,9 +11,11 @@ from __future__ import annotations
 import hashlib
 import inspect
 import json
+import time
 import types
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import (
     Annotated,
     Any,
@@ -45,12 +47,14 @@ from ..provenance import DERIVED_FROM, RelationName
 from ..request import CurrentRequest, current_request
 from ..runtime.context import (
     StepInvocation,
+    record_produce_run,
     reset_step_context,
     reset_step_invocation,
     set_step_context,
     set_step_invocation,
 )
 from ..runtime.errors import MissingInputError, MissingResourceError
+from ..tools.runlog import reset_current_produce, set_current_produce
 from ..types import type_id_of
 from .annotations import Unscoped
 from .primitives import Deleted, Deletion, Human, Linked, Outbox, Updated
@@ -810,14 +814,25 @@ class CompiledNode:
         )
         context_token = set_step_context(context)
         invocation_token = set_step_invocation(invocation)
+        produce_token = set_current_produce(self.name)
+        started_at = datetime.now(UTC)
+        started = time.monotonic()
+        before_operations = len(effects.operations)
         try:
             result = self._fn(**args)
             if inspect.isawaitable(result):
                 result = await result
+            self._apply_result(result, effects, call)
         finally:
+            record_produce_run(
+                self.name,
+                max(0, len(effects.operations) - before_operations),
+                (time.monotonic() - started) * 1000.0,
+                started_at,
+            )
+            reset_current_produce(produce_token)
             reset_step_invocation(invocation_token)
             reset_step_context(context_token)
-        self._apply_result(result, effects, call)
 
     @staticmethod
     def _created_ids_since(effects: Effects, before: int) -> list[str]:
@@ -1060,6 +1075,7 @@ class CompiledGroup:
         self.name = node.name
         self.steps = cast(Any, [node])
         self.consumes = list(consumes)
+        self.stage = ""
         node._effective_consumes = tuple(consumes)
         self.triggers = [
             trigger for consume in self.consumes for trigger in consume.to_triggers()
@@ -1249,9 +1265,16 @@ def _compile_flow(flow: Any) -> CompiledFlow:
         extra_seeds.extend(_union_parts(input_port.base_model))
 
     groups: list[Any] = []
+    groups_by_stage: dict[str, list[Any]] = {}
     registered = 0
 
-    def register_bridges(node: CompiledNode, group_name: str) -> None:
+    def append_group(group: CompiledGroup, stage_name: str) -> None:
+        group.stage = stage_name
+        groups.append(group)
+        if stage_name:
+            groups_by_stage.setdefault(stage_name, []).append(group)
+
+    def register_bridges(node: CompiledNode, group_name: str, stage_name: str) -> None:
         nonlocal registered
         marker_base = f"{flow.name}:{group_name}:{registered}"
         registered += 1
@@ -1269,7 +1292,9 @@ def _compile_flow(flow: Any) -> CompiledFlow:
 
             bridge_consume = Consume(PendingQuestion, condition=bridge_condition)
             bridge_node = _make_bridge_node(answer_type, marker, bridge_name)
-            groups.append(CompiledGroup(bridge_node, consumes=[bridge_consume]))
+            append_group(
+                CompiledGroup(bridge_node, consumes=[bridge_consume]), stage_name
+            )
 
     for spec in flow._nodes:
         wake = flow._wake_for_spec(spec)
@@ -1288,8 +1313,8 @@ def _compile_flow(flow: Any) -> CompiledFlow:
         consumes = list(wake or (node.gate_specs() or ()))
         group = CompiledGroup(node, consumes=consumes)
         group.name = spec.name
-        groups.append(group)
-        register_bridges(node, group.name)
+        append_group(group, spec.stage)
+        register_bridges(node, group.name, spec.stage)
 
     start_spec = flow._start_spec()
     if start_spec is not None:
@@ -1310,6 +1335,26 @@ def _compile_flow(flow: Any) -> CompiledFlow:
             f"Flow {flow.name!r}: no node produces output {answer_model.__name__}"
         )
 
+    from ..runtime.schedule import Stage
+
+    stages: list[Stage] = []
+    for stage_spec in flow._stages:
+        stage_groups = groups_by_stage.get(stage_spec.name, [])
+        if not stage_groups:
+            raise ValueError(
+                f"Flow {flow.name!r}: stage {stage_spec.name!r} has no nodes"
+            )
+        stages.append(
+            Stage(
+                stage_spec.name,
+                stage_groups,
+                reopen=stage_spec.reopen,
+                wake=stage_spec.wake,
+            )
+        )
+    if stages:
+        groups = [group for stage in stages for group in stage.groups]
+
     compiled = CompiledFlow(
         name=flow.name,
         seed_type=seed_model,
@@ -1318,6 +1363,7 @@ def _compile_flow(flow: Any) -> CompiledFlow:
         extra_seed_types=tuple(dict.fromkeys(extra_seeds)),
         extra_terminal_types=flow._terminal_models(),
         groups=groups,
+        stages=stages,
     )
     return compiled
 
@@ -1335,6 +1381,7 @@ class CompiledFlow:
         extra_seed_types: Sequence[type | str] = (),
         extra_terminal_types: Sequence[type | str] = (),
         groups: Sequence[Any],
+        stages: Sequence[Any] = (),
     ) -> None:
         self.name = name
         self.seed_type = seed_type
@@ -1345,6 +1392,12 @@ class CompiledFlow:
         self._extra_terminal_types = tuple(extra_terminal_types)
         self._groups = list(groups)
         self._groups_view: list[Any] | None = None
+        self._stages = tuple(stages)
+        from ..runtime.schedule import ReactiveSchedule, StagedSchedule
+
+        self._turn_schedule: Any = (
+            StagedSchedule(self._stages) if self._stages else ReactiveSchedule()
+        )
         self._frozen = False
         self._wiring_cache: Any = None
 
@@ -1384,10 +1437,12 @@ class CompiledFlow:
         return tuple(dict.fromkeys([*values, *self._extra_terminal_types]))
 
     @property
-    def turn_schedule(self) -> Any:
-        from ..runtime.schedule import ReactiveSchedule
+    def stages(self) -> tuple[Any, ...]:
+        return self._stages
 
-        return ReactiveSchedule()
+    @property
+    def turn_schedule(self) -> Any:
+        return self._turn_schedule
 
     def _reported_groups(self) -> list[Any]:
         return self.groups
@@ -1405,7 +1460,7 @@ class CompiledFlow:
 
         seeds = [*self.seed_types, *extra_seed_types, *resource_types]
         terminal = [*self.terminal_types, *extra_terminal_types]
-        return validate_contracts(
+        report = validate_contracts(
             groups=self.groups,
             seeds=seeds,
             terminal=terminal,
@@ -1413,6 +1468,16 @@ class CompiledFlow:
             budget=budget,
             allow_cycles=(self.allow_cycles if allow_cycles is None else allow_cycles),
         )
+        if self._stages:
+            from ..validate import _staged_issues
+
+            _staged_issues(
+                report,
+                self._stages,
+                terminal=terminal,
+                agents=self.groups,
+            )
+        return report
 
     def describe(self) -> Any:
         from ..contracts.report import ContractReport, describe_contracts

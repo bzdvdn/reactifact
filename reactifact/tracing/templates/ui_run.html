@@ -399,6 +399,22 @@ function limitedChips(kind,values,actual,limit){
   if(values.length>limit)shown.push('<span class="chip muted" title="'+escapeHtml(values.slice(limit).join(', '))+'">+'+(values.length-limit)+'</span>');
   return shown.join('');
 }
+function writeTypes(s){
+  return uniq((s.writes||[]).map(w=>w.data_type||w.op_type||'artifact'));
+}
+function writeTitle(s){
+  return (s.writes||[]).map(w=>(w.op_type||'write')+' '+(w.data_type||w.op_type||'artifact')+' #'+shortId(w.artifact_id||'')+' v'+(w.version||0)).join(' · ');
+}
+function outputChips(s,limit,clickable){
+  const types=writeTypes(s);const lim=limit||3;const title=writeTitle(s)||'no artifacts written';
+  if(!types.length)return '<span class="chip write muted" title="'+escapeHtml(title)+'">no writes</span>';
+  const shown=types.slice(0,lim).map(v=>{
+    if(clickable===false)return '<span class="chip write" title="'+escapeHtml(title)+'">'+escapeHtml(v)+'</span>';
+    return chipHtml('write',v,{title:title});
+  }).join('');
+  const more=types.length>lim?'<span class="chip write muted" title="'+escapeHtml(types.slice(lim).join(', '))+'">+'+(types.length-lim)+'</span>':'';
+  return shown+more;
+}
 function contractOf(agent,list){
   const withContract=list.find(s=>s.contract&&((s.contract.consumes||[]).length||(s.contract.produces||[]).length||(s.contract.tools||[]).length));
   return withContract?withContract.contract:{consumes:[],produces:[],tools:[],priority:0};
@@ -417,10 +433,11 @@ function spanMatches(s,f){
     if(k==='consume'&&!(s.event_artifact_type===v||(s.reads||[]).some(a=>a.data_type===v)||(c.consumes||[]).includes(v)))return false;
     if(k==='produce'&&!((s.produces||[]).some(p=>p.name===v)||(c.produces||[]).includes(v)))return false;
     if(k==='step'&&!((s.produces||[]).some(p=>p.name===v)))return false;
+    if(k==='write'&&!writeTypes(s).includes(v))return false;
     if(k==='tool'&&!((s.tools||[]).some(t=>t.tool===v)||(c.tools||[]).includes(v)))return false;
   }
   if(!f)return true;
-  const hay=[s.agent,s.event_type,s.event_artifact_type||'',s.event_artifact_id||'',s.error||''];
+  const hay=[s.stage||'',s.agent,s.event_type,s.event_artifact_type||'',s.event_artifact_id||'',s.error||''];
   for(const p of (s.produces||[]))hay.push(p.name||'');
   for(const a of (s.reads||[]).concat(s.writes||[]))hay.push(a.data_type||'',a.data||'');
   for(const c of (s.llm_calls||[]))hay.push(c.provider||'',c.model||'',c.step||'',c.response||'',...(c.messages||[]).map(m=>m.content||''));
@@ -434,11 +451,12 @@ function renderWorkSummary(spans){
   const llm=spans.reduce((n,s)=>n+(s.llm_calls||[]).length,0);
   const tools=spans.reduce((n,s)=>n+(s.tools||[]).length,0);
   const ops=spans.reduce((n,s)=>n+(s.operations||[]).length,0);
+  const writes=spans.reduce((n,s)=>n+(s.writes||[]).length,0);
   const errors=spans.filter(s=>s.error).length;
   const slow=spans.filter(s=>Number(s.latency_ms)>=SLOW_MS).length;
   const time=total>=1000?(total/1000).toFixed(2)+' s':Math.round(total)+' ms';
   el.innerHTML='<span><b>'+spans.length+'</b> spans</span><span>'+time+'</span>'+
-    '<span><b>'+llm+'</b> llm</span><span><b>'+tools+'</b> tools</span><span><b>'+ops+'</b> knowledge ops</span>'+
+    '<span><b>'+writes+'</b> writes</span><span><b>'+llm+'</b> llm</span><span><b>'+tools+'</b> tools</span><span><b>'+ops+'</b> knowledge ops</span>'+
     (slow?'<span class="warn"><b>'+slow+'</b> slow</span>':'')+
     (errors?'<span class="err"><b>'+errors+'</b> errors</span>':'');
 }
@@ -459,9 +477,28 @@ function renderWork(){
 }
 function renderTree(spans){
   const el=document.getElementById('agents');const byAgent={};
-  for(const s of spans){(byAgent[s.agent]=byAgent[s.agent]||[]).push(s);}
-  const keys=Object.keys(byAgent);
-  el.innerHTML=keys.length?keys.map(a=>agentHtml(a,byAgent[a])).join(''):'<div class="empty">no spans match</div>';
+  if(!spans.length){el.innerHTML='<div class="empty">no spans match</div>';return;}
+  const hasStage=spans.some(s=>s.stage);
+  if(!hasStage){
+    for(const s of spans){(byAgent[s.agent]=byAgent[s.agent]||[]).push(s);}
+    el.innerHTML=Object.keys(byAgent).map(a=>agentHtml(a,byAgent[a])).join('');return;
+  }
+  const stageOrder=[];const byStage={};
+  for(const s of spans){
+    const key=s.stage||'unstaged';
+    if(!byStage[key]){byStage[key]=[];stageOrder.push(key);}
+    byStage[key].push(s);
+  }
+  el.innerHTML=stageOrder.map(name=>{
+    const list=byStage[name];const agents={};
+    for(const s of list){(agents[s.agent]=agents[s.agent]||[]).push(s);}
+    const writes=list.reduce((n,s)=>n+(s.writes||[]).length,0);
+    const total=list.reduce((n,s)=>n+Number(s.latency_ms||0),0);
+    const body=Object.keys(agents).map(a=>agentHtml(a,agents[a])).join('');
+    return '<details class="stage" open><summary><span class="caret">▸</span><span class="cf-label">stage</span><b>'+escapeHtml(name)+'</b>'+
+      '<span class="muted">'+list.length+' spans · '+(total/list.length).toFixed(1)+' ms avg</span>'+
+      '<span class="stat">'+writes+' writes</span></summary><div class="stage-body">'+body+'</div></details>';
+  }).join('');
 }
 function focusSpan(idx){
   const target=document.querySelector('[data-span="'+idx+'"]');
@@ -519,13 +556,16 @@ function renderCausal(spans){
     }
     const orphans=calls.filter(c=>!c._used);
     if(orphans.length)body+='<div class="cx-calls">'+orphans.map(call).join('')+'</div>';
+    const stageBadge=s.stage?'<span class="cx-badge stage">'+escapeHtml(s.stage)+'</span>':'';
+    const out=s.writes||[];
+    const outHtml=out.length?'<span class="cx-out">→ '+outputChips(s,3,false)+'</span>':'';
     html+='<div class="cx-event'+(s.error?' err':'')+'" data-cx-span="'+s._idx+'" tabindex="0" title="show span">'+
       '<div class="cx-rail"><span class="cx-time">+'+fmtOffset(r.start)+'</span><span class="cx-dot'+(s.error?' err':'')+'"></span></div>'+
       '<div class="cx-card">'+
-        '<div class="cx-head"><span class="cx-badge">'+escapeHtml(s.event_type||'react')+'</span><span class="cx-arrow">→</span><b>'+escapeHtml(s.agent)+'</b><span class="cx-meta">'+Number(s.latency_ms||0).toFixed(0)+' ms</span></div>'+
+        '<div class="cx-head">'+stageBadge+'<span class="cx-badge">'+escapeHtml(s.event_type||'react')+'</span><span class="cx-arrow">→</span><b>'+escapeHtml(s.agent)+'</b><span class="cx-meta">'+Number(s.latency_ms||0).toFixed(0)+' ms</span></div>'+
         '<div class="cx-sub">trigger <code>'+escapeHtml(event)+'</code>'+(s.event_artifact_id?' <code>'+escapeHtml(shortId(s.event_artifact_id))+'</code>':'')+'</div>'+
         body+
-        '<div class="cx-commit"><span>commit</span>'+(s.writes||[]).length+' writes · '+(s.reads||[]).length+' reads</div>'+
+        '<div class="cx-commit"><span>commit</span>'+(s.writes||[]).length+' writes · '+(s.reads||[]).length+' reads'+outHtml+'</div>'+
         (s.error?'<div class="err-box">'+escapeHtml(s.error)+'</div>':'')+
       '</div></div>';
   }
@@ -567,9 +607,11 @@ function renderTimeline(spans){
     const s=r.s;
     const event=s.event_artifact_type||s.event_type||'span';
     const prods=(s.produces||[]).map(p=>p.name).join('+');
-    const title=s.agent+' · '+event+(prods?' → '+prods:'');
+    const outTypes=writeTypes(s);
+    const flowLabel=(s.stage?s.stage+' / ':'')+event+(outTypes.length?' → '+outTypes.join('+'):'');
+    const title=s.agent+' · '+flowLabel+(prods?' · steps '+prods:'');
     items.push({level:0,start:r.start,dur:r.dur,idx:s._idx,cls:s.error?'err':'spanbar',
-      label:escapeHtml(s.agent)+' <span class="sub">'+escapeHtml(event)+'</span>',title:escapeHtml(title)});
+      label:escapeHtml(s.agent)+' <span class="sub">'+escapeHtml(flowLabel)+'</span>',title:escapeHtml(title)});
     const steps=(s.produces||[]).map(p=>({kind:'step',name:p.name,start:tlStart(p,origin,r.start),dur:Number(p.latency_ms)||0,node:p}));
     const llms=(s.llm_calls||[]).map(c=>({kind:'llm',name:c.model||c.provider||'llm',start:tlStart(c,origin,r.start),dur:Number(c.latency_ms)||0,parent:c.step||'',node:c}));
     const tools=(s.tools||[]).map(x=>({kind:'tool',name:x.tool,start:tlStart(x,origin,r.start),dur:Number(x.latency_ms)||0,parent:x.produce||'',node:x}));
@@ -607,15 +649,18 @@ function agentHtml(agent,list){
   const contract=contractOf(agent,list);AGENT_CONTRACTS[agent]=contract;
   const actualConsumes=uniq(list.flatMap(s=>[s.event_artifact_type,...(s.reads||[]).map(r=>r.data_type)]));
   const actualProduces=uniq(list.flatMap(s=>(s.produces||[]).map(p=>p.name)));
+  const actualOutputs=uniq(list.flatMap(s=>writeTypes(s)));
   const actualTools=uniq(list.flatMap(s=>(s.tools||[]).map(t=>t.tool)));
   const consumes=uniq([...(contract.consumes||[]),...actualConsumes]);
   const produces=uniq([...(contract.produces||[]),...actualProduces]);
   const consumeChips=limitedChips('consume',consumes,actualConsumes,3);
   const produceChips=limitedChips('produce',produces,actualProduces,3);
+  const outputChipsHtml=actualOutputs.length?limitedChips('write',actualOutputs,actualOutputs,3):'<span class="chip write muted">no writes</span>';
   let writes=0,llm=0,total=0;
   for(const s of list){writes+=(s.writes||[]).length;llm+=(s.llm_calls||[]).length;total+=Number(s.latency_ms||0);}
   const flow='<span class="contract-flow"><span class="cf-label">on</span>'+consumeChips+
-    '<span class="arrow">→</span><span class="cf-label">steps</span>'+produceChips+'</span>';
+    '<span class="arrow">→</span><span class="cf-label">out</span>'+outputChipsHtml+
+    '<span class="cf-label">steps</span>'+produceChips+'</span>';
   return '<details class="agent" open><summary><span class="caret">▸</span><b>'+escapeHtml(agent)+'</b>'+
     flow+
     '<span class="muted">'+list.length+' spans · '+(total/list.length).toFixed(1)+' ms avg</span>'+
@@ -634,16 +679,17 @@ function spanHtml(s){
       (s.event_artifact_id?' <code>#'+escapeHtml(shortId(s.event_artifact_id))+'</code>':'')+'</span>'
     : '<span class="trigger">event '+escapeHtml(s.event_type||'')+'</span>';
   const ranBlock=ran.length?'<span class="ran-steps"><span class="cf-label">step</span>'+ranChips+'</span>':'';
+  const outBlock='<span class="ran-out"><span class="cf-label">→</span>'+outputChips(s,3,true)+'</span>';
   const reads=(s.reads||[]).length?('<div class="io"><h3>Reads / inputs</h3>'+artsBlock(s.reads)+'</div>'):'';
   const writes=(s.writes||[]).length?('<div class="io"><h3>Outputs / writes</h3>'+artsBlock(s.writes)+'</div>'):'';
-  const io=(reads||writes)?'<div class="io-grid">'+reads+writes+'</div>':'';
+  const io=(reads||writes)?'<div class="io-grid">'+writes+reads+'</div>':'';
   const llm=(s.llm_calls||[]).map(llmHtml).join('');
   const toolCount=(s.tools||[]).length;
   return '<details class="node" data-span="'+(s._idx??'')+'"><summary>'+
     '<span class="caret">▸</span><span class="s-dot '+(ok?'ok':'err')+'"></span>'+
-    trigger+ranBlock+
+    trigger+ranBlock+outBlock+
     '<span class="stat span-stat">'+Number(s.latency_ms).toFixed(1)+' ms · '+(s.llm_calls||[]).length+' llm'+(toolCount?' · '+toolCount+' tools':'')+((s.operations||[]).length?' · '+(s.operations||[]).length+' knowledge ops':'')+(ok?'':' · failed')+'</span></summary>'+
-    '<div class="node-body">'+errBlock+io+producesBlock(s.produces,c)+toolsBlock(s.tools)+operationsBlock(s.operations)+(llm?'<div class="llm sec-llm"><h3>LLM calls</h3>'+llm+'</div>':'')+'</div></details>';
+    '<div class="node-body">'+errBlock+producesBlock(s.produces,c)+io+toolsBlock(s.tools)+operationsBlock(s.operations)+(llm?'<div class="llm sec-llm"><h3>LLM calls</h3>'+llm+'</div>':'')+'</div></details>';
 }
 function producesBlock(list,contract){
   const actual=list||[];const declared=(contract&&contract.produces)||[];
@@ -887,7 +933,7 @@ function contractCardHtml(agent,list){
     contractSection('tools',contract.tools,actualTools)+
     '<div class="contract-section"><span class="cf-label">steps that ran</span>'+stepRows+'</div>'+
     '<div class="contract-section"><span class="cf-label">writes</span><div class="chips">'+
-    (writes.length?writes.map(v=>chipHtml('produce',v)).join(''):'<span class="muted">—</span>')+
+    (writes.length?writes.map(v=>chipHtml('write',v)).join(''):'<span class="muted">—</span>')+
     '</div></div>'+decisionHtml+'</div>';
 }
 function openContractModal(agent){

@@ -52,8 +52,10 @@ from ..policy import RetryPolicy
 from ..provenance import DERIVED_FROM, RelationName
 from ..resources import ResourcesSpec
 from ..runtime import RunResult
+from ..runtime.schedule import Stage, WakeMode
 from ..types import type_id_of
 from .annotations import Scope
+from .stage import FlowStage, _StageSpec
 
 if TYPE_CHECKING:
     from ..contracts.report import ContractReport
@@ -350,6 +352,7 @@ class _NodeSpec:
     capabilities: Sequence[str] | None = None
     retry: RetryPolicy | None = None
     timeout: float | None = None
+    stage: str = ""
 
 
 class Flow:
@@ -372,6 +375,8 @@ class Flow:
         self._nodes: list[_NodeSpec] = []
         self._inputs: list[Port[Any]] = []
         self._outputs: list[PortLike] = []
+        self._stages: list[_StageSpec] = []
+        self._active_stage: FlowStage | None = None
         self._revision = 0
         self._compiled_revision = -1
         self._compiled: CompiledFlow | None = None
@@ -463,6 +468,33 @@ class Flow:
             debounce=debounce,
         )
         return tuple(replace(port, join=spec) for port in ports)
+
+    def stage(
+        self,
+        name: str,
+        *,
+        reopen: bool = False,
+        wake: WakeMode = "turn",
+    ) -> FlowStage:
+        """Open a named execution stage; nodes are added through the returned handle."""
+        if not name:
+            raise ValueError("Flow.stage name must be a non-empty string")
+        if wake not in ("turn", "context", "events"):
+            raise ValueError("Flow.stage wake must be 'turn', 'context' or 'events'")
+        if self._active_stage is not None:
+            raise ValueError("Flow.stage cannot be nested")
+        if any(stage.name == name for stage in self._stages):
+            raise ValueError(
+                f"Flow {self.name!r}: stage {name!r} is used more than once"
+            )
+        if self._nodes and not self._stages:
+            raise ValueError(
+                f"Flow {self.name!r} already has flat nodes; declare stages from the start"
+            )
+        spec = _StageSpec(name=name, reopen=reopen, wake=wake)
+        self._stages.append(spec)
+        self._touch()
+        return FlowStage(self, spec)
 
     # ------------------------------------------------------------------ nodes
     @overload
@@ -559,6 +591,40 @@ class Flow:
         retry: RetryPolicy | None = None,
         timeout: float | None = None,
     ) -> NodeHandle[Any]:
+        if self._stages:
+            raise ValueError(
+                f"Flow {self.name!r} declares stages; add nodes with "
+                "stage.node(...) or pass the stage handle to recipes"
+            )
+        return self._add_node(
+            fn,
+            name=name,
+            inputs=inputs,
+            provenance=provenance,
+            scope=scope,
+            priority=priority,
+            concurrency_limit=concurrency_limit,
+            capabilities=capabilities,
+            retry=retry,
+            timeout=timeout,
+            stage=None,
+        )
+
+    def _add_node(
+        self,
+        fn: Callable[..., object],
+        *,
+        name: str | None = None,
+        inputs: Mapping[str, PortLike] | None = None,
+        provenance: RelationName | str | bool | None = DERIVED_FROM,
+        scope: Scope | str | None = None,
+        priority: int | None = None,
+        concurrency_limit: int | None = None,
+        capabilities: Sequence[str] | None = None,
+        retry: RetryPolicy | None = None,
+        timeout: float | None = None,
+        stage: _StageSpec | None = None,
+    ) -> NodeHandle[Any]:
         if self._find_node(fn) is not None:
             raise ValueError(f"Flow {self.name!r}: callable already registered")
         try:
@@ -600,8 +666,11 @@ class Flow:
             capabilities=capabilities,
             retry=retry,
             timeout=timeout,
+            stage=stage.name if stage is not None else "",
         )
         self._nodes.append(spec)
+        if stage is not None:
+            stage.nodes.append(spec)
         if inputs:
             for param, source in inputs.items():
                 self._bind_input(spec, param, source)
@@ -827,6 +896,10 @@ class Flow:
     @property
     def pipeline(self) -> CompiledFlow:
         return self._build_flow()
+
+    @property
+    def stages(self) -> tuple[Stage, ...]:
+        return self._build_flow().stages
 
     @property
     def seed_type(self) -> type[BaseModel] | None:

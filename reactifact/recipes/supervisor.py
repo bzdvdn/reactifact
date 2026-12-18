@@ -62,7 +62,7 @@ from pydantic import BaseModel
 
 from ..artifacts import Artifact
 from ..context import Context
-from ..flow import Flow, Human, Linked, NodeHandle, Port
+from ..flow import Flow, FlowStage, Human, Linked, NodeHandle, Port
 from ..interrupt import PendingQuestion, QuestionKind
 
 RequestT = TypeVar("RequestT", bound=BaseModel)
@@ -153,7 +153,7 @@ class ApprovalGate(Generic[ReportT, FinalT], ABC):
 
 
 def add_router(
-    flow: Flow,
+    flow: Flow | FlowStage,
     router: Router[RequestT, TaskT],
     *,
     source: Port[Any] | NodeHandle[Any],
@@ -202,7 +202,7 @@ def add_router(
 
 
 def add_approval_gate(
-    flow: Flow,
+    flow: Flow | FlowStage,
     gate: ApprovalGate[ReportT, FinalT],
     *,
     source: Port[Any] | NodeHandle[Any],

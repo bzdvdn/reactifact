@@ -16,7 +16,7 @@ from pydantic import BaseModel
 
 from ..artifacts import Artifact
 from ..context import Context
-from ..flow import Flow, NodeHandle, Port
+from ..flow import Flow, FlowStage, NodeHandle, Port
 from ..sources import SourceRef
 
 T = TypeVar("T", bound=BaseModel)
@@ -88,7 +88,7 @@ def _resolve_value(
 
 
 def add_search_sources(
-    flow: Flow,
+    flow: Flow | FlowStage,
     *,
     source: Port[T] | NodeHandle[T],
     query: Callable[[Artifact[T]], str] | None = None,

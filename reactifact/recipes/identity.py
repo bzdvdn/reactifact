@@ -16,7 +16,7 @@ from pydantic import BaseModel
 
 from ..artifacts import Artifact, ArtifactKey
 from ..context import Context
-from ..flow import Flow, NodeHandle, Port
+from ..flow import Flow, FlowStage, NodeHandle, Port
 from ..request import current_request
 
 IdentityT = TypeVar("IdentityT", bound=BaseModel)
@@ -27,7 +27,7 @@ def _source_port(source: Port[Any] | NodeHandle[Any]) -> Port[Any]:
 
 
 def add_seed_request(
-    flow: Flow,
+    flow: Flow | FlowStage,
     *,
     source: Port[Any] | NodeHandle[Any],
     identity_type: type[IdentityT],
@@ -83,7 +83,7 @@ def add_seed_request(
 
 
 def add_seed_identity(
-    flow: Flow,
+    flow: Flow | FlowStage,
     *,
     source: Port[Any] | NodeHandle[Any],
     identity_type: type[IdentityT],

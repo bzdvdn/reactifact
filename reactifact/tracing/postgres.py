@@ -119,7 +119,8 @@ class PostgresStore:
                         tools JSONB NOT NULL DEFAULT '[]',
                         event_artifact_id TEXT NOT NULL DEFAULT '',
                         contract JSONB NOT NULL DEFAULT '{}',
-                        operations JSONB NOT NULL DEFAULT '[]'
+                        operations JSONB NOT NULL DEFAULT '[]',
+                        stage TEXT NOT NULL DEFAULT ''
                     )
                     """
                 )
@@ -215,6 +216,10 @@ class PostgresStore:
                     "operations JSONB NOT NULL DEFAULT '[]'"
                 )
                 await cur.execute(
+                    "ALTER TABLE spans ADD COLUMN IF NOT EXISTS "
+                    "stage TEXT NOT NULL DEFAULT ''"
+                )
+                await cur.execute(
                     "CREATE INDEX IF NOT EXISTS idx_runs_scope_started "
                     "ON runs(scope, started_at DESC)"
                 )
@@ -249,9 +254,9 @@ class PostgresStore:
                         "INSERT INTO spans (run_id, agent, event_type, "
                         "event_artifact_type, latency_ms, error, started_at, reads, "
                         "writes, relations, llm_calls, produces, tools, "
-                        "event_artifact_id, contract, operations) "
+                        "event_artifact_id, contract, operations, stage) "
                         "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, "
-                        "%s, %s, %s, %s)",
+                        "%s, %s, %s, %s, %s)",
                         span_insert_values(
                             trace.id,
                             span,
@@ -676,7 +681,7 @@ class PostgresStore:
                 span_sql = (
                     "SELECT agent, event_type, event_artifact_type, latency_ms, error, "
                     "started_at, reads, writes, relations, llm_calls, produces, tools, "
-                    "event_artifact_id, contract, operations "
+                    "event_artifact_id, contract, operations, stage "
                     "FROM spans WHERE run_id = %s ORDER BY id"
                 )
                 span_args: tuple[Any, ...] = (trace_id,)

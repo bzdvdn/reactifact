@@ -15,7 +15,7 @@ from pydantic import BaseModel
 
 from ..artifacts import Artifact
 from ..context import Context
-from ..flow import Flow, Linked, NodeHandle, Port
+from ..flow import Flow, FlowStage, Linked, NodeHandle, Port
 from ..provenance import MATERIALIZED_FROM
 from ..sources import SourceRef
 
@@ -58,7 +58,7 @@ def _doc_from_type(
 
 
 def add_materialize_doc(
-    flow: Flow,
+    flow: Flow | FlowStage,
     *,
     source: Port[SourceRef] | NodeHandle[SourceRef],
     doc_type: type[DocT],

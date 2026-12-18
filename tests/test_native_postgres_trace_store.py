@@ -204,6 +204,7 @@ def test_postgres_store_query_columns_children_get_and_field_values(
         "q1",
         {},
         [],
+        "stage-a",
     )
     run_row = (
         "run1",
@@ -398,7 +399,7 @@ def test_postgres_store_query_columns_children_get_and_field_values(
     got = asyncio.run(store.get("run1", span_limit=1, span_offset=0))
     assert got is not None and got.id == "run1"
     assert got.trace_truncated is True and got.has_more_spans is True
-    assert got.spans[0].agent == "agent"
+    assert got.spans[0].agent == "agent" and got.spans[0].stage == "stage-a"
     assert got.annotations[0].tag == "tag1"
     assert got.invocation_id == "inv1" and got.idempotency_key == "ikey1"
     got_all = asyncio.run(store.get("run1", span_limit=None))

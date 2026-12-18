@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from .annotations import Unscoped
 from .primitives import Deleted, Deletion, Human, Linked, Outbox, Updated
+from .stage import FlowStage
 
 if TYPE_CHECKING:
     from .flow import (
@@ -30,6 +31,7 @@ __all__ = [
     "Deletion",
     "DeletionEvent",
     "Flow",
+    "FlowStage",
     "Human",
     "InputPort",
     "Linked",
@@ -46,6 +48,7 @@ _GRAPH_EXPORTS = {
     "AnyOfPort",
     "DeletionEvent",
     "Flow",
+    "FlowStage",
     "InputPort",
     "NodeHandle",
     "Port",

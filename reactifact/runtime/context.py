@@ -39,6 +39,15 @@ def produce_runs() -> list[tuple[str, int, float, datetime]]:
     return value if value is not None else []
 
 
+def record_produce_run(
+    name: str, operations: int, latency_ms: float, started_at: datetime
+) -> None:
+    """Append one completed step/produce run to the current task's log."""
+    log = _produce_runs.get()
+    if log is not None:
+        log.append((name, operations, latency_ms, started_at))
+
+
 def end_produce_runs(token: Token[Any]) -> None:
     _produce_runs.reset(token)
 
@@ -119,6 +128,7 @@ __all__ = [
     "current_step_invocation",
     "end_produce_runs",
     "produce_runs",
+    "record_produce_run",
     "reset_step_context",
     "reset_step_invocation",
     "set_step_context",

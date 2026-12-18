@@ -41,7 +41,7 @@ from pydantic import BaseModel
 
 from ..artifacts import Artifact
 from ..context import Context
-from ..flow import Deleted, Flow, NodeHandle, Port
+from ..flow import Deleted, Flow, FlowStage, NodeHandle, Port
 from ..prompts import PromptTemplate
 from ..provenance import RelationName
 from ..resources import RuntimeResources
@@ -148,7 +148,9 @@ def _resolve_collect_types(
     return wake_types, collect_types
 
 
-def _source_port(flow: Flow, source: PortSource | Sequence[PortSource]) -> Any:
+def _source_port(
+    flow: Flow | FlowStage, source: PortSource | Sequence[PortSource]
+) -> Any:
     ports = _source_ports(source)
     if len(ports) == 1:
         return ports[0]
@@ -189,7 +191,7 @@ def _artifact_annotation(artifact_type: type[BaseModel]) -> Any:
 
 
 def add_window_summarizer(
-    flow: Flow,
+    flow: Flow | FlowStage,
     *,
     source: PortSource | Sequence[PortSource],
     artifact_type: type[SummaryT],
@@ -255,7 +257,7 @@ def add_window_summarizer(
 
 
 def add_window_pruner(
-    flow: Flow,
+    flow: Flow | FlowStage,
     *,
     source: PortSource | Sequence[PortSource],
     message_types: type[Any] | Sequence[type[Any]] | None = None,
@@ -299,7 +301,7 @@ def add_window_pruner(
 
 
 def add_rolling_digest_summarizer(
-    flow: Flow,
+    flow: Flow | FlowStage,
     *,
     source: PortSource | Sequence[PortSource],
     artifact_type: type[SummaryT],

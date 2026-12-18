@@ -13,6 +13,7 @@ from reactifact import (
     Deleted,
     DeletionEvent,
     Flow,
+    FlowStage,
     Injected,
     Port,
     ResourceKey,
@@ -20,7 +21,11 @@ from reactifact import (
     Unscoped,
     Updated,
 )
+from reactifact.providers import FakeLLM, LLMRequest, Message
 from reactifact.runtime.errors import MissingResourceError
+from reactifact.runtime.schedule import StagedSchedule
+from reactifact.tools import tool
+from reactifact.tracing import Tracer, TraceStore
 
 
 class Ticket(BaseModel):
@@ -140,6 +145,41 @@ def _lifecycle_enrich(final: LifecycleFinal) -> Updated[LifecycleFinal]:
 
 def _lifecycle_cleanup(final: LifecycleFinal) -> Deleted[LifecycleFinal]:
     return Deleted("final")
+
+
+class StageQuestion(BaseModel):
+    text: str
+
+
+class StageAnswer(BaseModel):
+    text: str
+
+
+def _stage_check(ticket: Ticket) -> Check:
+    return Check(covered="refund" in ticket.text)
+
+
+def _stage_reply(check: Check) -> Reply:
+    return Reply(text=f"covered={check.covered}")
+
+
+async def _stage_llm_reply(ticket: Ticket, context: Context) -> Reply:
+    assert context.resources.llm is not None
+    response = await context.resources.llm.complete(
+        LLMRequest(messages=[Message.user(ticket.text)])
+    )
+    return Reply(text=response.text)
+
+
+@tool
+async def _stage_lookup(query: str) -> str:
+    return query.upper()
+
+
+async def _stage_tool_reply(ticket: Ticket, context: Context) -> Reply:
+    del context
+    output = await _stage_lookup.execute({"query": ticket.text})
+    return Reply(text=output.text)
 
 
 def test_typed_flow_explicit_ports_and_registry() -> None:
@@ -538,3 +578,122 @@ def test_validator_tracks_lifecycle_events_and_builtin_deletion_terminal() -> No
     cleanup_flow.output(norm3).output(cleanup_node)
     cleanup_report = cleanup_flow.validate()
     assert not [issue for issue in cleanup_report.issues if issue.code == "dead_output"]
+
+
+def test_flow_stages_group_nodes_schedule_and_record_stage_on_spans() -> None:
+    flow = Flow("staged")
+    ticket = flow.input(Ticket)
+    with flow.stage("classify", wake="turn") as classify:
+        assert isinstance(classify, FlowStage)
+        check = classify.node(_stage_check, inputs={"ticket": ticket}, name="check")
+        assert classify.nodes == ("check",)
+    with flow.stage("answer", reopen=True) as answer:
+        reply = answer.node(_stage_reply, inputs={"check": check}, name="reply")
+    flow.output(reply)
+
+    stages = flow.stages
+    assert [stage.name for stage in stages] == ["classify", "answer"]
+    assert [group.name for group in stages[0].groups] == ["check"]
+    assert [group.name for group in stages[1].groups] == ["reply"]
+    assert stages[1].reopen is True
+    schedule = flow.pipeline.turn_schedule
+    assert isinstance(schedule, StagedSchedule)
+    assert [stage.name for stage in schedule.stages] == ["classify", "answer"]
+
+    store = TraceStore(":memory:")
+    result = flow.run(Ticket(text="refund"), tracer=Tracer(store=store))
+    reply_art = result.latest(Reply)
+    assert reply_art is not None and reply_art.data.text == "covered=True"
+    items = asyncio.run(store.query())["items"]
+    trace = asyncio.run(store.get(items[0]["id"]))
+    assert trace is not None
+    assert [(span.agent, span.stage) for span in trace.spans] == [
+        ("check", "classify"),
+        ("reply", "answer"),
+    ]
+
+
+def test_flow_stage_recipes_and_stage_validation_rules() -> None:
+    from reactifact.recipes import add_window_pruner
+
+    flow = Flow("stage-recipe")
+    ticket = flow.input(Ticket)
+    with flow.stage("work") as stage:
+        add_window_pruner(stage, source=ticket, keep=1, name="prune")
+        check = stage.node(_stage_check, inputs={"ticket": ticket}, name="check")
+    flow.output(check)
+    assert [group.name for group in flow.groups] == ["prune", "check"]
+    assert flow.stages[0].groups[0].name == "prune"
+
+    flat = Flow("flat")
+    flat_ticket = flat.input(Ticket)
+    flat.node(_stage_check, inputs={"ticket": flat_ticket}, name="check")
+    with pytest.raises(ValueError, match="already has flat nodes"):
+        flat.stage("late")
+
+    staged = Flow("staged-errors")
+    staged_ticket = staged.input(Ticket)
+    with pytest.raises(ValueError, match="no nodes"), staged.stage("empty") as empty:
+        pass
+    assert isinstance(empty, FlowStage)
+    with pytest.raises(RuntimeError, match="already closed"):
+        empty.node(_stage_check, inputs={"ticket": staged_ticket}, name="after")
+
+    with pytest.raises(ValueError, match="nested"), staged.stage("outer") as outer:
+        outer.node(_stage_check, inputs={"ticket": staged_ticket}, name="ok")
+        with staged.stage("inner"):
+            pass
+    with pytest.raises(ValueError, match="stage.node"), staged.stage("next"):
+        staged.node(_stage_check, inputs={"ticket": staged_ticket}, name="bad")
+    with pytest.raises(ValueError, match="more than once"):
+        staged.stage("outer")
+    with pytest.raises(ValueError, match="non-empty"):
+        staged.stage("")
+
+
+def test_native_flow_span_records_step_run_writes_and_llm_tool_attribution() -> None:
+    flow = Flow("native-trace")
+    ticket = flow.input(Ticket)
+    reply = flow.node(
+        _stage_llm_reply,
+        inputs={"ticket": ticket},
+        name="reply",
+    )
+    flow.output(reply)
+    store = TraceStore(":memory:")
+    result = flow.run(
+        Ticket(text="hello"),
+        resources=RuntimeResources(llm=FakeLLM("hi there")),
+        tracer=Tracer(store=store),
+    )
+    assert result.latest(Reply) is not None
+    items = asyncio.run(store.query())["items"]
+    trace = asyncio.run(store.get(items[0]["id"]))
+    assert trace is not None
+    span = trace.spans[0]
+    assert span.agent == "reply"
+    assert span.produces and span.produces[0].name == "reply"
+    assert span.produces[0].operations >= 1
+    assert span.produces[0].latency_ms >= 0
+    assert span.writes[0].data_type == "Reply"
+    assert span.llm_calls[0].step == "reply"
+
+    tool_flow = Flow("native-tool-trace")
+    tool_ticket = tool_flow.input(Ticket)
+    tool_reply = tool_flow.node(
+        _stage_tool_reply,
+        inputs={"ticket": tool_ticket},
+        name="tool-reply",
+    )
+    tool_flow.output(tool_reply)
+    tool_store = TraceStore(":memory:")
+    tool_flow.run(
+        Ticket(text="x"),
+        tracer=Tracer(store=tool_store),
+    )
+    tool_items = asyncio.run(tool_store.query())["items"]
+    tool_trace = asyncio.run(tool_store.get(tool_items[0]["id"]))
+    assert tool_trace is not None
+    tool_span = tool_trace.spans[0]
+    assert tool_span.produces[0].name == "tool-reply"
+    assert tool_span.tools[0].produce == "tool-reply"
