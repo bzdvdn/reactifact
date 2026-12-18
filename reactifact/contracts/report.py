@@ -64,6 +64,7 @@ class StepContract:
 class AgentContract:
     name: str
     kind: str
+    stage: str = ""
     consumes: tuple[ConsumeContract, ...] = ()
     produces: tuple[str, ...] = ()
     deletes: tuple[str, ...] = ()
@@ -216,7 +217,7 @@ class ContractReport:
         """A self-contained HTML page (no external CSS/JS, dark-mode aware)."""
         groups = "".join(_group_html(group) for group in self.agents)
         if not groups:
-            groups = '<p class="empty">No agents.</p>'
+            groups = '<p class="empty">No nodes.</p>'
         template_dir = Path(__file__).resolve().parent / "templates"
         template = (template_dir / "contracts.html").read_text(encoding="utf-8")
         favicon = base64.b64encode((template_dir / "favicon.svg").read_bytes()).decode(
@@ -224,9 +225,11 @@ class ContractReport:
         )
         steps = sum(len(group.steps) for group in self.agents)
         tools = sum(len(step.tools) for group in self.agents for step in group.steps)
+        stages = sorted({group.stage for group in self.agents if group.stage})
         summary = (
-            f"<span><b>{len(self.agents)}</b> agents</span>"
-            f"<span><b>{steps}</b> steps</span>"
+            f"<span><b>{len(self.agents)}</b> nodes</span>"
+            + (f"<span><b>{len(stages)}</b> stages</span>" if stages else "")
+            + f"<span><b>{steps}</b> steps</span>"
             f"<span><b>{tools}</b> tools</span>"
         )
         wiring_html = (
@@ -398,6 +401,7 @@ def _group_contract(group: Any) -> AgentContract:
     return AgentContract(
         name=getattr(group, "name", "") or type(group).__name__,
         kind=type(group).__name__,
+        stage=str(getattr(group, "stage", "") or ""),
         consumes=_consumes(getattr(group, "consumes", None)),
         produces=produces,
         deletes=deletes,
@@ -551,9 +555,14 @@ def _group_html(group: AgentContract) -> str:
         f'<details class="group tree-group" id="{group_id}" open data-search="{search}">'
         '<summary class="tree-row group-row">'
         f'<span class="tree-name"><code>{_html.escape(group.name)}</code></span>'
-        f'<a class="anchor" href="#{group_id}" onclick="event.stopPropagation()" title="link to agent">#</a>'
+        f'<a class="anchor" href="#{group_id}" onclick="event.stopPropagation()" title="link to node">#</a>'
         f'<span class="badge accent">{_html.escape(group.kind)}</span>'
-        '<span class="spacer"></span>'
+        + (
+            f'<span class="badge stage">stage {_html.escape(group.stage)}</span>'
+            if group.stage
+            else ""
+        )
+        + '<span class="spacer"></span>'
         f'<span class="count">{len(group.steps)} step(s)</span>'
         "</summary>"
         f'<div class="tree-children">{io}{steps}</div>'
@@ -684,6 +693,7 @@ def _group_dict(group: AgentContract) -> dict[str, Any]:
     return {
         "name": group.name,
         "kind": group.kind,
+        "stage": group.stage,
         "consumes": [_consume_dict(item) for item in group.consumes],
         "produces": list(group.produces),
         "deletes": list(group.deletes),

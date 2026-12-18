@@ -158,5 +158,8 @@ nav:
           - Return-style first: decisions/0004-return-style-first.md
           - Single-process boundary: decisions/0005-single-process-boundary.md
           - Canonical Select: decisions/0006-canonical-select.md
-      - Constitution (historical): constitution.md
+          - Typed Flow graph: decisions/0007-typed-flow-graph.md
+          - Flow nodes, ports and stages: decisions/0008-flow-nodes-ports-and-stages.md
+          - Flow results and effects: decisions/0009-flow-results-and-effects.md
+      - Constitution: constitution.md
       - Release process: en/release.md

@@ -1,6 +1,9 @@
 # ADR-0004: Return-style instructions first, `Effects` as an escape hatch
 
-- **Status:** Accepted
+
+> Historical decision record — superseded by the ADRs linked above. The current model is the typed `Flow` graph and native compiled scheduler.
+
+- **Status:** Superseded by ADR-0009
 - **Date:** 2026-12-03
 - **Related:** `docs/en/effects.md`
 

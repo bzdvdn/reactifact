@@ -1,6 +1,9 @@
 # ADR-0006: One canonical Select surface
 
-- **Status:** Accepted
+
+> Historical decision record — superseded by the ADRs linked above. The current model is the typed `Flow` graph and native compiled scheduler.
+
+- **Status:** Superseded by ADR-0008
 - **Date:** 2026-12-04
 - **Related:** #6, #9
 

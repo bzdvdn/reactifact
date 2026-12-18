@@ -1,6 +1,9 @@
 # ADR-0002: `Agent` owns the wake contract
 
-- **Status:** Accepted
+
+> Historical decision record — superseded by the ADRs linked above. The current model is the typed `Flow` graph and native compiled scheduler.
+
+- **Status:** Superseded by ADR-0008
 - **Date:** 2026-12-03
 - **Related:** ADR-0003, `docs/en/migration-0.33.md`
 

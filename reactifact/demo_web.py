@@ -67,22 +67,25 @@ def _page(
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>reactifact demo</title>
 <style>
-:root {{ color-scheme: light dark; --bg:#f7f7fb; --card:#fff; --text:#17171f; --muted:#666b7a;
-  --line:#e3e4ec; --accent:#4f46e5; --accent-soft:#eef0ff; --ok:#15803d; --bad:#b91c1c; }}
-@media (prefers-color-scheme: dark) {{ :root {{ --bg:#111218; --card:#181a22; --text:#ececf4;
-  --muted:#9a9db0; --line:#2a2c38; --accent:#8b93ff; --accent-soft:#222448; }} }}
+:root {{ color-scheme:dark; --bg:#0b0f14; --card:#151922; --text:#e8edf5; --muted:#93a4b8;
+  --line:#26303d; --accent:#8b93ff; --accent-soft:#232448; --ok:#5eead4; --bad:#f97c7c;
+  --mint:#5eead4; }}
 * {{ box-sizing:border-box; }}
-body {{ margin:0; background:var(--bg); color:var(--text); font:15px/1.55 -apple-system,
-  BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif; }}
+body {{ margin:0; color:var(--text); font:15px/1.55 -apple-system,
+  BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+  background:
+    radial-gradient(720px 480px at 8% 0%, rgba(15,118,110,.28), transparent 68%),
+    radial-gradient(840px 560px at 96% 8%, rgba(67,56,202,.28), transparent 72%),
+    var(--bg); min-height:100vh; }}
 main {{ max-width:1080px; margin:0 auto; padding:40px 20px 72px; }}
 header {{ display:flex; gap:16px; align-items:baseline; flex-wrap:wrap; margin-bottom:28px; }}
 h1 {{ font-size:28px; margin:0; letter-spacing:-.02em; }}
-h1 span {{ color:var(--accent); }}
+h1 span {{ color:var(--mint); }}
 .badge {{ border:1px solid var(--line); border-radius:999px; padding:3px 9px; font-size:12px;
   color:var(--muted); }}
 .grid {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:14px; }}
-.card {{ background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; }}
-.card h2 {{ font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted);
+.card {{ background:rgba(21,25,34,.88); border:1px solid var(--line); border-radius:14px; padding:18px; box-shadow:0 18px 44px rgba(0,0,0,.22); }}
+.card h2 {{ font-size:11px; text-transform:uppercase; letter-spacing:.1em; color:var(--muted);
   margin:0 0 12px; }}
 .answer {{ font-size:19px; line-height:1.6; margin:0; }}
 .fact {{ border-top:1px solid var(--line); padding-top:12px; margin-top:12px; display:flex;

@@ -1,9 +1,8 @@
 # Concepts
 
-This page is the current overview of reactifact's building blocks. The original
-design rationale lives in the historical
-[constitution.md](../constitution.md) (0.25 era) — useful for intent, not for
-current API snippets. Accepted decisions are collected in
+This page is the current overview of reactifact's building blocks. The
+architecture and contribution rules live in
+[constitution.md](../constitution.md); accepted decisions are collected in
 [Architecture decisions](../decisions/README.md).
 
 ## 1. Context
@@ -127,6 +126,9 @@ flow.output(plan)
 - `node.case(Model)` selects one variant of a union result.
 - `flow.any_of(a, b)` wakes on alternatives; `flow.join(a, b, key=...)` wakes
   once when every joined type exists for a key.
+- `flow.stage(name, reopen=..., wake=...)` opens a named execution phase;
+  declare its nodes through the returned stage (`with flow.stage("collect") as s:
+  s.node(...)`) or pass it to recipes. Stages compile to `StagedSchedule`.
 - `flow.output(port)` marks terminal artifacts; `flow.compile(config=...)`
   validates and returns an `Application`; `flow.run(seed)` runs a fresh context.
 - A node accepts typed artifact parameters (`T`, `Artifact[T]`, `list[T]`,

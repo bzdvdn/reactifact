@@ -1,13 +1,15 @@
 <p align="center">
   <a href="https://bzdvdn.github.io/reactifact/">
-    <img src="docs/img/reactifact-hero-animated.gif" alt="Reactifact — one context: typed artifacts, provenance and replay" width="1000">
+    <img src="docs/img/reactifact-hero-animated.gif" alt="Reactifact — typed Flow graph: stages, artifacts, provenance and replay" width="1000">
   </a>
 </p>
 
-Reactifact is a Python runtime for
-typed, reactive agents: you declare artifacts and steps, the runtime derives the
-path — no graph to wire. Contracts, scenarios, evals, traces and replay are
-built in, local-first, with three core dependencies and no API key.
+Reactifact is a Python runtime for **typed, reactive agent graphs**. A `Flow`
+is a graph — but instead of hand-wiring imperative edges and mutating one shared
+state dict, you declare typed Python nodes, typed artifacts and optional stages.
+The runtime derives execution from artifact state and gives the same graph
+contracts, scenarios, evals, traces, provenance and deterministic replay —
+local-first, with three core dependencies and no API key.
 
 [![CI](https://github.com/bzdvdn/reactifact/actions/workflows/ci.yml/badge.svg)](https://github.com/bzdvdn/reactifact/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/bzdvdn/reactifact/graph/badge.svg)](https://codecov.io/gh/bzdvdn/reactifact)
@@ -26,20 +28,27 @@ built in, local-first, with three core dependencies and no API key.
 
 ## The three things that matter
 
-- **No graph to draw.** A typed `Flow.node` callable (`Question`) → `Answer` is the
-  route; nodes mount on the artifacts that wake them, and typed cases handle
-  routing without edges. The runtime derives execution from which
-  artifacts exist — fan-out, joins, retries and loops are state changes, not
-  edges you maintain.
+- **A typed `Flow` graph, not an imperative orchestration graph.** `Flow.node`
+  callables declare typed inputs and return annotations, `flow.stage(...)` orders
+  execution phases, and ports select lifecycle events (`created` / `updated` /
+  `changed` / `deleted`). `any_of`, `join` and typed cases cover fan-out, joins
+  and branches. The runtime derives dispatch from which artifacts exist — no
+  `Command(goto=...)` to maintain and no shared state dict to mutate.
 - **Proof, not logs.** Every derived artifact links to its inputs, every answer
   carries the context hash, and a finished run replays deterministically.
   “Why did it say that?” is a query, not a guess.
-- **The whole loop is built in.** Contracts, scenarios, dataset evals, traces,
-  replay and branching live in the same runtime — no second stack for testing or
-  observability.
+- **The whole loop is built in.** Contracts, stages, versioned branch/merge,
+  HITL as resumable state, `ScenarioLab`, dataset evals, traces and replay live
+  in the same runtime — no second stack for testing or observability.
+
+If you know LangGraph, the graph shape is familiar — nodes, edges, cycles,
+checkpoints — but Reactifact makes the graph typed artifacts all the way down:
+lifecycle-aware ports, staged execution, a git-like `Context`, queryable
+provenance, built-in contracts/scenarios/evals and a deterministic run
+receipt. See the [comparison](docs/en/comparison.md).
 
 <p align="center">
-  <img src="docs/img/reactifact-hero.png" alt="Reactifact context: typed artifacts, steps, provenance links, commit history and a replayable context hash" width="1000">
+  <img src="docs/img/reactifact-hero.png" alt="Reactifact hero: Flow stages and an auditable trace receipt with typed outputs, steps and replay hash" width="1000">
 </p>
 
 ## Sixty seconds, no API key
@@ -88,7 +97,7 @@ the hash of the exact state that produced them. The whole demo lives in
 `demo --web` serves the same run at `/` with the provenance graph, plus
 `/contracts`, `/traces`, `/api/demo` and `/docs`. No API key, in-memory traces.
 
-![reactifact demo --web: the answer, its provenance graph, the trace detail and the generated contracts page with the wiring table](docs/img/demo-web.gif)
+![reactifact demo --web: dark answer dashboard, contracts page, trace graph and trace detail with typed outputs and steps](docs/img/demo-web.gif)
 
 ## A real agent: the refund example
 
@@ -99,7 +108,7 @@ Python, and a manager approval arrives as the next chat turn. The LLM is
 optional and only phrases the verified answer — the amount never comes from the
 model.
 
-![Northstar support: a refund question, the manager approval card, the decision context and the nested knowledge operations in the trace](docs/img/support-demo.gif)
+![Northstar support: refund question, manager approval card, decision context and the trace tree with reads, outputs, steps and nested knowledge operations](docs/img/support-demo.gif)
 
 ```bash
 uv run python -m examples.support.web   # chat UI + /traces + /contracts
@@ -117,7 +126,8 @@ from reactifact import Flow, RunConfig
 
 flow = Flow("qa")
 question = flow.input(Question)
-answer_port = flow.node(answer, inputs={"question": question}, name="answer")
+with flow.stage("answer") as s:
+    answer_port = s.node(answer, inputs={"question": question}, name="answer")
 flow.output(answer_port)
 app = flow.compile(config=RunConfig(traces=True))
 
@@ -346,17 +356,21 @@ when any stage fails. The same loop is available as code (`pipeline.validate()`,
 
 ## What makes it different
 
-| Traditional agent (LangGraph / CrewAI / LangChain) | Reactifact |
+| LangGraph-style imperative graph / CrewAI / LangChain | Reactifact |
 | --- | --- |
-| A program follows a graph / plan | Agents **react** to state changes |
+| Imperative nodes/edges + shared state dict | **Typed Flow graph**: typed nodes, typed artifact ports, stages |
+| A program follows a graph / plan | Nodes **react** to artifact state changes |
 | Messages and dicts | **Typed, versioned artifacts** (`Claim`, `Evidence`, `Answer`) |
-| Orchestration is explicit wiring | Orchestration **falls out of the state** |
-| A unit of work returns a change object | A step **returns typed artifacts**; the runtime compiles them |
+| Orchestration is explicit wiring | Dispatch **falls out of the state**, with explicit stages/cases |
+| A unit of work returns a change object | A node **returns typed artifacts**; the runtime compiles them into one atomic patch |
+| Flat node list / manual phase ordering | **`flow.stage(...)`** — ordered phases with quiescence barriers, reopen and wake modes |
 | Retries/rollback are manual | Context is **git-like versioned** (diff, rollback, branch, merge) |
 | “Who produced this?” is lost | **Provenance** links every derived artifact to its inputs |
+| HITL interrupts need glue | **`Human[T]` / `PendingQuestion`** is resumable state across chat turns |
 | The model guesses the numbers | **Calculations are calculated** — the LLM reasons, Python computes |
-| Tracing needs a SaaS add-on | **Native trace store** (SQLite + dashboard), exportable |
-| Testing and evals need another stack | **Scenarios + evals + traces + replay** in one runtime |
+| Contracts / scenarios / evals are another stack | **Flow contracts, `ScenarioLab`, dataset evals and CI gates** built in |
+| Tracing needs a SaaS add-on | **Native trace store** (SQLite/Postgres + `/traces` dashboard), audit steps, reads/writes and operations |
+| Replay is ad hoc | **Deterministic `context_hash` + `replay --verify`** |
 | A web framework is the app | **One pipeline**, then CLI / HTTP / daemon / MCP adapters |
 | Pulls in a framework's dependency tree | **3 core deps**: `pydantic`, `httpx`, `python-dotenv` |
 
@@ -525,8 +539,8 @@ Upgrading from 0.39? Read the [0.40 migration guide](docs/en/migration-0.40.md)
   by feature, and when *not* to use Reactifact.
 - [docs/decisions/README.md](docs/decisions/README.md) — accepted architecture
   decisions and the rationale behind the current model.
-- [docs/constitution.md](docs/constitution.md) — the historical design rationale
-  (0.25 era; current model in [docs/en/concepts.md](docs/en/concepts.md)).
+- [docs/constitution.md](docs/constitution.md) — current architecture, design
+  rules and implementation status.
 - [Roadmap](docs/roadmap.md) — what’s next, and what’s deliberately out of scope.
 
 ## Development

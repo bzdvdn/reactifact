@@ -102,11 +102,12 @@ errors and tokens:
 
 ![Run overview: duration, work, spans, LLM/tool time, errors and tokens.](../img/tracer-run-card.png)
 
-The **Work** card has two views. **Tree** groups spans by agent and shows the
-declared `Consume → Step` contract plus what actually ran; no-op steps are
-dimmed, and clicking a chip filters the visible spans:
+The **Work** card has two views. **Tree** groups spans by stage when the flow
+declares them, then by node/agent, and shows the declared steps plus what
+actually ran: trigger → output artifact chips, reads/writes, steps, LLM/tool
+calls and nested knowledge operations. Clicking a chip filters the visible spans:
 
-![Work tree: spans grouped by agent, with the Consume → Step contract.](../img/tracer-run-detail.png)
+![Work tree: spans grouped by agent (and stage when declared), showing trigger → output artifact chips, steps and write counts.](../img/tracer-run-detail.png)
 
 **Waterfall** puts `span → step → LLM/tool` on one time axis, so parallel work
 and the latency bottleneck are visible at a glance:

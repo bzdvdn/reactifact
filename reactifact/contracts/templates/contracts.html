@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="light dark"/>
 <title>__TITLE__</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,__FAVICON__"/>
-<script>(function(){try{var s=localStorage.getItem('reactifact-theme');var d=s?s==='dark':window.matchMedia('(prefers-color-scheme: dark)').matches;document.documentElement.classList.toggle('dark',d);}catch(e){document.documentElement.classList.add('dark');}})();</script>
+<script>(function(){try{var s=localStorage.getItem('reactifact-theme');var d=s?s==='dark':true;document.documentElement.classList.toggle('dark',d);}catch(e){document.documentElement.classList.add('dark');}})();</script>
 <style>
 :root{--bg:#f6f6f8;--bg-2:#eef0f5;--panel:#fff;--panel-2:#fafafb;--text:#17171f;--muted:#6b6b7a;--faint:#9a9aae;--border:#e7e7ee;--border-strong:#d6d6e0;--accent:#4f46e5;--accent-strong:#4338ca;--accent-soft:#eef0ff;--chip:#eef0ff;--chip-text:#4338ca;--ok:#15803d;--ok-soft:#e9f7ef;--danger:#b91c1c;--danger-soft:#fdeeee;--shadow:0 1px 2px rgba(16,16,30,.04),0 8px 24px rgba(16,16,30,.05);--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,sans-serif;}
 html.dark{--bg:#0e0f14;--bg-2:#12131a;--panel:#16171e;--panel-2:#1b1c24;--text:#e8e8f0;--muted:#9a9aae;--faint:#6f6f82;--border:#262733;--border-strong:#34354a;--accent:#8b93ff;--accent-strong:#a9b1ff;--accent-soft:#232448;--chip:#262a48;--chip-text:#a9b1ff;--ok:#3ecf7c;--ok-soft:#123522;--danger:#f97c7c;--danger-soft:#3c1718;--shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.28);}
@@ -32,7 +32,7 @@ main{max-width:1280px;margin:0 auto;padding:22px 24px 64px}
 .graph-viewport{overflow:auto;max-height:72vh;min-height:420px;padding:12px;cursor:grab}.graph-viewport.panning{cursor:grabbing;user-select:none}.graph-stage{transform-origin:top left;display:inline-block}.graph-stage svg{display:block;max-width:none;height:auto}
 details{border-top:1px solid var(--border)}details:first-child{border-top:0}summary{cursor:pointer;list-style:none;padding:12px 16px;display:flex;align-items:center;gap:10px}summary::-webkit-details-marker{display:none}summary::before{content:'▸';color:var(--faint);font-size:11px;width:11px;flex:none}details[open]>summary::before{content:'▾'}details[open] summary{border-bottom:1px solid var(--border)}.src pre{margin:0;padding:12px 16px;overflow:auto;font-size:12px;background:var(--bg-2)}
 .group{margin-bottom:14px}.group-head{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--border);background:var(--panel)}.group-head h2{font-size:15px;margin:0;font-weight:700}.group-head h2 code{font-family:var(--mono)}.group-head .count{font-size:12px;color:var(--muted);white-space:nowrap}
-.badge{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border);background:var(--panel-2);color:var(--muted);border-radius:999px;padding:1px 8px;font-size:11.5px;font-weight:600}.badge.accent{border-color:transparent;background:var(--accent-soft);color:var(--accent)}
+.badge{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border);background:var(--panel-2);color:var(--muted);border-radius:999px;padding:1px 8px;font-size:11.5px;font-weight:600}.badge.accent{border-color:transparent;background:var(--accent-soft);color:var(--accent)}.badge.stage{border-color:transparent;background:var(--ok-soft);color:var(--ok)}
 .io{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;padding:12px 16px;border-bottom:1px solid var(--border);background:var(--panel-2)}.io-label{font-size:10.5px;text-transform:uppercase;letter-spacing:.6px;color:var(--faint);font-weight:700;margin-bottom:4px}
 .chips{display:flex;gap:5px;flex-wrap:wrap}.chip{background:var(--chip);color:var(--chip-text);border-radius:999px;padding:2px 9px;font-size:12px;font-family:var(--mono);white-space:nowrap}
 .step{border-top:1px solid var(--border)}.step summary{background:var(--panel)}.step summary:hover{background:var(--panel-2)}.step-name{font-weight:650}.step-name code,.tool-head code{font-family:var(--mono);font-weight:650}.kind{color:var(--muted);font-weight:500;font-size:12px}.meta{display:flex;gap:5px;flex-wrap:wrap;padding:10px 16px 0}.meta .pill{font-size:11.5px;color:var(--muted);background:var(--panel-2);border:1px solid var(--border);border-radius:999px;padding:1px 8px}
@@ -87,7 +87,7 @@ html.dark .wiring-table .warn{color:#f5b84d}
 </header>
 <main>
   <div class="toolbar">
-    <label class="search"><span class="muted">⌕</span><input id="contract-search" type="search" placeholder="Filter agents, steps, tools, artifact types…" autocomplete="off"/></label>
+    <label class="search"><span class="muted">⌕</span><input id="contract-search" type="search" placeholder="Filter nodes, steps, tools, artifact types…" autocomplete="off"/></label>
     <span id="filter-count"></span>
     <span class="spacer"></span>
     <button class="icon-btn" id="collapse-all" type="button">Collapse all</button>
@@ -292,7 +292,7 @@ function filterContracts(){
     group.classList.toggle('hidden', !visible);
     if (visible) groupsShown += 1;
   });
-  count.textContent = q ? groupsShown + ' agent(s)' : '';
+  count.textContent = q ? groupsShown + ' node(s)' : '';
 }
 search.addEventListener('input', filterContracts);
 </script>

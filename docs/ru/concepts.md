@@ -1,8 +1,8 @@
 # Концепции
 
-Актуальный обзор строительных блоков reactifact. Исходное обоснование дизайна —
-в историческом [constitution.md](../constitution.md) (эпоха 0.25); принятые
-решения собраны в [Architecture decisions](../decisions/README.md).
+Актуальный обзор строительных блоков reactifact. Архитектура и правила участия
+описаны в [constitution.md](../constitution.md); принятые решения собраны в
+[Architecture decisions](../decisions/README.md).
 
 ## 1. Context
 
@@ -125,6 +125,10 @@ flow.output(plan)
 - `node.case(Model)` выбирает вариант union-результата.
 - `flow.any_of(a, b)` просыпается на альтернативы; `flow.join(a, b, key=...)` —
   один раз, когда для ключа есть все типы.
+- `flow.stage(name, reopen=..., wake=...)` открывает именованную фазу исполнения;
+  объявляйте её ноды через возвращённый stage (`with flow.stage("collect") as s:
+  s.node(...)`) или передавайте stage в рецепты. Stages компилируются в
+  `StagedSchedule`.
 - `flow.output(port)` помечает терминалы; `flow.compile(config=...)` валидирует
   и возвращает `Application`; `flow.run(seed)` запускает свежий контекст.
 - Нода принимает типизированные артефактные параметры (`T`, `Artifact[T]`,

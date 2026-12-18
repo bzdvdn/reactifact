@@ -1,6 +1,9 @@
 # ADR-0001: The execution graph is derived from typed artifacts
 
-- **Status:** Accepted
+
+> Historical decision record — superseded by the ADRs linked above. The current model is the typed `Flow` graph and native compiled scheduler.
+
+- **Status:** Superseded by ADR-0007
 - **Date:** 2026-12-03
 - **Related:** `docs/en/concepts.md`, `docs/en/why-reactifact.md`
 

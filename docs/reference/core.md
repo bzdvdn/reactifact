@@ -27,6 +27,14 @@ disagree, the docstring is the truth; open an issue.
 
 ::: reactifact.Flow
 
+### FlowStage
+
+::: reactifact.FlowStage
+
+### Stage
+
+::: reactifact.runtime.schedule.Stage
+
 ### Port
 
 ::: reactifact.Port
@@ -54,6 +62,10 @@ disagree, the docstring is the truth; open an issue.
 ### Human
 
 ::: reactifact.Human
+
+### Unscoped
+
+::: reactifact.Unscoped
 
 ### Outbox
 

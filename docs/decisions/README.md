@@ -4,16 +4,19 @@ Short records for the choices that shape reactifact's public model. They explain
 **why** the framework looks the way it does; the API reference explains **what**
 to call.
 
-_Last reviewed: 2026-12-03._
+_Last reviewed: 2026-12-18._
 
 | ADR | Status | Decision |
 | --- | --- | --- |
-| [0001](0001-derived-graph.md) | Accepted | The execution graph is derived from typed artifacts |
-| [0002](0002-agent-owns-wake-contract.md) | Accepted | `Agent` owns the wake contract |
-| [0003](0003-select-vs-consume.md) | Accepted | `Select` chooses reads; `Consume` chooses wake-ups |
-| [0004](0004-return-style-first.md) | Accepted | Return-style instructions first, `Effects` as an escape hatch |
+| [0001](0001-derived-graph.md) | Superseded by 0007 | The execution graph is derived from typed artifacts |
+| [0002](0002-agent-owns-wake-contract.md) | Superseded by 0008 | `Agent` owns the wake contract |
+| [0003](0003-select-vs-consume.md) | Superseded by 0008 | `Select` chooses reads; `Consume` chooses wake-ups |
+| [0004](0004-return-style-first.md) | Superseded by 0009 | Return-style instructions first, `Effects` as an escape hatch |
 | [0005](0005-single-process-boundary.md) | Accepted | The runtime is single-process, not a distributed queue |
-| [0006](0006-canonical-select.md) | Accepted | One canonical `Select` surface and `Select.by_fields` |
+| [0006](0006-canonical-select.md) | Superseded by 0008 | One canonical `Select` surface and `Select.by_fields` |
+| [0007](0007-typed-flow-graph.md) | Accepted | `Flow` is the typed graph surface; runtime derives dispatch from artifact state |
+| [0008](0008-flow-nodes-ports-and-stages.md) | Accepted | Nodes own typed ports and wake contracts; `FlowStage` groups nodes into execution stages |
+| [0009](0009-flow-results-and-effects.md) | Accepted | Flow nodes return typed results by default; `Effects` remains the low-level escape hatch |
 
 ## Format
 

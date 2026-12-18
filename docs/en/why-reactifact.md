@@ -5,9 +5,10 @@ Python surface — typed models, a `Flow` of typed ports and nodes, injected
 collaborators — and one runtime that scales from a single script to a multi-agent
 service with sessions, human pauses and observability.
 
-No graph to draw by hand. No imperative `Command`. No single all-purpose
-`TypedDict` state. You describe data and capabilities; the runtime derives the
-path.
+No imperative `Command`. No single all-purpose `TypedDict` state. Your `Flow`
+is a graph — but its vertices are typed Python nodes and its edges are typed
+artifact ports and stages, so the runtime derives dispatch from state instead of
+from hand-written edges.
 
 ## The whole app is a `Flow` + `Application`
 
@@ -43,8 +44,10 @@ app = flow.compile(
 result = app.run(Question(text="why did costs grow in Q2?"))
 ```
 
-`Flow` owns the definition: typed inputs/outputs, ports, nodes and recipes.
-`flow.compile()` validates that definition and freezes it; the `Application`
+`Flow` owns the definition: typed inputs/outputs, ports, nodes, stages and
+recipes. `flow.stage(...)` groups nodes into ordered execution phases with
+quiescence barriers and optional re-entry; `flow.compile()` validates that
+definition and freezes it; the `Application`
 runs it and stays available for introspection. The same app can be driven in
 several ways:
 

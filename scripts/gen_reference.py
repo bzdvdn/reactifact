@@ -265,7 +265,7 @@ def render_index() -> str:
         "",
         "| Area | Page |",
         "| --- | --- |",
-        "| Core runtime, artifacts, steps | [Core](core.md) |",
+        "| Core runtime, artifacts, typed Flow and stages | [Core](core.md) |",
         "| Ingestion, retrieval, MMR, DocStore | [Knowledge](knowledge.md) |",
         "| Metrics, datasets, judges | [Evaluation](eval.md) |",
         "| Query-time sources | [Sources](sources.md) |",

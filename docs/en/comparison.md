@@ -12,12 +12,16 @@ well-supported. Read on if the comparison below still tips your way.
 
 | | LangGraph | CrewAI | reactifact |
 | --- | --- | --- | --- |
-| Primary abstraction | explicit state graph (nodes + edges) | role-based crew of agents | typed artifacts + reactive agents |
-| Control flow | you draw it | mostly fixed (sequential/hierarchical) | derived from state changes |
+| Primary abstraction | imperative state graph (nodes + edges) | role-based crew of agents | typed **Flow** graph: typed nodes + artifact ports + stages |
+| Control flow | you draw it | mostly fixed (sequential/hierarchical) | declared as typed ports/cases/stages; dispatch derived from state changes |
 | State | one shared state object, often a `TypedDict` | task outputs passed along | versioned, typed, immutable-per-version artifacts |
+| Execution phases | controllable via state/conditional edges | sequential/hierarchical crew | `flow.stage(...)` with quiescence barriers, `reopen`, `wake` |
+| HITL | interrupt/checkpoint handlers | manual/limited | `Human[T]` → `PendingQuestion` artifact, resumable in Chat |
+| Contracts / tests / evals | separate tools/integrations | separate stack | `flow.validate()`, contracts page, `ScenarioLab`, dataset evals in-package |
 | "Why did it say that?" | requires manual logging/checkpoint inspection | not tracked by default | provenance graph (`supported_by`/`derived_from`/…) built in |
 | Numbers/calculations | the LLM computes unless you write a tool | same | recipes push calculation into deterministic code, not the model |
 | Rollback / branching | checkpointer + manual replay logic | not built in | `context.branch()`, three-way `merge()`, deterministic replay |
+| Replay / receipts | checkpoint replay + custom verification | not built in | `context_hash` + `reactifact replay --verify` |
 | Maturity / ecosystem | high — used in production widely | high — large community | pre-1.0, one maintainer, small examples set |
 | Managed hosting | LangGraph Platform | CrewAI Enterprise | none |
 | MCP | via LangChain adapters | via CrewAI adapters | client + server built in (`reactifact.mcp`, `mcp` extra) |
@@ -57,25 +61,29 @@ version, and a `created_at`. Nothing is deleted-and-overwritten in place — an
 `Update` produces a *new* version, so `context.diff(v1, v2)` is a real,
 inspectable operation, not something you have to reconstruct from logs.
 
-### 2. Control flow: drawn graph vs. reactive dispatch
+### 2. Control flow: an imperative wired graph vs. a typed reactive Flow graph
 
-A LangGraph graph is the orchestration: you write `add_edge`, `add_conditional_edges`,
-you decide by hand which node can follow which. That's the right model when
-there genuinely is one path. It stops being the right model once the paths
-multiply — a real knowledge-agent question ("why did infra costs jump in Q2?")
-might need Confluence *and* GitLab *and* a CSV calculation *and* human
-confirmation, and the *next* question needs a different subset. Encoding every
-combination as graph edges turns into a combinatorial wiring exercise.
+Both frameworks have nodes and a graph. The difference is *what the graph is
+made of and who owns control flow*. A LangGraph graph is the orchestration:
+you write `add_edge` / `add_conditional_edges` and a shared state dict; the node
+routing is imperative wiring you maintain by hand. That is direct when there is
+one path. It becomes a combinatorial wiring exercise once paths multiply — a
+real knowledge-agent question ("why did infra costs jump in Q2?") might need
+Confluence *and* GitLab *and* a CSV calculation *and* human confirmation, and
+the *next* question needs a different subset.
 
-reactifact agents declare `consumes`/`produces` — what artifact types they react
-to and what they can create. The runtime derives execution from **which
-artifacts actually exist**, not from a pre-declared path. There is no
-`Command(goto=...)`: there is no node id to jump to, only the next step whose
-inputs now exist (or a branch case). Two agents that have
-never heard of each other compose correctly as long as one produces what the
-other consumes. `viz.blueprint()` renders that static consumes/produces
-declaration map; it is not an execution graph you keep in sync by hand — see
-[Why reactifact](why-reactifact.md) for the full argument.
+Reactifact's `Flow` is also a graph, but its edges are typed artifacts and
+lifecycle ports. Nodes declare typed inputs (`Artifact[T]`, collections,
+optional reads) and typed returns; `Flow.join` / `any_of` / `node.case` express
+fan-in, alternatives and branches, and `flow.stage(...)` adds named execution
+phases with quiescence barriers and optional re-entry. The runtime then derives
+which node can run from **which artifacts actually exist**, rather than from a
+`Command(goto=...)` instruction. Two nodes never need to know each other's
+names; they compose when one produces a type the other consumes. The graph
+still gets static contracts and validation (`flow.validate()`, `flow.describe()`)
+before a run, and `viz.blueprint()` renders it — but the graph doubles as the
+versioned, provenance-aware state model instead of a separate orchestration
+layer. See [Why reactifact](why-reactifact.md) for the full argument.
 
 ### 3. Provenance: bolt-on vs. built-in
 
@@ -131,8 +139,8 @@ a *third* thing to wire in after the fact:
 
 1. Pick a question that genuinely needs two independent things combined (a
    CSV number and a doc lookup, say — not a fixed A→B pipeline).
-2. Write it as two `Step`s that each declare only what they `consume`/
-   `produce` — the [front-page example](index.md)'s two-agent snippet
+2. Write it as two `Flow.node` callables that declare only their typed inputs
+   and outputs — the [front-page example](index.md)'s two-node snippet
    (`find_evidence`/answer) is the shape. Neither should import or reference
    the other by name.
 3. Now add a *third* agent for a follow-up question that needs a different
