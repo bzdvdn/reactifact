@@ -4,16 +4,13 @@ from __future__ import annotations
 
 import asyncio
 
-from reactifact import Application, Consume, FakeLLM, PendingQuestion
-from reactifact._group import Group
-from reactifact._pipeline import Pipeline
+from reactifact import Context, FakeLLM, Flow, PendingQuestion
 from reactifact.provenance import DERIVED_FROM
 from reactifact.recipes import (
     ApprovalDecision,
-    ApprovalFlow,
     ApprovalPolicy,
-    ClarifyApproval,
-    InterpretApproval,
+    add_approval_clarifier,
+    add_approval_interpreter,
     classify_approval,
 )
 
@@ -39,22 +36,6 @@ def _intent(
     llm=None,
 ):
     return asyncio.run(classify_approval(llm, question, policy=policy))
-
-
-def test_approval_flow_binds_as_an_agent_with_an_explicit_wake_set():
-    flow = ApprovalFlow()
-    agent = Group(
-        Group("approval", steps=list(flow)),
-        on=[Consume(PendingQuestion), Consume(ApprovalDecision)],
-    )
-
-    assert agent.name == "approval"
-    types = {consume.artifact_type for consume in agent.consumes or ()}
-    assert types == {PendingQuestion, ApprovalDecision}
-    assert [step.name for step in agent.steps or ()] == [
-        "InterpretApproval",
-        "ClarifyApproval",
-    ]
 
 
 def test_typed_answer_never_uses_a_model():
@@ -106,11 +87,13 @@ def test_policy_prompt_and_hash_are_visible():
 
 def test_interpret_step_records_the_policy_hash():
     policy = ApprovalPolicy(instructions="custom")
-    pipeline = Pipeline()
-    pipeline.mount([InterpretApproval(policy=policy)])
-    result = Application(pipeline, validate=False).run(_question(resolution="yes"))
-    decision = result.context.latest(ApprovalDecision)
-
+    flow = Flow("approval")
+    question = flow.input(PendingQuestion)
+    add_approval_interpreter(flow, source=question, policy=policy)
+    ctx = Context()
+    ctx.create(_question(resolution="yes"))
+    asyncio.run(flow.compile(validate=False).runtime(ctx).arun())
+    decision = ctx.latest(ApprovalDecision)
     assert decision is not None
     assert decision.data.decision == "approve"
     assert decision.data.policy_hash == policy.policy_hash
@@ -143,15 +126,18 @@ def test_low_llm_confidence_is_never_approval():
 
 
 def test_interpret_step_creates_a_linked_decision():
-    pipeline = Pipeline()
-    pipeline.mount([InterpretApproval()])
-    result = Application(pipeline, validate=False).run(_question(resolution="yes"))
-    decision = result.context.latest(ApprovalDecision)
-
+    flow = Flow("approval")
+    question = flow.input(PendingQuestion)
+    add_approval_interpreter(flow, source=question)
+    ctx = Context()
+    ctx.create(_question(resolution="yes"))
+    result = flow.compile(validate=False).runtime(ctx)
+    asyncio.run(result.arun())
+    decision = ctx.latest(ApprovalDecision)
     assert decision is not None
     assert decision.data.decision == "approve"
     assert decision.data.answer == "yes"
-    assert result.context.related(decision.id, DERIVED_FROM)
+    assert ctx.related(decision.id, DERIVED_FROM)
 
 
 def test_clarify_step_asks_a_typed_follow_up_once():
@@ -160,11 +146,13 @@ def test_clarify_step_asks_a_typed_follow_up_once():
         decision="ambiguous",
         confidence=0.2,
     )
-    pipeline = Pipeline()
-    pipeline.mount([ClarifyApproval()])
-    result = Application(pipeline, validate=False).run(ambiguous)
-    pending = result.context.pending_questions()
-
+    flow = Flow("clarify")
+    decision = flow.input(ApprovalDecision)
+    add_approval_clarifier(flow, source=decision)
+    ctx = Context()
+    ctx.create(ambiguous)
+    asyncio.run(flow.compile(validate=False).runtime(ctx).arun())
+    pending = ctx.pending_questions()
     assert len(pending) == 1
     assert pending[0].data.kind == "approval"
     assert (
@@ -179,11 +167,13 @@ def test_approve_does_not_trigger_clarification():
         decision="approve",
         confidence=0.95,
     )
-    pipeline = Pipeline()
-    pipeline.mount([ClarifyApproval()])
-    result = Application(pipeline, validate=False).run(approved)
-
-    assert result.context.pending_questions() == []
+    flow = Flow("clarify")
+    decision = flow.input(ApprovalDecision)
+    add_approval_clarifier(flow, source=decision)
+    ctx = Context()
+    ctx.create(approved)
+    asyncio.run(flow.compile(validate=False).runtime(ctx).arun())
+    assert ctx.pending_questions() == []
 
 
 def test_example_round_trip_asks_then_deploys():
@@ -194,16 +184,3 @@ def test_example_round_trip_asks_then_deploys():
     assert result["waiting"]["waiting"] is True
     assert result["answer"]["reply"] == "deployed 'checkout'"
     assert result["answer"]["waiting"] is False
-
-
-def test_approval_flow_hides_the_internal_steps():
-    from reactifact.recipes import ApprovalFlow
-
-    flow = ApprovalFlow()
-    assert [type(step).__name__ for step in flow] == [
-        "InterpretApproval",
-        "ClarifyApproval",
-    ]
-
-    without_clarify = ApprovalFlow(clarify=False)
-    assert len(without_clarify) == 1

@@ -190,7 +190,7 @@ For free-text answers, spread the ready approval flow instead of naming its
 internal steps:
 
 ```python
-from reactifact.recipes import ApprovalFlow
+from reactifact.recipes import add_approval_interpreter
 
 pipeline = Pipeline(seed_type=Question, answer_type=Answer)
 pipeline.mount([approve, *ApprovalFlow(steps=[deploy])])
