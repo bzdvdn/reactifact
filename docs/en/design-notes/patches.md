@@ -139,7 +139,7 @@ Costs and risks:
 - Trace coverage (reads/writes/relations) must be derived from the diff rather
   than from `patch.operations` — a second provenance path to maintain.
 - The "return a patch" route stays (some produces genuinely assemble a set of
-  independent artifacts, e.g. `fan_out_sources`), so **both** models live in the
+  independent artifacts, e.g. `add_search_sources`), so **both** models live in the
   runtime forever: more surface, more docs.
 
 These are not insurmountable, but they are a *runtime feature* with real
@@ -189,7 +189,7 @@ pushes a fresh effect slot per execution (contextvar — concurrency-safe) and
 compiles it into one atomic patch. `Patch` is now the runtime's *transport*
 type, not something users assemble:
 
-- Demos, `recipes` (`fan_out_sources`, `materialize_doc`), `StatusMachine`,
+- Demos, `recipes` (`add_search_sources`, `add_materialize_doc`), `add_status_transition`,
   the tool loop (`ToolUse`/`ToolUseHITL`) and HITL (`Ask`) all use
   effects; `Patch`-returns remain only as an internal/advanced escape hatch.
 - The `merge_existing_patch` / responder-glue boiler in the examples is gone —

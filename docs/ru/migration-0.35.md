@@ -1,3 +1,5 @@
+> **Historical guide.** This page documents an older reactifact version and is kept for upgrade reference. For current code use the typed `Flow` API — see [Quickstart](quickstart.md) and [Concepts](concepts.md).
+
 # Миграция на reactifact 0.35.0
 
 0.34 был additive-релизом. **0.35 — breaking-очистка authoring API**:

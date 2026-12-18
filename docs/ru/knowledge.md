@@ -424,7 +424,7 @@ step = IngestStep(pipeline)  # возвращает IngestReportArtifact
 перезапрашивает документ и прогоняет тот же экстрактор, поэтому parent-текст
 никогда не хранится в индексе. Для `ListingConnector` используется
 `fetch(uris=...)`, для обычного коннектора — полный fetch; отсутствующий
-документ или секция даёт `KnowledgeError`, который `materialize_doc` передаёт
+документ или секция даёт `KnowledgeError`, который `add_materialize_doc` передаёт
 в `on_error`.
 
 `IndexSource(principals=["alice"])` (или callable, возвращающий principals)
@@ -758,8 +758,8 @@ router. Держите state, индекс и ledger в одном месте: �
 - YAML-пайплайнов и собственного брокера/планировщика (CLI — one-shot или
   single-process `--cron`; флот — Celery/Dramatiq).
 - Реестра плагинов и type strings.
-- Синтез ответов, реранк и чат — используйте `recipes.fan_out_sources` +
-  `recipes.materialize_doc` + `structured_llm`/`llm_reply`,
+- Синтез ответов, реранк и чат — используйте `recipes.add_search_sources` +
+  `recipes.add_materialize_doc` + `structured_llm`/`llm_reply`,
   `reactifact.providers` и `reactifact.recipes`.
 - Evaluation и tracing — используйте `reactifact.eval` и `reactifact.tracing`.
 

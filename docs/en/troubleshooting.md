@@ -91,7 +91,7 @@ that's what makes it auditable and replayable. Bound it between turns:
   ([Durability & resume](durability.md)); `version`/`head_id`/`context_hash` are
   preserved, but `checkout`/`diff` below the baseline then refuse.
 - Old *artifacts* (e.g. out-of-window messages) are a separate concern — use the
-  memory recipes (`WindowPruner`, `RollingDigestSummarizer`, [Recipes](recipes.md)).
+  memory recipes (`add_window_pruner`, `add_rolling_digest_summarizer`, [Recipes](recipes.md)).
 
 ## "The scheduler picked/dropped an agent I didn't expect" (if you use `scheduler=`)
 

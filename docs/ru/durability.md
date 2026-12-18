@@ -77,15 +77,14 @@ await app.runtime(session.context, session=session).arun()
 дублировал ([§42](../constitution.md)):
 
 ```python
+# not-run: illustrative
 from reactifact import Artifact
-from reactifact._step import Emit, step
 
 
-@step
-def summarize(doc: Artifact[Msg]) -> Emit[Summary]:
+def summarize(doc: Artifact[Msg]) -> Artifact[Summary]:
     # Stable id делает повтор идемпотентным: повторное создание вернёт тот же
     # артефакт и не породит второго события.
-    return Emit(Summary(text=...), id=f"summary:{doc.data.url}")
+    return Artifact(Summary(text=...), id=f"summary:{doc.data.url}")
 ```
 
 `effects.create_once_from(...)` (stable id, выведенный из триггера) и
@@ -285,8 +284,8 @@ session.context.compact(keep_commits=50, keep_versions=2)
   последний раз записанных до baseline, теряется — операции, их создавшие,
   свёрнуты.
 - **Артефакты не вытесняются.** Чтобы удалять старые артефакты (например,
-  сообщения за окном), используйте рецепты памяти (`WindowPruner`,
-  `RollingDigestSummarizer`, [Recipes](recipes.md)); `compact` ограничивает
+  сообщения за окном), используйте рецепты памяти (`add_window_pruner`,
+  `add_rolling_digest_summarizer`, [Recipes](recipes.md)); `compact` ограничивает
   *историю*, а не рабочий набор.
 
 ## Стирание артефакта

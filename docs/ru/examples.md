@@ -50,8 +50,8 @@ SSE-транспорт и сохранение сессий берёт из фр
 
 **Что показывает:** один FastAPI-процесс, который можно склонировать и
 запустить: структурированный вызов (`recipes.llm_step`), RAG на явных шагах
-`fan_out_sources`/`materialize_doc` с провенансом `supported_by`, LLM с тулами
-(`ToolUseGroup`) и чат с сессиями (`Chat`) — плюс дашборд трасс по всем
+`add_search_sources`/`add_materialize_doc` с провенансом `supported_by`, LLM с тулами
+(`create_tool_agent`) и чат с сессиями (`Chat`) — плюс дашборд трасс по всем
 запускам. Никакого отдельного фасада: каждый endpoint запускает `Application`
 над типизированной проводкой `Pipeline`/`Group`/`Step`. Провайдер выбирается
 `from_env()`: без ключа → офлайн/детерминированные фолбэки (RAG всё равно
@@ -66,8 +66,8 @@ uv run python -m examples.starter_app.app      # http://127.0.0.1:8000
 
 ## `knowledge` — мультиисточниковый чат с доказательствами
 
-**Что показывает:** поиск `fan_out_sources` по индексу `reactifact.knowledge`
-и структурированному CSV-источнику → ленивую `materialize_doc` → извлечение
+**Что показывает:** поиск `add_search_sources` по индексу `reactifact.knowledge`
+и структурированному CSV-источнику → ленивую `add_materialize_doc` → извлечение
 доказательств → проверку утверждений → ответ с провенансом; детерминированный
 CSV-расчёт (`Spreadsheet` → `Calculation`). Веб-приложение также монтирует
 `/traces` (агентские запуски с колонками Question/Answer), `/contracts`
@@ -143,7 +143,7 @@ uv run python ./examples/medic_lab/main.py    # uvicorn поднимается �
 
 ## `devops` — инструментальный агент с HITL
 
-**Что показывает:** `HITLToolGroup` + LLM-**роутер инструментов** (маршрутизация —
+**Что показывает:** `create_tool_agent(..., hitl=True)` + LLM-**роутер инструментов** (маршрутизация —
 отдельный структурный шаг, `StructuredLLM`), мутации Kubernetes/GitLab/Ansible с
 подтверждением человеком (каждая — необратимая операция, которую LLM не может
 выдумать сам); трейс-дашборд на `create_trace_router` и страница
@@ -232,7 +232,7 @@ uv run python ./examples/repair/chat.py
 **Что показывает:** простую форму multi-turn в ~80 строк — одна модель
 сообщения (`ConversationMessage`), которую пишут обе стороны. `Conversation`
 записывает ходы (`create_turn`) и рендерит поток (`transcript`/`state`);
-`ChatMemory` с `keep=` ограничивает его (`WindowPruner`) — всё через
+`ChatMemory` с `keep=` ограничивает его (`add_window_pruner`) — всё через
 `Chat`. Без LLM и API-ключа (отвечает детерминированный echo-агент).
 Гетерогенная форма (разные типы на вопрос/ответ) — в примерах
 `repair`/`devops`/`knowledge`, через `Transcript`/`MessageSpec` — см.
@@ -302,7 +302,7 @@ at-least-once-контракт и app-owned drain/retry-политика.
 
 ## `repo_agent` — destructive-инструмент за одобрением
 
-**Что показывает:** `HITLToolGroup`-ассистент по крошечному репозиторию.
+**Что показывает:** `create_tool_agent(..., hitl=True)`-ассистент по крошечному репозиторию.
 `read_file` и `run_tests` выполняются сразу; `git_commit` объявлен
 `@tool(destructive=True)`, поэтому runtime превращает решение модели в
 `PendingQuestion(kind="approve")` и выполняет коммит только после

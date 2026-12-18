@@ -1,3 +1,5 @@
+> **Historical guide.** This page documents an older reactifact version and is kept for upgrade reference. For current code use the typed `Flow` API — see [Quickstart](quickstart.md) and [Concepts](concepts.md).
+
 # Migrating to reactifact 0.31.0
 
 0.31 is an additive authoring release: apps written against 0.30 keep working

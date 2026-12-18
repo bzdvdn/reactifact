@@ -50,8 +50,8 @@ is `reactifact new app|daemon`, not another example.
 
 **What it shows:** one FastAPI process you can clone and run, covering the
 shapes most apps start with — a structured call (`recipes.llm_step`), RAG built
-from explicit `fan_out_sources`/`materialize_doc` steps with `supported_by`
-provenance, an LLM with tools (`ToolUseGroup`), and a session-persisted chat
+from explicit `add_search_sources`/`add_materialize_doc` steps with `supported_by`
+provenance, an LLM with tools (`create_tool_agent`), and a session-persisted chat
 (`Chat`) — plus a trace dashboard for all of them. It uses no separate facade:
 every endpoint runs an `Application` over typed `Pipeline`/`Group`/`Step`
 wiring. The provider is chosen by `from_env()`: no key →
@@ -66,8 +66,8 @@ uv run python -m examples.starter_app.app      # http://127.0.0.1:8000
 
 ## `knowledge` — multi-source chat with evidence
 
-**What it shows:** `fan_out_sources` over a `reactifact.knowledge` index + a
-structured CSV source → lazy `materialize_doc` → evidence extraction → claim
+**What it shows:** `add_search_sources` over a `reactifact.knowledge` index + a
+structured CSV source → lazy `add_materialize_doc` → evidence extraction → claim
 verification → answer with provenance; deterministic CSV calculation
 (`Spreadsheet` → `Calculation`). The web app also mounts `/traces` (agent runs
 with Question/Answer columns), `/contracts` (static consumes/produces/tools) and
@@ -143,7 +143,7 @@ uv run python ./examples/medic_lab/main.py    # serves uvicorn automatically
 
 ## `devops` — HITL tool agent (ops assistant)
 
-**What it shows:** `HITLToolGroup` + LLM **tool router** (routing is a separate
+**What it shows:** `create_tool_agent(..., hitl=True)` + LLM **tool router** (routing is a separate
 structured step, `StructuredLLM`), HITL-approved mutations for Kubernetes,
 GitLab, Ansible (each is a fateful operation the LLM cannot dream up on its
 own); trace dashboard with the `create_trace_router` UI and a `/contracts`
@@ -232,7 +232,7 @@ uv run python ./examples/repair/chat.py
 **What it shows:** the simple multi-turn shape in ~80 lines — one message model
 (`ConversationMessage`) both sides write. `Conversation` records turns
 (`create_turn`) and renders the thread (`transcript`/`state`); `ChatMemory` with
-`keep=` bounds it (`WindowPruner`) — wired through `Chat`. No LLM, no
+`keep=` bounds it (`add_window_pruner`) — wired through `Chat`. No LLM, no
 API key (a deterministic echo agent answers). The heterogeneous shape (separate
 question/answer types) is in the `repair`/`devops`/`knowledge` examples, via
 `Transcript`/`MessageSpec` — see [Multi-turn & chat](chat.md).
@@ -301,7 +301,7 @@ at-least-once contract and the app-owned drain/retry policy.
 
 ## `repo_agent` — a destructive tool behind approval
 
-**What it shows:** a `HITLToolGroup` coding assistant over a tiny repository.
+**What it shows:** a `create_tool_agent(..., hitl=True)` coding assistant over a tiny repository.
 `read_file` and `run_tests` run immediately; `git_commit` is
 `@tool(destructive=True)`, so the runtime turns the model's decision into a
 `PendingQuestion(kind="approve")` and executes only after `context.resume(...)`.

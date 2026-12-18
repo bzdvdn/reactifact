@@ -16,7 +16,7 @@
 | Что нужно | Начните с | Дальше |
 | --- | --- | --- |
 | Увидеть в деле (без API-ключа) | `reactifact demo` | [Quickstart](quickstart.md) |
-| Собрать knowledge-ассистента | [База знаний](knowledge.md) + рецепты `fan_out_sources`/`materialize_doc` / `examples/knowledge_formats` | [Sources](sources.md), [Примеры](examples.md) |
+| Собрать knowledge-ассистента | [База знаний](knowledge.md) + рецепты `add_search_sources`/`add_materialize_doc` / `examples/knowledge_formats` | [Sources](sources.md), [Примеры](examples.md) |
 | Ставить эксперименты с агентами | [Ветвление](branching.md) + пример `forklab` | [Eval](eval.md), [Replay](replay.md) |
 | Собрать web-приложение | `reactifact new app my-app` + [Quickstart](quickstart.md) | [Chat](chat.md), [FastAPI-шаблон](https://github.com/bzdvdn/reactifact/tree/master/reactifact/templates/fastapi_chat) |
 | Встроить в существующий код | [Quickstart](quickstart.md) + `recipes.llm_step` | [Concepts](concepts.md), [Effects](effects.md) |
@@ -153,9 +153,9 @@ _«почему агент так сказал?»_, проходя по связ
 ```python
 from pydantic import BaseModel
 
-from reactifact import Artifact, Budget, Context, RunConfig, RuntimeResources, Application
-from reactifact._step import Emit, step
-from reactifact._pipeline import Pipeline
+from reactifact import (
+    Artifact, Budget, Context, Flow, Linked, RunConfig, RuntimeResources, SUPPORTED_BY,
+)
 
 
 class Question(BaseModel):
@@ -176,30 +176,37 @@ DOCS = {
 }
 
 
-@step
 def find_evidence(question: Question) -> Evidence | None:
     hit = next((v for k, v in DOCS.items() if k in question.text.lower()), None)
     return Evidence(text=hit) if hit is not None else None
 
 
-@step
-def answer_from_evidence(evidence: Artifact[Evidence]) -> Emit:
-    return Emit(Answer(text=evidence.data.text), links=(("supported_by", evidence),))
+def answer_from_evidence(evidence: Artifact[Evidence]) -> Linked[Artifact[Answer]]:
+    return Linked(
+        Artifact(Answer(text=evidence.data.text), id=f"answer:{evidence.id}"),
+        links=((SUPPORTED_BY, evidence),),
+    )
 
 
-pipeline = Pipeline(seed_type=Question, answer_type=Answer).add(
-    [find_evidence, answer_from_evidence]
+flow = Flow("qa")
+question = flow.input(Question)
+evidence = flow.node(find_evidence, inputs={"question": question}, name="find_evidence")
+answer = flow.node(
+    answer_from_evidence,
+    inputs={"evidence": evidence},
+    name="answer_from_evidence",
 )
-app = pipeline.to_application(config=RunConfig(budget=Budget(max_runs=10)))
+flow.output(answer)
+app = flow.compile(config=RunConfig(budget=Budget(max_runs=10)))
 
 ctx = Context(resources=RuntimeResources())
 ctx.create(Question(text="какая у вас политика возврата?"))
-app.run_context(ctx)  # оба шага реагируют сами — никто их не связывал вручную
+app.run_context(ctx)
 
-answer = ctx.latest(Answer)
-evidence = ctx.related(answer.id, "supported_by")[0]
-print(answer.data.text)                     # "Возврат возможен в течение 14 дней с момента покупки."
-print("supported_by:", evidence.data.text)  # провенанс, который можно проследить, а не строка в логе
+result = ctx.latest(Answer)
+evidence_artifact = ctx.related(result.id, "supported_by")[0]
+print(result.data.text)
+print("supported_by:", evidence_artifact.data.text)
 ```
 
 Это весь цикл: **создан артефакт → агенты реагируют → применён патч → версия

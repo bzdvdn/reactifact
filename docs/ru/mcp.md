@@ -17,24 +17,30 @@ pip install "reactifact[mcp]"
 
 `mcp_stdio_tools`/`mcp_http_tools` подключаются к MCP-серверу и отдают его
 инструменты как `list[Tool]` — тот же контракт `Tool`, что уже принимают
-`ToolUse`/`ToolUseGroup`, поэтому удалённый MCP-инструмент и локальная функция с
+`create_tool_agent` / `run_tool_loop`, поэтому удалённый MCP-инструмент и локальная функция с
 `@tool` взаимозаменяемы:
 
 ```python
-from reactifact._group import Group
-from reactifact.consume import Consume
+# not-run: illustrative
+from reactifact import Flow
 from reactifact.mcp import mcp_stdio_tools
-from reactifact.tools.use import ToolUse
+from reactifact.recipes import create_tool_agent
+from reactifact.tools.use import ToolAnswer
 
 async with mcp_stdio_tools(
     "npx", ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]
 ) as tools:
-    fs_agent = Group(
-        steps=[ToolUse("Отвечай на вопросы о файлах в /tmp.", tools)],
-        on=Question,
+    flow = Flow("fs")
+    question = flow.input(Question)
+    answer = create_tool_agent(
+        flow,
         name="fs",
+        source=question,
+        output=ToolAnswer,
+        system="Отвечай на вопросы о файлах в /tmp.",
+        tools=tools,
     )
-    # tools (и fs_agent) работают, пока открыт блок `async with`
+    flow.output(answer)
 ```
 
 `mcp_http_tools(url, headers=...)` подключается так же, но по streamable
@@ -150,7 +156,7 @@ app.mount("/mcp", server.streamable_http_app())
 - **Инструменты никак не изолируются публикацией через MCP.** Любой `Tool`,
   переданный в `create_mcp_server`, так же вызываем — и так же способен
   мутировать состояние — как внутри вашего собственного цикла
-  `ToolUse`/`ToolUseGroup`. Если инструмент может писать в базу или дёргать
+  `create_tool_agent` / `run_tool_loop`. Если инструмент может писать в базу или дёргать
   платный API, MCP-клиент, способный его вызвать, может сделать то же самое
   — ровно как локальный tool-calling агент; MCP это транспорт, не граница
   прав.
@@ -159,7 +165,7 @@ app.mount("/mcp", server.streamable_http_app())
 `Context`, который готовы отдать целиком в read-only, и только те `Tool`,
 которые готовы разрешить вызывать любому подключённому MCP-клиенту. Для
 деструктивных инструментов используйте тот же гейт, что и для локального
-`HITLToolGroup` (`ToolUseHITL`, §60), если перед мутирующим вызовом нужно
+`create_tool_agent(..., hitl=True)` (§60), если перед мутирующим вызовом нужно
 подтверждение человека.
 
 ## Ошибки: `ToolOutput.error` → MCP `is_error`

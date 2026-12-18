@@ -423,7 +423,7 @@ parent section/document instead of the matched chunk: it re-fetches the source
 document and runs the same extractor, so parent text is never stored in the
 index. Expansion uses per-URI `fetch(uris=...)` for `ListingConnector`s and a
 full fetch for plain connectors; a missing document or section raises
-`KnowledgeError`, which `materialize_doc` reports through `on_error`.
+`KnowledgeError`, which `add_materialize_doc` reports through `on_error`.
 
 `IndexSource(principals=["alice"])` (or a callable returning principals)
 applies ACL filtering to every search, so RAG cannot silently query without an
@@ -754,8 +754,8 @@ the `/knowledge` page.
 - YAML pipelines and a broker/scheduler of its own (the CLI is one-shot or a
   single-process `--cron`; Celery/Dramatiq own the fleet).
 - A plugin registry / type strings.
-- Answer synthesis, reranking and chat — use `recipes.fan_out_sources` +
-  `recipes.materialize_doc` + `structured_llm`/`llm_reply`,
+- Answer synthesis, reranking and chat — use `recipes.add_search_sources` +
+  `recipes.add_materialize_doc` + `structured_llm`/`llm_reply`,
   `reactifact.providers` and `reactifact.recipes`.
 - Evaluation and tracing — use `reactifact.eval` and `reactifact.tracing`.
 

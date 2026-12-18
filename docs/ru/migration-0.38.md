@@ -1,3 +1,5 @@
+> **Historical guide.** This page documents an older reactifact version and is kept for upgrade reference. For current code use the typed `Flow` API — see [Quickstart](quickstart.md) and [Concepts](concepts.md).
+
 # Миграция на reactifact 0.38.0
 
 0.38 добавляет первоклассный progress-kind `tool` и небольшие SSE-хелперы.

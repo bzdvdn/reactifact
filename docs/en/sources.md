@@ -51,7 +51,7 @@ class SourceRef(BaseModel):
 
 `SourceRef.stable_id()` hashes `source_id:locator` plus the optional `fragment`,
 so several chunks of one document get distinct refs; it lets you build
-deterministic artifact ids (`ref:{stable_id}:{owner_id}` in `fan_out_sources`),
+deterministic artifact ids (`ref:{stable_id}:{owner_id}` in `add_search_sources`),
 so repeated searches are
 idempotent.
 
@@ -73,12 +73,12 @@ only the pages it decides it needs, then links the matched document to the ref:
 SourceRef --materialized_from--> TypedDoc
 ```
 
-The [`materialize_doc` recipe](recipes.md) encodes exactly this flow.
+The [`add_materialize_doc` recipe](recipes.md) encodes exactly this flow.
 
 ## Typical retrieval stages in a demo
 
 ```text
-query ──► fan_out_sources ──► SourceRefs (ranked, scoped to owner)
+question port ──► add_search_sources ──► SourceRefs (ranked, scoped to owner)
                                    │
                                    ▼  (select relevant + lazy resolve for web)
                               TypedDoc / row payloads

@@ -1,3 +1,5 @@
+> **Historical guide.** This page documents an older reactifact version and is kept for upgrade reference. For current code use the typed `Flow` API — see [Quickstart](quickstart.md) and [Concepts](concepts.md).
+
 # Переход на reactifact 0.24.0
 
 0.24 многое добавляет, но и закрывает запланированные на эту линию жёсткие

@@ -1,12 +1,9 @@
 # Quickstart — three real applications
 
-The [front-page example](index.md) proves the idea (evidence → answer, no
-graph wired between the two agents) in the smallest possible shape. This page
-bridges the gap to something you'd actually build: three short, runnable
-snippets — a tool-calling agent, retrieval over your own docs, and a
-session-persisted chat bot — each pointing at the full, production-shaped
-example it's trimmed from. Every snippet on this page was run to produce the
-output shown; none of it is hypothetical.
+This page takes you from a one-node `Flow` to three practical shapes: a typed
+LLM step, a tool-calling agent, retrieval over your own docs, and a
+session-persisted chat. Every active example can be reasoned about without
+importing private runtime classes.
 
 ## Install and scaffold with uv
 
@@ -16,77 +13,51 @@ uv add reactifact                 # core + CLI; FastAPI stays optional
 uv run reactifact skills install  # teach your coding agent the model
 ```
 
-Upgrading from 0.39? The [0.40 migration guide](migration-0.40.md) covers the
-removed compatibility aliases (`Agent`, `FromKey`, `Pipeline.add`, `agents=`)
-before you port a real project.
-
-Or start from the one-file agent template (no web, no API key):
+Or start from the bundled templates (no web, no API key):
 
 ```bash
 uvx reactifact new agent my-agent
 cd my-agent && uv sync
-uv run reactifact run main:pipeline "hello"
+uv run reactifact run main:flow "hello"
 uv run reactifact trace
 ```
 
-`run` writes `.reactifact/traces.db`; `trace` renders the latest run. Use
-`--no-trace` to skip it.
-
-The fastest way to see the claim end to end — a computed figure, its
-provenance, and a reproducible context hash, with no API key and no files —
-is the bundled demo:
+`run` writes `.reactifact/traces.db`; `trace` renders the latest run. The
+bundled no-API-key demo is:
 
 ```bash
 uv run reactifact demo            # ~3 seconds; --plain disables colour
-uv run --with "reactifact[web]" reactifact demo --web  # + FastAPI/uvicorn
+uv run --with "reactifact[web]" reactifact demo --web
 ```
 
-It is the same three-`@step` shape you'll write below, and the whole source is
-[`reactifact/demo.py`](https://github.com/bzdvdn/reactifact/blob/master/reactifact/demo.py).
-`--web` serves it locally and opens the browser; use `--no-open` in a terminal
-you don't want to interrupt.
-
-For a web app, either add the extra yourself or generate the template:
+For a web app:
 
 ```bash
-uv add "reactifact[web]"          # + FastAPI/uvicorn
-uv run reactifact new app my-app  # or: uvx reactifact new app my-app
+uv add "reactifact[web]"
+uv run reactifact new app my-app
 cd my-app && uv sync
 cp .env.example .env
 uv run reactifact dev
 ```
 
-`reactifact dev` starts the app with reload and prints the three URLs worth
-opening: the app, `/contracts` and `/traces` (when mounted). Pass
-`app.main:create_app` explicitly or use `--open /contracts` to open the browser.
+`reactifact dev` starts the app with reload and prints the app, `/contracts` and
+`/traces` URLs. `reactifact new daemon` generates a scheduled runner instead.
+Both scaffolds expose an importable `flow`/`flow` factory so `validate`,
+`contracts` and `trace --wiring` inspect the same definition the app runs.
 
-`reactifact new app` copies the bundled FastAPI template (auth, sessions, SSE,
-traces, settings-driven budgets/LLM). The generated project owns its
-`reactifact[web]` dependency; the core package never requires FastAPI.
-
-`reactifact new daemon` generates a scheduled agent loop instead: settings-driven
-LLM/budget, traces, graceful shutdown, and `APP_RUN_ONCE=true` for a one-shot
-smoke run.
-
-Both scaffolds expose a settings-independent module-level `pipeline`
-(`app.agent.pipeline:pipeline`, `app.runner:pipeline`), so `validate`,
-`contracts` and `trace --wiring` inspect the same definition the app
-runs. The LLM profile is one explicit `APP_LLM_BASE_URL` /
-`APP_LLM_MODEL` / `APP_LLM_API_KEY` triple; leaving base URL and model
-empty keeps the app offline.
-
-The loop is also available as a library:
+The daemon loop is also available as a library:
 
 ```python
+# not-run: illustrative — flow/next_tick are from your app
 import asyncio
 
-from reactifact import Application, RunConfig
+from reactifact import RunConfig
 
-app = pipeline.to_application(config=RunConfig(traces=True))
+app = flow.compile(config=RunConfig(traces=True))
 
 
 async def serve() -> None:
-    async with app:  # closes the resources the app owns
+    async with app:  # closes resources the app owns
         await app.daemon(
             seed_source=next_tick,   # sync/async: tick index -> seed | None
             interval=60,
@@ -94,242 +65,17 @@ async def serve() -> None:
 
 
 asyncio.run(serve())
-# runtime settings (including tracing) live in RunConfig, not in Daemon
 ```
 
-`reactifact daemon app.pipeline:pipeline --seed app.seeds:next_tick --interval 60`
-runs the same thing from the CLI.
+## One definition: `Flow` + `Application`
 
-## Chat in a few lines
-
-`Chat` is the typed chat facade: build the app and open
-it with `app.chat()` — seed/answer types come from the pipeline, sessions are
-persisted, and streaming/history are ready.
-
-```python
-from reactifact import Application
-from reactifact._pipeline import Pipeline
-
-pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.on(Question, answer, name="answer")
-
-app = pipeline.to_application()
-chat = app.chat(store="sessions.db")
-
-reply = await chat.invoke("why is checkout down?", session_id="u1")
-async for event in chat.stream("and now?", session_id="u1"):
-    ...
-```
-
-`seed_factory(text, session_id, request)` supplies app metadata (a category,
-tenant, user); `per_turn(text, session_id, request)` is an async context manager
-for turn-scoped context vars or resource cleanup. `chat.router()` returns a
-ready FastAPI `APIRouter` (SSE + history), and `chat.test_client()` is a copy
-with an in-memory store and traces. A pending `PendingQuestion` is reported as
-`waiting: true`; with `app.chat(..., resume_pending=True)` the next user message is
-its answer, so HITL needs no separate endpoint. Run settings shared with
-`Application` (`resources`, `budget`, tracing, lifespan) go into
-`pipeline.to_application(config=RunConfig(...))` (or `app.chat(config=...)`);
-resources, including a per-turn factory, live in `RunConfig.resources` and are
-not a separate `Chat` argument.
-
-For a sessionful HTTP app, `chat.http()` adds the same paths as the DEVOPS-style
-API:
-
-```python
-from reactifact.web import ChatRoutes
-
-app = chat.http(
-    routes=ChatRoutes(
-        invoke="/chat",          # POST /api/chat
-        stream="/chat/stream",   # POST /api/chat/stream
-        history="/chat/history", # GET  /api/chat/history
-        clear="/chat/clear",     # POST /api/chat/clear
-        clear_method="POST",
-        history_messages=True,
-    )
-)
-```
-
-`/docs`, `/api/contracts` and `/api/traces` are mounted too; `reactifact dev`
-serves it.
-
-## One definition: `Pipeline` + `Application`
-
-`Pipeline` is both the authoring object and the definition — agents (including a `Pipeline.branch` case set) and seed/answer models.
-`Application` owns resources, budget, tracing and execution, and builds a fresh
-`Context` per run. Get one with `pipeline.to_application()`; it validates the contract and
-exposes the definition as `app.pipeline`.
-
-```python
-from reactifact import RunConfig, Application
-from reactifact._pipeline import Pipeline
-
-pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.on(Question, answer, name="answer")
-
-app = pipeline.to_application()
-result = app.run(Question(text="what is the Q2 variance?"))
-
-print(result.latest(Answer).data.text)
-print(result.sources(result.latest(Answer)))
-print(result.hash)
-```
-
-Async variants are `arun(seed)` and `astream(seed)`; for a prepared context use
-`run_context(ctx)` / `arun_context(ctx)` / `astream_context(ctx)`, or
-`app.runtime(ctx, ...)` when you need the engine itself. The low-level `Context`
-is still on `result.context` for branch/merge, replay and tests.
-
-Steps can also receive resources by type, and tests can override them without
-rebuilding the pipeline:
-
-```python
-from reactifact import Application, RunConfig, RuntimeResources
-@step()
-def answer(question: Question, llm: LLMProvider) -> Answer: ...
-
-pipeline = Pipeline()
-pipeline.on(Question, answer, name="answer")
-app = pipeline.to_application(config=RunConfig(resources=RuntimeResources(llm=default_llm)))
-app.override(LLMProvider, FakeLLM())
-```
-
-For long-lived resources (HTTP clients, indexes) use a lifespan, like FastAPI:
-
-```python
-from reactifact import Application
-@asynccontextmanager
-async def lifespan():
-    yield build_resources()
-    await close_resources()
-
-async with pipeline.to_application(config=RunConfig(lifespan=lifespan)) as app:
-    result = await app.arun(Question(text="..."))
-```
-
-Tests get an in-memory trace store and isolated overrides:
-
-```python
-from reactifact import Application
-client = pipeline.to_application().test_client()
-client.override(LLMProvider, FakeLLM())
-result = client.run(Question(text="..."))
-assert asyncio.run(client.traces.query())["total"] >= 1
-client.close()
-```
-
-## Ordered stages
-
-A `Pipeline` is reactive: any agent whose inputs are ready runs. When the flow
-must be genuinely sequential, `Pipeline` puts a quiescence barrier
-between stages — agents inside a stage stay reactive, and the next stage starts
-only when the current one settles:
-
-```python
-from reactifact import Application
-from reactifact._group import Group
-from reactifact._pipeline import Stage, Pipeline
-
-pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-with pipeline.stage("collect"):
-    pipeline.on(Question, collect, name="collect")
-with pipeline.stage("answer"):
-    pipeline.on(Evidence, answer, name="answer")
-app = pipeline.to_application()
-result = app.run(Question(text="..."))
-```
-
-`Stage(reopen=True)` lets a later event re-enter an earlier stage; the turn
-strategy is derived from the declared stages and shared by `Chat` and `Daemon`.
-
-## Small steps: `@step`
-
-For one function, the decorator is the shortest path. Typed parameters are the
-function's needs; the return annotation is its `produces`:
+`Flow` is both the authoring object and the definition. `flow.compile()` validates
+the graph and returns an `Application` that owns resources, budget, tracing and
+execution, building a fresh `Context` per run.
 
 ```python
 from pydantic import BaseModel
-from reactifact._step import step
-
-
-class Route(BaseModel):
-    kind: str
-
-
-@step
-async def classify(question: Question) -> Route:
-    return Route(kind="billing" if "invoice" in question.text else "general")
-```
-
-`classify` is a `Step`. A `Group` owns the wake contract; when it needs a
-specific `Consume` (`by_field`, `debounce`, an approval event, …), mount the
-step with an explicit agent:
-
-```python
-from reactifact._group import Group
-from reactifact.consume import Consume
-
-AnswerFlow = Group(
-    steps=[Scout(), Answerer()],
-    on=[Question, Select[Evidence].debounce()],
-    name="answer",
-)
-```
-
-## One command: `check`
-
-`reactifact check` runs the quality loop over a `Pipeline`: static contracts,
-registered scenarios and a dataset evaluation, then exits non-zero if any stage
-fails.
-
-```bash
-uv run reactifact check app.pipeline:pipeline \
-  --scenarios app.scenarios \
-  --evals evals/qa.json \
-  --overall 0.8
-```
-
-It prints one line per stage and a final `check: PASSED`/`FAILED` gate; use
-`--gate KEY=VALUE` for a metric-specific bar. `reactifact dev` is the server
-counterpart: it starts the app and points at `/contracts` and `/traces`.
-
-## HTTP in one line
-
-The web adapter is optional; when you need HTTP, it comes from the same typed
-pipeline:
-
-```python
-from reactifact import Application
-pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.on(Question, answer, name="answer")
-
-app = pipeline.to_application(config=RunConfig(traces=True))
-http = app.http()
-```
-
-Pass `invocations=SessionStore(SQLiteKVBackend("kv.db"))` to `app.http()`
-to honour an `Idempotency-Key` header on `/run`: a completed key replays the
-stored response, a running one gets `409`, a failed one may be retried.
-
-`reactifact dev main:app` then serves `POST /run`, `POST /stream`, `/health`,
-interactive `/docs` (OpenAPI generated from `Question`/`Answer`), `/contracts`
-and `/traces`. Every response carries `X-Request-ID`; `/run` adds
-`X-Reactifact-Run-Id`, and domain errors use
-`{"error": {"code", "message", "request_id", "trace_id"}}`. To mount it in an
-existing app, use `app.include_router(app.router(prefix="/agent"))`.
-
-## 0. A fast typed LLM step recipe
-
-Most first agents are one structured LLM call, retrieval, tools, or chat. The
-recommended on-ramp is a small recipe over the same `Pipeline` primitives — no
-second facade, no hidden `Context`:
-
-```python
-from pydantic import BaseModel
-from reactifact import Application, RunConfig, RuntimeResources
-from reactifact._pipeline import Pipeline
-from reactifact.recipes import llm_step
+from reactifact import Flow, RunConfig
 
 
 class Question(BaseModel):
@@ -340,146 +86,279 @@ class Answer(BaseModel):
     text: str
 
 
-pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="qa")
-pipeline.on(
-    Question,
-    llm_step(
-        "Answer in one short sentence.",
-        consumes=Question,
-        produces=Answer,
-        prompt=lambda q: q.text,      # omitted -> data.text
-    ),
-    name="answer",
-)
-app = pipeline.to_application(
-    config=RunConfig(resources=RuntimeResources.from_env()),
-)
-result = app.run(Question(text="What are the three states of water?"))
-print(result.latest(Answer).data.text)
+def answer(question: Question) -> Answer:
+    return Answer(text=question.text.upper())
+
+
+flow = Flow("qa")
+question = flow.input(Question)
+out = flow.node(answer, inputs={"question": question}, name="answer")
+flow.output(out)
+
+app = flow.compile(config=RunConfig(traces=True))
+result = app.run(Question(text="what is the Q2 variance?"))
+
+answer_artifact = result.latest(Answer)
+assert answer_artifact is not None
+print(answer_artifact.data.text)
+print(result.sources(answer_artifact))
+print(result.hash)
 ```
 
-`llm_step(...)` returns a real `Step`: it uses `structured_llm` (tolerant JSON
-parsing + one repair retry + honest `None` on failure), creates one typed
-artifact with a stable `answer:<source-id>` id and a `derived_from` provenance
-link, and participates in contracts, budgets, traces and replay like every
-other step. `RuntimeResources.from_env()` defaults to the configured provider
-and returns `None` offline — no fake answer.
+Async variants are `arun(seed)` and `astream(seed)`; for a prepared context use
+`run_context(ctx)` / `arun_context(ctx)` / `astream_context(ctx)` or
+`app.runtime(ctx, ...)`. `result.context` stays available for branch/merge,
+replay and tests.
 
-For tools use `ToolUseGroup`/`ToolUse`/`ToolUseHITL` (section 1 below); for a
-session-persisted chat use `app.chat(...)`; for retrieval use `recipes`
-(`add_search_sources`, `add_materialize_doc`) over your `Source`s. The legacy
-`reactifact.quick` facade remains importable for compatibility, but new code
-should use `llm_step`, the recipes, and explicit `Pipeline`/`Application`
-wiring.
-
-## 1. A tool-calling agent (with human-in-the-loop)
-
-`HITLToolGroup` wires an LLM + a `Tool` list into the reactive ask/tool/answer
-loop for you — the model decides whether to call a tool, ask the user a
-clarifying question, or answer, one step at a time (§60). No manual "if
-missing, ask" branch anywhere in your own code:
+Nodes can receive resources by type, and tests can override them without
+rebuilding the flow:
 
 ```python
-import asyncio
+# not-run: illustrative — LLMProvider is configured on RuntimeResources
+from reactifact import RuntimeResources
+from reactifact.providers import LLMProvider
+
+
+async def answer(question: Question, llm: LLMProvider) -> Answer:
+    text = await llm.reply(user=question.text)
+    return Answer(text=text or "")
+
+
+resources = RuntimeResources(llm=default_llm)
+app = flow.compile(config=RunConfig(resources=resources))
+app.override(LLMProvider, FakeLLM())
+```
+
+For long-lived resources use a lifespan:
+
+```python
+# not-run: illustrative
+from contextlib import asynccontextmanager
+from reactifact import RunConfig
+
+
+@asynccontextmanager
+async def lifespan():
+    yield build_resources()
+    await close_resources()
+
+
+async with flow.compile(config=RunConfig(lifespan=lifespan)) as app:
+    result = await app.arun(Question(text="..."))
+```
+
+Tests get an in-memory trace store and isolated overrides:
+
+```python
+# not-run: illustrative — flow from above
+client = flow.compile().test_client()
+client.override(LLMProvider, FakeLLM())
+result = client.run(Question(text="..."))
+client.close()
+```
+
+## Chat in a few lines
+
+`app.chat()` opens the typed chat facade: inputs/outputs come from the Flow,
+sessions are persisted, streaming/history are ready.
+
+```python
+# not-run: illustrative — flow/question/answer from above
+chat = flow.compile().chat(store="sessions.db")
+
+reply = await chat.invoke("why is checkout down?", session_id="u1")
+async for event in chat.stream("and now?", session_id="u1"):
+    ...
+```
+
+`seed_factory(text, session_id, request)` supplies app metadata;
+`per_turn(text, session_id, request)` is an async context manager for turn-scoped
+vars/cleanup. `chat.router()` returns a FastAPI `APIRouter` (SSE + history), and
+`chat.test_client()` is a copy with an in-memory store and traces. A pending
+`PendingQuestion` is reported as `waiting: true`; with
+`app.chat(..., resume_pending=True)` the next user message is its answer, so HITL
+needs no separate endpoint. Runtime settings live in
+`flow.compile(config=RunConfig(...))`, not on `Chat`.
+
+For a sessionful HTTP app:
+
+```python
+# not-run: illustrative — chat from above
+from reactifact.web import ChatRoutes
+
+http_app = chat.http(
+    routes=ChatRoutes(
+        invoke="/chat",
+        stream="/chat/stream",
+        history="/chat/history",
+        clear="/chat/clear",
+        history_messages=True,
+    )
+)
+```
+
+`/docs`, `/api/contracts` and `/api/traces` are mounted too; `reactifact dev`
+serves it.
+
+## Small typed nodes
+
+A Flow node is an ordinary sync or async callable. Annotate inputs and return
+type; connect ports explicitly:
+
+```python
 from pydantic import BaseModel
-
-from reactifact import Context, RuntimeResources, Application
-from reactifact._pipeline import Pipeline
-from reactifact.consume import Consume
-from reactifact._group import HITLToolGroup
-from reactifact.tools import tool
-from reactifact.tools.use import ToolAnswer
+from reactifact import Flow
 
 
-class Ticket(BaseModel):
+class Question(BaseModel):
     text: str
 
 
-@tool
-async def check_status(service: str) -> str:
-    """Look up the current status of a service."""
-    return f"{service}: healthy, 3 replicas, 12ms p50 latency"
+class Evidence(BaseModel):
+    text: str
 
 
-class OpsFlow(HITLToolGroup):
-    name = "ops"
-    system = "You are an ops assistant. Use check_status to answer questions about services."
-    tools = [check_status]
+class Answer(BaseModel):
+    text: str
 
 
-pipeline = Pipeline(seed_type=Ticket, answer_type=ToolAnswer, name="ops")
-pipeline.on(Ticket, OpsFlow())
-app = pipeline.to_application()
+def scout(question: Question) -> Evidence:
+    return Evidence(text=f"about {question.text}")
 
 
-async def main():
-    ctx = Context(resources=RuntimeResources.from_env())
-    ctx.create(Ticket(text="is checkout-api healthy?"))
-    await app.run_context(ctx)
-
-    answer = ctx.latest(ToolAnswer)
-    print("answer:", answer.data.text if answer else None)
+def compose(question: Question, evidence: Evidence) -> Answer:
+    return Answer(text=f"{question.text}: {evidence.text}")
 
 
-asyncio.run(main())
+flow = Flow("qa")
+question = flow.input(Question)
+evidence = flow.node(scout, inputs={"question": question}, name="scout")
+out = flow.node(
+    compose,
+    inputs={"question": question.readonly(), "evidence": evidence},
+    name="answer",
+)
+flow.output(out)
 ```
 
-No API key configured (`RuntimeResources.from_env()` leaves `llm=None`) → the tool loop honestly
-says `"Could not reach a decision."` instead of guessing (§59) — that's not a
-bug, it's the same honest-fallback contract every generative step in reactifact
-follows. With a key in `.env`, the model actually decides to call
-`check_status` and answers from its result. To see the full loop run
-deterministically offline (no key, no guessing), swap `resources.llm` for a
-scripted `LLMProvider` the way `tests/test_tools.py`'s `ScriptedLLM` does, or
-reach for `reactifact.testing.ScenarioLab` if you're writing this as a test.
+Return a model to create an artifact, `Artifact(..., id=...)` for a stable id,
+`Linked(...)` for explicit provenance, `Updated(...)` for optimistic updates,
+`Deleted(...)` to remove scratch artifacts, `Human[T]` for HITL, and `Outbox(...)`
+for external side effects. For a known pattern use a builder from
+`reactifact.recipes` (`llm_step`, `add_search_sources`, `add_materialize_doc`,
+`add_turn_context`, `add_router`, …).
 
-### Tools: injection, policies, typed results
+## One command: `check`
 
-A tool parameter annotated with a plain class is a collaborator, resolved from
-`RuntimeResources` exactly like a step parameter — it never enters the model's
-JSON schema. Return a pydantic model and it lands in `ToolOutput.data`; add
-`retry=`/`timeout=` for transient failures:
+```bash
+reactifact validate app.flow:build_flow --strict
+reactifact contracts app.flow:build_flow --format table
+reactifact graph app.flow:build_flow
+reactifact check app.flow:build_flow --evals evals/qa.json --overall 0.8
+reactifact dev app.flow:build_flow
+```
+
+The CLI accepts a `Flow`, a zero-argument factory (`module:build_flow`), or a
+legacy pipeline definition.
+
+## HTTP in one line
+
+```python
+# not-run: illustrative — app is a compiled Flow
+http = app.http()            # /run, /stream, /docs, /contracts, /traces
+```
+
+## 0. A fast typed LLM step recipe
+
+`llm_step` mounts one structured LLM call on a Flow — typed source port to typed
+output port, stable output id and `derived_from` provenance by default:
 
 ```python
 from pydantic import BaseModel
-from reactifact import RetryPolicy, RuntimeResources, tool
+from reactifact import FakeLLM, Flow, RuntimeResources
+from reactifact.recipes import llm_step
 
 
-class Pod(BaseModel):
-    name: str
+class Question(BaseModel):
+    text: str
 
 
-class K8sClient:
-    async def get(self, name: str) -> str: ...
+class Summary(BaseModel):
+    text: str
 
 
-@tool(retry=RetryPolicy(max_attempts=3, backoff=0.5), timeout=10)
-async def get_pod(name: str, k8s: K8sClient) -> Pod:
-    """Read one pod."""
-    return Pod(name=await k8s.get(name))
+flow = Flow("summarize")
+question = flow.input(Question)
+summary = llm_step(
+    flow,
+    source=question,
+    output=Summary,
+    system="Summarize in one sentence.",
+    prompt=lambda q: q.text,
+    name="summary",
+)
+flow.output(summary)
 
-
-resources = RuntimeResources.from_env()
-resources.register(K8sClient, K8sClient())
+result = flow.run(
+    Question(text="Reactifact stores typed artifacts."),
+    resources=RuntimeResources(
+        llm=FakeLLM('{"text": "Typed artifacts are stored."}')
+    ),
+)
+assert result.latest(Summary) is not None
 ```
 
-`execute_tool(tool, args, resources=...)` injects outside a runtime step (tests,
-a web job); inside a step the current `Context` supplies the resources.
-`ToolOutput.error_info` (`ToolError(retryable=True)`) is retried by the same
-policy; a non-retryable error is returned to the model as data.
+For a custom node body, take `context: Context` or an injected `LLMProvider` and
+call `structured_llm` / `llm_reply` directly. For tools and HITL use
+`create_tool_agent`.
 
-**Full version**: `examples/devops` — three specialist agents (k8s/GitLab/
-Ansible) behind one router, a trace dashboard, a web UI. Run it:
-`.venv/bin/python examples/devops/chat.py`.
+## 1. A tool-calling agent (with human-in-the-loop)
+
+```python
+# not-run: illustrative — Question/Answer and tools are your app types
+from reactifact import Flow, tool
+from reactifact.recipes import create_tool_agent
+from reactifact.tools.use import ToolAnswer
+
+
+@tool
+async def lookup(query: str) -> str:
+    """Look up a fact in the knowledge base."""
+    return f"fact:{query}"
+
+
+async def build_answer(answer: ToolAnswer) -> Answer:
+    return Answer(text=answer.text)
+
+
+flow = Flow("agent")
+question = flow.input(Question)
+reply = create_tool_agent(
+    flow,
+    name="assistant",
+    source=question,
+    output=Answer,
+    system="Use lookup before answering.",
+    tools=[lookup],
+    finish=build_answer,
+    hitl=True,
+    max_steps=4,
+    max_asks=1,
+)
+flow.output(reply)
+```
+
+`hitl=True` allows clarifications (`PendingQuestion(kind="clarify")`) and approval
+of `destructive=True` tools (`kind="approve"`). `hitl=False` uses a blocking
+loop that never offers destructive tools. A custom tool loop inside a node can
+use `recipes.run_tool_loop` instead.
 
 ## 2. Retrieval over your own docs
 
-Sources are a capability, not a hardcoded RAG pipeline — `FileSystemSource`
-here, but `CSVSource`/`WebSource` plug into the exact same `add_search_sources`
-call (§8); vector retrieval uses `reactifact.knowledge` + `IndexSource`.
-Provenance is a first-class effect
-(`add_materialize_doc` links the derived `Doc` back to its `SourceRef`), not a
-citation string built by hand:
+Sources are a capability: `FileSystemSource`, `CSVSource`, `WebSource`, or
+`IndexSource` over `reactifact.knowledge`. `add_search_sources` creates ranked,
+idempotent `SourceRef` artifacts; `add_materialize_doc` resolves a ref lazily with
+`materialized_from` provenance:
 
 ```python
 from pydantic import BaseModel
@@ -523,9 +402,13 @@ app = flow.compile(validate=False)
 
 def main():
     resources = RuntimeResources(
-        # the dict key and source_id= must match — that's how a SourceRef
-        # finds its way back to the source that produced it (resources.get_source)
-        sources={"docs": FileSystemSource("./docs", source_id="docs", scorer=keyword_score)},
+        # dict key and source_id= must match — that's how a SourceRef
+        # finds its way back to the source that produced it
+        sources={
+            "docs": FileSystemSource(
+                "./docs", source_id="docs", scorer=keyword_score
+            )
+        },
     )
     ctx = Context(resources=resources)
     ctx.create(Question(text="what is your refunds policy?"))
@@ -538,23 +421,18 @@ def main():
 main()
 ```
 
-Two easy-to-hit gotchas this snippet already avoids: pass `scorer=keyword_score`
-— the plain default scorer has no stop-word filtering, so a query like
-"what **is** your refund**s** policy?" can rank a wrong document up on the
-word "is" alone; and give `FileSystemSource` a `source_id=` that matches the
-dict key you register it under in `resources.sources`, since that's the only
-thing that lets a later `add_materialize_doc` resolve a `SourceRef` back to the
-source that produced it.
+Two gotchas this skeleton avoids: pass `scorer=keyword_score` for stop-word-aware
+matching, and make `source_id=` match the dict key in `resources.sources` so
+`add_materialize_doc` can resolve a `SourceRef` back to its source.
 
-**Full version**: `examples/knowledge` — file + CSV sources, evidence
-extraction, claim verification, deterministic calculation, a keyword-triggered
-skill. Run it: `.venv/bin/python examples/knowledge/chat.py`.
+**Full version**: `examples/knowledge` — file + CSV sources, evidence extraction,
+claim verification, deterministic calculations, skills, and session chat.
 
-### When the corpus needs ingestion, not just search
+### When the corpus needs ingestion
 
 `FileSystemSource` is a stateless lexical source over `.md`/`.txt`. For a
 maintained corpus (PDF/XLSX/PPTX/XML), incremental state, object stores and a
-jobs page, use `reactifact.knowledge`:
+jobs page use `reactifact.knowledge`:
 
 ```bash
 uv add "reactifact[knowledge,knowledge-office,knowledge-xml]"
@@ -562,119 +440,45 @@ reactifact knowledge sync myapp.knowledge:REGISTRY --source docs \
   --state var/knowledge/state.json --jobs-db var/knowledge/jobs.sqlite3
 ```
 
-Then register `IndexSource(pipeline, hybrid=True)` in
-`RuntimeResources(sources={...})` for agents and mount
-`create_knowledge_router(docstore, index=pipeline.index, ledger=ledger)` at
-`/knowledge`. The complete wiring (formats/stores extras, `--cron`,
-`run_specs_sync`, lifecycle) is in
-[Knowledge base: putting it in an app](knowledge.md#putting-it-in-an-app); a
-runnable offline version is `examples/knowledge_formats`.
-
 ## 3. A session-persisted chat bot
 
-`Chat` owns sessions, the turn loop, and history reconstruction — your app
-supplies only the domain models and reply. The same object works as a plain
-async call (`invoke`) or, mounted via `reactifact.web.create_chat_router`, as an
-SSE endpoint on your own FastAPI app:
+Use `flow.compile().chat(store=...)` for sessions and streaming, or `Chat`
+directly around a compiled Flow/Application. Memory policies are configured via
+`ChatMemory` (`keep`, `summarize`, `compact_commits`); the low-level builders are
+`add_window_pruner` / `add_rolling_digest_summarizer`.
 
 ```python
-import asyncio
-from pydantic import BaseModel
+# not-run: illustrative
+from reactifact import Chat, SessionStore
+from reactifact.chat import ChatMemory
+from reactifact.checkpoints import SQLiteKVBackend
 
-from reactifact import Artifact, Chat, RuntimeResources, SessionStore
-from reactifact._step import step
-from reactifact._group import Group
-from reactifact._pipeline import Pipeline
-from reactifact.consume import Consume
-from reactifact.checkpoints import FileKVBackend
+store = SessionStore(SQLiteKVBackend("sessions.sqlite3"))
+chat = Chat(
+    pipeline=flow.compile(validate=False),
+    reply=lambda ctx, msg_id: {"reply": latest_text(ctx)},
+    store=store,
+    memory=ChatMemory(message_type=Message, keep=40, compact_commits=100),
+)
 
-
-class UserMsg(BaseModel):
-    text: str
-    session_id: str = ""
-
-
-class Reply(BaseModel):
-    query_id: str
-    text: str
-
-
-@step
-def echo(msg: Artifact[UserMsg]) -> Reply:
-    return Reply(query_id=msg.id, text=f"you said: {msg.data.text}")
-
-
-echo_agent = Group(steps=[echo], on=UserMsg, name="echo")
-
-
-def reply(ctx, msg_id):
-    latest = ctx.latest(Reply)
-    return {"reply": latest.data.text if latest else ""}
-
-
-async def main():
-    store = SessionStore(FileKVBackend("./sessions"))
-    pipeline = Pipeline(seed_type=UserMsg)
-    pipeline.mount(echo_agent)
-    assistant = Application(
-        pipeline,
-        config=RunConfig(resources=lambda _ctx: RuntimeResources()),  # fresh per turn
-    ).chat(
-        store=store,
-        reply=reply,
-    )
-    result = await assistant.invoke("hello there", session_id="demo")
-    print(result)                                    # {'reply': 'you said: hello there'}
-    print(await assistant.history(session_id="demo"))  # both turns, reconstructed
-
-
-asyncio.run(main())
+async with chat:
+    reply = await chat.invoke("hello", session_id="u1")
+    async for event in chat.stream("summarize the thread", session_id="u1"):
+        ...
+    await chat.session("u1")  # read-only .context / checkpoints
 ```
-
-Reopen the process and call `assistant.invoke(..., session_id="demo")`
-again — the conversation resumes exactly where it left off, because
-`FileKVBackend` persisted the whole commit chain, not just the latest reply.
-To serve this over HTTP instead of calling `invoke` directly:
-
-```python
-from fastapi import FastAPI
-from reactifact.web import create_chat_router
-
-app = FastAPI()
-app.include_router(create_chat_router(assistant))
-# POST /api/chat/stream, GET/DELETE /api/runs/{session_id} — see docs/en/api.md
-```
-
-**Full version**: `examples/devops` or `examples/knowledge`'s `web.py` — real
-agents behind the same two calls, plus a trace dashboard. `RunConfig.resources`
-there is a callable (`lambda ctx: build_resources(ctx)`) exactly like this
-snippet, for the same reason: `Chat` closes a callable-built
-`RuntimeResources` after every turn automatically, so a real provider's HTTP
-client never leaks.
 
 ## Production shape: the FastAPI template
 
-The snippets above keep the loop small. For a real web app, copy
-[`templates/fastapi_chat`](https://github.com/bzdvdn/reactifact/tree/master/reactifact/templates/fastapi_chat): FastAPI `Depends` auth,
-scoped sessions, SSE, traces, settings-driven budgets/LLM, tests and Docker.
-It depends on `reactifact[web]` itself — the core package still does not pull
-FastAPI.
+`reactifact new app my-app` gives settings-driven LLM/budget, auth, sessions,
+SSE streaming, traces, `/contracts` and `reactifact dev`; `reactifact new daemon`
+gives the scheduled runner. Both keep the graph in an importable module and the
+runtime configuration in `RunConfig`.
 
 ## Where this leaves you
 
-Each snippet above is the smallest *reactive* version of its pattern — no
-step of the pipeline calls the next one directly; every step only declares
-what it `consumes`/`produces`, and the runtime derives execution from state
-changes. That's the same rule the full examples run on, just with more
-agents, more sources, more error paths. From here:
-
-- [Patterns](patterns.md) — more shapes (reflection, map-reduce, supervisor, …).
-- [Recipes](recipes.md) — the building blocks this page used
-  (`add_search_sources`, `add_materialize_doc`, `find`) plus the ones it didn't
-  (`StatusMachine`, `WindowSummarizer`, `Skill`).
-- [Examples](examples.md) — all thirteen, with what each one specifically teaches.
-- [Port matrix](port-matrix.md) — if you know LangGraph/CrewAI, which example
-  maps to which pattern you already know.
-- [Agent skills](skills.md) — the official Agent Skills, installed with
-  `python -m reactifact skills install`, so a coding agent (Claude Code, Cursor,
-  Codex) can build *with* reactifact.
+- For the mental model and design argument: [Concepts](concepts.md),
+  [Why reactifact](why-reactifact.md).
+- For patterns and recipes: [Patterns](patterns.md), [Recipes](recipes.md).
+- For production concerns: [Observability](observability.md),
+  [Durability](durability.md), [Testing](testing.md), [Evaluation](eval.md).

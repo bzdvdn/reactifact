@@ -1,117 +1,112 @@
-# Multi-turn и чат
+# Многоходовой чат
 
-Разговор — это просто состояние, живущее между ходами: приложение вносит
-сообщение пользователя, агенты реагируют, ответ читается обратно, а весь
-`Context` хранится под `session_id`, так что следующий ход — и следующий
-процесс — его видит. Эта страница сводит воедино элементы multi-turn (и их
-аналоги в LangGraph).
+Диалог — состояние, которое сохраняется между ходами: приложение вводит
+сообщение, ноды реагируют, ответ читается обратно, а `Context` хранится под
+`session_id`, чтобы следующий ход — и следующий процесс — его видел.
 
-## Pipeline или приложение
+## Flow или Application
 
-Открывайте чат из скомпилированного приложения; `Chat(pipeline=...)` принимает и `Pipeline`, и `Application` напрямую:
+Скомпилируйте `Flow` и откройте чат через app:
 
 ```python
-from reactifact import Application
-app = PIPELINE.to_application(config=RunConfig(traces=True))
+# not-run: illustrative — у flow вход ConversationMessage и выход ответа
+from reactifact import RunConfig
 
-chat = app.chat(store="sessions.db")   # app.pipeline + app.config + app.validation
+app = flow.compile(config=RunConfig(traces=True))
+chat = app.chat(store="sessions.db")
 ```
 
-`app.chat()` также использует tracer, trace store и `override()`-подмены
-приложения; явный `config=` заменяет конфиг приложения целиком (и владеет своим
-store). `Chat(..., trace_store=...)` заимствует уже существующий store и не
-закрывает его. Для сырого `Pipeline` `Chat`
-по умолчанию валидирует контракт (`validate=False` — escape hatch;
-`resource_types=` покрывает типизированные ресурсы из фабрики `RunConfig.resources`).
-`Chat.describe(with_memory=True)` включает memory agents чата;
-`with_memory=False` — только pipeline/user проводку.
+`app.chat()` разделяет tracer, trace store и `override()` fakes приложения;
+явный `config=` заменяет конфиг приложения целиком. `Chat(..., trace_store=...)`
+заимствует store, которым владеете вы, и не закрывает его. Для сырого
+Flow/Application `Chat` валидирует контракт по умолчанию (`validate=False` —
+escape hatch; `resource_types=` покрывает типизированные ресурсы из callable
+`RunConfig.resources`). `Chat.describe(with_memory=True)` включает memory-агентов
+чата; `with_memory=False` — только пользовательский граф.
 
 ## Если вы знаете LangGraph
 
 | LangGraph | reactifact |
 | --- | --- |
 | `thread_id` + checkpointer | `session_id` + `SessionStore` (`FileKVBackend` / `SQLiteKVBackend` / `PostgreSQLKVBackend`) |
-| `MessagesState` + reducer `add_messages` | `Conversation` / `ConversationMessage` (`recipes.conversation`); состояние — типизированные артефакты, версионируемые на каждое изменение |
-| `graph.invoke(input, config)` | `Chat.stream()/invoke()` или `run_message()` для своего цикла |
-| `interrupt()` / `Command(resume=…)` | `Ask(...)` → `PendingQuestion` → `Resume(...)` |
-| `get_state_history` / resume с checkpoint | `context.history()` / `context.checkout(v)` / `context.branch()` / `reactifact replay` |
-| ограничить транскрипт / суммаризовать | `ChatMemory` → `WindowPruner` / `RollingDigestSummarizer`; `Context.compact` для истории |
-| `store` (долговременная память между потоками) | рецепт `MemoryStore` (namespaced-факты, TTL, `forget_source`); `SessionStore` остаётся историей разговора — см. [Рецепты](recipes.md#memorystore-namespaced-long-term-memory-27) |
-
-Отличие в сути: reducer сливает непрозрачные сообщения, а reactifact хранит
-**типизированные версионируемые артефакты** — поэтому провенанс хода,
-возможность `diff` двух ходов и откат суть свойства самого состояния.
+| `MessagesState` + reducer | `Conversation` / `ConversationMessage`; состояние — типизированные артефакты с версиями |
+| `graph.invoke(input, config)` | `Chat.stream()/invoke()` |
+| `interrupt()` / `Command(resume=…)` | `Human[T]` → `PendingQuestion` → `ctx.resume(...)` / следующий ход Chat |
+| история/checkpoint | `context.history()` / `context.checkout(v)` / `context.branch()` / `reactifact replay` |
+| ограничить/суммаризировать транскрипт | `ChatMemory` → `add_window_pruner` / `add_rolling_digest_summarizer`; `Context.compact` — для истории |
+| `store` (между тредами) | `MemoryStore` (namespace, TTL, `forget_source`); `SessionStore` остаётся историей |
 
 ## Канонический чат
 
-`Chat` владеет сессиями, циклом хода и историей; `create_chat_router`
-монтирует его как SSE на вашем FastAPI-приложении. Настройка через `Pipeline` и хуки:
+`Chat` владеет сессиями, циклом хода и историей; `create_chat_router` монтирует
+его как SSE в FastAPI. Настройте его скомпилированным Flow и chat-хуками:
 
 ```python
-from reactifact import RuntimeResources, Application
-from reactifact._group import Group
-from reactifact._pipeline import Pipeline
-from reactifact.consume import Consume
-from reactifact.checkpoints import SQLiteKVBackend
+from pydantic import BaseModel
+from reactifact import Flow, RunConfig, RuntimeResources
 from reactifact.recipes.conversation import (
     ConversationMessage, conversation_state, create_turn,
 )
 from reactifact.session import SessionStore
+from reactifact.checkpoints import SQLiteKVBackend
 
-pipeline = Pipeline(seed_type=ConversationMessage)
-pipeline.on(ConversationMessage, ANSWER, name="answer")
 
-from reactifact import RunConfig
+class Answer(BaseModel):
+    text: str
 
-assistant = Application(
-    pipeline,
-    config=RunConfig(resources=lambda _ctx: RuntimeResources(llm=my_llm)),
+
+async def answer(message: ConversationMessage) -> Answer:
+    return Answer(text=f"echo: {message.text}")
+
+
+flow = Flow("chat")
+message = flow.input(ConversationMessage)
+out = flow.node(answer, inputs={"message": message}, name="answer")
+flow.output(out)
+
+assistant = flow.compile(
+    config=RunConfig(resources=RuntimeResources(llm=my_llm))
 ).chat(
     store=SessionStore(SQLiteKVBackend("./sessions.db")),
-    create_message=create_turn,          # записать сообщение пользователя как ConversationMessage
-    reply=my_reply,                      # (ctx, msg_id) -> {"reply": ...}
-    session_state=conversation_state,    # как history() восстанавливает поток
+    create_message=create_turn,
+    reply=lambda ctx, msg_id: {"reply": latest_answer_text(ctx)},
+    session_state=conversation_state,
 )
 
 await assistant.invoke("what's the refund policy?", session_id="user-1")
-await assistant.history(session_id="user-1")   # поток на данный момент
+await assistant.history(session_id="user-1")
 ```
 
-`app.chat(store=…)` — прямая форма той же проводки; legacy-фасад
-`quick.chat_agent(pipeline, store=…)` оставлен только для совместимости.
+`app.chat(store=...)` — прямая форма той же проводки.
 
-Фасад повторяет `Application` там, где это важно:
-`app.chat(config=RunConfig(traces=True|path))` открывает `TraceStore`,
-`RunConfig(trace_sample=...)` применяет ту же политику сэмплинга,
-`RunConfig(lifespan=...)` + `async with chat:` владеет долгоживущими ресурсами, а
-`await chat.answer(...)` возвращает типизированный `answer_type`, а не
-транспортный payload.
+Фасад повторяет `Application`: `app.chat(config=RunConfig(traces=True|path))`
+открывает `TraceStore`, `trace_sample=...` применяет sampling,
+`RunConfig(lifespan=...)` + `async with chat:` владеет долгоживущими ресурсами,
+`await chat.answer(...)` возвращает типизированный `answer_type`.
 
-`status_kinds` выбирает, какие kinds progress-событий становятся кадрами. По
-умолчанию `("status", "tool")`: progress-событие `tool` становится `tool`-кадром,
-остальные — `status`-кадром. `status_filter(event)` дополнительно фильтрует по
-`event.data` (например, по имени одного инструмента) до отправки кадра.
+`status_kinds` выбирает, какие kinds прогресса становятся кадрами; по умолчанию
+`("status", "tool")`. Событие `tool` становится кадром `tool`, остальное — `status`.
+`status_filter(event)` может фильтровать по `event.data` до отправки.
 
 ```python
+# not-run: illustrative
 async for frame in assistant.stream("hi", session_id="s1"):
     if frame.kind == "tool":
-        show_tool_step(frame.message, frame.data)  # {"tool", "phase", "ok", …}
+        show_tool_step(frame.message, frame.data)
     elif frame.kind == "status":
-        show_status(frame.message, frame.data)     # {"source", "count", …}
+        show_status(frame.message, frame.data)
 ```
 
-`tool`-кадры порождают `ToolUse`, `ToolUseHITL` и `run_tool_loop`
-(`phase="start"`/`"end"`, `tool`, `ok`, `latency_ms`), поэтому UI рисует шаг на
-вызов без разбора строк. `ChatEvent.data` несёт исходный `ProgressEvent.data`, а
-`ChatEvent.source_kind` сохраняет kind производителя (`status`, `agent`, `tool`
-или собственный kind приложения). Обновляете клиент с 0.37? Смотрите
-[гайд миграции 0.38](migration-0.38.md) — кадры, SSE-дефолты и отключалки.
+Кадры tool lifecycle приходят из `create_tool_agent`, `run_tool_loop` и
+`@tool(progress=...)` (`phase="start"/"end"`, `tool`, `ok`, `latency_ms`).
+`ChatEvent.data` хранит исходный `ProgressEvent.data`, `source_kind` — kind
+producer'а.
 
-**SSE-хелперы.** `reactifact.web` экспортирует `sse(event, data, id=, retry=)`,
-`SSEEvent`, `sse_stream(events, heartbeat=15)` и
-`create_sse_response(events, …)`:
+**SSE.** `reactifact.web` экспортирует `sse`, `SSEEvent`, `sse_stream` и
+`create_sse_response`:
 
 ```python
+# not-run: illustrative — assistant выше
 from reactifact.web import SSEEvent, create_sse_response
 
 async def frames():
@@ -121,39 +116,21 @@ async def frames():
 return create_sse_response(frames(), done_event="done", heartbeat=15)
 ```
 
-`create_sse_response` добавляет `Cache-Control: no-cache` и
-`X-Accel-Buffering: no`, шлёт комментарии `: ping`, пока продюсер молчит (не
-отменяя его), превращает падение продюсера в один `error`-кадр
-(`code`/`message`) и не считает отключение клиента ошибкой.
+`create_sse_response` добавляет no-cache/no-buffering заголовки, шлёт `: ping`
+во время простоя, превращает падение producer'а в один `error` кадр и не считает
+disconnect клиента ошибкой.
 
-`RunConfig.lifespan` и `RunConfig.resources` не слоистые. Используйте
-`lifespan` для одного app-wide `RuntimeResources` и входите в `async with app`;
-per-turn `resources` factory — для свежих клиентов. Если процесс-сервис должен
-жить дольше хода, а клиенты —per-turn, закрывайте сервис в lifespan транспорта
-и передавайте его в замыкание фабрики; не добавляйте ad-hoc атрибуты в `Chat`:
+`RunConfig.lifespan` и `RunConfig.resources` не слоятся: `lifespan` — один
+app-wide `RuntimeResources` и `async with app`; per-turn `resources` factory — для
+свежих клиентов. Process-level сервисы захватывайте в closure фабрики и
+закрывайте в lifespan транспорта.
 
-```python
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    knowledge = KnowledgeResources()
-    app.state.chat = build_assistant(knowledge_resources=knowledge)
-    try:
-        yield
-    finally:
-        await knowledge.aclose()
-```
-
-`build_assistant` может захватить `knowledge` в `RunConfig.resources` factory;
-эта фабрика по-прежнему владеет и закрывает каждый per-turn ресурс.
-
-**Per-request метаданные в `create_message`.** Хук может принимать
-`(ctx, text)`, `(ctx, text, session_id)` или `(ctx, text, session_id,
-request)` (определяется по арности). Во время его вызова `ctx.request` — тот
-же mapping, что передан в `stream(..., request=...)`, поэтому категорию/
-тенанта/пользователя хода можно записать в артефакт пользователя без
-собственного `ContextVar`:
+**Per-request metadata в `create_message`.** Хук может принимать `(ctx, text)`,
+`(ctx, text, session_id)` или `(ctx, text, session_id, request)` (по arity). Во
+время него `ctx.request` — тот же mapping, что передан в `stream(..., request=...)`.
 
 ```python
+# not-run: illustrative
 def create_message(ctx, text, session_id):
     return ctx.create(UserQuery(
         text=text,
@@ -164,180 +141,141 @@ def create_message(ctx, text, session_id):
 await assistant.invoke("...", session_id="s1", request={"category": "helm"})
 ```
 
-`RunConfig.resources` может быть и обычным экземпляром `RuntimeResources`, если
-нужен один долгоживущий провайдер на все сессии. Callable
-`RunConfig.resources` владеет провайдером: кладите его в возвращаемый
-`RuntimeResources`. App-wide провайдер задаётся один раз в
-`RunConfig(resources=RuntimeResources(llm=...))`; per-turn фабрика — это scope,
-который его переопределяет. Per-turn budget/deadline/токены и
-обёртки трейсинга ставятся на поверхностную копию, поэтому конкурентные ходы
-не мутируют общий экземпляр.
-
-**Per-request ресурсы.** Фабрика `RunConfig.resources` получает
-`ResourceContext` (`session_id` и типизированный `request`) и собирает ресурсы,
-скоупированные на пользователя/тенанта, вместо одного изменяемого экземпляра:
+**Per-request resources:**
 
 ```python
 config = RunConfig(
     resources=lambda ctx: build_resources(ctx.request.get("user")),
 )
-app = pipeline.to_application(config=config)
 ```
 
-`ctx.request` — типизированный `CurrentRequest`; лишние ключи не добавляются.
-Если ходу нужен id сессии, прочитайте `ctx.session_id` или id из request,
-собранного `request_factory`.
-`history()` — read-only и не вызывает фабрику; общий экземпляр
-`RuntimeResources` по-прежнему прикрепляется для кастомного `session_state`.
-
-**Внешние side effects.** Если агент в чате записывает намерение через
-`Act(...)`, передайте `dispatcher=` (и, при желании,
-`on_dispatch_error=`) — они уходят прямо в `Runtime`, который ассистент собирает
-на каждый ход, так что закоммиченные действия доставляются один раз, после
-коммита генерации, ровно как в обычном прогоне:
+**Внешние side effects.** Если нода возвращает `Outbox(...)`, передайте
+`dispatcher=` (и опционально `on_dispatch_error=`) в `app.chat(...)`; после
+каждого commit'а действия доставляются один раз:
 
 ```python
+# not-run: illustrative
 async def dispatch(context, action):
     await send_notification(action.data.payload)
 
 app.chat(..., dispatcher=dispatch)
 ```
 
-Без него записанный `PendingAction` остаётся `pending` (runtime предупреждает),
-пока что-нибудь его не дренирует — см. раздел про outbox в
-[устойчивости](durability.md).
+Без него `PendingAction` остаётся `pending`, пока что-то его не вычитает — см.
+[Durability → Outbox](durability.md).
 
 ## Рецепт разговора
 
-`ConversationMessage` — канонический артефакт `role`/`text`/`turn`/`session_id`,
-так что вы перестаёте лепить вручную `Question`/`Answer` плюс сборщик промпта.
-`Conversation` обобщён над **вашей** моделью сообщения — подойдёт любая с
-`role`/`text`:
+`ConversationMessage` — канонический артефакт `role`/`text`/`turn`/`session_id`.
+`Conversation` обобщён над **вашей** моделью сообщения (любой моделью с
+`role`/`text`):
 
 ```python
+# not-run: illustrative
 from reactifact.recipes.conversation import Conversation, ConversationMessage
 
-conv = Conversation()                 # дефолтная модель
-conv = Conversation(MyMessage)        # или своя (role/text/доменные поля)
+conv = Conversation()
+conv = Conversation(MyMessage)
 
 conv.create_turn(ctx, "refund policy?", session_id="s1")
-# ...агенты выполняются и пишут сообщение ассистента...
-history = conv.transcript(ctx, window=20)   # list[providers.Message] для промпта
+history = conv.transcript(ctx, window=20)
 ```
 
-`transcript` рендерит поток в провайдерские `Message` (от старых к новым,
-`window` оставляет последние N, `0` — пусто); `conversation_state` — payload
-истории для `session_state=`; номера `turn` берутся от максимального
-записанного, поэтому pruning их не сбрасывает. `add`/`create_turn` —
-app-side хуки; внутри `Step` используйте `conv.add_effect(effects, ...)` или
-возвращайте `Emit`.
-
-**У большинства реальных приложений *разные* типы на две стороны** (`Question`
-+ `FinalResponse`, `UserMsg` + `ChatReply`) с ключом корреляции и нетекстовым
-payload ассистента. Для них — read-only `Transcript` + `MessageSpec`, которые
-сливают несколько типизированных ходов по ролям и не трогают артефакты (эту
-форму используют примеры `repair`/`devops`/`knowledge`, каждый задавая свой
-`Transcript([...])` как `session_state=`):
+`transcript` рендерит от старых к новым (`window` — последние N, `0` — пусто);
+`conversation_state` — payload `session_state=`. Для раздельных моделей сторон
+(`Question` + `FinalResponse`, `UserMsg` + `ChatReply`) используйте `Transcript` +
+`MessageSpec`:
 
 ```python
 from reactifact.recipes.conversation import MessageSpec, Transcript
 
 view = Transcript([
     MessageSpec(Question, "user"),
-    MessageSpec(FinalResponse, "assistant", render=render_answer),  # contract JSON → проза
+    MessageSpec(FinalResponse, "assistant", render=render_answer),
 ])
-history = view.messages(ctx, window=20)      # list[providers.Message]
-# app.chat(session_state=view.state)
+history = view.messages(ctx, window=20)
 ```
 
-`view.entries(ctx)` — более низкоуровневая форма: она возвращает
-упорядоченные пары `TranscriptEntry(spec, artifact)`, поэтому шагу, которому
-нужны сами артефакты (id, версии, metadata), не приходится заново сканировать
-`Context`.
+`view.entries(ctx)` возвращает упорядоченные пары `TranscriptEntry(spec, artifact)`.
 
 ## Ограниченная память
 
-Разговор растёт вечно, если его не ограничить. `ChatMemory` на `Chat`
-подключает [рецепты памяти](recipes.md) за вас:
+`ChatMemory` в `Chat` подключает memory-рецепты:
 
 ```python
-from reactifact import Application
+# not-run: illustrative
 from reactifact.chat import ChatMemory
+from reactifact.recipes.conversation import ConversationMessage
 
-assistant = PIPELINE.to_application().chat(
+assistant = flow.compile().chat(
     memory=ChatMemory(
         message_type=ConversationMessage,
-        # message_types=[UserQuery, Answer],  # гетерогенный поток / marker-база
-        keep=20,                 # держать последние 20 сырых сообщений (WindowPruner)
-        # или, чтобы сжимать, а не отбрасывать:
-        # summarize=my_summarize,      # (resources, previous_digest, stale) -> str | None
-        # summary_type=Summary,        # артефакт дайджеста (нужно поле `text`,
-        # build_summary=lambda t: Summary(text=t),   # либо свой builder)
-        compact_commits=200,     # ещё и ограничить лог коммитов (Context.compact)
+        keep=20,                 # последние 20 сырых сообщений (add_window_pruner)
+        # или сжатие вместо удаления:
+        # summarize=my_summarize,
+        # summary_type=Summary,
+        # build_summary=lambda t: Summary(text=t),
+        compact_commits=200,
     ),
 )
 ```
 
-Используйте одну форму, не обе: pruning держит сырое окно; суммаризация
-сворачивает выпавшее в растущий дайджест и удаляет исходные сообщения.
-`compact_commits` ортогонален — он ограничивает *историю*
-([Устойчивость и resume](durability.md)), а не рабочий набор, и не требует
-`message_type`, поэтому `ChatMemory(compact_commits=…)` — самодостаточная
-политика (безопасный выбор, когда сообщения коррелированы/типизированы, а не
-плоский role/text лог, напр. отдельные типы `Question`/`Answer`).
+Используйте одну форму памяти или другую, не обе: pruning хранит сырое окно;
+summarizing сворачивает устаревшие сообщения в растущий digest и удаляет их.
+`compact_commits` ортогонален и не требует `message_type`, поэтому
+`ChatMemory(compact_commits=…)` — самостоятельная политика.
 
-Когда поток действительно состоит из нескольких типов артефактов, передайте
-`message_types=[UserQuery, Answer]` — или marker-базу (`ChatMessage`), от
-которой наследуются конкретные типы. Агент памяти просыпается на каждом
-перечисленном типе (а для marker-базы — и на её наследниках), поэтому одно
-окно ограничивает весь поток; `message_type` тоже принимает последовательность.
+Для разнородных тредов передайте `message_types=[UserQuery, Answer]` или
+marker-базу (`ChatMessage`), от которой наследуются конкретные типы; ноды памяти
+просыпаются на каждый перечисленный тип (и подклассы для marker-базы).
 
 ## Три вида памяти
 
-Это разные жизненные циклы, а не альтернативы:
-
 | Что | Где живёт | Время жизни | Для чего |
 | --- | --- | --- | --- |
-| История разговора | `SessionStore` + `Context` сессии | по `session_id`, до удаления | продолжить/воспроизвести поток; `history()` |
-| Рабочее окно | `ChatMemory` (`WindowPruner` / `RollingDigestSummarizer`), `Context.compact` | живой `Context` | ограничить prompt/историю, чтобы она не росла бесконечно |
-| Долговременные факты | `MemoryStore` (`recipes`) | namespace (`user:<id>`), TTL/`forget_source` | предпочтения и выученные факты между сессиями |
-| Операционные трейсы | `TraceStore` | политика хранения | отладка/качество, не память пользователя |
+| История диалога | `SessionStore` + session `Context` | по `session_id` | продолжить/replay тред |
+| Рабочее окно | `ChatMemory`, `Context.compact` | живой `Context` | ограничить промпт/историю |
+| Долгосрочные факты | `MemoryStore` | namespace, TTL/`forget_source` | предпочтения между сессиями |
+| Трейсы эксплуатации | `TraceStore` | retention policy | отладка/мониторинг качества |
 
-`SessionStore` — *что было в этом разговоре*; `MemoryStore` — *что агент должен
-помнить о пользователе*; `ChatMemory` — *сколько транскрипта держать в prompt*.
-Не смешивайте их.
+## HITL-ходы
 
-## Ходы с человеком в цикле
-
-Ход может приостановиться для человека без спецмашинерии — вопрос это просто
-эффект, а ответ — просто ещё один патч:
+Ход может остановиться для человека без спец-машинерии: вопрос — артефакт, ответ —
+патч:
 
 ```python
-# внутри шага
-return Ask("Approve this estimate?", kind="approval")
-# позже, вне шага (из API/обработчика), когда человек отвечает:
-ctx.resume(question_id, "approved")   # эмитит update → агенты реагируют
+# not-run: illustrative
+from pydantic import BaseModel
+from reactifact import Human
+
+
+class Approval(BaseModel):
+    approved: bool
+
+
+def ask(report: Report) -> Human[Approval]:
+    return Human("Approve this estimate?", kind="approval")
+
+
+# позже из вашего API/handler:
+ctx.resume(question_id, {"approved": True})
 ```
 
-Ожидающий вопрос — это состояние, поэтому он переживает рестарт как всё
-остальное: клиент может вернуться с ответом на следующем ходу. См. примеры
+Ожидающий вопрос — состояние, поэтому переживает перезапуск. См. примеры
 `devops` и `repair`.
 
-## Откат и возобновление
+## Rewind и resume
 
-- **Продолжить** прерванный прогон: откройте сессию заново и `arun()` —
-  отложенные триггеры восстановятся ([Устойчивость и resume](durability.md)).
-- **Откатиться** к более ранней точке: `context.checkout(version)` (отказывает
-  ниже baseline компакции) или `context.branch()` для альтернативы без
-  изменения оригинала.
-- **Изучить** ход: `context.diff(v1, v2)` показывает, что именно изменилось,
-  `reactifact replay` восстанавливает *почему*.
+- **Продолжить** прерванный запуск: открыть сессию и `arun()` — pending-триггеры
+  восстановлены.
+- **Rewind**: `context.checkout(version)` (запрещено ниже compaction baseline) или
+  `context.branch()` для альтернативы без изменения оригинала.
+- **Инспекция**: `context.diff(v1, v2)` показывает изменения; `reactifact replay`
+  восстанавливает причину.
 
-## См. также
+## Связанное
 
-- [Устойчивость и resume](durability.md) — сессии, at-least-once, компакция.
-- [Рецепты](recipes.md) — рецепты памяти и рецепт разговора.
-- [`examples/chat`](https://github.com/bzdvdn/reactifact/tree/master/examples/chat) — одно-модельный рецепт, запускается
-  офлайн.
-- [Quickstart](quickstart.md#3-a-session-persisted-chat-bot) — чат-бот в
-  несколько строк.
+- [Durability & resume](durability.md)
+- [Рецепты](recipes.md)
+- [`examples/chat`](https://github.com/bzdvdn/reactifact/tree/master/examples/chat)
+- [Quickstart §3](quickstart.md#3-чат-с-сохранением-сессий)

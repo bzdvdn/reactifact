@@ -1,255 +1,146 @@
-# Контракт шага и effects (§24)
+# Контракт ноды и изменения (§24)
 
-Один абзац, который стоит держать в голове, читая пример или пиша шаг:
-
-> **Шаг описывает, что должно измениться, через effects — или возвращает свой
-> результат; рантайм компилирует набор изменений в один атомарный патч и
-> коммитит его. `Patch` почти никогда не собирают вручную — это транспорт
-> рантайма.**
+> Нода Flow описывает изменение **возвращаемым типизированным результатом**;
+> runtime компилирует его в один атомарный патч. `Effects` — низкоуровневый
+> escape hatch, когда телу ноды нужны пакетные/условные записи или handle до
+> коммита. Почти никакой прикладной код не собирает `Patch` вручную.
 
 ```python
-from reactifact import Artifact, Effects
-from reactifact.interaction import Ask
+from pydantic import BaseModel
+from reactifact import Artifact, Flow, Linked, SUPPORTED_BY
 
-async def run(
-    self,
+
+class Document(BaseModel):
+    text: str
+
+
+class Evidence(BaseModel):
+    text: str
+
+
+class Answer(BaseModel):
+    text: str
+
+
+async def answer(
     doc: Artifact[Document],
-    turn: Artifact[Turn],
-    effects: Effects,
-) -> Ask:
-    evidence = effects.create(Evidence(...), id="evidence:q1")
-    answer = effects.create(Answer(...), id="answer:q1")
-    evidence.link("extracted_from", doc)
-    answer.link("supported_by", evidence)
-    effects.update(turn, status="answered")
-    return Ask("Утвердить смету?", kind="approval")   # HITL (§60)
-```
+    evidence: Evidence,
+) -> Linked[Artifact[Answer]]:
+    return Linked(
+        Artifact(Answer(text=doc.data.text), id=f"answer:{doc.id}"),
+        links=((SUPPORTED_BY, evidence),),
+    )
 
-Класс-шаг, который пишет эффекты, объявляет `effects: Effects` в `run()` —
-рантайм инжектит слот, привязанный к запуску. Функция `@step` получает один
-аргумент `StepInvocation` (по соглашению `inv`) и пишет через `inv.effects`; это один и тот же
-набор эффектов, просто разные поверхности (у функции нет `self`).
 
-`pipeline.on(Model, step)` будит шаг; его типизированные входы — reads.
-`Annotated[T, Select...]` остаётся только для выбора, какой артефакт видит
-параметр. Для не-гейтящего входа используйте явный `pipeline.on(trigger, step)`. Для `debounce`,
-кастомных `event_types` и `include_subclasses` используйте явный
-`Consume(...)` на agent'е.
-
-`scope` коррелирует типизированные входы. `scope = "query_id"` — shorthand;
-если коррелируемый артефакт опознаётся по *id*, а не по полю данных, укажите
-владельца:
-
-```python
-scope = Scope("question_id", owner=Question)
-```
-
-Теперь `Question` матчится по `artifact.id`, а `Hypothesis`/`Evidence`/`Claim` —
-по `data.question_id`. `Scope(..., key=fn)` задаёт кастомный extractor, когда
-ключ лежит в `notes` (например, у `PendingQuestion`).
-
-## Возврат или effects
-
-Возврат модели (или списка моделей) — это create-сахар:
-
-```python
-async def run(self, question: Artifact[Question]) -> Answer:
-    return Answer(text=question.data.text)
-```
-
-Для явного id/провенанса возвращайте `Emit`; для идемпотентного создания —
-`Ensure`:
-
-```python
-from reactifact._step import Emit, Ensure
-
-return Emit(
-    Answer(text=...),
-    id=f"answer:{question.id}",
-    links=(("supported_by", evidence),),
+flow = Flow("qa")
+doc = flow.input(Document)
+evidence = flow.node(extract_evidence, inputs={"doc": doc}, name="evidence")
+out = flow.node(
+    answer,
+    inputs={"doc": doc.readonly(), "evidence": evidence},
+    name="answer",
 )
-return Ensure(Answer(text=...), source=question, prefix="answer")
-# или: Ensure(Answer(text=...), id=f"answer:{question.id}")
+flow.output(out)
 ```
 
-`Emit` с существующим id обновляет артефакт (`upsert`). `Ensure` ничего не
-делает, если артефакт уже есть, и применяет links только при создании; он
-повторяет `create_once` / `create_once_from`. `None` означает «изменений нет»
-(guard или неподходящая ветка).
+## Возвращаемые изменения
 
-Для мутаций возвращайте `Edit`, `Drop` или `Relate`, а не вызывайте effects:
+| Возврат | Эффект |
+| --- | --- |
+| `Answer(...)` | создать артефакт; `provenance=` ноды связывает входы |
+| `Artifact(Answer(...), id=...)` | явный стабильный id; тот же id обновляет артефакт |
+| `Linked(value, links=((relation, target),))` | создать + явный провенанс |
+| `Updated(data, id=..., expected_version=...)` | оптимистичное обновление существующего артефакта |
+| `Deleted(target, reason=...)` | удалить + `Deletion` marker |
+| `Human[Approval](...)` | HITL `PendingQuestion`; ответ мостится в `Approval` |
+| `Outbox(payload, idempotency_key=...)` | поставить `PendingAction` для dispatcher |
+| `tuple[...]` / `list[...]` | несколько выходов из одного запуска |
+| `None` | нет изменений в этом запуске |
+
+`flow.node(..., provenance=...)` по умолчанию даёт `DERIVED_FROM` от
+trigger/gating-входов. Передайте `provenance=None`, если нода возвращает `Linked`
+с явными рёбрами, или имя отношения/`True`.
+
+## Идемпотентность
+
+Для повторно выводимой работы используйте стабильный id и проверку контекста:
 
 ```python
-from reactifact._step import Drop, Edit, Relate
-
-return Edit(ticket, status="closed")          # effects.update
-return Drop(ticket)                            # effects.delete
-return Relate(answer, "supported_by", evidence)
+# not-run: illustrative
+async def answer(context, question: Artifact[Question]) -> Artifact[Answer] | None:
+    artifact_id = f"answer:{question.id}"
+    if context.get(artifact_id) is not None:
+        return None
+    return Artifact(Answer(text=question.data.text), id=artifact_id)
 ```
 
-Используйте `effects` для batch/условных записей или когда id вычисляется в
-runtime. `None` означает «изменений нет».
+`ArtifactKey` упаковывает схему id для записи, guard'а и cleanup
+(`ArtifactKey(Answer, prefix="answer", field="query_id")`). `Updated(...,
+expected_version=...)` включает оптимистичную конкуренцию (`ArtifactConflict`
+вместо молчаливой перезаписи).
 
-## Идемпотентность: `create_once` и `upsert`
+## Низкоуровневый `Effects`
 
-Пересобираемому id (`f"answer:{qid}"`) нужен гард — `create_once` сворачивает
-его в вызов:
+Если телу ноды нужны императивные записи (пакет/условия или handle до коммита),
+возьмите `context: Context` и используйте слот эффектов через
+`current_effects()` (или инжектированный `Effects` в low-level интеграциях):
 
 ```python
-handle = effects.create_once(Answer(...), id=f"answer:{qid}")
-if handle is None:
-    return None  # уже отвечено — делать нечего
+# not-run: illustrative
+from reactifact.effects import current_effects
+
+effects = current_effects()
+handle = effects.create(Answer(text="..."), id="answer:q1")
+if handle is not None:
+    handle.link("supported_by", evidence_id)
+effects.update(existing_artifact, status="answered")
+effects.delete(scratch_artifact)
 ```
 
-`Create` на существующий id и так работает как create-or-refresh (новая версия
-той же логической сущности, §42/§43); `upsert` — явное имя для этого:
+Методы: `create`, `create_once`, `create_once_from`, `upsert`, `update`,
+`delete`, `link`, `unlink`. `create` возвращает `Handle`, валидный как цель
+ссылки до коммита. `Effects` пишет в тот же атомарный патч, что и возвраты;
+параллельные ноды не видят записи друг друга, а неудачная попытка отбрасывается
+целиком.
 
-```python
-effects.upsert(Summary(...), id=f"summary:{doc_id}")
-```
+## HITL
 
-## Ask, Act и Resume — инструкции
+Верните `Human[AnswerModel](question, kind="approve", id=...)`. Runtime создаёт
+`PendingQuestion` со схемой из `AnswerModel`; после
+`ctx.resume(question_id, answer)` записывается `AnswerModel`-артефакт и
+нижестоящие порты продолжают. `context.pending_questions()` показывает ожидающие
+вопросы.
 
-`Effects` — поверхность записи данных. `Ask`, `Act` и `Resume` — return-style
-инструкции из `reactifact.interaction`:
+## Внешние side effects
 
-- `Ask(...)` — HITL, создаёт `PendingQuestion`;
-- `Act(...)` — намерение внешнего side effect, создаёт `PendingAction`;
-- `Resume(question, answer)` — записывает ответ в существующий вопрос.
+Не шлите email/webhook внутри ноды. Верните
+`Outbox(payload, kind=..., idempotency_key=...)`. Runtime коммитит
+`PendingAction` под `action:{idempotency_key}`, а настроенный dispatcher выполняет
+его один раз после коммита; replay читает записанные действия без повторной
+отправки, merge дедуплицирует по ключу.
 
-```python
-from reactifact.interaction import Act
-
-@step
-def notify(ticket: Ticket) -> Act:
-    return Act("notify", key=f"notify:{ticket.id}", payload={"to": ticket.email})
-```
-
-`Act` создаёт `PendingAction` под стабильным id `action:{key}` (retry или
-ветка, дошедшая до того же действия, не создаёт второе). Шаг **не** выполняет
-I/O сам: передайте `Runtime(dispatcher=...)`, и runtime вызовет его один раз на
-закоммиченное намерение, записав `dispatched`/`failed`. Вызывайте `.apply()`,
-когда шагу нужен `Handle` до коммита. См.
-[patterns — Outbox](patterns.md#outbox-side-effects) и [durability](durability.md).
-
-## Progress — не данные и не эффект
-
-`progress: Progress` — третий инжектируемый коллаборатор, эфемерный
-UI-сигнал:
-
-```python
-@step
-async def answer(question: Question, progress: Progress, llm: LLMProvider | None) -> Answer:
-    progress("Считаю…", count=3)
-    ...
-```
-
-Это тонкая обёртка над `Context.announce`: `ProgressEvent` публикуется сразу
-и никогда не попадает в коммит. Шагу, который только объявляет статус и
-дальше вызывает LLM или инструменты, `Context` вообще не нужен. Если статус
-должен пережить replay или попасть в «квитанцию» запуска — моделируйте его
-status-артефактом (`recipes.status.StatusMachine`).
-
-## Три слоя
+## Patch и Effects
 
 | Слой | Что это | Кто пишет |
 | --- | --- | --- |
-| **Step** | реакция: guard → LLM/расчёт → `effects.*` или возврат | приложение (вы) |
-| **Effects** | заявленный набор изменений (creates/updates/links/questions) на запуск | вы, через инжектированный `effects` |
-| **Patch** | *скомпилированные* операции, применяемые одним коммитом | рантайм |
+| **Node** | typed callable: читает порты → возвращает изменение | приложение (вы) |
+| **Effects** | императивный слот изменений запуска ноды | вы, только как escape hatch |
+| **Patch** | скомпилированные операции `Create`/`Update`/`Delete`/`Link`, применяемые атомарно | runtime |
 
-Шаг только с побочными эффектами объявляет `produces = ()` (или
-`@step(produces=())`) и опционально `deletes = (T,)`; контракты тогда показывают
-отсутствие creates и реальные цели удаления. Удаление всё равно идёт через
-`effects.delete`/`Drop`.
-
-Ничего не применяется, пока шаг не завершится — **атомарность структурная**
-(§41), без rollback-машинерии. События, валидация по `produces` и трейс
-чтений/записей выводятся из тех же скомпилированных операций.
-
-## Зачем effects инжектятся
-
-Слот эффектов привязан к запуску: рантайм кладёт новый перед вызовом и убирает
-после (contextvar) — безопасно при параллельных шагах. Класс-шаг получает его
-параметром (`effects: Effects`), функция — через `inv.effects`. Хэндлы можно
-строить между выражениями (`evidence` создан выше и связывается ниже), поэтому
-код читается «про артефакты», а не «про id».
-
-## Где ещё встречается `Patch`
-
-- **Свой `Step`, возвращающий `Patch`** — escape hatch для change-set,
-  который нельзя выразить типизированными входами и эффектами.
-- **Рецепты** (`fan_out_sources`, `materialize_doc`) пишут в слот;
-  return-style шаги вроде `StatusMachine` возвращают `Edit`. Tool loop
-  (`ToolUse`/`ToolUseHITL`) и HITL (`Ask`) — это взаимодействие, а не
-  прямая запись данных.
-- **Тесты и продвинутая сборка** могут строить `Patch`; обычным шагам он не
-  нужен.
-
-## Правило
-
-```text
-guard → decide → describe (effects) → return None
-```
-
-Если внутри шага появляется `Patch()` — остановитесь и пишите effects; компиляцию
-делает рантайм.
-
-## Функциональная форма (`@step`) — та же поверхность
-
-Декорированная функция получает `call` и использует `inv.effects`:
-
-```python
-from reactifact._step import StepInvocation, step
-
-@step(produces=Answer)
-async def answer_turn(inv: StepInvocation) -> None:
-    question = inv.trigger
-    answer = inv.effects.create(
-        Answer(text=...), id=f"answer:{question.id}"
-    )
-    answer.link("derived_from", question)
-```
-
-Возврат модели / списка / `Patch` / `None` компилируется рантаймом, поэтому
-короткие шаги остаются однострочниками.
+Скомпилированные операции: `Create`, `Update`, `Delete`, `Link`, `Unlink`.
+Ничего не применяется до возврата ноды — атомарность структурная.
 
 ## Провенанс — это запрос
 
-Ручные `link` — явная форма. Два сокращения упрощают обычный случай, не пряча
-рёбра:
+Явные связи — из `Linked(...)` или `effects.link(...)`; автоматические — из
+`flow.node(..., provenance=DERIVED_FROM)` (по умолчанию). Читаются через
+`context.related(artifact_id, relation)`, `context.sources(artifact)` и
+`context.why(artifact)`.
 
 ```python
 from reactifact import CALCULATED_FROM
-
-@step(provenance=CALCULATED_FROM)
-def compute_variance(spend: Spend) -> Variance:
-    return Variance(actual=spend.total)
 ```
 
-`provenance=` связывает каждый артефакт, который шаг **реально разрешил**
-(а не весь рабочий набор `consumes`), с каждым созданным артефактом. Имена
-импортируйте из `reactifact` (`DERIVED_FROM`, `SUPPORTED_BY`, `CALCULATED_FROM`,
-…), а не пишите строками; шаг, у которого `produces` выведен из аннотации
-возврата, получает `DERIVED_FROM` по умолчанию. Явный `link` между той же
-парой побеждает, так что сокращение не перетирает осознанный провенанс.
-
-Чтение провенанса — тоже запрос:
-
-```python
-context.sources(answer)            # ['transactions.csv', 'budget.csv', 'policy.md']
-for link in context.why(answer):   # обход в ширину по исходящим рёбрам
-    print("  " * link.depth, link.relation, type(link.artifact.data).__name__)
-```
-
-`why()` идёт по рёбрам `supported_by` / `calculated_from` / … в ширину;
-`relations=(...)` ограничивает обход, `max_depth=` его останавливает.
-`SUPPORTED_BY` — только для
-ответов/утверждений; вычисления — `CALCULATED_FROM` или `DERIVED_FROM`.
-
-## Какой стиль выбрать
-
-Подкласс и функция `@step` — два канонических стиля: подкласс, когда у шага
-есть логика, достойная имени, `@step` — для короткой разовой операции.
-Возврат `Patch` из своего `Step.run` остаётся низкоуровневым escape hatch,
-а не повседневным стилем.
+Используйте `SUPPORTED_BY` для ответов/утверждений,
+`CALCULATED_FROM`/`DERIVED_FROM` для производных данных. Импортируйте константы
+отношений из `reactifact`, не пишите строки в прикладном коде.

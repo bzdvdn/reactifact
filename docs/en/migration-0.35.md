@@ -1,3 +1,5 @@
+> **Historical guide.** This page documents an older reactifact version and is kept for upgrade reference. For current code use the typed `Flow` API — see [Quickstart](quickstart.md) and [Concepts](concepts.md).
+
 # Migrating to reactifact 0.35.0
 
 0.34 was an additive authoring/DX release. **0.35 is the breaking cleanup**:

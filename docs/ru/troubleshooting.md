@@ -93,7 +93,7 @@ runtime решал, что запускать?**
   ([Устойчивость и resume](durability.md)); `version`/`head_id`/`context_hash`
   сохраняются, но `checkout`/`diff` ниже baseline после этого отказывают.
 - Старые *артефакты* (например, сообщения за окном) — отдельная забота: рецепты
-  памяти (`WindowPruner`, `RollingDigestSummarizer`, [Recipes](recipes.md)).
+  памяти (`add_window_pruner`, `add_rolling_digest_summarizer`, [Recipes](recipes.md)).
 
 ## "Шедулер выбрал/отбросил не того агента" (если используете `scheduler=`)
 

@@ -1,313 +1,241 @@
-# Почему reactifact — одна модель от скрипта до агентного приложения
+# Зачем reactifact — одна модель от скрипта до агентского приложения
 
-Это обоснование дизайна, а не перечень возможностей. reactifact даёт
-небольшую Python-поверхность — типизированные модели, шаги, `Pipeline`,
-внедряемые зависимости — и один runtime, который масштабируется от одного
-скрипта до мультиагентного сервиса с сессиями, паузами для человека и
-наблюдаемостью.
+Это дизайн-аргумент, а не список фич. reactifact даёт небольшую Python-поверхность
+— типизированные модели, `Flow` из типизированных портов и нод, инжектируемые
+зависимости — и один runtime, масштабирующийся от скрипта до мульти-агентного
+сервиса с сессиями, HITL и наблюдаемостью.
 
-Не нужно рисовать граф. Нет императивного `Command`. Нет одного общего
-`TypedDict`-состояния. Вы описываете данные и возможности; путь выводит
-runtime.
+Не нужно вручную рисовать граф. Нет императивной `Command`. Нет одного
+универсального `TypedDict`-состояния. Вы описываете данные и возможности —
+runtime выводит путь.
 
-## Всё приложение — это `Pipeline` + `Application`
+## Всё приложение — это `Flow` + `Application`
 
-Начните с типизированного шага и pipeline. Это уже полноценная исполняемая
+Начните с типизированных артефактов, Flow и одной ноды — это уже исполняемая
 программа:
 
 ```python
 from pydantic import BaseModel
-from reactifact import LLMProvider, RunConfig, RuntimeResources
-from reactifact._step import step
-from reactifact._group import Group
-from reactifact._pipeline import Pipeline
+from reactifact import Flow, LLMProvider, RunConfig, RuntimeResources
+
 
 class Question(BaseModel):
     text: str
 
+
 class Answer(BaseModel):
     text: str
 
-@step
+
 async def answer(question: Question, llm: LLMProvider) -> Answer:
     text = await llm.reply(user=question.text)
     return Answer(text=text or "")
 
-pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.on(Question, answer, name="answer")
 
-app = pipeline.to_application(
+flow = Flow("qa")
+question = flow.input(Question)
+out = flow.node(answer, inputs={"question": question}, name="answer")
+flow.output(out)
+
+app = flow.compile(
     config=RunConfig(resources=RuntimeResources.from_env(), traces=True)
 )
-result = app.run(Question(text="почему выросли расходы во Q2?"))
+result = app.run(Question(text="why did costs grow in Q2?"))
 ```
 
-`Pipeline` владеет определением: типизированным контрактом, agents,
-ветками и стадиями. `pipeline.to_application()` валидирует определение и замораживает его; приложение
-запускает его, а `app.pipeline` остаётся доступным для
-интроспекции. Одно и то же приложение можно запускать по-разному:
+`Flow` владеет определением: типизированные входы/выходы, порты, ноды и рецепты.
+`flow.compile()` валидирует и фиксирует определение; `Application` исполняет его.
+Тот же app управляется разными способами:
 
 ```python
+# not-run: illustrative — app из фрагмента выше
 app.run(seed)                 # один запрос, один RunResult
-await app.arun(seed)          # асинхронная форма
+await app.arun(seed)          # async-форма
 app.http()                    # FastAPI: /run, /stream, /docs, /contracts
 chat = app.chat(store="sessions.db")
-await chat.invoke("а в следующем месяце?", session_id="u1")
+await chat.invoke("and next month?", session_id="u1")
 ```
 
-Отдельного «фреймворк-приложения» нет, и переписывать код при превращении
-скрипта в HTTP-сервис или разговор не нужно.
+Нет отдельного «framework app», который нужно принимать, и нет переписывания при
+превращении скрипта в HTTP-сервис или диалог.
 
 ## Типы — это контракт
 
-Шаг объявляет, что читает и что производит; его параметры и результат —
-обычные Python/pydantic-модели:
+Нода объявляет типизированные входы и аннотацию возврата; это обычные
+Python/Pydantic-модели:
 
 ```python
-@step
+from reactifact import Artifact, Linked, SUPPORTED_BY
+
+
 def answer(
     question: Question,
     table: Artifact[Table],
     policy: Artifact[Policy],
-) -> Answer:
+) -> Linked[Artifact[Answer]]:
     ...
 ```
 
-Runtime проверяет результат по `produces`, коммитит его как типизированный
-артефакт и будит следующий шаг. `pipeline.to_application()` до запуска проверяет,
-что у каждого входа есть producer или объявленный seed, а редактор/mypy видят
-те же модели, что и вы.
+Runtime проверяет результат по аннотации возврата, коммитит его как
+типизированный артефакт и будит нижестоящие порты. `flow.validate()` проверяет,
+что все нужные входы/выходы достижимы, до запуска; mypy видит те же модели.
 
-В этом практическая разница с stringly-typed состоянием агента: нет
-`state["some_key"]`, нет вопроса «какая сегодня форма у dict?» и нет
-контракта, спрятанного за `Any` и видимого только в рантайме.
-
-Входы тоже интроспектируемы. `Select.by_field`/`Select.by_status` строят
-декларативный `Condition` (`status == "ready"`), `Select.where(...)` собирает
-дерево, а `select.describe()` возвращает структурный `SelectSpec`. Контракты и UI
-показывают условие, а не непрозрачную lambda, а тело шага остаётся без ручной
-фильтрации.
+Практическая разница со stringly-typed состоянием: нет `state["some_key"]` и
+скрытой runtime-формы. Проводка тоже явная: `.changed` / `.where(...)` /
+`.debounce()` на портах, `node.case(Model)` для union-результатов,
+`flow.join(..., key=...)` для коррелированных all-of пробуждений.
 
 ## Injection, а не глобалы
 
-Шаги получают зависимости по типу: настроенный провайдер, каталог, клиент,
-`Progress`, `CurrentRequest`. `Ask`/`Act`/`Resume` — return-style инструкции, не инжектируемые. Вы регистрируете их один раз
-в `RuntimeResources`; тесты подменяют их без monkeypatching:
+Ноды и инструменты получают зависимости по типу: провайдера, каталог, клиента.
+Регистрируйте их один раз на `RuntimeResources`; тесты заменяют их без
+monkeypatch:
 
 ```python
-@step
-async def answer(
-    question: Question,
-    llm: LLMProvider,
-    catalog: Catalog,
-    progress: Progress,
-) -> Answer:
-    progress("Смотрю каталог…")
-    price = catalog.price(question.text)
-    text = await llm.reply(user=f"{question.text}\nцена: {price}")
-    return Answer(text=text or "")
-```
+# not-run: illustrative — Catalog это ваш тип
+from reactifact import RuntimeResources
 
-```python
+
+@tool
+async def price(item: str, catalog: Catalog) -> str:
+    return str(catalog.price(item))
+
+
 resources = RuntimeResources.from_env()
 resources.register(Catalog, Catalog("prices.csv"))
-
-app = pipeline.to_application(config=RunConfig(resources=resources))
-app.override(LLMProvider, FakeLLM())       # тесты, локальные фейки
+app = flow.compile(config=RunConfig(resources=resources))
+app.override(LLMProvider, FakeLLM())
 ```
 
-Это та же идея, что зависимости FastAPI, только HTTP не становится центром
-дизайна. В tools неоднозначную зависимость можно пометить `Injected[T]`
-(`Annotated[T, Inject()]`, или `Depends()`); шагам обычно маркер не нужен.
-
-Тот же типизированный путь покрывает значения, которые не уникальны по типу:
-два инстанса одного класса, список провайдеров, callable или скаляр. Дайте
-значению `ResourceKey` и положите его в `Annotated[T, KEY]` — обёртка ради
-инъекции не нужна:
-
-```python
-from typing import Annotated
-from reactifact import ResourceKey
-
-PRIMARY = ResourceKey[Store]("primary")
-PROVIDERS = ResourceKey[list[DocumentProvider]]("providers")
-
-store: Annotated[Store, PRIMARY]
-providers: Annotated[list[DocumentProvider], PROVIDERS]
-```
-
-Type-based injection остаётся дефолтом. Отсутствующий обязательный сервис
-падает с `MissingResourceError`, а не получает артефакт молча; `T | None` —
-явная optional-зависимость с честным `None`.
+`Injected[T]` помечает неоднозначную зависимость; `ResourceKey` в
+`Annotated[T, KEY]` покрывает дубликаты, списки, callable или скаляры.
+Отсутствующий обязательный сервис даёт `MissingResourceError`; `T | None` —
+явная опциональная зависимость.
 
 ## Без `Command`
 
-Графовый фреймворк часто хватается за `Command(goto=...)`, условные рёбра или
-interrupt/resume API, когда путь не фиксирован. reactifact делает эти случаи
-данными:
+Решения о пути — это данные:
 
-- agent просыпается на `Type`;
-- `Pipeline.branch(on=..., key=..., cases=...)` направляет событие в один case;
-- `Pipeline.stage(...)` — явный барьер, только когда порядок действительно
-  последовательный;
-- пауза для человека — артефакт `PendingQuestion`: `Ask(...)` внутри
-  шага, затем `ctx.resume(question_id, answer)` из API (или следующий ход
-  `Chat` с `resume_pending=True`);
-- цикл — цикл артефактов, ограниченный `Budget` (и объявленный через
-  `allow_cycles`, когда он ожидаемый).
+- нода просыпается на свои порты; ветвление union-результата — `node.case(Model)`;
+- `flow.any_of(...)` / `flow.join(...)` выражают альтернативы и барьеры;
+- `add_router(...)` добавляет классификатор с детерминированным fallback;
+- пауза для человека — артефакт `PendingQuestion`: `Human[T]` в ноде, затем
+  `ctx.resume(question_id, answer)` (или следующий ход `Chat` с
+  `resume_pending=True`);
+- цикл — это цикл артефактов, ограниченный `Budget` и объявленный через
+  `allow_cycles`, если он ожидаем.
 
-Нет императивной инструкции «перейди в узел X», которую надо синхронизировать
-с состоянием. Состояние и есть поток управления.
+Нет императивной инструкции «перейти к ноде X», которую нужно синхронизировать с
+состоянием.
 
 ## Без одного `TypedDict`-состояния
 
-Типичный граф LangGraph проносит через узлы один общий объект состояния
-(часто `TypedDict`). Это удобно для небольшого фиксированного workflow, но
-каждый узел видит и может менять всё, форма состояния — факт рантайма, а
-провенанс приходится добавлять самому.
+reactifact хранит `Context` из **типизированных артефактов** вместо одного общего
+объекта состояния:
 
-reactifact хранит `Context` из **типизированных артефактов**:
-
-| Состояние в духе LangGraph | reactifact |
+| LangGraph-подобное состояние | reactifact |
 | --- | --- |
-| один общий объект, часто `TypedDict` | много типизированных артефактов, у каждого id/version |
-| узел читает/меняет ключи | шаг объявляет типизированные входы (`Artifact[T]`, `list[Artifact[T]]`) |
-| форма проверяется конвенцией/тестами | pydantic-валидация на коммите + статическая проверка контракта |
-| «кто это изменил?» — по логам | связи провенанса встроены в коммит |
-| каждый узел видит всё состояние | каждый шаг видит только объявленное |
-| параллельные записи требуют reducers/координации | несколько producer'ов одного типа — норма |
+| один общий объект, часто `TypedDict` | много типизированных артефактов с id/version |
+| нода читает/меняет ключи | нода объявляет типизированные входы (`Artifact[T]`, `list[Artifact[T]]`) |
+| форма проверяется соглашением/тестами | Pydantic-валидация при коммите + валидация Flow |
+| «кто это изменил?» через логи | провенанс-связи в коммитах |
+| каждая нода видит всё состояние | нода видит только объявленные порты/ресурсы |
+| параллельные записи требуют reducers | несколько producer'ов одного типа нормальны; один атомарный патч на ноду |
 
-Это **не** значит «никогда не используйте одну модель». Если ваш домен
-действительно один документ — моделируйте его одним артефактом. Разница в
-том, что runtime не заставляет каждый шаг тащить весь мир и может дать
-каждому артефакту собственную версию, идентичность и историю.
+Если домен действительно является одним документом — моделируйте его одним
+артефактом. Branch/merge и replay работают с артефактами, а не с непрозрачным
+словарём.
 
-Поэтому branch/merge и replay практичны: `context.branch()` форкает
-типизированное состояние, `merge()` возвращает его, а `diff()`/`checkout()`
-работают с артефактами, а не с непрозрачным словарём.
+## Возвращаемые изменения, не мутация
 
-## Эффекты, а не мутация
-
-Шаг не меняет общее состояние на месте. Он возвращает типизированный
-результат или пишет в `Effects`; runtime собирает весь набор в один атомарный
-патч — либо применяется всё, либо ничего.
+Нода не мутирует общее состояние на месте. Она возвращает типизированный
+результат: `Artifact`, `Linked`, `Updated`, `Deleted`, `Human`, `Outbox` или
+модель. Runtime компилирует всё множество в один атомарный патч — либо всё
+применяется, либо ничего.
 
 ```python
-@step
-def answer(doc: Doc, effects: Effects) -> Answer:
-    evidence = effects.create(Evidence(text=doc.text))
-    answer = effects.create(Answer(text=doc.text), links=(("supported_by", evidence),))
-    return answer
+# not-run: illustrative
+from reactifact import Artifact, Linked, SUPPORTED_BY
+
+
+def answer(question: Question, evidence: Evidence) -> Linked[Artifact[Answer]]:
+    return Linked(
+        Artifact(Answer(text=question.text), id=f"answer:{question.id}"),
+        links=((SUPPORTED_BY, evidence),),
+    )
 ```
 
-`Ask(...)`, `Act(...)` и progress-сообщения — тоже эффекты.
-Патч коммитится вместе с reads/writes/relations, поэтому replay и провенанс
-не зависят от отдельного слоя логирования.
+Так как патч коммитится с reads/writes/relations, replay и провенанс не зависят
+от отдельного слоя логирования. Низкоуровневый `Effects` остаётся внутри ноды для
+пакетных/условных записей.
 
 ## Одна модель — любой масштаб
 
-Смысл не в том, что каждому приложению нужны все возможности. Смысл в том,
-что одни и те же примитивы покрывают и маленький, и большой случай:
-
-| Задача | Те же строительные блоки |
+| Нужно | Те же строительные блоки |
 | --- | --- |
-| скрипт или job | `@step` + `Pipeline` + `pipeline.to_application().run()` |
-| HTTP-сервис | то же приложение + `app.http()` / `app.router()` |
-| разговор | то же приложение + `app.chat(store=...)` |
-| несколько шагов | `Group` + `Pipeline.mount` |
-| routing по полю | `Pipeline.branch(on=..., key=...)` |
-| строгий порядок | `Pipeline.stage(...)` |
-| RAG / tools | рецепты + `@tool` + типизированные источники |
-| подтверждение человеком | `Ask` + `PendingQuestion` |
-| долгие сессии | `SessionStore` + replay |
-| оценка / эксплуатация | `ScenarioLab`, traces, metrics, online eval |
+| скрипт или job | `Flow` + `flow.run()` или `flow.compile(...).run()` |
+| HTTP-сервис | тот же app + `app.http()` / `app.router()` |
+| диалог | тот же app + `app.chat(store=...)` |
+| несколько выходов/ветвлений | `node.case(Model)`, `flow.any_of`, `flow.join` |
+| типовой паттерн | builder из `reactifact.recipes` (`llm_step`, `add_router`, `add_plan_execute`, …) |
+| RAG / tools | `@tool`, `add_search_sources` / `add_materialize_doc`, `create_tool_agent` |
+| подтверждение человеком | `Human[T]` / approval-рецепты |
+| долгоживущие сессии | `SessionStore` + replay |
+| оценка / эксплуатация | `ScenarioLab`, трейсы, метрики, online eval |
 
-Нет «простого режима», который потом придётся заменить «продвинутым».
-Pipeline из одного шага — всё ещё pipeline; добавление агента, ветки или
-сессии не меняет модель.
+Нет «простого режима», который потом придётся заменить «продвинутым». Flow из
+одной ноды остаётся Flow; ветвление, tool-loop или сессия не меняют модель.
 
 ## Всё в одном месте
 
-Обычный агентный стек — это несколько продуктов, склеенных вместе: графовый
-runtime, отдельный сервис трейсов, eval-харнесс, векторная база, планировщик и
-тонкий прикладной слой. reactifact поставляет эти части как одну библиотеку с
-одной моделью данных:
-
-| Слой | Что уже есть |
+| Слой | Что в коробке |
 | --- | --- |
-| **Шаги и agent'и** | `Step`/`@step`, `Group`, `Pipeline`; реактивное планирование, ветки, стадии |
-| **Инструменты и interop** | `@tool`, tool loops, MCP client/server, A2A (опциональные extras) |
+| **Flow и рецепты** | `Flow`, типизированные порты/ноды, `node.case`, `flow.join`, builder'ы рецептов |
+| **Tools и interop** | `@tool`, `create_tool_agent`, `run_tool_loop`, MCP client/server, A2A |
 | **Сессии и чат** | `SessionStore`, `Chat`, streaming/history, HITL-ходы |
-| **Трейсы и метрики** | `Tracer`/`TraceStore`, spans, reads/writes, LLM/tool-вызовы, дашборд, OTLP/Langfuse, metrics |
+| **Трейсы и метрики** | `Tracer`/`TraceStore`, спаны, LLM/tool-вызовы, дашборды, OTLP/Langfuse, метрики |
 | **Оценка** | `ScenarioLab`, `Dataset` + детерминированные метрики + LLM-судьи, online eval, `reactifact check` |
-| **Знания** | опциональный `reactifact.knowledge`: коннекторы → чанки → гибридный поиск → индексы (SQLite/Qdrant/…), `IndexSource` |
-| **Durability и replay** | коммиты, checkpoints, `SessionStore`, `replay`, `branch`/`merge`, детерминированный `context_hash` |
-| **Безопасность и контроль** | бюджеты, повторы, guardrails, authz, квоты, HITL |
+| **Знания** | опциональный `reactifact.knowledge`: connectors → chunks → гибридный поиск → индексы, `IndexSource` |
+| **Долговечность и replay** | коммиты, checkpoints, `SessionStore`, `replay`, `branch`/`merge`, детерминированный `context_hash` |
+| **Безопасность и контроль** | бюджеты, ретраи, guardrails, authz, квоты, HITL |
 | **Транспорты** | CLI, FastAPI, daemon, MCP, A2A; `app.http()`, `app.chat()` |
 
-Они разделяют один `Context`, артефакты, outcomes и конфиг, поэтому трейс
-чат-хода — это тот же запуск, который оценивает eval, а сценарий — тот же
-pipeline, который вы отдаёте в прод. Опциональные части (FastAPI, Postgres,
-Qdrant, MCP, A2A) — это extras с ленивым импортом, поэтому ядро остаётся
-dependency-light.
-
-Смысл не в том, что все возможности обязательны; смысл в том, что когда
-понадобится следующая, не нужно брать второй фреймворк и заново
-инструментировать приложение.
-
-Приложение уже несёт транспорты: превратить pipeline в чат или задачу по
-расписанию — это вызов метода, а не переписывание:
-
-```python
-
-chat = app.chat(store="sessions.db")
-chat.http()                       # сессии + SSE + history + traces
-
-http = app.http()                 # typed /run, SSE /stream, /docs
-app.daemon(seed_source=next_tick, interval=60).serve()
-```
-
-Тот же pipeline можно отдать как MCP-tool, CLI-команду или фоновый daemon;
-для первого небольшого структурированного вызова `recipes.llm_step` собирает
-настоящий `Step` в той же проводке.
+Опциональные части (FastAPI, Postgres, Qdrant, MCP, A2A) — extras с ленивым
+импортом, поэтому ядро остаётся dependency-light. Превращение Flow в чат или
+scheduled job — вызов метода, а не переписывание.
 
 ## Что вы получаете
 
 | Свойство | На практике |
 | --- | --- |
-| **Типизированное состояние** | `Claim`, `Evidence`, `Answer`, `Calculation` — схемы, а не строки сообщений |
-| **Провенанс** | каждый производный артефакт связан с входами; ответ проверяем без чтения промпта |
-| **Версионируемая история** | каждый запуск — коммит: `diff`, `at`/`checkout`, `branch`, трёхсторонний `merge`, детерминированный replay |
-| **Реактивное планирование** | следующий шаг следует из существующих артефактов, а не из перерисованных рёбер |
-| **Детерминизм там, где важно** | расчёты остаются кодом; LLM рассуждает и пишет |
-| **Продовые механизмы** | бюджеты, повторы, guardrails, авторизация, подтверждение человеком и квоты — возможности рантайма |
-| **Наблюдаемость** | traces, spans, вызовы инструментов, токены/стоимость, метрики, online eval |
+| **Типизированное состояние** | `Claim`, `Evidence`, `Answer`, `Calculation` — схемы, не строки |
+| **Провенанс** | каждый производный артефакт ссылается на входы; ответ аудируется без промпта |
+| **Версионируемая история** | каждый запуск — коммит: `diff`, `at`/`checkout`, `branch`, three-way `merge`, детерминированный replay |
+| **Реактивное расписание** | следующая нода следует из типизированных портов/артефактов |
+| **Детерминизм где важно** | расчёты в Python; LLM рассуждает и пишет |
+| **Production-контроль** | бюджеты, ретраи, guardrails, авторизация, подтверждения, квоты |
+| **Наблюдаемость** | трейсы, спаны, tool-вызовы, токены/стоимость, метрики, online eval |
 | **Тестируемость** | `ScenarioLab`, `FakeLLM`, record/replay, `test_client()` |
-| **Тонкий прикладной слой** | `Pipeline`, `Application`, `Chat`, `@tool`; без «фреймворк-приложения» |
-| **Без lock-in** | dependency-light ядро; FastAPI/Postgres/MCP/векторные хранилища — опциональные extras |
+| **Тонкий слой приложения** | `Flow`, `Application`, `Chat`, `@tool`; нет framework app |
+| **Без lock-in** | dependency-light ядро; FastAPI/Postgres/MCP/vector stores — опциональные extras |
 
 ## Граф всё равно есть — вы его просто не рисуете
 
-Под капотом всегда есть граф зависимостей: шаги — узлы, `reads` и
-закоммиченные артефакты — рёбра, runtime по нему идёт. Разница в **авторстве**.
-Графовый фреймворк просит написать рёбра; reactifact выводит их из
-типизированных входов шагов и реально существующих артефактов, поэтому они не
-расходятся с кодом.
-
-Когда workflow действительно фиксирован, выразите его стадиями/ветками и
-работайте дальше. Утверждение — «не нужно рисовать граф», а не «графа нет».
+Под капотом всегда есть граф зависимостей: типизированные порты и артефакты — это
+рёбра, runtime по нему идёт. Разница в **авторстве**: вы объявляете типизированные
+порты и ноды, и граф не может разойтись с кодом.
 
 ## Когда reactifact не подходит
 
-- **Действительно фиксированный скрипт.** Если последовательность никогда не
-  зависит от данных, обычная функция проще любого агентного фреймворка.
-- **Нужна managed-платформа сегодня.** reactifact — библиотека: нет hosted
-  execution, админ-UI и enterprise-поддержки.
-- **Нужна большая готовая экосистема.** У LangGraph и CrewAI больше интеграций
-  и production-историй; reactifact намеренно маленький и code-first.
-- **Не важны детерминизм, провенанс и аудит.** Если достаточно «модель как-то
-  разобралась», церемония ничего не покупает.
+- **Действительно фиксированный скрипт.** Если последовательность не зависит от
+  данных, обычный Python проще.
+- **Managed-платформа сегодня.** reactifact — библиотека: нет hosted execution,
+  admin UI и enterprise-контракта.
+- **Большая готовая экосистема.** У LangGraph и CrewAI больше интеграций;
+  reactifact намеренно маленький и code-first.
+- **Нет интереса к детерминизму, провенансу и аудиту.** Если достаточно «модель
+  как-то разобралась», эта церемония ничего не даёт.
 
-Всё остальное — ассистенты, которые собирают доказательства, проверяют
-утверждения, считают, соблюдают бюджеты, спрашивают человека и допускают
-аудит, — это и есть случай reactifact.
+Всё остальное — ассистенты, собирающие доказательства, проверяющие утверждения,
+считающие, соблюдающие бюджеты, спрашивающие человека и аудируемые позже — это
+случай, для которого reactifact и построен.

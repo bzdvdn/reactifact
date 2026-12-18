@@ -76,15 +76,14 @@ Give steps a **stable id** so a re-run upserts instead of duplicating
 ([§42](../constitution.md)):
 
 ```python
+# not-run: illustrative
 from reactifact import Artifact
-from reactifact._step import Emit, step
 
 
-@step
-def summarize(doc: Artifact[Msg]) -> Emit[Summary]:
+def summarize(doc: Artifact[Msg]) -> Artifact[Summary]:
     # A stable id makes the re-run idempotent: creating it twice returns the
     # same artifact and emits no second event.
-    return Emit(Summary(text=...), id=f"summary:{doc.data.url}")
+    return Artifact(Summary(text=...), id=f"summary:{doc.data.url}")
 ```
 
 `effects.create_once_from(...)` (stable id derived from the trigger) and
@@ -283,7 +282,7 @@ Two honest consequences:
   (`Context.compacted_at` reports it), and provenance for artifacts last written
   before the baseline is gone — the operations that produced them were collapsed.
 - **It does not evict artifacts.** To drop old artifacts (e.g. out-of-window
-  messages), use the memory recipes (`WindowPruner`, `RollingDigestSummarizer`,
+  messages), use the memory recipes (`add_window_pruner`, `add_rolling_digest_summarizer`,
   [Recipes](recipes.md)); `compact` bounds the *history*, not the working set.
 
 ## Erasing an artifact

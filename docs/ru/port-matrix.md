@@ -6,10 +6,10 @@
 
 | Каноническая идея | Где показана | Наш идиом | Пример |
 | --- | --- | --- | --- |
-| Цикл инструментов (ReAct) | LangGraph, LangChain | `ToolUseGroup`/`HITLToolGroup` + `ToolUse`/`ToolUseHITL`, `FunctionTool` | `devops` |
+| Цикл инструментов (ReAct) | LangGraph, LangChain | `create_tool_agent` (blocking/HITL) + `@tool`, `FunctionTool` | `devops` |
 | HITL-одобрение инструмента | LangGraph, CrewAI | `Ask` → `Resume` (§60) | `devops`, `repo_agent` |
 | Time-travel / ветвление по чекпойнтам | LangGraph | `Context.branch()`, параллельные рантаймы, трёхсторонний `merge()` | `forklab` |
-| RAG (retrieve→augment→generate) | LangChain, Haystack, LlamaIndex | sources + `fan_out_sources` + `materialize_doc` + evidence→claims | `knowledge` |
+| RAG (retrieve→augment→generate) | LangChain, Haystack, LlamaIndex | sources + `add_search_sources` + `add_materialize_doc` + evidence→claims | `knowledge` |
 | Структурный вывод / extraction / роутер | LangChain | `StructuredLLM` / `PromptTemplate` / `llm_reply` | везде |
 | Стадийный пайплайн с перепланированием (state machine на `stage`; план строится одним LLM-вызовом целиком, не пошаговым циклом ниже — это не `PlanExecute`) | LangGraph | produce, гейтящиеся на `Project.stage` + `changed_fields`/`earliest_stage`/`downstream_fields` (изменить→пересобрать) | `repair` |
 | Eval-driven разработка (DSPy) | DSPy | многоуровневые метрики `reactifact.eval` (§56) | `examples` + тесты |

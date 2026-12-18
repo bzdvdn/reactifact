@@ -18,7 +18,7 @@ reference.
 | [concepts](en/concepts.md) | Context, Artifact, Patch, Agent, Produce, provenance, HITL, budget |
 | [sources](en/sources.md) | Retrieval: FileSystem, Embedding, CSV, Web; SourceRef |
 | [providers](en/providers.md) | LLMs, embedders, images, speech, video — 20+ vendors |
-| [recipes](en/recipes.md) | `fan_out_sources`, `materialize_doc`, `StatusMachine` |
+| [recipes](en/recipes.md) | `add_search_sources`, `add_materialize_doc`, `add_status_transition` |
 | [patterns](en/patterns.md) | HITL tool approvals, structured LLM, fallbacks, sessions |
 | [observability](en/observability.md) | Traces, SQLite store, dashboard, Langfuse, Postgres |
 | [mcp](en/mcp.md) | MCP client (call remote tools) and server (expose `Tool`s/`Context` as MCP) |
@@ -43,7 +43,7 @@ reference.
 | [concepts](ru/concepts.md) | Context, Artifact, Patch, Agent, Produce, provenance, HITL, баджеты |
 | [sources](ru/sources.md) | Получение данных: FileSystem, Embedding, CSV, Web; SourceRef |
 | [providers](ru/providers.md) | LLM, эмбединги, изображения, речь, видео — 20+ вендоров |
-| [recipes](ru/recipes.md) | `fan_out_sources`, `materialize_doc`, `StatusMachine` |
+| [recipes](ru/recipes.md) | `add_search_sources`, `add_materialize_doc`, `add_status_transition` |
 | [patterns](ru/patterns.md) | HITL-подтверждение инструментов, structured LLM, фолбэки, сессии |
 | [observability](ru/observability.md) | Трейсы, SQLite-хранилище, дашборд, Langfuse, Postgres |
 | [mcp](ru/mcp.md) | MCP-клиент (вызов удалённых инструментов) и сервер (отдать `Tool`/`Context` как MCP) |

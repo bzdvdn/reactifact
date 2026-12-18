@@ -53,7 +53,7 @@ class SourceRef(BaseModel):
 `SourceRef.stable_id()` хеширует `source_id:locator` плюс необязательный
 `fragment`, поэтому разные чанки одного документа получают разные refs; это
 позволяет строить детерминированные id артефактов
-(`ref:{stable_id}:{owner_id}` в `fan_out_sources`), так что повторные поиски
+(`ref:{stable_id}:{owner_id}` в `add_search_sources`), так что повторные поиски
 идемпотентны.
 
 ## Три встроенных источника
@@ -74,12 +74,12 @@ class SourceRef(BaseModel):
 SourceRef --materialized_from--> TypedDoc
 ```
 
-Рецепт [`materialize_doc`](recipes.md) кодирует ровно этот поток.
+Рецепт [`add_materialize_doc`](recipes.md) кодирует ровно этот поток.
 
 ## Типовые стадии поиска в демо
 
 ```text
-query ──► fan_out_sources ──► SourceRefs (ранжированные, скоуп на владельца)
+question port ──► add_search_sources ──► SourceRefs (ранжированные, скоуп на владельца)
                                    │
                                    ▼  (выбор релевантных + ленивое разрешение для web)
                               TypedDoc / строки

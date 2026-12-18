@@ -1,68 +1,55 @@
 # Переезд с LangGraph / CrewAI / LlamaIndex / обычного Python
 
 Переезжать целиком не нужно. Рекомендованный путь — **перенести один кусок,
-держать его рядом со старым кодом и расти оттуда**: reactifact — это
-библиотека, она композируется с тем, что уже работает. Эта страница — *как*;
-[матрица портов](port-matrix.md) — *что во что отображается*, а каждый паттерн
-ниже ссылается на запускаемый пример.
+держать его рядом со старым кодом и расти оттуда**: reactifact — библиотека и
+композируется с тем, что уже работает. [Матрица портов](port-matrix.md)
+сопоставляет паттерны с примерами.
 
 Если унести одну мысль:
 
-> **Состояние первично, исполнение производно.** Вместо того чтобы рисовать, что
-> выполнится дальше, вы описываете, какие артефакты существуют и что каждый
-> агент потребляет/производит; рантайм решает, что запускать, по изменениям
-> состояния.
+> **Состояние первично, исполнение производно.** Вместо рисования рёбер вы
+> объявляете типизированные артефакты, входные/выходные порты и callable'ы нод;
+> runtime решает, что запускать, по изменениям состояния.
 
-## 0. Уже используете reactifact?
-
-Эта страница — про перенос *других* фреймворков. Если вы обновляете сам
-reactifact, начните с [гайда миграции 0.40](migration-0.40.md) (затем
-[0.38](migration-0.38.md), [0.35](migration-0.35.md) и более старые при
-необходимости). Для совсем старого 0.1.x есть
-[гайд 0.1.x → 0.20.0](migration-0.20.md).
-
----
+Если вы обновляете сам reactifact, см. [гайд миграции 0.40](migration-0.40.md) и
+[release notes](release.md).
 
 ## 1. Карта понятий
 
 | У вас (LangGraph / LangChain / CrewAI / LlamaIndex) | reactifact |
 | --- | --- |
-| node + `add_edge` / `add_conditional_edges` | `Step` + `Type` — ребро *и есть* «кто потребляет этот тип» |
-| общий `TypedDict`/dict state, мутируемый узлами | типизированные версионируемые `Artifact`'ы в `Context` |
-| reducer (`Annotated[list, add]`) | `effects.create/update/link(...)`, компилируемые в один атомарный `Patch` |
-| checkpointer / thread state | `Context` (git-подобный), `Session`/`SessionStore`, `context.branch()`/`merge()` |
-| `interrupt()` / `Command(resume=...)` | `Ask(...)` → `PendingQuestion`, ответ через `Resume(...)` |
-| subgraph / вложенный агент | `AgentAsTool` (изолированный вложенный рантайм) или `context.branch()` |
-| conditional router / supervisor | `Consume.condition` / `Consume.by_field`, или `recipes.Router` |
-| RAG-цепочка (retriever → prompt → LLM) | `Source` + `recipes.fan_out_sources` + `recipes.materialize_doc` + structured/LLM-шаг |
-| tool loop (`create_react_agent`) | `ToolUseGroup`/`ToolUse` (или `ToolUseHITL` для approval'ов), либо `reactifact.tools.native` / `recipes.run_tool_loop` |
-| `MemorySaver` + summary-узел | артефакты `Msg` + `context.view` + `recipes.WindowSummarizer`/`RollingDigestSummarizer` |
+| node + `add_edge` / conditional edges | нода `Flow` + typed-порт; маршрут — union `node.case(Model)` или `add_router` |
+| общий `TypedDict`/dict state, мутируемый узлами | типизированные версионируемые `Artifact` в `Context` |
+| reducer (`Annotated[list, add]`) | возвращаемые модели/`Artifact`/`Linked`/`Updated` → один атомарный патч |
+| checkpointer / thread state | `Context` (git-подобный), `SessionStore`, `context.branch()`/`merge()` |
+| `interrupt()` / `Command(resume=…)` | `Human[T]` → `PendingQuestion`, resume через `ctx.resume(question_id, ...)` |
+| subgraph / вложенный агент | `AgentAsTool` (изолированный вложенный runtime) или `context.branch()` |
+| conditional router / supervisor | `node.case(Model)` / `flow.any_of` / `flow.join`, или `add_router` / `add_approval_gate` |
+| RAG-цепочка | `Source` + `add_search_sources` + `add_materialize_doc` + `llm_step`/structured-нода |
+| tool loop (`create_react_agent`) | `create_tool_agent` (blocking/HITL) или `run_tool_loop` внутри ноды |
+| `MemorySaver` + summary | артефакты сообщений + `add_window_pruner` / `add_rolling_digest_summarizer` / `ChatMemory` |
 | callbacks / LangSmith / Langfuse | нативные трейсы (`reactifact.tracing`) + `redactor=`, экспорт в Langfuse/OTLP/Postgres |
 
-## 2. Переносим один узел (до → после)
-
-Узел LangGraph, который классифицирует, а затем отвечает:
+## 2. Перенос одной ноды (до → после)
 
 ```python
-def classify(state):            # узел
+# раньше: мутация общего state dict
+def classify(state):
     return {"route": "billing" if "invoice" in state["text"] else "general"}
 
-def answer(state):              # узел
+def answer(state):
     return {"reply": llm(state["text"], route=state["route"])}
 
 graph.add_edge(START, "classify")
 graph.add_edge("classify", "answer")
 ```
 
-В reactifact *рёбра исчезают* — шаг объявляет, что читает и производит, а
-агент объявляет, что его будит:
+В reactifact рёбра — это типизированные порты; вторая нода запускается, потому
+что первая вернула `Route`:
 
 ```python
 from pydantic import BaseModel
-from reactifact import Artifact
-from reactifact._step import Emit, step
-from reactifact._group import Group
-from reactifact.consume import Consume
+from reactifact import Artifact, Flow, Linked
 
 
 class Question(BaseModel):
@@ -70,7 +57,7 @@ class Question(BaseModel):
 
 
 class Route(BaseModel):
-    thread_id: str
+    query_id: str
     kind: str
 
 
@@ -78,37 +65,32 @@ class Reply(BaseModel):
     text: str
 
 
-@step
-def classify(question: Artifact[Question]) -> Emit:
+def classify(question: Artifact[Question]) -> Route:
     kind = "billing" if "invoice" in question.data.text.lower() else "general"
-    return Emit(Route(thread_id=question.id, kind=kind), id=f"route:{question.id}")
+    return Route(query_id=question.id, kind=kind)
 
 
-@step
-def answer(route: Artifact[Route]) -> Emit:
-    # этот шаг запускается, потому что создан Route
-    return Emit(Reply(text="…"), id=f"reply:{route.id}")
+def answer(route: Artifact[Route]) -> Linked[Artifact[Reply]]:
+    return Linked(
+        Artifact(Reply(text=f"{route.data.kind}: …"), id=f"reply:{route.id}"),
+        links=(("derived_from", route),),
+    )
 
 
-classifier = Group(steps=[classify], on=Question, name="classifier")
-answerer = Group(steps=[answer], on=Route, name="answerer")
+flow = Flow("support")
+question = flow.input(Question)
+routed = flow.node(classify, inputs={"question": question}, name="classify")
+out = flow.node(answer, inputs={"route": routed}, name="answer")
+flow.output(out)
 ```
 
-`Emit` сохраняет явные id; возврат одной модели — короткая форма, когда
-автоматического id достаточно. Шагу, которому нужны сырой trigger, request или
-эффект-слот, можно передать один `inv: StepInvocation` вместо типизированных
-параметров — это низкоуровневый escape hatch, а не обычный стиль.
+Главная работа при переезде:
 
-Две вещи, на которые стоит обратить внимание — это и есть реальная работа при
-переезде:
-
-- **Право на запуск — это решение состояния, а не место в графе.** Старый граф
-  говорил «answer идёт после classify». Здесь `answer` запускается, *потому что
-  существует `Route`* — поэтому guard (`return None`, когда вход не готов) и есть
-  механизм секвенирования, а не ребро.
-- **Стабильные id.** `f"route:{question.id}"` делает повторные прогоны
-  идемпотентными (§42) — одно и то же событие дважды не дублирует состояние. Это
-  заменяет большую часть ручного учёта «уже сделано?».
+- **Право на запуск — решение состояния.** Старый граф говорил «answer после
+  classify»; здесь `answer` запускается, потому что существует `Route`. Если нода
+  должна условно пропустить работу, она возвращает `None`.
+- **Стабильные id.** `f"reply:{route.id}"` делает retry идемпотентным. Проверяйте
+  `context.get(id)` перед созданием, если нода может запускаться повторно.
 
 ## 3. State dict → артефакты
 
@@ -117,39 +99,48 @@ answerer = Group(steps=[answer], on=Route, name="answerer")
 state["facts"].append({"text": "...", "source": url})
 
 # теперь: типизированные артефакты + провенанс
-fact = effects.create(Fact(text="...", source=url))
-fact.link("extracted_from", doc)
+from reactifact import Artifact, Linked
+
+fact = Linked(
+    Artifact(Fact(text="...", source=url)),
+    links=(("extracted_from", doc),),
+)
 ```
 
-Ничего не мутируется на месте: update — это новая версия, поэтому
-`context.diff(v1, v2)` — реальная операция, а провенанс
-(`supported_by`/`derived_from`/…) — тот же граф, которым рантайм решает, что
-перезапускать, а не логгер сбоку. См. `reactifact.recipes.changed_fields` / `downstream_fields`
-— аргумент про пересчёт, сделанный наглядно.
+Ничего не мутируется на месте: update — новая версия, поэтому
+`context.diff(v1, v2)` реален, а провенанс (`supported_by`/`derived_from`/…) —
+тот граф, которым пользуется runtime. См. `changed_fields` / `downstream_fields`.
 
 ## 4. Checkpointing, потоки, time-travel
 
-- Диалоги сохраняйте через `SessionStore(FileKVBackend(...))` + `Chat`
-  (`examples/knowledge`).
-- Форкайте разведку через `context.branch()`, гоняйте агентов на каждой ветке и
-  `merge()` обратно — с настоящим `MergeConflict`, когда обе ветки трогают один
-  артефакт (`examples/forklab`).
-- Воспроизводите прошлое состояние через `reactifact.replay` / `replay_context`;
-  фиксируйте отпечаток прогона через `reactifact.audit.context_hash`
-  (`examples/fintech_audit`).
+- Диалоги — `SessionStore(FileKVBackend(...))` + `Chat`.
+- Ветвление — `context.branch()`, разные Flow на ветках, `merge()` с
+  `MergeConflict` при конфликте артефактов.
+- Воспроизведение — `reactifact.replay` / `replay_context`; отпечаток —
+  `reactifact.audit.context_hash`.
 
-## 5. Interrupt → human-in-the-loop
+## 5. Interrupt → HITL
 
 ```python
-# спросить
-return Ask("Approve the refund?", kind="approve", id=f"approve:{qid}")
-# ответить (из HTTP-хендлера / CLI)
-context.resume(question.id, "yes")
+# в typed Flow-ноде
+from pydantic import BaseModel
+from reactifact import Human
+
+
+class Approval(BaseModel):
+    approved: bool
+
+
+def ask(report: Report) -> Human[Approval]:
+    return Human("Approve the refund?", kind="approve")
+
+
+# из HTTP-хендлера / CLI
+ctx.resume(question.id, {"approved": True})
 ```
 
-Человек — просто ещё одна реакция (`PendingQuestion` — артефакт); тулы
-гейтятся так же — см. `ToolUseHITL` (тул `@tool(destructive=True)`,
-который выполняется только после одобрения) и `examples/devops`.
+Ожидающий вопрос — артефакт; tool-агенты с `hitl=True` и
+`@tool(destructive=True)` используют тот же путь approval.
 
 ## 6. RAG-цепочка → источники
 
@@ -163,92 +154,68 @@ refs = add_search_sources(flow, source=question, owner_id="q1", limit=5)
 docs = add_materialize_doc(flow, source=refs, doc_type=Doc)
 ```
 
-В starter app (`examples/starter_app/agents/rag.py`) это три обычных реактивных
-агента; `examples/knowledge` показывает полный пайплайн. Поиск — возможность
-`Source` (filesystem/CSV/web или `KnowledgePipeline` + `IndexSource` для
-векторного поиска), а не захардкоженная цепочка: меняете источник, агенты
-остаются.
+Starter app (`examples/starter_app/agents/rag.py`) собирает это typed Flow-нодами;
+`examples/knowledge` показывает полный retrieval/evidence/answer. Поиск — это
+capability `Source`; замена источника или `IndexSource` не переписывает граф.
 
 ## 7. Tool-циклы
 
-- Модель сама решает, какой тул вызвать, шаг за шагом: `ToolUseGroup` / `HITLToolGroup`
-  (`examples/devops`).
-- OpenAI-нативные `tools`/`tool_calls`: `reactifact.tools.native`
-  (композируемые функции) или `recipes.run_tool_loop` для ограниченного,
-  параллельного, mandatory-tool-aware цикла.
-- Бюджеты и честные сбои идут бесплатно: `Budget(max_runs=…, max_tool_calls=…)`,
-  а produce возвращает `None` вместо уверенной выдумки (§59).
+- Reactive агент с typed output: `create_tool_agent(..., finish=build_answer,
+  hitl=True/False)` (`examples/devops`).
+- OpenAI-native `tools`/`tool_calls`: `reactifact.tools.native` или
+  `recipes.run_tool_loop` внутри ноды (bounded, parallel, mandatory-tool aware).
+- Бюджеты и честные сбои: `Budget(max_runs=…, max_tool_calls=…)`; ноды
+  возвращают `None` вместо выдумки.
 
-## 8. «Всё или ничего» не обязательно (интероп)
+## 8. Не обязательно «всё или ничего» (интероп)
 
-- **Зовите reactifact из узла.** Ваш LangGraph-узел может собрать `Context`,
-  прогнать `Runtime` и вернуть результат — переносите по одному
-  аудируемому/вычисляющему шагу.
-- **Отдайте reactifact наружу как MCP.** `app.as_tool(...)` оборачивает
-  `Application` в `Tool`; `create_mcp_server([app.as_tool()], name="my-app")`
-  отдаёт его любому MCP-клиенту — Claude, LangGraph, CrewAI — при этом ваша
-  существующая оркестрация остаётся на месте:
-
-```python
-from reactifact.mcp import create_mcp_server
-
-# LangGraph/CrewAI-приложение вызывает этот MCP-tool без переписывания;
-# внутри reactifact `Tool` и MCP-инструменты композируются в обратную сторону.
-server = create_mcp_server([app.as_tool(name="ask_reactifact")], name="my-app")
-```
-
-  `create_mcp_server(tools, context=ctx)` также умеет отдавать read-only
-  ресурсы `context://artifacts/...`.
+- **Зовите reactifact из узла.** Соберите `Context`, запустите
+  скомпилированный Flow, верните результат — переносите по одной
+  аудируемой/вычисляющей ноде за раз.
+- **Отдайте reactifact как MCP.** `app.as_tool(...)` оборачивает `Application`
+  в `Tool`; `create_mcp_server([app.as_tool()], name="my-app")` отдаёт его любому
+  MCP-клиенту, не трогая существующую оркестрацию.
 - **Сосуществуйте по задаче.** Оставьте оркестрацию там, где она работает;
-  применяйте reactifact там, где важнее всего провенанс, детерминизм и
-  аудируемость (форма [fintech_audit](https://github.com/bzdvdn/reactifact/tree/master/examples/fintech_audit)).
+  применяйте reactifact там, где важны провенанс, детерминизм и аудит.
 
 ## 9. Ops-отображение
 
 | Задача | reactifact |
 | --- | --- |
-| трейсинг | `Tracer(store=TraceStore(...))`, `LangfuseTracer`, `OTLPTracer`, `PostgresStore`; вычистка через `RuntimeResources(redactor=…)` |
+| трейсинг | `Tracer(store=TraceStore(...))`, `LangfuseTracer`, `OTLPTracer`, `PostgresStore`; очистка `RuntimeResources(redactor=…)` |
 | сессии | `SessionStore` поверх `FileKVBackend`/`SQLiteKVBackend`/`PostgreSQLKVBackend` |
-| бюджеты/лимиты | `Budget(max_runs, max_seconds, max_iterations, max_tool_calls)` |
-| политика ошибок | fail-loud по умолчанию; `Runtime(isolate_errors=True, on_agent_error=…)` — частичный прогресс |
-| per-request данные | `Runtime.arun(request={...})` → `inv.request` (без ручных ContextVar) |
-| жизненный цикл ресурсов | `RuntimeResources.scope(factory)` / `async with` (loop-safe клиенты) |
+| бюджеты/лимиты | `Budget(max_runs, max_seconds, max_iterations, max_tool_calls, max_tokens, max_cost)` |
+| ошибки | fail-loud по умолчанию; `RunConfig(isolate_errors=True, on_agent_error=…)` — частичный прогресс |
+| per-request данные | `Runtime.arun(request={...})` / `Chat.invoke(..., request=...)` |
+| жизненный цикл ресурсов | `RuntimeResources.scope(factory)` / `async with` app lifespan |
 
 ## 10. Чеклист переезда
 
-- [ ] Каждое промежуточное значение — **типизированный `Artifact`**, не dict/`TypedDict`.
-- [ ] Каждая единица — `Step`, объявляющий `reads`/`produces`; ни один узел
-      не зовёт другой напрямую.
-- [ ] Право на запуск — guard (`return None`), а не порядок планирования.
-- [ ] Id **стабильны и перевыводимы** (`f"answer:{qid}"`,
-      `effects.create_once(...)`, `effects.create_once_from(...)`).
-- [ ] Производные артефакты `link(...)` на входы (провенанс).
-- [ ] Вызовы модели идут через `structured_llm`/`llm_reply` и возвращают `None`
-      при сбое — вызывающий показывает честный фолбэк, не фейковый ответ.
-- [ ] Для продакшн-прогонов задан `Budget`.
-- [ ] Человеческие шаги возвращают `Ask`/`Resume`, не особый случай.
-- [ ] Сессии — через `SessionStore`; ресурсы собираются на loop
-      (`RuntimeResources.scope`).
-- [ ] Трейсинг подключён (`Tracer(store=...)`), и `redactor=` задан, если данные
-      чувствительны.
+- [ ] Каждое промежуточное значение — **типизированный артефакт**, не dict/`TypedDict`.
+- [ ] Каждое преобразование — typed Flow-нода; ноды не вызывают друг друга напрямую.
+- [ ] Готовность — порт/join или `return None`, а не неявный порядок расписания.
+- [ ] Id стабильные и выводимые (`f"answer:{qid}"`, `Artifact(..., id=...)`).
+- [ ] Производные артефакты ссылаются на входы (`Linked(...)` или `provenance=`).
+- [ ] LLM-вызовы идут через `llm_step`/`structured_llm`/`llm_reply`; при сбое —
+      `None` и честный fallback.
+- [ ] Для production задан `Budget`.
+- [ ] Human-шаги возвращают `Human[T]`, отвечаются через `ctx.resume`.
+- [ ] Сессии — `SessionStore`; ресурсы — per-loop/lifespan.
+- [ ] Трейсинг включён (`Tracer(store=...)`), `redactor=` задан для чувствительных данных.
 
-## 11. Грабли
+## 11. Подводные камни
 
-- **`add_edge` нет.** Если хочется его добавить — ребро это `ProducedType`
-  на нижестоящем агенте.
-- **`effects`, а не `return patch`.** Пишите `effects.*` и возвращайте
-  `None`; рантайм компилирует набор эффектов в один атомарный коммит (возврат
-  `Patch` из `Step` — низкоуровневый escape hatch, не идиома).
-- **Артефакты — не сообщения.** Вход модели собирается из `context.view(...)` /
-  потреблённых артефактов, а не из свободного списка строк.
-- **Детерминизм — это привычка.** Используйте стабильные id и держите
-  таймстемпы/случайность вне того, что хешируете — тогда `context_hash` делает
-  прогоны сравнимыми (`examples/fintech_audit`).
+- **Нет `add_edge`.** Ребро — типизированный порт или `node.case(Model)`.
+- **Возвращайте изменения, не мутируйте.** Модель/`Artifact`/`Linked`/`Updated`/
+  `Deleted`; `Context`/`Effects` — только документированные escape hatch'и.
+- **Артефакты — не сообщения.** Вход модели собирайте из типизированных
+  продуктов/`Transcript`, а не из свободного списка строк.
+- **Детерминизм — привычка.** Стабильные id, сортировка коллекций, без времени в
+  content hash; тогда `context_hash` делает прогоны сравнимыми.
 
-## 12. Куда смотреть дальше
+## 12. Куда дальше
 
-- [Матрица портов](port-matrix.md) — канонический паттерн → пример reactifact.
-- [Быстрый старт](quickstart.md) — типизированный LLM-шаг, tools, RAG и чат в несколько строк.
-- [Семантика планировщика](scheduler-semantics.md) — контракт исполнения, на
-  который вы переезжаете.
-- [Паттерны](patterns.md) / [Рецепты](recipes.md) — переиспользуемые блоки.
+- [Матрица портов](port-matrix.md)
+- [Quickstart](quickstart.md)
+- [Паттерны](patterns.md) / [Рецепты](recipes.md)
+- [Семантика планировщика](scheduler-semantics.md)

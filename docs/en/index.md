@@ -47,7 +47,7 @@ with DI”, it is a much closer mental model than a task queue.
 | I want to… | Start with | Then |
 | --- | --- | --- |
 | See it run (no API key) | `reactifact demo` | [Quickstart](quickstart.md) |
-| Build a knowledge assistant | [Knowledge base](knowledge.md) + recipes `fan_out_sources`/`materialize_doc` / `examples/knowledge_formats` | [Sources](sources.md), [Examples](examples.md) |
+| Build a knowledge assistant | [Knowledge base](knowledge.md) + recipes `add_search_sources`/`add_materialize_doc` / `examples/knowledge_formats` | [Sources](sources.md), [Examples](examples.md) |
 | Run experiments with agents | [Branching](branching.md) + `forklab` example | [Eval](eval.md), [Replay](replay.md) |
 | Build a web app | `reactifact new app my-app` + [Quickstart](quickstart.md) | [Chat](chat.md), [FastAPI template](https://github.com/bzdvdn/reactifact/tree/master/reactifact/templates/fastapi_chat) |
 | Use it in existing code | [Quickstart](quickstart.md) + `recipes.llm_step` | [Concepts](concepts.md), [Effects](effects.md) |
@@ -149,9 +149,9 @@ first one's output exists, and the answer carries *proof* of where it came from:
 ```python
 from pydantic import BaseModel
 
-from reactifact import Artifact, Budget, Context, RunConfig, RuntimeResources, Application
-from reactifact._step import Emit, step
-from reactifact._pipeline import Pipeline
+from reactifact import (
+    Artifact, Budget, Context, Flow, Linked, RunConfig, RuntimeResources, SUPPORTED_BY,
+)
 
 
 class Question(BaseModel):
@@ -172,30 +172,37 @@ DOCS = {
 }
 
 
-@step
 def find_evidence(question: Question) -> Evidence | None:
     hit = next((v for k, v in DOCS.items() if k in question.text.lower()), None)
     return Evidence(text=hit) if hit is not None else None
 
 
-@step
-def answer_from_evidence(evidence: Artifact[Evidence]) -> Emit:
-    return Emit(Answer(text=evidence.data.text), links=(("supported_by", evidence),))
+def answer_from_evidence(evidence: Artifact[Evidence]) -> Linked[Artifact[Answer]]:
+    return Linked(
+        Artifact(Answer(text=evidence.data.text), id=f"answer:{evidence.id}"),
+        links=((SUPPORTED_BY, evidence),),
+    )
 
 
-pipeline = Pipeline(seed_type=Question, answer_type=Answer).add(
-    [find_evidence, answer_from_evidence]
+flow = Flow("qa")
+question = flow.input(Question)
+evidence = flow.node(find_evidence, inputs={"question": question}, name="find_evidence")
+answer = flow.node(
+    answer_from_evidence,
+    inputs={"evidence": evidence},
+    name="answer_from_evidence",
 )
-app = pipeline.to_application(config=RunConfig(budget=Budget(max_runs=10)))
+flow.output(answer)
+app = flow.compile(config=RunConfig(budget=Budget(max_runs=10)))
 
 ctx = Context(resources=RuntimeResources())
 ctx.create(Question(text="what's your refund policy?"))
-app.run_context(ctx)  # both steps react — nobody wired them together
+app.run_context(ctx)
 
-answer = ctx.latest(Answer)
-evidence = ctx.related(answer.id, "supported_by")[0]
-print(answer.data.text)                     # "Refunds are available within 14 days of purchase."
-print("supported_by:", evidence.data.text)  # provenance you can trace, not just a string in a log
+result = ctx.latest(Answer)
+evidence_artifact = ctx.related(result.id, "supported_by")[0]
+print(result.data.text)
+print("supported_by:", evidence_artifact.data.text)
 ```
 
 That is the whole loop: **create an artifact → agents react → a patch is applied

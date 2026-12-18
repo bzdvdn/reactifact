@@ -1,3 +1,5 @@
+> **Historical guide.** This page documents an older reactifact version and is kept for upgrade reference. For current code use the typed `Flow` API — see [Quickstart](quickstart.md) and [Concepts](concepts.md).
+
 # Migrating to reactifact 0.32.0
 
 0.32 is a correctness and authoring-ergonomics release. No public symbol is

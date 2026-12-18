@@ -155,7 +155,7 @@ bounds a slow one.
 | `max_runs` | work slicing + the match loop, in `_arun_once_impl` | `budget_runs_exceeded` |
 | `max_seconds` | a hard turn deadline: the generation loop runs under `asyncio.timeout(...)`, so the in-flight generation is cancelled; also published to `resources.budget_deadline` for tool loops | `budget_time_exceeded` |
 | `max_iterations` | the `_arun_impl` loop bound | `iterations_exhausted` |
-| `max_tool_calls` | tool loops (`ToolUse`/`ToolUseGroup`), not the runtime core | loop stops, honest answer |
+| `max_tool_calls` | tool loops (`create_tool_agent` / `run_tool_loop`), not the runtime core | loop stops, honest answer |
 | `max_tokens` | `_budget_exhausted()` between generations + tool loops (via `resources.budget_tracker`); counted from every LLM response's usage, tracer-independent | `budget_tokens_exceeded` |
 | `max_cost` | same, from `RuntimeResources(pricer=…)` | `budget_cost_exceeded` (inert without a pricer) |
 
