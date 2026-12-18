@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -627,9 +627,18 @@ class ScenarioLab:
         )
         return resources
 
-    async def run(self, *seed: Any, max_iterations: int = 100) -> ScenarioResult:
+    async def run(
+        self,
+        *seed: Any,
+        max_iterations: int = 100,
+        request: Mapping[str, Any] | None = None,
+    ) -> ScenarioResult:
         """Seeds `seed` artifacts into a fresh `Context`, runs the agents to
         completion (or budget/iteration exhaustion), and returns the result.
+
+        `request=` is the turn's read-only request mapping (the same one
+        `Application.run(..., request=...)` installs): nodes read it through
+        an injected `CurrentRequest`.
         """
         context = Context(resources=self._build_resources())
         for data in seed:
@@ -642,14 +651,22 @@ class ScenarioLab:
             isolate_errors=self._isolate_errors,
             context=context,
             max_iterations=max_iterations,
+            request=request,
             on_event=self._on_event,
         )
 
-    def run_sync(self, *seed: Any, max_iterations: int = 100) -> ScenarioResult:
+    def run_sync(
+        self,
+        *seed: Any,
+        max_iterations: int = 100,
+        request: Mapping[str, Any] | None = None,
+    ) -> ScenarioResult:
         """Synchronous `run()` — mirrors `Runtime.run()`/`run_once()` for plain
         (non-async) pytest tests. Uses `asyncio.run`, so it can't be called from
         inside an already-running event loop."""
-        return asyncio.run(self.run(*seed, max_iterations=max_iterations))
+        return asyncio.run(
+            self.run(*seed, max_iterations=max_iterations, request=request)
+        )
 
     def scenario(self) -> Scenario:
         """Starts a multi-turn scenario: one `Context` reused across `.turn()`
@@ -691,6 +708,7 @@ async def _execute_turn(
     isolate_errors: bool,
     context: Context,
     max_iterations: int,
+    request: Mapping[str, Any] | None = None,
     on_event: EventCallback | None = None,
 ) -> ScenarioResult:
     """Runs one turn to completion: install faults/recorder, `runtime.arun()`,
@@ -711,7 +729,10 @@ async def _execute_turn(
             FaultInstaller(agents, faults, recorder, resources=context.resources),
             ResourceFaultInstaller(context.resources, resource_faults),
         ):
-            await runtime.arun(max_iterations=max_iterations)
+            await runtime.arun(
+                max_iterations=max_iterations,
+                request=request,
+            )
     finally:
         progress_events = _drain_events(progress_queue)
         context.unsubscribe(progress_queue)
@@ -768,7 +789,12 @@ class Scenario:
         self.all_calls: list[ToolCallRecord] = []
         self.all_progress_events: list[ProgressEvent] = []
 
-    async def turn(self, *seed: Any, max_iterations: int = 100) -> ScenarioResult:
+    async def turn(
+        self,
+        *seed: Any,
+        max_iterations: int = 100,
+        request: Mapping[str, Any] | None = None,
+    ) -> ScenarioResult:
         for data in seed:
             self.context.create(data)
         result = await _execute_turn(
@@ -779,6 +805,7 @@ class Scenario:
             isolate_errors=self._isolate_errors,
             context=self.context,
             max_iterations=max_iterations,
+            request=request,
             on_event=self._on_event,
         )
         if result.trace is not None:
@@ -787,9 +814,16 @@ class Scenario:
         self.all_progress_events.extend(result.progress_events)
         return result
 
-    def turn_sync(self, *seed: Any, max_iterations: int = 100) -> ScenarioResult:
+    def turn_sync(
+        self,
+        *seed: Any,
+        max_iterations: int = 100,
+        request: Mapping[str, Any] | None = None,
+    ) -> ScenarioResult:
         """Synchronous `turn()` — see `ScenarioLab.run_sync`."""
-        return asyncio.run(self.turn(*seed, max_iterations=max_iterations))
+        return asyncio.run(
+            self.turn(*seed, max_iterations=max_iterations, request=request)
+        )
 
     @property
     def relations(self) -> RelationAssertions:

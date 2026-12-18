@@ -32,6 +32,8 @@ from ..consume import Consume, CorrelatedConsume
 from ..context import Context
 from ..decisions import record_decision
 from ..di import from_key_of, is_injected
+from ..di import is_optional as _annotation_is_optional
+from ..di import strip_annotated as _strip_annotated_di
 from ..effects import Effects, current_effects
 from ..events import Event, EventType
 from ..interaction import Progress
@@ -50,6 +52,7 @@ from ..runtime.context import (
 )
 from ..runtime.errors import MissingInputError, MissingResourceError
 from ..types import type_id_of
+from .annotations import Unscoped
 from .primitives import Deleted, Deletion, Human, Linked, Outbox, Updated
 from .specs import SelectSpec
 
@@ -65,6 +68,8 @@ class _ReturnInfo:
     produces: tuple[type[BaseModel], ...]
     human_answers: tuple[type[BaseModel], ...]
     deletes: tuple[type[BaseModel], ...] = ()
+    #: Lifecycle event each produced/deleted type emits during a run.
+    events: tuple[tuple[type[BaseModel], EventType], ...] = ()
 
 
 def _is_model_type(value: object) -> TypeGuard[type[BaseModel]]:
@@ -95,6 +100,7 @@ def _return_info(annotation: object) -> _ReturnInfo | None:
         produces: list[type[BaseModel]] = []
         humans: list[type[BaseModel]] = []
         deletes: list[type[BaseModel]] = []
+        events: list[tuple[type[BaseModel], EventType]] = []
         for part in get_args(annotation):
             if part is type(None):
                 continue
@@ -104,11 +110,13 @@ def _return_info(annotation: object) -> _ReturnInfo | None:
             produces.extend(nested.produces)
             humans.extend(nested.human_answers)
             deletes.extend(nested.deletes)
+            events.extend(nested.events)
         return (
             _ReturnInfo(
                 tuple(dict.fromkeys(produces)),
                 tuple(dict.fromkeys(humans)),
                 tuple(dict.fromkeys(deletes)),
+                tuple(dict.fromkeys(events)),
             )
             or None
         )
@@ -116,6 +124,7 @@ def _return_info(annotation: object) -> _ReturnInfo | None:
         produces = []
         humans = []
         deletes = []
+        events = []
         for part in get_args(annotation):
             if part is Ellipsis:
                 continue
@@ -125,11 +134,13 @@ def _return_info(annotation: object) -> _ReturnInfo | None:
             produces.extend(nested.produces)
             humans.extend(nested.human_answers)
             deletes.extend(nested.deletes)
+            events.extend(nested.events)
         return (
             _ReturnInfo(
                 tuple(dict.fromkeys(produces)),
                 tuple(dict.fromkeys(humans)),
                 tuple(dict.fromkeys(deletes)),
+                tuple(dict.fromkeys(events)),
             )
             or None
         )
@@ -138,7 +149,7 @@ def _return_info(annotation: object) -> _ReturnInfo | None:
         arg = args[0] if len(args) == 1 else None
         if not _is_model_type(arg):
             return None
-        return _ReturnInfo((arg,), ())
+        return _ReturnInfo((arg,), (), (), ((arg, EventType.ARTIFACT_CREATED),))
     if origin is Linked:
         args = get_args(annotation)
         return _return_info(args[0]) if len(args) == 1 else None
@@ -147,27 +158,47 @@ def _return_info(annotation: object) -> _ReturnInfo | None:
         arg = args[0] if len(args) == 1 else None
         if not _is_model_type(arg):
             return None
-        return _ReturnInfo((PendingQuestion,), (arg,))
+        return _ReturnInfo(
+            (PendingQuestion,),
+            (arg,),
+            (),
+            ((PendingQuestion, EventType.ARTIFACT_CREATED),),
+        )
     if origin is Updated:
         args = get_args(annotation)
         arg = args[0] if len(args) == 1 else None
         if not _is_model_type(arg):
             return None
-        return _ReturnInfo((arg,), ())
+        return _ReturnInfo((arg,), (), (), ((arg, EventType.ARTIFACT_UPDATED),))
     if origin is Deleted:
         args = get_args(annotation)
         arg = args[0] if len(args) == 1 else None
         if not _is_model_type(arg):
             return None
-        return _ReturnInfo((Deletion,), (), (arg,))
+        return _ReturnInfo(
+            (Deletion,),
+            (),
+            (arg,),
+            (
+                (Deletion, EventType.ARTIFACT_CREATED),
+                (arg, EventType.ARTIFACT_DELETED),
+            ),
+        )
     if origin is Outbox:
         args = get_args(annotation)
         arg = args[0] if len(args) == 1 else None
         if not _is_model_type(arg):
             return None
-        return _ReturnInfo((PendingAction,), ())
+        return _ReturnInfo(
+            (PendingAction,),
+            (),
+            (),
+            ((PendingAction, EventType.ARTIFACT_CREATED),),
+        )
     if isinstance(annotation, type) and issubclass(annotation, BaseModel):
-        return _ReturnInfo((annotation,), ())
+        return _ReturnInfo(
+            (annotation,), (), (), ((annotation, EventType.ARTIFACT_CREATED),)
+        )
     return None
 
 
@@ -240,16 +271,11 @@ def _normalize_provenance(
 
 
 def _strip_annotated(annotation: Any) -> Any:
-    while get_origin(annotation) is Annotated:
-        annotation = get_args(annotation)[0]
-    return annotation
+    return _strip_annotated_di(annotation)
 
 
 def _is_optional(annotation: Any) -> bool:
-    origin = get_origin(annotation)
-    if origin in (types.UnionType, Union):
-        return any(arg is type(None) for arg in get_args(annotation))
-    return False
+    return _annotation_is_optional(annotation)
 
 
 def _annotation_types(annotation: Any) -> tuple[list[type], bool, bool]:
@@ -307,7 +333,7 @@ def _is_unscoped(annotation: Any) -> bool:
     if get_origin(annotation) is not Annotated:
         return False
     for meta in get_args(annotation)[1:]:
-        if type(meta).__name__ == "Unscoped":
+        if isinstance(meta, Unscoped):
             return True
         if getattr(meta, "cross_turn", False):
             return True
@@ -360,12 +386,13 @@ def _missing_service_type(annotation: Any) -> Any | None:
         if origin in (types.UnionType, Union)
         else [stripped]
     )
+    injected = is_injected(annotation)
     for candidate in candidates:
         if getattr(candidate, "__supertype__", None) is not None:
             return candidate
         if not isinstance(candidate, type):
             continue
-        if issubclass(candidate, BaseModel):
+        if issubclass(candidate, BaseModel) and not injected:
             continue
         return candidate
     return None
@@ -386,12 +413,14 @@ def _service_for(context: Context, annotation: Any) -> Any:
             return current_request()
         if member is Invocation:
             return current_invocation()
+    optional = _is_optional(annotation)
+    injected = is_injected(annotation)
     key = from_key_of(annotation)
     if key is not None:
         value = context.resources.get(key)
         if value is not None:
             return value
-        if _is_optional(annotation):
+        if optional:
             return None
         return context.resources.require(key)
     annotation = _strip_annotated(annotation)
@@ -412,11 +441,13 @@ def _service_for(context: Context, annotation: Any) -> Any:
             return registered
         if not isinstance(candidate, type):
             continue
-        if issubclass(candidate, BaseModel):
+        if issubclass(candidate, BaseModel) and not injected:
             continue
         service = context.resources.resolve(candidate)
         if service is not None:
             return service
+    if injected and optional:
+        return None
     return _MISSING
 
 
@@ -542,8 +573,10 @@ class CompiledNode:
         self._return_info = info
         self.produces = info.produces
         self.deletes = info.deletes
+        self.return_events = info.events
         self.artifact_type = self.produces[0] if self.produces else None
         self.human_answers = info.human_answers
+        self._effective_consumes: tuple[Consume, ...] | None = None
         self._default_relation = _normalize_provenance(provenance)
         self._marker_base = marker_base
         self._group: Any = None
@@ -557,6 +590,7 @@ class CompiledNode:
             if param_name in skipped:
                 continue
             annotation = self._hints.get(param_name, param.annotation)
+            unscoped = _is_unscoped(annotation)
             if get_origin(annotation) is Annotated:
                 base = get_args(annotation)[0]
                 if type(base).__name__ == "Latest":
@@ -579,6 +613,7 @@ class CompiledNode:
                         artifact=artifact_type.__name__,
                         required=required,
                         collection=is_collection,
+                        unscoped=unscoped,
                         gate_source="implicit",
                     )
                 )
@@ -1025,6 +1060,7 @@ class CompiledGroup:
         self.name = node.name
         self.steps = cast(Any, [node])
         self.consumes = list(consumes)
+        node._effective_consumes = tuple(consumes)
         self.triggers = [
             trigger for consume in self.consumes for trigger in consume.to_triggers()
         ]
@@ -1308,6 +1344,7 @@ class CompiledFlow:
         self._extra_seed_types = tuple(extra_seed_types)
         self._extra_terminal_types = tuple(extra_terminal_types)
         self._groups = list(groups)
+        self._groups_view: list[Any] | None = None
         self._frozen = False
         self._wiring_cache: Any = None
 
@@ -1317,14 +1354,16 @@ class CompiledFlow:
 
     @property
     def groups(self) -> list[Any]:
-        seen: set[int] = set()
-        out: list[Any] = []
-        for group in self._groups:
-            if id(group) in seen:
-                continue
-            seen.add(id(group))
-            out.append(group)
-        return out
+        if self._groups_view is None:
+            seen: set[int] = set()
+            out: list[Any] = []
+            for group in self._groups:
+                if id(group) in seen:
+                    continue
+                seen.add(id(group))
+                out.append(group)
+            self._groups_view = out
+        return self._groups_view
 
     @property
     def branches(self) -> tuple[Any, ...]:

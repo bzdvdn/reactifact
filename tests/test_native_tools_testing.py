@@ -12,10 +12,12 @@ from reactifact import (
     ArtifactKey,
     Budget,
     Context,
+    CurrentRequest,
     Flow,
     PendingQuestion,
     RunConfig,
     RuntimeResources,
+    current_request,
     tool,
 )
 from reactifact.chat import Chat
@@ -75,6 +77,20 @@ class Ask(BaseModel):
 
 class Reply(BaseModel):
     text: str
+
+
+class RequestAsked(BaseModel):
+    text: str
+
+
+class RequestAnswered(BaseModel):
+    text: str
+
+
+async def _answer_request(
+    question: RequestAsked, request: CurrentRequest
+) -> RequestAnswered:
+    return RequestAnswered(text=f"{question.text}:{request.get('user', 'anon')}")
 
 
 class UsageLLM(LLMProvider):
@@ -987,3 +1003,32 @@ def test_testing_runtime_helpers_and_pytest_plugin_hooks(monkeypatch):
         )
         assert isinstance(lab, ScenarioLab)
     assert mode_from_env() in {"live", "record", "replay"}
+
+
+def test_scenario_lab_and_scenario_forward_turn_request() -> None:
+    flow = Flow("request-scenario")
+    q = flow.input(RequestAsked)
+    out = flow.node(_answer_request, inputs={"question": q}, name="answer")
+    flow.output(out)
+
+    lab = ScenarioLab(flow.compile())
+    result = lab.run_sync(RequestAsked(text="hi"), request={"user": "alice"})
+    assert result.context.latest(RequestAnswered).data.text == "hi:alice"  # type: ignore[union-attr]
+    assert dict(current_request()) == {}
+
+    sync_scenario = lab.scenario()
+    sync_turn = sync_scenario.turn_sync(
+        RequestAsked(text="sync"), request={"user": "dave"}
+    )
+    assert sync_turn.context.latest(RequestAnswered).data.text == "sync:dave"  # type: ignore[union-attr]
+    assert dict(current_request()) == {}
+
+    async def _scenario() -> None:
+        async_res = await lab.run(RequestAsked(text="yo"), request={"user": "bob"})
+        assert async_res.context.latest(RequestAnswered).data.text == "yo:bob"  # type: ignore[union-attr]
+        scenario = lab.scenario()
+        turn1 = await scenario.turn(RequestAsked(text="one"), request={"user": "carol"})
+        assert turn1.context.latest(RequestAnswered).data.text == "one:carol"  # type: ignore[union-attr]
+        assert dict(current_request()) == {}
+
+    asyncio.run(_scenario())

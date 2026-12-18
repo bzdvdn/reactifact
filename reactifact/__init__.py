@@ -54,6 +54,7 @@ from .flow import (
     Port,
     TypeInfo,
     TypeRegistry,
+    Unscoped,
     Updated,
 )
 from .interaction import Progress
@@ -119,6 +120,7 @@ __all__ = [
     "Port",
     "TypeInfo",
     "TypeRegistry",
+    "Unscoped",
     "Updated",
     "Artifact",
     "ArtifactKey",

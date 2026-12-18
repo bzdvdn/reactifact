@@ -63,28 +63,62 @@ def optional_base(annotation: Any) -> tuple[Any, bool]:
     return annotation, False
 
 
+def strip_annotated(annotation: Any) -> Any:
+    """Strip one or more outer ``Annotated[...]`` layers."""
+    while get_origin(annotation) is Annotated:
+        annotation = get_args(annotation)[0]
+    return annotation
+
+
+def is_optional(annotation: Any) -> bool:
+    """Whether ``annotation`` is optional after unwrapping ``Annotated``.
+
+    Handles both ``T | None`` and ``Annotated[T | None, ...]``, as well as
+    ``Annotated[T, ...] | None``.
+    """
+    base = strip_annotated(annotation)
+    origin = get_origin(base)
+    if origin in (Union, types.UnionType):
+        return any(arg is type(None) for arg in get_args(base))
+    return False
+
+
 def is_injected(annotation: Any) -> bool:
     """Whether `annotation` is (or wraps) `Annotated[T, Inject()]`.
 
-    Accepts both ``Injected[T]`` and ``Injected[T] | None`` — the marker is
-    looked up after unwrapping an optional union, so the two spellings are
-    interchangeable.
+    Accepts both ``Injected[T]`` / ``Injected[T] | None`` and
+    ``Injected[T | None]`` — the marker is found through optional unions on
+    either side of the ``Annotated`` layer.
     """
     base, _ = optional_base(annotation)
-    if get_origin(base) is not Annotated:
-        return False
-    return any(isinstance(meta, Inject) for meta in get_args(base)[1:])
+    if get_origin(base) is Annotated and any(
+        isinstance(meta, Inject) for meta in get_args(base)[1:]
+    ):
+        return True
+    if get_origin(annotation) in (Union, types.UnionType):
+        return any(
+            is_injected(arg) for arg in get_args(annotation) if arg is not type(None)
+        )
+    return False
 
 
 def from_key_of(annotation: Any) -> Any | None:
-    """The `ResourceKey` carried by `Annotated[T, KEY]`, if any."""
-    if get_origin(annotation) is not Annotated:
-        return None
+    """The `ResourceKey` carried by ``Annotated[T, KEY]``, through optional unions."""
     from .resources import ResourceKey
 
-    for meta in get_args(annotation)[1:]:
-        if isinstance(meta, ResourceKey):
-            return meta
+    origin = get_origin(annotation)
+    if origin is Annotated:
+        for meta in get_args(annotation)[1:]:
+            if isinstance(meta, ResourceKey):
+                return meta
+        return from_key_of(get_args(annotation)[0])
+    if origin in (Union, types.UnionType):
+        for arg in get_args(annotation):
+            if arg is type(None):
+                continue
+            key = from_key_of(arg)
+            if key is not None:
+                return key
     return None
 
 
@@ -92,6 +126,9 @@ __all__ = [
     "Depends",
     "Inject",
     "Injected",
+    "from_key_of",
     "is_injected",
+    "is_optional",
     "optional_base",
+    "strip_annotated",
 ]

@@ -60,7 +60,7 @@ app = flow.compile(config=RunConfig(traces=True))
 | `flow.any_of(*ports)` / `flow.join(*ports, key=..., debounce=...)` | alternative fan-in / correlated all-of barrier |
 | `flow.connect(source, target)` | bind a source port to a node input port |
 | `flow.output(port)` | mark a terminal port |
-| `flow.groups` / `flow.pipeline` | compiled native groups / compiled definition view |
+| `flow.groups` / `flow.pipeline` | cached compiled native groups / compiled definition snapshot |
 | `flow.validate(...)` / `flow.wiring(...)` / `flow.describe()` / `flow.mermaid()` / `flow.artifacts()` | static contract/inspection |
 | `flow.compile(...)` / `flow.run(...)` / `flow.arun(...)` | build `Application` or run a fresh context |
 
@@ -81,6 +81,7 @@ a list/tuple of them, or `None`.
 | `Human[Answer](question, *, kind="general", notes=, id=)` | HITL `PendingQuestion` with schema from `Answer` |
 | `Outbox(payload, *, kind=, idempotency_key, id=)` | enqueue a `PendingAction` for the dispatcher |
 | `DeletionEvent[T]` | payload of a `.deleted` port |
+| `Unscoped()` | `Annotated` marker to read matching artifacts across correlation scopes |
 
 ## Context and artifacts
 

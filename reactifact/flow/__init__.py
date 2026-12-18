@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from .annotations import Unscoped
 from .primitives import Deleted, Deletion, Human, Linked, Outbox, Updated
 
 if TYPE_CHECKING:
@@ -37,6 +38,7 @@ __all__ = [
     "Port",
     "TypeInfo",
     "TypeRegistry",
+    "Unscoped",
     "Updated",
 ]
 

@@ -19,4 +19,14 @@ class Scope:
     aliases: tuple[str, ...] = ()
 
 
-__all__ = ["Scope"]
+@dataclass(frozen=True, slots=True)
+class Unscoped:
+    """Read an artifact across scopes/turns for one node parameter.
+
+    Use as ``Annotated[History | None, Unscoped()]`` on a ``Flow.node``
+    parameter when the node should see matching artifacts outside the node's
+    current correlation scope.
+    """
+
+
+__all__ = ["Scope", "Unscoped"]

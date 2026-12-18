@@ -44,6 +44,14 @@ class Digest(BaseModel):
     text: str
 
 
+class Done(BaseModel):
+    text: str
+
+
+def _done(final: FinalResponse) -> Done:
+    return Done(text=final.text)
+
+
 def _build(round_no: int, text: str) -> Summary:
     return Summary(round=round_no, text=text)
 
@@ -504,3 +512,130 @@ def test_pruner_wakes_on_subclasses_via_port_subclasses():
     asyncio.run(flow.compile(validate=False).runtime(ctx).arun())
     remaining = ctx.list_artifacts(ChildMsg)
     assert [artifact.data.text for artifact in remaining] == ["m2"]
+
+
+def test_digest_explicit_message_types_decouples_wake_from_collection():
+    flow = Flow("digest-explicit")
+    flow.input(Question)
+    final = flow.input(FinalResponse)
+    add_rolling_digest_summarizer(
+        flow,
+        source=final,
+        message_types=[Question, FinalResponse],
+        artifact_type=Digest,
+        summarize=_own_render_digest,
+        build=_build_digest,
+        window=2,
+        trigger=3,
+        name="digest-explicit",
+    )
+    done = flow.node(_done, inputs={"final": final}, name="done")
+    flow.output(done)
+
+    async def _arun() -> Context:
+        ctx = Context()
+        runtime = flow.compile(validate=False).runtime(ctx)
+        ctx.create(Question(text="q0"))
+        await runtime.arun()
+        assert ctx.get("digest") is None  # wake port is FinalResponse, not Question
+
+        for i in range(5):
+            ctx.create(Question(text=f"q{i}"))
+            ctx.create(FinalResponse(text=f"r{i}"))
+            await runtime.arun()
+        return ctx
+
+    ctx = asyncio.run(_arun())
+    digest = ctx.get("digest")
+    assert digest is not None
+    assert "Question:q0" in digest.data.text
+    assert "FinalResponse:r0" in digest.data.text
+    remaining = [
+        *ctx.list_artifacts(Question),
+        *ctx.list_artifacts(FinalResponse),
+    ]
+    assert len(remaining) == 2
+
+
+def test_pruner_and_summarizer_accept_explicit_message_types():
+    async def _run() -> tuple[Context, Context]:
+        prune_flow = Flow("prune-explicit")
+        prune_flow.input(Question)
+        final = prune_flow.input(FinalResponse)
+        add_window_pruner(
+            prune_flow,
+            source=final,
+            message_types=[Question, FinalResponse],
+            keep=1,
+            name="prune-explicit",
+        )
+        prune_done = prune_flow.node(_done, inputs={"final": final}, name="done")
+        prune_flow.output(prune_done)
+
+        ctx = Context()
+        runtime = prune_flow.compile(validate=False).runtime(ctx)
+        ctx.create(Question(text="q0"))
+        await runtime.arun()
+        assert len(ctx.list_artifacts(Question)) == 1  # not woken by Question
+        ctx.create(FinalResponse(text="r0"))
+        await runtime.arun()
+        assert not ctx.list_artifacts(Question)
+        assert len(ctx.list_artifacts(FinalResponse)) == 1
+
+        summarize_flow = Flow("summarize-explicit")
+        summarize_flow.input(Question)
+        final2 = summarize_flow.input(FinalResponse)
+        add_window_summarizer(
+            summarize_flow,
+            source=final2,
+            message_types=[Question, FinalResponse],
+            artifact_type=Summary,
+            summarize=_offline_summarize,
+            build=_build,
+            window=2,
+            every=2,
+            name="summarize-explicit",
+        )
+        summarize_done = summarize_flow.node(
+            _done, inputs={"final": final2}, name="done"
+        )
+        summarize_flow.output(summarize_done)
+        ctx2 = Context()
+        runtime2 = summarize_flow.compile(validate=False).runtime(ctx2)
+        ctx2.create(Question(text="only-q"))
+        await runtime2.arun()
+        assert not ctx2.list_artifacts(Summary)
+        ctx2.create(FinalResponse(text="then-r"))
+        await runtime2.arun()
+        return ctx, ctx2
+
+    _pruned, summarized = asyncio.run(_run())
+    summaries = summarized.list_artifacts(Summary)
+    assert len(summaries) == 1
+    assert "only-q" in summaries[0].data.text
+    assert "then-r" in summaries[0].data.text
+
+
+def test_memory_recipes_validate_explicit_message_types():
+    flow = Flow("bad-types")
+    final = flow.input(FinalResponse)
+    with pytest.raises(ValueError, match="message_type"):
+        add_window_pruner(flow, source=final, message_types=[], keep=1)
+    with pytest.raises(TypeError, match="message_type"):
+        add_window_summarizer(
+            flow,
+            source=final,
+            message_types=["not-a-type"],  # type: ignore[list-item]
+            artifact_type=Summary,
+            summarize=_offline_summarize,
+            build=_build,
+        )
+    with pytest.raises(TypeError, match="message_type"):
+        add_rolling_digest_summarizer(
+            flow,
+            source=final,
+            message_types=["not-a-type"],  # type: ignore[list-item]
+            artifact_type=Digest,
+            summarize=_offline_digest,
+            build=_build_digest,
+        )

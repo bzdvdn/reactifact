@@ -136,6 +136,18 @@ def _message_types_from_ports(ports: Sequence[Port[Any]]) -> tuple[type[Any], ..
     return _message_types(found)
 
 
+def _resolve_collect_types(
+    source: PortSource | Sequence[PortSource],
+    message_types: type[Any] | Sequence[type[Any]] | None,
+) -> tuple[tuple[type[Any], ...], tuple[type[Any], ...]]:
+    """Return ``(wake_types, collect_types)`` for a memory recipe."""
+    wake_types = _message_types_from_ports(_source_ports(source))
+    collect_types = (
+        wake_types if message_types is None else _message_types(message_types)
+    )
+    return wake_types, collect_types
+
+
 def _source_port(flow: Flow, source: PortSource | Sequence[PortSource]) -> Any:
     ports = _source_ports(source)
     if len(ports) == 1:
@@ -181,6 +193,7 @@ def add_window_summarizer(
     *,
     source: PortSource | Sequence[PortSource],
     artifact_type: type[SummaryT],
+    message_types: type[Any] | Sequence[type[Any]] | None = None,
     summarize: Callable[[RuntimeResources, str], Awaitable[str | None]],
     build: Callable[[int, str], SummaryT],
     window: int = 8,
@@ -194,8 +207,9 @@ def add_window_summarizer(
 ) -> Port[SummaryT]:
     """Mount periodic window checkpoint summarization on a typed ``Flow``.
 
-    Wakes on ``source`` message port(s); every ``every`` messages it snapshots
-    the latest ``window`` messages into a summary artifact keyed by ``id_of``.
+    Wakes on ``source`` port(s); every ``every`` messages it snapshots the
+    latest ``window`` messages from ``message_types`` (default: types bound to
+    ``source``) into a summary artifact keyed by ``id_of``.
     """
     if window < 1:
         raise ValueError("window must be >= 1")
@@ -204,14 +218,14 @@ def add_window_summarizer(
     if not (isinstance(artifact_type, type) and issubclass(artifact_type, BaseModel)):
         raise TypeError("artifact_type must be a BaseModel subclass")
     source_port = _source_port(flow, source)
-    message_types = _message_types_from_ports(_source_ports(source))
+    wake_types, collect_types = _resolve_collect_types(source, message_types)
 
     async def summarize_window(
         context: Context,
         source_art: Artifact[Any] | None,
     ) -> Artifact[Any] | None:
         del source_art
-        messages = _collect_messages(context, message_types)
+        messages = _collect_messages(context, collect_types)
         count = len(messages)
         round_no = count // every
         if round_no == 0:
@@ -228,7 +242,7 @@ def add_window_summarizer(
 
     summarize_window.__annotations__ = {
         "context": Context,
-        "source_art": _source_annotation(message_types),
+        "source_art": _source_annotation(wake_types),
         "return": _artifact_annotation(artifact_type),
     }
     node = flow.node(
@@ -244,23 +258,28 @@ def add_window_pruner(
     flow: Flow,
     *,
     source: PortSource | Sequence[PortSource],
+    message_types: type[Any] | Sequence[type[Any]] | None = None,
     keep: int = 8,
     order_key: Callable[[Artifact[MsgT]], Any] = lambda a: a.created_at,
     provenance: RelationName | str | bool | None = None,
     name: str = "window-pruner",
 ) -> NodeHandle[Any]:
-    """Mount standalone pruning of ``source`` message types beyond ``keep``."""
+    """Mount standalone pruning of ``message_types`` beyond ``keep``.
+
+    Wakes on ``source``; ``message_types`` defaults to the types bound to
+    ``source``.
+    """
     if keep < 0:
         raise ValueError("keep must be >= 0")
     source_port = _source_port(flow, source)
-    message_types = _message_types_from_ports(_source_ports(source))
+    wake_types, collect_types = _resolve_collect_types(source, message_types)
 
     async def prune_window(
         context: Context,
         source_art: Artifact[Any] | None,
     ) -> list[Deleted[Any]] | None:
         del source_art
-        messages = sorted(_collect_messages(context, message_types), key=order_key)
+        messages = sorted(_collect_messages(context, collect_types), key=order_key)
         old = messages[: max(0, len(messages) - keep)]
         if not old:
             return None
@@ -268,8 +287,8 @@ def add_window_pruner(
 
     prune_window.__annotations__ = {
         "context": Context,
-        "source_art": _source_annotation(message_types),
-        "return": _deleted_result_annotation(message_types),
+        "source_art": _source_annotation(wake_types),
+        "return": _deleted_result_annotation(collect_types),
     }
     return flow.node(
         prune_window,
@@ -284,6 +303,7 @@ def add_rolling_digest_summarizer(
     *,
     source: PortSource | Sequence[PortSource],
     artifact_type: type[SummaryT],
+    message_types: type[Any] | Sequence[type[Any]] | None = None,
     summarize: Callable[
         [RuntimeResources, str, list[Artifact[MsgT]]], Awaitable[str | None]
     ],
@@ -297,7 +317,11 @@ def add_rolling_digest_summarizer(
     provenance: RelationName | str | bool | None = None,
     name: str = "rolling-digest",
 ) -> Port[SummaryT]:
-    """Mount a growing digest fold + stale-message pruning on a typed ``Flow``."""
+    """Mount a growing digest fold + stale-message pruning on a typed ``Flow``.
+
+    Wakes on ``source``; ``message_types`` selects the artifact types folded
+    into the digest and pruned (default: types bound to ``source``).
+    """
     if window < 0:
         raise ValueError("window must be >= 0")
     if trigger < 1:
@@ -309,14 +333,14 @@ def add_rolling_digest_summarizer(
     if not (isinstance(artifact_type, type) and issubclass(artifact_type, BaseModel)):
         raise TypeError("artifact_type must be a BaseModel subclass")
     source_port = _source_port(flow, source)
-    message_types = _message_types_from_ports(_source_ports(source))
+    wake_types, collect_types = _resolve_collect_types(source, message_types)
 
     async def fold_digest(
         context: Context,
         source_art: Artifact[Any] | None,
     ) -> list[Any] | None:
         del source_art
-        messages = sorted(_collect_messages(context, message_types), key=order_key)
+        messages = sorted(_collect_messages(context, collect_types), key=order_key)
         if len(messages) <= trigger:
             return None
         stale = messages[: max(0, len(messages) - window)]
@@ -334,8 +358,8 @@ def add_rolling_digest_summarizer(
 
     fold_digest.__annotations__ = {
         "context": Context,
-        "source_art": _source_annotation(message_types),
-        "return": _digest_result_annotation(artifact_type, message_types),
+        "source_art": _source_annotation(wake_types),
+        "return": _digest_result_annotation(artifact_type, collect_types),
     }
     node = flow.node(
         fold_digest,

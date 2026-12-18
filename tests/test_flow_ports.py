@@ -3,10 +3,24 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Annotated
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Artifact, DeletionEvent, Flow, Port
+from reactifact import (
+    Artifact,
+    Context,
+    Deleted,
+    DeletionEvent,
+    Flow,
+    Injected,
+    Port,
+    ResourceKey,
+    RuntimeResources,
+    Unscoped,
+    Updated,
+)
+from reactifact.runtime.errors import MissingResourceError
 
 
 class Ticket(BaseModel):
@@ -52,6 +66,80 @@ class SeenChanged(BaseModel):
 
 class SeenDeleted(BaseModel):
     artifact_id: str
+
+
+class OptionKey(ResourceKey[list[str]]):
+    pass
+
+
+OPTION_KEY = OptionKey("decision-tools")
+
+
+class DiSettings(BaseModel):
+    name: str = "default"
+
+
+class ScopedQuestion(BaseModel):
+    query_id: str
+    text: str
+
+
+class History(BaseModel):
+    query_id: str
+    text: str
+
+
+class ScopedSeen(BaseModel):
+    text: str
+
+
+class UnscopedSeen(BaseModel):
+    text: str
+
+
+class LifecycleQuestion(BaseModel):
+    text: str
+
+
+class LifecycleFinal(BaseModel):
+    text: str
+
+
+def _di_answer(
+    ticket: Ticket,
+    settings: Injected[DiSettings] | None,
+    tools: Annotated[list[str] | None, OPTION_KEY],
+) -> Reply:
+    settings_name = settings.name if settings is not None else "none"
+    tool_text = ",".join(tools) if tools else "none"
+    return Reply(text=f"{ticket.text}:{settings_name}:{tool_text}")
+
+
+def _di_required(ticket: Ticket, settings: Injected[DiSettings]) -> Reply:
+    return Reply(text=f"{ticket.text}:{settings.name}")
+
+
+def _read_scoped(question: ScopedQuestion, history: History | None) -> ScopedSeen:
+    return ScopedSeen(text=history.text if history else "none")
+
+
+def _read_unscoped(
+    question: ScopedQuestion,
+    history: Annotated[History | None, Unscoped()],
+) -> UnscopedSeen:
+    return UnscopedSeen(text=history.text if history else "none")
+
+
+def _lifecycle_normalize(question: LifecycleQuestion) -> LifecycleFinal:
+    return LifecycleFinal(text=question.text)
+
+
+def _lifecycle_enrich(final: LifecycleFinal) -> Updated[LifecycleFinal]:
+    return Updated(LifecycleFinal(text=final.text + "!"), id="final")
+
+
+def _lifecycle_cleanup(final: LifecycleFinal) -> Deleted[LifecycleFinal]:
+    return Deleted("final")
 
 
 def test_typed_flow_explicit_ports_and_registry() -> None:
@@ -314,3 +402,139 @@ def test_typed_flow_compiles_to_native_compiled_groups() -> None:
     assert isinstance(group.steps[0], CompiledNode)
     result = flow.run(Ticket(text="refund"))
     assert result.latest(Check) is not None
+
+
+def test_typed_flow_di_optional_resources_and_public_unscoped_marker() -> None:
+    flow = Flow("di")
+    ticket = flow.input(Ticket)
+    out = flow.node(_di_answer, inputs={"ticket": ticket}, name="answer")
+    flow.output(out)
+
+    # Missing optional injected pydantic model and optional annotated key -> None.
+    assert flow.run(Ticket(text="refund")).latest(Reply).data.text == "refund:none:none"  # type: ignore[union-attr]
+
+    resources = RuntimeResources()
+    resources.register(DiSettings, DiSettings(name="configured"))
+    resources.register(OPTION_KEY, ["lookup"])
+    result = flow.run(Ticket(text="refund"), resources=resources)
+    assert result.latest(Reply).data.text == "refund:configured:lookup"  # type: ignore[union-attr]
+
+    req_flow = Flow("required-di")
+    req_ticket = req_flow.input(Ticket)
+    req_out = req_flow.node(
+        _di_required, inputs={"ticket": req_ticket}, name="required"
+    )
+    req_flow.output(req_out)
+    with pytest.raises(MissingResourceError, match="DiSettings"):
+        req_flow.run(Ticket(text="refund"))
+
+    scope_flow = Flow("scope")
+    question = scope_flow.input(ScopedQuestion)
+    scoped = scope_flow.node(
+        _read_scoped,
+        inputs={"question": question},
+        scope="query_id",
+        name="scoped",
+    )
+    unscoped = scope_flow.node(
+        _read_unscoped,
+        inputs={"question": question},
+        scope="query_id",
+        name="unscoped",
+    )
+    scope_flow.output(scoped).output(unscoped)
+    specs = {g.name: g.steps[0].input_specs() for g in scope_flow.groups}
+    assert any(spec.unscoped for spec in specs["unscoped"])
+    assert not any(spec.unscoped for spec in specs["scoped"])
+
+    ctx = Context()
+    ctx.create(History(query_id="old", text="from-old-scope"))
+    ctx.create(ScopedQuestion(query_id="new", text="hi"))
+    asyncio.run(scope_flow.compile(validate=False).runtime(ctx).arun())
+    assert ctx.latest(ScopedSeen).data.text == "none"  # type: ignore[union-attr]
+    assert ctx.latest(UnscopedSeen).data.text == "from-old-scope"  # type: ignore[union-attr]
+
+
+def test_flow_compiled_snapshot_is_stable_and_invalidates_on_mutation() -> None:
+    flow = Flow("cache")
+    ticket = flow.input(Ticket)
+
+    def check_policy(ticket: Ticket) -> Check:
+        return Check(covered="refund" in ticket.text)
+
+    check = flow.node(check_policy, inputs={"ticket": ticket}, name="check")
+    flow.output(check)
+
+    assert flow.pipeline is flow.pipeline
+    first_groups = flow.groups
+    assert first_groups is flow.groups
+    assert first_groups[0] is flow.groups[0]
+    first_pipeline = flow.pipeline
+
+    app = flow.compile()
+    assert app.pipeline is first_pipeline
+
+    def extra(ticket: Ticket) -> Reply:
+        return Reply(text=ticket.text)
+
+    flow.node(extra, inputs={"ticket": ticket}, name="extra")
+    second_pipeline = flow.pipeline
+    second_groups = flow.groups
+    assert second_pipeline is not first_pipeline
+    assert second_groups is not first_groups
+    assert app.pipeline is first_pipeline
+    assert flow.pipeline is second_pipeline
+    assert [group.name for group in second_groups] == ["check", "extra"]
+
+    # Connecting a new binding invalidates the snapshot too.
+    other = Flow("connect-cache")
+    left = other.input(Ticket)
+    right = other.node(check_policy, inputs={"ticket": left}, name="check")
+    before_connect = other.pipeline
+    other.connect(left.created, right.in_(Ticket, param="ticket"))
+    assert other.pipeline is not before_connect
+
+
+def test_validator_tracks_lifecycle_events_and_builtin_deletion_terminal() -> None:
+    enrich_flow = Flow("enrich")
+    q = enrich_flow.input(LifecycleQuestion)
+    normalize_node = enrich_flow.node(
+        _lifecycle_normalize, inputs={"question": q}, name="normalize"
+    )
+    enrich_node = enrich_flow.node(
+        _lifecycle_enrich,
+        inputs={"final": normalize_node.created},
+        name="enrich",
+    )
+    enrich_flow.output(enrich_node)
+    report = enrich_flow.validate()
+    assert not [
+        issue for issue in report.issues if issue.code in {"cycle", "self_wake"}
+    ]
+
+    # A real updated -> updated loop is still reported.
+    cycle_flow = Flow("cycle")
+    q2 = cycle_flow.input(LifecycleQuestion)
+    norm2 = cycle_flow.node(
+        _lifecycle_normalize, inputs={"question": q2}, name="normalize"
+    )
+    loop = cycle_flow.node(
+        _lifecycle_enrich, inputs={"final": norm2.changed}, name="enrich"
+    )
+    cycle_flow.output(loop)
+    assert "cycle" in {issue.code for issue in cycle_flow.validate().issues}
+
+    # Deletion is a built-in terminal: cleanup does not need terminal=[Deletion].
+    cleanup_flow = Flow("cleanup")
+    q3 = cleanup_flow.input(LifecycleQuestion)
+    norm3 = cleanup_flow.node(
+        _lifecycle_normalize, inputs={"question": q3}, name="normalize"
+    )
+    cleanup_node = cleanup_flow.node(
+        _lifecycle_cleanup,
+        inputs={"final": norm3.created},
+        name="cleanup",
+    )
+    cleanup_flow.output(norm3).output(cleanup_node)
+    cleanup_report = cleanup_flow.validate()
+    assert not [issue for issue in cleanup_report.issues if issue.code == "dead_output"]

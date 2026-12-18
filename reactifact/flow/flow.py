@@ -372,6 +372,14 @@ class Flow:
         self._nodes: list[_NodeSpec] = []
         self._inputs: list[Port[Any]] = []
         self._outputs: list[PortLike] = []
+        self._revision = 0
+        self._compiled_revision = -1
+        self._compiled: CompiledFlow | None = None
+
+    def _touch(self) -> None:
+        self._revision += 1
+        self._compiled_revision = -1
+        self._compiled = None
 
     # ------------------------------------------------------------------ types
     def register_type(
@@ -381,6 +389,7 @@ class Flow:
         name: str | None = None,
         type_id: str | None = None,
     ) -> type[U]:
+        self._touch()
         return self.types.register(model, name=name, type_id=type_id)
 
     # ------------------------------------------------------------------ ports
@@ -394,6 +403,7 @@ class Flow:
             is_input=True,
         )
         self._inputs.append(port)
+        self._touch()
         return port
 
     def watch(self, model: type[U], *, name: str | None = None) -> Port[U]:
@@ -405,6 +415,7 @@ class Flow:
             name=name or f"watch:{model.__name__}",
             watch=True,
         )
+        self._touch()
         return port
 
     def any_of(self, *ports: PortLike) -> AnyOfPort[Any]:
@@ -594,6 +605,7 @@ class Flow:
         if inputs:
             for param, source in inputs.items():
                 self._bind_input(spec, param, source)
+        self._touch()
         return NodeHandle(spec)
 
     def connect(
@@ -610,6 +622,7 @@ class Flow:
             # Prototype adapter: old Flow expresses provenance per node, so a
             # per-edge relation is applied as the target node's relation.
             spec.provenance = relate
+        self._touch()
         return self
 
     def branch(
@@ -629,6 +642,7 @@ class Flow:
     # ------------------------------------------------------------- compile/dsl
     def output(self, port: NodeHandle[Any] | Port[Any]) -> Flow:
         self._outputs.append(port)
+        self._touch()
         return self
 
     def _find_node(self, fn: Callable[..., Any]) -> _NodeSpec | None:
@@ -738,9 +752,14 @@ class Flow:
         return tuple(dict.fromkeys(models))
 
     def _build_flow(self) -> CompiledFlow:
+        if self._compiled is not None and self._compiled_revision == self._revision:
+            return self._compiled
         from .compiled import compile_flow
 
-        return compile_flow(self)
+        compiled = compile_flow(self)
+        self._compiled = compiled
+        self._compiled_revision = self._revision
+        return compiled
 
     def _start_spec(self) -> _NodeSpec | None:
         input_ids = {id(port) for port in self._inputs}

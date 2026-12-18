@@ -19,6 +19,8 @@ from typing import Any, Literal
 
 from .budget import Budget
 from .consume import Consume, CorrelatedConsume
+from .events import EventType
+from .flow.primitives import Deletion
 from .runtime.unit import normalize_groups
 
 Severity = Literal["error", "warning"]
@@ -110,6 +112,92 @@ def _types_of(specs: Iterable[Consume]) -> set[str]:
         elif spec.artifact_type is not None:
             names.add(_name(spec.artifact_type))
     return names
+
+
+_EVENT_LABELS: dict[EventType, str] = {
+    EventType.ARTIFACT_CREATED: "created",
+    EventType.ARTIFACT_UPDATED: "updated",
+    EventType.ARTIFACT_DELETED: "deleted",
+    EventType.ARTIFACT_STALE: "stale",
+}
+
+
+def _event_label(event: object) -> str:
+    if isinstance(event, EventType):
+        return _EVENT_LABELS[event]
+    return str(event)
+
+
+def _lifecycle_state(type_name: str, event: object) -> str:
+    return f"{type_name}.{_event_label(event)}"
+
+
+def _consume_lifecycle_states(consume: object) -> set[str]:
+    events = getattr(consume, "event_types", None) or (
+        EventType.ARTIFACT_CREATED,
+        EventType.ARTIFACT_UPDATED,
+    )
+    if isinstance(consume, CorrelatedConsume):
+        names = [_name(part) for part in consume.require]
+    else:
+        artifact_type = getattr(consume, "artifact_type", None)
+        names = [_name(artifact_type)] if artifact_type is not None else []
+    return {_lifecycle_state(name, event) for name in names for event in events}
+
+
+def _step_cycle_states(step: Any) -> set[str]:
+    """Lifecycle states that can reach one step through its wake/gate contract."""
+    effective = getattr(step, "_effective_consumes", None)
+    if effective is not None:
+        states: set[str] = set()
+        for consume in effective:
+            if getattr(consume, "wakes", True):
+                states.update(_consume_lifecycle_states(consume))
+        return states
+    explicit = getattr(step, "_gate_override", None) is not None or getattr(
+        step, "_explicit_inputs", False
+    )
+    reads = step.gate_specs() if explicit else step.wake_specs()
+    states = set()
+    for consume in reads or ():
+        if not explicit and (
+            not getattr(consume, "required", True)
+            or getattr(consume, "collection", False)
+        ):
+            continue
+        states.update(_consume_lifecycle_states(consume))
+    return states
+
+
+def _step_produce_states(step: Any) -> set[str]:
+    """Lifecycle states produced by one step (created/updated/deleted)."""
+    events = getattr(step, "return_events", None)
+    if events:
+        return {_lifecycle_state(_name(model), event) for model, event in events}
+    return {
+        _lifecycle_state(artifact, event)
+        for artifact in _step_produced_types(step)
+        for event in (EventType.ARTIFACT_CREATED, EventType.ARTIFACT_UPDATED)
+    }
+
+
+def _agent_wake_states(agent: Any) -> set[str]:
+    if agent.consumes:
+        states: set[str] = set()
+        for consume in agent.consumes:
+            if getattr(consume, "wakes", True):
+                states.update(_consume_lifecycle_states(consume))
+        return states
+    states = set()
+    for step in agent.steps or ():
+        states.update(_step_cycle_states(step))
+    return states
+
+
+def _step_may_run_on_state(step: Any, state: str) -> bool:
+    if getattr(step, "_effective_consumes", None) is not None:
+        return state in _step_cycle_states(step)
+    return _step_may_run_on(step, state.rsplit(".", 1)[0])
 
 
 def _wake_types(agent: Any) -> set[str]:
@@ -401,7 +489,9 @@ def validate_contracts(
         groups=list(groups or ()),
     )
     seed_names = {_name(type_) for type_ in seeds}
-    terminal_names = {_name(type_) for type_ in terminal}
+    # `Deletion` is the runtime's built-in content-free deletion marker: it is
+    # a terminal lifecycle artifact, not an application output to declare.
+    terminal_names = {_name(type_) for type_ in terminal} | {_name(Deletion)}
     resource_names = {_name(type_) for type_ in resource_types}
     if allow_cycles is True:
         allowed_cycles: set[str] | None = None
@@ -434,14 +524,33 @@ def validate_contracts(
         consumers[agent.name] = consumed
         if agent.steps:
             for step in agent.steps:
-                step_produced = _step_produced_types(step)
-                for read in _step_cycle_reads(step):
-                    cycle_edges.setdefault(read, set()).update(step_produced)
+                produced_states = _step_produce_states(step)
+                for read_state in _step_cycle_states(step):
+                    cycle_edges.setdefault(read_state, set()).update(produced_states)
         else:
             # Imperative groups have no steps to inspect; fall back to the
-            # group-level contract for their cycle edges.
-            for read in _cycle_read_types(agent):
-                cycle_edges.setdefault(read, set()).update(produced)
+            # group-level contract for their cycle edges. Unknown production
+            # shapes remain conservative (both created and updated).
+            produced_states = {
+                _lifecycle_state(artifact, event)
+                for artifact in produced
+                for event in (
+                    EventType.ARTIFACT_CREATED,
+                    EventType.ARTIFACT_UPDATED,
+                )
+            }
+            read_states = _agent_wake_states(agent)
+            if not read_states:
+                read_states = {
+                    _lifecycle_state(artifact, event)
+                    for artifact in _cycle_read_types(agent)
+                    for event in (
+                        EventType.ARTIFACT_CREATED,
+                        EventType.ARTIFACT_UPDATED,
+                    )
+                }
+            for read_state in read_states:
+                cycle_edges.setdefault(read_state, set()).update(produced_states)
         for artifact in produced:
             producers.setdefault(artifact, set()).add(agent.name)
         if not wakes and not agent.triggers:
@@ -564,8 +673,10 @@ def validate_contracts(
         for source, target, cycle in cycle_reports:
             if allowed_cycles is None:
                 continue
-            if allowed_cycles and cycle <= allowed_cycles:
+            cycle_types = {state.rsplit(".", 1)[0] for state in cycle}
+            if allowed_cycles and cycle_types <= allowed_cycles:
                 continue
+            artifact = source.rsplit(".", 1)[0]
             report.issues.append(
                 ValidationIssue(
                     "warning",
@@ -573,37 +684,36 @@ def validate_contracts(
                     f"artifact cycle {source!r} -> {target!r} has no bounding "
                     "Budget (max_iterations/max_runs/max_seconds/...)",
                     (),
-                    source,
+                    artifact,
                 )
             )
 
     for agent in agent_list:
         if agent.wake_source != "explicit":
             continue
-        wakes = _wake_types(agent)
-        produced = _produced_types(agent)
-        for artifact in sorted(wakes & produced):
-            if artifact in cycle_members:
+        wake_states = _agent_wake_states(agent)
+        if not wake_states:
+            continue
+        producers_by_state: dict[str, list[str]] = {}
+        for step in agent.steps or ():
+            for state in wake_states & _step_produce_states(step):
+                if _step_may_run_on_state(step, state):
+                    producers_by_state.setdefault(state, []).append(step.name)
+        for state, names in sorted(producers_by_state.items()):
+            if state in cycle_members:
                 continue
             if allowed_cycles is None:
                 continue
+            artifact = state.rsplit(".", 1)[0]
             if allowed_cycles and artifact in allowed_cycles:
                 continue
-            producers_here = [
-                step
-                for step in agent.steps or ()
-                if artifact in _step_produced_types(step)
-                and _step_may_run_on(step, artifact)
-            ]
-            if not producers_here:
-                continue
-            names = ", ".join(f"{step.name!r}" for step in producers_here)
+            joined = ", ".join(repr(name) for name in names)
             report.issues.append(
                 ValidationIssue(
                     "warning",
                     "self_wake",
-                    f"group {agent.name!r} wakes on {artifact!r} and can "
-                    f"produce it from {names}; add Guard/Ensure or remove "
+                    f"group {agent.name!r} wakes on {state!r} and can "
+                    f"produce it from {joined}; add Guard/Ensure or remove "
                     "the self trigger",
                     (agent.name,),
                     artifact,

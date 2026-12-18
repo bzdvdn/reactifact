@@ -60,7 +60,7 @@ app = flow.compile(config=RunConfig(traces=True))
 | `flow.any_of(*ports)` / `flow.join(*ports, key=..., debounce=...)` | fan-in альтернатив / коррелированный all-of барьер |
 | `flow.connect(source, target)` | привязать source-порт к input-порту ноды |
 | `flow.output(port)` | пометить терминальный порт |
-| `flow.groups` / `flow.pipeline` | скомпилированные внутренние группы / legacy-совместимый view определения |
+| `flow.groups` / `flow.pipeline` | кэшированные скомпилированные группы / снимок определения |
 | `flow.validate(...)` / `flow.wiring(...)` / `flow.describe()` / `flow.mermaid()` / `flow.artifacts()` | статический контракт/инспекция |
 | `flow.compile(...)` / `flow.run(...)` / `flow.arun(...)` | собрать `Application` или запустить свежий контекст |
 
@@ -81,6 +81,7 @@ Callable ноды принимает типизированные артефак
 | `Human[Answer](question, *, kind="general", notes=, id=)` | HITL `PendingQuestion` со схемой из `Answer` |
 | `Outbox(payload, *, kind=, idempotency_key, id=)` | поставить `PendingAction` для dispatcher |
 | `DeletionEvent[T]` | payload `.deleted`-порта |
+| `Unscoped()` | `Annotated`-маркер чтения подходящих артефактов вне correlation scope |
 
 ## Context и артефакты
 
