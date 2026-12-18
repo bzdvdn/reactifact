@@ -71,8 +71,8 @@ def test_create_tool_agent_builds_reusable_typed_recipe() -> None:
     reply = result.latest(Reply)
     assert reply is not None and reply.data.text == "k8s is healthy"
     assert CALLS == ["k8s"]
-    assert [group.name for group in flow.groups] == [
+    assert {group.name for group in flow.groups} == {
         "assistant:tool",
         "assistant:finish",
-    ]
+    }
     assert PendingQuestion in flow.terminal_types

@@ -22,15 +22,16 @@ states automatically); ``hitl=False`` uses the blocking tool loop.
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Callable, Sequence
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
 from pydantic import BaseModel
 
 from .._group import HITLToolGroup, ToolUseGroup
 from ..flow import Flow, Port
-from ..flow.nodes import BaseNode
 from ..tools import Tool
+from ..tools.use import ToolAnswer
 
 InputT = TypeVar("InputT", bound=BaseModel)
 OutputT = TypeVar("OutputT", bound=BaseModel)
@@ -42,7 +43,7 @@ def create_tool_agent(
     name: str,
     source: Port[InputT],
     output: type[OutputT],
-    finish: Callable[..., Any] | BaseNode | Sequence[BaseNode] | None = None,
+    finish: Callable[..., Any] | None = None,
     system: str = "",
     tools: Sequence[Tool] = (),
     hitl: bool = False,
@@ -60,25 +61,22 @@ def create_tool_agent(
 ) -> Port[OutputT]:
     """Mount an LLM tool loop from ``source`` and expose its typed output port.
 
-    ``finish`` is the typed callable (or ``BaseNode``/sequence) that turns the
-    loop's result into ``output``; for example a domain report builder.
+    ``finish`` is the typed callable that turns the loop's ``ToolAnswer`` into
+    ``output``; for example a domain report builder. With ``finish=None`` the
+    loop's typed ``ToolAnswer`` port is returned directly (``output`` must be
+    ``ToolAnswer``).
     """
-    if finish is None:
-        follow_steps: list[Any] = []
-    elif isinstance(finish, BaseNode):
-        follow_steps = [finish]
-    elif callable(finish):
-        follow_steps = [BaseNode.from_callable(finish, name=f"{name}:finish")]
-    else:
-        follow_steps = list(finish)
-        if not follow_steps:
-            raise TypeError(f"create_tool_agent {name!r}: finish is empty")
+    if finish is not None and not callable(finish):
+        raise TypeError(f"create_tool_agent {name!r}: finish must be a typed callable")
+    if finish is None and output is not ToolAnswer:
+        raise TypeError(
+            f"create_tool_agent {name!r}: output={output.__name__} needs finish="
+        )
 
     options: dict[str, Any] = {
         "name": name,
         "system": system,
         "tools": list(tools),
-        "follow_steps": follow_steps,
         "max_steps": max_steps,
     }
     for key, value in (
@@ -108,12 +106,40 @@ def create_tool_agent(
                 "create_tool_agent: resume_announce/max_asks require hitl=True"
             )
         unit = ToolUseGroup(**options)
-    return flow._include_recipe(
+    tool_port = flow._include_recipe(
         unit,
         source=source,
-        output_type=output,
+        output_type=ToolAnswer,
         name=name,
     )
+    if finish is None:
+        return cast(Port[OutputT], tool_port)
+
+    llm_name = unit.llm_name
+    answer_port = tool_port.where(
+        lambda answer: getattr(answer, "agent", None) == llm_name
+    )
+    signature = inspect.signature(finish)
+    names = [
+        parameter.name
+        for parameter in signature.parameters.values()
+        if parameter.name not in {"context", "resources"}
+    ]
+    if "answer" in names:
+        param = "answer"
+    elif len(names) == 1:
+        param = names[0]
+    else:
+        raise TypeError(
+            f"create_tool_agent {name!r}: finish must take one ToolAnswer "
+            f"parameter (found {', '.join(names) or 'none'})"
+        )
+    node = flow.node(
+        finish,
+        name=f"{name}:finish",
+        inputs={param: answer_port},
+    )
+    return node.case(output)
 
 
 __all__ = ["create_tool_agent"]

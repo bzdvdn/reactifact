@@ -19,7 +19,12 @@ an LLM, that's on your hooks.
         async def execute_step(self, context, step, history) -> StepResult: ...
         async def finish(self, context, goal, results) -> FinalAnswer: ...
 
-    flow = NodeGroup("plan-execute", on=[Consume(Goal), Consume(PlanStep), Consume(StepResult)], steps=MyPlan().produces())
+    from reactifact import Flow
+    from reactifact.recipes import add_plan_execute
+
+    flow = Flow("plan-execute")
+    goal = flow.input(Goal)
+    final = add_plan_execute(flow, MyPlan(), source=goal)
 
 `step_type` and `result_type` must each declare `goal_field`/`index_field`
 (defaults: `"goal"` / `"index"`, matching the ported example's own field
@@ -55,8 +60,8 @@ FinalT = TypeVar("FinalT", bound=BaseModel)
 
 
 class PlanExecute(Generic[GoalT, StepT, ResultT, FinalT], ABC):
-    """Subclass with the three domain hooks; `produces()` gives the three
-    `BaseNode`s to wire into an `NodeGroup` (see module docstring)."""
+    """Subclass with the three domain hooks; mount it with
+    `add_plan_execute(flow, runner, source=...)` (see module docstring)."""
 
     goal_type: type[GoalT]
     step_type: type[StepT]
@@ -116,8 +121,9 @@ class PlanExecute(Generic[GoalT, StepT, ResultT, FinalT], ABC):
             execute_step=execute_step,
             finish=finish,
         )
-        pipeline = Pipeline(seed_type=Goal)
-        pipeline.mount(flow.produces())
+        typed = Flow("plan-execute")
+        goal = typed.input(Goal)
+        add_plan_execute(typed, flow, source=goal)
         ```
         """
         return _FuncPlanExecute(

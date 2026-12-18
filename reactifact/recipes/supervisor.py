@@ -38,17 +38,19 @@ to fill them in — the recipe stamps the real values on every create.
         async def on_approve(self, context, report) -> FinalReply: ...
         async def on_reject(self, context, report, answer) -> FinalReply: ...
 
-    class MySupervisor(NodeGroup):
-        consumes = [Consume(Request), Consume(Task), Consume(SpecialistReport),
-                    Consume(PendingQuestion)]
-        steps = [MyRouter().produce(), Specialist(), MyGate().produce(),
-                 BaseNode(PendingQuestion)]  # Router/ApprovalGate return Ask
+    flow = Flow("supervisor")
+    request = flow.input(Request)
+    task = add_router(flow, MyRouter(), source=request, name="router")
+    report = flow.node(specialist, inputs={"task": task}, name="specialist")
+    final = add_approval_gate(
+        flow,
+        MyGate(),
+        source=report,
+        name="gate",
+    )
 
-The `PendingQuestion` entry is an inert placeholder: none of the real steps
-above is uniquely the one that creates it — `Router`/`ApprovalGate` create it
-through `Ask(...)` inside their own HITL machinery at runtime. When a
-*single* step's body writes an extra type (`Emit(Bar(...))`), declare that type
-in the step's `produces` tuple directly instead of adding a placeholder here.
+`PendingQuestion` is terminal automatically when a flow contains a HITL node
+or recipe, so the approval question needs no extra placeholder node.
 """
 
 from __future__ import annotations

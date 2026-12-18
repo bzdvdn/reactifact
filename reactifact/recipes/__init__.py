@@ -4,47 +4,45 @@ These are not core primitives (Context/Artifact/Patch/Step stay minimal, the
 constitution's primitives-first rule). Instead they are ready-made patterns that
 keep reappearing across agent codebases and the bundled examples:
 
-- `llm_step` — a real `Step` for one structured LLM call: typed input →
-  `structured_llm` → typed output, stable `create_once_from` id and
-  `derived_from` provenance; wire it with `Pipeline.on(...)` — see
-  `recipes.llm`;
+- `llm_step` — a typed `Flow` node for one structured LLM call: typed input →
+  `structured_llm` → typed output with stable ids and `derived_from`
+  provenance — see `recipes.llm`;
 - `find` / `find_all` — pick the typed artifact(s) out of a produce's
   `inputs` without repeating `next(... isinstance ...)` — see `recipes.inputs`;
-- `EphemeralCleanup` / `PrefixedEphemeralCleanup` / `ScopedCleanup` /
-  `KeyedCleanup` / `CleanupPlan` — delete a turn's/thread's "scratch"
-  artifacts once a terminal artifact exists, by type/scope or stable ids,
-  instead of every app hand-rolling the same `Step` subclass
-  (§24, §42) — see `recipes.cleanup`;
-  `SeedIdentity` — per-request data (an authenticated user, a tenant id, ...)
-  into a turn via a `contextvars.ContextVar` set right before
-  `Chat.stream()`/`.invoke()`, written as an ordinary artifact
-  instead of a `resources`-side dict (§24, §42); `SeedRequest` is the same
-  for a typed value carried in `CurrentRequest` — see `recipes.identity`;
+- `add_scoped_cleanup` / `add_keyed_cleanup` / `add_cleanup_plan` /
+  `add_ephemeral_cleanup` / `add_prefixed_cleanup` — typed Flow builders that
+  delete a turn's/thread's "scratch" artifacts once a terminal artifact exists,
+  by type/scope or stable ids (§24, §42) — see `recipes.cleanup`;
+  `add_seed_identity` — per-request data (an authenticated user, a tenant id,
+  ...) into a turn via a `contextvars.ContextVar` set right before
+  `Chat.stream()`/`.invoke()`, written as an ordinary artifact instead of a
+  `resources`-side dict (§24, §42); `add_seed_request` is the same for a typed
+  value carried in `CurrentRequest` — see `recipes.identity`;
 - `add_search_sources` / `search_sources` — query all configured sources and
   emit ranked, idempotent `SourceRef`s tagged with an owner (§8, §24, §42) —
   see `recipes.search`;
 - `add_materialize_doc` — lazily resolve a `SourceRef` into a document with a
   provenance edge; `doc_type=`, `refresh=`, `on_error=` keep the simple case
   short (§6, §34) — see `recipes.resolve`;
-- `StatusMachine` — a step that deterministically advances an artifact's
-  `status` lifecycle driven by a pure `next_status(state)` over key-scoped
-  inputs; subclass it or use `from_funcs(...)` (§67, §69) — see
+- `add_status_transition` / `StatusState` — a typed Flow node that
+  deterministically advances an artifact's `status` lifecycle driven by a pure
+  `next_status(state)` over key-scoped inputs (§67, §69) — see
   `recipes.status`;
-- `PlanExecute` — sequential plan → execute → finish: ordering, gating each
-  step on its predecessor's result, and completion detection owned by the
-  recipe; domain supplies `plan`/`execute_step`/`finish` (§24, §42, §69) —
-  see `recipes.plan_execute`;
-- `Router` / `ApprovalGate` — classify a request into a route with a
-  deterministic fallback, and ask a human to sign off on a report before
-  finalizing it (§60, §67) — see `recipes.supervisor`;
-- `ApprovalIntent` / `ApprovalDecision` / `classify_approval` /
-  `InterpretApproval` / `ClarifyApproval` — turn a free-text human approval into
-  an explicit, auditable decision (typed yes/no first, LLM only as a fallback,
-  ambiguity never auto-approves) — see `recipes.approval`;
-- `ReflectionLoop` — generate → critique → regenerate: round-capping, the
-  accept threshold, and completion detection owned by the recipe; domain
-  supplies `draft`/`critique`/`rewrite`/`finish` (§24, §42, §69) — see
-  `recipes.reflection`;
+- `PlanExecute` / `add_plan_execute` — sequential plan → execute → finish:
+  ordering, gating each step on its predecessor's result, and completion
+  detection owned by the recipe; domain supplies `plan`/`execute_step`/`finish`
+  (§24, §42, §69) — see `recipes.plan_execute`;
+- `Router` / `ApprovalGate` with `add_router` / `add_approval_gate` — classify
+  a request into a route with a deterministic fallback, and ask a human to sign
+  off on a report before finalizing it (§60, §67) — see `recipes.supervisor`;
+- `ApprovalIntent` / `ApprovalDecision` / `classify_approval` with
+  `add_approval_interpreter` / `add_approval_clarifier` — turn a free-text human
+  approval into an explicit, auditable decision (typed yes/no first, LLM only
+  as a fallback, ambiguity never auto-approves) — see `recipes.approval`;
+- `ReflectionLoop` / `add_reflection_loop` — generate → critique → regenerate:
+  round-capping, the accept threshold, and completion detection owned by the
+  recipe; domain supplies `draft`/`critique`/`rewrite`/`finish` (§24, §42, §69)
+  — see `recipes.reflection`;
 - `MemoryStore` — namespaced cross-session facts with `remember`/`recall`,
   artifact provenance, TTL, keyword search and an optional post-commit index
   (`remember_later` → `dispatcher=MemoryStore.dispatch`) (§27) — see

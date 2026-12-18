@@ -22,7 +22,12 @@ round, as an audit trail the loop itself never re-reads past the latest one.
         async def rewrite(self, context, draft, feedback) -> Draft: ...
         async def finish(self, context, draft) -> Final: ...
 
-    flow = NodeGroup("reflection", on=[Consume(Topic), Consume(Draft), Consume(Review)], steps=MyLoop().produces())
+    from reactifact import Flow
+    from reactifact.recipes import add_reflection_loop
+
+    flow = Flow("reflection")
+    topic = flow.input(Topic)
+    final = add_reflection_loop(flow, MyLoop(), source=topic)
 
 `draft_type` needs `topic_field`/`round_field`/`status_field` with defaults
 (e.g. `topic: str = ""`, `round: int = 0`, `status: str = "draft"`) —
@@ -60,8 +65,8 @@ FinalT = TypeVar("FinalT", bound=BaseModel)
 
 
 class ReflectionLoop(Generic[TopicT, DraftT, ReviewT, FinalT], ABC):
-    """Subclass with the four domain hooks; `produces()` gives the four
-    `BaseNode`s to wire into an `NodeGroup` (see module docstring)."""
+    """Subclass with the four domain hooks; mount it with
+    `add_reflection_loop(flow, loop, source=...)` (see module docstring)."""
 
     topic_type: type[TopicT]
     draft_type: type[DraftT]
@@ -132,8 +137,9 @@ class ReflectionLoop(Generic[TopicT, DraftT, ReviewT, FinalT], ABC):
             finish=finish,
             accept_at=0.85,
         )
-        pipeline = Pipeline(seed_type=Topic)
-        pipeline.mount(loop.produces())
+        flow = Flow("reflection")
+        topic = flow.input(Topic)
+        add_reflection_loop(flow, loop, source=topic)
         ```
         """
         return _FuncReflection(
