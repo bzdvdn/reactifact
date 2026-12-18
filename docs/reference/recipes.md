@@ -56,9 +56,25 @@ Reusable agent shapes. Recipes are documented by example in [Recipes](../en/reci
 
 ::: reactifact.recipes.ApprovalGate
 
+### `add_approval_gate`
+
+::: reactifact.recipes.add_approval_gate
+
+### `add_router`
+
+::: reactifact.recipes.add_router
+
 ### `Router`
 
 ::: reactifact.recipes.Router
+
+### `add_approval_gate`
+
+::: reactifact.recipes.add_approval_gate
+
+### `add_router`
+
+::: reactifact.recipes.add_router
 
 ## Policy
 

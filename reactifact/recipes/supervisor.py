@@ -58,11 +58,9 @@ from typing import Any, Generic, TypeVar
 
 from pydantic import BaseModel
 
-from .._step.select import Select
 from ..artifacts import Artifact
 from ..context import Context
-from ..flow.nodes import BaseNode
-from ..flow.primitives import Human, Linked
+from ..flow import Flow, Human, Linked, NodeHandle, Port
 from ..interrupt import PendingQuestion, QuestionKind
 
 RequestT = TypeVar("RequestT", bound=BaseModel)
@@ -74,7 +72,7 @@ _YES = {"y", "yes", "да", "ok", "okay", "approve", "approved", "true"}
 
 
 class _GateApprovalAnswer(BaseModel):
-    approved: bool
+    approved: bool | None = None
 
 
 class Router(Generic[RequestT, TaskT], ABC):
@@ -105,9 +103,6 @@ class Router(Generic[RequestT, TaskT], ABC):
         `thread_field`/`route_field` are stamped afterwards regardless."""
         return self.task_type()
 
-    def produce(self) -> BaseNode:
-        return _RouteStep(self)
-
 
 class ApprovalGate(Generic[ReportT, FinalT], ABC):
     """Ask a human to approve `report` before finalizing it (§60)."""
@@ -133,9 +128,6 @@ class ApprovalGate(Generic[ReportT, FinalT], ABC):
     def is_yes(self, answer: str) -> bool:
         return answer.strip().lower() in _YES
 
-    def produce(self) -> BaseNode:
-        return _ApprovalStep(self)
-
     def _final_id(self, thread_id: str) -> str:
         return f"final:{thread_id}"
 
@@ -158,89 +150,136 @@ class ApprovalGate(Generic[ReportT, FinalT], ABC):
         return None
 
 
-class _RouteStep(BaseNode):
-    def __init__(self, owner: Router[Any, Any]):
-        self.owner = owner
-        super().__init__(
-            artifact_type=owner.task_type,
-            select=(
-                Select.idempotent(
-                    owner.request_type,
-                    id_of=lambda request: f"task:{request.id}",
-                ),
-            ),
-        )
+def add_router(
+    flow: Flow,
+    router: Router[RequestT, TaskT],
+    *,
+    source: Port[Any] | NodeHandle[Any],
+    name: str = "router",
+) -> Port[TaskT]:
+    """Mount a typed router node; returns its ``Task`` port."""
+    source_port = source.created if isinstance(source, NodeHandle) else source
+    request_type = router.request_type
+    task_type = router.task_type
 
-    async def run(
-        self, context: Context, trigger: Artifact[Any] | None
-    ) -> Linked[Any] | None:
-        owner = self.owner
-        request = trigger
-        if request is None or not isinstance(request.data, owner.request_type):
+    async def route(
+        context: Context,
+        request_art: Artifact[Any],
+    ) -> Linked[Artifact[Any]] | None:
+        if not isinstance(request_art.data, request_type):
             return None
-        task_id = f"task:{request.id}"
-        route = await owner.classify(context, request)
-        if route not in owner.routes:
-            route = owner.fallback_route(context, request)
-        task_data = owner.build_task(context, request, route).model_copy(
-            update={owner.thread_field: request.id, owner.route_field: route}
+        task_id = f"task:{request_art.id}"
+        if context.get(task_id) is not None:
+            return None
+        chosen = await router.classify(context, request_art)
+        if chosen not in router.routes:
+            chosen = router.fallback_route(context, request_art)
+        task_data = router.build_task(context, request_art, chosen).model_copy(
+            update={
+                router.thread_field: request_art.id,
+                router.route_field: chosen,
+            }
         )
         return Linked(
             Artifact(task_data, id=task_id),
-            links=(("for_request", request.id),),
+            links=(("for_request", request_art.id),),
         )
 
+    route.__annotations__ = {
+        "context": Context,
+        "request_art": Artifact[request_type],  # type: ignore[valid-type]
+        "return": Linked[Artifact[task_type]] | None,  # type: ignore[valid-type]
+    }
+    node = flow.node(
+        route,
+        name=name,
+        inputs={"request_art": source_port},
+        provenance=None,
+    )
+    return node.case(task_type)
 
-class _ApprovalStep(BaseNode):
-    def __init__(self, owner: ApprovalGate[Any, Any]):
-        self.owner = owner
-        super().__init__(produces=(owner.final_type, PendingQuestion))
 
-    async def run(
-        self,
+def add_approval_gate(
+    flow: Flow,
+    gate: ApprovalGate[ReportT, FinalT],
+    *,
+    source: Port[Any] | NodeHandle[Any],
+    pending: Port[PendingQuestion] | NodeHandle[PendingQuestion] | None = None,
+    name: str = "approval-gate",
+) -> Port[FinalT]:
+    """Mount a typed approval gate; returns the finalized reply port."""
+    source_port = source.created if isinstance(source, NodeHandle) else source
+    if pending is None:
+        pending_port = flow.input(PendingQuestion).changed
+    else:
+        pending_port = (
+            pending.created.changed
+            if isinstance(pending, NodeHandle)
+            else pending.changed
+        )
+    report_type = gate.report_type
+    final_type = gate.final_type
+
+    async def gate_node(
         context: Context,
-        trigger: Artifact[Any] | None,
-    ) -> Human[_GateApprovalAnswer] | Linked[Any] | None:
-        owner = self.owner
-        artifact = trigger
-        if artifact is None:
+        report_art: Artifact[Any] | None,
+        pending_questions: list[Artifact[PendingQuestion]],
+    ) -> Human[_GateApprovalAnswer] | Linked[Artifact[Any]] | None:
+        if report_art is None or not isinstance(report_art.data, report_type):
             return None
-        thread_id = owner._thread_id_of(artifact)
-        if thread_id is None:
+        thread_id = gate._thread_id_of(report_art)
+        if thread_id is None or context.get(gate._final_id(thread_id)) is not None:
             return None
-        # Multi-trigger HITL state machine (Report + PendingQuestion), not one
-        # derived id; keep the explicit finalization guard.
-        if context.get(owner._final_id(thread_id)) is not None:
-            return None  # already finalized
-        report = owner._report_of(context, thread_id)
+        report = gate._report_of(context, thread_id)
         if report is None:
             return None
-
-        # the whole history of this thread's approval questions, not just
-        # the unanswered ones — a rejection must not spawn a second ask
         thread_questions = [
             q
             for q in context.list_artifacts(PendingQuestion)
             if q.data.kind == "approve" and q.data.notes.get("thread") == thread_id
         ]
         if not thread_questions:
-            return Human[_GateApprovalAnswer](
-                owner.approval_question(context, report),
+            return Human(
+                gate.approval_question(context, report),
                 kind=QuestionKind.APPROVE,
                 notes={"thread": thread_id},
             )
         if any(not q.data.answered for q in thread_questions):
-            return None  # still waiting for the human
-
+            return None
         answer = thread_questions[-1].data.answer_text()
         final_data = (
-            await owner.on_approve(context, report)
-            if owner.is_yes(answer)
-            else await owner.on_reject(context, report, answer)
+            await gate.on_approve(context, report)
+            if gate.is_yes(answer)
+            else await gate.on_reject(context, report, answer)
         )
-        if hasattr(final_data, owner.thread_field):
-            final_data = final_data.model_copy(update={owner.thread_field: thread_id})
+        if hasattr(final_data, gate.thread_field):
+            final_data = final_data.model_copy(update={gate.thread_field: thread_id})
         return Linked(
-            Artifact(final_data, id=owner._final_id(thread_id)),
+            Artifact(final_data, id=gate._final_id(thread_id)),
             links=(("based_on", report),),
         )
+
+    gate_node.__annotations__ = {
+        "context": Context,
+        "report_art": Artifact[report_type] | None,  # type: ignore[valid-type]
+        "pending_questions": list[Artifact[PendingQuestion]],
+        "return": (Human[_GateApprovalAnswer] | Linked[Artifact[final_type]] | None),  # type: ignore[valid-type]
+    }
+    node = flow.node(
+        gate_node,
+        name=name,
+        inputs={
+            "report_art": source_port,
+            "pending_questions": pending_port,
+        },
+        provenance=None,
+    )
+    return node.case(final_type)
+
+
+__all__ = [
+    "ApprovalGate",
+    "Router",
+    "add_approval_gate",
+    "add_router",
+]

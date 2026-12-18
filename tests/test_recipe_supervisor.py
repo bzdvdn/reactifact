@@ -1,11 +1,10 @@
+from __future__ import annotations
+
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Consume, Context, PendingQuestion
-from reactifact._group import Group
-from reactifact._step import Step, StepInvocation
-from reactifact.recipes import ApprovalGate, Router
-from reactifact.runtime import Runtime
+from reactifact import Artifact, Context, Flow, Linked, PendingQuestion
+from reactifact.recipes import ApprovalGate, Router, add_approval_gate, add_router
 
 ROUTES = ("budget", "timeline", "quality")
 
@@ -40,29 +39,22 @@ class MyRouter(Router[Request, Task]):
         for route in self.routes:
             if route in low:
                 return route
-        return None  # forces fallback_route
+        return None
 
     def fallback_route(self, context, request):
         return "quality"
 
 
-class Specialist(Step):
-    artifact_type = SpecialistReport
-
-    async def run(self, call: StepInvocation):
-        task = call.trigger
-        if task is None or not isinstance(task.data, Task):
-            return None
-        report = call.effects.create(
-            SpecialistReport(
-                thread=task.data.thread,
-                route=task.data.route,
-                text=f"({task.data.route}) done",
-            ),
-            id=f"report:{task.data.thread}",
-        )
-        report.link("from_task", task)
-        return None
+async def specialist(task: Task) -> Linked[Artifact[SpecialistReport]]:
+    report = SpecialistReport(
+        thread=task.thread,
+        route=task.route,
+        text=f"({task.route}) done",
+    )
+    return Linked(
+        Artifact(report, id=f"report:{task.thread}"),
+        links=(("from_task", f"task:{task.thread}"),),
+    )
 
 
 class MyGate(ApprovalGate[SpecialistReport, FinalReply]):
@@ -79,44 +71,31 @@ class MyGate(ApprovalGate[SpecialistReport, FinalReply]):
         return FinalReply(text="Rejected: please refine the request and try again.")
 
 
+def build_flow() -> Flow:
+    flow = Flow("supervisor")
+    request = flow.input(Request)
+    task = add_router(flow, MyRouter(), source=request, name="router")
+    specialist_node = flow.node(
+        specialist,
+        inputs={"task": task},
+        name="specialist",
+        provenance=None,
+    )
+    report = specialist_node.case(SpecialistReport)
+    final = add_approval_gate(flow, MyGate(), source=report, name="gate")
+    flow.output(final)
+    return flow
+
+
+def make_runtime(ctx: Context):
+    return build_flow().compile(validate=False).runtime(ctx)
+
+
 def test_router_and_gate_compose_as_agents():
-    router = Group(
-        Group("router-agent", steps=[MyRouter().produce()]), on=[Consume(Request)]
-    )
-    gate = Group(
-        Group("gate-agent", steps=[MyGate().produce()]),
-        on=[Consume(SpecialistReport), Consume(PendingQuestion)],
-    )
-
-    assert isinstance(router, Group) and router.name == "router-agent"
-    assert [consume.artifact_type for consume in router.consumes or ()] == [Request]
-    assert isinstance(gate, Group) and gate.name == "gate-agent"
-    assert gate.consumes
-
-
-def make_runtime(ctx: Context) -> Runtime:
-    class Flow(Group):
-        steps = [
-            MyRouter().produce(),
-            Specialist(),
-            MyGate().produce(),
-            Step(PendingQuestion),
-        ]
-
-    return Runtime(
-        ctx,
-        groups=[
-            Group(
-                Flow(),
-                on=[
-                    Consume(Request),
-                    Consume(Task),
-                    Consume(SpecialistReport),
-                    Consume(PendingQuestion),
-                ],
-            )
-        ],
-    )
+    flow = build_flow()
+    names = [group.name for group in flow.groups]
+    assert "router" in names
+    assert "gate" in names
 
 
 def test_routes_via_llm_hook_then_waits_for_approval():
@@ -142,20 +121,16 @@ def test_routes_via_llm_hook_then_waits_for_approval():
 def test_falls_back_when_classify_returns_none():
     ctx = Context()
     runtime = make_runtime(ctx)
-
     ctx.create(Request(text="something unrelated entirely"))
     asyncio.run(runtime.arun())
-
     assert ctx.list_artifacts(Task)[0].data.route == "quality"
 
 
 def test_approval_yes_produces_final_reply_with_report_text():
     ctx = Context()
     runtime = make_runtime(ctx)
-
     ctx.create(Request(text="check the timeline please"))
     asyncio.run(runtime.arun())
-
     question = ctx.pending_questions()[0]
     ctx.resume(question.id, "yes")
     asyncio.run(runtime.arun())
@@ -172,10 +147,8 @@ def test_approval_yes_produces_final_reply_with_report_text():
 def test_approval_no_produces_rejection_without_asking_twice():
     ctx = Context()
     runtime = make_runtime(ctx)
-
     ctx.create(Request(text="check the quality please"))
     asyncio.run(runtime.arun())
-
     question = ctx.pending_questions()[0]
     ctx.resume(question.id, "no")
     asyncio.run(runtime.arun())
@@ -183,5 +156,4 @@ def test_approval_no_produces_rejection_without_asking_twice():
     replies = ctx.list_artifacts(FinalReply)
     assert len(replies) == 1
     assert replies[0].data.text.startswith("Rejected")
-    # exactly one approval question ever got created for this thread
     assert len(ctx.list_artifacts(PendingQuestion)) == 1

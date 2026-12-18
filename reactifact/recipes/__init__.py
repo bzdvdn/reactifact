@@ -153,7 +153,7 @@ from .rollback import changed_fields, downstream_fields, earliest_stage
 from .search import fan_out_sources, search_sources, source_ref_id
 from .skills import Skill, load_skills, match_skills
 from .status import StatusState, add_status_transition
-from .supervisor import ApprovalGate, Router
+from .supervisor import ApprovalGate, Router, add_approval_gate, add_router
 from .swarm import Handoff, SwarmCycle, SwarmError, SwarmLimit, SwarmResult, swarm
 from .text import EN_STOPWORDS, keyword_score, stem, stem_words
 from .tool_loop import ToolLoopResult, ToolObservation, run_tool_loop
@@ -170,7 +170,9 @@ __all__ = [
     "ClarifyApproval",
     "InterpretApproval",
     "add_approval_clarifier",
+    "add_approval_gate",
     "add_approval_interpreter",
+    "add_router",
     "add_cleanup_plan",
     "add_ephemeral_cleanup",
     "add_keyed_cleanup",
@@ -202,6 +204,8 @@ __all__ = [
     "PlanExecute",
     "ReflectionLoop",
     "Router",
+    "add_approval_gate",
+    "add_router",
     # memory / conversation
     "Conversation",
     "ConversationMessage",
