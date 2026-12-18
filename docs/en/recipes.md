@@ -6,15 +6,13 @@ dependencies — everything is built on the core.
 
 ## `llm_step` — a typed single-call agent
 
-`llm_step(...)` builds a real `Step` for one structured LLM call — input
-artifact → `structured_llm` → output artifact. It owns no `Context` and has no
-`.ask()` method; `Pipeline.on(...)` wires it like any other step, so contracts,
-traces, budgets, replay and provenance come from the normal runtime:
+`llm_step` mounts a typed Flow node: input port → `structured_llm` → output
+port. It owns no context and no `.ask()` method; contracts, traces, budgets,
+replay and provenance come from the normal runtime:
 
 ```python
 from pydantic import BaseModel
-from reactifact import Application, RunConfig, RuntimeResources
-from reactifact._pipeline import Pipeline
+from reactifact import Flow, RunConfig, RuntimeResources
 from reactifact.recipes import llm_step
 
 class Question(BaseModel):
@@ -23,30 +21,29 @@ class Question(BaseModel):
 class Answer(BaseModel):
     text: str
 
-pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="qa")
-pipeline.on(
-    Question,
-    llm_step(
-        "Answer in one short sentence.",
-        consumes=Question,
-        produces=Answer,
-        prompt=lambda q: q.text,      # omitted -> data.text
-    ),
+flow = Flow("qa")
+question = flow.input(Question)
+answer = llm_step(
+    flow,
+    source=question,
+    output=Answer,
+    system="Answer in one short sentence.",
+    prompt=lambda q: q.text,      # omitted -> data.text
     name="answer",
 )
-app = pipeline.to_application(
+flow.output(answer)
+app = flow.compile(
     config=RunConfig(resources=RuntimeResources.from_env()),
 )
 result = app.run(Question(text="What are the three states of water?"))
 print(result.latest(Answer).data.text)
 ```
 
-The output gets the stable id `answer:<source-id>` via
-`effects.create_once_from`, links to its input with `derived_from` provenance
-(disable with `provenance=None`), and returns `None` on no provider/unparseable
-reply. For tools, use `ToolUseGroup`/`ToolUse`/`ToolUseHITL` and
-`pipeline.on(...)`; `llm_step` is the small structured-call recipe, not a
-separate facade.
+The output gets a stable id (`answer:<source-id>` lowered from the model name),
+links to its input with `derived_from` provenance (disable with `provenance=None`),
+and returns `None` on no provider/unparseable reply. For tools use
+`create_tool_agent(flow, source=..., output=..., tools=..., finish=...)`;
+`llm_step` is the small structured-call recipe, not a separate facade.
 
 ## `find` / `find_all` — locate typed artifacts in `inputs`
 
@@ -155,82 +152,69 @@ The produced document is linked back:
 `TypedDoc ──resolved_from──► SourceRef` (§34), so the provenance walk
 `Answer → Claim → Evidence → Doc → SourceRef` stays complete.
 
-## `StatusMachine` — deterministic lifecycles
+## `add_status_transition` — deterministic lifecycles
 
-Status machines are the pattern for "an artifact that moves through states"
-(a research turn: `researching → answerable → answered`). Instead of a manual
-transition graph, a `StatusMachine` is a **pure function of current state**:
-
-```python
-from reactifact.recipes import add_status_transition, StatusState
-
-
-class EvaluateTurn(StatusMachine[ResearchTurn]):
-    terminal = frozenset({"answered", "insufficient"})  # where it stops
-    query_id_field = "query_id"                  # owner key field (default)
-    status_field = "status"                      # status field (default)
-
-    def next_status(self, state: StatusState[ResearchTurn]) -> str | None:
-        """Pure function: which status the lifecycle deserves now."""
-        if state.any(Answer):
-            return "answered"
-        return None
-
-    def on_transition(self, context, key, old_status, new_status) -> None:
-        context.announce(f"Research status: {old_status} → {new_status}",
-                         kind="status", query_id=key)
-```
-
-For a one-method machine, `StatusMachine.from_funcs(...)` avoids the subclass:
+Status machines model "an artifact that moves through states" (a research turn:
+`researching → answerable → answered`). The transition is a **pure function of
+current state**:
 
 ```python
-machine = StatusMachine.from_funcs(
-    artifact_type=ResearchTurn,
+from reactifact import Flow
+from reactifact.recipes import StatusState, add_status_transition
+
+flow = Flow("research")
+turn = flow.input(ResearchTurn)
+
+
+def next_status(state: StatusState[ResearchTurn]) -> str | None:
+    if state.any(Answer):
+        return "answered"
+    return None
+
+
+add_status_transition(
+    flow,
+    source=turn.changed,
+    next_status=next_status,
     terminal={"answered", "insufficient"},
-    next_status=lambda state: "answered" if state.any(Answer) else None,
+    on_transition=lambda context, key, old, new: context.announce(
+        f"Research status: {old} → {new}", kind="status", query_id=key
+    ),
+    name="status",
 )
 ```
 
-The constructor form takes the same options:
-`StatusMachine(artifact_type=..., next_status=..., terminal=..., select=...)`.
+`add_status_transition` mounts one typed Flow node and returns the target port.
+Mechanics:
 
-Mechanics (all inherited from `Step`):
-
-- The generic `StatusMachine[ResearchTurn]` supplies `artifact_type`; an
-  explicit `artifact_type` still works.
-- Runs when its inputs exist; pass `select=` to narrow them. The
-  event maps to a lifecycle via `owner_key(artifact)` (by default it reads
-  `query_id_field` of the artifact data, falling back to its `id`). Override
-  `owner_key` when a domain uses a different key; `StatusState.inputs` is
-  filtered with the same hook.
-- Picks the **latest** matching `artifact_type` artifact (by `updated_at`);
-  `terminal` statuses stop the machine.
-- `next_status` receives a typed `StatusState[StatusT]`: the target plus this
-  step's inputs already restricted to `key`. `state.status`, `state.all(T)`,
-  `state.any(T)` and `state.latest(T)` replace the repeated
+- `next_status(state)` receives a typed `StatusState[StatusT]`: the target plus
+  inputs restricted to the owner key. `state.status`, `state.all(T)`,
+  `state.any(T)` and `state.latest(T)` replace manual
   `list_artifacts(T)` + `query_id == key` filtering.
-- `next_status` decides the new status; `None` or unchanged ⇒ nothing happens.
-- Right before applying the change, `on_transition(context, key, old_status,
-  new_status)` is called — your hook for progress announces.
-- The transition is a return-style `Edit(target, **{status_field: new})`, which
-  compiles to the same update effect; the machine declares `produces=()`
-  because it updates its target rather than creating a new artifact.
+- The owner key defaults to `query_id_field` (`"query_id"`) or the artifact id;
+  picks the latest target artifact by `updated_at`; terminal statuses stop the
+  machine.
+- `None` or unchanged status is a no-op; otherwise the node returns an
+  `Updated` optimistic update of the target.
+- `on_transition(context, key, old_status, new_status)` runs before the update.
 
-Put your *verify* logic into another step that reacts on status changes —
-the machine and the verifier are separate, deterministic, and unit-testable.
-The knowledge demo's `EvaluateTurn` is the canonical instance of
-this recipe.
+Put verify logic into another node reacting to status changes — the machine and
+verifier stay separate, deterministic and unit-testable.
 
-## `TurnContextStep` — one conversation context per turn
+## `add_turn_context` — one conversation context per turn
 
-`Transcript` renders a window but still takes `Context`; `TurnContextStep`
-turns the common chat shape into one artifact: current query, previous query,
-bounded history, rolling digest and a follow-up flag. Downstream steps consume
+`Transcript` renders a window but takes `Context`; `add_turn_context` turns the
+common chat shape into a typed Flow node: current query, previous query, bounded
+history, rolling digest and a follow-up flag. Downstream nodes consume
 `TurnContext` and never reconstruct the conversation themselves.
 
 ```python
-from reactifact._step import Select
-from reactifact.recipes.conversation import TurnFacts, add_turn_context
+from reactifact import Flow
+from reactifact.recipes.conversation import TurnContext, TurnFacts, add_turn_context
+
+flow = Flow("chat")
+user = flow.input(UserQuery)
+
 
 def build_dialogue(facts: TurnFacts) -> DialogueContext:
     return DialogueContext(
@@ -244,29 +228,26 @@ def build_dialogue(facts: TurnFacts) -> DialogueContext:
         ),
     )
 
-turn_context = TurnContextStep(
-    UserQuery,
+
+turn_context = add_turn_context(
+    flow,
+    source=user,
+    user_type=UserQuery,
     assistant_type=Answer,
-    digest_type=Digest,         # optional; reads digest_id="digest"
+    digest_type=Digest,             # optional; reads digest_id="digest"
     artifact_type=DialogueContext,  # custom build target
     window=12,
-    select=Select.on_create(UserQuery),  # or a plain Select
     ensure=True,                    # idempotent per turn
-    follow_up=my_follow_up,         # optional; deterministic default
-    build=build_dialogue,           # turns TurnFacts into your artifact
+    follow_up=my_follow_up,         # optional deterministic default
+    build=build_dialogue,           # TurnFacts -> your artifact
+    name="turn_context",
 )
-
-# agents=[turn_context, *answer_steps]
 ```
 
-The step emits `TurnContext` (or `artifact_type=`) with id `turn:{trigger.id}`;
-`history` is bounded to the current trigger (later turns are not included) and
-keeps the `turn`/`session_id` fields. `TurnFacts` includes the trigger,
-current/previous query, previous artifact/answer, history, digest and follow-up
-flag — so a domain context can carry `prior_domain`/`routing_text` without
-reading `Context`. `select=Select.on_create` makes it one artifact per turn;
-`ensure=True` makes a re-run a no-op. Combine with
-`Annotated[..., Select.all().unscoped()]` when another step also needs full history.
+The node emits `TurnContext` (or `artifact_type=`) with id `turn:{trigger.id}`;
+`history` is bounded to the current trigger and keeps `turn`/`session_id`.
+`TurnFacts` includes trigger, current/previous query, previous artifact/answer,
+history, digest and follow-up flag. `ensure=True` makes a re-run a no-op.
 
 ## `add_window_summarizer` — periodic conversation checkpoints (§27, §37)
 
@@ -444,146 +425,139 @@ the LLM when `resources.llm is None`, and falls back to
 `previous + "\n" + history` (truncated) when the provider raises, returns
 `None`, or returns blank text. `fallback=` overrides that policy.
 
-## `Pipeline.branch` — one case agent per artifact value
+## Branching with union returns
 
-A common shape is "the turn carries a branch key; only one downstream case
-agent should run". `Pipeline.branch` expresses it without nested agents: each case
-gets a conditional wake on the branch event, while the case agent keeps its
-own steps and later triggers.
+The typed Flow branch shape is a node returning a union; each variant becomes a
+case port with `node.case(Model)`:
 
 ```python
-from reactifact import Application
-from reactifact._pipeline import Pipeline
+from reactifact import Flow
 
-pipeline = Pipeline(seed_type=ResearchTurn, name="research")
-pipeline.branch(
-    on=ResearchTurn,
-    key=lambda turn: turn.domain,
-    cases={
-        "meta": kb_react_group,
-        "rag": rag_group,
-    },
-    default="rag",       # values outside the map use the rag agent
-)
+flow = Flow("research")
+turn = flow.input(ResearchTurn)
 
-app = pipeline.to_application(validate=False)
+
+def route(turn: ResearchTurn) -> MetaAnswer | RagAnswer:
+    return RagAnswer(query_id=turn.query_id) if turn.domain == "rag" else MetaAnswer()
+
+
+routed = flow.node(route, inputs={"turn": turn}, name="route")
+meta = flow.node(meta_handler, inputs={"answer": routed.case(MetaAnswer)}, name="meta")
+rag = flow.node(rag_handler, inputs={"answer": routed.case(RagAnswer)}, name="rag")
+flow.output(meta).output(rag)
 ```
 
-`pipeline.branches` exposes each branch's `on`, `cases`, `default` and the
-possible `outputs` per case; `describe()` includes them and `mermaid()` groups
-them into case subgraphs. Multiple producers of one artifact are normal in a
-reactive graph; `validate_contracts` does not report them as a contract problem.
+Only the produced variant wakes its case port. For string/field routing with a
+deterministic fallback use `add_router(flow, Router(), source=...)`; for
+correlated fan-in use `flow.join(...)` or `flow.any_of(...)`.
 
-## `SeedRequest` — turn the current request into an artifact
+Multiple producers of one artifact type are normal in a reactive graph.
 
-The web layer passes per-request data through `Runtime.arun(request=...)`;
-this recipe writes the typed value as an ordinary artifact with a stable id:
+## `add_seed_request` — turn the current request into an artifact
+
+The web layer passes per-request data through `Runtime.arun(request=...)`; this
+recipe writes the typed value as an ordinary artifact with a stable id:
 
 ```python
-from reactifact._step import Select
+from reactifact import Flow
 from reactifact.recipes import add_seed_request
 
-seed = SeedRequest(
-    UserContext,
-    UserQuery,
+flow = Flow("seed")
+query = flow.input(UserQuery)
+seed = add_seed_request(
+    flow,
+    source=query,
+    identity_type=UserContext,
     request_key="user",       # request["user"] when it is already UserContext
     id="user_context",        # or ArtifactKey / callable
-    scope="query_id",
-)
-
-# more control, one build callback:
-seed = SeedRequest(
-    UserContext,
-    UserQuery,
-    id=UserContextKey,
-    build=build_user_context,  # (query, request) -> UserContext | None
-    select=Select.on_create(UserQuery),
+    name="seed",
 )
 ```
 
-`build` and `request_key` are mutually exclusive. `id` accepts a fixed string,
-an `ArtifactKey` (called with `query.id`) or `(query) -> str`. `select` defaults
-to `Select.on_create(query_type)`.
+For more control pass `build=build_user_context` (`(query, request) ->
+UserContext | None`) instead of `request_key`; `build` and `request_key` are
+mutually exclusive. `id` accepts a fixed string, an `ArtifactKey` (called with
+`query.id`) or a callable `(query) -> str`.
 
-## `ScopedCleanup` — drop a turn's scratch by scope
+## `add_scoped_cleanup` — drop a turn's scratch by scope
 
-`EphemeralCleanup` removes artifacts whose ids are derived from a terminal
-artifact's key. The chat variant has arbitrary ids but a shared scope
-(`query_id`): `ScopedCleanup` reacts to `Select[Answer].on_create()` and drops every
-scratch artifact in that scope, leaving other turns untouched. In the example,
-`Answer` is the app's terminal artifact type.
+`add_scoped_cleanup` reacts to a terminal artifact port and deletes scratch
+artifacts sharing its correlation value (`query_id` by default), leaving other
+turns untouched.
 
 ```python
-from reactifact._step import Select
-from reactifact.recipes.cleanup import add_scoped_cleanup
+from reactifact import Flow
+from reactifact.recipes import add_scoped_cleanup
 
-cleanup = ScopedCleanup(
-    Answer,
+flow = Flow("cleanup")
+terminal = flow.input(Answer)
+add_scoped_cleanup(
+    flow,
+    source=terminal.created,
     scratch_types=(DialogueContext, TurnIntent, ResearchTurn, Evidence),
-    scope="query_id",          # or a Scope(...)
-    select=Select.on_create(Answer),  # default
+    scope="query_id",          # field name, Scope(...) or callable
+    name="cleanup",
 )
-
-# agents=[Group(steps=[cleanup], name="cleanup")]
 ```
 
-It declares `produces=()` and the real `deletes=(...)`, so contracts no longer
-claim the cleanup creates an `Answer`. `EphemeralCleanup` and
-`PrefixedEphemeralCleanup` also accept `select=`/`deletes=`; their default
-selection is `Select.on_create(artifact_type)`. The `related_all(type)` lookup is scoped
-by the terminal's key; a scratch type produced outside that scope is left
-alone. `scope` is required (pass `None` explicitly for a deliberate global
-cleanup).
+It returns `Deleted(...)` results, so contracts declare real `deletes=(...)`
+without pretending the cleanup creates an `Answer`. `scope` is required; pass
+`None` explicitly for a deliberate global cleanup. `add_ephemeral_cleanup` and
+`add_prefixed_cleanup` cover id-derived scratch artifacts.
 
-## `KeyedCleanup` — drop a turn's scratch by `ArtifactKey` ids
+## `add_keyed_cleanup` — drop a turn's scratch by `ArtifactKey` ids
 
-When artifacts use stable `ArtifactKey` ids, the cleanup can address them
-directly instead of scanning by type:
+When artifacts use stable `ArtifactKey` ids, cleanup can address them directly
+instead of scanning by type:
 
 ```python
-from reactifact import ArtifactKey
+from reactifact import ArtifactKey, Flow
 from reactifact.recipes.cleanup import add_keyed_cleanup
 
 AnswerKey = ArtifactKey(Answer, prefix="answer", field="query_id")
 IntentKey = ArtifactKey(TurnIntent, prefix="intent", field="query_id")
 ContextKey = ArtifactKey(DialogueContext, prefix="context", field="query_id")
 
-cleanup = KeyedCleanup(
-    AnswerKey,
+flow = Flow("cleanup")
+terminal = flow.input(Answer)
+add_keyed_cleanup(
+    flow,
+    source=terminal.created,
     scratch_keys=[IntentKey, ContextKey],
+    name="cleanup",
 )
-
-# agents=[Group(steps=[cleanup], name="cleanup")]
 ```
 
-Keys should share the terminal's correlation field (`query_id`) or be
-singleton keys. `KeyedCleanup` declares `produces=()` and the real
-`deletes=(...)`, so contracts stay honest.
+Keys should share the terminal's correlation field (`query_id`) or be singleton
+keys. Cleanup returns `Deleted(...)`, so contracts stay honest about deletes.
 
-## `CleanupPlan` — scoped and keyed cleanup in one step
+## `add_cleanup_plan` — scoped and keyed cleanup in one node
 
 When a turn has both arbitrary-id scratch artifacts and stable-key artifacts,
-`CleanupPlan` combines the two without two competing steps:
+`add_cleanup_plan` combines the two without two competing cleanup nodes:
 
 ```python
-from reactifact import ArtifactKey
+from reactifact import ArtifactKey, Flow
 from reactifact.recipes import add_cleanup_plan
 from reactifact.tools.use import ToolAnswer
 
 AnswerKey = ArtifactKey(Answer, prefix="answer", field="query_id")
 ToolAnswerKey = ArtifactKey(ToolAnswer, prefix="tool_answer", field="query_id")
 
-cleanup = CleanupPlan(
-    AnswerKey,
+flow = Flow("cleanup")
+terminal = flow.input(Answer)
+add_cleanup_plan(
+    flow,
+    source=terminal.created,
     scoped=(Evidence, ResearchTurn),
     keyed=(ToolAnswerKey,),
     scope="query_id",
+    name="cleanup",
 )
 ```
 
-It declares the real `deletes=(...)` from both lists and runs one cleanup pass
-per terminal artifact. Use `ScopedCleanup`/`KeyedCleanup` separately only when
-you need one kind.
+It returns `Deleted(...)` for both lists in one cleanup pass per terminal
+artifact. Use the scoped/keyed builders separately only when you need one kind.
 
 ## `run_tool_loop` — a bounded native tool-calling loop (§46, §47)
 
@@ -741,18 +715,16 @@ not estimated — name the source and column it came from.
   need that, wire the script as a `Tool` yourself (§46) — reachable from a
   matched skill's `body` (name it in the instructions) or independent of it.
 
-## `PlanExecute` — sequential plan → execute → finish (§24, §42, §69)
+## `add_plan_execute` — sequential plan → execute → finish (§24, §42, §69)
 
-Plan-and-Execute (LangChain/AutoGPT-style): a plan is drafted once, its steps
-run **one at a time** — each gated on its predecessor's result — and a final
-answer is synthesized once every step has one. Ported from
-The `PlanExecute` recipe's `Planner`/`Executor`/`Finisher`
-(141 + 14 lines), generalized: the recipe owns ordering, gating, idempotent
-re-entry, and completion detection; you only implement the three decisions
-that need judgement.
+Plan-and-Execute: a plan is drafted once, its steps run **one at a time** — each
+gated on its predecessor's result — and a final answer is synthesized once every
+step has one. The recipe owns ordering, gating, idempotent re-entry and
+completion detection; domain hooks own the three decisions.
 
 ```python
-from reactifact.recipes import PlanExecute
+from reactifact import Flow
+from reactifact.recipes import PlanExecute, add_plan_execute
 
 
 class MyPlan(PlanExecute[Goal, PlanStep, StepResult, FinalAnswer]):
@@ -771,20 +743,16 @@ class MyPlan(PlanExecute[Goal, PlanStep, StepResult, FinalAnswer]):
         ...  # combine every step's result, in order
 
 
-FlowGroup = Group(
-    steps=MyPlan().produces(),
-    on=[Goal, PlanStep, StepResult],
-    name="plan_agent",
-)
+flow = Flow("plan-execute")
+goal = flow.input(Goal)
+final = add_plan_execute(flow, MyPlan(), source=goal, name="plan-execute")
+flow.output(final)
 ```
 
-The same flow without a subclass — and with the agent/pipeline wiring inferred:
+Function-first works the same:
 
 ```python
-from reactifact import Application
-from reactifact.recipes import PlanExecute
-
-flow = PlanExecute.from_funcs(
+runner = PlanExecute.from_funcs(
     goal_type=Goal,
     step_type=PlanStep,
     result_type=StepResult,
@@ -793,40 +761,33 @@ flow = PlanExecute.from_funcs(
     execute_step=execute_step,
     finish=finish,
 )
-
-pipeline = flow.pipeline(seed_type=Goal)   # mount with Pipeline.mount(...) in your own runtime
-result = pipeline.to_application().run(Goal(text="ship it"))
+final = add_plan_execute(flow, runner, source=goal, name="plan-execute")
 ```
 
 - `step_type`/`result_type` need `goal_field`/`index_field` (defaults:
-  `"goal"`/`"index"`) with defaults on the fields (e.g. `index: int = 0`) —
-  the recipe stamps the real values on every create, your hooks don't need
-  to fill them in.
+  `"goal"`/`"index"`) with defaults on the fields; the recipe stamps the real
+  values on every create.
 - Supports several goals concurrently in one `Context` — steps/results are
-  scoped by `goal_field`, not by "whatever's in the Context right now".
-- Provenance: the final artifact is linked `supported_by` → every step
-  result (§34).
+  scoped by `goal_field`.
+- Provenance: the final artifact is linked `supported_by` → every step result.
 
-See `tests/test_recipe_plan_execute.py` for the runnable cases.
+See `tests/test_recipe_plan_execute.py` for runnable cases.
 
-## `Router` / `ApprovalGate` — classify, then ask before finalizing (§60, §67)
+## `add_router` / `add_approval_gate` — classify, then ask before finalizing (§60, §67)
 
-Two independent pieces: a router and an approval gate. The pattern mirrors
-`RouteTask`/`Supervisor` produces:
+Two independent builders with typed domain configs:
 
-- `Router` — classify a request into one of a fixed set of routes,
-  idempotently, with a deterministic fallback when the classifying call is
-  unavailable or returns something outside `routes` (§67).
-- `ApprovalGate` — ask a human to sign off on a report before finalizing it
-  (§60). Tracks a thread's *whole* history of approval questions, not just
-  the unanswered ones, so a rejection doesn't spawn a duplicate question
-  chain — the exact bookkeeping bug this recipe exists to not let you write
-  again. Uses `kind="approve"` — the same vocabulary the destructive-tool
-  gate (`reactifact.tools.use`) and `Verify` (`verify.py`) already use, so one
-  control-plane UI built for "approve" requests handles all three.
+- `add_router(flow, Router(), source=...)` — classify a request into one of a
+  fixed set of routes, idempotently, with a deterministic fallback when the
+  classifier is unavailable or returns outside `routes` (§67).
+- `add_approval_gate(flow, ApprovalGate(), source=...)` — ask a human to sign
+  off on a report before finalizing it (§60). Tracks a thread's whole history of
+  approval questions so a rejection does not spawn a duplicate chain. Uses
+  `kind=QuestionKind.APPROVE`, shared by destructive-tool approval and `Verify`.
 
 ```python
-from reactifact.recipes import ApprovalGate, Router
+from reactifact import Flow
+from reactifact.recipes import ApprovalGate, Router, add_approval_gate, add_router
 
 
 class MyRouter(Router[Request, Task]):
@@ -850,29 +811,28 @@ class MyGate(ApprovalGate[SpecialistReport, FinalReply]):
     async def on_reject(self, context, report, answer) -> FinalReply: ...
 
 
-GateGroup = Group(
-    steps=[MyRouter().produce(), Specialist(), MyGate().produce(),
-           Step(PendingQuestion)],  # Router/ApprovalGate return Ask at runtime
-    on=[Request, Task, SpecialistReport, PendingQuestion],
-    name="flow",
-)
+flow = Flow("supervisor")
+request = flow.input(Request)
+task = add_router(flow, MyRouter(), source=request, name="router")
+report = flow.node(specialist, inputs={"task": task}, name="specialist")
+final = add_approval_gate(flow, MyGate(), source=report, name="gate")
+flow.output(final)
 ```
 
-`Specialist` — actually doing the routed work — stays fully your own
-`Step`; there's nothing generic about "what a route does".
+`Specialist` — actually doing the routed work — stays your own typed Flow node;
+there is nothing generic about "what a route does".
 
-See `tests/test_recipe_supervisor.py` for the runnable cases.
+See `tests/test_recipe_supervisor.py` for runnable cases.
 
-## `ReflectionLoop` — generate → critique → regenerate (§24, §42, §69)
+## `add_reflection_loop` — generate → critique → regenerate (§24, §42, §69)
 
-LangGraph's "Reflection" pattern. The recipe mirrors the hand-rolled
-hand-rolled `DraftIt`/`Critic`/`Rewrite`/`Finalize` produces. Unlike
-`PlanExecute` (immutable, indexed steps), the working state is *one mutable
-draft artifact per topic*, updated in place each round — matching the
-ported example's own `effects.update(draft, ...)` model.
+The Reflection pattern: draft, critique, rewrite until accepted or out of rounds,
+then finalize. Unlike `PlanExecute` (immutable indexed steps), the working state
+is *one mutable draft artifact per topic*, updated in place each round.
 
 ```python
-from reactifact.recipes import ReflectionLoop
+from reactifact import Flow
+from reactifact.recipes import ReflectionLoop, add_reflection_loop
 
 
 class MyLoop(ReflectionLoop[Topic, Draft, Review, Final]):
@@ -889,11 +849,10 @@ class MyLoop(ReflectionLoop[Topic, Draft, Review, Final]):
     async def finish(self, context, draft) -> Final: ...
 
 
-ReflectionGroup = Group(
-    steps=MyLoop().produces(),
-    on=[Topic, Draft, Review],
-    name="flow",
-)
+flow = Flow("reflection")
+topic = flow.input(Topic)
+final = add_reflection_loop(flow, MyLoop(), source=topic, name="flow")
+flow.output(final)
 ```
 
 Function-first is the same shape:
@@ -910,20 +869,17 @@ loop = ReflectionLoop.from_funcs(
     finish=finish,
     accept_at=0.85,
 )
-pipeline = loop.pipeline(seed_type=Topic)
+final = add_reflection_loop(flow, loop, source=topic, name="flow")
 ```
 
 - `draft_type` needs `topic_field`/`round_field`/`status_field` (defaults:
-  `"topic"`/`"round"`/`"status"`); `review_type` needs `topic_field` too —
-  a `Review` is only ever reached by reacting to *its own* creation, so the
-  recipe must read the topic straight off it. Give these fields defaults;
-  the recipe stamps the real values on every create/update.
-- Round-capping (`max_rounds`) and the accept threshold (`accept_at`) are
-  the recipe's — not scattered `if round + 1 > MAX_ROUNDS` checks across
-  three produces.
+  `"topic"`/`"round"`/`"status"`); `review_type` needs `topic_field` too. Give
+  these fields defaults; the recipe stamps real values on every create/update.
+- Round-capping (`max_rounds`) and the accept threshold (`accept_at`) are the
+  recipe's — not scattered `if round + 1 > MAX_ROUNDS` checks across nodes.
 - Supports several topics concurrently in one `Context`.
 
-See `tests/test_recipe_reflection.py` for the runnable cases.
+See `tests/test_recipe_reflection.py` for runnable cases.
 
 ## `changed_fields` / `earliest_stage` / `downstream_fields` — change → rebuild
 

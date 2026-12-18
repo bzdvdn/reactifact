@@ -6,16 +6,13 @@
 
 ## `llm_step` — типизированный агент на один вызов
 
-`llm_step(...)` создаёт настоящий `Step` для одного структурированного вызова
-LLM: входной артефакт → `structured_llm` → выходной артефакт. У него нет
-собственного `Context` и метода `.ask()`; `Pipeline.on(...)` подключает его как
-любой другой шаг, поэтому контракты, трейсы, бюджеты, replay и провенанс
-приходят из обычного runtime:
+`llm_step` монтирует typed Flow-ноду: входной порт → `structured_llm` → выходной
+порт. У неё нет собственного контекста и `.ask()`; контракты, трейсы, бюджеты,
+replay и provenance приходят из обычного runtime:
 
 ```python
 from pydantic import BaseModel
-from reactifact import Application, RunConfig, RuntimeResources
-from reactifact._pipeline import Pipeline
+from reactifact import Flow, RunConfig, RuntimeResources
 from reactifact.recipes import llm_step
 
 class Question(BaseModel):
@@ -24,30 +21,29 @@ class Question(BaseModel):
 class Answer(BaseModel):
     text: str
 
-pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="qa")
-pipeline.on(
-    Question,
-    llm_step(
-        "Answer in one short sentence.",
-        consumes=Question,
-        produces=Answer,
-        prompt=lambda q: q.text,      # можно опустить -> data.text
-    ),
+flow = Flow("qa")
+question = flow.input(Question)
+answer = llm_step(
+    flow,
+    source=question,
+    output=Answer,
+    system="Answer in one short sentence.",
+    prompt=lambda q: q.text,      # по умолчанию data.text
     name="answer",
 )
-app = pipeline.to_application(
+flow.output(answer)
+app = flow.compile(
     config=RunConfig(resources=RuntimeResources.from_env()),
 )
 result = app.run(Question(text="What are the three states of water?"))
 print(result.latest(Answer).data.text)
 ```
 
-Результат получает стабильный id `answer:<source-id>` через
-`effects.create_once_from`, связывается с входом провенансом `derived_from`
-(отключается `provenance=None`) и возвращает `None` без провайдера или при
-непарсящемся ответе. Для инструментов используйте
-`ToolUseGroup`/`ToolUse`/`ToolUseHITL` и `pipeline.on(...)`; `llm_step` — это
-небольшой рецепт структурированного вызова, а не отдельный фасад.
+Выход получает стабильный id (`answer:<source-id>` из имени модели), ссылку
+`derived_from` на вход (отключается `provenance=None`) и возвращает `None`, если
+провайдера нет или ответ не распарсен. Для инструментов используйте
+`create_tool_agent(flow, source=..., output=..., tools=..., finish=...)`;
+`llm_step` — небольшой рецепт одного structured-вызова.
 
 ## `find` / `find_all` — поиск типизированных артефактов в `inputs`
 
@@ -155,84 +151,68 @@ docs = add_materialize_doc(
 `TypedDoc ──resolved_from──► SourceRef`, так что обход провенанса
 `Answer → Claim → Evidence → Doc → SourceRef` остаётся полным.
 
-## `StatusMachine` — детерминированные жизненные циклы
+## `add_status_transition` — детерминированные жизненные циклы
 
-Машины состояний — паттерн для «артефакта, который проходит состояния»
-(исследовательский ход: `researching → answerable → answered`). Вместо ручного
-графа переходов `StatusMachine` — **чистая функция текущего состояния**:
-
-```python
-from reactifact.recipes import add_status_transition, StatusState
-
-
-class EvaluateTurn(StatusMachine[ResearchTurn]):
-    terminal = frozenset({"answered", "insufficient"}) # где останавливается
-    query_id_field = "query_id"                        # owner-ключ (по умолчанию)
-    status_field = "status"                            # поле статуса (по умолчанию)
-
-    def next_status(self, state: StatusState[ResearchTurn]) -> str | None:
-        """Чистая функция: какой статус жизненный цикл заслуживает сейчас."""
-        if state.any(Answer):
-            return "answered"
-        return None
-
-    def on_transition(self, context, key, old_status, new_status) -> None:
-        context.announce(f"Research status: {old_status} → {new_status}",
-                         kind="status", query_id=key)
-```
-
-Для машины с одним методом `StatusMachine.from_funcs(...)` избегает subclass:
+Машина статусов моделирует «артефакт, который движется по состояниям» (ход
+research: `researching → answerable → answered`). Переход — **чистая функция
+текущего состояния**:
 
 ```python
-machine = StatusMachine.from_funcs(
-    artifact_type=ResearchTurn,
+from reactifact import Flow
+from reactifact.recipes import StatusState, add_status_transition
+
+flow = Flow("research")
+turn = flow.input(ResearchTurn)
+
+
+def next_status(state: StatusState[ResearchTurn]) -> str | None:
+    if state.any(Answer):
+        return "answered"
+    return None
+
+
+add_status_transition(
+    flow,
+    source=turn.changed,
+    next_status=next_status,
     terminal={"answered", "insufficient"},
-    next_status=lambda state: "answered" if state.any(Answer) else None,
+    on_transition=lambda context, key, old, new: context.announce(
+        f"Research status: {old} → {new}", kind="status", query_id=key
+    ),
+    name="status",
 )
 ```
 
-Конструктор принимает те же опции:
-`StatusMachine(artifact_type=..., next_status=..., terminal=..., select=...)`.
+`add_status_transition` монтирует одну typed Flow-ноду и возвращает порт цели.
+Механика:
 
-Механика (всё унаследовано от `Step`):
+- `next_status(state)` получает типизированный `StatusState[StatusT]`: цель плюс
+  входы, отфильтрованные по owner-ключу. `state.status`, `state.all(T)`,
+  `state.any(T)` и `state.latest(T)` заменяют ручную фильтрацию
+  `list_artifacts(T)` + `query_id == key`.
+- Owner-ключ по умолчанию берётся из `query_id_field` (`"query_id"`) или id
+  артефакта; цель выбирается последняя по `updated_at`; terminal-статусы
+  останавливают машину.
+- `None` или тот же статус — no-op; иначе нода возвращает оптимистичный
+  `Updated` цели.
+- `on_transition(context, key, old_status, new_status)` вызывается до обновления.
 
-- Generic `StatusMachine[ResearchTurn]` задаёт `artifact_type`; явный
-  `artifact_type` тоже работает.
-- Выполняется, когда есть его входы; `select=` сужает набор.
-  Событие сопоставляется с жизненным циклом через `owner_key(artifact)` (по
-  умолчанию читает `query_id_field` данных артефакта с фолбэком на его `id`).
-  Переопределите `owner_key`, если домен использует другой ключ; входы
-  `StatusState.inputs` фильтруются тем же хуком.
-- Берёт **последний** подходящий артефакт `artifact_type` (по `updated_at`);
-  `terminal`-статусы останавливают машину.
-- `next_status` получает типизированный `StatusState[StatusT]`: target плюс
-  входы шага, уже отфильтрованные по `key`. `state.status`, `state.all(T)`,
-  `state.any(T)` и `state.latest(T)` заменяют повторяющийся
-  `list_artifacts(T)` + проверку `query_id == key`.
-- `next_status` решает новый статус; `None` или отсутствие изменения ⇒ ничего не
-  происходит.
-- Непосредственно перед применением вызывается
-  `on_transition(context, key, old_status, new_status)` — ваш хук для
-  прогресс-аннонсов.
-- Переход — это return-style `Edit(target, **{status_field: new})`,
-  компилируемый в тот же update-effect; машина объявляет `produces=()`,
-  потому что обновляет target, а не создаёт новый артефакт.
+Логику verify вынесите в другую ноду, реагирующую на смену статуса.
 
-Логику *проверки* кладите в отдельный шаг, реагирующий на смену статуса, —
-машина и верификатор разделены, детерминированы и тестируются по отдельности.
-`EvaluateTurn` в примерах knowledge/research — канонический образец этого
-рецепта.
+## `add_turn_context` — один контекст разговора на ход
 
-## `TurnContextStep` — один контекст разговора на ход
-
-`Transcript` рендерит окно, но всё ещё принимает `Context`; `TurnContextStep`
-превращает типовой чат в один артефакт: текущий запрос, предыдущий запрос,
-ограниченную историю, rolling digest и флаг follow-up. Дальше шаги потребляют
-`TurnContext` и не собирают разговор заново.
+`Transcript` рендерит окно, но требует `Context`; `add_turn_context` превращает
+типичную форму чата в typed Flow-ноду: текущий запрос, предыдущий запрос,
+ограниченная история, rolling digest и флаг follow-up. Нижестоящие ноды читают
+`TurnContext` и не пересобирают разговор сами.
 
 ```python
-from reactifact._step import Select
-from reactifact.recipes.conversation import TurnFacts, add_turn_context
+from reactifact import Flow
+from reactifact.recipes.conversation import TurnContext, TurnFacts, add_turn_context
+
+flow = Flow("chat")
+user = flow.input(UserQuery)
+
 
 def build_dialogue(facts: TurnFacts) -> DialogueContext:
     return DialogueContext(
@@ -246,29 +226,26 @@ def build_dialogue(facts: TurnFacts) -> DialogueContext:
         ),
     )
 
-turn_context = TurnContextStep(
-    UserQuery,
+
+turn_context = add_turn_context(
+    flow,
+    source=user,
+    user_type=UserQuery,
     assistant_type=Answer,
-    digest_type=Digest,         # опционально; читает digest_id="digest"
-    artifact_type=DialogueContext,  # цель custom build
+    digest_type=Digest,             # опционально; читает digest_id="digest"
+    artifact_type=DialogueContext,  # кастомная цель build
     window=12,
-    select=Select.on_create(UserQuery),  # или обычный Select
-    ensure=True,                    # идемпотентно на ход
+    ensure=True,                    # идемпотентность за ход
     follow_up=my_follow_up,         # опционально; детерминированный дефолт
     build=build_dialogue,           # TurnFacts -> ваш артефакт
+    name="turn_context",
 )
-
-# agents=[turn_context, *answer_steps]
 ```
 
-Шаг создаёт `TurnContext` (или `artifact_type=`) с id `turn:{trigger.id}`;
-`history` ограничена текущим trigger'ом (более поздние ходы не попадают) и
-сохраняет поля `turn`/`session_id`. `TurnFacts` содержит trigger,
-текущий/предыдущий запрос, предыдущие artifact/answer, историю, digest и
-follow-up — поэтому доменный контекст может нести
-`prior_domain`/`routing_text` без чтения `Context`. `select=Select.on_create` — один
-артефакт на ход; `ensure=True` делает повторный запуск no-op. Комбинируйте с
-`Annotated[..., Select.all().unscoped()]`, когда другому шагу тоже нужна полная история.
+Нода создаёт `TurnContext` (или `artifact_type=`) с id `turn:{trigger.id}`;
+`history` ограничена текущим trigger'ом и сохраняет `turn`/`session_id`.
+`TurnFacts` содержит trigger, текущий/предыдущий запрос, предыдущие
+artifact/answer, историю, digest и follow-up. `ensure=True` делает повтор no-op.
 
 ## `add_window_summarizer` — периодические чекпоинты диалога (§27, §37)
 
@@ -441,147 +418,141 @@ LLM при `resources.llm is None`, и откатывается на
 `previous + "\n" + history` (обрезанный), если провайдер бросил исключение,
 вернул `None` или пустой текст. `fallback=` переопределяет это поведение.
 
-## `Pipeline.branch` — один case-агент на значение артефакта
+## Ветвление через union-возвраты
 
-Частый случай — «в ходе есть ключ ветвления; должен выполниться только один
-downstream case-агент». `Pipeline.branch` выражает это без вложенных агентов:
-каждый case получает условное пробуждение по событию ветвления, а сам
-case-агент сохраняет свои шаги и поздние триггеры.
+В typed Flow ветвление задаётся нодой, возвращающей union; каждый вариант
+становится case-портом через `node.case(Model)`:
 
 ```python
-from reactifact import Application
-from reactifact._pipeline import Pipeline
+from reactifact import Flow
 
-pipeline = Pipeline(seed_type=ResearchTurn, name="research")
-pipeline.branch(
-    on=ResearchTurn,
-    key=lambda turn: turn.domain,
-    cases={
-        "meta": kb_react_group,
-        "rag": rag_group,
-    },
-    default="rag",       # значения вне map идут в rag
-)
+flow = Flow("research")
+turn = flow.input(ResearchTurn)
 
-app = pipeline.to_application(validate=False)
+
+def route(turn: ResearchTurn) -> MetaAnswer | RagAnswer:
+    return RagAnswer(query_id=turn.query_id) if turn.domain == "rag" else MetaAnswer()
+
+
+routed = flow.node(route, inputs={"turn": turn}, name="route")
+meta = flow.node(meta_handler, inputs={"answer": routed.case(MetaAnswer)}, name="meta")
+rag = flow.node(rag_handler, inputs={"answer": routed.case(RagAnswer)}, name="rag")
+flow.output(meta).output(rag)
 ```
 
-`pipeline.branches` показывает `on`, `cases`, `default` и возможные `outputs`
-для каждого case; `describe()` включает их, а `mermaid()` группирует в
-case-subgraph'ы. Несколько producers одного артефакта — норма для реактивного
-графа; `validate_contracts` не считает это проблемой контракта.
+Просыпается только порт фактически созданного варианта. Для маршрутизации по
+строке/полю с детерминированным fallback используйте
+`add_router(flow, Router(), source=...)`, для коррелированного fan-in —
+`flow.join(...)` или `flow.any_of(...)`.
 
-## `SeedRequest` — превратить текущий request в артефакт
+Несколько producer'ов одного типа артефакта в реактивном графе нормальны.
 
-Веб-слой передаёт per-request данные через `Runtime.arun(request=...)`;
-этот рецепт записывает типизированное значение как обычный артефакт со
-stable id:
+## `add_seed_request` — превратить текущий request в артефакт
+
+Web-слой передаёт per-request данные через `Runtime.arun(request=...)`; этот
+рецепт записывает типизированное значение как обычный артефакт со стабильным id:
 
 ```python
-from reactifact._step import Select
+from reactifact import Flow
 from reactifact.recipes import add_seed_request
 
-seed = SeedRequest(
-    UserContext,
-    UserQuery,
+flow = Flow("seed")
+query = flow.input(UserQuery)
+seed = add_seed_request(
+    flow,
+    source=query,
+    identity_type=UserContext,
     request_key="user",       # request["user"], если это уже UserContext
     id="user_context",        # или ArtifactKey / callable
-    scope="query_id",
-)
-
-# больше контроля — один build-callback:
-seed = SeedRequest(
-    UserContext,
-    UserQuery,
-    id=UserContextKey,
-    build=build_user_context,  # (query, request) -> UserContext | None
-    select=Select.on_create(UserQuery),
+    name="seed",
 )
 ```
 
-`build` и `request_key` взаимоисключающие. `id` принимает фиксированную строку,
-`ArtifactKey` (вызывается с `query.id`) или `(query) -> str`. `reads` по
-умолчанию — `Select.on_create(query_type)`.
+Для полного контроля передайте `build=build_user_context` (`(query, request) ->
+UserContext | None`) вместо `request_key`; `build` и `request_key` взаимоисключимы.
+`id` принимает строку, `ArtifactKey` (вызывается с `query.id`) или callable
+`(query) -> str`.
 
-## `ScopedCleanup` — удалить scratch хода по scope
+## `add_scoped_cleanup` — удалить scratch хода по scope
 
-`EphemeralCleanup` удаляет артефакты, id которых выводятся из ключа
-терминального артефакта. В чате id произвольные, но есть общий scope
-(`query_id`): `ScopedCleanup` реагирует на `Select[Answer].on_create()` и удаляет все
-scratch-артефакты этого scope, не трогая другие ходы. В примере `Answer` —
-терминальный тип приложения.
+`add_scoped_cleanup` реагирует на порт терминального артефакта и удаляет scratch
+артефакты с тем же значением корреляции (`query_id` по умолчанию), не трогая
+другие ходы.
 
 ```python
-from reactifact._step import Select
-from reactifact.recipes.cleanup import add_scoped_cleanup
+from reactifact import Flow
+from reactifact.recipes import add_scoped_cleanup
 
-cleanup = ScopedCleanup(
-    Answer,
+flow = Flow("cleanup")
+terminal = flow.input(Answer)
+add_scoped_cleanup(
+    flow,
+    source=terminal.created,
     scratch_types=(DialogueContext, TurnIntent, ResearchTurn, Evidence),
-    scope="query_id",          # или Scope(...)
-    select=Select.on_create(Answer),  # дефолт
+    scope="query_id",          # поле, Scope(...) или callable
+    name="cleanup",
 )
-
-# agents=[Group(steps=[cleanup], name="cleanup")]
 ```
 
-Он объявляет `produces=()` и реальные `deletes=(...)`, поэтому контракты
-больше не утверждают, что cleanup создаёт `Answer`. `EphemeralCleanup` и
-`PrefixedEphemeralCleanup` также принимают `select=`/`deletes=`; по умолчанию
-selection — `Select.on_create(artifact_type)`. `related_all(type)`
-фильтруется по ключу терминального артефакта; scratch-тип вне этого scope
-остаётся. `scope` обязателен (передайте `None` явно для намеренной глобальной
-очистки).
+Возвращает `Deleted(...)`, поэтому контракты честно заявляют `deletes=(...)` и не
+приписывают cleanup создание `Answer`. `scope` обязателен; явный `None` — только
+для намеренного глобального cleanup. Для id-производных scratch есть
+`add_ephemeral_cleanup` и `add_prefixed_cleanup`.
 
-## `KeyedCleanup` — удалить scratch хода по `ArtifactKey` id
+## `add_keyed_cleanup` — удалить scratch хода по `ArtifactKey` id
 
-Если артефакты адресуются stable `ArtifactKey` id, cleanup может удалять их
-напрямую, не сканируя по типу:
+Когда артефакты используют стабильные `ArtifactKey` id, cleanup может адресовать
+их напрямую вместо сканирования по типу:
 
 ```python
-from reactifact import ArtifactKey
+from reactifact import ArtifactKey, Flow
 from reactifact.recipes.cleanup import add_keyed_cleanup
 
 AnswerKey = ArtifactKey(Answer, prefix="answer", field="query_id")
 IntentKey = ArtifactKey(TurnIntent, prefix="intent", field="query_id")
 ContextKey = ArtifactKey(DialogueContext, prefix="context", field="query_id")
 
-cleanup = KeyedCleanup(
-    AnswerKey,
+flow = Flow("cleanup")
+terminal = flow.input(Answer)
+add_keyed_cleanup(
+    flow,
+    source=terminal.created,
     scratch_keys=[IntentKey, ContextKey],
+    name="cleanup",
 )
-
-# agents=[Group(steps=[cleanup], name="cleanup")]
 ```
 
-Ключи должны использовать то же поле корреляции, что и терминальный
-(`query_id`), либо быть singleton-ключами. `KeyedCleanup` объявляет
-`produces=()` и реальные `deletes=(...)`, поэтому контракты остаются честными.
+Ключи должны разделять корреляционное поле терминала (`query_id`) или быть
+singleton-ключами. Cleanup возвращает `Deleted(...)` — контракты остаются честными.
 
-## `CleanupPlan` — scoped и keyed cleanup одним шагом
+## `add_cleanup_plan` — scoped и keyed cleanup одной нодой
 
 Когда у хода есть и scratch-артефакты с произвольными id, и артефакты со
-stable-ключами, `CleanupPlan` объединяет оба вида без двух конкурирующих шагов:
+стабильными ключами, `add_cleanup_plan` объединяет оба вида без конкурирующих
+cleanup-нод:
 
 ```python
-from reactifact import ArtifactKey
+from reactifact import ArtifactKey, Flow
 from reactifact.recipes import add_cleanup_plan
 from reactifact.tools.use import ToolAnswer
 
 AnswerKey = ArtifactKey(Answer, prefix="answer", field="query_id")
 ToolAnswerKey = ArtifactKey(ToolAnswer, prefix="tool_answer", field="query_id")
 
-cleanup = CleanupPlan(
-    AnswerKey,
+flow = Flow("cleanup")
+terminal = flow.input(Answer)
+add_cleanup_plan(
+    flow,
+    source=terminal.created,
     scoped=(Evidence, ResearchTurn),
     keyed=(ToolAnswerKey,),
     scope="query_id",
+    name="cleanup",
 )
 ```
 
-Шаг объявляет реальные `deletes=(...)` из обоих списков и делает один проход
-cleanup на терминальный артефакт. `ScopedCleanup`/`KeyedCleanup` оставляйте
-для случаев, когда нужен только один вид.
+Возвращает `Deleted(...)` для обоих списков за один проход на терминальный
+артефакт. Отдельные scoped/keyed builders нужны, только если требуется один вид.
 
 ## `run_tool_loop` — ограниченный цикл native tool-calling (§46, §47)
 
@@ -742,18 +713,16 @@ not estimated — name the source and column it came from.
   оформите скрипт как `Tool` сами (§46): его можно достать из `body`
   совпавшего skill (назвать в инструкции) или использовать независимо.
 
-## `PlanExecute` — последовательный plan → execute → finish (§24, §42, §69)
+## `add_plan_execute` — последовательный plan → execute → finish (§24, §42, §69)
 
-Plan-and-Execute (в духе LangChain/AutoGPT): план строится один раз, его шаги
-выполняются **строго по одному**, каждый гейтится на результат предыдущего, а
-финальный ответ синтезируется, когда результат есть у всех шагов. Портировано
-из ручных `Planner`/`Executor`/`Finisher` в `reactifact.recipes.PlanExecute`
-(141 + 14 строк), обобщено: рецепт владеет порядком, гейтингом, идемпотентным
-re-entry и детекцией завершения; вы реализуете только три решения, которые
-реально требуют суждения.
+Plan-and-Execute: план составляется один раз, шаги выполняются **по одному** —
+каждый после результата предыдущего — затем финальный ответ собирается, когда
+есть результат каждого шага. Рецепт владеет порядком, гейтингом, идемпотентным
+повтором и детекцией завершения; хуки домена отвечают за три решения.
 
 ```python
-from reactifact.recipes import PlanExecute
+from reactifact import Flow
+from reactifact.recipes import PlanExecute, add_plan_execute
 
 
 class MyPlan(PlanExecute[Goal, PlanStep, StepResult, FinalAnswer]):
@@ -769,23 +738,19 @@ class MyPlan(PlanExecute[Goal, PlanStep, StepResult, FinalAnswer]):
         ...  # history: результаты всех предыдущих шагов по порядку
 
     async def finish(self, context, goal, results) -> FinalAnswer:
-        ...  # собрать результаты всех шагов по порядку
+        ...  # собрать результаты шагов по порядку
 
 
-FlowGroup = Group(
-    steps=MyPlan().produces(),
-    on=[Goal, PlanStep, StepResult],
-    name="plan_agent",
-)
+flow = Flow("plan-execute")
+goal = flow.input(Goal)
+final = add_plan_execute(flow, MyPlan(), source=goal, name="plan-execute")
+flow.output(final)
 ```
 
-Тот же поток без подкласса — и с автоматической сборкой агента/пайплайна:
+Function-first работает так же:
 
 ```python
-from reactifact import Application
-from reactifact.recipes import PlanExecute
-
-flow = PlanExecute.from_funcs(
+runner = PlanExecute.from_funcs(
     goal_type=Goal,
     step_type=PlanStep,
     result_type=StepResult,
@@ -794,40 +759,33 @@ flow = PlanExecute.from_funcs(
     execute_step=execute_step,
     finish=finish,
 )
-
-pipeline = flow.pipeline(seed_type=Goal)   # или смонтируйте через Pipeline.mount(...) в своём runtime
-result = pipeline.to_application().run(Goal(text="ship it"))
+final = add_plan_execute(flow, runner, source=goal, name="plan-execute")
 ```
 
-- `step_type`/`result_type` должны нести поля `goal_field`/`index_field`
-  (по умолчанию `"goal"`/`"index"`) со значениями по умолчанию
-  (например, `index: int = 0`) — рецепт сам проставляет реальные значения
-  при каждом create, в хуках их заполнять не нужно.
-- Поддерживает несколько целей одновременно в одном `Context` — шаги/
-  результаты скоупятся по `goal_field`, а не «что сейчас лежит в Context».
-- Провенанс: финальный артефакт линкуется `supported_by` → на каждый
-  результат шага (§34).
+- `step_type`/`result_type` требуют `goal_field`/`index_field` (по умолчанию
+  `"goal"`/`"index"`) со значениями по умолчанию; рецепт проставляет реальные
+  значения при каждом создании.
+- Поддерживает несколько целей одновременно в одном `Context` — шаги/результаты
+  скоупятся по `goal_field`.
+- Provenance: финальный артефакт связан `supported_by` → каждый результат шага.
 
-Рабочие кейсы — `tests/test_recipe_plan_execute.py`.
+Запускаемые случаи — в `tests/test_recipe_plan_execute.py`.
 
-## `Router` / `ApprovalGate` — классификация, затем подтверждение перед финализацией (§60, §67)
+## `add_router` / `add_approval_gate` — классификация, затем подтверждение (§60, §67)
 
-Два независимых элемента: роутер и approval gate; паттерн повторяет ручные
-`RouteTask`/`Supervisor`:
+Два независимых builder'а с типизированными domain-конфигами:
 
-- `Router` — классифицирует запрос в один из фиксированного набора
-  маршрутов, идемпотентно, с детерминированным fallback, когда вызов
-  классификации недоступен или вернул что-то вне `routes` (§67).
-- `ApprovalGate` — просит человека подтвердить отчёт перед финализацией
-  (§60). Отслеживает **всю** историю approval-вопросов треда, а не только
-  неотвеченные — иначе повторный вход после отказа заводит дублирующую
-  цепочку вопросов; именно эту ошибку рецепт и не даёт написать снова.
-  Использует `kind="approve"` — тот же вокабуляр, что и gate деструктивных
-  инструментов (`reactifact.tools.use`) и `Verify` (`verify.py`), так что один
-  control-plane UI для "approve"-запросов покрывает все три источника.
+- `add_router(flow, Router(), source=...)` — классифицирует запрос в один из
+  фиксированных маршрутов идемпотентно, с детерминированным fallback, если
+  классификатор недоступен или вернул значение вне `routes` (§67).
+- `add_approval_gate(flow, ApprovalGate(), source=...)` — спрашивает у человека
+  подтверждение отчёта перед финализацией (§60). Хранит историю approval-вопросов
+  треда, чтобы отказ не плодил дубли. Использует `kind=QuestionKind.APPROVE` —
+  общий словарь с approval destructive-инструментов и `Verify`.
 
 ```python
-from reactifact.recipes import ApprovalGate, Router
+from reactifact import Flow
+from reactifact.recipes import ApprovalGate, Router, add_approval_gate, add_router
 
 
 class MyRouter(Router[Request, Task]):
@@ -836,10 +794,10 @@ class MyRouter(Router[Request, Task]):
     routes = ("budget", "timeline", "quality")
 
     async def classify(self, context, request) -> str | None:
-        ...  # структурное LLM-решение, или None для fallback
+        ...  # structured LLM decision или None для fallback
 
     def fallback_route(self, context, request) -> str:
-        ...  # детерминированное совпадение по ключевым словам и т.п.
+        ...  # детерминированный keyword match и т.п.
 
 
 class MyGate(ApprovalGate[SpecialistReport, FinalReply]):
@@ -851,29 +809,29 @@ class MyGate(ApprovalGate[SpecialistReport, FinalReply]):
     async def on_reject(self, context, report, answer) -> FinalReply: ...
 
 
-GateGroup = Group(
-    steps=[MyRouter().produce(), Specialist(), MyGate().produce(),
-           Step(PendingQuestion)],  # Router/ApprovalGate возвращают Ask в runtime
-    on=[Request, Task, SpecialistReport, PendingQuestion],
-    name="flow",
-)
+flow = Flow("supervisor")
+request = flow.input(Request)
+task = add_router(flow, MyRouter(), source=request, name="router")
+report = flow.node(specialist, inputs={"task": task}, name="specialist")
+final = add_approval_gate(flow, MyGate(), source=report, name="gate")
+flow.output(final)
 ```
 
-`Specialist` — собственно работа маршрута — остаётся полностью вашим
-`Step`; в «что делает маршрут» нет ничего обобщаемого.
+`Specialist` — реальная работа по маршруту — остаётся вашей typed Flow-нодой;
+в «что делает маршрут» нет ничего универсального.
 
-Рабочие кейсы — `tests/test_recipe_supervisor.py`.
+Запускаемые случаи — в `tests/test_recipe_supervisor.py`.
 
-## `ReflectionLoop` — генерация → критика → перегенерация (§24, §42, §69)
+## `add_reflection_loop` — генерация → критика → перегенерация (§24, §42, §69)
 
-Паттерн "Reflection" из LangGraph, портирован из ручных
-`DraftIt`/`Critic`/`Rewrite`/`Finalize` в `reactifact.recipes.ReflectionLoop`. В отличие от
-`PlanExecute` (неизменяемые, индексированные шаги), рабочее состояние здесь —
-**один мутируемый артефакт черновика на тему**, обновляемый на месте каждый
-раунд — как и в портируемом примере (`effects.update(draft, ...)`).
+Паттерн Reflection: draft, critique, rewrite до принятия или исчерпания раундов,
+затем finalize. В отличие от `PlanExecute` (неизменяемые индексированные шаги),
+рабочее состояние — *один изменяемый draft-артефакт на тему*, обновляемый на
+месте каждый раунд.
 
 ```python
-from reactifact.recipes import ReflectionLoop
+from reactifact import Flow
+from reactifact.recipes import ReflectionLoop, add_reflection_loop
 
 
 class MyLoop(ReflectionLoop[Topic, Draft, Review, Final]):
@@ -890,14 +848,13 @@ class MyLoop(ReflectionLoop[Topic, Draft, Review, Final]):
     async def finish(self, context, draft) -> Final: ...
 
 
-ReflectionGroup = Group(
-    steps=MyLoop().produces(),
-    on=[Topic, Draft, Review],
-    name="flow",
-)
+flow = Flow("reflection")
+topic = flow.input(Topic)
+final = add_reflection_loop(flow, MyLoop(), source=topic, name="flow")
+flow.output(final)
 ```
 
-То же самое функциями:
+Function-first работает так же:
 
 ```python
 loop = ReflectionLoop.from_funcs(
@@ -911,21 +868,18 @@ loop = ReflectionLoop.from_funcs(
     finish=finish,
     accept_at=0.85,
 )
-pipeline = loop.pipeline(seed_type=Topic)
+final = add_reflection_loop(flow, loop, source=topic, name="flow")
 ```
 
-- `draft_type` должен нести `topic_field`/`round_field`/`status_field`
-  (по умолчанию `"topic"`/`"round"`/`"status"`); `review_type` тоже должен
-  нести `topic_field` — до `Review` рецепт добирается только реагируя на
-  создание самого `Review`, поэтому тему нужно прочитать прямо с него. Дайте
-  этим полям значения по умолчанию — рецепт проставит реальные значения при
-  каждом create/update.
-- Ограничение раундов (`max_rounds`) и порог принятия (`accept_at`) — на
-  стороне рецепта, а не разбросанные по трём produce проверки вида
-  `if round + 1 > MAX_ROUNDS`.
+- `draft_type` требует `topic_field`/`round_field`/`status_field` (по умолчанию
+  `"topic"`/`"round"`/`"status"`); `review_type` тоже требует `topic_field`.
+  Задайте этим полям значения по умолчанию; рецепт проставит реальные значения
+  при создании/обновлении.
+- Ограничение раундов (`max_rounds`) и порог принятия (`accept_at`) принадлежат
+  рецепту — не разбрасывайте `if round + 1 > MAX_ROUNDS` по нодам.
 - Поддерживает несколько тем одновременно в одном `Context`.
 
-Рабочие кейсы — `tests/test_recipe_reflection.py`.
+Запускаемые случаи — в `tests/test_recipe_reflection.py`.
 
 ## `changed_fields` / `earliest_stage` / `downstream_fields` — «изменить → пересобрать»
 
