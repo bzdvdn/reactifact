@@ -42,16 +42,13 @@ from __future__ import annotations
 import inspect
 from abc import ABC, abstractmethod
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, Generic, TypeVar, cast
+from typing import Any, Generic, TypeVar, cast
 
 from pydantic import BaseModel
 
 from ..artifacts import Artifact
 from ..context import Context
 from ..flow import Flow, Linked, NodeHandle, Port
-
-if TYPE_CHECKING:
-    pass
 
 GoalT = TypeVar("GoalT", bound=BaseModel)
 StepT = TypeVar("StepT", bound=BaseModel)

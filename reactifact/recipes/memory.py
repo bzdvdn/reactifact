@@ -25,7 +25,7 @@ the message type and wire the returned port or node handle onward.
 Domain owns *how* to summarize (the `summarize` callback) and *what* the
 summary/digest artifact looks like (`build`); the recipe only owns window
 size, cadence/trigger, and idempotency bookkeeping — the same split as
-`materialize_doc` owning provenance while the caller owns the document
+`add_materialize_doc` owning provenance while the caller owns the document
 factory.
 """
 

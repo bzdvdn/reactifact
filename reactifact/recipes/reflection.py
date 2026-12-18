@@ -46,7 +46,7 @@ from __future__ import annotations
 import inspect
 from abc import ABC, abstractmethod
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, Generic, TypeVar, cast
+from typing import Any, Generic, TypeVar, cast
 
 from pydantic import BaseModel
 
@@ -54,9 +54,6 @@ from ..artifacts import Artifact
 from ..context import Context
 from ..flow import Flow, Linked, NodeHandle, Port
 from .inputs import correlation_id_of
-
-if TYPE_CHECKING:
-    pass
 
 TopicT = TypeVar("TopicT", bound=BaseModel)
 DraftT = TypeVar("DraftT", bound=BaseModel)

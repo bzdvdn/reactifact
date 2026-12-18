@@ -26,11 +26,11 @@ AssistantT = TypeVar("AssistantT", bound=BaseModel, default=Any)
 class TurnContext(BaseModel):
     """One turn's ready-to-consume conversation context.
 
-    Built by `TurnContextStep`: the current query, the previous user query, the
+    Built by `add_turn_context`: the current query, the previous user query, the
     bounded window and the rolling digest, so downstream steps do not need a
     `Context` just to reconstruct the conversation. `history` uses
     `ConversationMessage` by default; pass a custom `build=` to
-    `TurnContextStep` for a domain shape.
+    `add_turn_context` for a domain shape.
     """
 
     turn_id: str
@@ -49,7 +49,7 @@ def looks_like_follow_up(text: str, *, max_words: int = 4) -> bool:
 
     Short messages, pronouns and common continuation words are treated as
     follow-ups. It is deliberately conservative; pass your own callback to
-    `TurnContextStep` when the domain has better signals.
+    `add_turn_context` when the domain has better signals.
     """
     words = text.strip().lower().split()
     if not words:
@@ -85,7 +85,7 @@ def looks_like_follow_up(text: str, *, max_words: int = 4) -> bool:
 
 @dataclass(frozen=True)
 class TurnFacts(Generic[AssistantT]):
-    """Everything `TurnContextStep.build` can use for a domain-specific artifact.
+    """Everything `add_turn_context(build=...)` can use for a domain artifact.
 
     The recipe owns the standard window/digest/previous-turn math; a domain
     `build` callback maps these facts to its own artifact (e.g. a
