@@ -21,25 +21,20 @@ from __future__ import annotations
 import asyncio
 import tempfile
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Any
 
 from pydantic import BaseModel
 from reactifact import (
     SUPPORTED_BY,
-    Application,
     Artifact,
     Budget,
     Context,
+    Flow,
     Linked,
     MergeConflict,
     RunConfig,
     RuntimeResources,
 )
-from reactifact._group import Group as _Group
-from reactifact._pipeline import Pipeline as _Pipeline
-from reactifact._step import Select
-from reactifact.flow.groups import NodeGroup
-from reactifact.flow.nodes import BaseNode
 from reactifact.tracing import Tracer, TraceStore
 
 from .models import (
@@ -101,15 +96,18 @@ async def investigate_ansible(problem: AnsibleProblem) -> AnsibleReport:
 
 async def compose(
     _signal: MergeSignal,
-    k8s: Annotated[Artifact[K8sReport], Select[K8sReport].read_only()],
-    gitlab: Annotated[Artifact[GitlabReport], Select[GitlabReport].read_only()],
-    ansible: Annotated[Artifact[AnsibleReport], Select[AnsibleReport].read_only()],
-) -> Linked[ChatReply]:
+    k8s: Artifact[K8sReport],
+    gitlab: Artifact[GitlabReport],
+    ansible: Artifact[AnsibleReport],
+) -> Linked[Artifact[ChatReply]]:
     """After merge: all three reports are in one context, compose the reply."""
     return Linked(
-        ChatReply(
-            query_id=k8s.data.query_id,
-            text="\n".join([k8s.data.text, gitlab.data.text, ansible.data.text]),
+        Artifact(
+            ChatReply(
+                query_id=k8s.data.query_id,
+                text="\n".join([k8s.data.text, gitlab.data.text, ansible.data.text]),
+            ),
+            id=f"reply:{k8s.data.query_id}",
         ),
         links=(
             (SUPPORTED_BY, k8s),
@@ -128,85 +126,112 @@ async def signal_merge(
     return MergeSignal()
 
 
-_PLAN = BaseNode.from_callable(plan, provenance=None)
-_INVESTIGATE_K8S = BaseNode.from_callable(investigate_k8s)
-_INVESTIGATE_GITLAB = BaseNode.from_callable(investigate_gitlab)
-_INVESTIGATE_ANSIBLE = BaseNode.from_callable(investigate_ansible)
-_SIGNAL_MERGE = BaseNode.from_callable(signal_merge)
-_COMPOSE = BaseNode.from_callable(compose, provenance=None)
-
-Compose = NodeGroup(
-    nodes=[_COMPOSE],
-    on=MergeSignal,
-    name="compose",
-)
-
-
-def _unit_steps(unit: BaseNode | NodeGroup) -> list[BaseNode]:
-    if isinstance(unit, NodeGroup):
-        return [step for step in unit.steps or () if isinstance(step, BaseNode)]
-    return [unit]
-
-
-def _app(
-    steps: list[BaseNode | NodeGroup],
-    *,
-    seeds: list[type[Any]] | None = None,
-) -> Application:
-    handles = [step for unit in steps for step in _unit_steps(unit)]
-    last = handles[-1] if handles else None
-    answer = last.produces[0] if last is not None and last.produces else None
-    pipeline = _Pipeline(
-        name="branch",
-        seed_type=seeds[0] if seeds else None,
-        answer_type=answer,
+def _full_flow() -> Flow:
+    flow = Flow("branch")
+    message = flow.input(UserMsg)
+    planned = flow.node(plan, inputs={"msg": message}, name="plan", provenance=None)
+    k8s = flow.node(
+        investigate_k8s,
+        inputs={"problem": planned.case(K8sProblem)},
+        name="k8s",
     )
-    for unit in steps:
-        if isinstance(unit, NodeGroup):
-            pipeline.mount(unit)
-        else:
-            gates = unit.gate_specs() or ()
-            pipeline.mount(
-                _Group(
-                    unit.name,
-                    steps=[unit],
-                    on=list(gates) if gates else None,
-                )
-            )
-    return Application(pipeline, RunConfig(budget=Budget(max_runs=10)), validate=False)
+    gitlab = flow.node(
+        investigate_gitlab,
+        inputs={"problem": planned.case(GitlabProblem)},
+        name="gitlab",
+    )
+    ansible = flow.node(
+        investigate_ansible,
+        inputs={"problem": planned.case(AnsibleProblem)},
+        name="ansible",
+    )
+    joined_k8s, joined_gitlab, joined_ansible = flow.join(
+        k8s.created,
+        gitlab.created,
+        ansible.created,
+        key=lambda report: report.query_id,
+    )
+    signal = flow.node(
+        signal_merge,
+        inputs={
+            "k8s": joined_k8s,
+            "gitlab": joined_gitlab,
+            "ansible": joined_ansible,
+        },
+        name="signal",
+        provenance=None,
+    )
+    reply = flow.node(
+        compose,
+        inputs={
+            "_signal": signal,
+            "k8s": k8s.readonly(),
+            "gitlab": gitlab.readonly(),
+            "ansible": ansible.readonly(),
+        },
+        name="compose",
+        provenance=None,
+    )
+    flow.output(reply)
+    return flow
+
+
+def _plan_flow() -> Flow:
+    flow = Flow("branch-plan")
+    message = flow.input(UserMsg)
+    flow.node(plan, inputs={"msg": message}, name="plan", provenance=None)
+    return flow
+
+
+def _investigate_flow(problem_type: type[BaseModel], fn: Any) -> Flow:
+    flow = Flow(f"branch-{fn.__name__}")
+    problem = flow.input(problem_type).changed
+    flow.node(fn, inputs={"problem": problem}, name=fn.__name__)
+    return flow
+
+
+def _compose_flow() -> Flow:
+    flow = Flow("branch-compose")
+    signal = flow.input(MergeSignal)
+    flow.node(
+        compose,
+        inputs={
+            "_signal": signal,
+            "k8s": flow.input(K8sReport).readonly(),
+            "gitlab": flow.input(GitlabReport).readonly(),
+            "ansible": flow.input(AnsibleReport).readonly(),
+        },
+        name="compose",
+        provenance=None,
+    )
+    return flow
+
+
+def _compile(flow: Flow) -> Any:
+    return flow.compile(
+        config=RunConfig(budget=Budget(max_runs=10)),
+        validate=False,
+    )
 
 
 def _run(
     context: Context,
-    steps: list[BaseNode | NodeGroup],
+    flow: Flow,
     tracer: Tracer,
     *,
     branch: str,
     parent: str = "",
 ) -> str:
-    seeds = list(dict.fromkeys(type(a.data) for a in context.list_artifacts()))
-    runtime = _app(steps, seeds=seeds or [UserMsg]).runtime(
-        context, tracer=tracer, trace_scope="devops"
-    )
+    runtime = _compile(flow).runtime(context, tracer=tracer, trace_scope="devops")
     runtime.run(request={"trace_metadata": {"branch": branch, "parent_run_id": parent}})
-    return runtime.run_id
+    return str(runtime.run_id)
 
 
 def reactive_scenario(tracer: Tracer) -> Context:
     """Same work, no branches: one run, steps fan out in one generation."""
     base = Context(resources=RuntimeResources())
     base.create(UserMsg(text="checkout is down: k8s, gitlab and ansible please"))
-    runtime = _app(
-        [
-            _PLAN,
-            _INVESTIGATE_K8S,
-            _INVESTIGATE_GITLAB,
-            _INVESTIGATE_ANSIBLE,
-            _SIGNAL_MERGE,
-            Compose,
-        ],
-        seeds=[UserMsg],
-    ).runtime(base, tracer=tracer, trace_scope="devops")
+    runtime = _compile(_full_flow()).runtime(base, tracer=tracer, trace_scope="devops")
     runtime.run(request={"trace_metadata": {"branch": "reactive"}})
     return base
 
@@ -216,30 +241,37 @@ def clean_scenario(tracer: Tracer) -> tuple[Context, str]:
     base = Context(resources=RuntimeResources())
     base.create(UserMsg(text="checkout is down: k8s, gitlab and ansible please"))
 
-    base_run = _run(base, [_PLAN], tracer, branch="plan")
+    base_run = _run(base, _plan_flow(), tracer, branch="plan")
 
     forks: list[tuple[str, Context]] = []
-    problem_types = {
+    problem_types: dict[str, type[BaseModel]] = {
         "k8s": K8sProblem,
         "gitlab": GitlabProblem,
         "ansible": AnsibleProblem,
     }
-    for name, investigate in (
-        ("k8s", _INVESTIGATE_K8S),
-        ("gitlab", _INVESTIGATE_GITLAB),
-        ("ansible", _INVESTIGATE_ANSIBLE),
-    ):
+    investigations = (
+        ("k8s", K8sProblem, investigate_k8s),
+        ("gitlab", GitlabProblem, investigate_gitlab),
+        ("ansible", AnsibleProblem, investigate_ansible),
+    )
+    for name, problem_type, investigate in investigations:
         fork = base.branch(name=name)
         problem = fork.latest(problem_types[name])
         assert problem is not None
         fork.touch(problem.id)  # branch-local event
-        _run(fork, [investigate], tracer, branch=name, parent=base_run)
+        _run(
+            fork,
+            _investigate_flow(problem_type, investigate),
+            tracer,
+            branch=name,
+            parent=base_run,
+        )
         forks.append((name, fork))
 
     for name, fork in forks:
         base.merge(fork, message=f"merge {name}")
     base.create(MergeSignal())
-    _run(base, [Compose], tracer, branch="compose", parent=base_run)
+    _run(base, _compose_flow(), tracer, branch="compose", parent=base_run)
     return base, base_run
 
 
