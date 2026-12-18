@@ -293,3 +293,24 @@ def test_typed_flow_works_with_chat_and_daemon_adapters() -> None:
         install_signal_handlers=False,
     )
     assert asyncio.run(daemon.serve()) == 1
+
+
+def test_typed_flow_compiles_to_native_compiled_groups() -> None:
+    from reactifact.flow.compiled import CompiledFlow, CompiledGroup, CompiledNode
+
+    flow = Flow("native")
+    ticket = flow.input(Ticket)
+
+    def check_policy(ticket: Ticket) -> Check:
+        return Check(covered="refund" in ticket.text)
+
+    out = flow.node(check_policy, inputs={"ticket": ticket}, name="check")
+    flow.output(out)
+
+    compiled = flow.pipeline
+    assert isinstance(compiled, CompiledFlow)
+    assert all(isinstance(group, CompiledGroup) for group in flow.groups)
+    group = flow.groups[0]
+    assert isinstance(group.steps[0], CompiledNode)
+    result = flow.run(Ticket(text="refund"))
+    assert result.latest(Check) is not None
