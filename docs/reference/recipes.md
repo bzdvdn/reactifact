@@ -280,9 +280,9 @@ Reusable agent shapes. Recipes are documented by example in [Recipes](../en/reci
 
 ::: reactifact.recipes.TurnContext
 
-### `TurnContextStep`
+### `add_turn_context`
 
-::: reactifact.recipes.TurnContextStep
+::: reactifact.recipes.add_turn_context
 
 ### `TurnFacts`
 

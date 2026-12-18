@@ -372,7 +372,7 @@ bounded history, rolling digest and a follow-up flag. Downstream steps consume
 
 ```python
 from reactifact._step import Select
-from reactifact.recipes.conversation import TurnFacts, TurnContextStep
+from reactifact.recipes.conversation import TurnFacts, add_turn_context
 
 def build_dialogue(facts: TurnFacts) -> DialogueContext:
     return DialogueContext(

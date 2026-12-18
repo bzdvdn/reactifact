@@ -2,19 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Generic, cast
+from typing import TYPE_CHECKING, Any, Generic
 
 from pydantic import BaseModel, Field
 from typing_extensions import TypeVar
 
-from ..._step import Scope
-from ..._step.select import Select
-from ...artifacts import Artifact, ArtifactKey
+from ...artifacts import Artifact
 from ...context import Context
-from ...effects import Effects
-from ...flow.nodes import BaseNode
+from ...flow import Flow, NodeHandle, Port
 from ._common import _windowed
 from .models import ConversationMessage
 from .views import MessageSpec, Transcript
@@ -110,161 +107,91 @@ class TurnFacts(Generic[AssistantT]):
     previous_history: list[ConversationMessage] = field(default_factory=list)
 
 
-class TurnContextStep(BaseNode, Generic[PayloadT, AssistantT]):
-    """Builds one `TurnContext` artifact per user turn.
+def add_turn_context(
+    flow: Flow,
+    *,
+    source: Port[Any] | NodeHandle[Any],
+    user_type: type[BaseModel],
+    assistant_type: type[BaseModel] | None = None,
+    specs: list[MessageSpec] | None = None,
+    digest_type: type[BaseModel] | None = None,
+    artifact_type: type[PayloadT] | None = None,
+    digest_id: str = "digest",
+    window: int | None = 12,
+    render: Callable[[Any], str] | None = None,
+    follow_up: Callable[[str, str | None], bool] | None = None,
+    resolve: Callable[[str, str | None, bool], str] | None = None,
+    build: Callable[[TurnFacts[Any]], PayloadT] | None = None,
+    ensure: bool = False,
+    include_current: bool = True,
+    id_prefix: str = "turn",
+    id_of: Callable[[TurnFacts[Any]], str] | None = None,
+    name: str = "turn_context",
+) -> Port[PayloadT]:
+    """Mount a typed turn-context node; returns its payload port."""
+    if window is not None and window < 0:
+        raise ValueError("window must be >= 0 or None")
+    if not digest_id:
+        raise ValueError("digest_id must be a non-empty string")
+    if not id_prefix:
+        raise ValueError("id_prefix must be a non-empty string")
+    source_port = source.created if isinstance(source, NodeHandle) else source
+    payload_type: type[Any] = artifact_type or TurnContext
+    message_specs = (
+        list(specs)
+        if specs is not None
+        else [MessageSpec(user_type, "user")]
+        + ([MessageSpec(assistant_type, "assistant")] if assistant_type else [])
+    )
+    render_fn = render or (lambda data: getattr(data, "text", str(data)))
+    follow_fn = follow_up or (lambda text, _prev: looks_like_follow_up(text))
 
-    The step reads the user-message type, renders the conversation with
-    `Transcript`, reads the rolling digest artifact by id and emits a stable
-    `turn:{trigger.id}` artifact once per turn. Downstream steps can consume
-    `TurnContext` instead of carrying `Context` or re-deriving the window.
-
-    `is_follow_up`/`resolve` are callbacks; the default is deterministic
-    (`looks_like_follow_up`) and never calls an LLM. `build` receives
-    `TurnFacts` and returns the artifact payload (default: `TurnContext`), so a
-    domain context can add prior-domain/routing fields without carrying
-    `Context`. `select=` defaults to `Select[user_type]`; pass
-    `Select.on_create(user_type)` for one artifact per turn, and `ensure=True` to
-    use `Ensure` instead of `Emit` (idempotent create).
-    """
-
-    def __init__(
-        self,
-        user_type: type[BaseModel],
-        *,
-        assistant_type: type[AssistantT] | None = None,
-        specs: list[MessageSpec] | None = None,
-        digest_type: type[BaseModel] | None = None,
-        artifact_type: type[PayloadT] | None = None,
-        digest_id: str = "digest",
-        window: int | None = 12,
-        render: Callable[[Any], str] | None = None,
-        follow_up: Callable[[str, str | None], bool] | None = None,
-        resolve: Callable[[str, str | None, bool], str] | None = None,
-        build: Callable[[TurnFacts[AssistantT]], PayloadT] | None = None,
-        select: Select | Sequence[Select] | None = None,
-        ensure: bool = False,
-        include_current: bool = True,
-        id_prefix: str = "turn",
-        id_of: Callable[[TurnFacts], str] | None = None,
-        scratch: bool = False,
-        name: str = "turn_context",
-    ) -> None:
-        if window is not None and window < 0:
-            raise ValueError("window must be >= 0 or None")
-        if not digest_id:
-            raise ValueError("digest_id must be a non-empty string")
-        if not id_prefix:
-            raise ValueError("id_prefix must be a non-empty string")
-        super().__init__(
-            cast(type[PayloadT], TurnContext)
-            if artifact_type is None
-            else artifact_type,
-            select=select or Select(artifact_type=user_type),
-            name=name,
-        )
-        self.ensure = ensure
-        self.include_current = include_current
-        self.id_prefix = id_prefix
-        self.id_of = id_of
-        #: Marks the per-turn artifact as scratch; `Pipeline.validate()` warns
-        #: when nothing deletes it. Pair it with `cleanup(...)`.
-        self.scratch = scratch
-        self.user_type = user_type
-        self.assistant_type = assistant_type
-        self.specs = list(specs) if specs is not None else None
-        self.digest_type = digest_type
-        self.digest_id = digest_id
-        self.window = window
-        self.render = render or (lambda data: getattr(data, "text", str(data)))
-        self._follow_up = follow_up or (lambda text, _prev: looks_like_follow_up(text))
-        self._resolve = resolve
-        self._build = build
-
-    def _message_specs(self) -> list[MessageSpec]:
-        if self.specs is not None:
-            return self.specs
-        specs = [MessageSpec(self.user_type, "user")]
-        if self.assistant_type is not None:
-            specs.append(MessageSpec(self.assistant_type, "assistant"))
-        return specs
-
-    async def run(
-        self,
-        context: Context,
-        trigger: Artifact[Any] | None,
-        effects: Effects,
+    async def turn(
+        context: Context, query_art: Artifact[Any] | None
     ) -> Artifact[Any] | None:
-        if trigger is None or not isinstance(trigger.data, self.user_type):
+        trigger = query_art
+        if trigger is None or not isinstance(trigger.data, user_type):
             return None
-        query = self.render(trigger.data)
-        view = Transcript(self._message_specs())
-        entries = view.entries(context)
+        query = render_fn(trigger.data)
+        entries = Transcript(message_specs).entries(context)
         current_index = next(
-            (
-                index
-                for index, entry in enumerate(entries)
-                if entry.artifact.id == trigger.id
-            ),
-            None,
+            (i for i, e in enumerate(entries) if e.artifact.id == trigger.id), None
         )
         if current_index is None:
             return None
         prior = entries[:current_index]
         previous_artifact = next(
-            (
-                entry.artifact
-                for entry in reversed(prior)
-                if entry.spec.type is self.user_type
-            ),
-            None,
+            (e.artifact for e in reversed(prior) if e.spec.type is user_type), None
         )
-        previous_answer: Artifact[AssistantT] | None = next(
-            (
-                entry.artifact
-                for entry in reversed(prior)
-                if entry.spec.role == "assistant"
-            ),
-            None,
+        previous_answer = next(
+            (e.artifact for e in reversed(prior) if e.spec.role == "assistant"), None
         )
-        current_end = current_index + (1 if self.include_current else 0)
-        window_entries = _windowed(entries[:current_end], self.window)
-        previous_entries = _windowed(entries[:current_index], self.window)
-        history = [
-            ConversationMessage(
-                role=entry.spec.role,
-                text=entry.spec.text_of(entry.artifact.data),
-                turn=getattr(entry.artifact.data, "turn", 0),
-                session_id=getattr(entry.artifact.data, "session_id", ""),
-            )
-            for entry in window_entries
-        ]
-        previous_history = [
-            ConversationMessage(
-                role=entry.spec.role,
-                text=entry.spec.text_of(entry.artifact.data),
-                turn=getattr(entry.artifact.data, "turn", 0),
-                session_id=getattr(entry.artifact.data, "session_id", ""),
-            )
-            for entry in previous_entries
-        ]
-        previous: str | None = (
-            self.render(previous_artifact.data)
-            if previous_artifact is not None
-            else None
+        current_end = current_index + (1 if include_current else 0)
+
+        def messages(items: list[Any]) -> list[ConversationMessage]:
+            return [
+                ConversationMessage(
+                    role=e.spec.role,
+                    text=e.spec.text_of(e.artifact.data),
+                    turn=getattr(e.artifact.data, "turn", 0),
+                    session_id=getattr(e.artifact.data, "session_id", ""),
+                )
+                for e in items
+            ]
+
+        history = messages(_windowed(entries[:current_end], window))
+        previous_history = messages(_windowed(entries[:current_index], window))
+        previous = (
+            render_fn(previous_artifact.data) if previous_artifact is not None else None
         )
         digest = ""
-        digest_artifact = context.get(self.digest_id)
+        digest_artifact = context.get(digest_id)
         if digest_artifact is not None and (
-            self.digest_type is None
-            or isinstance(digest_artifact.data, self.digest_type)
+            digest_type is None or isinstance(digest_artifact.data, digest_type)
         ):
             digest = str(getattr(digest_artifact.data, "text", ""))
-        is_follow_up = bool(self._follow_up(query, previous))
-        resolved = (
-            self._resolve(query, previous, is_follow_up)
-            if self._resolve is not None
-            else query
-        )
+        is_follow_up = bool(follow_fn(query, previous))
+        resolved = resolve(query, previous, is_follow_up) if resolve else query
         query_id = getattr(trigger.data, "query_id", "") or trigger.id
         facts = TurnFacts(
             trigger=trigger,
@@ -280,8 +207,8 @@ class TurnContextStep(BaseNode, Generic[PayloadT, AssistantT]):
             is_follow_up=is_follow_up,
         )
         payload = (
-            self._build(facts)
-            if self._build is not None
+            build(facts)
+            if build is not None
             else TurnContext(
                 turn_id=trigger.id,
                 query_id=query_id,
@@ -294,50 +221,20 @@ class TurnContextStep(BaseNode, Generic[PayloadT, AssistantT]):
                 digest=digest,
             )
         )
-        artifact_id = (
-            self.id_of(facts)
-            if self.id_of is not None
-            else f"{self.id_prefix}:{trigger.id}"
-        )
-        if not artifact_id:
-            raise ValueError("TurnContextStep id_of returned an empty id")
-        if self.ensure:
-            effects.create_once(payload, id=artifact_id)
+        artifact_id = id_of(facts) if id_of is not None else f"{id_prefix}:{trigger.id}"
+        if ensure and context.get(artifact_id) is not None:
             return None
         return Artifact(payload, id=artifact_id)
 
-    def cleanup(
-        self,
-        terminal: ArtifactKey[Any] | type[BaseModel],
-        *,
-        scope: Scope | str = "query_id",
-        name: str = "turn-context-cleanup",
-    ) -> Any:
-        """A `CleanupPlan` that deletes this recipe's per-turn artifact.
+    turn.__annotations__ = {
+        "context": Context,
+        "query_art": Artifact[user_type],  # type: ignore[valid-type]
+        "return": Artifact[payload_type] | None,  # type: ignore[valid-type]
+    }
+    node = flow.node(
+        turn, name=name, inputs={"query_art": source_port}, provenance=None
+    )
+    return node.case(payload_type)
 
-        `terminal` is the artifact that ends the turn (often an `ArtifactKey`).
-        `scope` must name the correlation field shared by the terminal and the
-        payload (default `query_id`). Use `scratch=True` on the step so
-        `Pipeline.validate()` checks that the cleanup exists.
-        """
-        from ..cleanup import add_cleanup_plan
 
-        payload_type = self.artifact_type
-        if payload_type is None:
-            raise TypeError("TurnContextStep has no artifact_type")
-        scoped = (payload_type,)
-        keyed: tuple[ArtifactKey[Any], ...] = (
-            (terminal,) if isinstance(terminal, ArtifactKey) else ()
-        )
-
-        def mount(flow: Any, source: Any) -> Any:
-            return add_cleanup_plan(
-                flow,
-                source=source,
-                scoped=scoped,
-                keyed=keyed,
-                scope=scope,
-                name=name,
-            )
-
-        return mount
+__all__ = ["TurnContext", "TurnFacts", "add_turn_context", "looks_like_follow_up"]

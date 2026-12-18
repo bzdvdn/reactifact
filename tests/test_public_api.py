@@ -688,7 +688,7 @@ FROZEN: dict[str, frozenset[str]] = {
             "Transcript",
             "TranscriptEntry",
             "TurnContext",
-            "TurnContextStep",
+            "add_turn_context",
             "TurnFacts",
             "WindowPruner",
             "WindowSummarizer",

@@ -52,7 +52,7 @@ from .core import (
 )
 from .models import ConversationMessage, MessageBuilder, Role
 from .turn import Turn
-from .turn_context import TurnContext, TurnContextStep, TurnFacts, looks_like_follow_up
+from .turn_context import TurnContext, TurnFacts, add_turn_context, looks_like_follow_up
 from .views import MessageSpec, Transcript, TranscriptEntry
 
 __all__ = [
@@ -65,7 +65,8 @@ __all__ = [
     "TranscriptEntry",
     "Turn",
     "TurnContext",
-    "TurnContextStep",
+    "add_turn_context",
+    "add_turn_context",
     "TurnFacts",
     "add_message",
     "looks_like_follow_up",

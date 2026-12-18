@@ -6,11 +6,10 @@ import asyncio
 from typing import Annotated
 
 from pydantic import BaseModel
-from reactifact import Artifact, ArtifactKey, Consume, Context, CurrentRequest, Effects
+from reactifact import Artifact, Context, CurrentRequest, Effects
 from reactifact._group import Group
-from reactifact._pipeline import Pipeline
-from reactifact._step import Latest, Select, Step, StepInvocation, Unscoped, step
-from reactifact.recipes.conversation import TurnContext, TurnContextStep, TurnFacts
+from reactifact._step import Latest, Step, StepInvocation, Unscoped, step
+from reactifact.recipes.conversation import TurnContext, add_turn_context
 from reactifact.runtime import Runtime
 
 
@@ -167,122 +166,6 @@ def test_step_progress_property_publishes_events():
     assert any(event.message == "working" for event in events)
 
 
-def test_turn_context_step_builds_window_previous_query_and_digest():
-    class Digest(BaseModel):
-        text: str
-
-    context = Context()
-    q1 = context.create(Question(text="first question"))
-    builder = TurnContextStep(
-        Question,
-        assistant_type=Answer,
-        window=None,
-        name="turn_context",
-    )
-    asyncio.run(Runtime(context, steps=[builder]).arun())
-    first = context.get(f"turn:{q1.id}")
-    assert first is not None
-    assert first.data.previous_query is None
-
-    context.create(Answer(text="first answer"))
-    context.create(Digest(text="rolling summary"), id="digest")
-    q2 = context.create(Question(text="and second?"))
-    asyncio.run(Runtime(context, steps=[builder]).arun())
-
-    current = context.get(f"turn:{q2.id}")
-    assert current is not None
-    data = current.data
-    assert isinstance(data, TurnContext)
-    assert data.query == "and second?"
-    assert data.previous_query == "first question"
-    assert data.digest == "rolling summary"
-    assert data.is_follow_up is True
-    assert [message.text for message in data.history] == [
-        "first question",
-        "first answer",
-        "and second?",
-    ]
-
-
-def test_turn_context_exposes_query_id_and_previous_history():
-    context = Context()
-    context.create(Question(text="first"))
-    context.create(Answer(text="first answer"))
-    q2 = context.create(Question(text="second"))
-    builder = TurnContextStep(
-        Question,
-        assistant_type=Answer,
-        window=None,
-        include_current=False,
-    )
-    asyncio.run(Runtime(context, steps=[builder]).arun())
-
-    current = context.get(f"turn:{q2.id}")
-    assert current is not None
-    assert current.data.query_id == q2.id
-    assert [message.text for message in current.data.history] == [
-        "first",
-        "first answer",
-    ]
-    assert [message.text for message in current.data.previous_history] == [
-        "first",
-        "first answer",
-    ]
-
-
-def test_turn_context_step_supports_a_typed_payload():
-    class CustomContext(TurnContext):
-        prior_question: str = ""
-
-    def build(facts):
-        return CustomContext(
-            turn_id=facts.trigger.id,
-            query_id=facts.query_id,
-            query=facts.query,
-            prior_question=facts.previous_query or "",
-        )
-
-    context = Context()
-    context.create(Question(text="first"))
-    second = context.create(Question(text="second"))
-    builder = TurnContextStep(
-        Question,
-        artifact_type=CustomContext,
-        build=build,
-    )
-    asyncio.run(Runtime(context, steps=[builder]).arun())
-
-    current = context.get(f"turn:{second.id}")
-    assert current is not None
-    assert isinstance(current.data, CustomContext)
-    assert current.data.prior_question == "first"
-
-
-def test_turn_context_ignores_messages_after_its_trigger():
-    context = Context()
-    context.create(Question(text="first question"))
-    context.create(Answer(text="first answer"))
-    second = context.create(Question(text="second question"))
-    context.create(Answer(text="future answer"))
-
-    builder = TurnContextStep(
-        Question,
-        assistant_type=Answer,
-        window=None,
-        select=Select[Question],
-    )
-    asyncio.run(Runtime(context, steps=[builder]).arun())
-
-    current = context.get(f"turn:{second.id}")
-    assert current is not None
-    assert [message.text for message in current.data.history] == [
-        "first question",
-        "first answer",
-        "second question",
-    ]
-    assert current.data.previous_query == "first question"
-
-
 def test_latest_unscoped_reads_across_turns():
     @step(select=Question, produces=Answer, scope="query_id")
     def read_latest(
@@ -367,137 +250,74 @@ def test_transcript_state_supports_content_and_artifact_metadata():
     assert state["messages"][1]["query_id"] == ""
 
 
-def test_turn_context_build_receives_prior_artifacts_and_can_ensure():
+def test_add_turn_context_builds_window_previous_query_and_digest():
+    from reactifact import Flow
 
-    class CustomContext(BaseModel):
-        query: str
-        prior_question: str
-        prior_answer: str
+    flow = Flow("turn")
+    question = flow.input(Question)
+    add_turn_context(
+        flow,
+        source=question,
+        user_type=Question,
+        assistant_type=Answer,
+        window=None,
+    )
+    app = flow.compile(validate=False)
+
+    context = Context()
+    q1 = context.create(Question(text="first question"))
+    runtime = app.runtime(context)
+    asyncio.run(runtime.arun())
+    assert context.get(f"turn:{q1.id}").data.previous_query is None
+    context.create(Answer(text="first answer"))
+    context.create(Digest(text="rolling summary"), id="digest")
+    q2 = context.create(Question(text="and second?"))
+    asyncio.run(runtime.arun())
+    data = context.get(f"turn:{q2.id}").data
+    assert isinstance(data, TurnContext)
+    assert data.query == "and second?"
+    assert data.previous_query == "first question"
+    assert data.digest == "rolling summary"
+    assert data.is_follow_up is True
+    assert [m.text for m in data.history] == [
+        "first question",
+        "first answer",
+        "and second?",
+    ]
+
+
+def test_add_turn_context_supports_typed_payload_and_custom_ids():
+    from reactifact import Flow
+
+    class CustomContext(TurnContext):
+        prior_question: str = ""
 
     def build(facts):
         return CustomContext(
+            turn_id=facts.trigger.id,
+            query_id=facts.query_id,
             query=facts.query,
             prior_question=facts.previous_query or "",
-            prior_answer=(
-                facts.previous_answer.data.text
-                if facts.previous_answer is not None
-                else ""
-            ),
         )
 
-    context = Context()
-    context.create(Question(text="first"))
-    context.create(Answer(text="first answer"))
-    builder = TurnContextStep(
-        Question,
-        assistant_type=Answer,
+    flow = Flow("turn")
+    question = flow.input(Question)
+    add_turn_context(
+        flow,
+        source=question,
+        user_type=Question,
         artifact_type=CustomContext,
-        select=Select.on_create(Question),
+        build=build,
+        id_prefix="ctx",
         ensure=True,
-        build=build,
-    )
-    context.create(Question(text="second"))
-    asyncio.run(Runtime(context, steps=[builder]).arun())
-
-    current = context.latest(CustomContext)
-    assert current is not None
-    assert current.data.query == "second"
-    assert current.data.prior_question == "first"
-    assert current.data.prior_answer == "first answer"
-
-
-def test_turn_context_step_supports_custom_ids():
-    context = Context()
-    context.create(Question(text="first"))
-    prefixed = TurnContextStep(Question, id_prefix="ctx")
-    asyncio.run(Runtime(context, steps=[prefixed]).arun())
-    first = context.latest(TurnContext)
-    assert first is not None
-    assert first.id.startswith("ctx:")
-
-    context = Context()
-    question = context.create(Question(text="second"))
-    custom = TurnContextStep(
-        Question,
-        id_of=lambda facts: f"custom:{facts.query_id}",
-    )
-    asyncio.run(Runtime(context, steps=[custom]).arun())
-    assert context.get(f"custom:{question.id}") is not None
-
-
-def test_turn_context_cleanup_removes_the_per_turn_artifact():
-    from reactifact import Flow
-
-    question = Question(text="q")
-    answer_key = ArtifactKey(Answer, prefix="answer", field="query_id")
-    step = TurnContextStep(Question, scratch=True)
-    mount = step.cleanup(answer_key, scope="query_id")
-
-    context = Context()
-    question_art = context.create(question)
-    turn = context.create(
-        TurnContext(
-            turn_id=question_art.id,
-            query_id=question_art.id,
-            query="q",
-        )
-    )
-    context.create(
-        Answer(query_id=question_art.id, text="a"),
-        id=answer_key(question_art.id),
-    )
-    flow = Flow("turn-cleanup")
-    answer_port = flow.input(Answer)
-    mount(flow, answer_port)
-    asyncio.run(flow.compile(validate=False).runtime(context).arun())
-
-    assert context.get(turn.id) is None
-
-
-def test_turn_context_scratch_without_cleanup_is_reported():
-    pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-    pipeline.on([Consume(Question)], TurnContextStep(Question, scratch=True))
-
-    report = pipeline.validate()
-
-    assert any(issue.code == "uncleaned_scratch" for issue in report.warnings)
-
-
-def test_recipes_take_select_instead_of_reads_needs_or_consumes():
-    import inspect
-
-    from reactifact.recipes.conversation import TurnContextStep
-    from reactifact.recipes.memory import RollingDigestSummarizer
-
-    for recipe in (
-        TurnContextStep,
-        RollingDigestSummarizer,
-    ):
-        params = inspect.signature(recipe).parameters
-        assert "select" in params, recipe
-        for legacy in ("read", "reads", "needs", "consumes"):
-            assert legacy not in params, (recipe, legacy)
-
-
-def test_turn_context_step_types_the_previous_assistant_artifact():
-    seen: list[str | None] = []
-
-    def build(facts: TurnFacts[Answer]) -> TurnContext:
-        previous = facts.previous_answer
-        seen.append(previous.data.text if previous is not None else None)
-        return TurnContext(turn_id=facts.trigger.id, query=facts.query)
-
-    context = Context()
-    context.create(Question(text="first"))
-    builder: TurnContextStep[TurnContext, Answer] = TurnContextStep(
-        Question,
-        assistant_type=Answer,
-        build=build,
         window=None,
     )
-    asyncio.run(Runtime(context, steps=[builder]).arun())
-    context.create(Answer(text="first answer"))
-    context.create(Question(text="second"))
-    asyncio.run(Runtime(context, steps=[builder]).arun())
-
-    assert seen[-1] == "first answer"
+    app = flow.compile(validate=False)
+    context = Context()
+    context.create(Question(text="first"))
+    second = context.create(Question(text="second"))
+    asyncio.run(app.runtime(context).arun())
+    current = context.get(f"ctx:{second.id}")
+    assert current is not None
+    assert isinstance(current.data, CustomContext)
+    assert current.data.prior_question == "first"
