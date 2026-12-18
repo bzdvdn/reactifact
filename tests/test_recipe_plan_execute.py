@@ -1,10 +1,9 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Application, Consume, Context
-from reactifact._group import Group
-from reactifact.recipes import PlanExecute
-from reactifact.runtime import Runtime
+from reactifact import Context
+from reactifact import Flow as TypedFlow
+from reactifact.recipes import PlanExecute, add_plan_execute
 
 
 class Goal(BaseModel):
@@ -49,18 +48,11 @@ class Flow(PlanExecute[Goal, PlanStep, StepResult, FinalAnswer]):
         return FinalAnswer(text=f"{goal.data.text if goal else '?'}: {transcript}")
 
 
-def make_runtime(ctx: Context) -> Runtime:
-    class FlowAgent(Group):
-        steps = Flow().produces()
-
-    return Runtime(
-        ctx,
-        groups=[
-            Group(
-                FlowAgent(), on=[Consume(Goal), Consume(PlanStep), Consume(StepResult)]
-            )
-        ],
-    )
+def make_runtime(ctx: Context):
+    flow = TypedFlow("plan-execute")
+    goal = flow.input(Goal)
+    add_plan_execute(flow, Flow(), source=goal)
+    return flow.compile(validate=False).runtime(ctx)
 
 
 def test_plan_execute_runs_steps_in_order_and_finishes():
@@ -132,15 +124,16 @@ def test_from_funcs_builds_a_pipeline_without_subclassing():
             + " | ".join(r.data.output for r in results)
         ),
     )
-    agents = flow.pipeline_groups(name="plan-execute")
-    assert [agent.name for agent in agents] == [
+    typed = TypedFlow("plan-execute")
+    goal = typed.input(Goal)
+    add_plan_execute(typed, flow, source=goal)
+    names = [group.name for group in typed.groups]
+    assert names[:3] == [
         "plan-execute:planner",
         "plan-execute:executor",
         "plan-execute:finisher",
     ]
-    pipeline = flow.pipeline(seed_type=Goal)
-    result = Application(pipeline).run(Goal(text="hello"))
-
+    result = typed.run(Goal(text="hello"))
     final = result.context.latest(FinalAnswer)
     assert final is not None
     assert final.data.text == "hello: did: step for: hello | did: second step"

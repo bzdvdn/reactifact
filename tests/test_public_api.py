@@ -694,6 +694,8 @@ FROZEN: dict[str, frozenset[str]] = {
             "WindowSummarizer",
             "add_approval_interpreter",
             "add_approval_clarifier",
+            "add_plan_execute",
+            "add_reflection_loop",
             "add_approval_gate",
             "add_router",
             "add_cleanup_plan",

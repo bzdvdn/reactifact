@@ -1,10 +1,8 @@
 import asyncio
 
 from pydantic import BaseModel
-from reactifact import Application, Consume, Context
-from reactifact._group import Group
-from reactifact.recipes import ReflectionLoop
-from reactifact.runtime import Runtime
+from reactifact import Context, Flow
+from reactifact.recipes import ReflectionLoop, add_reflection_loop
 
 
 class Topic(BaseModel):
@@ -60,14 +58,11 @@ class MyLoop(ReflectionLoop[Topic, Draft, Review, Final]):
         return Final(text=draft.data.text, rounds=draft.data.round)
 
 
-def make_runtime(ctx: Context) -> Runtime:
-    class Flow(Group):
-        steps = MyLoop().produces()
-
-    return Runtime(
-        ctx,
-        groups=[Group(Flow(), on=[Consume(Topic), Consume(Draft), Consume(Review)])],
-    )
+def make_runtime(ctx: Context):
+    flow = Flow("reflection")
+    topic = flow.input(Topic)
+    add_reflection_loop(flow, MyLoop(), source=topic)
+    return flow.compile(validate=False).runtime(ctx)
 
 
 def test_reflection_accepts_after_one_rewrite_round():
@@ -148,16 +143,17 @@ def test_from_funcs_builds_a_pipeline_without_subclassing():
         accept_at=0.8,
         max_rounds=2,
     )
-    agents = loop.pipeline_groups(name="reflection")
-    assert [agent.name for agent in agents] == [
+    flow = Flow("reflection")
+    topic = flow.input(Topic)
+    add_reflection_loop(flow, loop, source=topic)
+    names = [group.name for group in flow.groups]
+    assert names[:4] == [
         "reflection:draft",
         "reflection:critic",
         "reflection:rewrite",
         "reflection:finalize",
     ]
-    pipeline = loop.pipeline(seed_type=Topic)
-    result = Application(pipeline).run(Topic(text="heal"))
-
+    result = flow.run(Topic(text="heal"))
     final = result.context.latest(Final)
     assert final is not None
     assert final.data.rounds == 1

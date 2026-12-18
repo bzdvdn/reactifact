@@ -188,7 +188,15 @@ Reusable agent shapes. Recipes are documented by example in [Recipes](../en/reci
 
 ::: reactifact.recipes.PlanExecute
 
+### `add_plan_execute`
+
+::: reactifact.recipes.add_plan_execute
+
 ## Reflection
+
+### `add_reflection_loop`
+
+::: reactifact.recipes.add_reflection_loop
 
 ### `ReflectionLoop`
 

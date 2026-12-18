@@ -45,17 +45,13 @@ from typing import TYPE_CHECKING, Any, Generic, TypeVar, cast
 
 from pydantic import BaseModel
 
-from .._step.select import Select
 from ..artifacts import Artifact
-from ..consume import Consume
 from ..context import Context
-from ..flow.groups import NodeGroup
-from ..flow.nodes import BaseNode
-from ..flow.primitives import Linked
+from ..flow import Flow, Linked, NodeHandle, Port
 from .inputs import correlation_id_of
 
 if TYPE_CHECKING:
-    from .._pipeline import Pipeline
+    pass
 
 TopicT = TypeVar("TopicT", bound=BaseModel)
 DraftT = TypeVar("DraftT", bound=BaseModel)
@@ -152,57 +148,6 @@ class ReflectionLoop(Generic[TopicT, DraftT, ReviewT, FinalT], ABC):
             options=options,
         )
 
-    def produces(self) -> list[BaseNode]:
-        return [_Draft(self), _Critic(self), _Rewrite(self), _Finalize(self)]
-
-    def reads(self) -> list[Consume]:
-        """The artifact types the loop reads: topic, draft and review."""
-        return [
-            Consume(self.topic_type),
-            Consume(self.draft_type),
-            Consume(self.review_type),
-        ]
-
-    def pipeline_groups(
-        self, *, name: str = "reflection", consumes: Any | None = None
-    ) -> list[Any]:
-        """One agent per phase: draft → critic → rewrite → finalize."""
-        from ..consume import Consume
-
-        phases: list[tuple[str, Any, Any]] = [
-            ("draft", _Draft(self), self.topic_type),
-            ("critic", _Critic(self), self.draft_type),
-            ("rewrite", _Rewrite(self), self.review_type),
-            ("finalize", _Finalize(self), self.draft_type),
-        ]
-        return [
-            NodeGroup(
-                NodeGroup(f"{name}:{phase}", steps=[step]), on=[Consume(artifact_type)]
-            )
-            for phase, step, artifact_type in phases
-        ]
-
-    def flow_groups(self, *, name: str = "") -> list[NodeGroup]:
-        return self.pipeline_groups(name=name or self.__class__.__name__.lower())
-
-    def pipeline(
-        self,
-        *,
-        name: str = "reflection",
-        seed_type: Any | None = None,
-        answer_type: Any | None = None,
-    ) -> Pipeline:
-        """A `Pipeline` with this loop already mounted."""
-        from .._pipeline import Pipeline
-
-        flow = Pipeline(
-            name=name,
-            seed_type=seed_type or self.topic_type,
-            answer_type=answer_type or self.final_type,
-        )
-        flow.mount(self, name=name)
-        return flow
-
     def _draft_id(self, topic_id: str) -> str:
         return f"draft:{topic_id}"
 
@@ -293,203 +238,208 @@ class _FuncReflection(ReflectionLoop[TopicT, DraftT, ReviewT, FinalT]):
         return cast("FinalT", result)
 
 
-class _Draft(BaseNode):
-    def __init__(self, owner: ReflectionLoop[Any, Any, Any, Any]):
-        self.owner = owner
-        super().__init__(
-            artifact_type=owner.draft_type,
-            select=(
-                Select.idempotent(
-                    owner.topic_type,
-                    id_of=lambda topic: owner._draft_id(topic.id),
-                ),
-            ),
-        )
+def add_reflection_loop(
+    flow: Flow,
+    loop: ReflectionLoop[Any, Any, Any, Any],
+    *,
+    source: Port[Any] | NodeHandle[Any],
+    name: str = "reflection",
+) -> Port[Any]:
+    """Mount draft → critic → rewrite → finalize on a typed Flow."""
+    source_port = source.created if isinstance(source, NodeHandle) else source
+    topic_type = loop.topic_type
+    draft_type = loop.draft_type
+    review_type = loop.review_type
+    final_type = loop.final_type
 
-    async def run(
-        self, context: Context, trigger: Artifact[Any] | None
-    ) -> Linked[Any] | None:
-        owner = self.owner
-        artifact = trigger
-        if artifact is None:
+    async def draft(
+        context: Context, topic_art: Artifact[Any] | None
+    ) -> Linked[Artifact[Any]] | None:
+        if topic_art is None:
             return None
-        topic_id = correlation_id_of(
-            artifact, owner.topic_field, owner=owner.topic_type
-        )
-        if topic_id is None:
+        topic_id = correlation_id_of(topic_art, loop.topic_field, owner=topic_type)
+        if topic_id is None or context.get(loop._draft_id(topic_id)) is not None:
             return None
-        draft_id = owner._draft_id(topic_id)
         topic = context.get(topic_id)
         if topic is None:
             return None
-        draft_data = await owner.draft(context, topic)
-        stamped = draft_data.model_copy(
+        data = await loop.draft(context, topic)
+        stamped = data.model_copy(
             update={
-                owner.topic_field: topic_id,
-                owner.round_field: 0,
-                owner.status_field: owner.draft_status,
+                loop.topic_field: topic_id,
+                loop.round_field: 0,
+                loop.status_field: loop.draft_status,
             }
         )
         return Linked(
-            Artifact(stamped, id=draft_id),
+            Artifact(stamped, id=loop._draft_id(topic_id)),
             links=(("from_topic", topic_id),),
         )
 
+    draft.__annotations__ = {
+        "context": Context,
+        "topic_art": Artifact[topic_type] | None,  # type: ignore[valid-type]
+        "return": Linked[Artifact[draft_type]] | None,  # type: ignore[valid-type]
+    }
+    draft_node = flow.node(
+        draft, name=f"{name}:draft", inputs={"topic_art": source_port}, provenance=None
+    )
+    draft_port = draft_node.case(draft_type).changed
+    active_draft = draft_port.where(
+        lambda d: getattr(d, loop.status_field) == loop.draft_status
+    )
 
-class _Critic(BaseNode):
-    def __init__(self, owner: ReflectionLoop[Any, Any, Any, Any]):
-        self.owner = owner
-        super().__init__(
-            produces=(owner.review_type, owner.draft_type),
-            select=(
-                Select.idempotent(
-                    owner.draft_type,
-                    id_of=lambda draft: owner._review_id(
-                        draft.id, getattr(draft.data, owner.round_field)
-                    ),
-                    condition=lambda draft: (
-                        getattr(draft.data, owner.status_field) == owner.draft_status
-                    ),
-                ),
-            ),
-        )
-
-    async def run(
-        self, context: Context, trigger: Artifact[Any] | None
-    ) -> list[Linked[Any] | Artifact[Any]] | None:
-        owner = self.owner
-        artifact = trigger
-        if artifact is None:
+    async def critic(
+        context: Context, draft_art: Artifact[Any] | None
+    ) -> list[Linked[Artifact[Any]] | Artifact[Any]] | None:
+        if draft_art is None:
             return None
-        topic_id = correlation_id_of(
-            artifact, owner.topic_field, owner=owner.topic_type
-        )
+        topic_id = correlation_id_of(draft_art, loop.topic_field, owner=topic_type)
         if topic_id is None:
             return None
-        draft = context.get(owner._draft_id(topic_id))
+        draft_art = context.get(loop._draft_id(topic_id))
         if (
-            draft is None
-            or getattr(draft.data, owner.status_field) != owner.draft_status
+            draft_art is None
+            or getattr(draft_art.data, loop.status_field) != loop.draft_status
         ):
             return None
-        round_ = getattr(draft.data, owner.round_field)
-        review_id = owner._review_id(draft.id, round_)
-        score, feedback = await owner.critique(context, draft)
-        review_data = owner.review_type(
-            **{
-                owner.review_score_field: score,
-                owner.review_feedback_field: feedback,
-            }
+        round_ = getattr(draft_art.data, loop.round_field)
+        review_id = loop._review_id(draft_art.id, round_)
+        if context.get(review_id) is not None:
+            return None
+        score, feedback = await loop.critique(context, draft_art)
+        review = review_type(
+            **{loop.review_score_field: score, loop.review_feedback_field: feedback}
         )
-        stamped = review_data.model_copy(
-            update={owner.round_field: round_, owner.topic_field: topic_id}
+        stamped = review.model_copy(
+            update={loop.round_field: round_, loop.topic_field: topic_id}
         )
-        results: list[Linked[Any] | Artifact[Any]] = [
-            Linked(
-                Artifact(stamped, id=review_id),
-                links=(("reviews", draft),),
-            )
+        results: list[Linked[Artifact[Any]] | Artifact[Any]] = [
+            Linked(Artifact(stamped, id=review_id), links=(("reviews", draft_art),))
         ]
-        if score >= owner.accept_at:
-            fields: dict[str, Any] = {owner.status_field: owner.accepted_status}
-            updated = draft.data.model_copy(update=fields)
-            results.append(Artifact(updated, id=draft.id))
+        if score >= loop.accept_at:
+            results.append(
+                Artifact(
+                    draft_art.data.model_copy(
+                        update={loop.status_field: loop.accepted_status}
+                    ),
+                    id=draft_art.id,
+                )
+            )
         return results
 
+    critic.__annotations__ = {
+        "context": Context,
+        "draft_art": Artifact[draft_type] | None,  # type: ignore[valid-type]
+        "return": list[Linked[Artifact[review_type]] | Artifact[draft_type]] | None,  # type: ignore[valid-type]
+    }
+    critic_node = flow.node(
+        critic,
+        name=f"{name}:critic",
+        inputs={"draft_art": active_draft},
+        provenance=None,
+    )
+    review_port = critic_node.case(review_type).changed
 
-class _Rewrite(BaseNode):
-    def __init__(self, owner: ReflectionLoop[Any, Any, Any, Any]):
-        self.owner = owner
-        super().__init__(
-            artifact_type=owner.draft_type,
-            select=(
-                Select.join(
-                    owner.draft_type,
-                    owner.review_type,
-                    key=lambda data: (
-                        getattr(data, owner.topic_field),
-                        getattr(data, owner.round_field),
-                    ),
-                ),
-            ),
-        )
+    join_draft, join_review = flow.join(
+        draft_port,
+        review_port,
+        key=lambda data: (
+            getattr(data, loop.topic_field),
+            getattr(data, loop.round_field),
+        ),
+    )
 
-    async def run(
-        self, context: Context, trigger: Artifact[Any] | None
+    async def rewrite(
+        context: Context,
+        draft_art: Artifact[Any] | None,
+        review_art: Artifact[Any] | None,
     ) -> Artifact[Any] | None:
-        owner = self.owner
-        artifact = trigger
-        if artifact is None:
+        del review_art
+        if draft_art is None:
             return None
-        topic_id = correlation_id_of(
-            artifact, owner.topic_field, owner=owner.topic_type
-        )
+        topic_id = correlation_id_of(draft_art, loop.topic_field, owner=topic_type)
         if topic_id is None:
             return None
-        draft = context.get(owner._draft_id(topic_id))
-        if draft is None:
+        stored = context.get(loop._draft_id(topic_id))
+        if stored is None:
             return None
-        status = getattr(draft.data, owner.status_field)
-        round_ = getattr(draft.data, owner.round_field)
-        if status == owner.accepted_status or round_ + 1 > owner.max_rounds:
+        status = getattr(stored.data, loop.status_field)
+        round_ = getattr(stored.data, loop.round_field)
+        if status == loop.accepted_status or round_ + 1 > loop.max_rounds:
             return None
-        review = context.get(owner._review_id(draft.id, round_))
+        review = context.get(loop._review_id(stored.id, round_))
         if review is None:
-            return None  # wait for this round's critique
-        feedback = getattr(review.data, owner.review_feedback_field)
-        improved = await owner.rewrite(context, draft, feedback)
-        update_fields = improved.model_dump()
-        update_fields[owner.round_field] = round_ + 1
-        update_fields[owner.status_field] = owner.draft_status
-        update_fields[owner.topic_field] = topic_id
-        updated_data = draft.data.model_copy(update=update_fields)
-        return Artifact(updated_data, id=draft.id)
-
-
-class _Finalize(BaseNode):
-    def __init__(self, owner: ReflectionLoop[Any, Any, Any, Any]):
-        self.owner = owner
-        super().__init__(
-            artifact_type=owner.final_type,
-            select=(
-                Select.idempotent(
-                    owner.draft_type,
-                    id_of=lambda draft: owner._final_id(
-                        getattr(draft.data, owner.topic_field)
-                    ),
-                    condition=lambda draft: (
-                        getattr(draft.data, owner.status_field) == owner.accepted_status
-                        or getattr(draft.data, owner.round_field) >= owner.max_rounds
-                    ),
-                ),
-            ),
-        )
-
-    async def run(
-        self, context: Context, trigger: Artifact[Any] | None
-    ) -> Linked[Any] | None:
-        owner = self.owner
-        artifact = trigger
-        if artifact is None:
             return None
-        topic_id = correlation_id_of(
-            artifact, owner.topic_field, owner=owner.topic_type
+        feedback = getattr(review.data, loop.review_feedback_field)
+        improved = await loop.rewrite(context, stored, feedback)
+        fields = improved.model_dump()
+        fields.update(
+            {
+                loop.round_field: round_ + 1,
+                loop.status_field: loop.draft_status,
+                loop.topic_field: topic_id,
+            }
         )
+        return Artifact(stored.data.model_copy(update=fields), id=stored.id)
+
+    rewrite.__annotations__ = {
+        "context": Context,
+        "draft_art": Artifact[draft_type] | None,  # type: ignore[valid-type]
+        "review_art": Artifact[review_type] | None,  # type: ignore[valid-type]
+        "return": Artifact[draft_type] | None,  # type: ignore[valid-type]
+    }
+    flow.node(
+        rewrite,
+        name=f"{name}:rewrite",
+        inputs={"draft_art": join_draft, "review_art": join_review},
+        provenance=None,
+    )
+
+    done_draft = draft_port.where(
+        lambda d: (
+            getattr(d, loop.status_field) == loop.accepted_status
+            or getattr(d, loop.round_field) >= loop.max_rounds
+        )
+    )
+
+    async def finalize(
+        context: Context, draft_art: Artifact[Any] | None
+    ) -> Linked[Artifact[Any]] | None:
+        if draft_art is None:
+            return None
+        topic_id = correlation_id_of(draft_art, loop.topic_field, owner=topic_type)
         if topic_id is None:
             return None
-        draft = context.get(owner._draft_id(topic_id))
-        if draft is None:
+        stored = context.get(loop._draft_id(topic_id))
+        if stored is None:
             return None
-        status = getattr(draft.data, owner.status_field)
-        round_ = getattr(draft.data, owner.round_field)
-        done = status == owner.accepted_status or round_ >= owner.max_rounds
-        if not done:
+        final_id = loop._final_id(topic_id)
+        if context.get(final_id) is not None:
             return None
-        final_id = owner._final_id(topic_id)
-        final_data = await owner.finish(context, draft)
-        if hasattr(final_data, owner.topic_field):
-            final_data = final_data.model_copy(update={owner.topic_field: topic_id})
-        return Linked(
-            Artifact(final_data, id=final_id),
-            links=(("based_on", draft),),
-        )
+        status = getattr(stored.data, loop.status_field)
+        round_ = getattr(stored.data, loop.round_field)
+        if not (status == loop.accepted_status or round_ >= loop.max_rounds):
+            return None
+        final_data = await loop.finish(context, stored)
+        if hasattr(final_data, loop.topic_field):
+            final_data = final_data.model_copy(update={loop.topic_field: topic_id})
+        return Linked(Artifact(final_data, id=final_id), links=(("based_on", stored),))
+
+    finalize.__annotations__ = {
+        "context": Context,
+        "draft_art": Artifact[draft_type] | None,  # type: ignore[valid-type]
+        "return": Linked[Artifact[final_type]] | None,  # type: ignore[valid-type]
+    }
+    final_node = flow.node(
+        finalize,
+        name=f"{name}:finalize",
+        inputs={"draft_art": done_draft},
+        provenance=None,
+    )
+    final_port = final_node.case(final_type)
+    flow.output(final_port)
+    return final_port
+
+
+__all__ = ["ReflectionLoop", "add_reflection_loop"]

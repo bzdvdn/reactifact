@@ -143,8 +143,8 @@ from .memory import (
     llm_summarizer,
 )
 from .memory_store import MemoryHit, MemoryRecord, MemoryStore, record_hash
-from .plan_execute import PlanExecute
-from .reflection import ReflectionLoop
+from .plan_execute import PlanExecute, add_plan_execute
+from .reflection import ReflectionLoop, add_reflection_loop
 from .resolve import materialize_doc
 from .rollback import changed_fields, downstream_fields, earliest_stage
 from .search import fan_out_sources, search_sources, source_ref_id
@@ -196,6 +196,8 @@ __all__ = [
     "earliest_stage",
     # plan / reflection / routing
     "PlanExecute",
+    "add_plan_execute",
+    "add_reflection_loop",
     "ReflectionLoop",
     "Router",
     "add_approval_gate",

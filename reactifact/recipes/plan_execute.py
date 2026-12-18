@@ -41,17 +41,12 @@ from typing import TYPE_CHECKING, Any, Generic, TypeVar, cast
 
 from pydantic import BaseModel
 
-from .._step.select import Select
 from ..artifacts import Artifact
-from ..consume import Consume
 from ..context import Context
-from ..flow.groups import NodeGroup
-from ..flow.nodes import BaseNode
-from ..flow.primitives import Linked
-from .inputs import correlation_id_of
+from ..flow import Flow, Linked, NodeHandle, Port
 
 if TYPE_CHECKING:
-    from .._pipeline import Pipeline
+    pass
 
 GoalT = TypeVar("GoalT", bound=BaseModel)
 StepT = TypeVar("StepT", bound=BaseModel)
@@ -137,63 +132,6 @@ class PlanExecute(Generic[GoalT, StepT, ResultT, FinalT], ABC):
             index_field=index_field,
         )
 
-    def produces(self) -> list[BaseNode]:
-        return [_Planner(self), _Executor(self), _Finisher(self)]
-
-    def reads(self) -> list[Consume]:
-        """The artifact types the flow reads: goal, step and result."""
-        return [
-            Consume(self.goal_type),
-            Consume(self.step_type),
-            Consume(self.result_type),
-        ]
-
-    def pipeline_groups(
-        self, *, name: str = "plan-execute", consumes: Any | None = None
-    ) -> list[Any]:
-        """One agent per phase: plan → execute → finish."""
-        from ..consume import Consume
-
-        phases: list[tuple[str, Any, list[Any]]] = [
-            ("planner", _Planner(self), [self.goal_type]),
-            ("executor", _Executor(self), [self.step_type, self.result_type]),
-            ("finisher", _Finisher(self), [self.result_type]),
-        ]
-        return [
-            NodeGroup(
-                NodeGroup(f"{name}:{phase}", steps=[step]),
-                on=[Consume(artifact_type) for artifact_type in types],
-            )
-            for phase, step, types in phases
-        ]
-
-    def flow_groups(self, *, name: str = "") -> list[NodeGroup]:
-        return self.pipeline_groups(name=name or self.__class__.__name__.lower())
-
-    def pipeline(
-        self,
-        *,
-        name: str = "plan-execute",
-        seed_type: Any | None = None,
-        answer_type: Any | None = None,
-    ) -> Pipeline:
-        """A `Pipeline` with this flow already grouped and wired.
-
-        ```python
-        pipeline = PlanExecute.from_funcs(...).pipeline(seed_type=Goal)
-        result = Application(pipeline, validate=False).run(Goal(text="..."))
-        ```
-        """
-        from .._pipeline import Pipeline
-
-        flow = Pipeline(
-            name=name,
-            seed_type=seed_type or self.goal_type,
-            answer_type=answer_type or self.final_type,
-        )
-        flow.mount(self, name=name)
-        return flow
-
     def _step_id(self, goal_id: str, index: int) -> str:
         return f"step:{goal_id}:{index}"
 
@@ -266,116 +204,172 @@ class _FuncPlanExecute(PlanExecute[GoalT, StepT, ResultT, FinalT]):
         return cast("FinalT", result)
 
 
-class _Planner(BaseNode):
-    def __init__(self, owner: PlanExecute[Any, Any, Any, Any]):
-        self.owner = owner
-        super().__init__(artifact_type=owner.step_type)
+def add_plan_execute(
+    flow: Flow,
+    runner: PlanExecute[Any, Any, Any, Any],
+    *,
+    source: Port[Any] | NodeHandle[Any],
+    name: str = "plan-execute",
+) -> Port[Any]:
+    """Mount plan → execute → finish on a typed Flow; returns final port."""
+    source_port = source.created if isinstance(source, NodeHandle) else source
+    goal_type = runner.goal_type
+    step_type = runner.step_type
+    result_type = runner.result_type
+    final_type = runner.final_type
 
-    async def run(
-        self, context: Context, trigger: Artifact[Any] | None
-    ) -> list[Linked[Any] | Artifact[Any]] | None:
-        owner = self.owner
-        goal = trigger
-        if goal is None or not isinstance(goal.data, owner.goal_type):
+    async def planner(
+        context: Context, goal_art: Artifact[Any] | None
+    ) -> list[Linked[Artifact[Any]]] | None:
+        if goal_art is None or not isinstance(goal_art.data, goal_type):
             return None
-        # A plan is a set of BaseNode artifacts, not one derived id: Select.idempotent
-        # cannot express "no steps for this goal", so the guard stays explicit.
-        if owner._ordered_steps(context, goal.id):
-            return None  # already planned (§42)
-        steps = await owner.plan(context, goal)
+        if runner._ordered_steps(context, goal_art.id):
+            return None
+        steps = await runner.plan(context, goal_art)
         return [
             Linked(
                 Artifact(
                     step_data.model_copy(
-                        update={owner.goal_field: goal.id, owner.index_field: index}
+                        update={
+                            runner.goal_field: goal_art.id,
+                            runner.index_field: index,
+                        }
                     ),
-                    id=owner._step_id(goal.id, index),
+                    id=runner._step_id(goal_art.id, index),
                 ),
-                links=(("from_goal", goal.id),),
+                links=(("from_goal", goal_art.id),),
             )
             for index, step_data in enumerate(steps)
         ]
 
+    planner.__annotations__ = {
+        "context": Context,
+        "goal_art": Artifact[goal_type] | None,  # type: ignore[valid-type]
+        "return": list[Linked[Artifact[step_type]]] | None,  # type: ignore[valid-type]
+    }
+    planner_node = flow.node(
+        planner,
+        name=f"{name}:planner",
+        inputs={"goal_art": source_port},
+        provenance=None,
+    )
+    step_port = planner_node.case(step_type).changed
 
-class _Executor(BaseNode):
-    # Deliberately imperative: it must wake on both BaseNode and StepResult events
-    # (to advance one step per generation), which a single per-step Consume
-    # cannot express.
-    def __init__(self, owner: PlanExecute[Any, Any, Any, Any]):
-        self.owner = owner
-        super().__init__(artifact_type=owner.result_type)
-
-    async def run(
-        self, context: Context, trigger: Artifact[Any] | None
-    ) -> Linked[Any] | None:
-        owner = self.owner
-        artifact = trigger
-        if artifact is None:
-            return None
-        goal_id = correlation_id_of(artifact, owner.goal_field)
-        if goal_id is None:
-            return None
-        steps = owner._ordered_steps(context, goal_id)
-        history: list[Artifact[Any]] = []
+    async def executor(
+        context: Context,
+        step_art: Artifact[Any] | None,
+        result_art: Artifact[Any] | None,
+    ) -> Linked[Artifact[Any]] | None:
+        del step_art, result_art
+        steps = sorted(
+            context.list_artifacts(step_type),
+            key=lambda s: (
+                str(getattr(s.data, runner.goal_field)),
+                getattr(s.data, runner.index_field),
+            ),
+        )
         for step in steps:
-            result_id = owner._result_id(step.id)
-            existing = context.get(result_id)
-            if existing is not None:
-                history.append(existing)
-                continue  # already executed
-            result_data = await owner.execute_step(context, step, history)
+            goal_id = getattr(step.data, runner.goal_field)
+            if context.get(runner._result_id(step.id)) is not None:
+                continue
+            history: list[Artifact[Any]] = []
+            for prior in runner._ordered_steps(context, goal_id):
+                existing = context.get(runner._result_id(prior.id))
+                if existing is not None:
+                    history.append(existing)
+                if prior.id == step.id:
+                    break
+            result_data = await runner.execute_step(context, step, history)
             stamped = result_data.model_copy(
                 update={
-                    owner.goal_field: goal_id,
-                    owner.index_field: getattr(step.data, owner.index_field),
+                    runner.goal_field: goal_id,
+                    runner.index_field: getattr(step.data, runner.index_field),
                 }
             )
             return Linked(
-                Artifact(stamped, id=result_id),
+                Artifact(stamped, id=runner._result_id(step.id)),
                 links=(("executes", step),),
-            )  # one step per generation; the new result re-triggers this
+            )
         return None
 
+    executor.__annotations__ = {
+        "context": Context,
+        "step_art": Artifact[step_type] | None,  # type: ignore[valid-type]
+        "result_art": Artifact[result_type] | None,  # type: ignore[valid-type]
+        "return": Linked[Artifact[result_type]] | None,  # type: ignore[valid-type]
+    }
+    executor_node = flow.node(
+        executor,
+        name=f"{name}:executor",
+        inputs={"step_art": step_port},
+        provenance=None,
+    )
+    result_port = executor_node.case(result_type).changed
+    flow.connect(result_port, executor_node.in_(result_type, param="result_art"))
 
-class _Finisher(BaseNode):
-    def __init__(self, owner: PlanExecute[Any, Any, Any, Any]):
-        self.owner = owner
-        super().__init__(
-            artifact_type=owner.final_type,
-            select=(
-                Select.idempotent(
-                    owner.result_type,
-                    id_of=lambda result: owner._final_id(
-                        getattr(result.data, owner.goal_field)
-                    ),
-                ),
-            ),
-        )
+    async def finisher(
+        result_art: Artifact[Any] | None,
+    ) -> list[Linked[Artifact[Any]]] | None:
+        del result_art
+        return None
 
-    async def run(
-        self, context: Context, trigger: Artifact[Any] | None
-    ) -> Linked[Any] | None:
-        owner = self.owner
-        artifact = trigger
-        if artifact is None:
-            return None
-        goal_id = correlation_id_of(artifact, owner.goal_field)
-        if goal_id is None:
-            return None
-        steps = owner._ordered_steps(context, goal_id)
-        if not steps:
-            return None
-        results: list[Artifact[Any]] = []
-        for step in steps:
-            result = context.get(owner._result_id(step.id))
-            if result is None:
-                return None  # wait for every step's result (§24, §69)
-            results.append(result)
-        goal = context.get(goal_id)
-        final_data = await owner.finish(context, goal, results)
-        if hasattr(final_data, owner.goal_field):
-            final_data = final_data.model_copy(update={owner.goal_field: goal_id})
-        return Linked(
-            Artifact(final_data, id=owner._final_id(goal_id)),
-            links=tuple(("supported_by", result) for result in results),
+    async def finish_completed(
+        context: Context,
+        result_art: Artifact[Any] | None,
+    ) -> list[Linked[Artifact[Any]]] | None:
+        del result_art
+        goal_ids = list(
+            dict.fromkeys(
+                getattr(step.data, runner.goal_field)
+                for step in context.list_artifacts(step_type)
+            )
         )
+        finals: list[Linked[Artifact[Any]]] = []
+        for goal_id in goal_ids:
+            if not isinstance(goal_id, str):
+                continue
+            final_id = runner._final_id(goal_id)
+            if context.get(final_id) is not None:
+                continue
+            steps = runner._ordered_steps(context, goal_id)
+            if not steps:
+                continue
+            results: list[Artifact[Any]] = []
+            complete = True
+            for step in steps:
+                result = context.get(runner._result_id(step.id))
+                if result is None:
+                    complete = False
+                    break
+                results.append(result)
+            if not complete:
+                continue
+            goal = context.get(goal_id)
+            final_data = await runner.finish(context, goal, results)
+            if hasattr(final_data, runner.goal_field):
+                final_data = final_data.model_copy(update={runner.goal_field: goal_id})
+            finals.append(
+                Linked(
+                    Artifact(final_data, id=final_id),
+                    links=tuple(("supported_by", result) for result in results),
+                )
+            )
+        return finals or None
+
+    finish_completed.__annotations__ = {
+        "context": Context,
+        "result_art": Artifact[result_type] | None,  # type: ignore[valid-type]
+        "return": list[Linked[Artifact[final_type]]] | None,  # type: ignore[valid-type]
+    }
+    final_node = flow.node(
+        finish_completed,
+        name=f"{name}:finisher",
+        inputs={"result_art": result_port},
+        provenance=None,
+    )
+    final_port = final_node.case(final_type)
+    flow.output(final_port)
+    return final_port
+
+
+__all__ = ["PlanExecute", "add_plan_execute"]
