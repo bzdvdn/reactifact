@@ -66,6 +66,28 @@ Reusable agent shapes. Recipes are documented by example in [Recipes](../en/reci
 
 ::: reactifact.recipes.ApprovalPolicy
 
+## Cleanup
+
+### `add_cleanup_plan`
+
+::: reactifact.recipes.add_cleanup_plan
+
+### `add_ephemeral_cleanup`
+
+::: reactifact.recipes.add_ephemeral_cleanup
+
+### `add_keyed_cleanup`
+
+::: reactifact.recipes.add_keyed_cleanup
+
+### `add_prefixed_cleanup`
+
+::: reactifact.recipes.add_prefixed_cleanup
+
+### `add_scoped_cleanup`
+
+::: reactifact.recipes.add_scoped_cleanup
+
 ## Classify
 
 ### `classify_approval`
@@ -81,32 +103,6 @@ Reusable agent shapes. Recipes are documented by example in [Recipes](../en/reci
 ### `SeedRequest`
 
 ::: reactifact.recipes.SeedRequest
-
-## Cleanup
-
-### `CleanupPlan`
-
-::: reactifact.recipes.CleanupPlan
-
-### `CleanupStep`
-
-::: reactifact.recipes.CleanupStep
-
-### `EphemeralCleanup`
-
-::: reactifact.recipes.EphemeralCleanup
-
-### `KeyedCleanup`
-
-::: reactifact.recipes.KeyedCleanup
-
-### `PrefixedEphemeralCleanup`
-
-::: reactifact.recipes.PrefixedEphemeralCleanup
-
-### `ScopedCleanup`
-
-::: reactifact.recipes.ScopedCleanup
 
 ## Inputs
 

@@ -656,7 +656,7 @@ scratch artifact in that scope, leaving other turns untouched. In the example,
 
 ```python
 from reactifact._step import Select
-from reactifact.recipes.cleanup import ScopedCleanup
+from reactifact.recipes.cleanup import add_scoped_cleanup
 
 cleanup = ScopedCleanup(
     Answer,
@@ -683,7 +683,7 @@ directly instead of scanning by type:
 
 ```python
 from reactifact import ArtifactKey
-from reactifact.recipes.cleanup import KeyedCleanup
+from reactifact.recipes.cleanup import add_keyed_cleanup
 
 AnswerKey = ArtifactKey(Answer, prefix="answer", field="query_id")
 IntentKey = ArtifactKey(TurnIntent, prefix="intent", field="query_id")
@@ -708,7 +708,7 @@ When a turn has both arbitrary-id scratch artifacts and stable-key artifacts,
 
 ```python
 from reactifact import ArtifactKey
-from reactifact.recipes import CleanupPlan
+from reactifact.recipes import add_cleanup_plan
 from reactifact.tools.use import ToolAnswer
 
 AnswerKey = ArtifactKey(Answer, prefix="answer", field="query_id")

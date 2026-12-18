@@ -660,7 +660,7 @@ scratch-артефакты этого scope, не трогая другие хо
 
 ```python
 from reactifact._step import Select
-from reactifact.recipes.cleanup import ScopedCleanup
+from reactifact.recipes.cleanup import add_scoped_cleanup
 
 cleanup = ScopedCleanup(
     Answer,
@@ -687,7 +687,7 @@ selection — `Select.on_create(artifact_type)`. `related_all(type)`
 
 ```python
 from reactifact import ArtifactKey
-from reactifact.recipes.cleanup import KeyedCleanup
+from reactifact.recipes.cleanup import add_keyed_cleanup
 
 AnswerKey = ArtifactKey(Answer, prefix="answer", field="query_id")
 IntentKey = ArtifactKey(TurnIntent, prefix="intent", field="query_id")
@@ -712,7 +712,7 @@ stable-ключами, `CleanupPlan` объединяет оба вида без
 
 ```python
 from reactifact import ArtifactKey
-from reactifact.recipes import CleanupPlan
+from reactifact.recipes import add_cleanup_plan
 from reactifact.tools.use import ToolAnswer
 
 AnswerKey = ArtifactKey(Answer, prefix="answer", field="query_id")

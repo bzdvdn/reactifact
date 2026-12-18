@@ -20,7 +20,7 @@ from .models import ConversationMessage
 from .views import MessageSpec, Transcript
 
 if TYPE_CHECKING:
-    from ..cleanup import CleanupPlan
+    pass
 
 PayloadT = TypeVar("PayloadT", bound=BaseModel)
 AssistantT = TypeVar("AssistantT", bound=BaseModel, default=Any)
@@ -312,7 +312,7 @@ class TurnContextStep(BaseNode, Generic[PayloadT, AssistantT]):
         *,
         scope: Scope | str = "query_id",
         name: str = "turn-context-cleanup",
-    ) -> CleanupPlan:
+    ) -> Any:
         """A `CleanupPlan` that deletes this recipe's per-turn artifact.
 
         `terminal` is the artifact that ends the turn (often an `ArtifactKey`).
@@ -320,14 +320,24 @@ class TurnContextStep(BaseNode, Generic[PayloadT, AssistantT]):
         payload (default `query_id`). Use `scratch=True` on the step so
         `Pipeline.validate()` checks that the cleanup exists.
         """
-        from ..cleanup import CleanupPlan
+        from ..cleanup import add_cleanup_plan
 
         payload_type = self.artifact_type
         if payload_type is None:
             raise TypeError("TurnContextStep has no artifact_type")
-        return CleanupPlan(
-            terminal,
-            scoped=(payload_type,),
-            scope=scope,
-            name=name,
+        scoped = (payload_type,)
+        keyed: tuple[ArtifactKey[Any], ...] = (
+            (terminal,) if isinstance(terminal, ArtifactKey) else ()
         )
+
+        def mount(flow: Any, source: Any) -> Any:
+            return add_cleanup_plan(
+                flow,
+                source=source,
+                scoped=scoped,
+                keyed=keyed,
+                scope=scope,
+                name=name,
+            )
+
+        return mount

@@ -81,7 +81,7 @@ artifact is produced:
 ```python
 # not-run: illustrative
 from reactifact import ArtifactKey
-from reactifact.recipes.cleanup import KeyedCleanup
+from reactifact.recipes.cleanup import add_keyed_cleanup
 
 IntentKey = ArtifactKey(Intent, prefix="intent", field="query_id")
 ContextKey = ArtifactKey(DialogueContext, prefix="context", field="query_id")

@@ -426,13 +426,12 @@ def test_turn_context_step_supports_custom_ids():
 
 
 def test_turn_context_cleanup_removes_the_per_turn_artifact():
-    from reactifact.recipes.cleanup import CleanupPlan
+    from reactifact import Flow
 
     question = Question(text="q")
     answer_key = ArtifactKey(Answer, prefix="answer", field="query_id")
     step = TurnContextStep(Question, scratch=True)
-    cleanup = step.cleanup(answer_key, scope="query_id")
-    assert isinstance(cleanup, CleanupPlan)
+    mount = step.cleanup(answer_key, scope="query_id")
 
     context = Context()
     question_art = context.create(question)
@@ -447,7 +446,10 @@ def test_turn_context_cleanup_removes_the_per_turn_artifact():
         Answer(query_id=question_art.id, text="a"),
         id=answer_key(question_art.id),
     )
-    asyncio.run(Runtime(context, steps=[cleanup]).arun())
+    flow = Flow("turn-cleanup")
+    answer_port = flow.input(Answer)
+    mount(flow, answer_port)
+    asyncio.run(flow.compile(validate=False).runtime(context).arun())
 
     assert context.get(turn.id) is None
 
@@ -464,7 +466,6 @@ def test_turn_context_scratch_without_cleanup_is_reported():
 def test_recipes_take_select_instead_of_reads_needs_or_consumes():
     import inspect
 
-    from reactifact.recipes.cleanup import CleanupPlan, EphemeralCleanup, ScopedCleanup
     from reactifact.recipes.conversation import TurnContextStep
     from reactifact.recipes.identity import SeedRequest
     from reactifact.recipes.memory import RollingDigestSummarizer
@@ -475,9 +476,6 @@ def test_recipes_take_select_instead_of_reads_needs_or_consumes():
         RollingDigestSummarizer,
         SeedRequest,
         StatusMachine,
-        EphemeralCleanup,
-        ScopedCleanup,
-        CleanupPlan,
     ):
         params = inspect.signature(recipe).parameters
         assert "select" in params, recipe

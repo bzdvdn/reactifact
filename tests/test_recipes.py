@@ -9,7 +9,6 @@ from reactifact._group import Group
 from reactifact._step import Select, Step, StepInvocation
 from reactifact.artifacts import Artifact
 from reactifact.recipes import (
-    PrefixedEphemeralCleanup,
     SeedRequest,
     StatusMachine,
     fan_out_sources,
@@ -168,94 +167,52 @@ class Question(BaseModel):
 
 
 class Scratch(BaseModel):
-    query_id: str
-    text: str = ""
+    text: str
 
 
 class Final(BaseModel):
-    text: str = ""
-
-
-class MakeScratch(Step):
-    artifact_type = Scratch
-
-    async def run(self, call: StepInvocation):
-        question = call.trigger
-        if question is None or not isinstance(question.data, Question):
-            return None
-        call.effects.create_once(
-            Scratch(query_id=question.id, text=question.data.text),
-            id=f"scratch:{question.id}",
-        )
-
-
-class MakeFinal(Step):
-    artifact_type = Final
-
-    async def run(self, call: StepInvocation):
-        if call.event is None:
-            return None
-        scratch = call.trigger
-        if scratch is None or not isinstance(scratch.data, Scratch):
-            return None
-        call.effects.create_once(
-            Final(text=scratch.data.text.upper()), id=f"final:{scratch.data.query_id}"
-        )
-
-
-class Cleanup(PrefixedEphemeralCleanup[Final]):
-    artifact_type = Final
-    scratch_prefixes = ("scratch",)
-
-    def correlation_of(self, terminal_artifact_id):
-        if not terminal_artifact_id.startswith("final:"):
-            return None
-        return terminal_artifact_id[len("final:") :]
-
-
-class CleanupEngine(Group):
-    steps = [MakeScratch(), MakeFinal(), Cleanup()]
+    text: str
 
 
 def test_ephemeral_cleanup_deletes_scratch_once_terminal_exists():
-    ctx = Context()
-    runtime = Runtime(
-        ctx,
-        groups=[
-            Group(
-                CleanupEngine(),
-                on=[Consume(Question), Consume(Scratch), Consume(Final)],
-            )
-        ],
-    )
-    question = ctx.create(Question(text="hello"))
-    asyncio.run(runtime.arun())
+    from reactifact import Flow
+    from reactifact.recipes.cleanup import add_prefixed_cleanup
 
-    assert ctx.get(f"scratch:{question.id}") is None
-    final = ctx.list_artifacts(Final)
-    assert len(final) == 1
-    assert final[0].data.text == "HELLO"
+    flow = Flow("cleanup")
+    final = flow.input(Final)
+    add_prefixed_cleanup(
+        flow,
+        source=final,
+        scratch_prefixes=("scratch",),
+        correlation_of=lambda artifact_id: (
+            artifact_id[len("final:") :] if artifact_id.startswith("final:") else None
+        ),
+    )
+    context = Context()
+    context.create(Scratch(text="hello"), id="scratch:1")
+    context.create(Final(text="HELLO"), id="final:1")
+    asyncio.run(flow.compile(validate=False).runtime(context).arun())
+    assert context.get("scratch:1") is None
 
 
 def test_ephemeral_cleanup_is_idempotent_when_scratch_already_gone():
-    """Deleting an already-absent scratch id must not raise — the terminal
-    artifact created directly (skipping the scratch stage) is the simplest
-    way to exercise that path."""
-    ctx = Context()
-    runtime = Runtime(
-        ctx,
-        groups=[
-            Group(
-                CleanupEngine(),
-                on=[Consume(Question), Consume(Scratch), Consume(Final)],
-            )
-        ],
-    )
-    ctx.create(Final(text="DIRECT"), id="final:missing")
-    asyncio.run(runtime.arun())
+    from reactifact import Flow
+    from reactifact.recipes.cleanup import add_prefixed_cleanup
 
-    assert ctx.get("scratch:missing") is None
-    assert ctx.list_artifacts(Final)[0].data.text == "DIRECT"
+    flow = Flow("cleanup")
+    final = flow.input(Final)
+    add_prefixed_cleanup(
+        flow,
+        source=final,
+        scratch_prefixes=("scratch",),
+        correlation_of=lambda artifact_id: (
+            artifact_id[len("final:") :] if artifact_id.startswith("final:") else None
+        ),
+    )
+    context = Context()
+    context.create(Final(text="DIRECT"), id="final:missing")
+    asyncio.run(flow.compile(validate=False).runtime(context).arun())
+    assert context.get("scratch:missing") is None
 
 
 # --------------------------------------------------------------------------- #
