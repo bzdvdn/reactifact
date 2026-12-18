@@ -97,7 +97,7 @@ incremental: one typed boundary at a time.
 
 - `docs/en/comparison.md`, `docs/en/migrating.md` — trade-offs and the general
   migration path.
-- `docs/en/recipes.md` — `llm_step`, `fan_out_sources`, `materialize_doc`,
+- `docs/en/recipes.md` — `llm_step`, `add_search_sources`, `add_materialize_doc`,
   `Router`, `ReflectionLoop`, `MemoryStore`.
 - `docs/en/durability.md` — sessions, outbox and deadlines.
 - `examples/crew/` — a runnable CrewAI-style support crew port.

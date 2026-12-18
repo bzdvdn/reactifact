@@ -148,11 +148,17 @@ Reusable agent shapes. Recipes are documented by example in [Recipes](../en/reci
 
 ::: reactifact.recipes.find_all
 
+## Resolve
+
+### `add_materialize_doc`
+
+::: reactifact.recipes.add_materialize_doc
+
 ## Search
 
-### `fan_out_sources`
+### `add_search_sources`
 
-::: reactifact.recipes.fan_out_sources
+::: reactifact.recipes.add_search_sources
 
 ### `search_sources`
 
@@ -161,12 +167,6 @@ Reusable agent shapes. Recipes are documented by example in [Recipes](../en/reci
 ### `source_ref_id`
 
 ::: reactifact.recipes.source_ref_id
-
-## Resolve
-
-### `materialize_doc`
-
-::: reactifact.recipes.materialize_doc
 
 ## Rollback
 

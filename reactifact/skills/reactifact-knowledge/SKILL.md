@@ -19,7 +19,7 @@ It is code-first: a connector is an object, configuration is ordinary Python,
 and there is no YAML loader or plugin registry. The package is imported lazily
 and adds no runtime dependencies.
 
-For query-time `Source` fan-out, `materialize_doc`, citations and RAG recipes,
+For query-time `Source` fan-out, `add_materialize_doc`, citations and RAG recipes,
 use `reactifact-rag` instead. This skill owns ingestion, indexes and ops.
 
 ## Canonical pipeline
@@ -239,7 +239,7 @@ not an authorization bypass.
 
 `IndexSource(pipeline, expand="section", principals=["alice"],
 require_principals=True)` exposes the index as a regular `Source` for
-`fan_out_sources` / `materialize_doc`; `principals` filters every search and
+`fan_out_sources` / `add_materialize_doc`; `principals` filters every search and
 `require_principals` rejects a missing identity. `expand` returns the matched
 chunk, parent section or whole document. Use `reactifact-rag` for the full
 retrieval/citation pattern.

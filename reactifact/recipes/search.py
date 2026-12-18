@@ -1,27 +1,28 @@
-"""recipes — ready-made search fan-out (§8, §24, §42).
+"""recipes — ready-made search fan-out on typed ``Flow`` (§8, §24, §42).
 
-`search_sources` is the pure part: it queries every configured source and
-returns the ranked, scoped `SourceRef`s. `fan_out_sources` is the effect-slot
-wrapper: it also writes each ref as a `create-or-refresh` artifact under a
-stable id, so a repeated fan-out for the same owner stays idempotent. A step
-that wants the return-style form can call `search_sources` and return
-`Emit(ref, id=source_ref_id(ref, owner_id))` instructions itself.
+``search_sources`` is the pure part: it queries every configured source and
+returns the ranked, scoped ``SourceRef``s. ``add_search_sources`` mounts the
+typed Flow node: it wakes on a source artifact, runs the pure search, and
+creates idempotent ``SourceRef`` artifacts under stable
+``ref:{stable_id}:{owner_id}`` ids.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, Literal, overload
+from collections.abc import Callable, Mapping
+from typing import Any, TypeVar
 
+from pydantic import BaseModel
+
+from ..artifacts import Artifact
 from ..context import Context
+from ..flow import Flow, NodeHandle, Port
 from ..sources import SourceRef
-from ._effects import require_effects
 
-if TYPE_CHECKING:
-    from ..effects import Effects, Handle
+T = TypeVar("T", bound=BaseModel)
 
 
-#: The stable id `fan_out_sources` gives a ref for `owner_id`.
+#: The stable id `add_search_sources` gives a ref for `owner_id`.
 def source_ref_id(ref: SourceRef, owner_id: str) -> str:
     return f"ref:{ref.stable_id()}:{owner_id}"
 
@@ -69,71 +70,96 @@ async def search_sources(
     return scoped_refs
 
 
-@overload
-async def fan_out_sources(
-    context: Context,
-    query: str,
-    owner_id: str,
+def _default_query(artifact: Artifact[Any]) -> str:
+    text = getattr(artifact.data, "text", "")
+    return text if isinstance(text, str) else str(text)
+
+
+def _resolve_value(
+    value: Any,
+    artifact: Artifact[Any],
+    name: str,
+) -> Any:
+    if callable(value):
+        return value(artifact)
+    if value is None:
+        return None
+    return value
+
+
+def add_search_sources(
+    flow: Flow,
     *,
+    source: Port[T] | NodeHandle[T],
+    query: Callable[[Artifact[T]], str] | None = None,
+    owner_id: str | Callable[[Artifact[T]], str] | None = None,
     limit: int = 5,
-    query_id: str | None = None,
-    extra_metadata: dict[str, Any] | None = None,
+    query_id: str | Callable[[Artifact[T]], str] | None = None,
+    extra_metadata: Mapping[str, Any]
+    | Callable[[Artifact[T]], Mapping[str, Any]]
+    | None = None,
     on_start: Callable[[str], None] | None = None,
     on_count: Callable[[str, int], None] | None = None,
-    as_artifacts: Literal[False] = False,
-) -> list[SourceRef]: ...
+    provenance: Any = None,
+    name: str = "search",
+) -> Port[SourceRef]:
+    """Mount source fan-out on ``flow`` and return the typed ``SourceRef`` port.
 
-
-@overload
-async def fan_out_sources(
-    context: Context,
-    query: str,
-    owner_id: str,
-    *,
-    limit: int = 5,
-    query_id: str | None = None,
-    extra_metadata: dict[str, Any] | None = None,
-    on_start: Callable[[str], None] | None = None,
-    on_count: Callable[[str, int], None] | None = None,
-    as_artifacts: Literal[True],
-) -> list[Handle]: ...
-
-
-async def fan_out_sources(
-    context: Context,
-    query: str,
-    owner_id: str,
-    *,
-    limit: int = 5,
-    query_id: str | None = None,
-    extra_metadata: dict[str, Any] | None = None,
-    on_start: Callable[[str], None] | None = None,
-    on_count: Callable[[str, int], None] | None = None,
-    as_artifacts: bool = False,
-    effects: Effects | None = None,
-) -> list[SourceRef] | list[Handle]:
-    """`search_sources` plus create-or-refresh refs in the current effect slot.
-
-    Each ref becomes `create(ref, id=source_ref_id(ref, owner_id))` (§42), so a
-    repeated fan-out for the same owner re-creates the same ids. By default the
-    scoped, ranked refs are returned as data. Pass `as_artifacts=True` to get
-    planned `Handle`s instead — the shape `materialize_doc` accepts in the same
-    produce, without a lookup after commit. Pass `effects=` to use an explicit
-    slot instead of the current produce's.
+    ``query`` defaults to the source artifact's ``text`` field; ``owner_id``
+    defaults to the source artifact id. ``query``/``owner_id``/``query_id``/
+    ``extra_metadata`` may be values or callables receiving the source
+    ``Artifact``; generated refs are idempotent by owner.
     """
-    refs = await search_sources(
-        context,
-        query,
-        owner_id,
-        limit=limit,
-        query_id=query_id,
-        extra_metadata=extra_metadata,
-        on_start=on_start,
-        on_count=on_count,
+    if limit < 1:
+        raise ValueError("limit must be >= 1")
+    source_port = source.created if isinstance(source, NodeHandle) else source
+    source_model: Any = source_port.base_model
+    query_fn = query or _default_query
+
+    def owner_for(artifact: Artifact[Any]) -> str:
+        resolved = _resolve_value(owner_id, artifact, "owner_id")
+        if resolved is None:
+            return artifact.id
+        if not isinstance(resolved, str) or not resolved:
+            raise TypeError("owner_id must resolve to a non-empty string")
+        return resolved
+
+    async def search_node(
+        context: Context,
+        query_art: Artifact[Any] | None,
+    ) -> list[Artifact[SourceRef]] | None:
+        if query_art is None:
+            return None
+        owner = owner_for(query_art)
+        owner_query_id = _resolve_value(query_id, query_art, "query_id")
+        metadata = _resolve_value(extra_metadata, query_art, "extra_metadata")
+        refs = await search_sources(
+            context,
+            query_fn(query_art),
+            owner,
+            limit=limit,
+            query_id=owner_query_id,
+            extra_metadata=dict(metadata) if metadata is not None else None,
+            on_start=on_start,
+            on_count=on_count,
+        )
+        if not refs:
+            return None
+        return [Artifact(ref, id=source_ref_id(ref, owner)) for ref in refs]
+
+    artifact: Any = Artifact
+    search_node.__annotations__ = {
+        "context": Context,
+        "query_art": artifact[source_model] | None,
+        "return": list[artifact[SourceRef]] | None,
+    }
+    node = flow.node(
+        search_node,
+        name=name,
+        inputs={"query_art": source_port},
+        provenance=provenance,
     )
-    slot = require_effects(context, effects)
-    handles = [slot.create(ref, id=source_ref_id(ref, owner_id)) for ref in refs]
-    return handles if as_artifacts else refs
+    return node.case(SourceRef)
 
 
-__all__ = ["fan_out_sources", "search_sources", "source_ref_id"]
+__all__ = ["add_search_sources", "search_sources", "source_ref_id"]

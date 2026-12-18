@@ -154,15 +154,13 @@ context.resume(question.id, "yes")
 ## 6. RAG-цепочка → источники
 
 ```python
-from reactifact.recipes import fan_out_sources, materialize_doc
+from reactifact import Flow
+from reactifact.recipes import add_materialize_doc, add_search_sources
 
-# внутри Step/Group: ищем по Sources, материализуем найденные документы,
-# затем отвечаем по ним и связываем Answer --supported_by--> Doc.
-refs = await fan_out_sources(context, query, owner_id=query_id, limit=5)
-docs = [
-    await materialize_doc(context, ref, doc_type=Doc)
-    for ref in refs
-]
+flow = Flow("rag")
+question = flow.input(Question)
+refs = add_search_sources(flow, source=question, owner_id="q1", limit=5)
+docs = add_materialize_doc(flow, source=refs, doc_type=Doc)
 ```
 
 В starter app (`examples/starter_app/agents/rag.py`) это три обычных реактивных

@@ -367,7 +367,7 @@ and returns `None` offline — no fake answer.
 
 For tools use `ToolUseGroup`/`ToolUse`/`ToolUseHITL` (section 1 below); for a
 session-persisted chat use `app.chat(...)`; for retrieval use `recipes`
-(`fan_out_sources`, `materialize_doc`) over your `Source`s. The legacy
+(`add_search_sources`, `add_materialize_doc`) over your `Source`s. The legacy
 `reactifact.quick` facade remains importable for compatibility, but new code
 should use `llm_step`, the recipes, and explicit `Pipeline`/`Application`
 wiring.
@@ -475,23 +475,18 @@ Ansible) behind one router, a trace dashboard, a web UI. Run it:
 ## 2. Retrieval over your own docs
 
 Sources are a capability, not a hardcoded RAG pipeline — `FileSystemSource`
-here, but `CSVSource`/`WebSource` plug into the exact same `fan_out_sources`
+here, but `CSVSource`/`WebSource` plug into the exact same `add_search_sources`
 call (§8); vector retrieval uses `reactifact.knowledge` + `IndexSource`.
 Provenance is a first-class effect
-(`materialize_doc` links the derived `Doc` back to its `SourceRef`), not a
+(`add_materialize_doc` links the derived `Doc` back to its `SourceRef`), not a
 citation string built by hand:
 
 ```python
-import asyncio
 from pydantic import BaseModel
 
-from reactifact import Artifact, Context, RuntimeResources, Application
-from reactifact._step import step
-from reactifact._group import Group
-from reactifact._pipeline import Pipeline
-from reactifact.consume import Consume
-from reactifact.recipes import fan_out_sources, materialize_doc, find, keyword_score
-from reactifact.sources import FileSystemSource, SourceRef
+from reactifact import Artifact, Context, Flow, RuntimeResources
+from reactifact.recipes import add_materialize_doc, add_search_sources, keyword_score
+from reactifact.sources import FileSystemSource
 
 
 class Question(BaseModel):
@@ -507,32 +502,26 @@ class Answer(BaseModel):
     sources: list[str] = []
 
 
-@step(produces=SourceRef)
-async def search(context: Context, question: Artifact[Question]) -> None:
-    await fan_out_sources(
-        context, question.data.text, owner_id=question.id, limit=3
+flow = Flow("rag")
+question = flow.input(Question)
+refs = add_search_sources(flow, source=question, limit=3, name="search")
+docs = add_materialize_doc(flow, source=refs, doc_type=Doc, name="resolve")
+
+
+async def answer(context: Context, doc: Artifact[Doc]) -> Answer:
+    sources = context.related(doc.id, "materialized_from")
+    return Answer(
+        text=doc.data.text.strip(),
+        sources=[s.data.locator for s in sources],
     )
 
 
-@step(produces=Doc)
-async def resolve(context: Context, ref: Artifact[SourceRef]) -> None:
-    await materialize_doc(context, ref, lambda ctx, ref, content: Doc(text=content))
+answers = flow.node(answer, inputs={"doc": docs}, name="answer")
+flow.output(answers)
+app = flow.compile(validate=False)
 
 
-@step
-def answer(context: Context, doc: Artifact[Doc]) -> Answer:
-    sources = context.related(doc.id, "materialized_from")
-    return Answer(text=doc.data.text.strip(), sources=[s.data.locator for s in sources])
-
-
-pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.on(Question, search, name="search")
-pipeline.on(SourceRef, resolve, name="resolve")
-pipeline.on(Doc, answer, name="answer")
-app = pipeline.to_application()
-
-
-async def main():
+def main():
     resources = RuntimeResources(
         # the dict key and source_id= must match — that's how a SourceRef
         # finds its way back to the source that produced it (resources.get_source)
@@ -540,13 +529,13 @@ async def main():
     )
     ctx = Context(resources=resources)
     ctx.create(Question(text="what is your refunds policy?"))
-    await app.run_context(ctx)
+    app.run_context(ctx)
     a = ctx.latest(Answer)
     print("answer:", a.data.text if a else None)
     print("sources:", a.data.sources if a else None)
 
 
-asyncio.run(main())
+main()
 ```
 
 Two easy-to-hit gotchas this snippet already avoids: pass `scorer=keyword_score`
@@ -554,7 +543,7 @@ Two easy-to-hit gotchas this snippet already avoids: pass `scorer=keyword_score`
 "what **is** your refund**s** policy?" can rank a wrong document up on the
 word "is" alone; and give `FileSystemSource` a `source_id=` that matches the
 dict key you register it under in `resources.sources`, since that's the only
-thing that lets a later `materialize_doc` resolve a `SourceRef` back to the
+thing that lets a later `add_materialize_doc` resolve a `SourceRef` back to the
 source that produced it.
 
 **Full version**: `examples/knowledge` — file + CSV sources, evidence
@@ -681,7 +670,7 @@ agents, more sources, more error paths. From here:
 
 - [Patterns](patterns.md) — more shapes (reflection, map-reduce, supervisor, …).
 - [Recipes](recipes.md) — the building blocks this page used
-  (`fan_out_sources`, `materialize_doc`, `find`) plus the ones it didn't
+  (`add_search_sources`, `add_materialize_doc`, `find`) plus the ones it didn't
   (`StatusMachine`, `WindowSummarizer`, `Skill`).
 - [Examples](examples.md) — all thirteen, with what each one specifically teaches.
 - [Port matrix](port-matrix.md) — if you know LangGraph/CrewAI, which example

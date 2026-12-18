@@ -151,15 +151,13 @@ that only runs after an approval) and `examples/devops`.
 ## 6. RAG chain → sources
 
 ```python
-from reactifact.recipes import fan_out_sources, materialize_doc
+from reactifact import Flow
+from reactifact.recipes import add_materialize_doc, add_search_sources
 
-# inside a Step/Group: search your Sources, materialize the matched docs,
-# then answer from those documents and link Answer --supported_by--> Doc.
-refs = await fan_out_sources(context, query, owner_id=query_id, limit=5)
-docs = [
-    await materialize_doc(context, ref, doc_type=Doc)
-    for ref in refs
-]
+flow = Flow("rag")
+question = flow.input(Question)
+refs = add_search_sources(flow, source=question, owner_id="q1", limit=5)
+docs = add_materialize_doc(flow, source=refs, doc_type=Doc)
 ```
 
 The starter app (`examples/starter_app/agents/rag.py`) wires these as three

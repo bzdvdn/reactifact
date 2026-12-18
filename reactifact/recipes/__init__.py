@@ -20,12 +20,12 @@ keep reappearing across agent codebases and the bundled examples:
   `Chat.stream()`/`.invoke()`, written as an ordinary artifact
   instead of a `resources`-side dict (§24, §42); `SeedRequest` is the same
   for a typed value carried in `CurrentRequest` — see `recipes.identity`;
-- `fan_out_sources` — query all configured sources, emit ranked, idempotent
-  `SourceRef`s tagged with an owner; `as_artifacts=True` returns the planned
-  handles (§8, §24, §42) — see `recipes.search`;
-- `materialize_doc` — lazily resolve a `SourceRef`/artifact/handle into a
-  document with a provenance edge; `doc_type=`, `refresh=`, `on_error=` keep
-  the simple case short (§6, §34) — see `recipes.resolve`;
+- `add_search_sources` / `search_sources` — query all configured sources and
+  emit ranked, idempotent `SourceRef`s tagged with an owner (§8, §24, §42) —
+  see `recipes.search`;
+- `add_materialize_doc` — lazily resolve a `SourceRef` into a document with a
+  provenance edge; `doc_type=`, `refresh=`, `on_error=` keep the simple case
+  short (§6, §34) — see `recipes.resolve`;
 - `StatusMachine` — a step that deterministically advances an artifact's
   `status` lifecycle driven by a pure `next_status(state)` over key-scoped
   inputs; subclass it or use `from_funcs(...)` (§67, §69) — see
@@ -145,9 +145,9 @@ from .memory import (
 from .memory_store import MemoryHit, MemoryRecord, MemoryStore, record_hash
 from .plan_execute import PlanExecute, add_plan_execute
 from .reflection import ReflectionLoop, add_reflection_loop
-from .resolve import materialize_doc
+from .resolve import add_materialize_doc
 from .rollback import changed_fields, downstream_fields, earliest_stage
-from .search import fan_out_sources, search_sources, source_ref_id
+from .search import add_search_sources, search_sources, source_ref_id
 from .skills import Skill, load_skills, match_skills
 from .status import StatusState, add_status_transition
 from .supervisor import ApprovalGate, Router, add_approval_gate, add_router
@@ -184,8 +184,8 @@ __all__ = [
     "find",
     "find_all",
     # search / resolve
-    "fan_out_sources",
-    "materialize_doc",
+    "add_materialize_doc",
+    "add_search_sources",
     "search_sources",
     "source_ref_id",
     # status / rollback

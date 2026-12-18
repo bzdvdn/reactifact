@@ -64,209 +64,63 @@ question = find(inputs, Question)          # Artifact[Question] | None
 evidence = find_all(inputs, Evidence)       # list[Artifact[Evidence]]
 ```
 
-## `search_sources` / `fan_out_sources` — реактивный поиск
+## `add_search_sources` / `search_sources` — typed-поиск
 
 `search_sources` — чистая часть: рассылает запрос и возвращает
-ранжированные refs, не трогая эффект-слот. Удобно, когда шаг сам создаёт
-артефакты и возвращает `Emit`:
+ранжированные refs, не трогая эффект-слот. `add_search_sources` монтирует
+typed Flow-ноду: она просыпается на source-артефакт, запускает чистый поиск и
+создаёт каждый ref как **идемпотентный** `SourceRef`-артефакт
+(`id=f"ref:{stable_id}:{owner}"`):
 
 ```python
-from reactifact._step import Emit
+from reactifact import Flow
+from reactifact.recipes import add_search_sources
+
+flow = Flow("rag")
+question = flow.input(Question)
+refs = add_search_sources(
+    flow,
+    source=question,             # query по умолчанию data.text, owner — artifact.id
+    query=lambda artifact: artifact.data.text,
+    owner_id=lambda artifact: artifact.id,
+    limit=5,
+    name="search",
+)  # Port[SourceRef]: по одному ref-артефакту на попадание
+```
+
+`query`, `owner_id`, `query_id` и `extra_metadata` могут быть значениями или
+callable, получающими исходный `Artifact`. Нода опрашивает все источники из
+`context.resources.sources`, сортирует по скору, оставляет `limit` лучших и
+проставляет `owner_id`/`query_id`. Хуки `on_start`/`on_count` получают прогресс.
+
+Чистый helper остаётся доступным, если вы сами создаёте артефакты в
+кастомной Flow-ноде:
+
+```python
 from reactifact.recipes import search_sources, source_ref_id
 
-query = question.data.text
 refs = await search_sources(context, query, owner_id=query_id, limit=5)
-return [Emit(ref, id=source_ref_id(ref, query_id)) for ref in refs]
+return [Artifact(ref, id=source_ref_id(ref, query_id)) for ref in refs]
 ```
-
-`fan_out_sources` — обёртка над эффект-слотом: делает тот же поиск и пишет
-каждый ref как create-or-refresh артефакт. Передайте `effects=`, чтобы
-использовать явный слот вместо текущего produce.
-
-```python
-from reactifact.recipes import fan_out_sources
-
-refs = await fan_out_sources(
-    context,
-    query=query,
-    owner_id=query_id,           # скоуп рефов на владеющий ход
-    limit=5,
-    query_id=query_id,           # owner-ключ для провенанса
-    on_start=lambda source: context.announce(
-        f"Searching {source}…", kind="status"
-    ),
-    on_count=lambda source, n: context.announce(
-        f"{source}: {n} hits", kind="status"
-    ),
-)
-```
-
-Что делает:
-
-1. Рассылает запрос **по всем настроенным источникам** из
-   `context.resources.sources`.
-2. Ранжирует объединённые `SourceRef` по скорам (сначала лучшие).
-3. Создаёт **идемпотентные, скоупированные на владельца рефы** (эффект `Create`):
-   `id=f"ref:{ref.stable_id()}:{owner_id}"`.
 
 Идемпотентность важна: поиск выполняется один раз за ход (свой маркер), но может
-*повториться* при ретраях — те же id пересоздаются без дублей. `on_start` /
-`on_count` дают прогресс-аннонсы поверх SSE.
+*повториться* при ретраях — те же id пересоздаются без дублей.
 
-## `MemoryStore` — namespaced-долговременная память (§27) {: #memorystore-namespaced-long-term-memory-27 }
-
-```python
-from reactifact.recipes import MemoryStore
-
-memory = MemoryStore(backend, namespace=f"user:{user_id}")
-await memory.remember(
-    "prefers concise answers with citations",
-    value={"tone": "concise"},
-    tags={"kind": "preference"},
-    ttl_seconds=90 * 24 * 3600,
-)
-hits = await memory.recall("how should answers be written?", k=3)
-```
-
-Namespace обязателен (или задан на store), поэтому recall не прочитает чужого
-пользователя/workspace; `tags` фильтруют, `ttl_seconds` истекает на
-read/list/search, а `recall` — детерминированный keyword-ranking
-(`keyword_score`, стемы/плюрализация) с подключаемым `searcher(record, query)`
-для семантики. `remember` сам выводит стабильный ключ из текста, если ключ не
-передан. `forget()` очищает namespace. Записи персистятся через любой
-`KVBackend` (file/SQLite/Postgres); `put`/`get`/`list`/`search` остаются
-низкоуровневым API движка.
-
-Store — это **межсессионный индекс, а не копия чата**: сессии и чекипоинты
-остаются источником истины. `remember_artifact(artifact, key=…)` индексирует
-curated-артефакт (отчёт, предпочтение) и записывает
-`source_session` / `source_artifact` / `source_version`, поэтому запись можно
-пересобрать или удалить:
+## `add_materialize_doc` — ленивое разрешение ссылок
 
 ```python
-record = await memory.remember_artifact(
-    report,
-    key=f"incident:{report.id}",
-    source_session=session_id,          # явно: request/UserMsg/состояние приложения
-    text=report.data.text[:800],
-    tags={"kind": "report", "system": "k8s"},
-)
-assert record.source_artifact == report.id
-removed = await memory.forget_source(record.source_session)   # GDPR-style
-```
+from reactifact import Flow
+from reactifact.recipes import add_materialize_doc
 
-`source_session` — обязательный явный аргумент: provenance это данные, а не
-ambient-состояние рантайма. Передайте сессию из запроса/артефакта пользователя
-или `""`, если запись не привязана к сессии; `forget_source("")` отклоняется,
-чтобы пустой ключ не удалил разом все записи без сессии.
-
-Если запись должна происходить **после** коммита артефакта, верните инструкцию
-из шага; рецепт сам формирует payload и dispatcher:
-
-```python
-from reactifact import Artifact, PendingAction, Application
-from reactifact._step import Ensure, step
-
-@step
-async def remember(report: Artifact[Report]) -> Ensure[PendingAction]:
-    return memory.remember_later(
-        report,
-        key=f"incident:{report.id}",
-        source_session=session_id,
-    )
-
-# app: PIPELINE.to_application().runtime(ctx, dispatcher=MemoryStore.dispatch)
-```
-
-`remember_later` возвращает `Ensure(PendingAction)` — рантайм записывает его
-как обычный return-style результат шага, без `Effects`/`Outbox` в месте
-вызова. `MemoryStore.dispatch` находит зарегистрированный store в
-`context.resources` и выполняет запись после коммита. Неизвестные kinds
-игнорируются, поэтому его можно комбинировать с другими dispatcher'ами.
-
-`metadata` — JSON-совместимый dict на записи (`put`/`remember`/
-`remember_artifact(metadata=…)`), а `record_hash(record)` даёт стабильный
-fingerprint без namespace и таймстемпов. Для бэкапа/передачи namespace можно
-экспортировать и импортировать в другое место:
-
-```python
-from reactifact.recipes import record_hash
-
-record = await memory.remember(
-    "prefers concise answers",
-    key="tone",
-    metadata={"source": "crm", "external_id": "42"},
-)
-exported = await memory.export_namespace()
-await other_store.import_namespace(exported, dry_run=True)
-await other_store.import_namespace(exported)
-```
-
-При совпадении ключа побеждает более поздняя запись; `dry_run=True` проверяет
-и считает без записи.
-
-## `map_reduce` — fan-out типизированных задач и reduce (§24)
-
-```python
-from reactifact.recipes import map_reduce
-
-result = await map_reduce(
-    context,
-    items=docs,
-    map_fn=lambda payload, index: summarize(payload),
-    reduce_fn=lambda rows: merge(rows),
-    key="summaries",
-    concurrency=8,
-    on_error="collect",
-)
-```
-
-Каждый item становится стабильным `MapTask` (`map-task:{key}:{i}`); worker
-превращает его в `MapResult`, а debounced `ReduceStep` срабатывает один раз,
-когда для ключа есть все результаты (`map-reduced:{key}`). `on_error="collect"`
-превращает упавший item в `MapResult(error=...)` и редьюсит остальные;
-`"fail_fast"` пробрасывает ошибку. Дочерний run имеет свой commit DAG
-(`result.context`), переиспользует tracer/budget родителя и пишет
-`trace_metadata.parent_run_id`.
-
-## `swarm` — peer-to-peer handoff с защитой (§24)
-
-```python
-from reactifact.recipes import Handoff, swarm
-
-result = await swarm(
-    context,
-    agents={"triage": triage, "billing": billing},
-    start="triage",
-    input=Question(text="refund please"),
-    final_type=Answer,
-    max_hops=6,
-)
-```
-
-Агент создаёт `Handoff(to=..., reason=..., payload=...)`; helper запускает
-целевого агента от handoff, записывает hop как `Handoff`-артефакт со связью
-`handoff_from` к предыдущему шагу и останавливается на первом не-handoff
-выходе (связь `derived_from`). `max_hops` — жёсткий потолок; `allow_repeat=False`
-дополнительно запрещает повторный визит агента (`SwarmCycle`/`SwarmLimit`).
-Каждый hop — обычный subflow, поэтому trace/budget/provenance переносятся.
-
-## `materialize_doc` — ленивое разрешение ссылок
-
-```python
-from reactifact.recipes import fan_out_sources, materialize_doc
-
-# `as_artifacts=True` возвращает planned-Handle; materialize_doc их принимает
-refs = await fan_out_sources(
-    context, "gpu costs", owner_id="q1", as_artifacts=True
-)
-doc = await materialize_doc(
-    context,
-    refs[0],
+flow = Flow("rag")
+ref = flow.input(SourceRef)
+docs = add_materialize_doc(
+    flow,
+    source=ref,
     doc_type=TypedDoc,
     text_field="content",
     field_map={"path": "locator"},
-)
+)  # Port[TypedDoc]
 ```
 
 Короткая форма собирает документ из `doc_type=`: `text_field` получает
@@ -274,19 +128,24 @@ doc = await materialize_doc(
 `query_id`, `score`, `metadata`). Для полного контроля остаётся фабрика:
 
 ```python
-async def doc_from_ref(context, ref, content) -> TypedDoc:
-    return TypedDoc(query_id=ref.data.query_id, path=..., content=content)
-
-doc = await materialize_doc(
-    context, refs[0], doc_from_ref, relation="resolved_from"
+docs = add_materialize_doc(
+    flow,
+    source=ref,
+    doc_type=TypedDoc,
+    doc_factory=lambda _ctx, ref, content: TypedDoc(
+        query_id=ref.data.query_id,
+        path=ref.data.locator,
+        content=content,
+    ),
+    relation="resolved_from",
 )
 ```
 
-`materialize_doc` принимает `Artifact[SourceRef]`, обычный `SourceRef` или
-`Handle` из `as_artifacts=True`. Уже разрешённый `resolved:{ref_id}` документ
-переиспользуется с `refresh=False` (по умолчанию перечитывается, как раньше);
-отсутствие источника или сбой дают `None` и вызывают `on_error(ref, exc)`, а не
-падение.
+`add_materialize_doc` просыпается на ``Artifact[SourceRef]``-порте, создаёт
+документ под стабильным id `resolved:{ref_id}` и связывает его настроенным
+отношением. Уже разрешённый документ переиспользуется с `refresh=False` (по
+умолчанию перечитывается); отсутствие источника или сбой не роняют поток — они
+вызывают `on_error(ref, exc)` и возвращают `None`.
 
 Источники возвращают *ссылки*, а не содержимое, поэтому документы достаются
 **лениво, только когда нужны** — правило в демо research: «разрешить страницу

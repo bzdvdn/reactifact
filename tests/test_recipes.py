@@ -4,17 +4,14 @@ import asyncio
 from pathlib import Path
 
 from pydantic import BaseModel
-from reactifact import ArtifactKey, Consume, Context, Effects, RuntimeResources, Updated
-from reactifact._group import Group
-from reactifact._step import Step, StepInvocation
+from reactifact import ArtifactKey, Context, Flow, RuntimeResources, Updated
 from reactifact.artifacts import Artifact
 from reactifact.recipes import (
-    fan_out_sources,
-    materialize_doc,
+    add_materialize_doc,
+    add_search_sources,
     search_sources,
     source_ref_id,
 )
-from reactifact.runtime import Runtime
 from reactifact.sources import FileSystemSource, Source, SourceRef
 
 
@@ -40,85 +37,63 @@ def build_pages(tmp_path) -> FileSystemSource:
     return FileSystemSource(str(pages), source_id="papers")
 
 
-def test_fan_out_sources_builds_owner_tagged_refs(tmp_path):
-    """fan_out_sources writes idempotent refs into the produce's effects slot."""
-
-    class Scout(Step):
-        artifact_type = SourceRef
-
-        async def run(self, call: StepInvocation):
-            await fan_out_sources(
-                call.context,
-                "vitamin D nutritional supplementation",
-                owner_id="job1",
-                limit=2,
-            )
-            call.effects.create(Job(query_id="job1", text="scouted"), id="marker:job1")
-            return None
-
-    class Engine(Group):
-        steps = [Scout(), Step(Job)]
-
+def test_add_search_sources_builds_owner_tagged_refs(tmp_path):
+    """add_search_sources writes idempotent owner-scoped refs on a Flow."""
+    flow = Flow("scout")
+    job = flow.input(Job)
+    add_search_sources(
+        flow,
+        source=job,
+        query=lambda _artifact: "vitamin D nutritional supplementation",
+        owner_id="job1",
+        limit=2,
+    )
     ctx = Context(resources=RuntimeResources(sources={"papers": build_pages(tmp_path)}))
-    runtime = Runtime(ctx, groups=[Group(Engine(), on=(Consume(Job),))])
     ctx.create(Job(query_id="job1", status="pending"))
-    asyncio.run(runtime.arun())
+    asyncio.run(flow.compile(validate=False).runtime(ctx).arun())
 
     refs = ctx.list_artifacts(SourceRef)
     assert refs
     assert all(r.data.metadata.get("owner_id") == "job1" for r in refs)
     assert all(r.data.query_id == "job1" for r in refs)
     assert all(r.id.startswith("ref:") for r in refs)
-    # the effects slot compiled and committed both the refs and the marker
-    assert ctx.get("marker:job1") is not None
 
 
-def test_materialize_doc_builds_doc_with_provenance(tmp_path):
-    """materialize_doc creates the doc + link in effects (resolved_from, §34)."""
-
-    class Scout(Step):
-        artifact_type = SourceRef
-
-        async def run(self, call: StepInvocation):
-            await fan_out_sources(
-                call.context, "prevents colds", owner_id="q1", limit=1
-            )
-            return None
-
-    class Resolver(Step):
-        artifact_type = Doc
-
-        async def run(self, call: StepInvocation):
-            ref_art = call.trigger
-            if ref_art is None or not isinstance(ref_art.data, SourceRef):
-                return None
-
-            def factory(_ctx: Context, _ref: Artifact[SourceRef], content: str) -> Doc:
-                return Doc(
-                    query_id=_ref.data.query_id,
-                    path=_ref.data.locator,
-                    content=content,
-                )
-
-            await materialize_doc(
-                call.context, ref_art, factory, relation="resolved_from"
-            )
-            return None
-
-    class Engine(Group):
-        steps = [Scout(), Resolver()]
-
-    ctx = Context(resources=RuntimeResources(sources={"papers": build_pages(tmp_path)}))
-    runtime = Runtime(
-        ctx,
-        groups=[Group(Engine(), on=[Consume(Job), Consume(SourceRef)])],
+def test_add_materialize_doc_builds_doc_with_provenance(tmp_path):
+    """add_materialize_doc creates the doc and links it to its SourceRef."""
+    flow = Flow("rag")
+    job = flow.input(Job)
+    refs = add_search_sources(
+        flow,
+        source=job,
+        query=lambda _artifact: "prevents colds",
+        owner_id="q1",
+        limit=1,
+        name="search",
     )
-    ctx.create(Job(query_id="q1", status="pending"))
-    asyncio.run(runtime.arun())
 
-    docs = ctx.list_artifacts(Doc)
-    assert docs
-    doc = docs[0]
+    def factory(_ctx: Context, ref: Artifact[SourceRef], content: str) -> Doc:
+        return Doc(
+            query_id=ref.data.query_id,
+            path=ref.data.locator,
+            content=content,
+        )
+
+    docs = add_materialize_doc(
+        flow,
+        source=refs,
+        doc_type=Doc,
+        doc_factory=factory,
+        relation="resolved_from",
+    )
+    flow.output(docs)
+    ctx = Context(resources=RuntimeResources(sources={"papers": build_pages(tmp_path)}))
+    ctx.create(Job(query_id="q1", status="pending"))
+    asyncio.run(flow.compile(validate=False).runtime(ctx).arun())
+
+    docs_list = ctx.list_artifacts(Doc)
+    assert docs_list
+    doc = docs_list[0]
     assert doc.data.query_id == "q1"
     assert len(ctx.related(doc.id, relation="resolved_from")) == 1
 
@@ -534,41 +509,36 @@ def test_downstream_fields_reset_inclusive_suffix():
     )  # plan + estimate stay, upstream is kept
 
 
-def test_fan_out_sources_as_artifacts_then_materialize_doc(tmp_path):
-    """`as_artifacts=True` gives handles that materialize_doc can link directly."""
-
-    class ScoutResolve(Step):
-        produces = (SourceRef, Doc)
-        select = (Consume(Job),)
-
-        async def run(self, call: StepInvocation) -> None:
-            handles = await fan_out_sources(
-                call.context,
-                "prevents colds",
-                owner_id="handles",
-                limit=1,
-                as_artifacts=True,
-            )
-            assert handles
-            await materialize_doc(
-                call.context,
-                handles[0],
-                doc_type=Doc,
-                text_field="content",
-                field_map={"path": "locator"},
-            )
-            return None
+def test_add_search_sources_then_materialize_doc_by_type(tmp_path):
+    """The search port chains straight into add_materialize_doc."""
+    flow = Flow("handles")
+    job = flow.input(Job)
+    refs = add_search_sources(
+        flow,
+        source=job,
+        query=lambda _artifact: "prevents colds",
+        owner_id="handles",
+        limit=1,
+        name="search",
+    )
+    docs = add_materialize_doc(
+        flow,
+        source=refs,
+        doc_type=Doc,
+        text_field="content",
+        field_map={"path": "locator"},
+    )
+    flow.output(docs)
 
     ctx = Context(resources=RuntimeResources(sources={"papers": build_pages(tmp_path)}))
     ctx.create(Job(query_id="handles", status="pending"))
-    runtime = Runtime(ctx, steps=[ScoutResolve()])
-    asyncio.run(runtime.arun())
+    asyncio.run(flow.compile(validate=False).runtime(ctx).arun())
 
-    docs = ctx.list_artifacts(Doc)
-    assert len(docs) == 1
-    assert docs[0].data.query_id == "handles"
-    assert docs[0].data.content
-    assert ctx.related(docs[0].id, relation="materialized_from")
+    docs_list = ctx.list_artifacts(Doc)
+    assert len(docs_list) == 1
+    assert docs_list[0].data.query_id == "handles"
+    assert docs_list[0].data.content
+    assert ctx.related(docs_list[0].id, relation="materialized_from")
 
 
 class CountingSource(Source):
@@ -581,72 +551,67 @@ class CountingSource(Source):
         return "payload"
 
 
-def test_materialize_doc_reuses_an_existing_document():
+def test_add_materialize_doc_reuses_an_existing_document():
     source = CountingSource()
-
-    class First(Step):
-        produces = (SourceRef, Doc)
-        select = (Consume(Job),)
-
-        async def run(self, call: StepInvocation) -> None:
-            await materialize_doc(
-                call.context,
-                SourceRef(source_id="count", locator="x"),
-                doc_type=Doc,
-                text_field="content",
-                field_map={"path": "locator"},
-                refresh=False,
-            )
-            return None
-
-    class Again(Step):
-        produces = (SourceRef, Doc)
-        select = (Consume(Doc),)
-
-        async def run(self, call: StepInvocation) -> None:
-            await materialize_doc(
-                call.context,
-                SourceRef(source_id="count", locator="x"),
-                doc_type=Doc,
-                text_field="content",
-                field_map={"path": "locator"},
-                refresh=False,
-            )
-            return None
-
+    flow = Flow("reuse")
+    refs = flow.input(SourceRef)
+    add_materialize_doc(
+        flow,
+        source=refs,
+        doc_type=Doc,
+        text_field="content",
+        field_map={"path": "locator"},
+        refresh=False,
+    )
     ctx = Context(resources=RuntimeResources(sources={"count": source}))
-    ctx.create(Job(query_id="reuse", status="pending"))
-    asyncio.run(Runtime(ctx, steps=[First(), Again()]).arun())
+    ctx.create(SourceRef(source_id="count", locator="x"), id="ref:x")
+    ctx.create(Doc(query_id="reuse", path="x", content="cached"), id="resolved:ref:x")
+    asyncio.run(flow.compile(validate=False).runtime(ctx).arun())
 
-    assert source.calls == 1
+    assert source.calls == 0
     assert len(ctx.list_artifacts(Doc)) == 1
 
 
-def test_materialize_doc_reports_a_missing_source():
+def test_add_materialize_doc_reports_a_missing_source():
     errors: list[tuple[SourceRef, BaseException | None]] = []
-
-    class Missing(Step):
-        produces = (Doc,)
-        select = (Consume(Job),)
-
-        async def run(self, call: StepInvocation) -> None:
-            result = await materialize_doc(
-                call.context,
-                SourceRef(source_id="missing", locator="x"),
-                doc_type=Doc,
-                text_field="content",
-                on_error=lambda ref, exc: errors.append((ref, exc)),
-            )
-            assert result is None
-            return None
-
+    flow = Flow("missing")
+    refs = flow.input(SourceRef)
+    add_materialize_doc(
+        flow,
+        source=refs,
+        doc_type=Doc,
+        text_field="content",
+        on_error=lambda ref, exc: errors.append((ref, exc)),
+    )
     ctx = Context(resources=RuntimeResources())
-    ctx.create(Job(query_id="missing", status="pending"))
-    asyncio.run(Runtime(ctx, steps=[Missing()]).arun())
+    ctx.create(SourceRef(source_id="missing", locator="x"))
+    asyncio.run(flow.compile(validate=False).runtime(ctx).arun())
 
     assert errors
     assert errors[0][0].source_id == "missing"
     assert errors[0][1] is None
+
+
+def test_add_search_sources_accepts_callable_owner_query_and_metadata(tmp_path):
+    flow = Flow("callables")
+    job = flow.input(Job)
+    add_search_sources(
+        flow,
+        source=job,
+        query=lambda artifact: artifact.data.text,
+        owner_id=lambda artifact: artifact.id,
+        extra_metadata=lambda artifact: {"job": artifact.data.query_id},
+        limit=1,
+    )
+    ctx = Context(resources=RuntimeResources(sources={"papers": build_pages(tmp_path)}))
+    created = ctx.create(Job(query_id="q1", status="pending", text="vitamin D"))
+    asyncio.run(flow.compile(validate=False).runtime(ctx).arun())
+
+    refs = ctx.list_artifacts(SourceRef)
+    assert refs
+    assert refs[0].data.metadata["owner_id"] == created.id
+    assert refs[0].data.metadata["job"] == "q1"
+    assert refs[0].data.query_id == created.id
 
 
 def test_search_sources_is_pure(tmp_path):
@@ -662,13 +627,3 @@ def test_search_sources_is_pure(tmp_path):
 def test_source_ref_id_is_stable(tmp_path):
     ref = SourceRef(source_id="papers", locator="a.md")
     assert source_ref_id(ref, "job1") == f"ref:{ref.stable_id()}:job1"
-
-
-def test_fan_out_sources_accepts_an_explicit_effect_slot(tmp_path):
-    ctx = Context(resources=RuntimeResources(sources={"papers": build_pages(tmp_path)}))
-    slot = Effects(ctx)
-
-    refs = asyncio.run(fan_out_sources(ctx, "vitamin D", owner_id="job1", effects=slot))
-
-    assert refs
-    assert slot.operations  # the refs were queued in the explicit slot

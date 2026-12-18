@@ -1,6 +1,6 @@
 ---
 name: reactifact-rag
-description: Retrieve external content in reactifact — configure Sources (filesystem, CSV, web), fan out with fan_out_sources, materialize documents with provenance, resolve citations, and compose RAG, routing, plan-execute and reflection recipes. Use whenever a reactifact pipeline must search files/documents/the web, do retrieval-augmented generation, resolve citations, or when the user mentions sources, retrieval, RAG, or a scout/resolver step. For corpus ingestion, connectors, indexes, jobs and archives use reactifact-knowledge. Not for prompt or tool-loop design (reactifact-llm).
+description: Retrieve external content in reactifact — configure Sources (filesystem, CSV, web), fan out with add_search_sources, materialize documents with provenance, resolve citations, and compose RAG, routing, plan-execute and reflection recipes. Use whenever a reactifact pipeline must search files/documents/the web, do retrieval-augmented generation, resolve citations, or when the user mentions sources, retrieval, RAG, or a scout/resolver step. For corpus ingestion, connectors, indexes, jobs and archives use reactifact-knowledge. Not for prompt or tool-loop design (reactifact-llm).
 ---
 
 # Retrieval and recipes in reactifact
@@ -13,7 +13,7 @@ the pipeline and swappable per environment.
 ## Sources
 
 Register sources on `RuntimeResources(sources={...})`; an agent retrieves via
-`fan_out_sources` and materializes via `materialize_doc`.
+`add_search_sources` and materializes via `add_materialize_doc`.
 
 | Source | Search |
 | --- | --- |
@@ -33,13 +33,9 @@ distinguishes chunks of one document and participates in `stable_id()`.
 ## Fan out → materialize (the RAG shape)
 
 ```python
-import asyncio
 from pydantic import BaseModel
-from reactifact import Application, Context, Effects, RuntimeResources
-from reactifact._step import step
-from reactifact._group import Group
-from reactifact._pipeline import Pipeline
-from reactifact.recipes import fan_out_sources
+from reactifact import Context, Flow, RuntimeResources
+from reactifact.recipes import add_materialize_doc, add_search_sources
 from reactifact.sources import Source, SourceRef
 
 
@@ -79,13 +75,23 @@ class MemorySource(Source):
         return self._docs[int(ref.locator)]
 
 
-@step(produces=(Note, SourceRef))
-async def scout(context: Context, question: Question, effects: Effects) -> None:
-    # fan_out_sources also writes SourceRef artifacts into the same effects.
-    refs = await fan_out_sources(context, question.text, owner_id="q1")
-    for ref in refs:
-        effects.create(Note(text=f"{ref.title} (score={ref.score})"))
-
+flow = Flow("scout")
+question = flow.input(Question)
+refs = add_search_sources(
+    flow,
+    source=question,
+    owner_id="q1",
+    name="scout",
+)
+notes = add_materialize_doc(
+    flow,
+    source=refs,
+    doc_type=Note,
+    doc_factory=lambda _ctx, ref, _content: Note(
+        text=f"{ref.data.title} (score={ref.data.score})"
+    ),
+)
+flow.output(notes)
 
 ctx = Context(
     resources=RuntimeResources(
@@ -93,44 +99,33 @@ ctx = Context(
     )
 )
 ctx.create(Question(text="gpu costs"))
-agent = Group(steps=[scout], on=Question, name="scout")
-pipeline = Pipeline(seed_type=Question)
-pipeline.mount(agent)
-app = pipeline.to_application(validate=False)
-app.run_context(ctx)
+flow.compile(validate=False).run_context(ctx)
 
 assert ctx.list_artifacts(Note)              # ranked hits became artifacts
 assert ctx.list_artifacts(SourceRef)         # the refs were created too
 ```
 
-`fan_out_sources` polls every configured source, ranks by score, and writes
-**idempotent** `SourceRef` artifacts (`id=f"ref:{stable_id}:{owner}"`) into the
-current effects — a repeated fan-out for the same owner is a create-or-refresh,
+`add_search_sources` polls every configured source, ranks by score, and
+creates **idempotent** `SourceRef` artifacts (`id=f"ref:{stable_id}:{owner}"`) — a repeated fan-out for the same owner is a create-or-refresh,
 not a duplicate. `on_start`/`on_count` hooks let you announce progress.
 
-To turn a ref into a real document with provenance, call `materialize_doc`:
+To turn a ref into a real document with provenance, call `add_materialize_doc`.
 
 ```python
 # not-run: illustrative
-from reactifact import Artifact, Context
-from reactifact._step import Emit, step
-from reactifact.recipes import materialize_doc
+from reactifact import Flow
+from reactifact.recipes import add_materialize_doc
 
 
-@step
-async def answer(
-    context: Context,
-    ref: Artifact[SourceRef],
-) -> Emit | None:
-    doc = await materialize_doc(
-        context, ref, lambda ctx, source, content: Document(text=content)
-    )
-    if doc is None:
-        return None
-    return Emit(
-        Answer(text=summarize(doc.text)),
-        links=(("supported_by", ref),),
-    )
+flow = Flow("answer")
+ref = flow.input(SourceRef)
+doc = add_materialize_doc(
+    flow,
+    source=ref,
+    doc_type=Document,
+    doc_factory=lambda ctx, source, content: Document(text=content),
+    relation="materialized_from",
+)
 ```
 
 It creates the document with a stable id and links it `materialized_from →
@@ -165,7 +160,7 @@ resources = RuntimeResources(sources={"kb": source})
 with `expand="section"|"document"` the archived `Document.metadata` is merged
 into each `SourceRef.metadata`, and `resolve_document(ref)` returns the whole
 document.
-`fan_out_sources` and `materialize_doc` then work unchanged. The full ingestion
+`add_search_sources` and `add_materialize_doc` then work unchanged. The full ingestion
 surface, archive and CLI are in `reactifact-knowledge` and
 `docs/en/knowledge.md`.
 
@@ -252,7 +247,7 @@ the hooks.
 
 | Recipe | Shape |
 | --- | --- |
-| `fan_out_sources` / `materialize_doc` | retrieval + provenance (above) |
+| `add_search_sources` / `add_materialize_doc` | retrieval + provenance (above) |
 | `Router` | classify into a route with a deterministic fallback |
 | `Pipeline.branch` | mutually exclusive case agents over one artifact field: `pipeline.branch(on=..., key=..., cases={...})` |
 | `PlanExecute` | plan → execute → finish, gating each step on its predecessor |
@@ -274,7 +269,7 @@ use `Select.all().unscoped()` on a step-scoped history read when a step needs ev
 
 ## Where to look
 
-- `references/sources.md` — every source, `SourceRef`, and `fan_out_sources`.
+- `references/sources.md` — every source, `SourceRef`, and `add_search_sources`.
 - `docs/en/sources.md`, `docs/en/recipes.md`.
 - `reactifact-knowledge` — ingestion, connectors, indexes, archive, jobs and
   the `/knowledge` page; `docs/en/knowledge.md` is the narrative guide.

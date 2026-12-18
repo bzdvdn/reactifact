@@ -62,211 +62,64 @@ question = find(inputs, Question)          # Artifact[Question] | None
 evidence = find_all(inputs, Evidence)       # list[Artifact[Evidence]]
 ```
 
-## `search_sources` / `fan_out_sources` — reactive search
+## `add_search_sources` / `search_sources` — typed search
 
 `search_sources` is the pure part: it fans out and returns ranked, scoped refs
-without touching the effect slot. Use it when the step wants to create the refs
-itself (for example, return a list of `Emit`s):
+without touching a context effect slot. `add_search_sources` mounts the typed
+Flow node: it wakes on a source artifact, runs the pure search, and creates each
+ref as an **idempotent** `SourceRef` artifact (`id=f"ref:{stable_id}:{owner}"`):
 
 ```python
-from reactifact._step import Emit
+from reactifact import Flow
+from reactifact.recipes import add_search_sources
+
+flow = Flow("rag")
+question = flow.input(Question)
+refs = add_search_sources(
+    flow,
+    source=question,             # query defaults to data.text; owner to artifact.id
+    query=lambda artifact: artifact.data.text,
+    owner_id=lambda artifact: artifact.id,
+    limit=5,
+    name="search",
+)  # Port[SourceRef]: one ref artifact per ranked hit
+```
+
+`query`, `owner_id`, `query_id` and `extra_metadata` may be values or callables
+receiving the source `Artifact`. The node polls every configured source in
+`context.resources.sources`, ranks by score, keeps the top `limit`, and tags
+each ref with `owner_id`/`query_id`. `on_start`/`on_count` hooks receive progress
+events.
+
+The pure helper remains available when you want to build artifacts yourself
+inside a custom Flow node:
+
+```python
 from reactifact.recipes import search_sources, source_ref_id
 
-query = question.data.text
 refs = await search_sources(context, query, owner_id=query_id, limit=5)
-return [
-    Emit(ref, id=source_ref_id(ref, query_id)) for ref in refs
-]
+return [Artifact(ref, id=source_ref_id(ref, query_id)) for ref in refs]
 ```
-
-`fan_out_sources` is the effect-slot wrapper: it does the same search and also
-writes each ref as a create-or-refresh artifact. Pass `effects=` to target an
-explicit slot instead of the current produce's.
-
-```python
-from reactifact.recipes import fan_out_sources
-
-refs = await fan_out_sources(
-    context,
-    query=query,
-    owner_id=query_id,           # scope refs to the owning turn
-    limit=5,
-    query_id=query_id,           # owner key for provenance
-    on_start=lambda source: context.announce(
-        f"Searching {source}…", kind="status"
-    ),
-    on_count=lambda source, n: context.announce(
-        f"{source}: {n} hits", kind="status"
-    ),
-)  # each SourceRef is created in the current produce's effects (or effects=)
-```
-
-Pass `as_artifacts=True` to get the planned `Handle`s instead of the data — the
-shape `materialize_doc` accepts in the same produce.
-
-What it does:
-
-1. Fans out to **every configured source** in `context.resources.sources`.
-2. Ranks the combined `SourceRef`s by score (highest first).
-3. Creates **idempotent, owner-scoped refs** (effect `Create`) —
-   `id=f"ref:{ref.stable_id()}:{owner_id}"`.
 
 Idempotency matters: the caller runs a search once per turn (guarded by its own
 marker) but may *re-run* on retries; the same ids are re-created, never
-duplicated. `on_start` / `on_count` give you progress announces over SSE.
+duplicated.
 
-## `MemoryStore` — namespaced long-term memory (§27)
-
-```python
-from reactifact.recipes import MemoryStore
-
-memory = MemoryStore(backend, namespace=f"user:{user_id}")
-await memory.remember(
-    "prefers concise answers with citations",
-    value={"tone": "concise"},
-    tags={"kind": "preference"},
-    ttl_seconds=90 * 24 * 3600,
-)
-hits = await memory.recall("how should answers be written?", k=3)
-```
-
-Namespaces are mandatory (or set on the store), so a recall cannot read another
-user/workspace; `tags` filter, `ttl_seconds` expires on read/list/search, and
-`recall` is deterministic keyword ranking (`keyword_score`, stems/plurals) with
-a pluggable `searcher(record, query)` for semantic recall. `remember` derives a
-stable key from the text unless you pass one. `forget()` clears a namespace.
-Records persist through any `KVBackend` (file/SQLite/Postgres); `put`/`get`/
-`list`/`search` remain the lower-level engine API.
-
-A store is a **cross-session index, not a copy of the chat**: sessions and
-checkpoints stay the source of truth. `remember_artifact(artifact, key=…)`
-indexes a curated artifact (a report, a preference) and records its
-`source_session` / `source_artifact` / `source_version`, so the entry can be
-rebuilt or erased later:
+## `add_materialize_doc` — lazy reference resolution
 
 ```python
-record = await memory.remember_artifact(
-    report,
-    key=f"incident:{report.id}",
-    source_session=session_id,          # explicit: request/UserMsg/app state
-    text=report.data.text[:800],
-    tags={"kind": "report", "system": "k8s"},
-)
-assert record.source_artifact == report.id
-removed = await memory.forget_source(record.source_session)   # GDPR-style
-```
+from reactifact import Flow
+from reactifact.recipes import add_materialize_doc
 
-`source_session` is a required explicit argument — provenance is data, not
-ambient runtime state. Pass the session from the request/user artifact, or `""`
-when the memory is not tied to one; `forget_source("")` is rejected so an empty
-key can never mass-delete sessionless records.
-
-When the write must happen **after** the artifact commits, return the
-instruction from a step; the recipe owns the action payload and the dispatcher:
-
-```python
-from reactifact import Artifact, PendingAction, Application
-from reactifact._step import Ensure, step
-
-@step
-async def remember(report: Artifact[Report]) -> Ensure[PendingAction]:
-    return memory.remember_later(
-        report,
-        key=f"incident:{report.id}",
-        source_session=session_id,
-    )
-
-# app: PIPELINE.to_application().runtime(ctx, dispatcher=MemoryStore.dispatch)
-```
-
-`remember_later` returns `Ensure(PendingAction)` — the runtime writes it like
-any other return-style step result, with no `Effects`/`Outbox` at the call
-site. `MemoryStore.dispatch` resolves the registered store from
-`context.resources` and performs the write after the commit. Unknown action
-kinds are ignored, so it can be composed with other dispatchers.
-
-`metadata` is a JSON-safe dict carried on the record (`put`/`remember`/
-`remember_artifact(metadata=…)`), and `record_hash(record)` gives a stable
-fingerprint excluding namespace and timestamps. For backup/hand-off, a
-namespace can be exported and imported elsewhere:
-
-```python
-from reactifact.recipes import record_hash
-
-record = await memory.remember(
-    "prefers concise answers",
-    key="tone",
-    metadata={"source": "crm", "external_id": "42"},
-)
-exported = await memory.export_namespace()
-await other_store.import_namespace(exported, dry_run=True)
-await other_store.import_namespace(exported)
-```
-
-Later records with the same key win; `dry_run=True` validates/counts without
-writing.
-
-## `map_reduce` — fan out typed tasks, then reduce (§24)
-
-```python
-from reactifact.recipes import map_reduce
-
-result = await map_reduce(
-    context,
-    items=docs,
-    map_fn=lambda payload, index: summarize(payload),
-    reduce_fn=lambda rows: merge(rows),
-    key="summaries",
-    concurrency=8,
-    on_error="collect",
-)
-```
-
-Each item becomes a stable `MapTask` (`map-task:{key}:{i}`); a worker turns it
-into a `MapResult`, and a debounced `ReduceStep` runs once all results for the
-key exist (`map-reduced:{key}`). `on_error="collect"` turns a failing item into
-a `MapResult(error=...)` and reduces the rest; `"fail_fast"` propagates. The
-child run has its own commit DAG (`result.context`), reuses the parent
-tracer/budget, and stamps `trace_metadata.parent_run_id`.
-
-## `swarm` — peer-to-peer handoffs with a guard (§24)
-
-```python
-from reactifact.recipes import Handoff, swarm
-
-result = await swarm(
-    context,
-    agents={"triage": triage, "billing": billing},
-    start="triage",
-    input=Question(text="refund please"),
-    final_type=Answer,
-    max_hops=6,
-)
-```
-
-An agent creates a `Handoff(to=..., reason=..., payload=...)`; the helper runs
-that agent from the handoff, records the hop as a `Handoff` artifact linked to
-the previous step (`handoff_from`), and stops at the first non-handoff output
-(linked `derived_from`). `max_hops` is a hard cap; `allow_repeat=False` also
-rejects revisiting an agent (`SwarmCycle`/`SwarmLimit`). Each hop is a normal
-subflow, so trace/budget/provenance carry over.
-
-## `materialize_doc` — lazy reference resolution
-
-```python
-from reactifact.recipes import fan_out_sources, materialize_doc
-
-# `as_artifacts=True` returns planned handles; `materialize_doc` accepts them
-refs = await fan_out_sources(
-    context, "gpu costs", owner_id="q1", as_artifacts=True
-)
-doc = await materialize_doc(
-    context,
-    refs[0],
+flow = Flow("rag")
+ref = flow.input(SourceRef)
+docs = add_materialize_doc(
+    flow,
+    source=ref,
     doc_type=TypedDoc,
     text_field="content",
     field_map={"path": "locator"},
-)
+)  # Port[TypedDoc]
 ```
 
 The short form builds the document from `doc_type=`, filling `text_field` with
@@ -275,19 +128,24 @@ the resolved content and matching fields from the ref (`locator`, `source_id`,
 factory form:
 
 ```python
-async def doc_from_ref(context, ref, content) -> TypedDoc:
-    return TypedDoc(query_id=ref.data.query_id, path=..., content=content)
-
-doc = await materialize_doc(
-    context, refs[0], doc_from_ref, relation="resolved_from"
+docs = add_materialize_doc(
+    flow,
+    source=ref,
+    doc_type=TypedDoc,
+    doc_factory=lambda _ctx, ref, content: TypedDoc(
+        query_id=ref.data.query_id,
+        path=ref.data.locator,
+        content=content,
+    ),
+    relation="resolved_from",
 )
 ```
 
-`materialize_doc` accepts an `Artifact[SourceRef]`, a plain `SourceRef`, or a
-`Handle` from `as_artifacts=True`. An already-resolved `resolved:{ref_id}` doc
-is reused with `refresh=False` (the default re-fetches, preserving the old
-behaviour); a missing source or resolve failure
-yields `None` and calls `on_error(ref, exc)`, never a crash.
+`add_materialize_doc` wakes on an `Artifact[SourceRef]` port, creates the
+document under a stable `resolved:{ref_id}` id, and links it back with the
+configured relation. An already-resolved document is reused with
+`refresh=False` (the default re-fetches); a missing source or resolve failure
+does not crash — it calls `on_error(ref, exc)` and returns `None`.
 
 Because sources return *references*, not payloads, documents are fetched
 **lazily, only when needed** — the rule in the research demo is "resolve a page

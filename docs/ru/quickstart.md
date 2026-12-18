@@ -363,7 +363,7 @@ print(result.latest(Answer).data.text)
 
 Для инструментов используйте `ToolUseGroup`/`ToolUse`/`ToolUseHITL` (раздел 1
 ниже); для чата с сессиями — `app.chat(...)`; для поиска — рецепты
-(`fan_out_sources`, `materialize_doc`) поверх ваших `Source`. Legacy-фасад
+(`add_search_sources`, `add_materialize_doc`) поверх ваших `Source`. Legacy-фасад
 `reactifact.quick` остаётся импортируемым для совместимости, но новый код
 пишется на `llm_step`, рецептах и явной проводке `Pipeline`/`Application`.
 
@@ -471,22 +471,17 @@ resources.register(K8sClient, K8sClient())
 
 Источники — это capability, а не зашитый RAG-пайплайн: здесь
 `FileSystemSource`, но `CSVSource`/`WebSource` подключаются через тот же
-самый вызов `fan_out_sources` (§8); векторный поиск — через
+самый вызов `add_search_sources` (§8); векторный поиск — через
 `reactifact.knowledge` + `IndexSource`. Provenance — полноценный
-эффект (`materialize_doc` связывает выведенный `Doc` обратно с его
+эффект (`add_materialize_doc` связывает выведенный `Doc` обратно с его
 `SourceRef`), а не строка цитаты, собранная руками:
 
 ```python
-import asyncio
 from pydantic import BaseModel
 
-from reactifact import Artifact, Context, RuntimeResources, Application
-from reactifact._step import step
-from reactifact._group import Group
-from reactifact._pipeline import Pipeline
-from reactifact.consume import Consume
-from reactifact.recipes import fan_out_sources, materialize_doc, find, keyword_score
-from reactifact.sources import FileSystemSource, SourceRef
+from reactifact import Artifact, Context, Flow, RuntimeResources
+from reactifact.recipes import add_materialize_doc, add_search_sources, keyword_score
+from reactifact.sources import FileSystemSource
 
 
 class Question(BaseModel):
@@ -502,32 +497,26 @@ class Answer(BaseModel):
     sources: list[str] = []
 
 
-@step(produces=SourceRef)
-async def search(context: Context, question: Artifact[Question]) -> None:
-    await fan_out_sources(
-        context, question.data.text, owner_id=question.id, limit=3
+flow = Flow("rag")
+question = flow.input(Question)
+refs = add_search_sources(flow, source=question, limit=3, name="search")
+docs = add_materialize_doc(flow, source=refs, doc_type=Doc, name="resolve")
+
+
+async def answer(context: Context, doc: Artifact[Doc]) -> Answer:
+    sources = context.related(doc.id, "materialized_from")
+    return Answer(
+        text=doc.data.text.strip(),
+        sources=[s.data.locator for s in sources],
     )
 
 
-@step(produces=Doc)
-async def resolve(context: Context, ref: Artifact[SourceRef]) -> None:
-    await materialize_doc(context, ref, lambda ctx, ref, content: Doc(text=content))
+answers = flow.node(answer, inputs={"doc": docs}, name="answer")
+flow.output(answers)
+app = flow.compile(validate=False)
 
 
-@step
-def answer(context: Context, doc: Artifact[Doc]) -> Answer:
-    sources = context.related(doc.id, "materialized_from")
-    return Answer(text=doc.data.text.strip(), sources=[s.data.locator for s in sources])
-
-
-pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.on(Question, search, name="search")
-pipeline.on(SourceRef, resolve, name="resolve")
-pipeline.on(Doc, answer, name="answer")
-app = pipeline.to_application()
-
-
-async def main():
+def main():
     resources = RuntimeResources(
         # ключ словаря и source_id= должны совпадать — именно так SourceRef
         # находит обратный путь к источнику, который его создал (resources.get_source)
@@ -535,13 +524,13 @@ async def main():
     )
     ctx = Context(resources=resources)
     ctx.create(Question(text="what is your refunds policy?"))
-    await app.run_context(ctx)
+    app.run_context(ctx)
     a = ctx.latest(Answer)
     print("answer:", a.data.text if a else None)
     print("sources:", a.data.sources if a else None)
 
 
-asyncio.run(main())
+main()
 ```
 
 Две ловушки, в которые легко попасть и которых этот сниппет уже избегает:
@@ -549,7 +538,7 @@ asyncio.run(main())
 стоп-слов, поэтому запрос вроде "what **is** your refund**s** policy?" может
 поднять не тот документ просто из-за слова "is"; и давайте `FileSystemSource`
 `source_id=`, совпадающий с ключом словаря, под которым вы регистрируете его в
-`resources.sources` — это единственное, что позволяет `materialize_doc`
+`resources.sources` — это единственное, что позволяет `add_materialize_doc`
 позже найти обратный путь от `SourceRef` к источнику, который его создал.
 
 **Полная версия**: `examples/knowledge` — файловые и CSV-источники,
@@ -676,7 +665,7 @@ scoped-сессии, SSE, трейсы, бюджеты/LLM из settings, тес
 
 - [Patterns](patterns.md) — больше форм (reflection, map-reduce, supervisor, …).
 - [Recipes](recipes.md) — строительные блоки, использованные на этой странице
-  (`fan_out_sources`, `materialize_doc`, `find`), и те, что не использованы
+  (`add_search_sources`, `add_materialize_doc`, `find`), и те, что не использованы
   (`StatusMachine`, `WindowSummarizer`, `Skill`).
 - [Examples](examples.md) — все тринадцать, с тем, чему конкретно учит каждый.
 - [Port matrix](port-matrix.md) — если вы знаете LangGraph/CrewAI, какой

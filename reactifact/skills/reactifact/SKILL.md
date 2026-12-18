@@ -68,7 +68,7 @@ hand-built `Patch`, or a custom imperative step when a typed step would do.
 3. **A recipe** when the flow is a known pattern: `TurnContextStep` for a
    conversation window + digest, `Pipeline.branch` for
    mutually exclusive cases, `ApprovalGate`, `ReflectionLoop`, `PlanExecute`,
-   `StatusMachine`, `add_window_pruner`, `materialize_doc`. Use `Verify(Answer)` for
+   `StatusMachine`, `add_window_pruner`, `add_materialize_doc`. Use `Verify(Answer)` for
    live quality checks without a dummy `Step(...)`.
 4. **Low-level API only when the flow is genuinely imperative:** a custom step that builds a `Patch` directly, or direct `Context` queries that
    cannot be expressed as typed inputs, or a custom `Patch` for an integration.
