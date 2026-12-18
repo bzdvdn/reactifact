@@ -5,9 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from pydantic import BaseModel
-from reactifact import Artifact, Context
-from reactifact.flow.groups import NodeGroup
-from reactifact.flow.nodes import BaseNode
+from reactifact import Artifact, Context, Flow
 from reactifact.recipes.swarm import Handoff, swarm
 
 
@@ -34,15 +32,25 @@ async def billing(handoff: Handoff) -> Answer:
     return Answer(text=f"billing handled: {handoff.payload['text']}")
 
 
-TRIAGE_GROUP = NodeGroup(
-    nodes=[BaseNode.from_callable(triage, provenance=None)],
-    on=Question,
-    name="triage",
+TRIAGE_FLOW = Flow(name="triage")
+_triage_question = TRIAGE_FLOW.input(Question)
+TRIAGE_FLOW.output(
+    TRIAGE_FLOW.node(
+        triage,
+        inputs={"question": _triage_question},
+        name="triage",
+        provenance=None,
+    )
 )
-BILLING_GROUP = NodeGroup(
-    nodes=[BaseNode.from_callable(billing, provenance=None)],
-    on=Handoff,
-    name="billing",
+BILLING_FLOW = Flow(name="billing")
+_billing_handoff = BILLING_FLOW.input(Handoff)
+BILLING_FLOW.output(
+    BILLING_FLOW.node(
+        billing,
+        inputs={"handoff": _billing_handoff},
+        name="billing",
+        provenance=None,
+    )
 )
 
 
@@ -50,8 +58,8 @@ async def run_swarm_scene() -> dict[str, Any]:
     result = await swarm(
         Context(),
         agents={
-            "triage": TRIAGE_GROUP,
-            "billing": BILLING_GROUP,
+            "triage": TRIAGE_FLOW,
+            "billing": BILLING_FLOW,
         },
         start="triage",
         input=Question(text="refund please"),

@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Context, Effects
-from reactifact._group import Group
-from reactifact._step import Step
+from reactifact import Artifact, Context, Flow
 from reactifact.recipes.swarm import (
     Handoff,
     SwarmCycle,
@@ -30,27 +29,29 @@ class Note(BaseModel):
     text: str
 
 
-class TriageStep(Step):
-    select = (Question,)
-    produces = (Handoff,)
-
-    async def run(self, question: Question, effects: Effects) -> None:
-        effects.create(
-            Handoff(to="billing", reason="refund", payload={"text": question.text}),
-            id="handoff:triage",
-        )
+async def triage(question: Question) -> Artifact[Handoff]:
+    return Artifact(
+        Handoff(to="billing", reason="refund", payload={"text": question.text}),
+        id="handoff:triage",
+    )
 
 
-class BillingStep(Step):
-    select = (Handoff,)
-    produces = (Answer,)
-
-    async def run(self, handoff: Handoff) -> Answer:
-        return Answer(text=f"billing: {handoff.payload['text']}")
+async def billing(handoff: Handoff) -> Answer:
+    return Answer(text=f"billing: {handoff.payload['text']}")
 
 
-def _agent(name: str, step: Step):
-    return Group(name, steps=[step])
+def _flow(name: str, input_type: type[BaseModel], fn) -> Flow:
+    flow = Flow(name=name)
+    source = flow.input(input_type)
+    params = list(inspect.signature(fn).parameters)
+    bindings = {params[0]: source} if params else {}
+    out = flow.node(fn, inputs=bindings, name=name, provenance=None)
+    flow.output(out)
+    return flow
+
+
+def _agent(name: str, fn, input_type: type[BaseModel] = Question) -> Flow:
+    return _flow(name, input_type, fn)
 
 
 def test_swarm_hands_off_and_records_provenance():
@@ -58,8 +59,8 @@ def test_swarm_hands_off_and_records_provenance():
         return await swarm(
             Context(),
             agents={
-                "triage": _agent("triage", TriageStep()),
-                "billing": _agent("billing", BillingStep()),
+                "triage": _agent("triage", triage),
+                "billing": _agent("billing", billing, Handoff),
             },
             start="triage",
             input=Question(text="refund"),
@@ -80,20 +81,12 @@ def test_swarm_hands_off_and_records_provenance():
     assert len(result.context.relations()) == 2  # handoff_from + derived_from
 
 
-class LoopAStep(Step):
-    select = (Question, Handoff)
-    produces = (Handoff,)
-
-    async def run(self, effects: Effects) -> None:
-        effects.create(Handoff(to="b", reason="again"), id="loop:a")
+async def loop_a(_data: Handoff) -> Handoff:
+    return Handoff(to="b", reason="again")
 
 
-class LoopBStep(Step):
-    select = (Handoff,)
-    produces = (Handoff,)
-
-    async def run(self, effects: Effects) -> None:
-        effects.create(Handoff(to="a", reason="back"), id="loop:b")
+async def loop_b(_data: Handoff) -> Handoff:
+    return Handoff(to="a", reason="back")
 
 
 def test_swarm_rejects_a_cycle_by_default():
@@ -101,11 +94,11 @@ def test_swarm_rejects_a_cycle_by_default():
         await swarm(
             Context(),
             agents={
-                "a": _agent("a", LoopAStep()),
-                "b": _agent("b", LoopBStep()),
+                "a": _agent("a", loop_a, Handoff),
+                "b": _agent("b", loop_b, Handoff),
             },
             start="a",
-            input=Question(text="loop"),
+            input=Handoff(to="b"),
             max_hops=10,
         )
 
@@ -118,11 +111,11 @@ def test_swarm_honours_max_hops_when_repeats_allowed():
         await swarm(
             Context(),
             agents={
-                "a": _agent("a", LoopAStep()),
-                "b": _agent("b", LoopBStep()),
+                "a": _agent("a", loop_a, Handoff),
+                "b": _agent("b", loop_b, Handoff),
             },
             start="a",
-            input=Question(text="loop"),
+            input=Handoff(to="b"),
             max_hops=2,
             allow_repeat=True,
         )
@@ -132,17 +125,13 @@ def test_swarm_honours_max_hops_when_repeats_allowed():
 
 
 def test_swarm_rejects_unknown_target():
-    class MissingStep(Step):
-        select = (Question,)
-        produces = (Handoff,)
-
-        async def run(self, effects: Effects) -> None:
-            effects.create(Handoff(to="missing"), id="missing")
+    async def missing(_data: Question) -> Handoff:
+        return Handoff(to="missing")
 
     async def go():
         await swarm(
             Context(),
-            agents={"a": _agent("a", MissingStep())},
+            agents={"a": _agent("a", missing)},
             start="a",
             input=Question(text="x"),
         )
@@ -152,17 +141,13 @@ def test_swarm_rejects_unknown_target():
 
 
 def test_swarm_requires_a_final_output():
-    class NoteStep(Step):
-        select = (Question,)
-        produces = (Note,)
-
-        async def run(self) -> Note:
-            return Note(text="not final")
+    async def note(_data: Question) -> Note:
+        return Note(text="not final")
 
     async def go():
         await swarm(
             Context(),
-            agents={"a": _agent("a", NoteStep())},
+            agents={"a": _agent("a", note)},
             start="a",
             input=Question(text="x"),
             final_type=Answer,
