@@ -8,8 +8,6 @@ from __future__ import annotations
 from typing import Any
 
 from reactifact import Artifact, Context
-from reactifact._step import Scope, Select
-from reactifact.flow.nodes import BaseNode
 from reactifact.sources import SourceRef
 
 from ..models import (
@@ -20,7 +18,7 @@ from ..models import (
     SearchDone,
     TypedDoc,
 )
-from ._common import hypotheses_of, scope_key
+from ._common import hypotheses_of
 
 _SUPPORT_W = 1.0
 _CONTRA_W = 1.2
@@ -117,42 +115,27 @@ def evaluate_hypothesis(
     }
 
 
-class Evaluator(BaseNode):
-    """Deterministic scorer; re-runs as each channel round materializes."""
-
-    produces = (Hypothesis,)
-    selects = (
-        Select[Hypothesis],
-        Select[Evidence],
-        Select[Claim],
-        Select[TypedDoc],
-        Select[SearchDone],
-    )
-    scope = Scope("question_id", owner=Question, key=scope_key)
-
-    def __init__(self) -> None:
-        super().__init__(name="evaluate")
-
-    async def run(
-        self,
-        context: Context,
-        question: Artifact[Question],
-    ) -> list[Artifact[Hypothesis]]:
-        question_id = question.id
-        depth = question.data.depth
-        edits: list[Artifact[Hypothesis]] = []
-        for hyp_art in hypotheses_of(context, question_id):
-            if channel_done(context, hyp_art, depth):
-                fields = evaluate_hypothesis(context, hyp_art)
-                if fields is not None:
-                    edits.append(
-                        Artifact(
-                            hyp_art.data.model_copy(update=fields),
-                            id=hyp_art.id,
-                        )
+async def evaluate(
+    context: Context,
+    question: Artifact[Question],
+    hypotheses: list[Artifact[Hypothesis]] | None = None,
+    evidences: list[Artifact[Evidence]] | None = None,
+    claims: list[Artifact[Claim]] | None = None,
+    docs: list[Artifact[TypedDoc]] | None = None,
+    searches: list[Artifact[SearchDone]] | None = None,
+) -> list[Artifact[Hypothesis]]:
+    del hypotheses, evidences, claims, docs, searches
+    question_id = question.id
+    depth = question.data.depth
+    edits: list[Artifact[Hypothesis]] = []
+    for hyp_art in hypotheses_of(context, question_id):
+        if channel_done(context, hyp_art, depth):
+            fields = evaluate_hypothesis(context, hyp_art)
+            if fields is not None:
+                edits.append(
+                    Artifact(
+                        hyp_art.data.model_copy(update=fields),
+                        id=hyp_art.id,
                     )
-        return edits
-
-
-#: The evaluator node instance used by the evaluator group.
-evaluate = Evaluator()
+                )
+    return edits
