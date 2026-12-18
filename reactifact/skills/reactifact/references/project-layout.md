@@ -1,115 +1,97 @@
-# Project layout and scaffolding
+# Project layout
 
-Start from the generated template instead of inventing a layout:
+A small reactifact app keeps the graph definition in one importable place and
+exposes it as a `Flow` or a zero-argument factory for the CLI.
 
-```bash
-reactifact new app my-app       # FastAPI + chat + tests
-reactifact new daemon my-job    # interval worker + tests
 ```
-
-The generated projects are the canonical shape. A small app is usually:
-
-```text
-app/
+support/
   __init__.py
-  models.py          # pydantic artifact types
-  agents/            # one capability per file (or steps.py for small apps)
+  models.py          # typed artifacts: Question, Answer, Ticket, ...
+  nodes.py           # pure/async node callables (typed artifacts in/out)
+  flow.py            # build_flow() -> Flow; FLOW = build_flow()
+  resources.py       # typed clients, providers, sources, memory
+  agents/            # optional split: router.py, answer.py, reports.py
     __init__.py
-    answer.py
-  pipeline.py        # PIPELINE definition + wiring
-  resources.py       # RuntimeResources / per-user factory
-  config.py          # Settings + build_run_config
-  main.py            # app = build_app() / FastAPI wiring
-  knowledge/         # optional: build_pipeline + REGISTRY (reactifact-knowledge)
+evals/
+  qa.json            # dataset for dataset evaluation
 tests/
-  test_pipeline.py
+  test_flow.py       # ScenarioLab assertions on artifacts/provenance
 ```
 
-Keep the boundaries:
-
-- **models** are typed artifacts, not containers for services;
-- **agents/steps** are pure work; they receive typed inputs/resources;
-- **pipeline** is the static contract and wiring;
-- **resources** is the only place for clients, LLM providers and per-user
-  dependencies;
-- **config** maps environment/settings into `RunConfig`;
-- **main** builds the `Application` and transport.
-
-If the app ingests a document corpus, `knowledge/` holds the connector,
-embedder and index wiring plus the `REGISTRY` used by
-`reactifact knowledge sync`; steps receive only `IndexSource`, never the
-ingestion pipeline. See `reactifact-knowledge` (and `reactifact-rag` for the
-query-time sources) and `docs/en/knowledge.md#putting-it-in-an-app`.
-
-## Canonical modules
+## `flow.py`
 
 ```python
-# app/pipeline.py
-from reactifact._group import Group
-from reactifact._pipeline import Pipeline
-from app.agents.answer import answer
-from app.models import Answer, Question
+from pydantic import BaseModel
+from reactifact import Flow
 
-PIPELINE = Pipeline(seed_type=Question, answer_type=Answer)
-PIPELINE.on(Question, answer, name="answer")
+
+class Question(BaseModel):
+    text: str
+
+
+class Answer(BaseModel):
+    text: str
+
+
+async def answer(question: Question) -> Answer:
+    return Answer(text=question.text)
+
+
+def build_flow() -> Flow:
+    flow = Flow("support")
+    question = flow.input(Question)
+    out = flow.node(answer, inputs={"question": question}, name="answer")
+    flow.output(out)
+    return flow
+
+
+FLOW = build_flow()
 ```
+
+Keep node bodies in `nodes.py` (or feature modules) so `flow.py` reads as
+wiring. `build_flow()` returns a fresh `Flow` per call; `FLOW` is the ready
+definition for `flow.run(...)`, CLI `validate`/`contracts`/`run`, and tests.
+
+## Resources and configuration
+
+Keep provider/client construction in `resources.py` or an app factory. Inject
+typed resources into node callables or read `context.resources` inside a node
+that needs several services. Never put secrets in `models.py` or commit them in
+`.env`; use environment/config loading at the app boundary.
+
+## App entry point
 
 ```python
-# app/resources.py
-from reactifact import RuntimeResources
-from app.llm import build_llm
+# not-run: illustrative
+from reactifact import RunConfig
+from support.flow import FLOW
+from support.resources import build_resources
 
-def build_resources(*, user: str = "default") -> RuntimeResources:
-    resources = RuntimeResources(llm=build_llm())
-    # resources.register(Catalog, Catalog(...))
-    return resources
+app = FLOW.compile(
+    config=RunConfig(resources=build_resources(), traces=True),
+)
 ```
 
-```python
-# app/main.py
-from reactifact import Application, RunConfig
-from app.pipeline import PIPELINE
-from app.resources import build_resources
-
-def build_app() -> Application:
-    return PIPELINE.to_application(
-        config=RunConfig(
-            resources=lambda ctx: build_resources(
-                user=ctx.request.get("user", "default")
-            ),
-            traces=True,
-        ),
-    )
-
-app = build_app()
-```
-
-For a one-shot CLI use `app.run(seed)`; for HTTP use `app.http()` or
-`create_http_app`; for chat use `app.chat(store=...)`.
+For a long-running service add a transport module (`web.py`, `chat.py` or
+`cli.py`) that builds the app once in its lifespan and mounts
+`app.router()`/`app.chat(...)` as needed.
 
 ## CLI checks
 
 ```bash
-reactifact run app.pipeline:PIPELINE "hello"
-reactifact validate app.pipeline:PIPELINE
-reactifact graph app.pipeline:PIPELINE
-reactifact contracts app.pipeline:PIPELINE
-reactifact check app.pipeline:PIPELINE
+reactifact validate support.flow:build_flow --strict
+reactifact contracts support.flow:build_flow --format table
+reactifact graph support.flow:build_flow
+reactifact check support.flow:build_flow --evals evals/qa.json --overall 0.8
+reactifact dev support.flow:build_flow
 ```
 
-`reactifact dev app.main:create_app` serves the generated FastAPI app (or
-just `reactifact dev` in the project root), `reactifact new app` creates
-the FastAPI/chat template, and `reactifact new daemon` creates the scheduled
-worker. Use `reactifact doctor` for environment/config diagnostics.
+The CLI accepts a `Flow`, a zero-argument factory (`module:build_flow`), or a
+legacy pipeline definition.
 
-## Tests
+## Testing
 
-- `app.test_client()` gives an isolated in-memory test app.
-- `ScenarioLab` is for multi-turn/scenario assertions; see
-  `reactifact-testing`.
-- Keep a deterministic no-LLM path (`FakeLLM` or a calc-only step) so tests run
-  without network keys.
-
-Do not put `RuntimeResources()` construction in every step or module. Build it
-once per app (or once per user/session in a factory) and let the runtime inject
-it. See `injection.md` and `application.md`.
+Use `ScenarioLab(FLOW.compile(validate=False))` with `FakeLLM`/`ReplayLLM` and
+seeded artifacts; assert on artifacts, paths and provenance relations. Keep
+golden snapshots in `tests/golden/` only for runs whose shape is intentionally
+frozen.

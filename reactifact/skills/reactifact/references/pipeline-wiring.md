@@ -1,177 +1,156 @@
-# Pipeline contract and wiring
+# Flow contract and wiring
 
-`Pipeline` is the declarative part of an app. It owns the typed contract and
-the wiring; `Application` owns execution.
+`Flow` is the declarative graph: typed inputs, nodes, ports, joins and
+terminals. `Application` (from `flow.compile(...)`) owns execution.
 
 ## Static contract
 
 ```python
-pipeline = Pipeline(
-    name="qa",
-    seed_type=Question,              # primary input (Chat/HTTP/tool)
-    seed_field="text",               # field Chat uses for a user message
-    answer_type=Answer,              # primary terminal
-    extra_seed_types=[Evidence],     # additional valid inputs
-    extra_terminal_types=[Refusal],  # additional valid finals
-    allow_cycles=True,               # or a list of expected artifact types
+# not-run: illustrative — Question/Answer/Evidence are your models
+from reactifact import Flow
+
+flow = Flow(name="qa", allow_cycles=False)
+question = flow.input(Question)
+evidence = flow.node(scout, inputs={"question": question}, name="scout")
+answer = flow.node(
+    answer_fn,
+    inputs={"question": question.readonly(), "evidence": evidence},
+    name="answer",
 )
+flow.output(answer)
 ```
 
-- `seed_type` / `answer_type` are the public contract used by `Chat`, HTTP,
-  `app.as_tool()` and `Pipeline.describe()`.
-- `extra_seed_types` / `extra_terminal_types` are validation-only; they let the
-  static check accept inputs/finals that are not the primary pair.
-- `allow_cycles=True` (or a list of types) suppresses expected-cycle warnings;
-  it does not create a loop.
-- `seed_field` is only for the chat/HTTP message wrapper; it is not a model
-  field rename.
+- `flow.input(Model)` declares typed external inputs; multiple inputs add
+  additional seed types.
+- `flow.node(fn, inputs={...}, name=...)` binds typed parameters by name and
+  infers the node's output types from its return annotation.
+- `flow.node(...).case(Model)` exposes one variant of a union return;
+  `flow.any_of(...)` wakes on alternatives; `flow.join(..., key=...)` is a
+  correlated all-of wake.
+- `flow.output(port)` declares terminals. `flow.validate()` and
+  `flow.compile()` use inputs/outputs and the nodes' return annotations to
+  derive the seed/answer contract.
+- `flow.watch(Model)` declares an extra observe-only type; pass
+  `allow_cycles=True` or a list of expected cycle types to suppress warnings.
 
-Call `pipeline.validate()` for a report; `pipeline.to_application()` does it
-by default and freezes the wiring.
+`flow.validate()` returns a report; `flow.compile()` validates by default.
+`validate=False` is for a deliberately partial/dynamic graph; `strict=True`
+also rejects warnings.
 
-## Wire groups
+## Ports and node readings
 
-```python
-pipeline.on(Question, answer, name="answer")
-```
-
-- `pipeline.on(...)` adds one step; `pipeline.on(trigger, Group(steps=[...]))`
-  creates a reusable `Group` and adds it. Several steps need an explicit
-  `Group`.
-- `Group(steps=[...], on=[...], name=...)` creates the scheduling unit
-  when you need to keep/reuse it.
-- `StepReaction(step, on=...)` / `group.step(step, on=...)` gives one step its
-  own wake contract inside the group; the group wakes on the union.
-- `mount(group|fragment|sequence)` adds an already-built unit; use it when the group already declares `on=` or you are mounting a fragment/sequence. `pipeline.on` is point wiring, not a replacement for `mount`.
-- A pipeline fragment (tool loop, recipe) exposes `pipeline_groups(...)`;
-  `pipeline.on(trigger, fragment)` calls it.
-- Multiple agents may consume the same type; several producers of one type
-  are normal.
-
-Step annotations are inputs; `on=` is the wake contract for the group. A step
-without a reaction also gates on its required typed inputs (event + readiness);
-a `StepReaction` replaces that gate, making the typed parameters pure reads.
-`Select` only chooses which artifact a parameter reads.
+- A port is the wake contract; its lifecycle methods select events:
+  `.created` (default), `.updated`, `.changed`, `.deleted`, plus `.where`,
+  `.debounce`, `.readonly` and `.subclasses`.
+- A node parameter is a typed read: `T`, `Artifact[T]`, `T | None`,
+  `list[T]`, `list[Artifact[T]]`, or `Context` for low-level queries.
+- `flow.node(..., inputs={"param": port})` binds the node's parameter to the
+  port. The anomaly of a port with no explicit lifecycle is created-only.
+- To wake on a value condition, put `.where(lambda data: ...)` on the port; to
+  run once for a batch of matches, add `.debounce()`.
 
 ## Conditional routing
 
-```python
-billing = Group(steps=[billing_step], on=Route, name="billing")
-technical = Group(steps=[technical_step], on=Route, name="technical")
-general = Group(steps=[general_step], on=Route, name="general")
-
-pipeline.branch(
-    on=Route,
-    key=lambda route: route.kind,
-    cases={"billing": billing, "technical": technical},
-    default="general",                 # case name, not an agent
-    names={"billing": "billing_path"}, # optional agent names
-)
-```
-
-Cases may also be members of one `Enum`; the label in contracts/Mermaid is the
-enum's `.value`, and `key` may return either the member or its `.value`:
+Return a union from one node and select each variant with `node.case(Model)`:
 
 ```python
 # not-run: illustrative
-from enum import StrEnum
+class Billing(BaseModel):
+    order_id: str
 
-class Kind(StrEnum):
-    BILLING = "billing"
-    TECHNICAL = "technical"
+class Support(BaseModel):
+    topic: str
 
-pipeline.branch(
-    on=Route,
-    key=lambda route: route.kind,
-    cases={Kind.BILLING: billing, Kind.TECHNICAL: technical},
-    default=Kind.BILLING,
+def route(request: Request) -> Billing | Support:
+    return Billing(order_id="inv-1") if "invoice" in request.text else Support(topic="general")
+
+flow = Flow("router")
+request = flow.input(Request)
+routed = flow.node(route, inputs={"request": request}, name="route")
+billing = flow.node(
+    billing_fn,
+    inputs={"billing": routed.case(Billing)},
+    name="billing",
 )
+support = flow.node(
+    support_fn,
+    inputs={"support": routed.case(Support)},
+    name="support",
+)
+flow.output(billing).output(support)
 ```
 
-Use an enum when the case set is a domain type shared by the producer and the
-routing table; the producer and branch then agree on one vocabulary. Small
-local flows can use plain strings. Do not mix strings and enum members in one
-`cases` mapping; labels always come from `.value`, and `default="billing"`
-still resolves to `Kind.BILLING`.
+For routing by a string/field with a deterministic fallback use
+`add_router(flow, Router(), source=...)` from `reactifact.recipes`. For a
+join barrier across correlated types use `flow.join(a, b, key=...)`.
 
-`branch` gates only the `Route` event. It does not prove that only one case can
-produce a given artifact; exclusivity is a property of the case steps and their
-guards. `pipeline.branches` exposes the declared groups for introspection.
+Use an enum or a shared `Literal` when the case set is a domain vocabulary; the
+producer and the `case` calls then agree on the same model classes.
 
-## Ordered stages
+## Ordered phases
 
-```python
-with pipeline.stage("collect"):
-    pipeline.on(Question, collector, name="collect")
-
-with pipeline.stage("answer"):
-    pipeline.on(Evidence, answerer, name="answer")
-```
-
-- A stage is a quiescence barrier: its agents stay reactive, then the next
-  stage starts.
-- Once a pipeline has stages, all agents must be inside stages; a flat
-  pipeline cannot be mixed with stages.
-- `Pipeline.stage(..., reopen=True)` allows a later event to re-enter an
-  earlier stage; `wake="context"` / `wake="events"` select the stage seed
-  semantics.
-- The turn schedule follows the definition: staged when stages exist,
-  reactive otherwise.
+Flow scheduling is event-driven; explicit ordering comes from artifact
+dependencies: bind phase B's input port to phase A's output. For strict phase
+barriers around prebuilt runtime groups, `RunConfig`/`Pipeline` stage helpers
+remain available to legacy integrations. In a Flow, prefer adding a small
+barrier artifact and making the next node consume it.
 
 ## Validate and inspect
 
 ```python
-report = pipeline.validate()
+report = flow.validate()
 if not report.ok:
     raise RuntimeError(report.render())
 
 # Registered pydantic services are not artifact inputs:
-report = pipeline.validate(resource_types=[Settings])
+report = flow.validate(resource_types=[Settings])
 
-pipeline.describe()       # contract + seed/answer JSON Schemas
-pipeline.mermaid()        # declared topology
+print(flow.wiring().to_text())
+print(flow.describe().to_dict())
+print(flow.mermaid())
+print(flow.artifacts())
 ```
 
 Typical contract errors:
 
 | Code | Meaning |
 | --- | --- |
-| `unknown_input` | a consumed type has no producer and is not a seed |
+| `unknown_input` | a consumed type has no producer and is not an input |
 | `dead_output` | a produced type is neither consumed nor terminal |
-| `never_scheduled` | an agent can never wake from the declared contract |
-| `unreachable` | an agent/step is not reachable from the seed set |
+| `never_scheduled` | a node can never wake from the declared ports |
+| `unreachable` | a node is not reachable from the declared inputs |
 | `cycle` | a loop is not bounded by a budget or `allow_cycles` |
-| `staged_dead_edge` | a type is consumed only by an earlier stage without `reopen=True` |
-| `uncleaned_scratch` | a `scratch=True` artifact has no `deletes`/`CleanupPlan` |
+| `uncleaned_scratch` | a scratch artifact has no cleanup builder |
 
 CLI equivalents: `reactifact validate <module|module:factory> --strict`,
 `reactifact graph <module|module:factory>`, `reactifact contracts
-<module|module:factory> --format table`. A CLI source may also be a ready
-`Pipeline`/`Application`; `contracts` keeps its schemas and validated wiring.
+<module|module:factory> --format table`. A CLI source may be a ready `Flow`,
+a legacy pipeline definition, a list of groups, or a zero-argument factory.
 
 For topology drift in CI:
 
 ```bash
-reactifact contracts app.pipeline:build_pipeline --snapshot wiring.json
-reactifact contracts app.pipeline:build_pipeline --diff wiring.json --fail-on-drift
+reactifact contracts app.flow:build_flow --snapshot wiring.json
+reactifact contracts app.flow:build_flow --diff wiring.json --fail-on-drift
 ```
 
-`pipeline.wiring()` is the in-code reading view: `wake`, `gate`, `reads`,
-`produces`, `deletes`, `scope`; `gate=implicit` marks typed readiness,
-`select`/`reaction`/`branch` name an explicit source. Use `why`, `artifact`,
-`filter`, `diff`, `overlay(trace)` and `to_mermaid()` for targeted views.
+`flow.wiring()` is the in-code reading view: wake, gate, reads, produces,
+deletes, scope. `flow.describe()` returns the `ContractReport` plus seed/answer
+schemas; `flow.mermaid()` renders the declared topology.
 
 ## When to use what
 
 | Need | Use |
 | --- | --- |
-| one group, one wake set | `pipeline.on(...)` |
-| reusable wiring or a recipe fragment | `pipeline.mount(...)` |
-| a step that outputs an artifact directly | `pipeline.on(..., step)` |
-| one of several cases by a field | `pipeline.branch(on=..., key=..., cases=...)`; cases accept Groups, raw Steps or sequences |
-| strict phases with barriers | `pipeline.stage(...)` |
-| several producers of one type | multiple agents; no extra edges |
+| one typed transformation | `flow.node(fn, inputs={...})` |
+| multiple outputs from a node | return a tuple/list of models or `Artifact`s |
+| route a union result | `node.case(Model)` |
+| one of several runtime type variants | `flow.any_of(...)` |
+| wait for several correlated artifacts | `flow.join(...)` |
+| observe without waking | `port.readonly()` |
+| filter or collapse events | `port.where(...)`, `port.debounce()` |
+| a known reusable pattern | a `reactifact.recipes` builder |
 | a loop | artifact cycle bounded by `Budget`; declare `allow_cycles` if expected |
 
-Do not call another agent/step directly. Declare a producer and a consumer; the
-runtime derives the order from the artifacts that exist.
+Do not call another node directly. Connect ports; the runtime derives order from
+the artifacts that exist.

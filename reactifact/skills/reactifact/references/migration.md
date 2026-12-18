@@ -1,44 +1,44 @@
-# Upgrading a reactifact app
+# Upgrading an existing reactifact app
 
-## Current: 0.39 → 0.40
+The current authoring API is the typed-port **`Flow`**. Older apps may still
+have legacy `Pipeline`/group/step wiring; migrate one boundary at a time and
+keep tests green at each step.
 
-0.40 is the API consolidation release: one canonical name per concept. The
-full guide with examples is `docs/en/migration-0.40.md`.
+## Canonical replacements
 
-| Removed in 0.40 | Use instead |
+| Old surface | Current replacement |
 | --- | --- |
-| `Agent`, `ToolUseAgent`, `HITLToolAgent` | `Group`, `ToolUseGroup`, `HITLToolGroup` |
-| `reactifact.agent` package | `reactifact._group` |
-| `normalize_agents(...)` | `normalize_groups(...)` |
-| `pipeline_agents(...)` fragment hook | `pipeline_groups(...)` |
-| `FromKey(KEY)` | `Annotated[T, KEY]` (the `ResourceKey` itself) |
-| `Pipeline.add(...)` | `pipeline.mount(...)` as a separate statement |
-| `Runtime(agents=...)` / `validate_contracts(agents=...)` | `groups=...` |
-| `Runtime(schedule=...)` | `turn_schedule=...` |
-| `Pipeline.agents` / `Runtime.agents` / `Application.agents` | `.groups` |
-| `Pipeline.schedule()` / `Runtime.schedule` | `.turn_schedule` |
-| `Stage(... agents=...)` / `stage.agents` | `Stage(... groups=...)` / `stage.groups` |
-| `Daemon.runner` | `Daemon.app` |
-| `Step.read_specs()` | `Step.wake_specs()` |
-| `Artifact.history` / `Artifact.at` / `Artifact.diff` | `context.version_history(...)` / `context.artifact_version(...)` |
+| imperative graph / `Pipeline` wiring | `Flow(name)`, `flow.input(Model)`, `flow.node(fn, inputs={...})`, `flow.output(port)` |
+| old `Agent` / `ToolUseAgent` / `HITLToolAgent` | typed Flow nodes, `create_tool_agent`, or recipe builders |
+| `@step` / `Step` / `Group` | plain sync or async node callables mounted with `flow.node(...)`; use `flow.join`/`flow.any_of`/`node.case` for fan-in and branching |
+| `Pipeline.branch` | a node returning a union + `node.case(Model)` (or `add_router`) |
+| `StatusMachine` | `add_status_transition(flow, source=..., next_status=...)` |
+| `InterpretApproval` / `ClarifyApproval` / `ApprovalFlow` | `add_approval_interpreter`, `add_approval_clarifier`, `add_approval_gate` |
+| `TurnContextStep` | `add_turn_context(flow, source=..., user_type=...)` |
+| `WindowSummarizer` / `WindowPruner` / `RollingDigestSummarizer` | `add_window_summarizer`, `add_window_pruner`, `add_rolling_digest_summarizer` |
+| `PlanExecute` / `ReflectionLoop` legacy wiring | config class + `add_plan_execute` / `add_reflection_loop` |
+| `fan_out_sources` / `materialize_doc` effects helpers | `add_search_sources` / `add_materialize_doc` (pure `search_sources` remains) |
+| `Pipeline` transport assembly | `flow.compile(config=RunConfig(...))` → `Application` |
 
-Wiring before and after:
+## Migration checklist
 
-```python
-from reactifact._group import Group
-from reactifact._pipeline import Pipeline
+1. **Model the artifacts first.** Keep your pydantic models; they are already
+   the contract.
+2. **Wrap each old step/group as a typed node.** Inputs become typed
+   parameters (`T`, `Artifact[T]`, `list[T]`, `Context` if needed); returns
+   become models/`Artifact`/`Linked`/`Updated`/`Deleted`/`Human`/`Outbox`.
+3. **Replace edges with ports.** `on=...` becomes a bound `Port`;
+   `Select.by_field`/lifecycle becomes port `.where`/`.updated`/`.changed`/
+   `.debounce`; `Join` becomes `flow.join(..., key=...)`; exclusive branches
+   become union returns + `node.case(Model)`.
+4. **Replace recipe classes with builders.** See the table above.
+5. **Compile and run.** `flow.compile(...)`, `flow.run(seed)`, or mount it in
+   `Chat`; `.describe()`/`.wiring()` replace old pipeline inspection.
+6. **Update tests.** Prefer `ScenarioLab(flow.compile(validate=False))` and
+   assert on artifacts/provenance/path.
 
-pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.mount([Group("answer", steps=[Answerer()], on=[Question])])
-```
+## Compatibility notes
 
-`Group` is the only scheduling unit; `.groups` is the only group list.
-`Injected[T]` / `Inject()` and the FastAPI-style `Depends()` alias are
-unchanged.
-
-## Older upgrades
-
-Older migration guides live in the repository under `docs/en/` (`migrating.md`
-lists the current path and historical versions). An installed skill bundle
-ships only this current checklist; for an older app, open the matching
-`docs/en/migration-*.md` page in the reactifact repo.
+Some internal runtime modules remain while the scheduler is being replaced.
+Do not import private `_step`/`_group`/`_pipeline` modules in application code;
+use `reactifact.Flow`, `reactifact.recipes` builders, and `reactifact.Context`.

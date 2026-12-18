@@ -2,8 +2,9 @@
 
 A reactifact app has three layers:
 
-- `Pipeline` — the definition: typed contract and wiring;
-- `Application` — the runnable app: resources, budget, tracing, transports;
+- `Flow` — the definition: typed inputs, ports, nodes and terminals;
+- `Application` — the runnable app from `flow.compile(...)`: resources, budget,
+  tracing, transports;
 - `Chat` / `Daemon` — facades over an `Application`, when you need sessions or
   a scheduler.
 
@@ -14,10 +15,7 @@ dependency bag.
 
 ```python
 from pydantic import BaseModel
-from reactifact import Application, RunConfig, RuntimeResources
-from reactifact._step import step
-from reactifact._group import Group
-from reactifact._pipeline import Pipeline
+from reactifact import Flow, RunConfig, RuntimeResources
 
 
 class Question(BaseModel):
@@ -28,27 +26,28 @@ class Answer(BaseModel):
     text: str
 
 
-@step
 def answer(question: Question) -> Answer:
     return Answer(text=question.text)
 
 
-pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.on(Question, answer, name="answer")
+flow = Flow("qa")
+question = flow.input(Question)
+out = flow.node(answer, inputs={"question": question}, name="answer")
+flow.output(out)
 
 resources = RuntimeResources()
 # resources.register(Catalog, Catalog(...))  # see injection.md
 
 config = RunConfig(resources=resources, traces=True)
-app = pipeline.to_application(config=config)
+app = flow.compile(config=config)
 
 result = app.run(Question(text="hello"))
 ```
 
-`pipeline.to_application()` validates the static contract and freezes the
-wiring by default; `Application(pipeline, ...)` is the low-level constructor
-with the same checks. `validate=False` is for a deliberately partial/dynamic
-pipeline; `strict=True` also rejects warnings.
+`flow.compile()` validates the static contract and freezes the wiring by
+default. `validate=False` is for a deliberately partial/dynamic graph;
+`strict=True` also rejects warnings. `Application` remains the low-level
+constructor for legacy pipeline definitions.
 
 ## `RunConfig` fields
 
@@ -124,7 +123,7 @@ pipelines/registry in `knowledge/`, and run ingestion from a worker/CLI
 `create_knowledge_router(...)`. See `reactifact-knowledge` and
 `docs/en/knowledge.md#putting-it-in-an-app`.
 
-`app.as_tool()` requires `seed_type` and `answer_type`; `create_mcp_server` from
+`app.as_tool()` requires typed inputs/outputs on the Flow; `create_mcp_server` from
 `reactifact.mcp` can expose that tool over MCP (optional `mcp` extra).
 
 ## Lifecycle and ownership
@@ -140,24 +139,23 @@ await app.aclose()
   trace store on exit.
 - A `Chat` created by `app.chat()` inherits the **Application** lifecycle: enter
   `async with app` (or the FastAPI lifespan), not `async with chat`. A raw
-  `Chat(pipeline=...)` with its own `RunConfig.lifespan` still owns its own
+  `Chat(flow=...)` / `Chat(pipeline=...)` with its own `RunConfig.lifespan` still owns its own
   `async with chat`.
 - `await app.aclose()` closes the trace store and resources the app owns.
 - Static resources passed by the caller are not closed implicitly; close them
   at real shutdown, or let a lifespan own them.
 - Per-run factory resources are closed by `Application` after the run; `Chat`
   closes per-turn factory resources after each turn.
-- A completed staged turn drains events that no agent can consume, then saves
-  the at-rest queue. `RunConfig(drain_unmatched_events=False)` keeps them for
+- A completed turn drains events that no node can consume, then saves the
+  at-rest queue. `RunConfig(drain_unmatched_events=False)` keeps them for
   debugging; `post_turn(context)` runs after the drain and before the save.
 
 `app.close()` only closes the trace store; use `await app.aclose()` for
 resources.
 
-`pipeline.validate()` also sees stages declared with `pipeline.stage(...)` and
-warns about a `staged_dead_edge` (produced/consumed only by an earlier stage
-without `reopen`) and `uncleaned_scratch` (`scratch=True` without a
-`CleanupPlan`/`deletes`).
+`flow.validate()` checks the declared Flow graph: reachability from inputs,
+dead outputs, cycles and `uncleaned_scratch` (scratch artifacts without a
+cleanup builder).
 
 ## Overrides and invocation identity
 
@@ -182,8 +180,9 @@ different body gets `422`.
 
 ## HITL
 
-Inside a step, return `Ask(...)` to create a `PendingQuestion` and pause.
-Outside the step, resume it explicitly:
+Inside a Flow node, return `Human[AnswerModel](question, kind=...)` to create a
+`PendingQuestion` and pause; the answer bridges to an `AnswerModel` artifact.
+Outside the node, resume it explicitly:
 
 ```python
 ctx.resume(question_id, "yes")
@@ -203,18 +202,18 @@ answered. There is no separate HITL endpoint.
 ## Validation before transport
 
 ```python
-report = pipeline.validate()
+report = flow.validate()
 if not report.ok:
     print(report.render())
 
 # Registered pydantic services are not artifact inputs:
-report = pipeline.validate(resource_types=[Settings])
+report = flow.validate(resource_types=[Settings])
 
-app = Application(pipeline)              # validates again by default
-app = Application(pipeline, resource_types=[Settings])
-app.validate()                           # delegates to the pipeline
-pipeline.describe()                      # contract + JSON Schemas
-pipeline.mermaid()                       # declared topology
+app = flow.compile(resource_types=[Settings])   # validates by default
+app.validate()                                  # delegates to the flow
+flow.describe()                                 # contract + JSON Schemas
+flow.wiring()                                   # declared wiring
+flow.mermaid()                                  # declared topology
 ```
 
 The CLI equivalents are `reactifact validate`, `reactifact graph`,

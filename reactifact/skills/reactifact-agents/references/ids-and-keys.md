@@ -4,8 +4,17 @@
 `f"answer:{qid}"` strings that drift between a guard, a write and a cleanup.
 
 ```python
+from pydantic import BaseModel
+from reactifact import ArtifactKey
+
+
+class Answer(BaseModel):
+    query_id: str
+    text: str
+
+
 AnswerKey = ArtifactKey(Answer, prefix="answer", field="query_id")
-# AnswerKey("q-42") == "answer:q-42"
+assert AnswerKey("q-42") == "answer:q-42"
 ```
 
 The prefix is explicit, not the model class name, so renaming/moving a pydantic
@@ -23,60 +32,41 @@ model does not invalidate persisted sessions.
 `"<prefix>:<value>"`; `str(key)` is the prefix; `key.from_artifact(artifact)`
 returns the derived id (or `None` when the field is missing).
 
-## Bound key: write with the same id
+## Writing with the same id
+
+Use the bound string in a typed Flow node when you return an explicit
+`Artifact`:
 
 ```python
 # not-run: illustrative — Question/Answer are your models
-from reactifact import ArtifactKey
-from reactifact._step import Ensure, step
+from reactifact import Artifact, ArtifactKey
 
 AnswerKey = ArtifactKey(Answer, prefix="answer", field="query_id")
 
 
-@step
-def answer(question: Question) -> Ensure[Answer]:
-    return Ensure(Answer(query_id=question.id, text=...),
-                  id=AnswerKey(question.id))
+async def answer(question: Question) -> Artifact[Answer] | None:
+    return Artifact(
+        Answer(query_id=question.id, text="..."),
+        id=AnswerKey(question.id),
+    )
 ```
 
-Use the bound string anywhere an id is accepted: `Ensure`, `Emit`,
-`SeedRequest(id=...)` and `KeyedCleanup`. Reach for `Context.create` or
-`effects.create_once` only in low-level integrations; a normal step returns
-`Ensure`.
-
-## Unbound key: guard and read
-
-Pass the key itself when the API should derive the target from the trigger:
+For idempotency, check the target id before returning (or use an
+`ArtifactKey.from_artifact(...)` derived branch in the node):
 
 ```python
-# not-run: illustrative — Topic/Draft are your models
-from typing import Annotated
-from reactifact._step import Guard, Select, step
-
-AnswerKey = ArtifactKey(Answer, prefix="answer", field="query_id")
-
-DraftKey = ArtifactKey(Topic, prefix="draft", field="id")
-
-
-@step
-def draft(topic: Annotated[Topic, Select.idempotent(DraftKey)]) -> Draft:
-    ...
-
-
-@step(guard=Guard.idempotent(AnswerKey))
-def guarded_answer(question: Question) -> Ensure[Answer]:
-    return Ensure(Answer(query_id=question.id, text=...),
-                  id=AnswerKey(question.id))
+# not-run: illustrative
+async def answer(context, question: Question) -> Artifact[Answer] | None:
+    artifact_id = AnswerKey(question.id)
+    if context.get(artifact_id) is not None:
+        return None
+    return Artifact(Answer(query_id=question.id, text="..."), id=artifact_id)
 ```
 
-`Select.idempotent(DraftKey)` and `Guard.idempotent(AnswerKey)` both call
-`key.from_artifact(...)` on the triggering artifact. This is the same scheme as
-the write, so a re-wake becomes a no-op instead of a duplicate.
+## Filters and cleanup
 
-## Cleanup and request seeding
-
-`KeyedCleanup` deletes scratch artifacts by their keys when the terminal
-artifact is produced:
+`ArtifactKey` can derive a stable id from a triggering artifact for custom
+ports, and cleanup builders accept scratch keys:
 
 ```python
 # not-run: illustrative
@@ -86,11 +76,15 @@ from reactifact.recipes.cleanup import add_keyed_cleanup
 IntentKey = ArtifactKey(Intent, prefix="intent", field="query_id")
 ContextKey = ArtifactKey(DialogueContext, prefix="context", field="query_id")
 
-cleanup = KeyedCleanup(AnswerKey, scratch_keys=[IntentKey, ContextKey])
+add_keyed_cleanup(
+    flow,
+    source=terminal_port,
+    scratch_keys=[IntentKey, ContextKey],
+)
 ```
 
-`SeedRequest` accepts an `ArtifactKey` as `id`, so per-request data gets the same
-stable address.
+`add_seed_request` accepts an `ArtifactKey` as `id`, so per-request data gets
+the same stable address.
 
 ## When not to use it
 
