@@ -19,19 +19,16 @@ provenance, or merge it into the parent); the parent tracer/budget are reused.
 from __future__ import annotations
 
 import inspect
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from reactifact.flow.groups import NodeGroup
-
-from .._step.select import Select
 from ..artifacts import Artifact
 from ..budget import RunStats
 from ..context import Context
-from ..flow.nodes import BaseNode
+from ..flow import Flow
 from ..runtime import Runtime
 
 MapFn = Any  # (item, index) -> model/mapping, sync or async
@@ -89,21 +86,16 @@ async def _maybe_await(value: Any) -> Any:
     return value
 
 
-class MapWorker(BaseNode):
-    produces = (MapResult,)
-
-    def __init__(self, fn: MapFn, *, on_error: Literal["fail_fast", "collect"]):
-        super().__init__()
-        self.fn = fn
-        self.on_error = on_error
-
-    async def run(self, task: MapTask) -> Artifact[Any]:
+def _make_map_worker(
+    fn: MapFn, on_error: Literal["fail_fast", "collect"]
+) -> Callable[[MapTask], Awaitable[Artifact[MapResult]]]:
+    async def worker(task: MapTask) -> Artifact[MapResult]:
         try:
-            value = await _maybe_await(self.fn(task.payload, task.index))
+            value = await _maybe_await(fn(task.payload, task.index))
             payload = _payload(value)
             error = None
         except Exception as exc:
-            if self.on_error == "fail_fast":
+            if on_error == "fail_fast":
                 raise
             payload = {}
             error = f"{type(exc).__name__}: {exc}"
@@ -117,50 +109,76 @@ class MapWorker(BaseNode):
             id=f"map-result:{task.key}:{task.index}",
         )
 
+    return worker
 
-class ReduceStep(BaseNode):
-    produces = (MapReduced,)
 
-    def __init__(self, fn: ReduceFn, *, plan_id: str, key: str):
-        self.fn = fn
-        self.plan_id = plan_id
-        self.key = key
-        super().__init__(
-            select=(
-                Select.idempotent(
-                    MapResult,
-                    id_of=lambda _: f"map-reduced:{key}",
-                    debounce=True,
-                ),
-            )
-        )
-
-    async def run(self, context: Context) -> Artifact[Any] | None:
-        plan = context.get(self.plan_id)
+def _make_reducer(
+    fn: ReduceFn, *, plan_id: str, key: str
+) -> Callable[
+    [Context, list[Artifact[MapResult]]], Awaitable[Artifact[MapReduced] | None]
+]:
+    async def reduce(
+        context: Context,
+        results: list[Artifact[MapResult]],
+    ) -> Artifact[MapReduced] | None:
+        plan = context.get(plan_id)
         if plan is None or not isinstance(plan.data, MapPlan):
             return None
-        reduced_id = f"map-reduced:{self.key}"
-        results = [
+        reduced_id = f"map-reduced:{key}"
+        if context.get(reduced_id) is not None:
+            return None
+        matched = [
             artifact
             for artifact in context.list_artifacts(MapResult)
-            if artifact.data.key == self.key
+            if artifact.data.key == key
         ]
-        results.sort(key=lambda artifact: artifact.data.index)
-        # Cardinality, not an idempotency id: wait until every map result exists.
-        if len(results) < plan.data.total:
+        matched.sort(key=lambda artifact: artifact.data.index)
+        if len(matched) < plan.data.total:
             return None
         successful = [
-            artifact.data.payload for artifact in results if not artifact.data.error
+            artifact.data.payload for artifact in matched if not artifact.data.error
         ]
-        value = await _maybe_await(self.fn(successful))
+        value = await _maybe_await(fn(successful))
         return Artifact(
             MapReduced(
-                key=self.key,
+                key=key,
                 payload=_payload(value),
-                failures=len(results) - len(successful),
+                failures=len(matched) - len(successful),
             ),
             id=reduced_id,
         )
+
+    return reduce
+
+
+def _build_flow(
+    *,
+    name: str,
+    map_fn: MapFn,
+    reduce_fn: ReduceFn,
+    key: str,
+    plan_id: str,
+    on_error: Literal["fail_fast", "collect"],
+    concurrency: int | None,
+) -> Flow:
+    flow = Flow(name=name)
+    task_port = flow.input(MapTask)
+    worker_fn = _make_map_worker(map_fn, on_error)
+    worker = flow.node(
+        worker_fn,
+        inputs={"task": task_port},
+        name=f"{name}-map",
+        concurrency_limit=concurrency,
+    )
+    result_port = worker.case(MapResult)
+    reducer_fn = _make_reducer(reduce_fn, plan_id=plan_id, key=key)
+    flow.node(
+        reducer_fn,
+        inputs={"results": result_port.changed.debounce()},
+        name=f"{name}-reduce",
+        provenance=None,
+    )
+    return flow
 
 
 async def map_reduce(
@@ -214,15 +232,18 @@ async def map_reduce(
             parent_run_id=parent.resources.run_id,
         )
 
+    flow = _build_flow(
+        name=name,
+        map_fn=map_fn,
+        reduce_fn=reduce_fn,
+        key=key,
+        plan_id=plan.id,
+        on_error=on_error,
+        concurrency=concurrency,
+    )
     child_runtime = Runtime(
         child,
-        groups=[
-            NodeGroup(f"{name}-map", steps=[MapWorker(map_fn, on_error=on_error)]),
-            NodeGroup(
-                f"{name}-reduce",
-                steps=[ReduceStep(reduce_fn, plan_id=plan.id, key=key)],
-            ),
-        ],
+        groups=flow.groups,
         max_concurrency=concurrency,
         budget=parent.resources.budget if inherit_budget else None,
         tracer=parent.resources.tracer if inherit_trace else None,
