@@ -4,91 +4,143 @@ All notable changes to **reactifact** are documented here as releases are cut.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 [SemVer](https://semver.org/) with `rc` marks for pre-releases.
 
-## [0.41.0] — 2026-12-17
+## [0.41.0] — 2026-12-19
 
-No breaking changes. This is a conformance and hardening release on the path
-from 0.40 to 1.0.
+The next release line replaces the 0.40 `Group` / `Step` / `Pipeline`
+authoring layer with typed **`Flow`** graphs and stages. It also carries the
+conformance, durability, provider and trace/contracts hardening prepared after
+
+### Breaking
+
+- **Typed `Flow` is now the single authoring model.** `Flow`, `FlowStage`,
+  `NodeHandle`, `Port`, `InputPort`, `AnyOfPort`, `TypeRegistry`, `Unscoped`
+  and the typed result primitives (`Linked`, `Updated`, `Deleted`,
+  `Deletion`, `Human`, `Outbox`, `DeletionEvent`) replace the old
+  `Pipeline` / `Group` / `Step` / `@step` / `Select` / `Read` surface.
+  `reactifact.group`, `reactifact.pipeline`, `reactifact.step` and
+  `reactifact.quick` are removed, as are the legacy `Ensure` / `Emit` / `Edit` /
+  `Drop` / `Relate` instructions and top-level `Pipeline` / `Stage` /
+  schedule re-exports. `Application` is now built from `flow.compile(...)`
+  (`flow.run(...)` for a fresh context); `Stage` and schedule types live under
+  `reactifact.runtime.schedule`, and `validate_contracts(groups=...)` validates
+  compiled Flow groups.
+- **Recipes are typed Flow builders.** `reactifact.recipes` builders accept
+  `Flow | FlowStage` and return typed ports/handles instead of legacy
+  `Step`/`Pipeline` objects. `recipes.llm_step(...)` is a typed Flow node
+  (`source` port → `output` model port). Memory, cleanup, search/resolve,
+  identity, approval, plan/execute, reflection, routing, status, tool loops,
+  map/reduce and swarm recipes were migrated; the old `Pipeline.on(...)`
+  examples and `reactifact.recipes._effects` helper are gone.
+- **Examples, templates, skills and docs use typed Flow.** The bundled
+  examples (`support`, `fintech_audit`, `forklab`, `devops`, `medic_lab`,
+  `repair`, `knowledge`, `crew`, `starter_app`, tour/swarm scenes), generated
+  app/daemon/chat templates and agent skills were migrated. The 0.41 migration
+  guide is not written yet.
 
 ### Added
 
-- **Cross-process durability and storage compatibility conformance.** New
-  subprocess crash/restart coverage exercises `SQLiteKVBackend` and
-  `FileKVBackend` sessions across pending-trigger survival, crashes after
+- **Typed Flow graph and native compiled scheduler.** `flow.node(...)` mounts
+  sync/async typed callables; `flow.input` / `flow.watch` declare external
+  ports; ports support `.created`, `.updated`, `.changed`, `.deleted`,
+  `.where(...)`, `.debounce()`, `.readonly()`, `.subclasses()` and
+  `node.case(Model)`; `flow.any_of(...)` and `flow.join(..., key=...)` express
+  alternatives and correlated all-of wakes. `flow.validate()`,
+  `flow.describe()`, `flow.wiring()`, `flow.artifacts()` and `flow.mermaid()`
+  expose static contracts/wiring. `Flow` compiles once to a cached
+  `CompiledFlow` snapshot (`CompiledGroup` / `CompiledNode`) and invalidates on
+  Flow mutation.
+- **Staged execution.** `with flow.stage(name, wake=..., reopen=...) as s:`
+  returns a `FlowStage` builder (`s.node(...)`); stages compile to ordered
+  `Stage` / `StagedSchedule` quiescence barriers with `turn` / `context` /
+  `events` wake modes and optional `reopen=True`. Recipes accept `Flow` or
+  `FlowStage`; a staged Flow cannot mix flat and staged nodes.
+- **Typed results, provenance and lifecycle validation.** Node return
+  annotations support models, `Artifact`, `Linked`, `Updated` (optimistic
+  update), `Deleted` (+ built-in `Deletion` marker and `DeletionEvent`),
+  `Human`/`PendingQuestion`, `Outbox`, lists/tuples and `None`. Optional
+  `Injected[T]` dependencies, typed `ResourceKey`s and the public `Unscoped`
+  marker work through Flow nodes. Validation tracks artifact lifecycle states
+  (so `created → Updated[T]` is not a cycle), treats `Deletion` as a terminal,
+  and checks staged edges/order.
+- **Typed Flow contracts page.** `flow.describe()` now exposes stages, typed
+  input/output ports, stage metadata (`name`, `order`, `reopen`, `wake`,
+  `nodes`) and JSON/Markdown/Wiring parity (`stage` column and stage
+  sections). The contracts page shows seed/answer, stage sequence, validation
+  summary, one node card per native Flow node with lifecycle-port chips,
+  stage-grouped tree, and one switchable `Flow` / `Artifacts` Mermaid graph
+  with clickable filtering. The contracts report was split into `models`,
+  `describe`, `serialize`, `ports`, `mermaid`, `html` and `markdown` modules
+  behind the existing `reactifact.contracts.report` facade.
+- **Trace evidence and decisions UX.** Traces persist `AgentSpan.stage` across
+  SQLite/Postgres and record `StepRun`, per-node produce runs, `LLMCall.step`
+  and `ToolRun.produce` so steps/outputs stay visible. The trace UI groups by
+  stage, shows output artifact chips, timeline/causal details and richer
+  decisions: `stage_enter`/`stage_settled` record order, wake, reopen, nodes,
+  runs and duration, and all decisions show time/detail chips. Evidence graphs
+  hide internal `Deletion` audit markers by default while keeping deleted
+  domain artifacts dashed.
+- **Typed single-call recipe and CrewAI onboarding.** Added
+  `recipes.llm_step(...)`, the `reactifact-from-crewai` skill and a runnable
+  `examples/crew` support crew port. New Flow examples
+  (`examples/flow_quickstart.py`, `examples/node_flow.py`) show the typed
+  authoring path; `reactifact contracts MODULE` also discovers a module-level
+  Flow definition.
+- **Durability and compatibility fixtures.** Added a versioned 0.40 storage
+  fixture corpus and cross-process crash/restart coverage for
+  `SQLiteKVBackend` / `FileKVBackend` sessions (pending triggers, crashes after
   saved generations, `per_turn` mid-turn rollback, persisted outbox retries,
-  and deadline/shutdown/cancel session state. A versioned 0.40 storage fixture
-  corpus now pins SQLite/file sessions, checkpoints, knowledge archive/ledger
-  and trace schemas, including future `format_version` rejection.
-- **Live PostgreSQL integration tier in CI.** The new `postgres` job runs the
-  shipped PostgreSQL stores and pgvector tests against a
-  `pgvector/pgvector:pg16` service container with `TEST_PG_DSN`; integration
-  coverage was added for `PostgreSQLKVBackend` sessions, archive, ledger and
-  compaction crash boundaries.
-- **`recipes.llm_step(...)` typed single-call recipe.** Additive export in
-  `reactifact.recipes` (public API freeze updated) that returns a real `Step`
-  around `structured_llm`: typed input artifact → typed output artifact, no
-  hidden `Context` or `.ask()`, stable `create_once_from` id, `derived_from`
-  provenance by default, honest `None` on provider/parse failure. Wire with
-  `Pipeline.on(...)` to get contracts, budgets, traces and replay from the
-  normal runtime.
-- **CrewAI onboarding and interop.** New `reactifact-from-crewai` skill
-  (concept map, incremental porting recipe, MCP coexistence) and a runnable
-  `examples/crew` support-crew port. Migration docs show the concrete
-  `app.as_tool()` + `create_mcp_server(...)` interop recipe for LangGraph/CrewAI,
-  and both EN/RU skill tables and the starter app/workspaces examples use
-  explicit typed pipelines instead of a separate facade.
-- **Protocol and safety contract coverage.** Minimal conformance fixtures and a
-  table cover `Source`, `Connector`/`ListingConnector`, `LLMProvider`,
-  `EmbeddingProvider`, `Tool`, `Tracer`, `KVBackend`/`AppendBackend`,
-  `Guardrail`, `Redactor`, `QuotaStore` and `Scheduler`; safety coverage adds
-  authz update/delete/tool-execute denial, custom guardrail/quota stores and
-  masking caveats.
+  deadline/shutdown/cancel state), plus a live PostgreSQL CI tier for the
+  shipped stores (`PostgreSQLKVBackend`, archive, ledger, pgvector, trace tags).
+  The A2A interop test against the official `a2a-sdk` client was restored for
+  the current Flow API.
 
 ### Changed
 
-- **Provider retry semantics.** Transient retries now cover `408`, `429` and
-  all `5xx` plus transport errors, use jittered exponential backoff, honour a
-  numeric or HTTP-date `Retry-After` (capped at 60 s), and retry streaming
-  calls only until the first chunk is yielded. This applies to chat, embedding
-  and media providers; the knowledge HTTP client now uses the same retryable
-  status set; docs and tests were updated accordingly.
-- **Provider streaming and request controls.** OpenAI-compatible, Anthropic
-  and Gemini streams now propagate `finish_reason` and report usage on terminal
-  chunks. `LLMRequest.headers` is forwarded as per-call HTTP headers by all
-  built-in chat providers and included in the `CachingLLM` key;
-  `LLMRequest.extra` forwards provider-specific payload fields (including
-  Gemini). Docs now state the OpenAI-wire/DSML scope of native tool calling
-  rather than implying Anthropic/Gemini native tool APIs are mapped.
-- **Durability semantics.** Snapshot compaction for append backends
-  (`SQLiteKVBackend`, `PostgreSQLKVBackend`, `BranchStore`) is atomic with
-  clearing the append log; outbox failure state is persisted on session-backed
-  `per_commit` turns and `flush_pending_actions()`; deadlines, cancellation and
-  shutdown preserve the last committed generation and trigger batch according
-  to the active save policy. English/Russian durability docs and storage
-  fixture notes were updated.
-- **`reactifact.quick` is now a legacy compatibility facade.** It remains
-  importable and part of the 0.41 public surface (no breaking change), but docs,
-  quickstart, starter app, workspaces example and skills now teach
-  `recipes.llm_step` plus explicit `Pipeline`/`Application` wiring instead.
-- **Docs drift cleanup.** Fixed scheduler-semantics code-map references and
-  contract-test wording, added protocol conformance and storage fixture
-  documentation, and refreshed 0.40 upgrade/version references.
+- **Provider retry and streaming semantics.** Transient retries now cover
+  `408`, `429`, all `5xx` and transport errors with jittered exponential
+  backoff, numeric/HTTP-date `Retry-After` (capped at 60 s), and retry streaming
+  calls only until the first yielded chunk. Chat, embedding and media providers
+  share the policy; the knowledge HTTP client uses the same retryable status
+  set. OpenAI-compatible, Anthropic and Gemini streams propagate
+  `finish_reason` and usage on terminal chunks. `LLMRequest.headers` forwards
+  per-call HTTP headers by all built-in chat providers and participates in the
+  `CachingLLM` key; `LLMRequest.extra` forwards provider-specific payload fields.
+  Docs clarify the native tool-calling wire support scope.
+- **Durability semantics.** Append-backend snapshot compaction is atomic with
+  clearing append entries; outbox failure state is persisted before a
+  dispatcher exception re-raises; deadlines, cancellation and shutdown preserve
+  the last committed generation and trigger batch according to the save policy.
+  English/Russian durability docs and storage fixture notes were updated.
+- **Trace/UI and contracts wording.** The trace dashboard shows stages, writes,
+  detailed decisions and a cleaner evidence graph; the contracts page uses
+  `nodes` terminology in UI while retaining the JSON `agents` key for
+  compatibility. `demo-web.gif` was regenerated for the new contracts page.
+  Docs, README, constitution/roadmap, architecture decision records, generated
+  reference and skills were rewritten around typed Flow and current positioning.
+- **CI maintenance.** The PostgreSQL job now runs the current native trace-store
+  tests, and the A2A interop job runs the restored `a2a-sdk` interop test.
 
 ### Fixed
 
 - **`GuardrailViolation` under `isolate_errors=True`** now drops only the
-  blocked agent's generation and calls `on_agent_error`, as documented, while
-  unrelated agents still commit.
-- **Outbox failure state** was previously only marked `failed` in memory before
-  the dispatcher exception propagated; it is now saved before re-raising.
-- **Append-log compaction crash window:** a crash between writing a new
-  snapshot and clearing old append entries could replay stale entries over the
-  new snapshot (duplicate commits / resurrected pending events). Replacement is
-  now a single backend transaction.
-- **Anthropic usage accounting** in non-streaming `complete()` now normalizes
-  `input_tokens`/`output_tokens` to `prompt_tokens`/`completion_tokens` so
-  budgets, quotas and traces count it correctly.
-- **Streaming `finish_reason`** is no longer dropped by the built-in chat
-  providers, including OpenAI terminal choice chunks that carried no text.
+  blocked agent's generation and calls `on_agent_error`, while unrelated agents
+  keep committing.
+- **Persisted outbox failure state** is now saved before the dispatcher error
+  propagates (and `flush_pending_actions()` follows the same path).
+- **Append-log compaction crash window** no longer replays stale entries over a
+  new snapshot after a crash between snapshot write and append clear.
+- **Anthropic usage accounting** normalizes non-streaming `input_tokens` /
+  `output_tokens` into `prompt_tokens` / `completion_tokens`; streaming
+  `finish_reason` is preserved, including terminal chunks with no text.
+- **Flow correctness fixes:** optional injected/keyed resources resolve as
+  optional, `Unscoped` is public and propagates through compilation, Flow
+  snapshots are cached/invalidate on mutation, `ScenarioLab`/`Scenario`
+  forward `request=`, and memory recipes separate wake ports from collected
+  `message_types`. Stage-aware validation catches dead/staged edges and
+  `Deletion` is accepted as a terminal.
+- **Trace visibility fixes:** native step/output recording is restored after
+  the compiled migration, stages persist across trace stores, and the evidence
+  graph no longer drowns in internal `Deletion` markers.
 
 ## [0.40.0] — 2026-12-17
 

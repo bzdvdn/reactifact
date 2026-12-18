@@ -26,9 +26,10 @@ Changelog). При бампе версии:
 выше. Несколько изменений, о которых стоит знать при переходе (см. также
 [migrating.md](migrating.md) для переноса с других фреймворков):
 
-- **0.41.0** — релиз conformance/hardening без breaking-изменений (storage
-  fixtures, атомарная компакция append-лога, персистентное `failed`-состояние
-  outbox, provider conformance по retry/usage/stream); migration-гайд не нужен.
+- **Unreleased (линия 0.41)** — в разработке: типизированные `Flow`-графы и
+  stages заменяют legacy-слой `Group`/`Step`/`Pipeline` (breaking; migration-гайд
+  ещё готовится), вместе с hardening'ом storage/durability, провайдеров,
+  контрактов и трейсов. Релиз 0.41.0 ещё не выпущен.
 
 - **0.40.0** — консолидация API и последний запланированный breaking-релиз.
   Compatibility-алиасы `Agent`, `ToolUseAgent`, `HITLToolAgent`,
