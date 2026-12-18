@@ -1,8 +1,12 @@
 <p align="center">
   <a href="https://bzdvdn.github.io/reactifact/">
-    <img src="docs/img/reactifact-hero-animated.gif" alt="Reactifact — typed Flow graph: stages, artifacts, provenance and replay" width="1000">
+    <img src="docs/img/reactifact-mark-animated.gif" alt="Reactifact animated logo" width="120" height="120">
   </a>
 </p>
+
+<h1 align="center">Reactifact</h1>
+
+<p align="center"><strong>Typed Flow graphs for auditable Python agents</strong></p>
 
 Reactifact is a Python runtime for **typed, reactive agent graphs**. A `Flow`
 is a graph — but instead of hand-wiring imperative edges and mutating one shared
@@ -48,7 +52,7 @@ provenance, built-in contracts/scenarios/evals and a deterministic run
 receipt. See the [comparison](docs/en/comparison.md).
 
 <p align="center">
-  <img src="docs/img/reactifact-hero.png" alt="Reactifact hero: Flow stages and an auditable trace receipt with typed outputs, steps and replay hash" width="1000">
+  <img src="docs/img/reactifact-flow-hero.gif" alt="Reactifact Flow runtime: typed Flow stages and an auditable trace receipt with typed outputs, steps and replay hash" width="1000">
 </p>
 
 ## Sixty seconds, no API key
