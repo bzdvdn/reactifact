@@ -622,7 +622,7 @@ this recipe writes the typed value as an ordinary artifact with a stable id:
 
 ```python
 from reactifact._step import Select
-from reactifact.recipes import SeedRequest
+from reactifact.recipes import add_seed_request
 
 seed = SeedRequest(
     UserContext,

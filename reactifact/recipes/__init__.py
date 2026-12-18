@@ -127,7 +127,7 @@ from .conversation import (
     transcript,
     turn_count,
 )
-from .identity import SeedIdentity, SeedRequest
+from .identity import add_seed_identity, add_seed_request
 from .inputs import correlation_id_of, find, find_all
 from .llm import llm_step
 from .map_reduce import (
@@ -176,10 +176,12 @@ __all__ = [
     "add_keyed_cleanup",
     "add_prefixed_cleanup",
     "add_scoped_cleanup",
+    "add_seed_identity",
+    "add_seed_request",
     "classify_approval",
     # inputs, cleanup, identity
-    "SeedIdentity",
-    "SeedRequest",
+    "add_seed_identity",
+    "add_seed_request",
     "correlation_id_of",
     "find",
     "find_all",

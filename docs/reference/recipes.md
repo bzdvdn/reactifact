@@ -88,21 +88,29 @@ Reusable agent shapes. Recipes are documented by example in [Recipes](../en/reci
 
 ::: reactifact.recipes.add_scoped_cleanup
 
+## Identity
+
+### `add_seed_identity`
+
+::: reactifact.recipes.add_seed_identity
+
+### `add_seed_request`
+
+::: reactifact.recipes.add_seed_request
+
+### `add_seed_identity`
+
+::: reactifact.recipes.add_seed_identity
+
+### `add_seed_request`
+
+::: reactifact.recipes.add_seed_request
+
 ## Classify
 
 ### `classify_approval`
 
 ::: reactifact.recipes.classify_approval
-
-## Identity
-
-### `SeedIdentity`
-
-::: reactifact.recipes.SeedIdentity
-
-### `SeedRequest`
-
-::: reactifact.recipes.SeedRequest
 
 ## Inputs
 

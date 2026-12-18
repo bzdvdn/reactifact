@@ -467,14 +467,12 @@ def test_recipes_take_select_instead_of_reads_needs_or_consumes():
     import inspect
 
     from reactifact.recipes.conversation import TurnContextStep
-    from reactifact.recipes.identity import SeedRequest
     from reactifact.recipes.memory import RollingDigestSummarizer
     from reactifact.recipes.status import StatusMachine
 
     for recipe in (
         TurnContextStep,
         RollingDigestSummarizer,
-        SeedRequest,
         StatusMachine,
     ):
         params = inspect.signature(recipe).parameters

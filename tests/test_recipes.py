@@ -9,7 +9,6 @@ from reactifact._group import Group
 from reactifact._step import Select, Step, StepInvocation
 from reactifact.artifacts import Artifact
 from reactifact.recipes import (
-    SeedRequest,
     StatusMachine,
     fan_out_sources,
     materialize_doc,
@@ -225,59 +224,71 @@ class UserContext(BaseModel):
 
 
 class RequestIdentity(BaseModel):
-    """A richer per-request envelope — the shape `extract=` exists for."""
-
-    session_id: str
+    session_id: str = ""
     user: UserContext
 
 
 def test_seed_identity_writes_the_contextvar_value_as_an_artifact():
+    import asyncio
     from contextvars import ContextVar
 
-    from reactifact.recipes import SeedIdentity
+    from reactifact import Context, Flow
+    from reactifact.recipes import add_seed_identity
 
     identity_var: ContextVar[UserContext | None] = ContextVar("identity", default=None)
-
-    class IdentityAgent(Group):
-        steps = [SeedIdentity(UserContext, identity_var, identity_id="user_context")]
-
+    flow = Flow("identity")
+    question = flow.input(Question)
+    add_seed_identity(
+        flow,
+        source=question,
+        identity_type=UserContext,
+        identity_var=identity_var,
+        identity_id="user_context",
+    )
     ctx = Context()
-    runtime = Runtime(ctx, groups=[Group(IdentityAgent(), on=[Consume(Question)])])
     token = identity_var.set(UserContext(uid="alice"))
     try:
         ctx.create(Question(text="hi"))
-        asyncio.run(runtime.arun())
+        asyncio.run(flow.compile(validate=False).runtime(ctx).arun())
     finally:
         identity_var.reset(token)
-
     seeded = ctx.get("user_context")
-    assert seeded is not None
-    assert seeded.data.uid == "alice"
+    assert seeded is not None and seeded.data.uid == "alice"
 
 
 def test_seed_request_reads_a_request_key_and_writes_a_fixed_id():
-    class IdentityAgent(Group):
-        steps = [
-            SeedRequest(
-                UserContext,
-                Question,
-                request_key="user",
-                id="user_context",
-            )
-        ]
+    import asyncio
 
+    from reactifact import Context, Flow
+    from reactifact.recipes import add_seed_request
+
+    flow = Flow("identity")
+    question = flow.input(Question)
+    add_seed_request(
+        flow,
+        source=question,
+        identity_type=UserContext,
+        request_key="user",
+        id="user_context",
+    )
     ctx = Context()
-    runtime = Runtime(ctx, groups=[Group(IdentityAgent(), on=[Consume(Question)])])
-    question = ctx.create(Question(text="hi"))
-    asyncio.run(runtime.arun(request={"user": UserContext(uid="alice")}))
-
+    q = ctx.create(Question(text="hi"))
+    asyncio.run(
+        flow.compile(validate=False)
+        .runtime(ctx)
+        .arun(request={"user": UserContext(uid="alice")})
+    )
     seeded = ctx.get("user_context")
-    assert seeded is not None
-    assert seeded.data.uid == "alice"
-    assert question.id
+    assert seeded is not None and seeded.data.uid == "alice"
+    assert q.id
 
 
 def test_seed_request_build_can_key_by_query_and_apply_a_fallback():
+    import asyncio
+
+    from reactifact import Context, Flow
+    from reactifact.recipes import add_seed_request
+
     class TurnUser(BaseModel):
         uid: str
         session_id: str = ""
@@ -300,22 +311,18 @@ def test_seed_request_build_can_key_by_query_and_apply_a_fallback():
             query_id=query.id,
         )
 
-    class IdentityAgent(Group):
-        steps = [
-            SeedRequest(
-                TurnUser,
-                UserQuery,
-                id=user_key,
-                build=build,
-                scope="query_id",
-            )
-        ]
-
+    flow = Flow("identity")
+    query_port = flow.input(UserQuery)
+    add_seed_request(
+        flow,
+        source=query_port,
+        identity_type=TurnUser,
+        id=user_key,
+        build=build,
+    )
     ctx = Context()
-    runtime = Runtime(ctx, groups=[Group(IdentityAgent(), on=[Consume(UserQuery)])])
     query = ctx.create(UserQuery(session_id="s1"))
-    asyncio.run(runtime.arun())
-
+    asyncio.run(flow.compile(validate=False).runtime(ctx).arun())
     seeded = ctx.get(user_key(query.id))
     assert seeded is not None
     assert seeded.data.uid == "s1"
@@ -325,13 +332,23 @@ def test_seed_request_build_can_key_by_query_and_apply_a_fallback():
 
 def test_seed_request_requires_exactly_one_source():
     import pytest
+    from reactifact import Flow
+    from reactifact.recipes import add_seed_request
 
+    flow = Flow("identity")
+    question = flow.input(Question)
     with pytest.raises(TypeError, match="build= or request_key="):
-        SeedRequest(UserContext, Question, id="user_context")
+        add_seed_request(
+            flow,
+            source=question,
+            identity_type=UserContext,
+            id="user_context",
+        )
     with pytest.raises(TypeError, match="not both"):
-        SeedRequest(
-            UserContext,
-            Question,
+        add_seed_request(
+            flow,
+            source=question,
+            identity_type=UserContext,
             id="user_context",
             build=lambda query, request: UserContext(uid="x"),
             request_key="user",
@@ -339,79 +356,83 @@ def test_seed_request_requires_exactly_one_source():
 
 
 def test_seed_identity_extracts_from_a_richer_envelope():
+    import asyncio
     from contextvars import ContextVar
 
-    from reactifact.recipes import SeedIdentity
+    from reactifact import Context, Flow
+    from reactifact.recipes import add_seed_identity
 
     identity_var: ContextVar[RequestIdentity | None] = ContextVar(
         "identity", default=None
     )
-
-    class IdentityAgent(Group):
-        steps = [
-            SeedIdentity(
-                UserContext,
-                identity_var,
-                identity_id="user_context",
-                extract=lambda ri: ri.user,
-            )
-        ]
-
+    flow = Flow("identity")
+    question = flow.input(Question)
+    add_seed_identity(
+        flow,
+        source=question,
+        identity_type=UserContext,
+        identity_var=identity_var,
+        identity_id="user_context",
+        extract=lambda ri: ri.user,
+    )
     ctx = Context()
-    runtime = Runtime(ctx, groups=[Group(IdentityAgent(), on=[Consume(Question)])])
     token = identity_var.set(
         RequestIdentity(session_id="s1", user=UserContext(uid="bob"))
     )
     try:
         ctx.create(Question(text="hi"))
-        asyncio.run(runtime.arun())
+        asyncio.run(flow.compile(validate=False).runtime(ctx).arun())
     finally:
         identity_var.reset(token)
-
-    assert ctx.get("user_context").data.uid == "bob"
+    seeded = ctx.get("user_context")
+    assert seeded is not None and seeded.data.uid == "bob"
 
 
 def test_seed_identity_uses_the_fallback_when_the_contextvar_is_unset():
+    import asyncio
     from contextvars import ContextVar
 
-    from reactifact.recipes import SeedIdentity
+    from reactifact import Context, Flow
+    from reactifact.recipes import add_seed_identity
 
     identity_var: ContextVar[UserContext | None] = ContextVar("identity", default=None)
-
-    class IdentityAgent(Group):
-        steps = [
-            SeedIdentity(
-                UserContext,
-                identity_var,
-                identity_id="user_context",
-                fallback=lambda: UserContext(uid="unknown"),
-            )
-        ]
-
+    flow = Flow("identity")
+    question = flow.input(Question)
+    add_seed_identity(
+        flow,
+        source=question,
+        identity_type=UserContext,
+        identity_var=identity_var,
+        identity_id="user_context",
+        fallback=lambda: UserContext(uid="unknown"),
+    )
     ctx = Context()
-    runtime = Runtime(ctx, groups=[Group(IdentityAgent(), on=[Consume(Question)])])
-    # No identity_var.set(...) — the contextvar keeps its default (None).
     ctx.create(Question(text="hi"))
-    asyncio.run(runtime.arun())
-
-    assert ctx.get("user_context").data.uid == "unknown"
+    asyncio.run(flow.compile(validate=False).runtime(ctx).arun())
+    seeded = ctx.get("user_context")
+    assert seeded is not None and seeded.data.uid == "unknown"
 
 
 def test_seed_identity_skips_the_write_when_unset_and_no_fallback():
+    import asyncio
     from contextvars import ContextVar
 
-    from reactifact.recipes import SeedIdentity
+    from reactifact import Context, Flow
+    from reactifact.recipes import add_seed_identity
 
     identity_var: ContextVar[UserContext | None] = ContextVar("identity", default=None)
-
-    class IdentityAgent(Group):
-        steps = [SeedIdentity(UserContext, identity_var, identity_id="user_context")]
-
+    flow = Flow("identity")
+    question = flow.input(Question)
+    add_seed_identity(
+        flow,
+        source=question,
+        identity_type=UserContext,
+        identity_var=identity_var,
+        identity_id="user_context",
+    )
     ctx = Context()
-    runtime = Runtime(ctx, groups=[Group(IdentityAgent(), on=[Consume(Question)])])
     ctx.create(Question(text="hi"))
-    asyncio.run(runtime.arun())
-
+    asyncio.run(flow.compile(validate=False).runtime(ctx).arun())
     assert ctx.get("user_context") is None
 
 

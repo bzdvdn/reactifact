@@ -1,166 +1,124 @@
-"""recipes.identity — per-request data into a turn via a contextvar (§24, §42).
+"""recipes.identity — per-request data into a turn as typed Flow nodes (§24, §42).
 
-`Chat` builds one long-lived instance per process; neither its
-`resources=` factory (opt-in `session_id`-arity only, see `chat.py`'s own
-docstring) nor an agent's `produce()` receive arbitrary per-request HTTP
-data — only the caller of `.stream()`/`.invoke()` (a web route) knows which
-request is in flight, and that data is often richer than a bare `session_id`
-(an authenticated user, a tenant id, a feature-flag set, ...). A
-`contextvars.ContextVar` set right before that call is visible from there
-through `Runtime.arun()`: same asyncio task, no thread/task hop in between.
-
-`SeedIdentity` is the other half: a plain reactive `BaseNode` that reads that
-contextvar once per turn and writes it as an ordinary, create-or-refresh
-artifact into the *same* `Context` the turn's other artifacts live in —
-deliberately not a `resources`-side dict keyed by `session_id`:
-`Context.to_kv`/`SessionStore` checkpoint artifacts, never `resources`, so a
-value that belongs with the session should be an artifact (stays scoped to
-its own session, survives a restart the same way the rest of the turn does)
-rather than an unbounded process-lifetime dict.
-
-    identity_var: ContextVar[RequestIdentity | None] = ContextVar("request", default=None)
-
-    class UserGroup(NodeGroup):
-        consumes = [Consume(Question)]
-        steps = [
-            SeedIdentity(UserContext, identity_var, identity_id="user_context",
-                         extract=lambda ri: ri.user, fallback=lambda: UserContext(uid="unknown")),
-        ]
-
-    # right before chat.stream()/.invoke():
-    token = identity_var.set(RequestIdentity(session_id=sid, user=user))
-    try:
-        async for event in assistant.stream(text, session_id=sid): ...
-    finally:
-        identity_var.reset(token)
+``add_seed_request`` reads the active ``CurrentRequest`` set at
+``Runtime.arun(request=...)``/``Chat`` entry and writes a typed identity
+artifact. ``add_seed_identity`` does the same from a caller-owned
+``ContextVar`` (e.g. data richer than the runtime request mapping).
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from contextvars import ContextVar
-from typing import Any, Generic, TypeVar
+from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
-from .._step.annotations import Scope
-from .._step.select import Select
 from ..artifacts import Artifact, ArtifactKey
-from ..effects import Effects
-from ..flow.nodes import BaseNode
-from ..request import CurrentRequest
+from ..context import Context
+from ..flow import Flow, NodeHandle, Port
+from ..request import current_request
 
 IdentityT = TypeVar("IdentityT", bound=BaseModel)
 
 
-class SeedRequest(BaseNode, Generic[IdentityT]):
-    """Seed an artifact from the current turn's ``CurrentRequest``.
+def _source_port(source: Port[Any] | NodeHandle[Any]) -> Port[Any]:
+    return source.created if isinstance(source, NodeHandle) else source
 
-    The common app pattern: the web layer puts a typed value into
-    ``Runtime.arun(request={"user": ...})``, and the turn needs that value as
-    an ordinary artifact with a stable id. ``build(query, request)`` owns the
-    domain mapping; without it, the raw ``request[request_key]`` value is used
-    when it already has ``identity_type``.
 
-    ``id`` accepts a fixed string, an `ArtifactKey` (called with
-    ``query.id``), or a callable receiving the query artifact.
-    """
+def add_seed_request(
+    flow: Flow,
+    *,
+    source: Port[Any] | NodeHandle[Any],
+    identity_type: type[IdentityT],
+    id: str | ArtifactKey[Any] | Callable[[Artifact[Any]], str],
+    build: Callable[[Artifact[Any], Any], IdentityT | None] | None = None,
+    request_key: str | None = None,
+    name: str = "seed-request",
+) -> Port[IdentityT]:
+    """Mount a node that seeds ``identity_type`` from the active request."""
+    if build is None and request_key is None:
+        raise TypeError("SeedRequest needs build= or request_key=")
+    if build is not None and request_key is not None:
+        raise TypeError("SeedRequest takes build= or request_key=, not both")
+    source_port = _source_port(source)
+    source_model: Any = source_port.base_model
 
-    def __init__(
-        self,
-        identity_type: type[IdentityT],
-        query_type: type[BaseModel],
-        *,
-        id: str | ArtifactKey[Any] | Callable[[Artifact[Any]], str],
-        build: Callable[[Artifact[Any], CurrentRequest], IdentityT | None]
-        | None = None,
-        request_key: str | None = None,
-        select: Select | Sequence[Select] | None = None,
-        scope: Scope | str | None = None,
-        name: str = "seed-request",
-    ) -> None:
-        if build is None and request_key is None:
-            raise TypeError("SeedRequest needs build= or request_key=")
-        if build is not None and request_key is not None:
-            raise TypeError("SeedRequest takes build= or request_key=, not both")
-        self._identity_type = identity_type
-        self._build = build
-        self._request_key = request_key
-        self._id = id
-        super().__init__(
-            artifact_type=identity_type,
-            select=select if select is not None else Select.on_create(query_type),
-            scope=scope,
-            name=name,
-        )
+    def id_for(query: Artifact[Any]) -> str:
+        if isinstance(id, str):
+            return id
+        if isinstance(id, ArtifactKey):
+            return id(query.id)
+        return id(query)
 
-    def _id_for(self, query: Artifact[Any]) -> str:
-        if isinstance(self._id, str):
-            return self._id
-        if isinstance(self._id, ArtifactKey):
-            return self._id(query.id)
-        return self._id(query)
-
-    async def run(
-        self,
-        request: CurrentRequest,
-        trigger: Artifact[Any] | None,
-        effects: Effects,
-    ) -> None:
-        query = trigger
-        if query is None:
-            return None
-        if self._build is not None:
-            data = self._build(query, request)
+    async def seed(
+        context: Context,
+        query: Artifact[Any],
+    ) -> Artifact[Any] | None:
+        request = current_request()
+        if build is not None:
+            data = build(query, request)
         else:
-            raw = request.get(self._request_key or "")
-            data = raw if isinstance(raw, self._identity_type) else None
+            raw = request.get(request_key or "")
+            data = raw if isinstance(raw, identity_type) else None
         if data is None:
             return None
-        effects.create_once(data, id=self._id_for(query))
-        return None
+        artifact_id = id_for(query)
+        if context.get(artifact_id) is not None:
+            return None
+        return Artifact(data, id=artifact_id)
+
+    seed.__annotations__ = {
+        "context": Context,
+        "query": Artifact[source_model],
+        "return": Artifact[identity_type] | None,  # type: ignore[valid-type]
+    }
+    node = flow.node(
+        seed,
+        name=name,
+        inputs={"query": source_port},
+        provenance=None,
+    )
+    return node.case(identity_type)
 
 
-class SeedIdentity(BaseNode, Generic[IdentityT]):
-    """Writes `identity_var`'s current value as an `identity_type` artifact
-    (id `identity_id`) once per turn.
+def add_seed_identity(
+    flow: Flow,
+    *,
+    source: Port[Any] | NodeHandle[Any],
+    identity_type: type[IdentityT],
+    identity_var: ContextVar[Any],
+    identity_id: str = "identity",
+    extract: Callable[[Any], IdentityT | None] | None = None,
+    fallback: Callable[[], IdentityT] | None = None,
+    name: str = "seed-identity",
+) -> Port[IdentityT]:
+    """Mount a node that writes the current ``ContextVar`` value as an artifact."""
+    source_port = _source_port(source)
+    source_model: Any = source_port.base_model
 
-    `extract` pulls the artifact data out of whatever the contextvar holds
-    when it isn't already that exact shape (e.g. a richer per-request
-    envelope carrying more than one field) — omit it when the contextvar
-    already holds `identity_type` directly. `fallback` supplies a value when
-    the contextvar is unset (e.g. a request made outside the web layer, a
-    test) instead of silently skipping the write — omit it to skip instead
-    (no artifact written that turn).
-    """
-
-    def __init__(
-        self,
-        identity_type: type[IdentityT],
-        identity_var: ContextVar[Any],
-        *,
-        identity_id: str = "identity",
-        extract: Callable[[Any], IdentityT | None] | None = None,
-        fallback: Callable[[], IdentityT] | None = None,
-    ) -> None:
-        super().__init__(artifact_type=identity_type)
-        self._identity_var = identity_var
-        self._identity_id = identity_id
-        self._extract = extract
-        self._fallback = fallback
-
-    async def run(self) -> Artifact[Any] | None:
-        raw = self._identity_var.get()
-        identity: IdentityT | None
-        if raw is not None and self._extract is not None:
-            identity = self._extract(raw)
-        else:
-            identity = raw
+    async def seed(
+        _source: Artifact[Any],
+    ) -> Artifact[Any] | None:
+        raw = identity_var.get()
+        identity: Any = extract(raw) if raw is not None and extract is not None else raw
         if identity is None:
-            if self._fallback is None:
+            if fallback is None:
                 return None
-            identity = self._fallback()
-        return Artifact(identity, id=self._identity_id)
+            identity = fallback()
+        return Artifact(identity, id=identity_id)
+
+    seed.__annotations__ = {
+        "_source": Artifact[source_model],
+        "return": Artifact[identity_type] | None,  # type: ignore[valid-type]
+    }
+    node = flow.node(
+        seed,
+        name=name,
+        inputs={"_source": source_port},
+        provenance=None,
+    )
+    return node.case(identity_type)
 
 
-__all__ = ["SeedIdentity", "SeedRequest"]
+__all__ = ["add_seed_identity", "add_seed_request"]
