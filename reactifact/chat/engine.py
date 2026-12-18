@@ -12,7 +12,6 @@ from pydantic import BaseModel
 
 from .._group import Group
 from ..budget import Budget
-from ..consume import Consume
 from ..context import Context
 from ..events import Event
 from ..invocation import Invocation
@@ -194,15 +193,18 @@ class _ChatEngine:
         memory = self._memory
         if memory is None:
             return []
-        from ..recipes.memory import RollingDigestSummarizer, WindowPruner
+        from ..flow import Flow
+        from ..recipes.memory import (
+            add_rolling_digest_summarizer,
+            add_window_pruner,
+        )
 
-        produce: Any
+        message_types = memory.resolved_message_types()
         if memory.summarize is not None:
             if memory.summary_type is None:
                 raise ValueError(
                     "ChatMemory.summarize needs message_type and summary_type"
                 )
-            message_types = memory.resolved_message_types()
             if not message_types:
                 raise ValueError(
                     "ChatMemory.summarize needs message_type and summary_type"
@@ -211,28 +213,33 @@ class _ChatEngine:
             # default trigger (12) must not undercut a larger window or it
             # rejects the configuration with "trigger must be >= window".
             window = memory.keep if memory.keep is not None else 8
-            produce = RollingDigestSummarizer(
-                message_type=message_types,
+            flow = Flow("memory")
+            ports = [flow.input(t).subclasses() for t in message_types]
+            add_rolling_digest_summarizer(
+                flow,
+                source=ports,
                 artifact_type=memory.summary_type,
                 summarize=memory.summarize,
                 build=_digest_build(memory.summary_type, memory.build_summary),
                 window=window,
                 trigger=max(12, window),
                 digest_id=memory.digest_id,
+                name="memory",
             )
-        elif memory.keep is not None:
-            message_types = memory.resolved_message_types()
+            return flow.groups
+        if memory.keep is not None:
             if not message_types:
                 raise ValueError("ChatMemory.keep needs message_type")
-            produce = WindowPruner(message_types, keep=memory.keep)
-        else:
-            return []  # compaction-only: no message-level memory agent
-        return [
-            Group(
-                Group("memory", steps=[produce]),
-                on=[Consume.by_base(t) for t in message_types],
+            flow = Flow("memory")
+            ports = [flow.input(t).subclasses() for t in message_types]
+            add_window_pruner(
+                flow,
+                source=ports,
+                keep=memory.keep,
+                name="memory",
             )
-        ]
+            return flow.groups
+        return []  # compaction-only: no message-level memory agent
 
     @property
     def budget(self) -> Budget | None:

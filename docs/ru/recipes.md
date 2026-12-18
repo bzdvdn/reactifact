@@ -411,16 +411,17 @@ follow-up — поэтому доменный контекст может нес
 артефакт на ход; `ensure=True` делает повторный запуск no-op. Комбинируйте с
 `Annotated[..., Select.all().unscoped()]`, когда другому шагу тоже нужна полная история.
 
-## `WindowSummarizer` — периодические чекпоинты диалога (§27, §37)
+## `add_window_summarizer` — периодические чекпоинты диалога (§27, §37)
 
 Долгоживущая память чата — это просто состояние: артефакты-сообщения
 накапливаются, а саммарайзер сжимает недавнее окно каждые N сообщений в
-артефакт-чекпоинт. Рецепт владеет размером окна, периодичностью и
-идемпотентностью; домен владеет тем, *как* суммировать и *как выглядит*
-артефакт саммари:
+артефакт-чекпоинт. Builder монтирует typed Flow-ноду, которая владеет
+размером окна, периодичностью и идемпотентностью; домен владеет тем, *как*
+суммировать и *как выглядит* артефакт саммари:
 
 ```python
-from reactifact.recipes import WindowSummarizer, llm_summarizer
+from reactifact import Flow
+from reactifact.recipes import add_window_summarizer, llm_summarizer
 
 
 class Summary(BaseModel):
@@ -432,69 +433,68 @@ def build_summary(round_no: int, text: str) -> Summary:
     return Summary(round=round_no, text=text)
 
 
-ChatGroup = Group(
-    steps=[
-            WindowSummarizer(
-                Msg, Summary,
-                summarize=llm_summarizer("Сожми недавний диалог в короткую заметку-память."),
-                build=build_summary,
-                window=8,   # сколько сообщений идёт в один саммари
-                every=4,    # новый чекпоинт каждые N сообщений
-            ),
-        ],
-    on=Msg,
+flow = Flow("chat")
+message = flow.input(Msg)
+summary = add_window_summarizer(
+    flow,
+    source=message,
+    artifact_type=Summary,
+    summarize=llm_summarizer("Condense the recent conversation into a short memory note."),
+    build=build_summary,
+    window=8,   # сообщений в одном саммари
+    every=4,    # новый чекпоинт каждые N сообщений
     name="chat",
 )
 ```
 
-- `summarize(resources, history) -> str | None` — ваш колбэк (или
-  `llm_summarizer(system=...)` — тонкая обёртка над `llm_reply`); `None`
-  запускает `fallback` рецепта (по умолчанию — обрезанная строка истории,
-  никогда не падение).
-- `build(round_no, text) -> Summary` — форму артефакта саммари определяете вы;
-  рецепт никогда не угадывает имена полей.
+- `summarize(resources, history) -> str | None` — ваш callback (или
+  `llm_summarizer(system=...)`, тонкая обёртка над `llm_reply`); `None`
+  включает `fallback` рецепта (по умолчанию — усечённая история, без падения).
+- `build(round_no, text) -> Summary` — форму артефакта саммари задаёте вы;
+  рецепт не угадывает имена полей.
 - Id саммари выводится из количества сообщений (`summary:{round}` по
-  умолчанию), поэтому повторный прогон того же поколения никогда не
-  дублирует саммари. Батчевое создание обрабатывается: последний завершённый
-  раунд создаётся, даже если несколько сообщений пришли за одну генерацию.
-- `render`/`order_key`/`id_of` переопределяемы, если дефолты (рендер по
-  role/text, сортировка по `created_at`) не подходят вашему артефакту.
-- `message_type` также принимает последовательность типов (например,
-  `[UserQuery, Answer]`), так что один чекпоинт покрывает гетерогенный поток.
+  умолчанию), поэтому повторный запуск не создаёт дубль. Пакетное создание
+  поддерживается: последний завершённый round создаётся даже при нескольких
+  сообщениях в одной генерации.
+- `render`/`order_key`/`id_of` переопределяются, если дефолты (рендер
+  role/text, порядок по `created_at`) не подходят.
+- Передайте несколько source-портов (`source=[question, answer]`), чтобы один
+  чекпоинт покрывал разнородный тред.
 
-**Не комбинируйте с `WindowPruner`.** Cadence чекпоинтов считается по
-количеству сообщений, а prune останавливает рост этого счётчика, поэтому
-следующий чекпоинт не наступит. Если raw-окно должно быть ограничено (и при
-этом суммаризировано), используйте `RollingDigestSummarizer`; если нужен
-только ограниченный сырой транскрипт — `WindowPruner` сам по себе:
+**Не сочетайте с `add_window_pruner`.** Периодичность чекпоинтов зависит от
+количества сообщений, а прунинг останавливает его рост, и следующий чекпоинт
+не наступит. Используйте `add_rolling_digest_summarizer`, если сырое окно
+должно быть ограничено и суммаризировано, или `add_window_pruner` отдельно,
+если нужен только ограниченный сырой транскрипт:
 
 ```python
-from reactifact.recipes import WindowPruner
+from reactifact.recipes import add_window_pruner
 
-steps = [WindowPruner(Msg, keep=8)]
+flow = Flow("prune")
+message = flow.input(Msg)
+add_window_pruner(flow, source=message, keep=8)
 ```
 
-`WindowPruner` полезен и сам по себе и принимает тот же один тип или
-последовательность типов.
+`add_window_pruner` полезен и сам по себе и принимает один source-порт или
+последовательность портов.
 
-`provenance=` прокидывается в `Step`; с `provenance=DERIVED_FROM` созданный
-summary линкуется к сообщению, которое разбудило шаг.
+`provenance=` передаётся в Flow-ноду; с `provenance=DERIVED_FROM` созданное
+саммари связывается с сообщением, которое разбудило ноду.
 
-Рабочие кейсы — в `tests/test_recipes_memory.py`.
+Запускаемые примеры смотрите в `tests/test_recipes_memory.py`.
 
-## `RollingDigestSummarizer` — одна растущая память вместо чекпоинтов по раундам (§27, §37)
+## `add_rolling_digest_summarizer` — одно растущее саммари вместо чекпоинтов (§27, §37)
 
-`WindowSummarizer` хранит снимок каждого раунда; но некоторым приложениям
-нужна одна память, которая накапливается сама, с небольшим сырым хвостом
-поверх. `RollingDigestSummarizer` — эта другая модель: как только диалог
-превышает `trigger` сообщений, всё, что старше `window`, сворачивается в
-один дайджест-артефакт — каждое сворачивание переписывает дайджест из
-*предыдущего* его текста плюс новых выпавших сообщений — а сами свёрнутые
-сообщения рецепт удаляет самостоятельно:
+`add_window_summarizer` хранит снапшот каждого раунда; некоторым приложениям
+нужна одна заметка памяти, которая постоянно накапливается, а сырой хвост
+остаётся небольшим. `add_rolling_digest_summarizer` — это другая форма: после
+превышения `trigger` сообщений всё старше `window` сворачивается в один
+digest-артефакт (каждое сворачивание переписывает digest из *предыдущего*
+текста плюс свежие устаревшие сообщения) и удаляет свёрнутые сообщения сам:
 
 ```python
-from reactifact._step import Select
-from reactifact.recipes import RollingDigestSummarizer, llm_digest_summarizer
+from reactifact import Flow
+from reactifact.recipes import add_rolling_digest_summarizer, llm_digest_summarizer
 
 
 class Digest(BaseModel):
@@ -505,49 +505,43 @@ def build_digest(text: str) -> Digest:
     return Digest(text=text)
 
 
-ChatGroup = Group(
-    steps=[
-            RollingDigestSummarizer(
-                Msg, Digest,
-                summarize=llm_digest_summarizer("Fold the new messages into the running memory note."),
-                build=build_digest,
-                window=8,    # сколько сообщений остаются сырыми
-                trigger=12,  # порог длины диалога, после которого сворачиваем
-                select=Select[Msg],  # явный read-контракт
-            ),
-        ],
-    on=Msg,
+flow = Flow("chat")
+message = flow.input(Msg)
+digest = add_rolling_digest_summarizer(
+    flow,
+    source=message,
+    artifact_type=Digest,
+    summarize=llm_digest_summarizer("Fold the new messages into the running memory note."),
+    build=build_digest,
+    window=8,    # сырых сообщений остаётся
+    trigger=12,  # сворачивать после превышения длины
     name="chat",
 )
 ```
 
-- `message_type` принимает как один тип, так и последовательность типов —
-  например `[Question, FinalResponse]`, если диалог собран из двух разных
-  артефактов, а не одной модели `Msg`. Они объединяются и сортируются по
-  `order_key` до того, как считаются window/trigger.
+- Передайте один source-порт или последовательность (`source=[question, answer]`),
+  например `[Question, FinalResponse]`, когда диалог состоит из двух типов
+  артефактов. Они объединяются и сортируются по `order_key` до расчёта
+  window/trigger.
 - `summarize(resources, previous_digest_text, stale_artifacts) -> str | None`
-  получает выпавшие сообщения как сырой список артефактов, а не готовую
-  строку — рецепт сам ничего не сплющивает в текст. Это важно, если у вас
-  уже есть свой построитель role/content-промпта, или типы сообщений не
-  сводятся к одной форме `role`/`text`: рендеринг пишете сами внутри
-  `summarize`, и никакого round-trip через строковый формат рецепта не
-  происходит. `llm_digest_summarizer(system=...)` — опциональный дефолт для
-  тех, кому подходит обычный текстовый промпт: рендерит строками `role:
-  text` (переопределяется через `render=`) и оформляет предыдущий дайджест
-  и новую историю как две секции одного user-сообщения. `None` от любого из
-  путей запускает `fallback` — по умолчанию он дописывает обрезанную строку
-  истории к предыдущему дайджесту, а не отбрасывает его.
-- `build(text) -> Digest` — форму артефакта дайджеста определяете вы;
-  `digest_text` — обратный читатель (по умолчанию `artifact.data.text`), если
-  в вашей форме нет поля `text`.
-- Дайджест живёт под одним стабильным id (`digest` по умолчанию,
-  `digest_id`) — каждое сворачивание обновляет его на месте, а не создаёт
-  новый артефакт.
-- Не комбинируйте с `WindowPruner`: он удаляет без предварительного
-  сворачивания, а значит теряет контент, который этот рецепт должен
-  сохранить. Свой сырой хвост он ограничивает сам, ничего больше не нужно.
-- `provenance=` прокидывается в `Step`; с `provenance=DERIVED_FROM` обновлённый
-  дайджест линкуется (`derived_from`) к сообщению, которое запустило
+  получает устаревшие артефакты сырым списком, *не* готовым текстом. Это
+  важно, когда у вас свой prompt builder или типы сообщений не сводятся к
+  одному `role`/`text`: сделайте рендер внутри `summarize`.
+  `llm_digest_summarizer(system=...)` — опциональный дефолт для простого
+  text-in/text-out промпта: он рендерит строки `role: text` (свой `render=`)
+  и разделяет предыдущий digest и новую историю на две секции user-хода.
+  `None` из любого пути включает `fallback`, который по умолчанию дописывает
+  усечённую историю к предыдущему digest, а не теряет её.
+- `build(text) -> Digest` — форму digest-артефакта задаёте вы; `digest_text`
+  — парный reader (по умолчанию `artifact.data.text`), если у формы нет
+  поля `text`.
+- Digest живёт под одним стабильным id (`digest` по умолчанию, `digest_id`) —
+  каждое сворачивание обновляет его на месте, а не создаёт новый артефакт.
+- Не сочетайте с `add_window_pruner`: прунинг удаляет без сворачивания и
+  теряет содержимое, которое рецепт должен сжать. Он сам управляет сырым
+  окном.
+- `provenance=` передаётся в Flow-ноду; с `provenance=DERIVED_FROM`
+  обновлённый digest связывается (`derived_from`) с сообщением, запустившим
   сворачивание.
 
 ### `llm_digest_summarizer` и `ChatMemory.from_transcript`

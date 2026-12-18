@@ -45,9 +45,9 @@ class ChatMemory:
     Each field is independent; set at least one.
 
     - `keep`: raw `message_type` artifacts beyond the last N are pruned
-      (`WindowPruner`).
+      (`add_window_pruner`).
     - `summarize` + `summary_type`: instead of dropping the pruned messages,
-      fold them into one growing digest (`RollingDigestSummarizer`) — the
+      fold them into one growing digest (`add_rolling_digest_summarizer`) — the
       callback is `(resources, previous_digest_text, stale_artifacts) -> str | None`.
       `build_summary` builds the digest artifact from that text; it defaults to
       `summary_type(text=…)` when the model has a `text` field.

@@ -33,8 +33,8 @@ read-only `Transcript` instead, which merges several types by role:
     history = view.messages(ctx, window=20)
 
 Any message model with `role`/`text` fields works (that is all `transcript`
-reads, and all `recipes.memory` needs), so `WindowPruner` /
-`RollingDigestSummarizer` and `Chat(memory=ChatMemory(...))` bound a
+reads, and all `recipes.memory` needs), so `add_window_pruner` /
+`add_rolling_digest_summarizer` and `Chat(memory=ChatMemory(...))` bound a
 conversation out of the box. The module-level `add_message`/`create_turn`/
 `transcript`/`turn_count`/`conversation_state` are thin defaults over
 `ConversationMessage` for the common case.
@@ -65,7 +65,6 @@ __all__ = [
     "TranscriptEntry",
     "Turn",
     "TurnContext",
-    "add_turn_context",
     "add_turn_context",
     "TurnFacts",
     "add_message",

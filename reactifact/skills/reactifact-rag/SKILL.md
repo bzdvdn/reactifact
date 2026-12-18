@@ -260,7 +260,7 @@ the hooks.
 | `StatusMachine` | advance an artifact's `status` via a pure `next_status` |
 | `ApprovalGate` | human sign-off before finalizing |
 | `EphemeralCleanup` / `PrefixedEphemeralCleanup` / `ScopedCleanup` | delete a turn's scratch artifacts, by type or by shared scope |
-| `WindowSummarizer` / `RollingDigestSummarizer` | periodic checkpoints / one growing digest (the bounded-window choice) |
+| `add_window_summarizer` / `add_rolling_digest_summarizer` | periodic checkpoints / one growing digest (the bounded-window choice) |
 | `Conversation` / `Transcript` | multi-turn conversation as typed turns |
 | `TurnContext` / `TurnContextStep` | one artifact per turn: bounded history, digest, previous query, follow-up flag |
 | `run_tool_loop` | a plain tool-calling loop (no full `ToolUseGroup`) |

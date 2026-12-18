@@ -4,23 +4,23 @@ Long-running chat memory is just state (§27, §37): message artifacts
 accumulate, and a summarizer condenses the ones falling out of the window.
 The shapes are *not* interchangeable:
 
-- `WindowSummarizer` — periodic checkpoints. Every `every` messages, snapshot
+- `add_window_summarizer` — periodic checkpoints. Every `every` messages, snapshot
   the current window into a fresh summary artifact (one per round, all of them
   kept). This is a checkpoint recipe, not a bounded-window recipe: do not pair
-  it with `WindowPruner`, because deleting old messages makes the message count
+  it with `add_window_pruner`, because deleting old messages makes the message count
   stop growing and the next checkpoint never arrives.
-- `WindowPruner` — delete messages older than `keep`, on its own. Useful when
+- `add_window_pruner` — delete messages older than `keep`, on its own. Useful when
   the app wants a bounded raw transcript and does not need summaries.
-- `RollingDigestSummarizer` — one growing digest, and the right choice when the
+- `add_rolling_digest_summarizer` — one growing digest, and the right choice when the
   raw window must stay bounded. Once the conversation passes `trigger`
   messages, fold everything older than `window` into a single digest artifact
   that keeps accumulating (each fold rewrites it from the previous digest text
   plus the newly stale messages), deleting the folded messages itself. A
-  separate `WindowPruner` cannot do this: it deletes without folding first, so
+  separate `add_window_pruner` cannot do this: it deletes without folding first, so
   using it in place of this recipe loses content instead of condensing it.
 
-All are plain `BaseNode`s — put them in an `NodeGroup`'s `steps` list next to
-whatever else reacts to the message type.
+All are typed `Flow` builders — mount them next to whatever else reacts to
+the message type and wire the returned port or node handle onward.
 
 Domain owns *how* to summarize (the `summarize` callback) and *what* the
 summary/digest artifact looks like (`build`); the recipe only owns window
@@ -31,16 +31,17 @@ factory.
 
 from __future__ import annotations
 
+import types
 from collections.abc import Awaitable, Callable, Sequence
-from typing import Any, Generic, TypeVar
+from functools import reduce
+from operator import or_
+from typing import Any, TypeVar, Union, get_args, get_origin
 
 from pydantic import BaseModel
 
-from .._step.select import Select
 from ..artifacts import Artifact
 from ..context import Context
-from ..flow.nodes import BaseNode
-from ..flow.primitives import Deleted
+from ..flow import Deleted, Flow, NodeHandle, Port
 from ..prompts import PromptTemplate
 from ..provenance import RelationName
 from ..resources import RuntimeResources
@@ -103,217 +104,246 @@ def _default_digest_text(artifact: Artifact[Any]) -> str:
     return str(getattr(artifact.data, "text", artifact.data))
 
 
-class WindowSummarizer(BaseNode, Generic[MsgT, SummaryT]):
-    """Condenses the recent window of `message_type` artifacts into a summary
-    artifact every `every` messages (§27).
+PortSource = Port[Any] | NodeHandle[Any]
 
-    `message_type` accepts a single type or a sequence of types (e.g. a
-    `UserQuery`/`Answer` pair), merged and ordered by `order_key` before the
-    window/round math runs — same shape `RollingDigestSummarizer` already
-    supports.
 
-    The summary id is derived from the message count, so re-running the same
-    generation never produces a duplicate. Batched creation is handled: the
-    latest completed round is produced even when several messages arrive in
-    one generation (earlier missed rounds are not backfilled, because the
-    historical window is no longer available).
+def _source_ports(source: PortSource | Sequence[PortSource]) -> list[Port[Any]]:
+    items = [source] if isinstance(source, (Port, NodeHandle)) else list(source)
+    if not items:
+        raise ValueError("source must name at least one port")
+    if not all(isinstance(item, (Port, NodeHandle)) for item in items):
+        raise TypeError("source must be a Port, NodeHandle or a sequence of them")
+    return [item.created if isinstance(item, NodeHandle) else item for item in items]
 
-    Keep this step away from `WindowPruner`: pruning makes the message count
-    stop growing, so the checkpoint cadence stalls. Use
-    `RollingDigestSummarizer` when the raw window must be bounded, or use
-    `WindowPruner` alone when no summaries are needed.
+
+def _union_parts(model: Any) -> tuple[type[Any], ...]:
+    origin = get_origin(model)
+    if origin in (types.UnionType, Union):
+        out: list[type[Any]] = []
+        for part in get_args(model):
+            if part is not type(None):
+                out.extend(_union_parts(part))
+        return tuple(dict.fromkeys(out))
+    if isinstance(model, type):
+        return (model,)
+    return ()
+
+
+def _message_types_from_ports(ports: Sequence[Port[Any]]) -> tuple[type[Any], ...]:
+    found: list[type[Any]] = []
+    for port in ports:
+        found.extend(_union_parts(port.base_model))
+    return _message_types(found)
+
+
+def _source_port(flow: Flow, source: PortSource | Sequence[PortSource]) -> Any:
+    ports = _source_ports(source)
+    if len(ports) == 1:
+        return ports[0]
+    return flow.any_of(*ports)
+
+
+def _source_annotation(message_types: Sequence[type[Any]]) -> Any:
+    model: Any = (
+        reduce(or_, message_types) if len(message_types) > 1 else message_types[0]
+    )
+    artifact: Any = Artifact
+    return artifact[model] | None
+
+
+def _deleted_result_annotation(message_types: Sequence[type[Any]]) -> Any:
+    deleted_type: Any = Deleted
+    deleted: list[Any] = [deleted_type[model] for model in message_types]
+    item: Any = reduce(or_, deleted) if len(deleted) > 1 else deleted[0]
+    list_type: Any = list
+    return list_type[item] | None
+
+
+def _digest_result_annotation(
+    artifact_type: type[BaseModel], message_types: Sequence[type[Any]]
+) -> Any:
+    deleted_type: Any = Deleted
+    deleted: list[Any] = [deleted_type[model] for model in message_types]
+    deleted_item: Any = reduce(or_, deleted) if len(deleted) > 1 else deleted[0]
+    artifact: Any = Artifact
+    item: Any = artifact[artifact_type] | deleted_item
+    list_type: Any = list
+    return list_type[item] | None
+
+
+def _artifact_annotation(artifact_type: type[BaseModel]) -> Any:
+    artifact: Any = Artifact
+    return artifact[artifact_type] | None
+
+
+def add_window_summarizer(
+    flow: Flow,
+    *,
+    source: PortSource | Sequence[PortSource],
+    artifact_type: type[SummaryT],
+    summarize: Callable[[RuntimeResources, str], Awaitable[str | None]],
+    build: Callable[[int, str], SummaryT],
+    window: int = 8,
+    every: int = 4,
+    render: Callable[[list[Artifact[MsgT]]], str] = _default_render,
+    fallback: Callable[[str], str] = _default_fallback,
+    order_key: Callable[[Artifact[MsgT]], Any] = lambda a: a.created_at,
+    id_of: Callable[[int], str] = lambda round_no: f"summary:{round_no}",
+    provenance: RelationName | str | bool | None = None,
+    name: str = "window-summarizer",
+) -> Port[SummaryT]:
+    """Mount periodic window checkpoint summarization on a typed ``Flow``.
+
+    Wakes on ``source`` message port(s); every ``every`` messages it snapshots
+    the latest ``window`` messages into a summary artifact keyed by ``id_of``.
     """
+    if window < 1:
+        raise ValueError("window must be >= 1")
+    if every < 1:
+        raise ValueError("every must be >= 1")
+    if not (isinstance(artifact_type, type) and issubclass(artifact_type, BaseModel)):
+        raise TypeError("artifact_type must be a BaseModel subclass")
+    source_port = _source_port(flow, source)
+    message_types = _message_types_from_ports(_source_ports(source))
 
-    def __init__(
-        self,
-        message_type: type[MsgT] | Sequence[type[MsgT]],
-        artifact_type: type[SummaryT],
-        *,
-        summarize: Callable[[RuntimeResources, str], Awaitable[str | None]],
-        build: Callable[[int, str], SummaryT],
-        window: int = 8,
-        every: int = 4,
-        render: Callable[[list[Artifact[MsgT]]], str] = _default_render,
-        fallback: Callable[[str], str] = _default_fallback,
-        order_key: Callable[[Artifact[MsgT]], Any] = lambda a: a.created_at,
-        id_of: Callable[[int], str] = lambda round_no: f"summary:{round_no}",
-        provenance: RelationName | str | bool | None = None,
-    ):
-        if window < 1:
-            raise ValueError("window must be >= 1")
-        if every < 1:
-            raise ValueError("every must be >= 1")
-        super().__init__(artifact_type=artifact_type, provenance=provenance)
-        self.message_types = _message_types(message_type)
-        self.message_type = message_type
-        self.summarize = summarize
-        self.build = build
-        self.window = window
-        self.every = every
-        self.render = render
-        self.fallback = fallback
-        self.order_key = order_key
-        self.id_of = id_of
-
-    async def run(
-        self, context: Context, trigger: Artifact[Any] | None = None
+    async def summarize_window(
+        context: Context,
+        source_art: Artifact[Any] | None,
     ) -> Artifact[Any] | None:
-        messages = _collect_messages(context, self.message_types)
+        del source_art
+        messages = _collect_messages(context, message_types)
         count = len(messages)
-        round_no = count // self.every
+        round_no = count // every
         if round_no == 0:
             return None
-        summary_id = self.id_of(round_no)
-        # The id is derived from the message count, not from one trigger
-        # artifact; Select.idempotent cannot gate on a count.
+        summary_id = id_of(round_no)
         if context.get(summary_id) is not None:
-            return None  # this round's summary already exists (§42)
-        recent = sorted(messages, key=self.order_key)[-self.window :]
-        history = self.render(recent)
-        text = await self.summarize(context.resources, history)
+            return None
+        recent = sorted(messages, key=order_key)[-window:]
+        history = render(recent)
+        text = await summarize(context.resources, history)
         if text is None:
-            text = self.fallback(history)
-        return Artifact(self.build(round_no, text), id=summary_id)
+            text = fallback(history)
+        return Artifact(build(round_no, text), id=summary_id)
+
+    summarize_window.__annotations__ = {
+        "context": Context,
+        "source_art": _source_annotation(message_types),
+        "return": _artifact_annotation(artifact_type),
+    }
+    node = flow.node(
+        summarize_window,
+        name=name,
+        inputs={"source_art": source_port},
+        provenance=provenance,
+    )
+    return node.case(artifact_type)
 
 
-class WindowPruner(BaseNode, Generic[MsgT]):
-    """Deletes `message_type` artifacts older than `keep` (ordered by
-    `order_key`, default `created_at`). Standalone-useful for bounding how
-    many raw messages a context keeps.
+def add_window_pruner(
+    flow: Flow,
+    *,
+    source: PortSource | Sequence[PortSource],
+    keep: int = 8,
+    order_key: Callable[[Artifact[MsgT]], Any] = lambda a: a.created_at,
+    provenance: RelationName | str | bool | None = None,
+    name: str = "window-pruner",
+) -> NodeHandle[Any]:
+    """Mount standalone pruning of ``source`` message types beyond ``keep``."""
+    if keep < 0:
+        raise ValueError("keep must be >= 0")
+    source_port = _source_port(flow, source)
+    message_types = _message_types_from_ports(_source_ports(source))
 
-    Do not pair it with `WindowSummarizer`: the summarizer's cadence is based
-    on the message count, and pruning stops that count from growing. Use
-    `RollingDigestSummarizer` when the window must be both bounded and
-    summarized.
-
-    `message_type` accepts a single type or a sequence of types (e.g. a
-    `UserQuery`/`Answer` pair), so one window can bound a heterogeneous
-    conversation.
-    """
-
-    def __init__(
-        self,
-        message_type: type[MsgT] | Sequence[type[MsgT]],
-        *,
-        keep: int = 8,
-        order_key: Callable[[Artifact[MsgT]], Any] = lambda a: a.created_at,
-        provenance: RelationName | str | bool | None = None,
-    ):
-        if keep < 0:
-            raise ValueError("keep must be >= 0")
-        message_types = _message_types(message_type)
-        super().__init__(produces=(), deletes=message_types, provenance=provenance)
-        self.message_types = message_types
-        self.message_type = message_type
-        self.keep = keep
-        self.order_key = order_key
-
-    async def run(self, context: Context) -> list[Deleted[Any]] | None:
-        messages = sorted(
-            _collect_messages(context, self.message_types), key=self.order_key
-        )
-        # `max(0, ...)`: a plain negative slice bound wraps from the end in
-        # Python (`messages[:-1]` means "all but the last"), which would prune
-        # the wrong messages while the window hasn't filled up yet.
-        old = messages[: max(0, len(messages) - self.keep)]
+    async def prune_window(
+        context: Context,
+        source_art: Artifact[Any] | None,
+    ) -> list[Deleted[Any]] | None:
+        del source_art
+        messages = sorted(_collect_messages(context, message_types), key=order_key)
+        old = messages[: max(0, len(messages) - keep)]
         if not old:
             return None
         return [Deleted(message, reason="window-pruned") for message in old]
 
+    prune_window.__annotations__ = {
+        "context": Context,
+        "source_art": _source_annotation(message_types),
+        "return": _deleted_result_annotation(message_types),
+    }
+    return flow.node(
+        prune_window,
+        name=name,
+        inputs={"source_art": source_port},
+        provenance=provenance,
+    )
 
-class RollingDigestSummarizer(BaseNode, Generic[MsgT, SummaryT]):
-    """Folds everything older than `window` into one growing digest, once the
-    conversation exceeds `trigger` messages (§27, §37).
 
-    Different memory model from `WindowSummarizer`: that one snapshots the
-    *current* window into a fresh artifact every `every` messages, keeping
-    every past window around. This one keeps a single digest artifact that
-    accumulates — each fold rewrites it from the previous digest text plus
-    whatever just fell out of the window — and deletes the folded messages,
-    so the window it manages stays raw and bounded without a separate
-    `WindowPruner` (folding into the digest and deleting the source messages
-    have to happen together, or the content is lost instead of condensed).
+def add_rolling_digest_summarizer(
+    flow: Flow,
+    *,
+    source: PortSource | Sequence[PortSource],
+    artifact_type: type[SummaryT],
+    summarize: Callable[
+        [RuntimeResources, str, list[Artifact[MsgT]]], Awaitable[str | None]
+    ],
+    build: Callable[[str], SummaryT],
+    window: int = 8,
+    trigger: int = 12,
+    fallback: Callable[[str, list[Artifact[MsgT]]], str] = _default_digest_fallback,
+    digest_text: Callable[[Artifact[SummaryT]], str] = _default_digest_text,
+    order_key: Callable[[Artifact[MsgT]], Any] = lambda a: a.created_at,
+    digest_id: str = "digest",
+    provenance: RelationName | str | bool | None = None,
+    name: str = "rolling-digest",
+) -> Port[SummaryT]:
+    """Mount a growing digest fold + stale-message pruning on a typed ``Flow``."""
+    if window < 0:
+        raise ValueError("window must be >= 0")
+    if trigger < 1:
+        raise ValueError("trigger must be >= 1")
+    if trigger < window:
+        raise ValueError("trigger must be >= window")
+    if not digest_id:
+        raise ValueError("digest_id must be a non-empty string")
+    if not (isinstance(artifact_type, type) and issubclass(artifact_type, BaseModel)):
+        raise TypeError("artifact_type must be a BaseModel subclass")
+    source_port = _source_port(flow, source)
+    message_types = _message_types_from_ports(_source_ports(source))
 
-    `message_type` accepts a single type or a sequence of types (e.g. a
-    `Question`/`FinalResponse` pair that aren't one model), merged and
-    ordered by `order_key` before the window/trigger math runs.
-
-    `summarize`/`fallback` receive the stale artifacts as a raw list, not a
-    pre-rendered string — the recipe never flattens messages into text on
-    your behalf. That's deliberate: a caller with an existing role/content
-    prompt builder (or a two-type interleave that a `role`+`text` string
-    can't represent) writes its own rendering inside `summarize` instead of
-    round-tripping through this recipe's string format. `llm_digest_summarizer`
-    below is the opt-in default renderer for callers who *do* want a plain
-    text-in/text-out prompt.
-    """
-
-    def __init__(
-        self,
-        message_type: type[MsgT] | Sequence[type[MsgT]],
-        artifact_type: type[SummaryT],
-        *,
-        summarize: Callable[
-            [RuntimeResources, str, list[Artifact[MsgT]]], Awaitable[str | None]
-        ],
-        build: Callable[[str], SummaryT],
-        window: int = 8,
-        trigger: int = 12,
-        fallback: Callable[[str, list[Artifact[MsgT]]], str] = _default_digest_fallback,
-        digest_text: Callable[[Artifact[SummaryT]], str] = _default_digest_text,
-        order_key: Callable[[Artifact[MsgT]], Any] = lambda a: a.created_at,
-        digest_id: str = "digest",
-        select: Select | Sequence[Select] | None = None,
-        provenance: RelationName | str | bool | None = None,
-    ):
-        if window < 0:
-            raise ValueError("window must be >= 0")
-        if trigger < 1:
-            raise ValueError("trigger must be >= 1")
-        if trigger < window:
-            raise ValueError("trigger must be >= window")
-        if not digest_id:
-            raise ValueError("digest_id must be a non-empty string")
-        message_types = _message_types(message_type)
-        super().__init__(
-            artifact_type=artifact_type,
-            deletes=message_types,
-            select=select,
-            provenance=provenance,
-        )
-        self.message_types = message_types
-        self.message_type = message_type
-        self.summarize = summarize
-        self.build = build
-        self.window = window
-        self.trigger = trigger
-        self.fallback = fallback
-        self.digest_text = digest_text
-        self.order_key = order_key
-        self.digest_id = digest_id
-
-    async def run(
-        self, context: Context, trigger: Artifact[Any] | None = None
+    async def fold_digest(
+        context: Context,
+        source_art: Artifact[Any] | None,
     ) -> list[Any] | None:
-        messages = sorted(
-            _collect_messages(context, self.message_types), key=self.order_key
-        )
-        if len(messages) <= self.trigger:
+        del source_art
+        messages = sorted(_collect_messages(context, message_types), key=order_key)
+        if len(messages) <= trigger:
             return None
-        stale = messages[: max(0, len(messages) - self.window)]
+        stale = messages[: max(0, len(messages) - window)]
         if not stale:
             return None
-        previous = context.get(self.digest_id)
-        previous_text = self.digest_text(previous) if previous is not None else ""
-        text = await self.summarize(context.resources, previous_text, stale)
+        previous = context.get(digest_id)
+        previous_text = digest_text(previous) if previous is not None else ""
+        text = await summarize(context.resources, previous_text, stale)
         if text is None:
-            text = self.fallback(previous_text, stale)
-        # `Artifact` with an existing id refreshes it (§42/§43), so one result
-        # covers both the first fold and every later one.
+            text = fallback(previous_text, stale)
         return [
-            Artifact(self.build(text), id=self.digest_id),
+            Artifact(build(text), id=digest_id),
             *(Deleted(message, reason="digest-fold") for message in stale),
         ]
+
+    fold_digest.__annotations__ = {
+        "context": Context,
+        "source_art": _source_annotation(message_types),
+        "return": _digest_result_annotation(artifact_type, message_types),
+    }
+    node = flow.node(
+        fold_digest,
+        name=name,
+        inputs={"source_art": source_port},
+        provenance=provenance,
+    )
+    return node.case(artifact_type)
 
 
 def llm_summarizer(
@@ -324,7 +354,7 @@ def llm_summarizer(
     max_tokens: int | None = None,
     on_error: OnStructuredError | None = None,
 ) -> Callable[[RuntimeResources, str], Awaitable[str | None]]:
-    """Builds a `WindowSummarizer(summarize=...)` callback from a system
+    """Builds an `add_window_summarizer(summarize=...)` callback from a system
     prompt, via `llm_reply` — the common case, no custom schema class needed.
     """
 
@@ -372,7 +402,7 @@ def llm_digest_summarizer(
     max_tokens: int | None = None,
     on_error: OnStructuredError | None = None,
 ) -> Callable[[RuntimeResources, str, list[Artifact[Any]]], Awaitable[str | None]]:
-    """Builds a `RollingDigestSummarizer(summarize=...)` callback.
+    """Builds an `add_rolling_digest_summarizer(summarize=...)` callback.
 
     The common case covers the whole "fold stale turns into a digest" loop:
 
@@ -448,9 +478,9 @@ def llm_digest_summarizer(
 
 
 __all__ = [
-    "RollingDigestSummarizer",
-    "WindowSummarizer",
-    "WindowPruner",
+    "add_rolling_digest_summarizer",
+    "add_window_pruner",
+    "add_window_summarizer",
     "llm_digest_summarizer",
     "llm_summarizer",
 ]

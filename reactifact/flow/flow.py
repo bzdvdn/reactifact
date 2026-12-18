@@ -161,6 +161,7 @@ class Port(Generic[T]):
         default=None, repr=False, compare=False
     )
     debounced: bool = False
+    include_subclasses: bool = False
     join: _JoinSpec | None = field(default=None, repr=False, compare=False)
 
     @property
@@ -197,6 +198,7 @@ class Port(Generic[T]):
             watch=self.watch,
             condition=self.condition,
             debounced=self.debounced,
+            include_subclasses=self.include_subclasses,
             join=self.join,
         )
         return port
@@ -219,6 +221,10 @@ class Port(Generic[T]):
         """Collapse multiple matching events in one generation into one wake."""
         return replace(self, debounced=True)
 
+    def subclasses(self) -> Port[T]:
+        """Also wake for subclasses of this port's artifact model."""
+        return replace(self, include_subclasses=True)
+
     def case(self, model: type[U]) -> Port[U]:
         allowed = _union_parts(self.base_model)
         if allowed and model not in allowed:
@@ -237,6 +243,7 @@ class Port(Generic[T]):
             watch=self.watch,
             condition=self.condition,
             debounced=self.debounced,
+            include_subclasses=self.include_subclasses,
             join=self.join,
         )
         return port
@@ -753,6 +760,7 @@ class Flow:
                             condition=condition,
                             event_types=event_types,
                             debounce=port.debounced,
+                            include_subclasses=port.include_subclasses,
                         )
                     )
         for join_spec, ports in join_ports.values():

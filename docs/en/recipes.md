@@ -410,15 +410,17 @@ reading `Context`. `select=Select.on_create` makes it one artifact per turn;
 `ensure=True` makes a re-run a no-op. Combine with
 `Annotated[..., Select.all().unscoped()]` when another step also needs full history.
 
-## `WindowSummarizer` — periodic conversation checkpoints (§27, §37)
+## `add_window_summarizer` — periodic conversation checkpoints (§27, §37)
 
 Long-running chat memory is just state: message artifacts accumulate, and a
 summarizer condenses the recent window every N messages into a checkpoint
-artifact. The recipe owns the window size, cadence, and idempotency; the domain
-owns *how* to summarize and *what* the summary artifact looks like:
+artifact. The builder mounts a typed Flow node that owns the window size,
+cadence, and idempotency; the domain owns *how* to summarize and *what* the
+summary artifact looks like:
 
 ```python
-from reactifact.recipes import WindowSummarizer, llm_summarizer
+from reactifact import Flow
+from reactifact.recipes import add_window_summarizer, llm_summarizer
 
 
 class Summary(BaseModel):
@@ -430,17 +432,16 @@ def build_summary(round_no: int, text: str) -> Summary:
     return Summary(round=round_no, text=text)
 
 
-ChatGroup = Group(
-    steps=[
-            WindowSummarizer(
-                Msg, Summary,
-                summarize=llm_summarizer("Condense the recent conversation into a short memory note."),
-                build=build_summary,
-                window=8,   # messages fed into one summary
-                every=4,    # produce a new checkpoint every N messages
-            ),
-        ],
-    on=Msg,
+flow = Flow("chat")
+message = flow.input(Msg)
+summary = add_window_summarizer(
+    flow,
+    source=message,
+    artifact_type=Summary,
+    summarize=llm_summarizer("Condense the recent conversation into a short memory note."),
+    build=build_summary,
+    window=8,   # messages fed into one summary
+    every=4,    # produce a new checkpoint every N messages
     name="chat",
 )
 ```
@@ -457,42 +458,44 @@ ChatGroup = Group(
   several messages arrive in one generation.
 - `render`/`order_key`/`id_of` are all overridable if the defaults (role/text
   rendering, `created_at` ordering) don't fit your artifact.
-- `message_type` also accepts a sequence of types (e.g. `[UserQuery, Answer]`),
-  so one checkpoint covers a heterogeneous thread.
+- Pass several source ports (`source=[question, answer]`) so one checkpoint
+  covers a heterogeneous thread.
 
-**Do not pair it with `WindowPruner`.** The checkpoint cadence is based on the
-message count, and pruning stops that count from growing, so the next checkpoint
-never arrives. Use `RollingDigestSummarizer` when the raw window must be bounded
-(and summarized), or `WindowPruner` alone when you only need a bounded raw
-transcript:
+**Do not pair it with `add_window_pruner`.** The checkpoint cadence is based on
+the message count, and pruning stops that count from growing, so the next
+checkpoint never arrives. Use `add_rolling_digest_summarizer` when the raw
+window must be bounded (and summarized), or `add_window_pruner` alone when you
+only need a bounded raw transcript:
 
 ```python
-from reactifact.recipes import WindowPruner
+from reactifact.recipes import add_window_pruner
 
-steps = [WindowPruner(Msg, keep=8)]
+flow = Flow("prune")
+message = flow.input(Msg)
+add_window_pruner(flow, source=message, keep=8)
 ```
 
-`WindowPruner` is also standalone-useful and accepts the same single type or
-sequence of types.
+`add_window_pruner` is also standalone-useful and accepts one source port or a
+sequence of ports.
 
-`provenance=` is forwarded to `Step`; with `provenance=DERIVED_FROM` the
-created summary is linked to the message that woke the step.
+`provenance=` is forwarded to the Flow node; with `provenance=DERIVED_FROM` the
+created summary is linked to the message that woke the node.
 
 See `tests/test_recipes_memory.py` for the runnable cases.
 
-## `RollingDigestSummarizer` — one growing memory instead of per-round checkpoints (§27, §37)
+## `add_rolling_digest_summarizer` — one growing memory instead of per-round checkpoints (§27, §37)
 
-`WindowSummarizer` keeps every round's snapshot around; some apps instead
+`add_window_summarizer` keeps every round's snapshot around; some apps instead
 want a single memory note that keeps accumulating, with only a small raw
-tail kept verbatim. `RollingDigestSummarizer` is that other shape: once the
-conversation passes `trigger` messages, it folds everything older than
+tail kept verbatim. `add_rolling_digest_summarizer` is that other shape: once
+the conversation passes `trigger` messages, it folds everything older than
 `window` into one digest artifact — each fold rewrites the digest from the
 *previous* digest text plus the newly stale messages — and deletes the
 folded messages itself:
 
 ```python
-from reactifact._step import Select
-from reactifact.recipes import RollingDigestSummarizer, llm_digest_summarizer
+from reactifact import Flow
+from reactifact.recipes import add_rolling_digest_summarizer, llm_digest_summarizer
 
 
 class Digest(BaseModel):
@@ -503,23 +506,21 @@ def build_digest(text: str) -> Digest:
     return Digest(text=text)
 
 
-ChatGroup = Group(
-    steps=[
-            RollingDigestSummarizer(
-                Msg, Digest,
-                summarize=llm_digest_summarizer("Fold the new messages into the running memory note."),
-                build=build_digest,
-                window=8,    # messages kept raw
-                trigger=12,  # fold once the conversation passes this length
-                select=Select[Msg],  # explicit read contract
-            ),
-        ],
-    on=Msg,
+flow = Flow("chat")
+message = flow.input(Msg)
+digest = add_rolling_digest_summarizer(
+    flow,
+    source=message,
+    artifact_type=Digest,
+    summarize=llm_digest_summarizer("Fold the new messages into the running memory note."),
+    build=build_digest,
+    window=8,    # messages kept raw
+    trigger=12,  # fold once the conversation passes this length
     name="chat",
 )
 ```
 
-- `message_type` takes a single type or a sequence of types — e.g.
+- Pass one source port or a sequence (`source=[question, answer]`) — e.g.
   `[Question, FinalResponse]` when a conversation is two artifact types
   interleaved rather than one `Msg` model. They're merged and ordered by
   `order_key` before the window/trigger math runs.
@@ -540,11 +541,11 @@ ChatGroup = Group(
   doesn't use a `text` field.
 - The digest lives at one stable id (`digest` by default, via `digest_id`) —
   each fold refreshes it in place rather than creating a new artifact.
-- Don't pair this with `WindowPruner`: pruning deletes without folding first,
-  which loses the content this recipe means to condense. It manages its own
-  raw window and needs nothing else.
-- `provenance=` is forwarded to `Step`; with `provenance=DERIVED_FROM` the
-  refreshed digest is linked (`derived_from`) to the message that triggered
+- Don't pair this with `add_window_pruner`: pruning deletes without folding
+  first, which loses the content this recipe means to condense. It manages its
+  own raw window and needs nothing else.
+- `provenance=` is forwarded to the Flow node; with `provenance=DERIVED_FROM`
+  the refreshed digest is linked (`derived_from`) to the message that triggered
   the fold.
 
 ### `llm_digest_summarizer` and `ChatMemory.from_transcript`

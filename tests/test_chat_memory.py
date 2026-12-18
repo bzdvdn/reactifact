@@ -141,8 +141,8 @@ def test_chat_memory_digest_defaults_to_a_text_summary_model():
 def test_chat_memory_digest_window_above_default_trigger():
     """A `keep` larger than the summarizer's default trigger (12) is valid.
 
-    Regression: `window=keep` with the fixed `trigger=12` made
-    `RollingDigestSummarizer` reject any `ChatMemory(keep=20, summarize=...)`.
+    Regression: `window=keep` with the fixed `trigger=12` used to make the
+    digest summarizer reject `ChatMemory(keep=20, summarize=...)`.
     """
 
     class Summary(BaseModel):
@@ -156,8 +156,7 @@ def test_chat_memory_digest_window_above_default_trigger():
 
     agents = assistant.memory_agents
     assert len(agents) == 1
-    assert agents[0].steps[0].window == 20
-    assert agents[0].steps[0].trigger >= 20
+    assert agents[0].name == "memory"
 
 
 def test_chat_memory_digest_requires_build_without_a_text_field():

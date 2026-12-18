@@ -260,28 +260,6 @@ Reusable agent shapes. Recipes are documented by example in [Recipes](../en/reci
 
 ::: reactifact.recipes.record_hash
 
-## Memory
-
-### `RollingDigestSummarizer`
-
-::: reactifact.recipes.RollingDigestSummarizer
-
-### `WindowPruner`
-
-::: reactifact.recipes.WindowPruner
-
-### `WindowSummarizer`
-
-::: reactifact.recipes.WindowSummarizer
-
-### `llm_digest_summarizer`
-
-::: reactifact.recipes.llm_digest_summarizer
-
-### `llm_summarizer`
-
-::: reactifact.recipes.llm_summarizer
-
 ## Turn Context
 
 ### `TurnContext`
@@ -299,6 +277,28 @@ Reusable agent shapes. Recipes are documented by example in [Recipes](../en/reci
 ### `looks_like_follow_up`
 
 ::: reactifact.recipes.looks_like_follow_up
+
+## Memory
+
+### `add_rolling_digest_summarizer`
+
+::: reactifact.recipes.add_rolling_digest_summarizer
+
+### `add_window_pruner`
+
+::: reactifact.recipes.add_window_pruner
+
+### `add_window_summarizer`
+
+::: reactifact.recipes.add_window_summarizer
+
+### `llm_digest_summarizer`
+
+::: reactifact.recipes.llm_digest_summarizer
+
+### `llm_summarizer`
+
+::: reactifact.recipes.llm_summarizer
 
 ## Swarm
 

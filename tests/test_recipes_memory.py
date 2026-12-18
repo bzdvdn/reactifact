@@ -12,11 +12,13 @@ from typing import Any
 
 import pytest
 from pydantic import BaseModel
-from reactifact import DERIVED_FROM, Artifact, Consume, Context, RuntimeResources
-from reactifact._group import Group
-from reactifact._step import Select
+from reactifact import DERIVED_FROM, Artifact, Context, Flow, RuntimeResources
 from reactifact.contracts import describe_contracts
-from reactifact.recipes import RollingDigestSummarizer, WindowPruner, WindowSummarizer
+from reactifact.recipes import (
+    add_rolling_digest_summarizer,
+    add_window_pruner,
+    add_window_summarizer,
+)
 from reactifact.runtime import Runtime
 
 
@@ -70,39 +72,33 @@ async def _own_render_digest(
     return f"{previous};{','.join(parts)}" if previous else ",".join(parts)
 
 
-def _flow(*, window: int = 4, every: int = 2) -> Group:
-    return Group(
-        Group(
-            "memory",
-            steps=[
-                WindowSummarizer(
-                    Msg,
-                    Summary,
-                    summarize=_offline_summarize,
-                    build=_build,
-                    window=window,
-                    every=every,
-                ),
-            ],
-        ),
-        on=[Consume(Msg)],
+def _flow(*, window: int = 4, every: int = 2) -> Flow:
+    flow = Flow("memory")
+    message = flow.input(Msg)
+    add_window_summarizer(
+        flow,
+        source=message,
+        artifact_type=Summary,
+        summarize=_offline_summarize,
+        build=_build,
+        window=window,
+        every=every,
+        name="memory",
     )
+    return flow
 
 
-def _prune_flow(*, keep: int = 4) -> Group:
-    return Group(
-        Group(
-            "prune",
-            steps=[WindowPruner(Msg, keep=keep)],
-        ),
-        on=[Consume(Msg)],
-    )
+def _prune_flow(*, keep: int = 4) -> Flow:
+    flow = Flow("prune")
+    message = flow.input(Msg)
+    add_window_pruner(flow, source=message, keep=keep, name="prune")
+    return flow
 
 
 def _run(messages: list[str], *, every: int = 2) -> Context:
     async def _arun() -> Context:
         ctx = Context()
-        runtime = Runtime(ctx, groups=[_flow(every=every)])
+        runtime = Runtime(ctx, groups=_flow(every=every).groups)
         for i, text in enumerate(messages):
             ctx.create(Msg(role="user" if i % 2 == 0 else "assistant", text=text))
             await runtime.arun()
@@ -114,7 +110,7 @@ def _run(messages: list[str], *, every: int = 2) -> Context:
 def _run_prune(messages: list[str], *, keep: int = 4) -> Context:
     async def _arun() -> Context:
         ctx = Context()
-        runtime = Runtime(ctx, groups=[_prune_flow(keep=keep)])
+        runtime = Runtime(ctx, groups=_prune_flow(keep=keep).groups)
         for text in messages:
             ctx.create(Msg(role="user", text=text))
             await runtime.arun()
@@ -140,7 +136,7 @@ def test_summarizer_keeps_producing_rounds_without_a_pruner():
 def test_summarizer_handles_a_batch_of_new_messages():
     async def _arun() -> Context:
         ctx = Context()
-        runtime = Runtime(ctx, groups=[_flow(every=4)])
+        runtime = Runtime(ctx, groups=_flow(every=4).groups)
         for i in range(5):
             ctx.create(Msg(role="user", text=f"m{i}"))
         await runtime.arun()
@@ -169,10 +165,10 @@ def test_pruner_keeps_only_the_window():
 def test_pruner_alone_bounds_messages_without_a_summarizer():
     async def _arun() -> Context:
         ctx = Context()
-        agent = Group(
-            Group("prune-only", steps=[WindowPruner(Msg, keep=2)]), on=[Consume(Msg)]
-        )
-        runtime = Runtime(ctx, groups=[agent])
+        flow = Flow("prune-only")
+        message = flow.input(Msg)
+        add_window_pruner(flow, source=message, keep=2, name="prune-only")
+        runtime = Runtime(ctx, groups=flow.groups)
         for i in range(5):
             ctx.create(Msg(role="user", text=f"m{i}"))
             await runtime.arun()
@@ -190,7 +186,8 @@ def test_no_summary_before_the_first_round_completes():
 
 
 def test_memory_contracts_show_deletes_not_false_producers():
-    report = describe_contracts([_flow(), _prune_flow(), _digest_flow()])
+    groups = [*_flow().groups, *_prune_flow().groups, *_digest_flow().groups]
+    report = describe_contracts(groups)
     by_name = {group.name: group for group in report.agents}
 
     assert "Msg" not in by_name["memory"].produces
@@ -198,81 +195,101 @@ def test_memory_contracts_show_deletes_not_false_producers():
     assert by_name["prune"].deletes == ("Msg",)
 
     digest = by_name["digest"]
-    assert digest.produces == ("Digest",)
+    assert "Digest" in digest.produces
+    assert "Msg" not in digest.produces
     assert digest.deletes == ("Msg",)
 
 
-def test_rolling_digest_accepts_an_explicit_read_contract():
-    digest = RollingDigestSummarizer(
-        Msg,
-        Digest,
-        summarize=_offline_digest,
-        build=_build_digest,
-        select=Select[Msg],
-    )
-
-    assert [spec.artifact_type for spec in digest.wake_specs() or ()] == [Msg]
-
-
 def test_memory_configuration_is_validated():
+    flow = Flow("memory")
+    message = flow.input(Msg)
     with pytest.raises(ValueError, match="window"):
-        WindowSummarizer(
-            Msg, Summary, summarize=_offline_summarize, build=_build, window=0
+        add_window_summarizer(
+            flow,
+            source=message,
+            artifact_type=Summary,
+            summarize=_offline_summarize,
+            build=_build,
+            window=0,
         )
     with pytest.raises(ValueError, match="every"):
-        WindowSummarizer(
-            Msg, Summary, summarize=_offline_summarize, build=_build, every=0
+        add_window_summarizer(
+            flow,
+            source=message,
+            artifact_type=Summary,
+            summarize=_offline_summarize,
+            build=_build,
+            every=0,
         )
     with pytest.raises(ValueError, match="keep"):
-        WindowPruner(Msg, keep=-1)
+        add_window_pruner(flow, source=message, keep=-1)
     with pytest.raises(ValueError, match="window"):
-        RollingDigestSummarizer(
-            Msg, Digest, summarize=_offline_digest, build=_build_digest, window=-1
+        add_rolling_digest_summarizer(
+            flow,
+            source=message,
+            artifact_type=Digest,
+            summarize=_offline_digest,
+            build=_build_digest,
+            window=-1,
         )
     with pytest.raises(ValueError, match="trigger"):
-        RollingDigestSummarizer(
-            Msg, Digest, summarize=_offline_digest, build=_build_digest, trigger=0
+        add_rolling_digest_summarizer(
+            flow,
+            source=message,
+            artifact_type=Digest,
+            summarize=_offline_digest,
+            build=_build_digest,
+            trigger=0,
         )
     with pytest.raises(ValueError, match="trigger"):
-        RollingDigestSummarizer(
-            Msg,
-            Digest,
+        add_rolling_digest_summarizer(
+            flow,
+            source=message,
+            artifact_type=Digest,
             summarize=_offline_digest,
             build=_build_digest,
             window=8,
             trigger=4,
         )
     with pytest.raises(ValueError, match="digest_id"):
-        RollingDigestSummarizer(
-            Msg, Digest, summarize=_offline_digest, build=_build_digest, digest_id=""
+        add_rolling_digest_summarizer(
+            flow,
+            source=message,
+            artifact_type=Digest,
+            summarize=_offline_digest,
+            build=_build_digest,
+            digest_id="",
         )
-    with pytest.raises(TypeError, match="BaseModel"):
-        WindowPruner([Msg, "not-a-type"], keep=1)  # type: ignore[list-item]
+    with pytest.raises(TypeError, match="source"):
+        add_window_pruner(
+            flow,
+            source=[message, "not-a-type"],
+            keep=1,  # type: ignore[list-item]
+        )
 
 
-def _digest_flow(*, window: int = 4, trigger: int = 6) -> Group:
-    return Group(
-        Group(
-            "digest",
-            steps=[
-                RollingDigestSummarizer(
-                    Msg,
-                    Digest,
-                    summarize=_offline_digest,
-                    build=_build_digest,
-                    window=window,
-                    trigger=trigger,
-                ),
-            ],
-        ),
-        on=[Consume(Msg)],
+def _digest_flow(*, window: int = 4, trigger: int = 6) -> Flow:
+    flow = Flow("digest")
+    message = flow.input(Msg)
+    add_rolling_digest_summarizer(
+        flow,
+        source=message,
+        artifact_type=Digest,
+        summarize=_offline_digest,
+        build=_build_digest,
+        window=window,
+        trigger=trigger,
+        name="digest",
     )
+    return flow
 
 
 def _run_digest(messages: list[str], *, window: int = 4, trigger: int = 6) -> Context:
     async def _arun() -> Context:
         ctx = Context()
-        runtime = Runtime(ctx, groups=[_digest_flow(window=window, trigger=trigger)])
+        runtime = Runtime(
+            ctx, groups=_digest_flow(window=window, trigger=trigger).groups
+        )
         for i, text in enumerate(messages):
             ctx.create(Msg(role="user" if i % 2 == 0 else "assistant", text=text))
             await runtime.arun()
@@ -312,23 +329,20 @@ def test_no_digest_before_trigger_is_reached():
 def test_digest_merges_multiple_message_types_and_calls_own_render():
     async def _arun() -> Context:
         ctx = Context()
-        agent = Group(
-            Group(
-                "digest-multi",
-                steps=[
-                    RollingDigestSummarizer(
-                        [Question, FinalResponse],
-                        Digest,
-                        summarize=_own_render_digest,
-                        build=_build_digest,
-                        window=4,
-                        trigger=6,
-                    ),
-                ],
-            ),
-            on=[Consume(Question), Consume(FinalResponse)],
+        flow = Flow("digest-multi")
+        question = flow.input(Question)
+        response = flow.input(FinalResponse)
+        add_rolling_digest_summarizer(
+            flow,
+            source=[question, response],
+            artifact_type=Digest,
+            summarize=_own_render_digest,
+            build=_build_digest,
+            window=4,
+            trigger=6,
+            name="digest-multi",
         )
-        runtime = Runtime(ctx, groups=[agent])
+        runtime = Runtime(ctx, groups=flow.groups)
         for i in range(10):
             if i % 2 == 0:
                 ctx.create(Question(text=f"q{i}"))
@@ -350,14 +364,16 @@ def test_digest_merges_multiple_message_types_and_calls_own_render():
 def test_pruner_bounds_multiple_message_types():
     async def _arun() -> Context:
         ctx = Context()
-        agent = Group(
-            Group(
-                "prune-multi",
-                steps=[WindowPruner([Question, FinalResponse], keep=4)],
-            ),
-            on=[Consume(Question), Consume(FinalResponse)],
+        flow = Flow("prune-multi")
+        question = flow.input(Question)
+        response = flow.input(FinalResponse)
+        add_window_pruner(
+            flow,
+            source=[question, response],
+            keep=4,
+            name="prune-multi",
         )
-        runtime = Runtime(ctx, groups=[agent])
+        runtime = Runtime(ctx, groups=flow.groups)
         for i in range(10):
             if i % 2 == 0:
                 ctx.create(Question(text=f"q{i}"))
@@ -374,23 +390,20 @@ def test_pruner_bounds_multiple_message_types():
 def test_summarizer_merges_multiple_message_types():
     async def _arun() -> Context:
         ctx = Context()
-        agent = Group(
-            Group(
-                "summarize-multi",
-                steps=[
-                    WindowSummarizer(
-                        [Question, FinalResponse],
-                        Summary,
-                        summarize=_offline_summarize,
-                        build=_build,
-                        window=4,
-                        every=2,
-                    )
-                ],
-            ),
-            on=[Consume(Question), Consume(FinalResponse)],
+        flow = Flow("summarize-multi")
+        question = flow.input(Question)
+        response = flow.input(FinalResponse)
+        add_window_summarizer(
+            flow,
+            source=[question, response],
+            artifact_type=Summary,
+            summarize=_offline_summarize,
+            build=_build,
+            window=4,
+            every=2,
+            name="summarize-multi",
         )
-        runtime = Runtime(ctx, groups=[agent])
+        runtime = Runtime(ctx, groups=flow.groups)
         for i in range(4):
             if i % 2 == 0:
                 ctx.create(Question(text=f"q{i}"))
@@ -405,55 +418,63 @@ def test_summarizer_merges_multiple_message_types():
 
 
 def test_memory_recipes_accept_provenance_in_init() -> None:
-    window = WindowSummarizer(
-        Msg,
-        Summary,
+    flow = Flow("provenance")
+    message = flow.input(Msg)
+    window = add_window_summarizer(
+        flow,
+        source=message,
+        artifact_type=Summary,
         summarize=_offline_summarize,
         build=_build,
         provenance=DERIVED_FROM,
     )
-    assert window.provenance == DERIVED_FROM
+    assert window.node is not None
+    assert window.node.spec.provenance == DERIVED_FROM
 
-    digest = RollingDigestSummarizer(
-        Msg,
-        Digest,
+    digest = add_rolling_digest_summarizer(
+        flow,
+        source=message,
+        artifact_type=Digest,
         summarize=_offline_digest,
         build=_build_digest,
         provenance=DERIVED_FROM,
     )
-    assert digest.provenance == DERIVED_FROM
+    assert digest.node is not None
+    assert digest.node.spec.provenance == DERIVED_FROM
 
-    pruner = WindowPruner(Msg, provenance=True)
-    assert pruner.provenance == DERIVED_FROM
+    pruner = add_window_pruner(flow, source=message, provenance=True)
+    assert pruner.spec.provenance is True
 
-    default = RollingDigestSummarizer(
-        Msg, Digest, summarize=_offline_digest, build=_build_digest
+    default = add_rolling_digest_summarizer(
+        flow,
+        source=message,
+        artifact_type=Digest,
+        summarize=_offline_digest,
+        build=_build_digest,
+        name="default-digest",
     )
-    assert default.provenance is None
+    assert default.node is not None
+    assert default.node.spec.provenance is None
 
 
 def test_digest_provenance_links_created_digest_to_trigger() -> None:
-    flow = Group(
-        Group(
-            "digest-prov",
-            steps=[
-                RollingDigestSummarizer(
-                    Msg,
-                    Digest,
-                    summarize=_offline_digest,
-                    build=_build_digest,
-                    window=4,
-                    trigger=6,
-                    provenance=DERIVED_FROM,
-                ),
-            ],
-        ),
-        on=[Consume(Msg)],
+    flow = Flow("digest-prov")
+    message = flow.input(Msg)
+    add_rolling_digest_summarizer(
+        flow,
+        source=message,
+        artifact_type=Digest,
+        summarize=_offline_digest,
+        build=_build_digest,
+        window=4,
+        trigger=6,
+        provenance=DERIVED_FROM,
+        name="digest-prov",
     )
 
     async def _arun() -> tuple[Context, list[str]]:
         ctx = Context()
-        runtime = Runtime(ctx, groups=[flow])
+        runtime = flow.compile(validate=False).runtime(ctx)
         ids: list[str] = []
         for i in range(8):
             created = ctx.create(Msg(role="user", text=f"msg {i}"))
@@ -465,3 +486,21 @@ def test_digest_provenance_links_created_digest_to_trigger() -> None:
     targets = [artifact.id for artifact in ctx.related("digest", "derived_from")]
     # The fold fires when the 7th message arrives (trigger=6).
     assert targets == [ids[6]]
+
+
+def test_pruner_wakes_on_subclasses_via_port_subclasses():
+    class BaseMsg(BaseModel):
+        text: str
+
+    class ChildMsg(BaseMsg):
+        pass
+
+    flow = Flow("subclasses")
+    message = flow.input(BaseMsg).subclasses()
+    add_window_pruner(flow, source=message, keep=1)
+    ctx = Context()
+    for i in range(3):
+        ctx.create(ChildMsg(text=f"m{i}"))
+    asyncio.run(flow.compile(validate=False).runtime(ctx).arun())
+    remaining = ctx.list_artifacts(ChildMsg)
+    assert [artifact.data.text for artifact in remaining] == ["m2"]

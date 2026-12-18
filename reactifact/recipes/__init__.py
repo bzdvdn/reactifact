@@ -49,9 +49,9 @@ keep reappearing across agent codebases and the bundled examples:
   artifact provenance, TTL, keyword search and an optional post-commit index
   (`remember_later` → `dispatcher=MemoryStore.dispatch`) (§27) — see
   `recipes.memory_store`;
-- `WindowSummarizer` / `WindowPruner` / `llm_summarizer` — bounded
-  conversation memory: periodic summarization + pruning as two plain
-  steps, domain owns the summarizer callback and the summary artifact
+- `add_window_summarizer` / `add_window_pruner` / `llm_summarizer` — bounded
+  conversation memory: periodic summarization + pruning as typed Flow
+  builders, domain owns the summarizer callback and the summary artifact
   shape (§27, §37) — see `recipes.memory`;
 - `Conversation` / `ConversationMessage` / `add_message` / `create_turn` /
   `transcript` — a canonical multi-turn conversation (an append helper + a
@@ -60,10 +60,10 @@ keep reappearing across agent codebases and the bundled examples:
   that already has separate question/answer types, `Transcript` + `MessageSpec`
   render several typed turns into one `Message` list instead (§27, §37) — see
   `recipes.conversation`;
-- `RollingDigestSummarizer` / `llm_digest_summarizer` — the other bounded-
-  memory shape: one growing digest that folds in whatever falls out of the
-  raw window (instead of `WindowSummarizer`'s per-round checkpoints), and
-  prunes the folded messages itself (§27, §37) — see `recipes.memory`;
+- `add_rolling_digest_summarizer` / `llm_digest_summarizer` — the other
+  bounded-memory shape: one growing digest that folds in whatever falls out of
+  the raw window (instead of `add_window_summarizer`'s per-round checkpoints),
+  and prunes the folded messages itself (§27, §37) — see `recipes.memory`;
 - `keyword_score` / `stem_words` — deterministic text scoring without
   embedders (English and Russian) — see `recipes.text`;
 - `changed_fields` / `earliest_stage` / `downstream_fields` — the
@@ -136,9 +136,9 @@ from .map_reduce import (
     map_reduce,
 )
 from .memory import (
-    RollingDigestSummarizer,
-    WindowPruner,
-    WindowSummarizer,
+    add_rolling_digest_summarizer,
+    add_window_pruner,
+    add_window_summarizer,
     llm_digest_summarizer,
     llm_summarizer,
 )
@@ -210,15 +210,15 @@ __all__ = [
     "MemoryRecord",
     "MemoryStore",
     "record_hash",
-    "RollingDigestSummarizer",
     "Transcript",
     "TranscriptEntry",
     "TurnContext",
     "add_turn_context",
+    "add_rolling_digest_summarizer",
+    "add_window_pruner",
+    "add_window_summarizer",
     "TurnFacts",
     "looks_like_follow_up",
-    "WindowPruner",
-    "WindowSummarizer",
     "add_message",
     "conversation_state",
     "create_turn",
