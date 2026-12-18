@@ -17,7 +17,7 @@ async def search_sources(
     searches: list[Artifact[SearchDone]],
 ) -> tuple[list[Artifact[SourceRef]], Artifact[SearchDone]] | None:
     """Fan-out over all configured sources, with idempotency (§24, §42)."""
-    if searches:
+    if any(done.data.query_id == turn.query_id for done in searches):
         return None
     refs = await search_source_refs(
         context,

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from reactifact import Artifact, Injected, LLMProvider, Progress
-from reactifact.flow.nodes import BaseNode
 
 from ...models import ChatReply, Project, UserMsg
 from ...services.facts import FACT_LABELS, REQUIRED_FACTS
@@ -14,7 +13,7 @@ from ..common import _extract_info, _reply
 from ..design import _make_design_options
 
 
-async def _collect_stage(
+async def collect_stage(
     user: Artifact[UserMsg],
     project: Artifact[Project] | None,
     progress: Progress,
@@ -107,7 +106,5 @@ async def _collect_stage(
         ),
     )
 
-
-collect_stage = BaseNode.from_callable(_collect_stage, name="collect_stage")
 
 __all__ = ["collect_stage"]

@@ -60,7 +60,6 @@ def create_app(db=None, llm=None, store_dir: str | None = None) -> FastAPI:
             columns=[
                 TraceColumn(
                     label="Question",
-                    agent="repair_flow",
                     type=UserMsg,
                     field="text",
                     direction="read",
@@ -68,7 +67,6 @@ def create_app(db=None, llm=None, store_dir: str | None = None) -> FastAPI:
                 ),
                 TraceColumn(
                     label="Stage",
-                    agent="repair_flow",
                     type=Project,
                     field="stage",
                     direction="write",

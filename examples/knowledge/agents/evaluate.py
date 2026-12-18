@@ -4,11 +4,9 @@ from __future__ import annotations
 
 import logging
 
-from reactifact import Artifact, Context, Linked
-from reactifact._step import Select
-from reactifact.flow.groups import NodeGroup
+from reactifact import Artifact, Context, Linked, Updated
 from reactifact.flow.types import LinkSpec
-from reactifact.recipes import StatusMachine, StatusState, match_skills
+from reactifact.recipes import match_skills
 from reactifact.sources import SourceRef
 from reactifact.structured import structured_llm
 
@@ -34,59 +32,43 @@ def _log_llm_outage(reason: str, exc: BaseException | None) -> None:
         logger.warning("BuildAnswer: LLM provider call failed: %r", exc)
 
 
-class EvaluateTurn(StatusMachine[ResearchTurn]):
-    """Moves the turn's status when state changes (deterministic, §24, §69)."""
-
-    selects = (
-        Select[ResearchTurn],
-        Select[SourceRef],
-        Select[TypedDoc],
-        Select[Evidence],
-        Select[Claim],
-        Select[Spreadsheet],
-        Select[Calculation],
-        Select[SearchDone],
-        Select[Answer],
-    )
-    produces = (ResearchTurn,)
-    terminal = frozenset({"answered", "insufficient"})
-
-    def next_status(self, state: StatusState[ResearchTurn]) -> str | None:
-        if state.any(Answer):
-            return "answered"
-        if state.any(SourceRef) and (state.any(Evidence) or state.any(Calculation)):
-            return "answerable"
-        if state.any(SearchDone) and not state.any(SourceRef):
-            return "insufficient"
+async def evaluate_turn(
+    context: Context,
+    turn_art: Artifact[ResearchTurn],
+    refs: list[Artifact[SourceRef]],
+    docs: list[Artifact[TypedDoc]],
+    evidences: list[Artifact[Evidence]],
+    claims: list[Artifact[Claim]],
+    spreadsheets: list[Artifact[Spreadsheet]],
+    calculations: list[Artifact[Calculation]],
+    searches: list[Artifact[SearchDone]],
+    answers: list[Artifact[Answer]],
+) -> Updated[ResearchTurn] | None:
+    """Deterministic turn status machine (§24, §69)."""
+    del docs, claims, spreadsheets  # typed trigger/read inputs, not status signals
+    turn = turn_art.data
+    old_status = turn.status
+    if old_status in {"answered", "insufficient"}:
         return None
-
-    def on_transition(
-        self, context: Context, key: str, old_status: str, new_status: str
-    ) -> None:
-        context.announce(
-            f"Research status: {old_status} → {new_status}",
-            kind="status",
-            query_id=key,
-        )
-
-
-#: Deterministic turn overseer: one agent around the status-machine step.
-ProgressEvaluator = NodeGroup(
-    nodes=[EvaluateTurn()],
-    on=[
-        ResearchTurn,
-        SourceRef,
-        TypedDoc,
-        Evidence,
-        Claim,
-        Spreadsheet,
-        Calculation,
-        SearchDone,
-        Answer,
-    ],
-    name="progress_evaluator",
-    priority=100,
-)
+    if answers:
+        new_status = "answered"
+    elif refs and (evidences or calculations):
+        new_status = "answerable"
+    elif searches and not refs:
+        new_status = "insufficient"
+    else:
+        return None
+    if new_status == old_status:
+        return None
+    context.announce(
+        f"Research status: {old_status} → {new_status}",
+        kind="status",
+        query_id=turn.query_id,
+    )
+    return Updated(
+        turn.model_copy(update={"status": new_status}),
+        id=turn_art.id,
+    )
 
 
 async def build_answer(
@@ -203,4 +185,4 @@ async def build_answer(
     )
 
 
-__all__ = ["EvaluateTurn", "ProgressEvaluator", "build_answer"]
+__all__ = ["build_answer", "evaluate_turn"]

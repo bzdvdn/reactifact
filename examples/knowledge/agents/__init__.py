@@ -9,16 +9,18 @@ from reactifact.sources import SourceRef
 
 from ..models import (
     Answer,
+    Calculation,
     ChatReply,
+    Claim,
     Evidence,
     ResearchTurn,
+    SearchDone,
     Spreadsheet,
     TypedDoc,
     UserQuery,
 )
 from .calculate import calculate_aggregate
-from .evaluate import ProgressEvaluator as _ProgressEvaluator
-from .evaluate import build_answer
+from .evaluate import build_answer, evaluate_turn
 from .evidence import extract_evidence, verify_claims
 from .planner import plan
 from .search import resolve_table, resolve_text, search_sources
@@ -82,18 +84,30 @@ _calculation = flow.node(
     scope="query_id",
     provenance=None,
 )
-flow.recipe(
-    _ProgressEvaluator,
-    source=_research,
-    output=ResearchTurn,
-    name="progress_evaluator",
-)
 _answer = flow.node(
     build_answer,
     inputs={"turn": _research.changed.where(lambda turn: turn.status == "answerable")},
     name="answer_builder",
     scope="query_id",
     provenance=None,
+)
+_search_done = _search.case(SearchDone)
+flow.node(
+    evaluate_turn,
+    inputs={
+        "turn_art": _research.changed,
+        "refs": _source_refs,
+        "docs": _resolver,
+        "evidences": _evidence,
+        "claims": _claims,
+        "spreadsheets": _table_resolver,
+        "calculations": _calculation,
+        "searches": _search_done,
+        "answers": _answer,
+    },
+    name="progress_evaluator",
+    scope="query_id",
+    priority=100,
 )
 flow.output(_answer)
 flow.output(_chat_reply)

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from reactifact import Artifact, LLMProvider, Progress
-from reactifact.flow.nodes import BaseNode
 from reactifact.prompts import PromptTemplate
 from reactifact.structured import structured_llm
 
@@ -67,7 +66,7 @@ async def _make_plan(
     return result.steps
 
 
-async def _plan_stage(
+async def plan_stage(
     project: Artifact[Project],
     progress: Progress,
     llm: LLMProvider | None,
@@ -81,7 +80,5 @@ async def _plan_stage(
         id=project.id,
     )
 
-
-plan_stage = BaseNode.from_callable(_plan_stage, name="plan_stage")
 
 __all__ = ["plan_stage"]

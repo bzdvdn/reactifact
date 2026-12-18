@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 from reactifact import Artifact, Progress
-from reactifact.flow.nodes import BaseNode
 
 from ...models import Project
 from ...services.catalog import Catalog
 from ...services.estimate import build_estimate, qa_budget_warning
 
 
-async def _estimate_stage(
+async def estimate_stage(
     project: Artifact[Project],
     catalog: Catalog,
     progress: Progress,
@@ -30,7 +29,5 @@ async def _estimate_stage(
         id=project.id,
     )
 
-
-estimate_stage = BaseNode.from_callable(_estimate_stage, name="estimate_stage")
 
 __all__ = ["estimate_stage"]

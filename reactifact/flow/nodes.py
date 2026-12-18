@@ -608,12 +608,12 @@ class BaseNode(Step):
             self._apply_outbox(result, effects, created)
             return
         if isinstance(result, Updated):
-            expected = result.expected_version
-            if expected is None:
-                current = effects._context.get(result.id)
-                expected = current.version if current is not None else None
             effects.operations.append(
-                UpdatePatch(result.id, result.data, expected_version=expected)
+                UpdatePatch(
+                    result.id,
+                    result.data,
+                    expected_version=result.expected_version,
+                )
             )
             created.append(result.id)
             return

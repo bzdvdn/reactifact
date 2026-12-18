@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 from reactifact import Artifact, LLMProvider, Progress
-from reactifact.flow.nodes import BaseNode
 from reactifact.structured import llm_reply
 
 from ...models import ChatReply, Project, UserMsg
 from ..common import _assistant_context, _conversation_text, _reply
 
 
-async def _assistant_stage(
+async def assistant_stage(
     user: Artifact[UserMsg] | None,
     project: Artifact[Project] | None,
     history: list[Artifact[UserMsg | ChatReply]],
@@ -76,7 +75,5 @@ def _assistant_fallback(project: Project) -> str:
         "цены из сметы — отвечу по плану."
     )
 
-
-assistant_stage = BaseNode.from_callable(_assistant_stage, name="assistant_stage")
 
 __all__ = ["assistant_stage"]

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from reactifact import Artifact, Injected, LLMProvider, Progress
-from reactifact.flow.nodes import BaseNode
 
 from ...models import ChatReply, Project, UserMsg
 from ...services.images import ImageRenderSettings
@@ -11,7 +10,7 @@ from ..common import _parse_pick, _reply, _wants_more_options
 from .redesign import _handle_style_change, _regenerate_options
 
 
-async def _pick_stage(
+async def pick_stage(
     user: Artifact[UserMsg] | None,
     project: Artifact[Project] | None,
     progress: Progress,
@@ -70,7 +69,5 @@ async def _pick_stage(
         ),
     )
 
-
-pick_stage = BaseNode.from_callable(_pick_stage, name="pick_stage")
 
 __all__ = ["pick_stage"]
