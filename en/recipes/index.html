@@ -1,0 +1,4302 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Reactive, artifact-driven agent runtime: agents transform versioned, typed, provenance-aware artifacts inside an evolving context">
+      
+      
+      
+        <link rel="canonical" href="https://bzdvdn.github.io/reactifact/en/recipes/">
+      
+      
+        <link rel="prev" href="../providers/">
+      
+      
+        <link rel="next" href="../patterns/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../img/reactifact-favicon.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+    
+    
+      
+        <title>Recipes - Reactifact</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.ec1eaa64.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/_mkdocstrings.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#recipes" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Reactifact" class="md-header__button md-logo" aria-label="Reactifact" data-md-component="logo">
+      
+  <img src="../../img/reactifact-mark-header.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Reactifact
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Recipes
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/bzdvdn/reactifact" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    bzdvdn/reactifact
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Start here
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../effects/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Build
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../scheduler-semantics/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Operate
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../migrating/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Migrate & compare
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../api/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../design-notes/adaptive/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Design notes
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../roadmap/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Project
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Reactifact" class="md-nav__button md-logo" aria-label="Reactifact" data-md-component="logo">
+      
+  <img src="../../img/reactifact-mark-header.svg" alt="logo">
+
+    </a>
+    Reactifact
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/bzdvdn/reactifact" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    bzdvdn/reactifact
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_1" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Start here
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_1" id="__nav_1_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Start here
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quickstart
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../concepts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Concepts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../chat/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Multi-turn & chat
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../skills/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agent skills
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Build
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Build
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../effects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Effects
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../sources/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sources
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../knowledge/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Knowledge base
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../providers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Providers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Recipes
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Recipes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#llm_step-a-typed-single-call-agent" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        llm_step — a typed single-call agent
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#find-find_all-locate-typed-artifacts-in-inputs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        find / find_all — locate typed artifacts in inputs
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#add_search_sources-search_sources-typed-search" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        add_search_sources / search_sources — typed search
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#add_materialize_doc-lazy-reference-resolution" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        add_materialize_doc — lazy reference resolution
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#add_status_transition-deterministic-lifecycles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        add_status_transition — deterministic lifecycles
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#add_turn_context-one-conversation-context-per-turn" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        add_turn_context — one conversation context per turn
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#add_window_summarizer-periodic-conversation-checkpoints-27-37" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        add_window_summarizer — periodic conversation checkpoints (§27, §37)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#add_rolling_digest_summarizer-one-growing-memory-instead-of-per-round-checkpoints-27-37" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        add_rolling_digest_summarizer — one growing memory instead of per-round checkpoints (§27, §37)
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="add_rolling_digest_summarizer — one growing memory instead of per-round checkpoints (§27, §37)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#llm_digest_summarizer-and-chatmemoryfrom_transcript" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        llm_digest_summarizer and ChatMemory.from_transcript
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#branching-with-union-returns" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Branching with union returns
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#add_seed_request-turn-the-current-request-into-an-artifact" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        add_seed_request — turn the current request into an artifact
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#add_scoped_cleanup-drop-a-turns-scratch-by-scope" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        add_scoped_cleanup — drop a turn's scratch by scope
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#add_keyed_cleanup-drop-a-turns-scratch-by-artifactkey-ids" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        add_keyed_cleanup — drop a turn's scratch by ArtifactKey ids
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#add_cleanup_plan-scoped-and-keyed-cleanup-in-one-node" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        add_cleanup_plan — scoped and keyed cleanup in one node
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#run_tool_loop-a-bounded-native-tool-calling-loop-46-47" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        run_tool_loop — a bounded native tool-calling loop (§46, §47)
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="run_tool_loop — a bounded native tool-calling loop (§46, §47)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#resuming-a-loop" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Resuming a loop
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#keyword_score-stem_words-deterministic-text-scoring-67" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        keyword_score / stem_words — deterministic text scoring (§67)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#skills-keyword-triggered-instruction-snippets-67" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Skills — keyword-triggered instruction snippets (§67)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#add_plan_execute-sequential-plan-execute-finish-24-42-69" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        add_plan_execute — sequential plan → execute → finish (§24, §42, §69)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#add_router-add_approval_gate-classify-then-ask-before-finalizing-60-67" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        add_router / add_approval_gate — classify, then ask before finalizing (§60, §67)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#add_reflection_loop-generate-critique-regenerate-24-42-69" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        add_reflection_loop — generate → critique → regenerate (§24, §42, §69)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#changed_fields-earliest_stage-downstream_fields-change-rebuild" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        changed_fields / earliest_stage / downstream_fields — change → rebuild
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../patterns/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Patterns
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../safety/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Trust & safety
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../testing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Testing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mcp/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MCP
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../a2a/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    A2A
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Operate
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Operate
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../scheduler-semantics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Execution model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../observability/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Observability
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../durability/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Durability & resume
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../branching/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Branching & merge
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../replay/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Replay
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../viz/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Visualization & CLI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Troubleshooting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrate & compare
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Migrate & compare
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../migrating/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../migration-0.40/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating to 0.40.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../migration-0.38/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating to 0.38.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../migration-0.35/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating to 0.35.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../migration-0.33/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating to 0.33.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../migration-0.32/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating to 0.32.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../migration-0.31/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating to 0.31.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../migration-0.30/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating to 0.30.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../migration-0.25/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating to 0.25.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../migration-0.24/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating to 0.24.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../migration-0.23/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating to 0.23.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../migration-0.20/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating from 0.1.x
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../why-reactifact/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Why reactifact
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../comparison/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Comparison
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../port-matrix/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Port matrix
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../reference/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Auto-generated reference
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_5_2" id="__nav_5_2_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Auto-generated reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/knowledge/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Knowledge
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/eval/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/sources/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sources
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/providers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Providers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/masking/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Masking
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/recipes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Recipes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/tracing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tracing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Design notes
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Design notes
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../design-notes/adaptive/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Adaptive scheduler
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../design-notes/patches/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Patch model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Project
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Project
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../roadmap/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Roadmap
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../decisions/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture decisions
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_7_2" id="__nav_7_2_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_7_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Architecture decisions
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0001-derived-graph/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Derived graph
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0002-agent-owns-wake-contract/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agent wake contract
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0003-select-vs-consume/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Select vs Consume
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0004-return-style-first/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Return-style first
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0005-single-process-boundary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Single-process boundary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0006-canonical-select/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Canonical Select
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0007-typed-flow-graph/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Typed Flow graph
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0008-flow-nodes-ports-and-stages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Flow nodes, ports and stages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../decisions/0009-flow-results-and-effects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Flow results and effects
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../constitution/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Constitution
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../release/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release process
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#llm_step-a-typed-single-call-agent" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        llm_step — a typed single-call agent
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#find-find_all-locate-typed-artifacts-in-inputs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        find / find_all — locate typed artifacts in inputs
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#add_search_sources-search_sources-typed-search" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        add_search_sources / search_sources — typed search
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#add_materialize_doc-lazy-reference-resolution" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        add_materialize_doc — lazy reference resolution
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#add_status_transition-deterministic-lifecycles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        add_status_transition — deterministic lifecycles
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#add_turn_context-one-conversation-context-per-turn" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        add_turn_context — one conversation context per turn
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#add_window_summarizer-periodic-conversation-checkpoints-27-37" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        add_window_summarizer — periodic conversation checkpoints (§27, §37)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#add_rolling_digest_summarizer-one-growing-memory-instead-of-per-round-checkpoints-27-37" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        add_rolling_digest_summarizer — one growing memory instead of per-round checkpoints (§27, §37)
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="add_rolling_digest_summarizer — one growing memory instead of per-round checkpoints (§27, §37)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#llm_digest_summarizer-and-chatmemoryfrom_transcript" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        llm_digest_summarizer and ChatMemory.from_transcript
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#branching-with-union-returns" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Branching with union returns
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#add_seed_request-turn-the-current-request-into-an-artifact" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        add_seed_request — turn the current request into an artifact
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#add_scoped_cleanup-drop-a-turns-scratch-by-scope" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        add_scoped_cleanup — drop a turn's scratch by scope
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#add_keyed_cleanup-drop-a-turns-scratch-by-artifactkey-ids" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        add_keyed_cleanup — drop a turn's scratch by ArtifactKey ids
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#add_cleanup_plan-scoped-and-keyed-cleanup-in-one-node" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        add_cleanup_plan — scoped and keyed cleanup in one node
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#run_tool_loop-a-bounded-native-tool-calling-loop-46-47" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        run_tool_loop — a bounded native tool-calling loop (§46, §47)
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="run_tool_loop — a bounded native tool-calling loop (§46, §47)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#resuming-a-loop" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Resuming a loop
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#keyword_score-stem_words-deterministic-text-scoring-67" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        keyword_score / stem_words — deterministic text scoring (§67)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#skills-keyword-triggered-instruction-snippets-67" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Skills — keyword-triggered instruction snippets (§67)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#add_plan_execute-sequential-plan-execute-finish-24-42-69" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        add_plan_execute — sequential plan → execute → finish (§24, §42, §69)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#add_router-add_approval_gate-classify-then-ask-before-finalizing-60-67" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        add_router / add_approval_gate — classify, then ask before finalizing (§60, §67)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#add_reflection_loop-generate-critique-regenerate-24-42-69" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        add_reflection_loop — generate → critique → regenerate (§24, §42, §69)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#changed_fields-earliest_stage-downstream_fields-change-rebuild" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        changed_fields / earliest_stage / downstream_fields — change → rebuild
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+    <a href="https://github.com/bzdvdn/reactifact/edit/master/docs/en/recipes.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="recipes">Recipes<a class="headerlink" href="#recipes" title="Permanent link">&para;</a></h1>
+<p><code>reactifact.recipes</code> contains reusable building blocks that encode patterns which
+recur in every demo. Importing <code>reactifact.recipes</code> does not pull in additional
+dependencies — everything is built on the core.</p>
+<h2 id="llm_step-a-typed-single-call-agent"><code>llm_step</code> — a typed single-call agent<a class="headerlink" href="#llm_step-a-typed-single-call-agent" title="Permanent link">&para;</a></h2>
+<p><code>llm_step</code> mounts a typed Flow node: input port → <code>structured_llm</code> → output
+port. It owns no context and no <code>.ask()</code> method; contracts, traces, budgets,
+replay and provenance come from the normal runtime:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact</span><span class="w"> </span><span class="kn">import</span> <span class="n">Flow</span><span class="p">,</span> <span class="n">RunConfig</span><span class="p">,</span> <span class="n">RuntimeResources</span>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact.recipes</span><span class="w"> </span><span class="kn">import</span> <span class="n">llm_step</span>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="k">class</span><span class="w"> </span><span class="nc">Question</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">text</span><span class="p">:</span> <span class="nb">str</span>
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="k">class</span><span class="w"> </span><span class="nc">Answer</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    <span class="n">text</span><span class="p">:</span> <span class="nb">str</span>
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>
+<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a><span class="n">flow</span> <span class="o">=</span> <span class="n">Flow</span><span class="p">(</span><span class="s2">"qa"</span><span class="p">)</span>
+<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a><span class="n">question</span> <span class="o">=</span> <span class="n">flow</span><span class="o">.</span><span class="n">input</span><span class="p">(</span><span class="n">Question</span><span class="p">)</span>
+<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="n">answer</span> <span class="o">=</span> <span class="n">llm_step</span><span class="p">(</span>
+<a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>    <span class="n">flow</span><span class="p">,</span>
+<a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a>    <span class="n">source</span><span class="o">=</span><span class="n">question</span><span class="p">,</span>
+<a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a>    <span class="n">output</span><span class="o">=</span><span class="n">Answer</span><span class="p">,</span>
+<a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a>    <span class="n">system</span><span class="o">=</span><span class="s2">"Answer in one short sentence."</span><span class="p">,</span>
+<a id="__codelineno-0-18" name="__codelineno-0-18" href="#__codelineno-0-18"></a>    <span class="n">prompt</span><span class="o">=</span><span class="k">lambda</span> <span class="n">q</span><span class="p">:</span> <span class="n">q</span><span class="o">.</span><span class="n">text</span><span class="p">,</span>      <span class="c1"># omitted -&gt; data.text</span>
+<a id="__codelineno-0-19" name="__codelineno-0-19" href="#__codelineno-0-19"></a>    <span class="n">name</span><span class="o">=</span><span class="s2">"answer"</span><span class="p">,</span>
+<a id="__codelineno-0-20" name="__codelineno-0-20" href="#__codelineno-0-20"></a><span class="p">)</span>
+<a id="__codelineno-0-21" name="__codelineno-0-21" href="#__codelineno-0-21"></a><span class="n">flow</span><span class="o">.</span><span class="n">output</span><span class="p">(</span><span class="n">answer</span><span class="p">)</span>
+<a id="__codelineno-0-22" name="__codelineno-0-22" href="#__codelineno-0-22"></a><span class="n">app</span> <span class="o">=</span> <span class="n">flow</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span>
+<a id="__codelineno-0-23" name="__codelineno-0-23" href="#__codelineno-0-23"></a>    <span class="n">config</span><span class="o">=</span><span class="n">RunConfig</span><span class="p">(</span><span class="n">resources</span><span class="o">=</span><span class="n">RuntimeResources</span><span class="o">.</span><span class="n">from_env</span><span class="p">()),</span>
+<a id="__codelineno-0-24" name="__codelineno-0-24" href="#__codelineno-0-24"></a><span class="p">)</span>
+<a id="__codelineno-0-25" name="__codelineno-0-25" href="#__codelineno-0-25"></a><span class="n">result</span> <span class="o">=</span> <span class="n">app</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">Question</span><span class="p">(</span><span class="n">text</span><span class="o">=</span><span class="s2">"What are the three states of water?"</span><span class="p">))</span>
+<a id="__codelineno-0-26" name="__codelineno-0-26" href="#__codelineno-0-26"></a><span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">latest</span><span class="p">(</span><span class="n">Answer</span><span class="p">)</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">text</span><span class="p">)</span>
+</code></pre></div>
+<p>The output gets a stable id (<code>answer:&lt;source-id&gt;</code> lowered from the model name),
+links to its input with <code>derived_from</code> provenance (disable with <code>provenance=None</code>),
+and returns <code>None</code> on no provider/unparseable reply. For tools use
+<code>create_tool_agent(flow, source=..., output=..., tools=..., finish=...)</code>;
+<code>llm_step</code> is the small structured-call recipe, not a separate facade.</p>
+<h2 id="find-find_all-locate-typed-artifacts-in-inputs"><code>find</code> / <code>find_all</code> — locate typed artifacts in <code>inputs</code><a class="headerlink" href="#find-find_all-locate-typed-artifacts-in-inputs" title="Permanent link">&para;</a></h2>
+<p>A step whose agent declares more than one <code>Consume</code> type receives a flat
+<code>list[Artifact[Any]]</code>; picking out "the one Question" or "all the Evidence"
+is the same <code>next((a for a in inputs if isinstance(a.data, X)), None)</code> in
+nearly every step. <code>find</code>/<code>find_all</code> are a typed one-liner for it:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact.recipes</span><span class="w"> </span><span class="kn">import</span> <span class="n">find</span><span class="p">,</span> <span class="n">find_all</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="n">question</span> <span class="o">=</span> <span class="n">find</span><span class="p">(</span><span class="n">inputs</span><span class="p">,</span> <span class="n">Question</span><span class="p">)</span>          <span class="c1"># Artifact[Question] | None</span>
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="n">evidence</span> <span class="o">=</span> <span class="n">find_all</span><span class="p">(</span><span class="n">inputs</span><span class="p">,</span> <span class="n">Evidence</span><span class="p">)</span>       <span class="c1"># list[Artifact[Evidence]]</span>
+</code></pre></div>
+<h2 id="add_search_sources-search_sources-typed-search"><code>add_search_sources</code> / <code>search_sources</code> — typed search<a class="headerlink" href="#add_search_sources-search_sources-typed-search" title="Permanent link">&para;</a></h2>
+<p><code>search_sources</code> is the pure part: it fans out and returns ranked, scoped refs
+without touching a context effect slot. <code>add_search_sources</code> mounts the typed
+Flow node: it wakes on a source artifact, runs the pure search, and creates each
+ref as an <strong>idempotent</strong> <code>SourceRef</code> artifact (<code>id=f"ref:{stable_id}:{owner}"</code>):</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact</span><span class="w"> </span><span class="kn">import</span> <span class="n">Flow</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact.recipes</span><span class="w"> </span><span class="kn">import</span> <span class="n">add_search_sources</span>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="n">flow</span> <span class="o">=</span> <span class="n">Flow</span><span class="p">(</span><span class="s2">"rag"</span><span class="p">)</span>
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="n">question</span> <span class="o">=</span> <span class="n">flow</span><span class="o">.</span><span class="n">input</span><span class="p">(</span><span class="n">Question</span><span class="p">)</span>
+<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="n">refs</span> <span class="o">=</span> <span class="n">add_search_sources</span><span class="p">(</span>
+<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a>    <span class="n">flow</span><span class="p">,</span>
+<a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>    <span class="n">source</span><span class="o">=</span><span class="n">question</span><span class="p">,</span>             <span class="c1"># query defaults to data.text; owner to artifact.id</span>
+<a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a>    <span class="n">query</span><span class="o">=</span><span class="k">lambda</span> <span class="n">artifact</span><span class="p">:</span> <span class="n">artifact</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">text</span><span class="p">,</span>
+<a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a>    <span class="n">owner_id</span><span class="o">=</span><span class="k">lambda</span> <span class="n">artifact</span><span class="p">:</span> <span class="n">artifact</span><span class="o">.</span><span class="n">id</span><span class="p">,</span>
+<a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a>    <span class="n">limit</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span>
+<a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a>    <span class="n">name</span><span class="o">=</span><span class="s2">"search"</span><span class="p">,</span>
+<a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a><span class="p">)</span>  <span class="c1"># Port[SourceRef]: one ref artifact per ranked hit</span>
+</code></pre></div>
+<p><code>query</code>, <code>owner_id</code>, <code>query_id</code> and <code>extra_metadata</code> may be values or callables
+receiving the source <code>Artifact</code>. The node polls every configured source in
+<code>context.resources.sources</code>, ranks by score, keeps the top <code>limit</code>, and tags
+each ref with <code>owner_id</code>/<code>query_id</code>. <code>on_start</code>/<code>on_count</code> hooks receive progress
+events.</p>
+<p>The pure helper remains available when you want to build artifacts yourself
+inside a custom Flow node:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact.recipes</span><span class="w"> </span><span class="kn">import</span> <span class="n">search_sources</span><span class="p">,</span> <span class="n">source_ref_id</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="n">refs</span> <span class="o">=</span> <span class="k">await</span> <span class="n">search_sources</span><span class="p">(</span><span class="n">context</span><span class="p">,</span> <span class="n">query</span><span class="p">,</span> <span class="n">owner_id</span><span class="o">=</span><span class="n">query_id</span><span class="p">,</span> <span class="n">limit</span><span class="o">=</span><span class="mi">5</span><span class="p">)</span>
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="k">return</span> <span class="p">[</span><span class="n">Artifact</span><span class="p">(</span><span class="n">ref</span><span class="p">,</span> <span class="nb">id</span><span class="o">=</span><span class="n">source_ref_id</span><span class="p">(</span><span class="n">ref</span><span class="p">,</span> <span class="n">query_id</span><span class="p">))</span> <span class="k">for</span> <span class="n">ref</span> <span class="ow">in</span> <span class="n">refs</span><span class="p">]</span>
+</code></pre></div>
+<p>Idempotency matters: the caller runs a search once per turn (guarded by its own
+marker) but may <em>re-run</em> on retries; the same ids are re-created, never
+duplicated.</p>
+<h2 id="add_materialize_doc-lazy-reference-resolution"><code>add_materialize_doc</code> — lazy reference resolution<a class="headerlink" href="#add_materialize_doc-lazy-reference-resolution" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact</span><span class="w"> </span><span class="kn">import</span> <span class="n">Flow</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact.recipes</span><span class="w"> </span><span class="kn">import</span> <span class="n">add_materialize_doc</span>
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>
+<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="n">flow</span> <span class="o">=</span> <span class="n">Flow</span><span class="p">(</span><span class="s2">"rag"</span><span class="p">)</span>
+<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="n">ref</span> <span class="o">=</span> <span class="n">flow</span><span class="o">.</span><span class="n">input</span><span class="p">(</span><span class="n">SourceRef</span><span class="p">)</span>
+<a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="n">docs</span> <span class="o">=</span> <span class="n">add_materialize_doc</span><span class="p">(</span>
+<a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>    <span class="n">flow</span><span class="p">,</span>
+<a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>    <span class="n">source</span><span class="o">=</span><span class="n">ref</span><span class="p">,</span>
+<a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a>    <span class="n">doc_type</span><span class="o">=</span><span class="n">TypedDoc</span><span class="p">,</span>
+<a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a>    <span class="n">text_field</span><span class="o">=</span><span class="s2">"content"</span><span class="p">,</span>
+<a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a>    <span class="n">field_map</span><span class="o">=</span><span class="p">{</span><span class="s2">"path"</span><span class="p">:</span> <span class="s2">"locator"</span><span class="p">},</span>
+<a id="__codelineno-4-12" name="__codelineno-4-12" href="#__codelineno-4-12"></a><span class="p">)</span>  <span class="c1"># Port[TypedDoc]</span>
+</code></pre></div>
+<p>The short form builds the document from <code>doc_type=</code>, filling <code>text_field</code> with
+the resolved content and matching fields from the ref (<code>locator</code>, <code>source_id</code>,
+<code>title</code>, <code>query_id</code>, <code>score</code>, <code>metadata</code>). For anything custom, keep the
+factory form:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="n">docs</span> <span class="o">=</span> <span class="n">add_materialize_doc</span><span class="p">(</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>    <span class="n">flow</span><span class="p">,</span>
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>    <span class="n">source</span><span class="o">=</span><span class="n">ref</span><span class="p">,</span>
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>    <span class="n">doc_type</span><span class="o">=</span><span class="n">TypedDoc</span><span class="p">,</span>
+<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>    <span class="n">doc_factory</span><span class="o">=</span><span class="k">lambda</span> <span class="n">_ctx</span><span class="p">,</span> <span class="n">ref</span><span class="p">,</span> <span class="n">content</span><span class="p">:</span> <span class="n">TypedDoc</span><span class="p">(</span>
+<a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>        <span class="n">query_id</span><span class="o">=</span><span class="n">ref</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">query_id</span><span class="p">,</span>
+<a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a>        <span class="n">path</span><span class="o">=</span><span class="n">ref</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">locator</span><span class="p">,</span>
+<a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a>        <span class="n">content</span><span class="o">=</span><span class="n">content</span><span class="p">,</span>
+<a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a>    <span class="p">),</span>
+<a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a>    <span class="n">relation</span><span class="o">=</span><span class="s2">"resolved_from"</span><span class="p">,</span>
+<a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a><span class="p">)</span>
+</code></pre></div>
+<p><code>add_materialize_doc</code> wakes on an <code>Artifact[SourceRef]</code> port, creates the
+document under a stable <code>resolved:{ref_id}</code> id, and links it back with the
+configured relation. An already-resolved document is reused with
+<code>refresh=False</code> (the default re-fetches); a missing source or resolve failure
+does not crash — it calls <code>on_error(ref, exc)</code> and returns <code>None</code>.</p>
+<p>Because sources return <em>references</em>, not payloads, documents are fetched
+<strong>lazily, only when needed</strong> — the rule in the research demo is "resolve a page
+only after the model ranks it relevant".</p>
+<p>The produced document is linked back:
+<code>TypedDoc ──resolved_from──► SourceRef</code> (§34), so the provenance walk
+<code>Answer → Claim → Evidence → Doc → SourceRef</code> stays complete.</p>
+<h2 id="add_status_transition-deterministic-lifecycles"><code>add_status_transition</code> — deterministic lifecycles<a class="headerlink" href="#add_status_transition-deterministic-lifecycles" title="Permanent link">&para;</a></h2>
+<p>Status machines model "an artifact that moves through states" (a research turn:
+<code>researching → answerable → answered</code>). The transition is a <strong>pure function of
+current state</strong>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact</span><span class="w"> </span><span class="kn">import</span> <span class="n">Flow</span>
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact.recipes</span><span class="w"> </span><span class="kn">import</span> <span class="n">StatusState</span><span class="p">,</span> <span class="n">add_status_transition</span>
+<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>
+<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="n">flow</span> <span class="o">=</span> <span class="n">Flow</span><span class="p">(</span><span class="s2">"research"</span><span class="p">)</span>
+<a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="n">turn</span> <span class="o">=</span> <span class="n">flow</span><span class="o">.</span><span class="n">input</span><span class="p">(</span><span class="n">ResearchTurn</span><span class="p">)</span>
+<a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a>
+<a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a>
+<a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a><span class="k">def</span><span class="w"> </span><span class="nf">next_status</span><span class="p">(</span><span class="n">state</span><span class="p">:</span> <span class="n">StatusState</span><span class="p">[</span><span class="n">ResearchTurn</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<a id="__codelineno-6-9" name="__codelineno-6-9" href="#__codelineno-6-9"></a>    <span class="k">if</span> <span class="n">state</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">Answer</span><span class="p">):</span>
+<a id="__codelineno-6-10" name="__codelineno-6-10" href="#__codelineno-6-10"></a>        <span class="k">return</span> <span class="s2">"answered"</span>
+<a id="__codelineno-6-11" name="__codelineno-6-11" href="#__codelineno-6-11"></a>    <span class="k">return</span> <span class="kc">None</span>
+<a id="__codelineno-6-12" name="__codelineno-6-12" href="#__codelineno-6-12"></a>
+<a id="__codelineno-6-13" name="__codelineno-6-13" href="#__codelineno-6-13"></a>
+<a id="__codelineno-6-14" name="__codelineno-6-14" href="#__codelineno-6-14"></a><span class="n">add_status_transition</span><span class="p">(</span>
+<a id="__codelineno-6-15" name="__codelineno-6-15" href="#__codelineno-6-15"></a>    <span class="n">flow</span><span class="p">,</span>
+<a id="__codelineno-6-16" name="__codelineno-6-16" href="#__codelineno-6-16"></a>    <span class="n">source</span><span class="o">=</span><span class="n">turn</span><span class="o">.</span><span class="n">changed</span><span class="p">,</span>
+<a id="__codelineno-6-17" name="__codelineno-6-17" href="#__codelineno-6-17"></a>    <span class="n">next_status</span><span class="o">=</span><span class="n">next_status</span><span class="p">,</span>
+<a id="__codelineno-6-18" name="__codelineno-6-18" href="#__codelineno-6-18"></a>    <span class="n">terminal</span><span class="o">=</span><span class="p">{</span><span class="s2">"answered"</span><span class="p">,</span> <span class="s2">"insufficient"</span><span class="p">},</span>
+<a id="__codelineno-6-19" name="__codelineno-6-19" href="#__codelineno-6-19"></a>    <span class="n">on_transition</span><span class="o">=</span><span class="k">lambda</span> <span class="n">context</span><span class="p">,</span> <span class="n">key</span><span class="p">,</span> <span class="n">old</span><span class="p">,</span> <span class="n">new</span><span class="p">:</span> <span class="n">context</span><span class="o">.</span><span class="n">announce</span><span class="p">(</span>
+<a id="__codelineno-6-20" name="__codelineno-6-20" href="#__codelineno-6-20"></a>        <span class="sa">f</span><span class="s2">"Research status: </span><span class="si">{</span><span class="n">old</span><span class="si">}</span><span class="s2"> → </span><span class="si">{</span><span class="n">new</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span> <span class="n">kind</span><span class="o">=</span><span class="s2">"status"</span><span class="p">,</span> <span class="n">query_id</span><span class="o">=</span><span class="n">key</span>
+<a id="__codelineno-6-21" name="__codelineno-6-21" href="#__codelineno-6-21"></a>    <span class="p">),</span>
+<a id="__codelineno-6-22" name="__codelineno-6-22" href="#__codelineno-6-22"></a>    <span class="n">name</span><span class="o">=</span><span class="s2">"status"</span><span class="p">,</span>
+<a id="__codelineno-6-23" name="__codelineno-6-23" href="#__codelineno-6-23"></a><span class="p">)</span>
+</code></pre></div>
+<p><code>add_status_transition</code> mounts one typed Flow node and returns the target port.
+Mechanics:</p>
+<ul>
+<li><code>next_status(state)</code> receives a typed <code>StatusState[StatusT]</code>: the target plus
+  inputs restricted to the owner key. <code>state.status</code>, <code>state.all(T)</code>,
+  <code>state.any(T)</code> and <code>state.latest(T)</code> replace manual
+  <code>list_artifacts(T)</code> + <code>query_id == key</code> filtering.</li>
+<li>The owner key defaults to <code>query_id_field</code> (<code>"query_id"</code>) or the artifact id;
+  picks the latest target artifact by <code>updated_at</code>; terminal statuses stop the
+  machine.</li>
+<li><code>None</code> or unchanged status is a no-op; otherwise the node returns an
+  <code>Updated</code> optimistic update of the target.</li>
+<li><code>on_transition(context, key, old_status, new_status)</code> runs before the update.</li>
+</ul>
+<p>Put verify logic into another node reacting to status changes — the machine and
+verifier stay separate, deterministic and unit-testable.</p>
+<h2 id="add_turn_context-one-conversation-context-per-turn"><code>add_turn_context</code> — one conversation context per turn<a class="headerlink" href="#add_turn_context-one-conversation-context-per-turn" title="Permanent link">&para;</a></h2>
+<p><code>Transcript</code> renders a window but takes <code>Context</code>; <code>add_turn_context</code> turns the
+common chat shape into a typed Flow node: current query, previous query, bounded
+history, rolling digest and a follow-up flag. Downstream nodes consume
+<code>TurnContext</code> and never reconstruct the conversation themselves.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact</span><span class="w"> </span><span class="kn">import</span> <span class="n">Flow</span>
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact.recipes.conversation</span><span class="w"> </span><span class="kn">import</span> <span class="n">TurnContext</span><span class="p">,</span> <span class="n">TurnFacts</span><span class="p">,</span> <span class="n">add_turn_context</span>
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>
+<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="n">flow</span> <span class="o">=</span> <span class="n">Flow</span><span class="p">(</span><span class="s2">"chat"</span><span class="p">)</span>
+<a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a><span class="n">user</span> <span class="o">=</span> <span class="n">flow</span><span class="o">.</span><span class="n">input</span><span class="p">(</span><span class="n">UserQuery</span><span class="p">)</span>
+<a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>
+<a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a>
+<a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a><span class="k">def</span><span class="w"> </span><span class="nf">build_dialogue</span><span class="p">(</span><span class="n">facts</span><span class="p">:</span> <span class="n">TurnFacts</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">DialogueContext</span><span class="p">:</span>
+<a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a>    <span class="k">return</span> <span class="n">DialogueContext</span><span class="p">(</span>
+<a id="__codelineno-7-10" name="__codelineno-7-10" href="#__codelineno-7-10"></a>        <span class="n">query_id</span><span class="o">=</span><span class="n">facts</span><span class="o">.</span><span class="n">trigger</span><span class="o">.</span><span class="n">id</span><span class="p">,</span>
+<a id="__codelineno-7-11" name="__codelineno-7-11" href="#__codelineno-7-11"></a>        <span class="n">history</span><span class="o">=</span><span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">text</span> <span class="k">for</span> <span class="n">m</span> <span class="ow">in</span> <span class="n">facts</span><span class="o">.</span><span class="n">history</span><span class="p">),</span>
+<a id="__codelineno-7-12" name="__codelineno-7-12" href="#__codelineno-7-12"></a>        <span class="n">prior_question</span><span class="o">=</span><span class="n">facts</span><span class="o">.</span><span class="n">previous_query</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">,</span>
+<a id="__codelineno-7-13" name="__codelineno-7-13" href="#__codelineno-7-13"></a>        <span class="n">prior_answer</span><span class="o">=</span><span class="p">(</span>
+<a id="__codelineno-7-14" name="__codelineno-7-14" href="#__codelineno-7-14"></a>            <span class="n">facts</span><span class="o">.</span><span class="n">previous_answer</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">text</span>
+<a id="__codelineno-7-15" name="__codelineno-7-15" href="#__codelineno-7-15"></a>            <span class="k">if</span> <span class="n">facts</span><span class="o">.</span><span class="n">previous_answer</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+<a id="__codelineno-7-16" name="__codelineno-7-16" href="#__codelineno-7-16"></a>            <span class="k">else</span> <span class="s2">""</span>
+<a id="__codelineno-7-17" name="__codelineno-7-17" href="#__codelineno-7-17"></a>        <span class="p">),</span>
+<a id="__codelineno-7-18" name="__codelineno-7-18" href="#__codelineno-7-18"></a>    <span class="p">)</span>
+<a id="__codelineno-7-19" name="__codelineno-7-19" href="#__codelineno-7-19"></a>
+<a id="__codelineno-7-20" name="__codelineno-7-20" href="#__codelineno-7-20"></a>
+<a id="__codelineno-7-21" name="__codelineno-7-21" href="#__codelineno-7-21"></a><span class="n">turn_context</span> <span class="o">=</span> <span class="n">add_turn_context</span><span class="p">(</span>
+<a id="__codelineno-7-22" name="__codelineno-7-22" href="#__codelineno-7-22"></a>    <span class="n">flow</span><span class="p">,</span>
+<a id="__codelineno-7-23" name="__codelineno-7-23" href="#__codelineno-7-23"></a>    <span class="n">source</span><span class="o">=</span><span class="n">user</span><span class="p">,</span>
+<a id="__codelineno-7-24" name="__codelineno-7-24" href="#__codelineno-7-24"></a>    <span class="n">user_type</span><span class="o">=</span><span class="n">UserQuery</span><span class="p">,</span>
+<a id="__codelineno-7-25" name="__codelineno-7-25" href="#__codelineno-7-25"></a>    <span class="n">assistant_type</span><span class="o">=</span><span class="n">Answer</span><span class="p">,</span>
+<a id="__codelineno-7-26" name="__codelineno-7-26" href="#__codelineno-7-26"></a>    <span class="n">digest_type</span><span class="o">=</span><span class="n">Digest</span><span class="p">,</span>             <span class="c1"># optional; reads digest_id="digest"</span>
+<a id="__codelineno-7-27" name="__codelineno-7-27" href="#__codelineno-7-27"></a>    <span class="n">artifact_type</span><span class="o">=</span><span class="n">DialogueContext</span><span class="p">,</span>  <span class="c1"># custom build target</span>
+<a id="__codelineno-7-28" name="__codelineno-7-28" href="#__codelineno-7-28"></a>    <span class="n">window</span><span class="o">=</span><span class="mi">12</span><span class="p">,</span>
+<a id="__codelineno-7-29" name="__codelineno-7-29" href="#__codelineno-7-29"></a>    <span class="n">ensure</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>                    <span class="c1"># idempotent per turn</span>
+<a id="__codelineno-7-30" name="__codelineno-7-30" href="#__codelineno-7-30"></a>    <span class="n">follow_up</span><span class="o">=</span><span class="n">my_follow_up</span><span class="p">,</span>         <span class="c1"># optional deterministic default</span>
+<a id="__codelineno-7-31" name="__codelineno-7-31" href="#__codelineno-7-31"></a>    <span class="n">build</span><span class="o">=</span><span class="n">build_dialogue</span><span class="p">,</span>           <span class="c1"># TurnFacts -&gt; your artifact</span>
+<a id="__codelineno-7-32" name="__codelineno-7-32" href="#__codelineno-7-32"></a>    <span class="n">name</span><span class="o">=</span><span class="s2">"turn_context"</span><span class="p">,</span>
+<a id="__codelineno-7-33" name="__codelineno-7-33" href="#__codelineno-7-33"></a><span class="p">)</span>
+</code></pre></div>
+<p>The node emits <code>TurnContext</code> (or <code>artifact_type=</code>) with id <code>turn:{trigger.id}</code>;
+<code>history</code> is bounded to the current trigger and keeps <code>turn</code>/<code>session_id</code>.
+<code>TurnFacts</code> includes trigger, current/previous query, previous artifact/answer,
+history, digest and follow-up flag. <code>ensure=True</code> makes a re-run a no-op.</p>
+<h2 id="add_window_summarizer-periodic-conversation-checkpoints-27-37"><code>add_window_summarizer</code> — periodic conversation checkpoints (§27, §37)<a class="headerlink" href="#add_window_summarizer-periodic-conversation-checkpoints-27-37" title="Permanent link">&para;</a></h2>
+<p>Long-running chat memory is just state: message artifacts accumulate, and a
+summarizer condenses the recent window every N messages into a checkpoint
+artifact. The builder mounts a typed Flow node that owns the window size,
+cadence, and idempotency; the domain owns <em>how</em> to summarize and <em>what</em> the
+summary artifact looks like:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact</span><span class="w"> </span><span class="kn">import</span> <span class="n">Flow</span>
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact.recipes</span><span class="w"> </span><span class="kn">import</span> <span class="n">add_window_summarizer</span><span class="p">,</span> <span class="n">llm_summarizer</span>
+<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>
+<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>
+<a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a><span class="k">class</span><span class="w"> </span><span class="nc">Summary</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+<a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a>    <span class="nb">round</span><span class="p">:</span> <span class="nb">int</span>
+<a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a>    <span class="n">text</span><span class="p">:</span> <span class="nb">str</span>
+<a id="__codelineno-8-8" name="__codelineno-8-8" href="#__codelineno-8-8"></a>
+<a id="__codelineno-8-9" name="__codelineno-8-9" href="#__codelineno-8-9"></a>
+<a id="__codelineno-8-10" name="__codelineno-8-10" href="#__codelineno-8-10"></a><span class="k">def</span><span class="w"> </span><span class="nf">build_summary</span><span class="p">(</span><span class="n">round_no</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">text</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Summary</span><span class="p">:</span>
+<a id="__codelineno-8-11" name="__codelineno-8-11" href="#__codelineno-8-11"></a>    <span class="k">return</span> <span class="n">Summary</span><span class="p">(</span><span class="nb">round</span><span class="o">=</span><span class="n">round_no</span><span class="p">,</span> <span class="n">text</span><span class="o">=</span><span class="n">text</span><span class="p">)</span>
+<a id="__codelineno-8-12" name="__codelineno-8-12" href="#__codelineno-8-12"></a>
+<a id="__codelineno-8-13" name="__codelineno-8-13" href="#__codelineno-8-13"></a>
+<a id="__codelineno-8-14" name="__codelineno-8-14" href="#__codelineno-8-14"></a><span class="n">flow</span> <span class="o">=</span> <span class="n">Flow</span><span class="p">(</span><span class="s2">"chat"</span><span class="p">)</span>
+<a id="__codelineno-8-15" name="__codelineno-8-15" href="#__codelineno-8-15"></a><span class="n">message</span> <span class="o">=</span> <span class="n">flow</span><span class="o">.</span><span class="n">input</span><span class="p">(</span><span class="n">Msg</span><span class="p">)</span>
+<a id="__codelineno-8-16" name="__codelineno-8-16" href="#__codelineno-8-16"></a><span class="n">summary</span> <span class="o">=</span> <span class="n">add_window_summarizer</span><span class="p">(</span>
+<a id="__codelineno-8-17" name="__codelineno-8-17" href="#__codelineno-8-17"></a>    <span class="n">flow</span><span class="p">,</span>
+<a id="__codelineno-8-18" name="__codelineno-8-18" href="#__codelineno-8-18"></a>    <span class="n">source</span><span class="o">=</span><span class="n">message</span><span class="p">,</span>
+<a id="__codelineno-8-19" name="__codelineno-8-19" href="#__codelineno-8-19"></a>    <span class="n">artifact_type</span><span class="o">=</span><span class="n">Summary</span><span class="p">,</span>
+<a id="__codelineno-8-20" name="__codelineno-8-20" href="#__codelineno-8-20"></a>    <span class="n">summarize</span><span class="o">=</span><span class="n">llm_summarizer</span><span class="p">(</span><span class="s2">"Condense the recent conversation into a short memory note."</span><span class="p">),</span>
+<a id="__codelineno-8-21" name="__codelineno-8-21" href="#__codelineno-8-21"></a>    <span class="n">build</span><span class="o">=</span><span class="n">build_summary</span><span class="p">,</span>
+<a id="__codelineno-8-22" name="__codelineno-8-22" href="#__codelineno-8-22"></a>    <span class="n">window</span><span class="o">=</span><span class="mi">8</span><span class="p">,</span>   <span class="c1"># messages fed into one summary</span>
+<a id="__codelineno-8-23" name="__codelineno-8-23" href="#__codelineno-8-23"></a>    <span class="n">every</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span>    <span class="c1"># produce a new checkpoint every N messages</span>
+<a id="__codelineno-8-24" name="__codelineno-8-24" href="#__codelineno-8-24"></a>    <span class="n">name</span><span class="o">=</span><span class="s2">"chat"</span><span class="p">,</span>
+<a id="__codelineno-8-25" name="__codelineno-8-25" href="#__codelineno-8-25"></a><span class="p">)</span>
+</code></pre></div>
+<ul>
+<li><code>summarize(resources, history) -&gt; str | None</code> — your callback (or
+  <code>llm_summarizer(system=...)</code>, a thin wrapper over <code>llm_reply</code>); <code>None</code>
+  triggers the recipe's <code>fallback</code> (default: a truncated-history string, never
+  a crash).</li>
+<li><code>build(round_no, text) -&gt; Summary</code> — you own the summary artifact's shape;
+  the recipe never guesses field names.</li>
+<li>The summary id is derived from the message count (<code>summary:{round}</code> by
+  default), so re-running the same generation never duplicates a summary.
+  Batched creation is handled: the latest completed round is produced even when
+  several messages arrive in one generation.</li>
+<li><code>render</code>/<code>order_key</code>/<code>id_of</code> are all overridable if the defaults (role/text
+  rendering, <code>created_at</code> ordering) don't fit your artifact.</li>
+<li>Pass several source ports (<code>source=[question, answer]</code>) so one checkpoint
+  covers a heterogeneous thread.</li>
+</ul>
+<p><strong>Do not pair it with <code>add_window_pruner</code>.</strong> The checkpoint cadence is based on
+the message count, and pruning stops that count from growing, so the next
+checkpoint never arrives. Use <code>add_rolling_digest_summarizer</code> when the raw
+window must be bounded (and summarized), or <code>add_window_pruner</code> alone when you
+only need a bounded raw transcript:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact.recipes</span><span class="w"> </span><span class="kn">import</span> <span class="n">add_window_pruner</span>
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>
+<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="n">flow</span> <span class="o">=</span> <span class="n">Flow</span><span class="p">(</span><span class="s2">"prune"</span><span class="p">)</span>
+<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="n">message</span> <span class="o">=</span> <span class="n">flow</span><span class="o">.</span><span class="n">input</span><span class="p">(</span><span class="n">Msg</span><span class="p">)</span>
+<a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a><span class="n">add_window_pruner</span><span class="p">(</span><span class="n">flow</span><span class="p">,</span> <span class="n">source</span><span class="o">=</span><span class="n">message</span><span class="p">,</span> <span class="n">keep</span><span class="o">=</span><span class="mi">8</span><span class="p">)</span>
+</code></pre></div>
+<p><code>add_window_pruner</code> is also standalone-useful and accepts one source port or a
+sequence of ports.</p>
+<p><code>provenance=</code> is forwarded to the Flow node; with <code>provenance=DERIVED_FROM</code> the
+created summary is linked to the message that woke the node.</p>
+<p>See <code>tests/test_recipes_memory.py</code> for the runnable cases.</p>
+<h2 id="add_rolling_digest_summarizer-one-growing-memory-instead-of-per-round-checkpoints-27-37"><code>add_rolling_digest_summarizer</code> — one growing memory instead of per-round checkpoints (§27, §37)<a class="headerlink" href="#add_rolling_digest_summarizer-one-growing-memory-instead-of-per-round-checkpoints-27-37" title="Permanent link">&para;</a></h2>
+<p><code>add_window_summarizer</code> keeps every round's snapshot around; some apps instead
+want a single memory note that keeps accumulating, with only a small raw
+tail kept verbatim. <code>add_rolling_digest_summarizer</code> is that other shape: once
+the conversation passes <code>trigger</code> messages, it folds everything older than
+<code>window</code> into one digest artifact — each fold rewrites the digest from the
+<em>previous</em> digest text plus the newly stale messages — and deletes the
+folded messages itself:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact</span><span class="w"> </span><span class="kn">import</span> <span class="n">Flow</span>
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact.recipes</span><span class="w"> </span><span class="kn">import</span> <span class="n">add_rolling_digest_summarizer</span><span class="p">,</span> <span class="n">llm_digest_summarizer</span>
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>
+<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a>
+<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a><span class="k">class</span><span class="w"> </span><span class="nc">Digest</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+<a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a>    <span class="n">text</span><span class="p">:</span> <span class="nb">str</span>
+<a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a>
+<a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a>
+<a id="__codelineno-10-9" name="__codelineno-10-9" href="#__codelineno-10-9"></a><span class="k">def</span><span class="w"> </span><span class="nf">build_digest</span><span class="p">(</span><span class="n">text</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Digest</span><span class="p">:</span>
+<a id="__codelineno-10-10" name="__codelineno-10-10" href="#__codelineno-10-10"></a>    <span class="k">return</span> <span class="n">Digest</span><span class="p">(</span><span class="n">text</span><span class="o">=</span><span class="n">text</span><span class="p">)</span>
+<a id="__codelineno-10-11" name="__codelineno-10-11" href="#__codelineno-10-11"></a>
+<a id="__codelineno-10-12" name="__codelineno-10-12" href="#__codelineno-10-12"></a>
+<a id="__codelineno-10-13" name="__codelineno-10-13" href="#__codelineno-10-13"></a><span class="n">flow</span> <span class="o">=</span> <span class="n">Flow</span><span class="p">(</span><span class="s2">"chat"</span><span class="p">)</span>
+<a id="__codelineno-10-14" name="__codelineno-10-14" href="#__codelineno-10-14"></a><span class="n">message</span> <span class="o">=</span> <span class="n">flow</span><span class="o">.</span><span class="n">input</span><span class="p">(</span><span class="n">Msg</span><span class="p">)</span>
+<a id="__codelineno-10-15" name="__codelineno-10-15" href="#__codelineno-10-15"></a><span class="n">digest</span> <span class="o">=</span> <span class="n">add_rolling_digest_summarizer</span><span class="p">(</span>
+<a id="__codelineno-10-16" name="__codelineno-10-16" href="#__codelineno-10-16"></a>    <span class="n">flow</span><span class="p">,</span>
+<a id="__codelineno-10-17" name="__codelineno-10-17" href="#__codelineno-10-17"></a>    <span class="n">source</span><span class="o">=</span><span class="n">message</span><span class="p">,</span>
+<a id="__codelineno-10-18" name="__codelineno-10-18" href="#__codelineno-10-18"></a>    <span class="n">artifact_type</span><span class="o">=</span><span class="n">Digest</span><span class="p">,</span>
+<a id="__codelineno-10-19" name="__codelineno-10-19" href="#__codelineno-10-19"></a>    <span class="n">summarize</span><span class="o">=</span><span class="n">llm_digest_summarizer</span><span class="p">(</span><span class="s2">"Fold the new messages into the running memory note."</span><span class="p">),</span>
+<a id="__codelineno-10-20" name="__codelineno-10-20" href="#__codelineno-10-20"></a>    <span class="n">build</span><span class="o">=</span><span class="n">build_digest</span><span class="p">,</span>
+<a id="__codelineno-10-21" name="__codelineno-10-21" href="#__codelineno-10-21"></a>    <span class="n">window</span><span class="o">=</span><span class="mi">8</span><span class="p">,</span>    <span class="c1"># messages kept raw</span>
+<a id="__codelineno-10-22" name="__codelineno-10-22" href="#__codelineno-10-22"></a>    <span class="n">trigger</span><span class="o">=</span><span class="mi">12</span><span class="p">,</span>  <span class="c1"># fold once the conversation passes this length</span>
+<a id="__codelineno-10-23" name="__codelineno-10-23" href="#__codelineno-10-23"></a>    <span class="n">name</span><span class="o">=</span><span class="s2">"chat"</span><span class="p">,</span>
+<a id="__codelineno-10-24" name="__codelineno-10-24" href="#__codelineno-10-24"></a><span class="p">)</span>
+</code></pre></div>
+<ul>
+<li>Pass one source port or a sequence (<code>source=[question, answer]</code>) — e.g.
+  <code>[Question, FinalResponse]</code> when a conversation is two artifact types
+  interleaved rather than one <code>Msg</code> model. They're merged and ordered by
+  <code>order_key</code> before the window/trigger math runs.</li>
+<li><code>summarize(resources, previous_digest_text, stale_artifacts) -&gt; str | None</code>
+  gets the stale artifacts as a raw list, <em>not</em> a pre-rendered string — the
+  recipe never flattens messages into text for you. That matters when you
+  already have a role/content prompt builder, or the message types don't
+  reduce to one <code>role</code>/<code>text</code> shape: write your own rendering inside
+  <code>summarize</code> and there's no round-trip through this recipe's string format
+  to worry about. <code>llm_digest_summarizer(system=...)</code> is the opt-in default
+  for callers who <em>do</em> want a plain text-in/text-out prompt — it renders with
+  <code>role: text</code> lines (override via its own <code>render=</code>) and labels the previous
+  digest and the new history as two sections of one user turn. <code>None</code> from
+  either path triggers <code>fallback</code>, which defaults to appending a
+  truncated-history line to the previous digest rather than dropping it.</li>
+<li><code>build(text) -&gt; Digest</code> — you own the digest artifact's shape; <code>digest_text</code>
+  is the matching reader (default: <code>artifact.data.text</code>) if your shape
+  doesn't use a <code>text</code> field.</li>
+<li>The digest lives at one stable id (<code>digest</code> by default, via <code>digest_id</code>) —
+  each fold refreshes it in place rather than creating a new artifact.</li>
+<li>Don't pair this with <code>add_window_pruner</code>: pruning deletes without folding
+  first, which loses the content this recipe means to condense. It manages its
+  own raw window and needs nothing else.</li>
+<li><code>provenance=</code> is forwarded to the Flow node; with <code>provenance=DERIVED_FROM</code>
+  the refreshed digest is linked (<code>derived_from</code>) to the message that triggered
+  the fold.</li>
+</ul>
+<h3 id="llm_digest_summarizer-and-chatmemoryfrom_transcript"><code>llm_digest_summarizer</code> and <code>ChatMemory.from_transcript</code><a class="headerlink" href="#llm_digest_summarizer-and-chatmemoryfrom_transcript" title="Permanent link">&para;</a></h3>
+<p><code>llm_digest_summarizer</code> covers the whole "fold stale turns into a digest"
+callback, including the fallback policy:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact.recipes.conversation</span><span class="w"> </span><span class="kn">import</span> <span class="n">MessageSpec</span><span class="p">,</span> <span class="n">Transcript</span>
+<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact.recipes.memory</span><span class="w"> </span><span class="kn">import</span> <span class="n">llm_digest_summarizer</span>
+<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a>
+<a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a><span class="n">transcript</span> <span class="o">=</span> <span class="n">Transcript</span><span class="p">([</span>
+<a id="__codelineno-11-5" name="__codelineno-11-5" href="#__codelineno-11-5"></a>    <span class="n">MessageSpec</span><span class="p">(</span><span class="n">UserQuery</span><span class="p">,</span> <span class="s2">"user"</span><span class="p">),</span>
+<a id="__codelineno-11-6" name="__codelineno-11-6" href="#__codelineno-11-6"></a>    <span class="n">MessageSpec</span><span class="p">(</span><span class="n">Answer</span><span class="p">,</span> <span class="s2">"assistant"</span><span class="p">),</span>
+<a id="__codelineno-11-7" name="__codelineno-11-7" href="#__codelineno-11-7"></a><span class="p">])</span>
+<a id="__codelineno-11-8" name="__codelineno-11-8" href="#__codelineno-11-8"></a>
+<a id="__codelineno-11-9" name="__codelineno-11-9" href="#__codelineno-11-9"></a><span class="n">summarize</span> <span class="o">=</span> <span class="n">llm_digest_summarizer</span><span class="p">(</span>
+<a id="__codelineno-11-10" name="__codelineno-11-10" href="#__codelineno-11-10"></a>    <span class="n">SUMMARY_SYSTEM</span><span class="p">,</span>
+<a id="__codelineno-11-11" name="__codelineno-11-11" href="#__codelineno-11-11"></a>    <span class="n">user</span><span class="o">=</span><span class="n">SUMMARY_USER</span><span class="p">,</span>             <span class="c1"># PromptTemplate with {previous}/{history}</span>
+<a id="__codelineno-11-12" name="__codelineno-11-12" href="#__codelineno-11-12"></a>    <span class="n">render</span><span class="o">=</span><span class="n">transcript</span><span class="o">.</span><span class="n">render</span><span class="p">,</span>      <span class="c1"># typed role lines</span>
+<a id="__codelineno-11-13" name="__codelineno-11-13" href="#__codelineno-11-13"></a>    <span class="n">schema</span><span class="o">=</span><span class="n">AnswerBody</span><span class="p">,</span>             <span class="c1"># structured call; omit for plain text</span>
+<a id="__codelineno-11-14" name="__codelineno-11-14" href="#__codelineno-11-14"></a>    <span class="n">max_fallback_chars</span><span class="o">=</span><span class="mi">4000</span><span class="p">,</span>
+<a id="__codelineno-11-15" name="__codelineno-11-15" href="#__codelineno-11-15"></a>    <span class="n">attempts</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>
+<a id="__codelineno-11-16" name="__codelineno-11-16" href="#__codelineno-11-16"></a>    <span class="n">temperature</span><span class="o">=</span><span class="mf">0.2</span><span class="p">,</span>
+<a id="__codelineno-11-17" name="__codelineno-11-17" href="#__codelineno-11-17"></a>    <span class="n">max_tokens</span><span class="o">=</span><span class="mi">800</span><span class="p">,</span>
+<a id="__codelineno-11-18" name="__codelineno-11-18" href="#__codelineno-11-18"></a><span class="p">)</span>
+<a id="__codelineno-11-19" name="__codelineno-11-19" href="#__codelineno-11-19"></a><span class="n">memory</span> <span class="o">=</span> <span class="n">ChatMemory</span><span class="o">.</span><span class="n">from_transcript</span><span class="p">(</span>
+<a id="__codelineno-11-20" name="__codelineno-11-20" href="#__codelineno-11-20"></a>    <span class="n">transcript</span><span class="p">,</span>
+<a id="__codelineno-11-21" name="__codelineno-11-21" href="#__codelineno-11-21"></a>    <span class="n">keep</span><span class="o">=</span><span class="n">settings</span><span class="o">.</span><span class="n">chat_memory_keep</span><span class="p">,</span>
+<a id="__codelineno-11-22" name="__codelineno-11-22" href="#__codelineno-11-22"></a>    <span class="n">summarize</span><span class="o">=</span><span class="n">summarize</span><span class="p">,</span>
+<a id="__codelineno-11-23" name="__codelineno-11-23" href="#__codelineno-11-23"></a>    <span class="n">summary_type</span><span class="o">=</span><span class="n">ConversationDigest</span><span class="p">,</span>
+<a id="__codelineno-11-24" name="__codelineno-11-24" href="#__codelineno-11-24"></a>    <span class="n">compact_commits</span><span class="o">=</span><span class="n">settings</span><span class="o">.</span><span class="n">chat_memory_commits</span><span class="p">,</span>
+<a id="__codelineno-11-25" name="__codelineno-11-25" href="#__codelineno-11-25"></a><span class="p">)</span>
+</code></pre></div>
+<p>The callback returns the previous digest when there is no new history, skips
+the LLM when <code>resources.llm is None</code>, and falls back to
+<code>previous + "\n" + history</code> (truncated) when the provider raises, returns
+<code>None</code>, or returns blank text. <code>fallback=</code> overrides that policy.</p>
+<h2 id="branching-with-union-returns">Branching with union returns<a class="headerlink" href="#branching-with-union-returns" title="Permanent link">&para;</a></h2>
+<p>The typed Flow branch shape is a node returning a union; each variant becomes a
+case port with <code>node.case(Model)</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact</span><span class="w"> </span><span class="kn">import</span> <span class="n">Flow</span>
+<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>
+<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="n">flow</span> <span class="o">=</span> <span class="n">Flow</span><span class="p">(</span><span class="s2">"research"</span><span class="p">)</span>
+<a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a><span class="n">turn</span> <span class="o">=</span> <span class="n">flow</span><span class="o">.</span><span class="n">input</span><span class="p">(</span><span class="n">ResearchTurn</span><span class="p">)</span>
+<a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a>
+<a id="__codelineno-12-6" name="__codelineno-12-6" href="#__codelineno-12-6"></a>
+<a id="__codelineno-12-7" name="__codelineno-12-7" href="#__codelineno-12-7"></a><span class="k">def</span><span class="w"> </span><span class="nf">route</span><span class="p">(</span><span class="n">turn</span><span class="p">:</span> <span class="n">ResearchTurn</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">MetaAnswer</span> <span class="o">|</span> <span class="n">RagAnswer</span><span class="p">:</span>
+<a id="__codelineno-12-8" name="__codelineno-12-8" href="#__codelineno-12-8"></a>    <span class="k">return</span> <span class="n">RagAnswer</span><span class="p">(</span><span class="n">query_id</span><span class="o">=</span><span class="n">turn</span><span class="o">.</span><span class="n">query_id</span><span class="p">)</span> <span class="k">if</span> <span class="n">turn</span><span class="o">.</span><span class="n">domain</span> <span class="o">==</span> <span class="s2">"rag"</span> <span class="k">else</span> <span class="n">MetaAnswer</span><span class="p">()</span>
+<a id="__codelineno-12-9" name="__codelineno-12-9" href="#__codelineno-12-9"></a>
+<a id="__codelineno-12-10" name="__codelineno-12-10" href="#__codelineno-12-10"></a>
+<a id="__codelineno-12-11" name="__codelineno-12-11" href="#__codelineno-12-11"></a><span class="n">routed</span> <span class="o">=</span> <span class="n">flow</span><span class="o">.</span><span class="n">node</span><span class="p">(</span><span class="n">route</span><span class="p">,</span> <span class="n">inputs</span><span class="o">=</span><span class="p">{</span><span class="s2">"turn"</span><span class="p">:</span> <span class="n">turn</span><span class="p">},</span> <span class="n">name</span><span class="o">=</span><span class="s2">"route"</span><span class="p">)</span>
+<a id="__codelineno-12-12" name="__codelineno-12-12" href="#__codelineno-12-12"></a><span class="n">meta</span> <span class="o">=</span> <span class="n">flow</span><span class="o">.</span><span class="n">node</span><span class="p">(</span><span class="n">meta_handler</span><span class="p">,</span> <span class="n">inputs</span><span class="o">=</span><span class="p">{</span><span class="s2">"answer"</span><span class="p">:</span> <span class="n">routed</span><span class="o">.</span><span class="n">case</span><span class="p">(</span><span class="n">MetaAnswer</span><span class="p">)},</span> <span class="n">name</span><span class="o">=</span><span class="s2">"meta"</span><span class="p">)</span>
+<a id="__codelineno-12-13" name="__codelineno-12-13" href="#__codelineno-12-13"></a><span class="n">rag</span> <span class="o">=</span> <span class="n">flow</span><span class="o">.</span><span class="n">node</span><span class="p">(</span><span class="n">rag_handler</span><span class="p">,</span> <span class="n">inputs</span><span class="o">=</span><span class="p">{</span><span class="s2">"answer"</span><span class="p">:</span> <span class="n">routed</span><span class="o">.</span><span class="n">case</span><span class="p">(</span><span class="n">RagAnswer</span><span class="p">)},</span> <span class="n">name</span><span class="o">=</span><span class="s2">"rag"</span><span class="p">)</span>
+<a id="__codelineno-12-14" name="__codelineno-12-14" href="#__codelineno-12-14"></a><span class="n">flow</span><span class="o">.</span><span class="n">output</span><span class="p">(</span><span class="n">meta</span><span class="p">)</span><span class="o">.</span><span class="n">output</span><span class="p">(</span><span class="n">rag</span><span class="p">)</span>
+</code></pre></div>
+<p>Only the produced variant wakes its case port. For string/field routing with a
+deterministic fallback use <code>add_router(flow, Router(), source=...)</code>; for
+correlated fan-in use <code>flow.join(...)</code> or <code>flow.any_of(...)</code>.</p>
+<p>Multiple producers of one artifact type are normal in a reactive graph.</p>
+<h2 id="add_seed_request-turn-the-current-request-into-an-artifact"><code>add_seed_request</code> — turn the current request into an artifact<a class="headerlink" href="#add_seed_request-turn-the-current-request-into-an-artifact" title="Permanent link">&para;</a></h2>
+<p>The web layer passes per-request data through <code>Runtime.arun(request=...)</code>; this
+recipe writes the typed value as an ordinary artifact with a stable id:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact</span><span class="w"> </span><span class="kn">import</span> <span class="n">Flow</span>
+<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact.recipes</span><span class="w"> </span><span class="kn">import</span> <span class="n">add_seed_request</span>
+<a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a>
+<a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a><span class="n">flow</span> <span class="o">=</span> <span class="n">Flow</span><span class="p">(</span><span class="s2">"seed"</span><span class="p">)</span>
+<a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a><span class="n">query</span> <span class="o">=</span> <span class="n">flow</span><span class="o">.</span><span class="n">input</span><span class="p">(</span><span class="n">UserQuery</span><span class="p">)</span>
+<a id="__codelineno-13-6" name="__codelineno-13-6" href="#__codelineno-13-6"></a><span class="n">seed</span> <span class="o">=</span> <span class="n">add_seed_request</span><span class="p">(</span>
+<a id="__codelineno-13-7" name="__codelineno-13-7" href="#__codelineno-13-7"></a>    <span class="n">flow</span><span class="p">,</span>
+<a id="__codelineno-13-8" name="__codelineno-13-8" href="#__codelineno-13-8"></a>    <span class="n">source</span><span class="o">=</span><span class="n">query</span><span class="p">,</span>
+<a id="__codelineno-13-9" name="__codelineno-13-9" href="#__codelineno-13-9"></a>    <span class="n">identity_type</span><span class="o">=</span><span class="n">UserContext</span><span class="p">,</span>
+<a id="__codelineno-13-10" name="__codelineno-13-10" href="#__codelineno-13-10"></a>    <span class="n">request_key</span><span class="o">=</span><span class="s2">"user"</span><span class="p">,</span>       <span class="c1"># request["user"] when it is already UserContext</span>
+<a id="__codelineno-13-11" name="__codelineno-13-11" href="#__codelineno-13-11"></a>    <span class="nb">id</span><span class="o">=</span><span class="s2">"user_context"</span><span class="p">,</span>        <span class="c1"># or ArtifactKey / callable</span>
+<a id="__codelineno-13-12" name="__codelineno-13-12" href="#__codelineno-13-12"></a>    <span class="n">name</span><span class="o">=</span><span class="s2">"seed"</span><span class="p">,</span>
+<a id="__codelineno-13-13" name="__codelineno-13-13" href="#__codelineno-13-13"></a><span class="p">)</span>
+</code></pre></div>
+<p>For more control pass <code>build=build_user_context</code> (<code>(query, request) -&gt;
+UserContext | None</code>) instead of <code>request_key</code>; <code>build</code> and <code>request_key</code> are
+mutually exclusive. <code>id</code> accepts a fixed string, an <code>ArtifactKey</code> (called with
+<code>query.id</code>) or a callable <code>(query) -&gt; str</code>.</p>
+<h2 id="add_scoped_cleanup-drop-a-turns-scratch-by-scope"><code>add_scoped_cleanup</code> — drop a turn's scratch by scope<a class="headerlink" href="#add_scoped_cleanup-drop-a-turns-scratch-by-scope" title="Permanent link">&para;</a></h2>
+<p><code>add_scoped_cleanup</code> reacts to a terminal artifact port and deletes scratch
+artifacts sharing its correlation value (<code>query_id</code> by default), leaving other
+turns untouched.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact</span><span class="w"> </span><span class="kn">import</span> <span class="n">Flow</span>
+<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact.recipes</span><span class="w"> </span><span class="kn">import</span> <span class="n">add_scoped_cleanup</span>
+<a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a>
+<a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a><span class="n">flow</span> <span class="o">=</span> <span class="n">Flow</span><span class="p">(</span><span class="s2">"cleanup"</span><span class="p">)</span>
+<a id="__codelineno-14-5" name="__codelineno-14-5" href="#__codelineno-14-5"></a><span class="n">terminal</span> <span class="o">=</span> <span class="n">flow</span><span class="o">.</span><span class="n">input</span><span class="p">(</span><span class="n">Answer</span><span class="p">)</span>
+<a id="__codelineno-14-6" name="__codelineno-14-6" href="#__codelineno-14-6"></a><span class="n">add_scoped_cleanup</span><span class="p">(</span>
+<a id="__codelineno-14-7" name="__codelineno-14-7" href="#__codelineno-14-7"></a>    <span class="n">flow</span><span class="p">,</span>
+<a id="__codelineno-14-8" name="__codelineno-14-8" href="#__codelineno-14-8"></a>    <span class="n">source</span><span class="o">=</span><span class="n">terminal</span><span class="o">.</span><span class="n">created</span><span class="p">,</span>
+<a id="__codelineno-14-9" name="__codelineno-14-9" href="#__codelineno-14-9"></a>    <span class="n">scratch_types</span><span class="o">=</span><span class="p">(</span><span class="n">DialogueContext</span><span class="p">,</span> <span class="n">TurnIntent</span><span class="p">,</span> <span class="n">ResearchTurn</span><span class="p">,</span> <span class="n">Evidence</span><span class="p">),</span>
+<a id="__codelineno-14-10" name="__codelineno-14-10" href="#__codelineno-14-10"></a>    <span class="n">scope</span><span class="o">=</span><span class="s2">"query_id"</span><span class="p">,</span>          <span class="c1"># field name, Scope(...) or callable</span>
+<a id="__codelineno-14-11" name="__codelineno-14-11" href="#__codelineno-14-11"></a>    <span class="n">name</span><span class="o">=</span><span class="s2">"cleanup"</span><span class="p">,</span>
+<a id="__codelineno-14-12" name="__codelineno-14-12" href="#__codelineno-14-12"></a><span class="p">)</span>
+</code></pre></div>
+<p>It returns <code>Deleted(...)</code> results, so contracts declare real <code>deletes=(...)</code>
+without pretending the cleanup creates an <code>Answer</code>. <code>scope</code> is required; pass
+<code>None</code> explicitly for a deliberate global cleanup. <code>add_ephemeral_cleanup</code> and
+<code>add_prefixed_cleanup</code> cover id-derived scratch artifacts.</p>
+<h2 id="add_keyed_cleanup-drop-a-turns-scratch-by-artifactkey-ids"><code>add_keyed_cleanup</code> — drop a turn's scratch by <code>ArtifactKey</code> ids<a class="headerlink" href="#add_keyed_cleanup-drop-a-turns-scratch-by-artifactkey-ids" title="Permanent link">&para;</a></h2>
+<p>When artifacts use stable <code>ArtifactKey</code> ids, cleanup can address them directly
+instead of scanning by type:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact</span><span class="w"> </span><span class="kn">import</span> <span class="n">ArtifactKey</span><span class="p">,</span> <span class="n">Flow</span>
+<a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact.recipes.cleanup</span><span class="w"> </span><span class="kn">import</span> <span class="n">add_keyed_cleanup</span>
+<a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a>
+<a id="__codelineno-15-4" name="__codelineno-15-4" href="#__codelineno-15-4"></a><span class="n">AnswerKey</span> <span class="o">=</span> <span class="n">ArtifactKey</span><span class="p">(</span><span class="n">Answer</span><span class="p">,</span> <span class="n">prefix</span><span class="o">=</span><span class="s2">"answer"</span><span class="p">,</span> <span class="n">field</span><span class="o">=</span><span class="s2">"query_id"</span><span class="p">)</span>
+<a id="__codelineno-15-5" name="__codelineno-15-5" href="#__codelineno-15-5"></a><span class="n">IntentKey</span> <span class="o">=</span> <span class="n">ArtifactKey</span><span class="p">(</span><span class="n">TurnIntent</span><span class="p">,</span> <span class="n">prefix</span><span class="o">=</span><span class="s2">"intent"</span><span class="p">,</span> <span class="n">field</span><span class="o">=</span><span class="s2">"query_id"</span><span class="p">)</span>
+<a id="__codelineno-15-6" name="__codelineno-15-6" href="#__codelineno-15-6"></a><span class="n">ContextKey</span> <span class="o">=</span> <span class="n">ArtifactKey</span><span class="p">(</span><span class="n">DialogueContext</span><span class="p">,</span> <span class="n">prefix</span><span class="o">=</span><span class="s2">"context"</span><span class="p">,</span> <span class="n">field</span><span class="o">=</span><span class="s2">"query_id"</span><span class="p">)</span>
+<a id="__codelineno-15-7" name="__codelineno-15-7" href="#__codelineno-15-7"></a>
+<a id="__codelineno-15-8" name="__codelineno-15-8" href="#__codelineno-15-8"></a><span class="n">flow</span> <span class="o">=</span> <span class="n">Flow</span><span class="p">(</span><span class="s2">"cleanup"</span><span class="p">)</span>
+<a id="__codelineno-15-9" name="__codelineno-15-9" href="#__codelineno-15-9"></a><span class="n">terminal</span> <span class="o">=</span> <span class="n">flow</span><span class="o">.</span><span class="n">input</span><span class="p">(</span><span class="n">Answer</span><span class="p">)</span>
+<a id="__codelineno-15-10" name="__codelineno-15-10" href="#__codelineno-15-10"></a><span class="n">add_keyed_cleanup</span><span class="p">(</span>
+<a id="__codelineno-15-11" name="__codelineno-15-11" href="#__codelineno-15-11"></a>    <span class="n">flow</span><span class="p">,</span>
+<a id="__codelineno-15-12" name="__codelineno-15-12" href="#__codelineno-15-12"></a>    <span class="n">source</span><span class="o">=</span><span class="n">terminal</span><span class="o">.</span><span class="n">created</span><span class="p">,</span>
+<a id="__codelineno-15-13" name="__codelineno-15-13" href="#__codelineno-15-13"></a>    <span class="n">scratch_keys</span><span class="o">=</span><span class="p">[</span><span class="n">IntentKey</span><span class="p">,</span> <span class="n">ContextKey</span><span class="p">],</span>
+<a id="__codelineno-15-14" name="__codelineno-15-14" href="#__codelineno-15-14"></a>    <span class="n">name</span><span class="o">=</span><span class="s2">"cleanup"</span><span class="p">,</span>
+<a id="__codelineno-15-15" name="__codelineno-15-15" href="#__codelineno-15-15"></a><span class="p">)</span>
+</code></pre></div>
+<p>Keys should share the terminal's correlation field (<code>query_id</code>) or be singleton
+keys. Cleanup returns <code>Deleted(...)</code>, so contracts stay honest about deletes.</p>
+<h2 id="add_cleanup_plan-scoped-and-keyed-cleanup-in-one-node"><code>add_cleanup_plan</code> — scoped and keyed cleanup in one node<a class="headerlink" href="#add_cleanup_plan-scoped-and-keyed-cleanup-in-one-node" title="Permanent link">&para;</a></h2>
+<p>When a turn has both arbitrary-id scratch artifacts and stable-key artifacts,
+<code>add_cleanup_plan</code> combines the two without two competing cleanup nodes:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact</span><span class="w"> </span><span class="kn">import</span> <span class="n">ArtifactKey</span><span class="p">,</span> <span class="n">Flow</span>
+<a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact.recipes</span><span class="w"> </span><span class="kn">import</span> <span class="n">add_cleanup_plan</span>
+<a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact.tools.use</span><span class="w"> </span><span class="kn">import</span> <span class="n">ToolAnswer</span>
+<a id="__codelineno-16-4" name="__codelineno-16-4" href="#__codelineno-16-4"></a>
+<a id="__codelineno-16-5" name="__codelineno-16-5" href="#__codelineno-16-5"></a><span class="n">AnswerKey</span> <span class="o">=</span> <span class="n">ArtifactKey</span><span class="p">(</span><span class="n">Answer</span><span class="p">,</span> <span class="n">prefix</span><span class="o">=</span><span class="s2">"answer"</span><span class="p">,</span> <span class="n">field</span><span class="o">=</span><span class="s2">"query_id"</span><span class="p">)</span>
+<a id="__codelineno-16-6" name="__codelineno-16-6" href="#__codelineno-16-6"></a><span class="n">ToolAnswerKey</span> <span class="o">=</span> <span class="n">ArtifactKey</span><span class="p">(</span><span class="n">ToolAnswer</span><span class="p">,</span> <span class="n">prefix</span><span class="o">=</span><span class="s2">"tool_answer"</span><span class="p">,</span> <span class="n">field</span><span class="o">=</span><span class="s2">"query_id"</span><span class="p">)</span>
+<a id="__codelineno-16-7" name="__codelineno-16-7" href="#__codelineno-16-7"></a>
+<a id="__codelineno-16-8" name="__codelineno-16-8" href="#__codelineno-16-8"></a><span class="n">flow</span> <span class="o">=</span> <span class="n">Flow</span><span class="p">(</span><span class="s2">"cleanup"</span><span class="p">)</span>
+<a id="__codelineno-16-9" name="__codelineno-16-9" href="#__codelineno-16-9"></a><span class="n">terminal</span> <span class="o">=</span> <span class="n">flow</span><span class="o">.</span><span class="n">input</span><span class="p">(</span><span class="n">Answer</span><span class="p">)</span>
+<a id="__codelineno-16-10" name="__codelineno-16-10" href="#__codelineno-16-10"></a><span class="n">add_cleanup_plan</span><span class="p">(</span>
+<a id="__codelineno-16-11" name="__codelineno-16-11" href="#__codelineno-16-11"></a>    <span class="n">flow</span><span class="p">,</span>
+<a id="__codelineno-16-12" name="__codelineno-16-12" href="#__codelineno-16-12"></a>    <span class="n">source</span><span class="o">=</span><span class="n">terminal</span><span class="o">.</span><span class="n">created</span><span class="p">,</span>
+<a id="__codelineno-16-13" name="__codelineno-16-13" href="#__codelineno-16-13"></a>    <span class="n">scoped</span><span class="o">=</span><span class="p">(</span><span class="n">Evidence</span><span class="p">,</span> <span class="n">ResearchTurn</span><span class="p">),</span>
+<a id="__codelineno-16-14" name="__codelineno-16-14" href="#__codelineno-16-14"></a>    <span class="n">keyed</span><span class="o">=</span><span class="p">(</span><span class="n">ToolAnswerKey</span><span class="p">,),</span>
+<a id="__codelineno-16-15" name="__codelineno-16-15" href="#__codelineno-16-15"></a>    <span class="n">scope</span><span class="o">=</span><span class="s2">"query_id"</span><span class="p">,</span>
+<a id="__codelineno-16-16" name="__codelineno-16-16" href="#__codelineno-16-16"></a>    <span class="n">name</span><span class="o">=</span><span class="s2">"cleanup"</span><span class="p">,</span>
+<a id="__codelineno-16-17" name="__codelineno-16-17" href="#__codelineno-16-17"></a><span class="p">)</span>
+</code></pre></div>
+<p>It returns <code>Deleted(...)</code> for both lists in one cleanup pass per terminal
+artifact. Use the scoped/keyed builders separately only when you need one kind.</p>
+<h2 id="run_tool_loop-a-bounded-native-tool-calling-loop-46-47"><code>run_tool_loop</code> — a bounded native tool-calling loop (§46, §47)<a class="headerlink" href="#run_tool_loop-a-bounded-native-tool-calling-loop-46-47" title="Permanent link">&para;</a></h2>
+<p><code>reactifact.tools.native</code> deliberately ships one-turn helpers, not a loop.
+When you <em>do</em> want the loop — bounded rounds, parallel calls, a forced final
+answer — <code>run_tool_loop</code> is the opt-in recipe; it is not a reactive agent:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact.recipes</span><span class="w"> </span><span class="kn">import</span> <span class="n">parse_tool_calls_with_textual</span><span class="p">,</span> <span class="n">run_tool_loop</span>
+<a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a>
+<a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a><span class="c1"># inside a step with `context: Context` and `effects: Effects`</span>
+<a id="__codelineno-17-4" name="__codelineno-17-4" href="#__codelineno-17-4"></a><span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">run_tool_loop</span><span class="p">(</span>
+<a id="__codelineno-17-5" name="__codelineno-17-5" href="#__codelineno-17-5"></a>    <span class="n">context</span><span class="p">,</span>
+<a id="__codelineno-17-6" name="__codelineno-17-6" href="#__codelineno-17-6"></a>    <span class="n">system</span><span class="o">=</span><span class="s2">"You are a research assistant."</span><span class="p">,</span>
+<a id="__codelineno-17-7" name="__codelineno-17-7" href="#__codelineno-17-7"></a>    <span class="n">user</span><span class="o">=</span><span class="n">question</span><span class="p">,</span>
+<a id="__codelineno-17-8" name="__codelineno-17-8" href="#__codelineno-17-8"></a>    <span class="n">tools</span><span class="o">=</span><span class="p">[</span><span class="n">search_knowledge</span><span class="p">,</span> <span class="n">read_source</span><span class="p">],</span>
+<a id="__codelineno-17-9" name="__codelineno-17-9" href="#__codelineno-17-9"></a>    <span class="n">mandatory</span><span class="o">=</span><span class="s2">"read_source"</span><span class="p">,</span>
+<a id="__codelineno-17-10" name="__codelineno-17-10" href="#__codelineno-17-10"></a>    <span class="n">max_rounds</span><span class="o">=</span><span class="mi">6</span><span class="p">,</span>
+<a id="__codelineno-17-11" name="__codelineno-17-11" href="#__codelineno-17-11"></a>    <span class="n">max_observation_chars</span><span class="o">=</span><span class="mi">4_000</span><span class="p">,</span>   <span class="c1"># cap what goes back into the prompt</span>
+<a id="__codelineno-17-12" name="__codelineno-17-12" href="#__codelineno-17-12"></a>    <span class="n">redact_tool_outputs</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>      <span class="c1"># apply resources.redactor to tool output</span>
+<a id="__codelineno-17-13" name="__codelineno-17-13" href="#__codelineno-17-13"></a>    <span class="n">parse_calls</span><span class="o">=</span><span class="n">parse_tool_calls_with_textual</span><span class="p">,</span>  <span class="c1"># tolerate DSML/XML providers</span>
+<a id="__codelineno-17-14" name="__codelineno-17-14" href="#__codelineno-17-14"></a>    <span class="n">on_tool_calls</span><span class="o">=</span><span class="k">lambda</span> <span class="n">calls</span><span class="p">:</span> <span class="o">...</span><span class="p">,</span>             <span class="c1"># once per round, before tools run</span>
+<a id="__codelineno-17-15" name="__codelineno-17-15" href="#__codelineno-17-15"></a>    <span class="n">on_tool_result</span><span class="o">=</span><span class="k">lambda</span> <span class="n">observation</span><span class="p">:</span> <span class="o">...</span><span class="p">,</span>      <span class="c1"># full ToolObservation per call</span>
+<a id="__codelineno-17-16" name="__codelineno-17-16" href="#__codelineno-17-16"></a>    <span class="n">on_event</span><span class="o">=</span><span class="k">lambda</span> <span class="n">name</span><span class="p">,</span> <span class="n">payload</span><span class="p">:</span> <span class="o">...</span><span class="p">,</span>         <span class="c1"># round/tool/final for SSE</span>
+<a id="__codelineno-17-17" name="__codelineno-17-17" href="#__codelineno-17-17"></a><span class="p">)</span>
+<a id="__codelineno-17-18" name="__codelineno-17-18" href="#__codelineno-17-18"></a><span class="n">effects</span><span class="o">.</span><span class="n">create</span><span class="p">(</span><span class="n">Answer</span><span class="p">(</span><span class="n">text</span><span class="o">=</span><span class="n">result</span><span class="o">.</span><span class="n">text</span><span class="p">))</span>
+</code></pre></div>
+<p>The first argument is <code>Context | RuntimeResources | LLMProvider | None</code> (the
+same sources <code>native_complete</code> accepts); pass <code>resources=</code> when it is a
+provider or <code>None</code>, and no <code>Context</code> is needed outside a step.</p>
+<ul>
+<li>The turn's <code>Budget</code> is honoured between rounds: <code>max_tool_calls</code> caps
+  executions (extra calls come back as tool errors), <code>max_seconds</code> and
+  token/cost limits stop new rounds; the loop then forces an answer.</li>
+<li><code>fallback(ctx, messages, text)</code> runs when no calls were parsed and the text
+  looks like tool-call markup (<code>looks_like_tool_markup</code>); return a string to
+  end the turn (e.g. delegate to a legacy <code>ToolUse</code> loop), or <code>None</code> to accept
+  the text as the answer. It (and <code>redact_output</code>) needs a <code>Context</code> source.</li>
+<li><code>messages=</code> accepts a prepared transcript instead of <code>system=</code>/<code>user=</code>;
+  <code>on_tool_calls(calls)</code> fires once per round before those calls execute.</li>
+<li><code>on_tool_result(observation)</code> runs once per executed call with the full
+  <code>ToolObservation</code> (before prompt truncation); <code>observation.result</code> is the
+  original <code>ToolOutput</code> and <code>observation.data</code> its structured payload, so
+  callers can collect documents/cards without re-parsing the loop.</li>
+<li><code>on_event</code> receives <code>round_start</code>, <code>round_end</code>, <code>tool_call</code>, <code>tool_result</code>,
+  <code>final</code>; <code>round_end</code> carries <code>finish_reason</code>, the raw text and parsed tool
+  names. Tool calls are published through <code>Context.announce(kind="tool")</code> when
+  the source is a <code>Context</code>, so the default <code>Chat()</code> (or an explicit
+  <code>Chat(status_kinds=("status", "tool"))</code>) streams them without a custom loop;
+  <code>round_start</code>/<code>round_end</code> stay <code>agent</code>.</li>
+<li><code>ToolLoopResult.stop_reason</code> is <code>completed</code>, <code>max_rounds</code>, <code>budget</code>,
+  <code>provider_error</code> or <code>fallback</code>; <code>error</code> carries the provider failure detail.
+  Tool failures are also typed: <code>ToolOutput.failed(ToolError(code=, message=,
+  retryable=))</code> surfaces as <code>ToolObservation.error_info</code>, and
+  <code>retry_tool_errors=True</code> retries only the <code>retryable=True</code> ones
+  (<code>tool_retry_attempts</code>/<code>tool_retry_delay</code> control the backoff; retries count
+  as tool executions for <code>Budget.max_tool_calls</code>).</li>
+</ul>
+<h3 id="resuming-a-loop">Resuming a loop<a class="headerlink" href="#resuming-a-loop" title="Permanent link">&para;</a></h3>
+<p><code>ToolLoopResult.messages</code> is the full OpenAI-format transcript: assistant
+<code>tool_calls</code> plus matching <code>tool</code> messages. Continue from it instead of
+replaying completed calls:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a><span class="n">first</span> <span class="o">=</span> <span class="k">await</span> <span class="n">run_tool_loop</span><span class="p">(</span><span class="n">context</span><span class="p">,</span> <span class="n">messages</span><span class="o">=</span><span class="n">messages</span><span class="p">,</span> <span class="n">tools</span><span class="o">=</span><span class="n">tools</span><span class="p">)</span>
+<a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a>
+<a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a><span class="k">if</span> <span class="n">first</span><span class="o">.</span><span class="n">stop_reason</span> <span class="o">==</span> <span class="s2">"max_rounds"</span><span class="p">:</span>
+<a id="__codelineno-18-4" name="__codelineno-18-4" href="#__codelineno-18-4"></a>    <span class="n">second</span> <span class="o">=</span> <span class="k">await</span> <span class="n">run_tool_loop</span><span class="p">(</span>
+<a id="__codelineno-18-5" name="__codelineno-18-5" href="#__codelineno-18-5"></a>        <span class="n">context</span><span class="p">,</span>
+<a id="__codelineno-18-6" name="__codelineno-18-6" href="#__codelineno-18-6"></a>        <span class="n">messages</span><span class="o">=</span><span class="p">[</span>
+<a id="__codelineno-18-7" name="__codelineno-18-7" href="#__codelineno-18-7"></a>            <span class="o">*</span><span class="n">first</span><span class="o">.</span><span class="n">messages</span><span class="p">,</span>
+<a id="__codelineno-18-8" name="__codelineno-18-8" href="#__codelineno-18-8"></a>            <span class="p">{</span><span class="s2">"role"</span><span class="p">:</span> <span class="s2">"user"</span><span class="p">,</span> <span class="s2">"content"</span><span class="p">:</span> <span class="s2">"You must check Confluence before answering."</span><span class="p">},</span>
+<a id="__codelineno-18-9" name="__codelineno-18-9" href="#__codelineno-18-9"></a>        <span class="p">],</span>
+<a id="__codelineno-18-10" name="__codelineno-18-10" href="#__codelineno-18-10"></a>        <span class="n">tools</span><span class="o">=</span><span class="n">tools</span><span class="p">,</span>
+<a id="__codelineno-18-11" name="__codelineno-18-11" href="#__codelineno-18-11"></a>    <span class="p">)</span>
+</code></pre></div>
+<p>The model sees the prior tool results, so it does not repeat completed calls.
+Ids are normalised per loop (and seeded from a prepared transcript), so a
+provider that omits <code>tool_call.id</code> or repeats textual markers cannot corrupt
+the history.</p>
+<h2 id="keyword_score-stem_words-deterministic-text-scoring-67"><code>keyword_score</code> / <code>stem_words</code> — deterministic text scoring (§67)<a class="headerlink" href="#keyword_score-stem_words-deterministic-text-scoring-67" title="Permanent link">&para;</a></h2>
+<p>Where embeddings are optional, keyword coverage is the neutral fallback (the
+English <code>knowledge</code> chat and the Russian <code>repair</code> catalog use it):</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact.recipes</span><span class="w"> </span><span class="kn">import</span> <span class="n">EN_STOPWORDS</span><span class="p">,</span> <span class="n">keyword_score</span><span class="p">,</span> <span class="n">stem_words</span>
+<a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a>
+<a id="__codelineno-19-3" name="__codelineno-19-3" href="#__codelineno-19-3"></a><span class="n">keyword_score</span><span class="p">(</span><span class="s2">"How to set up authentication"</span><span class="p">,</span> <span class="s2">"authentication"</span><span class="p">)</span>          <span class="c1"># 1.0</span>
+<a id="__codelineno-19-4" name="__codelineno-19-4" href="#__codelineno-19-4"></a><span class="n">keyword_score</span><span class="p">(</span><span class="s2">"Установка аутентификации"</span><span class="p">,</span> <span class="s2">"аутентификацию"</span><span class="p">,</span> <span class="n">use_stems</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>  <span class="c1"># 1.0</span>
+<a id="__codelineno-19-5" name="__codelineno-19-5" href="#__codelineno-19-5"></a><span class="n">stem_words</span><span class="p">(</span><span class="s2">"Ремонт комнаты и kitchen"</span><span class="p">)</span>  <span class="c1"># {"ремонт", "комнат", "kitchen"}</span>
+</code></pre></div>
+<ul>
+<li>English stop words are removed from both sides by default (<code>EN_STOPWORDS</code>).</li>
+<li><code>use_stems=True</code> applies a small Russian inflectional stemmer, so
+  «аутентификацию» matches «аутентификация» without a model.</li>
+</ul>
+<h2 id="skills-keyword-triggered-instruction-snippets-67">Skills — keyword-triggered instruction snippets (§67)<a class="headerlink" href="#skills-keyword-triggered-instruction-snippets-67" title="Permanent link">&para;</a></h2>
+<p>A <strong>skill</strong> is the same shape popularized by Claude's Skills: a markdown file
+with a <code>name</code>/<code>description</code> frontmatter and a body of procedural
+instructions. It is not a <code>Source</code> — a <code>Source</code> is retrieved to answer a
+question with facts; a skill is loaded to change <em>how</em> an LLM call for the
+current turn is made (a rule to follow, a format to use) once its description
+matches the situation:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-20-1" name="__codelineno-20-1" href="#__codelineno-20-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact.recipes</span><span class="w"> </span><span class="kn">import</span> <span class="n">load_skills</span><span class="p">,</span> <span class="n">match_skills</span>
+<a id="__codelineno-20-2" name="__codelineno-20-2" href="#__codelineno-20-2"></a>
+<a id="__codelineno-20-3" name="__codelineno-20-3" href="#__codelineno-20-3"></a><span class="c1"># --- once, at startup ---</span>
+<a id="__codelineno-20-4" name="__codelineno-20-4" href="#__codelineno-20-4"></a><span class="n">skills</span> <span class="o">=</span> <span class="n">load_skills</span><span class="p">(</span><span class="s2">"skills/"</span><span class="p">)</span>   <span class="c1"># every *.md file, parsed by frontmatter</span>
+<a id="__codelineno-20-5" name="__codelineno-20-5" href="#__codelineno-20-5"></a>
+<a id="__codelineno-20-6" name="__codelineno-20-6" href="#__codelineno-20-6"></a><span class="c1"># --- per turn, only where it applies ---</span>
+<a id="__codelineno-20-7" name="__codelineno-20-7" href="#__codelineno-20-7"></a><span class="n">situation</span> <span class="o">=</span> <span class="s2">"reporting an answer backed by a number computed from structured storage"</span>
+<a id="__codelineno-20-8" name="__codelineno-20-8" href="#__codelineno-20-8"></a><span class="k">for</span> <span class="n">skill</span> <span class="ow">in</span> <span class="n">match_skills</span><span class="p">(</span><span class="n">skills</span><span class="p">,</span> <span class="n">situation</span><span class="p">):</span>
+<a id="__codelineno-20-9" name="__codelineno-20-9" href="#__codelineno-20-9"></a>    <span class="n">prompt</span> <span class="o">+=</span> <span class="sa">f</span><span class="s2">"</span><span class="se">\n\n</span><span class="s2">Instruction (</span><span class="si">{</span><span class="n">skill</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">): </span><span class="si">{</span><span class="n">skill</span><span class="o">.</span><span class="n">body</span><span class="si">}</span><span class="s2">"</span>
+</code></pre></div>
+<p>A skill file:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-21-1" name="__codelineno-21-1" href="#__codelineno-21-1"></a>---
+<a id="__codelineno-21-2" name="__codelineno-21-2" href="#__codelineno-21-2"></a>name: cost-reporting
+<a id="__codelineno-21-3" name="__codelineno-21-3" href="#__codelineno-21-3"></a><span class="gu">description: How to report a number computed from structured storage. Use when the answer is backed by a deterministic calculation.</span>
+<a id="__codelineno-21-4" name="__codelineno-21-4" href="#__codelineno-21-4"></a><span class="gu">---</span>
+<a id="__codelineno-21-5" name="__codelineno-21-5" href="#__codelineno-21-5"></a>State the exact computed value explicitly, and say plainly it was computed,
+<a id="__codelineno-21-6" name="__codelineno-21-6" href="#__codelineno-21-6"></a>not estimated — name the source and column it came from.
+</code></pre></div>
+<ul>
+<li><code>situation</code> is a short, <strong>code-written</strong> description of what is currently
+  happening, not necessarily the user's raw question — the caller
+  characterizes the moment, the same way the skill's own <code>description</code>
+  characterizes when to use it. This keeps triggering reactive (§8): a skill
+  fires because of what state exists (e.g. a <code>Calculation</code> artifact), not
+  because the code parses the user's phrasing.</li>
+<li>Matching is <code>keyword_score</code> (deterministic, no embeddings) over
+  <code>name + description</code>; only matches at or above <code>threshold</code> (default
+  <code>0.34</code>) are returned, capped at <code>limit</code> (default <code>1</code>) — a skill should be a
+  precise trigger, not a fallback that fires on every turn.</li>
+<li>This is deliberately <strong>not</strong> a new core primitive (§61): a matched skill's
+  <code>body</code> is just a string you prepend to a <code>structured_llm</code>/<code>llm_reply</code>
+  prompt. The <code>knowledge</code> demo's <code>cost-reporting</code> skill
+  (<code>examples/knowledge/skills/</code>) is the canonical instance — see its
+  <a href="https://github.com/bzdvdn/reactifact/blob/master/examples/knowledge/README.md#skills--instructions-loaded-by-the-situation-not-the-graph">README</a>.</li>
+<li><strong>Scope</strong>: this covers the instructions half of Claude's Skills format —
+  frontmatter + procedural markdown. It does not cover the other half —
+  bundled executable scripts a skill can ship and have the model run. That's
+  a deliberate line, not a gap to close: executing a skill's own code is a
+  sandboxing and permissions problem, and reactifact's determinism story
+  (§67) is about <em>not</em> handing the runtime code to execute unreviewed. If you
+  need that, wire the script as a <code>Tool</code> yourself (§46) — reachable from a
+  matched skill's <code>body</code> (name it in the instructions) or independent of it.</li>
+</ul>
+<h2 id="add_plan_execute-sequential-plan-execute-finish-24-42-69"><code>add_plan_execute</code> — sequential plan → execute → finish (§24, §42, §69)<a class="headerlink" href="#add_plan_execute-sequential-plan-execute-finish-24-42-69" title="Permanent link">&para;</a></h2>
+<p>Plan-and-Execute: a plan is drafted once, its steps run <strong>one at a time</strong> — each
+gated on its predecessor's result — and a final answer is synthesized once every
+step has one. The recipe owns ordering, gating, idempotent re-entry and
+completion detection; domain hooks own the three decisions.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-22-1" name="__codelineno-22-1" href="#__codelineno-22-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact</span><span class="w"> </span><span class="kn">import</span> <span class="n">Flow</span>
+<a id="__codelineno-22-2" name="__codelineno-22-2" href="#__codelineno-22-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact.recipes</span><span class="w"> </span><span class="kn">import</span> <span class="n">PlanExecute</span><span class="p">,</span> <span class="n">add_plan_execute</span>
+<a id="__codelineno-22-3" name="__codelineno-22-3" href="#__codelineno-22-3"></a>
+<a id="__codelineno-22-4" name="__codelineno-22-4" href="#__codelineno-22-4"></a>
+<a id="__codelineno-22-5" name="__codelineno-22-5" href="#__codelineno-22-5"></a><span class="k">class</span><span class="w"> </span><span class="nc">MyPlan</span><span class="p">(</span><span class="n">PlanExecute</span><span class="p">[</span><span class="n">Goal</span><span class="p">,</span> <span class="n">PlanStep</span><span class="p">,</span> <span class="n">StepResult</span><span class="p">,</span> <span class="n">FinalAnswer</span><span class="p">]):</span>
+<a id="__codelineno-22-6" name="__codelineno-22-6" href="#__codelineno-22-6"></a>    <span class="n">goal_type</span> <span class="o">=</span> <span class="n">Goal</span>
+<a id="__codelineno-22-7" name="__codelineno-22-7" href="#__codelineno-22-7"></a>    <span class="n">step_type</span> <span class="o">=</span> <span class="n">PlanStep</span>
+<a id="__codelineno-22-8" name="__codelineno-22-8" href="#__codelineno-22-8"></a>    <span class="n">result_type</span> <span class="o">=</span> <span class="n">StepResult</span>
+<a id="__codelineno-22-9" name="__codelineno-22-9" href="#__codelineno-22-9"></a>    <span class="n">final_type</span> <span class="o">=</span> <span class="n">FinalAnswer</span>
+<a id="__codelineno-22-10" name="__codelineno-22-10" href="#__codelineno-22-10"></a>
+<a id="__codelineno-22-11" name="__codelineno-22-11" href="#__codelineno-22-11"></a>    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">plan</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">context</span><span class="p">,</span> <span class="n">goal</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">PlanStep</span><span class="p">]:</span>
+<a id="__codelineno-22-12" name="__codelineno-22-12" href="#__codelineno-22-12"></a>        <span class="o">...</span>  <span class="c1"># ordered steps — index/goal are stamped by the recipe</span>
+<a id="__codelineno-22-13" name="__codelineno-22-13" href="#__codelineno-22-13"></a>
+<a id="__codelineno-22-14" name="__codelineno-22-14" href="#__codelineno-22-14"></a>    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">execute_step</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">context</span><span class="p">,</span> <span class="n">step</span><span class="p">,</span> <span class="n">history</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">StepResult</span><span class="p">:</span>
+<a id="__codelineno-22-15" name="__codelineno-22-15" href="#__codelineno-22-15"></a>        <span class="o">...</span>  <span class="c1"># history: every prior step's result, in order</span>
+<a id="__codelineno-22-16" name="__codelineno-22-16" href="#__codelineno-22-16"></a>
+<a id="__codelineno-22-17" name="__codelineno-22-17" href="#__codelineno-22-17"></a>    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">finish</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">context</span><span class="p">,</span> <span class="n">goal</span><span class="p">,</span> <span class="n">results</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">FinalAnswer</span><span class="p">:</span>
+<a id="__codelineno-22-18" name="__codelineno-22-18" href="#__codelineno-22-18"></a>        <span class="o">...</span>  <span class="c1"># combine every step's result, in order</span>
+<a id="__codelineno-22-19" name="__codelineno-22-19" href="#__codelineno-22-19"></a>
+<a id="__codelineno-22-20" name="__codelineno-22-20" href="#__codelineno-22-20"></a>
+<a id="__codelineno-22-21" name="__codelineno-22-21" href="#__codelineno-22-21"></a><span class="n">flow</span> <span class="o">=</span> <span class="n">Flow</span><span class="p">(</span><span class="s2">"plan-execute"</span><span class="p">)</span>
+<a id="__codelineno-22-22" name="__codelineno-22-22" href="#__codelineno-22-22"></a><span class="n">goal</span> <span class="o">=</span> <span class="n">flow</span><span class="o">.</span><span class="n">input</span><span class="p">(</span><span class="n">Goal</span><span class="p">)</span>
+<a id="__codelineno-22-23" name="__codelineno-22-23" href="#__codelineno-22-23"></a><span class="n">final</span> <span class="o">=</span> <span class="n">add_plan_execute</span><span class="p">(</span><span class="n">flow</span><span class="p">,</span> <span class="n">MyPlan</span><span class="p">(),</span> <span class="n">source</span><span class="o">=</span><span class="n">goal</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"plan-execute"</span><span class="p">)</span>
+<a id="__codelineno-22-24" name="__codelineno-22-24" href="#__codelineno-22-24"></a><span class="n">flow</span><span class="o">.</span><span class="n">output</span><span class="p">(</span><span class="n">final</span><span class="p">)</span>
+</code></pre></div>
+<p>Function-first works the same:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-23-1" name="__codelineno-23-1" href="#__codelineno-23-1"></a><span class="n">runner</span> <span class="o">=</span> <span class="n">PlanExecute</span><span class="o">.</span><span class="n">from_funcs</span><span class="p">(</span>
+<a id="__codelineno-23-2" name="__codelineno-23-2" href="#__codelineno-23-2"></a>    <span class="n">goal_type</span><span class="o">=</span><span class="n">Goal</span><span class="p">,</span>
+<a id="__codelineno-23-3" name="__codelineno-23-3" href="#__codelineno-23-3"></a>    <span class="n">step_type</span><span class="o">=</span><span class="n">PlanStep</span><span class="p">,</span>
+<a id="__codelineno-23-4" name="__codelineno-23-4" href="#__codelineno-23-4"></a>    <span class="n">result_type</span><span class="o">=</span><span class="n">StepResult</span><span class="p">,</span>
+<a id="__codelineno-23-5" name="__codelineno-23-5" href="#__codelineno-23-5"></a>    <span class="n">final_type</span><span class="o">=</span><span class="n">FinalAnswer</span><span class="p">,</span>
+<a id="__codelineno-23-6" name="__codelineno-23-6" href="#__codelineno-23-6"></a>    <span class="n">plan</span><span class="o">=</span><span class="n">plan</span><span class="p">,</span>                    <span class="c1"># sync or async</span>
+<a id="__codelineno-23-7" name="__codelineno-23-7" href="#__codelineno-23-7"></a>    <span class="n">execute_step</span><span class="o">=</span><span class="n">execute_step</span><span class="p">,</span>
+<a id="__codelineno-23-8" name="__codelineno-23-8" href="#__codelineno-23-8"></a>    <span class="n">finish</span><span class="o">=</span><span class="n">finish</span><span class="p">,</span>
+<a id="__codelineno-23-9" name="__codelineno-23-9" href="#__codelineno-23-9"></a><span class="p">)</span>
+<a id="__codelineno-23-10" name="__codelineno-23-10" href="#__codelineno-23-10"></a><span class="n">final</span> <span class="o">=</span> <span class="n">add_plan_execute</span><span class="p">(</span><span class="n">flow</span><span class="p">,</span> <span class="n">runner</span><span class="p">,</span> <span class="n">source</span><span class="o">=</span><span class="n">goal</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"plan-execute"</span><span class="p">)</span>
+</code></pre></div>
+<ul>
+<li><code>step_type</code>/<code>result_type</code> need <code>goal_field</code>/<code>index_field</code> (defaults:
+  <code>"goal"</code>/<code>"index"</code>) with defaults on the fields; the recipe stamps the real
+  values on every create.</li>
+<li>Supports several goals concurrently in one <code>Context</code> — steps/results are
+  scoped by <code>goal_field</code>.</li>
+<li>Provenance: the final artifact is linked <code>supported_by</code> → every step result.</li>
+</ul>
+<p>See <code>tests/test_recipe_plan_execute.py</code> for runnable cases.</p>
+<h2 id="add_router-add_approval_gate-classify-then-ask-before-finalizing-60-67"><code>add_router</code> / <code>add_approval_gate</code> — classify, then ask before finalizing (§60, §67)<a class="headerlink" href="#add_router-add_approval_gate-classify-then-ask-before-finalizing-60-67" title="Permanent link">&para;</a></h2>
+<p>Two independent builders with typed domain configs:</p>
+<ul>
+<li><code>add_router(flow, Router(), source=...)</code> — classify a request into one of a
+  fixed set of routes, idempotently, with a deterministic fallback when the
+  classifier is unavailable or returns outside <code>routes</code> (§67).</li>
+<li><code>add_approval_gate(flow, ApprovalGate(), source=...)</code> — ask a human to sign
+  off on a report before finalizing it (§60). Tracks a thread's whole history of
+  approval questions so a rejection does not spawn a duplicate chain. Uses
+  <code>kind=QuestionKind.APPROVE</code>, shared by destructive-tool approval and <code>Verify</code>.</li>
+</ul>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-24-1" name="__codelineno-24-1" href="#__codelineno-24-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact</span><span class="w"> </span><span class="kn">import</span> <span class="n">Flow</span>
+<a id="__codelineno-24-2" name="__codelineno-24-2" href="#__codelineno-24-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact.recipes</span><span class="w"> </span><span class="kn">import</span> <span class="n">ApprovalGate</span><span class="p">,</span> <span class="n">Router</span><span class="p">,</span> <span class="n">add_approval_gate</span><span class="p">,</span> <span class="n">add_router</span>
+<a id="__codelineno-24-3" name="__codelineno-24-3" href="#__codelineno-24-3"></a>
+<a id="__codelineno-24-4" name="__codelineno-24-4" href="#__codelineno-24-4"></a>
+<a id="__codelineno-24-5" name="__codelineno-24-5" href="#__codelineno-24-5"></a><span class="k">class</span><span class="w"> </span><span class="nc">MyRouter</span><span class="p">(</span><span class="n">Router</span><span class="p">[</span><span class="n">Request</span><span class="p">,</span> <span class="n">Task</span><span class="p">]):</span>
+<a id="__codelineno-24-6" name="__codelineno-24-6" href="#__codelineno-24-6"></a>    <span class="n">request_type</span> <span class="o">=</span> <span class="n">Request</span>
+<a id="__codelineno-24-7" name="__codelineno-24-7" href="#__codelineno-24-7"></a>    <span class="n">task_type</span> <span class="o">=</span> <span class="n">Task</span>
+<a id="__codelineno-24-8" name="__codelineno-24-8" href="#__codelineno-24-8"></a>    <span class="n">routes</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"budget"</span><span class="p">,</span> <span class="s2">"timeline"</span><span class="p">,</span> <span class="s2">"quality"</span><span class="p">)</span>
+<a id="__codelineno-24-9" name="__codelineno-24-9" href="#__codelineno-24-9"></a>
+<a id="__codelineno-24-10" name="__codelineno-24-10" href="#__codelineno-24-10"></a>    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">classify</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">context</span><span class="p">,</span> <span class="n">request</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<a id="__codelineno-24-11" name="__codelineno-24-11" href="#__codelineno-24-11"></a>        <span class="o">...</span>  <span class="c1"># structured LLM decision, or None to fall back</span>
+<a id="__codelineno-24-12" name="__codelineno-24-12" href="#__codelineno-24-12"></a>
+<a id="__codelineno-24-13" name="__codelineno-24-13" href="#__codelineno-24-13"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">fallback_route</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">context</span><span class="p">,</span> <span class="n">request</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<a id="__codelineno-24-14" name="__codelineno-24-14" href="#__codelineno-24-14"></a>        <span class="o">...</span>  <span class="c1"># deterministic keyword match, etc.</span>
+<a id="__codelineno-24-15" name="__codelineno-24-15" href="#__codelineno-24-15"></a>
+<a id="__codelineno-24-16" name="__codelineno-24-16" href="#__codelineno-24-16"></a>
+<a id="__codelineno-24-17" name="__codelineno-24-17" href="#__codelineno-24-17"></a><span class="k">class</span><span class="w"> </span><span class="nc">MyGate</span><span class="p">(</span><span class="n">ApprovalGate</span><span class="p">[</span><span class="n">SpecialistReport</span><span class="p">,</span> <span class="n">FinalReply</span><span class="p">]):</span>
+<a id="__codelineno-24-18" name="__codelineno-24-18" href="#__codelineno-24-18"></a>    <span class="n">report_type</span> <span class="o">=</span> <span class="n">SpecialistReport</span>
+<a id="__codelineno-24-19" name="__codelineno-24-19" href="#__codelineno-24-19"></a>    <span class="n">final_type</span> <span class="o">=</span> <span class="n">FinalReply</span>
+<a id="__codelineno-24-20" name="__codelineno-24-20" href="#__codelineno-24-20"></a>
+<a id="__codelineno-24-21" name="__codelineno-24-21" href="#__codelineno-24-21"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">approval_question</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">context</span><span class="p">,</span> <span class="n">report</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span> <span class="o">...</span>
+<a id="__codelineno-24-22" name="__codelineno-24-22" href="#__codelineno-24-22"></a>    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">on_approve</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">context</span><span class="p">,</span> <span class="n">report</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">FinalReply</span><span class="p">:</span> <span class="o">...</span>
+<a id="__codelineno-24-23" name="__codelineno-24-23" href="#__codelineno-24-23"></a>    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">on_reject</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">context</span><span class="p">,</span> <span class="n">report</span><span class="p">,</span> <span class="n">answer</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">FinalReply</span><span class="p">:</span> <span class="o">...</span>
+<a id="__codelineno-24-24" name="__codelineno-24-24" href="#__codelineno-24-24"></a>
+<a id="__codelineno-24-25" name="__codelineno-24-25" href="#__codelineno-24-25"></a>
+<a id="__codelineno-24-26" name="__codelineno-24-26" href="#__codelineno-24-26"></a><span class="n">flow</span> <span class="o">=</span> <span class="n">Flow</span><span class="p">(</span><span class="s2">"supervisor"</span><span class="p">)</span>
+<a id="__codelineno-24-27" name="__codelineno-24-27" href="#__codelineno-24-27"></a><span class="n">request</span> <span class="o">=</span> <span class="n">flow</span><span class="o">.</span><span class="n">input</span><span class="p">(</span><span class="n">Request</span><span class="p">)</span>
+<a id="__codelineno-24-28" name="__codelineno-24-28" href="#__codelineno-24-28"></a><span class="n">task</span> <span class="o">=</span> <span class="n">add_router</span><span class="p">(</span><span class="n">flow</span><span class="p">,</span> <span class="n">MyRouter</span><span class="p">(),</span> <span class="n">source</span><span class="o">=</span><span class="n">request</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"router"</span><span class="p">)</span>
+<a id="__codelineno-24-29" name="__codelineno-24-29" href="#__codelineno-24-29"></a><span class="n">report</span> <span class="o">=</span> <span class="n">flow</span><span class="o">.</span><span class="n">node</span><span class="p">(</span><span class="n">specialist</span><span class="p">,</span> <span class="n">inputs</span><span class="o">=</span><span class="p">{</span><span class="s2">"task"</span><span class="p">:</span> <span class="n">task</span><span class="p">},</span> <span class="n">name</span><span class="o">=</span><span class="s2">"specialist"</span><span class="p">)</span>
+<a id="__codelineno-24-30" name="__codelineno-24-30" href="#__codelineno-24-30"></a><span class="n">final</span> <span class="o">=</span> <span class="n">add_approval_gate</span><span class="p">(</span><span class="n">flow</span><span class="p">,</span> <span class="n">MyGate</span><span class="p">(),</span> <span class="n">source</span><span class="o">=</span><span class="n">report</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"gate"</span><span class="p">)</span>
+<a id="__codelineno-24-31" name="__codelineno-24-31" href="#__codelineno-24-31"></a><span class="n">flow</span><span class="o">.</span><span class="n">output</span><span class="p">(</span><span class="n">final</span><span class="p">)</span>
+</code></pre></div>
+<p><code>Specialist</code> — actually doing the routed work — stays your own typed Flow node;
+there is nothing generic about "what a route does".</p>
+<p>See <code>tests/test_recipe_supervisor.py</code> for runnable cases.</p>
+<h2 id="add_reflection_loop-generate-critique-regenerate-24-42-69"><code>add_reflection_loop</code> — generate → critique → regenerate (§24, §42, §69)<a class="headerlink" href="#add_reflection_loop-generate-critique-regenerate-24-42-69" title="Permanent link">&para;</a></h2>
+<p>The Reflection pattern: draft, critique, rewrite until accepted or out of rounds,
+then finalize. Unlike <code>PlanExecute</code> (immutable indexed steps), the working state
+is <em>one mutable draft artifact per topic</em>, updated in place each round.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-25-1" name="__codelineno-25-1" href="#__codelineno-25-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact</span><span class="w"> </span><span class="kn">import</span> <span class="n">Flow</span>
+<a id="__codelineno-25-2" name="__codelineno-25-2" href="#__codelineno-25-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact.recipes</span><span class="w"> </span><span class="kn">import</span> <span class="n">ReflectionLoop</span><span class="p">,</span> <span class="n">add_reflection_loop</span>
+<a id="__codelineno-25-3" name="__codelineno-25-3" href="#__codelineno-25-3"></a>
+<a id="__codelineno-25-4" name="__codelineno-25-4" href="#__codelineno-25-4"></a>
+<a id="__codelineno-25-5" name="__codelineno-25-5" href="#__codelineno-25-5"></a><span class="k">class</span><span class="w"> </span><span class="nc">MyLoop</span><span class="p">(</span><span class="n">ReflectionLoop</span><span class="p">[</span><span class="n">Topic</span><span class="p">,</span> <span class="n">Draft</span><span class="p">,</span> <span class="n">Review</span><span class="p">,</span> <span class="n">Final</span><span class="p">]):</span>
+<a id="__codelineno-25-6" name="__codelineno-25-6" href="#__codelineno-25-6"></a>    <span class="n">topic_type</span> <span class="o">=</span> <span class="n">Topic</span>
+<a id="__codelineno-25-7" name="__codelineno-25-7" href="#__codelineno-25-7"></a>    <span class="n">draft_type</span> <span class="o">=</span> <span class="n">Draft</span>
+<a id="__codelineno-25-8" name="__codelineno-25-8" href="#__codelineno-25-8"></a>    <span class="n">review_type</span> <span class="o">=</span> <span class="n">Review</span>
+<a id="__codelineno-25-9" name="__codelineno-25-9" href="#__codelineno-25-9"></a>    <span class="n">final_type</span> <span class="o">=</span> <span class="n">Final</span>
+<a id="__codelineno-25-10" name="__codelineno-25-10" href="#__codelineno-25-10"></a>    <span class="n">accept_at</span> <span class="o">=</span> <span class="mf">0.8</span>
+<a id="__codelineno-25-11" name="__codelineno-25-11" href="#__codelineno-25-11"></a>    <span class="n">max_rounds</span> <span class="o">=</span> <span class="mi">2</span>
+<a id="__codelineno-25-12" name="__codelineno-25-12" href="#__codelineno-25-12"></a>
+<a id="__codelineno-25-13" name="__codelineno-25-13" href="#__codelineno-25-13"></a>    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">draft</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">context</span><span class="p">,</span> <span class="n">topic</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Draft</span><span class="p">:</span> <span class="o">...</span>
+<a id="__codelineno-25-14" name="__codelineno-25-14" href="#__codelineno-25-14"></a>    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">critique</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">context</span><span class="p">,</span> <span class="n">draft</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span> <span class="o">...</span>  <span class="c1"># (score, feedback)</span>
+<a id="__codelineno-25-15" name="__codelineno-25-15" href="#__codelineno-25-15"></a>    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">rewrite</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">context</span><span class="p">,</span> <span class="n">draft</span><span class="p">,</span> <span class="n">feedback</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Draft</span><span class="p">:</span> <span class="o">...</span>
+<a id="__codelineno-25-16" name="__codelineno-25-16" href="#__codelineno-25-16"></a>    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">finish</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">context</span><span class="p">,</span> <span class="n">draft</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Final</span><span class="p">:</span> <span class="o">...</span>
+<a id="__codelineno-25-17" name="__codelineno-25-17" href="#__codelineno-25-17"></a>
+<a id="__codelineno-25-18" name="__codelineno-25-18" href="#__codelineno-25-18"></a>
+<a id="__codelineno-25-19" name="__codelineno-25-19" href="#__codelineno-25-19"></a><span class="n">flow</span> <span class="o">=</span> <span class="n">Flow</span><span class="p">(</span><span class="s2">"reflection"</span><span class="p">)</span>
+<a id="__codelineno-25-20" name="__codelineno-25-20" href="#__codelineno-25-20"></a><span class="n">topic</span> <span class="o">=</span> <span class="n">flow</span><span class="o">.</span><span class="n">input</span><span class="p">(</span><span class="n">Topic</span><span class="p">)</span>
+<a id="__codelineno-25-21" name="__codelineno-25-21" href="#__codelineno-25-21"></a><span class="n">final</span> <span class="o">=</span> <span class="n">add_reflection_loop</span><span class="p">(</span><span class="n">flow</span><span class="p">,</span> <span class="n">MyLoop</span><span class="p">(),</span> <span class="n">source</span><span class="o">=</span><span class="n">topic</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"flow"</span><span class="p">)</span>
+<a id="__codelineno-25-22" name="__codelineno-25-22" href="#__codelineno-25-22"></a><span class="n">flow</span><span class="o">.</span><span class="n">output</span><span class="p">(</span><span class="n">final</span><span class="p">)</span>
+</code></pre></div>
+<p>Function-first is the same shape:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-26-1" name="__codelineno-26-1" href="#__codelineno-26-1"></a><span class="n">loop</span> <span class="o">=</span> <span class="n">ReflectionLoop</span><span class="o">.</span><span class="n">from_funcs</span><span class="p">(</span>
+<a id="__codelineno-26-2" name="__codelineno-26-2" href="#__codelineno-26-2"></a>    <span class="n">topic_type</span><span class="o">=</span><span class="n">Topic</span><span class="p">,</span>
+<a id="__codelineno-26-3" name="__codelineno-26-3" href="#__codelineno-26-3"></a>    <span class="n">draft_type</span><span class="o">=</span><span class="n">Draft</span><span class="p">,</span>
+<a id="__codelineno-26-4" name="__codelineno-26-4" href="#__codelineno-26-4"></a>    <span class="n">review_type</span><span class="o">=</span><span class="n">Review</span><span class="p">,</span>
+<a id="__codelineno-26-5" name="__codelineno-26-5" href="#__codelineno-26-5"></a>    <span class="n">final_type</span><span class="o">=</span><span class="n">Final</span><span class="p">,</span>
+<a id="__codelineno-26-6" name="__codelineno-26-6" href="#__codelineno-26-6"></a>    <span class="n">draft</span><span class="o">=</span><span class="n">draft</span><span class="p">,</span>
+<a id="__codelineno-26-7" name="__codelineno-26-7" href="#__codelineno-26-7"></a>    <span class="n">critique</span><span class="o">=</span><span class="n">critique</span><span class="p">,</span>            <span class="c1"># (score, feedback), sync or async</span>
+<a id="__codelineno-26-8" name="__codelineno-26-8" href="#__codelineno-26-8"></a>    <span class="n">rewrite</span><span class="o">=</span><span class="n">rewrite</span><span class="p">,</span>
+<a id="__codelineno-26-9" name="__codelineno-26-9" href="#__codelineno-26-9"></a>    <span class="n">finish</span><span class="o">=</span><span class="n">finish</span><span class="p">,</span>
+<a id="__codelineno-26-10" name="__codelineno-26-10" href="#__codelineno-26-10"></a>    <span class="n">accept_at</span><span class="o">=</span><span class="mf">0.85</span><span class="p">,</span>
+<a id="__codelineno-26-11" name="__codelineno-26-11" href="#__codelineno-26-11"></a><span class="p">)</span>
+<a id="__codelineno-26-12" name="__codelineno-26-12" href="#__codelineno-26-12"></a><span class="n">final</span> <span class="o">=</span> <span class="n">add_reflection_loop</span><span class="p">(</span><span class="n">flow</span><span class="p">,</span> <span class="n">loop</span><span class="p">,</span> <span class="n">source</span><span class="o">=</span><span class="n">topic</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"flow"</span><span class="p">)</span>
+</code></pre></div>
+<ul>
+<li><code>draft_type</code> needs <code>topic_field</code>/<code>round_field</code>/<code>status_field</code> (defaults:
+  <code>"topic"</code>/<code>"round"</code>/<code>"status"</code>); <code>review_type</code> needs <code>topic_field</code> too. Give
+  these fields defaults; the recipe stamps real values on every create/update.</li>
+<li>Round-capping (<code>max_rounds</code>) and the accept threshold (<code>accept_at</code>) are the
+  recipe's — not scattered <code>if round + 1 &gt; MAX_ROUNDS</code> checks across nodes.</li>
+<li>Supports several topics concurrently in one <code>Context</code>.</li>
+</ul>
+<p>See <code>tests/test_recipe_reflection.py</code> for runnable cases.</p>
+<h2 id="changed_fields-earliest_stage-downstream_fields-change-rebuild"><code>changed_fields</code> / <code>earliest_stage</code> / <code>downstream_fields</code> — change → rebuild<a class="headerlink" href="#changed_fields-earliest_stage-downstream_fields-change-rebuild" title="Permanent link">&para;</a></h2>
+<p>Long multi-stage flows occasionally have to <em>go back</em>: the user edits a fact,
+the pipeline rebuilds from the earliest affected stage and clears everything
+downstream. The helpers are generic; the workflow is your <code>field_stages</code> map and
+stage order (the <code>repair</code> approval is the canonical usage):</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-27-1" name="__codelineno-27-1" href="#__codelineno-27-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact.recipes</span><span class="w"> </span><span class="kn">import</span> <span class="n">changed_fields</span><span class="p">,</span> <span class="n">downstream_fields</span><span class="p">,</span> <span class="n">earliest_stage</span>
+<a id="__codelineno-27-2" name="__codelineno-27-2" href="#__codelineno-27-2"></a>
+<a id="__codelineno-27-3" name="__codelineno-27-3" href="#__codelineno-27-3"></a><span class="n">field_stages</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"room"</span><span class="p">:</span> <span class="s2">"collect"</span><span class="p">,</span> <span class="s2">"style"</span><span class="p">:</span> <span class="s2">"design_choice"</span><span class="p">,</span>
+<a id="__codelineno-27-4" name="__codelineno-27-4" href="#__codelineno-27-4"></a>                <span class="s2">"area"</span><span class="p">:</span> <span class="s2">"plan"</span><span class="p">,</span> <span class="s2">"budget"</span><span class="p">:</span> <span class="s2">"estimate"</span><span class="p">}</span>
+<a id="__codelineno-27-5" name="__codelineno-27-5" href="#__codelineno-27-5"></a><span class="n">order</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"collect"</span><span class="p">,</span> <span class="s2">"design_choice"</span><span class="p">,</span> <span class="s2">"plan"</span><span class="p">,</span> <span class="s2">"estimate"</span><span class="p">)</span>
+<a id="__codelineno-27-6" name="__codelineno-27-6" href="#__codelineno-27-6"></a>
+<a id="__codelineno-27-7" name="__codelineno-27-7" href="#__codelineno-27-7"></a><span class="n">changed</span> <span class="o">=</span> <span class="n">changed_fields</span><span class="p">(</span><span class="n">old_info</span><span class="p">,</span> <span class="n">new_info</span><span class="p">)</span>          <span class="c1"># {"style", "budget"}</span>
+<a id="__codelineno-27-8" name="__codelineno-27-8" href="#__codelineno-27-8"></a><span class="n">target</span> <span class="o">=</span> <span class="n">earliest_stage</span><span class="p">(</span><span class="n">changed</span><span class="p">,</span> <span class="n">field_stages</span><span class="o">=</span><span class="n">field_stages</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="n">order</span><span class="p">)</span>
+<a id="__codelineno-27-9" name="__codelineno-27-9" href="#__codelineno-27-9"></a><span class="n">reset</span> <span class="o">=</span> <span class="n">downstream_fields</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">field_stages</span><span class="o">=</span><span class="n">field_stages</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="n">order</span><span class="p">)</span>
+</code></pre></div>
+<p><code>changed_fields</code> ignores fields the new state left <code>None</code> (the model didn't
+know); <code>earliest_stage</code> returns <code>None</code> when nothing changed; <code>downstream_fields</code>
+is target-inclusive (everything at that stage or later is reset, upstream kept).</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.indexes", "navigation.top", "toc.follow", "search.suggest", "search.highlight", "content.code.copy", "content.action.edit"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+    
+  </body>
+</html>
