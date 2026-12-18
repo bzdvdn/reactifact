@@ -30,9 +30,9 @@ URLs.
 
 | FastAPI | reactifact |
 | --- | --- |
-| `FastAPI()` / `APIRouter` | `pipeline.to_application()` / `Pipeline` |
-| pydantic request/response models | artifacts + `seed_type`/`answer_type` |
-| typed endpoint signature | `@step` + return annotation |
+| `FastAPI()` / `APIRouter` | `flow.compile()` / `Application` |
+| pydantic request/response models | typed input/output artifacts |
+| typed endpoint signature | `Flow.node(...)` + return annotation |
 | `Depends` / dependency overrides | typed params from `RuntimeResources` / `app.override(...)` |
 | `TestClient` | `app.test_client()` / `Chat.test_client()` |
 | HTTP request → handler | state change → matching steps |

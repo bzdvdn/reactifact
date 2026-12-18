@@ -5,7 +5,7 @@ with — all wired through ordinary `Pipeline`/`Application` objects:
 
 - **agent**  — `POST /api/ask {mode:"agent"}` `recipes.llm_step`
 - **rag**    — `POST /api/ask {mode:"rag"}` explicit search → resolve → answer
-- **tools**  — `POST /api/ask {mode:"tools"}` `ToolUseGroup` with the `add` tool
+- **tools**  — `POST /api/ask {mode:"tools"}` `create_tool_agent` with the `add` tool
 - **chat**   — `POST /api/chat` a session-persisted `Chat`
 - plus a **trace dashboard** at `/traces` for every run above.
 

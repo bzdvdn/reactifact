@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 
 from pydantic import BaseModel
 
-from .._group import Group, normalize_groups
 from ..artifacts import Artifact
 from ..budget import Budget
 from ..config import RunConfig
@@ -18,6 +17,7 @@ from ..context import Context
 from ..invocation import Invocation
 from ..resources import RuntimeResources
 from ..runtime import Dispatcher, DispatchErrorHandler
+from ..runtime.unit import normalize_groups
 from ..session import SessionStore, SessionView
 from ..streaming import ProgressEvent, ProgressKind
 from .engine import _ChatEngine
@@ -26,10 +26,10 @@ from .memory import ChatMemory
 from .reply import ChatReply
 
 if TYPE_CHECKING:
-    from .._pipeline import PipelineDefinition
     from ..application import Application
     from ..contracts.report import ContractReport
     from ..flow import Flow
+    from ..flow.compiled import CompiledFlow
     from ..validate import ValidationReport
 
 
@@ -53,7 +53,7 @@ class Chat:
 
     def __init__(
         self,
-        pipeline: PipelineDefinition | Flow | Application,
+        pipeline: Flow | CompiledFlow | Application | Any,
         *,
         config: RunConfig | None = None,
         validate: bool = True,
@@ -454,7 +454,7 @@ class Chat:
             raise LookupError(
                 f"Chat.answer: no {self.answer_type.__name__} in session {session_id!r}"
             )
-        return artifact.data
+        return cast(BaseModel, artifact.data)
 
     async def session(self, session_id: str = "") -> SessionView:
         """Read-only access to a session for tests and diagnostics.
@@ -471,11 +471,11 @@ class Chat:
         return await self._engine.history(session_id=session_id)
 
     @property
-    def memory_agents(self) -> list[Group]:
+    def memory_agents(self) -> list[Any]:
         """The Chat-owned memory agents (empty when `memory=` is unset)."""
         return self._engine.memory_agents()
 
-    def effective_agents(self, *, with_memory: bool = True) -> list[Group]:
+    def effective_agents(self, *, with_memory: bool = True) -> list[Any]:
         """The agents that actually run, optionally including Chat memory."""
         agents = list(self.agents)
         if with_memory:

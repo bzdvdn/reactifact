@@ -9,7 +9,7 @@ facade:
 | --- | --- | --- |
 | `POST /api/ask {mode:"agent"}` | one structured LLM call | `recipes.llm_step` + `Pipeline` |
 | `POST /api/ask {mode:"rag"}` | retrieval over `knowledge/`, with citations | explicit search → resolve → answer groups (`agents/rag.py`) |
-| `POST /api/ask {mode:"tools"}` | an LLM that can call `add()` | `ToolUseGroup` in `TOOLS_PIPELINE` |
+| `POST /api/ask {mode:"tools"}` | an LLM that can call `add()` | `create_tool_agent` in `TOOLS_PIPELINE` |
 | `POST /api/chat` | session-persisted assistant | `CHAT_PIPELINE` + `Application.chat()` |
 | `GET /traces` | trace dashboard for every run above | `reactifact.tracing` |
 | `GET /api/ready` | readiness: in-flight turns (`active_runs()`) | `reactifact.runtime` |
@@ -57,7 +57,7 @@ drain before shutdown.
   `Application`s → the FastAPI routes. Replace the domain (prompts,
   `knowledge/`, tools), keep the edges.
 - `agents/` — `structured.py` (`llm_step` pipeline), `rag.py` (explicit
-  search/resolve/answer groups), `tools.py` (`ToolUseGroup` pipeline) and
+  search/resolve/answer groups), `tools.py` (`create_tool_agent` flow) and
   `chat.py` (`CHAT_PIPELINE`); `app.py` builds each `Application` and opens the
   web chat with `app.chat(...)`.
 - `tools.py` — the `add` tool used by the tools case.

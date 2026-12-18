@@ -1,8 +1,8 @@
 """reactifact.request — the per-run request context (§24, §52).
 
 `Runtime.arun(..., request=...)` (and `Chat.stream/invoke`) attach a
-read-only mapping for the duration of one turn; steps read it as
-`call.request`. This is the first-class version of the per-request data
+read-only mapping for the duration of one turn; injected `CurrentRequest`
+parameters read it. This is the first-class version of the per-request data
 (an authenticated user, a tenant id, a correlation id from an HTTP header)
 that apps otherwise thread through a hand-rolled `ContextVar` or stuff into
 `resources` — which is wrong when the same `RuntimeResources` is shared across
@@ -11,14 +11,13 @@ concurrent requests.
 It is implemented with a `ContextVar` *internally*, so it is propagated to the
 child tasks a generation fans out to, and isolated between concurrent turns
 (each `asyncio.Task` gets its own context). Callers never touch the var: pass
-`request=` at the entry point, read `call.request` in a step.
+`request=` at the entry point, read `request` in a node.
 
     runtime = Runtime(ctx, groups=[...])
     await runtime.arun(request={"user": "bob", "tenant": "acme"})
 
-    @step(produces=(Answer,))
-    async def answer(inv: StepInvocation) -> Answer:
-        user = inv.request.get("user", "anonymous")
+    async def answer(request: CurrentRequest) -> Answer:
+        user = request.get("user", "anonymous")
         return Answer(text=f"hello, {user}")
 
 `request=None` (the default) means "no explicit request": a nested run (e.g.
@@ -40,11 +39,9 @@ class CurrentRequest(Mapping[str, Any]):
 
     A thin `Mapping` wrapper (not a pydantic model, so it never looks like an
     artifact) around `Runtime.arun(request=...)`. Use it instead of
-    `call.request` / `current_request()` when a signature should show the
-    dependency:
+    `current_request()` when a signature should show the dependency:
 
-        @step(select=Question, produces=Answer)
-        async def answer(question: Question, request: CurrentRequest) -> Answer:
+        def answer(question: Question, request: CurrentRequest) -> Answer:
             tenant = request.get("tenant")
             ...
 

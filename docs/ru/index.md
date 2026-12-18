@@ -44,9 +44,9 @@
 
 | FastAPI | reactifact |
 | --- | --- |
-| `FastAPI()` / `APIRouter` | `pipeline.to_application()` / `Pipeline` |
+| `FastAPI()` / `APIRouter` | `flow.compile()` / `Application` |
 | pydantic-модели request/response | артефакты + `seed_type`/`answer_type` |
-| типизированная сигнатура endpoint'а | `@step` + return annotation |
+| типизированная сигнатура endpoint'а | `Flow.node(...)` + return annotation |
 | `Depends` / overrides зависимостей | типизированные параметры из `RuntimeResources` / `app.override(...)` |
 | `TestClient` | `app.test_client()` / `Chat.test_client()` |
 | HTTP-запрос → handler | изменение состояния → подходящие шаги |

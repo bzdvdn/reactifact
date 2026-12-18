@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, TypeAlias
 
-from .._step.select import Select, TypedSelect
 from ..artifacts import Artifact, ArtifactType
 from ..branching.cases import Case
 from ..consume import Consume
@@ -16,12 +15,12 @@ from ..provenance import RelationName
 NodeCallable: TypeAlias = Callable[..., object]
 
 #: One artifact type / selector / wake contract accepted by ``on=``.
-WakeItem: TypeAlias = "ArtifactType | str | Consume | Select[Any] | TypedSelect"
+WakeItem: TypeAlias = "ArtifactType | str | Consume | Any"
 #: The ``on=`` argument: one wake item or a sequence of them.
 WakeSpec: TypeAlias = "WakeItem | Sequence[WakeItem]"
 
 #: Per-parameter selection override accepted by ``Flow.node(selects=...)``.
-ParamSelect: TypeAlias = "Select[Any] | TypedSelect"
+ParamSelect: TypeAlias = "Any"
 ParamSelects: TypeAlias = "Mapping[str, ParamSelect]"
 
 #: Branch labels are strings or members of one Enum.

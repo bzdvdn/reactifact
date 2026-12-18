@@ -32,8 +32,6 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
-from reactifact._group import Group
-
 from ..budget import Budget
 from ..context import Context
 from ..resources import RuntimeResources
@@ -99,7 +97,7 @@ class _A2AServer:
 
     def __init__(
         self,
-        agents: Sequence[Group],
+        agents: Sequence[Any],
         *,
         context_factory: ContextFactory,
         create_message: CreateMessage,
@@ -260,7 +258,7 @@ def _status_update(record: _TaskRecord, state: str, text: str) -> dict[str, Any]
 
 
 def _card(
-    agents: Sequence[Group], *, name: str, description: str, url: str, version: str
+    agents: Sequence[Any], *, name: str, description: str, url: str, version: str
 ) -> AgentCard:
     skills: list[AgentSkill] = []
     for agent in agents:
@@ -288,7 +286,7 @@ def _card(
 
 
 def create_a2a_router(
-    agents: Sequence[Group],
+    agents: Sequence[Any],
     *,
     name: str = "reactifact",
     description: str = "A reactifact agent, exposed over the Agent2Agent protocol.",

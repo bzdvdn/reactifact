@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from .._extras import require_extra
-from .._pipeline import PipelineDefinition
 from ..application import Application
 from ..invocation import Invocation
 from .common import (
@@ -32,7 +31,7 @@ if TYPE_CHECKING:
 
 
 def _as_app(
-    pipeline: Application | PipelineDefinition,
+    pipeline: Any,
     *,
     validate: bool = True,
 ) -> Application:
@@ -43,7 +42,7 @@ def _as_app(
 
 
 def create_pipeline_router(
-    pipeline: Application | PipelineDefinition,
+    pipeline: Any,
     *,
     prefix: str = "",
     routes_override: PipelineRoutes | Mapping[str, str | None] | None = None,
@@ -88,7 +87,7 @@ def create_pipeline_router(
     answer_type = getattr(pipeline, "answer_type", None)
     if seed_type is None or answer_type is None:
         raise ValueError(
-            "create_pipeline_router requires Pipeline(seed_type=..., answer_type=...)"
+            "create_pipeline_router requires an Application/Flow with seed_type and answer_type"
         )
 
     # `Request`/`Response` are referenced from endpoint annotations; publish
@@ -351,7 +350,7 @@ def create_pipeline_router(
 
 
 def create_http_app(
-    pipeline: Application | PipelineDefinition,
+    pipeline: Any,
     *,
     prefix: str = "",
     routes: PipelineRoutes | Mapping[str, str | None] | None = None,
@@ -397,7 +396,7 @@ def create_http_app(
         or getattr(pipeline, "answer_type", None) is None
     ):
         raise ValueError(
-            "create_http_app requires Pipeline(seed_type=..., answer_type=...)"
+            "create_http_app requires an Application/Flow with seed_type and answer_type"
         )
 
     if validate:

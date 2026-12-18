@@ -34,7 +34,6 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
-from reactifact._group import Group
 from reactifact.application import Application
 from reactifact.audit import context_hash
 from reactifact.budget import RunStats
@@ -121,14 +120,14 @@ class _CapturingTracer(Tracer):
             )
         )
 
-    def on_agent_start(self, agent: Group, event: object, reads: object) -> None:
+    def on_agent_start(self, agent: Any, event: object, reads: object) -> None:
         self._emit(
             ScenarioEvent("agent_start", agent=getattr(agent, "name", str(agent)))
         )
 
     def on_agent_retry(
         self,
-        agent: Group,
+        agent: Any,
         attempt: int,
         error: BaseException,
     ) -> None:
@@ -686,7 +685,7 @@ class ScenarioLab:
 async def _execute_turn(
     *,
     application: Application,
-    agents: Sequence[Group],
+    agents: Sequence[Any],
     faults: list[ToolFault],
     resource_faults: list[ResourceFault],
     isolate_errors: bool,
@@ -751,7 +750,7 @@ class Scenario:
         self,
         *,
         application: Application,
-        agents: Sequence[Group],
+        agents: Sequence[Any],
         isolate_errors: bool,
         take_faults: Callable[[], list[ToolFault]],
         take_resource_faults: Callable[[], list[ResourceFault]],

@@ -1,7 +1,7 @@
 """Tools: the \"function + schema\" contract for LLM agents (§46–47, §68).
 
 `@tool` turns an async function into a `FunctionTool` (name, description and JSON
-argument schema are derived from the signature). Tool usage — see `reactifact.group.ToolUseGroup`:
+argument schema are derived from the signature). Tool usage — see `reactifact.recipes.create_tool_agent`:
 the \"which tool and with which arguments\" decision loop is driven by the LLM, the
 framework executes.
 
@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 class Tool(ABC):
     """Contract for an external operation: \"Do this operation\" (§46).
 
-    For an LLM agent (`ToolUseGroup`) a tool must provide a JSON schema of its
+    For an LLM agent (`create_tool_agent`) a tool must provide a JSON schema of its
     arguments (`schema`), from which the model picks the operation and arguments.
     `@tool` builds it from the signature automatically.
     """
@@ -84,7 +84,7 @@ def _active_resources() -> RuntimeResources | None:
     resources = _bound_resources.get()
     if resources is not None:
         return resources
-    from .._step.invocation import current_step_context
+    from ..runtime.context import current_step_context
 
     context: Context | None = current_step_context()
     return context.resources if context is not None else None

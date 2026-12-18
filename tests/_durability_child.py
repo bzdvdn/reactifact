@@ -10,13 +10,10 @@ from pathlib import Path
 from reactifact import (
     Artifact,
     Budget,
-    Consume,
     Context,
     PendingAction,
     RuntimeResources,
 )
-from reactifact._group import Group
-from reactifact._step import Ensure, step
 from reactifact.checkpoints import FileKVBackend, SQLiteKVBackend
 from reactifact.runtime import Runtime
 from reactifact.session import SessionStore
@@ -30,42 +27,31 @@ from tests._durability_app import (
     Doc,
     Echoed,
     Question,
+    flow_group,
 )
 
 
-@step(produces=Answer)
-async def counted_answer(question: Artifact[Question]) -> Ensure[Answer]:
+async def counted_answer(question: Artifact[Question]) -> Artifact[Answer]:
     counter = Path(os.environ["DURABILITY_COUNTER"])
     with counter.open("a", encoding="utf-8") as handle:
         handle.write("run\n")
-    return Ensure(Answer(text=question.data.text.upper()), id=f"answer:{question.id}")
+    return Artifact(Answer(text=question.data.text.upper()), id=f"answer:{question.id}")
 
 
-@step(produces=Echoed)
-async def crashing_echo(answer: Artifact[Answer]) -> Ensure[Echoed]:
+async def crashing_echo(answer: Artifact[Answer]) -> Artifact[Echoed]:
     os._exit(17)
 
 
-COUNTED_GROUP = Group(
-    Group("counted-answerer", steps=[counted_answer]),
-    on=[Consume(Question)],
-)
-CRASHING_ECHO_GROUP = Group(
-    Group("crashing-echoer", steps=[crashing_echo]),
-    on=[Consume(Answer)],
-)
+COUNTED_GROUP = flow_group("counted-answerer", counted_answer)
+CRASHING_ECHO_GROUP = flow_group("crashing-echoer", crashing_echo)
 
 
-@step(produces=Echoed)
-async def slow_echo(answer: Artifact[Answer]) -> Ensure[Echoed]:
+async def slow_echo(answer: Artifact[Answer]) -> Artifact[Echoed]:
     await asyncio.sleep(30)
-    return Ensure(Echoed(text=answer.data.text + "!"), id=f"echo:{answer.id}")
+    return Artifact(Echoed(text=answer.data.text + "!"), id=f"echo:{answer.id}")
 
 
-SLOW_ECHO_GROUP = Group(
-    Group("slow-echoer", steps=[slow_echo]),
-    on=[Consume(Answer)],
-)
+SLOW_ECHO_GROUP = flow_group("slow-echoer", slow_echo)
 
 
 async def open_session(db: str, sid: str):

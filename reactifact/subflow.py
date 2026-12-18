@@ -8,7 +8,6 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from ._group import Group
 from .artifacts import Artifact
 from .budget import Budget, RunStats
 from .context import Context
@@ -31,7 +30,7 @@ class SubflowResult:
 async def run_subflow(
     parent: Context,
     *,
-    agents: Group | Sequence[Group] | None = None,
+    agents: Any | Sequence[Any] | None = None,
     input: BaseModel | Artifact[Any],
     output_type: type[BaseModel] | None = None,
     isolate: bool = True,
@@ -61,7 +60,16 @@ async def run_subflow(
     resolved = agents
     if resolved is None:
         raise TypeError("run_subflow requires agents=")
-    group_list = [resolved] if isinstance(resolved, Group) else list(resolved)
+    if (
+        hasattr(resolved, "groups")
+        and not hasattr(resolved, "matching_triggers")
+        and not hasattr(resolved, "as_units")
+    ):
+        resolved = resolved.groups
+    if hasattr(resolved, "matching_triggers") or hasattr(resolved, "as_units"):
+        group_list = [resolved]
+    else:
+        group_list = list(resolved)
     parent_versions = {
         artifact.id: artifact.version for artifact in parent.list_artifacts()
     }

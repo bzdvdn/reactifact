@@ -9,15 +9,10 @@ from contextlib import AbstractAsyncContextManager
 from dataclasses import replace
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from pydantic import BaseModel
 
-from reactifact._group import Group
-
-from ._pipeline.definition import PipelineDefinition
-from ._pipeline.wiring import Branch
-from ._step import Step
 from .artifacts import Artifact
 from .budget import Budget
 from .config import RunConfig
@@ -64,7 +59,7 @@ class Application:
 
     def __init__(
         self,
-        pipeline: PipelineDefinition,
+        pipeline: Any,
         config: RunConfig | None = None,
         *,
         validate: bool = True,
@@ -136,37 +131,37 @@ class Application:
         self.last_result: RunResult | None = None
 
     @property
-    def steps(self) -> Sequence[Step] | None:
-        return self.pipeline.steps
+    def steps(self) -> Sequence[Any] | None:
+        return cast(Sequence[Any] | None, self.pipeline.steps)
 
     @property
-    def groups(self) -> list[Group]:
+    def groups(self) -> list[Any]:
         """The wiring units (canonical name)."""
-        return self.pipeline.groups
+        return cast(list[Any], self.pipeline.groups)
 
     @property
-    def branches(self) -> tuple[Branch, ...]:
-        return self.pipeline.branches
+    def branches(self) -> tuple[Any, ...]:
+        return cast(tuple[Any, ...], self.pipeline.branches)
 
     @property
     def seed_types(self) -> tuple[type | str, ...]:
-        return self.pipeline.seed_types
+        return cast(tuple[type | str, ...], self.pipeline.seed_types)
 
     @property
     def terminal_types(self) -> tuple[type | str, ...]:
-        return self.pipeline.terminal_types
+        return cast(tuple[type | str, ...], self.pipeline.terminal_types)
 
     @property
     def name(self) -> str:
-        return self.pipeline.name
+        return cast(str, self.pipeline.name)
 
     @property
     def seed_type(self) -> type[BaseModel] | None:
-        return self.pipeline.seed_type
+        return cast(type[BaseModel] | None, self.pipeline.seed_type)
 
     @property
     def answer_type(self) -> type[BaseModel] | None:
-        return self.pipeline.answer_type
+        return cast(type[BaseModel] | None, self.pipeline.answer_type)
 
     async def __aenter__(self) -> Application:
         if self.lifespan is not None:
@@ -220,18 +215,21 @@ class Application:
         resource_types: Sequence[type] = (),
     ) -> ValidationReport:
         resources = tuple(dict.fromkeys([*self.resource_types, *resource_types]))
-        return self.pipeline.validate(
-            budget=budget or self.budget,
-            extra_seed_types=extra_seed_types,
-            extra_terminal_types=extra_terminal_types,
-            resource_types=resources,
+        return cast(
+            "ValidationReport",
+            self.pipeline.validate(
+                budget=budget or self.budget,
+                extra_seed_types=extra_seed_types,
+                extra_terminal_types=extra_terminal_types,
+                resource_types=resources,
+            ),
         )
 
     def describe(self) -> ContractReport:
-        return self.pipeline.describe()
+        return cast("ContractReport", self.pipeline.describe())
 
     def mermaid(self, *, with_stages: bool = True) -> str:
-        return self.pipeline.mermaid(with_stages=with_stages)
+        return cast(str, self.pipeline.mermaid(with_stages=with_stages))
 
     def router(self, **kwargs: Any) -> Any:
         """A FastAPI `APIRouter` with `/run`, `/stream` and `/health`."""

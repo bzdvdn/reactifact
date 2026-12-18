@@ -10,7 +10,6 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from .._group import Group
 from ..budget import Budget
 from ..context import Context
 from ..events import Event
@@ -80,7 +79,7 @@ class _ChatEngine:
         self,
         *,
         store: SessionStore,
-        agents: Sequence[Group],
+        agents: Sequence[Any],
         user_message: type[BaseModel],
         reply: Callable[[Context, str], dict[str, Any]] | ChatReply,
         session_state: Callable[[Context], dict[str, Any]] | None = None,
@@ -93,7 +92,7 @@ class _ChatEngine:
         status_filter: Callable[[ProgressEvent], bool] | None = None,
         fallback_reply: str = "No reply assembled.",
         isolate_errors: bool = False,
-        on_agent_error: Callable[[Group, Event, BaseException], None] | None = None,
+        on_agent_error: Callable[[Any, Event, BaseException], None] | None = None,
         session_save_policy: Literal["per_commit", "per_turn"] = "per_commit",
         memory: ChatMemory | None = None,
         dispatcher: Dispatcher | None = None,
@@ -188,7 +187,7 @@ class _ChatEngine:
                     await resources.aclose()
             raise
 
-    def memory_agents(self) -> list[Group]:
+    def memory_agents(self) -> list[Any]:
         """The bounded-memory agent implied by `memory=`, or none."""
         memory = self._memory
         if memory is None:

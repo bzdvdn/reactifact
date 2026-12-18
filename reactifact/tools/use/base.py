@@ -1,4 +1,4 @@
-"""Tool-use for LLM agents: \"LLM decides → tool → … → answer\" as a BaseNode.
+"""Tool-use loop engines for LLM agents: \"LLM decides → tool → … → answer\".
 
 Two loop variants:
 - `ToolUse` — a blocking loop in a single produce (simple, atomic);
@@ -22,8 +22,6 @@ from pydantic import BaseModel, Field
 
 from ...artifacts import Artifact, ArtifactKey
 from ...context import Context
-from ...flow.nodes import BaseNode
-from ...provenance import DERIVED_FROM
 from ..base import Tool
 from ..runlog import execute_tool
 
@@ -76,7 +74,7 @@ class _FinalAnswer(BaseModel):
     text: str = ""
 
 
-class _ToolUseAgentBase(BaseNode):
+class _ToolUseAgentBase:
     """Shared plumbing for `ToolUse`/`ToolUseHITL`: tool registry + `_run_tool`.
 
     Both loops offer the same tool set the same way and execute a tool call
@@ -91,9 +89,6 @@ class _ToolUseAgentBase(BaseNode):
     prompt goal; `tool_output_redactor(context, tool_id, args, text)` replaces
     the default `context.resources.redactor`.
     """
-
-    artifact_type = ToolAnswer
-    provenance = DERIVED_FROM
 
     def __init__(
         self,
@@ -130,7 +125,6 @@ class _ToolUseAgentBase(BaseNode):
         self.query_id_of: QueryIdOf = query_id_of or (lambda artifact: artifact.id)
         self.goal_of: GoalOf = goal_of or self._default_goal
         self.tool_output_redactor: ToolOutputRedactor | None = tool_output_redactor
-        super().__init__()
 
     @staticmethod
     def _default_goal(

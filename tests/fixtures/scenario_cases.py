@@ -19,6 +19,10 @@ class Answer(BaseModel):
     text: str
 
 
+class Seed(BaseModel):
+    text: str = ""
+
+
 @scenario("fixture: passes")
 async def passes() -> None:
     assert 1 + 1 == 2
@@ -32,21 +36,18 @@ async def fails() -> None:
 @scenario("fixture: fails after a run")
 async def fails_after_run() -> None:
     """Runs a `ScenarioLab` then fails, so the CLI can show the run state."""
-    from reactifact import Application
-    from reactifact._pipeline import Pipeline
-    from reactifact._step import Step
+    from reactifact import Flow
     from reactifact.testing import ScenarioLab
 
-    class Noop(Step):
-        produces = ()
+    async def noop(seed: Seed) -> Answer:
+        return Answer(text=seed.text)
 
-        async def run(self) -> None:
-            pass
-
-    pipeline = Pipeline(name="noop")
-    pipeline.mount([Noop()])
-    result = await ScenarioLab(Application(pipeline, validate=False)).run()
-    result.artifacts(Answer).exists()  # nothing produced it -> AssertionFailure
+    flow = Flow("noop")
+    seed = flow.input(Seed)
+    node = flow.node(noop, inputs={"seed": seed}, name="noop")
+    flow.output(node)
+    result = await ScenarioLab(flow.compile(validate=False)).run()
+    result.artifacts(Answer).exists()  # no seed -> nothing produced it
 
 
 @scenario("fixture: errors")

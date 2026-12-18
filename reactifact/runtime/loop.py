@@ -5,11 +5,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from .._env import dev_mode
-from .._pipeline.schedule import Stage
 from ..budget import RunOutcome
 from ..decisions import build_decision
 from ..events import Event, EventType
 from ..logging import get_logger
+from .schedule import Stage
 
 if TYPE_CHECKING:
     from .runtime import Runtime

@@ -25,7 +25,6 @@ from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from typing import Any
 
-from ._pipeline import PipelineDefinition
 from .application import Application
 from .config import RunConfig
 from .flow import Flow
@@ -43,7 +42,7 @@ class Daemon:
 
     def __init__(
         self,
-        pipeline: PipelineDefinition | Flow | Application | None = None,
+        pipeline: Any | Flow | Application | None = None,
         *,
         config: RunConfig | None = None,
         seed_source: SeedSource | None = None,
@@ -56,7 +55,7 @@ class Daemon:
         stop_event: asyncio.Event | None = None,
     ):
         self._tick: TickFn | None = None
-        self.pipeline: PipelineDefinition | None = None
+        self.pipeline: Any | None = None
         self.app: Application | None = None
         self.seed_source: SeedSource | None = None
         if tick is not None:

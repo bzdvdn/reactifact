@@ -13,28 +13,232 @@ A recipe is an ordinary builder function over explicit ports:
         name="specialist",
     )
 
-Like LangChain's ``create_agent``, the builder packages a model/tool loop into
-a reusable unit; here it mounts onto a ``Flow`` and returns the typed output
-port so composition stays explicit and type-checked. ``hitl=True`` uses the
-interrupt-capable loop (``PendingQuestion``/``PendingAction`` are terminal
-states automatically); ``hitl=False`` uses the blocking tool loop.
+The tool loop is compiled directly onto the native Flow scheduler: one Flow
+node runs the loop (blocking or HITL) and returns typed artifacts, and the
+optional ``finish`` node turns its ``ToolAnswer`` into the domain output.
 """
 
 from __future__ import annotations
 
 import inspect
 from collections.abc import Callable, Sequence
+from functools import reduce
+from operator import or_
 from typing import Any, TypeVar, cast
 
 from pydantic import BaseModel
 
-from .._group import HITLToolGroup, ToolUseGroup
+from ..artifacts import Artifact
+from ..context import Context
+from ..effects import current_effects
+from ..events import Event, EventType
 from ..flow import Flow, Port
+from ..interrupt import PendingQuestion
 from ..tools import Tool
-from ..tools.use import ToolAnswer
+from ..tools.use import Observation, ToolAnswer, ToolUse, ToolUseHITL
 
 InputT = TypeVar("InputT", bound=BaseModel)
 OutputT = TypeVar("OutputT", bound=BaseModel)
+
+
+def _source_port(source: Port[InputT]) -> Port[Any]:
+    if hasattr(source, "created") and not hasattr(source, "base_model"):
+        return cast(Port[Any], cast(Any, source).created)
+    return cast(Port[Any], source)
+
+
+def _source_model(port: Port[Any]) -> type[BaseModel]:
+    model = getattr(port, "base_model", None)
+    if isinstance(model, type) and issubclass(model, BaseModel):
+        return model
+    raise TypeError(
+        "create_tool_agent: source port must carry a concrete BaseModel type"
+    )
+
+
+def _artifact_annotation(model: Any) -> Any:
+    artifact: Any = Artifact
+    return artifact[model] | None
+
+
+def _return_annotation(*models: type[BaseModel]) -> Any:
+    artifact: Any = Artifact
+    items = [artifact[model] for model in models]
+    item: Any = reduce(or_, items) if len(items) > 1 else items[0]
+    list_type: Any = list
+    return list_type[item] | None
+
+
+def _mount_tool_loop(
+    flow: Flow,
+    *,
+    name: str,
+    source: Port[Any],
+    hitl: bool,
+    system: str,
+    tools: Sequence[Tool],
+    max_steps: int,
+    max_asks: int | None,
+    max_approvals: int | None,
+    resume_announce: Callable[[str], str] | None,
+    temperature: float | None,
+    max_tokens: int | None,
+    priority: int | None,
+    concurrency_limit: int | None,
+    capabilities: Sequence[str] | None,
+    retry: Any | None,
+    timeout: float | None,
+    mode: str = "json",
+    deferred_tool_groups: Sequence[Any] = (),
+    max_observation_chars: int | None = None,
+    query_id_of: Callable[[Any], str] | None = None,
+    goal_of: Callable[..., str] | None = None,
+    tool_output_redactor: Callable[..., str] | None = None,
+    native_answer_ok: Callable[[str], bool] | None = None,
+    answer_id: Any | None = None,
+    answer_id_of: Callable[..., str | None] | None = None,
+    on_event: Callable[[str, dict[str, Any]], Any] | None = None,
+) -> Port[ToolAnswer]:
+    loop: Any
+    if hitl:
+        if (
+            mode != "json"
+            or deferred_tool_groups
+            or max_observation_chars is not None
+            or native_answer_ok is not None
+            or on_event is not None
+        ):
+            raise TypeError(
+                "create_tool_agent: mode/max_observation_chars/native_answer_ok/"
+                "on_event/deferred_tool_groups require hitl=False"
+            )
+        loop = ToolUseHITL(
+            system,
+            tools,
+            name=name,
+            max_steps=max_steps,
+            max_asks=max_asks if max_asks is not None else 2,
+            max_approvals=max_approvals if max_approvals is not None else 3,
+            resume_announce=resume_announce,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            query_id_of=query_id_of,
+            goal_of=goal_of,
+            tool_output_redactor=tool_output_redactor,
+            answer_id=answer_id,
+            answer_id_of=answer_id_of,
+        )
+    else:
+        if (
+            resume_announce is not None
+            or max_asks is not None
+            or max_approvals is not None
+        ):
+            raise TypeError(
+                "create_tool_agent: resume_announce/max_asks/max_approvals require hitl=True"
+            )
+        loop = ToolUse(
+            system,
+            tools,
+            name=name,
+            max_steps=max_steps,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            deferred_tool_groups=deferred_tool_groups,
+            mode=mode,  # type: ignore[arg-type]
+            max_observation_chars=max_observation_chars,
+            query_id_of=query_id_of,
+            goal_of=goal_of,
+            tool_output_redactor=tool_output_redactor,
+            native_answer_ok=native_answer_ok,
+            answer_id=answer_id,
+            answer_id_of=answer_id_of,
+            on_event=on_event,
+        )
+
+    source_port = _source_port(source)
+    source_model = _source_model(source_port)
+    node_name = f"{name}:tool"
+    node_kwargs: dict[str, Any] = {
+        "name": node_name,
+        "provenance": None,
+    }
+    for key, value in (
+        ("priority", priority),
+        ("concurrency_limit", concurrency_limit),
+        ("capabilities", capabilities),
+        ("retry", retry),
+        ("timeout", timeout),
+    ):
+        if value is not None:
+            node_kwargs[key] = value
+
+    if hitl:
+
+        async def run_tool(
+            context: Context,
+            trigger_art: Artifact[Any] | None,
+        ) -> None:
+            if trigger_art is None:
+                return
+            effects = current_effects()
+            if effects is None:
+                return
+            event = Event(
+                EventType.ARTIFACT_CREATED,
+                type(trigger_art.data),
+                trigger_art.id,
+            )
+            await loop.run(context, effects, event, trigger_art)
+
+        run_tool._reactifact_tools = loop.tools  # type: ignore[attr-defined]
+        union_model: Any = reduce(or_, [source_model, Observation, PendingQuestion])
+        run_tool.__annotations__ = {
+            "context": Context,
+            "trigger_art": _artifact_annotation(union_model),
+            "return": _return_annotation(ToolAnswer, Observation, PendingQuestion),
+        }
+        obs_port = flow.watch(Observation, name=f"{name}:observation").where(
+            lambda obs: obs.agent == name
+        )
+        question_port = flow.watch(
+            PendingQuestion, name=f"{name}:question"
+        ).changed.where(
+            lambda question: bool(
+                question.answered and question.notes.get("agent") == name
+            )
+        )
+        wake = flow.any_of(source_port, obs_port, question_port)
+        node = flow.node(
+            run_tool,
+            inputs={"trigger_art": wake},
+            **node_kwargs,
+        )
+    else:
+
+        async def run_tool(
+            context: Context,
+            trigger_art: Artifact[Any] | None,
+        ) -> None:
+            if trigger_art is None:
+                return
+            effects = current_effects()
+            if effects is None:
+                return
+            await loop.run(context, effects, trigger_art)
+
+        run_tool._reactifact_tools = loop.tools  # type: ignore[attr-defined]
+        run_tool.__annotations__ = {
+            "context": Context,
+            "trigger_art": _artifact_annotation(source_model),
+            "return": _return_annotation(ToolAnswer),
+        }
+        node = flow.node(
+            run_tool,
+            inputs={"trigger_art": source_port},
+            **node_kwargs,
+        )
+    return node.case(ToolAnswer)
 
 
 def create_tool_agent(
@@ -58,6 +262,16 @@ def create_tool_agent(
     capabilities: Sequence[str] | None = None,
     retry: Any | None = None,
     timeout: float | None = None,
+    mode: str = "json",
+    deferred_tool_groups: Sequence[Any] = (),
+    max_observation_chars: int | None = None,
+    query_id_of: Callable[[Any], str] | None = None,
+    goal_of: Callable[..., str] | None = None,
+    tool_output_redactor: Callable[..., str] | None = None,
+    native_answer_ok: Callable[[str], bool] | None = None,
+    answer_id: Any | None = None,
+    answer_id_of: Callable[..., str | None] | None = None,
+    on_event: Callable[[str, dict[str, Any]], Any] | None = None,
 ) -> Port[OutputT]:
     """Mount an LLM tool loop from ``source`` and expose its typed output port.
 
@@ -73,52 +287,39 @@ def create_tool_agent(
             f"create_tool_agent {name!r}: output={output.__name__} needs finish="
         )
 
-    options: dict[str, Any] = {
-        "name": name,
-        "system": system,
-        "tools": list(tools),
-        "max_steps": max_steps,
-    }
-    for key, value in (
-        ("temperature", temperature),
-        ("max_tokens", max_tokens),
-        ("priority", priority),
-        ("concurrency_limit", concurrency_limit),
-        ("capabilities", capabilities),
-        ("retry", retry),
-        ("timeout", timeout),
-    ):
-        if value is not None:
-            options[key] = value
-
-    unit: HITLToolGroup | ToolUseGroup
-    if hitl:
-        if max_asks is not None:
-            options["max_asks"] = max_asks
-        if max_approvals is not None:
-            options["max_approvals"] = max_approvals
-        if resume_announce is not None:
-            options["resume_announce"] = resume_announce
-        unit = HITLToolGroup(**options)
-    else:
-        if resume_announce is not None or max_asks is not None:
-            raise TypeError(
-                "create_tool_agent: resume_announce/max_asks require hitl=True"
-            )
-        unit = ToolUseGroup(**options)
-    tool_port = flow._include_recipe(
-        unit,
-        source=source,
-        output_type=ToolAnswer,
+    tool_port = _mount_tool_loop(
+        flow,
         name=name,
+        source=source,
+        hitl=hitl,
+        system=system,
+        tools=tools,
+        max_steps=max_steps,
+        max_asks=max_asks,
+        max_approvals=max_approvals,
+        resume_announce=resume_announce,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        priority=priority,
+        concurrency_limit=concurrency_limit,
+        capabilities=capabilities,
+        retry=retry,
+        timeout=timeout,
+        mode=mode,
+        deferred_tool_groups=deferred_tool_groups,
+        max_observation_chars=max_observation_chars,
+        query_id_of=query_id_of,
+        goal_of=goal_of,
+        tool_output_redactor=tool_output_redactor,
+        native_answer_ok=native_answer_ok,
+        answer_id=answer_id,
+        answer_id_of=answer_id_of,
+        on_event=on_event,
     )
     if finish is None:
         return cast(Port[OutputT], tool_port)
 
-    llm_name = unit.llm_name
-    answer_port = tool_port.where(
-        lambda answer: getattr(answer, "agent", None) == llm_name
-    )
+    answer_port = tool_port.where(lambda answer: getattr(answer, "agent", None) == name)
     signature = inspect.signature(finish)
     names = [
         parameter.name

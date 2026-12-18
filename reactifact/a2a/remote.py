@@ -2,38 +2,29 @@
 
 `A2AAgentTool` lets an *LLM* call a remote agent. This is the other half: a
 remote agent the **runtime schedules** — the analogue of LangGraph's
-`A2ARemoteGraph`. A `Step` consumes a typed input artifact, sends it to a
-remote A2An agent with `message/send`, and creates a typed output artifact from
-the reply; provenance, budget, guardrails and eval all apply as for a local
-agent.
+`A2ARemoteGraph`. It consumes a typed input artifact, sends it to a remote A2A
+agent with `message/send`, and creates a typed output artifact from the reply;
+provenance, budget, guardrails and eval all apply as for a local agent.
 
-    from reactifact.a2a import remote_agent
-
-    agent = remote_agent(
-        "translator",
-        "https://agent.example.com/a2a",
-        consumes=[Consume(Question)],
-        output_type=Answer,
-    )
-
-When the remote task comes back `input-required`, the produce raises a
-`PendingQuestion` (`Ask`); a later `context.resume(...)` continues the
-same remote task (the task id is carried in the question's `notes`) and lands
-the final artifact.
+When the remote task comes back `input-required`, the node produces a
+`PendingQuestion`; a later `context.resume(...)` continues the same remote task
+(the task id is carried in the question's `notes`) and lands the final
+artifact.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from functools import reduce
+from operator import or_
 from typing import Any
 
-from .._group import Group
+from pydantic import BaseModel
+
 from ..artifacts import Artifact
 from ..consume import Consume
 from ..context import Context
-from ..effects import Effects
-from ..flow.groups import NodeGroup
-from ..flow.nodes import BaseNode
+from ..flow.compiled import CompiledGroup, CompiledNode
 from ..interrupt import PendingQuestion, QuestionKind
 from .client import A2AClient
 from .models import Message, Task
@@ -62,14 +53,16 @@ def _reply_text(result: Task | Message) -> str:
     return "\n".join(part.as_text() for a in result.artifacts for part in a.parts)
 
 
-class A2ARemoteProduce(BaseNode):
-    """A `Step` that delegates its trigger to a remote A2An agent.
+class A2ARemoteProduce:
+    """Remote A2A delegation engine, mountable as a native Flow/runtime node.
 
     `output_type` is the artifact created from the reply (default builder calls
     `output_type(text=reply)`; pass `build_output` for anything else).
     `message_of` renders the input artifact into the message text. `name` scopes
     the HITL question so several remote agents can share one `Runtime`.
     """
+
+    produces: tuple[type[Any], ...] = (PendingQuestion,)
 
     def __init__(
         self,
@@ -88,26 +81,28 @@ class A2ARemoteProduce(BaseNode):
             if isinstance(target, A2AClient)
             else A2AClient(target, card_url=card_url, headers=headers, client=client)
         )
+        self.output_type = output_type
+        self.artifact_type = output_type
+        self.produces = (output_type, PendingQuestion)
         self._name = name
+        self.name = name or "a2a"
         self._message_of = message_of or _default_message_of
         self._build_output: BuildOutput = build_output or (
             lambda reply, _data: output_type(text=reply)
         )
-        super().__init__(produces=(output_type, PendingQuestion))
 
-    async def run(
+    async def compute(
         self,
         context: Context,
-        effects: Effects,
         trigger: Artifact[Any] | None,
-    ) -> None:
+    ) -> Any:
         if trigger is None:
-            return
+            return None
         data = trigger.data
         resuming = isinstance(data, PendingQuestion)
         if resuming:
             if not data.answered:
-                return
+                return None
             notes = data.notes
             original = (
                 context.get(notes["a2a_input_id"])
@@ -131,40 +126,66 @@ class A2ARemoteProduce(BaseNode):
                 else "The remote agent needs more input."
             )
             input_id = data.notes.get("a2a_input_id", "") if resuming else trigger.id
-            effects.create(
-                PendingQuestion(
-                    question=question,
-                    kind=QuestionKind.CLARIFY,
-                    notes={
-                        "a2a_agent": self._name,
-                        "a2a_task_id": result.id,
-                        "a2a_context_id": result.contextId,
-                        "a2a_input_id": input_id,
-                    },
-                )
+            return PendingQuestion(
+                question=question,
+                kind=QuestionKind.CLARIFY,
+                notes={
+                    "a2a_agent": self._name,
+                    "a2a_task_id": result.id,
+                    "a2a_context_id": result.contextId,
+                    "a2a_input_id": input_id,
+                },
             )
-            return
-        effects.create(self._build_output(_reply_text(result), source))
+        return self._build_output(_reply_text(result), source)
+
+
+def _consume_types(consumes: Sequence[Consume]) -> list[type[BaseModel]]:
+    models: list[type[BaseModel]] = []
+    for consume in consumes:
+        artifact_type = consume.artifact_type
+        if isinstance(artifact_type, type) and issubclass(artifact_type, BaseModel):
+            models.append(artifact_type)
+    return models
+
+
+def _as_consumes(value: Any) -> list[Consume]:
+    if value is None:
+        return []
+    if isinstance(value, Consume):
+        return [value]
+    if isinstance(value, (list, tuple)):
+        result: list[Consume] = []
+        for item in value:
+            result.extend(_as_consumes(item))
+        return result
+    return [Consume(value)]
 
 
 def remote_agent(
     name: str,
     target: str | A2AClient,
     *,
-    consumes: Sequence[Consume],
+    consumes: Sequence[Consume] | Any | None = None,
+    on: Any | None = None,
     output_type: type[Any],
     message_of: MessageOf | None = None,
     build_output: BuildOutput | None = None,
     card_url: str | None = None,
     headers: dict[str, str] | None = None,
     client: Any | None = None,
-) -> Group:
-    """Builds an `Group` that runs a remote A2An agent as a scheduled node.
+) -> CompiledGroup:
+    """Build a native runtime unit that delegates to a remote A2A agent.
 
-    `consumes` are the local artifact types that wake it; `output_type` is what
-    it produces. A `PendingQuestion` resume is wired automatically (scoped by
-    `name`), so a remote `input-required` surfaces as HITL in the local run.
+    `consumes` (or its `on=` alias) are the local artifact types that wake it;
+    `output_type` is what it produces. A `PendingQuestion` resume is wired
+    automatically (scoped by `name`), so a remote `input-required` surfaces as
+    HITL in the local run.
     """
+    if consumes is not None and on is not None:
+        raise TypeError("remote_agent takes consumes= or on=, not both")
+    wake = _as_consumes(consumes if consumes is not None else on)
+    if not wake:
+        raise TypeError("remote_agent requires consumes= or on=")
     produce = A2ARemoteProduce(
         target,
         output_type=output_type,
@@ -182,7 +203,27 @@ def remote_agent(
             and artifact.data.notes.get("a2a_agent") == name
         ),
     )
-    return NodeGroup(name=name, nodes=[produce], on=[*consumes, resume])
+    input_models = [*_consume_types(wake), PendingQuestion]
+
+    async def invoke(
+        context: Context,
+        trigger_art: Artifact[Any] | None,
+    ) -> Any:
+        return await produce.compute(context, trigger_art)
+
+    union_model: Any = reduce(or_, input_models)
+    artifact_any: Any = Artifact
+    invoke.__annotations__ = {
+        "context": Context,
+        "trigger_art": artifact_any[union_model] | None,
+        "return": output_type | PendingQuestion | None,
+    }
+    node = CompiledNode(invoke, name=name, provenance=None)
+    node.artifact_type = output_type
+    node.produces = (output_type, PendingQuestion)
+    group = CompiledGroup(node, consumes=[*wake, resume])
+    group.name = name
+    return group
 
 
 __all__ = [
@@ -193,5 +234,5 @@ __all__ = [
     "remote_agent",
 ]
 
-#: Canonical Step-era alias; `A2ARemoteProduce` is the 0.1.x name.
+#: Historical alias; `A2ARemoteProduce` is the canonical name.
 A2ARemoteStep = A2ARemoteProduce

@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from typing import Any
 
-from .._group import Group
 from ..artifacts import ArtifactConflict
 from ..commit import Commit, Write
 from ..context import Context
@@ -19,7 +19,7 @@ class PatchApplicator:
     def __init__(self, context: Context) -> None:
         self.context = context
 
-    def validate_types(self, patch: Patch, group: Group) -> None:
+    def validate_types(self, patch: Patch, group: Any) -> None:
         """Check that every Create matches the group steps' `produces`."""
         if group.steps is None:
             return

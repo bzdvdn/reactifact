@@ -16,10 +16,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from .._group import Group
-from .._step import Step
-from .._step.select import SelectSpec
 from ..consume import Consume
+from ..flow.specs import SelectSpec
 from ..selector import describe_condition
 
 WIRING_SCHEMA_VERSION = 1
@@ -74,7 +72,7 @@ def _format_consume(consume: Consume) -> str:
     return text
 
 
-def _wake_types(group: Group) -> tuple[str, ...]:
+def _wake_types(group: Any) -> tuple[str, ...]:
     names: list[str] = []
     if group.consumes:
         for consume in group.consumes:
@@ -87,13 +85,13 @@ def _wake_types(group: Group) -> tuple[str, ...]:
     return tuple(dict.fromkeys(names))
 
 
-def _format_wake(group: Group) -> tuple[str, ...]:
+def _format_wake(group: Any) -> tuple[str, ...]:
     if group.consumes:
         return tuple(_format_consume(consume) for consume in group.consumes)
     return _wake_types(group)
 
 
-def _format_gate(step: Step) -> tuple[str, ...]:
+def _format_gate(step: Any) -> tuple[str, ...]:
     override = getattr(step, "_gate_override", None)
     if override is not None:
         return tuple(_format_consume(consume) for consume in override)
@@ -102,7 +100,7 @@ def _format_gate(step: Step) -> tuple[str, ...]:
     return ()
 
 
-def _step_kind(step: Step) -> str:
+def _step_kind(step: Any) -> str:
     return (
         "function" if getattr(step, "_func", None) is not None else type(step).__name__
     )
@@ -886,7 +884,7 @@ def _table(headers: Sequence[str], rows: Sequence[Sequence[str]]) -> str:
 
 
 def build_wiring(
-    groups: Iterable[Group],
+    groups: Iterable[Any],
     *,
     seeds: Iterable[type | str] = (),
     terminal: Iterable[type | str] = (),

@@ -16,11 +16,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .._group import Group
-from .._step import Step
-from .._step.select import SelectSpec
 from ..branching.cases import case_label, case_matches
 from ..consume import Consume, CorrelatedConsume
+from ..flow.specs import SelectSpec
 from ..selector import describe_condition
 
 if TYPE_CHECKING:
@@ -372,7 +370,7 @@ def _tool_contracts(tools: Any) -> tuple[ToolContract, ...]:
     return tuple(result)
 
 
-def _step_contract(step: Step) -> StepContract:
+def _step_contract(step: Any) -> StepContract:
     produces = getattr(step, "produces", None) or ()
     return StepContract(
         name=getattr(step, "name", "") or type(step).__name__,
@@ -391,7 +389,7 @@ def _step_contract(step: Step) -> StepContract:
     )
 
 
-def _group_contract(group: Group) -> AgentContract:
+def _group_contract(group: Any) -> AgentContract:
     steps = tuple(
         _step_contract(step) for step in (getattr(group, "steps", None) or ())
     )
@@ -428,7 +426,7 @@ def _branch_contract(branch: Any) -> BranchContract:
 
 
 def describe_contracts(
-    agents: Sequence[Group] | None = None,
+    agents: Sequence[Any] | None = None,
     *,
     branches: Sequence[Any] = (),
 ) -> ContractReport:

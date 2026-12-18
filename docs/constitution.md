@@ -2579,8 +2579,6 @@ The primary programming model, as shipped in 0.24:
 from pydantic import BaseModel
 
 from reactifact import Artifact, Budget, Context, Effects, RuntimeResources
-from reactifact._step import Step
-from reactifact._group import Group as Agent
 from reactifact.runtime import Runtime
 from reactifact.sources import FileSystemSource, SourceRef
 

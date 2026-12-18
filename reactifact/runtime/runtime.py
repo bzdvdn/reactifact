@@ -13,9 +13,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
-from .._group import Group, normalize_groups
-from .._group.group import begin_produce_runs, end_produce_runs, produce_runs
-from .._step.resolve import MissingInputError
 from ..budget import Budget, BudgetTracker, RunOutcome, RunStats
 from ..commit import Commit, CommitRead
 from ..context import Context
@@ -35,6 +32,9 @@ from ..operations import Delete
 from ..patches import Patch
 from ..request import current_request, reset_request, set_request
 from ..resources import RuntimeResources
+from ..runtime.context import begin_produce_runs, end_produce_runs, produce_runs
+from ..runtime.errors import MissingInputError
+from ..runtime.unit import normalize_groups
 from ..scheduler import Scheduler
 from ..session import Session
 from ..streaming import (
@@ -59,8 +59,8 @@ from .events import RunEventCollector
 from .loop import run_generations
 
 if TYPE_CHECKING:
-    from .._pipeline.schedule import Schedule
     from ..request import CurrentRequest
+    from ..runtime.schedule import Schedule
 from .outbox import (
     Dispatcher as Dispatcher,
 )
@@ -86,7 +86,7 @@ def _context_type_name(context: Context, artifact_id: str) -> str:
     return type(artifact.data).__name__ if artifact is not None else ""
 
 
-def _producer_index(groups: list[Group]) -> dict[str, set[str]]:
+def _producer_index(groups: list[Any]) -> dict[str, set[str]]:
     """Artifact type name -> group names that produce it."""
     index: dict[str, set[str]] = {}
     for group in groups:
@@ -97,13 +97,13 @@ def _producer_index(groups: list[Group]) -> dict[str, set[str]]:
 
 
 #: A scheduled patch with its trigger reads and (optional) trace span.
-PatchWork = tuple[Patch, Group, list[CommitRead], AgentSpan | None]
+PatchWork = tuple[Patch, Any, list[CommitRead], AgentSpan | None]
 #: One agent execution result: patch (if any), the agent/event/reads that
 #: produced it, latency, the exception if the produce raised and
 #: `isolate_errors` was set, and the produces that ran (name/ops/latency).
 AgentResult = tuple[
     Patch | None,
-    Group,
+    Any,
     Event,
     list[CommitRead],
     float,
@@ -167,7 +167,7 @@ class Runtime:
         tracer: Tracer | Iterable[Tracer] | None = None,
         scheduler: Scheduler | None = None,
         isolate_errors: bool = False,
-        on_agent_error: Callable[[Group, Event, BaseException], None] | None = None,
+        on_agent_error: Callable[[Any, Event, BaseException], None] | None = None,
         session_save_policy: Literal["per_commit", "per_turn"] = "per_commit",
         dispatcher: Dispatcher | None = None,
         on_dispatch_error: DispatchErrorHandler | None = None,
@@ -324,7 +324,7 @@ class Runtime:
         self._groups.extend(normalize_groups(groups=[unit]))
 
     @property
-    def groups(self) -> list[Group]:
+    def groups(self) -> list[Any]:
         """The scheduling units (canonical name)."""
         return self._groups
 
@@ -480,7 +480,7 @@ class Runtime:
         self,
         budget: Budget | None = None,
         *,
-        agents: Sequence[Group] | None = None,
+        agents: Sequence[Any] | None = None,
         events: Sequence[Event] | None = None,
     ) -> int:
         if not self._turn_started:
@@ -502,7 +502,7 @@ class Runtime:
 
         # Collect work (event, agent), accounting for priority: agents with lower
         # values run earlier, "finishers" last.
-        work: list[tuple[Group, Event, list[CommitRead]]] = []
+        work: list[tuple[Any, Event, list[CommitRead]]] = []
         # An agent whose *every* matching trigger for a given event asks for
         # `debounce` gets collapsed to at most one run per generation here —
         # the last matching event in this batch wins, replacing any earlier
@@ -513,7 +513,7 @@ class Runtime:
         # mix of debounced and non-debounced matching triggers for the same
         # event is treated as non-debounced for that event — debouncing only
         # kicks in when nothing about the match demands immediacy.
-        debounced: dict[Group, tuple[Event, list[CommitRead]]] = {}
+        debounced: dict[Any, tuple[Event, list[CommitRead]]] = {}
         ordered_agents = sorted(agents or self.groups, key=lambda b: b.priority)
         expected_types = self._expected_event_types()
         for event in batch:
@@ -641,7 +641,7 @@ class Runtime:
         return runs
 
     async def _dispatch(
-        self, work: list[tuple[Group, Event, list[CommitRead]]]
+        self, work: list[tuple[Any, Event, list[CommitRead]]]
     ) -> list[AgentResult]:
         """Runs the generation's workers.
 
@@ -669,7 +669,7 @@ class Runtime:
         )
         limit_semaphores = {limit: asyncio.Semaphore(limit) for limit in limiters}
 
-        async def _worker(item: tuple[Group, Event, list[CommitRead]]) -> AgentResult:
+        async def _worker(item: tuple[Any, Event, list[CommitRead]]) -> AgentResult:
             agent = item[0]
             acquired: list[asyncio.Semaphore] = []
             tier = agent.concurrency_limit
@@ -905,7 +905,7 @@ class Runtime:
         finally:
             self._exit_turn()
 
-    def _collect_reads(self, agent: Group, event: Event) -> list[CommitRead]:
+    def _collect_reads(self, agent: Any, event: Event) -> list[CommitRead]:
         """Records consumed artifacts: the trigger event + inputs per consumes.
 
         This is the actual link of an agent to its ancestors (git-like provenance),
@@ -925,7 +925,7 @@ class Runtime:
 
     async def _execute(
         self,
-        item: tuple[Group, Event, list[CommitRead]],
+        item: tuple[Any, Event, list[CommitRead]],
     ) -> AgentResult:
         """Runs a single agent (parallel section of a generation).
 
@@ -1115,7 +1115,7 @@ class Runtime:
             if not self.isolate_errors:
                 raise error
             logger.warning(
-                "Group %r raised %r; isolated (isolate_errors=True)",
+                "Agent %r raised %r; isolated (isolate_errors=True)",
                 agent.name,
                 error,
             )
@@ -1184,7 +1184,7 @@ class Runtime:
             # trigger batch is not consumed, so a resume re-dispatches it.
             #
             # Only *this* timeout is the turn deadline: an agent/tool timeout
-            # (`Group.timeout`) is an ordinary error and must propagate, not be
+            # (`group.timeout`) is an ordinary error and must propagate, not be
             # misreported as `budget_time_exceeded`.
             try:
                 async with asyncio.timeout(remaining):

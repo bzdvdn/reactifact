@@ -2,8 +2,7 @@ import asyncio
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Consume, Context, PendingQuestion, RuntimeResources
-from reactifact._group import Group
+from reactifact import Context, Flow, PendingQuestion, RuntimeResources
 from reactifact.eval import answer_present
 from reactifact.runtime import Runtime
 from reactifact.verify import (
@@ -23,11 +22,18 @@ class Evidence(BaseModel):
     score: float = 0.0
 
 
-def make_runtime(ctx: Context, **verify_kwargs) -> Runtime:
-    class VerifierGroup(Group):
-        steps = [Verify(**verify_kwargs)]
+def _verify_flow(**verify_kwargs) -> Flow:
+    flow = Flow("verify")
+    answer = flow.input(Answer)
+    verifier = flow.node(
+        Verify(Answer, **verify_kwargs), name="verify", inputs={"answer": answer}
+    )
+    flow.output(verifier)
+    return flow
 
-    return Runtime(ctx, groups=[Group(VerifierGroup(), on=[Consume(Answer)])])
+
+def make_runtime(ctx: Context, **verify_kwargs) -> Runtime:
+    return _verify_flow(**verify_kwargs).compile(validate=False).runtime(ctx)
 
 
 def test_grounded_well_evidenced_answer_passes():

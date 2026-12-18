@@ -4,9 +4,41 @@ from __future__ import annotations
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic import BaseModel
+from reactifact import Flow, RetryPolicy, tool
 from reactifact.contracts.web import create_contracts_router
 
-from .test_contracts import GROUPS
+
+class Question(BaseModel):
+    text: str
+
+
+class Answer(BaseModel):
+    text: str
+
+
+@tool
+async def search(query: str) -> str:
+    """Search the knowledge base."""
+    return query
+
+
+async def answer(question: Question) -> Answer:
+    return Answer(text=question.text)
+
+
+answer._reactifact_tools = {"search": search}  # type: ignore[attr-defined]
+_flow = Flow("contracts")
+_question = _flow.input(Question)
+_answer = _flow.node(
+    answer,
+    inputs={"question": _question},
+    name="answer",
+    retry=RetryPolicy(max_attempts=2),
+    timeout=5.0,
+)
+_flow.output(_answer)
+GROUPS = _flow.groups
 
 
 def test_contracts_router_serves_html_json_and_markdown():

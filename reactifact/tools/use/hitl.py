@@ -61,7 +61,9 @@ class ToolUseHITL(_ToolUseAgentBase):
     concurrent tool-use conversations.
     """
 
+    artifact_type = ToolAnswer
     produces = (ToolAnswer, Observation, PendingQuestion)
+    artifact_type = ToolAnswer
 
     def __init__(
         self,

@@ -112,7 +112,7 @@ def _scan_sources(root: Path) -> list[Finding]:
         findings.append(Finding("WARN", "no lifespan/resource cleanup found"))
     if any(_has_removed_usage(path) for path in sources):
         findings.append(
-            Finding("WARN", "removed Produce/@produce usage found; use Step/@step")
+            Finding("WARN", "removed legacy authoring usage found; use Flow.node")
         )
     return findings
 

@@ -6,6 +6,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 from ..contracts import WiringReport, build_wiring, describe_contracts
 from .common import as_agents, load_agents, load_definition
@@ -26,7 +27,7 @@ def cmd_contracts(args: argparse.Namespace) -> int:
     if definition is not None:
         agents = as_agents(definition, args.module)
         report = definition.describe()
-        wired = getattr(definition, "pipeline", definition)
+        wired: Any = getattr(definition, "pipeline", definition)
         wiring = wired.wiring(validate=True)
     else:
         agents = load_agents(args.module)

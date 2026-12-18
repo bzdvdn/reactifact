@@ -32,6 +32,7 @@ from typing import (
     TypeGuard,
     TypeVar,
     Union,
+    cast,
     get_args,
     get_origin,
     get_type_hints,
@@ -40,7 +41,6 @@ from typing import (
 
 from pydantic import BaseModel
 
-from .._step.annotations import Scope
 from ..application import Application
 from ..artifacts import Artifact
 from ..budget import Budget
@@ -53,14 +53,15 @@ from ..provenance import DERIVED_FROM, RelationName
 from ..resources import ResourcesSpec
 from ..runtime import RunResult
 from ..types import type_id_of
+from .annotations import Scope
 
 if TYPE_CHECKING:
-    from .._group import Group
     from ..contracts.report import ContractReport
     from ..contracts.wiring import ArtifactWiring, WiringReport
     from ..tracing import Tracer, TraceStoreProtocol
     from ..validate import ValidationReport
     from .compiled import CompiledFlow
+    from .compiled import CompiledGroup as Group
 
 T = TypeVar("T")
 U = TypeVar("U", bound=BaseModel)
@@ -351,14 +352,6 @@ class _NodeSpec:
     timeout: float | None = None
 
 
-@dataclass
-class _RecipeSpec:
-    unit: Any
-    source: Port[Any]
-    output_type: type[BaseModel] | None
-    name: str
-
-
 class Flow:
     """Typed-port event flow prototype.
 
@@ -377,7 +370,6 @@ class Flow:
         self.allow_cycles = allow_cycles
         self.types = TypeRegistry()
         self._nodes: list[_NodeSpec] = []
-        self._recipes: list[_RecipeSpec] = []
         self._inputs: list[Port[Any]] = []
         self._outputs: list[PortLike] = []
 
@@ -634,56 +626,6 @@ class Flow:
             )
         return result
 
-    def recipe(
-        self,
-        recipe: Any,
-        *,
-        source: Port[Any],
-        output: type[U],
-        name: str | None = None,
-    ) -> Port[U]:
-        """Mount a reusable recipe fragment from ``source`` to ``output``."""
-        return self._include_recipe(
-            recipe,
-            source=source,
-            output_type=output,
-            name=name,
-        )
-
-    def _include_recipe(
-        self,
-        unit: Any,
-        *,
-        source: Port[Any],
-        output_type: type[U] | None = None,
-        name: str | None = None,
-    ) -> Port[U]:
-        """Mount a legacy fragment recipe and expose its typed output port.
-
-        Prototype adapter: recipes still provide ``flow_groups`` on the old
-        engine; later they become real fragment builders with explicit ports.
-        """
-        self.types.register(source.base_model)
-        if output_type is not None:
-            self.types.register(output_type)
-        recipe_name = name or getattr(unit, "name", None) or type(unit).__name__
-        self._recipes.append(
-            _RecipeSpec(
-                unit=unit,
-                source=source,
-                output_type=output_type,
-                name=str(recipe_name),
-            )
-        )
-        model: Any = output_type if output_type is not None else source.base_model
-        port: Port[U] = Port(
-            self,
-            base_model=model,
-            event="created",
-            name=f"{recipe_name}.out",
-        )
-        return port
-
     # ------------------------------------------------------------- compile/dsl
     def output(self, port: NodeHandle[Any] | Port[Any]) -> Flow:
         self._outputs.append(port)
@@ -793,10 +735,6 @@ class Flow:
             for model in spec.return_types:
                 if model in (PendingAction, PendingQuestion):
                     models.append(model)
-        if self._recipes:
-            # Recipes such as HITL tool agents pause on pending interactions;
-            # those are terminal states from the flow's point of view.
-            models.extend((PendingAction, PendingQuestion))
         return tuple(dict.fromkeys(models))
 
     def _build_flow(self) -> CompiledFlow:
@@ -810,11 +748,6 @@ class Flow:
             for source in spec.bindings.values():
                 if any(id(port) in input_ids for port in _ports_in(source)):
                     return spec
-        if any(
-            any(id(port) in input_ids for port in _ports_in(recipe.source))
-            for recipe in self._recipes
-        ):
-            return None
         return self._nodes[0] if self._nodes else None
 
     def _input_seed_model(self) -> type[BaseModel] | None:
@@ -908,19 +841,20 @@ class Flow:
         resource_types: Sequence[type] = (),
         allow_cycles: bool | Sequence[type | str] | None = None,
     ) -> ValidationReport:
-        return self._build_flow().validate(
+        result = self._build_flow().validate(
             budget=budget,
             extra_seed_types=extra_seed_types,
             extra_terminal_types=extra_terminal_types,
             resource_types=resource_types,
             allow_cycles=allow_cycles,
         )
+        return cast("ValidationReport", result)
 
     def wiring(self, *, validate: bool = True) -> WiringReport:
-        return self._build_flow().wiring(validate=validate)
+        return cast("WiringReport", self._build_flow().wiring(validate=validate))
 
     def describe(self) -> ContractReport:
-        return self._build_flow().describe()
+        return cast("ContractReport", self._build_flow().describe())
 
     def mermaid(self, *, with_stages: bool = True) -> str:
         return self._build_flow().mermaid(with_stages=with_stages)
@@ -1183,9 +1117,9 @@ def _event_types(event: EventKind) -> tuple[EventType, ...]:
 
 
 def _return_info(annotation: Any) -> Any:
-    from .nodes import _return_info as old_return_info
+    from .compiled import _return_info as compiled_return_info
 
-    return old_return_info(annotation)
+    return compiled_return_info(annotation)
 
 
 __all__ = [

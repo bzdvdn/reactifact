@@ -16,7 +16,6 @@ import json
 import pytest
 from pydantic import BaseModel
 from reactifact import Context
-from reactifact._group import Group
 from reactifact.checkpoints import FileKVBackend, SQLiteKVBackend
 from reactifact.cli import build_parser, main
 from reactifact.cli.common import load_agents, open_store
@@ -89,7 +88,7 @@ def test_open_store_picks_backend_by_extension(tmp_path):
 def test_load_agents_synthesizes_instances_from_a_module():
     agents = load_agents("examples.knowledge.agents")
     assert agents
-    assert all(isinstance(agent, (Group, Group)) for agent in agents)
+    assert all(hasattr(agent, "matching_triggers") for agent in agents)
 
 
 def test_load_agents_rejects_unknown_module():
@@ -273,7 +272,7 @@ def test_trace_wiring_overlay(tmp_path, capsys):
             AgentSpan(
                 agent="make",
                 event_artifact_type="In",
-                produces=[StepRun(name="Make")],
+                produces=[StepRun(name="make")],
                 writes=[ArtifactRef(artifact_id="out", data_type="Out")],
             )
         ],
@@ -303,7 +302,7 @@ def test_trace_wiring_overlay(tmp_path, capsys):
     )
     out = capsys.readouterr().out
     assert "Wiring overlay" in out
-    assert "✓ make:Make" in out
+    assert "✓ make:make" in out
     assert "produced=Out" in out
 
 

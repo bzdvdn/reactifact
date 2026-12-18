@@ -60,7 +60,7 @@ app = flow.compile(config=RunConfig(traces=True))
 | `flow.any_of(*ports)` / `flow.join(*ports, key=..., debounce=...)` | alternative fan-in / correlated all-of barrier |
 | `flow.connect(source, target)` | bind a source port to a node input port |
 | `flow.output(port)` | mark a terminal port |
-| `flow.groups` / `flow.pipeline` | compiled internal groups / legacy-compatible definition view |
+| `flow.groups` / `flow.pipeline` | compiled native groups / compiled definition view |
 | `flow.validate(...)` / `flow.wiring(...)` / `flow.describe()` / `flow.mermaid()` / `flow.artifacts()` | static contract/inspection |
 | `flow.compile(...)` / `flow.run(...)` / `flow.arun(...)` | build `Application` or run a fresh context |
 
@@ -142,7 +142,7 @@ for every option.
 | Masking | `MaskingLLM` (`reactifact.masking`) |
 | Sources (`reactifact.sources`) | `Source`, `SourceRef`, `FileSystemSource`, `CSVSource`, `WebSource` |
 | MCP (`reactifact.mcp`) | `mcp_stdio_tools`, `mcp_http_tools`, `mcp_tools`, `MCPTool`, `create_mcp_server` |
-| A2A (`reactifact.a2a`) | `Agent2Group`, `AgentAsTool` (`reactifact.tools.agent`) |
+| A2A (`reactifact.a2a`) | `A2AClient`, `A2AAgentTool`, `a2a_tool`, `remote_agent`, `create_a2a_router` |
 
 ## Testing, evaluation and verification
 

@@ -1,10 +1,9 @@
-"""Agents used by the CLI `graph --check` test."""
+"""Units used by the CLI `graph --check` test."""
 
 from __future__ import annotations
 
 from pydantic import BaseModel
-from reactifact._group import Group
-from reactifact._step import Step
+from reactifact import Flow
 
 
 class In(BaseModel):
@@ -15,12 +14,14 @@ class Out(BaseModel):
     text: str
 
 
-class Make(Step):
-    select = (In,)
-    produces = (Out,)
-
-    async def run(self, item: In) -> Out:
-        return Out(text=item.text)
+async def make(item: In) -> Out:
+    return Out(text=item.text)
 
 
-GROUPS = [Group("make", steps=[Make()])]
+_flow = Flow("cli")
+_in = _flow.input(In)
+_out = _flow.node(make, inputs={"item": _in}, name="make")
+_flow.output(_out)
+
+FLOW = _flow
+GROUPS = _flow.groups

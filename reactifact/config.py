@@ -8,8 +8,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from reactifact._group import Group
-
 from .budget import Budget
 from .context import Context
 from .events import Event
@@ -44,7 +42,7 @@ class RunConfig:
     tracer: Any = None
     max_concurrency: int | None = None
     isolate_errors: bool | None = None
-    on_agent_error: Callable[[Group, Event, BaseException], None] | None = None
+    on_agent_error: Callable[[Any, Event, BaseException], None] | None = None
     lifespan: Callable[[], AbstractAsyncContextManager[RuntimeResources]] | None = None
     traces: bool | str | Path | Any | None = None
     trace_sample: Any = None

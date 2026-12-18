@@ -29,7 +29,7 @@ class RunResult:
     context: Context
     runs: int
     outcome: RunOutcome
-    #: Trace id, when a tracer/store was configured by `Pipeline(traces=...)`.
+    #: Trace id, when a tracer/store was configured on the `Application`.
     trace_id: str = ""
     #: The store to read the trace back from; not part of the state.
     trace_store: Any = None

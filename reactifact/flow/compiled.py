@@ -1,10 +1,9 @@
 """Native compiled-Flow scheduler.
 
 This module compiles a ``Flow`` into lightweight scheduling units that are
-executed by the existing event runtime without the legacy ``Pipeline`` /
-``BaseNode`` / ``Step`` compiler path. A compiled node resolves its typed
-parameters directly from the triggering artifact and the ``Context``, calls the
-user callable, and writes typed results into the runtime's effect slot.
+executed by the event runtime. A compiled node resolves its typed parameters
+directly from the triggering artifact and the ``Context``, calls the user
+callable, and writes typed results into the runtime's effect slot.
 """
 
 from __future__ import annotations
@@ -28,17 +27,6 @@ from typing import (
 
 from pydantic import BaseModel
 
-from .._group import Group
-from .._pipeline.definition import PipelineDefinition
-from .._step.invocation import (
-    StepInvocation,
-    reset_step_context,
-    reset_step_invocation,
-    set_step_context,
-    set_step_invocation,
-)
-from .._step.resolve import MissingInputError, MissingResourceError
-from .._step.select import SelectSpec
 from ..artifacts import Artifact
 from ..consume import Consume, CorrelatedConsume
 from ..context import Context
@@ -53,8 +41,17 @@ from ..patches import Create, Patch
 from ..patches import Update as UpdatePatch
 from ..provenance import DERIVED_FROM, RelationName
 from ..request import CurrentRequest, current_request
+from ..runtime.context import (
+    StepInvocation,
+    reset_step_context,
+    reset_step_invocation,
+    set_step_context,
+    set_step_invocation,
+)
+from ..runtime.errors import MissingInputError, MissingResourceError
 from ..types import type_id_of
 from .primitives import Deleted, Deletion, Human, Linked, Outbox, Updated
+from .specs import SelectSpec
 
 _HUMAN_NOTES_KEY = "__reactifact_human__"
 _RESERVED_PARAMS = frozenset(
@@ -484,7 +481,11 @@ class CompiledNode:
         self.retry = retry
         self.timeout = timeout
         self.scope = scope
-        self.tools: tuple[Any, ...] = ()
+        raw_tools = getattr(fn, "_reactifact_tools", None)
+        self._tool_registry = raw_tools if isinstance(raw_tools, dict) else None
+        self.tools: tuple[Any, ...] = (
+            tuple(raw_tools.values()) if isinstance(raw_tools, dict) else ()
+        )
         self.scratch = False
         self._gate_override: tuple[Consume, ...] | None = None
         self._explicit_inputs = False
@@ -1012,7 +1013,7 @@ class CompiledNode:
         self._apply_provenance(effects, created, call, skip_ids=set(deleted))
 
 
-class CompiledGroup(Group):
+class CompiledGroup:
     """Runtime scheduling unit for one compiled Flow node."""
 
     def __init__(
@@ -1040,6 +1041,61 @@ class CompiledGroup(Group):
         self._gate_override = None
         self.tools = ()
         node._group = self
+
+    def matching_triggers(
+        self, event: Event, context: Context | None = None
+    ) -> list[Any]:
+        return [trigger for trigger in self.triggers if trigger.matches(event, context)]
+
+    def matches(self, event: Event, context: Context | None = None) -> bool:
+        if callable(self.wakes):
+            if not self.wakes(event, context):
+                return False
+        elif not self.wakes:
+            return False
+        return bool(self.matching_triggers(event, context))
+
+    def collect_inputs(self, context: Context) -> list[Artifact[Any]]:
+        inputs: list[Artifact[Any]] = []
+        seen: set[str] = set()
+        for consume in self.consumes:
+            for artifact in consume.collect(context):
+                if artifact.id in seen:
+                    continue
+                seen.add(artifact.id)
+                inputs.append(artifact)
+        builder = context.resources.context_builder
+        if builder is not None:
+            inputs = builder.build(context, self, inputs)
+        return inputs
+
+    @property
+    def produces(self) -> tuple[Any, ...]:
+        result: list[Any] = []
+        for step in self.steps or ():
+            for artifact_type in step.produces or ():
+                if artifact_type not in result:
+                    result.append(artifact_type)
+        return tuple(result)
+
+    def branch_unmatched(
+        self, event: Event, context: Context | None
+    ) -> tuple[str, Any] | None:
+        return None
+
+    def should_fallback(self, error: BaseException) -> bool:
+        return False
+
+    async def run_fallback(self, context: Context, event: Event | None) -> None:
+        return None
+
+    @property
+    def wake_source(self) -> str:
+        return "explicit" if self.consumes else "none"
+
+    @property
+    def on(self) -> tuple[Consume, ...]:
+        return tuple(self.consumes)
 
     def _should_run(self, node: CompiledNode, event: Event, context: Context) -> bool:
         reads = node.gate_specs()
@@ -1147,91 +1203,6 @@ def _make_bridge_node(
     )
 
 
-def _legacy_mount_recipe(
-    flow: Any,
-    recipe: Any,
-    groups: list[Group],
-) -> list[Any]:
-    """Mount a legacy recipe fragment via its groups (compatibility only)."""
-    from ..flow.groups import NodeGroup
-    from ..flow.nodes import BaseNode
-
-    source = recipe.source
-    if source.event == "deleted":
-        raise NotImplementedError(
-            "Flow prototype: deleted recipe inputs are not wired on the "
-            "reactive runtime yet"
-        )
-    condition = None
-    if source.condition is not None:
-        predicate = source.condition
-
-        def condition(artifact: Any, _p: Callable[[Any], bool] = predicate) -> bool:
-            return bool(_p(artifact.data))
-
-    from ..flow.flow import _event_types, _union_parts
-
-    wake = [
-        Consume(
-            model,
-            condition=condition,
-            event_types=_event_types(source.event),
-            debounce=source.debounced,
-        )
-        for model in _union_parts(source.base_model)
-        if isinstance(model, type) and issubclass(model, BaseModel)
-    ]
-    unit = recipe.unit
-    raw_groups: list[Any]
-    provider = getattr(unit, "flow_groups", None)
-    if callable(provider):
-        provider_name = recipe.name or str(getattr(unit, "name", "recipe"))
-        try:
-            raw_groups = list(provider(name=provider_name, consumes=wake))
-        except TypeError:
-            raw_groups = list(provider(name=provider_name))
-    elif isinstance(unit, BaseNode):
-        raw_groups = [
-            NodeGroup(
-                nodes=[unit],
-                on=list(unit.gate_specs() or ()),
-                name=recipe.name or f"{unit.name}_group",
-            )
-        ]
-    elif isinstance(unit, NodeGroup):
-        raw_groups = [unit]
-    elif isinstance(unit, (list, tuple)):
-        raw_groups = []
-        for item in unit:
-            raw_groups.extend(
-                _legacy_mount_recipe(
-                    flow,
-                    type(
-                        "R", (), {"source": source, "unit": item, "name": recipe.name}
-                    )(),
-                    [],
-                )
-            )
-    else:
-        raise TypeError(
-            "Flow.recipe expects a BaseNode, NodeGroup, recipe with "
-            f"flow_groups(), or a sequence; got {type(unit).__name__}"
-        )
-    mounted: list[Any] = []
-    for raw in raw_groups:
-        if isinstance(raw, BaseNode):
-            group: Any = NodeGroup(
-                nodes=[raw],
-                on=list(raw.gate_specs() or ()),
-                name=f"{raw.name}_group",
-            )
-        else:
-            group = raw
-        groups.append(group)
-        mounted.append(group)
-    return mounted
-
-
 def _compile_flow(flow: Any) -> CompiledFlow:
     """Build the native compiled Flow for ``flow``."""
 
@@ -1241,8 +1212,7 @@ def _compile_flow(flow: Any) -> CompiledFlow:
 
         extra_seeds.extend(_union_parts(input_port.base_model))
 
-    groups: list[Group] = []
-    mounted_steps: list[Any] = []
+    groups: list[Any] = []
     registered = 0
 
     def register_bridges(node: CompiledNode, group_name: str) -> None:
@@ -1285,21 +1255,14 @@ def _compile_flow(flow: Any) -> CompiledFlow:
         groups.append(group)
         register_bridges(node, group.name)
 
-    for recipe in flow._recipes:
-        mounted = _legacy_mount_recipe(flow, recipe, groups)
-        for group in mounted:
-            mounted_steps.extend(step for step in (getattr(group, "steps", None) or ()))
-
     start_spec = flow._start_spec()
     if start_spec is not None:
         seed_model = flow._seed_model(start_spec)
-    elif mounted_steps:
-        from ..flow.nodes import infer_seed
-
-        seed = flow._input_seed_model()
-        seed_model = seed if seed is not None else infer_seed(mounted_steps[0])
     else:
-        raise TypeError(f"Flow {flow.name!r}: no nodes to start")
+        seed = flow._input_seed_model()
+        if seed is None:
+            raise TypeError(f"Flow {flow.name!r}: no nodes to start")
+        seed_model = seed
 
     answer_model, finish_spec = flow._finish_target()
     if finish_spec is None and not any(
@@ -1323,7 +1286,7 @@ def _compile_flow(flow: Any) -> CompiledFlow:
     return compiled
 
 
-class CompiledFlow(PipelineDefinition):
+class CompiledFlow:
     """Compiled typed Flow: a pipeline definition backed by compiled groups."""
 
     def __init__(
@@ -1335,7 +1298,7 @@ class CompiledFlow(PipelineDefinition):
         allow_cycles: bool | Sequence[type | str] = False,
         extra_seed_types: Sequence[type | str] = (),
         extra_terminal_types: Sequence[type | str] = (),
-        groups: Sequence[Group],
+        groups: Sequence[Any],
     ) -> None:
         self.name = name
         self.seed_type = seed_type
@@ -1346,16 +1309,16 @@ class CompiledFlow(PipelineDefinition):
         self._extra_terminal_types = tuple(extra_terminal_types)
         self._groups = list(groups)
         self._frozen = False
-        self._wiring_cache = None
+        self._wiring_cache: Any = None
 
     @property
     def steps(self) -> None:
         return None
 
     @property
-    def groups(self) -> list[Group]:
+    def groups(self) -> list[Any]:
         seen: set[int] = set()
-        out: list[Group] = []
+        out: list[Any] = []
         for group in self._groups:
             if id(group) in seen:
                 continue
@@ -1380,6 +1343,114 @@ class CompiledFlow(PipelineDefinition):
             [self.answer_type] if self.answer_type is not None else []
         )
         return tuple(dict.fromkeys([*values, *self._extra_terminal_types]))
+
+    @property
+    def turn_schedule(self) -> Any:
+        from ..runtime.schedule import ReactiveSchedule
+
+        return ReactiveSchedule()
+
+    def _reported_groups(self) -> list[Any]:
+        return self.groups
+
+    def validate(
+        self,
+        *,
+        budget: Any = None,
+        extra_seed_types: Sequence[type | str] = (),
+        extra_terminal_types: Sequence[type | str] = (),
+        resource_types: Sequence[type] = (),
+        allow_cycles: bool | Sequence[type | str] | None = None,
+    ) -> Any:
+        from ..validate import validate_contracts
+
+        seeds = [*self.seed_types, *extra_seed_types, *resource_types]
+        terminal = [*self.terminal_types, *extra_terminal_types]
+        return validate_contracts(
+            groups=self.groups,
+            seeds=seeds,
+            terminal=terminal,
+            resource_types=resource_types,
+            budget=budget,
+            allow_cycles=(self.allow_cycles if allow_cycles is None else allow_cycles),
+        )
+
+    def describe(self) -> Any:
+        from ..contracts.report import ContractReport, describe_contracts
+
+        base = describe_contracts(self.groups, branches=self.branches)
+        return ContractReport(
+            agents=base.agents,
+            branches=base.branches,
+            wiring=self.wiring(validate=True),
+            seed_schema=(
+                self.seed_type.model_json_schema()
+                if self.seed_type is not None
+                else None
+            ),
+            answer_schema=(
+                self.answer_type.model_json_schema()
+                if self.answer_type is not None
+                else None
+            ),
+        )
+
+    def wiring(self, *, validate: bool = True) -> Any:
+        from ..contracts.wiring import build_wiring
+
+        if (
+            validate
+            and getattr(self, "_frozen", False)
+            and self._wiring_cache is not None
+        ):
+            return self._wiring_cache
+        report = self.validate() if validate else None
+        result = build_wiring(
+            self.groups,
+            seeds=self.seed_types,
+            terminal=self.terminal_types,
+            validation=report,
+        )
+        if validate and getattr(self, "_frozen", False):
+            self._wiring_cache = result
+        return result
+
+    def artifacts(self) -> tuple[Any, ...]:
+        return cast(tuple[Any, ...], self.wiring(validate=False).artifacts)
+
+    def artifact_mermaid(self) -> str:
+        return cast(str, self.wiring(validate=False).to_mermaid())
+
+    def mermaid(self, *, with_stages: bool = True) -> str:
+        from ..viz import blueprint
+
+        return blueprint(
+            self.groups,
+            with_stages=with_stages,
+            title=self.name,
+            branches=self.branches,
+        )
+
+    def _finalize(
+        self,
+        *,
+        budget: Any = None,
+        validate: bool = True,
+        strict: bool = False,
+        resource_types: Sequence[type] = (),
+    ) -> Any:
+        if not self.groups:
+            raise ValueError(f"Pipeline {self.name!r} has no groups")
+        report: Any = None
+        if validate:
+            from ..validate import ValidationError
+
+            report = self.validate(budget=budget, resource_types=resource_types)
+            if strict and report.warnings:
+                raise ValidationError(report)
+            report.raise_for_errors()
+        self._frozen = True
+        return report
 
     def to_application(self, config: Any | None = None, **kwargs: Any) -> Any:
         from ..application import Application

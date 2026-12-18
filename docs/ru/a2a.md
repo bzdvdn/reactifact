@@ -47,7 +47,7 @@ from reactifact.a2a import remote_agent
 translator = remote_agent(
     "translator",
     "https://agent.example.com/a2a",
-    on=Question,
+    consumes=[Consume(Question)],
     output_type=Answer,          # строится как Answer(text=reply)
 )
 Runtime(ctx, groups=[translator, ...]).arun()
@@ -57,7 +57,7 @@ Runtime(ctx, groups=[translator, ...]).arun()
 `PendingQuestion`; последующий `context.resume(...)` продолжает *тот же*
 удалённый таск и кладёт финальный артефакт. Передайте `message_of=` (вход → текст)
 и `build_output=` (ответ, вход → артефакт), если у типов нет поля `text`. Ниже
-уровнем лежит `A2ARemoteStep` — тот самый `Step`.
+уровнем лежит `A2ARemoteProduce`/`A2ARemoteStep` — нативный движок удалённого вызова.
 
 ## Выставить reactifact-агентов
 

@@ -6,7 +6,6 @@ import copy
 from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING, Any
 
-from .._pipeline import Pipeline
 from ..application import Application
 from ..resources import RuntimeResources
 from ..runtime import RunResult
@@ -23,8 +22,16 @@ class TestPipeline:
     store is SQLite `:memory:` so assertions can inspect spans after a run.
     """
 
-    def __init__(self, source: Pipeline | Application, *, traces: bool = True) -> None:
-        app = source if isinstance(source, Application) else Application(source)
+    def __init__(self, source: Any, *, traces: bool = True) -> None:
+        from ..flow import Flow
+
+        app = (
+            source
+            if isinstance(source, Application)
+            else source.compile()
+            if isinstance(source, Flow)
+            else Application(source)
+        )
         if app.lifespan is not None:
             raise RuntimeError(
                 "test_client does not run a lifespan; enter the app with "

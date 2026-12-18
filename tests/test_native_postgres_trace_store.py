@@ -1,0 +1,458 @@
+"""Postgres trace sink exercised through a small in-memory psycopg fake."""
+
+from __future__ import annotations
+
+import asyncio
+import sys
+import types
+from datetime import UTC, datetime
+from typing import Any
+
+from reactifact.tracing.columns import TraceColumn
+from reactifact.tracing.models import (
+    AgentSpan,
+    ArtifactRef,
+    LLMCall,
+    RunTrace,
+)
+from reactifact.tracing.postgres import PostgresStore
+from reactifact.tracing.retention import RetentionPolicy
+
+
+class _State:
+    def __init__(self) -> None:
+        self.handler: Any = lambda sql, args: []
+        self.rowcount = 1
+        self.commits = 0
+        self.closes = 0
+        self.executed: list[tuple[str, tuple[Any, ...]]] = []
+
+
+def _install_fake_psycopg(monkeypatch: Any, state: _State) -> None:
+    class FakeCursor:
+        def __init__(self) -> None:
+            self.rows: list[tuple[Any, ...]] = []
+            self.rowcount = 0
+
+        async def __aenter__(self) -> FakeCursor:
+            return self
+
+        async def __aexit__(self, *exc: Any) -> None:
+            return None
+
+        async def execute(self, sql: str, args: tuple[Any, ...] = ()) -> None:
+            self.rows = list(state.handler(sql, args))
+            self.rowcount = state.rowcount
+            state.executed.append((sql, tuple(args)))
+
+        async def fetchall(self) -> list[tuple[Any, ...]]:
+            return list(self.rows)
+
+        async def fetchone(self) -> tuple[Any, ...] | None:
+            return self.rows[0] if self.rows else None
+
+    class FakeConnection:
+        @classmethod
+        async def connect(cls, dsn: str) -> FakeConnection:
+            return cls()
+
+        def cursor(self) -> FakeCursor:
+            return FakeCursor()
+
+        async def commit(self) -> None:
+            state.commits += 1
+
+        async def close(self) -> None:
+            state.closes += 1
+
+    psycopg = types.ModuleType("psycopg")
+    psycopg.AsyncConnection = FakeConnection  # type: ignore[attr-defined]
+    types_mod = types.ModuleType("psycopg.types")
+    json_mod = types.ModuleType("psycopg.types.json")
+    json_mod.Jsonb = lambda value: value  # type: ignore[attr-defined]
+    types_mod.json = json_mod  # type: ignore[attr-defined]
+    psycopg.types = types_mod  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "psycopg", psycopg)
+    monkeypatch.setitem(sys.modules, "psycopg.types", types_mod)
+    monkeypatch.setitem(sys.modules, "psycopg.types.json", json_mod)
+
+
+def _row_for_query(now: datetime) -> tuple[Any, ...]:
+    return (
+        "run1",
+        "sess1",
+        "scope1",
+        "parent1",
+        "main",
+        {"m": "v"},
+        now,
+        12.34,
+        "completed",
+        5,
+        6,
+        3,
+    )
+
+
+def test_postgres_store_schema_export_prune_scopes_stats_and_deletes(
+    monkeypatch: Any,
+) -> None:
+    state = _State()
+    _install_fake_psycopg(monkeypatch, state)
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+
+    def handler(sql: str, args: tuple[Any, ...]) -> list[tuple[Any, ...]]:
+        if sql.startswith("SELECT id, outcome, started_at FROM runs"):
+            return [
+                ("r1", "completed", now),
+                ("r2", "failed", now),
+                ("r3", "completed", now),
+            ]
+        if sql == "SELECT run_id, tag FROM run_tags":
+            return [("r1", "keep")]
+        if sql.startswith("SELECT DISTINCT scope"):
+            return [("scope-a",), ("scope-b",)]
+        if sql.startswith("SELECT scope, COUNT(*)"):
+            return [("scope-a", 2, 1, 10, 20, 3.14, now)]
+        if sql.startswith("SELECT 1 FROM runs WHERE id"):
+            return [] if args == ("missing",) else [(1,)]
+        if sql.startswith("SELECT id FROM runs WHERE session_id"):
+            return [] if args == ("none",) else [("r1",), ("r2",)]
+        return []
+
+    state.handler = handler
+    store = PostgresStore("postgresql://test/db", max_runs=2)
+    assert store.max_runs == 2 and store.column_scan_limit == 1000
+    asyncio.run(store._ensure_schema())
+    asyncio.run(store._ensure_schema())  # already ready early return
+
+    trace = RunTrace(
+        id="r1",
+        session_id="sess1",
+        scope="scope-a",
+        metadata={"k": "v"},
+        outcome="completed",
+        trace_truncated=True,
+        duration_ms=1.5,
+        spans=[
+            AgentSpan(
+                agent="a",
+                event_type="created",
+                event_artifact_type="Q",
+                event_artifact_id="q1",
+                latency_ms=1.0,
+                started_at=now,
+                reads=[ArtifactRef(artifact_id="q1", data_type="Q")],
+                writes=[ArtifactRef(artifact_id="a1", data_type="A")],
+                llm_calls=[LLMCall(provider="p", prompt_tokens=2, completion_tokens=3)],
+            )
+        ],
+    )
+    asyncio.run(store.export(trace))
+    assert any("INSERT INTO runs" in sql for sql, _ in state.executed)
+    assert any("INSERT INTO spans" in sql for sql, _ in state.executed)
+
+    assert asyncio.run(store.prune(keep=1, scope="scope-a")) >= 0
+    assert asyncio.run(store.prune(keep=1, dry_run=True)) >= 0
+    assert asyncio.run(store.prune()) >= 0
+    store.retention = RetentionPolicy(max_runs=None, max_age_days=None)
+    assert asyncio.run(store._prune_cur(object())) == 0
+
+    assert asyncio.run(store.scopes()) == ["scope-a", "scope-b"]
+    stats = asyncio.run(store.scope_stats())
+    assert stats[0]["scope"] == "scope-a" and stats[0]["duration_ms"] == 3.1
+    assert asyncio.run(store.delete_run("missing")) is False
+    assert asyncio.run(store.delete_run("r1")) is True
+    assert asyncio.run(store.delete_session("none")) == 0
+    assert asyncio.run(store.delete_session("sess1")) == 2
+    assert state.commits > 0 and state.closes > 0
+
+
+def test_postgres_store_query_columns_children_get_and_field_values(
+    monkeypatch: Any,
+) -> None:
+    state = _State()
+    _install_fake_psycopg(monkeypatch, state)
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    span_row = (
+        "agent",
+        "created",
+        "Question",
+        1.0,
+        None,
+        now,
+        [
+            {
+                "artifact_id": "q1",
+                "version": 1,
+                "data_type": "Question",
+                "data": '{"q": "hi"}',
+            }
+        ],
+        [
+            {
+                "artifact_id": "a1",
+                "version": 2,
+                "data_type": "Answer",
+                "data": '{"a": "yo"}',
+            }
+        ],
+        [],
+        [{"provider": "p", "model": "m", "prompt_tokens": 2, "completion_tokens": 3}],
+        [],
+        [],
+        "q1",
+        {},
+        [],
+    )
+    run_row = (
+        "run1",
+        "sess1",
+        "scope1",
+        "parent1",
+        "main",
+        {"m": "v"},
+        now,
+        12.34,
+        "completed",
+        True,
+        [],
+        "inv1",
+        "iscope1",
+        "ikey1",
+    )
+
+    def handler(sql: str, args: tuple[Any, ...]) -> list[tuple[Any, ...]]:
+        if sql.startswith("SELECT COUNT(*), COALESCE(SUM(duration_ms)"):
+            return [(1, 12.34, 5, 6)]
+        if sql.startswith("SELECT id, session_id, scope, parent_run_id"):
+            return [_row_for_query(now)]
+        if sql.startswith("SELECT rt.run_id, rt.tag"):
+            return [("run1", "tag1", "note1", "red")]
+        if sql.startswith("SELECT agent, reads, writes FROM spans"):
+            return [
+                (
+                    "agent",
+                    [
+                        {
+                            "artifact_id": "q1",
+                            "version": 1,
+                            "data_type": "Question",
+                            "data": '{"q": "hi"}',
+                        }
+                    ],
+                    [
+                        {
+                            "artifact_id": "a1",
+                            "version": 2,
+                            "data_type": "Answer",
+                            "data": '{"a": "yo"}',
+                        }
+                    ],
+                )
+            ]
+        if sql.startswith(
+            "SELECT id FROM runs WHERE session_id = %s ORDER BY started_at ASC"
+        ):
+            return [("run0",), ("run1",), ("run2",)]
+        if sql.startswith(
+            "SELECT id, session_id, scope, parent_run_id"
+        ) is False and sql.startswith("SELECT agent, event_type"):
+            return [span_row]
+        if sql.startswith("SELECT COUNT(*) FROM spans WHERE run_id"):
+            return [(3,)]
+        if sql.startswith("SELECT rt.tag, rt.note, COALESCE(t.color, ''),"):
+            return [("tag1", "note1", "red", now, now)]
+        if sql.startswith(
+            "SELECT id, session_id, scope, parent_run_id"
+        ) is False and sql.startswith("SELECT id, session_id, scope"):
+            return [run_row]
+        if sql.startswith("SELECT session_id FROM runs WHERE id"):
+            return [("sess1",)] if args == ("run1",) else []
+        if sql.startswith("SELECT agent, event_type, event_artifact_type"):
+            return [span_row]
+        if sql.startswith(
+            "SELECT id, session_id, scope, parent_run_id, branch, metadata, started_at, duration_ms, outcome, truncated"
+        ):
+            return [run_row] if args == ("run1",) else []
+        return []
+
+    state.handler = handler
+    store = PostgresStore(
+        "postgresql://test/db",
+        max_runs=2,
+        column_scan_limit=1,
+        max_session_runs=2,
+    )
+    # avoid schema statement noise on the first call
+    state.handler = lambda sql, args: (
+        [] if "CREATE" in sql or "ALTER" in sql else handler(sql, args)
+    )
+
+    columns = [
+        TraceColumn(
+            label="Q", field="q", agent="agent", type="Question", scope="session"
+        ),
+        TraceColumn(
+            label="A", field="a", agent="agent", type="Answer", direction="write"
+        ),
+    ]
+    result = asyncio.run(
+        store.query(
+            session_id="sess1",
+            scope="scope1",
+            outcome="completed",
+            branch="main",
+            parent_run_id="parent1",
+            tags=["tag1", "tag2"],
+            tag_mode="all",
+            q="hi%",
+            sort="spans",
+            order="asc",
+            columns=columns,
+            limit=10,
+            offset=0,
+        )
+    )
+    assert result["total"] == 1
+    assert result["stats"]["runs"] == 1
+    item = result["items"][0]
+    assert item["id"] == "run1" and item["tags"][0]["tag"] == "tag1"
+    assert item["fields"]["Q"] == "hi" and item["fields"]["A"] == "yo"
+    assert item["fields_truncated"] is True
+
+    # tags=any, default sort/order, no columns, no rows branch for tags
+    result2 = asyncio.run(
+        store.query(
+            tags=["x"],
+            tag_mode="any",
+            sort="unknown",
+            order="desc",
+            columns=None,
+            q=None,
+        )
+    )
+    assert result2["items"][0]["fields"] == {}
+    # query with zero runs
+    old_handler = state.handler
+    state.handler = lambda sql, args: (
+        []
+        if "CREATE" in sql or "ALTER" in sql
+        else ([(0, 0, 0, 0)] if sql.startswith("SELECT COUNT(*), COALESCE") else [])
+    )
+    empty = asyncio.run(store.query())
+    assert empty["items"] == [] and empty["total"] == 0
+    state.handler = old_handler
+
+    children = asyncio.run(store.children("parent1", limit=5, offset=1))
+    assert len(children) == 1
+
+    # get: missing and found
+    state.handler = lambda sql, args: [] if "CREATE" in sql or "ALTER" in sql else []
+    assert asyncio.run(store.get("missing")) is None
+
+    def get_handler(sql: str, args: tuple[Any, ...]) -> list[tuple[Any, ...]]:
+        if "CREATE" in sql or "ALTER" in sql:
+            return []
+        if sql.startswith(
+            "SELECT id, session_id, scope, parent_run_id, branch, metadata, started_at, duration_ms, outcome, truncated"
+        ):
+            return [run_row]
+        if sql.startswith("SELECT COUNT(*) FROM spans WHERE run_id"):
+            return [(3,)]
+        if sql.startswith("SELECT agent, event_type, event_artifact_type"):
+            return [span_row]
+        if sql.startswith("SELECT rt.tag, rt.note, COALESCE(t.color, ''),"):
+            return [("tag1", "note1", "red", now, now)]
+        if sql.startswith("SELECT session_id FROM runs WHERE id"):
+            return [("sess1",)] if args == ("run1",) else []
+        if sql.startswith("SELECT agent, reads, writes FROM spans"):
+            return [
+                (
+                    "agent",
+                    [
+                        {
+                            "artifact_id": "q1",
+                            "version": 1,
+                            "data_type": "Question",
+                            "data": '{"q": "hi"}',
+                        }
+                    ],
+                    [
+                        {
+                            "artifact_id": "a1",
+                            "version": 2,
+                            "data_type": "Answer",
+                            "data": '{"a": "yo"}',
+                        }
+                    ],
+                )
+            ]
+        if sql.startswith(
+            "SELECT id FROM runs WHERE session_id = %s ORDER BY started_at ASC"
+        ):
+            return [("run0",), ("run1",), ("run2",)]
+        return []
+
+    state.handler = get_handler
+    got = asyncio.run(store.get("run1", span_limit=1, span_offset=0))
+    assert got is not None and got.id == "run1"
+    assert got.trace_truncated is True and got.has_more_spans is True
+    assert got.spans[0].agent == "agent"
+    assert got.annotations[0].tag == "tag1"
+    assert got.invocation_id == "inv1" and got.idempotency_key == "ikey1"
+    got_all = asyncio.run(store.get("run1", span_limit=None))
+    assert got_all is not None
+
+    assert asyncio.run(store.field_values("run1", [])) == {}
+    assert asyncio.run(store.field_values("missing", columns)) == {}
+    vals = asyncio.run(store.field_values("run1", columns))
+    assert vals["Q"] == "hi" and vals["A"] == "yo"
+
+
+def test_postgres_store_sessions_tags_and_annotations(monkeypatch: Any) -> None:
+    state = _State()
+    _install_fake_psycopg(monkeypatch, state)
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+
+    def handler(sql: str, args: tuple[Any, ...]) -> list[tuple[Any, ...]]:
+        if "CREATE" in sql or "ALTER" in sql:
+            return []
+        if sql.startswith("SELECT COUNT(DISTINCT session_id)"):
+            return [(2,)]
+        if sql.startswith("SELECT session_id, COUNT(*) AS runs"):
+            return [
+                ("sess1", 2, 12.34, 5, 6, now, now),
+                ("sess2", 1, 1.0, 0, 0, now, now),
+            ]
+        if sql.startswith("SELECT t.name, t.color, COUNT(rt.run_id)"):
+            return [("bug", "red", 2, now), ("old", "", 0, "2026-01-01")]
+        if sql.startswith("SELECT id FROM runs WHERE id IN"):
+            return [] if args == ("missing",) else [("r1",), ("r2",)]
+        return []
+
+    state.handler = handler
+    store = PostgresStore("postgresql://test/db")
+    sessions = asyncio.run(store.sessions(scope="s", q="sess%", limit=10, offset=0))
+    assert sessions["total"] == 2 and sessions["items"][1]["session_id"] == "sess2"
+    sessions_all = asyncio.run(store.sessions())
+    assert sessions_all["total"] == 2
+
+    tags = asyncio.run(store.list_tags())
+    assert tags[0]["name"] == "bug" and tags[1]["created_at"] == "2026-01-01"
+
+    assert asyncio.run(store.tag_runs([], "bug")) == 0
+    assert asyncio.run(store.tag_runs(["r1"], "  ")) == 0
+    assert asyncio.run(store.tag_runs(["missing"], "bug")) == 0
+    state.rowcount = 2
+    assert (
+        asyncio.run(store.tag_runs(["r1", "r2"], " bug ", note="n", color="red")) == 4
+    )
+    assert asyncio.run(store.untag_runs([], "bug")) == 0
+    assert asyncio.run(store.untag_runs(["r1", "r2"], "bug")) == 2
+    asyncio.run(store.rename_tag("", "new"))
+    asyncio.run(store.rename_tag("same", "same"))
+    asyncio.run(store.rename_tag("old", "new"))
+    asyncio.run(store.set_tag_color("bug", "blue"))
+    asyncio.run(store.delete_tag("bug"))
+    assert state.commits > 0

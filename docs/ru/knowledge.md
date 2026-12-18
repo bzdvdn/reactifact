@@ -412,8 +412,8 @@ from reactifact.knowledge import IndexSource, IngestStep
 source = IndexSource(pipeline, hybrid=True)
 ctx = Context(resources=RuntimeResources(embedder=..., sources={"kb": source}))
 
-# индексация как шаг (когда ingestion — часть реактивного потока)
-step = IngestStep(pipeline)  # возвращает IngestReportArtifact
+# индексация как typed Flow-нода (возвращает IngestReportArtifact)
+ingest = flow.node(IngestStep(pipeline), name="ingest")
 ```
 
 В большинстве сервисов индексация — фоновая задача, а не шаг агента: вызывайте

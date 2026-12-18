@@ -23,7 +23,6 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from ._group import Group
 from .budget import Budget, RunStats
 from .context import Context
 from .eval.dataset import Dataset, Example
@@ -40,7 +39,7 @@ OnResult = Callable[[str, EvalResult], None]
 @dataclass(frozen=True)
 class ExperimentVariant:
     name: str
-    agents: Sequence[Group]
+    agents: Sequence[Any]
     description: str = ""
 
 
@@ -130,7 +129,7 @@ class Experiment:
         self,
         *,
         base: Context,
-        variants: Mapping[str, Sequence[Group] | Group | ExperimentVariant],
+        variants: Mapping[str, Any],
         dataset: Dataset | Iterable[Example | Mapping[str, Any]],
         seed: Seed,
         evaluators: Mapping[str, Evaluator] | Sequence[Evaluator],
@@ -154,7 +153,12 @@ class Experiment:
                         name=name,
                         agents=(
                             [value]
-                            if isinstance(value, (Group, Group))
+                            if hasattr(value, "matching_triggers")
+                            else list(value.groups)
+                            if hasattr(value, "groups")
+                            and not hasattr(value, "as_units")
+                            else list(value.as_units())
+                            if hasattr(value, "as_units")
                             else list(value)
                         ),
                     )

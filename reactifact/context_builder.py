@@ -42,8 +42,6 @@ from typing import TYPE_CHECKING, Any, Protocol
 from .artifacts import Artifact
 
 if TYPE_CHECKING:
-    from reactifact._group import Group
-
     from .context import Context
 
 
@@ -93,7 +91,7 @@ class ContextBuilder(ABC):
     def build(
         self,
         context: Context,
-        agent: Group,
+        agent: Any,
         candidates: list[Artifact[Any]],
     ) -> list[Artifact[Any]]: ...
 
@@ -104,7 +102,7 @@ class DefaultContextBuilder(ContextBuilder):
     def build(
         self,
         context: Context,
-        agent: Group,
+        agent: Any,
         candidates: list[Artifact[Any]],
     ) -> list[Artifact[Any]]:
         return candidates
@@ -162,7 +160,7 @@ class TokenBudgetContextBuilder(ContextBuilder):
     def build(
         self,
         context: Context,
-        agent: Group,
+        agent: Any,
         candidates: list[Artifact[Any]],
     ) -> list[Artifact[Any]]:
         ranked = sorted(candidates, key=self.rank_key, reverse=True)

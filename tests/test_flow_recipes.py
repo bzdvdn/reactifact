@@ -76,3 +76,40 @@ def test_create_tool_agent_builds_reusable_typed_recipe() -> None:
         "assistant:finish",
     }
     assert PendingQuestion in flow.terminal_types
+
+
+def test_create_tool_agent_blocking_compiles_to_native_groups() -> None:
+    from reactifact.flow.compiled import CompiledGroup
+
+    CALLS.clear()
+    flow = Flow("agent-blocking")
+    question = flow.input(Ask)
+    out = create_tool_agent(
+        flow,
+        name="assistant",
+        source=question,
+        output=Reply,
+        system="Use lookup when needed.",
+        tools=[lookup],
+        finish=build_reply,
+        max_steps=3,
+    )
+    flow.output(out)
+
+    groups = flow.groups
+    assert all(isinstance(group, CompiledGroup) for group in groups)
+    assert {group.name for group in groups} == {
+        "assistant:tool",
+        "assistant:finish",
+    }
+
+    llm = ScriptedLLM(
+        [
+            '{"type":"tool_call","tool":"lookup","args":{"query":"k8s"}}',
+            '{"type":"answer","text":"k8s is healthy"}',
+        ]
+    )
+    result = flow.run(Ask(text="check k8s"), resources=RuntimeResources(llm=llm))
+    reply = result.latest(Reply)
+    assert reply is not None and reply.data.text == "k8s is healthy"
+    assert CALLS == ["k8s"]

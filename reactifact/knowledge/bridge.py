@@ -15,7 +15,6 @@ from typing import Any, Literal
 from pydantic import BaseModel
 
 from .. import Progress
-from .._step import Step
 from ..sources import Source, SourceRef
 from .archive import DocumentArchive
 from .chunk import document_text, section_text
@@ -324,14 +323,23 @@ class IngestReportArtifact(BaseModel):
     error: str | None = None
 
 
-class IngestStep(Step):
+class IngestStep:
     """Runs a `KnowledgePipeline` as a reactifact step."""
 
     produces = (IngestReportArtifact,)
 
     def __init__(self, pipeline: KnowledgePipeline) -> None:
-        super().__init__(produces=IngestReportArtifact, select=(IngestRequest,))
         self.pipeline = pipeline
+        self.__annotations__ = {
+            "request": IngestRequest,
+            "progress": Progress,
+            "return": IngestReportArtifact,
+        }
+
+    async def __call__(
+        self, request: IngestRequest, progress: Progress
+    ) -> IngestReportArtifact:
+        return await self.run(request, progress)
 
     async def run(
         self, request: IngestRequest, progress: Progress

@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 from pydantic import BaseModel
-from reactifact import Artifact, Consume
-from reactifact._group import Group
-from reactifact._step import Ensure, step
+from reactifact import Artifact, Flow
 
 
 class Question(BaseModel):
@@ -16,12 +14,11 @@ class Answer(BaseModel):
     text: str
 
 
-@step(produces=Answer)
-async def answer_question(question: Artifact[Question]) -> Ensure[Answer]:
-    return Ensure(Answer(text=question.data.text.upper()), id=f"answer:{question.id}")
+async def answer_question(question: Artifact[Question]) -> Artifact[Answer]:
+    return Artifact(Answer(text=question.data.text.upper()), id=f"answer:{question.id}")
 
 
-ANSWER_GROUP = Group(
-    Group("answerer", steps=[answer_question]),
-    on=[Consume(Question)],
-)
+_flow = Flow("storage")
+_answer = _flow.node(answer_question, name="answerer")
+_flow.output(_answer)
+ANSWER_GROUP = _flow.compile(validate=False).groups[0]

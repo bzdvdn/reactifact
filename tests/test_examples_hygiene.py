@@ -135,7 +135,7 @@ _LEGACY_AUTHORING = {
 
 
 def test_examples_and_templates_use_flow_not_legacy_authoring() -> None:
-    """Examples teach the current surface: Flow + BaseNode/NodeGroup + typed results."""
+    """Examples teach the current surface: Flow + typed ports/results."""
     problems: list[str] = []
     for path in sorted([*EXAMPLES.rglob("*.py"), *TEMPLATES.rglob("*.py")]):
         if "__pycache__" in path.parts:
@@ -172,6 +172,6 @@ def test_examples_and_templates_use_flow_not_legacy_authoring() -> None:
                 if name == "to_application":
                     problems.append(f"{rel}:{node.lineno}: to_application()")
     assert not problems, (
-        "Examples/templates should use Flow, BaseNode/NodeGroup and typed results:\n"
+        "Examples/templates should use Flow and typed ports/results:\n"
         + "\n".join(problems)
     )

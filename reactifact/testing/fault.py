@@ -44,7 +44,6 @@ from typing import TYPE_CHECKING, Any
 from reactifact.tools import Tool, ToolOutput
 
 if TYPE_CHECKING:
-    from reactifact._group import Group
     from reactifact.resources import RuntimeResources
 
 
@@ -97,7 +96,7 @@ class ToolCallRecorder:
 
 
 def _iter_tool_dicts(
-    agents: Sequence[Group],
+    agents: Sequence[Any],
 ) -> Iterator[dict[str, Tool]]:
     """Yields every `dict[str, Tool]`-shaped mapping found on any agent step.
 
@@ -107,13 +106,18 @@ def _iter_tool_dicts(
     """
     for agent in agents:
         for produce_obj in agent.steps or []:
-            tools = getattr(produce_obj, "tools", None)
-            if (
-                isinstance(tools, dict)
-                and tools
-                and all(hasattr(v, "execute") for v in tools.values())
-            ):
-                yield tools
+            candidates = [
+                getattr(produce_obj, "tools", None),
+                getattr(produce_obj, "_tool_registry", None),
+            ]
+            for tools in candidates:
+                if (
+                    isinstance(tools, dict)
+                    and tools
+                    and all(hasattr(v, "execute") for v in tools.values())
+                ):
+                    yield tools
+                    break
 
 
 def _iter_tool_lists(resources: RuntimeResources | None) -> Iterator[list[Tool]]:
@@ -203,7 +207,7 @@ class FaultInstaller:
 
     def __init__(
         self,
-        agents: Sequence[Group],
+        agents: Sequence[Any],
         faults: list[ToolFault],
         recorder: ToolCallRecorder,
         resources: RuntimeResources | None = None,

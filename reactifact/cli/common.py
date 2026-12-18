@@ -7,9 +7,9 @@ from __future__ import annotations
 import importlib
 from typing import TYPE_CHECKING, Any
 
-from .._group import Group
-from .._pipeline import Pipeline, PipelineDefinition
+from ..application import Application
 from ..flow import Flow
+from ..flow.compiled import CompiledFlow
 
 #: Where `reactifact run` writes traces and `reactifact trace` reads them.
 DEFAULT_TRACE_PATH = ".reactifact/traces.db"
@@ -33,9 +33,26 @@ def load_attr(spec: str) -> Any:
         raise SystemExit(f"{spec!r} not found") from exc
 
 
+def _is_unit(value: Any) -> bool:
+    return (
+        hasattr(value, "matching_triggers")
+        and hasattr(value, "steps")
+        and not isinstance(value, type)
+    )
+
+
+def _is_definition(value: Any) -> bool:
+    return isinstance(value, (Flow, CompiledFlow, Application)) or (
+        hasattr(value, "groups")
+        and hasattr(value, "validate")
+        and hasattr(value, "seed_type")
+        and not hasattr(value, "matching_triggers")
+    )
+
+
 def _call_factory(value: Any, spec: str) -> Any:
     """Call a `module:build_pipeline` factory once, if the attr is callable."""
-    if callable(value) and not isinstance(value, Group):
+    if callable(value) and not _is_unit(value) and not _is_definition(value):
         try:
             return value()
         except TypeError as exc:
@@ -66,12 +83,12 @@ def load_source(spec: str) -> Any:
     return _call_factory(value, spec)
 
 
-def as_agents(value: Any, spec: str) -> list[Group]:
-    """Normalize an Group/Pipeline/Application/list into scheduling units."""
-    if isinstance(value, Group):
+def as_agents(value: Any, spec: str) -> list[Any]:
+    """Normalize a Flow/Application/list into runtime scheduling units."""
+    if _is_unit(value):
         return [value]
     if isinstance(value, (list, tuple)):
-        result: list[Group] = []
+        result: list[Any] = []
         for item in value:
             result.extend(as_agents(item, spec))
         if not result:
@@ -81,33 +98,40 @@ def as_agents(value: Any, spec: str) -> list[Group]:
     if groups is not None:
         if callable(groups):
             groups = groups()
-        return list(groups)
+        result = list(groups)
+        if not result:
+            raise SystemExit(f"{spec!r} resolved to no agents")
+        return result
     source = getattr(value, "as_units", None)
     if callable(source):
-        return list(source())
+        result = list(source())
+        if result:
+            return result
     pipeline = getattr(value, "pipeline", None)
     if pipeline is not None:
         return as_agents(pipeline, spec)
     raise SystemExit(
-        f"{spec!r} must resolve to Group, Pipeline, Application or a list; "
+        f"{spec!r} must resolve to a Flow, Application, runtime unit or a list; "
         f"got {type(value).__name__}"
     )
 
 
-def load_definition(spec: str) -> PipelineDefinition | Flow | Any | None:
-    """Resolve a Pipeline/Flow/Application definition, if the spec names one."""
+def load_definition(spec: str) -> Any:
+    """Resolve a Flow/Application definition, if the spec names one."""
     if ":" not in spec:
         return None
     value = load_source(spec)
-    if isinstance(value, (PipelineDefinition, Flow)):
+    if isinstance(value, Flow):
+        return value
+    if _is_definition(value):
         return value
     pipeline = getattr(value, "pipeline", None)
-    if isinstance(pipeline, (PipelineDefinition, Flow)):
+    if pipeline is not None and _is_definition(pipeline):
         return value
     return None
 
 
-def load_pipeline(spec: str) -> PipelineDefinition | Flow:
+def load_pipeline(spec: str) -> Any:
     """Resolves `module:attr` (or its zero-argument factory) to a definition."""
     value = load_source(spec)
     if isinstance(value, Flow):
@@ -115,14 +139,15 @@ def load_pipeline(spec: str) -> PipelineDefinition | Flow:
     pipeline = getattr(value, "pipeline", value)
     if isinstance(pipeline, Flow):
         return pipeline
-    if not isinstance(pipeline, (Pipeline, PipelineDefinition)):
+    if not _is_definition(pipeline):
         raise SystemExit(
-            f"{spec!r} must resolve to a Flow or Pipeline, got {type(value).__name__}"
+            f"{spec!r} must resolve to a Flow or compiled definition, got "
+            f"{type(value).__name__}"
         )
     return pipeline
 
 
-def load_agents(spec: str) -> list[Group]:
+def load_agents(spec: str) -> list[Any]:
     module_name, has_attr, attr = spec.partition(":")
     try:
         module = importlib.import_module(module_name)
@@ -135,23 +160,28 @@ def load_agents(spec: str) -> list[Group]:
     if has_attr:
         return as_agents(load_source(spec), spec)
 
-    agents = [value for value in vars(module).values() if isinstance(value, Group)]
+    agents: list[Any] = []
+    for name, value in vars(module).items():
+        if name.startswith("_"):
+            continue
+        if _is_unit(value):
+            agents.append(value)
+        elif (
+            isinstance(value, (list, tuple))
+            and value
+            and all(_is_unit(item) for item in value)
+        ):
+            agents.extend(value)
     if not agents:
-        # The demos instantiate their agents inline — synthesize the blueprint
-        # from every Group subclass defined in the module (stateless containers).
-        classes = [
-            value
-            for _name, value in sorted(vars(module).items())
-            if isinstance(value, type)
-            and issubclass(value, Group)
-            and value is not Group
-            and value.__module__ == module_name
-        ]
-        agents = [cls() for cls in classes]
+        for candidate in ("FLOW", "flow", "PIPELINE", "pipeline"):
+            value = getattr(module, candidate, None)
+            if _is_definition(value):
+                agents = as_agents(value, spec)
+                break
     if not agents:
         raise SystemExit(
-            f"no Group instances or Group subclasses found in "
-            f'{module_name!r}; use the "module:Attr" form'
+            f"no Flow, runtime units or agent list found in {module_name!r}; "
+            'use the "module:Attr" form'
         )
     return agents
 

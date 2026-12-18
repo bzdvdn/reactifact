@@ -1,10 +1,9 @@
-"""A tiny Pipeline for `reactifact run` tests."""
+"""A tiny typed Flow for `reactifact run` tests."""
 
 from __future__ import annotations
 
 from pydantic import BaseModel
-from reactifact._pipeline import Pipeline
-from reactifact._step import step
+from reactifact import Flow
 
 
 class Question(BaseModel):
@@ -15,17 +14,21 @@ class Answer(BaseModel):
     text: str
 
 
-@step(select=Question)
-def answer(question: Question) -> Answer:
+async def answer(question: Question) -> Answer:
     return Answer(text=question.text.upper())
 
 
-pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.mount([answer])
+def _build() -> Flow:
+    flow = Flow("cli")
+    question = flow.input(Question)
+    reply = flow.node(answer, inputs={"question": question}, name="answer")
+    flow.output(reply)
+    return flow
 
 
-def build_pipeline() -> Pipeline:
+pipeline = _build()
+
+
+def build_pipeline() -> Flow:
     """A zero-argument factory, like an app's DI-aware `build_pipeline()`."""
-    pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-    pipeline.mount([answer])
-    return pipeline
+    return _build()

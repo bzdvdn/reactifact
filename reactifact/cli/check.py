@@ -21,17 +21,14 @@ from __future__ import annotations
 import argparse
 import importlib
 import os
-from collections.abc import Callable, Mapping, Sequence
-from typing import Any, cast
+from collections.abc import Mapping, Sequence
+from typing import Any
 
-from reactifact._group import Group
-
-from .._pipeline import Pipeline, PipelineDefinition
-from .._step import Step
 from ..application import Application
 from ..budget import Budget
 from ..eval import Dataset, core_metrics, evaluate, from_metric
 from ..flow import Flow
+from ..flow.compiled import CompiledFlow
 from ..testing.record import MODE_ENV_VAR
 from ..testing.registry import collect
 from ..validate import validate_contracts
@@ -54,7 +51,7 @@ def _load_object(spec: str) -> Any:
             raise SystemExit(f"reactifact check: {spec!r} not found") from exc
     for candidate in ("flow", "FLOW", "pipeline", "PIPELINE"):
         value = getattr(module, candidate, None)
-        if isinstance(value, (Flow, Pipeline)):
+        if isinstance(value, (Flow, CompiledFlow, Application)):
             return value
     raise SystemExit(
         f"reactifact check: no Flow at {spec!r}; pass an explicit "
@@ -62,40 +59,42 @@ def _load_object(spec: str) -> Any:
     )
 
 
-def _units(obj: Any) -> tuple[list[Step], list[Any]]:
-    """Splits a Flow/Pipeline/Step/Group/list into steps and groups."""
-    if isinstance(obj, (Flow, PipelineDefinition)):
-        # A definition already exposes its groups in dispatch order.
+def _is_unit(value: Any) -> bool:
+    return hasattr(value, "matching_triggers") and not hasattr(value, "gate_specs")
+
+
+def _is_definition(value: Any) -> bool:
+    return isinstance(value, (Flow, CompiledFlow)) or (
+        hasattr(value, "groups")
+        and hasattr(value, "seed_type")
+        and hasattr(value, "validate")
+        and not hasattr(value, "gate_specs")
+    )
+
+
+def _units(obj: Any) -> tuple[list[Any], list[Any]]:
+    """Splits a Flow/definition/group/list into steps and groups."""
+    if _is_definition(obj):
         return [], list(obj.groups)
-    if isinstance(obj, Step):
-        return [obj], []
-    if isinstance(obj, Group):
+    if _is_unit(obj):
         return [], [obj]
+    if hasattr(obj, "gate_specs"):
+        return [obj], []
     if isinstance(obj, (list, tuple)):
-        steps: list[Step] = []
+        steps: list[Any] = []
         groups: list[Any] = []
         for item in obj:
-            if isinstance(item, Step):
-                steps.append(item)
-            elif isinstance(item, Group):
-                groups.append(item)
-            else:
-                source = getattr(item, "as_units", None)
-                if not callable(source):
-                    raise SystemExit(
-                        "reactifact check: a list target may contain only "
-                        "Step/Group instances or a group source"
-                    )
-                expand = cast("Callable[[], Sequence[Any]]", source)
-                groups.extend(expand())
+            s, g = _units(item)
+            steps.extend(s)
+            groups.extend(g)
         return steps, groups
     raise SystemExit(
-        "reactifact check: expected a Pipeline, Step, Group or a list of them, "
+        "reactifact check: expected a Flow, group or a list of them, "
         f"got {type(obj).__name__}"
     )
 
 
-def _seed(pipeline: PipelineDefinition | Flow, inputs: Mapping[str, Any]) -> Any:
+def _seed(pipeline: Any, inputs: Mapping[str, Any]) -> Any:
     seed_type = pipeline.seed_type
     if seed_type is None:
         raise SystemExit(
@@ -147,7 +146,7 @@ def _contracts(
         raise SystemExit(f"reactifact check: no steps or groups found at {spec!r}")
     inferred_seeds: list[type | str] = list(seeds)
     inferred_terminal: list[type | str] = list(terminal)
-    if isinstance(obj, (Flow, Pipeline)):
+    if isinstance(obj, (Flow, CompiledFlow)):
         if obj.seed_type is not None and not inferred_seeds:
             inferred_seeds.append(obj.seed_type)
         if obj.answer_type is not None and not inferred_terminal:
@@ -192,7 +191,7 @@ def _scenarios(
 
 
 def _evals(
-    pipeline: PipelineDefinition | Flow,
+    pipeline: Any,
     dataset_path: str,
     *,
     gates: Mapping[str, float],
@@ -206,7 +205,11 @@ def _evals(
     def target(inputs: Mapping[str, Any]) -> Any:
         seed = _seed(pipeline, inputs)
         app = (
-            pipeline.compile() if isinstance(pipeline, Flow) else Application(pipeline)
+            pipeline.compile()
+            if isinstance(pipeline, Flow)
+            else pipeline
+            if isinstance(pipeline, Application)
+            else Application(pipeline)
         )
         return app.run(seed)
 
@@ -275,9 +278,7 @@ def cmd_check(args: argparse.Namespace) -> int:
     )
 
     target_obj = _load_object(target_spec) if target_spec else None
-    pipeline = (
-        target_obj if isinstance(target_obj, (Flow, PipelineDefinition)) else None
-    )
+    pipeline = target_obj if _is_definition(target_obj) else None
 
     if not args.no_contracts and contracts_spec is not None:
         ok = (

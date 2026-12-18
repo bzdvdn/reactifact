@@ -229,7 +229,6 @@ type = "forbidden"
 allow_indirect_imports = true
 source_modules = [
     "reactifact.artifacts",
-    "reactifact._group",
     "reactifact.consume",
     "reactifact.effects",
     "reactifact.patches",
@@ -288,7 +287,6 @@ type = "forbidden"
 allow_indirect_imports = true
 source_modules = [
     "reactifact.artifacts",
-    "reactifact._group",
     "reactifact.consume",
     "reactifact.effects",
     "reactifact.patches",

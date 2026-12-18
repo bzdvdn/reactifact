@@ -410,8 +410,8 @@ from reactifact.knowledge import IndexSource, IngestStep
 source = IndexSource(pipeline, hybrid=True)
 ctx = Context(resources=RuntimeResources(embedder=..., sources={"kb": source}))
 
-# ingestion as a step (when ingestion belongs to the reactive flow)
-step = IngestStep(pipeline)  # returns an IngestReportArtifact
+# ingestion as a typed Flow node (returns an IngestReportArtifact)
+ingest = flow.node(IngestStep(pipeline), name="ingest")
 ```
 
 For most services ingestion is a background job, not an agent step: call

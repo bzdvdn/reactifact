@@ -26,9 +26,9 @@ built in, local-first, with three core dependencies and no API key.
 
 ## The three things that matter
 
-- **No graph to draw.** `@step` with typed inputs (`Question`) → `Answer` is the route; a
-  `Pipeline` mounts agents on the artifacts that wake them, and `Pipeline.branch` handles
-  case routing without edges. The runtime derives execution from which
+- **No graph to draw.** A typed `Flow.node` callable (`Question`) → `Answer` is the
+  route; nodes mount on the artifacts that wake them, and typed cases handle
+  routing without edges. The runtime derives execution from which
   artifacts exist — fan-out, joins, retries and loops are state changes, not
   edges you maintain.
 - **Proof, not logs.** Every derived artifact links to its inputs, every answer
@@ -79,8 +79,8 @@ context sha256 ab4de1d1a5d62233e18d7e1b530595003b0722440594b266cd4a05057b743365
 re-run         identical ✓
 ```
 
-Three `@step` functions, none of which imports another by name: they declare
-what they consume and produce, and the runtime derives the order from state.
+Three typed `Flow` nodes, none of which imports another by name: they declare
+their inputs and results, and the runtime derives the order from state.
 The figures come from plain Python, and both the answer and the numbers carry
 the hash of the exact state that produced them. The whole demo lives in
 [`reactifact/demo.py`](reactifact/demo.py).
@@ -113,25 +113,24 @@ The same typed pipeline runs as a library, CLI, HTTP service, daemon or MCP
 tool. Web and MCP are adapters, not the core.
 
 ```python
-from reactifact import Application, RunConfig
-from reactifact._pipeline import Pipeline
+from reactifact import Flow, RunConfig
 
-pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="qa")
-pipeline.on(Question, answer, name="answer")   # a @step, defined below
-app = pipeline.to_application(config=RunConfig(traces=True))
+flow = Flow("qa")
+question = flow.input(Question)
+answer_port = flow.node(answer, inputs={"question": question}, name="answer")
+flow.output(answer_port)
+app = flow.compile(config=RunConfig(traces=True))
 
-app.pipeline                             # the Pipeline definition
+app.pipeline                             # the compiled Flow definition
 app.run(seed)                            # library
 http = app.http()                        # /run, /stream, /docs, /contracts, /traces
 ```
 
-`pipeline.to_application()` validates the wiring and freezes it; `app.pipeline`
+`flow.compile()` validates the wiring and freezes it; `app.pipeline`
 remains the inspectable definition (`validate()`, `describe()`, `mermaid()`).
-Wire a step with `pipeline.on(Model, step)`; `Select[T]` adds a condition or
-lifecycle, and `Join(...)` waits for correlated artifact types.
-
-Need ordered barriers? Wrap the wiring in `pipeline.stage(...)`; the same
-`Pipeline` then carries `.stages` and a staged turn schedule.
+Nodes are typed callables wired with explicit ports; `.where(...)` adds a
+condition, `.changed`/`.updated` selects a lifecycle event, `flow.join(...)`
+waits for correlated artifact types, and `flow.branch(...)` routes variants.
 
 | Surface | One line |
 | --- | --- |
@@ -146,35 +145,35 @@ history="/chat/history", clear="/chat/clear")` for the DEVOPS-style paths.
 
 ## HITL is just the next chat turn
 
-Approval is a `PendingQuestion`, not a separate service. Ask from a step, let
-`Chat` report `waiting`, and the next user message resumes the same pipeline:
+Approval is a `PendingQuestion`, not a separate service. Ask from a typed Flow
+node, let `Chat` report `waiting`, and the next user message resumes the same
+flow:
 
 ```python
 import asyncio
 
-from reactifact._step import step
-from reactifact._pipeline import Pipeline
-from reactifact.interaction import Ask
+from reactifact import Flow, Human
 
 
-@step
-def approve(question: Question) -> Ask:
-    return Ask("Deploy to production?", kind="approval")
+async def approve(question: Question) -> Human[Answer]:
+    return Human("Deploy to production?", kind="approval")
 
 
-pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.on(Question, approve, name="approve")
+flow = Flow("qa")
+question = flow.input(Question)
+approval = flow.node(approve, inputs={"question": question}, name="approve")
+flow.output(approval.case(Answer))
 
 
 async def main() -> None:
-    app = pipeline.to_application()
+    app = flow.compile()
     chat = app.chat(
         store="sessions.db",
         resume_pending=True,       # "yes" answers the pending question
     )
 
     await chat.invoke("ship it")   # {"waiting": True, "question": {...}}
-    await chat.invoke("yes")       # same PendingQuestion resumed; pipeline continues
+    await chat.invoke("yes")       # same PendingQuestion resumed; flow continues
 
 
 asyncio.run(main())
@@ -184,17 +183,20 @@ The `message` payload carries the structured question (`id`, `kind`, `schema`,
 `notes`), and `Chat.history` shows a `waiting: true` message across reloads.
 There is no `/hitl` endpoint: `Chat.http()` keeps the normal
 `/chat`, `/chat/stream` and history contract, so the answer is just another turn.
-`Pipeline` stays stateless; when it needs a person, wrap it in `Chat`.
+`Flow` stays stateless; when it needs a person, wrap it in `Chat`.
 
 For free-text answers, spread the ready approval flow instead of naming its
 internal steps:
 
 ```python
+from reactifact import Flow
 from reactifact.recipes import add_approval_interpreter
 
-pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.mount([approve, *ApprovalFlow(steps=[deploy])])
-chat = pipeline.to_application().chat()
+flow = Flow("approval")
+question = flow.input(Question)
+approval_port = add_approval_interpreter(flow, source=question, output=Answer)
+flow.output(approval_port)
+chat = flow.compile().chat()
 ```
 
 `ApprovalFlow` includes a deterministic yes/no parser plus an optional LLM
@@ -210,37 +212,37 @@ LLM calls are provider methods: a step takes `llm: LLMProvider` and calls
 
 ```python
 from pydantic import BaseModel
-from reactifact import Application
-from reactifact._step import step
-from reactifact._pipeline import Pipeline
+from reactifact import Flow
+
 
 class Question(BaseModel):
     text: str
 
+
 class Answer(BaseModel):
     text: str
 
-@step                                     # inputs and produces inferred from the signature
+
 def answer(question: Question) -> Answer:
     return Answer(text=f"you asked: {question.text}")
 
-pipeline = Pipeline(seed_type=Question, answer_type=Answer, name="qa")
-pipeline.on(Question, answer, name="answer")
-app = pipeline.to_application()
 
-result = app.run(
-    Question(text="why did cloud spend jump in Q2?")
-)
+flow = Flow("qa")
+question = flow.input(Question)
+answer_port = flow.node(answer, inputs={"question": question}, name="answer")
+flow.output(answer_port)
+app = flow.compile()
+
+result = app.run(Question(text="why did cloud spend jump in Q2?"))
 
 print(result.latest(Answer).data.text)
-print(result.sources(result.latest(Answer)))   # citations, as a query
 print(result.hash)                              # reproducible fingerprint
 ```
 
-`Pipeline` owns both the wiring and the definition (agents, seed/answer types),
-and `Application` owns resources and execution and builds a fresh
-`Context` + runtime per run. A step can narrow the agent's wake set with
-`on = Model`; its other typed parameters are reads. The CLI is the same pipeline:
+`Flow` owns the typed-port wiring and definition (seed/answer types), and
+`Application` owns resources and execution and builds a fresh `Context` +
+runtime per run. A node reads its typed parameters as artifact ports or
+injected collaborators. The CLI is the same compiled flow:
 
 ```bash
 reactifact run app:pipeline "why did cloud spend jump in Q2?"
@@ -256,13 +258,13 @@ change:
 
 ```python
 from reactifact import LLMProvider
-from reactifact._step import step
+
 
 class Draft(BaseModel):
     text: str
     citations: list[str] = []
 
-@step
+
 async def draft(question: Question, llm: LLMProvider) -> Draft:
     draft = await llm.structured(Draft, user=question.text)
     if draft is None:
@@ -282,7 +284,7 @@ exact amount:
 ```python
 from examples.support.models import Decision, Reply   # models from the refund example
 
-@step
+
 async def compose(decision: Decision, llm: LLMProvider) -> Reply:
     text = await llm.reply(
         system="Phrase the verified answer. Do not change the amount.",
@@ -431,10 +433,9 @@ scheduling and ops. See
 
 ## In the box
 
-- **Typed contracts** — `@step`, `Select`, `When`, `Scope`, `Join` and
-  correlation; `Pipeline.on`/`Group` own reactions, `Pipeline.branch` owns
-  mutually exclusive cases, and `validate_contracts` catches missing producers
-  before a run.
+- **Typed contracts** — `Flow`, typed ports, `any_of`/`join` and correlated
+  fan-in; node cases handle mutually exclusive branches, and `validate_contracts`
+  catches missing producers before a run.
 - **Atomic state** — `Context` with git-like commits, `diff`, `rollback`,
   `branch`, three-way `merge`; artifacts are versioned by content hash.
 - **Provenance** — `Answer —supported_by→ Claim —derived_from→ Evidence —
@@ -494,7 +495,7 @@ Upgrading from 0.39? Read the [0.40 migration guide](docs/en/migration-0.40.md)
 
 ## Examples (in-repo, not shipped)
 
-- `starter_app` — copy-pasteable FastAPI app: `llm_step`, explicit RAG, tools, session chat (typed `Pipeline`/`Application`, no facade).
+- `starter_app` — copy-pasteable FastAPI app: `llm_step`, explicit RAG, tools, session chat (typed `Flow`/`Application`, no facade).
 - `crew` — CrewAI-style support crew ported to typed artifacts, deterministic policy and optional LLM phrasing.
 - `knowledge` — multi-source chat: search → evidence → claim verification → answer, with CSV calculation.
 - `knowledge_base` — real ingestion: connector → chunks → SQLite/Qdrant, incremental state, hybrid query.

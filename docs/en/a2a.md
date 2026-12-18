@@ -46,7 +46,7 @@ from reactifact.a2a import remote_agent
 translator = remote_agent(
     "translator",
     "https://agent.example.com/a2a",
-    on=Question,
+    consumes=[Consume(Question)],
     output_type=Answer,          # built as Answer(text=reply)
 )
 Runtime(ctx, groups=[translator, ...]).arun()
@@ -55,8 +55,8 @@ Runtime(ctx, groups=[translator, ...]).arun()
 A remote task in `input-required` becomes a local `PendingQuestion`; a later
 `context.resume(...)` continues the *same* remote task and lands the final
 artifact. Pass `message_of=` (input → text) and `build_output=` (reply, input →
-artifact) when the types have no `text` field. The lower-level `A2ARemoteStep`
-is the `Step` behind it.
+artifact) when the types have no `text` field. The lower-level `A2ARemoteProduce`/`A2ARemoteStep`
+is the native remote-delegation engine behind it.
 
 ## Serve reactifact agents
 

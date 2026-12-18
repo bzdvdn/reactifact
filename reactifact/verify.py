@@ -1,5 +1,5 @@
 """reactifact.verify — inline verification: `reactifact.eval`'s
-ground-truth-free metrics, applied live inside a running `Runtime` instead of
+ground-truth-free metrics, applied live inside a running `Context` instead of
 after the fact.
 
 `reactifact.eval`'s `core_metrics` are pure, LLM-free scorers over a `Context`;
@@ -33,7 +33,6 @@ from pydantic import BaseModel, Field
 from .artifacts import Artifact
 from .context import Context
 from .eval import MetricFn, core_metrics
-from .flow.nodes import BaseNode
 from .flow.primitives import Linked
 from .interrupt import PendingQuestion, QuestionKind
 
@@ -65,31 +64,23 @@ class VerificationFailed(BaseModel):
     skipped: list[str] = Field(default_factory=list)
 
 
-class Verify(BaseNode):
+_ResultReturn = (
+    Linked[Artifact[VerificationResult]]
+    | list[Linked[Artifact[VerificationResult]] | Linked[Artifact[VerificationFailed]]]
+    | tuple[Linked[Artifact[VerificationResult]], Artifact[PendingQuestion]]
+    | None
+)
+
+
+class Verify:
     """Scores a live `Answer`-shaped artifact with `eval.py` metrics.
 
-    `threshold`: explicit per-instance cutoff. `None` (default) resolves at
-    produce-time from `context.resources.verification_threshold`, itself
-    falling back to `DEFAULT_THRESHOLD` when that is also unset — so setting
-    it once on `RuntimeResources` changes the bar for every `Verify` in the
-    `Runtime`, while a specific agent can still opt out with its own value.
-
-    `required_metrics`: names that must score exactly 1.0 regardless of the
-    weighted average — e.g. `("provenance_grounded",)` so an ungrounded
-    answer never passes just because other metrics compensate.
-
-    `answer_type`: the artifact type this instance verifies. Pass a model class
-    (`Verify(Answer)`) to make the step self-scheduling; a string
-    (`Verify("Answer")`) keeps the old by-name mode for callers that do not
-    import the domain model, and the containing group must supply the
-    `Consume(Answer)`. Other artifact types are ignored.
-
-    `Verify` declares all of its outputs (`VerificationResult`,
-    `VerificationFailed`, `PendingQuestion`), so the containing group does not
-    need dummy `Step(...)` entries just to widen the allowed `Create` types.
+    A typed callable node: mount it with `flow.node(Verify(Answer), ...)` or
+    pass it to `Runtime(steps=[...])`.
     """
 
     produces = (VerificationResult, VerificationFailed, PendingQuestion)
+    artifact_type = VerificationResult
 
     def __init__(
         self,
@@ -118,8 +109,13 @@ class Verify(BaseNode):
         self.on_fail = on_fail
         self.answer_type = answer_type
         self.question = question
-        consumes = (answer_type,) if isinstance(answer_type, type) else None
-        super().__init__(select=consumes)
+        answer_model: Any = answer_type if isinstance(answer_type, type) else BaseModel
+        artifact: Any = Artifact
+        self.__annotations__ = {
+            "context": Context,
+            "answer": artifact[answer_model],
+            "return": _ResultReturn,
+        }
 
     def _matches(self, data: BaseModel) -> bool:
         if isinstance(self.answer_type, str):
@@ -138,23 +134,12 @@ class Verify(BaseNode):
             )
         return configured
 
-    async def run(
+    async def __call__(
         self,
         context: Context,
-        trigger: Artifact[Any] | None,
-    ) -> (
-        Linked[Artifact[VerificationResult]]
-        | list[
-            Linked[Artifact[VerificationResult]] | Linked[Artifact[VerificationFailed]]
-        ]
-        | tuple[
-            Linked[Artifact[VerificationResult]],
-            Artifact[PendingQuestion],
-        ]
-        | None
-    ):
-        answer = trigger
-        if answer is None or not self._matches(answer.data):
+        answer: Artifact[Any],
+    ) -> _ResultReturn:
+        if not isinstance(answer, Artifact) or not self._matches(answer.data):
             return None
 
         scored: dict[str, float] = {}
@@ -230,6 +215,8 @@ class Verify(BaseNode):
             ),
             id=f"verification-approval:{answer.id}:{answer_version}",
         )
+
+    run = __call__
 
 
 __all__ = [

@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from ...artifacts import Artifact, ArtifactKey
 from ...context import Context
 from ...effects import Effects
+from ...interaction import Progress
 from ...streaming import ProgressKind
 from ...structured import structured_llm
 from ..base import Tool, tool_progress
@@ -72,11 +73,18 @@ def _usable_native_text(text: str) -> bool:
 
 
 class ToolUse(_ToolUseAgentBase):
-    """Blocking loop \"LLM decides → tool → … → answer\" in a single produce.
+    """Blocking loop \"LLM decides → tool → … → answer\" in one node run.
 
-    Simple, no HITL: the LLM either calls a tool or answers. The logic lives here,
-    not in the container agent. Destructive tools are not offered to the LLM.
+    Simple, no HITL: the LLM either calls a tool or answers. Mount it through
+    `create_tool_agent(..., finish=...)`; destructive tools are not offered to
+    the LLM.
     """
+
+    produces = (ToolAnswer,)
+    artifact_type = ToolAnswer
+
+    artifact_type = ToolAnswer
+    produces = (ToolAnswer,)
 
     def __init__(
         self,
@@ -185,7 +193,8 @@ class ToolUse(_ToolUseAgentBase):
         deadline = context.resources.budget_deadline
         tracker = context.resources.budget_tracker
         executed = 0
-        self.progress("Deciding next action…", kind=ProgressKind.AGENT, agent=self.name)
+        progress = Progress(context.announce)
+        progress("Deciding next action…", kind=ProgressKind.AGENT, agent=self.name)
         for round_index in range(self.max_steps):
             await self._emit_event(
                 "round_start",
@@ -232,7 +241,7 @@ class ToolUse(_ToolUseAgentBase):
                 else None
             )
             message = progress_text or f"Calling tool '{decision.tool}'…"
-            self.progress(
+            progress(
                 message,
                 kind=ProgressKind.TOOL,
                 phase="start",
@@ -253,7 +262,7 @@ class ToolUse(_ToolUseAgentBase):
                     available, decision.tool, decision.args, context=context
                 )
             except Exception:
-                self.progress(
+                progress(
                     f"Tool '{decision.tool}' failed",
                     kind=ProgressKind.TOOL,
                     phase="end",
@@ -262,7 +271,7 @@ class ToolUse(_ToolUseAgentBase):
                     latency_ms=round((time.monotonic() - started) * 1000, 1),
                 )
                 raise
-            self.progress(
+            progress(
                 f"Tool '{decision.tool}' finished",
                 kind=ProgressKind.TOOL,
                 phase="end",

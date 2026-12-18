@@ -8,15 +8,15 @@ import logging
 import sys
 from typing import Any
 
-from .._pipeline import PipelineDefinition
 from ..application import Application
 from ..config import RunConfig
 from ..flow import Flow
+from ..flow.compiled import CompiledFlow
 from .common import DEFAULT_TRACE_PATH, load_attr, load_pipeline
 
 
 def _build_runner(
-    definition: PipelineDefinition | Flow, config: RunConfig
+    definition: Flow | CompiledFlow | Any, config: RunConfig
 ) -> Application:
     if isinstance(definition, Flow):
         return definition.compile(config=config)
@@ -24,7 +24,7 @@ def _build_runner(
 
 
 def _configure_trace(
-    definition: PipelineDefinition | Flow, args: argparse.Namespace
+    definition: Flow | CompiledFlow | Any, args: argparse.Namespace
 ) -> tuple[Application, str | None, Any | None]:
     if args.no_trace:
         return _build_runner(definition, RunConfig()), None, None
