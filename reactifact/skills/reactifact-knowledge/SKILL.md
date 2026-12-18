@@ -239,7 +239,7 @@ not an authorization bypass.
 
 `IndexSource(pipeline, expand="section", principals=["alice"],
 require_principals=True)` exposes the index as a regular `Source` for
-`fan_out_sources` / `add_materialize_doc`; `principals` filters every search and
+`add_search_sources` / `add_materialize_doc`; `principals` filters every search and
 `require_principals` rejects a missing identity. `expand` returns the matched
 chunk, parent section or whole document. Use `reactifact-rag` for the full
 retrieval/citation pattern.

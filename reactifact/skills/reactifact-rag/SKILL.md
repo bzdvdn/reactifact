@@ -168,104 +168,98 @@ surface, archive and CLI are in `reactifact-knowledge` and
 rate); `reactifact.knowledge.eval` adds `cases_from_dataset` for dataset-driven
 retrieval evals.
 
-## Query rewrite (write your own step)
+## Query rewrite (write your own Flow node)
 
 There is deliberately no generic `QueryPlanner` recipe. Rewrite scope, prompts
-and output artifacts are domain decisions; a small `Step` is clearer than a
-configuration DSL. `TurnContext` supplies the history, `structured_llm` supplies
-tolerant JSON/retry and the honest `None` fallback, and `asyncio.gather` covers
-the composite case.
-
-A standalone rewrite:
+and output artifacts are domain decisions; a small typed Flow node is clearer
+than a configuration DSL. `add_turn_context` supplies `TurnContext` (history,
+previous query, digest), `structured_llm` supplies tolerant JSON/retry and the
+honest `None` fallback, and `asyncio.gather` covers the composite case.
 
 ```python
-# not-run: illustrative — ResearchTurn/RewrittenQuery/key are app types
+# not-run: illustrative — app types; ResearchTurn/RewrittenQuery are yours
 from pydantic import BaseModel
-from reactifact._step import Ensure, Step
+from reactifact import Artifact, Flow, Linked
 from reactifact.providers import LLMProvider
-from reactifact.recipes import TurnContext
+from reactifact.recipes import add_turn_context
+from reactifact.recipes.conversation import TurnContext
 from reactifact.structured import structured_llm
+
 
 class RewriteBody(BaseModel):
     query: str
 
-class RewriteQuery(Step):
-    produces = (RewrittenQuery,)
 
-    async def run(
-        self,
-        turn: ResearchTurn,
-        ctx: TurnContext,
-        llm: LLMProvider | None,
-    ) -> Ensure:
-        body = await structured_llm(
-            llm,
-            schema=RewriteBody,
-            system="Rewrite the search query; keep names, resolve pronouns.",
-            user=f"History:\n{format_recent(ctx.history)}\n\nQuestion: {turn.text}",
-            attempts=1,
-            temperature=0.0,
-            max_tokens=160,
-        )
-        query = body.query.strip()[:300] if body else turn.text[:300]
-        return Ensure(
-            RewrittenQuery(query_id=turn.query_id, search_query=query),
-            id=RewrittenQueryKey(turn.query_id),
-        )
+async def rewrite_query(
+    turn: ResearchTurn,
+    ctx: TurnContext,
+    llm: LLMProvider | None,
+) -> Artifact[RewrittenQuery] | None:
+    body = await structured_llm(
+        llm,
+        schema=RewriteBody,
+        system="Rewrite the search query; keep names, resolve pronouns.",
+        user=f"History:\n{ctx.history}\n\nQuestion: {turn.text}",
+        attempts=1,
+        temperature=0.0,
+        max_tokens=160,
+    )
+    query = body.query.strip()[:300] if body else turn.text[:300]
+    return Artifact(
+        RewrittenQuery(query_id=turn.query_id, search_query=query),
+        id=f"rewritten:{turn.query_id}",
+    )
+
+
+flow = Flow("rewrite")
+turn = flow.input(ResearchTurn)
+context_port = add_turn_context(
+    flow,
+    source=turn,
+    user_type=ResearchTurn,
+    assistant_type=Answer,
+)
+rewritten = flow.node(
+    rewrite_query,
+    inputs={"turn": turn.readonly(), "ctx": context_port},
+    name="rewrite",
+)
+flow.output(rewritten)
 ```
 
-A composite rewrite + scope is just two calls in parallel:
-
-```python
-# not-run: illustrative — app types; domain routing stays a separate step
-import asyncio
-
-rewrite, scope = await asyncio.gather(
-    structured_llm(llm, schema=RewriteBody, system=..., user=..., attempts=1),
-    structured_llm(llm, schema=ScopeBody, system=..., user=..., attempts=1),
-)
-return Ensure(
-    QueryPlan(
-        query_id=decision.query_id,
-        search_query=rewrite.query if rewrite else decision.query[:300],
-        scope=scope.scope if scope else "in_scope",
-    ),
-    id=QueryPlanKey(decision.query_id),
-)
-```
-
-`scope`/`domain` routing is not query rewriting: keep the branch that chooses
-meta/rag/smalltalk/off-topic as a normal `Router`/`Pipeline.branch`. If a step
-needs extra context (user, tenant), read it from `CurrentRequest` or pass it in
-the prompt builder; do not make the recipe know the domain model.
+A composite rewrite + scope is just two calls in parallel inside one node, or
+two Flow nodes whose ports feed a join. `scope`/`domain` routing is not query
+rewriting: keep that branch as a normal `Router` node / `node.case(Model)` union.
+If a node needs extra context (user, tenant), read it from `CurrentRequest` or
+pass it in the prompt builder; do not make a recipe know the domain model.
 
 ## Recipes (ready-made patterns)
 
 `reactifact.recipes` ships the recurring agent shapes so you do not re-derive
-them. Each is effects-based and LLM-free where it can be; the domain supplies
-the hooks.
+them. Each builder mounts on a `Flow` and returns typed port(s)/handle(s);
+domain hooks stay injectable and deterministic where possible.
 
 | Recipe | Shape |
 | --- | --- |
-| `add_search_sources` / `add_materialize_doc` | retrieval + provenance (above) |
-| `Router` | classify into a route with a deterministic fallback |
-| `Pipeline.branch` | mutually exclusive case agents over one artifact field: `pipeline.branch(on=..., key=..., cases={...})` |
-| `PlanExecute` | plan → execute → finish, gating each step on its predecessor |
-| `ReflectionLoop` | draft → critique → rewrite, with the accept threshold |
-| `StatusMachine` | advance an artifact's `status` via a pure `next_status` |
-| `ApprovalGate` | human sign-off before finalizing |
-| `EphemeralCleanup` / `PrefixedEphemeralCleanup` / `ScopedCleanup` | delete a turn's scratch artifacts, by type or by shared scope |
-| `add_window_summarizer` / `add_rolling_digest_summarizer` | periodic checkpoints / one growing digest (the bounded-window choice) |
-| `Conversation` / `Transcript` | multi-turn conversation as typed turns |
-| `TurnContext` / `TurnContextStep` | one artifact per turn: bounded history, digest, previous query, follow-up flag |
-| `run_tool_loop` | a plain tool-calling loop (no full `ToolUseGroup`) |
-| `find` / `find_all` | pick typed artifacts out of `inputs` |
+| `add_search_sources` / `search_sources` | source fan-out → idempotent `SourceRef` artifacts |
+| `add_materialize_doc` | resolve refs lazily into domain documents with provenance |
+| `add_router` | classify into a route with a deterministic fallback |
+| `add_approval_gate` | human sign-off before finalizing a report |
+| `add_plan_execute` | plan → execute → finish, gating each step on its predecessor |
+| `add_reflection_loop` | draft → critique → rewrite, with the accept threshold |
+| `add_status_transition` | advance an artifact's `status` via a pure `next_status` |
+| `add_scoped_cleanup` / `add_keyed_cleanup` / `add_cleanup_plan` | delete scratch artifacts by scope or stable keys |
+| `add_window_summarizer` / `add_window_pruner` / `add_rolling_digest_summarizer` | periodic checkpoints / bounded raw window / growing digest |
+| `add_turn_context` / `TurnContext` | one artifact per turn: bounded history, digest, previous query, follow-up flag |
+| `add_memory` patterns / `Conversation` / `Transcript` | multi-turn conversation as typed turns |
+| `create_tool_agent` | LLM tool loop (blocking or HITL) with a typed finish port |
+| `run_tool_loop` | plain tool-calling loop inside a node when no reactive tool loop is needed |
+| `find` / `find_all` | pick typed artifacts out of a collected input list |
 | `changed_fields` / `downstream_fields` | the "change → rebuild" model |
 
-Import them from `reactifact.recipes`. Deterministic helpers only — no hidden
-LLM calls. For multi-turn RAG, `TurnContextStep` is the primitive: downstream
-steps consume `TurnContext` instead of taking `Context` and rebuilding history;
-use `Select.all().unscoped()` on a step-scoped history read when a step needs every turn.
+Import them from `reactifact.recipes`. For multi-turn RAG, `add_turn_context`
+is the primitive: downstream nodes consume `TurnContext` instead of taking
+`Context` and rebuilding history.
 
 ## Where to look
 

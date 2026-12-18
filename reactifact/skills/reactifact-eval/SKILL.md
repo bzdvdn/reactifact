@@ -17,10 +17,7 @@ the same ground-truth-free metrics inside a run.
 ```python
 import asyncio
 from pydantic import BaseModel
-from reactifact import Application, Context, FakeLLM, RuntimeResources
-from reactifact._step import step
-from reactifact._group import Group
-from reactifact._pipeline import Pipeline
+from reactifact import Context, FakeLLM, Flow, RuntimeResources
 from reactifact.eval import (
     Dataset, answer_present, evaluate, from_metric, judge_relevance,
     summary_pass_rate,
@@ -35,16 +32,15 @@ class Answer(BaseModel):
     text: str
 
 
-@step
 async def answer(question: Question) -> Answer:
     return Answer(text=question.text.upper())
 
 
-AnswerGroup = Group(steps=[answer], on=Question, name="answer_agent")
-agent = AnswerGroup
-pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.mount(agent)
-app = pipeline.to_application()
+flow = Flow("answerer")
+question = flow.input(Question)
+out = flow.node(answer, inputs={"question": question}, name="answer_agent")
+flow.output(out)
+app = flow.compile(validate=False)
 
 
 def target(inputs):
@@ -194,25 +190,8 @@ CI/log artifact.
 `Verify` is the live counterpart of batch eval: it scores the `Answer` in the
 generation that produced it, emits a stable `VerificationResult`, and on failure
 either asks a human (`PendingQuestion(kind="approve")`) or emits
-`VerificationFailed` for a regenerating step. Pass the model class to make it
-self-scheduling:
-
-```python
-# not-run: illustrative
-from reactifact._group import Group
-from reactifact.consume import Consume
-from reactifact.verify import Verify
-
-Answerer = Group(
-    steps=[BuildAnswer(), Verify(Answer)],
-    on=Answer,
-    name="answerer",
-)
-```
-
-The containing group needs no dummy `Step(...)` entries: `Verify` declares its
-own `VerificationResult`/`VerificationFailed`/`PendingQuestion` outputs. See
-`docs/en/testing.md` for thresholds and `on_fail`.
+`VerificationFailed` for a regenerating node. See `docs/en/testing.md` for
+thresholds and `on_fail`, and `tests/test_verify.py` for typed Flow wiring.
 
 ## Online evaluation
 

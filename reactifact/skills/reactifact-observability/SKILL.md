@@ -7,7 +7,9 @@ description: Observe and persist reactifact runs — traces and TraceStore/Postg
 
 Everything a run does is already structured — artifacts, relations, patches,
 turns. Observability is a matter of *subscribing* to it: pass sinks to the
-`Runtime`, and the same data powers traces, metrics, replay and diagrams.
+`Runtime`, and the same data powers traces, metrics, replay and diagrams. `RunConfig` is
+passed to `flow.compile(config=...)`, or to `Application` for legacy pipeline
+definitions.
 
 ## Traces
 
@@ -19,7 +21,7 @@ from reactifact import RunConfig
 from reactifact.tracing import Tracer, TraceStore
 
 store = TraceStore("traces.db", max_runs=200)
-app = PIPELINE.to_application(config=RunConfig(tracer=Tracer(store=store)))
+app = flow.compile(config=RunConfig(tracer=Tracer(store=store)))
 await app.run_context(ctx)
 ```
 
@@ -62,7 +64,7 @@ picks the latest run in a workspace.
 declared surface as `/contracts` (HTML), `/api/contracts` (JSON) and
 `/contracts.md`; it is opt-in and supports Basic auth. The page now shows the
 wiring table, artifact inventory, artifact-first flow, group graph and
-collapsed contract tree; `contracts` on a `Pipeline` keeps its seed/answer
+collapsed contract tree; ``flow.wiring()` / `flow.describe()` keep the seed/answer
 schemas and validated wiring. CLI: `reactifact contracts <module|module:factory>
 --format table`, `--snapshot PATH`, `--diff PATH --fail-on-drift`.
 
@@ -98,12 +100,8 @@ builds have different lifecycles. See `docs/en/knowledge.md` and
 from the same tracing hook, so one `Runtime` gives both traces and metrics:
 
 ```python
-import asyncio
 from pydantic import BaseModel
-from reactifact import Context, RunConfig, RuntimeResources
-from reactifact._step import step
-from reactifact._group import Group
-from reactifact._pipeline import Pipeline
+from reactifact import Context, Flow, RunConfig, RuntimeResources
 from reactifact.metrics import Metrics, MetricsTracer
 
 
@@ -115,19 +113,19 @@ class Answer(BaseModel):
     text: str
 
 
-@step
 async def answer(question: Question) -> Answer:
     return Answer(text=question.text)
 
 
-AnswerGroup = Group(steps=[answer], on=Question, name="answer_agent")
-agent = AnswerGroup
+flow = Flow("answerer")
+question = flow.input(Question)
+out = flow.node(answer, inputs={"question": question}, name="answer_agent")
+flow.output(out)
 
 metrics = Metrics()
-pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.mount(agent)
-app = pipeline.to_application(
+app = flow.compile(
     config=RunConfig(tracer=MetricsTracer(metrics)),
+    validate=False,
 )
 ctx = Context(resources=RuntimeResources(metrics=metrics))
 ctx.create(Question(text="hi"))
@@ -155,7 +153,7 @@ from reactifact import SessionStore
 from reactifact.checkpoints import FileKVBackend
 
 store = SessionStore(FileKVBackend("./sessions"))
-app = PIPELINE.to_application()
+app = flow.compile()
 session = await store.open("user-42", resources=resources)
 await app.runtime(session.context, session=session).arun()
 # saves per commit (session_save_policy="per_commit")

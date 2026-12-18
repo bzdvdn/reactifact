@@ -1,24 +1,25 @@
 ---
 name: reactifact-llm
-description: Add and shape LLM steps in reactifact — configure a provider, get structured output into a typed artifact, use the ToolUseGroup/HITL tool loops, write prompts, and bound token/cost with a Budget. Use whenever a reactifact pipeline needs a model call, structured generation, tool calling, a system prompt, retries on bad JSON, or a per-turn token/cost limit, or when an LLM step is flaky, hallucinating, or over budget. Not for retrieval (`reactifact-rag`) or step/consume wiring (`reactifact-agents`).
+description: Add and shape LLM nodes in reactifact — configure a provider, get structured output into a typed artifact, use llm_step and create_tool_agent for JSON/native tool loops and HITL, write prompts, and bound token/cost with a Budget. Use whenever a reactifact flow needs a model call, structured generation, tool calling, a system prompt, retries on bad JSON, or a per-turn token/cost limit, or when an LLM node is flaky, hallucinating, or over budget. Not for retrieval (`reactifact-rag`) or Flow port wiring (`reactifact-agents`).
 ---
 
-# LLM steps in reactifact
+# LLM nodes in reactifact
 
 The LLM is a **resource**, not a framework. `RuntimeResources(llm=...)` provides
 a provider-agnostic `LLMProvider`; deterministic code owns control flow, and the
 model only does reasoning, its output validated into a typed artifact. Because
-the provider is injectable, the whole pipeline runs with `FakeLLM` in tests.
+the provider is injectable, the whole flow runs with `FakeLLM` in tests.
 
 ```python
-# not-run: illustrative
+# not-run: illustrative — the zero-config demo path
+from reactifact import Context, RuntimeResources
+
 ctx = Context(resources=RuntimeResources.from_env())
 ```
 
 The canonical settings path is `LLMSpec.from_mapping(settings, prefix="llm_")`
 plus `build_required()` (or `build()` for an honest offline fallback).
-`RuntimeResources.from_env()` is the zero-config path for demos; vendor
-factories (`openai_llm`, `anthropic_llm`, …) stay low-level. Details:
+Vendor factories (`openai_llm`, `anthropic_llm`, …) stay low-level. Details:
 `references/providers.md`.
 
 ## Structured output → a typed artifact
@@ -52,91 +53,106 @@ assert result is not None and result.label == "positive"
   Schema; `llm.reply(system=..., user=...)` returns plain text or `None`;
   `StructuredLLM(schema).call(llm, user)` is the reusable instance form.
   `structured_llm(llm, ...)`, `json_schema_llm(llm, ...)` and
-  `llm_reply(llm, ...)` are the function equivalents — they no longer take a
-  `Context`.
+  `llm_reply(llm, ...)` are the function equivalents.
 
-## Structured generation in a Step
+## Structured generation on a Flow
 
-Call `structured_llm` inside a normal `Step`; return the model or an `Ensure`
-with a stable id. The step declares the input and output contract, and
-provenance is recorded explicitly:
+Use `llm_step` to mount a typed input → structured LLM call → typed output
+node. It derives a stable id, links `derived_from` by default, and returns
+`None` when the provider is unavailable or the reply does not parse:
 
 ```python
-# not-run: illustrative — define Question/Sentiment for real
-from reactifact import LLMProvider
-from reactifact._step import Ensure, step
-from reactifact.structured import structured_llm
+from pydantic import BaseModel
+from reactifact import FakeLLM, Flow, RuntimeResources
+from reactifact.recipes import llm_step
 
 
-@step(produces=Sentiment)
-async def classify(question: Question, llm: LLMProvider) -> Ensure | None:
-    result = await structured_llm(
-        llm,
-        schema=Sentiment,
-        user=f"Classify the sentiment of: {question.text}",
-    )
-    if result is None:
-        return None
-    return Ensure(result, id=f"sentiment:{question.id}")
+class Question(BaseModel):
+    text: str
+
+
+class Sentiment(BaseModel):
+    label: str
+
+
+flow = Flow("classify")
+question = flow.input(Question)
+sentiment = llm_step(
+    flow,
+    source=question,
+    output=Sentiment,
+    system="Classify the sentiment as positive or negative.",
+    prompt=lambda q: q.text,
+    name="classify",
+)
+flow.output(sentiment)
+
+result = flow.run(
+    Question(text="I love it"),
+    resources=RuntimeResources(llm=FakeLLM('{"label": "positive"}')),
+)
+assert result.latest(Sentiment).data.label == "positive"
 ```
+
+For a custom node body (extra fetches, multiple model calls, deterministic
+post-processing), take `context: Context` or an injected `LLMProvider` in a
+plain typed Flow node and call `structured_llm`/`llm_reply` yourself.
 
 ## Tool calling
 
-`ToolUseGroup` runs a tool loop: it reads the provider, lets the model choose tools,
-executes them, and finally produces a `ToolAnswer`. Add `steps=[...]`
-(merged with the internal tool step) to consume that answer and create domain
-artifacts. Tools come from the `@tool` decorator over an `async def` (the JSON
-schema is derived from the signature):
+`create_tool_agent` mounts a typed tool loop from an input port to an output
+port. It reads the provider from `RuntimeResources`, lets the model choose
+tools, executes them, and produces a `ToolAnswer` which a typed `finish`
+callable turns into your domain artifact:
 
 ```python
-# not-run: illustrative
-from reactifact._pipeline import Pipeline
-from reactifact.consume import Consume
-from reactifact._group import ToolUseGroup
-from reactifact.tools import tool
+# not-run: illustrative — Question/Answer are your models
+from reactifact import Flow, RuntimeResources, tool
+from reactifact.recipes import create_tool_agent
+from reactifact.tools.use import ToolAnswer
 
 
 @tool
-async def search(query: str) -> str:
-    """Search the knowledge base."""
-    return lookup(query)
+async def lookup(query: str) -> str:
+    """Look up a fact."""
+    return f"fact:{query}"
 
 
-flow = ToolUseGroup(
-    name="researcher",
-    system="Use search before answering.",
-    tools=[search],
+async def build_answer(answer: ToolAnswer) -> Answer:
+    return Answer(text=answer.text)
+
+
+flow = Flow("agent")
+question = flow.input(Question)
+reply = create_tool_agent(
+    flow,
+    name="assistant",
+    source=question,
+    output=Answer,
+    system="Use lookup before answering.",
+    tools=[lookup],
+    finish=build_answer,
+    max_steps=4,
 )
-pipeline = Pipeline(seed_type=Question, answer_type=Answer)
-pipeline.on(Question, flow)
+flow.output(reply)
 ```
 
-Configure the agent by keyword — `system`, `tools`, `follow_steps` for the final
-answer, `max_steps`, and the sampling options. The loops also accept the
-`ToolUse` hooks directly through `ToolUseOptions` (`mode`,
-`max_observation_chars`, `query_id_of`, `goal_of`, `tool_output_redactor`,
-`native_answer_ok`, `answer_id`/`answer_id_of`, `on_event`), so
-`tool_step=ToolUse(...)` is only needed for a subclass. `HITLToolGroup` rejects
-the blocking-only options at construction. Import `ToolUseGroup`/`HITLToolGroup`
-from `reactifact._group`.
-When the tool loop has final
-`steps`, mount it with `pipeline.on(trigger, flow)`: the tool phase and
-the finish phase become separate agents, so `consumes` stays on the mounted
-tool agent, never on the finish steps.
+- Pass `hitl=True` when destructive tools need approval or the model may ask
+  clarifying questions (`PendingQuestion`); `max_asks=` and
+  `max_approvals=` bound that loop.
+- `finish=None` returns the loop's `ToolAnswer` port directly and requires
+  `output=ToolAnswer`.
+- All model calls honour the turn `Budget`, the resources redactor and tracing.
+- For a plain non-reactive loop inside a node try `recipes.run_tool_loop`
+  (bounded rounds, parallel calls, mandatory-tool nudges, observations).
+- Tools with `destructive=True` are never offered to the model in blocking mode;
+  HITL mode asks before running them. Details: `references/tools.md`.
 
-Mark a tool `destructive=True` to route it through the HITL approval gate
-(`HITLToolGroup`/`ToolUseHITL`); blocking `ToolUseGroup`/`ToolUse` does not offer
-destructive tools to the model at all. `HITLToolGroup` also lets the model ask
-clarifying questions (`PendingQuestion`) instead of guessing. Details and the
-full tool contract: `references/tools.md`.
+### Native vs JSON decisions
 
-### Native vs JSON tool loops
-
-`ToolUse` has three modes: `"json"` (the original structured decision loop),
-`"native"` (provider-native `tool_calls` through `run_tool_loop`, including
-DSML/textual parsing), and `"auto"` (native first, JSON fallback when the
-provider returns no usable answer). `NativeToolUse` is the `"native"` shorthand.
-Native mode also honours `context.resources.redactor`.
+Structured decision loops use JSON by default. Provider-native `tool_calls`
+can be used directly through `run_tool_loop` (including DSML/textual parsing),
+and `recipes.tool_loop` honours `context.resources.redactor`.
 
 Give tools a localized progress template; the loop formats it with the args and
 passes it through the redactor:
@@ -149,58 +165,7 @@ async def kb_values(service: str) -> str:
     ...
 ```
 
-### Customising `ToolUse`
-
-Most domain needs are constructor hooks, not a subclass:
-
-```python
-# not-run: illustrative
-ToolUse(
-    system,
-    tools,
-    query_id_of=lambda artifact: artifact.data.query_id,  # canonical turn key
-    goal_of=lambda context, trigger, query_id: build_goal(context, trigger),
-    tool_output_redactor=lambda ctx, tool_id, args, text: redact(text, source=tool_id),
-    native_answer_ok=lambda text: bool(text.strip()),
-)
-```
-
-`query_id_of` defaults to `artifact.id`; `goal_of` defaults to the trigger's
-`text`. `ToolUseHITL` takes the same `query_id_of`/`goal_of`/redactor hooks.
-Subclass only when the loop needs a different decision schema or output; use
-`self.progress(...)` for UI events and return `Emit`/`Ensure` when the output
-needs a stable id:
-
-```python
-# not-run: illustrative — Answer/Observation are your models
-from reactifact import Artifact, Context, Effects
-from reactifact._step import Emit
-from reactifact.tools.use import Observation, ToolAnswer, ToolUse
-
-
-class ResearchToolUse(ToolUse):
-    produces = (ToolAnswer, Observation)
-
-    async def run(
-        self,
-        context: Context,
-        effects: Effects,
-        trigger: Artifact[object] | None,
-    ) -> Emit | None:
-        if trigger is None:
-            return None
-        self.progress("Planning the next tool call…")
-        text = await self._loop(context, getattr(trigger.data, "text", ""))
-        return Emit(
-            Observation(query_id=trigger.id, text=text),
-            id=f"observation:{trigger.id}",
-        )
-```
-
-`context` is still there for tools that need it, but ordinary steps should use
-`self.progress` / typed inputs instead of carrying it everywhere.
-
-Tools are typed and dependency-injected, like steps:
+Tools are typed and dependency-injected, like nodes:
 
 ```python
 # not-run: illustrative — Pod, K8sClient are your app types
@@ -218,30 +183,22 @@ async def get_pod(name: str, k8s: K8sClient) -> Pod:
     return Pod(name=await k8s.get(name))
 
 
-resources = RuntimeResources(llm=from_env())
+resources = RuntimeResources()
 resources.register(K8sClient, K8sClient())
 ```
 
 - a parameter annotated with a plain class (`K8sClient`) is **injected**, not
   part of the model's JSON schema; register it with
-  `resources.register(Type, instance)` or `pipeline.to_application().override(Type, instance)`;
+  `resources.register(Type, instance)`;
 - use `Injected[T]` (`Annotated[T, Inject()]`) when the type would otherwise
   be read as data — a pydantic/dataclass collaborator, or a `NewType` key;
-  `Inject` is exported from `reactifact` (`Depends` is a FastAPI-style alias);
 - for a keyed value (same type twice, `list[...]`, `Callable`, a runtime key)
   put the `ResourceKey` in `Annotated[T, KEY]`; for duplicate concrete
-  instances or containers prefer a `NewType` brand — tools need
-  `Injected[Brand]`, steps resolve a bare `Brand`;
-- static validation treats `Injected`/`Annotated[T, KEY]` parameters as
-  resources; a bare pydantic model is still an artifact, so seed
-  `resource_types=[Settings]` or mark it `Injected[Settings]`;
-- a plain service annotation is required (`llm: LLMProvider`); if it is not
-  configured the step fails with `MissingResourceError`. Use
-  `LLMProvider | None` only when the step has a real offline fallback;
+  instances or containers prefer a `NewType` brand;
 - a pydantic return value lands in `ToolOutput.data` (the model still sees JSON);
 - `retry=` retries exceptions and `ToolError(retryable=True)`, `timeout=`
   bounds one attempt;
-- outside a step, call
+- outside a node, call
   `execute_tool(get_pod, {"name": "web"}, resources=resources)`.
 
 ## Prompts
@@ -261,13 +218,13 @@ placeholder inside a literal JSON object, double the object's outer braces:
 
 ## Bounding cost
 
-Wrap a turn in a `Budget`:
+Wrap a turn in a `Budget` on the app config:
 
 ```python
 # not-run: illustrative
-from reactifact import Application, Budget, RunConfig
+from reactifact import Budget, RunConfig
 
-app = PIPELINE.to_application(
+app = flow.compile(
     config=RunConfig(budget=Budget(max_tokens=20_000, max_cost=0.50))
 )
 result = app.run(seed)          # app.runtime(ctx) for a prepared context
@@ -275,15 +232,15 @@ result = app.run(seed)          # app.runtime(ctx) for a prepared context
 
 Budgets bound **runs, iterations, seconds, tool calls, tokens and cost**; a
 token/cost budget needs a `RuntimeResources.pricer` (there is no built-in price
-table). The runtime stops the *next* step once the limit is crossed, so a turn
+table). The runtime stops the *next* node once the limit is crossed, so a turn
 can overshoot by at most one call. `runtime.last_stats` reports what was used and
 why it stopped (`RunOutcome`). `reactifact.cache.CachingLLM` dedupes identical
 calls (exact match, no semantic cache) and `reactifact.routing.RouterLLM` adds
 provider failover; both are ordinary `LLMProvider` wrappers.
 
-**Sensitive prompts.** When a step handles PII or internal names, wrap the
+**Sensitive prompts.** When a node handles PII or internal names, wrap the
 provider in `reactifact.masking.MaskingLLM`: the model sees reversible
-placeholders (`[[ORG:acme]]`, `[[EMAIL:…]]`) while the step still gets the
+placeholders (`[[ORG:acme]]`, `[[EMAIL:…]]`) while the node still gets the
 originals, and the wrapper adds its own placeholder hint so the prompt stays
 about the task. Compose it **outside** the cache; see
 `reactifact/references/trust-and-safety.md`.
@@ -291,7 +248,7 @@ about the task. Compose it **outside** the cache; see
 ## Failure modes to design for
 
 - **Never trust free text.** Parse into a schema; `None` is a first-class
-  outcome the pipeline handles (retry, fallback, or refuse) — not an exception.
+  outcome the flow handles (retry, fallback, or refuse) — not an exception.
 - **Keep logic out of the prompt.** Ordering, counting, gating and math belong
   in Python; the model only judges/phrases.
 - **Always provide a deterministic fallback** (or a no-LLM path) so tests and
@@ -300,8 +257,7 @@ about the task. Compose it **outside** the cache; see
 ## Where to look
 
 - `references/providers.md` — provider factories, caching, failover, replay.
-- `references/tools.md` — `@tool`, `Tool`, `ToolOutput`, `ToolUseGroup` internals.
+- `references/tools.md` — `@tool`, `Tool`, `ToolOutput`, tool loops.
 - `reactifact/references/injection.md` — typed services,
   `Injected`/`NewType`/`ResourceKey`, overrides and ownership.
-- `reactifact/references/migration.md` — current 0.40 upgrade checklist (canonical names and removed aliases).
 - `docs/en/providers.md`, `docs/en/recipes.md`, `docs/en/api.md`.
