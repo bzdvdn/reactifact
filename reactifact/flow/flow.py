@@ -39,6 +39,7 @@ from typing import (
 
 from pydantic import BaseModel
 
+from .._group import Group
 from .._pipeline import Pipeline
 from .._step.annotations import Scope
 from ..application import Application
@@ -53,12 +54,15 @@ from ..provenance import DERIVED_FROM, RelationName
 from ..resources import ResourcesSpec
 from ..runtime import RunResult
 from ..types import type_id_of
-from ._reactive import Flow as LegacyFlow
 from .groups import NodeGroup
-from .nodes import BaseNode
+from .nodes import (
+    BaseNode,
+    build_node_step,
+    infer_seed,
+    make_human_bridge,
+)
 
 if TYPE_CHECKING:
-    from .._group import Group
     from ..contracts.report import ContractReport
     from ..contracts.wiring import ArtifactWiring, WiringReport
     from ..tracing import Tracer, TraceStoreProtocol
@@ -793,31 +797,117 @@ class Flow:
             models.extend((PendingAction, PendingQuestion))
         return tuple(dict.fromkeys(models))
 
-    def _build_flow(self) -> LegacyFlow:
+    def _build_flow(self) -> Pipeline:
         extra_seeds: list[type | str] = []
         for input_port in self._inputs:
             extra_seeds.extend(_union_parts(input_port.base_model))
-        flow = LegacyFlow(
+        pipeline = Pipeline(
             name=self.name,
             allow_cycles=self.allow_cycles,
             extra_seed_types=tuple(dict.fromkeys(extra_seeds)),
             extra_terminal_types=self._terminal_models(),
         )
+        registered = 0
+
+        def register_bridges(
+            step: BaseNode,
+            group_name: str,
+        ) -> None:
+            nonlocal registered
+            marker_base = f"{self.name}:{group_name}:{registered}"
+            registered += 1
+            step._human_marker_base = marker_base
+            for index, answer_type in enumerate(getattr(step, "_human_answers", ())):
+                consume, bridge = make_human_bridge(step, answer_type, index=index)
+                pipeline.on(
+                    [consume],
+                    bridge,
+                    name=f"{group_name}:human:{answer_type.__name__}:{index}",
+                )
+
         for spec in self._nodes:
             wake = self._wake_for_spec(spec)
-            flow.node(
+            _wrapped, node_step, gates = build_node_step(
                 spec.fn,
-                name=spec.name,
-                on=wake,
                 provenance=spec.provenance,
                 scope=spec.scope,
+            )
+            triggers = list(wake) if wake is not None else list(gates)
+            group = pipeline.on(
+                triggers,
+                node_step,
+                name=spec.name,
+                retry=spec.retry,
+                timeout=spec.timeout,
                 priority=spec.priority,
                 concurrency_limit=spec.concurrency_limit,
                 capabilities=spec.capabilities,
-                retry=spec.retry,
-                timeout=spec.timeout,
             )
+            if not isinstance(group, Group):
+                raise TypeError(
+                    f"Flow {self.name!r}: expected one group for node {spec.name!r}"
+                )
+            register_bridges(node_step, group.name)
+
         mounted_steps: list[BaseNode] = []
+
+        def mount_group(group: Group) -> None:
+            if not isinstance(group, Group):
+                raise TypeError(
+                    "recipe flow_groups() must return NodeGroup/BaseNode objects, "
+                    f"got {type(group).__name__}"
+                )
+            pipeline.mount(group)
+            for step in group.steps or ():
+                if not isinstance(step, BaseNode):
+                    raise TypeError(
+                        "NodeGroup members must be BaseNode instances, "
+                        f"got {type(step).__name__}"
+                    )
+                register_bridges(step, group.name)
+                mounted_steps.append(step)
+
+        def mount_unit(unit: Any, *, name: str | None = None, on: Any = None) -> None:
+            provider = getattr(unit, "flow_groups", None)
+            if callable(provider):
+                provider_name = name or str(getattr(unit, "name", "recipe"))
+                if on is not None:
+                    try:
+                        groups = list(provider(name=provider_name, consumes=on))
+                    except TypeError:
+                        groups = list(provider(name=provider_name))
+                else:
+                    groups = list(provider(name=provider_name))
+            elif isinstance(unit, BaseNode):
+                groups = [
+                    NodeGroup(
+                        nodes=[unit],
+                        on=on if on is not None else list(unit.gate_specs() or ()),
+                        name=name or f"{unit.name}_group",
+                    )
+                ]
+            elif isinstance(unit, NodeGroup):
+                groups = [unit]
+            elif isinstance(unit, (list, tuple)):
+                for item in unit:
+                    mount_unit(item, name=name, on=on)
+                return
+            else:
+                raise TypeError(
+                    "Flow.recipe expects a BaseNode, NodeGroup, recipe with "
+                    f"flow_groups(), or a sequence; got {type(unit).__name__}"
+                )
+            for raw_group in groups:
+                if isinstance(raw_group, BaseNode):
+                    group: Group = NodeGroup(
+                        nodes=[raw_group],
+                        on=list(raw_group.gate_specs() or ()),
+                        name=f"{raw_group.name}_group",
+                    )
+                else:
+                    group = raw_group
+                mount_group(group)
+
         for recipe in self._recipes:
             source = recipe.source
             if source.event == "deleted":
@@ -836,35 +926,21 @@ class Flow:
                 for model in _union_parts(source.base_model)
                 if isinstance(model, type) and issubclass(model, BaseModel)
             ]
-            if isinstance(recipe.unit, BaseNode):
-                mounted = flow.include(
-                    NodeGroup(nodes=[recipe.unit], on=wake, name=recipe.name),
-                    name=recipe.name,
-                )
-            else:
-                mounted = flow.include(recipe.unit, on=wake, name=recipe.name)
-            for group in mounted:
-                for step in group.steps or ():
-                    if isinstance(step, BaseNode):
-                        mounted_steps.append(step)
+            mount_unit(recipe.unit, name=recipe.name, on=wake)
 
         start_spec = self._start_spec()
         if start_spec is not None:
-            seed_model = self._seed_model(start_spec)
-            flow.start(start_spec.fn, seed=seed_model)
+            pipeline.seed_type = self._seed_model(start_spec)
         elif mounted_steps:
             seed = self._input_seed_model()
-            if seed is not None:
-                flow.start(mounted_steps[0], seed=seed)
-            else:
-                flow.start(mounted_steps[0])
+            pipeline.seed_type = (
+                seed if seed is not None else infer_seed(mounted_steps[0])
+            )
         else:
             raise TypeError(f"Flow {self.name!r}: no nodes to start")
 
         answer_model, finish_spec = self._finish_target()
-        if finish_spec is not None:
-            flow.finish(finish_spec.fn, answer=answer_model)
-        else:
+        if finish_spec is None:
             finish_step = next(
                 (
                     step
@@ -878,8 +954,9 @@ class Flow:
                     f"Flow {self.name!r}: no node produces output "
                     f"{answer_model.__name__}"
                 )
-            flow.finish(finish_step, answer=answer_model)
-        return flow
+        pipeline.answer_type = answer_model
+        pipeline._wiring_cache = None
+        return pipeline
 
     def _start_spec(self) -> _NodeSpec | None:
         input_ids = {id(port) for port in self._inputs}
@@ -951,7 +1028,7 @@ class Flow:
 
     @property
     def pipeline(self) -> Pipeline:
-        return self._build_flow().pipeline
+        return self._build_flow()
 
     @property
     def seed_type(self) -> type[BaseModel] | None:
@@ -974,7 +1051,7 @@ class Flow:
         return self._build_flow().terminal_types
 
     def _require_endpoints(self) -> None:
-        self._build_flow()._require_endpoints()
+        self._build_flow()
 
     def validate(
         self,
@@ -1017,12 +1094,19 @@ class Flow:
         strict: bool = False,
         resource_types: Sequence[type] = (),
     ) -> Application:
-        return self._build_flow().compile(
-            config=config,
-            resources=resources,
-            budget=budget,
-            tracer=tracer,
-            traces=traces,
+        self._require_endpoints()
+        base = config or RunConfig()
+        if resources is not None:
+            base = replace(base, resources=resources)
+        if budget is not None:
+            base = replace(base, budget=budget)
+        if tracer is not None:
+            base = replace(base, tracer=tracer)
+        if traces is not None:
+            base = replace(base, traces=traces)
+        return Application(
+            self._build_flow(),
+            base,
             validate=validate,
             strict=strict,
             resource_types=resource_types,
