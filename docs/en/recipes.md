@@ -304,7 +304,7 @@ Status machines are the pattern for "an artifact that moves through states"
 transition graph, a `StatusMachine` is a **pure function of current state**:
 
 ```python
-from reactifact.recipes import StatusMachine, StatusState
+from reactifact.recipes import add_status_transition, StatusState
 
 
 class EvaluateTurn(StatusMachine[ResearchTurn]):

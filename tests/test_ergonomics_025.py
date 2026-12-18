@@ -468,12 +468,10 @@ def test_recipes_take_select_instead_of_reads_needs_or_consumes():
 
     from reactifact.recipes.conversation import TurnContextStep
     from reactifact.recipes.memory import RollingDigestSummarizer
-    from reactifact.recipes.status import StatusMachine
 
     for recipe in (
         TurnContextStep,
         RollingDigestSummarizer,
-        StatusMachine,
     ):
         params = inspect.signature(recipe).parameters
         assert "select" in params, recipe

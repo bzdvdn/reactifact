@@ -106,6 +106,24 @@ Reusable agent shapes. Recipes are documented by example in [Recipes](../en/reci
 
 ::: reactifact.recipes.add_seed_request
 
+## Status
+
+### `add_status_transition`
+
+::: reactifact.recipes.add_status_transition
+
+### `add_status_transition`
+
+::: reactifact.recipes.add_status_transition
+
+### `StatusState`
+
+::: reactifact.recipes.StatusState
+
+### `add_status_transition`
+
+::: reactifact.recipes.add_status_transition
+
 ## Classify
 
 ### `classify_approval`
@@ -145,16 +163,6 @@ Reusable agent shapes. Recipes are documented by example in [Recipes](../en/reci
 ### `materialize_doc`
 
 ::: reactifact.recipes.materialize_doc
-
-## Status
-
-### `StatusMachine`
-
-::: reactifact.recipes.StatusMachine
-
-### `StatusState`
-
-::: reactifact.recipes.StatusState
 
 ## Rollback
 

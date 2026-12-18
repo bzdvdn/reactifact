@@ -9,7 +9,6 @@ from reactifact import Artifact, Consume, Context, Patch, RuntimeResources
 from reactifact._group import Group
 from reactifact._pipeline import Pipeline
 from reactifact._step import Drop, Step, StepInvocation, step
-from reactifact.recipes import StatusMachine
 from reactifact.runtime import Runtime
 from reactifact.tracing import Tracer
 from reactifact.tracing.models import (
@@ -46,8 +45,10 @@ class Echo(Step):
         return Patch().create(Answer(text="echo"))
 
 
-class AdvanceTurn(StatusMachine[Turn]):
-    terminal = frozenset()
+class AdvanceTurn(Step):
+    artifact_type = Turn
+    produces = (Turn,)
+    status_field = "status"
 
     def next_status(self, state):
         return "done"

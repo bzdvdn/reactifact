@@ -4,12 +4,11 @@ import asyncio
 from pathlib import Path
 
 from pydantic import BaseModel
-from reactifact import ArtifactKey, Consume, Context, Effects, RuntimeResources
+from reactifact import ArtifactKey, Consume, Context, Effects, RuntimeResources, Updated
 from reactifact._group import Group
-from reactifact._step import Select, Step, StepInvocation
+from reactifact._step import Step, StepInvocation
 from reactifact.artifacts import Artifact
 from reactifact.recipes import (
-    StatusMachine,
     fan_out_sources,
     materialize_doc,
     search_sources,
@@ -124,36 +123,36 @@ def test_materialize_doc_builds_doc_with_provenance(tmp_path):
     assert len(ctx.related(doc.id, relation="resolved_from")) == 1
 
 
-class Fill(Step):
-    artifact_type = Job
-
-    async def run(self, call: StepInvocation):
-        target = call.trigger
-        if target is None:
-            return None
-        call.effects.update(target, text="filled")
-        return None
-
-
-class Survey(StatusMachine[Job]):
-    terminal = frozenset({"done"})
-
-    def next_status(self, state):
-        jobs = state.all(Job)
-        return "done" if jobs and any(j.data.text for j in jobs) else None
-
-
-class Engine(Group):
-    steps = [Fill(), Survey()]
+async def _fill_job(context: Context, job: Artifact[Job]) -> Updated[Job]:
+    return Updated(job.data.model_copy(update={"text": "filled"}), id=job.id)
 
 
 def test_status_machine_advances_lifecycle():
+    from reactifact import Flow
+    from reactifact.recipes import add_status_transition
+
+    flow = Flow("status")
+    job = flow.input(Job)
+    flow.node(
+        _fill_job,
+        inputs={"job": job},
+        name="fill",
+        provenance=None,
+    )
+    add_status_transition(
+        flow,
+        source=job.changed,
+        next_status=lambda state: (
+            "done" if any(j.data.text for j in state.all(Job)) else None
+        ),
+        terminal={"done"},
+        name="survey",
+    )
     ctx = Context()
-    runtime = Runtime(ctx, groups=[Group(Engine(), on=[Consume(Job)])])
     ctx.create(Job(query_id="q1", status="pending"))
-    asyncio.run(runtime.arun())
-    job = ctx.list_artifacts(Job)[0]
-    assert job.data.status == "done"
+    asyncio.run(flow.compile(validate=False).runtime(ctx).arun())
+    job_art = ctx.list_artifacts(Job)[0]
+    assert job_art.data.status == "done"
 
 
 # --------------------------------------------------------------------------- #
@@ -648,85 +647,6 @@ def test_materialize_doc_reports_a_missing_source():
     assert errors
     assert errors[0][0].source_id == "missing"
     assert errors[0][1] is None
-
-
-def test_status_machine_from_funcs_and_state_status():
-    transitions: list[tuple[str, str, str]] = []
-    machine = StatusMachine.from_funcs(
-        artifact_type=Job,
-        terminal={"done"},
-        next_status=lambda state: "done" if state.status == "pending" else None,
-        on_transition=lambda ctx, key, old, new: transitions.append((key, old, new)),
-    )
-    group = Group(Group("status", steps=[machine]), on=[Consume(Job)])
-    ctx = Context()
-    ctx.create(Job(query_id="func", status="pending"))
-    asyncio.run(Runtime(ctx, groups=[group]).arun())
-
-    assert ctx.list_artifacts(Job)[0].data.status == "done"
-    assert transitions == [("func", "pending", "done")]
-
-
-def test_status_machine_builds_an_agent_with_explicit_consumes():
-    machine = StatusMachine.from_funcs(
-        artifact_type=Job,
-        terminal={"done"},
-        next_status=lambda state: "done" if state.status == "pending" else None,
-        select=Select[Job],
-    )
-
-    agent = Group(Group("status-agent", steps=[machine]), on=[Consume(Job)])
-
-    assert agent.name == "status-agent"
-    assert agent.steps == [machine]
-    assert [consume.artifact_type for consume in agent.consumes or ()] == [Job]
-
-
-def test_status_machine_advances_the_latest_target_for_a_key():
-    machine = StatusMachine.from_funcs(
-        artifact_type=Job,
-        next_status=lambda state: (
-            "done" if state.target.data.text == "newest" else None
-        ),
-    )
-    group = Group(Group("status", steps=[machine]), on=[Consume(Job)])
-    ctx = Context()
-    first = ctx.create(Job(query_id="same", status="pending", text="old"))
-    second = ctx.create(Job(query_id="same", status="pending", text="newest"))
-    asyncio.run(Runtime(ctx, groups=[group]).arun())
-
-    assert ctx.get(first.id).data.status == "pending"
-    assert ctx.get(second.id).data.status == "done"
-
-
-def test_status_machine_scopes_inputs_through_owner_key():
-    class KeyedJob(BaseModel):
-        key: str
-        status: str = "pending"
-
-    class Marker(BaseModel):
-        key: str
-
-    class KeyedMachine(StatusMachine[KeyedJob]):
-        def owner_key(self, artifact):
-            return artifact.data.key
-
-        def next_status(self, state):
-            return "done" if state.any(Marker) else None
-
-    group = Group(
-        Group(
-            "keyed-status",
-            steps=[KeyedMachine()],
-        ),
-        on=[Consume(KeyedJob), Consume(Marker)],
-    )
-    ctx = Context()
-    ctx.create(KeyedJob(key="k1"))
-    ctx.create(Marker(key="k1"))
-    asyncio.run(Runtime(ctx, groups=[group]).arun())
-
-    assert ctx.latest(KeyedJob).data.status == "done"
 
 
 def test_search_sources_is_pure(tmp_path):

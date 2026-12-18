@@ -152,7 +152,7 @@ from .resolve import materialize_doc
 from .rollback import changed_fields, downstream_fields, earliest_stage
 from .search import fan_out_sources, search_sources, source_ref_id
 from .skills import Skill, load_skills, match_skills
-from .status import StatusMachine, StatusState
+from .status import StatusState, add_status_transition
 from .supervisor import ApprovalGate, Router
 from .swarm import Handoff, SwarmCycle, SwarmError, SwarmLimit, SwarmResult, swarm
 from .text import EN_STOPWORDS, keyword_score, stem, stem_words
@@ -178,10 +178,12 @@ __all__ = [
     "add_scoped_cleanup",
     "add_seed_identity",
     "add_seed_request",
+    "add_status_transition",
     "classify_approval",
     # inputs, cleanup, identity
     "add_seed_identity",
     "add_seed_request",
+    "add_status_transition",
     "correlation_id_of",
     "find",
     "find_all",
@@ -191,8 +193,8 @@ __all__ = [
     "search_sources",
     "source_ref_id",
     # status / rollback
-    "StatusMachine",
     "StatusState",
+    "add_status_transition",
     "changed_fields",
     "downstream_fields",
     "earliest_stage",

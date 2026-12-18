@@ -303,7 +303,7 @@ doc = await materialize_doc(
 графа переходов `StatusMachine` — **чистая функция текущего состояния**:
 
 ```python
-from reactifact.recipes import StatusMachine, StatusState
+from reactifact.recipes import add_status_transition, StatusState
 
 
 class EvaluateTurn(StatusMachine[ResearchTurn]):
