@@ -54,6 +54,7 @@ from ..resources import ResourcesSpec
 from ..runtime import RunResult
 from ..types import type_id_of
 from ._reactive import Flow as LegacyFlow
+from .groups import NodeGroup
 from .nodes import BaseNode
 
 if TYPE_CHECKING:
@@ -628,6 +629,22 @@ class Flow:
             )
         return result
 
+    def recipe(
+        self,
+        recipe: Any,
+        *,
+        source: Port[Any],
+        output: type[U],
+        name: str | None = None,
+    ) -> Port[U]:
+        """Mount a reusable recipe fragment from ``source`` to ``output``."""
+        return self._include_recipe(
+            recipe,
+            source=source,
+            output_type=output,
+            name=name,
+        )
+
     def _include_recipe(
         self,
         unit: Any,
@@ -819,8 +836,14 @@ class Flow:
                 for model in _union_parts(source.base_model)
                 if isinstance(model, type) and issubclass(model, BaseModel)
             ]
-            groups = flow.include(recipe.unit, on=wake, name=recipe.name)
-            for group in groups:
+            if isinstance(recipe.unit, BaseNode):
+                mounted = flow.include(
+                    NodeGroup(nodes=[recipe.unit], on=wake, name=recipe.name),
+                    name=recipe.name,
+                )
+            else:
+                mounted = flow.include(recipe.unit, on=wake, name=recipe.name)
+            for group in mounted:
                 for step in group.steps or ():
                     if isinstance(step, BaseNode):
                         mounted_steps.append(step)

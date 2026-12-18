@@ -1,8 +1,8 @@
 """medic-lab agents — thin containers, example-local (§48)."""
 
-from reactifact import PendingQuestion
+from pydantic import BaseModel
+from reactifact import Flow, PendingQuestion, Port
 from reactifact._step import Select
-from reactifact.flow._reactive import Flow
 from reactifact.flow.groups import NodeGroup
 from reactifact.scheduler import Scheduler, relation_balance_metric, uncertainty_policy
 from reactifact.sources import SourceRef
@@ -122,8 +122,31 @@ _AGENTS: list[NodeGroup] = [
     ReporterGroup,
 ]
 
-FLOW.include(_AGENTS)
-FLOW.start(_GENERATOR).finish(_REPORTER)
+_question = FLOW.input(Question)
+_REPORT_TYPES: dict[NodeGroup, type[BaseModel]] = {
+    GeneratorGroup: Hypothesis,
+    InvestigatorGroup: Hypothesis,
+    ResolverGroup: TypedDoc,
+    EvidenceGroup: Evidence,
+    ClaimsGroup: Claim,
+    CrossCheckGroup: Claim,
+    EvaluatorGroup: Hypothesis,
+    SteerGroup: PendingQuestion,
+    DeepenGroup: PendingQuestion,
+    ReporterGroup: ResearchReport,
+}
+_reporter_port: Port[BaseModel] | None = None
+for _group in _AGENTS:
+    _port: Port[BaseModel] = FLOW.recipe(
+        _group,
+        source=_question,
+        output=_REPORT_TYPES[_group],
+        name=_group.name,
+    )
+    if _group is ReporterGroup:
+        _reporter_port = _port
+assert _reporter_port is not None
+FLOW.output(_reporter_port)
 
 
 def medic_lab_agents() -> list[NodeGroup]:

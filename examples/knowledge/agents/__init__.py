@@ -1,11 +1,10 @@
 """Demo-assistant agents — one public agent group per capability.
 
-The runtime schedules by artifact availability; each public name is a
-`NodeGroup`/`Group` with its wake contract, built from the shared typed `FLOW`.
+The runtime schedules by artifact availability; each public name is its typed
+Flow agent group, built from the shared typed `FLOW`.
 """
 
-from reactifact._step import Select
-from reactifact.flow._reactive import Flow
+from reactifact import Flow
 from reactifact.sources import SourceRef
 
 from ..models import (
@@ -22,70 +21,85 @@ from .evaluate import ProgressEvaluator as _ProgressEvaluator
 from .evaluate import build_answer
 from .evidence import extract_evidence, verify_claims
 from .planner import plan
-from .search import (
-    ResolveTextNode,
-    SearchSourcesNode,
-    resolve_table,
-)
+from .search import resolve_table, resolve_text, search_sources
 
 #: The reusable typed flow: `FLOW.compile(...)` → `Application`/`Chat`.
-FLOW = Flow(name="knowledge", extra_terminal_types=(Answer,))
+flow = Flow(name="knowledge")
+_query = flow.input(UserQuery)
+_plan = flow.node(plan, inputs={"query": _query}, name="planner")
+_chat_reply = _plan.case(ChatReply)
+_research = _plan.case(ResearchTurn)
 
-#: Router: greeting/direct → ChatReply, research → ResearchTurn.
-FLOW.node(plan, on=UserQuery, name="planner")
-
-#: Fan-out over sources: refs → SourceRef + search-complete marker.
-FLOW.node(SearchSourcesNode(), on=ResearchTurn, name="search_scout")
-
-#: Lazy materialization of a text link into a typed document.
-FLOW.node(
-    ResolveTextNode(),
-    on=Select[SourceRef].when(lambda a: not a.data.metadata.get("structured")),
-    name="resolver",
+_search = flow.node(
+    search_sources,
+    inputs={"turn": _research},
+    name="search_scout",
+    scope="query_id",
+    provenance=None,
 )
+_source_refs = _search.case(SourceRef)
 
-#: Lazy materialization of a structured ref into a spreadsheet (§29).
-FLOW.node(
+_resolver = flow.node(
+    resolve_text,
+    inputs={
+        "ref_artifact": _source_refs.where(
+            lambda ref: not ref.metadata.get("structured")
+        )
+    },
+    name="resolver",
+    provenance=None,
+)
+_table_resolver = flow.node(
     resolve_table,
-    on=Select[SourceRef].when(lambda a: bool(a.data.metadata.get("structured"))),
+    inputs={
+        "ref_artifact": _source_refs.where(
+            lambda ref: bool(ref.metadata.get("structured"))
+        )
+    },
     name="table_resolver",
     provenance=None,
 )
-
-#: Extracts key facts from a document.
-FLOW.node(extract_evidence, on=TypedDoc, name="evidence_builder", provenance=None)
-
-#: Verifies facts: builds claims with confidence and finds contradictions.
-FLOW.node(
+_evidence = flow.node(
+    extract_evidence,
+    inputs={"doc_artifact": _resolver},
+    name="evidence_builder",
+    provenance=None,
+)
+_claims = flow.node(
     verify_claims,
-    on=Evidence,
+    inputs={"evidence_art": _evidence},
     name="verifier",
     scope="query_id",
     provenance=None,
 )
-
-#: Computes over the spreadsheet if the question asks for an aggregate.
-FLOW.node(
+_calculation = flow.node(
     calculate_aggregate,
-    on=Spreadsheet,
+    inputs={
+        "sheet_art": _table_resolver,
+        "turn": _research.readonly(),
+    },
     name="calculator",
     scope="query_id",
     provenance=None,
 )
-
-#: Deterministic turn overseer: one agent around the status-machine node.
-FLOW.include(_ProgressEvaluator)
-
-#: Assembles the answer once the turn becomes answerable (§17).
-FLOW.node(
+flow.recipe(
+    _ProgressEvaluator,
+    source=_research,
+    output=ResearchTurn,
+    name="progress_evaluator",
+)
+_answer = flow.node(
     build_answer,
-    on=Select[ResearchTurn].by_field("status", "answerable"),
+    inputs={"turn": _research.changed.where(lambda turn: turn.status == "answerable")},
     name="answer_builder",
     scope="query_id",
     provenance=None,
 )
+flow.output(_answer)
+flow.output(_chat_reply)
 
-FLOW.start(plan).finish(plan, answer=ChatReply)
+#: The reusable typed flow: `FLOW.compile(...)` → `Application`/`Chat`.
+FLOW = flow
 
 _GROUPS = {group.name: group for group in FLOW.groups}
 Planner = _GROUPS["planner"]
@@ -124,4 +138,5 @@ __all__ = [
     "SearchScout",
     "TableResolver",
     "Verifier",
+    "flow",
 ]

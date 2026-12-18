@@ -1,11 +1,9 @@
 """Repair assistant agent — a NodeGroup of staged Flow nodes (§71)."""
 
-from reactifact import PendingQuestion
-from reactifact.flow._reactive import Flow
+from reactifact import Flow
 from reactifact.flow.groups import NodeGroup
 
 from ..models import ChatReply, Project, UserMsg
-from ..services import Catalog, ImageRenderSettings
 from ._stages import (
     approval_stage,
     assistant_stage,
@@ -38,13 +36,15 @@ RepairFlow = NodeGroup(
 
 
 #: The reusable flow behind both transports.
-FLOW = Flow(
-    name="repair",
-    extra_seed_types=[Catalog, ImageRenderSettings],
-    extra_terminal_types=[PendingQuestion],
+FLOW = Flow(name="repair")
+_user = FLOW.input(UserMsg)
+_reply = FLOW.recipe(
+    RepairFlow,
+    source=_user,
+    output=ChatReply,
+    name="repair_flow",
 )
-FLOW.include(RepairFlow)
-FLOW.start(collect_stage, seed=UserMsg).finish(assistant_stage, answer=ChatReply)
+FLOW.output(_reply)
 
 
 __all__ = [

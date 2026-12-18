@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from reactifact import Artifact, Context, Linked
-from reactifact.flow.nodes import BaseNode
-from reactifact.recipes import fan_out_sources, materialize_doc
+from reactifact.recipes import search_sources as search_source_refs
+from reactifact.recipes import source_ref_id
 from reactifact.sources import SourceRef
 
 from ..models import ResearchTurn, SearchDone, Spreadsheet, TypedDoc
@@ -15,11 +15,11 @@ async def search_sources(
     context: Context,
     turn: ResearchTurn,
     searches: list[Artifact[SearchDone]],
-) -> Artifact[SearchDone] | None:
+) -> tuple[list[Artifact[SourceRef]], Artifact[SearchDone]] | None:
     """Fan-out over all configured sources, with idempotency (§24, §42)."""
     if searches:
         return None
-    await fan_out_sources(
+    refs = await search_source_refs(
         context,
         turn.text,
         owner_id=turn.query_id,
@@ -36,62 +36,41 @@ async def search_sources(
             source=sid,
         ),
     )
-    return Artifact(SearchDone(query_id=turn.query_id), id=f"scouted:{turn.query_id}")
+    artifacts = [Artifact(ref, id=source_ref_id(ref, turn.query_id)) for ref in refs]
+    done = Artifact(SearchDone(query_id=turn.query_id), id=f"scouted:{turn.query_id}")
+    return artifacts, done
 
 
-class SearchSourcesNode(BaseNode):
-    """Flow node wrapper declaring both created types (`SourceRef`, `SearchDone`)."""
-
-    def __init__(self) -> None:
-        super().__init__(
-            produces=(SourceRef, SearchDone),
-            name="search_sources",
-            scope="query_id",
-        )
-
-    async def run(
-        self,
-        context: Context,
-        turn: ResearchTurn,
-        searches: list[Artifact[SearchDone]],
-    ) -> Artifact[SearchDone] | None:
-        return await search_sources(context, turn, searches)
-
-
-async def resolve_text(context: Context, ref_artifact: Artifact[SourceRef]) -> None:
+async def resolve_text(
+    context: Context,
+    ref_artifact: Artifact[SourceRef],
+) -> Linked[Artifact[TypedDoc]] | None:
     """Lazy materialization of a text ref (§6); text documents only."""
     ref = ref_artifact.data
+    source = context.resources.get_source(ref.source_id)
+    if source is None:
+        return None
     context.announce(
         f"Reading document «{ref.locator}» from {ref.source_id}...",
         kind="status",
         source=ref.source_id,
         path=ref.locator,
     )
-
-    def doc_factory(
-        _context: Context, _ref_art: Artifact[SourceRef], content: str
-    ) -> TypedDoc:
-        data = _ref_art.data
-        return TypedDoc(
-            source_id=data.source_id,
-            path=data.locator,
-            content=content,
-            query_id=data.query_id,
-            score=data.score or 0.0,
-        )
-
-    await materialize_doc(context, ref_artifact, doc_factory, relation="resolved_from")
-    return None
-
-
-class ResolveTextNode(BaseNode):
-    """Flow node wrapper for the effects-only `materialize_doc` recipe helper."""
-
-    def __init__(self) -> None:
-        super().__init__(produces=TypedDoc, name="resolver")
-
-    async def run(self, context: Context, ref_artifact: Artifact[SourceRef]) -> None:
-        await resolve_text(context, ref_artifact)
+    try:
+        content = await source.resolve(ref)
+    except Exception:  # noqa: BLE001 — an unreadable source is omitted
+        return None
+    doc = TypedDoc(
+        source_id=ref.source_id,
+        path=ref.locator,
+        content=str(content),
+        query_id=ref.query_id,
+        score=ref.score or 0.0,
+    )
+    return Linked(
+        Artifact(doc, id=f"resolved:{ref_artifact.id}"),
+        links=(("resolved_from", ref_artifact),),
+    )
 
 
 async def resolve_table(
@@ -111,7 +90,7 @@ async def resolve_table(
     )
     try:
         payload = await source.resolve(ref)
-    except Exception:
+    except Exception:  # noqa: BLE001 — an unreadable source is omitted
         return None
     columns = list(payload.get("columns", []))
     rows = [list(row) for row in payload.get("rows", [])]
@@ -131,10 +110,4 @@ async def resolve_table(
     )
 
 
-__all__ = [
-    "ResolveTextNode",
-    "SearchSourcesNode",
-    "resolve_table",
-    "resolve_text",
-    "search_sources",
-]
+__all__ = ["resolve_table", "resolve_text", "search_sources"]
