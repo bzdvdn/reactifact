@@ -336,6 +336,32 @@ async function loadTree(){
   card.style.display='block';
   document.getElementById('tree').innerHTML=html;
 }
+function decisionTime(d){
+  try{
+    const at=d.at?new Date(d.at).getTime():NaN;
+    const start=TRACE&&TRACE.started_at?new Date(TRACE.started_at).getTime():NaN;
+    if(Number.isFinite(at)&&Number.isFinite(start)&&at>=start)return '+'+Math.round(at-start)+' ms';
+    return d.at?fmtTime(d.at):'';
+  }catch(_){return '';}
+}
+function decisionWho(d){
+  return [d.agent,d.step].filter(Boolean).map((v,i)=>i===0?'<b>'+escapeHtml(v)+'</b>':'<code>'+escapeHtml(v)+'</code>').join('/');
+}
+function decisionEvent(d){
+  const event=[d.event_artifact_type,d.event_artifact_id?('#'+shortId(d.event_artifact_id)):null].filter(Boolean).join(' ');
+  const kind=d.event_type?(' ('+escapeHtml(String(d.event_type).replace('artifact_',''))+')'):'';
+  return event?'<span class="muted">'+escapeHtml(event)+kind+'</span>':'';
+}
+function decisionKvs(entries){
+  return '<span class="decision-meta">'+entries.map(([k,v])=>'<span class="decision-kv"><span class="dk">'+escapeHtml(k)+'</span><code>'+escapeHtml(v)+'</code></span>').join('')+'</span>';
+}
+function decisionDetails(d){
+  const entries=Object.entries(d.detail||{});
+  if(!entries.length)return '';
+  const long=entries.some(([k,v])=>String(v).length>80)||entries.length>6;
+  if(long)return '<pre class="decision-detail">'+entries.map(([k,v])=>escapeHtml(k)+': '+escapeHtml(v)).join('\n')+'</pre>';
+  return decisionKvs(entries);
+}
 function renderDecisions(list){
   const card=document.getElementById('decisions-card');
   const el=document.getElementById('decisions');
@@ -348,22 +374,34 @@ function renderDecisions(list){
   card.style.display='block';
   el.innerHTML=list.map(d=>{
     const code=String(d.code||'');
-    const who=[d.agent,d.step].filter(Boolean).map((v,i)=>i===0?'<b>'+escapeHtml(v)+'</b>':'<code>'+escapeHtml(v)+'</code>').join('/');
-    const event=[d.event_artifact_type,d.event_artifact_id?('#'+shortId(d.event_artifact_id)):null].filter(Boolean).join(' ');
-    const kind=d.event_type?(' ('+escapeHtml(String(d.event_type).replace('artifact_',''))+')'):'';
-    const eventHtml=event?'<span class="muted">'+escapeHtml(event)+kind+'</span>':'';
-    const entries=Object.entries(d.detail||{});
-    const details=!entries.length?'':(entries.some(([k,v])=>String(k).length+String(v).length>48)||entries.length>2
-      ? '<pre class="decision-detail">'+entries.map(([k,v])=>escapeHtml(k)+': '+escapeHtml(v)).join('\n')+'</pre>'
-      : '<div class="hint">'+entries.map(([k,v])=>'<code>'+escapeHtml(k)+'='+escapeHtml(v)+'</code>').join(' ')+'</div>');
+    const when=decisionTime(d);
+    const timeHtml=when?'<span class="decision-time">'+escapeHtml(when)+'</span>':'';
     const tone=(code.indexOf('skipped')===0||code==='branch_unmatched')?'amber':(code==='outcome'||code==='fallback'||code==='error')?'err':(code==='stage_enter'||code==='stage_settled')?'ok':'neutral';
+    if(code==='stage_enter'||code==='stage_settled'){
+      const det=d.detail||{};
+      const facts=[];
+      if(det.order)facts.push(['order',det.order]);
+      if(det.wake)facts.push(['wake',det.wake]);
+      if(det.reopen!==undefined)facts.push(['reopen',det.reopen]);
+      if(det.node_count)facts.push(['nodes',det.node_count]);
+      if(det.runs)facts.push(['runs',det.runs]);
+      if(det.ms)facts.push(['time',det.ms+' ms']);
+      const names=det.nodes?'<div class="decision-note">nodes: '+escapeHtml(det.nodes)+'</div>':'';
+      return '<div class="annot decision stage-decision">'+
+        '<span class="badge '+tone+'">'+escapeHtml(code)+'</span>'+
+        '<span class="decision-stage">stage <code>'+escapeHtml(det.stage||'—')+'</code></span>'+
+        (facts.length?decisionKvs(facts):'')+timeHtml+names+'</div>';
+    }
+    const who=decisionWho(d);
+    const eventHtml=decisionEvent(d);
+    const details=decisionDetails(d);
     return '<div class="annot decision"><span class="badge '+tone+'">'+escapeHtml(code)+'</span> '+
-      (who?who+' ':'')+eventHtml+
+      (who?who+' ':'')+eventHtml+timeHtml+
       (d.reason?'<div class="note">'+escapeHtml(d.reason)+'</div>':'')+
-      details+
-    '</div>';
+      details+'</div>';
   }).join('');
 }
+
 function renderFields(fields){
   const card=document.getElementById('fields-card');
   const labels=Object.keys(fields||{});
@@ -923,7 +961,12 @@ function contractCardHtml(agent,list){
   const decisions=((TRACE&&TRACE.decisions)||[]).filter(d=>d.agent===agent);
   const decisionHtml=decisions.length
     ?'<details class="contract-decisions" open><summary>'+decisions.length+' decision(s)</summary>'+
-      decisions.map(d=>'<div class="contract-decision"><span class="badge '+(String(d.code||'').indexOf('skipped')===0?'amber':'ok')+'">'+escapeHtml(d.code||'')+'</span> <code>'+escapeHtml(d.step||'—')+'</code>'+(d.reason?'<span class="muted">'+escapeHtml(d.reason)+'</span>':'')+'</div>').join('')+
+      decisions.map(d=>{
+        const detail=Object.entries(d.detail||{}).map(([k,v])=>k+': '+v).join(' · ');
+        return '<div class="contract-decision"><span class="badge '+(String(d.code||'').indexOf('skipped')===0?'amber':'ok')+'">'+escapeHtml(d.code||'')+'</span> <code>'+escapeHtml(d.step||'—')+'</code>'+
+          (d.reason?'<span class="muted">'+escapeHtml(d.reason)+'</span>':'')+
+          (detail?'<span class="muted">'+escapeHtml(detail)+'</span>':'')+'</div>';
+      }).join('')+
       '</details>'
     :'';
   return '<div class="contract-card"><div class="contract-card-head"><h3>'+escapeHtml(agent)+'</h3>'+

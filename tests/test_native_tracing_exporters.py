@@ -313,3 +313,50 @@ def test_trace_diff_and_otlp_helpers() -> None:
         "T": 1,
         "str": 1,
     }
+
+
+def test_provenance_graph_hides_deletion_audit_markers_by_default() -> None:
+    from reactifact.viz import trace_provenance_graph, trace_provenance_to_mermaid
+
+    trace = RunTrace(
+        id="deletion-graph",
+        spans=[
+            AgentSpan(
+                agent="cleanup",
+                writes=[
+                    ArtifactRef(
+                        artifact_id="deleted:scratch:1",
+                        op_type="create",
+                        data_type="Deletion",
+                    ),
+                    ArtifactRef(
+                        artifact_id="scratch",
+                        op_type="delete",
+                        data_type="Scratch",
+                    ),
+                    ArtifactRef(
+                        artifact_id="answer",
+                        op_type="create",
+                        data_type="Answer",
+                    ),
+                ],
+                relations=[
+                    RelationRef(
+                        source_id="deleted:scratch:1",
+                        relation="derived_from",
+                        target_id="answer",
+                        source_type="Deletion",
+                        target_type="Answer",
+                    )
+                ],
+            )
+        ],
+    )
+    source, truncated = trace_provenance_graph(trace, clickable=True)
+    assert not truncated
+    assert "Deletion" not in source
+    assert "scratch" in source and "deleted Scratch" in source
+    assert "Answer" in source and "derived_from" not in source
+    assert "classDef deleted" in source
+    with_markers = trace_provenance_to_mermaid(trace, include_internal=True)
+    assert "Deletion" in with_markers and "derived_from" in with_markers

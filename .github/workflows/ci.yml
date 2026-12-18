@@ -81,7 +81,7 @@ jobs:
         run: |
           uv run python -m pytest -q \
             tests/test_checkpoint.py \
-            tests/test_tracing.py \
+            tests/test_native_postgres_trace_store.py \
             tests/test_trace_tags.py \
             tests/knowledge/test_archive.py \
             tests/knowledge/test_ledger_tasks.py \

@@ -611,6 +611,24 @@ def test_flow_stages_group_nodes_schedule_and_record_stage_on_spans() -> None:
         ("check", "classify"),
         ("reply", "answer"),
     ]
+    enters = [d for d in trace.decisions if d.code == "stage_enter"]
+    assert [
+        (
+            d.detail["stage"],
+            d.detail["order"],
+            d.detail["wake"],
+            d.detail["reopen"],
+            d.detail["node_count"],
+            d.detail["nodes"],
+        )
+        for d in enters
+    ] == [
+        ("classify", "1/2", "turn", "false", "1", "check"),
+        ("answer", "2/2", "turn", "true", "1", "reply"),
+    ]
+    settles = [d for d in trace.decisions if d.code == "stage_settled"]
+    assert [d.detail["stage"] for d in settles] == ["classify", "answer"]
+    assert all("runs" in d.detail and float(d.detail["ms"]) >= 0 for d in settles)
 
 
 def test_flow_stage_recipes_and_stage_validation_rules() -> None:

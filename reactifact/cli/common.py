@@ -117,10 +117,28 @@ def as_agents(value: Any, spec: str) -> list[Any]:
 
 
 def load_definition(spec: str) -> Any:
-    """Resolve a Flow/Application definition, if the spec names one."""
-    if ":" not in spec:
-        return None
-    value = load_source(spec)
+    """Resolve a Flow/Application definition from a module or `module:attr`."""
+    if ":" in spec:
+        value = load_source(spec)
+    else:
+        try:
+            module = importlib.import_module(spec)
+        except ModuleNotFoundError:
+            return None
+        value = None
+        candidates = ("FLOW", "flow", "PIPELINE", "pipeline")
+        for name in candidates:
+            item = getattr(module, name, None)
+            if isinstance(item, Flow) or _is_definition(item):
+                value = item
+                break
+        if value is None:
+            for item in vars(module).values():
+                if isinstance(item, Flow) or _is_definition(item):
+                    value = item
+                    break
+        if value is None:
+            return None
     if isinstance(value, Flow):
         return value
     if _is_definition(value):

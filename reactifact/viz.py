@@ -246,6 +246,7 @@ def trace_provenance_to_mermaid(
     *,
     max_nodes: int | None = None,
     max_edges: int | None = None,
+    include_internal: bool = False,
 ) -> str:
     """Mermaid provenance graph of one run: written artifacts + `patch.link` edges (§34).
 
@@ -256,7 +257,12 @@ def trace_provenance_to_mermaid(
     `max_nodes`/`max_edges` cap the graph for the dashboard; use
     `trace_provenance_graph` when the caller also needs the truncation flag.
     """
-    source, _ = trace_provenance_graph(trace, max_nodes=max_nodes, max_edges=max_edges)
+    source, _ = trace_provenance_graph(
+        trace,
+        max_nodes=max_nodes,
+        max_edges=max_edges,
+        include_internal=include_internal,
+    )
     return source
 
 
@@ -266,11 +272,21 @@ def trace_provenance_graph(
     max_nodes: int | None = None,
     max_edges: int | None = None,
     clickable: bool = False,
+    include_internal: bool = False,
 ) -> tuple[str, bool]:
-    """The provenance Mermaid source plus whether nodes/edges were capped."""
+    """The provenance Mermaid source plus whether nodes/edges were capped.
+
+    Internal `Deletion` audit markers are hidden by default so evidence graphs
+    show the domain artifacts and their provenance rather than the bookkeeping
+    created by cleanup nodes. Deleted domain artifacts stay in the graph with
+    a dashed style.
+    """
 
     def _short(data_type: str) -> str:
         return data_type.rsplit(".", 1)[-1] if data_type else "artifact"
+
+    def _is_internal(data_type: str) -> bool:
+        return _short(data_type) == "Deletion"
 
     def _short_id(value: str) -> str:
         # Keep a qualifier (`final:<uuid>`, `turn:<uuid>`) so two artifacts that
@@ -286,6 +302,10 @@ def trace_provenance_graph(
 
     def add_node(artifact_id: str, data_type: str) -> None:
         nonlocal truncated
+        if not include_internal and (
+            _is_internal(data_type) or artifact_id.startswith("deleted:")
+        ):
+            return
         current = selected.get(artifact_id)
         if current is not None:
             # A relation may reach a node before its typed write does; upgrade

@@ -511,11 +511,15 @@ class Chat:
         base = describe_contracts(
             self.effective_agents(with_memory=with_memory),
             branches=self.pipeline.branches if self.pipeline is not None else (),
+            stages=getattr(self.pipeline, "stages", ())
+            if self.pipeline is not None
+            else (),
         )
         return ContractReport(
             agents=base.agents,
             branches=base.branches,
             wiring=base.wiring,
+            stages=base.stages,
             seed_schema=(
                 self.seed_type.model_json_schema()
                 if self.seed_type is not None

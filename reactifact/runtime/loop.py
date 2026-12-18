@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import TYPE_CHECKING
 
 from .._env import dev_mode
@@ -112,15 +113,34 @@ def _reopen_stage(
     return None
 
 
+def _stage_decision_detail(
+    stage: Stage, order: int, stage_total: int
+) -> dict[str, str]:
+    nodes = [getattr(agent, "name", str(agent)) for agent in stage.groups]
+    return {
+        "stage": stage.name,
+        "order": f"{order + 1}/{stage_total}",
+        "wake": stage.wake,
+        "reopen": "true" if stage.reopen else "false",
+        "node_count": str(len(nodes)),
+        "nodes": ", ".join(nodes),
+    }
+
+
 async def _run_stage(
     runtime: Runtime,
     stage: Stage,
     limit: int,
     baseline: set[tuple[str, int]],
     turn_ids: set[str],
+    *,
+    order: int = 0,
+    stage_total: int = 1,
 ) -> int:
     """Run one stage to quiescence, leaving later stages' events pending."""
-    runtime._trace.decision(build_decision("stage_enter", detail={"stage": stage.name}))
+    detail = _stage_decision_detail(stage, order, stage_total)
+    runtime._trace.decision(build_decision("stage_enter", detail=detail))
+    started = time.monotonic()
     total = 0
     startup = _wake_events(runtime, stage, baseline, turn_ids)
     first = True
@@ -140,9 +160,10 @@ async def _run_stage(
                 total += await runtime._arun_once_impl(agents=stage.groups, events=[])
             break
         total += await runtime._arun_once_impl(agents=stage.groups, events=events)
-    runtime._trace.decision(
-        build_decision("stage_settled", detail={"stage": stage.name})
-    )
+    settled = dict(detail)
+    settled["runs"] = str(total)
+    settled["ms"] = f"{(time.monotonic() - started) * 1000:.1f}"
+    runtime._trace.decision(build_decision("stage_settled", detail=settled))
     return total
 
 
@@ -194,13 +215,22 @@ async def run_stages(runtime: Runtime, stages: tuple[Stage, ...], limit: int) ->
     turn_ids = {event.artifact_id for event in runtime.context.pending_events()}
     total = 0
     index = 0
+    stage_total = len(stages)
     while index < len(stages):
         if runtime._stop_requested.is_set():
             runtime.outcome = RunOutcome.STOPPED
             break
         if runtime._budget_exhausted() or runtime._generation >= limit:
             break
-        total += await _run_stage(runtime, stages[index], limit, baseline, turn_ids)
+        total += await _run_stage(
+            runtime,
+            stages[index],
+            limit,
+            baseline,
+            turn_ids,
+            order=index,
+            stage_total=stage_total,
+        )
         if runtime._stop_requested.is_set():
             runtime.outcome = RunOutcome.STOPPED
             break

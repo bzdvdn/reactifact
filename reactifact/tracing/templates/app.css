@@ -249,6 +249,13 @@ tbody tr.row.selected td{background:var(--accent-soft);}
 .annot.decision{flex-wrap:wrap;}
 .decision-empty{padding:10px 2px;color:var(--muted);font-size:12.5px;}
 .annot .decision-detail{flex:1 0 100%;margin:6px 0 0;padding:6px 8px;border:1px solid var(--pre-border);border-radius:6px;background:var(--pre-bg);font-family:var(--mono);font-size:11.5px;color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere;}
+.annot.decision .note{flex:1 1 260px;}
+.decision-time{margin-left:auto;font-size:11px;color:var(--faint);font-variant-numeric:tabular-nums;white-space:nowrap;}
+.decision-stage{font-size:12.5px;color:var(--muted);white-space:nowrap;}.decision-stage code{font-family:var(--mono);color:var(--text);font-weight:650;}
+.decision-meta{display:flex;gap:5px;flex-wrap:wrap;align-items:center;}
+.decision-kv{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border);border-radius:999px;padding:1px 7px;background:var(--panel);font-size:11.5px;line-height:1.4;}
+.decision-kv .dk{color:var(--muted);}.decision-kv code{font-family:var(--mono);font-size:11.5px;color:var(--text);}
+.decision-note{flex:1 0 100%;font-size:11.5px;color:var(--muted);overflow-wrap:anywhere;}
 .annot .rm{flex:none;}
 .annot-add{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;}
 .annot-add .input{font-family:var(--mono);min-width:160px;}

@@ -1,0 +1,171 @@
+"""Typed contract models and the public `ContractReport` value object."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+from ..flow.specs import SelectSpec
+
+if TYPE_CHECKING:
+    from .wiring import WiringReport
+
+
+@dataclass(frozen=True)
+class PortContract:
+    """One typed input or output port with its lifecycle contract."""
+
+    artifact: str
+    events: tuple[str, ...] = ("created",)
+    required: bool = True
+    collection: bool = False
+    unscoped: bool = False
+    read_only: bool = False
+    debounce: bool = False
+    condition: str = ""
+    include_subclasses: bool = False
+    join: bool = False
+
+
+@dataclass(frozen=True)
+class ConsumeContract:
+    artifact: str
+    kind: str = "Consume"
+    wakes: bool = True
+    condition: str = ""
+    debounce: bool = False
+    include_subclasses: bool = False
+    events: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class ToolContract:
+    name: str
+    description: str = ""
+    destructive: bool = False
+    timeout: float | None = None
+    retry: dict[str, Any] | None = None
+    schema: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class StepContract:
+    name: str
+    kind: str
+    on: tuple[ConsumeContract, ...] = ()
+    consumes: tuple[ConsumeContract, ...] = ()
+    produces: tuple[str, ...] = ()
+    deletes: tuple[str, ...] = ()
+    tools: tuple[ToolContract, ...] = ()
+    priority: int = 0
+    timeout: float | None = None
+    retry: dict[str, Any] | None = None
+    reads: tuple[SelectSpec, ...] = ()
+    inputs: tuple[PortContract, ...] = ()
+    outputs: tuple[PortContract, ...] = ()
+
+
+@dataclass(frozen=True)
+class AgentContract:
+    name: str
+    kind: str
+    stage: str = ""
+    consumes: tuple[ConsumeContract, ...] = ()
+    produces: tuple[str, ...] = ()
+    deletes: tuple[str, ...] = ()
+    steps: tuple[StepContract, ...] = ()
+
+
+@dataclass(frozen=True)
+class StageContract:
+    """One ordered execution stage and the nodes it contains."""
+
+    name: str
+    order: int = 0
+    reopen: bool = False
+    wake: str = "turn"
+    nodes: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class BranchCaseContract:
+    case: str
+    outputs: tuple[str, ...] = ()
+    agents: tuple[str, ...] = ()
+    default: bool = False
+
+
+@dataclass(frozen=True)
+class BranchContract:
+    name: str
+    on: str
+    cases: tuple[BranchCaseContract, ...] = ()
+    default: str | None = None
+
+
+@dataclass(frozen=True)
+class ContractReport:
+    """The declared contract of one or more Flow nodes.
+
+    `seed_schema` / `answer_schema` are optional JSON Schemas attached by
+    `Flow.describe()`; a plain `describe_contracts()` call leaves them `None`,
+    so existing callers and pages are unchanged.
+
+    The dataclass field and JSON key are `agents` for compatibility with the
+    pre-Flow contract API; the human-facing pages call these units nodes.
+    """
+
+    agents: tuple[AgentContract, ...] = ()
+    seed_schema: dict[str, Any] | None = None
+    answer_schema: dict[str, Any] | None = None
+    branches: tuple[BranchContract, ...] = ()
+    #: The reading view (`Flow.wiring()`/`build_wiring`), when available.
+    wiring: WiringReport | None = None
+    stages: tuple[StageContract, ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        from .serialize import report_to_dict
+
+        return report_to_dict(self)
+
+    def to_json(self) -> str:
+        return json.dumps(self.to_dict(), ensure_ascii=False, indent=2)
+
+    def to_mermaid(
+        self,
+        *,
+        max_nodes: int | None = None,
+        max_edges: int | None = None,
+        view: str = "flow",
+    ) -> str:
+        """A static typed-Flow graph (or artifact-only transition view)."""
+        from .mermaid import report_to_mermaid
+
+        return report_to_mermaid(
+            self, max_nodes=max_nodes, max_edges=max_edges, view=view
+        )
+
+    def to_html(self, *, title: str = "reactifact contracts") -> str:
+        """A self-contained HTML page (no external CSS/JS, dark-mode aware)."""
+        from .html import report_to_html
+
+        return report_to_html(self, title=title)
+
+    def to_markdown(self) -> str:
+        from .markdown import report_to_markdown
+
+        return report_to_markdown(self)
+
+
+__all__ = [
+    "AgentContract",
+    "BranchCaseContract",
+    "BranchContract",
+    "ConsumeContract",
+    "ContractReport",
+    "PortContract",
+    "StageContract",
+    "StepContract",
+    "ToolContract",
+]

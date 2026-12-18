@@ -62,6 +62,17 @@ def test_decision_detail_renders_as_a_wrapping_block():
     assert "decision-detail" in html
 
 
+def test_decisions_show_stage_context_and_timing():
+    html = _ui_run_html()
+    assert "function decisionTime" in html
+    assert "function decisionKvs" in html
+    assert "stage-decision" in html
+    assert "decision-time" in html
+    assert "decision-kv" in html
+    assert "decision-note" in html
+    assert "order" in html and "reopen" in html and "node_count" in html
+
+
 def test_run_page_has_a_branch_tree_card():
     html = _ui_run_html()
     assert 'id="tree-card"' in html

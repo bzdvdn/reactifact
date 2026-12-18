@@ -391,11 +391,17 @@ class RunTrace(BaseModel):
         if self.decisions:
             lines.append("  decisions")
             for decision in self.decisions:
-                lines.append(
+                line = (
                     f"    {decision.code} {decision.agent or '-'}"
                     f"/{decision.step or '-'}"
                     + (f" — {decision.reason}" if decision.reason else "")
                 )
+                if decision.detail:
+                    line += " " + ", ".join(
+                        f"{key}={value}"
+                        for key, value in sorted(decision.detail.items())
+                    )
+                lines.append(line)
         return "\n".join(lines)
 
     def to_markdown(self) -> str:
@@ -438,9 +444,18 @@ class RunTrace(BaseModel):
         for decision in self.decisions:
             event = decision.event_artifact_type or decision.event_type or "-"
             reason = f" — {decision.reason}" if decision.reason else ""
+            detail = (
+                " ("
+                + ", ".join(
+                    f"`{key}={value}`" for key, value in sorted(decision.detail.items())
+                )
+                + ")"
+                if decision.detail
+                else ""
+            )
             lines.append(
                 f"- `{decision.code}` **{decision.agent or '-'}**"
-                f"/`{decision.step or '-'}` on `{event}`{reason}"
+                f"/`{decision.step or '-'}` on `{event}`{reason}{detail}"
             )
 
     def to_html(self) -> str:
@@ -502,6 +517,18 @@ class RunTrace(BaseModel):
                     + html.escape(decision.step or "-")
                     + "</code>"
                     + (" — " + html.escape(decision.reason) if decision.reason else "")
+                    + (
+                        " <small>"
+                        + html.escape(
+                            ", ".join(
+                                f"{key}={value}"
+                                for key, value in sorted(decision.detail.items())
+                            )
+                        )
+                        + "</small>"
+                        if decision.detail
+                        else ""
+                    )
                     + "</li>"
                     for decision in self.decisions
                 )

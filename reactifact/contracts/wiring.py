@@ -1,10 +1,11 @@
-"""Human-readable wiring views: steps and the artifact types they connect.
+"""Human-readable wiring views: Flow nodes and the typed ports they use.
 
 `ContractReport` is the structured/JSON contract. This module is its
-reading-oriented sibling: one compact row per step (`wake`, `gate`, `reads`,
-`produces`, `deletes`, `scope`) and one row per artifact (`seed`/`internal`/
-`terminal`, who produces and consumes it). Nothing here changes the runtime or
-the authoring surface; both views are derived from `Group`/`Step` declarations.
+reading-oriented sibling: one compact row per node/step (`stage`, `wake`,
+`gate`, `reads`, `produces`, `deletes`, `scope`) and one row per artifact
+(`seed`/`internal`/`terminal`, who produces and consumes it). Nothing here
+changes the runtime or the authoring surface; both views are derived from the
+compiled Flow graph.
 """
 
 from __future__ import annotations
@@ -25,6 +26,29 @@ WIRING_SCHEMA_VERSION = 1
 
 def _type_name(value: Any) -> str:
     return getattr(value, "__name__", str(value))
+
+
+def _event_label(event: object) -> str:
+    name = getattr(event, "name", "")
+    labels = {
+        "ARTIFACT_CREATED": "created",
+        "ARTIFACT_UPDATED": "updated",
+        "ARTIFACT_DELETED": "deleted",
+        "ARTIFACT_STALE": "stale",
+    }
+    if name in labels:
+        return labels[name]
+    if isinstance(event, str):
+        return event
+    value = getattr(event, "value", None)
+    return str(value) if value is not None else str(event)
+
+
+def _consume_events(consume: Any) -> tuple[str, ...]:
+    events = getattr(consume, "event_types", None) or ()
+    if not events:
+        return ()
+    return tuple(dict.fromkeys(_event_label(event) for event in events))
 
 
 def _format_scope(scope: Any) -> str:
@@ -57,6 +81,9 @@ def _format_select(spec: SelectSpec, *, wake: bool = False) -> str:
 
 def _format_consume(consume: Consume) -> str:
     text = _type_name(consume.artifact_type)
+    events = _consume_events(consume)
+    if events:
+        text += "." + "|".join(events)
     if consume.condition is not None:
         condition = describe_condition(consume.condition)
         # A branch case compiles to an internal `matches` closure; it is the
@@ -144,6 +171,7 @@ class StepWiring:
     #: Base type names (no conditions/markers) for machine-readable views.
     wake_types: tuple[str, ...] = ()
     read_types: tuple[str, ...] = ()
+    stage: str = ""
 
     @property
     def signature(self) -> str:
@@ -158,6 +186,8 @@ class StepWiring:
         lines = [label]
         if self.group != self.step:
             lines[0] += f"  group={self.group}"
+        if self.stage:
+            lines[0] += f"  stage={self.stage}"
         if self.scope:
             lines[0] += f"  scope={self.scope}"
         if self.branch:
@@ -376,6 +406,7 @@ class WiringReport:
             fields = tuple(
                 field
                 for field in (
+                    "stage",
                     "wake",
                     "gate",
                     "reads",
@@ -504,6 +535,7 @@ class WiringReport:
             "issues": strings,
             "wake_types": strings,
             "read_types": strings,
+            "stage": {"type": "string"},
         }
         artifact_properties: dict[str, Any] = {
             "name": {"type": "string"},
@@ -576,6 +608,7 @@ class WiringReport:
                     "issues": list(item.issues),
                     "wake_types": list(item.wake_types),
                     "read_types": list(item.read_types),
+                    "stage": item.stage,
                 }
                 for item in self.steps
             ],
@@ -619,6 +652,7 @@ class WiringReport:
                 issues=tuple(item.get("issues", ()) or ()),
                 wake_types=tuple(item.get("wake_types", ()) or ()),
                 read_types=tuple(item.get("read_types", ()) or ()),
+                stage=str(item.get("stage", "") or ""),
             )
             for item in payload.get("steps", ()) or ()
         )
@@ -682,6 +716,11 @@ class WiringReport:
                         edges.append(edge)
         for source, target, label in edges:
             lines.append(f"  {_node_id(source)} -->|{label}| {_node_id(target)}")
+        for artifact in self.artifacts:
+            lines.append(
+                f"  click {_node_id(artifact.name)} href "
+                f'"#artifact-{_slug(artifact.name)}"'
+            )
         return "\n".join(lines)
 
     def to_text(self) -> str:
@@ -689,6 +728,7 @@ class WiringReport:
         step_rows = [
             [
                 step_item.group,
+                step_item.stage or "—",
                 f"{_issue_marker(step_item.issues)} {_step_label(step_item)}".strip(),
                 _join(step_item.wake),
                 _join(step_item.gate),
@@ -714,6 +754,7 @@ class WiringReport:
             _table(
                 [
                     "group",
+                    "stage",
                     "step",
                     "wake",
                     "gate",
@@ -742,14 +783,14 @@ class WiringReport:
     def to_markdown(self, *, heading: int = 2) -> str:
         h = "#" * heading
         lines = [
-            f"{h} Steps",
+            f"{h} Nodes",
             "",
-            "| group | step | wake | gate | reads | produces | deletes | scope |",
-            "| --- | --- | --- | --- | --- | --- | --- | --- |",
+            "| group | stage | node | wake | gate | reads | produces | deletes | scope |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
         ]
         for step_item in self.steps:
             lines.append(
-                f"| `{step_item.group}` | "
+                f"| `{step_item.group}` | {step_item.stage or '—'} | "
                 f"{_issue_marker(step_item.issues)} `{_step_label(step_item)}` | "
                 f"{_join(step_item.wake)} | {_join(step_item.gate)} | "
                 f"{_join(step_item.reads)} | {_join(step_item.produces)} | "
@@ -797,9 +838,28 @@ class WiringReport:
                 if any(line.startswith("!!") for line in step_item.issues)
                 else ("warn" if step_item.issues else "")
             )
+            search = _html.escape(
+                " ".join(
+                    [
+                        step_item.group,
+                        step_item.stage,
+                        step_item.step,
+                        step_item.kind,
+                        *step_item.wake,
+                        *step_item.gate,
+                        *step_item.reads,
+                        *step_item.produces,
+                        *step_item.deletes,
+                        step_item.scope,
+                        *step_item.issues,
+                    ]
+                ),
+                quote=True,
+            )
             step_rows.append(
-                "<tr>"
+                f'<tr data-search="{search}">'
                 + cell(step_item.group, "mono")
+                + cell(step_item.stage, "mono stage-cell")
                 + f'<td class="mono {tone}">{marker(step_item.issues)}'
                 + _html.escape(_step_label(step_item))
                 + "</td>"
@@ -808,7 +868,7 @@ class WiringReport:
                 + cell(", ".join(step_item.reads), "mono reads")
                 + cell(", ".join(step_item.produces), "mono")
                 + cell(", ".join(step_item.deletes), "mono deletes")
-                + cell(step_item.scope, "mono")
+                + cell(step_item.scope, "mono stage-cell")
                 + "</tr>"
             )
         artifact_rows = []
@@ -818,8 +878,23 @@ class WiringReport:
                 if any(line.startswith("!!") for line in artifact_item.issues)
                 else ("warn" if artifact_item.issues else "")
             )
+            search = _html.escape(
+                " ".join(
+                    [
+                        artifact_item.name,
+                        artifact_item.kind,
+                        *artifact_item.produced_by,
+                        *artifact_item.consumed_by,
+                        *artifact_item.required_by,
+                        *artifact_item.issues,
+                    ]
+                ),
+                quote=True,
+            )
             artifact_rows.append(
-                "<tr>"
+                f'<tr id="artifact-{_slug(artifact_item.name)}" '
+                f'data-artifact="{_html.escape(artifact_item.name, quote=True)}" '
+                f'data-search="{search}">'
                 + f'<td class="flag {tone}">{marker(artifact_item.issues) or "—"}</td>'
                 + cell(artifact_item.kind)
                 + f'<td class="mono {tone}">'
@@ -831,15 +906,16 @@ class WiringReport:
             )
         parts = [
             '<div class="wiring-view">',
-            "<h3>Steps</h3>",
+            "<h3>Nodes</h3>",
             '<div class="wiring-scroll"><table class="wiring-table">',
-            '<colgroup><col style="width:11%"><col style="width:14%">'
-            '<col style="width:20%"><col style="width:10%">'
-            '<col style="width:22%"><col style="width:10%">'
-            '<col style="width:8%"><col style="width:5%"></colgroup>',
-            "<thead><tr><th>group</th><th>step</th><th>wake</th><th>gate</th>"
-            "<th>reads</th><th>produces</th><th>deletes</th><th>scope</th>"
-            "</tr></thead><tbody>",
+            '<colgroup><col style="width:10%"><col style="width:10%">'
+            '<col style="width:14%"><col style="width:17%">'
+            '<col style="width:9%"><col style="width:18%">'
+            '<col style="width:10%"><col style="width:7%">'
+            '<col style="width:5%"></colgroup>',
+            "<thead><tr><th>node</th><th>stage</th><th>contract</th><th>wake</th>"
+            "<th>gate</th><th>reads</th><th>produces</th><th>deletes</th>"
+            "<th>scope</th></tr></thead><tbody>",
             *step_rows,
             "</tbody></table></div>",
             "<h3>Artifacts</h3>",
@@ -867,6 +943,11 @@ def _join(values: Iterable[str]) -> str:
 
 def _node_id(name: str) -> str:
     return re.sub(r"\W", "_", name) or "artifact"
+
+
+def _slug(value: str) -> str:
+    out = "".join(ch.lower() if ch.isalnum() else "-" for ch in value).strip("-")
+    return out or "item"
 
 
 def _table(headers: Sequence[str], rows: Sequence[Sequence[str]]) -> str:
@@ -999,6 +1080,7 @@ def build_wiring(
                     issues=issues,
                     wake_types=wake_types,
                     read_types=read_types,
+                    stage=str(getattr(group, "stage", "") or ""),
                 )
             )
             for spec in step.input_specs():

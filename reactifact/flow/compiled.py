@@ -1482,11 +1482,14 @@ class CompiledFlow:
     def describe(self) -> Any:
         from ..contracts.report import ContractReport, describe_contracts
 
-        base = describe_contracts(self.groups, branches=self.branches)
+        base = describe_contracts(
+            self.groups, branches=self.branches, stages=self.stages
+        )
         return ContractReport(
             agents=base.agents,
             branches=base.branches,
             wiring=self.wiring(validate=True),
+            stages=base.stages,
             seed_schema=(
                 self.seed_type.model_json_schema()
                 if self.seed_type is not None

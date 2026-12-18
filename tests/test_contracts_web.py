@@ -17,6 +17,32 @@ class Answer(BaseModel):
     text: str
 
 
+class FlowTicket(BaseModel):
+    text: str
+
+
+class FlowCheck(BaseModel):
+    ok: bool
+
+
+class FlowReply(BaseModel):
+    text: str
+
+
+@tool
+async def lookup_policy(query: str) -> str:
+    """Look up a policy clause."""
+    return query
+
+
+def _flow_check(ticket: FlowTicket) -> FlowCheck:
+    return FlowCheck(ok=bool(ticket.text))
+
+
+def _flow_answer(check: FlowCheck, ticket: FlowTicket) -> FlowReply:
+    return FlowReply(text=f"{check.ok}:{ticket.text}")
+
+
 @tool
 async def search(query: str) -> str:
     """Search the knowledge base."""
@@ -91,3 +117,96 @@ def test_contracts_router_accepts_the_agents_keyword():
     payload = client.get("/api/contracts").json()
     assert payload["agents"][0]["name"] == "answer"
     assert payload["agents"] == payload["agents"]
+
+
+def test_staged_flow_contracts_show_typed_ports_stages_and_parity():
+    flow = Flow("staged-contracts")
+    ticket = flow.input(FlowTicket)
+    with flow.stage("collect", wake="turn") as collect:
+        checked = collect.node(_flow_check, inputs={"ticket": ticket}, name="check")
+    with flow.stage("answer", reopen=True) as answer_stage:
+        reply = answer_stage.node(
+            _flow_answer,
+            inputs={"check": checked, "ticket": ticket.readonly()},
+            name="answer",
+        )
+        reply.fn._reactifact_tools = {"lookup": lookup_policy}  # type: ignore[attr-defined]
+    flow.output(reply)
+
+    report = flow.describe()
+    payload = report.to_dict()
+    assert payload["stages"] == [
+        {
+            "name": "collect",
+            "order": 0,
+            "reopen": False,
+            "wake": "turn",
+            "nodes": ["check"],
+        },
+        {
+            "name": "answer",
+            "order": 1,
+            "reopen": True,
+            "wake": "turn",
+            "nodes": ["answer"],
+        },
+    ]
+    answer_step = payload["agents"][1]["steps"][0]
+    assert answer_step["inputs"][0] == {
+        "artifact": "FlowCheck",
+        "events": ["created"],
+        "required": True,
+        "collection": False,
+        "unscoped": False,
+        "read_only": False,
+        "debounce": False,
+        "condition": "",
+        "include_subclasses": False,
+        "join": False,
+    }
+    assert answer_step["inputs"][1]["artifact"] == "FlowTicket"
+    assert answer_step["inputs"][1]["read_only"] is True
+    assert answer_step["outputs"][0]["artifact"] == "FlowReply"
+    assert answer_step["outputs"][0]["events"] == ["created"]
+    assert payload["wiring"]["steps"][0]["stage"] == "collect"
+
+    wiring_payload = payload["wiring"]
+    assert wiring_payload["steps"][1]["stage"] == "answer"
+    restored = report.wiring.from_dict(wiring_payload) if report.wiring else None
+    assert restored is not None and restored.steps[1].stage == "answer"
+
+    markdown = report.to_markdown()
+    assert "## Stage `collect`" in markdown
+    assert "## Stage `answer`" in markdown
+    assert "- reopen: `True`" in markdown
+    assert "- inputs: `FlowCheck.created`, `FlowTicket.created (read)`" in markdown
+    assert "- outputs: `FlowReply.created`" in markdown
+    assert "### `answer`" in markdown
+
+    mermaid = report.to_mermaid(view="flow")
+    assert 'subgraph ST0["stage collect · wake turn"]' in mermaid
+    assert 'subgraph ST1["stage answer · wake turn · reopen"]' in mermaid
+    assert "A0 -.->|created|" in mermaid
+    assert "artifact_created" not in mermaid
+    assert report.to_mermaid(view="artifacts") != mermaid
+
+    html = report.to_html()
+    assert 'id="flow-overview"' in html
+    assert "Flow contract" in html
+    assert "Validation ok · 0 errors · 0 warnings" in html
+    assert 'id="stage-collect"' in html and 'id="stage-answer"' in html
+    assert 'data-graph-view="flow"' in html
+    assert 'data-graph-view="artifacts"' in html
+    assert "Connection graph" not in html
+    assert "Artifact flow" not in html
+    assert "wake turn" in html
+    assert "reopen" in html
+    assert "FlowCheck.created" in html
+    assert "FlowTicket.created (read)" in html
+    assert 'class="node-sig"' in html
+    assert "CompiledGroup" not in html
+    assert "1 step(s)" not in html
+    assert html.count("<code>check</code>") == 1
+    assert html.count("<code>answer</code>") == 1
+    assert "lookup_policy" in html
+    assert "created|updated" not in html
