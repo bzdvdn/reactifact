@@ -84,9 +84,11 @@ await assistant.history(session_id="user-1")
 
 The facade mirrors `Application` where it matters:
 `app.chat(config=RunConfig(traces=True|path))` opens a `TraceStore`,
-`RunConfig(trace_sample=...)` applies sampling, `RunConfig(lifespan=...)` +
-`async with chat:` owns long-lived resources, and `await chat.answer(...)`
-returns the typed `answer_type` instead of the transport payload.
+`RunConfig(trace_sample=...)` applies sampling, `RunConfig(trace_background=True)`
+exports traces off the turn path (flushed by `chat.aclose()` / the app lifespan),
+`RunConfig(lifespan=...)` + `async with chat:` owns long-lived resources, and
+`await chat.answer(...)` returns the typed `answer_type` instead of the
+transport payload.
 
 `status_kinds` selects which progress event kinds become frames; default is
 `("status", "tool")`. A `tool` progress event becomes a `tool` frame and

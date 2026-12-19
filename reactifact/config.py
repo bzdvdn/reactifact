@@ -46,6 +46,13 @@ class RunConfig:
     lifespan: Callable[[], AbstractAsyncContextManager[RuntimeResources]] | None = None
     traces: bool | str | Path | Any | None = None
     trace_sample: Any = None
+    #: Export the finished trace in a background worker instead of awaiting the
+    #: sink inside the turn (keeps DB/network trace writes off turn latency).
+    #: Applies when the framework builds the `Tracer` from `traces=`; for a
+    #: caller-supplied tracer pass `Tracer(..., background=True)` directly. Call
+    #: `await tracer.flush()` / `aclose()` on shutdown (application/chat
+    #: `aclose()` flushes automatically).
+    trace_background: bool = False
     #: Drop pending events that no agent can ever consume after a completed
     #: turn (staged schedules leave them queued otherwise). The final save is
     #: updated when `session_save_policy="per_commit"`.

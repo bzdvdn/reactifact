@@ -403,3 +403,40 @@ def test_hitl_turns_link_into_one_session_timeline(tmp_path):
     page = client.get("/sessions/s-hitl")
     assert page.status_code == 200
     assert "api/sessions/" in page.text
+
+
+def test_devops_hitl_pending_column_only_on_ask_run(tmp_path):
+    """The clarify question is a write of the ask run, not of the resume run."""
+    llm = ScriptedLLM(
+        [
+            '{"target":"k8s"}',
+            '{"type":"ask","text":"В каком namespace?"}',
+            '{"type":"tool_call","tool":"kubectl_get","args":{"resource":"pods","namespace":"production"}}',
+            '{"type":"answer","text":"готово"}',
+        ]
+    )
+    app = create_app(llm=llm, store_dir=str(tmp_path))
+    client = TestClient(app)
+
+    with client.stream(
+        "POST", "/api/chat/stream", json={"message": "упал под", "session_id": "sh"}
+    ) as response:
+        "".join(response.iter_text())
+    ask = client.get("/api/traces").json()["items"][0]
+    assert ask["asked_question_ids"]
+
+    with client.stream(
+        "POST", "/api/chat/stream", json={"message": "production", "session_id": "sh"}
+    ) as response:
+        "".join(response.iter_text())
+
+    runs = client.get("/api/traces").json()["items"]
+    answer = next(run for run in runs if run["resumed_question_ids"])
+    assert answer["id"] != ask["id"]
+    ask_detail = client.get("/api/traces/" + ask["id"]).json()
+    answer_detail = client.get("/api/traces/" + answer["id"]).json()
+    assert ask_detail["fields"]["Pending"] == "В каком namespace?"
+    assert ask_detail["fields"]["Answer"] == "—"
+    assert answer_detail["fields"]["Pending"] == "—"
+    assert answer_detail["fields"]["Answer"] == "готово"
+    assert answer_detail["fields"]["Question"] == "упал под"

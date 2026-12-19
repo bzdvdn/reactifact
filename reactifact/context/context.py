@@ -152,6 +152,10 @@ class Context:
         # Compatibility view for the single-session case (last marked key).
         self._persisted_version = -1
         self._persisted_compacted_at = 0
+        # Total successful `mark_persisted` calls on this Context; lets the
+        # chat engine skip a redundant final save when the runtime already
+        # saved the current version/compaction baseline during the turn.
+        self._persisted_saves = 0
 
     def persisted_state(self, key: str) -> tuple[int, int]:
         """`(version, compacted_at)` already written for `key`.
@@ -178,6 +182,7 @@ class Context:
         self._persisted[key] = (persisted, self.compacted_at)
         self._persisted_version = persisted
         self._persisted_compacted_at = self.compacted_at
+        self._persisted_saves += 1
 
     # ---- announce: agent progress events streamed out ----
 

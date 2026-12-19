@@ -439,6 +439,8 @@ class _ChatEngine:
                 return
             yield ChatEvent(kind=ChatEventKind.SESSION, session_id=session_id)
             message_ids: list[str] = []
+            saved_before = session.context._persisted_saves
+            turn_completed = False
             try:
                 async for event in run_message(
                     runtime,
@@ -478,12 +480,30 @@ class _ChatEngine:
                                 claim_id=claim_id,
                             )
                     yield event
+                turn_completed = True
             finally:
                 try:
                     memory = self._memory
+                    compact_before = session.context.compacted_at
                     if memory is not None and memory.compact_commits is not None:
                         session.context.compact(keep_commits=memory.compact_commits)
-                    await session.save()  # persist the conversation after the turn
+                    persisted_version, persisted_compacted = (
+                        session.context.persisted_state(session.session_id)
+                    )
+                    # Runtime already saves during the turn (per_commit saves at
+                    # each generation boundary; per_turn saves once before
+                    # returning). Skip the duplicate final write only when that
+                    # completed normally and nothing changed since (e.g. no
+                    # memory compaction). Crashes/partial turns always save.
+                    already_saved = (
+                        turn_completed
+                        and session.context._persisted_saves > saved_before
+                        and persisted_version == session.context.version
+                        and persisted_compacted == session.context.compacted_at
+                        and session.context.compacted_at == compact_before
+                    )
+                    if not already_saved:
+                        await session.save()  # persist the conversation after turn
                 except Exception:
                     logger.exception(
                         "chat._ChatEngine: failed to save session %r", session_id

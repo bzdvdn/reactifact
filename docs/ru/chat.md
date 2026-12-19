@@ -81,6 +81,8 @@ await assistant.history(session_id="user-1")
 
 Фасад повторяет `Application`: `app.chat(config=RunConfig(traces=True|path))`
 открывает `TraceStore`, `trace_sample=...` применяет sampling,
+`trace_background=True` экспортирует трейсы вне критического пути хода (очередь
+сбрасывается в `chat.aclose()` / lifespan приложения),
 `RunConfig(lifespan=...)` + `async with chat:` владеет долгоживущими ресурсами,
 `await chat.answer(...)` возвращает типизированный `answer_type`.
 

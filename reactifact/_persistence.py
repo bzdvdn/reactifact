@@ -31,6 +31,46 @@ class _SnapshotReplacer(Protocol):
     async def _replace_snapshot(self, key: str, data: dict[str, Any]) -> None: ...
 
 
+@runtime_checkable
+class _ConditionalAppend(Protocol):
+    """Optional hook: check snapshot/threshold and append in one backend call."""
+
+    async def append_if_room(
+        self,
+        key: str,
+        entry: dict[str, Any],
+        *,
+        compact_every: int | None,
+    ) -> bool: ...
+
+
+@runtime_checkable
+class _BundleLoader(Protocol):
+    """Optional hook: fetch snapshot + append log in one round trip."""
+
+    async def load_bundle(
+        self, key: str
+    ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]: ...
+
+
+def _entry_for(context: Context, persisted: int) -> dict[str, Any]:
+    new_commits = [
+        commit.to_dict()
+        for commit in context.commit_log()
+        if (commit.context_version or 0) > persisted
+    ]
+    return {
+        "commits": new_commits,
+        "events": [event.to_dict() for event in context.pending_events()],
+        # `Context.create()` adds the turn's user artifact to the working
+        # tree, not to a commit. Without this snapshot append-only stores
+        # lose every user message after the first save (only assistant
+        # FinalResponse commits survive a reload). Each entry carries the
+        # complete current working tree; the last entry wins on load.
+        "working_tree": _working_tree(context),
+    }
+
+
 async def save_append(
     backend: AppendBackend,
     key: str,
@@ -43,14 +83,24 @@ async def save_append(
         persisted < 0
         or persisted > context.version
         or context.compacted_at > persisted_compacted
-        or await backend.get(key) is None
     )
-    if (
-        not needs_snapshot
-        and compact_every is not None
-        and await backend.entry_count(key) + 1 >= compact_every
-    ):
+    entry: dict[str, Any] | None = None
+    if not needs_snapshot and isinstance(backend, _ConditionalAppend):
+        entry = _entry_for(context, persisted)
+        # The backend checks snapshot presence + compact threshold and inserts
+        # in one SQL statement (one round trip on Postgres). False means a
+        # snapshot rewrite/compaction is due instead.
+        if await backend.append_if_room(key, entry, compact_every=compact_every):
+            context.mark_persisted(key=key)
+            return
         needs_snapshot = True
+        entry = None
+    elif not needs_snapshot:
+        if await backend.get(key) is None or (
+            compact_every is not None
+            and await backend.entry_count(key) + 1 >= compact_every
+        ):
+            needs_snapshot = True
     if needs_snapshot:
         snapshot = cast(dict[str, Any], context.to_dict())
         # Built-in append backends replace the snapshot and clear the log in
@@ -63,25 +113,9 @@ async def save_append(
             await backend.clear_entries(key)
         context.mark_persisted(key=key)
         return
-    new_commits = [
-        commit.to_dict()
-        for commit in context.commit_log()
-        if (commit.context_version or 0) > persisted
-    ]
-    working_tree = _working_tree(context)
-    await backend.append(
-        key,
-        {
-            "commits": new_commits,
-            "events": [event.to_dict() for event in context.pending_events()],
-            # `Context.create()` adds the turn's user artifact to the working
-            # tree, not to a commit. Without this snapshot append-only stores
-            # lose every user message after the first save (only assistant
-            # FinalResponse commits survive a reload). Each entry carries the
-            # complete current working tree; the last entry wins on load.
-            "working_tree": working_tree,
-        },
-    )
+    if entry is None:
+        entry = _entry_for(context, persisted)
+    await backend.append(key, entry)
     context.mark_persisted(key=key)
 
 
@@ -144,12 +178,16 @@ def _apply_working_tree(context: Context, payload: dict[str, Any]) -> None:
 
 
 async def load_append(backend: AppendBackend, key: str) -> Context | None:
-    snapshot = await backend.get(key)
+    if isinstance(backend, _BundleLoader):
+        snapshot, entries = await backend.load_bundle(key)
+    else:
+        snapshot = await backend.get(key)
+        entries = await backend.entries(key) if snapshot is not None else []
     if snapshot is None:
         return None
     context = Context.from_dict(snapshot)
     last_working_tree: dict[str, Any] | None = None
-    for entry in await backend.entries(key):
+    for entry in entries:
         for commit_dict in entry.get("commits", []):
             context.apply_commit(Commit.from_dict(commit_dict), reindex=False)
         if "events" in entry:

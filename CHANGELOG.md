@@ -74,6 +74,30 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   table and a slide-over detail drawer (asked → answered → resolution chain,
   typed answer, schema/notes, deep links). Added a static design preview at
   `.scratch/hitl-inbox.html`.
+- **Session persistence and dashboard hot-path performance.**
+  `PostgreSQLKVBackend` pools async connections per event loop
+  (`max_connections=`, default 4), keeps `save_append` to one SQL round trip via
+  `append_if_room` (snapshot check + append-log cap + insert), and loads
+  snapshot+log in one query via `load_bundle` (SQLite implements both hooks too).
+  `Tracer` background workers drain batches (`background_batch_size=`) using
+  sink `export_many` (`PostgresStore`/`TraceStore` batch runs/spans in one
+  transaction, falling back per trace on batch failure) and expose
+  `background_stats` (`queued`/`enqueued`/`exported`/`failed`/`dropped`).
+  Dashboard session timelines/exports use `get_many` bulk reads and Postgres
+  column extraction batches span queries (`ANY(%s)`) instead of per-run
+  queries.
+- **Always-on tracing hot-path hardening.** `PostgresStore` pools async
+  connections per event loop (`max_connections=`, default 4), batches span
+  inserts with `executemany` (SQLite too), applies automatic retention pruning
+  with a SQL-only unprotected fast path and amortized cadence (explicit
+  `prune()` still runs immediately), and exposes `aclose()`. `Tracer` can
+  export finished traces on background workers
+  (`Tracer(background=True, background_workers=..., background_queue_size=...)`,
+  `flush()`/`aclose()`), wired through `RunConfig.trace_background` for
+  framework-built tracers; `Application.aclose()` and `Chat.aclose()` flush
+  automatically. SQLite skips the HITL ledger backfill scan in the constructor
+  (lazy on first `/api/hitl` query), and `Chat` skips a redundant final session
+  save when the runtime already persisted the completed turn.
 
 ### Fixed
 

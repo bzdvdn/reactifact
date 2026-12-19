@@ -171,6 +171,7 @@ class TraceStore:
         self.max_session_runs = max_session_runs
         self._conn = sqlite3.connect(path, check_same_thread=False, timeout=timeout)
         self._closed = False
+        self._prune_exports = 0
         self._create_schema()
         self._migrate()
 
@@ -389,13 +390,42 @@ class TraceStore:
             "CREATE INDEX IF NOT EXISTS idx_runs_scope_started "
             "ON runs(scope, started_at DESC)"
         )
+        self._conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_runs_started "
+            "ON runs(started_at DESC, id DESC)"
+        )
+        self._conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_runs_scope_started_id "
+            "ON runs(scope, started_at DESC, id DESC)"
+        )
         self._conn.commit()
-        self._backfill_hitl_sync()
+        # Do not scan/replay existing runs in the constructor: large trace DBs
+        # would pay the HITL backfill cost on every app start. Mark an empty DB
+        # as already backfilled; populated legacy DBs backfill lazily on the
+        # first `hitl_questions()` query.
+        done = self._conn.execute(
+            "SELECT value FROM trace_meta WHERE key = 'hitl_backfilled'"
+        ).fetchone()
+        if done is None:
+            count = self._conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0]
+            if not count:
+                self._conn.execute(
+                    "INSERT INTO trace_meta (key, value) "
+                    "VALUES ('hitl_backfilled', '1') ON CONFLICT(key) DO NOTHING"
+                )
+                self._conn.commit()
 
     # ---- async public API (bridged to the sync core) ----------------------- #
 
     async def export(self, trace: RunTrace) -> None:
         await asyncio.to_thread(self._export_sync, trace)
+
+    async def export_many(self, traces: Sequence[RunTrace]) -> None:
+        """Commit a batch of finished traces in one SQLite transaction."""
+        items = list(traces)
+        if not items:
+            return
+        await asyncio.to_thread(self._export_many_sync, items)
 
     async def prune(
         self,
@@ -479,6 +509,21 @@ class TraceStore:
             self._get_sync, trace_id, span_limit=span_limit, span_offset=span_offset
         )
 
+    async def get_many(
+        self,
+        trace_ids: Sequence[str],
+        *,
+        span_limit: int | None = 500,
+        span_offset: int = 0,
+    ) -> list[RunTrace]:
+        """Bulk variant of `get` (the SQLite core runs all lookups in one task)."""
+        ids = list(dict.fromkeys(trace_ids))
+        if not ids:
+            return []
+        return await asyncio.to_thread(
+            self._get_many_sync, ids, span_limit=span_limit, span_offset=span_offset
+        )
+
     async def field_values(
         self, run_id: str, columns: Sequence[TraceColumn]
     ) -> dict[str, str]:
@@ -557,37 +602,53 @@ class TraceStore:
     # ---- sync core --------------------------------------------------------- #
 
     def _export_sync(self, trace: RunTrace) -> None:
+        self._export_many_sync([trace])
+
+    def _export_many_sync(self, traces: Sequence[RunTrace]) -> None:
+        if not traces:
+            return
         try:
-            self._conn.execute(
-                "INSERT INTO runs (id, session_id, scope, parent_run_id, branch, "
-                "metadata, started_at, duration_ms, outcome, prompt_tokens, "
-                "completion_tokens, truncated, decisions, invocation_id, "
-                "invocation_scope, idempotency_key, resumed_question_id, "
-                "asked_question_ids, resumed_question_ids) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                run_insert_values(trace, timestamp=lambda moment: moment.timestamp()),
-            )
-            for span in trace.spans:
-                self._conn.execute(
-                    "INSERT INTO spans (run_id, agent, event_type, event_artifact_type, "
-                    "latency_ms, error, started_at, reads, writes, relations, llm_calls, "
-                    "produces, tools, event_artifact_id, contract, operations, stage) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            for trace in traces:
+                self._export_one_sync(trace)
+            # Insert and retention commit together: a prune failure rolls the
+            # batch back instead of leaving it stored with retention unapplied.
+            # Retention is amortized: scanning/pruning on every single export
+            # is measurable overhead when traces are always on; small limits
+            # still prune immediately, larger ones every ~max_runs/4 exports.
+            if self._prune_due():
+                self._prune_sync(commit=False)
+            self._conn.commit()
+        except Exception:
+            self._conn.rollback()
+            raise
+
+    def _export_one_sync(self, trace: RunTrace) -> None:
+        self._conn.execute(
+            "INSERT INTO runs (id, session_id, scope, parent_run_id, branch, "
+            "metadata, started_at, duration_ms, outcome, prompt_tokens, "
+            "completion_tokens, truncated, decisions, invocation_id, "
+            "invocation_scope, idempotency_key, resumed_question_id, "
+            "asked_question_ids, resumed_question_ids) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            run_insert_values(trace, timestamp=lambda moment: moment.timestamp()),
+        )
+        if trace.spans:
+            self._conn.executemany(
+                "INSERT INTO spans (run_id, agent, event_type, event_artifact_type, "
+                "latency_ms, error, started_at, reads, writes, relations, llm_calls, "
+                "produces, tools, event_artifact_id, contract, operations, stage) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [
                     span_insert_values(
                         trace.id,
                         span,
                         timestamp=lambda moment: moment.timestamp(),
                         jsonify=json.dumps,
-                    ),
-                )
-            self._update_hitl_sync(trace)
-            # Insert and retention commit together: a prune failure rolls the
-            # run back instead of leaving it stored with retention unapplied.
-            self._prune_sync(commit=False)
-            self._conn.commit()
-        except Exception:
-            self._conn.rollback()
-            raise
+                    )
+                    for span in trace.spans
+                ],
+            )
+        self._update_hitl_sync(trace)
 
     _HITL_COLUMNS = HITL_COLUMNS
 
@@ -688,6 +749,7 @@ class TraceStore:
         limit: int,
         offset: int,
     ) -> dict[str, Any]:
+        self._backfill_hitl_sync()
         now = datetime.now(UTC)
         now_iso = iso(now)
         where: list[str] = []
@@ -833,6 +895,55 @@ class TraceStore:
             for row in rows
         ]
 
+    def _prune_due(self) -> bool:
+        """Amortizes automatic retention during exports.
+
+        Explicit `prune()` always runs; inside `export()` we check retention
+        after a bounded number of runs instead of sorting/deleting on every
+        single turn (small policies stay tight for tests and tiny buffers).
+        """
+        policy = self.retention
+        if policy.max_runs is None and policy.max_age_days is None:
+            self._prune_exports = 0
+            return False
+        self._prune_exports += 1
+        if policy.max_runs is not None and policy.max_runs <= 16:
+            every = 1
+        elif policy.max_runs is not None:
+            every = min(64, max(1, policy.max_runs // 4))
+        else:
+            every = 32
+        if self._prune_exports >= every:
+            self._prune_exports = 0
+            return True
+        return False
+
+    def _unprotected_stale_sql(
+        self, policy: RetentionPolicy, scope: str | None
+    ) -> tuple[str, list[Any]]:
+        parts: list[str] = []
+        args: list[Any] = []
+        if policy.max_runs is not None:
+            inner = " WHERE scope = ?" if scope is not None else ""
+            parts.append(
+                "id IN (SELECT id FROM runs"
+                + inner
+                + " ORDER BY started_at DESC, id DESC LIMIT -1 OFFSET ?)"
+            )
+            if scope is not None:
+                args.append(scope)
+            args.append(policy.max_runs)
+        cutoff = policy.cutoff()
+        if cutoff is not None:
+            condition = "started_at < ?"
+            if scope is not None:
+                condition += " AND scope = ?"
+            parts.append(condition)
+            args.append(cutoff.timestamp())
+            if scope is not None:
+                args.append(scope)
+        return " OR ".join(f"({part})" for part in parts), args
+
     def _prune_sync(
         self,
         keep: int | None = None,
@@ -852,6 +963,29 @@ class TraceStore:
             )
         if policy.max_runs is None and policy.max_age_days is None:
             return 0
+        if not policy.keep_failed and not policy.keep_tags:
+            cond, cond_args = self._unprotected_stale_sql(policy, scope)
+            count = int(
+                self._conn.execute(
+                    f"SELECT COUNT(*) FROM runs WHERE {cond}", tuple(cond_args)
+                ).fetchone()[0]
+                or 0
+            )
+            if dry_run or not count:
+                return count
+            self._conn.execute(
+                f"DELETE FROM spans WHERE run_id IN (SELECT id FROM runs WHERE {cond})",
+                tuple(cond_args),
+            )
+            self._conn.execute(
+                f"DELETE FROM run_tags WHERE run_id IN "
+                f"(SELECT id FROM runs WHERE {cond})",
+                tuple(cond_args),
+            )
+            cur = self._conn.execute(f"DELETE FROM runs WHERE {cond}", tuple(cond_args))
+            if commit:
+                self._conn.commit()
+            return int(cur.rowcount) if cur.rowcount >= 0 else count
         where = " WHERE scope = ?" if scope is not None else ""
         args: tuple[Any, ...] = (scope,) if scope is not None else ()
         rows = self._conn.execute(
@@ -1007,7 +1141,8 @@ class TraceStore:
             f"started_at, duration_ms, outcome, prompt_tokens, completion_tokens, "
             f"(SELECT COUNT(*) FROM spans WHERE run_id = runs.id) AS spans_count, "
             f"resumed_question_id, asked_question_ids, resumed_question_ids "
-            f"FROM runs{where_sql} ORDER BY {sort_col} {direction} LIMIT ? OFFSET ?",
+            f"FROM runs{where_sql} ORDER BY {sort_col} {direction}, "
+            "rowid ASC LIMIT ? OFFSET ?",
             (*args, limit, offset),
         ).fetchall()
         run_ids = [row[0] for row in rows]
@@ -1146,6 +1281,22 @@ class TraceStore:
                 columns,
                 session_spans=session_spans,
             )
+        return out
+
+    def _get_many_sync(
+        self,
+        trace_ids: Sequence[str],
+        *,
+        span_limit: int | None = 500,
+        span_offset: int = 0,
+    ) -> list[RunTrace]:
+        out: list[RunTrace] = []
+        for trace_id in trace_ids:
+            trace = self._get_sync(
+                trace_id, span_limit=span_limit, span_offset=span_offset
+            )
+            if trace is not None:
+                out.append(trace)
         return out
 
     def _get_sync(

@@ -317,3 +317,42 @@ def test_chat_engine_requires_agents_and_propagates_memory_config() -> None:
     engine._memory = broken2
     with pytest.raises(ValueError, match="keep needs message_type"):
         engine.memory_agents()
+
+
+def test_chat_does_not_save_twice_when_runtime_already_persisted() -> None:
+    store = SessionStore(InMemoryKVBackend())
+    calls: list[tuple[str, int]] = []
+    original = store.save_session
+
+    async def counted_save(session_id: str, context: Any) -> None:
+        calls.append((session_id, context.version))
+        await original(session_id, context)
+
+    store.save_session = counted_save  # type: ignore[method-assign]
+    chat = Chat(_flow(), store=store, validate=False, session_save_policy="per_turn")
+    payload = asyncio.run(chat.invoke("hi", "s1"))
+    assert payload["reply"] == "HI"
+    # Runtime saved once at the end of the turn; the chat finally must not
+    # append a second identical checkpoint.
+    assert len(calls) == 1
+    assert calls[0][0] == "s1"
+
+    reloaded = asyncio.run(store.load_session("s1"))
+    assert reloaded is not None and reloaded.latest(Ans).data.text == "HI"
+
+
+def test_chat_trace_background_option_is_wired_and_flushed() -> None:
+    flow = _flow()
+    app = flow.compile(
+        config=RunConfig(traces=True, trace_background=True), validate=False
+    )
+    assert app.tracer is not None and app.tracer.background is True
+
+    async def scenario() -> None:
+        await app.arun(Ask(text="x"))
+        await app.tracer.flush()
+        traces = await app.trace_store.query()
+        assert traces["total"] == 1
+        await app.aclose()  # idempotent flush + closes the owned store
+
+    asyncio.run(scenario())

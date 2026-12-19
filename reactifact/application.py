@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import copy
 from collections.abc import AsyncIterator, Mapping, Sequence
-from contextlib import AbstractAsyncContextManager
+from contextlib import AbstractAsyncContextManager, suppress
 from dataclasses import replace
 from pathlib import Path
 from types import MappingProxyType
@@ -124,6 +124,7 @@ class Application:
                 self.tracer = Tracer(
                     store=self.trace_store,
                     sample=self.trace_sample,
+                    background=base.trace_background,
                 )
         self._overrides: dict[type[Any], Any] = {}
         self._lifespan_cm: AbstractAsyncContextManager[RuntimeResources] | None = None
@@ -174,6 +175,10 @@ class Application:
         if self._lifespan_cm is not None:
             await self._lifespan_cm.__aexit__(exc_type, exc, tb)
             self._lifespan_cm = None
+            flush = getattr(self.tracer, "flush", None)
+            if callable(flush):
+                with suppress(Exception):
+                    await flush()
             self.close()
             return
         await self.aclose()
@@ -184,8 +189,13 @@ class Application:
         Resources passed in through `RunConfig.resources` are caller-owned and
         are left open; a lifespan owns its resources and is closed by
         `async with app:` instead. Use this at real shutdown when the app was
-        not entered as a context manager.
+        not entered as a context manager. A background tracer is flushed first
+        so queued traces reach the store before it closes.
         """
+        flush = getattr(self.tracer, "flush", None)
+        if callable(flush):
+            with suppress(Exception):
+                await flush()
         self.close()
         if self._owns_resources and self.resources is not None:
             resources, self._owns_resources = self.resources, False

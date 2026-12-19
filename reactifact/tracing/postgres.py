@@ -11,14 +11,19 @@ Both write (`export`) and read (`query`/`get`/annotation methods) are async —
 this is what lets the web dashboard in `create_trace_router` read from Postgres
 directly.
 
-Connections are short-lived (opened per operation via
-`psycopg.AsyncConnection`), so the store is not bound to any event loop and can
-be shared across requests.
+Connections are pooled per running event loop (`max_connections=` pair, shared
+by trace exports and dashboard reads) so many concurrent sessions do not pay a
+fresh connect/authenticate round trip for every run or page load. Call
+`await store.aclose()` at application shutdown to release the pool.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import asyncio
+import contextlib
+import inspect
+import weakref
+from collections.abc import AsyncIterator, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -48,6 +53,119 @@ from .models import (
 from .retention import RetentionPolicy
 
 
+class _PgCursor:
+    """Cursor proxy that marks its lease dirty/broken for safe pool reuse."""
+
+    def __init__(self, lease: _PgLease, raw: Any):
+        self._lease = lease
+        self._raw = raw
+
+    async def execute(self, sql: str, args: tuple[Any, ...] = ()) -> Any:
+        self._lease._dirty = True
+        try:
+            return await self._raw.execute(sql, args)
+        except BaseException:
+            self._lease._broken = True
+            raise
+
+    async def fetchall(self) -> Any:
+        return await self._raw.fetchall()
+
+    async def fetchone(self) -> Any:
+        return await self._raw.fetchone()
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._raw, name)
+
+
+class _PgLease:
+    """One checked-out pool connection; `close()` returns it to the pool."""
+
+    def __init__(self, raw: Any, pool: _PgPool):
+        self._raw = raw
+        self._pool = pool
+        self._dirty = False
+        self._broken = False
+        self._released = False
+
+    @contextlib.asynccontextmanager
+    async def cursor(self) -> AsyncIterator[_PgCursor]:
+        try:
+            async with self._raw.cursor() as raw:
+                yield _PgCursor(self, raw)
+        except BaseException:
+            self._broken = True
+            raise
+
+    async def commit(self) -> None:
+        await self._raw.commit()
+        self._dirty = False
+
+    async def close(self) -> None:
+        if self._released:
+            return
+        self._released = True
+        raw = self._raw
+        if not self._broken and self._dirty:
+            rollback = getattr(raw, "rollback", None)
+            if callable(rollback):
+                try:
+                    result = rollback()
+                    if inspect.isawaitable(result):
+                        await result
+                except Exception:
+                    self._broken = True
+        await self._pool.release(raw, discard=self._broken)
+
+
+class _PgPool:
+    """Small asyncio semaphore connection pool bound to one event loop."""
+
+    def __init__(self, max_connections: int):
+        self._sem = asyncio.Semaphore(max(1, int(max_connections)))
+        self._idle: list[Any] = []
+        self._closed = False
+
+    async def acquire(self, connect: Any) -> Any:
+        await self._sem.acquire()
+        if self._closed:
+            self._sem.release()
+            raise RuntimeError("PostgresStore is closed")
+        while self._idle:
+            raw = self._idle.pop()
+            if not getattr(raw, "closed", False):
+                return raw
+        try:
+            return await connect()
+        except BaseException:
+            self._sem.release()
+            raise
+
+    async def release(self, raw: Any, *, discard: bool = False) -> None:
+        if self._closed or discard or getattr(raw, "closed", False):
+            await self._safe_close(raw)
+        else:
+            self._idle.append(raw)
+        self._sem.release()
+
+    @staticmethod
+    async def _safe_close(raw: Any) -> None:
+        close = getattr(raw, "close", None)
+        if not callable(close):
+            return
+        try:
+            result = close()
+            if inspect.isawaitable(result):
+                await result
+        except Exception:
+            pass
+
+    async def close(self) -> None:
+        self._closed = True
+        while self._idle:
+            await self._safe_close(self._idle.pop())
+
+
 class PostgresStore:
     """Postgres trace sink with async write + read. Requires the `pg` extra."""
 
@@ -59,6 +177,7 @@ class PostgresStore:
         column_scan_limit: int | None = 1000,
         max_session_runs: int = 50,
         retention: RetentionPolicy | None = None,
+        max_connections: int = 4,
     ):
         from .._extras import require_extra
 
@@ -68,12 +187,56 @@ class PostgresStore:
         self.max_runs = self.retention.max_runs
         self.column_scan_limit = column_scan_limit
         self.max_session_runs = max_session_runs
+        self.max_connections = max(1, int(max_connections))
+        self._pools: weakref.WeakKeyDictionary[Any, _PgPool] = (
+            weakref.WeakKeyDictionary()
+        )
         self._schema_ready = False
+        self._prune_exports = 0
+
+    def _pool(self) -> _PgPool:
+        loop = asyncio.get_running_loop()
+        pool = self._pools.get(loop)
+        if pool is None:
+            pool = _PgPool(self.max_connections)
+            self._pools[loop] = pool
+        return pool
+
+    async def _connect(self) -> _PgLease:
+        pool = self._pool()
+        raw = await pool.acquire(
+            lambda: self._psycopg.AsyncConnection.connect(self.dsn)
+        )
+        return _PgLease(raw, pool)
+
+    async def aclose(self) -> None:
+        """Closes pooled connections for the current event loop."""
+        pool = self._pools.pop(asyncio.get_running_loop(), None)
+        if pool is not None:
+            await pool.close()
+
+    async def __aenter__(self) -> PostgresStore:
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        await self.aclose()
 
     async def _ensure_schema(self) -> None:
         if self._schema_ready:
             return
-        conn = await self._psycopg.AsyncConnection.connect(self.dsn)
+        lock = getattr(self, "_schema_locks", None)
+        if lock is None:
+            lock = weakref.WeakKeyDictionary()
+            self._schema_locks = lock
+        loop = asyncio.get_running_loop()
+        loop_lock = lock.setdefault(loop, asyncio.Lock())
+        async with loop_lock:
+            if self._schema_ready:
+                return
+            await self._create_schema()
+
+    async def _create_schema(self) -> None:
+        conn = await self._connect()
         try:
             async with conn.cursor() as cur:
                 await cur.execute(
@@ -285,58 +448,104 @@ class PostgresStore:
                     "CREATE INDEX IF NOT EXISTS idx_runs_scope_started "
                     "ON runs(scope, started_at DESC)"
                 )
+                await cur.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_runs_started "
+                    "ON runs(started_at DESC, id DESC)"
+                )
+                await cur.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_runs_scope_started_id "
+                    "ON runs(scope, started_at DESC, id DESC)"
+                )
             await conn.commit()
         finally:
             await conn.close()
         self._schema_ready = True
 
     async def export(self, trace: RunTrace) -> None:
+        await self.export_many([trace])
+
+    async def export_many(self, traces: Sequence[RunTrace]) -> None:
+        """Commit a batch of finished traces in one Postgres transaction.
+
+        Runs and spans are inserted with one `executemany` each for the batch;
+        retention is checked once for the batch. A failing batch is rolled
+        back by the connection; the Tracer falls back to per-trace export.
+        """
+        items = list(traces)
+        if not items:
+            return
 
         import psycopg.types.json  # pyright: ignore[reportMissingImports]
 
+        jsonify = lambda value: psycopg.types.json.Jsonb(value)  # noqa: E731
         await self._ensure_schema()
-        conn = await self._psycopg.AsyncConnection.connect(self.dsn)
+        conn = await self._connect()
         try:
             async with conn.cursor() as cur:
-                await cur.execute(
+                run_sql = (
                     "INSERT INTO runs (id, session_id, scope, parent_run_id, branch, "
                     "metadata, started_at, duration_ms, outcome, prompt_tokens, "
                     "completion_tokens, truncated, decisions, invocation_id, "
                     "invocation_scope, idempotency_key, resumed_question_id, "
                     "asked_question_ids, resumed_question_ids) "
                     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, "
-                    "%s, %s, %s, %s, %s, %s)",
-                    run_insert_values(
-                        trace,
-                        timestamp=lambda moment: moment,
-                        jsonify=lambda value: psycopg.types.json.Jsonb(value),
-                    ),
+                    "%s, %s, %s, %s, %s, %s)"
                 )
-                for span in trace.spans:
-                    await cur.execute(
-                        "INSERT INTO spans (run_id, agent, event_type, "
-                        "event_artifact_type, latency_ms, error, started_at, reads, "
-                        "writes, relations, llm_calls, produces, tools, "
-                        "event_artifact_id, contract, operations, stage) "
-                        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, "
-                        "%s, %s, %s, %s, %s)",
+                await self._execute_many_cur(
+                    cur,
+                    run_sql,
+                    [
+                        run_insert_values(
+                            trace,
+                            timestamp=lambda moment: moment,
+                            jsonify=jsonify,
+                        )
+                        for trace in items
+                    ],
+                )
+                span_sql = (
+                    "INSERT INTO spans (run_id, agent, event_type, "
+                    "event_artifact_type, latency_ms, error, started_at, reads, "
+                    "writes, relations, llm_calls, produces, tools, "
+                    "event_artifact_id, contract, operations, stage) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, "
+                    "%s, %s, %s, %s, %s)"
+                )
+                await self._execute_many_cur(
+                    cur,
+                    span_sql,
+                    [
                         span_insert_values(
                             trace.id,
                             span,
                             timestamp=lambda moment: moment,
-                            jsonify=lambda value: psycopg.types.json.Jsonb(value),
-                        ),
-                    )
-                for patch in hitl_patch_for_run(trace):
-                    await self._apply_hitl_cur(
-                        cur,
-                        patch,
-                        jsonify=lambda value: psycopg.types.json.Jsonb(value),
-                    )
-                await self._prune_cur(cur)
+                            jsonify=jsonify,
+                        )
+                        for trace in items
+                        for span in trace.spans
+                    ],
+                )
+                for trace in items:
+                    for patch in hitl_patch_for_run(trace):
+                        await self._apply_hitl_cur(cur, patch, jsonify=jsonify)
+                if self._prune_due():
+                    await self._prune_cur(cur)
             await conn.commit()
         finally:
             await conn.close()
+
+    @staticmethod
+    async def _execute_many_cur(
+        cur: Any, sql: str, rows: list[tuple[Any, ...]]
+    ) -> None:
+        if not rows:
+            return
+        executemany = getattr(cur, "executemany", None)
+        if callable(executemany):
+            await executemany(sql, rows)
+        else:
+            for params in rows:
+                await cur.execute(sql, params)
 
     async def _apply_hitl_cur(
         self,
@@ -395,6 +604,51 @@ class PostgresStore:
                 ),
             )
 
+    def _prune_due(self) -> bool:
+        """Amortizes automatic retention during exports (see TraceStore)."""
+        policy = self.retention
+        if policy.max_runs is None and policy.max_age_days is None:
+            self._prune_exports = 0
+            return False
+        self._prune_exports += 1
+        if policy.max_runs is not None and policy.max_runs <= 16:
+            every = 1
+        elif policy.max_runs is not None:
+            every = min(64, max(1, policy.max_runs // 4))
+        else:
+            every = 32
+        if self._prune_exports >= every:
+            self._prune_exports = 0
+            return True
+        return False
+
+    @staticmethod
+    def _unprotected_stale_sql(
+        policy: RetentionPolicy, scope: str | None
+    ) -> tuple[str, list[Any]]:
+        parts: list[str] = []
+        args: list[Any] = []
+        if policy.max_runs is not None:
+            inner = " WHERE scope = %s" if scope is not None else ""
+            parts.append(
+                "id IN (SELECT id FROM runs"
+                + inner
+                + " ORDER BY started_at DESC, id DESC OFFSET %s)"
+            )
+            if scope is not None:
+                args.append(scope)
+            args.append(policy.max_runs)
+        cutoff = policy.cutoff()
+        if cutoff is not None:
+            condition = "started_at < %s"
+            if scope is not None:
+                condition += " AND scope = %s"
+            parts.append(condition)
+            args.append(cutoff)
+            if scope is not None:
+                args.append(scope)
+        return " OR ".join(f"({part})" for part in parts), args
+
     async def _prune_cur(
         self,
         cur: Any,
@@ -413,6 +667,26 @@ class PostgresStore:
             )
         if policy.max_runs is None and policy.max_age_days is None:
             return 0
+        if not policy.keep_failed and not policy.keep_tags:
+            cond, cond_args = self._unprotected_stale_sql(policy, scope)
+            await cur.execute(
+                f"SELECT COUNT(*) FROM runs WHERE {cond}", tuple(cond_args)
+            )
+            row = await cur.fetchone()
+            count = int(row[0] or 0) if row is not None else 0
+            if dry_run or not count:
+                return count
+            await cur.execute(
+                f"DELETE FROM spans WHERE run_id IN (SELECT id FROM runs WHERE {cond})",
+                tuple(cond_args),
+            )
+            await cur.execute(
+                f"DELETE FROM run_tags WHERE run_id IN "
+                f"(SELECT id FROM runs WHERE {cond})",
+                tuple(cond_args),
+            )
+            await cur.execute(f"DELETE FROM runs WHERE {cond}", tuple(cond_args))
+            return count
         where = " WHERE scope = %s" if scope is not None else ""
         args: tuple[Any, ...] = (scope,) if scope is not None else ()
         await cur.execute(
@@ -462,7 +736,7 @@ class PostgresStore:
         dry_run: bool = False,
     ) -> int:
         await self._ensure_schema()
-        conn = await self._psycopg.AsyncConnection.connect(self.dsn)
+        conn = await self._connect()
         try:
             async with conn.cursor() as cur:
                 removed = await self._prune_cur(cur, keep, scope=scope, dry_run=dry_run)
@@ -473,7 +747,7 @@ class PostgresStore:
 
     async def scopes(self) -> list[str]:
         await self._ensure_schema()
-        conn = await self._psycopg.AsyncConnection.connect(self.dsn)
+        conn = await self._connect()
         try:
             async with conn.cursor() as cur:
                 await cur.execute(
@@ -485,7 +759,7 @@ class PostgresStore:
 
     async def scope_stats(self) -> list[dict[str, Any]]:
         await self._ensure_schema()
-        conn = await self._psycopg.AsyncConnection.connect(self.dsn)
+        conn = await self._connect()
         try:
             async with conn.cursor() as cur:
                 await cur.execute(
@@ -513,7 +787,7 @@ class PostgresStore:
 
     async def delete_run(self, trace_id: str) -> bool:
         await self._ensure_schema()
-        conn = await self._psycopg.AsyncConnection.connect(self.dsn)
+        conn = await self._connect()
         try:
             async with conn.cursor() as cur:
                 await cur.execute("SELECT 1 FROM runs WHERE id = %s", (trace_id,))
@@ -529,7 +803,7 @@ class PostgresStore:
 
     async def delete_session(self, session_id: str) -> int:
         await self._ensure_schema()
-        conn = await self._psycopg.AsyncConnection.connect(self.dsn)
+        conn = await self._connect()
         try:
             async with conn.cursor() as cur:
                 await cur.execute(
@@ -612,6 +886,43 @@ class PostgresStore:
         where_sql = (" WHERE " + " AND ".join(where)) if where else ""
         return where_sql, args
 
+    async def _spans_by_run_cur(
+        self,
+        cur: Any,
+        run_ids: Sequence[str],
+        limit: int | None,
+    ) -> dict[str, list[SpanArtifacts]]:
+        """Per-run span artifacts in one query (optionally capped per run)."""
+        ids = list(dict.fromkeys(run_ids))
+        if not ids:
+            return {}
+        if limit is None:
+            sql = (
+                "SELECT run_id, agent, reads, writes FROM spans "
+                "WHERE run_id = ANY(%s) ORDER BY run_id, id"
+            )
+            args: tuple[Any, ...] = (ids,)
+        else:
+            sql = (
+                "SELECT run_id, agent, reads, writes FROM ("
+                "SELECT run_id, agent, reads, writes, "
+                "ROW_NUMBER() OVER (PARTITION BY run_id ORDER BY id) AS rn "
+                "FROM spans WHERE run_id = ANY(%s)"
+                ") ranked WHERE rn <= %s ORDER BY run_id, rn"
+            )
+            args = (ids, limit)
+        await cur.execute(sql, args)
+        out: dict[str, list[SpanArtifacts]] = {}
+        for rid, agent, reads, writes in await cur.fetchall():
+            out.setdefault(rid, []).append(
+                SpanArtifacts(
+                    agent=agent,
+                    reads=[ArtifactRef(**d) for d in reads],
+                    writes=[ArtifactRef(**d) for d in writes],
+                )
+            )
+        return out
+
     async def query(
         self,
         *,
@@ -636,7 +947,7 @@ class PostgresStore:
         sort_col = SORT_COLUMNS.get(sort, "started_at")
         direction = "ASC" if order.lower() == "asc" else "DESC"
 
-        conn = await self._psycopg.AsyncConnection.connect(self.dsn)
+        conn = await self._connect()
         try:
             async with conn.cursor() as cur:
                 await cur.execute(
@@ -681,52 +992,41 @@ class PostgresStore:
                         )
                 fields_by_run: dict[str, dict[str, str]] = {}
                 if run_ids and columns:
-
-                    async def spans_of(
-                        ids: list[str],
-                    ) -> dict[str, list[SpanArtifacts]]:
-                        out: dict[str, list[SpanArtifacts]] = {}
-                        for rid in ids:
-                            sql = (
-                                "SELECT agent, reads, writes FROM spans "
-                                "WHERE run_id = %s ORDER BY id"
-                            )
-                            args: tuple[Any, ...] = (rid,)
-                            if self.column_scan_limit is not None:
-                                sql += " LIMIT %s"
-                                args = (rid, self.column_scan_limit)
-                            await cur.execute(sql, args)
-                            for agent, reads, writes in await cur.fetchall():
-                                out.setdefault(rid, []).append(
-                                    SpanArtifacts(
-                                        agent=agent,
-                                        reads=[ArtifactRef(**d) for d in reads],
-                                        writes=[ArtifactRef(**d) for d in writes],
-                                    )
-                                )
-                        return out
-
-                    spans_by_run = await spans_of(run_ids)
+                    spans_by_run = await self._spans_by_run_cur(
+                        cur, run_ids, self.column_scan_limit
+                    )
                     needs_session = any(c.scope == "session" for c in columns)
                     session_order: dict[str, list[tuple[str, list[SpanArtifacts]]]] = {}
                     if needs_session:
                         sessions = sorted({r[1] for r in rows if r[1]})
-                        for sid in sessions:
+                        if sessions:
                             await cur.execute(
-                                "SELECT id FROM runs WHERE session_id = %s "
-                                "ORDER BY started_at ASC, id ASC",
-                                (sid,),
+                                "SELECT id, session_id FROM runs "
+                                "WHERE session_id = ANY(%s) "
+                                "ORDER BY session_id, started_at ASC, id ASC",
+                                (sessions,),
                             )
-                            ordered = [x[0] for x in await cur.fetchall()]
-                            if not ordered:
-                                continue
-                            if len(ordered) > self.max_session_runs:
-                                half = max(1, self.max_session_runs // 2)
-                                ordered = ordered[:half] + ordered[-half:]
-                            by_run = await spans_of(ordered)
-                            session_order[sid] = [
-                                (rid, by_run.get(rid, [])) for rid in ordered
-                            ]
+                            by_session: dict[str, list[str]] = {}
+                            for rid, sid in await cur.fetchall():
+                                by_session.setdefault(sid, []).append(rid)
+                            capped: dict[str, list[str]] = {}
+                            all_session_runs: list[str] = []
+                            for sid in sessions:
+                                ordered = by_session.get(sid, [])
+                                if not ordered:
+                                    continue
+                                if len(ordered) > self.max_session_runs:
+                                    half = max(1, self.max_session_runs // 2)
+                                    ordered = ordered[:half] + ordered[-half:]
+                                capped[sid] = ordered
+                                all_session_runs.extend(ordered)
+                            by_run = await self._spans_by_run_cur(
+                                cur, all_session_runs, self.column_scan_limit
+                            )
+                            session_order = {
+                                sid: [(rid, by_run.get(rid, [])) for rid in ordered]
+                                for sid, ordered in capped.items()
+                            }
                     for row in rows:
                         session_spans: list[SpanArtifacts] | None = None
                         if needs_session:
@@ -787,6 +1087,99 @@ class PostgresStore:
         )
         return list(result["items"])
 
+    async def get_many(
+        self,
+        trace_ids: Sequence[str],
+        *,
+        span_limit: int | None = 500,
+        span_offset: int = 0,
+    ) -> list[RunTrace]:
+        """Bulk `get`: runs, spans and annotations in three SQL queries."""
+        ids = list(dict.fromkeys(trace_ids))
+        if not ids:
+            return []
+        await self._ensure_schema()
+        conn = await self._connect()
+        try:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    "SELECT id, session_id, scope, parent_run_id, branch, metadata, "
+                    "started_at, duration_ms, outcome, truncated, decisions, "
+                    "invocation_id, invocation_scope, idempotency_key, "
+                    "resumed_question_id, asked_question_ids, resumed_question_ids "
+                    "FROM runs WHERE id = ANY(%s)",
+                    (ids,),
+                )
+                run_rows = await cur.fetchall()
+                spans_by_run: dict[str, list[Any]] = {}
+                if span_limit != 0:
+                    await cur.execute(
+                        "SELECT run_id, agent, event_type, event_artifact_type, "
+                        "latency_ms, error, started_at, reads, writes, relations, "
+                        "llm_calls, produces, tools, event_artifact_id, contract, "
+                        "operations, stage FROM spans WHERE run_id = ANY(%s) "
+                        "ORDER BY run_id, id",
+                        (ids,),
+                    )
+                    for row in await cur.fetchall():
+                        spans_by_run.setdefault(row[0], []).append(
+                            span_from_row(row[1:])
+                        )
+                annotations_by_run: dict[str, list[Any]] = {}
+                await cur.execute(
+                    "SELECT rt.run_id, rt.tag, rt.note, COALESCE(t.color, ''), "
+                    "rt.created_at, rt.updated_at FROM run_tags rt "
+                    "LEFT JOIN tags t ON t.name = rt.tag "
+                    "WHERE rt.run_id = ANY(%s) ORDER BY rt.run_id, rt.created_at",
+                    (ids,),
+                )
+                for row in await cur.fetchall():
+                    annotations_by_run.setdefault(row[0], []).append(
+                        tag_assignment_from_row(row[1:])
+                    )
+        finally:
+            await conn.close()
+
+        rows_by_id = {row[0]: row for row in run_rows}
+        traces: list[RunTrace] = []
+        for trace_id in ids:
+            row = rows_by_id.get(trace_id)
+            if row is None:
+                continue
+            all_spans = spans_by_run.get(trace_id, [])
+            total = len(all_spans)
+            if span_limit is None:
+                spans = all_spans[span_offset:]
+            else:
+                spans = all_spans[span_offset : span_offset + span_limit]
+            traces.append(
+                RunTrace(
+                    id=row[0],
+                    session_id=row[1],
+                    scope=row[2],
+                    parent_run_id=row[3],
+                    branch=row[4],
+                    metadata=row[5] or {},
+                    started_at=as_datetime(row[6]) or datetime.now(UTC),
+                    duration_ms=row[7],
+                    outcome=row[8],
+                    spans=spans,
+                    span_total=total,
+                    span_offset=span_offset,
+                    has_more_spans=span_offset + len(spans) < total,
+                    trace_truncated=bool(row[9]),
+                    annotations=annotations_by_run.get(trace_id, []),
+                    decisions=decisions_from_value(row[10]),
+                    invocation_id=str(row[11] or ""),
+                    invocation_scope=str(row[12] or ""),
+                    idempotency_key=str(row[13] or ""),
+                    resumed_question_id=str(row[14] or "") if len(row) > 14 else "",
+                    asked_question_ids=string_list(row[15]) if len(row) > 15 else [],
+                    resumed_question_ids=string_list(row[16]) if len(row) > 16 else [],
+                )
+            )
+        return traces
+
     async def get(
         self,
         trace_id: str,
@@ -795,7 +1188,7 @@ class PostgresStore:
         span_offset: int = 0,
     ) -> RunTrace | None:
         await self._ensure_schema()
-        conn = await self._psycopg.AsyncConnection.connect(self.dsn)
+        conn = await self._connect()
         try:
             async with conn.cursor() as cur:
                 await cur.execute(
@@ -869,7 +1262,7 @@ class PostgresStore:
         if not columns:
             return {}
         await self._ensure_schema()
-        conn = await self._psycopg.AsyncConnection.connect(self.dsn)
+        conn = await self._connect()
         try:
             async with conn.cursor() as cur:
                 await cur.execute(
@@ -880,31 +1273,9 @@ class PostgresStore:
                     return {}
                 session_id = row[0]
 
-                async def spans_of(
-                    run_ids: list[str],
-                ) -> dict[str, list[SpanArtifacts]]:
-                    out: dict[str, list[SpanArtifacts]] = {}
-                    for rid in run_ids:
-                        sql = (
-                            "SELECT agent, reads, writes FROM spans "
-                            "WHERE run_id = %s ORDER BY id"
-                        )
-                        args: tuple[Any, ...] = (rid,)
-                        if self.column_scan_limit is not None:
-                            sql += " LIMIT %s"
-                            args = (rid, self.column_scan_limit)
-                        await cur.execute(sql, args)
-                        for agent, reads, writes in await cur.fetchall():
-                            out.setdefault(rid, []).append(
-                                SpanArtifacts(
-                                    agent=agent,
-                                    reads=[ArtifactRef(**d) for d in reads],
-                                    writes=[ArtifactRef(**d) for d in writes],
-                                )
-                            )
-                    return out
-
-                run_spans = (await spans_of([run_id])).get(run_id, [])
+                run_spans = (
+                    await self._spans_by_run_cur(cur, [run_id], self.column_scan_limit)
+                ).get(run_id, [])
                 session_spans: list[SpanArtifacts] | None = None
                 if session_id and any(c.scope == "session" for c in columns):
                     await cur.execute(
@@ -917,7 +1288,9 @@ class PostgresStore:
                         if len(ordered) > self.max_session_runs:
                             half = max(1, self.max_session_runs // 2)
                             ordered = ordered[:half] + ordered[-half:]
-                        by_run = await spans_of(ordered)
+                        by_run = await self._spans_by_run_cur(
+                            cur, ordered, self.column_scan_limit
+                        )
                         session_spans = []
                         for rid in ordered:
                             session_spans.extend(by_run.get(rid, []))
@@ -944,7 +1317,7 @@ class PostgresStore:
         if q:
             where += " AND session_id LIKE %s ESCAPE '!'"
             args.append(like(q))
-        conn = await self._psycopg.AsyncConnection.connect(self.dsn)
+        conn = await self._connect()
         try:
             async with conn.cursor() as cur:
                 await cur.execute(
@@ -1037,7 +1410,7 @@ class PostgresStore:
         }
         sort_col = sort_map.get(sort, "asked_at")
         direction = "ASC" if order.lower() == "asc" else "DESC"
-        conn = await self._psycopg.AsyncConnection.connect(self.dsn)
+        conn = await self._connect()
         try:
             async with conn.cursor() as cur:
                 await cur.execute(
@@ -1084,7 +1457,7 @@ class PostgresStore:
 
     async def list_tags(self) -> list[dict[str, Any]]:
         await self._ensure_schema()
-        conn = await self._psycopg.AsyncConnection.connect(self.dsn)
+        conn = await self._connect()
         try:
             async with conn.cursor() as cur:
                 await cur.execute(
@@ -1122,7 +1495,7 @@ class PostgresStore:
         await self._ensure_schema()
         now = datetime.now(UTC)
         placeholders = ",".join("%s" for _ in run_ids)
-        conn = await self._psycopg.AsyncConnection.connect(self.dsn)
+        conn = await self._connect()
         try:
             async with conn.cursor() as cur:
                 # Only real runs are annotated, so a typo'd id can never seed
@@ -1160,7 +1533,7 @@ class PostgresStore:
             return 0
         await self._ensure_schema()
         placeholders = ",".join("%s" for _ in run_ids)
-        conn = await self._psycopg.AsyncConnection.connect(self.dsn)
+        conn = await self._connect()
         try:
             async with conn.cursor() as cur:
                 await cur.execute(
@@ -1179,7 +1552,7 @@ class PostgresStore:
         if not new or old == new:
             return
         await self._ensure_schema()
-        conn = await self._psycopg.AsyncConnection.connect(self.dsn)
+        conn = await self._connect()
         try:
             async with conn.cursor() as cur:
                 await cur.execute(
@@ -1206,7 +1579,7 @@ class PostgresStore:
     async def set_tag_color(self, name: str, color: str) -> None:
         await self._ensure_schema()
         now = datetime.now(UTC)
-        conn = await self._psycopg.AsyncConnection.connect(self.dsn)
+        conn = await self._connect()
         try:
             async with conn.cursor() as cur:
                 await cur.execute(
@@ -1220,7 +1593,7 @@ class PostgresStore:
 
     async def delete_tag(self, name: str) -> None:
         await self._ensure_schema()
-        conn = await self._psycopg.AsyncConnection.connect(self.dsn)
+        conn = await self._connect()
         try:
             async with conn.cursor() as cur:
                 await cur.execute("DELETE FROM tags WHERE name = %s", (name,))

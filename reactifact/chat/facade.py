@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
-from contextlib import AbstractAsyncContextManager
+from contextlib import AbstractAsyncContextManager, suppress
 from functools import wraps
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
@@ -188,7 +188,11 @@ class Chat:
             if tracer is None and selected_traces:
                 from ..tracing import Tracer
 
-                tracer = Tracer(store=trace_store, sample=trace_sample)
+                tracer = Tracer(
+                    store=trace_store,
+                    sample=trace_sample,
+                    background=base.trace_background,
+                )
         elif inherited_app_config and app_trace_store is not None:
             self.trace_store = app_trace_store
             self._owns_trace_store = False
@@ -205,7 +209,11 @@ class Chat:
             if tracer is None:
                 from ..tracing import Tracer
 
-                tracer = Tracer(store=self.trace_store, sample=trace_sample)
+                tracer = Tracer(
+                    store=self.trace_store,
+                    sample=trace_sample,
+                    background=base.trace_background,
+                )
         if inherited_app_config and tracer is None and app_tracer is not None:
             tracer = app_tracer
         self.tracer = tracer
@@ -337,12 +345,20 @@ class Chat:
         if self._lifespan_cm is not None:
             await self._lifespan_cm.__aexit__(exc_type, exc, tb)
             self._lifespan_cm = None
+            flush = getattr(self.tracer, "flush", None)
+            if callable(flush):
+                with suppress(Exception):
+                    await flush()
             self.close()
             return
         await self.aclose()
 
     async def aclose(self) -> None:
         """Close this Chat's trace store and any resources it created itself."""
+        flush = getattr(self.tracer, "flush", None)
+        if callable(flush):
+            with suppress(Exception):
+                await flush()
         self.close()
         if self._owns_resources and isinstance(self.resources, RuntimeResources):
             resources, self._owns_resources = self.resources, False

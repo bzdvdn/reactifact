@@ -224,7 +224,9 @@ store = TraceStore(
 )
 ```
 
-The policy runs after every export (and on demand). The CLI is the ops path:
+Automatic retention runs on export (amortized for large limits; small limits
+prune on every export) and explicit `prune()` always runs. The CLI is the ops
+path:
 
 ```bash
 reactifact traces prune traces.db --keep 5000 --days 30 --dry-run
@@ -393,6 +395,40 @@ Both `TraceStore` and `PostgresStore` implement `TraceReader` (async
 `query`/`get`), so `create_trace_router` works against **either**: point the
 dashboard at `PostgresStore(dsn)` to view traces written to Postgres without a
 local SQLite file.
+
+For a Postgres store serving many concurrent sessions, connections are pooled
+per event loop (`max_connections=`, default 4), span inserts are batched with
+`executemany`, and automatic retention pruning is amortized. Keep sink I/O off
+the turn's critical path with background export:
+
+```python
+from reactifact.tracing import PostgresStore, Tracer
+
+store = PostgresStore(dsn="postgresql://…", max_connections=8)
+tracer = Tracer(
+    store=store,
+    background=True,
+    background_workers=4,
+    background_batch_size=32,   # worker drains up to N queued runs per commit
+)
+# ... await tracer.flush() / await tracer.aclose() at shutdown
+# ... await store.aclose() to release pooled connections
+# tracer.background_stats -> queued/enqueued/exported/failed/dropped
+```
+
+`RunConfig(traces=store, trace_background=True)` (or `traces=True`) applies the
+same flag to the tracer the framework builds; `Application.aclose()` and
+`Chat.aclose()` flush queued traces automatically. The background queue is
+bounded (`background_queue_size=`, default 1024) and drops with a warning when
+saturated (`tracer.background_stats` exposes queue/delivery counters);
+synchronous export remains the default for scripts/tests that read a trace
+immediately after a run. Batch export uses `export_many` when a sink provides it
+(`PostgresStore`/`TraceStore` do), falling back to per-trace export if a batch
+fails. For long traces, `TraceLimits` keeps span/ref volume bounded.
+
+Dashboard bulk reads use `get_many`: session timelines and exports fetch runs,
+spans and annotations in bulk (`ANY(%s)` on Postgres) instead of calling `get`
+per run, and Postgres column extraction batches span queries per page/session.
 
 ### `OTLPTracer`: any OTLP/HTTP collector
 

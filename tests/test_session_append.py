@@ -343,3 +343,83 @@ def test_branch_store_compaction_crash_at_replacement_boundary(tmp_path):
         await backend.aclose()
 
     asyncio.run(_run())
+
+
+def test_append_save_uses_single_roundtrip_hooks(tmp_path):
+    async def scenario() -> None:
+        backend = SQLiteKVBackend(str(tmp_path / "sessions.db"))
+        store = SessionStore(backend)
+        context = Context()
+        calls: list[str] = []
+
+        async def spy_get(key: str):
+            calls.append("get")
+            return await original_get(key)
+
+        async def spy_entry_count(key: str) -> int:
+            calls.append("entry_count")
+            return await original_entry_count(key)
+
+        async def spy_append_if_room(key: str, entry, *, compact_every):
+            calls.append("append_if_room")
+            return await original_append_if_room(
+                key, entry, compact_every=compact_every
+            )
+
+        async def spy_load_bundle(key: str):
+            calls.append("load_bundle")
+            return await original_load_bundle(key)
+
+        original_get = backend.get
+        original_entry_count = backend.entry_count
+        original_append_if_room = backend.append_if_room
+        original_load_bundle = backend.load_bundle
+        backend.get = spy_get  # type: ignore[method-assign]
+        backend.entry_count = spy_entry_count  # type: ignore[method-assign]
+        backend.append_if_room = spy_append_if_room  # type: ignore[method-assign]
+        backend.load_bundle = spy_load_bundle  # type: ignore[method-assign]
+
+        await store.save_session("s", context)  # initial snapshot
+        _commit(context, "a", "note:1")
+        calls.clear()
+        await store.save_session("s", context)
+        loaded = await store.load_session("s")
+
+        # One conditional append and one bundled load; no separate get/COUNT.
+        assert calls == ["append_if_room", "load_bundle"]
+        assert loaded is not None
+        assert [note.data.text for note in loaded.list_artifacts(Note)] == ["a"]
+        await backend.aclose()
+
+    asyncio.run(scenario())
+
+
+def test_conditional_append_falls_back_to_snapshot_when_key_missing(tmp_path):
+    async def scenario() -> None:
+        backend = SQLiteKVBackend(str(tmp_path / "sessions.db"))
+        store = SessionStore(backend)
+        context = Context()
+        _commit(context, "a", "note:1")
+        await store.save_session("s", context)
+        loaded = await store.load_session("s")
+        assert loaded is not None
+        # The context still remembers it was persisted, but the snapshot has
+        # been deleted behind its back: save must rewrite a snapshot instead
+        # of silently appending an orphan log entry.
+        await backend.delete("s")
+        _commit(loaded, "b", "note:2")
+        assert (
+            await backend.append_if_room("s", {"commits": []}, compact_every=100)
+            is False
+        )
+        await store.save_session("s", loaded)
+        reloaded = await store.load_session("s")
+        assert reloaded is not None
+        assert [note.data.text for note in reloaded.list_artifacts(Note)] == [
+            "a",
+            "b",
+        ]
+        assert await backend.entry_count("s") == 0
+        await backend.aclose()
+
+    asyncio.run(scenario())

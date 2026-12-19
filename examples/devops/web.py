@@ -93,8 +93,15 @@ def create_app(
                     direction="read",
                     scope="session",
                 ),
-                # The clarify question a HITL agent asked in this run (if any).
-                TraceColumn(label="Pending", type="PendingQuestion", field="question"),
+                # The clarify question a HITL agent *asked* in this run (if
+                # any). `direction="write"` excludes the later resume run,
+                # which reads the same PendingQuestion while answering it.
+                TraceColumn(
+                    label="Pending",
+                    type="PendingQuestion",
+                    field="question",
+                    direction="write",
+                ),
                 TraceColumn(
                     label="Answer",
                     type=ChatReply,

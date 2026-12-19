@@ -95,3 +95,55 @@ def test_cli_prune_dry_run_and_real(tmp_path, capsys):
     store = TraceStore(path, retention=RetentionPolicy(max_runs=None))
     assert _ids(store) == {"new"}
     store.close()
+
+
+def test_scoped_fast_path_prune_only_touches_its_scope(tmp_path):
+    store = _store(tmp_path, RetentionPolicy(max_runs=None))
+    from reactifact.tracing import RunTrace
+
+    for rid, scope, days in [
+        ("a1", "ws-a", 3),
+        ("a2", "ws-a", 2),
+        ("a3", "ws-a", 1),
+        ("b1", "ws-b", 2),
+        ("b2", "ws-b", 1),
+    ]:
+        store._export_sync(  # test the sync core directly for scope setup
+            RunTrace(
+                id=rid,
+                scope=scope,
+                outcome="completed",
+                started_at=datetime.now(UTC) - timedelta(days=days),
+                duration_ms=1.0,
+            )
+        )
+    store.retention = RetentionPolicy(max_runs=1)
+    # Only ws-a is scoped: its newest (a3) stays, older ws-a rows go; ws-b intact.
+    removed = asyncio.run(store.prune(scope="ws-a"))
+    assert removed == 2
+    remaining = {
+        row[0] for row in store._conn.execute("SELECT id FROM runs").fetchall()
+    }
+    assert remaining == {"a3", "b1", "b2"}
+    store.close()
+
+
+def test_fast_path_unions_ttl_and_run_cap(tmp_path):
+    now = datetime.now(UTC)
+    store = _store(tmp_path, RetentionPolicy(max_runs=None))
+    for rid, age_hours in [("ancient", 72), ("mid", 2), ("recent", 1)]:
+        store._export_sync(
+            RunTrace(
+                id=rid,
+                outcome="completed",
+                started_at=now - timedelta(hours=age_hours),
+                duration_ms=1.0,
+            )
+        )
+    store.retention = RetentionPolicy(max_runs=1, max_age_days=1)
+    assert asyncio.run(store.prune()) == 2
+    remaining = {
+        row[0] for row in store._conn.execute("SELECT id FROM runs").fetchall()
+    }
+    assert remaining == {"recent"}
+    store.close()

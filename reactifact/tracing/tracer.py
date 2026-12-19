@@ -15,6 +15,7 @@ call `context.resources.llm` as before.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import time
 import uuid
@@ -198,6 +199,10 @@ class Tracer:
         sinks: Iterable[TraceSink] | None = None,
         limits: TraceLimits | None = None,
         sample: Sample = None,
+        background: bool = False,
+        background_queue_size: int = 1024,
+        background_workers: int = 1,
+        background_batch_size: int = 32,
     ):
         self.limits = limits or TraceLimits()
         #: Tail sampling: applied in `on_turn_end` before any sink sees the run.
@@ -209,6 +214,23 @@ class Tracer:
             self.sinks.append(store)
         if sinks is not None:
             self.sinks.extend(sinks)
+        #: When true, `on_turn_end` only enqueues the finished trace and a
+        #: background task exports it to the sinks, keeping the runtime's turn
+        #: latency free of SQLite/Postgres/HTTP sink writes. Call `await
+        #: tracer.flush()` (or `await tracer.aclose()`) before shutdown. A full
+        #: queue drops the incoming trace with a warning (best-effort
+        #: observability); use `False` (default) for durable synchronous export.
+        self.background = background
+        self.background_queue_size = max(1, int(background_queue_size))
+        self.background_workers = max(1, int(background_workers))
+        self.background_batch_size = max(1, int(background_batch_size))
+        self._background_queue: asyncio.Queue[RunTrace] | None = None
+        self._background_tasks: list[asyncio.Task[None]] = []
+        self._background_loop: asyncio.AbstractEventLoop | None = None
+        self._background_enqueued = 0
+        self._background_exported = 0
+        self._background_failed = 0
+        self._background_dropped = 0
 
     def on_turn_begin(
         self, run_id: str, *, session_id: str, started_at: datetime
@@ -263,14 +285,143 @@ class Tracer:
     def on_span(self, span: AgentSpan) -> None:
         pass
 
-    async def on_turn_end(self, trace: RunTrace) -> None:
-        if not keep_trace(trace, self.sample):
-            return
+    async def _export_trace(self, trace: RunTrace) -> None:
         for sink in self.sinks:
             try:
                 await sink.export(trace)
             except Exception as exc:  # noqa: BLE001 — one bad sink must not fail the run
                 _swallow_tracing_error(f"{type(sink).__name__}.export", exc)
+
+    def _ensure_background_worker(self) -> asyncio.Queue[RunTrace]:
+        loop = asyncio.get_running_loop()
+        if (
+            self._background_queue is None
+            or self._background_loop is not loop
+            or not self._background_tasks
+            or any(task.done() for task in self._background_tasks)
+        ):
+            self._background_loop = loop
+            self._background_queue = asyncio.Queue(maxsize=self.background_queue_size)
+            self._background_tasks = [
+                loop.create_task(self._background_worker(self._background_queue))
+                for _ in range(self.background_workers)
+            ]
+        return self._background_queue
+
+    async def _export_batch(self, batch: list[RunTrace]) -> None:
+        if not batch:
+            return
+        for sink in self.sinks:
+            name = type(sink).__name__
+            export_many = getattr(sink, "export_many", None)
+            if callable(export_many):
+                try:
+                    await export_many(batch)
+                except Exception as exc:  # noqa: BLE001 — best-effort sink
+                    if len(batch) > 1:
+                        # One bad trace must not drop the whole batch.
+                        for trace in batch:
+                            try:
+                                await sink.export(trace)
+                                self._background_exported += 1
+                            except Exception as inner:  # noqa: BLE001
+                                self._background_failed += 1
+                                _swallow_tracing_error(f"{name}.export", inner)
+                    else:
+                        self._background_failed += 1
+                        _swallow_tracing_error(f"{name}.export_many", exc)
+                    continue
+                self._background_exported += len(batch)
+                continue
+            for trace in batch:
+                try:
+                    await sink.export(trace)
+                    self._background_exported += 1
+                except Exception as exc:  # noqa: BLE001 — one bad sink
+                    self._background_failed += 1
+                    _swallow_tracing_error(f"{name}.export", exc)
+
+    async def _background_worker(self, queue: asyncio.Queue[RunTrace]) -> None:
+        while True:
+            first = await queue.get()
+            batch = [first]
+            while len(batch) < self.background_batch_size:
+                try:
+                    batch.append(queue.get_nowait())
+                except asyncio.QueueEmpty:
+                    break
+            try:
+                await self._export_batch(batch)
+            finally:
+                for _ in batch:
+                    queue.task_done()
+
+    def _enqueue_background(self, trace: RunTrace) -> None:
+        queue = self._ensure_background_worker()
+        try:
+            queue.put_nowait(trace)
+            self._background_enqueued += 1
+        except asyncio.QueueFull:
+            self._background_dropped += 1
+            logger.warning(
+                "tracing background queue is full (%d); dropping trace %s",
+                queue.maxsize,
+                trace.id,
+            )
+
+    @property
+    def background_stats(self) -> dict[str, int]:
+        """Snapshot of background queue/delivery counters (best-effort)."""
+        queue = self._background_queue
+        return {
+            "queued": queue.qsize() if queue is not None else 0,
+            "workers": len(self._background_tasks),
+            "enqueued": self._background_enqueued,
+            "exported": self._background_exported,
+            "failed": self._background_failed,
+            "dropped": self._background_dropped,
+        }
+
+    async def on_turn_end(self, trace: RunTrace) -> None:
+        if not keep_trace(trace, self.sample):
+            return
+        if self.background:
+            self._enqueue_background(trace)
+            return
+        await self._export_trace(trace)
+
+    async def flush(self) -> None:
+        """Waits for background-exported traces to reach every sink."""
+        queue = self._background_queue
+        tasks = self._background_tasks
+        if queue is None or not tasks:
+            return
+        if self._background_loop is not asyncio.get_running_loop():
+            raise RuntimeError(
+                "Tracer.flush() must run on the same event loop as the exports"
+            )
+        await queue.join()
+
+    async def aclose(self) -> None:
+        """Flushes queued traces, then stops the background workers."""
+        loop = self._background_loop
+        if loop is None:
+            return
+        tasks = self._background_tasks
+        queue = self._background_queue
+        same_loop = loop is asyncio.get_running_loop()
+        if same_loop and queue is not None:
+            await queue.join()
+        self._background_tasks = []
+        self._background_queue = None
+        self._background_loop = None
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        if same_loop:
+            for task in tasks:
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
 
 
 class RecordingLLM(LLMProvider):
@@ -545,6 +696,24 @@ class CompositeTracer(Tracer):
                 await tracer.on_turn_end(trace)
             except Exception as exc:  # noqa: BLE001 — isolate one bad tracer
                 _swallow_tracing_error(f"{type(tracer).__name__}.on_turn_end", exc)
+
+    async def flush(self) -> None:
+        for tracer in self.tracers:
+            flush = getattr(tracer, "flush", None)
+            if callable(flush):
+                try:
+                    await flush()
+                except Exception as exc:  # noqa: BLE001
+                    _swallow_tracing_error(f"{type(tracer).__name__}.flush", exc)
+
+    async def aclose(self) -> None:
+        for tracer in self.tracers:
+            close = getattr(tracer, "aclose", None)
+            if callable(close):
+                try:
+                    await close()
+                except Exception as exc:  # noqa: BLE001
+                    _swallow_tracing_error(f"{type(tracer).__name__}.aclose", exc)
 
 
 class OperationScope:

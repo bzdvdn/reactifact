@@ -31,6 +31,14 @@ save after a compaction/checkout) writes a snapshot, and later saves append only
 the new commits plus the current pending-event queue. `FileKVBackend` and
 `InMemoryKVBackend` keep the full-blob behavior.
 
+`PostgreSQLKVBackend` pools connections per event loop (`max_connections=`,
+default 4) and keeps the append path to **one SQL round trip**: `append_if_room`
+checks snapshot presence + the `compact_every` threshold and inserts the entry in
+one statement, while `load_bundle` fetches snapshot + append log together.
+Pass `session_save_policy="per_turn"` when a turn spans several generations to
+save once per turn instead of per generation. Many concurrent sessions therefore
+load/save in parallel instead of sharing one libpq connection.
+
 `SessionStore(backend, compact_every=N)` bounds the append log: roughly every
 N saves the store rewrites the snapshot and clears the entries. The default is
 100; pass `compact_every=None` to keep the log until an explicit

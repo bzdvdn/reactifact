@@ -3,13 +3,16 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import copy
+import inspect
 import json
 import os
 import sqlite3
 import time
 import urllib.parse
 import uuid
+import weakref
 from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 from typing import Any, cast
 
@@ -421,6 +424,53 @@ class SQLiteKVBackend(AppendBackend):
         )
         return int(rows[0][0]) if rows else 0
 
+    async def append_if_room(
+        self,
+        key: str,
+        entry: dict[str, Any],
+        *,
+        compact_every: int | None,
+    ) -> bool:
+        """Append only when the snapshot exists and the log stays below cap."""
+        payload = json.dumps(entry)
+        if compact_every is None:
+            sql = (
+                "INSERT INTO append_entries (key, data) "
+                "SELECT ?, ? FROM kv_entries WHERE key = ?"
+            )
+            params: tuple[Any, ...] = (key, payload, key)
+        else:
+            sql = (
+                "INSERT INTO append_entries (key, data) "
+                "SELECT ?, ? FROM kv_entries WHERE key = ? AND "
+                "(SELECT COUNT(*) FROM append_entries WHERE key = ?) + 1 < ?"
+            )
+            params = (key, payload, key, key, compact_every)
+        inserted = await self._sql.execute_rowcount(sql, params)
+        return inserted > 0
+
+    async def load_bundle(
+        self, key: str
+    ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+        """Snapshot + append entries in one SQL round trip."""
+        rows = await self._sql.execute(
+            "SELECT 0, 0, data FROM kv_entries WHERE key = ? "
+            "UNION ALL SELECT 1, seq, data FROM append_entries WHERE key = ? "
+            "ORDER BY 1, 2",
+            (key, key),
+        )
+        snapshot: dict[str, Any] | None = None
+        entries: list[dict[str, Any]] = []
+        for kind, _seq, raw in rows:
+            parsed = json.loads(raw)
+            if int(kind) == 0:
+                snapshot = cast(dict[str, Any], parsed)
+            else:
+                entries.append(cast(dict[str, Any], parsed))
+        if snapshot is None:
+            return None, []
+        return snapshot, entries
+
     async def aclose(self) -> None:
         await self._sql.aclose()
 
@@ -452,6 +502,61 @@ class SQLiteBackend(CheckpointBackend):
         await self._sql.aclose()
 
 
+class _KVPostgresPool:
+    """Small asyncio semaphore connection pool for the Postgres KV backend."""
+
+    def __init__(self, max_connections: int):
+        self._sem = asyncio.Semaphore(max(1, int(max_connections)))
+        self._idle: list[Any] = []
+        self._closed = False
+
+    async def acquire(self, connect: Callable[[], Awaitable[Any]]) -> Any:
+        await self._sem.acquire()
+        if self._closed:
+            self._sem.release()
+            raise RuntimeError("PostgreSQLKVBackend is closed")
+        while self._idle:
+            conn = self._idle.pop()
+            if not getattr(conn, "closed", False) and not getattr(
+                conn, "broken", False
+            ):
+                return conn
+        try:
+            return await connect()
+        except BaseException:
+            self._sem.release()
+            raise
+
+    async def release(self, conn: Any, *, discard: bool = False) -> None:
+        if (
+            self._closed
+            or discard
+            or getattr(conn, "closed", False)
+            or getattr(conn, "broken", False)
+        ):
+            await _safe_close_pg(conn)
+        else:
+            self._idle.append(conn)
+        self._sem.release()
+
+    async def close(self) -> None:
+        self._closed = True
+        while self._idle:
+            await _safe_close_pg(self._idle.pop())
+
+
+async def _safe_close_pg(conn: Any) -> None:
+    close = getattr(conn, "close", None)
+    if not callable(close):
+        return
+    try:
+        result = close()
+        if inspect.isawaitable(result):
+            await result
+    except Exception:
+        pass
+
+
 class PostgreSQLKVBackend(AppendBackend):
     """PostgreSQL KV backend (`kv_entries(key, data)`) — behind the `pg` extra.
 
@@ -460,60 +565,111 @@ class PostgreSQLKVBackend(AppendBackend):
     driver (`psycopg`) is imported lazily so the core stays dependency-free;
     install it with `uv sync --extra pg` (or group `pg`).
 
-    Uses psycopg3's native async API (`AsyncConnection`) over one persistent,
-    lazily-(re)connected connection, serialized by an `asyncio.Lock` — the same
-    shape as `SQLiteKVBackend`. A dedicated connection per backend instance is
-    enough for session-checkpoint traffic (small, infrequent writes); reach for
-    `psycopg_pool.AsyncConnectionPool` yourself if you need many concurrent
-    writers sharing one DSN.
+    Uses psycopg3's native async API (`AsyncConnection`) with a per-event-loop
+    connection pool (`max_connections=`, default 4) so many sessions can load
+    and save concurrently instead of serializing every query on one libpq
+    connection. `append_if_room` and `load_bundle` keep the hot session path to
+    one SQL round trip (conditional append + threshold check; snapshot+log
+    fetch), and each operation retries once on a protocol error with a fresh
+    connection.
 
-    The connection **self-heals**: a query cancelled mid-flight (a client that
-    drops a streaming turn) or any protocol error leaves the shared libpq
-    connection busy/aborted, and a single poisoned connection would otherwise
-    fail every later session read/write. Each statement reconnects and retries
-    once, so one bad query cannot wedge the whole store.
+    The pool **self-heals**: a query cancelled mid-flight (a client that drops
+    a streaming turn) or any protocol error discards that connection; the next
+    attempt reconnects, so one bad query cannot wedge the store.
     """
 
-    def __init__(self, dsn: str):
+    def __init__(self, dsn: str, *, max_connections: int = 4):
         from ._extras import require_extra
 
         self._psycopg = require_extra("PostgreSQLKVBackend", "psycopg", "pg")
         self.dsn = dsn
+        self.max_connections = max(1, int(max_connections))
+        self._pools: weakref.WeakKeyDictionary[Any, _KVPostgresPool] = (
+            weakref.WeakKeyDictionary()
+        )
+        self._schema_locks: weakref.WeakKeyDictionary[Any, asyncio.Lock] = (
+            weakref.WeakKeyDictionary()
+        )
+        self._schema_ready = False
+        # Compatibility handle: most recently used/created connection. Kept
+        # for diagnostics and the historical `_connection()` accessor.
         self._conn: Any | None = None
-        self._lock = asyncio.Lock()
+        self._extra_conn: Any | None = None
+
+    async def _new_connection(self) -> Any:
+        return await self._psycopg.AsyncConnection.connect(self.dsn)
+
+    def _pool(self) -> _KVPostgresPool:
+        loop = asyncio.get_running_loop()
+        pool = self._pools.get(loop)
+        if pool is None:
+            pool = _KVPostgresPool(self.max_connections)
+            self._pools[loop] = pool
+        return pool
+
+    @contextlib.asynccontextmanager
+    async def _lease(self) -> AsyncIterator[Any]:
+        pool = self._pool()
+        conn = await pool.acquire(self._new_connection)
+        self._conn = conn
+        broken = False
+        try:
+            yield conn
+        except BaseException:
+            broken = True
+            raise
+        finally:
+            if broken and self._conn is conn:
+                self._conn = None
+            await pool.release(conn, discard=broken)
+
+    async def _ensure_schema(self) -> None:
+        if self._schema_ready:
+            return
+        loop = asyncio.get_running_loop()
+        lock = self._schema_locks.get(loop)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._schema_locks[loop] = lock
+        async with lock:
+            if self._schema_ready:
+                return
+            for attempt in (0, 1):
+                try:
+                    async with self._lease() as conn:
+                        async with conn.cursor() as cur:
+                            await cur.execute(
+                                "CREATE TABLE IF NOT EXISTS kv_entries "
+                                "(key TEXT PRIMARY KEY, data TEXT NOT NULL)"
+                            )
+                            await cur.execute(
+                                "CREATE TABLE IF NOT EXISTS append_entries "
+                                "(seq BIGSERIAL PRIMARY KEY, "
+                                "key TEXT NOT NULL, data TEXT NOT NULL)"
+                            )
+                            await cur.execute(
+                                "CREATE INDEX IF NOT EXISTS idx_append_entries_key "
+                                "ON append_entries(key, seq)"
+                            )
+                        await conn.commit()
+                    self._schema_ready = True
+                    return
+                except self._psycopg.Error:
+                    if attempt:
+                        raise
+                    await asyncio.sleep(0)
+        raise AssertionError("unreachable")  # pragma: no cover
 
     async def _connection(self) -> Any:
+        """Compatibility accessor returning the most recent connection."""
+        await self._ensure_schema()
         conn = self._conn
-        if conn is None or conn.closed:
-            conn = await self._psycopg.AsyncConnection.connect(self.dsn)
-            async with conn.cursor() as cur:
-                await cur.execute(
-                    "CREATE TABLE IF NOT EXISTS kv_entries "
-                    "(key TEXT PRIMARY KEY, data TEXT NOT NULL)"
-                )
-                await cur.execute(
-                    "CREATE TABLE IF NOT EXISTS append_entries "
-                    "(seq BIGSERIAL PRIMARY KEY, "
-                    "key TEXT NOT NULL, data TEXT NOT NULL)"
-                )
-                await cur.execute(
-                    "CREATE INDEX IF NOT EXISTS idx_append_entries_key "
-                    "ON append_entries(key, seq)"
-                )
-            await conn.commit()
-            self._conn = conn
+        if conn is not None and not getattr(conn, "closed", False):
+            return conn
+        conn = await self._new_connection()
+        self._conn = conn
+        self._extra_conn = conn
         return conn
-
-    async def _reset(self) -> None:
-        """Drops the cached connection so the next statement reconnects.
-
-        Called after any error: a connection that raised is never trusted again
-        (it may be mid-command or in an aborted transaction).
-        """
-        conn, self._conn = self._conn, None
-        if conn is not None and not conn.closed:
-            with contextlib.suppress(Exception):
-                await conn.close()
 
     async def _run(
         self,
@@ -522,24 +678,42 @@ class PostgreSQLKVBackend(AppendBackend):
         *,
         fetch: str | None = None,
     ) -> Any:
-        """Runs one statement under the lock, reconnecting once on failure.
+        """Runs one statement on a pooled connection, retrying once.
 
         All `kv_entries` statements are idempotent (upsert/delete/select), so a
-        retry after a dropped connection is safe.
+        retry after a dropped connection is safe. A failed lease is discarded.
         """
-        async with self._lock:
-            for attempt in (0, 1):
-                try:
-                    conn = await self._connection()
+        await self._ensure_schema()
+        for attempt in (0, 1):
+            try:
+                async with self._lease() as conn:
                     async with conn.cursor() as cur:
                         await cur.execute(sql, params)
                         result = await getattr(cur, fetch)() if fetch else None
                     await conn.commit()
                     return result
-                except self._psycopg.Error:
-                    await self._reset()
-                    if attempt:
-                        raise
+            except self._psycopg.Error:
+                if attempt:
+                    raise
+        raise AssertionError("unreachable")  # pragma: no cover
+
+    async def _tx(
+        self,
+        statements: tuple[tuple[str, tuple[Any, ...]], ...],
+    ) -> None:
+        """Runs several statements in one transaction, retrying once."""
+        await self._ensure_schema()
+        for attempt in (0, 1):
+            try:
+                async with self._lease() as conn:
+                    async with conn.cursor() as cur:
+                        for sql, params in statements:
+                            await cur.execute(sql, params)
+                    await conn.commit()
+                    return
+            except self._psycopg.Error:
+                if attempt:
+                    raise
         raise AssertionError("unreachable")  # pragma: no cover
 
     async def set(self, key: str, data: dict[str, Any]) -> None:
@@ -552,26 +726,16 @@ class PostgreSQLKVBackend(AppendBackend):
     async def _replace_snapshot(self, key: str, data: dict[str, Any]) -> None:
         """Atomically replaces a snapshot and clears its append log."""
         payload = json.dumps(data)
-        async with self._lock:
-            for attempt in (0, 1):
-                try:
-                    conn = await self._connection()
-                    async with conn.cursor() as cur:
-                        await cur.execute(
-                            "INSERT INTO kv_entries (key, data) VALUES (%s, %s) "
-                            "ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data",
-                            (key, payload),
-                        )
-                        await cur.execute(
-                            "DELETE FROM append_entries WHERE key = %s", (key,)
-                        )
-                    await conn.commit()
-                    return
-                except self._psycopg.Error:
-                    await self._reset()
-                    if attempt:
-                        raise
-        raise AssertionError("unreachable")  # pragma: no cover
+        await self._tx(
+            (
+                (
+                    "INSERT INTO kv_entries (key, data) VALUES (%s, %s) "
+                    "ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data",
+                    (key, payload),
+                ),
+                ("DELETE FROM append_entries WHERE key = %s", (key,)),
+            )
+        )
 
     async def get(self, key: str) -> dict[str, Any] | None:
         row = await self._run(
@@ -589,8 +753,12 @@ class PostgreSQLKVBackend(AppendBackend):
         return row is not None
 
     async def delete(self, key: str) -> None:
-        await self._run("DELETE FROM kv_entries WHERE key = %s", (key,))
-        await self._run("DELETE FROM append_entries WHERE key = %s", (key,))
+        await self._tx(
+            (
+                ("DELETE FROM kv_entries WHERE key = %s", (key,)),
+                ("DELETE FROM append_entries WHERE key = %s", (key,)),
+            )
+        )
 
     async def keys(self) -> list[str]:
         rows = await self._run("SELECT key FROM kv_entries", fetch="fetchall")
@@ -602,6 +770,32 @@ class PostgreSQLKVBackend(AppendBackend):
             (key, json.dumps(entry)),
         )
 
+    async def append_if_room(
+        self,
+        key: str,
+        entry: dict[str, Any],
+        *,
+        compact_every: int | None,
+    ) -> bool:
+        """Append only if snapshot exists and entry cap not reached (one SQL)."""
+        payload = json.dumps(entry)
+        if compact_every is None:
+            sql = (
+                "INSERT INTO append_entries (key, data) "
+                "SELECT %s, %s FROM kv_entries WHERE key = %s RETURNING 1"
+            )
+            params: tuple[Any, ...] = (key, payload, key)
+        else:
+            sql = (
+                "INSERT INTO append_entries (key, data) "
+                "SELECT %s, %s FROM kv_entries WHERE key = %s AND "
+                "(SELECT COUNT(*) FROM append_entries WHERE key = %s) + 1 < %s "
+                "RETURNING 1"
+            )
+            params = (key, payload, key, key, compact_every)
+        row = await self._run(sql, params, fetch="fetchone")
+        return row is not None
+
     async def entries(self, key: str) -> list[dict[str, Any]]:
         rows = await self._run(
             "SELECT data FROM append_entries WHERE key = %s ORDER BY seq",
@@ -609,6 +803,29 @@ class PostgreSQLKVBackend(AppendBackend):
             fetch="fetchall",
         )
         return [cast(dict[str, Any], json.loads(r[0])) for r in rows]
+
+    async def load_bundle(
+        self, key: str
+    ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+        """Fetch snapshot + append log in one SQL round trip."""
+        rows = await self._run(
+            "SELECT 0, 0::bigint, data FROM kv_entries WHERE key = %s "
+            "UNION ALL SELECT 1, seq, data FROM append_entries WHERE key = %s "
+            "ORDER BY 1, 2",
+            (key, key),
+            fetch="fetchall",
+        )
+        snapshot: dict[str, Any] | None = None
+        entries: list[dict[str, Any]] = []
+        for kind, _seq, raw in rows:
+            parsed = json.loads(raw)
+            if int(kind) == 0:
+                snapshot = cast(dict[str, Any], parsed)
+            else:
+                entries.append(cast(dict[str, Any], parsed))
+        if snapshot is None:
+            return None, []
+        return snapshot, entries
 
     async def clear_entries(self, key: str) -> None:
         await self._run("DELETE FROM append_entries WHERE key = %s", (key,))
@@ -622,5 +839,11 @@ class PostgreSQLKVBackend(AppendBackend):
         return int(row[0]) if row is not None else 0
 
     async def aclose(self) -> None:
-        async with self._lock:
-            await self._reset()
+        pool = self._pools.pop(asyncio.get_running_loop(), None)
+        if pool is not None:
+            await pool.close()
+        extra = self._extra_conn
+        self._extra_conn = None
+        if extra is not None and not getattr(extra, "closed", False):
+            await _safe_close_pg(extra)
+        self._conn = None

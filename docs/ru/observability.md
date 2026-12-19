@@ -224,7 +224,9 @@ store = TraceStore(
 )
 ```
 
-Политика применяется после каждого export (и по требованию). CLI — ops-путь:
+Автоматический retention применяется при export (амортизированно для больших
+лимитов; малые лимиты чистятся на каждом export), а явный `prune()` выполняется
+всегда. CLI — ops-путь:
 
 ```bash
 reactifact traces prune traces.db --keep 5000 --days 30 --dry-run
@@ -393,6 +395,42 @@ waterfall показывает шаги `Consume → Step`. SQLite `TraceStore` 
 поэтому `create_trace_router` работает и с теми, и с другими: укажите дашборду
 `PostgresStore(dsn)` — и он покажет трейсы из Postgres без локального
 SQLite-файла.
+
+Для Postgres-store с множеством одновременных сессий соединения пулятся на
+event loop (`max_connections=`, по умолчанию 4), вставка спанов идёт пакетно
+через `executemany`, а автоматическая чистка retention амортизирована. Чтобы
+I/O приёмника не тормозил ход, включите фоновый экспорт:
+
+```python
+from reactifact.tracing import PostgresStore, Tracer
+
+store = PostgresStore(dsn="postgresql://…", max_connections=8)
+tracer = Tracer(
+    store=store,
+    background=True,
+    background_workers=4,
+    background_batch_size=32,   # воркер забирает до N трейсов на один commit
+)
+# ... await tracer.flush() / await tracer.aclose() на завершении
+# ... await store.aclose() освобождает пул соединений
+# tracer.background_stats -> queued/enqueued/exported/failed/dropped
+```
+
+`RunConfig(traces=store, trace_background=True)` (или `traces=True`) применяет
+тот же флаг к трейсеру, который строит фреймворк; `Application.aclose()` и
+`Chat.aclose()` автоматически сбрасывают очередь трейсов. Очередь ограничена
+(`background_queue_size=`, по умолчанию 1024) и при переполнении отбрасывает
+трейс с warning; синхронный экспорт остаётся дефолтом для скриптов/тестов,
+читающих трейс сразу после запуска (`tracer.background_stats` показывает
+счётчики очереди/доставки). Батчевый экспорт использует `export_many`, если
+приёмник его предоставляет (`PostgresStore`/`TraceStore`), с откатом на
+поштучный экспорт при ошибке батча. Для длинных трейсов объём ограничивает
+`TraceLimits`.
+
+Дашборд читает пачками через `get_many`: timeline сессии и экспорт получают
+запуски, спаны и аннотации bulk-запросами (`ANY(%s)` в Postgres) вместо `get`
+на каждый запуск; извлечение колонок Postgres батчит запросы спанов на
+страницу/сессию.
 
 ### `OTLPTracer`: любой OTLP/HTTP-коллектор
 

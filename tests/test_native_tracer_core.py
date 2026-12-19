@@ -632,3 +632,124 @@ def test_run_tracer_bad_tracer_swallows_every_hook() -> None:
     rt._record_llm_delta("x", "p", "m", False)
     asyncio.run(rt.end_turn(session_id="s", duration_ms=1.0, outcome="ok"))
     # Bad tracer raises on on_turn_end, but is swallowed.
+
+
+def test_tracer_background_export_flush_drop_and_close() -> None:
+    class Sink:
+        def __init__(self) -> None:
+            self.seen: list[str] = []
+
+        async def export(self, trace: RunTrace) -> None:
+            self.seen.append(trace.id)
+
+    async def scenario() -> None:
+        sink = Sink()
+        tracer = Tracer(sinks=[sink], background=True, background_queue_size=1)
+        composite = CompositeTracer([tracer])
+        await composite.on_turn_end(RunTrace(id="one"))
+        await composite.on_turn_end(RunTrace(id="dropped"))
+        await composite.flush()
+        assert sink.seen == ["one"]
+        await composite.on_turn_end(RunTrace(id="two"))
+        await composite.aclose()
+        assert sink.seen == ["one", "two"]
+        # A second aclose is a no-op.
+        await composite.aclose()
+
+    asyncio.run(scenario())
+
+
+def test_tracer_background_workers_parallel_flush() -> None:
+    seen: list[str] = []
+
+    class Sink:
+        async def export(self, trace: RunTrace) -> None:
+            await asyncio.sleep(0)
+            seen.append(trace.id)
+
+    async def scenario() -> None:
+        sink = Sink()
+        tracer = Tracer(sinks=[sink], background=True, background_workers=2)
+        for rid in ("a", "b", "c"):
+            await tracer.on_turn_end(RunTrace(id=rid))
+        await tracer.flush()
+        assert sorted(seen) == ["a", "b", "c"]
+        assert len(tracer._background_tasks) == 2
+        await tracer.aclose()
+
+    asyncio.run(scenario())
+
+
+def test_tracer_background_batches_exports_and_tracks_stats() -> None:
+    class BatchSink:
+        def __init__(self) -> None:
+            self.batches: list[list[str]] = []
+
+        async def export(self, trace: RunTrace) -> None:
+            self.batches.append([trace.id])
+
+        async def export_many(self, traces: list[RunTrace]) -> None:
+            self.batches.append([trace.id for trace in traces])
+
+    async def scenario() -> None:
+        sink = BatchSink()
+        tracer = Tracer(
+            sinks=[sink],
+            background=True,
+            background_workers=1,
+            background_batch_size=3,
+        )
+        for rid in ("a", "b", "c", "d"):
+            await tracer.on_turn_end(RunTrace(id=rid))
+        await tracer.flush()
+        assert sink.batches == [["a", "b", "c"], ["d"]]
+        stats = tracer.background_stats
+        assert stats["enqueued"] == 4
+        assert stats["exported"] == 4
+        assert stats["failed"] == 0 and stats["dropped"] == 0
+        assert stats["queued"] == 0 and stats["workers"] == 1
+        await tracer.aclose()
+
+    asyncio.run(scenario())
+
+
+def test_tracer_background_batch_failure_falls_back_per_trace() -> None:
+    class FlakyBatchSink:
+        def __init__(self) -> None:
+            self.singles: list[str] = []
+
+        async def export_many(self, traces: list[RunTrace]) -> None:
+            raise RuntimeError("batch failed")
+
+        async def export(self, trace: RunTrace) -> None:
+            self.singles.append(trace.id)
+
+    async def scenario() -> None:
+        sink = FlakyBatchSink()
+        tracer = Tracer(sinks=[sink], background=True, background_batch_size=4)
+        await tracer.on_turn_end(RunTrace(id="a"))
+        await tracer.on_turn_end(RunTrace(id="b"))
+        await tracer.flush()
+        assert sorted(sink.singles) == ["a", "b"]
+        assert tracer.background_stats["exported"] == 2
+        await tracer.aclose()
+
+    asyncio.run(scenario())
+
+
+def test_trace_store_bulk_export_and_get(tmp_path) -> None:
+    from reactifact.tracing import TraceStore
+
+    store = TraceStore(str(tmp_path / "bulk.db"))
+
+    async def scenario() -> None:
+        try:
+            traces = [RunTrace(id=f"r{i}", outcome="completed") for i in range(3)]
+            await store.export_many(traces)
+            assert (await store.query())["total"] == 3
+            got = await store.get_many(["r2", "missing", "r0"])
+            assert [trace.id for trace in got] == ["r2", "r0"]
+        finally:
+            store.close()
+
+    asyncio.run(scenario())

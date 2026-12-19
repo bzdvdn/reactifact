@@ -205,15 +205,26 @@ def create_trace_router(
             raise HTTPException(status_code=404, detail="trace not found")
         return trace
 
+    async def _read_many(
+        trace_ids: Sequence[str],
+        *,
+        span_limit: int | None = max_detail_spans,
+    ) -> list[RunTrace]:
+        get_many = getattr(store, "get_many", None)
+        if callable(get_many):
+            return await _read(get_many(list(trace_ids), span_limit=span_limit))
+        out: list[RunTrace] = []
+        for trace_id in trace_ids:
+            trace = await _read(store.get(trace_id, span_limit=span_limit))
+            if trace is not None:
+                out.append(trace)
+        return out
+
     async def _scoped_ids(run_ids: list[str]) -> list[str]:
         if bound_scope is None:
             return run_ids
-        kept: list[str] = []
-        for run_id in run_ids:
-            trace = await _read(store.get(run_id, span_limit=0))
-            if trace is not None and trace.scope == bound_scope:
-                kept.append(run_id)
-        return kept
+        traces = await _read_many(run_ids, span_limit=0)
+        return [trace.id for trace in traces if trace.scope == bound_scope]
 
     async def _require_session(session_id: str) -> None:
         listed = await _read(
@@ -235,13 +246,14 @@ def create_trace_router(
         )
         if not listed["items"]:
             raise HTTPException(status_code=404, detail="session not found")
-        traces: list[RunTrace] = []
-        for row in listed["items"]:
-            trace = await _read(store.get(row["id"], span_limit=max_detail_spans))
-            if trace is not None and (
-                bound_scope is None or trace.scope == bound_scope
-            ):
-                traces.append(trace)
+        traces = [
+            trace
+            for trace in await _read_many(
+                [row["id"] for row in listed["items"]],
+                span_limit=max_detail_spans,
+            )
+            if bound_scope is None or trace.scope == bound_scope
+        ]
         if not traces:
             raise HTTPException(status_code=404, detail="session not found")
         return build_session_timeline(session_id, traces)
@@ -317,11 +329,13 @@ def create_trace_router(
                 offset=0,
             )
         )
-        items: list[dict[str, Any]] = []
-        for row in listed["items"]:
-            trace = await _read(store.get(row["id"], span_limit=max_detail_spans))
-            if trace is not None:
-                items.append(trace.to_dict())
+        items = [
+            trace.to_dict()
+            for trace in await _read_many(
+                [row["id"] for row in listed["items"]],
+                span_limit=max_detail_spans,
+            )
+        ]
         payload = {
             "exported_at": datetime.now(UTC).isoformat(),
             "filters": {
