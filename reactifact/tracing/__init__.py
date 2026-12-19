@@ -36,6 +36,7 @@ from .store import (
     TraceStore,
     TraceStoreProtocol,
 )
+from .timeline import build_session_timeline
 from .tracer import CompositeTracer, RecordingLLM, RunTracer, Tracer
 
 __all__ = [
@@ -73,4 +74,5 @@ __all__ = [
     "TraceStoreProtocol",
     "ToolRun",
     "Tracer",
+    "build_session_timeline",
 ]

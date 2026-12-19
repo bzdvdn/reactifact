@@ -140,6 +140,7 @@ class RecordingTracer(Tracer):
         super().__init__(**kwargs)
         self.events: list[tuple[str, Any]] = []
         self.deltas: list[tuple[Any, ...]] = []
+        self.trace: RunTrace | None = None
 
     def on_turn_begin(
         self, run_id: str, *, session_id: str, started_at: datetime
@@ -171,6 +172,7 @@ class RecordingTracer(Tracer):
         self.events.append(("span", span.agent))
 
     async def on_turn_end(self, trace: RunTrace) -> None:
+        self.trace = trace
         self.events.append(("turn_end", trace.id))
 
 
@@ -456,6 +458,7 @@ def test_run_tracer_operations_refs_decisions_and_lifecycle() -> None:
         metadata={"user": "u"},
         parent_run_id="parent",
         branch="main",
+        resumed_question_id="q-resumed",
     )
     assert isinstance(ctx.resources.llm, RecordingLLM)
     assert tracer.events[0][0] == "turn_begin"
@@ -600,6 +603,9 @@ def test_run_tracer_operations_refs_decisions_and_lifecycle() -> None:
     asyncio.run(rt.end_turn(session_id="sess", duration_ms=10.0, outcome="completed"))
     end_event = tracer.events[-1]
     assert end_event[0] == "turn_end"
+    captured = tracer.trace
+    assert captured is not None and captured.resumed_question_id == "q-resumed"
+    assert "resumed question" in captured.to_text()
     # active trace reset, second end_turn still works
     asyncio.run(rt.end_turn(session_id="sess", duration_ms=1.0, outcome="ok"))
 

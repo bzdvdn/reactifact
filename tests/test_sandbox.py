@@ -30,6 +30,7 @@ from reactifact.sandbox import (
     normalize_command,
     sandbox_resource,
 )
+from reactifact.sandbox.docker import _OutputLimitExceeded
 from reactifact.tools import execute_tool
 from reactifact.tracing import Tracer, TraceStore
 
@@ -52,6 +53,7 @@ def test_sandbox_policy_and_command_normalization() -> None:
     assert policy.network is False
     assert policy.workdir == "/workspace"
     assert policy.max_output_chars == 20_000
+    assert policy.max_output_bytes == 1_000_000
 
     docker = DockerSandboxPolicy()
     assert isinstance(docker, SandboxPolicy)
@@ -61,6 +63,9 @@ def test_sandbox_policy_and_command_normalization() -> None:
     assert docker.memory == "512m"
     assert docker.cpus == 1.0
     assert docker.pids_limit == 128
+    assert docker.workspace_size == "256m"
+    assert docker.tmp_size == "64m"
+    assert docker.nofile_limit == 1024
 
     e2b = E2BSandboxPolicy()
     assert isinstance(e2b, SandboxPolicy)
@@ -86,6 +91,7 @@ def test_sandbox_policy_and_command_normalization() -> None:
         {"timeout": 0},
         {"workdir": "relative"},
         {"max_output_chars": 0},
+        {"max_output_bytes": 0},
     ):
         with pytest.raises(ValueError):
             SandboxPolicy(**kwargs)
@@ -95,6 +101,9 @@ def test_sandbox_policy_and_command_normalization() -> None:
         {"cpus": 0},
         {"pids_limit": 0},
         {"user": ""},
+        {"workspace_size": ""},
+        {"tmp_size": ""},
+        {"nofile_limit": 0},
     ):
         with pytest.raises(ValueError):
             DockerSandboxPolicy(**kwargs)
@@ -105,6 +114,7 @@ def test_sandbox_result_ok_property_and_serialization() -> None:
     assert ok.ok is True
     assert SandboxResult(exit_code=2).ok is False
     assert SandboxResult(timed_out=True).ok is False
+    assert SandboxResult(exit_code=0, output_limit_exceeded=True).ok is False
     assert SandboxResult(exit_code=0).model_dump(mode="json")["exit_code"] == 0
 
 
@@ -389,6 +399,12 @@ def test_sandbox_tool_contract_and_ephemeral_execution() -> None:
     output = asyncio.run(execute_tool(tool, {"command": "sleep"}))
     assert "[command timed out]" in output.text
 
+    backend.responses = [
+        SandboxResult(exit_code=137, output_limit_exceeded=True, stderr="too much")
+    ]
+    output = asyncio.run(execute_tool(tool, {"command": "yes"}))
+    assert output.text == "too much\n[output limit exceeded]"
+
     with pytest.raises(ValidationError):
         asyncio.run(execute_tool(tool, {"command": "x", "bad": 1}))
 
@@ -446,9 +462,12 @@ def test_docker_backend_missing_runtime_and_container_args(monkeypatch: Any) -> 
         "--security-opt no-new-privileges",
         "--user 1000:1000",
         "--workdir /workspace",
+        "--init",
         "--memory 1g",
+        "--memory-swap 1g",
         "--pids-limit 128",
         "--cpus 1",
+        "--ulimit nofile=1024:1024",
         "--tmpfs /workspace:rw,exec,nosuid,size=256m,mode=1777",
         "--tmpfs /tmp:rw,exec,nosuid,size=64m,mode=1777",
         "img sleep infinity",
@@ -471,6 +490,20 @@ def test_docker_backend_missing_runtime_and_container_args(monkeypatch: Any) -> 
     assert "--memory" not in looser
     assert "--cpus" not in looser
     assert "--pids-limit" not in looser
+    assert "--memory-swap" not in looser
+
+    custom = b._container_args(
+        "custom",
+        DockerSandboxPolicy(
+            workspace_size="64m",
+            tmp_size="16m",
+            nofile_limit=None,
+        ),
+    )
+    joined_custom = " ".join(custom)
+    assert "--tmpfs /workspace:rw,exec,nosuid,size=64m,mode=1777" in joined_custom
+    assert "--tmpfs /tmp:rw,exec,nosuid,size=16m,mode=1777" in joined_custom
+    assert "--ulimit" not in joined_custom
 
 
 def test_docker_backend_open_run_files_close(monkeypatch: Any) -> None:
@@ -481,7 +514,11 @@ def test_docker_backend_open_run_files_close(monkeypatch: Any) -> None:
     calls: list[list[str]] = []
 
     async def fake_cli(
-        args: Sequence[str], *, input: bytes | None = None, timeout: float | None = None
+        args: Sequence[str],
+        *,
+        input: bytes | None = None,
+        timeout: float | None = None,
+        max_output_bytes: int | None = None,
     ) -> tuple[int, bytes, bytes]:
         calls.append(list(args))
         if args[0] == "run":
@@ -554,7 +591,11 @@ def test_docker_backend_failure_paths_and_run_timeout(monkeypatch: Any) -> None:
     calls: list[list[str]] = []
 
     async def fail_run(
-        args: Sequence[str], *, input: bytes | None = None, timeout: float | None = None
+        args: Sequence[str],
+        *,
+        input: bytes | None = None,
+        timeout: float | None = None,
+        max_output_bytes: int | None = None,
     ) -> tuple[int, bytes, bytes]:
         calls.append(list(args))
         if args[0] == "run":
@@ -568,7 +609,11 @@ def test_docker_backend_failure_paths_and_run_timeout(monkeypatch: Any) -> None:
 
     # open timeout
     async def timeout_run(
-        args: Sequence[str], *, input: bytes | None = None, timeout: float | None = None
+        args: Sequence[str],
+        *,
+        input: bytes | None = None,
+        timeout: float | None = None,
+        max_output_bytes: int | None = None,
     ) -> tuple[int, bytes, bytes]:
         if args[0] in {"run", "exec"}:
             raise TimeoutError
@@ -580,7 +625,11 @@ def test_docker_backend_failure_paths_and_run_timeout(monkeypatch: Any) -> None:
 
     # open re-raises SandboxError from CLI
     async def sandbox_error(
-        args: Sequence[str], *, input: bytes | None = None, timeout: float | None = None
+        args: Sequence[str],
+        *,
+        input: bytes | None = None,
+        timeout: float | None = None,
+        max_output_bytes: int | None = None,
     ) -> tuple[int, bytes, bytes]:
         raise SandboxError("weird")
 
@@ -608,7 +657,11 @@ def test_docker_backend_failure_paths_and_run_timeout(monkeypatch: Any) -> None:
 
     # read/write error branches
     async def rc_fail(
-        args: Sequence[str], *, input: bytes | None = None, timeout: float | None = None
+        args: Sequence[str],
+        *,
+        input: bytes | None = None,
+        timeout: float | None = None,
+        max_output_bytes: int | None = None,
     ) -> tuple[int, bytes, bytes]:
         return 2, b"", b"missing"
 
@@ -632,6 +685,45 @@ def test_docker_backend_failure_paths_and_run_timeout(monkeypatch: Any) -> None:
         asyncio.run(sandbox3.run("true", timeout=0))
 
 
+def test_docker_output_limit_paths(monkeypatch: Any) -> None:
+    monkeypatch.setattr("shutil.which", lambda exe: exe)
+    b = DockerSandboxBackend()
+    policy = DockerSandboxPolicy(max_output_chars=4, max_output_bytes=10)
+
+    async def too_much(
+        args: Sequence[str],
+        *,
+        input: bytes | None = None,
+        timeout: float | None = None,
+        max_output_bytes: int | None = None,
+    ) -> tuple[int, bytes, bytes]:
+        del args, input, timeout, max_output_bytes
+        raise _OutputLimitExceeded(b"out-bytes", b"err-bytes")
+
+    monkeypatch.setattr(b, "_run_cli", too_much)
+    sandbox = DockerSandbox(b, name="limited", policy=policy, container_id="cid")
+    result = asyncio.run(sandbox.run("spew"))
+    assert result.ok is False
+    assert result.exit_code == 137
+    assert result.output_limit_exceeded is True
+    assert result.truncated is True
+    assert result.stdout.startswith("out-")
+    assert "command output exceeded 10 bytes" in result.stderr
+    assert sandbox.closed is True
+
+    sandbox2 = DockerSandbox(b, name="limited-read", policy=policy, container_id="cid2")
+    with pytest.raises(SandboxError, match="exceeds 10 bytes"):
+        asyncio.run(sandbox2.read_file("/big"))
+    sandbox3 = DockerSandbox(
+        b, name="limited-write", policy=policy, container_id="cid3"
+    )
+    with pytest.raises(SandboxError, match="exceeds 10 bytes"):
+        asyncio.run(sandbox3.write_file("/big", "x"))
+
+    with pytest.raises(SandboxUnavailable, match="too much output"):
+        asyncio.run(b.open(policy))
+
+
 def test_docker_run_cli_real_subprocess_and_timeout(tmp_path: Any) -> None:
     backend = DockerSandboxBackend(executable=sys.executable)
     code, stdout, stderr = asyncio.run(
@@ -647,6 +739,31 @@ def test_docker_run_cli_real_subprocess_and_timeout(tmp_path: Any) -> None:
     with pytest.raises(TimeoutError):
         asyncio.run(
             backend._run_cli(["-c", "import time; time.sleep(2)"], timeout=0.05)
+        )
+
+    code, stdout, stderr = asyncio.run(
+        backend._run_cli(
+            ["-c", "import sys; print(sys.stdin.read().upper())"],
+            input=b"bounded",
+            max_output_bytes=100,
+        )
+    )
+    assert code == 0 and stdout == b"BOUNDED\n" and stderr == b""
+    with pytest.raises(_OutputLimitExceeded) as info:
+        asyncio.run(
+            backend._run_cli(
+                ["-c", "import sys; sys.stdout.write('x' * 1000)"],
+                max_output_bytes=16,
+            )
+        )
+    assert info.value.stdout == b"x" * 16
+    with pytest.raises(TimeoutError):
+        asyncio.run(
+            backend._run_cli(
+                ["-c", "import time; time.sleep(2)"],
+                timeout=0.05,
+                max_output_bytes=16,
+            )
         )
 
     missing = DockerSandboxBackend(executable="/no/such/docker-binary")

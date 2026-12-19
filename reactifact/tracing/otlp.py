@@ -80,6 +80,36 @@ class OTLPTracer(Tracer):
                         if trace.session_id
                         else []
                     ),
+                    *(
+                        [
+                            attr(
+                                "reactifact.human.question",
+                                trace.resumed_question_id,
+                            )
+                        ]
+                        if trace.resumed_question_id
+                        else []
+                    ),
+                    *(
+                        [
+                            attr(
+                                "reactifact.human.asked_questions",
+                                trace.asked_question_ids,
+                            )
+                        ]
+                        if trace.asked_question_ids
+                        else []
+                    ),
+                    *(
+                        [
+                            attr(
+                                "reactifact.human.resumed_questions",
+                                trace.resumed_question_ids,
+                            )
+                        ]
+                        if trace.resumed_question_ids
+                        else []
+                    ),
                 ],
             }
         ]

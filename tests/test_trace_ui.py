@@ -203,7 +203,7 @@ def test_trace_pages_guard_against_overlapping_loads():
 
 def test_trace_pages_default_to_the_dark_theme():
     root = Path(reactifact.__file__).parent / "tracing" / "templates"
-    for name in ("ui.html", "ui_run.html", "sessions.html"):
+    for name in ("ui.html", "ui_run.html", "sessions.html", "session.html"):
         html = (root / name).read_text()
         assert "var d=s?s==='dark':true;" in html
         assert "applyTheme(s?s==='dark':true);" in html
@@ -243,3 +243,106 @@ def test_sandbox_operations_are_filterable_and_coloured():
     assert ".cx-kind.sandbox" in css
     assert "--sandbox:" in css
     assert ".llm-call.op.sandbox" in css
+
+
+def test_run_and_session_templates_render_hitl_chain_and_run_links():
+    root = Path(reactifact.__file__).parent / "tracing" / "templates"
+    run_page = (root / "ui_run.html").read_text()
+    for token in (
+        'id="hitl-card"',
+        "function collectHitl",
+        "function renderHitl",
+        "function hitlCardHtml",
+        "function hitlChainHtml",
+        "hitl-step asked",
+        "hitl-step answered",
+        "hitl-run-link",
+        "WAITING FOR HUMAN",
+        "HUMAN ANSWER",
+        "HITL bridge",
+        "resumed_question_id",
+        "asked_question_ids",
+        "resumed_question_ids",
+        "loadSessionInfo",
+        "session timeline",
+        'id="run-nav"',
+    ):
+        assert token in run_page
+    assert "Session Turn" not in run_page
+    assert "turn_index" not in run_page
+    session_page = (root / "session.html").read_text()
+    for token in (
+        "let loading=false;",
+        "if(loading)return;",
+        "api/sessions/",
+        "/timeline",
+        "function questionCard",
+        "function answerCard",
+        "function renderHitlSummary",
+        "hitl-pill",
+        "data-scroll-run",
+        "WAITING FOR HUMAN",
+        "HUMAN ANSWER",
+        "user_messages",
+        "assistant_messages",
+        "resumed_question_ids",
+        "asked_in_run_id",
+        "__SESSION_ID__",
+    ):
+        assert token in session_page
+    assert "turn_index" not in session_page
+    assert "data-scroll-turn" not in session_page
+    sessions_page = (root / "sessions.html").read_text()
+    assert "/sessions/'+encodeURIComponent(row.dataset.id)" in sessions_page
+    css = (root / "app.css").read_text()
+    for token in (
+        ".hitl-card",
+        ".hitl-badge",
+        ".hitl-chain",
+        ".hitl-step",
+        ".hitl-pill",
+        ".run-card",
+        ".msg.user",
+    ):
+        assert token in css
+
+
+def test_traces_table_groups_hitl_runs_into_a_ladder():
+    root = Path(reactifact.__file__).parent / "tracing" / "templates"
+    html = (root / "ui.html").read_text()
+    for token in (
+        "function groupRuns",
+        "hitl-ask-row",
+        "hitl-answer-row",
+        "hitl-nested",
+        "hitl-depth-",
+        "hitl-connector",
+        "hitl-ask-badge",
+        "hitl-answer-badge",
+        "hitl-state",
+        "hitl-relation",
+        "resolves",
+        "HITL ask",
+        "HITL answer",
+        "<th>hitl</th>",
+        "col-hitl",
+        "data-hitl-parent",
+        "hitl-group",
+        "hitl-group-waiting",
+        "hitl-cell",
+        "displayDepth",
+    ):
+        assert token in html
+    assert "/api/hitl" not in html
+    assert 'data-view="hitl"' not in html
+    css = (root / "app.css").read_text()
+    for token in (
+        "tbody.hitl-group",
+        ".hitl-ask-badge",
+        ".hitl-answer-badge",
+        ".hitl-state.waiting",
+        ".hitl-relation",
+        "tbody.hitl-group tr.hitl-nested>td.col-run",
+        ".hitl-connector",
+    ):
+        assert token in css

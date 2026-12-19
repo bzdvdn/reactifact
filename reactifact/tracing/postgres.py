@@ -30,6 +30,7 @@ from ._shared import (
     run_insert_values,
     span_from_row,
     span_insert_values,
+    string_list,
     tag_assignment_from_row,
 )
 from .columns import SpanArtifacts, TraceColumn, extract_columns
@@ -86,7 +87,10 @@ class PostgresStore:
                         decisions JSONB NOT NULL DEFAULT '[]',
                         invocation_id TEXT NOT NULL DEFAULT '',
                         invocation_scope TEXT NOT NULL DEFAULT '',
-                        idempotency_key TEXT NOT NULL DEFAULT ''
+                        idempotency_key TEXT NOT NULL DEFAULT '',
+                        resumed_question_id TEXT NOT NULL DEFAULT '',
+                        asked_question_ids JSONB NOT NULL DEFAULT '[]',
+                        resumed_question_ids JSONB NOT NULL DEFAULT '[]'
                     )
                     """
                 )
@@ -189,6 +193,15 @@ class PostgresStore:
                         f"{column} TEXT NOT NULL DEFAULT ''"
                     )
                 await cur.execute(
+                    "ALTER TABLE runs ADD COLUMN IF NOT EXISTS "
+                    "resumed_question_id TEXT NOT NULL DEFAULT ''"
+                )
+                for column in ("asked_question_ids", "resumed_question_ids"):
+                    await cur.execute(
+                        "ALTER TABLE runs ADD COLUMN IF NOT EXISTS "
+                        f"{column} JSONB NOT NULL DEFAULT '[]'"
+                    )
+                await cur.execute(
                     "ALTER TABLE spans ADD COLUMN IF NOT EXISTS started_at TIMESTAMPTZ"
                 )
                 await cur.execute(
@@ -240,9 +253,10 @@ class PostgresStore:
                     "INSERT INTO runs (id, session_id, scope, parent_run_id, branch, "
                     "metadata, started_at, duration_ms, outcome, prompt_tokens, "
                     "completion_tokens, truncated, decisions, invocation_id, "
-                    "invocation_scope, idempotency_key) "
+                    "invocation_scope, idempotency_key, resumed_question_id, "
+                    "asked_question_ids, resumed_question_ids) "
                     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, "
-                    "%s, %s, %s)",
+                    "%s, %s, %s, %s, %s, %s)",
                     run_insert_values(
                         trace,
                         timestamp=lambda moment: moment,
@@ -528,7 +542,8 @@ class PostgresStore:
                     f"SELECT id, session_id, scope, parent_run_id, branch, "
                     f"metadata, started_at, duration_ms, outcome, prompt_tokens, "
                     f"completion_tokens, "
-                    f"(SELECT COUNT(*) FROM spans WHERE run_id = runs.id) AS spans_count "
+                    f"(SELECT COUNT(*) FROM spans WHERE run_id = runs.id) AS spans_count, "
+                    f"resumed_question_id, asked_question_ids, resumed_question_ids "
                     f"FROM runs{where_sql} ORDER BY {sort_col} {direction} "
                     f"LIMIT %s OFFSET %s",
                     (*args, limit, offset),
@@ -628,6 +643,9 @@ class PostgresStore:
                 "prompt_tokens": r[9],
                 "completion_tokens": r[10],
                 "spans": r[11],
+                "resumed_question_id": str(r[12] or "") if len(r) > 12 else "",
+                "asked_question_ids": (string_list(r[13]) if len(r) > 13 else []),
+                "resumed_question_ids": (string_list(r[14]) if len(r) > 14 else []),
                 "tags": tags_by_run.get(r[0], []),
                 "fields": fields_by_run.get(r[0], {}),
                 "fields_truncated": bool(
@@ -667,7 +685,8 @@ class PostgresStore:
                 await cur.execute(
                     "SELECT id, session_id, scope, parent_run_id, branch, metadata, "
                     "started_at, duration_ms, outcome, truncated, decisions, "
-                    "invocation_id, invocation_scope, idempotency_key "
+                    "invocation_id, invocation_scope, idempotency_key, "
+                    "resumed_question_id, asked_question_ids, resumed_question_ids "
                     "FROM runs WHERE id = %s",
                     (trace_id,),
                 )
@@ -723,6 +742,9 @@ class PostgresStore:
             invocation_id=str(row[11] or ""),
             invocation_scope=str(row[12] or ""),
             idempotency_key=str(row[13] or ""),
+            resumed_question_id=str(row[14] or "") if len(row) > 14 else "",
+            asked_question_ids=string_list(row[15]) if len(row) > 15 else [],
+            resumed_question_ids=string_list(row[16]) if len(row) > 16 else [],
         )
 
     async def field_values(

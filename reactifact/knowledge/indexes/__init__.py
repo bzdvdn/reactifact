@@ -9,6 +9,7 @@ from .base import (
     point_id,
 )
 from .chroma import ChromaIndex
+from .contract import assert_index_contract
 from .fusion import reciprocal_rank_fusion
 from .keyword import bm25_scores, tokenize
 from .memory import MemoryIndex
@@ -26,6 +27,7 @@ __all__ = [
     "PgVectorIndex",
     "QdrantIndex",
     "SqliteIndex",
+    "assert_index_contract",
     "bm25_scores",
     "check_dimensions",
     "point_id",

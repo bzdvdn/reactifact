@@ -91,6 +91,9 @@ def _row_for_query(now: datetime) -> tuple[Any, ...]:
         5,
         6,
         3,
+        "q-prev",
+        ["ask-1"],
+        ["resume-1"],
     )
 
 
@@ -148,8 +151,13 @@ def test_postgres_store_schema_export_prune_scopes_stats_and_deletes(
             )
         ],
     )
+    trace.resumed_question_id = "q-exp"
+    trace.asked_question_ids = ["q-ask"]
+    trace.resumed_question_ids = ["q-exp"]
     asyncio.run(store.export(trace))
-    assert any("INSERT INTO runs" in sql for sql, _ in state.executed)
+    insert_sql = next(sql for sql, _ in state.executed if "INSERT INTO runs" in sql)
+    assert "asked_question_ids" in insert_sql and "resumed_question_ids" in insert_sql
+    assert "turn_index" not in insert_sql
     assert any("INSERT INTO spans" in sql for sql, _ in state.executed)
 
     assert asyncio.run(store.prune(keep=1, scope="scope-a")) >= 0
@@ -221,6 +229,9 @@ def test_postgres_store_query_columns_children_get_and_field_values(
         "inv1",
         "iscope1",
         "ikey1",
+        "q-prev",
+        ["ask-1"],
+        ["resume-1"],
     )
 
     def handler(sql: str, args: tuple[Any, ...]) -> list[tuple[Any, ...]]:
@@ -321,6 +332,10 @@ def test_postgres_store_query_columns_children_get_and_field_values(
     assert item["id"] == "run1" and item["tags"][0]["tag"] == "tag1"
     assert item["fields"]["Q"] == "hi" and item["fields"]["A"] == "yo"
     assert item["fields_truncated"] is True
+    assert item["resumed_question_id"] == "q-prev"
+    assert item["asked_question_ids"] == ["ask-1"]
+    assert item["resumed_question_ids"] == ["resume-1"]
+    assert "turn_index" not in item
 
     # tags=any, default sort/order, no columns, no rows branch for tags
     result2 = asyncio.run(
@@ -402,6 +417,10 @@ def test_postgres_store_query_columns_children_get_and_field_values(
     assert got.spans[0].agent == "agent" and got.spans[0].stage == "stage-a"
     assert got.annotations[0].tag == "tag1"
     assert got.invocation_id == "inv1" and got.idempotency_key == "ikey1"
+    assert got.resumed_question_id == "q-prev"
+    assert got.asked_question_ids == ["ask-1"]
+    assert got.resumed_question_ids == ["resume-1"]
+    assert "resumed question" in got.to_text()
     got_all = asyncio.run(store.get("run1", span_limit=None))
     assert got_all is not None
 

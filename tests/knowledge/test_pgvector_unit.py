@@ -64,6 +64,10 @@ class FakeConnection:
     async def execute(self, statement: Any, params: Any = ()) -> FakeCursor:
         text = str(statement)
         self.db.statements.append((text, params))
+        if "format_type" in text:
+            if self.db.table_dimension is None:
+                return FakeCursor()
+            return FakeCursor([(f"vector({self.db.table_dimension})",)])
         if "SELECT count(*)" in text:
             return FakeCursor(self.db.count_rows)
         if "ORDER BY embedding" in text:
@@ -78,6 +82,7 @@ class FakeDB:
         self.statements: list[tuple[str, Any]] = []
         self.connect_count = 0
         self.closed = False
+        self.table_dimension: int | None = None
         self.count_rows: list[tuple[Any, ...]] = [(3,)]
         self.search_rows: list[tuple[Any, ...]] = [
             ("refund policy", "a.md", {"documentId": "a"}, 0.9)
@@ -146,7 +151,9 @@ def test_pgvector_upsert_search_keyword_count_reconcile_close(
     assert asyncio.run(index.count()) == 0
     assert asyncio.run(index.search([1.0, 0.0])) == []
     assert asyncio.run(index.keyword_search("refund")) == []
-    assert db.statements == []
+    assert db.statements
+    assert all("format_type" in text for text, _ in db.statements)
+    db.statements.clear()
 
     asyncio.run(
         index.upsert(
@@ -248,3 +255,31 @@ def test_pgvector_dimension_errors(monkeypatch: pytest.MonkeyPatch) -> None:
         )
     with pytest.raises(ConfigError, match="pgvector index is 2-dimensional"):
         asyncio.run(index.search([1.0, 0.0, 0.0]))
+
+
+def test_pgvector_infers_existing_table_dimensions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db = _install(monkeypatch)
+    db.table_dimension = 2
+    index = PgVectorIndex("postgresql://test")
+    assert asyncio.run(index.count()) == 3
+    assert len(asyncio.run(index.search([1.0, 0.0]))) == 1
+    assert len(asyncio.run(index.keyword_search("refund"))) == 1
+    asyncio.run(index.reconcile("docs", {"a.md": "h1"}))
+    assert index._dimensions == 2
+
+    # A fresh object against a mismatched existing table fails before inserting.
+    mismatch = _install(monkeypatch)
+    mismatch.table_dimension = 4
+    fresh = PgVectorIndex("postgresql://test")
+    with pytest.raises(ConfigError, match="4-dimensional"):
+        asyncio.run(
+            fresh.upsert(
+                Chunk(text="x", source_uri="x"),
+                [1.0, 0.0],
+                source_id="s",
+                artifact_hash="h",
+            )
+        )
+    assert not any("INSERT INTO" in text for text, _ in mismatch.statements)

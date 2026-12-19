@@ -71,7 +71,10 @@ def resume(
             "resolved_at": datetime.now(UTC),
         }
     )
-    return context.update(question_id, updated)
+    result = context.update(question_id, updated)
+    if result is not None:
+        context.note_question_resumed(question_id)
+    return result
 
 
 def pending_actions(context: Context) -> list[Artifact[PendingAction]]:

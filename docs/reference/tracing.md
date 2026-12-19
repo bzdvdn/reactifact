@@ -161,3 +161,9 @@ Traces, spans and stores. The narrative guide is [Observability](../en/observabi
 ### `keep_trace`
 
 ::: reactifact.tracing.keep_trace
+
+## Timeline
+
+### `build_session_timeline`
+
+::: reactifact.tracing.build_session_timeline

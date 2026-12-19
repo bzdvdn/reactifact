@@ -61,6 +61,14 @@ def _json(value: Any) -> Any:
     return json.loads(value) if isinstance(value, str) else value
 
 
+def string_list(value: Any) -> list[str]:
+    """Decodes a stored JSON array of ids (SQLite TEXT or Postgres JSONB)."""
+    parsed = _json(value)
+    if not isinstance(parsed, list):
+        return []
+    return [str(item) for item in parsed if item is not None]
+
+
 def run_insert_values(
     trace: RunTrace,
     *,
@@ -87,6 +95,9 @@ def run_insert_values(
         trace.invocation_id,
         trace.invocation_scope,
         trace.idempotency_key,
+        trace.resumed_question_id,
+        jsonify(trace.asked_question_ids),
+        jsonify(trace.resumed_question_ids),
     )
 
 
@@ -166,5 +177,6 @@ __all__ = [
     "run_insert_values",
     "span_from_row",
     "span_insert_values",
+    "string_list",
     "tag_assignment_from_row",
 ]

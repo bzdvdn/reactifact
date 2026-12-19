@@ -369,10 +369,15 @@ class QdrantIndex:
 
     async def count(self) -> int:
         """Number of stored points."""
-        response = await self.client.request(
-            "GET",
-            f"/collections/{self.collection}",
-        )
+        try:
+            response = await self.client.request(
+                "GET",
+                f"/collections/{self.collection}",
+            )
+        except SourceError as exc:
+            if exc.status_code == 404:
+                return 0
+            raise
         result: dict[str, Any] = response.get("result", {})
         count = result.get("points_count")
         return int(count) if isinstance(count, int) else 0

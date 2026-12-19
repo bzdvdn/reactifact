@@ -276,6 +276,10 @@ Incremental ingestion and retrieval. The narrative guide is [Knowledge base](../
 
 ::: reactifact.knowledge.KeywordIndexer
 
+### `assert_index_contract`
+
+::: reactifact.knowledge.assert_index_contract
+
 ### `PgVectorIndex`
 
 ::: reactifact.knowledge.PgVectorIndex

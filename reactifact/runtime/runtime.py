@@ -400,12 +400,17 @@ class Runtime:
             else {}
         )
         scope = self.trace_scope or str(request.get("workspace_id", "") or "")
+        resumed_question_ids = self.context.take_resumed_question_ids()
+        metadata_question = str(metadata.get("resumed_question_id", "") or "")
+        if metadata_question and metadata_question not in resumed_question_ids:
+            resumed_question_ids.append(metadata_question)
         self._trace.begin_turn(
             session_id=self.session.session_id if self.session is not None else "",
             scope=scope,
             metadata=metadata,
             parent_run_id=metadata.get("parent_run_id", ""),
             branch=metadata.get("branch", ""),
+            resumed_question_ids=resumed_question_ids,
         )
         self._generation = 0
         # A per-turn id for logs/registry. Tracing mints its own only when a
@@ -810,6 +815,7 @@ class Runtime:
                 if isinstance(op, Delete)
             }
             commit.writes = self._patches.apply(patch, commit)
+            self._trace.record_patch_questions(patch, commit)
             if span is not None:
                 span.writes = self._trace.write_refs(
                     patch, commit.writes, fallback_types=delete_types

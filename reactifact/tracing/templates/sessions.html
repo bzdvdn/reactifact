@@ -74,6 +74,7 @@ function applyTheme(dark){document.documentElement.classList.toggle('dark',dark)
 function initTheme(){let s=null;try{s=localStorage.getItem('reactifact-theme');}catch(_){}applyTheme(s?s==='dark':true);}
 document.getElementById('rows').addEventListener('click',async(e)=>{
   const btn=e.target.closest('[data-del-session]');if(!btn)return;
+  e.stopPropagation();
   const id=btn.getAttribute('data-del-session');
   if(!confirm('Delete all traces for session '+id+'? This cannot be undone.'))return;
   const res=await fetch('__BASE__/api/sessions/'+encodeURIComponent(id),{method:'DELETE'});
@@ -128,7 +129,7 @@ function render(){
   for(const s of state.items){
     const tokens=(s.prompt_tokens||0)+(s.completion_tokens||0);
     html+='<tr class="row" data-id="'+escapeHtml(s.session_id)+'">'+
-      '<td class="run-id">'+escapeHtml(s.session_id)+'</td>'+
+      '<td class="run-id"><a class="session-link" href="__BASE__/sessions/'+encodeURIComponent(s.session_id)+'">'+escapeHtml(s.session_id)+'</a></td>'+
       '<td class="num" style="text-align:right">'+s.runs+'</td>'+
       '<td class="num" style="text-align:right">'+Number(s.duration_ms).toFixed(0)+' ms</td>'+
       '<td class="num" style="text-align:right">'+(tokens||'—')+'</td>'+
@@ -146,8 +147,9 @@ function updatePager(){
   document.getElementById('pageinfo').textContent=`${Math.min(state.total,state.offset+1)}–${Math.min(state.total,state.offset+state.limit)} of ${state.total} · page ${page}/${pages}`;
 }
 document.getElementById('rows').addEventListener('click',(e)=>{
+  if(e.target.closest('[data-del-session]'))return;
   const row=e.target.closest('tr.row');if(!row)return;
-  window.location.href='__BASE__/traces?session_id='+encodeURIComponent(row.dataset.id);
+  window.location.href='__BASE__/sessions/'+encodeURIComponent(row.dataset.id);
 });
 document.getElementById('f-q').addEventListener('input',debounce((e)=>{state.q=e.target.value.trim();state.offset=0;load();}));
 document.getElementById('prev').addEventListener('click',()=>{state.offset=Math.max(0,state.offset-state.limit);load();});

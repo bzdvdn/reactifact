@@ -145,6 +145,10 @@ class Context:
         #: {artifact type: (latest id, max version)}. In-memory for now;
         #: persistence/replay of cursors is a later core milestone.
         self._step_cursors: dict[Any, dict[type, dict[str, int]]] = {}
+        #: HITL questions resumed on this context since the previous turn
+        #: started. Transient (not serialized): the next Runtime turn consumes
+        #: them to stamp `RunTrace.resumed_question_ids` without mutating state.
+        self._resumed_question_ids: list[str] = []
         # Compatibility view for the single-session case (last marked key).
         self._persisted_version = -1
         self._persisted_compacted_at = 0
@@ -604,6 +608,22 @@ class Context:
         from .pending import resume
 
         return resume(self, question_id, answer)
+
+    def note_question_resumed(self, question_id: str) -> None:
+        """Records one HITL question resumed before the next turn."""
+        if question_id and question_id not in self._resumed_question_ids:
+            self._resumed_question_ids.append(question_id)
+
+    def take_resumed_question_ids(self) -> list[str]:
+        """Consumes all HITL questions resumed since the previous turn."""
+        question_ids = self._resumed_question_ids
+        self._resumed_question_ids = []
+        return question_ids
+
+    def take_resumed_question_id(self) -> str:
+        """Compatibility accessor: consumes markers and returns the first."""
+        question_ids = self.take_resumed_question_ids()
+        return question_ids[0] if question_ids else ""
 
     def pending_actions(self) -> list[Artifact[PendingAction]]:
         from .pending import pending_actions

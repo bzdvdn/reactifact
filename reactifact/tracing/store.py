@@ -33,6 +33,7 @@ from ._shared import (
     run_insert_values,
     span_from_row,
     span_insert_values,
+    string_list,
     tag_assignment_from_row,
 )
 from .columns import SpanArtifacts, TraceColumn, extract_columns
@@ -190,7 +191,10 @@ class TraceStore:
                 decisions TEXT NOT NULL DEFAULT '[]',
                 invocation_id TEXT NOT NULL DEFAULT '',
                 invocation_scope TEXT NOT NULL DEFAULT '',
-                idempotency_key TEXT NOT NULL DEFAULT ''
+                idempotency_key TEXT NOT NULL DEFAULT '',
+                resumed_question_id TEXT NOT NULL DEFAULT '',
+                asked_question_ids TEXT NOT NULL DEFAULT '[]',
+                resumed_question_ids TEXT NOT NULL DEFAULT '[]'
             );
             CREATE TABLE IF NOT EXISTS spans (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -313,6 +317,16 @@ class TraceStore:
             if column not in run_cols:
                 self._conn.execute(
                     f"ALTER TABLE runs ADD COLUMN {column} TEXT NOT NULL DEFAULT ''"
+                )
+        if "resumed_question_id" not in run_cols:
+            self._conn.execute(
+                "ALTER TABLE runs ADD COLUMN resumed_question_id "
+                "TEXT NOT NULL DEFAULT ''"
+            )
+        for column in ("asked_question_ids", "resumed_question_ids"):
+            if column not in run_cols:
+                self._conn.execute(
+                    f"ALTER TABLE runs ADD COLUMN {column} TEXT NOT NULL DEFAULT '[]'"
                 )
         self._conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_runs_scope_started "
@@ -463,8 +477,9 @@ class TraceStore:
                 "INSERT INTO runs (id, session_id, scope, parent_run_id, branch, "
                 "metadata, started_at, duration_ms, outcome, prompt_tokens, "
                 "completion_tokens, truncated, decisions, invocation_id, "
-                "invocation_scope, idempotency_key) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "invocation_scope, idempotency_key, resumed_question_id, "
+                "asked_question_ids, resumed_question_ids) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 run_insert_values(trace, timestamp=lambda moment: moment.timestamp()),
             )
             for span in trace.spans:
@@ -718,7 +733,8 @@ class TraceStore:
         rows = self._conn.execute(
             f"SELECT id, session_id, scope, parent_run_id, branch, metadata, "
             f"started_at, duration_ms, outcome, prompt_tokens, completion_tokens, "
-            f"(SELECT COUNT(*) FROM spans WHERE run_id = runs.id) AS spans_count "
+            f"(SELECT COUNT(*) FROM spans WHERE run_id = runs.id) AS spans_count, "
+            f"resumed_question_id, asked_question_ids, resumed_question_ids "
             f"FROM runs{where_sql} ORDER BY {sort_col} {direction} LIMIT ? OFFSET ?",
             (*args, limit, offset),
         ).fetchall()
@@ -743,6 +759,9 @@ class TraceStore:
                 "prompt_tokens": row[9],
                 "completion_tokens": row[10],
                 "spans": row[11],
+                "resumed_question_id": str(row[12] or "") if len(row) > 12 else "",
+                "asked_question_ids": (string_list(row[13]) if len(row) > 13 else []),
+                "resumed_question_ids": (string_list(row[14]) if len(row) > 14 else []),
                 "tags": tags_by_run.get(row[0], []),
                 "fields": fields_by_run.get(row[0], {}),
                 "fields_truncated": bool(
@@ -867,7 +886,8 @@ class TraceStore:
         row = self._conn.execute(
             "SELECT id, session_id, scope, parent_run_id, branch, metadata, "
             "started_at, duration_ms, outcome, truncated, decisions, "
-            "invocation_id, invocation_scope, idempotency_key "
+            "invocation_id, invocation_scope, idempotency_key, "
+            "resumed_question_id, asked_question_ids, resumed_question_ids "
             "FROM runs WHERE id = ?",
             (trace_id,),
         ).fetchone()
@@ -915,6 +935,9 @@ class TraceStore:
             invocation_id=str(row[11] or ""),
             invocation_scope=str(row[12] or ""),
             idempotency_key=str(row[13] or ""),
+            resumed_question_id=str(row[14] or "") if len(row) > 14 else "",
+            asked_question_ids=string_list(row[15]) if len(row) > 15 else [],
+            resumed_question_ids=string_list(row[16]) if len(row) > 16 else [],
         )
 
     def _sessions_sync(

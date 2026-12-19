@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>reactifact session</title>
+<link rel="icon" type="image/svg+xml" href="__BASE__/traces/assets/favicon.svg"/>
+<link rel="stylesheet" href="__BASE__/traces/assets/app.css"/>
+<script>(function(){try{var s=localStorage.getItem('reactifact-theme');var d=s?s==='dark':true;document.documentElement.classList.toggle('dark',d);}catch(e){document.documentElement.classList.add('dark');}})();</script>
+</head>
+<body>
+<div class="app" id="app">
+  <aside class="sidebar">
+    <a class="brand" href="__BASE__/traces">
+      <svg width="22" height="22" viewBox="0 0 512 512" fill="none" aria-hidden="true"><defs><mask id="brand-r"><g stroke="#fff" stroke-width="38" stroke-linecap="round" stroke-linejoin="round"><line x1="150" y1="100" x2="150" y2="420"/><line x1="150" y1="100" x2="300" y2="100"/><path d="M300 100 C368 100 390 140 390 195 C390 250 368 290 300 290"/><line x1="300" y1="290" x2="389" y2="415"/></g><path d="M414 455 L375 439 L403 404 Z" fill="#fff"/><circle cx="150" cy="420" r="17" fill="#000"/></mask></defs><rect width="512" height="512" fill="currentColor" mask="url(#brand-r)"/><circle cx="150" cy="420" r="23" stroke="currentColor" stroke-width="8"/></svg>
+      <span class="name">reactifact <em>traces</em></span>
+    </a>
+    <nav class="nav">
+      <a class="nav-item" href="__BASE__/traces">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="2.2"/><circle cx="19" cy="5" r="2.2"/><circle cx="19" cy="19" r="2.2"/><path d="M7.2 11 16.8 6M7.2 13l9.6 5"/></svg>
+        <span class="nav-label">Traces</span>
+      </a>
+      <a class="nav-item active" href="__BASE__/sessions">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H8l-4 4z"/></svg>
+        <span class="nav-label">Sessions</span>
+      </a>
+    </nav>
+    <div class="side-spacer"></div>
+    <div class="side-foot">
+      <button class="side-btn" id="theme" title="toggle theme" aria-label="toggle theme">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+        <span class="nav-label" id="theme-label">Theme</span>
+      </button>
+      <button class="side-btn" id="collapse" title="collapse sidebar" aria-label="collapse sidebar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>
+        <span class="nav-label">Collapse</span>
+      </button>
+    </div>
+  </aside>
+  <div class="scrim" id="scrim"></div>
+  <div class="content">
+    <header class="topbar">
+      <button class="icon-btn" id="menu-btn" aria-label="open navigation">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+      </button>
+      <div class="crumb"><a href="__BASE__/sessions">sessions</a><span class="sep">/</span><b id="sid">…</b></div>
+      <div class="spacer"></div>
+      <span class="count" id="summary">loading…</span>
+      <a class="btn sm" id="raw-traces" href="__BASE__/traces">traces</a>
+    </header>
+    <main>
+      <div class="card hitl-summary-card" id="hitl-summary-card" style="display:none">
+        <div class="hitl-summary" id="hitl-summary"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Conversation</h2><span class="hint">runs of this session in chronological order; HITL questions link ask → answer runs</span></div>
+        <div class="card-body" id="transcript"><div class="empty">Loading session timeline…</div></div>
+      </div>
+    </main>
+  </div>
+</div>
+<script>
+const SESSION_ID=__SESSION_ID__;
+let loading=false;
+function applyTheme(dark){document.documentElement.classList.toggle('dark',dark);const l=document.getElementById('theme-label');if(l)l.textContent=dark?'Light mode':'Dark mode';try{localStorage.setItem('reactifact-theme',dark?'dark':'light');}catch(_){}}
+function initTheme(){let s=null;try{s=localStorage.getItem('reactifact-theme');}catch(_){}applyTheme(s?s==='dark':true);}
+document.getElementById('theme').addEventListener('click',()=>applyTheme(!document.documentElement.classList.contains('dark')));
+(function initShell(){
+  const app=document.getElementById('app');
+  let collapsed=false;try{collapsed=localStorage.getItem('reactifact-sidebar')==='collapsed';}catch(_){}
+  app.classList.toggle('collapsed',collapsed);
+  document.getElementById('collapse').addEventListener('click',()=>{collapsed=!collapsed;app.classList.toggle('collapsed',collapsed);try{localStorage.setItem('reactifact-sidebar',collapsed?'collapsed':'expanded');}catch(_){}});
+  document.getElementById('menu-btn').addEventListener('click',()=>app.classList.toggle('nav-open'));
+  document.getElementById('scrim').addEventListener('click',()=>app.classList.remove('nav-open'));
+})();
+function escapeHtml(s){return String(s??'').replace(/[&<>"']/g,(ch)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
+function shortId(id){const s=String(id||'');return s.length>18?s.slice(0,8)+'…'+s.slice(-6):s;}
+function fmtTime(t){try{const d=typeof t==='number'?new Date(t*1000):new Date(t);return isNaN(d.getTime())?'—':d.toLocaleString();}catch(_){return '—';}}
+function parseData(s){try{const v=JSON.parse(s||'null');return v&&typeof v==='object'&&!Array.isArray(v)?v:{};}catch(_){return {};}}
+function cardData(c){return parseData(c&&(c.full_data||c.data));}
+function answerText(q){
+  const d=q.resolution_data;
+  if(d&&typeof d==='object'){
+    if(typeof d.approved==='boolean')return d.approved?'yes':'no';
+    for(const k of ['text','answer','value','note'])if(typeof d[k]==='string')return d[k];
+  }
+  for(const k of ['resolution','text','answer','value','note']){
+    if(typeof q[k]==='string'&&q[k])return q[k];
+  }
+  return d?JSON.stringify(d):'';
+}
+function runLink(id,label){return '<a class="run-link" href="__BASE__/traces/'+encodeURIComponent(id)+'">'+escapeHtml(label||('run #'+shortId(id)))+'</a>';}
+function runJump(id,label){return '<a class="run-jump" href="#run-'+escapeHtml(id)+'" data-scroll-run="'+escapeHtml(id)+'">'+escapeHtml(label||('run #'+shortId(id)))+'</a>';}
+function questionBadge(answered){
+  return answered?'<span class="badge ok"><span class="dot"></span>ANSWERED</span>':'<span class="badge amber"><span class="dot"></span>WAITING FOR HUMAN</span>';
+}
+function questionCard(q, finalQuestions){
+  const final=finalQuestions[q.id]||q;
+  const text=q.question||final.question||'Human question';
+  const kind=(final.kind||q.kind||'question');
+  const answered=!!(final.answered||q.answered);
+  const answer=answerText(final.answered?final:q);
+  const askedHere=q.role!=='resumed';
+  const askRun=final.asked_in_run_id||q.asked_in_run_id||'';
+  const answerRun=final.answered_in_run_id||q.answered_in_run_id||'';
+  let bridge='';
+  if(askedHere){
+    if(answered){
+      const target=answerRun?runJump(answerRun,'run #'+shortId(answerRun)):'<span class="muted">another run</span>';
+      bridge='<div class="hitl-bridge-line"><span class="arrow">↳</span> answered in '+target+'</div>';
+    } else {
+      bridge='<div class="hitl-bridge-line waiting"><span class="arrow">↳</span> waiting for the next human turn to answer</div>';
+    }
+  } else {
+    const target=askRun?runJump(askRun,'run #'+shortId(askRun)):'<span class="muted">unknown ask run</span>';
+    bridge='<div class="hitl-bridge-line"><span class="arrow">↑</span> answering question asked in '+target+'</div>';
+  }
+  const schema=final.resolution_schema?'<details class="hitl-schema"><summary>answer schema</summary><pre class="adata">'+escapeHtml(JSON.stringify(final.resolution_schema,null,2))+'</pre></details>':'';
+  let body='';
+  if(answered){
+    body='<div class="hitl-answer"><span class="label">HUMAN ANSWER</span><span class="value">'+escapeHtml(answer||'—')+'</span>'+(final.resolved_at?'<span class="hitl-at">'+escapeHtml(fmtTime(final.resolved_at))+'</span>':'')+'</div>';
+  } else {
+    body='<div class="hitl-wait">waiting for the next user turn to resume this question</div>';
+  }
+  return '<div class="hitl-card '+(answered?'answered':'waiting')+(askedHere?' asked-side':' answer-side')+'" data-qid="'+escapeHtml(q.id)+'">'+
+    '<div class="hitl-head"><span class="hitl-badge">HITL</span>'+questionBadge(answered)+
+      '<span class="hitl-kind">'+escapeHtml(kind)+'</span><code>#'+escapeHtml(shortId(q.id))+'</code>'+
+      '<span class="hitl-role">'+(askedHere?'asked here':'resumed here')+'</span></div>'+
+    bridge+
+    '<div class="hitl-question">'+escapeHtml(text)+'</div>'+
+    body+schema+
+  '</div>';
+}
+function answerCard(a, finalQuestions){
+  const q=finalQuestions[a.question_id]||{};
+  const askRun=q.asked_in_run_id||'';
+  return '<div class="hitl-card answered human-answer" data-qid="'+escapeHtml(a.question_id||'')+'">'+
+    '<div class="hitl-head"><span class="hitl-badge">HITL</span><span class="badge ok"><span class="dot"></span>HUMAN ANSWER</span>'+
+      '<span class="hitl-kind">'+escapeHtml(a.data_type||'answer')+'</span><code>#'+escapeHtml(shortId(a.artifact_id))+'</code></div>'+
+    '<div class="hitl-question">'+escapeHtml(q.question||'Answer to a human question')+'</div>'+
+    '<div class="hitl-answer"><span class="label">ANSWER</span><span class="value">'+escapeHtml(a.text||'—')+'</span></div>'+
+    '<div class="hitl-links">'+(askRun?'<span>asked in '+runJump(askRun,'run #'+shortId(askRun))+'</span>':'')+
+      '<span>answer artifact <code>#'+escapeHtml(shortId(a.artifact_id))+'</code></span></div>'+
+  '</div>';
+}
+function renderHitlSummary(data){
+  const card=document.getElementById('hitl-summary-card');const el=document.getElementById('hitl-summary');
+  const list=data.questions||[];
+  if(!card||!el)return;
+  if(!list.length){card.style.display='none';el.innerHTML='';return;}
+  const waiting=list.filter(q=>!q.answered), answered=list.filter(q=>q.answered);
+  const pct=Math.round(answered.length*100/Math.max(1,list.length));
+  el.innerHTML='<div class="hitl-summary-head"><span class="hitl-badge">HITL</span><b>'+list.length+' question'+(list.length===1?'':'s')+'</b>'+
+    ' <span class="hitl-summary-count waiting">'+waiting.length+' waiting</span>'+
+    ' <span class="hitl-summary-count ok">'+answered.length+' answered</span>'+
+    '<span class="hitl-progress" title="'+pct+'% answered"><i style="width:'+pct+'%"></i></span>'+
+    '<span class="hitl-summary-tip">click a question to jump to its run</span></div>'+
+    '<div class="hitl-ribbon">'+list.map(q=>{
+      const answered=!!q.answered;
+      const askRun=q.asked_in_run_id||'', answerRun=q.answered_in_run_id||'';
+      const targetRun=askRun||answerRun;
+      const href=targetRun?('#run-'+escapeHtml(targetRun)):'#';
+      const jump=targetRun?' data-scroll-run="'+escapeHtml(targetRun)+'"':'';
+      let meta='';
+      if(answered&&askRun&&answerRun)meta='#'+shortId(askRun)+' → #'+shortId(answerRun);
+      else if(askRun)meta='run #'+shortId(askRun);
+      else if(answerRun)meta='run #'+shortId(answerRun);
+      else meta='run unknown';
+      return '<a class="hitl-pill '+(answered?'answered':'waiting')+'" href="'+href+'"'+jump+' data-qid="'+escapeHtml(q.id)+'">'+
+        '<span class="dot '+(answered?'ok':'amber')+'"></span>'+
+        '<span class="hitl-pill-q">'+escapeHtml((q.question||q.id).slice(0,74))+'</span>'+
+        '<span class="hitl-pill-meta">'+escapeHtml(meta)+'</span></a>';
+    }).join('')+'</div>';
+  card.style.display='block';
+}
+function writeCard(a){
+  const type=a.data_type||'artifact';
+  const isQ=type==='PendingQuestion'||String(a.artifact_id||'').startsWith('pendingquestion:');
+  const isHuman=String(a.artifact_id||'').startsWith('human:');
+  let badge='';
+  if(isQ){const d=cardData(a);badge=' <span class="badge '+(d.answered?'ok':'amber')+'">'+(d.answered?'ANSWERED QUESTION':'WAITING FOR HUMAN')+'</span>';}
+  if(isHuman)badge=' <span class="badge ok">HUMAN ANSWER</span>';
+  const data=a.full_data||a.data;
+  return '<div class="sess-art"><div class="sess-art-head"><span class="tag '+(a.op_type==='create'?'write':'read')+'">'+escapeHtml(a.op_type||'write')+'</span>'+
+    '<code>'+escapeHtml(type)+'</code> <span class="muted">#'+escapeHtml(shortId(a.artifact_id))+' v'+(a.version||0)+'</span>'+badge+'</div>'+
+    (data?'<pre class="adata">'+escapeHtml(String(data).length>1200?String(data).slice(0,1200)+'…':String(data))+'</pre>':'')+'</div>';
+}
+function spanRows(spans){
+  if(!spans.length)return '';
+  return '<details class="sess-spans"><summary>'+spans.length+' agent span'+(spans.length===1?'':'s')+'</summary><div class="sess-span-list">'+
+    spans.map(s=>'<div class="sess-span'+(s.error?' err':'')+'">'+
+      '<span class="sess-agent">'+escapeHtml(s.agent)+'</span>'+
+      (s.human_bridge?' <span class="hitl-badge">HITL bridge</span>':'')+
+      '<span class="muted">'+escapeHtml(s.event_artifact_type||s.event_type||'event')+'</span>'+
+      (s.error?'<span class="sess-err">'+escapeHtml(s.error)+'</span>':'')+
+      '<span class="sess-span-stat">'+Number(s.latency_ms||0).toFixed(1)+' ms · '+s.llm_calls+' llm · '+s.tools+' tools · '+s.operations+' ops</span>'+
+      '<span class="muted">→ '+Number(s.writes||0)+' writes · '+Number(s.reads||0)+' reads</span>'+
+    '</div>').join('')+'</div></details>';
+}
+function render(data){
+  document.getElementById('sid').textContent=data.session_id;
+  document.title='Session '+data.session_id+' · reactifact';
+  document.getElementById('raw-traces').href='__BASE__/traces?session_id='+encodeURIComponent(data.session_id);
+  const questions={};(data.questions||[]).forEach(q=>{questions[q.id]=q;});
+  const runs=data.runs||[];
+  document.getElementById('summary').textContent=data.total_runs+' run'+(data.total_runs===1?'':'s');
+  renderHitlSummary(data);
+  if(!runs.length){document.getElementById('transcript').innerHTML='<div class="empty">No runs in this session yet.</div>';return;}
+  const html=runs.map(t=>{
+    const outcomeCls=t.outcome==='completed'?'ok':(t.outcome==='failed'?'err':'amber');
+    const user=(t.user_messages||[]).map(m=>'<div class="msg user"><div class="msg-role">user</div><div class="msg-text">'+escapeHtml(m.text||'')+'</div><div class="msg-meta">artifact #'+escapeHtml(shortId(m.artifact_id))+'</div></div>').join('');
+    const qs=(t.questions||[]).map(q=>questionCard(q,questions)).join('');
+    const answers=(t.answers||[]).map(a=>answerCard(a,questions)).join('');
+    const assistant=(t.assistant_messages||[]).map(m=>'<div class="msg assistant"><div class="msg-role">assistant</div><div class="msg-text">'+escapeHtml(m.text||'')+'</div><div class="msg-meta">artifact #'+escapeHtml(shortId(m.artifact_id))+'</div></div>').join('');
+    const unresolvedNoUser=!user&&!qs&&!assistant;
+    const artifacts=(t.writes||[]).length?'<details class="sess-artifacts"><summary>'+(t.writes||[]).length+' written artifact'+((t.writes||[]).length===1?'':'s')+(unresolvedNoUser?'':' · show all')+'</summary><div class="sess-art-list">'+(t.writes||[]).map(writeCard).join('')+'</div></details>':'';
+    const resumed=(t.resumed_question_ids||[]).length?'<span class="badge neutral">'+t.resumed_question_ids.length+' resumed HITL'+(t.resumed_question_ids.length===1?'':'s')+'</span>':(t.resumed_question_id?'<span class="badge neutral">resumed HITL #'+escapeHtml(shortId(t.resumed_question_id))+'</span>':'');
+    return '<section class="run-card'+(t.questions&&t.questions.length?' has-hitl':'')+'" id="run-'+escapeHtml(t.run_id)+'" data-run="'+escapeHtml(t.run_id)+'">'+
+      '<div class="run-head">'+
+        runLink(t.run_id,'run #'+shortId(t.run_id))+
+        '<span class="badge '+outcomeCls+'"><span class="dot"></span>'+escapeHtml(t.outcome||'?')+'</span>'+
+        (t.branch?'<span class="badge neutral">'+escapeHtml(t.branch)+'</span>':'')+
+        resumed+
+        '<span class="run-time" title="'+escapeHtml(fmtTime(t.started_at))+'">'+escapeHtml(fmtTime(t.started_at))+' · '+Number(t.duration_ms||0).toFixed(0)+' ms</span>'+
+      '</div>'+
+      '<div class="run-flow">'+user+qs+answers+assistant+
+        (unresolvedNoUser?'<div class="run-empty muted">No chat message or HITL answer in this run — see written artifacts below.</div>':'')+
+      '</div>'+
+      artifacts+spanRows(t.spans||[])+
+      '<div class="run-links"><a class="btn sm" href="__BASE__/traces/'+encodeURIComponent(t.run_id)+'">open run</a></div>'+
+    '</section>';
+  }).join('');
+  document.getElementById('transcript').innerHTML='<div class="session-runs">'+html+'</div>';
+}
+function bindHitlInteractions(){
+  const root=document.getElementById('transcript');
+  const sum=document.getElementById('hitl-summary');
+  const all=(qid)=>Array.from(document.querySelectorAll('.hitl-card')).filter(el=>el.dataset.qid===qid);
+  const findRun=(id)=>Array.from(document.querySelectorAll('[data-run]')).find(el=>el.dataset.run===id);
+  [root,sum].forEach(el=>{
+    if(!el)return;
+    el.addEventListener('mouseover',e=>{
+      const card=e.target.closest('[data-qid]');if(!card)return;
+      all(card.dataset.qid).forEach(n=>n.classList.add('hitl-linked'));
+    });
+    el.addEventListener('mouseout',e=>{
+      const card=e.target.closest('[data-qid]');if(!card)return;
+      all(card.dataset.qid).forEach(n=>n.classList.remove('hitl-linked'));
+    });
+    el.addEventListener('click',e=>{
+      const jump=e.target.closest('[data-scroll-run]');if(jump){
+        e.preventDefault();
+        const target=findRun(jump.dataset.scrollRun);
+        if(target){target.scrollIntoView({behavior:'smooth',block:'start'});target.classList.add('run-flash');setTimeout(()=>target.classList.remove('run-flash'),1600);}
+        return;
+      }
+      const card=e.target.closest('.hitl-card[data-qid]');
+      if(card)all(card.dataset.qid).forEach(n=>n.classList.add('hitl-linked'));
+    });
+  });
+}
+async function load(){
+  if(loading)return;
+  loading=true;
+  try{
+    const res=await fetch('__BASE__/api/sessions/'+encodeURIComponent(SESSION_ID)+'/timeline');
+    if(res.status===404)throw new Error('session not found');
+    if(!res.ok)throw new Error('HTTP '+res.status);
+    render(await res.json());
+  }catch(err){
+    document.getElementById('summary').textContent='';
+    document.getElementById('transcript').innerHTML='<div class="empty">Could not load session timeline — '+escapeHtml(err&&err.message?err.message:String(err))+'<div style="margin-top:12px"><button class="btn" id="retry">retry</button></div></div>';
+    const b=document.getElementById('retry');if(b)b.addEventListener('click',load);
+  }finally{loading=false;}
+}
+initTheme();bindHitlInteractions();load();
+</script>
+</body>
+</html>

@@ -23,13 +23,46 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   commands are traced as `OperationRun(kind="sandbox")` with command,
   backend/sandbox ids, policy type, exit code, timeout, and clipped/redacted
   output; the trace UI adds sandbox operation styling, metadata and a quick
-  filter. English and Russian sandbox docs were added and linked from the
-  safety guide.
+  filter. Sandbox policy also bounds output bytes while reading (`max_output_bytes`);
+  overflowing commands are killed with `output_limit_exceeded=True` and the
+  container is closed. Docker/Podman hardening adds `--init`, `--memory-swap`,
+  configurable `--ulimit nofile` and tmpfs sizes; cleanup failures are logged
+  instead of swallowed, and an optional live isolation/cleanup test is gated by
+  `TEST_SANDBOX_RUNTIME`. English and Russian sandbox docs were added and linked
+  from the safety guide.
 - **Typed operation kinds (`OperationKind`).** Added a `StrEnum` for built-in
   `OperationRun.kind` values (`embedding`, `index`, `retrieval`, `sandbox`),
   used by the embedding/index wrappers, knowledge queries and sandbox tracing.
   `OperationRun.kind` still accepts plain and custom strings so stored traces
   and external producers stay compatible; JSON wire values are unchanged.
+- **Reusable index contract suite.** Added
+  `reactifact.knowledge.assert_index_contract(index)` and ran it against
+  `MemoryIndex`, `SqliteIndex`, `QdrantIndex`, `PgVectorIndex` and
+  `ChromaIndex`: deterministic upserts, metadata/ACL/local `source_id` and
+  keyword filters, per-source reconciliation, dimension/empty-vector errors,
+  optional batch/keyword/count capabilities and `aclose()`. Custom adapter
+  recipes in the knowledge docs show the same contract.
+- **Linked HITL run trace timeline.** `RunTrace` now records
+  `asked_question_ids`, `resumed_question_ids` (and compat
+  `resumed_question_id`) so HITL questions link explicitly to the run that
+  asked them and the run that resumed them; `TraceStore`/`PostgresStore` persist
+  the id lists as JSON and migrate existing databases, and timeline enrichment
+  is built only from trace-store rows/spans (no `SessionStore` access). The
+  trace router adds `GET /api/sessions/{id}/runs`, `GET /api/sessions/{id}/timeline`
+  and `/sessions/{id}`: a chronological chat-like transcript with user/assistant
+  messages, paired HITL question/answer cards, artifacts and span summaries.
+  Run pages show a **Human in the loop** chain (`Asked run → Answered run →
+  answer artifact`) and bridge artifacts. Session timelines intentionally avoid
+  numbering runs as Turns (1, 2, 3, …) because a `session_id` such as a user UID
+  can be reused after the application resets its session; ordering is by run
+  id/time and explicit HITL links. Legacy traces without the explicit id lists
+  are linked heuristically via `PendingQuestion`/provenance refs, once per
+  question. The common traces table groups HITL exchanges in an outlined
+  group: with default newest-first order the answer run comes first (`HITL
+  answer`, `resolves #ask`) and the ask run is indented below it as a `↳`
+  ladder step (`HITL ask`, `answered`/`waiting`); chains form a descending
+  staircase and waiting questions get an amber group outline. Row links,
+  checkboxes, tags, sorting and filters keep working.
 
 ### Fixed
 
@@ -44,6 +77,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   `get_logger`, old configured handlers are closed on reconfiguration, and
   `tests/test_logging.py` is restored for the typed Flow API. Docs corrected
   to match the actual correlation scope and note that logs are not redacted.
+- **PgVector reopening and concurrency.** `PgVectorIndex` now reads the vector
+  dimension of an existing `vector(n)` table when `dimensions=` is omitted
+  (instead of returning empty results / skipping reconciliation), rejects a
+  mismatched upsert before writing, and serializes all DB operations on its
+  connection. Tests cover existing-table inference/mismatch and SQL/control
+  flow through a fake psycopg driver.
+- **Index parity edge cases.** `MemoryIndex.keyword_search` and
+  `SqliteIndex.keyword_search` now omit zero-score non-matches (matching the
+  remote indexes and avoiding noise in hybrid RRF); both gained an idempotent
+  `aclose()`. `QdrantIndex.count()` returns `0` before its collection exists,
+  matching the other indexes instead of failing with a 404.
 
 ## [0.41.0] — 2026-12-19
 

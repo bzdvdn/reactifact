@@ -18,7 +18,7 @@ import asyncio
 import json
 import time
 import uuid
-from collections.abc import AsyncIterator, Callable, Iterable, Mapping
+from collections.abc import AsyncIterator, Callable, Iterable, Mapping, Sequence
 from contextvars import ContextVar, Token
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -654,6 +654,12 @@ class RunTracer:
         #: Parent run (subflow/branch) and branch label, copied onto `RunTrace`.
         self.parent_run_id = ""
         self.branch = ""
+        #: PendingQuestions resumed by this turn (copied onto `RunTrace`).
+        self.resumed_question_ids: list[str] = []
+        #: Compatibility scalar: first resumed question this turn.
+        self.resumed_question_id = ""
+        #: PendingQuestions created by this turn's committed patches.
+        self.asked_question_ids: list[str] = []
         #: App-provided run metadata (copied onto `RunTrace.metadata`).
         self.metadata: dict[str, str] = {}
         #: Wall-clock start of the current turn, used as the trace's `started_at`
@@ -851,6 +857,38 @@ class RunTracer:
         data = artifact.data if artifact is not None else None
         return type(data).__name__ if data is not None else ""
 
+    def record_patch_questions(self, patch: Any, commit: Any) -> None:
+        """Collects PendingQuestions created by a committed patch for the run.
+
+        Captured from the patch/commit, not from clipped `ArtifactRef.data`, so
+        the ask-run link stays exact even when trace payloads are truncated.
+        """
+        if self.tracer is None:
+            return
+        try:
+            from ..interrupt import PendingQuestion
+            from ..patches import Create
+
+            created = {
+                write.artifact_id
+                for write in getattr(commit, "writes", ())
+                if getattr(write, "op_type", "") == "create"
+            }
+            for op in getattr(patch, "operations", ()):
+                if not isinstance(op, Create) or not isinstance(
+                    op.data, PendingQuestion
+                ):
+                    continue
+                artifact_id = getattr(op, "artifact_id", "") or getattr(op, "id", "")
+                if (
+                    artifact_id
+                    and artifact_id in created
+                    and artifact_id not in self.asked_question_ids
+                ):
+                    self.asked_question_ids.append(artifact_id)
+        except Exception as exc:  # noqa: BLE001 — best-effort observability
+            _swallow_tracing_error("record_patch_questions", exc)
+
     def read_refs(self, reads: list[CommitRead]) -> list[ArtifactRef]:
         return [
             self.artifact_ref(
@@ -941,6 +979,8 @@ class RunTracer:
         metadata: dict[str, str] | None = None,
         parent_run_id: str = "",
         branch: str = "",
+        resumed_question_id: str = "",
+        resumed_question_ids: Sequence[str] | None = None,
     ) -> None:
         if self.tracer is None:
             return
@@ -969,6 +1009,16 @@ class RunTracer:
         self.scope = scope
         self.parent_run_id = parent_run_id
         self.branch = branch
+        resolved_resumed: list[str] = []
+        for qid in (
+            *(resumed_question_ids or ()),
+            *([resumed_question_id] if resumed_question_id else ()),
+        ):
+            if qid and qid not in resolved_resumed:
+                resolved_resumed.append(qid)
+        self.resumed_question_ids = resolved_resumed
+        self.resumed_question_id = resolved_resumed[0] if resolved_resumed else ""
+        self.asked_question_ids = []
         self.metadata = dict(metadata or {})
         self._trace_data_cache = {}
         self.started_at = datetime.now(UTC)
@@ -1177,6 +1227,9 @@ class RunTracer:
             scope=self.scope,
             parent_run_id=self.parent_run_id,
             branch=self.branch,
+            resumed_question_id=self.resumed_question_id,
+            resumed_question_ids=list(self.resumed_question_ids),
+            asked_question_ids=list(self.asked_question_ids),
             metadata=self.metadata,
             spans=self.spans,
             decisions=self.decisions,

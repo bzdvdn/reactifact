@@ -71,6 +71,7 @@ def record_sandbox_run(
                     "exit_code": result.exit_code,
                     "timed_out": result.timed_out,
                     "truncated": result.truncated,
+                    "output_limit_exceeded": result.output_limit_exceeded,
                     "stdout": result.stdout,
                     "stderr": result.stderr,
                 }

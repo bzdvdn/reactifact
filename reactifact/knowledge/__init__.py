@@ -104,6 +104,7 @@ from .indexes import (
     PgVectorIndex,
     QdrantIndex,
     SqliteIndex,
+    assert_index_contract,
     reciprocal_rank_fusion,
 )
 from .ledger import (
@@ -231,6 +232,7 @@ __all__ = [
     "KnowledgePipeline",
     "KnowledgeRefresher",
     "ListingConnector",
+    "assert_index_contract",
     "MarkdownExtractor",
     "MMR",
     "NullLedger",

@@ -226,9 +226,15 @@ class SqliteIndex:
 
         rows = await asyncio.to_thread(_read)
         query_tokens = tokenize(text)
+        if not query_tokens:
+            return []
         scores = bm25_scores(query_tokens, [tokenize(row[0]) for row in rows])
         ranked = sorted(
-            zip(rows, scores, strict=True),
+            (
+                (row, score)
+                for row, score in zip(rows, scores, strict=True)
+                if score > 0.0
+            ),
             key=lambda item: item[1],
             reverse=True,
         )
@@ -252,6 +258,17 @@ class SqliteIndex:
             return int(row[0]) if row else 0
 
         return await asyncio.to_thread(_count)
+
+    async def aclose(self) -> None:
+        """Close the persistent SQLite connection (idempotent)."""
+
+        def _close() -> None:
+            with self._lock:
+                if self._connection is not None:
+                    self._connection.close()
+                    self._connection = None
+
+        await asyncio.to_thread(_close)
 
 
 __all__ = ["SqliteIndex"]

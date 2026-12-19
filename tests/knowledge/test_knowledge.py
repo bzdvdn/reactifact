@@ -1096,7 +1096,10 @@ def test_query_reports_retrieval_diagnostics() -> None:
     assert hybrid
     assert all(hit.score_kind == "rrf" for hit in hybrid)
     assert all(hit.dense_rank is not None for hit in hybrid)
-    assert all(hit.keyword_rank is not None for hit in hybrid)
+    # Only the document containing "refund" gets a keyword rank; the dense-only
+    # hit (with a positive dense score but zero BM25) keeps keyword_rank None.
+    assert any(hit.keyword_rank is not None for hit in hybrid)
+    assert any(hit.keyword_rank is None for hit in hybrid)
 
 
 def test_rerank_diagnostics_keep_parent_ranks() -> None:

@@ -99,7 +99,9 @@ def _result_output(result: SandboxResult) -> ToolOutput:
         parts.append(result.stdout)
     if result.stderr:
         parts.append(result.stderr)
-    if result.timed_out:
+    if result.output_limit_exceeded:
+        parts.append("[output limit exceeded]")
+    elif result.timed_out:
         parts.append("[command timed out]")
     elif result.exit_code != 0:
         parts.append(f"[exit code {result.exit_code}]")

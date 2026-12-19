@@ -293,10 +293,15 @@ rerank = llm_reranker(
 
 `PgVectorIndex` требует `pip install "reactifact[pg]"` и базу с расширением
 pgvector. Передайте `dsn=` или `dsn_env=`; `text_search_config` по умолчанию
-`simple` (языконейтрально), можно `english` для стемминга. `ChromaIndex`
-опционален: `pip install "reactifact[knowledge-chroma]"`. Значения metadata
-строкифицируются под scalar-only ограничение Chroma; полные исходные metadata
-сохраняются в `__metadata` и возвращаются в `SearchHit.metadata`.
+`simple` (языконейтрально), можно `english` для стемминга. Если `dimensions=`
+не передан, размерность `vector(n)` существующей таблицы читается из схемы БД,
+поэтому после перезапуска приложения можно искать и делать reconcile без
+повторного указания размерности; upsert вектора другой размерности всё равно
+падает с `ConfigError` до записи. Операции с БД на одном экземпляре
+`PgVectorIndex` сериализуются его connection-lock. `ChromaIndex` опционален:
+`pip install "reactifact[knowledge-chroma]"`. Значения metadata строкифицируются
+под scalar-only ограничение Chroma; полные исходные metadata сохраняются в
+`__metadata` и возвращаются в `SearchHit.metadata`.
 
 ## Инкрементальная индексация
 
@@ -554,6 +559,115 @@ pipeline = KnowledgePipeline(
 `MemoryIndex`, `SqliteIndex`, `QdrantIndex`, `PgVectorIndex` и `ChromaIndex` —
 референсные реализации одного контракта; адаптер под Milvus — это просто ещё
 один класс, переданный как `index=`.
+
+### Свой индекс
+
+Хранилищу достаточно реализовать `upsert`, `reconcile`, `search` (и
+`aclose`); минимальный адаптер выглядит так:
+
+```python
+from collections.abc import Mapping, Sequence
+
+from reactifact.knowledge import Chunk, SearchHit
+from reactifact.knowledge.indexes import check_dimensions, point_id
+
+
+class MyIndex:
+    def __init__(self) -> None:
+        self._rows = {}
+        self._dimensions = None
+
+    async def upsert(self, chunk, vector, *, source_id, artifact_hash):
+        self._dimensions = check_dimensions(
+            self._dimensions, vector, backend="myindex"
+        )
+        pid = str(
+            point_id(
+                chunk.source_uri,
+                chunk.text,
+                chunk_index=chunk.metadata.get("chunk_index"),
+            )
+        )
+        self._rows[pid] = (chunk, vector, source_id, artifact_hash)
+
+    async def reconcile(self, source_id: str, current: Mapping[str, str]) -> None:
+        for pid, (chunk, _vector, source, artifact_hash) in list(self._rows.items()):
+            if source == source_id and current.get(chunk.source_uri) != artifact_hash:
+                del self._rows[pid]
+
+    async def search(
+        self,
+        vector: list[float],
+        *,
+        top_k: int = 5,
+        filters: Mapping[str, str] | None = None,
+        principals: Sequence[str] | None = None,
+        source_id: str | None = None,
+    ) -> list[SearchHit]:
+        check_dimensions(self._dimensions, vector, backend="myindex")
+        hits = []
+        for chunk, stored, source, _artifact_hash in self._rows.values():
+            if source_id is not None and source != source_id:
+                continue
+            if filters and not all(
+                str(chunk.metadata.get(key)) == value
+                for key, value in filters.items()
+            ):
+                continue
+            acl = chunk.metadata.get("acl")
+            if (
+                principals is not None
+                and isinstance(acl, (list, tuple))
+                and acl
+                and not (set(map(str, acl)) & set(map(str, principals)))
+            ):
+                continue
+            hits.append(
+                SearchHit(
+                    text=chunk.text,
+                    source_uri=chunk.source_uri,
+                    metadata=dict(chunk.metadata),
+                    score=sum(a * b for a, b in zip(vector, stored)),
+                )
+            )
+        hits.sort(key=lambda hit: hit.score, reverse=True)
+        return hits[:top_k]
+
+    async def aclose(self) -> None:
+        pass
+```
+
+Ключевые требования пайплайна: детерминированные id (`point_id` или
+`chunk_point_id`, чтобы повторный ingest заменял точку), фильтры по
+`source_id` и metadata, ACL-фильтрация при переданных `principals`,
+per-source `reconcile`, `ConfigError` при несовпадении размерности и
+идемпотентный `aclose()`. Добавьте `upsert_batch`, `keyword_search` и `count`,
+чтобы включить `BatchIndexer`, `KeywordIndexer` (hybrid retrieval) и
+`CountableIndex` (страница статуса).
+
+Запустите тот же contract suite, что и для встроенных индексов:
+
+```python
+import asyncio
+
+from reactifact.knowledge import assert_index_contract
+
+
+def test_my_index_contract() -> None:
+    asyncio.run(
+        assert_index_contract(
+            MyIndex(),
+            keyword_search=False,  # True, когда реализован keyword_search()
+            batch=False,           # True, когда реализован upsert_batch()
+        )
+    )
+```
+
+`assert_index_contract` проверяет детерминированные id, фильтры
+metadata/ACL/`source_id`, reconcile, ошибки несовпадения размерности и пустого
+вектора, опциональные capabilities и `aclose()`. Используйте свежий индекс
+(или векторы той же размерности 2); проверка пишет и затем reconcile-ит
+уникально помеченные чанки.
 
 ## CLI, расписание и ledger заданий
 

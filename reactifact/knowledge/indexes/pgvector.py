@@ -16,6 +16,7 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -79,11 +80,33 @@ class PgVectorIndex:
     async def _connect(self) -> Any:
         return await self._psycopg.AsyncConnection.connect(self.dsn, autocommit=True)
 
-    async def _get_connection(self) -> Any:
-        async with self._lock:
-            if self._connection is None or self._connection.closed:
-                self._connection = await self._connect()
-            return self._connection
+    async def _open_connection(self) -> Any:
+        if self._connection is None or self._connection.closed:
+            self._connection = await self._connect()
+        return self._connection
+
+    async def _table_dimensions(self, connection: Any) -> int | None:
+        cursor = await connection.execute(
+            "SELECT format_type(a.atttypid, a.atttypmod) "
+            "FROM pg_attribute a "
+            "JOIN pg_class c ON c.oid = a.attrelid "
+            "JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE c.relname = %s AND n.nspname = current_schema() "
+            "AND a.attname = 'embedding' AND NOT a.attisdropped",
+            (self.table,),
+        )
+        row = await cursor.fetchone()
+        if not row or not isinstance(row[0], str):
+            return None
+        match = re.search(r"vector\((\d+)\)", row[0])
+        return int(match.group(1)) if match else None
+
+    async def _resolve_dimensions_locked(self) -> int | None:
+        if self._dimensions is not None:
+            return self._dimensions
+        connection = await self._open_connection()
+        self._dimensions = await self._table_dimensions(connection)
+        return self._dimensions
 
     async def aclose(self) -> None:
         """Close the Postgres connection."""
@@ -95,18 +118,26 @@ class PgVectorIndex:
     def _qualified_table(self) -> Any:
         return self._sql.Identifier(self.table)
 
-    async def _ensure_table(self, dimensions: int) -> None:
-        if self._dimensions is None:
-            self._dimensions = dimensions
-        elif self._dimensions != dimensions:
+    async def _ensure_table_locked(self, dimensions: int) -> None:
+        if self._dimensions is not None and self._dimensions != dimensions:
             raise ConfigError(
                 f"pgvector table {self.table!r} is {self._dimensions}-"
                 f"dimensional, but a {dimensions}-dimensional vector arrived"
             )
         if self._ready:
             return
-        connection = await self._get_connection()
+        connection = await self._open_connection()
         await connection.execute(self._sql.SQL("CREATE EXTENSION IF NOT EXISTS vector"))
+        existing = await self._table_dimensions(connection)
+        if existing is not None and existing != dimensions:
+            raise ConfigError(
+                f"pgvector table {self.table!r} is {existing}-"
+                f"dimensional, but a {dimensions}-dimensional vector arrived"
+            )
+        if existing is not None:
+            self._dimensions = existing
+        elif self._dimensions is None:
+            self._dimensions = dimensions
         await connection.execute(
             self._sql.SQL(
                 "CREATE TABLE IF NOT EXISTS {} ("
@@ -155,84 +186,90 @@ class PgVectorIndex:
         """Insert or replace a batch of points."""
         if not items:
             return
-        await self._ensure_table(len(items[0][1]))
-        for _, vector, _ in items:
-            check_dimensions(self._dimensions, vector, backend="pgvector")
-        connection = await self._get_connection()
-        for start in range(0, len(items), _UPSERT_BATCH_SIZE):
-            batch = items[start : start + _UPSERT_BATCH_SIZE]
-            placeholders = ", ".join(
-                ["(%s, %s, %s, %s, %s, %s::vector, %s::jsonb)"] * len(batch)
-            )
-            params: list[object] = []
-            for chunk, vector, artifact_hash in batch:
-                params.extend(
-                    (
-                        str(chunk_point_id(chunk)),
-                        chunk.source_uri,
-                        chunk.text,
-                        source_id,
-                        artifact_hash,
-                        _vector_literal(vector),
-                        json.dumps(
-                            chunk.metadata,
-                            ensure_ascii=False,
-                            default=str,
-                        ),
-                    )
+        dimensions = len(items[0][1])
+        async with self._lock:
+            await self._ensure_table_locked(dimensions)
+            for _, vector, _ in items:
+                check_dimensions(self._dimensions, vector, backend="pgvector")
+            connection = await self._open_connection()
+            for start in range(0, len(items), _UPSERT_BATCH_SIZE):
+                batch = items[start : start + _UPSERT_BATCH_SIZE]
+                placeholders = ", ".join(
+                    ["(%s, %s, %s, %s, %s, %s::vector, %s::jsonb)"] * len(batch)
                 )
-            statement = self._sql.SQL(
-                "INSERT INTO {} "
-                "(id, source_uri, text, source, artifact_hash, embedding, metadata) "
-                "VALUES " + placeholders + " "
-                "ON CONFLICT (id) DO UPDATE SET "
-                "source_uri = EXCLUDED.source_uri, "
-                "text = EXCLUDED.text, "
-                "source = EXCLUDED.source, "
-                "artifact_hash = EXCLUDED.artifact_hash, "
-                "embedding = EXCLUDED.embedding, "
-                "metadata = EXCLUDED.metadata"
-            ).format(self._qualified_table())
-            await connection.execute(statement, params)
+                params: list[object] = []
+                for chunk, vector, artifact_hash in batch:
+                    params.extend(
+                        (
+                            str(chunk_point_id(chunk)),
+                            chunk.source_uri,
+                            chunk.text,
+                            source_id,
+                            artifact_hash,
+                            _vector_literal(vector),
+                            json.dumps(
+                                chunk.metadata,
+                                ensure_ascii=False,
+                                default=str,
+                            ),
+                        )
+                    )
+                statement = self._sql.SQL(
+                    "INSERT INTO {} "
+                    "(id, source_uri, text, source, artifact_hash, embedding, metadata) "
+                    "VALUES " + placeholders + " "
+                    "ON CONFLICT (id) DO UPDATE SET "
+                    "source_uri = EXCLUDED.source_uri, "
+                    "text = EXCLUDED.text, "
+                    "source = EXCLUDED.source, "
+                    "artifact_hash = EXCLUDED.artifact_hash, "
+                    "embedding = EXCLUDED.embedding, "
+                    "metadata = EXCLUDED.metadata"
+                ).format(self._qualified_table())
+                await connection.execute(statement, params)
 
     async def reconcile(
         self,
         source_id: str,
         current: Mapping[str, str],
     ) -> None:
-        if self._dimensions is None:
-            return
-        await self._ensure_table(self._dimensions)
-        connection = await self._get_connection()
-        if current:
-            statement = self._sql.SQL(
-                "DELETE FROM {} WHERE source = %s AND "
-                "(source_uri, artifact_hash) NOT IN "
-                "(SELECT * FROM unnest(%s::text[], %s::text[]))"
-            ).format(self._qualified_table())
-            params: tuple[object, ...] = (
-                source_id,
-                list(current.keys()),
-                [current[key] for key in current],
-            )
-        else:
-            statement = self._sql.SQL("DELETE FROM {} WHERE source = %s").format(
-                self._qualified_table()
-            )
-            params = (source_id,)
-        await connection.execute(statement, params)
+        async with self._lock:
+            dimensions = await self._resolve_dimensions_locked()
+            if dimensions is None:
+                return
+            await self._ensure_table_locked(dimensions)
+            connection = await self._open_connection()
+            if current:
+                statement = self._sql.SQL(
+                    "DELETE FROM {} WHERE source = %s AND "
+                    "(source_uri, artifact_hash) NOT IN "
+                    "(SELECT * FROM unnest(%s::text[], %s::text[]))"
+                ).format(self._qualified_table())
+                params: tuple[object, ...] = (
+                    source_id,
+                    list(current.keys()),
+                    [current[key] for key in current],
+                )
+            else:
+                statement = self._sql.SQL("DELETE FROM {} WHERE source = %s").format(
+                    self._qualified_table()
+                )
+                params = (source_id,)
+            await connection.execute(statement, params)
 
     async def count(self) -> int:
         """Number of stored points."""
-        if self._dimensions is None:
-            return 0
-        await self._ensure_table(self._dimensions)
-        connection = await self._get_connection()
-        cursor = await connection.execute(
-            self._sql.SQL("SELECT count(*) FROM {}").format(self._qualified_table())
-        )
-        row = await cursor.fetchone()
-        return int(row[0]) if row and row[0] is not None else 0
+        async with self._lock:
+            dimensions = await self._resolve_dimensions_locked()
+            if dimensions is None:
+                return 0
+            await self._ensure_table_locked(dimensions)
+            connection = await self._open_connection()
+            cursor = await connection.execute(
+                self._sql.SQL("SELECT count(*) FROM {}").format(self._qualified_table())
+            )
+            row = await cursor.fetchone()
+            return int(row[0]) if row and row[0] is not None else 0
 
     async def search(
         self,
@@ -244,50 +281,52 @@ class PgVectorIndex:
         source_id: str | None = None,
     ) -> list[SearchHit]:
         """Dense similarity search with SQL-level filters."""
-        if self._dimensions is None:
-            return []
-        check_dimensions(self._dimensions, vector, backend="pgvector")
-        await self._ensure_table(self._dimensions)
-        literal = _vector_literal(vector)
-        conditions: list[Any] = []
-        params: list[object] = [literal]
-        if filters:
-            conditions.append(self._sql.SQL("metadata @> %s::jsonb"))
-            params.append(json.dumps(dict(filters)))
-        if source_id is not None:
-            conditions.append(self._sql.SQL("source = %s"))
-            params.append(source_id)
-        if principals is not None:
-            conditions.append(
-                self._sql.SQL(
-                    "(NOT (metadata ? 'acl') "
-                    "OR jsonb_array_length(metadata->'acl') = 0 "
-                    "OR metadata->'acl' ?| %s::text[])"
+        async with self._lock:
+            dimensions = await self._resolve_dimensions_locked()
+            if dimensions is None:
+                return []
+            check_dimensions(dimensions, vector, backend="pgvector")
+            await self._ensure_table_locked(dimensions)
+            literal = _vector_literal(vector)
+            conditions: list[Any] = []
+            params: list[object] = [literal]
+            if filters:
+                conditions.append(self._sql.SQL("metadata @> %s::jsonb"))
+                params.append(json.dumps(dict(filters)))
+            if source_id is not None:
+                conditions.append(self._sql.SQL("source = %s"))
+                params.append(source_id)
+            if principals is not None:
+                conditions.append(
+                    self._sql.SQL(
+                        "(NOT (metadata ? 'acl') "
+                        "OR jsonb_array_length(metadata->'acl') = 0 "
+                        "OR metadata->'acl' ?| %s::text[])"
+                    )
                 )
-            )
-            params.append(list(principals))
-        where = self._sql.SQL("")
-        if conditions:
-            where = self._sql.SQL("WHERE {}").format(
-                self._sql.SQL(" AND ").join(conditions)
-            )
-        statement = self._sql.SQL(
-            "SELECT text, source_uri, metadata, "
-            "1 - (embedding <=> %s::vector) AS score "
-            "FROM {} {} ORDER BY embedding <=> %s::vector LIMIT %s"
-        ).format(self._qualified_table(), where)
-        connection = await self._get_connection()
-        cursor = await connection.execute(statement, (*params, literal, top_k))
-        rows = await cursor.fetchall()
-        return [
-            SearchHit(
-                text=row[0],
-                source_uri=row[1],
-                metadata=dict(row[2]),
-                score=float(row[3]),
-            )
-            for row in rows
-        ]
+                params.append(list(principals))
+            where = self._sql.SQL("")
+            if conditions:
+                where = self._sql.SQL("WHERE {}").format(
+                    self._sql.SQL(" AND ").join(conditions)
+                )
+            statement = self._sql.SQL(
+                "SELECT text, source_uri, metadata, "
+                "1 - (embedding <=> %s::vector) AS score "
+                "FROM {} {} ORDER BY embedding <=> %s::vector LIMIT %s"
+            ).format(self._qualified_table(), where)
+            connection = await self._open_connection()
+            cursor = await connection.execute(statement, (*params, literal, top_k))
+            rows = await cursor.fetchall()
+            return [
+                SearchHit(
+                    text=row[0],
+                    source_uri=row[1],
+                    metadata=dict(row[2]),
+                    score=float(row[3]),
+                )
+                for row in rows
+            ]
 
     async def keyword_search(
         self,
@@ -299,53 +338,55 @@ class PgVectorIndex:
         source_id: str | None = None,
     ) -> list[SearchHit]:
         """Postgres full-text search over stored chunks."""
-        if self._dimensions is None:
-            return []
-        await self._ensure_table(self._dimensions)
-        config = self._sql.Literal(self.text_search_config)
-        conditions: list[Any] = [
-            self._sql.SQL("to_tsvector({}, text) @@ plainto_tsquery({}, %s)").format(
-                config, config
-            )
-        ]
-        select_params: list[object] = [text]
-        where_params: list[object] = [text]
-        if filters:
-            conditions.append(self._sql.SQL("metadata @> %s::jsonb"))
-            where_params.append(json.dumps(dict(filters)))
-        if source_id is not None:
-            conditions.append(self._sql.SQL("source = %s"))
-            where_params.append(source_id)
-        if principals is not None:
-            conditions.append(
+        async with self._lock:
+            dimensions = await self._resolve_dimensions_locked()
+            if dimensions is None:
+                return []
+            await self._ensure_table_locked(dimensions)
+            config = self._sql.Literal(self.text_search_config)
+            conditions: list[Any] = [
                 self._sql.SQL(
-                    "(NOT (metadata ? 'acl') "
-                    "OR jsonb_array_length(metadata->'acl') = 0 "
-                    "OR metadata->'acl' ?| %s::text[])"
+                    "to_tsvector({}, text) @@ plainto_tsquery({}, %s)"
+                ).format(config, config)
+            ]
+            select_params: list[object] = [text]
+            where_params: list[object] = [text]
+            if filters:
+                conditions.append(self._sql.SQL("metadata @> %s::jsonb"))
+                where_params.append(json.dumps(dict(filters)))
+            if source_id is not None:
+                conditions.append(self._sql.SQL("source = %s"))
+                where_params.append(source_id)
+            if principals is not None:
+                conditions.append(
+                    self._sql.SQL(
+                        "(NOT (metadata ? 'acl') "
+                        "OR jsonb_array_length(metadata->'acl') = 0 "
+                        "OR metadata->'acl' ?| %s::text[])"
+                    )
                 )
+                where_params.append(list(principals))
+            where = self._sql.SQL(" AND ").join(conditions)
+            statement = self._sql.SQL(
+                "SELECT text, source_uri, metadata, "
+                "ts_rank(to_tsvector({}, text), "
+                "plainto_tsquery({}, %s)) AS score "
+                "FROM {} WHERE {} ORDER BY score DESC LIMIT %s"
+            ).format(config, config, self._qualified_table(), where)
+            connection = await self._open_connection()
+            cursor = await connection.execute(
+                statement, (*select_params, *where_params, top_k)
             )
-            where_params.append(list(principals))
-        where = self._sql.SQL(" AND ").join(conditions)
-        statement = self._sql.SQL(
-            "SELECT text, source_uri, metadata, "
-            "ts_rank(to_tsvector({}, text), "
-            "plainto_tsquery({}, %s)) AS score "
-            "FROM {} WHERE {} ORDER BY score DESC LIMIT %s"
-        ).format(config, config, self._qualified_table(), where)
-        connection = await self._get_connection()
-        cursor = await connection.execute(
-            statement, (*select_params, *where_params, top_k)
-        )
-        rows = await cursor.fetchall()
-        return [
-            SearchHit(
-                text=row[0],
-                source_uri=row[1],
-                metadata=dict(row[2]),
-                score=float(row[3]),
-            )
-            for row in rows
-        ]
+            rows = await cursor.fetchall()
+            return [
+                SearchHit(
+                    text=row[0],
+                    source_uri=row[1],
+                    metadata=dict(row[2]),
+                    score=float(row[3]),
+                )
+                for row in rows
+            ]
 
 
 __all__ = ["PgVectorIndex"]

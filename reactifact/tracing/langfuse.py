@@ -72,6 +72,27 @@ class LangfuseTracer(Tracer):
         ]
         if trace.session_id:
             trace_attrs.append(_attr("langfuse.session.id", trace.session_id))
+        if trace.resumed_question_id:
+            trace_attrs.append(
+                _attr(
+                    "langfuse.trace.metadata.resumed_question_id",
+                    trace.resumed_question_id,
+                )
+            )
+        if trace.asked_question_ids:
+            trace_attrs.append(
+                _attr(
+                    "langfuse.trace.metadata.asked_question_ids",
+                    trace.asked_question_ids,
+                )
+            )
+        if trace.resumed_question_ids:
+            trace_attrs.append(
+                _attr(
+                    "langfuse.trace.metadata.resumed_question_ids",
+                    trace.resumed_question_ids,
+                )
+            )
 
         spans: list[dict[str, Any]] = [
             {

@@ -34,6 +34,7 @@ from pydantic import BaseModel, Field
 from .columns import TraceColumn
 from .models import RunTrace
 from .store import TraceStoreProtocol
+from .timeline import build_session_timeline
 
 if TYPE_CHECKING:
     from fastapi import APIRouter, Request
@@ -214,6 +215,37 @@ def create_trace_router(
                 kept.append(run_id)
         return kept
 
+    async def _require_session(session_id: str) -> None:
+        listed = await _read(
+            store.query(session_id=session_id, scope=bound_scope, limit=1, offset=0)
+        )
+        if not listed["items"]:
+            raise HTTPException(status_code=404, detail="session not found")
+
+    async def _timeline(session_id: str) -> dict[str, Any]:
+        listed = await _read(
+            store.query(
+                session_id=session_id,
+                scope=bound_scope,
+                sort="started_at",
+                order="asc",
+                limit=1000,
+                offset=0,
+            )
+        )
+        if not listed["items"]:
+            raise HTTPException(status_code=404, detail="session not found")
+        traces: list[RunTrace] = []
+        for row in listed["items"]:
+            trace = await _read(store.get(row["id"], span_limit=max_detail_spans))
+            if trace is not None and (
+                bound_scope is None or trace.scope == bound_scope
+            ):
+                traces.append(trace)
+        if not traces:
+            raise HTTPException(status_code=404, detail="session not found")
+        return build_session_timeline(session_id, traces)
+
     # ---- reads ------------------------------------------------------------- #
 
     @router.get("/api/traces")
@@ -321,6 +353,30 @@ def create_trace_router(
                 scope=_effective_scope(scope), q=q, limit=limit, offset=offset
             )
         )
+
+    @router.get("/api/sessions/{session_id}/runs")
+    async def list_session_runs(
+        session_id: str,
+        limit: int = Query(default=200, ge=1, le=1000),
+        offset: int = Query(default=0, ge=0),
+    ) -> dict[str, Any]:
+        listed = await _read(
+            store.query(
+                session_id=session_id,
+                scope=bound_scope,
+                sort="started_at",
+                order="asc",
+                limit=limit,
+                offset=offset,
+            )
+        )
+        if not listed["items"] and offset == 0:
+            raise HTTPException(status_code=404, detail="session not found")
+        return listed
+
+    @router.get("/api/sessions/{session_id}/timeline")
+    async def session_timeline(session_id: str) -> dict[str, Any]:
+        return await _timeline(session_id)
 
     @router.get("/api/columns")
     async def list_columns() -> dict[str, Any]:
@@ -515,6 +571,16 @@ def create_trace_router(
     @router.get("/sessions", response_class=HTMLResponse)
     async def sessions_list_page(request: Request) -> str:
         return _render_page(request, "sessions.html", "/sessions")
+
+    @router.get("/sessions/{session_id}", response_class=HTMLResponse)
+    async def session_page(request: Request, session_id: str) -> str:
+        await _require_session(session_id)
+        return _render_page(
+            request,
+            "session.html",
+            "/sessions/{session_id}",
+            __SESSION_ID__=json.dumps(session_id),
+        )
 
     @router.get("/traces/{trace_id}", response_class=HTMLResponse)
     async def traces_run_page(request: Request, trace_id: str) -> str:

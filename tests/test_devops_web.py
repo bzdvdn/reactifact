@@ -339,3 +339,67 @@ def test_contracts_page_is_mounted(tmp_path):
     assert page.status_code == 200
     assert "devops-ai contracts" in page.text
     assert client.get("/api/contracts").json()["agents"]
+
+
+def test_hitl_turns_link_into_one_session_timeline(tmp_path):
+    """Two HITL runs link the asked/answered question via explicit trace ids."""
+    llm = ScriptedLLM(
+        [
+            '{"target":"k8s"}',
+            '{"type":"ask","text":"В каком namespace?"}',
+            '{"type":"tool_call","tool":"kubectl_get","args":'
+            '{"resource":"pods","namespace":"production"}}',
+            '{"type":"answer","text":"В production всё ок"}',
+        ]
+    )
+    app = create_app(llm=llm, store_dir=str(tmp_path))
+    client = TestClient(app)
+
+    with client.stream(
+        "POST",
+        "/api/chat/stream",
+        json={"message": "у меня упал под", "session_id": "s-hitl"},
+    ) as response:
+        assert '"waiting": true' in "".join(response.iter_text())
+
+    with client.stream(
+        "POST",
+        "/api/chat/stream",
+        json={"message": "production", "session_id": "s-hitl"},
+    ) as response:
+        assert '"waiting": false' in "".join(response.iter_text())
+
+    runs = client.get(
+        "/api/sessions/s-hitl/runs", params={"sort": "started_at", "order": "asc"}
+    )
+    assert runs.status_code == 200
+    items = runs.json()["items"]
+    assert len(items) == 2
+    assert "turn_index" not in items[0]
+    assert items[0]["asked_question_ids"] == [items[1]["resumed_question_id"]]
+    assert items[1]["resumed_question_ids"] == items[0]["asked_question_ids"]
+
+    timeline = client.get("/api/sessions/s-hitl/timeline")
+    assert timeline.status_code == 200
+    data = timeline.json()
+    assert data["session_id"] == "s-hitl"
+    assert data["total_runs"] == 2
+    assert "turn_count" not in data
+    first, second = data["runs"]
+    assert "turn_index" not in first
+    assert [m["text"] for m in first["user_messages"]] == ["у меня упал под"]
+    assert first["questions"][0]["question"] == "В каком namespace?"
+    assert first["questions"][0]["role"] == "asked"
+    assert second["resumed_question_id"] == first["questions"][0]["id"]
+    assert second["resumed_question_ids"] == [first["questions"][0]["id"]]
+    assert second["questions"][0]["role"] == "resumed"
+    assert second["questions"][0]["answered"] is True
+    assert second["questions"][0]["resolution"] == "production"
+    assert [m["text"] for m in second["assistant_messages"]] == ["В production всё ок"]
+    final = data["questions"][0]
+    assert final["answered_in_run_id"] == second["run_id"]
+    assert final["asked_in_run_id"] == first["run_id"]
+
+    page = client.get("/sessions/s-hitl")
+    assert page.status_code == 200
+    assert "api/sessions/" in page.text

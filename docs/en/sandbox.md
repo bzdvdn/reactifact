@@ -95,11 +95,13 @@ The policy is split into a backend-neutral base and backend-specific
 subclasses:
 
 - `SandboxPolicy` — execution limits every backend must honour: `timeout`,
-  `network`, `workdir`, `max_output_chars` (default 60s, no network,
-  `/workspace`, 20,000 chars).
+  `network`, `workdir`, `max_output_chars` and `max_output_bytes` (default 60s,
+  no network, `/workspace`, 20,000 chars, 1,000,000 bytes for command streams
+  and file reads).
 - `DockerSandboxPolicy(SandboxPolicy)` — container constraints: `image`,
-  `user` (`1000:1000`), `memory` (`512m`), `cpus` (`1.0`), `pids_limit` (128)
-  and `read_only_root` (`True`).
+  `user` (`1000:1000`), `memory` (`512m`), `cpus` (`1.0`), `pids_limit` (128),
+  `read_only_root` (`True`), tmpfs sizes `workspace_size` (`256m`) /
+  `tmp_size` (`64m`) and `nofile_limit` (1024).
 - `E2BSandboxPolicy(SandboxPolicy)` — remote template name (`template`), ready
   for an E2B adapter; no E2B SDK or adapter is bundled with this package.
 
@@ -114,11 +116,18 @@ command and result.
 
 - `--network none` (`network=True` opts into the default network);
 - read-only root filesystem (`read_only_root=False` opts out for package builds);
-- non-root numeric user (`user="1000:1000"`);
-- dropped capabilities, `no-new-privileges`, memory/CPU/PID limits;
-- tmpfs `/workspace` and `/tmp` (writable), `HOME=/tmp`;
+- non-root numeric user (`user="1000:1000"`), `--init`, dropped capabilities
+  and `no-new-privileges`;
+- memory limit with `--memory-swap` set to the same value, CPU/PID limits and
+  `--ulimit nofile` from `nofile_limit`;
+- tmpfs `/workspace` and `/tmp` (writable), sized by `workspace_size` /
+  `tmp_size`, `HOME=/tmp`;
 - command timeout; timed-out commands are killed and the session is closed;
-- output clipped at `max_output_chars` (default 20,000).
+- output is bounded while it is read (`max_output_bytes`); a stream exceeding
+  the limit is killed and the sandbox is closed, returning
+  `output_limit_exceeded=True`, `exit_code=137` and `truncated=True` (or
+  `SandboxError` for file reads/writes); retained output is then clipped at
+  `max_output_chars` (default 20,000).
 
 A custom backend implements `SandboxBackend` and declares its own policy
 subclass:
@@ -162,7 +171,11 @@ for `ScenarioLab`, examples and tests.
   the configured trace redactor).
 - A non-zero command exit code is data, not a backend failure. Timeouts are
   returned with `timed_out=True` and exit code `124` while the session is
-  closed; infrastructure failures raise `SandboxError`.
+  closed; output-limit kills return `output_limit_exceeded=True`, exit code
+  `137` and close the session. Infrastructure failures raise `SandboxError`.
+- An optional live Docker/Podman test (isolation, timeout, output limit and
+  container cleanup) is gated by `TEST_SANDBOX_RUNTIME=docker|podman`
+  (`tests/test_sandbox_live.py`); it is skipped in the default test run.
 - The fake backend never executes OS commands and is for tests/dry runs only.
 
 Runnable example:

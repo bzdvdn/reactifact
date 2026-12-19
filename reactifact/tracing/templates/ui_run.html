@@ -52,7 +52,11 @@
       <button class="btn sm" id="toggle-json">{ } raw</button>
     </header>
     <main>
-      <div class="card"><div class="card-head"><h2>Run</h2></div><div class="card-body"><div class="stats" id="meta"></div></div></div>
+      <div class="card"><div class="card-head"><h2>Run</h2></div><div class="card-body"><div class="run-nav" id="run-nav"></div><div class="stats" id="meta"></div></div></div>
+      <div class="card" id="hitl-card" style="display:none">
+        <div class="card-head"><h2>Human in the loop</h2><span class="hint">PendingQuestion ask → human answer → resumed run</span></div>
+        <div class="card-body"><div id="hitl"></div></div>
+      </div>
       <div class="card" id="tree-card" style="display:none">
         <div class="card-head"><h2>Branches</h2><span class="hint">subflow/branch runs linked by <code>parent_run_id</code></span></div>
         <div class="card-body"><div id="tree"></div></div>
@@ -131,8 +135,10 @@ async function load(){
     const res=await fetch('__BASE__/api/traces/'+RUN_ID+'?span_limit='+SPAN_PAGE+'&span_offset=0');
     if(res.status===404){document.getElementById('cid').textContent='#'+RUN_ID+' — not found';return;}
     if(!res.ok)throw new Error('HTTP '+res.status);
-    render(await res.json());
+    const trace=await res.json();
+    render(trace);
     await loadTree();
+    await loadSessionInfo(trace);
   }catch(err){
     document.getElementById('cid').textContent='#'+RUN_ID;
     document.getElementById('meta').innerHTML='<div class="annot-empty">Could not load trace — '+escapeHtml(err&&err.message?err.message:String(err))+'</div>';
@@ -269,6 +275,175 @@ function artsBlock(arts){
 
 let TRACE=null,VIEW='tree',FILTER='',CHIP_FILTER=null,QUICK_FILTER='';const SLOW_MS=1000;
 const AGENT_CONTRACTS={};
+let SESSION_TIMELINE=null;
+function parseArtData(s){try{const d=JSON.parse(s||'null');return d&&typeof d==='object'&&!Array.isArray(d)?d:{};}catch(_){return {};}}
+function humanAnswerText(d){
+  const data=(d&&typeof d==='object')?d:{};
+  if(data.approved===true)return 'yes';
+  if(data.approved===false)return 'no';
+  for(const k of ['text','answer','value','note','resolution']){if(typeof data[k]==='string'&&data[k])return data[k];}
+  return Object.keys(data).length?JSON.stringify(data):'';
+}
+function collectHitl(t){
+  const qs={},answers={},bridges=[];
+  for(const s of (t&&t.spans)||[]){
+    if(String(s.agent||'').includes(':human:'))bridges.push(s);
+    for(const a of [...(s.writes||[]),...(s.reads||[])]){
+      const id=String(a.artifact_id||'');
+      const d=parseArtData(a.full_data||a.data);
+      const isQ=a.data_type==='PendingQuestion'||id.startsWith('pendingquestion:')||(typeof d.question==='string'&&'answered' in d&&'resolution' in d);
+      if(isQ){
+        const prev=qs[id];
+        if(!prev||(Number(a.version)||0)>=(Number(prev.version)||0)){
+          qs[id]={id:id,artifact_id:id,version:a.version||0,question:d.question||'',kind:d.kind||'question',notes:d.notes||{},answered:!!d.answered,resolution:d.resolution||null,resolution_data:d.resolution_data||null,resolution_schema:d.resolution_schema||null,resolved_at:d.resolved_at||null};
+        }
+      }
+      if(id.startsWith('human:')){
+        const qid=id.slice(6);const prev=answers[id];
+        if(!prev||(Number(a.version)||0)>=(Number(prev.version)||0)){
+          answers[id]={artifact_id:id,question_id:qid,version:a.version||0,data_type:a.data_type||'answer',text:humanAnswerText(d)||String(a.data||''),data:d};
+        }
+      }
+    }
+  }
+  return {questions:Object.values(qs),answers:Object.values(answers),bridges:bridges};
+}
+function hitlAnswerText(q){
+  if(q.resolution_data){
+    const d=q.resolution_data;
+    if(typeof d.approved==='boolean')return d.approved?'yes':'no';
+    for(const k of ['text','answer','value','note'])if(typeof d[k]==='string')return d[k];
+  }
+  if(typeof q.resolution==='string'&&q.resolution)return q.resolution;
+  return q.resolution_data?JSON.stringify(q.resolution_data):'';
+}
+function hitlRunLink(runId,label){
+  if(!runId)return '<span class="hitl-step-missing">unknown run</span>';
+  return '<a class="hitl-run-link'+(runId===RUN_ID?' current':'')+'" href="__BASE__/traces/'+encodeURIComponent(runId)+'">'+escapeHtml(label||('run #'+shortId(runId)))+'</a>';
+}
+function hitlSessionRunLink(runId,label){
+  const sid=(TRACE&&TRACE.session_id)||'';
+  if(!sid||!runId)return '';
+  return '<a class="hitl-turn-link" href="__BASE__/sessions/'+encodeURIComponent(sid)+'#run-'+encodeURIComponent(runId)+'">'+escapeHtml(label||'in session')+'</a>';
+}
+function hitlChainHtml(q,trace,answers){
+  const answered=!!q.answered;
+  const askRun=q.asked_in_run_id||((q.role!=='resumed')?trace.id:'');
+  const answerRun=q.answered_in_run_id||(answered&&q.role==='resumed'?trace.id:'');
+  const linked=(answers||[]).filter(a=>a.question_id===q.id);
+  const artifact=q.answer_artifact_id||(linked[0]&&linked[0].artifact_id)||'';
+  let html='<div class="hitl-chain">';
+  html+='<div class="hitl-step asked'+(askRun===RUN_ID?' current':'')+'">'+
+    '<div class="hitl-step-k">Asked</div>'+
+    '<div class="hitl-step-v">'+hitlRunLink(askRun,askRun===RUN_ID?'this run':'run #'+shortId(askRun))+'</div>'+
+    '<div class="hitl-step-meta">'+(askRun===RUN_ID?'HITL question created here':'ask run')+'</div></div>';
+  html+='<div class="hitl-arrow'+(answered?'':' waiting')+'">→</div>';
+  if(answered){
+    html+='<div class="hitl-step answered'+(answerRun===RUN_ID?' current':'')+'">'+
+      '<div class="hitl-step-k">Answered</div>'+
+      '<div class="hitl-step-v">'+hitlRunLink(answerRun,answerRun===RUN_ID?'this run':'run #'+shortId(answerRun))+'</div>'+
+      '<div class="hitl-step-meta">'+(q.resolved_at?fmtTime(q.resolved_at):'human answered')+'</div></div>';
+  } else {
+    html+='<div class="hitl-step waiting"><div class="hitl-step-k">Waiting</div>'+
+      '<div class="hitl-step-v">human input</div>'+
+      '<div class="hitl-step-meta">next user turn resumes it</div></div>';
+  }
+  if(artifact||answered){
+    html+='<div class="hitl-arrow'+(answered?'':' waiting')+'">→</div>';
+    if(artifact){
+      html+='<div class="hitl-step artifact"><div class="hitl-step-k">Answer artifact</div>'+
+        '<div class="hitl-step-v"><code>#'+escapeHtml(shortId(artifact))+'</code></div>'+
+        '<div class="hitl-step-meta">human answer linked to question</div></div>';
+    } else {
+      html+='<div class="hitl-step artifact"><div class="hitl-step-k">Answer</div>'+
+        '<div class="hitl-step-v">'+escapeHtml(hitlAnswerText(q)||'—')+'</div>'+
+        '<div class="hitl-step-meta">recorded on PendingQuestion</div></div>';
+    }
+  }
+  html+='</div>';
+  return html;
+}
+function hitlCardHtml(q,trace,answers){
+  const answered=!!q.answered;
+  const badge=answered?'<span class="badge ok"><span class="dot"></span>ANSWERED</span>':'<span class="badge amber"><span class="dot"></span>WAITING FOR HUMAN</span>';
+  const schema=q.resolution_schema?'<details class="hitl-schema"><summary>answer schema</summary><pre class="adata">'+escapeHtml(JSON.stringify(q.resolution_schema,null,2))+'</pre></details>':'';
+  const linked=(answers||[]).filter(a=>a.question_id===q.id);
+  let answerHtml='<div class="hitl-wait">waiting for human input — the next turn resumes this question</div>';
+  if(answered){
+    answerHtml='<div class="hitl-answer"><span class="label">HUMAN ANSWER</span><span class="value">'+escapeHtml(hitlAnswerText(q)||'—')+'</span>'+(q.resolved_at?'<span class="hitl-at">'+fmtTime(q.resolved_at)+'</span>':'')+'</div>';
+  } else if(linked.length){
+    answerHtml='<div class="hitl-answer"><span class="label">HUMAN ANSWER</span><span class="value">'+escapeHtml(linked[0].text||'—')+'</span></div>';
+  }
+  const askRun=q.asked_in_run_id||'', answerRun=q.answered_in_run_id||'';
+  const jumpLinks=[];
+  if(askRun)jumpLinks.push('<span>'+hitlSessionRunLink(askRun,'asked run in session')+'</span>');
+  if(answerRun&&answerRun!==askRun)jumpLinks.push('<span>'+hitlSessionRunLink(answerRun,'answered run in session')+'</span>');
+  return '<div class="hitl-card '+(answered||linked.length?'answered':'waiting')+'" data-qid="'+escapeHtml(q.id)+'">'+
+    '<div class="hitl-head"><span class="hitl-badge">HITL</span>'+badge+'<span class="hitl-kind">'+escapeHtml(q.kind||'question')+'</span><code>#'+escapeHtml(shortId(q.id))+'</code><span class="hitl-role">'+(q.role==='resumed'?'resumed here':'asked here')+'</span></div>'+
+    hitlChainHtml(q,trace,answers)+
+    '<div class="hitl-question">'+escapeHtml(q.question||'Human question')+'</div>'+answerHtml+
+    (jumpLinks.length?'<div class="hitl-links">'+jumpLinks.join('')+'</div>':'')+schema+'</div>';
+}
+function renderHitl(trace,globalQuestions){
+  const card=document.getElementById('hitl-card');const el=document.getElementById('hitl');
+  if(!card||!el||!trace)return;
+  const local=collectHitl(trace);
+  const resumedList=(trace.resumed_question_ids||[]).concat(trace.resumed_question_id?[trace.resumed_question_id]:[]);
+  const askedList=(trace.asked_question_ids||[]);
+  const byId={};
+  for(const q of local.questions){
+    q.role=q.role||(resumedList.includes(q.id)?'resumed':(askedList.includes(q.id)||!q.answered?'asked':'resumed'));
+    byId[q.id]=q;
+  }
+  for(const qid of askedList){
+    if(!byId[qid])byId[qid]={id:qid,artifact_id:qid,question:'',kind:'question',answered:false,role:'asked'};
+    else byId[qid].role=byId[qid].role||'asked';
+  }
+  for(const qid of resumedList){
+    if(!byId[qid])byId[qid]={id:qid,artifact_id:qid,question:'',kind:'question',answered:true,role:'resumed'};
+  }
+  for(const g of globalQuestions||[]){
+    const relevant=byId[g.id]||g.asked_in_run_id===trace.id||g.answered_in_run_id===trace.id||resumedList.includes(g.id);
+    if(!relevant)continue;
+    const role=(byId[g.id]&&byId[g.id].role)||(g.asked_in_run_id===trace.id?'asked':'resumed');
+    byId[g.id]=Object.assign({},byId[g.id]||{},g,{id:g.id,role:role,asked_in_run_id:g.asked_in_run_id||(byId[g.id]&&byId[g.id].asked_in_run_id)||'',answered_in_run_id:g.answered_in_run_id||(byId[g.id]&&byId[g.id].answered_in_run_id)||''});
+  }
+  for(const qid of Object.keys(byId)){
+    const q=byId[qid];
+    if(q.role!=='resumed'&&!q.asked_in_run_id)q.asked_in_run_id=trace.id;
+    if((q.answered||local.answers.some(a=>a.question_id===qid))&&!q.answered_in_run_id&&q.role==='resumed')q.answered_in_run_id=trace.id;
+  }
+  const qs=Object.values(byId);
+  if(!qs.length&&!local.answers.length&&!local.bridges.length){card.style.display='none';return;}
+  card.style.display='block';
+  let html='';
+  if(qs.length)html+='<div class="hitl-list">'+qs.map(q=>hitlCardHtml(q,trace,local.answers)).join('')+'</div>';
+  if(local.answers.length)html+='<div class="hitl-list human-answer-list">'+local.answers.map(a=>{
+    const q=byId[a.question_id]||{};const linked=(qs.some(x=>x.id===a.question_id));
+    const askLink=q.asked_in_run_id?('<a href="__BASE__/traces/'+encodeURIComponent(q.asked_in_run_id)+'">asked in run #'+escapeHtml(shortId(q.asked_in_run_id))+'</a>'):'';
+    const turnLink=q.asked_in_run_id?hitlSessionRunLink(q.asked_in_run_id,'ask run in session'):'';
+    return '<div class="hitl-card answered human-answer" data-qid="'+escapeHtml(a.question_id)+'"><div class="hitl-head"><span class="hitl-badge">HITL</span><span class="badge ok"><span class="dot"></span>HUMAN ANSWER</span><span class="hitl-kind">'+escapeHtml(a.data_type||'answer')+'</span><code>#'+escapeHtml(shortId(a.artifact_id))+'</code></div>'+
+      '<div class="hitl-question">'+escapeHtml(q.question||'Human answer artifact')+'</div>'+
+      '<div class="hitl-answer"><span class="label">ANSWER</span><span class="value">'+escapeHtml(a.text||'—')+'</span>'+(linked?'':'<span class="hitl-at">question #'+escapeHtml(shortId(a.question_id))+'</span>')+'</div>'+
+      '<div class="hitl-links"><span>question <code>#'+escapeHtml(shortId(a.question_id))+'</code></span>'+askLink+turnLink+'</div></div>';
+  }).join('')+'</div>';
+  if(local.bridges.length)html+='<div class="hitl-bridges"><span class="hitl-badge">HITL bridge</span> '+local.bridges.length+' bridge span'+(local.bridges.length===1?'':'s')+' — question → answer artifact (see Work)</div>';
+  el.innerHTML=html;
+}
+async function loadSessionInfo(trace){
+  if(!trace||!trace.session_id){
+    renderHitl(trace,[]);
+    return;
+  }
+  try{
+    const res=await fetch('__BASE__/api/sessions/'+encodeURIComponent(trace.session_id)+'/timeline');
+    if(res.ok)SESSION_TIMELINE=await res.json();
+  }catch(_){SESSION_TIMELINE=null;}
+  renderHitl(trace,SESSION_TIMELINE?SESSION_TIMELINE.questions:[]);
+  const nav=document.getElementById('run-nav');if(!nav)return;
+  nav.innerHTML='<a class="btn sm" href="__BASE__/sessions/'+encodeURIComponent(trace.session_id)+'#run-'+encodeURIComponent(trace.id)+'">session timeline</a>'+
+    '<a class="btn sm" href="__BASE__/sessions/'+encodeURIComponent(trace.session_id)+'">all runs in this session</a>';
+}
 function render(t){
   TRACE=t;
   document.title='Trace #'+t.id+' · reactifact';
@@ -295,7 +470,9 @@ function render(t){
     tile('knowledge ops',ops+' · '+opsMs.toFixed(0)+' <small>ms</small>','embedding, index and retrieval calls (OperationRun) — tools and LLM calls are counted separately')+
     tile('errors',String(errors))+
     tile('tokens',String(tokens))+
-    tile('session',escapeHtml(t.session_id||'—'))+
+    tile('session',t.session_id?'<a href="__BASE__/sessions/'+encodeURIComponent(t.session_id)+'">'+escapeHtml(t.session_id)+'</a>':'—')+
+    (t.resumed_question_id?tile('resumed question','<code>#'+escapeHtml(shortId(t.resumed_question_id))+'</code>'+((t.resumed_question_ids||[]).length>1?' <small>+'+(t.resumed_question_ids.length-1)+' more</small>':'')):'')+
+    ((t.asked_question_ids||[]).length?tile('asked questions',String(t.asked_question_ids.length)+' <small>HITL</small>'):'')+
     (t.branch?tile('branch',escapeHtml(t.branch)):'')+
     (t.parent_run_id?tile('parent','<a href="__BASE__/traces/'+encodeURIComponent(t.parent_run_id)+'">#'+escapeHtml(String(t.parent_run_id).slice(0,8))+'</a>'):'')+
     tile('created',fmtTime(t.started_at));
@@ -306,6 +483,7 @@ function render(t){
   renderWork();
   updateWorkNote();
   renderCausal(t.spans||[]);
+  renderHitl(t,[]);
 }
 async function loadTree(){
   if(!TRACE)return;
@@ -701,6 +879,7 @@ function agentHtml(agent,list){
     '<span class="arrow">→</span><span class="cf-label">out</span>'+outputChipsHtml+
     '<span class="cf-label">steps</span>'+produceChips+'</span>';
   return '<details class="agent" open><summary><span class="caret">▸</span><b>'+escapeHtml(agent)+'</b>'+
+    (String(agent).includes(':human:')?'<span class="hitl-badge">HITL bridge</span>':'')+
     flow+
     '<span class="muted">'+list.length+' spans · '+(total/list.length).toFixed(1)+' ms avg</span>'+
     '<span class="stat">'+writes+' writes · '+llm+' llm'+(actualTools.length?' · '+actualTools.length+' tools':'')+'</span>'+
@@ -745,16 +924,25 @@ function artHtml(a){
   const opType=a.op_type||'read';
   const op=('<span class="tag '+(opType==='read'?'read':'write')+'">'+escapeHtml(opType)+'</span>');
   const type=a.data_type?'<span class="atype">['+escapeHtml(a.data_type)+']</span>':'';
+  const aid=String(a.artifact_id||'');
+  const parsed=parseArtData(a.data);
+  let hitl='';
+  const isQuestion=a.data_type==='PendingQuestion'||aid.startsWith('pendingquestion:')||(typeof parsed.question==='string'&&'answered' in parsed);
+  if(isQuestion){
+    hitl=parsed.answered?'<span class="badge ok">ANSWERED QUESTION</span>':'<span class="badge amber">WAITING FOR HUMAN</span>';
+  } else if(aid.startsWith('human:')){
+    hitl='<span class="badge ok">HUMAN ANSWER</span>';
+  }
   let data='';let more='';
   if(a.data){
-    const key=(a.artifact_id||'')+':'+(a.version||0)+':'+(a.op_type||'read');
+    const key=aid+':'+(a.version||0)+':'+(a.op_type||'read');
     ARTIFACTS[key]=a.data;
     const preview=a.data.length>360?a.data.slice(0,360)+'…':a.data;
     const k=escapeHtml(key);
     more='<span class="art-open" data-art-key="'+k+'" title="open full artifact">expand</span>';
     data='<pre class="adata adata-preview" data-art-key="'+k+'" title="click to expand">'+escapeHtml(preview)+'</pre>';
   }
-  return '<div class="art"><div class="art-head">'+op+' '+type+' <code>'+escapeHtml(a.artifact_id.slice(0,8))+'</code> <span class="ver">v'+a.version+'</span>'+more+'</div>'+data+'</div>';
+  return '<div class="art'+(hitl?' hitl-art':'')+'"><div class="art-head">'+op+' '+type+(hitl?' '+hitl:'')+' <code>'+escapeHtml(aid.slice(0,8))+'</code> <span class="ver">v'+a.version+'</span>'+more+'</div>'+data+'</div>';
 }
 function toolsBlock(tools){
   const list=tools||[];if(!list.length)return '';

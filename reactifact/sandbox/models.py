@@ -25,6 +25,7 @@ class SandboxPolicy:
     network: bool = False
     workdir: str = "/workspace"
     max_output_chars: int = 20_000
+    max_output_bytes: int = 1_000_000
 
     def __post_init__(self) -> None:
         if self.timeout <= 0:
@@ -33,6 +34,8 @@ class SandboxPolicy:
             raise ValueError("SandboxPolicy.workdir must be an absolute path")
         if self.max_output_chars <= 0:
             raise ValueError("SandboxPolicy.max_output_chars must be positive")
+        if self.max_output_bytes <= 0:
+            raise ValueError("SandboxPolicy.max_output_bytes must be positive")
 
 
 @dataclass(frozen=True)
@@ -45,6 +48,9 @@ class DockerSandboxPolicy(SandboxPolicy):
     cpus: float | None = 1.0
     pids_limit: int | None = 128
     read_only_root: bool = True
+    workspace_size: str = "256m"
+    tmp_size: str = "64m"
+    nofile_limit: int | None = 1024
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -58,6 +64,12 @@ class DockerSandboxPolicy(SandboxPolicy):
             raise ValueError("DockerSandboxPolicy.cpus must be positive")
         if self.pids_limit is not None and self.pids_limit <= 0:
             raise ValueError("DockerSandboxPolicy.pids_limit must be positive")
+        if not self.workspace_size:
+            raise ValueError("DockerSandboxPolicy.workspace_size must be non-empty")
+        if not self.tmp_size:
+            raise ValueError("DockerSandboxPolicy.tmp_size must be non-empty")
+        if self.nofile_limit is not None and self.nofile_limit <= 0:
+            raise ValueError("DockerSandboxPolicy.nofile_limit must be positive")
 
 
 @dataclass(frozen=True)
@@ -91,6 +103,7 @@ class SandboxResult(BaseModel):
     duration_ms: float = 0.0
     timed_out: bool = False
     truncated: bool = False
+    output_limit_exceeded: bool = False
     backend: str = ""
     sandbox_id: str = ""
     image: str = ""
@@ -98,7 +111,11 @@ class SandboxResult(BaseModel):
 
     @property
     def ok(self) -> bool:
-        return self.exit_code == 0 and not self.timed_out
+        return (
+            self.exit_code == 0
+            and not self.timed_out
+            and not self.output_limit_exceeded
+        )
 
 
 def normalize_command(command: str | Sequence[str]) -> tuple[str, ...]:

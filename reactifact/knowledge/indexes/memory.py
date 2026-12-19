@@ -127,11 +127,17 @@ class MemoryIndex:
             and acl_visible(point.chunk.metadata, principals)
         ]
         query_tokens = tokenize(text)
+        if not query_tokens:
+            return []
         scores = bm25_scores(
             query_tokens, [tokenize(point.chunk.text) for point in points]
         )
         ranked = sorted(
-            zip(points, scores, strict=True),
+            (
+                (point, score)
+                for point, score in zip(points, scores, strict=True)
+                if score > 0.0
+            ),
             key=lambda item: item[1],
             reverse=True,
         )
@@ -144,6 +150,9 @@ class MemoryIndex:
             )
             for point, score in ranked[:top_k]
         ]
+
+    async def aclose(self) -> None:
+        """Release resources; the in-memory data is retained for inspection."""
 
 
 __all__ = ["MemoryIndex"]

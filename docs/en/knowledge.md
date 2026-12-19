@@ -294,10 +294,15 @@ pipeline checks the protocol and uses the capability or raises a clear
 
 `PgVectorIndex` requires `pip install "reactifact[pg]"` and a database with the
 pgvector extension. Pass `dsn=` or `dsn_env=`; `text_search_config` defaults to
-`simple` (language-neutral) and can be `english` for stemming. `ChromaIndex` is
-optional: `pip install "reactifact[knowledge-chroma]"`. Metadata values are
-stringified for Chroma's scalar-only metadata; the full original metadata is
-preserved under `__metadata` and returned in `SearchHit.metadata`.
+`simple` (language-neutral) and can be `english` for stemming. When
+`dimensions=` is omitted, an existing table's `vector(n)` dimension is read
+from the database schema, so reopening an app can query/reconcile without
+re-specifying it; an upsert with a different dimension still fails with
+`ConfigError` before writing. Database operations on one `PgVectorIndex`
+instance are serialized through its connection lock. `ChromaIndex` is optional:
+`pip install "reactifact[knowledge-chroma]"`. Metadata values are stringified
+for Chroma's scalar-only metadata; the full original metadata is preserved
+under `__metadata` and returned in `SearchHit.metadata`.
 
 ## Incremental ingestion
 
@@ -552,6 +557,113 @@ There is no registry to extend — implement the protocol and pass an instance:
 `MemoryIndex`, `SqliteIndex`, `QdrantIndex`, `PgVectorIndex` and `ChromaIndex`
 are reference implementations of the same contract; a Milvus adapter is just
 another class passed as `index=`.
+
+### Writing your own index
+
+A store needs only `upsert`, `reconcile`, `search` (and `aclose`); this minimal
+adapter shows the required semantics:
+
+```python
+from collections.abc import Mapping, Sequence
+
+from reactifact.knowledge import Chunk, SearchHit
+from reactifact.knowledge.indexes import check_dimensions, point_id
+
+
+class MyIndex:
+    def __init__(self) -> None:
+        self._rows = {}
+        self._dimensions = None
+
+    async def upsert(self, chunk, vector, *, source_id, artifact_hash):
+        self._dimensions = check_dimensions(
+            self._dimensions, vector, backend="myindex"
+        )
+        pid = str(
+            point_id(
+                chunk.source_uri,
+                chunk.text,
+                chunk_index=chunk.metadata.get("chunk_index"),
+            )
+        )
+        self._rows[pid] = (chunk, vector, source_id, artifact_hash)
+
+    async def reconcile(self, source_id: str, current: Mapping[str, str]) -> None:
+        for pid, (chunk, _vector, source, artifact_hash) in list(self._rows.items()):
+            if source == source_id and current.get(chunk.source_uri) != artifact_hash:
+                del self._rows[pid]
+
+    async def search(
+        self,
+        vector: list[float],
+        *,
+        top_k: int = 5,
+        filters: Mapping[str, str] | None = None,
+        principals: Sequence[str] | None = None,
+        source_id: str | None = None,
+    ) -> list[SearchHit]:
+        check_dimensions(self._dimensions, vector, backend="myindex")
+        hits = []
+        for chunk, stored, source, _artifact_hash in self._rows.values():
+            if source_id is not None and source != source_id:
+                continue
+            if filters and not all(
+                str(chunk.metadata.get(key)) == value
+                for key, value in filters.items()
+            ):
+                continue
+            acl = chunk.metadata.get("acl")
+            if (
+                principals is not None
+                and isinstance(acl, (list, tuple))
+                and acl
+                and not (set(map(str, acl)) & set(map(str, principals)))
+            ):
+                continue
+            hits.append(
+                SearchHit(
+                    text=chunk.text,
+                    source_uri=chunk.source_uri,
+                    metadata=dict(chunk.metadata),
+                    score=sum(a * b for a, b in zip(vector, stored)),
+                )
+            )
+        hits.sort(key=lambda hit: hit.score, reverse=True)
+        return hits[:top_k]
+
+    async def aclose(self) -> None:
+        pass
+```
+
+Key behaviours the pipeline relies on: deterministic ids (`point_id` or
+`chunk_point_id` so re-ingesting replaces a point), `source_id` and metadata
+filters, ACL filtering when `principals` is supplied, per-source `reconcile`,
+`ConfigError` on dimension mismatch, and idempotent `aclose()`. Add
+`upsert_batch`, `keyword_search` and `count` to opt into `BatchIndexer`,
+`KeywordIndexer` (hybrid retrieval) and `CountableIndex` (status page).
+
+Run the same contract suite as the built-in indexes:
+
+```python
+import asyncio
+
+from reactifact.knowledge import assert_index_contract
+
+
+def test_my_index_contract() -> None:
+    asyncio.run(
+        assert_index_contract(
+            MyIndex(),
+            keyword_search=False,  # set True when keyword_search() is implemented
+            batch=False,           # set True when upsert_batch() is implemented
+        )
+    )
+```
+
+`assert_index_contract` checks deterministic ids, metadata/ACL/`source_id`
+filters, reconciliation, dimension-mismatch and empty-vector errors, optional
+capabilities and `aclose()`. Use a fresh index (or matching 2-d vectors) for the
+contract run; it writes and reconciles uniquely tagged chunks.
 
 ## CLI, scheduling and the job ledger
 

@@ -95,7 +95,8 @@ chain** (runtime → agent → step → LLM/tool → commit), a live Mermaid
 **evidence graph** — written artifacts with `patch.link` provenance edges,
 §34 — and a **Contracts** modal built from each span's recorded
 `AgentSpan.contract` (declared consumes/steps/tools plus actual steps, writes
-and skipped decisions), and `/sessions`. The
+and skipped decisions), `/sessions` and per-session conversation pages
+`/sessions/{id}` with a linked run timeline. The
 `devops` example mounts this router and is the reference UI.
 
 ![Traces list: filterable by outcome and session, each row showing duration and span count.](../img/tracer-list.png)
@@ -122,6 +123,24 @@ parent run and lists child runs (branch, outcome, duration) fetched from
 `/api/traces/{id}/children`. The list API also accepts `branch=` and
 `parent_run_id=` filters, and child ordering is oldest-first — no client-side
 tree building needed.
+
+Chat runs stay independent (for replay/audit), while HITL links are explicit
+trace data: a run records the `PendingQuestion` ids it asked in
+`asked_question_ids` and the answered ids it resumed in
+`resumed_question_ids` (plus a compat `resumed_question_id`; `Context.resume`
+marks the next run). `TraceStore`/`PostgresStore` persist these lists and
+migrate existing databases automatically. The timeline is built only from
+trace-store rows/spans; it never loads `SessionStore` data. The run page shows
+a **Human in the loop** chain (`Asked run → Answered run → answer artifact`,
+including `human:{question_id}` bridge artifacts) and `/sessions/{id}` renders
+chronologically ordered runs as a chat transcript: user messages, HITL cards
+with cross-run links, assistant replies, writes/reads and span summaries. The
+session timeline deliberately does **not** number turns or show previous/next
+turn links: a `session_id` (for example a user UID) may be reused after the
+app resets its session, so run order is shown by run id/time and HITL links,
+not by a session-wide turn index. Legacy traces without the explicit id lists
+are linked heuristically via `PendingQuestion`/provenance refs, once per
+question.
 
 **Causal chain** is the readable "why did this happen" view: `Runtime → agent`
 on the triggering artifact, then each step with its LLM/tool calls, then the
@@ -222,8 +241,18 @@ fact, so the immutable trace the runtime produced is never rewritten.
   (click a header), token and latency rollups, a live toggle and a JSON export
   of the current filter. Every filter/tag/sort/page lives in the URL, so a view
   is a **shareable link**; name one and it is kept as a **saved view**.
+- Runs with HITL are grouped in the common traces table as an outlined group
+  (`tbody.hitl-group`): with the default newest-first sort the resolving
+  answer run is shown first (green `HITL answer` badge, `resolves #ask` link)
+  and the original ask run sits indented below it with a `↳` ladder marker
+  (`HITL ask`, `answered`/`waiting`). Chained HITL runs form a descending
+  staircase (terminal answer → intermediate → original ask); a waiting question
+  gets an amber group outline. With ascending time sort the ask comes first and
+  the answer is indented below. Grouping keeps the usual row links, checkboxes,
+  tags and table sorting/filter controls.
 - A **sessions** page (`/sessions`) groups runs by `session_id` with run count,
-  total duration, tokens and last-seen, and links into the filtered trace list.
+  total duration, tokens and last-seen, and opens the linked conversation
+  timeline `/sessions/{id}` (each run also links to the filtered trace list).
 - The run page has a **Review** card: add/remove tags, each with a note.
 - **Tree ↔ Waterfall**: the run's work is shown either grouped by agent, or as a
   hierarchical Gantt waterfall (`span → step → LLM/tool`) with start offset and
@@ -246,6 +275,8 @@ PATCH  /api/tags/{name}                # {new_name, color}
 DELETE /api/tags/{name}
 GET    /api/traces/export              # full traces for the current filter
 GET    /api/sessions                   # runs grouped by session, with rollups
+GET    /api/sessions/{id}/runs         # chronological runs of one session
+GET    /api/sessions/{id}/timeline     # linked runs, HITL questions/answers
 ```
 
 Both backends implement the same annotation API: SQLite keeps `tags`/`run_tags`

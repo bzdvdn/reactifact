@@ -338,6 +338,61 @@ async function load(){
   }
 }
 
+function groupRuns(items){
+  const byQuestion={},index={};
+  for(const r of items){index[r.id]=r;for(const q of (r.asked_question_ids||[]))if(!byQuestion[q])byQuestion[q]=r.id;}
+  const parentOf={},children={};
+  for(const r of items){
+    const resumed=[];
+    for(const q of (r.resumed_question_ids||[]))if(!resumed.includes(q))resumed.push(q);
+    if(r.resumed_question_id&&!resumed.includes(r.resumed_question_id))resumed.push(r.resumed_question_id);
+    for(const q of resumed){
+      const parent=byQuestion[q];
+      if(parent&&parent!==r.id&&index[parent]){
+        parentOf[r.id]=parent;
+        const list=children[parent]||(children[parent]=[]);
+        if(!list.some(x=>x.id===r.id))list.push(r);
+        break;
+      }
+    }
+  }
+  const when=r=>{const t=Date.parse(r.started_at||'');return isNaN(t)?0:t;};
+  const rootOf=r=>{
+    let cur=r,depth=0;const seen=new Set();
+    while(parentOf[cur.id]&&index[parentOf[cur.id]]&&!seen.has(cur.id)&&depth<64){seen.add(cur.id);cur=index[parentOf[cur.id]];depth++;}
+    return cur.id;
+  };
+  const comps={},order=[];
+  for(const r of items){const root=rootOf(r);if(!comps[root]){comps[root]=[];order.push(root);}comps[root].push(r);}
+  const desc=state.order==='desc';
+  const groups=order.map((root,i)=>{
+    const members=comps[root];
+    const topDepth={};
+    for(const r of members){
+      let cur=r,depth=0;const seen=new Set();
+      while(parentOf[cur.id]&&index[parentOf[cur.id]]&&!seen.has(cur.id)&&depth<8){seen.add(cur.id);cur=index[parentOf[cur.id]];depth++;}
+      topDepth[r.id]=depth;
+    }
+    const maxDepth=Math.max(...members.map(r=>topDepth[r.id]||0));
+    const sorted=members.slice().sort((a,b)=>{
+      const da=topDepth[a.id]||0,db=topDepth[b.id]||0;
+      if(da!==db)return desc?db-da:da-db;
+      return desc?when(b)-when(a):when(a)-when(b);
+    });
+    const nodes=sorted.map(r=>({
+      run:r,
+      parent:parentOf[r.id]||'',
+      displayDepth:desc?Math.max(0,maxDepth-(topDepth[r.id]||0)):(topDepth[r.id]||0),
+      hasAnswer:(children[r.id]||[]).length>0
+    }));
+    const hitl=members.some(r=>((r.asked_question_ids||[]).length>0||(r.resumed_question_ids||[]).length>0||!!r.resumed_question_id));
+    const waiting=hitl&&members.some(r=>(r.asked_question_ids||[]).length>0&&!(children[r.id]||[]).length);
+    const times=members.map(when);
+    return {key:root,hitl:hitl,waiting:waiting,index:i,nodes:nodes,minTime:Math.min(...times),maxTime:Math.max(...times)};
+  });
+  if(state.sort==='started_at')groups.sort((a,b)=>desc?b.maxTime-a.maxTime:a.minTime-b.minTime);
+  return groups;
+}
 function render(){
   const el=document.getElementById('runs');
   const s=state.stats||{};
@@ -350,28 +405,53 @@ function render(){
   const allSel=state.runs.every(r=>state.selected.has(r.id));
   const cols=visibleColumns();
   const extraHead=cols.map(l=>'<th class="col-extra" title="'+escapeHtml(l)+'">'+escapeHtml(l)+'</th>').join('');
-  let html='<table><thead><tr><th class="col-check"><input type="checkbox" id="check-all"'+(allSel?' checked':'')+'/></th>'+
-    th('outcome','outcome')+'<th>run</th>'+th('session','session_id')+th('workspace','scope')+extraHead+'<th>tags</th>'+
+  const html='<table><thead><tr><th class="col-check"><input type="checkbox" id="check-all"'+(allSel?' checked':'')+'/></th>'+
+    th('outcome','outcome')+'<th>run</th><th>hitl</th>'+th('session','session_id')+th('workspace','scope')+extraHead+'<th>tags</th>'+
     th('duration','duration_ms',true)+'<th style="text-align:right">tokens</th>'+
-    th('spans','spans',true)+th('created','started_at',true)+'</tr></thead><tbody>';
-  for(const r of state.runs){
-    const cls=r.outcome==='completed'?'ok':(r.outcome==='failed'?'err':'amber');
-    const fields=r.fields||{};
-    const extraCells=cols.map(l=>{const v=(fields[l]!==undefined&&fields[l]!==null)?String(fields[l]):'—';
-      return '<td class="col-extra" title="'+escapeHtml(v)+'">'+escapeHtml(v)+'</td>';}).join('');
-    html+='<tr class="row'+(state.selected.has(r.id)?' selected':'')+'" data-id="'+escapeHtml(r.id)+'">'+
-      '<td class="col-check"><input type="checkbox" class="rowcheck" data-id="'+escapeHtml(r.id)+'"'+(state.selected.has(r.id)?' checked':'')+'/></td>'+
-      '<td><span class="status '+cls+'"><span class="dot '+cls+'"></span>'+escapeHtml(r.outcome)+'</span></td>'+
-      '<td class="run-id" title="'+escapeHtml(r.id)+'">#'+String(r.id).slice(0,8)+'</td>'+
-      '<td class="col-session" title="'+escapeHtml(r.session_id||'')+'">'+escapeHtml(r.session_id||'—')+'</td>'+
-      '<td class="col-scope" title="'+escapeHtml(r.scope||'')+'">'+escapeHtml(r.scope||'—')+'</td>'+extraCells+
-      '<td><div class="row-tags">'+rowTagsHtml(r.tags)+'</div></td>'+
-      '<td class="num" style="text-align:right">'+Number(r.duration_ms).toFixed(0)+' ms</td>'+
-      '<td class="num" style="text-align:right">'+(((r.prompt_tokens||0)+(r.completion_tokens||0))||'—')+'</td>'+
-      '<td class="num" style="text-align:right">'+Number(r.spans)+'</td>'+
-      '<td class="num" style="text-align:right" title="'+escapeHtml(fmtAbs(r.started_at))+'">'+fmtRel(r.started_at)+'</td></tr>';
+    th('spans','spans',true)+th('created','started_at',true)+'</tr></thead>';
+  let body='';
+  for(const group of groupRuns(state.runs)){
+    body+='<tbody class="run-group'+(group.hitl?' hitl-group'+(group.waiting?' hitl-group-waiting':''):'')+'">';
+    for(const node of group.nodes){
+      const r=node.run,depth=node.displayDepth,parent=node.parent;
+      const cls=r.outcome==='completed'?'ok':(r.outcome==='failed'?'err':'amber');
+      const fields=r.fields||{};
+      const asked=r.asked_question_ids||[];
+      const resumed=[];
+      for(const q of (r.resumed_question_ids||[]))if(!resumed.includes(q))resumed.push(q);
+      if(r.resumed_question_id&&!resumed.includes(r.resumed_question_id))resumed.push(r.resumed_question_id);
+      const hitlBadges=[];
+      if(resumed.length){
+        hitlBadges.push('<span class="badge hitl-answer-badge" title="'+escapeHtml(resumed.join(', '))+'">HITL answer</span>');
+        if(parent)hitlBadges.push('<span class="hitl-relation" title="question asked in run '+escapeHtml(parent)+'">resolves <span class="hitl-parent">#'+escapeHtml(String(parent).slice(0,8))+'</span></span>');
+        else hitlBadges.push('<span class="hitl-relation muted">ask run not in view</span>');
+      }
+      if(asked.length){
+        hitlBadges.push('<span class="badge hitl-ask-badge" title="'+escapeHtml(asked.join(', '))+'">HITL ask</span>');
+        hitlBadges.push('<span class="hitl-state '+(node.hasAnswer?'ok':'waiting')+'">'+(node.hasAnswer?'answered':'waiting')+'</span>');
+      }
+      const hitlCell=hitlBadges.length?'<div class="hitl-cell">'+hitlBadges.join('')+'</div>':'<span class="num">—</span>';
+      const extraCells=cols.map(l=>{const v=(fields[l]!==undefined&&fields[l]!==null)?String(fields[l]):'—';
+        return '<td class="col-extra" title="'+escapeHtml(v)+'">'+escapeHtml(v)+'</td>';}).join('');
+      const rowCls='row'+(state.selected.has(r.id)?' selected':'')+
+        (resumed.length?' hitl-answer-row':'')+(asked.length?' hitl-ask-row':'')+
+        (depth>0?' hitl-nested hitl-depth-'+Math.min(depth,3):'');
+      body+='<tr class="'+rowCls+'" data-id="'+escapeHtml(r.id)+'"'+(parent?' data-hitl-parent="'+escapeHtml(parent)+'"':'')+'>'+
+        '<td class="col-check"><input type="checkbox" class="rowcheck" data-id="'+escapeHtml(r.id)+'"'+(state.selected.has(r.id)?' checked':'')+'/></td>'+
+        '<td><span class="status '+cls+'"><span class="dot '+cls+'"></span>'+escapeHtml(r.outcome)+'</span></td>'+
+        '<td class="run-id col-run" title="'+escapeHtml(r.id)+'">'+(depth>0?'<span class="hitl-connector">↳</span> ':'')+'#'+String(r.id).slice(0,8)+'</td>'+
+        '<td class="col-hitl">'+hitlCell+'</td>'+
+        '<td class="col-session" title="'+escapeHtml(r.session_id||'')+'">'+escapeHtml(r.session_id||'—')+'</td>'+
+        '<td class="col-scope" title="'+escapeHtml(r.scope||'')+'">'+escapeHtml(r.scope||'—')+'</td>'+extraCells+
+        '<td><div class="row-tags">'+rowTagsHtml(r.tags)+'</div></td>'+
+        '<td class="num" style="text-align:right">'+Number(r.duration_ms).toFixed(0)+' ms</td>'+
+        '<td class="num" style="text-align:right">'+(((r.prompt_tokens||0)+(r.completion_tokens||0))||'—')+'</td>'+
+        '<td class="num" style="text-align:right">'+Number(r.spans)+'</td>'+
+        '<td class="num" style="text-align:right" title="'+escapeHtml(fmtAbs(r.started_at))+'">'+fmtRel(r.started_at)+'</td></tr>';
+    }
+    body+='</tbody>';
   }
-  el.innerHTML=html+'</tbody></table>';
+  el.innerHTML=html+body+'</table>';
   el.querySelectorAll('th.sortable').forEach(h=>h.addEventListener('click',()=>{
     const k=h.dataset.sort;
     if(state.sort===k)state.order=state.order==='desc'?'asc':'desc';

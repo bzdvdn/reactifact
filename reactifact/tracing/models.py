@@ -229,6 +229,12 @@ class RunTrace(BaseModel):
     scope: str = ""
     #: Run that spawned this one (subflow/branch). Empty for a root run.
     parent_run_id: str = ""
+    #: PendingQuestion resumed by this turn (compat scalar; first of the list).
+    resumed_question_id: str = ""
+    #: All PendingQuestions resumed by this turn (HITL answers entering it).
+    resumed_question_ids: list[str] = Field(default_factory=list)
+    #: PendingQuestions asked/created during this run (HITL ask-run link).
+    asked_question_ids: list[str] = Field(default_factory=list)
     #: Logical branch/lane label (e.g. "k8s", "depth", "merge").
     branch: str = ""
     #: Free-form, app-provided run metadata (e.g. user, agent version). Kept
@@ -294,9 +300,14 @@ class RunTrace(BaseModel):
             ("scope", self.scope),
             ("branch", self.branch),
             ("parent", self.parent_run_id),
+            ("resumed question", self.resumed_question_id),
         ):
             if value:
                 rows.append((key, value))
+        if self.asked_question_ids:
+            rows.append(("asked questions", ", ".join(self.asked_question_ids)))
+        if len(self.resumed_question_ids) > 1:
+            rows.append(("resumed questions", ", ".join(self.resumed_question_ids)))
         return rows
 
     def why(self, query: str | None = None) -> list[Decision]:
