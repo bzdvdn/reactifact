@@ -163,3 +163,13 @@ layer and still work on their own; trust & safety composes them into a policy
 surface and adds authorization and quota. `MetricsTracer` records guardrail
 triggers and quota-exceeded outcomes, so “why was this turn blocked” is
 answerable from the same traces and metrics as everything else.
+
+
+## Optional sandbox for untrusted code
+
+The guardrails, masking, authorization and quota layers above govern *artifacts
+and resources*; they do not isolate arbitrary code execution. Local `Tool`s and
+Flow nodes run in-process and should be trusted. For model-generated or
+untrusted commands use the optional [sandbox](sandbox.md) boundary
+(`reactifact.sandbox`): a backend-neutral `SandboxBackend`, fail-closed policy,
+`SandboxTool` and trace recording. It never falls back to local execution.

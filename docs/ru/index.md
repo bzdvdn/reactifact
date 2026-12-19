@@ -247,8 +247,8 @@ print("supported_by:", evidence_artifact.data.text)
 
 - [Observability](observability.md) — трейс каждого запуска: агентские спаны,
   чтения/записи, LLM-вызовы; офлайн-дашборд или экспорт в Langfuse/Postgres;
-  **коррелированные логи** (`configure_logging()`) несут `run_id`/`session_id`/
-  `agent` в каждой строке.
+  **коррелированные логи** (`configure_logging()`) несут `run_id`/`session_id`,
+  а `generation`/`agent` — на соответствующих участках работы.
 - [Устойчивость и resume](durability.md) — прогон на сессии переживает рестарт
   процесса; что значит «at-least-once» и как сделать produce идемпотентным;
   **дедлайны и graceful shutdown** (`Budget.max_seconds` — жёсткий,

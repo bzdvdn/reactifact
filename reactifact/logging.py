@@ -10,14 +10,19 @@ exposes one call to turn logs on:
     configure_logging(json=True)           # one JSON object per line
     configure_logging(level="DEBUG", stream=sys.stderr)
 
-Every record carries the current turn's correlation fields — `run_id`,
-`session_id`, `generation`, `agent`, plus any app fields bound with
-`bind(...)` — so a line can be tied back to the exact run/agent that produced
-it. Logging complements tracing: a `RunTrace` is the durable audit of a run;
-these logs are what an operator tails while it happens.
+Inside a run, records can carry the turn's correlation fields — `run_id`,
+`session_id`, `generation`, `agent` (while an agent executes) and `request_id`
+(when supplied by the request) — plus any app fields bound with `bind(...)`, so
+a line can be tied back to the exact run/agent that produced it. Logging
+complements tracing: a `RunTrace` is the durable audit of a run; these logs are
+what an operator tails while it happens.
 
-Nothing here logs artifact data or prompt contents: logs are metadata. Use
-`bind` to add domain fields (`tenant`, `user`, `request_id`) from app code.
+`get_logger(name)` places non-framework names under `reactifact.app.*`, so
+application loggers share the configured handler, formatter and correlation
+context with framework logs. Nothing here logs artifact data or prompt contents
+by itself: logs are metadata. Use `bind` to add domain fields (`tenant`,
+`user`, …) from app code and avoid putting secrets in log messages/extras
+(logs do not pass through `Redactor`).
 """
 
 from __future__ import annotations
@@ -120,13 +125,23 @@ class _ContextAdapter(logging.LoggerAdapter[logging.Logger]):
         return msg, kwargs
 
 
-def get_logger(name: str) -> logging.LoggerAdapter[logging.Logger]:
-    """A `reactifact.*` logger that auto-injects the correlation fields.
+def _logger_name(name: str) -> str:
+    """Keep framework names; map application names under `reactifact.app.*`."""
+    if not name:
+        return f"{ROOT}.app"
+    if name == ROOT or name.startswith(f"{ROOT}."):
+        return name
+    return f"{ROOT}.app.{name}"
 
-    `name` is the plain module name (e.g. `__name__`); pass `None`-ish app codes
-    as `bind(...)` fields rather than composing names.
+
+def get_logger(name: str) -> logging.LoggerAdapter[logging.Logger]:
+    """A configured-namespace logger that auto-injects correlation fields.
+
+    `name` is the plain module name (e.g. `__name__`). Names already under
+    `reactifact.*` are kept; other names are mapped to `reactifact.app.<name>`
+    so they are covered by `configure_logging()` and its formatter/handler.
     """
-    return _ContextAdapter(logging.getLogger(name), {})
+    return _ContextAdapter(logging.getLogger(_logger_name(name)), {})
 
 
 # --------------------------------------------------------------------------- #
@@ -165,7 +180,9 @@ class _HumanFormatter(logging.Formatter):
         extras = _extras(record)
         if not extras:
             return base
-        suffix = " ".join(f"{key}={value}" for key, value in extras.items())
+        ordered = [key for key in _CORRELATION_KEYS if key in extras]
+        ordered.extend(key for key in extras if key not in _CORRELATION_KEYS)
+        suffix = " ".join(f"{key}={extras[key]}" for key in ordered)
         return f"{base}  [{suffix}]"
 
 
@@ -195,6 +212,7 @@ def configure_logging(
     for handler in list(logger.handlers):
         if getattr(handler, "_reactifact_handler", False):
             logger.removeHandler(handler)
+            handler.close()
     handler = logging.StreamHandler(stream)
     handler._reactifact_handler = True  # type: ignore[attr-defined]
     if json:

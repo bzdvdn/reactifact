@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import html
-import logging
 import re
 from collections.abc import Sequence
 from typing import Literal
@@ -12,10 +11,11 @@ from urllib.parse import parse_qs, urlparse
 
 import httpx
 
+from ...logging import get_logger
 from ..errors import SourceError
 from ..models import DocumentMeta, RawDocument
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 ContentMode = Literal["card", "full"]
 _PAGE_SIZE = 100

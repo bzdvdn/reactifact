@@ -32,9 +32,12 @@ A `RunTrace` is one run of the runtime (until `astream`/`run` ends):
   visible without re-running; `temperature`/`max_tokens`/`response_format` are
   recorded too; the Work view nests the call under that step.
 - **Knowledge operations** (`OperationRun`) — non-LLM, non-tool work inside a
-  step, recorded when a trace is active: embedding calls (`kind="embedding"`), index
-  search/upsert/keyword/count (`kind="index"`) and
-  `knowledge.query`/`query_by_vector` (`kind="retrieval"`). Attributes carry
+  step, recorded when a trace is active: embedding calls
+  (`OperationKind.EMBEDDING`), index search/upsert/keyword/count
+  (`OperationKind.INDEX`), `knowledge.query`/`query_by_vector`
+  (`OperationKind.RETRIEVAL`) and sandbox commands (`OperationKind.SANDBOX`).
+  `OperationKind` is a `StrEnum` (exported from `reactifact.tracing`); traces
+  store plain strings and custom string kinds remain accepted. Attributes carry
   counts, dimensions, cache hits, `top_k`, result counts, `filters`,
   `principals_count`, `min_score`, `max_per_document`, `rerank`/`mmr` flags
   and — for retrieval and keyword search — the query text (redacted and
@@ -566,9 +569,12 @@ configure_logging(json=True)      # one JSON object per line
 configure_logging(level="DEBUG", stream=sys.stderr)
 ```
 
-Every line carries the turn's correlation fields — `run_id`, `session_id`,
-`generation`, `agent`, and the `request_id` from `runtime.arun(request=…)` — so
-a line ties back to the exact run/agent. Add your own with `bind(...)`:
+Inside a turn, records carry `run_id` and `session_id`; `generation` advances
+as generations run, `agent` is attached while an agent executes, and
+`request_id` is included when supplied via
+`runtime.arun(request={"request_id": …})` (HTTP pipeline/chat routes inject it
+from `X-Request-ID` / the request-id middleware). Add your own fields with
+`bind(...)`:
 
 ```python
 from reactifact import bind, get_logger
@@ -579,11 +585,15 @@ with bind(tenant="acme", user="bob"):
     log.info("handling request")
 ```
 
-Levels: `run started` / `run finished` and `action dispatched` are `INFO`;
-per-generation and per-agent completion are `DEBUG`, and a failing agent or a
-failed dispatch is `WARNING`. Logs are **metadata** — artifact data and prompt
-contents are never logged. Logging complements tracing: a `RunTrace` is the
-durable audit of a run; these logs are what an operator tails while it happens.
+`get_logger(__name__)` keeps framework names under `reactifact.*` and maps
+application names to `reactifact.app.<name>`, so app logs share the configured
+handler, formatter and correlation context. Levels: `run started` /
+`run finished` and `action dispatched` are `INFO`; per-generation and
+per-agent completion are `DEBUG`, and a failing agent or a failed dispatch is
+`WARNING`. Logs are **metadata** — artifact data and prompt contents are never
+logged. Logs do not pass through `Redactor`; avoid putting secrets in messages
+or extras. Logging complements tracing: a `RunTrace` is the durable audit of a
+run; these logs are what an operator tails while it happens.
 
 ## Tracing never fails the run
 
@@ -597,13 +607,14 @@ mean losing the run it was only supposed to observe.
 
 ## Redacting sensitive data
 
-Traces leave the process (SQLite, Postgres, Langfuse, a dashboard, a log
-line); the working `Context` — and, when a session is saved, the resumable
-conversation — does not. Set `redactor=` on `RuntimeResources` to scrub the
-text that *leaves*: artifact `data`, LLM `messages`/`response`, and span/LLM
-`error`. The live state and persisted sessions are deliberately **not**
-redacted — masking the working copy would corrupt a conversation that is
-supposed to resume.
+Traces leave the process (SQLite, Postgres, Langfuse, a dashboard); the
+working `Context` — and, when a session is saved, the resumable conversation —
+does not. Set `redactor=` on `RuntimeResources` to scrub the text that
+*leaves*: artifact `data`, LLM `messages`/`response`, and span/LLM `error`.
+The live state and persisted sessions are deliberately **not** redacted —
+masking the working copy would corrupt a conversation that is supposed to
+resume. Structured logs are not passed through `Redactor` either; see
+[Logging](#logging).
 
 ```python
 from reactifact import RuntimeResources

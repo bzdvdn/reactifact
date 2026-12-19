@@ -33,9 +33,13 @@ Langfuse или Postgres.
   `max_tokens`/`response_format` тоже записываются. Waterfall вкладывает вызов
   в этот шаг.
 - **Knowledge-операции** (`OperationRun`) — не-LLM и не-tool работа внутри шага
-  при активном trace: embedding (`kind="embedding"`), index search/upsert/keyword/count
-  (`kind="index"`) и `knowledge.query`/`query_by_vector` (`kind="retrieval"`).
-  В attributes — counts, dimensions, cache hits, `top_k`, число результатов,
+  при активном trace: embedding (`OperationKind.EMBEDDING`), index
+  search/upsert/keyword/count (`OperationKind.INDEX`),
+  `knowledge.query`/`query_by_vector` (`OperationKind.RETRIEVAL`) и команды
+  песочницы (`OperationKind.SANDBOX`). `OperationKind` — `StrEnum`
+  (экспортируется из `reactifact.tracing`); в trace пишутся обычные строки,
+  кастомные строковые виды по-прежнему допустимы. В attributes — counts,
+  dimensions, cache hits, `top_k`, число результатов,
   `filters`, `principals_count`, `min_score`, `max_per_document`, флаги
   `rerank`/`mmr` и текст retrieval/keyword-запроса (проходит redactor и
   обрезку); у embedding ещё `provider_signature` и `model`. Тексты embedding'а
@@ -565,10 +569,11 @@ configure_logging(json=True)      # по одному JSON-объекту на �
 configure_logging(level="DEBUG", stream=sys.stderr)
 ```
 
-Каждая строка несёт поля корреляции хода — `run_id`, `session_id`,
-`generation`, `agent` и `request_id` из `runtime.arun(request=…)` — так строка
-привязывается к конкретному прогону/агенту. Свои поля добавляйте через
-`bind(...)`:
+Внутри хода записи несут `run_id` и `session_id`; `generation` обновляется по
+мере генераций, `agent` добавляется на время выполнения агента, а `request_id`
+попадает в контекст, если передан в `runtime.arun(request={"request_id": …})`
+(HTTP-роуты pipeline/chat подставляют его из `X-Request-ID` / middleware).
+Свои поля добавляйте через `bind(...)`:
 
 ```python
 from reactifact import bind, get_logger
@@ -579,11 +584,15 @@ with bind(tenant="acme", user="bob"):
     log.info("handling request")
 ```
 
-Уровни: `run started` / `run finished` и `action dispatched` — `INFO`; завершение
+`get_logger(__name__)` оставляет имена фреймворка под `reactifact.*`, а имена
+приложения отображает в `reactifact.app.<name>`, поэтому логи приложения
+используют настроенные handler, formatter и корреляционный контекст. Уровни:
+`run started` / `run finished` и `action dispatched` — `INFO`; завершение
 генерации и агента — `DEBUG`, а упавший агент или неудачный dispatch —
 `WARNING`. Логи — это **метаданные**: данные артефактов и содержимое промптов в
-них не попадают. Логи дополняют трейсинг: `RunTrace` — durable-аудит прогона, а
-эти логи оператор смотрит в реальном времени.
+них не попадают. Логи не проходят через `Redactor`; не кладите секреты в
+сообщения и extras. Логи дополняют трейсинг: `RunTrace` — durable-аудит
+прогона, а эти логи оператор смотрит в реальном времени.
 
 ## Трассировка никогда не роняет запуск
 
@@ -598,13 +607,13 @@ Postgres отказывает в соединении), падающий кол�
 
 ## Редактирование чувствительных данных
 
-Трейсы покидают процесс (SQLite, Postgres, Langfuse, дашборд, строка лога);
-рабочий `Context` — и, при сохранении сессии, возобновляемый диалог — нет.
-Укажите `redactor=` на `RuntimeResources`, чтобы вычищать текст, который
-*уходит*: `data` артефактов, `messages`/`response` LLM-вызовов и `error`
-спанов/LLM. Живое состояние и сохранённые сессии **намеренно не**
-редактируются — маскировка рабочей копии сломала бы диалог, который должен
-возобновляться.
+Трейсы покидают процесс (SQLite, Postgres, Langfuse, дашборд); рабочий
+`Context` — и, при сохранении сессии, возобновляемый диалог — нет. Укажите
+`redactor=` на `RuntimeResources`, чтобы вычищать текст, который *уходит*:
+`data` артефактов, `messages`/`response` LLM-вызовов и `error` спанов/LLM.
+Живое состояние и сохранённые сессии **намеренно не** редактируются —
+маскировка рабочей копии сломала бы диалог, который должен возобновляться.
+Структурные логи тоже не проходят через `Redactor`; см. раздел «Логи» выше.
 
 ```python
 from reactifact import RuntimeResources

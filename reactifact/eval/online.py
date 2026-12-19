@@ -34,13 +34,13 @@ from __future__ import annotations
 
 import asyncio
 import inspect
-import logging
 import random
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from ..context import Context
+from ..logging import get_logger
 from ..tracing.models import ArtifactRef, RunTrace
 from ..tracing.store import TraceStoreProtocol
 from .dataset import Example
@@ -48,7 +48,7 @@ from .evaluators import EvalInput, Evaluator
 from .runner import _as_feedbacks, _evaluator_list, _run_evaluator, default_outputs
 from .scoring import EvalReport, EvalResult, Metric
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 #: Rebuilds a run's full `Context` from its trace id (for exact text scoring).
 RunFn = Callable[[str], Context | Awaitable[Context]]

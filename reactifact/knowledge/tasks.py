@@ -17,18 +17,18 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import logging
 from collections.abc import Callable, Mapping, Sequence
 from enum import StrEnum
 from typing import Protocol
 
+from ..logging import get_logger
 from ._closers import aclose_of
 from .errors import ConfigError, IngestCancelled, SourceError
 from .ledger import IngestSpec, JobLedger, NullLedger
 from .models import IngestStatus
 from .pipeline import IngestReport, KnowledgePipeline
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 class PipelineRegistry(Protocol):

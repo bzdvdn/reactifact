@@ -23,7 +23,8 @@ from reactifact.providers import (
 )
 from reactifact.redaction import RegexRedactor
 from reactifact.tools import ToolRun
-from reactifact.tracing.models import AgentSpan, RunTrace, TraceLimits
+from reactifact.tracing import OperationKind
+from reactifact.tracing.models import AgentSpan, OperationRun, RunTrace, TraceLimits
 from reactifact.tracing.tracer import (
     CompositeTracer,
     OperationScope,
@@ -389,6 +390,27 @@ def test_tracer_composite_and_delivery() -> None:
 
 def good_lifecycle_kinds(events: list[tuple[str, Any]]) -> int:
     return len({name for name, _ in events})
+
+
+def test_operation_kind_enum_is_wire_compatible() -> None:
+    assert OperationKind.SANDBOX == "sandbox"
+    assert OperationKind.EMBEDDING == "embedding"
+    assert OperationKind.INDEX == "index"
+    assert OperationKind.RETRIEVAL == "retrieval"
+
+    op = OperationRun(kind=OperationKind.SANDBOX, name="sandbox.run")
+    assert isinstance(op.kind, OperationKind)
+    assert op.model_dump(mode="json")["kind"] == "sandbox"
+    assert '"kind":"sandbox"' in op.model_dump_json()
+
+    # Plain strings, legacy unknown kinds, and custom kinds stay accepted.
+    plain = OperationRun(kind="sandbox")
+    assert plain.kind == OperationKind.SANDBOX
+    custom = OperationRun(kind="custom-op")
+    assert custom.kind == "custom-op"
+    assert (
+        OperationRun.model_validate_json(custom.model_dump_json()).kind == "custom-op"
+    )
 
 
 def test_run_tracer_operations_refs_decisions_and_lifecycle() -> None:

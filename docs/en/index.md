@@ -245,7 +245,8 @@ it's trimmed from.
   process restart; what "at-least-once" means and how to make produces
   idempotent.
 - [Logging](observability.md#logging) — correlated structured logs
-  (`configure_logging()`); each line carries `run_id`/`session_id`/`agent`.
+  (`configure_logging()`); records carry `run_id`/`session_id`, with
+  `generation`/`agent` scoped to their work.
 - [Deadlines & shutdown](durability.md#deadlines-graceful-shutdown-in-flight-runs)
   — hard `max_seconds`, `request_stop()`/`ashutdown()`, `active_runs()` readiness.
 - [Troubleshooting](troubleshooting.md) — "my agent didn't run" / "ran twice" /

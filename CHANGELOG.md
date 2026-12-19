@@ -4,6 +4,47 @@ All notable changes to **reactifact** are documented here as releases are cut.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 [SemVer](https://semver.org/) with `rc` marks for pre-releases.
 
+## [Unreleased]
+
+### Added
+
+- **Optional sandbox execution layer (`reactifact.sandbox`).** A
+  backend-neutral, fail-closed boundary for untrusted or model-generated code:
+  hierarchical `SandboxPolicy` / `DockerSandboxPolicy` / `E2BSandboxPolicy`
+  models with per-backend type validation, `SandboxBackend` / `Sandbox`
+  protocols, a `DockerSandboxBackend` / `DockerSandbox` reference backend
+  driving the Docker/Podman CLI (default no network, read-only rootfs,
+  non-root user, dropped capabilities, resource limits, command timeout and
+  clipped output), a deterministic `FakeSandboxBackend` for tests and
+  `ScenarioLab`, and `SandboxTool` / `sandbox_resource` for LLM tool loops and
+  Flow node injection. Added the `reactifact[sandbox]` extra (no additional
+  Python dependencies) and `examples/sandbox` showing typed
+  `CodeTask → CodeResult` execution with a real Docker backend. Sandbox
+  commands are traced as `OperationRun(kind="sandbox")` with command,
+  backend/sandbox ids, policy type, exit code, timeout, and clipped/redacted
+  output; the trace UI adds sandbox operation styling, metadata and a quick
+  filter. English and Russian sandbox docs were added and linked from the
+  safety guide.
+- **Typed operation kinds (`OperationKind`).** Added a `StrEnum` for built-in
+  `OperationRun.kind` values (`embedding`, `index`, `retrieval`, `sandbox`),
+  used by the embedding/index wrappers, knowledge queries and sandbox tracing.
+  `OperationRun.kind` still accepts plain and custom strings so stored traces
+  and external producers stay compatible; JSON wire values are unchanged.
+
+### Fixed
+
+- **Correlated logging.** `get_logger(name)` now maps application module names
+  to `reactifact.app.<name>` so they use the `configure_logging()` handler,
+  formatter and correlation context while framework names stay under
+  `reactifact.*`. Runtime logs now carry `generation` per generation
+  and `agent` while an agent executes; `request_id` from
+  `runtime.arun(request={"request_id": …})` and HTTP `X-Request-ID` propagates
+  into logs and hooks. Framework modules that still used stdlib loggers
+  (tracing, chat, knowledge, structured/tools/masking/eval/daemon) now use
+  `get_logger`, old configured handlers are closed on reconfiguration, and
+  `tests/test_logging.py` is restored for the typed Flow API. Docs corrected
+  to match the actual correlation scope and note that logs are not redacted.
+
 ## [0.41.0] — 2026-12-19
 
 The next release line replaces the 0.40 `Group` / `Step` / `Pipeline`

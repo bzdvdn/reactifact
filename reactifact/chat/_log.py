@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import logging
+from ..logging import get_logger
 
-logger = logging.getLogger("reactifact.chat")
+logger = get_logger("reactifact.chat")
 
 __all__ = ["logger"]

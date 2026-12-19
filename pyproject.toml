@@ -66,6 +66,7 @@ mcp = [
 a2a = [
     "a2a-sdk>=1.0",
 ]
+sandbox = []  # optional sandbox boundary; Docker/Podman CLI needs no Python SDK
 docs = [
     "mkdocs>=1.6",
     "mkdocs-material>=9.5",
@@ -108,6 +109,7 @@ mcp = [
 a2a = [
     "a2a-sdk>=1.0",
 ]
+sandbox = []  # optional sandbox boundary; Docker/Podman CLI needs no Python SDK
 docs = [
     "mkdocs>=1.6",
     "mkdocs-material>=9.5",
@@ -160,14 +162,14 @@ reactifact = ["py.typed", "skills/*/SKILL.md", "skills/*/references/*.md"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
-# Enforced by CI's `pytest --cov=reactifact --cov-fail-under=85` (see
-# .github/workflows/ci.yml). Current coverage is ~90%; 85% leaves headroom
-# for `reactifact/tracing/postgres.py` and other `pg`-extra paths (the `pg`
-# extra is not installed in the default test matrix; the postgres CI job runs
-# the real integration tests against a pgvector/pgvector service container)
-# rather than needing a per-file carve-out.
+# Enforced by CI's `pytest --cov=reactifact --cov-fail-under=88` (see
+# .github/workflows/ci.yml). Current coverage is ~88%; the floor leaves some
+# headroom for `reactifact/tracing/postgres.py` and other `pg`-extra paths (the
+# `pg` extra is not installed in the default test matrix; the postgres CI job
+# runs the real integration tests against a pgvector/pgvector service
+# container) rather than needing a per-file carve-out.
 [tool.coverage.report]
-fail_under = 85
+fail_under = 88
 
 [tool.ruff]
 target-version = "py311"

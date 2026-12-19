@@ -24,7 +24,6 @@ import asyncio
 import hashlib
 import itertools
 import json
-import logging
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -34,6 +33,7 @@ from pydantic import BaseModel
 from .audit import context_hash
 from .context import Context
 from .interrupt import PendingAction
+from .logging import get_logger
 from .providers import LLMProvider, LLMRequest, LLMResponse, LLMResponseChunk
 from .tools import Tool, ToolOutput
 
@@ -44,7 +44,7 @@ if TYPE_CHECKING:
     from .resources import RuntimeResources
     from .session import SessionStore
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 class ReplayMiss(RuntimeError):

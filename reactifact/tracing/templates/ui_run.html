@@ -462,6 +462,7 @@ function spanMatches(s,f){
   if(QUICK_FILTER==='slow'&&!(Number(s.latency_ms)>=SLOW_MS))return false;
   if(QUICK_FILTER==='llm'&&!(s.llm_calls||[]).length)return false;
   if(QUICK_FILTER==='tools'&&!(s.tools||[]).length)return false;
+  if(QUICK_FILTER==='sandbox'&&!(s.operations||[]).some(o=>o.kind==='sandbox'))return false;
   if(QUICK_FILTER==='rag'&&!(s.operations||[]).some(o=>o.kind==='retrieval'))return false;
   if(QUICK_FILTER==='embedding'&&!(s.operations||[]).some(o=>o.kind==='embedding'))return false;
   if(QUICK_FILTER==='index'&&!(s.operations||[]).some(o=>o.kind==='index'))return false;
@@ -482,7 +483,7 @@ function spanMatches(s,f){
   for(const o of (s.operations||[]))hay.push(o.kind||'',o.name||'',o.step||'',JSON.stringify(o.attributes||{}));
   return hay.join(' ').toLowerCase().includes(f);
 }
-const QUICK_FILTERS=[['errors','errors'],['slow','slow > 1s'],['llm','llm'],['tools','tools'],['rag','rag'],['embedding','embedding'],['index','index'],['writes','writes']];
+const QUICK_FILTERS=[['errors','errors'],['slow','slow > 1s'],['llm','llm'],['tools','tools'],['sandbox','sandbox'],['rag','rag'],['embedding','embedding'],['index','index'],['writes','writes']];
 function renderWorkSummary(spans){
   const el=document.getElementById('work-summary');if(!el)return;
   const total=Number((TRACE&&TRACE.duration_ms)||0);
@@ -777,10 +778,16 @@ function opKind(o){
   if(k==='retrieval')return {cls:'rag',label:'RAG'};
   if(k==='embedding')return {cls:'embedding',label:'EMBEDDING'};
   if(k==='index')return {cls:'index',label:'INDEX'};
+  if(k==='sandbox')return {cls:'sandbox',label:'SANDBOX'};
   return {cls:'',label:k.toUpperCase()||'OP'};
 }
 function opMeta(o){
   const a=o.attributes||{};const bits=[];
+  if(a.command){const cmd=String(a.command).replace(/\s+/g,' ').trim();if(cmd)bits.push('$ '+(cmd.length>70?cmd.slice(0,70)+'…':cmd));}
+  if(a.backend)bits.push(String(a.backend));
+  if(a.policy_type)bits.push(String(a.policy_type));
+  if(a.exit_code!=null)bits.push('exit '+a.exit_code);
+  if(a.timed_out)bits.push('timed out');
   if(a.query){const q=String(a.query).replace(/\s+/g,' ').trim();if(q)bits.push('"'+ (q.length>60?q.slice(0,60)+'…':q) +'"');}
   if(a.filters&&typeof a.filters==='object'){
     const entries=Object.entries(a.filters);

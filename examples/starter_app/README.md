@@ -47,9 +47,10 @@ LOG_LEVEL=INFO .venv/bin/python -m examples.starter_app.app   # human-readable
 LOG_LEVEL=DEBUG LOG_JSON=1 .venv/bin/python -m examples.starter_app.app  # JSON
 ```
 
-Every line carries `run_id`/`session_id`/`generation`/`agent`. `GET /api/ready`
-reports how many turns are in flight (`active_runs()`), so an orchestrator can
-drain before shutdown.
+Turn records carry `run_id`/`session_id`/`request_id`, with `generation` and
+`agent` on the work they describe; app logs from `get_logger(__name__)` use the
+same handler. `GET /api/ready` reports how many turns are in flight
+(`active_runs()`), so an orchestrator can drain before shutdown.
 
 ## What to keep when you copy it
 

@@ -228,3 +228,18 @@ def test_trace_ui_shows_writes_and_groups_by_stage():
     assert ".chip.write" in css
     assert "details.stage" in css
     assert ".stage-body" in css
+
+
+def test_sandbox_operations_are_filterable_and_coloured():
+    html = _ui_run_html()
+    css = (
+        Path(reactifact.__file__).parent / "tracing" / "templates" / "app.css"
+    ).read_text()
+    assert "['sandbox','sandbox']" in html
+    assert "o.kind==='sandbox'" in html
+    assert "k==='sandbox'" in html
+    assert "a.command" in html
+    assert "a.policy_type" in html
+    assert ".cx-kind.sandbox" in css
+    assert "--sandbox:" in css
+    assert ".llm-call.op.sandbox" in css

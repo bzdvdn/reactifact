@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import logging
 import time
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterable, Mapping
@@ -27,7 +26,8 @@ from typing import TYPE_CHECKING, Any
 from ..consume import CorrelatedConsume
 from ..decisions import Decision
 from ..invocation import Invocation
-from ..observe import reset_active_trace, set_active_trace
+from ..logging import get_logger
+from ..observe import OperationKind, reset_active_trace, set_active_trace
 from ..patches import Create, Link, Unlink, Update
 from ..providers import LLMProvider, LLMRequest, LLMResponse, LLMResponseChunk
 from ..tools import ToolRun, current_produce_name
@@ -53,7 +53,7 @@ if TYPE_CHECKING:
     from ..patches import Patch
     from ..redaction import Redactor
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 #: Up to what size to truncate artifact/response data in a trace.
 TRACE_TRUNCATE = 1500
@@ -728,7 +728,7 @@ class RunTracer:
 
     def start_operation(
         self,
-        kind: str,
+        kind: OperationKind | str,
         name: str,
         *,
         attributes: dict[str, Any] | None = None,
@@ -752,7 +752,7 @@ class RunTracer:
     def record_operation(
         self,
         *,
-        kind: str,
+        kind: OperationKind | str,
         name: str,
         latency_ms: float,
         ok: bool = True,

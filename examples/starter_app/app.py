@@ -120,7 +120,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
         # `LOG_LEVEL=INFO .venv/bin/python -m examples.starter_app.app` prints
-        # correlated logs (run_id/session_id/agent) under `reactifact.*`.
+        # correlated logs (run_id/session_id, scoped generation/agent).
         # `LOG_JSON=1` switches to one JSON object per line.
         level = os.environ.get("LOG_LEVEL")
         if level:

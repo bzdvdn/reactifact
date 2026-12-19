@@ -416,11 +416,17 @@ class Runtime:
         self.context.resources.trace_scope = scope
         self.context.resources.tracer = self.tracer
         # Correlation fields for every log line of this turn (inherited by the
-        # child tasks a generation fans out to).
-        self._log_token = set_context(
-            run_id=self._run_id,
-            session_id=self.session.session_id if self.session is not None else "",
-        )
+        # child tasks a generation fans out to). `generation` advances in
+        # `_arun_once_impl`; `agent` is bound around each agent execution.
+        correlation: dict[str, Any] = {
+            "run_id": self._run_id,
+            "session_id": self.session.session_id if self.session is not None else "",
+            "generation": 0,
+        }
+        request_id = request.get("request_id")
+        if request_id is not None and str(request_id):
+            correlation["request_id"] = str(request_id)
+        self._log_token = set_context(**correlation)
         self._turn_task = asyncio.current_task()
         _ACTIVE_RUNS[self._run_id] = RunInfo(
             run_id=self._run_id,
@@ -486,6 +492,7 @@ class Runtime:
         if not self._turn_started:
             self._begin_turn(budget)
         self._generation += 1
+        set_context(generation=self._generation)
         self._trace.generation_started(self._generation)
         info = _ACTIVE_RUNS.get(self._run_id)
         if info is not None:
@@ -927,6 +934,22 @@ class Runtime:
         self,
         item: tuple[Any, Event, list[CommitRead]],
     ) -> AgentResult:
+        """Runs a single agent with its name bound into log correlation."""
+        agent, _event, _reads = item
+        token = set_context(agent=agent.name)
+        try:
+            # Authz: a principal may be denied running a given agent. Denial is
+            # not an agent bug, so it always propagates (not swallowed by
+            # isolate_errors).
+            self.context.resources.require_authorized("run", agent.name)
+            return await self._execute_agent(item)
+        finally:
+            reset_context(token)
+
+    async def _execute_agent(
+        self,
+        item: tuple[Any, Event, list[CommitRead]],
+    ) -> AgentResult:
         """Runs a single agent (parallel section of a generation).
 
         Agents in the same generation work on the same snapshot:
@@ -941,9 +964,6 @@ class Runtime:
         progress.
         """
         agent, event, reads = item
-        # Authz: a principal may be denied running a given agent. Denial is not
-        # an agent bug, so it always propagates (not swallowed by isolate_errors).
-        self.context.resources.require_authorized("run", agent.name)
         self._trace.agent_started(agent, event, reads)
         decision_token = set_decision_sink(self._trace.decision)
         started = time.monotonic()

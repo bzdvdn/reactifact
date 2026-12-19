@@ -4137,7 +4137,7 @@ requires-dist = [
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.8" },
     { name = "uvicorn", extras = ["standard"], marker = "extra == 'web'", specifier = ">=0.30" },
 ]
-provides-extras = ["dev", "knowledge", "knowledge-chroma", "knowledge-pdf", "knowledge-office", "knowledge-s3", "knowledge-gcs", "knowledge-azure", "knowledge-xml", "knowledge-scheduler", "web", "pg", "mcp", "a2a", "docs"]
+provides-extras = ["dev", "knowledge", "knowledge-chroma", "knowledge-pdf", "knowledge-office", "knowledge-s3", "knowledge-gcs", "knowledge-azure", "knowledge-xml", "knowledge-scheduler", "web", "pg", "mcp", "a2a", "sandbox", "docs"]
 
 [package.metadata.requires-dev]
 a2a = [{ name = "a2a-sdk", specifier = ">=1.0" }]
@@ -4168,6 +4168,7 @@ knowledge-scheduler = [{ name = "croniter", specifier = ">=2" }]
 knowledge-xml = [{ name = "defusedxml", specifier = ">=0.7" }]
 mcp = [{ name = "mcp", specifier = ">=2.2" }]
 pg = [{ name = "psycopg", extras = ["binary"], specifier = ">=3.2" }]
+sandbox = []
 web = [
     { name = "fastapi", specifier = ">=0.115" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.30" },

@@ -21,6 +21,7 @@ from .common import (
     create_sse_response,
     install_error_handlers,
     install_request_id,
+    request_id_of,
 )
 
 if TYPE_CHECKING:
@@ -106,12 +107,20 @@ def create_chat_router(
     shaper = payload_shaper or _default_payload
 
     async def _turn_request(request: Any) -> Mapping[str, Any] | None:
-        if request_factory is None:
-            return None
-        value = request_factory(request)
-        if inspect.isawaitable(value):
-            value = await value
-        return value
+        value: Mapping[str, Any] | None = None
+        if request_factory is not None:
+            built = request_factory(request)
+            if inspect.isawaitable(built):
+                built = await built
+            value = built
+        # Carry the HTTP request id into `request=` so logs and hooks can
+        # correlate the turn with the response's X-Request-ID header.
+        request_id = request_id_of(request)
+        if value is None:
+            return {"request_id": request_id}
+        merged = dict(value)
+        merged.setdefault("request_id", request_id)
+        return merged
 
     router = APIRouter(prefix=prefix)
 

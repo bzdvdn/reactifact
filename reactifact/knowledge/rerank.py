@@ -13,17 +13,17 @@ without forking the layer.
 from __future__ import annotations
 
 import inspect
-import logging
 from collections.abc import Awaitable, Callable, Sequence
 
 from pydantic import BaseModel
 
+from ..logging import get_logger
 from ..providers import LLMProvider, LLMRequest, Message
 from ..structured import parse_structured
 from .errors import ConfigError
 from .models import SearchHit
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 RerankResult = list[SearchHit] | Awaitable[list[SearchHit]]
 """A reranker may be synchronous or asynchronous."""

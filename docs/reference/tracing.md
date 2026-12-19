@@ -110,6 +110,10 @@ Traces, spans and stores. The narrative guide is [Observability](../en/observabi
 
 ::: reactifact.tracing.Decision
 
+### `OperationKind`
+
+::: reactifact.tracing.OperationKind
+
 ### `instrument_embedder`
 
 ::: reactifact.tracing.instrument_embedder

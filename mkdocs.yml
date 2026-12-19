@@ -114,6 +114,7 @@ nav:
       - Durability & resume: en/durability.md
       - Branching & merge: en/branching.md
       - Replay: en/replay.md
+      - Sandbox: en/sandbox.md
       - Visualization & CLI: en/viz.md
       - Troubleshooting: en/troubleshooting.md
   - Migrate & compare:

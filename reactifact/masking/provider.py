@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import logging
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
+from ..logging import get_logger
 from ..providers import (
     LLMProvider,
     LLMRequest,
@@ -23,7 +23,7 @@ from .placeholders import (
 )
 from .policy import MaskEvent, MaskingPolicy, resolve_spans, verify_masked
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 #: Added as a system message once a request actually contains placeholders, so
 #: the application's prompt stays about its task and the wrapper owns the wire

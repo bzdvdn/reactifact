@@ -21,6 +21,7 @@ from .common import (
     error_payload,
     install_error_handlers,
     install_request_id,
+    request_id_of,
     sse,
 )
 
@@ -99,12 +100,20 @@ def create_pipeline_router(
     router = APIRouter(prefix=prefix)
 
     async def _turn_request(request: Any) -> Mapping[str, Any] | None:
-        if request_factory is None:
-            return None
-        value = request_factory(request)
-        if inspect.isawaitable(value):
-            value = await value
-        return value
+        value: Mapping[str, Any] | None = None
+        if request_factory is not None:
+            built = request_factory(request)
+            if inspect.isawaitable(built):
+                built = await built
+            value = built
+        # Carry the HTTP request id into `request=` so logs and hooks can
+        # correlate the turn with the response's X-Request-ID header.
+        request_id = request_id_of(request)
+        if value is None:
+            return {"request_id": request_id}
+        merged = dict(value)
+        merged.setdefault("request_id", request_id)
+        return merged
 
     if routes.health is not None:
 

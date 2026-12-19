@@ -19,9 +19,24 @@ import inspect
 import time
 from contextlib import suppress
 from contextvars import ContextVar, Token
+from enum import StrEnum
 from typing import Any, cast
 
 from .providers import EmbeddingProvider
+
+
+class OperationKind(StrEnum):
+    """Canonical values for `OperationRun.kind`.
+
+    Custom string kinds remain allowed; framework producers use these
+    constants so traces and filters do not rely on repeated magic strings.
+    """
+
+    EMBEDDING = "embedding"
+    INDEX = "index"
+    RETRIEVAL = "retrieval"
+    SANDBOX = "sandbox"
+
 
 _ACTIVE_TRACE: ContextVar[Any | None] = ContextVar(
     "reactifact_active_trace", default=None
@@ -73,7 +88,7 @@ def _embedder_identity(embedder: Any) -> dict[str, Any]:
 def _record(
     tracer: Any,
     *,
-    kind: str,
+    kind: OperationKind | str,
     name: str,
     started: float,
     ok: bool,
@@ -117,7 +132,7 @@ class TracedEmbeddingProvider(EmbeddingProvider):
         except Exception as exc:
             _record(
                 tracer,
-                kind="embedding",
+                kind=OperationKind.EMBEDDING,
                 name=f"{type(self._inner).__name__}.embed",
                 started=started,
                 ok=False,
@@ -129,7 +144,7 @@ class TracedEmbeddingProvider(EmbeddingProvider):
             attributes["dimensions"] = len(vectors[0])
         _record(
             tracer,
-            kind="embedding",
+            kind=OperationKind.EMBEDDING,
             name=f"{type(self._inner).__name__}.embed",
             started=started,
             ok=True,
@@ -172,7 +187,7 @@ class TracedEmbedder:
         except Exception as exc:
             _record(
                 tracer,
-                kind="embedding",
+                kind=OperationKind.EMBEDDING,
                 name=f"{type(self._inner).__name__}.embed_batch",
                 started=started,
                 ok=False,
@@ -190,7 +205,7 @@ class TracedEmbedder:
             attributes["embedded"] = misses_after - misses_before
         _record(
             tracer,
-            kind="embedding",
+            kind=OperationKind.EMBEDDING,
             name=f"{type(self._inner).__name__}.embed_batch",
             started=started,
             ok=True,
@@ -240,7 +255,7 @@ class TracedIndexer:
             except Exception as exc:
                 _record(
                     tracer,
-                    kind="index",
+                    kind=OperationKind.INDEX,
                     name=f"{type(self._inner).__name__}.{name}",
                     started=started,
                     ok=False,
@@ -254,7 +269,7 @@ class TracedIndexer:
                 attributes["count"] = result
             _record(
                 tracer,
-                kind="index",
+                kind=OperationKind.INDEX,
                 name=f"{type(self._inner).__name__}.{name}",
                 started=started,
                 ok=True,
@@ -274,7 +289,7 @@ class TracedIndexer:
         except Exception as exc:
             _record(
                 tracer,
-                kind="index",
+                kind=OperationKind.INDEX,
                 name=f"{type(self._inner).__name__}.{name}",
                 started=started,
                 ok=False,
@@ -286,7 +301,7 @@ class TracedIndexer:
             attributes["hits"] = len(result)
         _record(
             tracer,
-            kind="index",
+            kind=OperationKind.INDEX,
             name=f"{type(self._inner).__name__}.{name}",
             started=started,
             ok=True,
@@ -374,6 +389,7 @@ def instrument_indexer(index: Any) -> Any:
 
 
 __all__ = [
+    "OperationKind",
     "TracedEmbedder",
     "TracedEmbeddingProvider",
     "TracedIndexer",

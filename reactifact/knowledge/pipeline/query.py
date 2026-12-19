@@ -22,7 +22,12 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, cast
 
-from ...observe import current_run_tracer, instrument_embedder, instrument_indexer
+from ...observe import (
+    OperationKind,
+    current_run_tracer,
+    instrument_embedder,
+    instrument_indexer,
+)
 from ..diversity import MMR, mmr_select
 from ..embed import Embedder
 from ..errors import ConfigError
@@ -144,7 +149,7 @@ async def query(
     )
     scope = (
         tracer.start_operation(
-            "retrieval",
+            OperationKind.RETRIEVAL,
             "knowledge.query",
             attributes=attributes,
         )
@@ -233,7 +238,7 @@ async def query_by_vector(
     )
     scope = (
         tracer.start_operation(
-            "retrieval",
+            OperationKind.RETRIEVAL,
             "knowledge.query_by_vector",
             attributes=attributes,
         )

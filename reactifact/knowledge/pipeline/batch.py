@@ -20,17 +20,17 @@ into `reactifact.Source` / `reactifact.Step`.
 from __future__ import annotations
 
 import asyncio
-import logging
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from ...logging import get_logger
 from .._closers import aclose_of
 from ..errors import ConfigError
 from .reports import IngestFailure, IngestReport
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 if TYPE_CHECKING:
     from . import KnowledgePipeline

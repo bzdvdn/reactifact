@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import asyncio
 import inspect
-import logging
 import signal
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
@@ -28,8 +27,9 @@ from typing import Any
 from .application import Application
 from .config import RunConfig
 from .flow import Flow
+from .logging import get_logger
 
-logger = logging.getLogger("reactifact.daemon")
+logger = get_logger("reactifact.daemon")
 
 #: A per-tick source: may be sync or async; `None` skips the tick.
 SeedSource = Callable[[int], Any | Awaitable[Any]]

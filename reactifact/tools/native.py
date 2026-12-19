@@ -30,7 +30,6 @@ concrete case then — these functions are what it would be built on top of.
 from __future__ import annotations
 
 import json
-import logging
 import re
 from collections.abc import Sequence
 from typing import Any, cast
@@ -38,11 +37,12 @@ from typing import Any, cast
 from pydantic import BaseModel, Field
 
 from ..context import Context
+from ..logging import get_logger
 from ..providers import LLMProvider, LLMRequest, LLMResponse, Message, Role
 from ..resources import RuntimeResources
 from .base import Tool
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 class ToolCall(BaseModel):

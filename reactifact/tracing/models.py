@@ -16,6 +16,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from ..decisions import Decision
+from ..observe import OperationKind as OperationKind
 from ..tools import ToolRun
 
 
@@ -147,7 +148,7 @@ class OperationRun(BaseModel):
 
     agent: str = ""
     step: str = ""
-    kind: str = ""
+    kind: OperationKind | str = ""
     name: str = ""
     #: Stable id within the span; children reference it via `parent_id`.
     id: str = ""
@@ -342,9 +343,11 @@ class RunTrace(BaseModel):
                 for part in (
                     decision.event_type,
                     decision.event_artifact_type,
-                    decision.event_artifact_id[:8]
-                    if decision.event_artifact_id
-                    else "",
+                    (
+                        decision.event_artifact_id[:8]
+                        if decision.event_artifact_id
+                        else ""
+                    ),
                 )
                 if part
             )

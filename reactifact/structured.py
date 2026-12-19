@@ -2,16 +2,16 @@ from __future__ import annotations
 
 import asyncio
 import json
-import logging
 import re
 from collections.abc import Callable, Sequence
 from typing import Any, Generic, Literal, TypeVar, cast
 
 from pydantic import BaseModel, ValidationError
 
+from .logging import get_logger
 from .providers import LLMProvider, LLMRequest, LLMResponse, Message, Role
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 TModel = TypeVar("TModel", bound=BaseModel)
 
