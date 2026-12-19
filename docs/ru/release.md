@@ -26,10 +26,14 @@ Changelog). При бампе версии:
 выше. Несколько изменений, о которых стоит знать при переходе (см. также
 [migrating.md](migrating.md) для переноса с других фреймворков):
 
-- **Unreleased (линия 0.41)** — в разработке: типизированные `Flow`-графы и
-  stages заменяют legacy-слой `Group`/`Step`/`Pipeline` (breaking; migration-гайд
-  ещё готовится), вместе с hardening'ом storage/durability, провайдеров,
-  контрактов и трейсов. Релиз 0.41.0 ещё не выпущен.
+- **0.42.0** — HITL-наблюдаемость и hardening: явные связи run'ов для
+  `PendingQuestion` (ask/answer), леджер `hitl_questions`, HITL inbox и
+  группировка runs «answer над ask», плюс опциональный sandbox-слой и
+  переиспользуемый contract-suite индексов знаний. Без breaking-изменений.
+
+- **0.41.0** — типизированные `Flow`-графы и stages заменяют legacy-слой
+  `Group`/`Step`/`Pipeline`, вместе с hardening'ом storage/durability,
+  провайдеров и контрактов/трейсов.
 
 - **0.40.0** — консолидация API и последний запланированный breaking-релиз.
   Compatibility-алиасы `Agent`, `ToolUseAgent`, `HITLToolAgent`,

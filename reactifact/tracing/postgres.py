@@ -34,6 +34,13 @@ from ._shared import (
     tag_assignment_from_row,
 )
 from .columns import SpanArtifacts, TraceColumn, extract_columns
+from .hitl import (
+    HITL_COLUMNS,
+    decode_hitl_row,
+    hitl_patch_for_run,
+    hitl_row_for_update,
+    merge_hitl_row,
+)
 from .models import (
     ArtifactRef,
     RunTrace,
@@ -148,6 +155,48 @@ class PostgresStore:
                         PRIMARY KEY (run_id, tag)
                     )
                     """
+                )
+                await cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS hitl_questions (
+                        scope TEXT NOT NULL DEFAULT '',
+                        session_id TEXT NOT NULL DEFAULT '',
+                        question_id TEXT NOT NULL,
+                        kind TEXT NOT NULL DEFAULT '',
+                        question TEXT NOT NULL DEFAULT '',
+                        notes JSONB NOT NULL DEFAULT '{}',
+                        resolution_schema JSONB NOT NULL DEFAULT '{}',
+                        answered INTEGER NOT NULL DEFAULT 0,
+                        asked_in_run_id TEXT NOT NULL DEFAULT '',
+                        asked_agent TEXT NOT NULL DEFAULT '',
+                        asked_outcome TEXT NOT NULL DEFAULT '',
+                        asked_at TEXT NOT NULL DEFAULT '',
+                        answered_in_run_id TEXT NOT NULL DEFAULT '',
+                        answered_run_ids JSONB NOT NULL DEFAULT '[]',
+                        answered_outcome TEXT NOT NULL DEFAULT '',
+                        answered_at TEXT NOT NULL DEFAULT '',
+                        answer_artifact_id TEXT NOT NULL DEFAULT '',
+                        resolution TEXT,
+                        resolution_data JSONB NOT NULL DEFAULT '{}',
+                        resolved_at TEXT,
+                        wait_ms REAL,
+                        expires_at TEXT NOT NULL DEFAULT '',
+                        requested_by TEXT NOT NULL DEFAULT '',
+                        requested_channel TEXT NOT NULL DEFAULT '',
+                        answered_by TEXT NOT NULL DEFAULT '',
+                        answer_channel TEXT NOT NULL DEFAULT '',
+                        updated_at TEXT NOT NULL DEFAULT '',
+                        PRIMARY KEY (scope, session_id, question_id)
+                    )
+                    """
+                )
+                await cur.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_hitl_asked "
+                    "ON hitl_questions(asked_at DESC)"
+                )
+                await cur.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_hitl_session "
+                    "ON hitl_questions(session_id)"
                 )
                 await cur.execute(
                     "CREATE INDEX IF NOT EXISTS idx_spans_run ON spans(run_id)",
@@ -278,10 +327,73 @@ class PostgresStore:
                             jsonify=lambda value: psycopg.types.json.Jsonb(value),
                         ),
                     )
+                for patch in hitl_patch_for_run(trace):
+                    await self._apply_hitl_cur(
+                        cur,
+                        patch,
+                        jsonify=lambda value: psycopg.types.json.Jsonb(value),
+                    )
                 await self._prune_cur(cur)
             await conn.commit()
         finally:
             await conn.close()
+
+    async def _apply_hitl_cur(
+        self,
+        cur: Any,
+        patch: dict[str, Any],
+        *,
+        jsonify: Any,
+    ) -> None:
+        scope = str(patch.get("scope") or "")
+        session_id = str(patch.get("session_id") or "")
+        qid = str(patch.get("question_id") or "")
+        if not qid:
+            return
+        await cur.execute(
+            "SELECT "
+            + ", ".join(HITL_COLUMNS)
+            + " FROM hitl_questions WHERE scope = %s AND session_id = %s "
+            "AND question_id = %s",
+            (scope, session_id, qid),
+        )
+        existing_row = await cur.fetchone()
+        existing = (
+            dict(zip(HITL_COLUMNS, existing_row, strict=False))
+            if existing_row is not None
+            else None
+        )
+        merged = merge_hitl_row(existing, patch)
+        if merged is None:
+            return
+        values = hitl_row_for_update(merged)
+        for key in ("notes", "resolution_schema", "resolution_data"):
+            values[key] = jsonify(values[key])
+        values["answered_run_ids"] = jsonify(values["answered_run_ids"])
+        if existing is None:
+            placeholders = ", ".join("%s" for _ in HITL_COLUMNS)
+            await cur.execute(
+                f"INSERT INTO hitl_questions ({', '.join(HITL_COLUMNS)}) "
+                f"VALUES ({placeholders})",
+                tuple(values[column] for column in HITL_COLUMNS),
+            )
+        else:
+            updates = [
+                column
+                for column in HITL_COLUMNS
+                if column not in ("scope", "session_id", "question_id")
+            ]
+            await cur.execute(
+                "UPDATE hitl_questions SET "
+                + ", ".join(f"{column} = %s" for column in updates)
+                + " WHERE scope = %s AND session_id = %s AND question_id = %s",
+                (
+                    *(values[column] for column in updates),
+                    scope,
+                    session_id,
+                    qid,
+                ),
+            )
 
     async def _prune_cur(
         self,
@@ -435,6 +547,10 @@ class PostgresStore:
                 )
                 await cur.execute(
                     f"DELETE FROM runs WHERE id IN ({placeholders})", tuple(ids)
+                )
+                await cur.execute(
+                    "DELETE FROM hitl_questions WHERE session_id = %s",
+                    (session_id,),
                 )
             await conn.commit()
         finally:
@@ -860,6 +976,111 @@ class PostgresStore:
             for r in rows
         ]
         return {"items": items, "total": total}
+
+    async def hitl_questions(
+        self,
+        *,
+        scope: str | None = None,
+        session_id: str | None = None,
+        status: str | None = None,
+        kind: str | None = None,
+        q: str | None = None,
+        sort: str = "asked_at",
+        order: str = "desc",
+        limit: int = 50,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        await self._ensure_schema()
+        now = datetime.now(UTC)
+        now_iso = now.isoformat()
+        where: list[str] = []
+        args: list[Any] = []
+        if scope is not None:
+            where.append("scope = %s")
+            args.append(scope)
+        if session_id is not None:
+            where.append("session_id = %s")
+            args.append(session_id)
+        if status == "answered":
+            where.append("answered = 1")
+        elif status == "waiting":
+            where.append("answered = 0 AND (expires_at = '' OR expires_at > %s)")
+            args.append(now_iso)
+        elif status == "expired":
+            where.append("answered = 0 AND expires_at != '' AND expires_at <= %s")
+            args.append(now_iso)
+        if kind is not None:
+            where.append("kind = %s")
+            args.append(kind)
+        if q:
+            pattern = like(q)
+            where.append(
+                "("
+                "question LIKE %s ESCAPE '!' OR resolution LIKE %s ESCAPE '!' OR "
+                "question_id LIKE %s ESCAPE '!' OR session_id LIKE %s ESCAPE '!' OR "
+                "kind LIKE %s ESCAPE '!' OR asked_agent LIKE %s ESCAPE '!' OR "
+                "requested_by LIKE %s ESCAPE '!' OR answered_by LIKE %s ESCAPE '!' OR "
+                "asked_in_run_id LIKE %s ESCAPE '!' OR "
+                "answered_in_run_id LIKE %s ESCAPE '!')"
+            )
+            args.extend([pattern] * 10)
+        where_sql = (" WHERE " + " AND ".join(where)) if where else ""
+        sort_map = {
+            "asked_at": "asked_at",
+            "answered_at": "answered_at",
+            "updated_at": "updated_at",
+            "status": "answered",
+            "question": "question",
+            "session_id": "session_id",
+            "kind": "kind",
+            "wait_ms": "wait_ms",
+        }
+        sort_col = sort_map.get(sort, "asked_at")
+        direction = "ASC" if order.lower() == "asc" else "DESC"
+        conn = await self._psycopg.AsyncConnection.connect(self.dsn)
+        try:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    "SELECT COUNT(*), "
+                    "COALESCE(SUM(CASE WHEN answered = 0 AND "
+                    "(expires_at = '' OR expires_at > %s) THEN 1 ELSE 0 END), 0), "
+                    "COALESCE(SUM(CASE WHEN answered = 1 THEN 1 ELSE 0 END), 0), "
+                    "COALESCE(SUM(CASE WHEN answered = 0 AND expires_at != '' "
+                    "AND expires_at <= %s THEN 1 ELSE 0 END), 0), "
+                    "COUNT(DISTINCT session_id), "
+                    "AVG(CASE WHEN answered = 1 THEN wait_ms END) "
+                    f"FROM hitl_questions{where_sql}",
+                    (now_iso, now_iso, *args),
+                )
+                stats_row = await cur.fetchone()
+                await cur.execute(
+                    f"SELECT {', '.join(HITL_COLUMNS)} "
+                    f"FROM hitl_questions{where_sql} "
+                    f"ORDER BY {sort_col} {direction}, question_id ASC "
+                    "LIMIT %s OFFSET %s",
+                    (*args, limit, offset),
+                )
+                rows = await cur.fetchall()
+        finally:
+            await conn.close()
+        items = [
+            decode_hitl_row(dict(zip(HITL_COLUMNS, row, strict=False)), now=now)
+            for row in rows
+        ]
+        return {
+            "items": items,
+            "total": int(stats_row[0] or 0),
+            "stats": {
+                "total": int(stats_row[0] or 0),
+                "waiting": int(stats_row[1] or 0),
+                "answered": int(stats_row[2] or 0),
+                "expired": int(stats_row[3] or 0),
+                "sessions": int(stats_row[4] or 0),
+                "avg_wait_ms": (
+                    round(float(stats_row[5]), 1) if stats_row[5] is not None else None
+                ),
+            },
+        }
 
     async def list_tags(self) -> list[dict[str, Any]]:
         await self._ensure_schema()

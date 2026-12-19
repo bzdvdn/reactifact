@@ -354,6 +354,34 @@ def create_trace_router(
             )
         )
 
+    @router.get("/api/hitl")
+    async def list_hitl_questions(
+        scope: str | None = Query(default=None),
+        session_id: str | None = Query(default=None),
+        status: str | None = Query(
+            default=None, pattern="^(waiting|answered|expired)$"
+        ),
+        kind: str | None = Query(default=None),
+        q: str | None = Query(default=None),
+        sort: str = Query(default="asked_at"),
+        order: str = Query(default="desc", pattern="^(asc|desc)$"),
+        limit: int = Query(default=25, ge=1, le=200),
+        offset: int = Query(default=0, ge=0),
+    ) -> dict[str, Any]:
+        return await _read(
+            store.hitl_questions(
+                scope=_effective_scope(scope),
+                session_id=session_id,
+                status=status,
+                kind=kind,
+                q=q,
+                sort=sort,
+                order=order,
+                limit=limit,
+                offset=offset,
+            )
+        )
+
     @router.get("/api/sessions/{session_id}/runs")
     async def list_session_runs(
         session_id: str,
@@ -571,6 +599,10 @@ def create_trace_router(
     @router.get("/sessions", response_class=HTMLResponse)
     async def sessions_list_page(request: Request) -> str:
         return _render_page(request, "sessions.html", "/sessions")
+
+    @router.get("/hitl", response_class=HTMLResponse)
+    async def hitl_inbox_page(request: Request) -> str:
+        return _render_page(request, "hitl.html", "/hitl")
 
     @router.get("/sessions/{session_id}", response_class=HTMLResponse)
     async def session_page(request: Request, session_id: str) -> str:

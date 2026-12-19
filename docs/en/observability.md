@@ -142,6 +142,33 @@ not by a session-wide turn index. Legacy traces without the explicit id lists
 are linked heuristically via `PendingQuestion`/provenance refs, once per
 question.
 
+### HITL ledger and inbox
+
+For HITL-heavy applications the trace store also maintains a question-centric
+**`hitl_questions`** ledger (SQLite/Postgres), derived automatically from the
+same trace data: `asked_question_ids` / `resumed_question_ids`, `PendingQuestion`
+span payloads (including legacy traces) and `human:{question_id}` artifacts.
+Each row records the question/kind/schema, status (`waiting` / `answered` /
+`expired`), asked and answered run(s), wait duration, resolution and typed
+`resolution_data`, answer artifact, session/scope, plus optional actor/channel
+metadata (`metadata["user"]`/`actor`/`answered_by`/`channel`) and a deadline
+from `PendingQuestion.notes["expires_at"]`. SQLite backfills the ledger once for
+existing runs; new exports update it in the same transaction as the trace. The
+ledger is separate from trace retention (and is removed with its session).
+
+`GET /api/hitl` serves a paginated, filterable question list (`status`, `kind`,
+`q`, `session_id`, `scope`, `sort`, `order`) with waiting/answered/expired
+stats. The dashboard exposes it as **`/hitl` (HITL inbox)**: stat tiles, status
+and search filters, a table one row per question, and a slide-over detail panel
+with the asked → answered → resolution chain, typed answer, schema, notes, and
+links into the ask/answer runs and session timeline. The common `/traces` table
+keeps its answer-above-ask grouped ladder for run-level debugging.
+
+Actor/deadline metadata: pass `metadata={"user": ..., "channel": ...}` on turns
+and `metadata={"answered_by": ..., "channel": ...}` on answer turns to populate
+the actor columns; add `notes={"expires_at": "<ISO-8601>"}` to a `Human[...]`
+question to mark an overdue waiting question as `expired`.
+
 **Causal chain** is the readable "why did this happen" view: `Runtime → agent`
 on the triggering artifact, then each step with its LLM/tool calls, then the
 commit. Click an event to focus and outline its span in Tree/Waterfall:
@@ -277,6 +304,7 @@ GET    /api/traces/export              # full traces for the current filter
 GET    /api/sessions                   # runs grouped by session, with rollups
 GET    /api/sessions/{id}/runs         # chronological runs of one session
 GET    /api/sessions/{id}/timeline     # linked runs, HITL questions/answers
+GET    /api/hitl                       # question-centric HITL ledger
 ```
 
 Both backends implement the same annotation API: SQLite keeps `tags`/`run_tags`

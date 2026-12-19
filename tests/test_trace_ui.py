@@ -203,7 +203,13 @@ def test_trace_pages_guard_against_overlapping_loads():
 
 def test_trace_pages_default_to_the_dark_theme():
     root = Path(reactifact.__file__).parent / "tracing" / "templates"
-    for name in ("ui.html", "ui_run.html", "sessions.html", "session.html"):
+    for name in (
+        "ui.html",
+        "ui_run.html",
+        "sessions.html",
+        "session.html",
+        "hitl.html",
+    ):
         html = (root / name).read_text()
         assert "var d=s?s==='dark':true;" in html
         assert "applyTheme(s?s==='dark':true);" in html
@@ -344,5 +350,40 @@ def test_traces_table_groups_hitl_runs_into_a_ladder():
         ".hitl-relation",
         "tbody.hitl-group tr.hitl-nested>td.col-run",
         ".hitl-connector",
+    ):
+        assert token in css
+
+
+def test_hitl_inbox_template_and_navigation():
+    root = Path(reactifact.__file__).parent / "tracing" / "templates"
+    html = (root / "hitl.html").read_text()
+    for token in (
+        "HITL inbox",
+        'id="stats"',
+        'id="rows"',
+        'id="drawer"',
+        "function openDrawer",
+        "function renderStats",
+        "/api/hitl?",
+        "Human answer",
+        "Answer schema",
+        "wait_ms",
+        "answered_by",
+        "requested_by",
+        "hitl-drawer",
+        "hitl-detail-chain",
+        "hitl-inbox-table",
+        "statusBadge",
+    ):
+        assert token in html
+    for name in ("ui.html", "ui_run.html", "sessions.html", "session.html"):
+        assert "/hitl" in (root / name).read_text()
+    css = (root / "app.css").read_text()
+    for token in (
+        ".hitl-inbox-stats",
+        ".hitl-inbox-row",
+        ".hitl-inbox-table",
+        ".hitl-drawer.open",
+        ".hitl-detail-chain",
     ):
         assert token in css

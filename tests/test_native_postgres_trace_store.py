@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import sys
 import types
 from datetime import UTC, datetime
@@ -476,3 +477,142 @@ def test_postgres_store_sessions_tags_and_annotations(monkeypatch: Any) -> None:
     asyncio.run(store.set_tag_color("bug", "blue"))
     asyncio.run(store.delete_tag("bug"))
     assert state.commits > 0
+
+
+def test_postgres_hitl_ledger_export_and_query(monkeypatch: Any) -> None:
+    state = _State()
+    _install_fake_psycopg(monkeypatch, state)
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    question = {
+        "question": "Approve?",
+        "kind": "approval",
+        "answered": False,
+        "resolution": None,
+        "resolution_data": None,
+    }
+    ledger_row = (
+        "ws",
+        "s1",
+        "q1",
+        "approval",
+        "Approve?",
+        {"x": "1"},
+        {"type": "object"},
+        1,
+        "ask",
+        "agent",
+        "completed",
+        now.isoformat(),
+        "answer",
+        ["answer"],
+        "completed",
+        now.isoformat(),
+        "human:q1",
+        "yes",
+        {"approved": True},
+        now.isoformat(),
+        500.0,
+        "",
+        "alice",
+        "web",
+        "bob",
+        "api",
+        now.isoformat(),
+    )
+
+    def handler(sql: str, args: tuple[Any, ...]) -> list[tuple[Any, ...]]:
+        if "CREATE" in sql or "ALTER" in sql:
+            return []
+        if sql.startswith("SELECT scope, session_id, question_id"):
+            return [ledger_row] if "ORDER BY" in sql else []
+        if sql.startswith("SELECT COUNT(*), COALESCE(SUM(CASE WHEN answered"):
+            return [(1, 0, 1, 0, 1, 250.0)]
+        return []
+
+    state.handler = handler
+    store = PostgresStore("postgresql://test/db")
+
+    def trace(trace_id: str, *, resumed: bool = False) -> RunTrace:
+        return RunTrace(
+            id=trace_id,
+            session_id="s1",
+            scope="ws",
+            outcome="completed",
+            started_at=now,
+            metadata={"user": "alice"},
+            asked_question_ids=[] if resumed else ["q1"],
+            resumed_question_ids=["q1"] if resumed else [],
+            spans=[
+                AgentSpan(
+                    agent="agent",
+                    writes=[
+                        ArtifactRef(
+                            artifact_id="q1",
+                            data_type="PendingQuestion",
+                            data=json.dumps(question),
+                        )
+                    ],
+                )
+            ],
+        )
+
+    asyncio.run(store.export(trace("ask")))
+    assert any("INSERT INTO hitl_questions" in sql for sql, _ in state.executed)
+    # Second export exercises the UPDATE branch for existing ledger rows.
+    state.handler = lambda sql, args: (
+        []
+        if "CREATE" in sql or "ALTER" in sql
+        else (
+            [
+                (
+                    "ws",
+                    "s1",
+                    "q1",
+                    "approval",
+                    "Approve?",
+                    {"x": "1"},
+                    {"type": "object"},
+                    0,
+                    "ask",
+                    "agent",
+                    "completed",
+                    now.isoformat(),
+                    "",
+                    [],
+                    "",
+                    "",
+                    "",
+                    None,
+                    {},
+                    None,
+                    None,
+                    "",
+                    "alice",
+                    "",
+                    "",
+                    "",
+                    now.isoformat(),
+                )
+            ]
+            if sql.startswith("SELECT scope, session_id, question_id")
+            and "ORDER BY" not in sql
+            else []
+        )
+    )
+    asyncio.run(store.export(trace("answer", resumed=True)))
+    assert any("UPDATE hitl_questions SET" in sql for sql, _ in state.executed)
+
+    state.handler = handler
+    result = asyncio.run(
+        store.hitl_questions(
+            scope="ws", session_id="s1", status="answered", kind="approval", q="Appro"
+        )
+    )
+    assert result["total"] == 1
+    assert result["stats"]["answered"] == 1
+    item = result["items"][0]
+    assert item["id"] == "q1"
+    assert item["status"] == "answered"
+    assert item["resolution_data"] == {"approved": True}
+    assert item["answered_in_run_ids"] == ["answer"]
+    assert item["wait_ms"] == 500.0

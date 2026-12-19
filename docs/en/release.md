@@ -27,10 +27,14 @@ entries are marked per the rule above. A few changes worth knowing if you're
 crossing them (see also [migrating.md](migrating.md) for porting from other
 frameworks):
 
-- **Unreleased (0.41 line)** — in development: typed `Flow` graphs and stages
-  replace the legacy `Group`/`Step`/`Pipeline` authoring layer (breaking;
-  migration guide pending), together with storage/durability, provider and
-  contract/trace hardening. No 0.41.0 release has been cut yet.
+- **0.42.0** — HITL hardening and traceability: explicit run links for
+  `PendingQuestion` asks/answers, the `hitl_questions` ledger, HITL inbox and
+  answer-above-ask grouped runs, plus the optional sandbox boundary and reusable
+  knowledge index contract suite. No breaking changes.
+
+- **0.41.0** — typed `Flow` graphs and stages replace the legacy
+  `Group`/`Step`/`Pipeline` authoring layer, together with storage/durability,
+  provider and contract/trace hardening.
 
 - **0.40.0** — API consolidation and the last planned breaking release. The
   compatibility aliases `Agent`, `ToolUseAgent`, `HITLToolAgent`,

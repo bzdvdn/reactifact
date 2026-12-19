@@ -37,6 +37,13 @@ from ._shared import (
     tag_assignment_from_row,
 )
 from .columns import SpanArtifacts, TraceColumn, extract_columns
+from .hitl import (
+    HITL_COLUMNS,
+    decode_hitl_row,
+    hitl_patch_for_run,
+    hitl_row_for_update,
+    merge_hitl_row,
+)
 from .models import (
     ArtifactRef,
     RunTrace,
@@ -92,6 +99,20 @@ class TraceReader(Protocol):
         *,
         scope: str | None = None,
         q: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> dict[str, Any]: ...
+
+    async def hitl_questions(
+        self,
+        *,
+        scope: str | None = None,
+        session_id: str | None = None,
+        status: str | None = None,
+        kind: str | None = None,
+        q: str | None = None,
+        sort: str = "asked_at",
+        order: str = "desc",
         limit: int = 50,
         offset: int = 0,
     ) -> dict[str, Any]: ...
@@ -229,9 +250,45 @@ class TraceStore:
                 updated_at REAL NOT NULL,
                 PRIMARY KEY (run_id, tag)
             );
+            CREATE TABLE IF NOT EXISTS hitl_questions (
+                scope TEXT NOT NULL DEFAULT '',
+                session_id TEXT NOT NULL DEFAULT '',
+                question_id TEXT NOT NULL,
+                kind TEXT NOT NULL DEFAULT '',
+                question TEXT NOT NULL DEFAULT '',
+                notes TEXT NOT NULL DEFAULT '{}',
+                resolution_schema TEXT NOT NULL DEFAULT '{}',
+                answered INTEGER NOT NULL DEFAULT 0,
+                asked_in_run_id TEXT NOT NULL DEFAULT '',
+                asked_agent TEXT NOT NULL DEFAULT '',
+                asked_outcome TEXT NOT NULL DEFAULT '',
+                asked_at TEXT NOT NULL DEFAULT '',
+                answered_in_run_id TEXT NOT NULL DEFAULT '',
+                answered_run_ids TEXT NOT NULL DEFAULT '[]',
+                answered_outcome TEXT NOT NULL DEFAULT '',
+                answered_at TEXT NOT NULL DEFAULT '',
+                answer_artifact_id TEXT NOT NULL DEFAULT '',
+                resolution TEXT,
+                resolution_data TEXT NOT NULL DEFAULT '{}',
+                resolved_at TEXT,
+                wait_ms REAL,
+                expires_at TEXT NOT NULL DEFAULT '',
+                requested_by TEXT NOT NULL DEFAULT '',
+                requested_channel TEXT NOT NULL DEFAULT '',
+                answered_by TEXT NOT NULL DEFAULT '',
+                answer_channel TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL DEFAULT '',
+                PRIMARY KEY (scope, session_id, question_id)
+            );
+            CREATE TABLE IF NOT EXISTS trace_meta (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL DEFAULT ''
+            );
             CREATE INDEX IF NOT EXISTS idx_spans_run ON spans(run_id);
             CREATE INDEX IF NOT EXISTS idx_run_tags_tag ON run_tags(tag);
             CREATE INDEX IF NOT EXISTS idx_run_tags_run ON run_tags(run_id);
+            CREATE INDEX IF NOT EXISTS idx_hitl_asked ON hitl_questions(asked_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_hitl_session ON hitl_questions(session_id);
             """
         )
         self._conn.commit()
@@ -333,6 +390,7 @@ class TraceStore:
             "ON runs(scope, started_at DESC)"
         )
         self._conn.commit()
+        self._backfill_hitl_sync()
 
     # ---- async public API (bridged to the sync core) ----------------------- #
 
@@ -436,6 +494,33 @@ class TraceStore:
     ) -> dict[str, Any]:
         return await asyncio.to_thread(self._sessions_sync, scope, q, limit, offset)
 
+    async def hitl_questions(
+        self,
+        *,
+        scope: str | None = None,
+        session_id: str | None = None,
+        status: str | None = None,
+        kind: str | None = None,
+        q: str | None = None,
+        sort: str = "asked_at",
+        order: str = "desc",
+        limit: int = 50,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        """Question-centric HITL ledger query."""
+        return await asyncio.to_thread(
+            self._hitl_questions_sync,
+            scope,
+            session_id,
+            status,
+            kind,
+            q,
+            sort,
+            order,
+            limit,
+            offset,
+        )
+
     async def delete_run(self, trace_id: str) -> bool:
         """Deletes one run and its spans/tags; returns whether it existed."""
         return await asyncio.to_thread(self._delete_run_sync, trace_id)
@@ -495,6 +580,7 @@ class TraceStore:
                         jsonify=json.dumps,
                     ),
                 )
+            self._update_hitl_sync(trace)
             # Insert and retention commit together: a prune failure rolls the
             # run back instead of leaving it stored with retention unapplied.
             self._prune_sync(commit=False)
@@ -502,6 +588,189 @@ class TraceStore:
         except Exception:
             self._conn.rollback()
             raise
+
+    _HITL_COLUMNS = HITL_COLUMNS
+
+    def _hitl_apply_sync(self, patch: dict[str, Any]) -> None:
+        scope = str(patch.get("scope") or "")
+        session_id = str(patch.get("session_id") or "")
+        qid = str(patch.get("question_id") or "")
+        if not qid:
+            return
+        existing_row = self._conn.execute(
+            "SELECT "
+            + ", ".join(self._HITL_COLUMNS)
+            + " FROM hitl_questions WHERE scope = ? AND session_id = ? "
+            "AND question_id = ?",
+            (scope, session_id, qid),
+        ).fetchone()
+        existing = (
+            dict(zip(self._HITL_COLUMNS, existing_row, strict=False))
+            if existing_row is not None
+            else None
+        )
+        merged = merge_hitl_row(existing, patch)
+        if merged is None:
+            return
+        values = hitl_row_for_update(merged)
+        values["notes"] = json.dumps(values["notes"], ensure_ascii=False)
+        values["resolution_schema"] = json.dumps(
+            values["resolution_schema"], ensure_ascii=False
+        )
+        values["resolution_data"] = json.dumps(
+            values["resolution_data"], ensure_ascii=False
+        )
+        values["answered_run_ids"] = json.dumps(values["answered_run_ids"])
+        if existing is None:
+            self._conn.execute(
+                f"INSERT INTO hitl_questions ({', '.join(self._HITL_COLUMNS)}) "
+                f"VALUES ({', '.join('?' for _ in self._HITL_COLUMNS)})",
+                tuple(values[column] for column in self._HITL_COLUMNS),
+            )
+        else:
+            updates = [
+                column
+                for column in self._HITL_COLUMNS
+                if column
+                not in (
+                    "scope",
+                    "session_id",
+                    "question_id",
+                )
+            ]
+            self._conn.execute(
+                "UPDATE hitl_questions SET "
+                + ", ".join(f"{column} = ?" for column in updates)
+                + " WHERE scope = ? AND session_id = ? AND question_id = ?",
+                (
+                    *(values[column] for column in updates),
+                    scope,
+                    session_id,
+                    qid,
+                ),
+            )
+
+    def _update_hitl_sync(self, trace: RunTrace) -> None:
+        for patch in hitl_patch_for_run(trace):
+            self._hitl_apply_sync(patch)
+
+    def _backfill_hitl_sync(self) -> None:
+        done = self._conn.execute(
+            "SELECT value FROM trace_meta WHERE key = 'hitl_backfilled'"
+        ).fetchone()
+        if done is not None:
+            return
+        run_ids = [
+            row[0]
+            for row in self._conn.execute(
+                "SELECT id FROM runs ORDER BY started_at ASC, id ASC"
+            ).fetchall()
+        ]
+        for run_id in run_ids:
+            trace = self._get_sync(run_id, span_limit=None)
+            if trace is not None:
+                self._update_hitl_sync(trace)
+        self._conn.execute(
+            "INSERT INTO trace_meta (key, value) VALUES ('hitl_backfilled', '1') "
+            "ON CONFLICT(key) DO NOTHING"
+        )
+        self._conn.commit()
+
+    def _hitl_questions_sync(
+        self,
+        scope: str | None,
+        session_id: str | None,
+        status: str | None,
+        kind: str | None,
+        q: str | None,
+        sort: str,
+        order: str,
+        limit: int,
+        offset: int,
+    ) -> dict[str, Any]:
+        now = datetime.now(UTC)
+        now_iso = iso(now)
+        where: list[str] = []
+        args: list[Any] = []
+        if scope is not None:
+            where.append("scope = ?")
+            args.append(scope)
+        if session_id is not None:
+            where.append("session_id = ?")
+            args.append(session_id)
+        if status == "answered":
+            where.append("answered = 1")
+        elif status == "waiting":
+            where.append("answered = 0 AND (expires_at = '' OR expires_at > ?)")
+            args.append(now_iso)
+        elif status == "expired":
+            where.append("answered = 0 AND expires_at != '' AND expires_at <= ?")
+            args.append(now_iso)
+        if kind is not None:
+            where.append("kind = ?")
+            args.append(kind)
+        if q:
+            pattern = like(q)
+            where.append(
+                "("
+                "question LIKE ? ESCAPE '!' OR resolution LIKE ? ESCAPE '!' OR "
+                "question_id LIKE ? ESCAPE '!' OR session_id LIKE ? ESCAPE '!' OR "
+                "kind LIKE ? ESCAPE '!' OR asked_agent LIKE ? ESCAPE '!' OR "
+                "requested_by LIKE ? ESCAPE '!' OR answered_by LIKE ? ESCAPE '!' OR "
+                "asked_in_run_id LIKE ? ESCAPE '!' OR answered_in_run_id LIKE ? ESCAPE '!'"
+                ")"
+            )
+            args.extend([pattern] * 10)
+        where_sql = (" WHERE " + " AND ".join(where)) if where else ""
+        sort_map = {
+            "asked_at": "asked_at",
+            "answered_at": "answered_at",
+            "updated_at": "updated_at",
+            "status": "answered",
+            "question": "question",
+            "session_id": "session_id",
+            "kind": "kind",
+            "wait_ms": "wait_ms",
+        }
+        sort_col = sort_map.get(sort, "asked_at")
+        direction = "ASC" if order.lower() == "asc" else "DESC"
+        stats_row = self._conn.execute(
+            "SELECT COUNT(*), "
+            "COALESCE(SUM(CASE WHEN answered = 0 AND (expires_at = '' OR expires_at > ?) "
+            "THEN 1 ELSE 0 END), 0), "
+            "COALESCE(SUM(CASE WHEN answered = 1 THEN 1 ELSE 0 END), 0), "
+            "COALESCE(SUM(CASE WHEN answered = 0 AND expires_at != '' "
+            "AND expires_at <= ? THEN 1 ELSE 0 END), 0), "
+            "COUNT(DISTINCT session_id), "
+            "AVG(CASE WHEN answered = 1 THEN wait_ms END) "
+            f"FROM hitl_questions{where_sql}",
+            (now_iso, now_iso, *args),
+        ).fetchone()
+        rows = self._conn.execute(
+            "SELECT "
+            + ", ".join(self._HITL_COLUMNS)
+            + f" FROM hitl_questions{where_sql} "
+            f"ORDER BY {sort_col} {direction}, question_id ASC LIMIT ? OFFSET ?",
+            (*args, limit, offset),
+        ).fetchall()
+        items = [
+            decode_hitl_row(dict(zip(self._HITL_COLUMNS, row, strict=False)), now=now)
+            for row in rows
+        ]
+        return {
+            "items": items,
+            "total": int(stats_row[0] or 0),
+            "stats": {
+                "total": int(stats_row[0] or 0),
+                "waiting": int(stats_row[1] or 0),
+                "answered": int(stats_row[2] or 0),
+                "expired": int(stats_row[3] or 0),
+                "sessions": int(stats_row[4] or 0),
+                "avg_wait_ms": (
+                    round(float(stats_row[5]), 1) if stats_row[5] is not None else None
+                ),
+            },
+        }
 
     def _delete_run_sync(self, trace_id: str) -> bool:
         exists = self._conn.execute(
@@ -530,6 +799,9 @@ class TraceStore:
             f"DELETE FROM run_tags WHERE run_id IN ({placeholders})", tuple(ids)
         )
         self._conn.execute(f"DELETE FROM runs WHERE id IN ({placeholders})", tuple(ids))
+        self._conn.execute(
+            "DELETE FROM hitl_questions WHERE session_id = ?", (session_id,)
+        )
         self._conn.commit()
         return len(ids)
 

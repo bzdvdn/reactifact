@@ -143,6 +143,33 @@ loop** (`Asked run → Answered run → answer artifact`, включая арт�
 HITL-связями, а не сквозным номером хода. Legacy-трейсы без явных списков id
 связываются эвристически через `PendingQuestion`/провенанс, один раз на вопрос.
 
+### HITL-леджер и inbox
+
+Для приложений с большим количеством HITL trace-store также ведёт
+question-centric таблицу **`hitl_questions`** (SQLite/Postgres), автоматически
+производную из тех же трейсов: `asked_question_ids` / `resumed_question_ids`,
+`PendingQuestion`-спанов (включая legacy) и артефактов `human:{question_id}`.
+Строка хранит вопрос/тип/схему, статус (`waiting` / `answered` / `expired`),
+ask/answer-run'ы, время ожидания, ответ и типизированный `resolution_data`,
+артефакт ответа, сессию/scope, необязательные actor/channel из metadata
+(`user`/`actor`/`answered_by`/`channel`) и дедлайн из
+`PendingQuestion.notes["expires_at"]`. SQLite один раз бэкфиллит леджер по
+существующим запускам; новые экспорты обновляют его в той же транзакции, что и
+трейс. Леджер не подчиняется retention трейсов (и удаляется вместе с сессией).
+
+`GET /api/hitl` отдаёт страницу вопросов с фильтрами (`status`, `kind`, `q`,
+`session_id`, `scope`, сортировка/порядок) и статистикой waiting/answered/
+expired. В дашборде это страница **`/hitl` (HITL inbox)**: stat-плитки, фильтры,
+таблица по одному вопросу на строку и выезжающая панель деталей с цепочкой
+asked → answered → resolution, типизированным ответом, схемой, notes и
+ссылками на ask/answer-run'ы и таймлайн сессии. Общая таблица `/traces`
+сохраняет группировку answer-над-ask для отладки на уровне run'ов.
+
+Чтобы заполнять actor-колонки, передавайте `metadata={"user": ..., "channel":
+...}` на ходах и `metadata={"answered_by": ..., "channel": ...}` на ответных
+ходах; `notes={"expires_at": "<ISO-8601>"}` у `Human[...]`-вопроса помечает
+просроченный waiting как `expired`.
+
 **Causal chain** — читаемый вид «почему это произошло»: `Runtime → agent` на
 артефакте-триггере, затем каждый шаг с его LLM/tool-вызовами и коммит. Клик по
 событию подсвечивает соответствующий span в Tree/Waterfall:
@@ -280,6 +307,7 @@ GET    /api/traces/export              # полные трейсы по теку
 GET    /api/sessions                   # запуски по сессиям, с агрегатами
 GET    /api/sessions/{id}/runs         # хронологические запуски одной сессии
 GET    /api/sessions/{id}/timeline     # связные запуски, HITL-вопросы/ответы
+GET    /api/hitl                       # question-centric HITL-леджер
 ```
 
 Оба бэкенда реализуют один и тот же annotation API: SQLite держит таблицы

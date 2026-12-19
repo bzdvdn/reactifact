@@ -4,7 +4,7 @@ All notable changes to **reactifact** are documented here as releases are cut.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 [SemVer](https://semver.org/) with `rc` marks for pre-releases.
 
-## [Unreleased]
+## [0.42.0] — 2026-12-19
 
 ### Added
 
@@ -63,6 +63,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   ladder step (`HITL ask`, `answered`/`waiting`); chains form a descending
   staircase and waiting questions get an amber group outline. Row links,
   checkboxes, tags, sorting and filters keep working.
+- **HITL ledger and inbox.** `TraceStore`/`PostgresStore` derive a
+  `hitl_questions` table from stored traces (`asked_question_ids` /
+  `resumed_question_ids`, `PendingQuestion` spans and `human:{id}` artifacts,
+  with a one-time SQLite backfill): status `waiting`/`answered`/`expired`,
+  asked/answered runs, wait time, typed resolution, answer artifact, schema,
+  optional actor/channel metadata, and `notes.expires_at` deadlines.
+  `GET /api/hitl` exposes filters/sort/pagination/stats; `/hitl` is a
+  question-centric **HITL inbox** with stat tiles, filters, a row-per-question
+  table and a slide-over detail drawer (asked → answered → resolution chain,
+  typed answer, schema/notes, deep links). Added a static design preview at
+  `.scratch/hitl-inbox.html`.
 
 ### Fixed
 
