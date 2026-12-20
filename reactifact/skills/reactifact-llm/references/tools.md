@@ -37,6 +37,13 @@ resources.register(K8sClient, K8sClient())
   bounds one attempt; `destructive=True` routes through HITL approval.
 - `progress="..."` gives a localized progress template; the loop formats it
   with args and passes it through the resources redactor.
+- `max_observation_chars=` caps the model-facing result per tool; return
+  `ToolOutput(data=full, llm_text=compact)` or pass
+  `@tool(compact_for_model=lambda data: ...)` to send only a compact view to the
+  model while `ToolObservation.output/data/result` keep the full result.
+  `llm_visible=False` / `internal=True` hides executor-only tools from models;
+  `parallel_safe=False` / `concurrency_key=` control concurrent execution in
+  `run_tool_loop`.
 - Outside a loop call
   `execute_tool(get_pod, {"name": "web"}, resources=resources)`.
 
@@ -125,8 +132,11 @@ async def answer_question(context: Context, question: Question) -> Answer:
 `on_tool_calls`, `on_tool_result`, `on_event` hooks report progress/streaming;
 `max_observation_chars` truncates what goes back to the model while keeping the
 full text in `result.observations`; `redact_tool_outputs=True` applies the
-resources redactor. `None`/failed provider yields an honest empty result, not a
-crash.
+resources redactor. `keep_recent_observations=N` folds older tool messages into
+short summaries (full observations stay in `result.observations`, emitting an
+`observations_folded` event/decision). `deferred_tool_groups=` adds on-demand
+`load_tools`; `Tool.parallel_safe=False` and `concurrency_key` serialize calls
+when needed. `None`/failed provider yields an honest empty result, not a crash.
 
 ## Tool results and error handling
 

@@ -14,7 +14,6 @@ different LLM agents in one Runtime.
 from __future__ import annotations
 
 import inspect
-import json
 from collections.abc import Callable, Sequence
 from typing import Any, Literal
 
@@ -23,6 +22,7 @@ from pydantic import BaseModel, Field
 from ...artifacts import Artifact, ArtifactKey
 from ...context import Context
 from ..base import Tool
+from ..contracts import model_output_text, truncate_text
 from ..runlog import execute_tool
 
 QueryIdOf = Callable[[Artifact[Any]], str]
@@ -175,6 +175,25 @@ class _ToolUseAgentBase:
         redactor = context.resources.redactor
         return redactor.redact(text) if redactor is not None else text
 
+    def _observation_limit(self, tool: Tool | None) -> int | None:
+        limit = (
+            getattr(tool, "max_observation_chars", None) if tool is not None else None
+        )
+        if limit is None:
+            limit = getattr(self, "max_observation_chars", None)
+        return limit
+
+    def _model_tool_result(
+        self,
+        context: Context,
+        tool: Tool | None,
+        tool_id: str,
+        args: dict[str, Any],
+        text: str,
+    ) -> str:
+        redacted = self._redact_tool_output(context, tool_id, args, text)
+        return truncate_text(redacted, self._observation_limit(tool))
+
     async def _run_tool(
         self,
         tools: dict[str, Tool],
@@ -186,19 +205,33 @@ class _ToolUseAgentBase:
     ) -> str:
         tool = tools.get(tool_id)
         if tool is None:
-            available = ", ".join(tools)
-            return self._redact_tool_output(
+            available = ", ".join(
+                name
+                for name, candidate in tools.items()
+                if getattr(candidate, "visible_to_llm", True)
+            )
+            return self._model_tool_result(
                 context,
+                None,
                 tool_id,
                 args,
                 f"Unknown tool '{tool_id}'. Available: {available}",
+            )
+        if not getattr(tool, "visible_to_llm", True):
+            return self._model_tool_result(
+                context,
+                tool,
+                tool_id,
+                args,
+                f"Tool '{tool_id}' is internal and not available to the LLM.",
             )
         # Authz: a principal may be denied executing a tool. Denial raises (it is
         # not an agent bug to swallow), propagating like a guardrail violation.
         context.resources.require_authorized("execute", tool_id)
         if tool.destructive and not allow_destructive:
-            return self._redact_tool_output(
+            return self._model_tool_result(
                 context,
+                tool,
                 tool_id,
                 args,
                 f"Tool '{tool_id}' is destructive and not offered to the LLM.",
@@ -206,23 +239,23 @@ class _ToolUseAgentBase:
         try:
             output = await execute_tool(tool, args, resources=context.resources)
         except Exception as exc:  # noqa: BLE001 — tool failure is returned to the LLM
-            return self._redact_tool_output(
-                context, tool_id, args, f"Tool '{tool_id}' failed: {exc}"
+            return self._model_tool_result(
+                context, tool, tool_id, args, f"Tool '{tool_id}' failed: {exc}"
             )
         if not output.ok:
             info = output.error_info
             error = output.error or (str(info) if info is not None else "tool failed")
             if info is None:
-                return self._redact_tool_output(context, tool_id, args, error)
+                return self._model_tool_result(context, tool, tool_id, args, error)
             code = f" [{info.code}]" if info.code else ""
             retryable = " (retryable)" if info.retryable else ""
-            return self._redact_tool_output(
+            return self._model_tool_result(
                 context,
+                tool,
                 tool_id,
                 args,
                 f"Tool '{tool_id}' failed{code}{retryable}: {error}",
             )
-        text = (
-            output.text if output.text else json.dumps(output.data, ensure_ascii=False)
+        return self._model_tool_result(
+            context, tool, tool_id, args, model_output_text(output, tool)
         )
-        return self._redact_tool_output(context, tool_id, args, text)

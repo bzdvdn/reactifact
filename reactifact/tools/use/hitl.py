@@ -77,6 +77,7 @@ class ToolUseHITL(_ToolUseAgentBase):
         resume_announce: Callable[[str], str] | None = None,
         temperature: float | None = None,
         max_tokens: int | None = None,
+        max_observation_chars: int | None = None,
         query_id_of: QueryIdOf | None = None,
         goal_of: GoalOf | None = None,
         tool_output_redactor: ToolOutputRedactor | None = None,
@@ -98,6 +99,7 @@ class ToolUseHITL(_ToolUseAgentBase):
         self.max_steps = max_steps
         self.max_asks = max_asks
         self.max_approvals = max_approvals
+        self.max_observation_chars = max_observation_chars
         # App callback: human answer → status message (kind="status").
         self.resume_announce = resume_announce
 
@@ -230,7 +232,7 @@ class ToolUseHITL(_ToolUseAgentBase):
             started = time.monotonic()
             try:
                 result = await self._run_tool(
-                    self.tools,
+                    self._visible_tools(),
                     tool_id,
                     args,
                     context=context,
@@ -320,7 +322,7 @@ class ToolUseHITL(_ToolUseAgentBase):
         history: list[Observation],
         decision: _ToolUseStepHITL,
     ) -> bool:
-        target = self.tools.get(decision.tool)
+        target = self._visible_tools().get(decision.tool)
         if target is None or not target.destructive:
             return False
         step = len(history) + 1
@@ -419,7 +421,10 @@ class ToolUseHITL(_ToolUseAgentBase):
         started = time.monotonic()
         try:
             result = await self._run_tool(
-                self.tools, decision.tool, decision.args, context=context
+                self._visible_tools(),
+                decision.tool,
+                decision.args,
+                context=context,
             )
         except Exception:
             context.announce(
@@ -506,6 +511,13 @@ class ToolUseHITL(_ToolUseAgentBase):
         )
         self._answer(qid, text, effects, trigger=trigger)
 
+    def _visible_tools(self) -> dict[str, Tool]:
+        return {
+            name: tool
+            for name, tool in self.tools.items()
+            if getattr(tool, "visible_to_llm", True)
+        }
+
     def _system_prompt(self) -> str:
         schemas = "\n".join(
             f"- {t.name}: {t.description}"
@@ -516,7 +528,7 @@ class ToolUseHITL(_ToolUseAgentBase):
                 else ""
             )
             + f"\n  args: {json.dumps(t.schema, ensure_ascii=False)}"
-            for t in self.tools.values()
+            for t in self._visible_tools().values()
         )
         return (
             f"{self.system}\n\n"

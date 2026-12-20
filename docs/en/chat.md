@@ -211,7 +211,10 @@ history = view.messages(ctx, window=20)
 ```
 
 `view.entries(ctx)` returns ordered `TranscriptEntry(spec, artifact)` pairs for
-nodes needing ids/versions/metadata.
+nodes needing ids/versions/metadata. `view.history(ctx, before_id=..., limit=...)`
+returns the ordered slice before one artifact (with an optional tail limit), so
+rewrite/summarize nodes do not scan `list_artifacts()` manually; an unknown
+`before_id` raises `KeyError`.
 
 ## Bounded memory
 

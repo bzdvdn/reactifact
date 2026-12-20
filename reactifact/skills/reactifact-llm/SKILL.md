@@ -144,7 +144,14 @@ flow.output(reply)
   `output=ToolAnswer`.
 - All model calls honour the turn `Budget`, the resources redactor and tracing.
 - For a plain non-reactive loop inside a node try `recipes.run_tool_loop`
-  (bounded rounds, parallel calls, mandatory-tool nudges, observations).
+  (bounded rounds, parallel calls, mandatory-tool nudges, observations);
+  `keep_recent_observations=` folds old tool messages, `deferred_tool_groups=`
+  loads schemas on demand, and per-tool `parallel_safe`/`concurrency_key`
+  control scheduling.
+- Return `ToolOutput(data=full, llm_text=compact)` (or set
+  `@tool(compact_for_model=..., max_observation_chars=...)`) so the model sees a
+  compact result while full data stays in observations; `llm_visible=False` /
+  `internal=True` hides executor-only tools.
 - Tools with `destructive=True` are never offered to the model in blocking mode;
   HITL mode asks before running them. Details: `references/tools.md`.
 

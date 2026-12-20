@@ -104,13 +104,12 @@ def _mount_tool_loop(
         if (
             mode != "json"
             or deferred_tool_groups
-            or max_observation_chars is not None
             or native_answer_ok is not None
             or on_event is not None
         ):
             raise TypeError(
-                "create_tool_agent: mode/max_observation_chars/native_answer_ok/"
-                "on_event/deferred_tool_groups require hitl=False"
+                "create_tool_agent: mode/native_answer_ok/on_event/"
+                "deferred_tool_groups require hitl=False"
             )
         loop = ToolUseHITL(
             system,
@@ -122,6 +121,7 @@ def _mount_tool_loop(
             resume_announce=resume_announce,
             temperature=temperature,
             max_tokens=max_tokens,
+            max_observation_chars=max_observation_chars,
             query_id_of=query_id_of,
             goal_of=goal_of,
             tool_output_redactor=tool_output_redactor,

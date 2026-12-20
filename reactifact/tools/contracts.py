@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from typing import Any
 
@@ -53,7 +54,13 @@ class ToolRun(BaseModel):
 
 
 class ToolOutput(BaseModel):
-    """Tool execution result. `error` is set on failure (not an exception)."""
+    """Tool execution result. `error` is set on failure (not an exception).
+
+    `text`/`data` stay the full result for application logic and
+    `ToolObservation`. `llm_text`/`llm_data` are an optional compact
+    representation used only when feeding the result back to an LLM; a tool
+    subclass can also override `Tool.compact_for_model(data)`.
+    """
 
     text: str = ""
     data: dict[str, Any] = Field(default_factory=dict)
@@ -61,6 +68,10 @@ class ToolOutput(BaseModel):
     #: Structured failure details (code/retryable). `error` mirrors the
     #: message when this is set, so existing string-based callers keep working.
     error_info: ToolError | None = None
+    #: Optional compact text for the model transcript (overrides `data`).
+    llm_text: str | None = None
+    #: Optional compact JSON-serializable payload for the model transcript.
+    llm_data: Any = None
 
     @classmethod
     def failed(cls, error: ToolError) -> ToolOutput:
@@ -72,4 +83,38 @@ class ToolOutput(BaseModel):
         return not (self.error or self.error_info)
 
 
-__all__ = ["ToolError", "ToolOutput", "ToolRun"]
+def model_output_text(output: ToolOutput, tool: Any | None = None) -> str:
+    """The representation of a successful `ToolOutput` shown to an LLM.
+
+    Precedence: `llm_text`, then `llm_data` JSON, then
+    `tool.compact_for_model(output.data)` when it returns a string, then the
+    full `text`/`data` fallback. This never mutates the full result.
+    """
+    if output.llm_text is not None:
+        return output.llm_text
+    if output.llm_data is not None:
+        return json.dumps(output.llm_data, ensure_ascii=False, default=str)
+    compact = getattr(tool, "compact_for_model", None)
+    if callable(compact):
+        compacted = compact(output.data)
+        if compacted is not None:
+            return str(compacted)
+    if output.text:
+        return output.text
+    return json.dumps(output.data, ensure_ascii=False, default=str)
+
+
+def truncate_text(text: str, limit: int | None) -> str:
+    """Caps model-facing text with an explicit truncation marker."""
+    if limit is None or len(text) <= limit:
+        return text
+    return f"{text[:limit]}\n…[truncated {len(text) - limit} chars]"
+
+
+__all__ = [
+    "ToolError",
+    "ToolOutput",
+    "ToolRun",
+    "model_output_text",
+    "truncate_text",
+]

@@ -27,6 +27,12 @@ entries are marked per the rule above. A few changes worth knowing if you're
 crossing them (see also [migrating.md](migrating.md) for porting from other
 frameworks):
 
+- **0.43.0** — model-facing tool compaction (`ToolOutput.llm_text`/`llm_data`,
+  `compact_for_model`, per-tool observation caps), observation folding and
+  trace events in `run_tool_loop`, per-tool visibility/concurrency metadata,
+  deferred tool groups in `run_tool_loop`/native `ToolUse`, and
+  `Transcript.history`. No breaking changes.
+
 - **0.42.2** — run-scoped HITL card on the trace page and lean event-scoped
   span/commit reads, so a single run no longer shows or stores every historical
   `PendingQuestion` it read. No breaking changes.

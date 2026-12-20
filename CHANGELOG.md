@@ -4,6 +4,31 @@ All notable changes to **reactifact** are documented here as releases are cut.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 [SemVer](https://semver.org/) with `rc` marks for pre-releases.
 
+## [0.43.0] — 2026-12-21
+
+### Added
+
+- **Model-facing tool observations without losing full results.**
+  `ToolOutput` accepts `llm_text` / `llm_data` and tools can override
+  `Tool.compact_for_model(data)` (or pass `@tool(compact_for_model=...)`).
+  `run_tool_loop` and the JSON/native/HITL tool loops send only that compact
+  representation in the model transcript while `ToolObservation.output`,
+  `.data`, `.result` and `on_tool_result` keep the full result; redaction runs
+  on the model-facing text. Added per-tool `max_observation_chars` (overrides
+  the loop value) and `ToolObservation.model_output`.
+- **Tool-loop context and scheduling controls.** `run_tool_loop` accepts
+  `keep_recent_observations=N` and `summarize_observation=...`: older `tool`
+  messages are replaced by a short summary while `observations` retains every
+  full result, emitting an `observations_folded` event and trace decision.
+  `deferred_tool_groups` now works in `run_tool_loop` and native `ToolUse`
+  through a built-in `load_tools` tool. Tools declare `parallel_safe=False`
+  (exclusive sequential barrier) and `concurrency_key` (same-key calls never
+  overlap); `llm_visible=False` / `internal=True` hide internal tools from LLM
+  schemas and execution.
+- **Typed transcript slicing.** `Transcript.history(ctx, before_id=..., limit=...)`
+  returns the ordered `TranscriptEntry` slice before an artifact, bounded to
+  the last `limit`, for rewrite/summarize nodes.
+
 ## [0.42.2] — 2026-12-20
 
 ### Fixed

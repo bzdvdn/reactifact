@@ -199,6 +199,10 @@ history = view.messages(ctx, window=20)
 ```
 
 `view.entries(ctx)` возвращает упорядоченные пары `TranscriptEntry(spec, artifact)`.
+`view.history(ctx, before_id=..., limit=...)` отдаёт упорядоченный срез до
+указанного артефакта (с необязательным ограничением на хвост), чтобы
+rewrite/summarize-ноды не сканировали `list_artifacts()` вручную; неизвестный
+`before_id` бросает `KeyError`.
 
 ## Ограниченная память
 

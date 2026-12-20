@@ -34,17 +34,20 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from ..context import Context
+from ..decisions import record_decision
 from ..providers import LLMProvider, LLMResponse
 from ..resources import RuntimeResources
 from ..streaming import ProgressKind
 from ..tools import Tool, ToolError, ToolOutput, execute_tool
 from ..tools.base import tool_progress
+from ..tools.contracts import model_output_text, truncate_text
 from ..tools.native import (
     ToolCall,
     looks_like_tool_markup,
     native_complete,
     parse_tool_calls,
 )
+from ..tools.use.blocking import DeferredToolGroup
 
 
 @dataclass
@@ -52,7 +55,10 @@ class ToolObservation:
     """One executed tool call: what was called and what came back."""
 
     call: ToolCall
+    #: Full (redacted) tool output kept for the caller and trace.
     output: str = ""
+    #: Compact model-facing representation (`llm_text`/`llm_data`/hook).
+    model_output: str = ""
     error: str = ""
     #: Structured failure details when the tool provided them.
     error_info: ToolError | None = None
@@ -104,7 +110,7 @@ def _as_message(call: ToolCall) -> dict[str, Any]:
 
 
 def _observation(
-    call: ToolCall, output: ToolOutput, *, attempts: int
+    call: ToolCall, output: ToolOutput, *, tool: Tool | None = None, attempts: int
 ) -> ToolObservation:
     if output.error_info is not None:
         return ToolObservation(
@@ -123,17 +129,15 @@ def _observation(
             result=output,
             attempts=attempts,
         )
-    if output.text:
-        return ToolObservation(
-            call=call,
-            output=output.text,
-            data=output.data,
-            result=output,
-            attempts=attempts,
-        )
+    full = (
+        output.text
+        if output.text
+        else json.dumps(output.data, ensure_ascii=False, default=str)
+    )
     return ToolObservation(
         call=call,
-        output=json.dumps(output.data, ensure_ascii=False),
+        output=full,
+        model_output=model_output_text(output, tool),
         data=output.data,
         result=output,
         attempts=attempts,
@@ -163,8 +167,57 @@ async def _execute_one(
         if retryable and attempt < retry_attempts:
             await asyncio.sleep(retry_delay * (2 ** (attempt - 1)))
             continue
-        return _observation(call, output, attempts=attempt)
+        return _observation(call, output, tool=tool, attempts=attempt)
     raise AssertionError("unreachable: the loop always returns")
+
+
+def _concurrency_key(tool: Tool | None, args: dict[str, Any]) -> Any:
+    key = getattr(tool, "concurrency_key", None) if tool is not None else None
+    if key is None:
+        return None
+    return key(args) if callable(key) else key
+
+
+def _execution_batches(
+    tools: dict[str, Tool], calls: list[ToolCall], *, parallel: bool
+) -> list[list[ToolCall]]:
+    """Split calls into concurrent batches respecting per-tool metadata.
+
+    A tool with `parallel_safe=False` (or hidden from the LLM) is an exclusive
+    barrier and runs alone; calls sharing a non-None `concurrency_key` never
+    overlap. Order of results always follows the original call order.
+    """
+    if not parallel or len(calls) <= 1:
+        return [[call] for call in calls]
+    batches: list[list[ToolCall]] = []
+    current: list[ToolCall] = []
+    current_keys: set[Any] = set()
+
+    def flush() -> None:
+        nonlocal current, current_keys
+        if current:
+            batches.append(current)
+            current = []
+            current_keys = set()
+
+    for call in calls:
+        tool = tools.get(call.name)
+        safe = tool is None or (
+            getattr(tool, "parallel_safe", True)
+            and getattr(tool, "visible_to_llm", True)
+        )
+        if not safe:
+            flush()
+            batches.append([call])
+            continue
+        key = _concurrency_key(tool, call.args)
+        if key is not None and key in current_keys:
+            flush()
+        current.append(call)
+        if key is not None:
+            current_keys.add(key)
+    flush()
+    return batches
 
 
 async def _execute(
@@ -176,31 +229,35 @@ async def _execute(
     retry_attempts: int = 1,
     retry_delay: float = 0.0,
 ) -> list[ToolObservation]:
-    if parallel and len(calls) > 1:
-        return list(
-            await asyncio.gather(
-                *(
-                    _execute_one(
-                        tools.get(c.name),
-                        c,
-                        resources=resources,
-                        retry_attempts=retry_attempts,
-                        retry_delay=retry_delay,
+    out: list[ToolObservation] = []
+    for batch in _execution_batches(tools, calls, parallel=parallel):
+        if len(batch) > 1:
+            out.extend(
+                await asyncio.gather(
+                    *(
+                        _execute_one(
+                            tools.get(c.name),
+                            c,
+                            resources=resources,
+                            retry_attempts=retry_attempts,
+                            retry_delay=retry_delay,
+                        )
+                        for c in batch
                     )
-                    for c in calls
                 )
             )
-        )
-    return [
-        await _execute_one(
-            tools.get(c.name),
-            c,
-            resources=resources,
-            retry_attempts=retry_attempts,
-            retry_delay=retry_delay,
-        )
-        for c in calls
-    ]
+        else:
+            call = batch[0]
+            out.append(
+                await _execute_one(
+                    tools.get(call.name),
+                    call,
+                    resources=resources,
+                    retry_attempts=retry_attempts,
+                    retry_delay=retry_delay,
+                )
+            )
+    return out
 
 
 def _used_call_ids(history: Sequence[dict[str, Any]]) -> set[str]:
@@ -232,14 +289,102 @@ def _ensure_unique_call_ids(
 def _content(observation: ToolObservation) -> str:
     if observation.error:
         return f"error: {observation.error}"
-    return observation.output
+    return observation.model_output or observation.output
 
 
 def _truncate(text: str, limit: int | None) -> str:
     """Caps an observation fed to the LLM, with an explicit truncation marker."""
-    if limit is None or len(text) <= limit:
-        return text
-    return f"{text[:limit]}\n…[truncated {len(text) - limit} chars]"
+    return truncate_text(text, limit)
+
+
+def _default_observation_summary(observation: ToolObservation) -> str:
+    content = _content(observation)
+    excerpt = content[:240]
+    suffix = "…" if len(content) > len(excerpt) else ""
+    return (
+        f"{excerpt}{suffix} "
+        f"({len(content)} chars total; full result kept in observations)"
+    )
+
+
+class _LoadToolsTool(Tool):
+    """Built-in `load_tools` bridge for `DeferredToolGroup`s in this loop."""
+
+    def __init__(
+        self,
+        groups: Sequence[DeferredToolGroup],
+        tool_map: dict[str, Tool],
+    ) -> None:
+        self.groups = list(groups)
+        self.tool_map = tool_map
+        self.loaded: dict[str, dict[str, Tool]] = {}
+        self.name = "load_tools"
+        self.destructive = False
+        self.llm_visible = True
+        self.internal = False
+        self.parallel_safe = False
+        self.concurrency_key = None
+        self.max_observation_chars = None
+        self.retry = None
+        self.timeout = None
+        self.progress = None
+        catalog = "; ".join(
+            f"{g.group_id} ({g.display_name}: {g.description}; "
+            f"tools: {', '.join(g.tool_names)})"
+            for g in self.groups
+        )
+        self.description = (
+            "Load a deferred tool group by group_id to reveal its tool schemas. "
+            f"Available groups: {catalog}"
+        )
+        self.schema = {
+            "type": "object",
+            "properties": {
+                "group_id": {"type": "string"},
+                "tool_names": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                },
+            },
+            "required": ["group_id"],
+        }
+
+    async def execute(self, args: dict[str, Any]) -> ToolOutput:
+        group_id = str(args.get("group_id") or "")
+        group = next(
+            (g for g in self.groups if g.group_id == group_id),
+            None,
+        )
+        if group is None:
+            available = ", ".join(g.group_id for g in self.groups)
+            return ToolOutput(
+                error=f"Unknown tool group {group_id!r}. Available: {available}"
+            )
+        if group_id not in self.loaded:
+            loaded = group.loader()
+            if inspect.isawaitable(loaded):
+                loaded = await loaded
+            pool = {
+                tool.name: tool
+                for tool in loaded
+                if getattr(tool, "visible_to_llm", True)
+            }
+            self.loaded[group_id] = pool
+            self.tool_map.update(pool)
+        pool = self.loaded[group_id]
+        requested = args.get("tool_names") or list(pool)
+        lines = [
+            f"- {pool[name].name}: {pool[name].description}\n"
+            f"  args: {json.dumps(pool[name].schema, ensure_ascii=False)}"
+            for name in requested
+            if name in pool
+        ]
+        return ToolOutput(
+            text=(
+                f"Loaded tool group {group_id!r}. "
+                f"Available tools:\n{''.join(lines) or '(none)'}"
+            )
+        )
 
 
 #: Event name + payload; the same payload also goes to `Context.announce`.
@@ -253,12 +398,15 @@ async def run_tool_loop(
     user: str | None = None,
     messages: Sequence[dict[str, Any]] | None = None,
     tools: Sequence[Tool] | dict[str, Tool],
+    deferred_tool_groups: Sequence[DeferredToolGroup] = (),
     max_rounds: int = 6,
     parallel: bool = True,
     mandatory: str | Sequence[str] | None = None,
     temperature: float | None = None,
     max_tokens: int | None = None,
     max_observation_chars: int | None = None,
+    keep_recent_observations: int | None = None,
+    summarize_observation: Callable[[ToolObservation], str] | None = None,
     redact_tool_outputs: bool = False,
     redact_output: Callable[[Context, ToolCall, str], str] | None = None,
     retry_tool_errors: bool = False,
@@ -298,7 +446,19 @@ async def run_tool_loop(
       exhausted calls are reported back as tool errors, then the loop falls
       through to the forced answer.
     - `max_observation_chars` truncates each tool result before it goes back
-      to the model (the returned `observations` keep the full text).
+      to the model (the returned `observations` keep the full text). A tool's
+      own `max_observation_chars` overrides this value.
+    - Model-facing text is `ToolOutput.llm_text`, then `llm_data`, then
+      `Tool.compact_for_model(data)`, then the full `text`/`data` fallback;
+      `observations` keep the full `output`/`data`/`result`.
+    - `keep_recent_observations=N` keeps the last N tool messages full and
+      replaces older ones with a short summary (override with
+      `summarize_observation(observation)`), emitting an `observations_folded`
+      event and decision while `observations` still retains everything.
+    - `deferred_tool_groups` exposes a built-in `load_tools` tool: only group
+      names are advertised until the model loads a group's schemas.
+    - Per-tool `parallel_safe=False` makes a call an exclusive sequential
+      barrier; calls sharing a non-None `concurrency_key` never overlap.
     - `redact_tool_outputs=True` applies the resources `redactor` to tool
       outputs/errors before they reach the model; `redact_output(ctx, call,
       text)` overrides that with source-aware redaction.
@@ -333,7 +493,21 @@ async def run_tool_loop(
     if fallback is not None and context is None:
         raise ValueError("run_tool_loop: fallback requires a Context source")
 
-    tool_map = dict(tools) if isinstance(tools, dict) else {t.name: t for t in tools}
+    raw_tools = dict(tools) if isinstance(tools, dict) else {t.name: t for t in tools}
+    tool_map = {
+        name: tool
+        for name, tool in raw_tools.items()
+        if getattr(tool, "visible_to_llm", True)
+    }
+    if deferred_tool_groups:
+        if "load_tools" in tool_map:
+            raise ValueError(
+                "run_tool_loop: tool name 'load_tools' is reserved when "
+                "deferred_tool_groups are used"
+            )
+        tool_map["load_tools"] = _LoadToolsTool(deferred_tool_groups, tool_map)
+    if keep_recent_observations is not None and keep_recent_observations < 0:
+        raise ValueError("keep_recent_observations must be >= 0 or None")
     parse = parse_calls or parse_tool_calls
     redactor = (
         resources.redactor if redact_tool_outputs and resources is not None else None
@@ -394,6 +568,9 @@ async def run_tool_loop(
             return ToolObservation(
                 call=observation.call,
                 output=redact_output(context, observation.call, observation.output),
+                model_output=redact_output(
+                    context, observation.call, observation.model_output
+                ),
                 error=redact_output(context, observation.call, observation.error),
                 error_info=observation.error_info,
                 data=observation.data,
@@ -405,11 +582,70 @@ async def run_tool_loop(
         return ToolObservation(
             call=observation.call,
             output=redactor.redact(observation.output),
+            model_output=redactor.redact(observation.model_output),
             error=redactor.redact(observation.error),
             error_info=observation.error_info,
             data=observation.data,
             result=observation.result,
             attempts=observation.attempts,
+        )
+
+    tool_messages: list[tuple[dict[str, Any], ToolObservation]] = []
+    folded_messages: set[int] = set()
+
+    async def fold_old_observations() -> None:
+        if keep_recent_observations is None or not tool_messages:
+            return
+        if keep_recent_observations:
+            recent_ids = {
+                id(message) for message, _ in tool_messages[-keep_recent_observations:]
+            }
+        else:
+            recent_ids = set()
+        folded_now: list[str] = []
+        chars_before = 0
+        chars_after = 0
+        for message, observation in tool_messages:
+            if id(message) in recent_ids or id(message) in folded_messages:
+                continue
+            summary = (
+                summarize_observation(observation)
+                if summarize_observation is not None
+                else _default_observation_summary(observation)
+            )
+            before = len(str(message.get("content") or ""))
+            message["content"] = (
+                f"Earlier tool '{observation.name}' result was compacted: {summary}"
+            )
+            folded_messages.add(id(message))
+            folded_now.append(observation.name)
+            chars_before += before
+            chars_after += len(message["content"])
+        if not folded_now:
+            return
+        detail = {
+            "round": str(rounds),
+            "folded": str(len(folded_now)),
+            "kept": str(keep_recent_observations),
+            "chars_before": str(chars_before),
+            "chars_after": str(chars_after),
+        }
+        record_decision(
+            "observations_folded",
+            reason="keep_recent_observations",
+            detail=detail,
+        )
+        await emit(
+            "observations_folded",
+            {
+                "message": f"Compacted {len(folded_now)} older tool observation(s)",
+                "round": rounds,
+                "folded": len(folded_now),
+                "kept": keep_recent_observations,
+                "chars_before": chars_before,
+                "chars_after": chars_after,
+                "tools": folded_now,
+            },
         )
 
     stop_reason: ToolLoopStopReason = "completed"
@@ -549,13 +785,18 @@ async def run_tool_loop(
                 },
                 kind=ProgressKind.TOOL,
             )
-            history.append(
-                {
-                    "role": "tool",
-                    "tool_call_id": observation.call.id,
-                    "content": _truncate(content, max_observation_chars),
-                }
-            )
+            tool = tool_map.get(observation.name)
+            limit = getattr(tool, "max_observation_chars", None)
+            if limit is None:
+                limit = max_observation_chars
+            message = {
+                "role": "tool",
+                "tool_call_id": observation.call.id,
+                "content": _truncate(content, limit),
+            }
+            history.append(message)
+            tool_messages.append((message, observation))
+        await fold_old_observations()
         if skipped:
             stop_reason = "budget"
             break  # tool-call budget spent — force the answer now

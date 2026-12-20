@@ -51,6 +51,8 @@ class DeferredToolGroup(BaseModel):
         )
         ToolUse(system, tools=[...], deferred_tool_groups=[github_group])
 
+    Supported by the blocking JSON loop (`mode="json"`), native tool calls via
+    `run_tool_loop`, and directly as `run_tool_loop(deferred_tool_groups=...)`.
     Not supported on `ToolUseHITL`: its loop is reactive (one `produce()` per
     LLM step, resumed from `Observation` artifacts between calls, §60), so
     "which groups are already loaded" would need to be persisted state, not
@@ -121,8 +123,6 @@ class ToolUse(_ToolUseAgentBase):
             answer_id_of=answer_id_of,
             on_event=on_event,
         )
-        if mode != "json" and deferred_tool_groups:
-            raise ValueError("DeferredToolGroup is only supported in JSON mode")
         self.max_steps = max_steps
         self.deferred_tool_groups = list(deferred_tool_groups)
         self.mode = mode
@@ -163,6 +163,7 @@ class ToolUse(_ToolUseAgentBase):
             system=self.system,
             user=goal,
             tools=self.tools,
+            deferred_tool_groups=self.deferred_tool_groups,
             max_rounds=self.max_steps,
             parallel=True,
             temperature=self.temperature,
@@ -309,9 +310,15 @@ class ToolUse(_ToolUseAgentBase):
     def _available_tools(
         self, loaded_groups: dict[str, dict[str, Tool]]
     ) -> dict[str, Tool]:
-        merged = dict(self.tools)
+        merged = {
+            name: tool
+            for name, tool in self.tools.items()
+            if getattr(tool, "visible_to_llm", True)
+        }
         for group_tools in loaded_groups.values():
-            merged.update(group_tools)
+            for name, tool in group_tools.items():
+                if getattr(tool, "visible_to_llm", True):
+                    merged[name] = tool
         return merged
 
     async def _load_tool_group(
@@ -331,7 +338,9 @@ class ToolUse(_ToolUseAgentBase):
             loaded = group.loader()
             if inspect.isawaitable(loaded):
                 loaded = await loaded
-            loaded_groups[group_id] = {t.name: t for t in loaded}
+            loaded_groups[group_id] = {
+                t.name: t for t in loaded if getattr(t, "visible_to_llm", True)
+            }
         pool = loaded_groups[group_id]
         requested = args.get("tool_names") or list(pool)
         schemas = "\n".join(
@@ -370,7 +379,11 @@ class ToolUse(_ToolUseAgentBase):
         loaded_groups: dict[str, dict[str, Tool]] | None = None,
     ) -> str:
         tools = available if available is not None else self.tools
-        usable = [t for t in tools.values() if not t.destructive]
+        usable = [
+            t
+            for t in tools.values()
+            if not t.destructive and getattr(t, "visible_to_llm", True)
+        ]
         schemas = "\n".join(
             f"- {t.name}: {t.description}\n  args: {json.dumps(t.schema, ensure_ascii=False)}"
             for t in usable

@@ -47,7 +47,33 @@ class Tool(ABC):
     #: Optional progress template (`"Looking at {service}"`); the tool loop
     #: formats it with the call arguments after redaction.
     progress: str | None = None
+    #: Per-tool cap for the model-facing observation (`None` falls back to the
+    #: loop's `max_observation_chars`).
+    max_observation_chars: int | None = None
+    #: Exclude from LLM tool lists when False (e.g. internal executors).
+    llm_visible: bool = True
+    #: Alias for `llm_visible=False`; useful for executor-only tools.
+    internal: bool = False
+    #: Whether this tool may run concurrently with sibling calls in a loop.
+    parallel_safe: bool = True
+    #: Calls with the same non-None key are serialized in `run_tool_loop`.
+    #: May be a callable taking the tool args or a static string key.
+    concurrency_key: Callable[[dict[str, Any]], Any] | str | None = None
     _reactifact_instrumented: ClassVar[bool] = False
+
+    @property
+    def visible_to_llm(self) -> bool:
+        """Whether this tool may be offered to a model."""
+        return bool(self.llm_visible) and not bool(self.internal)
+
+    def compact_for_model(self, data: Any) -> str | None:
+        """Optional compact representation of `ToolOutput.data` for the LLM.
+
+        Return a string to override both `ToolOutput.text` and JSON `data` in
+        model transcripts; return `None` to use the default. The full result
+        is still kept in `ToolObservation`/trace.
+        """
+        return None
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
@@ -114,6 +140,12 @@ class FunctionTool(Tool):
         retry: RetryPolicy | None = None,
         timeout: float | None = None,
         progress: str | None = None,
+        max_observation_chars: int | None = None,
+        llm_visible: bool = True,
+        internal: bool = False,
+        parallel_safe: bool = True,
+        concurrency_key: Callable[[dict[str, Any]], Any] | str | None = None,
+        compact_for_model: Callable[[Any], str | None] | None = None,
     ):
         self._fn = fn
         self._injected: dict[str, Any] = {}
@@ -125,6 +157,17 @@ class FunctionTool(Tool):
         self.retry = retry
         self.timeout = timeout
         self.progress = progress
+        self.max_observation_chars = max_observation_chars
+        self.llm_visible = llm_visible
+        self.internal = internal
+        self.parallel_safe = parallel_safe
+        self.concurrency_key = concurrency_key
+        self._compact_for_model = compact_for_model
+
+    def compact_for_model(self, data: Any) -> str | None:
+        if self._compact_for_model is None:
+            return None
+        return self._compact_for_model(data)
 
     def _service(self, tool_name: str, param: str, annotation: Any) -> Any:
         key = from_key_of(annotation)
@@ -203,6 +246,12 @@ def tool(
     retry: RetryPolicy | None = None,
     timeout: float | None = None,
     progress: str | None = None,
+    max_observation_chars: int | None = None,
+    llm_visible: bool = True,
+    internal: bool = False,
+    parallel_safe: bool = True,
+    concurrency_key: Callable[[dict[str, Any]], Any] | str | None = None,
+    compact_for_model: Callable[[Any], str | None] | None = None,
 ) -> FunctionTool: ...
 
 
@@ -216,6 +265,12 @@ def tool(
     retry: RetryPolicy | None = None,
     timeout: float | None = None,
     progress: str | None = None,
+    max_observation_chars: int | None = None,
+    llm_visible: bool = True,
+    internal: bool = False,
+    parallel_safe: bool = True,
+    concurrency_key: Callable[[dict[str, Any]], Any] | str | None = None,
+    compact_for_model: Callable[[Any], str | None] | None = None,
 ) -> Callable[[Callable[..., Any]], FunctionTool]: ...
 
 
@@ -228,10 +283,19 @@ def tool(
     retry: RetryPolicy | None = None,
     timeout: float | None = None,
     progress: str | None = None,
+    max_observation_chars: int | None = None,
+    llm_visible: bool = True,
+    internal: bool = False,
+    parallel_safe: bool = True,
+    concurrency_key: Callable[[dict[str, Any]], Any] | str | None = None,
+    compact_for_model: Callable[[Any], str | None] | None = None,
 ) -> Any:
     """Decorator: turns an async function into a `FunctionTool` (schema from the signature).
 
     `retry=` retries a failed call (`RetryPolicy`), `timeout=` bounds one attempt.
+    `max_observation_chars=`, `compact_for_model=` shape the model-facing result;
+    `llm_visible=False`/`internal=True` hide a tool from LLM tool lists;
+    `parallel_safe=`/`concurrency_key=` control `run_tool_loop` scheduling.
     """
 
     def wrap(f: Callable[..., Any]) -> FunctionTool:
@@ -243,6 +307,12 @@ def tool(
             retry=retry,
             timeout=timeout,
             progress=progress,
+            max_observation_chars=max_observation_chars,
+            llm_visible=llm_visible,
+            internal=internal,
+            parallel_safe=parallel_safe,
+            concurrency_key=concurrency_key,
+            compact_for_model=compact_for_model,
         )
 
     return wrap(fn) if fn is not None else wrap

@@ -616,6 +616,24 @@ provider or `None`, and no `Context` is needed outside a step.
   `retry_tool_errors=True` retries only the `retryable=True` ones
   (`tool_retry_attempts`/`tool_retry_delay` control the backoff; retries count
   as tool executions for `Budget.max_tool_calls`).
+- Model-facing observations can be compacted without touching the full result:
+  set `ToolOutput(llm_text=...)` or `llm_data=...`, or override
+  `Tool.compact_for_model(data)` (also `@tool(compact_for_model=...)`).
+  `ToolObservation.output`/`.data`/`.result` keep the full value;
+  `ToolObservation.model_output` is what the transcript gets (then redacted and
+  capped). A tool's own `max_observation_chars` overrides the loop value.
+- `keep_recent_observations=N` keeps the last N full tool messages and folds
+  older ones into short summaries (`summarize_observation=` customizes it),
+  emitting an `observations_folded` event and trace decision while
+  `result.observations` retains all full observations.
+- `deferred_tool_groups=[DeferredToolGroup(...)]` adds a built-in `load_tools`
+  step: group names stay visible in its description while schemas are loaded
+  on demand. The same groups work through native `ToolUse`.
+- `Tool` metadata controls the model surface and scheduling:
+  `llm_visible=False`/`internal=True` hides an executor from schemas and calls;
+  `parallel_safe=False` makes a call an exclusive sequential barrier;
+  `concurrency_key` (callable of args or a static key) serializes calls that
+  share a key in `run_tool_loop`.
 
 ### Resuming a loop
 

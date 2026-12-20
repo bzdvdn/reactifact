@@ -86,3 +86,40 @@ def test_chat_memory_from_transcript_uses_every_message_type():
     memory = ChatMemory.from_transcript(_transcript(), keep=4)
     assert memory.resolved_message_types() == (Question, Answer)
     assert memory.keep == 4
+
+
+def test_transcript_history_slices_before_id_and_limit():
+    ctx = Context()
+    q1 = ctx.create(Question(text="first"))
+    a1 = ctx.create(Answer(text="one"))
+    q2 = ctx.create(Question(text="second"))
+    ctx.create(Answer(text="two"))
+    view = _transcript()
+
+    assert [e.artifact.id for e in view.history(ctx)][:3] == [q1.id, a1.id, q2.id]
+    assert [e.spec.text_of(e.artifact.data) for e in view.history(ctx)] == [
+        "first",
+        "one",
+        "second",
+        "two",
+    ]
+    before = view.history(ctx, before_id=q2.id)
+    assert [e.artifact.id for e in before] == [q1.id, a1.id]
+    assert [e.spec.text_of(e.artifact.data) for e in view.history(ctx, limit=2)] == [
+        "second",
+        "two",
+    ]
+    assert view.history(ctx, before_id=q2.id, limit=1)[0].artifact.id == a1.id
+    assert view.history(ctx, limit=0) == []
+    try:
+        view.history(ctx, before_id="missing")
+    except KeyError as exc:
+        assert "missing" in str(exc)
+    else:
+        raise AssertionError("expected KeyError for unknown before_id")
+    try:
+        view.history(ctx, limit=-1)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("expected ValueError for negative limit")

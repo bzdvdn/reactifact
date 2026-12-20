@@ -67,6 +67,7 @@ def tools_payload(tools: Sequence[Tool] | dict[str, Tool]) -> list[dict[str, Any
             },
         }
         for t in values
+        if getattr(t, "visible_to_llm", True)
     ]
 
 

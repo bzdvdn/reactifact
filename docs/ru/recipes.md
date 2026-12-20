@@ -613,6 +613,25 @@ effects.create(Answer(text=result.text))
   `retry_tool_errors=True` повторяет только `retryable=True`
   (`tool_retry_attempts`/`tool_retry_delay` задают backoff; повторы считаются
   выполнениями для `Budget.max_tool_calls`).
+- Модельное представление наблюдений можно сжимать, не трогая полный
+  результат: задайте `ToolOutput(llm_text=...)` или `llm_data=...`, либо
+  переопределите `Tool.compact_for_model(data)` (или
+  `@tool(compact_for_model=...)`). `ToolObservation.output`/`.data`/`.result`
+  хранят полный результат, `ToolObservation.model_output` уходит в транскрипт
+  (затем redaction и лимит). `max_observation_chars` на самом tool перекрывает
+  значение цикла.
+- `keep_recent_observations=N` оставляет последние N полных tool-сообщений, а
+  более старые сворачивает в краткие сводки (`summarize_observation=` меняет
+  сводку), эмитит событие и trace-decision `observations_folded`, при этом
+  `result.observations` сохраняет все полные наблюдения.
+- `deferred_tool_groups=[DeferredToolGroup(...)]` добавляет встроенный
+  `load_tools`: имена групп видны в его описании, схемы подгружаются по
+  запросу. Те же группы работают в native `ToolUse`.
+- Metadata `Tool` управляет видимостью и планированием: `llm_visible=False` /
+  `internal=True` скрывает executor из схем и вызовов; `parallel_safe=False`
+  делает вызов эксклюзивным последовательным барьером; `concurrency_key`
+  (callable от args или строковый ключ) сериализует вызовы с одним ключом в
+  `run_tool_loop`.
 
 ### Продолжение цикла
 

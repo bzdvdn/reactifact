@@ -96,6 +96,39 @@ class Transcript:
         ranked.sort(key=lambda item: item[0])
         return [entry for _, entry in ranked]
 
+    def history(
+        self,
+        ctx: Context,
+        *,
+        before_id: str | None = None,
+        limit: int | None = None,
+    ) -> list[TranscriptEntry]:
+        """Typed turns before `before_id`, optionally keeping the last `limit`.
+
+        A rewrite/summarize node can call
+        `transcript.history(ctx, before_id=trigger.id, limit=20)` instead of
+        scanning `ctx.list_artifacts(...)` and slicing manually. Raises
+        `KeyError` when `before_id` is not an entry in this transcript.
+        """
+        entries = self.entries(ctx)
+        if before_id is not None:
+            index = next(
+                (
+                    i
+                    for i, entry in enumerate(entries)
+                    if entry.artifact.id == before_id
+                ),
+                None,
+            )
+            if index is None:
+                raise KeyError(f"transcript has no entry with id {before_id!r}")
+            entries = entries[:index]
+        if limit is not None:
+            if limit < 0:
+                raise ValueError("limit must be >= 0 or None")
+            entries = entries[-limit:] if limit else []
+        return entries
+
     def messages(
         self, ctx: Context, *, window: int | None = None, include_system: bool = True
     ) -> list[Message]:

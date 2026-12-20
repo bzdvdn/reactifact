@@ -187,6 +187,19 @@ async def delete_pod(name: str) -> str:
 
 
 @tool
+async def lazy_native_tool(query: str) -> str:
+    """Lazy tool loaded through DeferredToolGroup in native mode."""
+    CALLS.append({"tool": "lazy_native_tool", "query": query})
+    return f"lazy:{query}"
+
+
+@tool
+async def long_error_tool() -> ToolOutput:
+    """Return a long error that must obey the observation cap."""
+    return ToolOutput.failed(ToolError(code="E_LONG", message="E" * 100))
+
+
+@tool
 async def error_info_tool() -> str:
     """Return a typed ToolError only."""
     raise ValueError("hidden")
@@ -486,8 +499,8 @@ def test_deferred_tool_groups_sync_and_async_loaders_and_unknown():
     )
     assert res.latest(Reply).data.text == "loaded"
 
-    with pytest.raises(ValueError, match="JSON mode"):
-        ToolUse("s", [], mode="native", deferred_tool_groups=[extra_group])
+    native = ToolUse("s", [], mode="native", deferred_tool_groups=[extra_group])
+    assert native.deferred_tool_groups == [extra_group]
     with pytest.raises(ValueError, match="mode"):
         ToolUse("s", [], mode="bad")  # type: ignore[arg-type]
     assert NativeToolUse("s", []).mode == "native"
@@ -1032,3 +1045,136 @@ def test_scenario_lab_and_scenario_forward_turn_request() -> None:
         assert dict(current_request()) == {}
 
     asyncio.run(_scenario())
+
+
+@tool(max_observation_chars=5)
+async def compact_json_tool(query: str) -> ToolOutput:
+    """Return a compact model text with a per-tool cap."""
+    return ToolOutput(
+        data={"full": "x" * 100},
+        llm_text=f"compact-{query}",
+    )
+
+
+@tool(internal=True)
+async def internal_json_tool(query: str) -> str:
+    """Internal executor hidden from blocking/HITL JSON loops."""
+    CALLS.append({"tool": "internal_json_tool", "query": query})
+    return "internal"
+
+
+def test_json_loops_use_model_text_cap_and_hide_internal_tools():
+    CALLS.clear()
+    ctx = Context(resources=RuntimeResources())
+    engine = ToolUse("s", [compact_json_tool, internal_json_tool])
+    out = asyncio.run(
+        engine._run_tool(
+            {"compact_json_tool": compact_json_tool},
+            "compact_json_tool",
+            {"query": "q"},
+            context=ctx,
+        )
+    )
+    assert out.startswith("compa")
+    assert "truncated" in out
+    hidden = asyncio.run(
+        engine._run_tool(
+            {"internal_json_tool": internal_json_tool},
+            "internal_json_tool",
+            {"query": "q"},
+            context=ctx,
+        )
+    )
+    assert "internal" in hidden
+    assert CALLS == []
+    available = engine._available_tools({})
+    assert "compact_json_tool" in available
+    assert "internal_json_tool" not in available
+    prompt = engine._system_prompt()
+    assert "compact_json_tool" in prompt
+    assert "internal_json_tool" not in prompt
+
+    hitl = ToolUseHITL("s", [compact_json_tool, internal_json_tool])
+    assert "internal_json_tool" not in hitl._system_prompt()
+    assert "internal_json_tool" not in hitl._visible_tools()
+
+    # Error branches also obey the loop/tool cap.
+    error_engine = ToolUse("s", [long_error_tool], max_observation_chars=12)
+    error_text = asyncio.run(
+        error_engine._run_tool(
+            {"long_error_tool": long_error_tool},
+            "long_error_tool",
+            {},
+            context=Context(resources=RuntimeResources()),
+        )
+    )
+    assert "truncated" in error_text
+    # HITL accepts the loop-level cap and create_tool_agent forwards it.
+    hitl_capped = ToolUseHITL("s", [compact_json_tool], max_observation_chars=4)
+    assert hitl_capped.max_observation_chars == 4
+    capped = asyncio.run(
+        hitl_capped._run_tool(
+            {"compact_json_tool": compact_json_tool},
+            "compact_json_tool",
+            {"query": "q"},
+            context=Context(resources=RuntimeResources()),
+        )
+    )
+    assert capped.startswith("comp")
+    assert "truncated" in capped
+    hitl_flow = _agent_flow(hitl=True, max_observation_chars=40)
+    assert hitl_flow is not None
+
+
+def test_native_tool_use_supports_deferred_tool_groups():
+    CALLS.clear()
+    group = DeferredToolGroup(
+        group_id="native-g1",
+        display_name="Native group",
+        description="lazy native",
+        tool_names=["lazy_native_tool"],
+        loader=lambda: [lazy_native_tool],
+    )
+
+    class CapturingNative(LLMProvider):
+        def __init__(self, bodies: list[dict]) -> None:
+            self.bodies = list(bodies)
+            self.tools_seen: list[list[str]] = []
+
+        async def complete(self, request: LLMRequest) -> LLMResponse:
+            self.tools_seen.append(
+                [
+                    item["function"]["name"]
+                    for item in request.extra.get("tools", [])
+                    if isinstance(item, dict)
+                ]
+            )
+            body = self.bodies.pop(0)
+            message = (body.get("choices") or [{}])[0].get("message", {})
+            return LLMResponse(
+                text=message.get("content", "") or "",
+                raw=body,
+            )
+
+        async def stream(self, request: LLMRequest):
+            yield LLMResponseChunk(text="")
+
+    llm = CapturingNative(
+        [
+            _tool_call("load_tools", {"group_id": "native-g1"}),
+            _tool_call("lazy_native_tool", {"query": "x"}),
+            _native_answer("native loaded"),
+        ]
+    )
+    flow = _agent_flow(
+        tools=[],
+        mode="native",
+        max_steps=4,
+        deferred_tool_groups=[group],
+    )
+    res = _run_flow(flow, llm)
+    assert res.latest(Reply).data.text == "native loaded"
+    assert CALLS == [{"tool": "lazy_native_tool", "query": "x"}]
+    assert "load_tools" in llm.tools_seen[0]
+    assert "lazy_native_tool" not in llm.tools_seen[0]
+    assert "lazy_native_tool" in llm.tools_seen[1]
