@@ -27,6 +27,10 @@ entries are marked per the rule above. A few changes worth knowing if you're
 crossing them (see also [migrating.md](migrating.md) for porting from other
 frameworks):
 
+- **0.42.2** — run-scoped HITL card on the trace page and lean event-scoped
+  span/commit reads, so a single run no longer shows or stores every historical
+  `PendingQuestion` it read. No breaking changes.
+
 - **0.42.1** — trace-table columns: tombstone/empty-write safety, multi-agent
   filters, `event_artifact=True`, HITL `related_run` follows
   (`resumed_question` / `answered_question`) and timeline-backed

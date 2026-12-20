@@ -513,3 +513,71 @@ def test_session_timeline_api_routes_and_scope_isolation(tmp_path):
     assert [run["run_id"] for run in scoped_data["runs"]] == ["r1", "r2"]
     assert scoped.get("/sessions/s1").status_code == 200
     assert scoped.get("/api/sessions/foreign/timeline").status_code == 404
+
+
+def test_timeline_run_excludes_unrelated_historical_pending_question_reads():
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    old_question = {
+        "question": "Old approval?",
+        "kind": "approval",
+        "answered": True,
+        "resolution_data": {"approved": True},
+    }
+    current_question = {
+        "question": "Current approval?",
+        "kind": "approval",
+        "answered": True,
+        "resolution_data": {"approved": True},
+    }
+    answer = RunTrace(
+        id="answer",
+        session_id="s",
+        outcome="completed",
+        started_at=start,
+        resumed_question_ids=["q-current"],
+        spans=[
+            AgentSpan(
+                agent="approval:human:Decision:0",
+                event_type="artifact_updated",
+                event_artifact_type="PendingQuestion",
+                event_artifact_id="q-current",
+                reads=[
+                    _ref(
+                        "q-old-1",
+                        "PendingQuestion",
+                        old_question,
+                        version=1,
+                        op_type="read",
+                    ),
+                    _ref(
+                        "q-old-2",
+                        "PendingQuestion",
+                        old_question,
+                        version=1,
+                        op_type="read",
+                    ),
+                    _ref(
+                        "q-current",
+                        "PendingQuestion",
+                        current_question,
+                        version=1,
+                        op_type="read",
+                    ),
+                ],
+                writes=[
+                    _ref(
+                        "human:q-current",
+                        "Decision",
+                        {"approved": True},
+                        op_type="create",
+                    )
+                ],
+            )
+        ],
+    )
+    timeline = build_session_timeline("s", [answer])
+    run = timeline["runs"][0]
+    assert [q["id"] for q in run["questions"]] == ["q-current"]
+    assert run["questions"][0]["role"] == "resumed"
+    assert run["questions"][0]["answered_in_run_id"] == "answer"
+    assert [a["question_id"] for a in run["answers"]] == ["q-current"]

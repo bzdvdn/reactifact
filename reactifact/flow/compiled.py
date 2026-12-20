@@ -681,12 +681,16 @@ class CompiledNode:
         join: CorrelatedConsume | None,
         param_name: str,
         annotation: Any,
+        *,
+        missing_ok: bool = False,
     ) -> tuple[Any, list[Artifact[Any]]]:
         shape = _handles_shape(annotation)
         handles = shape is not None
         types_, is_list, optional = shape or _annotation_types(annotation)
         names = [t.__name__ for t in types_]
         if not types_:
+            if missing_ok:
+                return None, []
             raise MissingInputError(param_name, names, [], step_name=self.name)
         scope = self.scope
         if _is_unscoped(annotation):
@@ -744,7 +748,7 @@ class CompiledNode:
         elif candidates:
             chosen_artifact = candidates[-1]
         if chosen_artifact is None:
-            if optional:
+            if optional or missing_ok:
                 return None, []
             raise MissingInputError(
                 param_name,
@@ -754,12 +758,11 @@ class CompiledNode:
             )
         return (chosen_artifact if handles else chosen_artifact.data), [chosen_artifact]
 
-    async def execute(
+    def _trigger_and_join(
         self,
         context: Context,
         event: Event,
-        effects: Effects,
-    ) -> None:
+    ) -> tuple[Artifact[Any] | None, CorrelatedConsume | None]:
         trigger = (
             context.get(event.artifact_id)
             if event.type is not EventType.ARTIFACT_DELETED
@@ -776,6 +779,52 @@ class CompiledNode:
                 ):
                     join = consume
                     break
+        return trigger, join
+
+    def collect_event_inputs(
+        self,
+        context: Context,
+        event: Event,
+    ) -> list[Artifact[Any]]:
+        """Artifacts this node's typed parameters actually resolve for `event`.
+
+        Used by the runtime for span/commit reads instead of collecting every
+        historical artifact that matches a consume type. A scalar parameter
+        reads the triggering artifact (or the latest matching one); a list
+        parameter still reads every matching candidate.
+        """
+        trigger, join = self._trigger_and_join(context, event)
+        out: list[Artifact[Any]] = []
+        seen: set[str] = set()
+        for param_name, param in self._signature.parameters.items():
+            annotation = self._hints.get(param_name, param.annotation)
+            if annotation is Context:
+                continue
+            if from_key_of(annotation) is not None or is_injected(annotation):
+                continue
+            _, resolved = self._resolve_artifact_param(
+                context,
+                event,
+                trigger,
+                join,
+                param_name,
+                annotation,
+                missing_ok=True,
+            )
+            for artifact in resolved:
+                if artifact.id in seen:
+                    continue
+                seen.add(artifact.id)
+                out.append(artifact)
+        return out
+
+    async def execute(
+        self,
+        context: Context,
+        event: Event,
+        effects: Effects,
+    ) -> None:
+        trigger, join = self._trigger_and_join(context, event)
 
         args: dict[str, Any] = {}
         call = _Call(trigger=trigger)
@@ -1120,6 +1169,15 @@ class CompiledGroup:
         if builder is not None:
             inputs = builder.build(context, self, inputs)
         return inputs
+
+    def collect_event_inputs(
+        self, context: Context, event: Event
+    ) -> list[Artifact[Any]]:
+        """Event-scoped inputs actually resolved by the compiled node."""
+        node = cast(Any, self.steps[0]) if self.steps else None
+        if node is None or not hasattr(node, "collect_event_inputs"):
+            return self.collect_inputs(context)
+        return cast(list[Artifact[Any]], node.collect_event_inputs(context, event))
 
     @property
     def produces(self) -> tuple[Any, ...]:

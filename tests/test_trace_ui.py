@@ -313,6 +313,21 @@ def test_run_and_session_templates_render_hitl_chain_and_run_links():
         assert token in css
 
 
+def test_run_hitl_card_is_scoped_to_the_current_run():
+    """Historical PendingQuestion reads must not render as this run's HITL."""
+    html = _ui_run_html()
+    for token in (
+        "function uniqueStrings",
+        "SESSION_TIMELINE.runs.find",
+        "eventQuestionIds",
+        "writtenQuestionIds",
+        "humanAnswerQuestionIds",
+        "if(!byId[g.id])continue;",
+        "Historical PendingQuestion reads",
+    ):
+        assert token in html
+
+
 def test_traces_table_groups_hitl_runs_into_a_ladder():
     root = Path(reactifact.__file__).parent / "tracing" / "templates"
     html = (root / "ui.html").read_text()

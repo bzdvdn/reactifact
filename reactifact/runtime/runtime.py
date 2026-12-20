@@ -930,7 +930,13 @@ class Runtime:
         if trigger_artifact is not None:
             reads.append(CommitRead(trigger_artifact.id, trigger_artifact.version))
             seen.add(trigger_artifact.id)
-        for artifact in agent.collect_inputs(self.context):
+        collect = getattr(agent, "collect_event_inputs", None)
+        artifacts = (
+            collect(self.context, event)
+            if callable(collect)
+            else agent.collect_inputs(self.context)
+        )
+        for artifact in artifacts:
             if artifact.id not in seen:
                 reads.append(CommitRead(artifact.id, artifact.version))
                 seen.add(artifact.id)

@@ -131,10 +131,15 @@ trace data: a run records the `PendingQuestion` ids it asked in
 marks the next run). `TraceStore`/`PostgresStore` persist these lists and
 migrate existing databases automatically. The timeline is built only from
 trace-store rows/spans; it never loads `SessionStore` data. The run page shows
-a **Human in the loop** chain (`Asked run → Answered run → answer artifact`,
-including `human:{question_id}` bridge artifacts) and `/sessions/{id}` renders
-chronologically ordered runs as a chat transcript: user messages, HITL cards
-with cross-run links, assistant replies, writes/reads and span summaries. The
+a **Human in the loop** chain for that run only (`Asked run → Answered run →
+answer artifact`, including `human:{question_id}` bridge artifacts), scoped to
+questions asked/resumed/answered by the selected run — historical
+`PendingQuestion` reads in spans do not create cards — and `/sessions/{id}`
+renders chronologically ordered runs as a chat transcript: user messages, HITL
+cards with cross-run links, assistant replies, writes/reads and span summaries.
+Span and commit reads record the artifacts a node's typed parameters actually
+resolve (trigger/latest for scalar inputs, all matches for lists), keeping
+repeated HITL runs compact. The
 session timeline deliberately does **not** number turns or show previous/next
 turn links: a `session_id` (for example a user UID) may be reused after the
 app resets its session, so run order is shown by run id/time and HITL links,

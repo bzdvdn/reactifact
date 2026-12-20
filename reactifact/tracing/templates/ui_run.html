@@ -288,11 +288,22 @@ function humanAnswerText(d){
   for(const k of ['text','answer','value','note','resolution']){if(typeof data[k]==='string'&&data[k])return data[k];}
   return Object.keys(data).length?JSON.stringify(data):'';
 }
+function uniqueStrings(values){
+  const out=[];const seen=new Set();
+  for(const value of values||[]){
+    const text=String(value||'');if(!text||seen.has(text))continue;
+    seen.add(text);out.push(text);
+  }
+  return out;
+}
 function collectHitl(t){
   const qs={},answers={},bridges=[];
+  const eventQuestionIds=[],writtenQuestionIds=[],humanAnswerQuestionIds=[];
   for(const s of (t&&t.spans)||[]){
     if(String(s.agent||'').includes(':human:'))bridges.push(s);
-    for(const a of [...(s.writes||[]),...(s.reads||[])]){
+    if(s.event_artifact_type==='PendingQuestion'&&s.event_artifact_id)eventQuestionIds.push(String(s.event_artifact_id));
+    const writes=s.writes||[];
+    for(const a of [...writes,...(s.reads||[])]){
       const id=String(a.artifact_id||'');
       const d=parseArtData(a.full_data||a.data);
       const isQ=a.data_type==='PendingQuestion'||id.startsWith('pendingquestion:')||(typeof d.question==='string'&&'answered' in d&&'resolution' in d);
@@ -301,16 +312,25 @@ function collectHitl(t){
         if(!prev||(Number(a.version)||0)>=(Number(prev.version)||0)){
           qs[id]={id:id,artifact_id:id,version:a.version||0,question:d.question||'',kind:d.kind||'question',notes:d.notes||{},answered:!!d.answered,resolution:d.resolution||null,resolution_data:d.resolution_data||null,resolution_schema:d.resolution_schema||null,resolved_at:d.resolved_at||null};
         }
+        if(writes.includes(a)&&a.op_type!=='delete')writtenQuestionIds.push(id);
       }
       if(id.startsWith('human:')){
         const qid=id.slice(6);const prev=answers[id];
         if(!prev||(Number(a.version)||0)>=(Number(prev.version)||0)){
           answers[id]={artifact_id:id,question_id:qid,version:a.version||0,data_type:a.data_type||'answer',text:humanAnswerText(d)||String(a.data||''),data:d};
         }
+        if(writes.includes(a)&&a.op_type!=='delete')humanAnswerQuestionIds.push(qid);
       }
     }
   }
-  return {questions:Object.values(qs),answers:Object.values(answers),bridges:bridges};
+  return {
+    questions:Object.values(qs),
+    answers:Object.values(answers),
+    bridges:bridges,
+    eventQuestionIds:uniqueStrings(eventQuestionIds),
+    writtenQuestionIds:uniqueStrings(writtenQuestionIds),
+    humanAnswerQuestionIds:uniqueStrings(humanAnswerQuestionIds)
+  };
 }
 function hitlAnswerText(q){
   if(q.resolution_data){
@@ -392,37 +412,86 @@ function renderHitl(trace,globalQuestions){
   const card=document.getElementById('hitl-card');const el=document.getElementById('hitl');
   if(!card||!el||!trace)return;
   const local=collectHitl(trace);
-  const resumedList=(trace.resumed_question_ids||[]).concat(trace.resumed_question_id?[trace.resumed_question_id]:[]);
-  const askedList=(trace.asked_question_ids||[]);
+  const askedList=uniqueStrings(trace.asked_question_ids||[]);
+  const resumedList=uniqueStrings([...(trace.resumed_question_ids||[]),trace.resumed_question_id]);
+  const timeline=SESSION_TIMELINE&&Array.isArray(SESSION_TIMELINE.runs)
+    ?SESSION_TIMELINE.runs.find(r=>r.run_id===trace.id):null;
+  const localById={};for(const q of local.questions)localById[q.id]=q;
+  const timelineById={};
+  if(timeline)for(const q of timeline.questions||[])timelineById[q.id||q.artifact_id]=q;
+
+  // Scope the HITL card to this run. Historical PendingQuestion reads in
+  // memory/LLM spans are not questions asked or resumed by this run.
+  const selected=[],seenIds=new Set();
+  const addId=id=>{const text=String(id||'');if(text&&!seenIds.has(text)){seenIds.add(text);selected.push(text);}};
+  for(const id of askedList)addId(id);
+  for(const id of resumedList)addId(id);
+  for(const id of local.eventQuestionIds)addId(id);
+  for(const id of local.writtenQuestionIds)addId(id);
+  for(const id of local.humanAnswerQuestionIds)addId(id);
+  if(timeline){
+    for(const q of timeline.questions||[])addId(q.id||q.artifact_id);
+    for(const a of timeline.answers||[])addId(a.question_id);
+  }
+  if(!selected.length&&!timeline){
+    for(const q of local.questions)addId(q.id);
+  }
+
   const byId={};
-  for(const q of local.questions){
-    q.role=q.role||(resumedList.includes(q.id)?'resumed':(askedList.includes(q.id)||!q.answered?'asked':'resumed'));
-    byId[q.id]=q;
+  for(const qid of selected){
+    const tq=timelineById[qid]||{};
+    byId[qid]=Object.assign({},localById[qid]||{},tq,{id:qid,artifact_id:qid});
   }
   for(const qid of askedList){
-    if(!byId[qid])byId[qid]={id:qid,artifact_id:qid,question:'',kind:'question',answered:false,role:'asked'};
-    else byId[qid].role=byId[qid].role||'asked';
+    if(!byId[qid])byId[qid]={id:qid,artifact_id:qid,question:'',kind:'question',answered:false};
   }
   for(const qid of resumedList){
-    if(!byId[qid])byId[qid]={id:qid,artifact_id:qid,question:'',kind:'question',answered:true,role:'resumed'};
-  }
-  for(const g of globalQuestions||[]){
-    const relevant=byId[g.id]||g.asked_in_run_id===trace.id||g.answered_in_run_id===trace.id||resumedList.includes(g.id);
-    if(!relevant)continue;
-    const role=(byId[g.id]&&byId[g.id].role)||(g.asked_in_run_id===trace.id?'asked':'resumed');
-    byId[g.id]=Object.assign({},byId[g.id]||{},g,{id:g.id,role:role,asked_in_run_id:g.asked_in_run_id||(byId[g.id]&&byId[g.id].asked_in_run_id)||'',answered_in_run_id:g.answered_in_run_id||(byId[g.id]&&byId[g.id].answered_in_run_id)||''});
+    if(!byId[qid])byId[qid]={id:qid,artifact_id:qid,question:'',kind:'question',answered:true};
   }
   for(const qid of Object.keys(byId)){
     const q=byId[qid];
-    if(q.role!=='resumed'&&!q.asked_in_run_id)q.asked_in_run_id=trace.id;
-    if((q.answered||local.answers.some(a=>a.question_id===qid))&&!q.answered_in_run_id&&q.role==='resumed')q.answered_in_run_id=trace.id;
+    const tq=timelineById[qid]||{};
+    if(!q.role)q.role=tq.role||(resumedList.includes(qid)?'resumed':(askedList.includes(qid)?'asked':(local.writtenQuestionIds.includes(qid)?'asked':((local.humanAnswerQuestionIds.includes(qid)||(q.answered&&!local.writtenQuestionIds.includes(qid)))?'resumed':'asked'))));
   }
+  // Enrich only the run's own questions with the session's final state.
+  for(const g of globalQuestions||[]){
+    if(!byId[g.id])continue;
+    const q=byId[g.id];
+    byId[g.id]=Object.assign({},q,g,{id:g.id,role:q.role,asked_in_run_id:g.asked_in_run_id||q.asked_in_run_id||'',answered_in_run_id:g.answered_in_run_id||q.answered_in_run_id||''});
+  }
+  const localAnswerByQ={};for(const a of local.answers)localAnswerByQ[a.question_id]=Object.assign({},localAnswerByQ[a.question_id]||{},a);
+  const answers=[];
+  if(timeline){
+    const seenAnswer=new Set();
+    for(const a of timeline.answers||[]){
+      if(!byId[a.question_id])continue;
+      const base=localAnswerByQ[a.question_id]||{};
+      const key=a.artifact_id||a.question_id;if(seenAnswer.has(key))continue;seenAnswer.add(key);
+      answers.push(Object.assign({},base,a));
+    }
+    for(const a of (local.answers||[]).filter(a=>byId[a.question_id])){
+      const key=a.artifact_id||a.question_id;if(seenAnswer.has(key))continue;seenAnswer.add(key);answers.push(a);
+    }
+  }else{
+    for(const a of (local.answers||[]).filter(a=>byId[a.question_id]))answers.push(a);
+  }
+  for(const qid of Object.keys(byId)){
+    const q=byId[qid];
+    const hasAnswer=!!q.answered||answers.some(a=>a.question_id===qid);
+    if(q.role!=='resumed'&&!q.asked_in_run_id)q.asked_in_run_id=trace.id;
+    if(hasAnswer&&!q.answered_in_run_id&&(q.role==='resumed'||local.humanAnswerQuestionIds.includes(qid)))q.answered_in_run_id=trace.id;
+  }
+  const bridges=(local.bridges||[]).filter(s=>{
+    if(!selected.length)return true;
+    if(s.event_artifact_id&&byId[s.event_artifact_id])return true;
+    return (s.writes||[]).some(w=>{const id=String(w.artifact_id||'');return id.startsWith('human:')&&byId[id.slice(6)];});
+  });
   const qs=Object.values(byId);
-  if(!qs.length&&!local.answers.length&&!local.bridges.length){card.style.display='none';return;}
+  if(!qs.length&&!answers.length&&!bridges.length){card.style.display='none';return;}
   card.style.display='block';
   let html='';
-  if(qs.length)html+='<div class="hitl-list">'+qs.map(q=>hitlCardHtml(q,trace,local.answers)).join('')+'</div>';
-  if(local.answers.length)html+='<div class="hitl-list human-answer-list">'+local.answers.map(a=>{
+  if(qs.length)html+='<div class="hitl-list">'+qs.map(q=>hitlCardHtml(q,trace,answers)).join('')+'</div>';
+  if(answers.length)html+='<div class="hitl-list human-answer-list">'+answers.map(a=>{
     const q=byId[a.question_id]||{};const linked=(qs.some(x=>x.id===a.question_id));
     const askLink=q.asked_in_run_id?('<a href="__BASE__/traces/'+encodeURIComponent(q.asked_in_run_id)+'">asked in run #'+escapeHtml(shortId(q.asked_in_run_id))+'</a>'):'';
     const turnLink=q.asked_in_run_id?hitlSessionRunLink(q.asked_in_run_id,'ask run in session'):'';
@@ -431,7 +500,7 @@ function renderHitl(trace,globalQuestions){
       '<div class="hitl-answer"><span class="label">ANSWER</span><span class="value">'+escapeHtml(a.text||'—')+'</span>'+(linked?'':'<span class="hitl-at">question #'+escapeHtml(shortId(a.question_id))+'</span>')+'</div>'+
       '<div class="hitl-links"><span>question <code>#'+escapeHtml(shortId(a.question_id))+'</code></span>'+askLink+turnLink+'</div></div>';
   }).join('')+'</div>';
-  if(local.bridges.length)html+='<div class="hitl-bridges"><span class="hitl-badge">HITL bridge</span> '+local.bridges.length+' bridge span'+(local.bridges.length===1?'':'s')+' — question → answer artifact (see Work)</div>';
+  if(bridges.length)html+='<div class="hitl-bridges"><span class="hitl-badge">HITL bridge</span> '+bridges.length+' bridge span'+(bridges.length===1?'':'s')+' — question → answer artifact (see Work)</div>';
   el.innerHTML=html;
 }
 async function loadSessionInfo(trace){

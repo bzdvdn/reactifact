@@ -7,7 +7,10 @@ import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from reactifact.tracing import AgentSpan, ArtifactRef, RunTrace, TraceStore
+from pydantic import BaseModel
+from reactifact import Context, Flow, Human
+from reactifact.config import RunConfig
+from reactifact.tracing import AgentSpan, ArtifactRef, RunTrace, Tracer, TraceStore
 
 
 def _run(coro: Any) -> Any:
@@ -33,6 +36,18 @@ def _ref(
 
 def _seed(store: TraceStore, trace: RunTrace) -> None:
     _run(store.export(trace))
+
+
+class _ScopeRequest(BaseModel):
+    key: str
+
+
+class _ScopeApproval(BaseModel):
+    approved: bool
+
+
+class _ScopeReply(BaseModel):
+    text: str
 
 
 QUESTION = {
@@ -378,3 +393,55 @@ def test_hitl_api_and_inbox_page(tmp_path):
     assert [item["id"] for item in scoped_client.get("/api/hitl").json()["items"]] == [
         "q0"
     ]
+
+
+def test_hitl_bridge_spans_read_only_the_trigger_question() -> None:
+    """Repeated HITL links must not copy every old question into each span."""
+
+    async def ask(request: _ScopeRequest) -> Human[_ScopeApproval]:
+        return Human(
+            f"Approve {request.key}?",
+            kind="approval",
+            id=f"approval:{request.key}",
+        )
+
+    async def finish(approval: _ScopeApproval) -> _ScopeReply:
+        return _ScopeReply(text=str(approval.approved).lower())
+
+    flow = Flow("hitl-read-scope")
+    request = flow.input(_ScopeRequest)
+    asked = flow.node(ask, inputs={"request": request}, name="asker")
+    reply = flow.node(
+        finish,
+        inputs={"approval": asked.case(_ScopeApproval)},
+        name="finisher",
+    )
+    flow.output(reply)
+
+    async def scenario() -> list[RunTrace]:
+        store = TraceStore(":memory:")
+        app = flow.compile(
+            validate=False,
+            config=RunConfig(tracer=Tracer(store=store)),
+        )
+        ctx = Context()
+        runtime = app.runtime(ctx)
+        for index, key in enumerate(("one", "two"), start=1):
+            ctx.create(_ScopeRequest(key=key))
+            await runtime.arun()
+            question = ctx.latest_pending_question()
+            assert question is not None
+            ctx.resume(question.id, _ScopeApproval(approved=index % 2 == 1))
+            await runtime.arun()
+        listed = await store.query(limit=20)
+        traces = [await store.get(item["id"]) for item in listed["items"]]
+        return [trace for trace in traces if trace is not None]
+
+    traces = _run(scenario())
+    bridge_spans = [
+        span for trace in traces for span in trace.spans if ":human:" in span.agent
+    ]
+    assert len(bridge_spans) == 2
+    for span in bridge_spans:
+        assert [ref.artifact_id for ref in span.reads] == [span.event_artifact_id]
+        assert span.reads[0].data_type == "PendingQuestion"

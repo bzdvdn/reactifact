@@ -4,6 +4,21 @@ All notable changes to **reactifact** are documented here as releases are cut.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 [SemVer](https://semver.org/) with `rc` marks for pre-releases.
 
+## [0.42.2] — 2026-12-20
+
+### Fixed
+
+- **Run-scoped HITL card and leaner trace reads.** The trace run page now shows
+  only the HITL questions/answers asked, resumed, or answered by the selected
+  run, using session timeline run entries (with explicit-id/event-artifact
+  fallback) instead of every historical `PendingQuestion` read by a span. This
+  removes unrelated session approval cards from a single run while keeping the
+  full `/sessions/{id}` and `/hitl` history. Runtime span/commit reads now record
+  only the artifacts actually resolved by a node's typed parameters (scalar
+  parameters use the trigger/latest artifact; list parameters still read all
+  candidates), so repeated HITL interactions no longer copy every old
+  `PendingQuestion` or decision into later traces.
+
 ## [0.42.1] — 2026-12-20
 
 ### Added
