@@ -71,7 +71,12 @@ def create_app(db=None, llm=None, store_dir: str | None = None) -> FastAPI:
                     field="stage",
                     direction="write",
                 ),
-                TraceColumn(label="Pending", type="PendingQuestion", field="question"),
+                TraceColumn(
+                    label="Pending",
+                    type="PendingQuestion",
+                    field="question",
+                    direction="write",
+                ),
                 TraceColumn(
                     label="Answer",
                     type=ChatReply,

@@ -146,6 +146,10 @@ Traces, spans and stores. The narrative guide is [Observability](../en/observabi
 
 ::: reactifact.tracing.TraceColumn
 
+### `chat_columns`
+
+::: reactifact.tracing.chat_columns
+
 ## Retention
 
 ### `RetentionPolicy`

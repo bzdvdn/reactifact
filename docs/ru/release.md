@@ -26,6 +26,11 @@ Changelog). При бампе версии:
 выше. Несколько изменений, о которых стоит знать при переходе (см. также
 [migrating.md](migrating.md) для переноса с других фреймворков):
 
+- **0.42.1** — колонки таблицы трейсов: защита от tombstone/пустых записей,
+  фильтры по нескольким агентам, `event_artifact=True`, HITL-переходы
+  `related_run` (`resumed_question` / `answered_question`) и timeline-пресеты
+  `chat_columns()`. Ломающих изменений нет.
+
 - **0.42.0** — HITL-наблюдаемость и hardening: явные связи run'ов для
   `PendingQuestion` (ask/answer), леджер `hitl_questions`, HITL inbox и
   группировка runs «answer над ask», плюс опциональный sandbox-слой и

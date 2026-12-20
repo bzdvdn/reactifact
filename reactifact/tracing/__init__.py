@@ -8,7 +8,7 @@ but without `web`, so that importing the package does not pull in FastAPI.
 from ..decisions import Decision
 from ..observe import instrument_embedder, instrument_indexer
 from ..tools import ToolRun
-from .columns import TraceColumn
+from .columns import TraceColumn, chat_columns
 from .diff import TraceDiff, diff_traces
 from .langfuse import LangfuseTracer
 from .models import (
@@ -60,6 +60,7 @@ __all__ = [
     "TagAssignment",
     "TraceAnnotator",
     "TraceColumn",
+    "chat_columns",
     "RetentionPolicy",
     "SamplingPolicy",
     "TraceDiff",

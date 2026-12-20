@@ -343,13 +343,59 @@ app.include_router(create_trace_router(
 последний. Отсутствующий артефакт, значение по умолчанию `—` или обрезанный
 лимитом JSON — всё падает в `default`.
 
+Фильтры композируются:
+
+- `agents=("route", ...)` / `exclude_agents=(...)` (и legacy `agent=`) выбирают
+  спаны по агенту;
+- `event_artifact=True` оставляет только артефакт, который запустил спан
+  (`span.event_artifact_id`) — полезно, если memory-узел читает старые
+  `Question` из предыдущих ходов;
+- `op_types=("create", "update")` ограничивает операции; `delete`-tombstone и
+  пустые write-payload'ы по умолчанию не затирают предыдущее значение.
+
 `scope="session"` решает колонку **на момент** run'а строки: берёт все run'ы
 сессии до него включительно (в хронологическом порядке), а не только текущий.
 Порядок reads разворачивается, поэтому триггерный артефакт (записанный первым)
 считается самым свежим, и `index=-1` (по умолчанию) = «последний на этот
 момент». Чат — это много ходов, а HITL-уточнение делит один обмен на два run'а
-(ход-вопрос и ход-resume): `Question` = сообщение текущего обмена (видно и на
-resume-строке), `Answer` = последний ответ на этот момент (`—`, пока его нет).
+(ход-вопрос и ход-resume).
+
+Для HITL answer-run используйте relation-aware scope, чтобы взять значение из
+ask-run:
+
+```python
+TraceColumn(
+    label="Question",
+    type=UserMsg,
+    field="text",
+    direction="read",
+    event_artifact=True,
+    scope="related_run",
+    follow="resumed_question",
+)
+```
+
+`related_run` идёт по `resumed_question_ids` к run'у, который задал вопрос, и
+берёт его спаны (с откатом на собственный run, если resume-связи нет) — так
+`Question` виден и на ask-, и на answer-строке. Обратное направление,
+`follow="answered_question"`, ведёт от ask-run к ответившему run'у — например,
+для колонки "User reply" с `PendingQuestion.resolution`, видимой на обеих
+строках.
+
+Для чат-таблицы `chat_columns()` собирает готовые timeline-колонки на базе
+`build_session_timeline` без ручного подбора фильтров:
+
+```python
+from reactifact.tracing import chat_columns
+
+create_trace_router(
+    store,
+    columns=chat_columns(),  # User message, Assistant message, HITL question, HITL answer
+)
+```
+
+`chat_columns(only=("user_message", "hitl_question"), labels={...})` выбирает или
+переименовывает пресеты.
 
 Колонки считаются на сервере для каждого запуска и приходят в каждом элементе
 `/api/traces` как `fields` (`GET /api/columns` отдаёт список label'ов). Дашборд
@@ -362,7 +408,8 @@ resume-строке), `Answer` = последний ответ на этот м�
 `None` — без обрезки): поднимите лимит, если нужно достать глубокое/большое поле.
 
 Примеры `devops` и `repair` это подключают (`Question` + `Answer`, а второй ещё
-`Stage` + pending-HITL `Pending`).
+`Stage` + pending-HITL `Pending`); `devops` использует `related_run`, поэтому
+HITL `Question` остаётся виден и на resumed answer-строке.
 
 ### Langfuse и Postgres как дополнительные приёмники
 

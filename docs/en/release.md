@@ -27,6 +27,11 @@ entries are marked per the rule above. A few changes worth knowing if you're
 crossing them (see also [migrating.md](migrating.md) for porting from other
 frameworks):
 
+- **0.42.1** — trace-table columns: tombstone/empty-write safety, multi-agent
+  filters, `event_artifact=True`, HITL `related_run` follows
+  (`resumed_question` / `answered_question`) and timeline-backed
+  `chat_columns()` presets. No breaking changes.
+
 - **0.42.0** — HITL hardening and traceability: explicit run links for
   `PendingQuestion` asks/answers, the `hitl_questions` ledger, HITL inbox and
   answer-above-ask grouped runs, plus the optional sandbox boundary and reusable

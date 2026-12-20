@@ -340,14 +340,59 @@ first element unless an explicit index is given, so `sources.title` means
 defaults to the last. A missing artifact, a `—` default, or JSON cut off by the
 trace size limit all fall back to `default`.
 
+Filters are composable:
+
+- `agents=("route", ...)` / `exclude_agents=(...)` (and the legacy single
+  `agent=`) select spans by agent;
+- `event_artifact=True` keeps only the artifact that triggered the span
+  (`span.event_artifact_id`) — useful when memory nodes read historical
+  `Question` artifacts from earlier turns;
+- `op_types=("create", "update")` restricts artifact operations; `delete`
+  tombstones and empty write payloads never overwrite an earlier value by
+  default.
+
 `scope="session"` resolves a column **as of** the row's run: it looks at every
 run up to and including that one, in chronological order, instead of just the
 row's run. The read order is reversed, so the triggering artifact (recorded
 first) is treated as the most recent and the default `index=-1` means "latest
 so far". A chat is many turns, and a HITL clarify splits one exchange into two
-runs (the ask turn, then the resume turn) — so `Question` = the message that
-started the current exchange (`index=-1`), shown on the resume row too, and
-`Answer` = the latest reply so far (`—` until it exists).
+runs (the ask turn, then the resume turn).
+
+For a HITL answer run, use relation-aware scope to pull values from the ask run:
+
+```python
+TraceColumn(
+    label="Question",
+    type=UserMsg,
+    field="text",
+    direction="read",
+    event_artifact=True,
+    scope="related_run",
+    follow="resumed_question",
+)
+```
+
+`related_run` follows `resumed_question_ids` back to the run that asked the
+question and uses its spans (falling back to the row's own run when there is no
+resume), so `Question` is visible on both the ask and answer rows. The reverse
+direction, `follow="answered_question"`, follows an ask run forward to the run
+that answered it — useful for showing the user's `PendingQuestion.resolution`
+(a "User reply" column) on both rows as well.
+
+For a chat table, `chat_columns()` builds the common timeline-backed columns from
+`build_session_timeline` without hand-picking artifact filters:
+
+```python
+from reactifact.tracing import chat_columns
+
+create_trace_router(
+    store,
+    columns=chat_columns(),  # User message, Assistant message, HITL question, HITL answer
+)
+```
+
+`chat_columns(only=("user_message", "hitl_question"), labels={...})` selects or
+renames the presets.
 
 Columns are computed server-side per run and returned in each `/api/traces`
 item as `fields` (`GET /api/columns` lists the labels). The dashboard renders
@@ -360,7 +405,8 @@ come from the JSON persisted with each span, clipped by
 disables the clip) — raise it if a deep/large field must resolve.
 
 The `devops` and `repair` examples wire this up (`Question` + `Answer`, and the
-latter also `Stage` + a pending HITL `Pending`).
+latter also `Stage` + a pending HITL `Pending`); `devops` uses `related_run` so
+a HITL `Question` stays visible on the resumed answer row.
 
 ### Langfuse and Postgres as additional sinks
 

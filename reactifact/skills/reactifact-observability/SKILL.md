@@ -33,6 +33,59 @@ outcome=…, tags=…, q=…)` reads runs back; `store.tag_runs(...)` /
 `list_tags(...)` annotate them for review. Sinks: `OTLPTracer` (OpenTelemetry)
 and `LangfuseTracer`; `TraceStore` also has a `PostgresStore` variant.
 
+## Trace table columns
+
+`create_trace_router(store, columns=[...])` adds artifact/timeline-derived columns
+to the `/traces` table (and the run page Fields card). Columns are computed
+server-side per run into `fields`; `get_many`-style bulk reads keep list queries
+from becoming N+1.
+
+```python
+# not-run: illustrative
+from reactifact.tracing import TraceColumn, chat_columns
+
+columns = [
+    TraceColumn(
+        label="Question",
+        agent="route",
+        type=UserMsg,
+        field="text",
+        direction="read",
+        event_artifact=True,
+        scope="related_run",
+        follow="resumed_question",
+    ),
+    TraceColumn(
+        label="Pending",
+        type="PendingQuestion",
+        field="question",
+        direction="write",
+        op_types=("create", "update"),
+    ),
+    *chat_columns(only=("user_message", "assistant_message", "hitl_answer")),
+]
+# router = create_trace_router(store, columns=columns)
+```
+
+- `agents=("route", "reply")` / `exclude_agents=("memory",)` (plus legacy
+  `agent=`) filter spans; `event_artifact=True` keeps only the artifact that
+  triggered the span (`span.event_artifact_id`), excluding historical reads.
+- `op_types=("create", "update")` filters operations; `delete` tombstones and
+  empty write payloads are ignored by default so they cannot erase a column.
+- `scope="run"` looks at the row run; `scope="session"` resolves as of that run
+  (chronological prefix); `scope="related_run"` follows HITL links:
+  `follow="resumed_question"` goes answer → ask, `follow="answered_question"`
+  goes ask → answer (for example a `User reply` column from
+  `PendingQuestion.resolution`). It falls back to the row's own run if no
+  related run exists.
+- `chat_columns()` builds timeline-backed chat presets from
+  `build_session_timeline`: `user_message`, `assistant_message`,
+  `hitl_question`, `hitl_answer`; pass `only=` and `labels=` to select/rename.
+- `/api/columns` lists labels; `/api/traces` items carry `fields`. Columns honor
+  `TraceLimits(max_data_chars=…)`; missing/unparseable values use `default`
+  (usually `—`). Copy configs live in `examples/devops/web.py` and
+  `examples/repair/web.py`.
+
 ## Why didn't it run?
 
 `RunTrace.decisions` explains skipped work without turning every non-match into

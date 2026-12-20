@@ -80,10 +80,9 @@ def create_app(
         create_trace_router(
             trace_store,
             # Show the user's question and the reply as columns in the traces
-            # table. `scope="session"` resolves as of the row's run (the default
-            # `index=-1` is the most recent), so a HITL clarify that splits one
-            # exchange across two runs (ask turn, then resume turn) still shows
-            # the question the exchange started from on both rows.
+            # table. `related_run` follows a HITL answer back to the ask run,
+            # so the exchange's Question is visible on both the ask and resume
+            # rows; `event_artifact` ignores historical UserMsg reads.
             columns=[
                 TraceColumn(
                     label="Question",
@@ -91,7 +90,9 @@ def create_app(
                     type=UserMsg,
                     field="text",
                     direction="read",
-                    scope="session",
+                    event_artifact=True,
+                    scope="related_run",
+                    follow="resumed_question",
                 ),
                 # The clarify question a HITL agent *asked* in this run (if
                 # any). `direction="write"` excludes the later resume run,
@@ -101,6 +102,17 @@ def create_app(
                     type="PendingQuestion",
                     field="question",
                     direction="write",
+                ),
+                # The user's answer to the pending question, visible on both
+                # rows: the ask row follows the answered run forward, while the
+                # answer row already reads the resolved PendingQuestion.
+                TraceColumn(
+                    label="User reply",
+                    type="PendingQuestion",
+                    field="resolution",
+                    direction="read",
+                    scope="related_run",
+                    follow="answered_question",
                 ),
                 TraceColumn(
                     label="Answer",

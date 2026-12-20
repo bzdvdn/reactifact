@@ -36,7 +36,14 @@ from ._shared import (
     string_list,
     tag_assignment_from_row,
 )
-from .columns import SpanArtifacts, TraceColumn, extract_columns
+from .columns import (
+    ColumnRun,
+    SpanArtifacts,
+    TraceColumn,
+    extract_columns,
+    related_spans_for_run,
+    timeline_values_by_run,
+)
 from .hitl import (
     HITL_COLUMNS,
     decode_hitl_row,
@@ -46,6 +53,7 @@ from .hitl import (
 )
 from .models import (
     ArtifactRef,
+    RelationRef,
     RunTrace,
 )
 from .retention import RetentionPolicy
@@ -1147,11 +1155,30 @@ class TraceStore:
         ).fetchall()
         run_ids = [row[0] for row in rows]
         tags_by_run = self._tags_by_run(run_ids)
-        fields_by_run = (
-            self._field_values(run_ids, {row[0]: row[1] for row in rows}, columns)
-            if columns
-            else {}
-        )
+        fields_by_run: dict[str, dict[str, str]] = {}
+        if columns:
+            run_meta = {
+                row[0]: ColumnRun(
+                    id=row[0],
+                    session_id=row[1],
+                    started_at=datetime.fromtimestamp(row[6], tz=UTC),
+                    outcome=str(row[8] or ""),
+                    asked_question_ids=tuple(string_list(row[13]))
+                    if len(row) > 13
+                    else (),
+                    resumed_question_ids=self._resumed_ids(
+                        string_list(row[14]) if len(row) > 14 else [],
+                        str(row[12] or "") if len(row) > 12 else "",
+                    ),
+                )
+                for row in rows
+            }
+            fields_by_run = self._field_values(
+                run_ids,
+                {row[0]: row[1] for row in rows},
+                columns,
+                run_meta=run_meta,
+            )
         items = [
             {
                 "id": row[0],
@@ -1181,66 +1208,107 @@ class TraceStore:
         ]
         return {"items": items, "total": total, "stats": stats}
 
+    @staticmethod
+    def _resumed_ids(resumed: list[str], compat: str = "") -> tuple[str, ...]:
+        values = list(resumed)
+        if compat and compat not in values:
+            values.append(compat)
+        return tuple(values)
+
     def _run_span_artifacts(
         self, run_ids: list[str], *, limit: int | None = None
     ) -> dict[str, list[SpanArtifacts]]:
         spans_by_run: dict[str, list[SpanArtifacts]] = {}
         for run_id in run_ids:
-            sql = "SELECT agent, reads, writes FROM spans WHERE run_id = ? ORDER BY id"
+            sql = (
+                "SELECT agent, reads, writes, event_artifact_id, "
+                "event_artifact_type, relations FROM spans "
+                "WHERE run_id = ? ORDER BY id"
+            )
             args: tuple[Any, ...] = (run_id,)
             if limit is not None:
                 sql += " LIMIT ?"
                 args = (run_id, limit)
-            for agent, reads, writes in self._conn.execute(sql, args).fetchall():
+            for (
+                agent,
+                reads,
+                writes,
+                event_artifact_id,
+                event_artifact_type,
+                relations,
+            ) in self._conn.execute(sql, args).fetchall():
                 spans_by_run.setdefault(run_id, []).append(
                     SpanArtifacts(
                         agent=agent,
                         reads=[ArtifactRef(**d) for d in json.loads(reads)],
                         writes=[ArtifactRef(**d) for d in json.loads(writes)],
+                        event_artifact_id=str(event_artifact_id or ""),
+                        event_artifact_type=str(event_artifact_type or ""),
+                        relations=[
+                            RelationRef(**d) for d in json.loads(relations or "[]")
+                        ],
                     )
                 )
         return spans_by_run
 
-    def _session_span_artifacts(
+    def _session_column_runs(
         self, session_ids: list[str]
-    ) -> dict[str, list[tuple[str, list[SpanArtifacts]]]]:
-        """Per session, its runs' spans in chronological run order.
-
-        Kept as `[(run_id, spans), …]` (not flattened) so a column can be
-        resolved *as of* a specific run: only runs up to and including it.
-        """
+    ) -> dict[str, list[tuple[ColumnRun, list[SpanArtifacts]]]]:
+        """Per session, runs in chronological order with metadata + spans."""
         if not session_ids:
             return {}
         placeholders = ",".join("?" for _ in session_ids)
-        run_rows = self._conn.execute(
-            "SELECT id, session_id FROM runs "
-            f"WHERE session_id IN ({placeholders}) ORDER BY started_at ASC, id ASC",
+        rows = self._conn.execute(
+            "SELECT id, session_id, started_at, outcome, asked_question_ids, "
+            "resumed_question_ids, resumed_question_id FROM runs "
+            f"WHERE session_id IN ({placeholders}) "
+            "ORDER BY session_id ASC, started_at ASC, id ASC",
             tuple(session_ids),
         ).fetchall()
-        if len(run_rows) > self.max_session_runs:
-            half = max(1, self.max_session_runs // 2)
-            run_rows = run_rows[:half] + run_rows[-half:]
+        selected: list[ColumnRun] = []
+        grouped: dict[str, list[ColumnRun]] = {}
+        for row in rows:
+            meta = ColumnRun(
+                id=row[0],
+                session_id=row[1],
+                started_at=datetime.fromtimestamp(row[2], tz=UTC),
+                outcome=str(row[3] or ""),
+                asked_question_ids=tuple(string_list(row[4] or "[]")),
+                resumed_question_ids=self._resumed_ids(
+                    string_list(row[5] or "[]"), str(row[6] or "")
+                ),
+            )
+            grouped.setdefault(meta.session_id, []).append(meta)
+        for ordered in grouped.values():
+            if len(ordered) > self.max_session_runs:
+                half = max(1, self.max_session_runs // 2)
+                ordered = ordered[:half] + ordered[-half:]
+            selected.extend(ordered)
         spans_by_run = self._run_span_artifacts(
-            [r[0] for r in run_rows], limit=self.column_scan_limit
+            [meta.id for meta in selected], limit=self.column_scan_limit
         )
-        out: dict[str, list[tuple[str, list[SpanArtifacts]]]] = {}
-        for session_id in session_ids:
-            out[session_id] = [
-                (run_id, spans_by_run.get(run_id, []))
-                for run_id, sid in run_rows
-                if sid == session_id
+        by_id = {meta.id: meta for meta in selected}
+        out: dict[str, list[tuple[ColumnRun, list[SpanArtifacts]]]] = {}
+        for sid, ordered in grouped.items():
+            if len(ordered) > self.max_session_runs:
+                half = max(1, self.max_session_runs // 2)
+                ordered = ordered[:half] + ordered[-half:]
+            out[sid] = [
+                (by_id[meta.id], spans_by_run.get(meta.id, []))
+                for meta in ordered
+                if meta.id in by_id
             ]
         return out
 
     @staticmethod
     def _session_prefix(
-        ordered: list[tuple[str, list[SpanArtifacts]]], run_id: str
+        ordered: list[tuple[ColumnRun, list[SpanArtifacts]]], run_id: str
     ) -> list[SpanArtifacts]:
         """Every span of the session up to and including `run_id`."""
         out: list[SpanArtifacts] = []
-        for rid, spans in ordered:
+        for meta, spans in ordered:
             out.extend(spans)
-            if rid == run_id:
+            if meta.id == run_id:
                 break
         return out
 
@@ -1248,38 +1316,93 @@ class TraceStore:
         self, run_id: str, columns: Sequence[TraceColumn]
     ) -> dict[str, str]:
         row = self._conn.execute(
-            "SELECT session_id FROM runs WHERE id = ?", (run_id,)
+            "SELECT session_id, id, started_at, outcome, asked_question_ids, "
+            "resumed_question_ids, resumed_question_id FROM runs WHERE id = ?",
+            (run_id,),
         ).fetchone()
         if row is None:
             return {}
-        return self._field_values([run_id], {run_id: row[0]}, columns).get(run_id, {})
+        meta = ColumnRun(
+            id=run_id,
+            session_id=row[0],
+            started_at=datetime.fromtimestamp(row[2], tz=UTC),
+            outcome=str(row[3] or ""),
+            asked_question_ids=tuple(string_list(row[4] or "[]")),
+            resumed_question_ids=self._resumed_ids(
+                string_list(row[5] or "[]"), str(row[6] or "")
+            ),
+        )
+        return self._field_values(
+            [run_id],
+            {run_id: row[0]},
+            columns,
+            run_meta={run_id: meta},
+        ).get(run_id, {})
 
     def _field_values(
         self,
         run_ids: list[str],
         run_sessions: dict[str, str],
         columns: Sequence[TraceColumn],
+        *,
+        run_meta: dict[str, ColumnRun] | None = None,
     ) -> dict[str, dict[str, str]]:
-        """Computes the configured artifact columns for each run (page-scoped)."""
+        """Computes the configured artifact/timeline columns per run."""
         if not run_ids:
             return {}
         spans_by_run = self._run_span_artifacts(run_ids, limit=self.column_scan_limit)
         needs_session = any(column.scope == "session" for column in columns)
-        session_order: dict[str, list[tuple[str, list[SpanArtifacts]]]] = {}
-        if needs_session:
-            sessions = sorted({s for s in run_sessions.values() if s})
-            session_order = self._session_span_artifacts(sessions)
+        follows = {
+            column.effective_follow() or "resumed_question"
+            for column in columns
+            if column.scope == "related_run"
+        }
+        needs_related = bool(follows)
+        needs_timeline = any(column.source == "timeline" for column in columns)
+        session_data: dict[str, list[tuple[ColumnRun, list[SpanArtifacts]]]] = {}
+        if needs_session or needs_related or needs_timeline:
+            sessions = sorted({sid for sid in run_sessions.values() if sid})
+            session_data = self._session_column_runs(sessions)
+            if run_meta:
+                for run_id, meta in run_meta.items():
+                    sid = meta.session_id
+                    if not sid:
+                        continue
+                    entries = session_data.setdefault(sid, [])
+                    if not any(item[0].id == run_id for item in entries):
+                        entries.append((meta, spans_by_run.get(run_id, [])))
+        timeline_cache: dict[str, dict[str, dict[str, str | None]]] = {}
+        if needs_timeline:
+            for sid, entries in session_data.items():
+                if not entries:
+                    continue
+                runs = [meta for meta, _ in entries]
+                by_run = {meta.id: spans for meta, spans in entries}
+                timeline_cache[sid] = timeline_values_by_run(runs, by_run)
         out: dict[str, dict[str, str]] = {}
         for run_id in run_ids:
+            sid = run_sessions.get(run_id, "")
+            entries = session_data.get(sid, [])
             session_spans: list[SpanArtifacts] | None = None
-            if needs_session:
-                ordered = session_order.get(run_sessions.get(run_id, ""))
-                if ordered is not None:
-                    session_spans = self._session_prefix(ordered, run_id)
+            if needs_session and entries:
+                session_spans = self._session_prefix(entries, run_id)
+            related_spans: dict[str, list[SpanArtifacts] | None] | None = None
+            if needs_related and entries:
+                runs = [meta for meta, _ in entries]
+                by_run = {meta.id: spans for meta, spans in entries}
+                related_spans = {
+                    follow: related_spans_for_run(run_id, runs, by_run, follow=follow)
+                    for follow in follows
+                }
+            timeline_values = (
+                timeline_cache.get(sid, {}).get(run_id) if needs_timeline else None
+            )
             out[run_id] = extract_columns(
                 spans_by_run.get(run_id, []),
                 columns,
                 session_spans=session_spans,
+                related_spans=related_spans,
+                timeline_values=timeline_values,
             )
         return out
 

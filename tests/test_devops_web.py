@@ -173,7 +173,12 @@ def test_traces_table_shows_question_and_answer_columns(tmp_path):
         "".join(response.iter_text())
 
     columns = client.get("/api/columns").json()["items"]
-    assert [c["label"] for c in columns] == ["Question", "Pending", "Answer"]
+    assert [c["label"] for c in columns] == [
+        "Question",
+        "Pending",
+        "User reply",
+        "Answer",
+    ]
 
     top = client.get("/api/traces").json()["items"][0]
     assert top["fields"]["Question"] == "упал под"
@@ -205,6 +210,7 @@ def test_trace_detail_shows_pending_question_column(tmp_path):
     assert [c["label"] for c in client.get("/api/columns").json()["items"]] == [
         "Question",
         "Pending",
+        "User reply",
         "Answer",
     ]
     top = client.get("/api/traces").json()["items"][0]
@@ -436,7 +442,9 @@ def test_devops_hitl_pending_column_only_on_ask_run(tmp_path):
     ask_detail = client.get("/api/traces/" + ask["id"]).json()
     answer_detail = client.get("/api/traces/" + answer["id"]).json()
     assert ask_detail["fields"]["Pending"] == "В каком namespace?"
+    assert ask_detail["fields"]["User reply"] == "production"
     assert ask_detail["fields"]["Answer"] == "—"
     assert answer_detail["fields"]["Pending"] == "—"
+    assert answer_detail["fields"]["User reply"] == "production"
     assert answer_detail["fields"]["Answer"] == "готово"
     assert answer_detail["fields"]["Question"] == "упал под"

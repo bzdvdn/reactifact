@@ -6,9 +6,10 @@ import asyncio
 import json
 import sys
 import types
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from reactifact.tracing import chat_columns
 from reactifact.tracing.columns import TraceColumn
 from reactifact.tracing.models import (
     AgentSpan,
@@ -277,7 +278,7 @@ def test_postgres_store_query_columns_children_get_and_field_values(
             return [_row_for_query(now)]
         if sql.startswith("SELECT rt.run_id, rt.tag"):
             return [("run1", "tag1", "note1", "red")]
-        if sql.startswith("SELECT run_id, agent, reads, writes FROM spans") or (
+        if sql.startswith("SELECT run_id, agent, reads, writes, event_artifact_id") or (
             "ROW_NUMBER() OVER (PARTITION BY run_id" in sql
         ):
             ids = args[0] if args and isinstance(args[0], (list, tuple)) else ["run1"]
@@ -301,11 +302,32 @@ def test_postgres_store_query_columns_children_get_and_field_values(
                             "data": '{"a": "yo"}',
                         }
                     ],
+                    "q1",
+                    "Question",
+                    [],
                 )
                 for rid in ids
             ]
-        if sql.startswith("SELECT id, session_id FROM runs WHERE session_id = ANY(%s)"):
-            return [("run0", "sess1"), ("run1", "sess1"), ("run2", "sess1")]
+        if sql.startswith("SELECT id, session_id, started_at, outcome"):
+            if args == ("missing",):
+                return []
+            if args == ("run1",):
+                return [
+                    (
+                        "run1",
+                        "sess1",
+                        now,
+                        "completed",
+                        ["ask-1"],
+                        ["resume-1"],
+                        "q-prev",
+                    )
+                ]
+            return [
+                ("run0", "sess1", now, "completed", [], [], ""),
+                ("run1", "sess1", now, "completed", ["ask-1"], ["resume-1"], "q-prev"),
+                ("run2", "sess1", now, "completed", [], [], ""),
+            ]
         if sql.startswith(
             "SELECT id, session_id, scope, parent_run_id"
         ) is False and sql.startswith("SELECT agent, event_type"):
@@ -347,6 +369,14 @@ def test_postgres_store_query_columns_children_get_and_field_values(
         TraceColumn(
             label="A", field="a", agent="agent", type="Answer", direction="write"
         ),
+        TraceColumn(
+            label="E",
+            field="q",
+            agent="agent",
+            type="Question",
+            direction="read",
+            event_artifact=True,
+        ),
     ]
     result = asyncio.run(
         store.query(
@@ -370,6 +400,7 @@ def test_postgres_store_query_columns_children_get_and_field_values(
     item = result["items"][0]
     assert item["id"] == "run1" and item["tags"][0]["tag"] == "tag1"
     assert item["fields"]["Q"] == "hi" and item["fields"]["A"] == "yo"
+    assert item["fields"]["E"] == "hi"
     assert item["fields_truncated"] is True
     assert item["resumed_question_id"] == "q-prev"
     assert item["asked_question_ids"] == ["ask-1"]
@@ -421,7 +452,7 @@ def test_postgres_store_query_columns_children_get_and_field_values(
             return [("tag1", "note1", "red", now, now)]
         if sql.startswith("SELECT session_id FROM runs WHERE id"):
             return [("sess1",)] if args == ("run1",) else []
-        if sql.startswith("SELECT run_id, agent, reads, writes FROM spans") or (
+        if sql.startswith("SELECT run_id, agent, reads, writes, event_artifact_id") or (
             "ROW_NUMBER() OVER (PARTITION BY run_id" in sql
         ):
             ids = args[0] if args and isinstance(args[0], (list, tuple)) else ["run1"]
@@ -445,13 +476,20 @@ def test_postgres_store_query_columns_children_get_and_field_values(
                             "data": '{"a": "yo"}',
                         }
                     ],
+                    "q1",
+                    "Question",
+                    [],
                 )
                 for rid in ids
             ]
-        if sql.startswith(
-            "SELECT id FROM runs WHERE session_id = %s ORDER BY started_at ASC"
-        ):
-            return [("run0",), ("run1",), ("run2",)]
+        if sql.startswith("SELECT id, session_id, started_at, outcome"):
+            if args == ("missing",):
+                return []
+            return [
+                ("run0", "sess1", now, "completed", [], [], ""),
+                ("run1", "sess1", now, "completed", ["ask-1"], ["resume-1"], "q-prev"),
+                ("run2", "sess1", now, "completed", [], [], ""),
+            ]
         return []
 
     state.handler = get_handler
@@ -785,3 +823,161 @@ def test_postgres_get_many_batches_runs_spans_and_annotations(
     short = asyncio.run(store.get_many(["run1"], span_limit=0))
     assert short[0].spans == []
     assert not any("FROM spans WHERE run_id = ANY" in sql for sql, _ in state.executed)
+
+
+def test_postgres_columns_related_run_and_chat_timeline(monkeypatch: Any) -> None:
+    state = _State()
+    _install_fake_psycopg(monkeypatch, state)
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    later = now + timedelta(seconds=2)
+
+    def ref(
+        artifact_id: str,
+        data_type: str,
+        data: dict[str, Any],
+        *,
+        version: int = 0,
+        op_type: str = "read",
+    ) -> dict[str, Any]:
+        return {
+            "artifact_id": artifact_id,
+            "version": version,
+            "op_type": op_type,
+            "data_type": data_type,
+            "data": json.dumps(data),
+        }
+
+    question_v0 = {
+        "question": "Approve refund?",
+        "kind": "approval",
+        "answered": False,
+        "resolution": None,
+        "resolution_data": None,
+    }
+    question_v1 = {
+        **question_v0,
+        "answered": True,
+        "resolution": "yes, approve it",
+        "resolution_data": {"approved": True},
+    }
+    spans = [
+        (
+            "ask",
+            "route",
+            [
+                ref(
+                    "user-1",
+                    "UserMsg",
+                    {"text": "I'd like a refund", "session_id": "s"},
+                )
+            ],
+            [ref("q1", "PendingQuestion", question_v0, op_type="create")],
+            "user-1",
+            "UserMsg",
+            [],
+        ),
+        (
+            "answer",
+            "bridge",
+            [ref("q1", "PendingQuestion", question_v1, version=1)],
+            [
+                ref(
+                    "human:q1",
+                    "Answer",
+                    {"text": "yes, approve it"},
+                    op_type="create",
+                ),
+                ref(
+                    "reply-1",
+                    "ChatReply",
+                    {"text": "Refund approved."},
+                    op_type="create",
+                ),
+            ],
+            "q1",
+            "PendingQuestion",
+            [],
+        ),
+    ]
+    run_rows = [
+        (
+            "ask",
+            "s",
+            "",
+            "",
+            "",
+            {},
+            now,
+            10.0,
+            "completed",
+            0,
+            0,
+            1,
+            "",
+            ["q1"],
+            [],
+        ),
+        (
+            "answer",
+            "s",
+            "",
+            "",
+            "",
+            {},
+            later,
+            20.0,
+            "completed",
+            0,
+            0,
+            1,
+            "q1",
+            [],
+            ["q1"],
+        ),
+    ]
+    meta_rows = [
+        ("ask", "s", now, "completed", ["q1"], [], ""),
+        ("answer", "s", later, "completed", [], ["q1"], "q1"),
+    ]
+
+    def handler(sql: str, args: tuple[Any, ...]) -> list[tuple[Any, ...]]:
+        if "CREATE" in sql or "ALTER" in sql:
+            return []
+        if sql.startswith("SELECT COUNT(*), COALESCE(SUM(duration_ms)"):
+            return [(2, 30.0, 0, 0)]
+        if sql.startswith(
+            "SELECT id, session_id, scope, parent_run_id, branch, metadata"
+        ):
+            return run_rows
+        if sql.startswith("SELECT rt.run_id, rt.tag"):
+            return []
+        if (
+            sql.startswith("SELECT run_id, agent, reads, writes, event_artifact_id")
+            or "ROW_NUMBER() OVER (PARTITION BY run_id" in sql
+        ):
+            return spans
+        if sql.startswith("SELECT id, session_id, started_at, outcome"):
+            return meta_rows
+        return []
+
+    state.handler = handler
+    store = PostgresStore("postgresql://test/db")
+    columns = [
+        *chat_columns(),
+        TraceColumn(
+            label="Question",
+            type="UserMsg",
+            field="text",
+            direction="read",
+            event_artifact=True,
+            scope="related_run",
+            follow="resumed_question",
+        ),
+    ]
+    result = asyncio.run(store.query(columns=columns, sort="started_at", order="asc"))
+    by_id = {item["id"]: item for item in result["items"]}
+    assert by_id["ask"]["fields"]["HITL question"] == "Approve refund?"
+    assert by_id["answer"]["fields"]["HITL question"] == "Approve refund?"
+    assert by_id["answer"]["fields"]["HITL answer"] == "yes, approve it"
+    assert by_id["answer"]["fields"]["Assistant message"] == "Refund approved."
+    assert by_id["answer"]["fields"]["Question"] == "I'd like a refund"

@@ -123,8 +123,9 @@ def create_trace_router(
     query parameter still works there, e.g. for an admin view).
 
     `columns` adds configurable, artifact-derived columns to the traces table
-    (see `TraceColumn`): each names an agent/artifact type/field, computed
-    server-side per run and shown in the UI (which can hide/reorder them).
+    (see `TraceColumn` / `chat_columns()`): each names an agent/artifact
+    type/field, computed server-side per run and shown in the UI (which can
+    hide/reorder them).
 
     Returns `fastapi.APIRouter`; fastapi is imported here (lazily)
     so that `reactifact.tracing.web` works without it.

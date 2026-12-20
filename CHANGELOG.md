@@ -4,6 +4,22 @@ All notable changes to **reactifact** are documented here as releases are cut.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 [SemVer](https://semver.org/) with `rc` marks for pre-releases.
 
+## [0.42.1] — 2026-12-20
+
+### Added
+
+- **Reliable, filterable trace columns.** `TraceColumn` now ignores `delete`
+  tombstones and empty write payloads by default, supports `op_types`, multiple
+  `agents` / `exclude_agents`, and `event_artifact=True` to select only the
+  artifact that triggered a span. Added relation-aware
+  `scope="related_run"` with `follow="resumed_question"` / `"answered_question"`
+  so HITL answer runs can read values (such as the original `Question`) from
+  their ask run and ask runs can surface the user's resolved reply, plus
+  timeline-backed `chat_columns()` presets (`user_message`,
+  `assistant_message`, `hitl_question`, `hitl_answer`). SQLite/Postgres columns
+  extraction carries span trigger metadata and related-run resolution; devops
+  and repair examples use the narrower `write`/related filters.
+
 ## [0.42.0] — 2026-12-19
 
 ### Added
