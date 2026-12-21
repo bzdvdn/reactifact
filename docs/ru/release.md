@@ -30,7 +30,9 @@ Changelog). При бампе версии:
   (`ToolOutput.llm_text`/`llm_data`, `compact_for_model`, лимиты наблюдений на
   tool), сворачивание старых tool-наблюдений и события в `run_tool_loop`,
   metadata видимости/конкурентности tool, отложенные группы инструментов в
-  `run_tool_loop`/native `ToolUse` и `Transcript.history`. Без breaking-изменений.
+  `run_tool_loop`/native `ToolUse`, `Transcript.history`, а также rollup’ы и
+  фильтры аналитики трейсов, историю артефактов и сравнение run’ов в API/UI,
+  облегчённый timeline сессий и bulk delete/export. Без breaking-изменений.
 
 - **0.42.2** — HITL-карточка на странице trace ограничена текущим run'ом, а
   span/commit reads записывают только реально выбранные артефакты — один запуск

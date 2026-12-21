@@ -28,6 +28,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 - **Typed transcript slicing.** `Transcript.history(ctx, before_id=..., limit=...)`
   returns the ordered `TranscriptEntry` slice before an artifact, bounded to
   the last `limit`, for rewrite/summarize nodes.
+- **Trace analytics, artifact history and run comparison.** `/api/traces`
+  now returns per-run usage/error rollups (`llm_calls`, `tool_calls`,
+  `error_count`, `max_span_ms`) and filters by `agent`, `has_errors`, duration
+  and token bounds, with sorts for tokens/errors/LLM/tool calls/max span.
+  Added artifact history (`GET /api/artifacts/{id}/runs`, included in the run
+  page Artifacts card), trace comparison (`GET /api/traces/{id}/compare?with=…`
+  plus the run page Compare card with `TraceDiff.to_dict()` metric/agent/
+  artifact/LLM/field diffs), lighter session timelines
+  (`include_artifacts=false`/`include_spans=false`), bulk delete/export
+  (`POST /api/traces/delete`, `/api/traces/export?ids=…&format=jsonl`) and HITL
+  filters (`agent`, `requested_by`, `answered_by`, `min_wait_ms`). The traces
+  UI adds compact stat tiles, a responsive traces table (empty workspace/tags
+  columns hidden, compact extra columns), error/LLM/tool columns, bulk
+  export/delete, collapsed-by-default Artifacts with history in a wide modal,
+  Compare and HITL agent/min-wait controls.
 
 ## [0.42.2] — 2026-12-20
 

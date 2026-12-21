@@ -29,6 +29,11 @@ SORT_COLUMNS = {
     "session_id": "session_id",
     "scope": "scope",
     "spans": "spans_count",
+    "tokens": "(prompt_tokens + completion_tokens)",
+    "errors": "error_count",
+    "llm_calls": "llm_calls_count",
+    "tool_calls": "tool_calls_count",
+    "max_span_ms": "max_span_ms",
 }
 
 
@@ -78,6 +83,10 @@ def run_insert_values(
     started = trace.started_at or datetime.now(UTC)
     prompt_tokens = sum(call.prompt_tokens for call in trace.llm_calls)
     completion_tokens = sum(call.completion_tokens for call in trace.llm_calls)
+    llm_calls_count = len(trace.llm_calls)
+    tool_calls_count = sum(len(span.tools) for span in trace.spans)
+    error_count = sum(1 for span in trace.spans if span.error)
+    max_span_ms = max((span.latency_ms for span in trace.spans), default=0.0)
     return (
         trace.id,
         trace.session_id,
@@ -98,6 +107,10 @@ def run_insert_values(
         trace.resumed_question_id,
         jsonify(trace.asked_question_ids),
         jsonify(trace.resumed_question_ids),
+        llm_calls_count,
+        tool_calls_count,
+        error_count,
+        max_span_ms,
     )
 
 
@@ -151,6 +164,107 @@ def span_from_row(row: Sequence[Any]) -> AgentSpan:
     )
 
 
+def artifact_occurrences(
+    artifact_id: str,
+    spans: Sequence[Sequence[Any]],
+) -> list[dict[str, Any]]:
+    """Build occurrences of one artifact across a run's span rows.
+
+    Each span row is ``(agent, reads, writes, relations,
+    event_artifact_id, event_artifact_type)`` with JSON/JSONB fields decoded
+    by ``_json``. The result is ordered by span then event/read/write/relation.
+    """
+    out: list[dict[str, Any]] = []
+    seen: set[tuple[Any, ...]] = set()
+
+    def add(entry: dict[str, Any]) -> None:
+        key = (
+            entry.get("role"),
+            entry.get("op_type"),
+            entry.get("version"),
+            entry.get("agent"),
+            entry.get("target_id") or "",
+            entry.get("source_id") or "",
+            entry.get("relation") or "",
+            entry.get("data_type") or "",
+        )
+        if key in seen:
+            return
+        seen.add(key)
+        out.append(entry)
+
+    for index, row in enumerate(spans):
+        agent = str(row[0] or "")
+        reads = _json(row[1]) if len(row) > 1 else []
+        writes = _json(row[2]) if len(row) > 2 else []
+        relations = _json(row[3]) if len(row) > 3 else []
+        event_id = str(row[4] or "") if len(row) > 4 else ""
+        event_type = str(row[5] or "") if len(row) > 5 else ""
+        if event_id == artifact_id:
+            add(
+                {
+                    "role": "event",
+                    "op_type": "trigger",
+                    "version": 0,
+                    "agent": agent,
+                    "data_type": event_type,
+                    "span_index": index,
+                }
+            )
+        for role, refs in (("read", reads), ("write", writes)):
+            if not isinstance(refs, list):
+                continue
+            for ref in refs:
+                if (
+                    not isinstance(ref, dict)
+                    or str(ref.get("artifact_id")) != artifact_id
+                ):
+                    continue
+                entry = {
+                    "role": role,
+                    "op_type": str(ref.get("op_type") or ""),
+                    "version": int(ref.get("version") or 0),
+                    "agent": agent,
+                    "data_type": str(ref.get("data_type") or ""),
+                    "span_index": index,
+                }
+                if ref.get("data") is not None:
+                    entry["data"] = ref.get("data")
+                add(entry)
+        if not isinstance(relations, list):
+            continue
+        for rel in relations:
+            if not isinstance(rel, dict):
+                continue
+            if str(rel.get("source_id")) == artifact_id:
+                add(
+                    {
+                        "role": "relation_source",
+                        "op_type": str(rel.get("relation") or ""),
+                        "version": 0,
+                        "agent": agent,
+                        "data_type": str(rel.get("source_type") or ""),
+                        "target_id": str(rel.get("target_id") or ""),
+                        "target_type": str(rel.get("target_type") or ""),
+                        "span_index": index,
+                    }
+                )
+            if str(rel.get("target_id")) == artifact_id:
+                add(
+                    {
+                        "role": "relation_target",
+                        "op_type": str(rel.get("relation") or ""),
+                        "version": 0,
+                        "agent": agent,
+                        "data_type": str(rel.get("target_type") or ""),
+                        "source_id": str(rel.get("source_id") or ""),
+                        "source_type": str(rel.get("source_type") or ""),
+                        "span_index": index,
+                    }
+                )
+    return out
+
+
 def tag_assignment_from_row(row: Sequence[Any]) -> TagAssignment:
     created_at = as_datetime(row[3])
     updated_at = as_datetime(row[4])
@@ -170,6 +284,7 @@ def decisions_from_value(value: Any) -> list[Decision]:
 
 __all__ = [
     "SORT_COLUMNS",
+    "artifact_occurrences",
     "as_datetime",
     "decisions_from_value",
     "iso",

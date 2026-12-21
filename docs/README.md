@@ -18,6 +18,7 @@ reference.
 | [concepts](en/concepts.md) | Context, Artifact, Patch, Agent, Produce, provenance, HITL, budget |
 | [sources](en/sources.md) | Retrieval: FileSystem, Embedding, CSV, Web; SourceRef |
 | [providers](en/providers.md) | LLMs, embedders, images, speech, video — 20+ vendors |
+| [chat](en/chat.md) | sessions, history, streaming, memory policies |
 | [recipes](en/recipes.md) | `add_search_sources`, `add_materialize_doc`, `add_status_transition` |
 | [patterns](en/patterns.md) | HITL tool approvals, structured LLM, fallbacks, sessions |
 | [observability](en/observability.md) | Traces, SQLite store, dashboard, Langfuse, Postgres |
@@ -43,6 +44,7 @@ reference.
 | [concepts](ru/concepts.md) | Context, Artifact, Patch, Agent, Produce, provenance, HITL, баджеты |
 | [sources](ru/sources.md) | Получение данных: FileSystem, Embedding, CSV, Web; SourceRef |
 | [providers](ru/providers.md) | LLM, эмбединги, изображения, речь, видео — 20+ вендоров |
+| [chat](ru/chat.md) | сессии, история, стриминг, политики памяти |
 | [recipes](ru/recipes.md) | `add_search_sources`, `add_materialize_doc`, `add_status_transition` |
 | [patterns](ru/patterns.md) | HITL-подтверждение инструментов, structured LLM, фолбэки, сессии |
 | [observability](ru/observability.md) | Трейсы, SQLite-хранилище, дашборд, Langfuse, Postgres |

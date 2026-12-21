@@ -77,6 +77,14 @@
             <input class="input" id="f-kind" type="text" placeholder="clarify / approval…" style="width:130px"/>
           </div>
           <div class="field">
+            <label>agent</label>
+            <input class="input" id="f-agent" type="search" placeholder="asked agent…" style="width:130px"/>
+          </div>
+          <div class="field">
+            <label>min wait (s)</label>
+            <input class="input" id="f-minwait" type="number" min="0" step="1" placeholder="sec" style="width:78px"/>
+          </div>
+          <div class="field">
             <label>session</label>
             <input class="input" id="f-session" type="search" placeholder="exact id…" style="width:140px"/>
           </div>
@@ -130,7 +138,7 @@
 </aside>
 
 <script>
-const state={scope:'',session:'',status:'',kind:'',q:'',sort:'asked_at',order:'desc',limit:25,offset:0,total:0,items:[],stats:null,byId:{},live:true,openId:''};
+const state={scope:'',session:'',status:'',kind:'',q:'',agent:'',minWaitMs:0,sort:'asked_at',order:'desc',limit:25,offset:0,total:0,items:[],stats:null,byId:{},live:true,openId:''};
 let loading=false,timer=null;
 function applyTheme(dark){document.documentElement.classList.toggle('dark',dark);document.getElementById('theme-label').textContent=dark?'Light mode':'Dark mode';try{localStorage.setItem('reactifact-theme',dark?'dark':'light');}catch(_){}}
 function initTheme(){let s=null;try{s=localStorage.getItem('reactifact-theme');}catch(_){}applyTheme(s?s==='dark':true);}
@@ -170,6 +178,7 @@ function statusBadge(status){
 function readURL(){
   const p=new URLSearchParams(location.search);
   state.q=p.get('q')||'';state.status=p.get('status')||'';state.kind=p.get('kind')||'';
+  state.agent=p.get('agent')||'';state.minWaitMs=Number(p.get('min_wait_ms'))||0;
   state.session=p.get('session_id')||'';state.scope=p.get('scope')||'';
   state.sort=p.get('sort')||'asked_at';state.order=p.get('order')||'desc';
   state.limit=Number(p.get('limit'))||25;state.offset=Number(p.get('offset'))||0;
@@ -179,6 +188,8 @@ function filters(){
   if(state.q)q.set('q',state.q);
   if(state.status)q.set('status',state.status);
   if(state.kind)q.set('kind',state.kind);
+  if(state.agent)q.set('agent',state.agent);
+  if(state.minWaitMs)q.set('min_wait_ms',String(state.minWaitMs));
   if(state.session)q.set('session_id',state.session);
   if(state.scope)q.set('scope',state.scope);
   if(state.sort!=='asked_at')q.set('sort',state.sort);
@@ -194,6 +205,8 @@ function activeFilters(){
   const out=[];
   if(state.status)out.push({k:'status',v:state.status});
   if(state.kind)out.push({k:'kind',v:state.kind});
+  if(state.agent)out.push({k:'agent',v:state.agent});
+  if(state.minWaitMs)out.push({k:'min wait',v:(state.minWaitMs/1000)+'s'});
   if(state.session)out.push({k:'session',v:state.session});
   if(state.scope)out.push({k:'workspace',v:state.scope});
   if(state.q)out.push({k:'search',v:state.q});
@@ -209,6 +222,8 @@ function renderChips(){
 function syncControls(){
   document.querySelectorAll('#status-pills .pill').forEach(x=>x.classList.toggle('active',x.dataset.v===state.status));
   document.getElementById('f-q').value=state.q;document.getElementById('f-kind').value=state.kind;
+  document.getElementById('f-agent').value=state.agent;
+  document.getElementById('f-minwait').value=state.minWaitMs?String(state.minWaitMs/1000):'';
   document.getElementById('f-session').value=state.session;document.getElementById('f-scope').value=state.scope;
   document.getElementById('f-sort').value=state.sort;document.getElementById('f-order').textContent=state.order==='desc'?'↓':'↑';
   document.getElementById('f-limit').value=String(state.limit);
@@ -339,6 +354,8 @@ document.getElementById('stats').addEventListener('click',()=>{});
 document.getElementById('status-pills').addEventListener('click',(e)=>{const p=e.target.closest('.pill');if(!p)return;state.status=p.dataset.v;state.offset=0;syncURL(true);refresh();});
 document.getElementById('f-q').addEventListener('input',debounce((e)=>{state.q=e.target.value.trim();state.offset=0;syncURL(false);load();}));
 document.getElementById('f-kind').addEventListener('input',debounce((e)=>{state.kind=e.target.value.trim();state.offset=0;syncURL(false);load();}));
+document.getElementById('f-agent').addEventListener('input',debounce((e)=>{state.agent=e.target.value.trim();state.offset=0;syncURL(false);load();}));
+document.getElementById('f-minwait').addEventListener('input',debounce((e)=>{const sec=Number(e.target.value)||0;state.minWaitMs=Math.max(0,Math.round(sec*1000));state.offset=0;syncURL(false);load();}));
 document.getElementById('f-session').addEventListener('input',debounce((e)=>{state.session=e.target.value.trim();state.offset=0;syncURL(false);load();}));
 document.getElementById('f-scope').addEventListener('input',debounce((e)=>{state.scope=e.target.value.trim();state.offset=0;syncURL(false);load();}));
 document.getElementById('f-sort').addEventListener('change',(e)=>{state.sort=e.target.value;state.offset=0;syncURL(true);load();});
@@ -346,12 +363,12 @@ document.getElementById('f-order').addEventListener('click',()=>{state.order=sta
 document.getElementById('f-limit').addEventListener('change',(e)=>{state.limit=Number(e.target.value);state.offset=0;syncURL(false);load();});
 document.getElementById('prev').addEventListener('click',()=>{state.offset=Math.max(0,state.offset-state.limit);syncURL(true);load();});
 document.getElementById('next').addEventListener('click',()=>{state.offset+=state.limit;syncURL(true);load();});
-document.getElementById('reset').addEventListener('click',()=>{state.q='';state.status='';state.kind='';state.session='';state.scope='';state.offset=0;syncURL(false);syncControls();load();});
+document.getElementById('reset').addEventListener('click',()=>{state.q='';state.status='';state.kind='';state.agent='';state.minWaitMs=0;state.session='';state.scope='';state.offset=0;syncURL(false);syncControls();load();});
 document.getElementById('fchips').addEventListener('click',(e)=>{
-  if(e.target.id==='clear-filters'){state.q='';state.status='';state.kind='';state.session='';state.scope='';state.offset=0;syncURL(false);syncControls();load();return;}
+  if(e.target.id==='clear-filters'){state.q='';state.status='';state.kind='';state.agent='';state.minWaitMs=0;state.session='';state.scope='';state.offset=0;syncURL(false);syncControls();load();return;}
   const x=e.target.closest('.x');if(!x)return;
   const f=activeFilters()[Number(x.dataset.i)];if(!f)return;
-  if(f.k==='status')state.status='';else if(f.k==='kind')state.kind='';else if(f.k==='session')state.session='';else if(f.k==='workspace')state.scope='';else if(f.k==='search')state.q='';
+  if(f.k==='status')state.status='';else if(f.k==='kind')state.kind='';else if(f.k==='agent')state.agent='';else if(f.k==='min wait')state.minWaitMs=0;else if(f.k==='session')state.session='';else if(f.k==='workspace')state.scope='';else if(f.k==='search')state.q='';
   state.offset=0;syncURL(false);syncControls();load();
 });
 document.getElementById('rows').addEventListener('click',(e)=>{

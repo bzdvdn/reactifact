@@ -342,7 +342,7 @@ actually happened:
 | **Design** | `pipeline.validate()` / `.describe()`, contracts page, `reactifact validate` |
 | **Test** | `ScenarioLab(Application(...))`, `@scenario`, tool faults, record/replay, `check --scenarios` |
 | **Evaluate** | `Dataset` + deterministic metrics + LLM judge, `check --evals`, online eval |
-| **Observe** | typed `TraceStore`, spans, reads/writes, provenance, `/traces` dashboard |
+| **Observe** | typed `TraceStore`, spans, reads/writes, provenance, usage/error rollups, artifact history, run comparison, `/traces` dashboard |
 | **Debug** | `reactifact trace`, `replay`, `branch`, `diff`, context hashes |
 
 One CI command:
@@ -373,7 +373,7 @@ when any stage fails. The same loop is available as code (`pipeline.validate()`,
 | HITL interrupts need glue | **`Human[T]` / `PendingQuestion`** is resumable state across chat turns |
 | The model guesses the numbers | **Calculations are calculated** — the LLM reasons, Python computes |
 | Contracts / scenarios / evals are another stack | **Flow contracts, `ScenarioLab`, dataset evals and CI gates** built in |
-| Tracing needs a SaaS add-on | **Native trace store** (SQLite/Postgres + `/traces` dashboard), audit steps, reads/writes and operations |
+| Tracing needs a SaaS add-on | **Native trace stores** (SQLite/Postgres + `/traces` dashboard), audit steps, reads/writes, operations, usage/error rollups, artifact history and run comparison |
 | Replay is ad hoc | **Deterministic `context_hash` + `replay --verify`** |
 | A web framework is the app | **One pipeline**, then CLI / HTTP / daemon / MCP adapters |
 | Pulls in a framework's dependency tree | **3 core deps**: `pydantic`, `httpx`, `python-dotenv` |
@@ -460,8 +460,14 @@ scheduling and ops. See
   extracted_from→ Doc`; walk it with `context.related(...)`.
 - **HITL and outbox** — `Ask(...)` → `PendingQuestion`; `Act(...)`
   → `PendingAction`, delivered once after commit by the app runtime (`app.runtime(ctx, dispatcher=...)`).
-- **Traces and replay** — SQLite trace store + dashboard, portable
-  Markdown/HTML/JSON reports, `ReplayLLM`, deterministic `context_hash`.
+- **Traces and replay** — SQLite/Postgres trace stores with usage/error rollups,
+  a compact filterable `/traces` dashboard, HITL inbox, artifact history, run
+  comparison, bulk review/export, portable Markdown/HTML/JSON reports,
+  `ReplayLLM` and deterministic `context_hash`.
+- **Tool-loop context controls** — `run_tool_loop` with compact model-facing
+  `ToolOutput` (`llm_text`/`llm_data`/`compact_for_model`), per-tool caps,
+  observation folding, deferred tool groups, visibility and concurrency
+  metadata.
 - **Scenarios and evals** — seeded scenarios, tool/resource faults, record/replay,
   assertions, golden runs, dataset metrics, judges and CI gates.
 - **Budgets and lifecycle** — hard `max_seconds` deadlines, stop at a generation

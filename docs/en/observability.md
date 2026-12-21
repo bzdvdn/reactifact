@@ -124,6 +124,12 @@ parent run and lists child runs (branch, outcome, duration) fetched from
 `parent_run_id=` filters, and child ordering is oldest-first — no client-side
 tree building needed.
 
+The run overview uses compact, wrapping stat tiles. The **Artifacts** card is
+collapsed by default; its `history` action opens a wide modal listing every run
+and occurrence (`read`/`write`/`event`/relation/HITL) for that artifact. The
+**Compare** action calls `/api/traces/{id}/compare?with=…` and renders metric,
+agent, artifact, LLM-response and configured-field diffs against another run.
+
 Chat runs stay independent (for replay/audit), while HITL links are explicit
 trace data: a run records the `PendingQuestion` ids it asked in
 `asked_question_ids` and the answered ids it resumed in
@@ -139,7 +145,10 @@ renders chronologically ordered runs as a chat transcript: user messages, HITL
 cards with cross-run links, assistant replies, writes/reads and span summaries.
 Span and commit reads record the artifacts a node's typed parameters actually
 resolve (trigger/latest for scalar inputs, all matches for lists), keeping
-repeated HITL runs compact. The
+repeated HITL runs compact. `GET /api/sessions/{id}/timeline` accepts
+`include_artifacts=false` and `include_spans=false` for lighter payloads on long
+sessions, while `GET /api/traces/{id}?span_limit=…&span_offset=…` loads trace
+spans lazily. The
 session timeline deliberately does **not** number turns or show previous/next
 turn links: a `session_id` (for example a user UID) may be reused after the
 app resets its session, so run order is shown by run id/time and HITL links,
@@ -162,9 +171,10 @@ existing runs; new exports update it in the same transaction as the trace. The
 ledger is separate from trace retention (and is removed with its session).
 
 `GET /api/hitl` serves a paginated, filterable question list (`status`, `kind`,
-`q`, `session_id`, `scope`, `sort`, `order`) with waiting/answered/expired
-stats. The dashboard exposes it as **`/hitl` (HITL inbox)**: stat tiles, status
-and search filters, a table one row per question, and a slide-over detail panel
+`q`, `session_id`, `scope`, `agent`, `requested_by`, `answered_by`, `min_wait_ms`,
+`sort`, `order`) with waiting/answered/expired stats. The dashboard exposes it
+as **`/hitl` (HITL inbox)**: stat tiles, status/search/agent/min-wait filters, a
+table one row per question, and a slide-over detail panel
 with the asked → answered → resolution chain, typed answer, schema, notes, and
 links into the ask/answer runs and session timeline. The common `/traces` table
 keeps its answer-above-ask grouped ladder for run-level debugging.
@@ -295,22 +305,36 @@ fact, so the immutable trace the runtime produced is never rewritten.
   Tree/Waterfall view.
 - In-trace search filters spans/agents/LLM text; **copy link**, **copy JSON**
   and a raw **JSON** view are one click away.
-- Select several runs to tag or untag them in bulk.
+- The traces table stays responsive: empty `workspace`/`tags` columns are
+  hidden, extra configured columns truncate with a tooltip, and numeric
+  columns collapse to content width. Select several runs to tag/untag, export
+  (JSONL) or delete them in bulk.
+- Usage/error rollups: `/api/traces` returns `llm_calls`, `tool_calls`,
+  `error_count` and `max_span_ms` per run; it filters by `agent`, `has_errors`,
+  `min_duration_ms`/`max_duration_ms`, `min_tokens`/`max_tokens` and sorts by
+  `tokens`, `errors`, `llm_calls`, `tool_calls` or `max_span_ms`.
+- The run page has a collapsed **Artifacts** card with per-artifact history
+  opened in a wide modal (`/api/artifacts/{id}/runs`) and a **Compare** action
+  (`/api/traces/{id}/compare?with=…`) showing metric/agent/artifact/LLM/field
+  diffs against another run.
 - `manage tags` renames, recolours or deletes a tag across every run.
 
 ```text
-GET    /api/traces?tag=bad-prompt&tag=review&tag_mode=all&q=refund&sort=duration_ms
+GET    /api/traces?tag=bad-prompt&tag=review&tag_mode=all&q=refund&sort=tokens&has_errors=true
 GET    /api/tags                       # facets: name, colour, count
 POST   /api/traces/{id}/tags           # {tag, note}
 DELETE /api/traces/{id}/tags/{tag}
 POST   /api/traces/tags                # bulk: {run_ids, tag, note}
 POST   /api/traces/tags/remove         # bulk: {run_ids, tag}
+POST   /api/traces/delete              # bulk: {run_ids}
 PATCH  /api/tags/{name}                # {new_name, color}
 DELETE /api/tags/{name}
-GET    /api/traces/export              # full traces for the current filter
+GET    /api/traces/export              # full traces for the current filter or ?ids=...; format=json|jsonl
+GET    /api/traces/{id}/compare?with={other}
+GET    /api/artifacts/{id}/runs        # runs and occurrences for one artifact
 GET    /api/sessions                   # runs grouped by session, with rollups
 GET    /api/sessions/{id}/runs         # chronological runs of one session
-GET    /api/sessions/{id}/timeline     # linked runs, HITL questions/answers
+GET    /api/sessions/{id}/timeline     # ?include_artifacts=false&include_spans=false for lighter payloads
 GET    /api/hitl                       # question-centric HITL ledger
 ```
 

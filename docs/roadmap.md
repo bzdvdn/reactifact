@@ -4,7 +4,7 @@ reactifact is pre-1.0 with one maintainer. This page is the honest current state
 of “what’s next” — not a wishlist. Released changes live in
 [CHANGELOG.md](https://github.com/bzdvdn/reactifact/blob/master/CHANGELOG.md).
 
-_Last reviewed: 2026-12-18._
+_Last reviewed: 2026-12-21._
 
 ## Now
 
@@ -23,10 +23,16 @@ _Last reviewed: 2026-12-18._
   names and semantics stable, keep recipes accepting `Flow | FlowStage`, and
   document migration from the old `Step`/`Group`/`Pipeline` layer in the next
   migration guide.
-- **Trace & contracts UX as first-class surfaces.** Trace spans now carry
-  stages, step runs, typed outputs/writes and nested knowledge operations; the
-  trace dashboard shows stage grouping and output chips, and the contracts page
-  is dark-first with node/stage metadata. Further polish stays additive.
+- **Trace & contracts UX as first-class surfaces.** Trace spans carry stages,
+  step runs, typed outputs/writes and nested knowledge operations; the trace
+  dashboard has compact run stat tiles, usage/error rollups and filters,
+  HITL inbox/linking, artifact history (collapsed card + history modal), run
+  comparison, bulk export/delete and lean session timelines. The contracts page
+  stays dark-first with node/stage metadata; further polish remains additive.
+- **Tool-loop context hygiene.** `run_tool_loop` / tool agents support compact
+  model-facing `ToolOutput` (`llm_text`/`llm_data`/`compact_for_model`),
+  per-tool observation caps, observation folding events, deferred tool groups,
+  visibility flags and per-tool concurrency metadata.
 - **Keep the example set small and real.** Flagship walkthroughs remain
   `examples/support` (typed Flow, tools, HITL, trace) and
   `examples/fintech_audit` (computed answer, citations, replay). Other examples
@@ -36,10 +42,13 @@ _Last reviewed: 2026-12-18._
 
 ## Next
 
-- **Next release line (0.42) — typed Flow migration.** Land the breaking Flow
-  migration with a dedicated migration guide, refreshed skills/examples/docs,
-  regenerated reference pages and an API freeze overview. No further public
-  breaking changes are planned after this line before 1.0.
+- **Next additive line (0.44+) before 1.0.** 0.42–0.43 shipped the HITL
+  hardening, filterable trace columns, lean trace reads, model-facing tool
+  compaction, loop context controls, trace analytics, artifact history, run
+  comparison and bulk review ops. Next focus is optional token-aware context
+  budgeting/compaction, first-class approval-gate helpers, shared
+  storage/pool lifecycle, catalog/concurrency polish and further trace UX.
+  No further public breaking changes are planned before 1.0.
 - **1.0 API freeze.** Commit to SemVer 1.x with three tiers:
   - **Core** (frozen hardest): `Context`, `Artifact`, `Flow`, `FlowStage`,
     `Stage`, `NodeHandle`, `Port`, `Effects`, `Patch`, `Application`,

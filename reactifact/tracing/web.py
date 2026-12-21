@@ -27,11 +27,12 @@ from collections import OrderedDict
 from collections.abc import Awaitable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, Protocol, TypeVar, runtime_checkable
 
 from pydantic import BaseModel, Field
 
 from .columns import TraceColumn
+from .diff import diff_traces
 from .models import RunTrace
 from .store import TraceStoreProtocol
 from .timeline import build_session_timeline
@@ -91,6 +92,10 @@ class BulkUntag(BaseModel):
     tag: str = Field(min_length=1, max_length=64)
 
 
+class BulkDelete(BaseModel):
+    run_ids: list[str] = Field(min_length=1, max_length=500)
+
+
 class TagUpsert(BaseModel):
     name: str = Field(min_length=1, max_length=64)
     color: str = ""
@@ -99,6 +104,44 @@ class TagUpsert(BaseModel):
 class TagPatch(BaseModel):
     new_name: str | None = Field(default=None, min_length=1, max_length=64)
     color: str | None = None
+
+
+@runtime_checkable
+class _SupportsGetMany(Protocol):
+    async def get_many(
+        self,
+        trace_ids: Sequence[str],
+        *,
+        span_limit: int | None = 500,
+        span_offset: int = 0,
+    ) -> list[RunTrace]: ...
+
+
+@runtime_checkable
+class _SupportsArtifactRuns(Protocol):
+    async def artifact_runs(
+        self,
+        artifact_id: str,
+        *,
+        scope: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> dict[str, Any]: ...
+
+
+@runtime_checkable
+class _SupportsDeleteRuns(Protocol):
+    async def delete_runs(self, run_ids: list[str]) -> int: ...
+
+
+@runtime_checkable
+class _SupportsDeleteRun(Protocol):
+    async def delete_run(self, trace_id: str) -> bool: ...
+
+
+@runtime_checkable
+class _SupportsDeleteSession(Protocol):
+    async def delete_session(self, session_id: str) -> int: ...
 
 
 def create_trace_router(
@@ -211,9 +254,8 @@ def create_trace_router(
         *,
         span_limit: int | None = max_detail_spans,
     ) -> list[RunTrace]:
-        get_many = getattr(store, "get_many", None)
-        if callable(get_many):
-            return await _read(get_many(list(trace_ids), span_limit=span_limit))
+        if isinstance(store, _SupportsGetMany):
+            return await _read(store.get_many(list(trace_ids), span_limit=span_limit))
         out: list[RunTrace] = []
         for trace_id in trace_ids:
             trace = await _read(store.get(trace_id, span_limit=span_limit))
@@ -234,7 +276,12 @@ def create_trace_router(
         if not listed["items"]:
             raise HTTPException(status_code=404, detail="session not found")
 
-    async def _timeline(session_id: str) -> dict[str, Any]:
+    async def _timeline(
+        session_id: str,
+        *,
+        include_artifacts: bool = True,
+        include_spans: bool = True,
+    ) -> dict[str, Any]:
         listed = await _read(
             store.query(
                 session_id=session_id,
@@ -257,7 +304,16 @@ def create_trace_router(
         ]
         if not traces:
             raise HTTPException(status_code=404, detail="session not found")
-        return build_session_timeline(session_id, traces)
+        timeline = build_session_timeline(session_id, traces)
+        if not include_artifacts or not include_spans:
+            for run in timeline.get("runs", []):
+                if not include_artifacts:
+                    run["reads"] = []
+                    run["writes"] = []
+                    run["relations"] = []
+                if not include_spans:
+                    run["spans"] = []
+        return timeline
 
     # ---- reads ------------------------------------------------------------- #
 
@@ -271,6 +327,12 @@ def create_trace_router(
         tag: list[str] | None = Query(default=None),  # noqa: B008
         tag_mode: str = Query(default="any", pattern="^(any|all)$"),
         q: str | None = Query(default=None),
+        agent: str | None = Query(default=None),
+        has_errors: bool | None = Query(default=None),
+        min_duration_ms: float | None = Query(default=None, ge=0),
+        max_duration_ms: float | None = Query(default=None, ge=0),
+        min_tokens: int | None = Query(default=None, ge=0),
+        max_tokens: int | None = Query(default=None, ge=0),
         sort: str = Query(default="started_at"),
         order: str = Query(default="desc", pattern="^(asc|desc)$"),
         limit: int = Query(default=25, ge=1, le=200),
@@ -286,6 +348,12 @@ def create_trace_router(
                 tags=tag,
                 tag_mode=tag_mode,
                 q=q,
+                agent=agent,
+                has_errors=has_errors,
+                min_duration_ms=min_duration_ms,
+                max_duration_ms=max_duration_ms,
+                min_tokens=min_tokens,
+                max_tokens=max_tokens,
                 sort=sort,
                 order=order,
                 columns=columns,
@@ -308,35 +376,66 @@ def create_trace_router(
         tag: list[str] | None = Query(default=None),  # noqa: B008
         tag_mode: str = Query(default="any", pattern="^(any|all)$"),
         q: str | None = Query(default=None),
+        agent: str | None = Query(default=None),
+        has_errors: bool | None = Query(default=None),
+        min_duration_ms: float | None = Query(default=None, ge=0),
+        max_duration_ms: float | None = Query(default=None, ge=0),
+        min_tokens: int | None = Query(default=None, ge=0),
+        max_tokens: int | None = Query(default=None, ge=0),
+        ids: list[str] | None = Query(default=None),  # noqa: B008
         sort: str = Query(default="started_at"),
         order: str = Query(default="desc", pattern="^(asc|desc)$"),
+        format: str = Query(default="json", pattern="^(json|jsonl)$"),
         limit: int = Query(default=200, ge=1, le=1000),
-    ) -> JSONResponse:
+    ) -> Any:
         """Full traces (spans, LLM calls, annotations) for the current filter."""
         effective_scope = _effective_scope(scope)
-        listed = await _read(
-            store.query(
-                session_id=session_id,
-                scope=effective_scope,
-                outcome=outcome,
-                branch=branch,
-                parent_run_id=parent_run_id,
-                tags=tag,
-                tag_mode=tag_mode,
-                q=q,
-                sort=sort,
-                order=order,
-                limit=min(limit, export_limit),
-                offset=0,
+        if ids:
+            selected_ids = (await _scoped_ids(list(ids)))[: min(limit, export_limit)]
+            traces = await _read_many(selected_ids, span_limit=max_detail_spans)
+        else:
+            listed = await _read(
+                store.query(
+                    session_id=session_id,
+                    scope=effective_scope,
+                    outcome=outcome,
+                    branch=branch,
+                    parent_run_id=parent_run_id,
+                    tags=tag,
+                    tag_mode=tag_mode,
+                    q=q,
+                    agent=agent,
+                    has_errors=has_errors,
+                    min_duration_ms=min_duration_ms,
+                    max_duration_ms=max_duration_ms,
+                    min_tokens=min_tokens,
+                    max_tokens=max_tokens,
+                    sort=sort,
+                    order=order,
+                    limit=min(limit, export_limit),
+                    offset=0,
+                )
             )
-        )
-        items = [
-            trace.to_dict()
-            for trace in await _read_many(
+            traces = await _read_many(
                 [row["id"] for row in listed["items"]],
                 span_limit=max_detail_spans,
             )
-        ]
+        items = [trace.to_dict() for trace in traces]
+        if format == "jsonl":
+            body = "\n".join(
+                json.dumps(item, ensure_ascii=False, default=str) for item in items
+            )
+            if body:
+                body += "\n"
+            return Response(
+                content=body,
+                media_type="application/x-ndjson",
+                headers={
+                    "Content-Disposition": (
+                        'attachment; filename="reactifact-traces.jsonl"'
+                    )
+                },
+            )
         payload = {
             "exported_at": datetime.now(UTC).isoformat(),
             "filters": {
@@ -345,6 +444,8 @@ def create_trace_router(
                 "tags": tag or [],
                 "tag_mode": tag_mode,
                 "q": q,
+                "agent": agent,
+                "has_errors": has_errors,
             },
             "count": len(items),
             "items": items,
@@ -378,6 +479,10 @@ def create_trace_router(
         ),
         kind: str | None = Query(default=None),
         q: str | None = Query(default=None),
+        agent: str | None = Query(default=None),
+        requested_by: str | None = Query(default=None),
+        answered_by: str | None = Query(default=None),
+        min_wait_ms: float | None = Query(default=None, ge=0),
         sort: str = Query(default="asked_at"),
         order: str = Query(default="desc", pattern="^(asc|desc)$"),
         limit: int = Query(default=25, ge=1, le=200),
@@ -390,6 +495,10 @@ def create_trace_router(
                 status=status,
                 kind=kind,
                 q=q,
+                agent=agent,
+                requested_by=requested_by,
+                answered_by=answered_by,
+                min_wait_ms=min_wait_ms,
                 sort=sort,
                 order=order,
                 limit=limit,
@@ -418,8 +527,16 @@ def create_trace_router(
         return listed
 
     @router.get("/api/sessions/{session_id}/timeline")
-    async def session_timeline(session_id: str) -> dict[str, Any]:
-        return await _timeline(session_id)
+    async def session_timeline(
+        session_id: str,
+        include_artifacts: bool = Query(default=True),
+        include_spans: bool = Query(default=True),
+    ) -> dict[str, Any]:
+        return await _timeline(
+            session_id,
+            include_artifacts=include_artifacts,
+            include_spans=include_spans,
+        )
 
     @router.get("/api/columns")
     async def list_columns() -> dict[str, Any]:
@@ -438,6 +555,49 @@ def create_trace_router(
         data = trace.to_dict()
         if columns:
             data["fields"] = await _read(store.field_values(trace_id, columns))
+        return data
+
+    @router.get("/api/artifacts/{artifact_id}/runs")
+    async def artifact_runs(
+        artifact_id: str,
+        scope: str | None = Query(default=None),
+        limit: int = Query(default=50, ge=1, le=200),
+        offset: int = Query(default=0, ge=0),
+    ) -> dict[str, Any]:
+        if not isinstance(store, _SupportsArtifactRuns):
+            raise HTTPException(
+                status_code=501, detail="store does not support artifact history"
+            )
+        return await _read(
+            store.artifact_runs(
+                artifact_id,
+                scope=_effective_scope(scope),
+                limit=limit,
+                offset=offset,
+            )
+        )
+
+    @router.get("/api/traces/{trace_id}/compare")
+    async def compare_trace(
+        trace_id: str,
+        with_id: str = Query(alias="with"),
+    ) -> dict[str, Any]:
+        left = await _scoped_trace(trace_id, span_limit=max_detail_spans)
+        right = await _scoped_trace(with_id, span_limit=max_detail_spans)
+        data = diff_traces(left, right).to_dict()
+        if columns:
+            left_fields = await _read(store.field_values(trace_id, columns))
+            right_fields = await _read(store.field_values(with_id, columns))
+            data["left_fields"] = left_fields
+            data["right_fields"] = right_fields
+            data["fields_diff"] = {
+                field: {
+                    "left": left_fields.get(field),
+                    "right": right_fields.get(field),
+                }
+                for field in sorted(set(left_fields) | set(right_fields))
+                if left_fields.get(field) != right_fields.get(field)
+            }
         return data
 
     @router.get("/api/traces/{trace_id}/children")
@@ -538,13 +698,30 @@ def create_trace_router(
         count = await store.untag_runs([trace_id], tag)
         return {"untagged": count}
 
+    @router.post("/api/traces/delete")
+    async def bulk_delete(body: BulkDelete) -> dict[str, Any]:
+        run_ids = await _scoped_ids(list(dict.fromkeys(body.run_ids)))
+        if not run_ids:
+            raise HTTPException(status_code=404, detail="trace not found")
+        if isinstance(store, _SupportsDeleteRuns):
+            count = await store.delete_runs(run_ids)
+        elif isinstance(store, _SupportsDeleteRun):
+            count = 0
+            for run_id in run_ids:
+                if await store.delete_run(run_id):
+                    count += 1
+        else:
+            raise HTTPException(status_code=501, detail="store cannot delete runs")
+        for key in [key for key in diagram_cache if key[0] in set(run_ids)]:
+            diagram_cache.pop(key, None)
+        return {"deleted": count}
+
     @router.delete("/api/traces/{trace_id}")
     async def delete_trace(trace_id: str) -> dict[str, Any]:
-        delete = getattr(store, "delete_run", None)
-        if delete is None:
+        if not isinstance(store, _SupportsDeleteRun):
             raise HTTPException(status_code=501, detail="store cannot delete runs")
         await _scoped_trace(trace_id)
-        if not await delete(trace_id):
+        if not await store.delete_run(trace_id):
             raise HTTPException(status_code=404, detail="trace not found")
         for key in [key for key in diagram_cache if key[0] == trace_id]:
             diagram_cache.pop(key, None)
@@ -552,8 +729,7 @@ def create_trace_router(
 
     @router.delete("/api/sessions/{session_id}")
     async def delete_session(session_id: str) -> dict[str, Any]:
-        delete = getattr(store, "delete_session", None)
-        if delete is None:
+        if not isinstance(store, _SupportsDeleteSession):
             raise HTTPException(status_code=501, detail="store cannot delete sessions")
         if bound_scope is not None:
             listed = await _read(
@@ -561,7 +737,7 @@ def create_trace_router(
             )
             if not listed["items"]:
                 raise HTTPException(status_code=404, detail="session not found")
-        count = await delete(session_id)
+        count = await store.delete_session(session_id)
         if count == 0:
             raise HTTPException(status_code=404, detail="session not found")
         return {"deleted": count}

@@ -30,8 +30,9 @@ frameworks):
 - **0.43.0** — model-facing tool compaction (`ToolOutput.llm_text`/`llm_data`,
   `compact_for_model`, per-tool observation caps), observation folding and
   trace events in `run_tool_loop`, per-tool visibility/concurrency metadata,
-  deferred tool groups in `run_tool_loop`/native `ToolUse`, and
-  `Transcript.history`. No breaking changes.
+  deferred tool groups in `run_tool_loop`/native `ToolUse`, `Transcript.history`,
+  plus trace analytics filters/rollups, artifact history and run comparison
+  API/UI, lighter session timelines and bulk delete/export. No breaking changes.
 
 - **0.42.2** — run-scoped HITL card on the trace page and lean event-scoped
   span/commit reads, so a single run no longer shows or stores every historical

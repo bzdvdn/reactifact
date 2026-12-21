@@ -126,6 +126,13 @@ LLM/tool, ошибки и токены:
 `parent_run_id=`, а дети отдаются от старых к новым — клиенту не нужно собирать
 дерево в памяти.
 
+Обзор запуска использует компактные переносимые stat-плитки. Карточка
+**Artifacts** по умолчанию свёрнута; действие `history` открывает широкое
+модальное окно со всеми запусками и вхождениями (`read`/`write`/`event`/
+relation/HITL) этого артефакта. Действие **Compare** вызывает
+`/api/traces/{id}/compare?with=…` и показывает diff метрик, агентов,
+артефактов, LLM-ответов и настроенных полей относительно другого запуска.
+
 Запуски чата остаются независимыми (для replay/аудита), а HITL-связи хранятся
 явно в трейсах: run записывает id заданных `PendingQuestion` в
 `asked_question_ids`, а id возобновлённых вопросов — в `resumed_question_ids`
@@ -141,7 +148,11 @@ artifact`, включая артефакты моста `human:{question_id}`), 
 HITL-карточки со ссылками между run'ами, ответы ассистента, записи/чтения и
 сводки спанов. Чтения в span/commit фиксируют только реально выбранные типовыми
 параметрами артефакты (trigger/последний для скалярных входов, все совпадения
-для списков), поэтому повторные HITL-запуски остаются компактными. Таймлайн сессии
+для списков), поэтому повторные HITL-запуски остаются компактными.
+`GET /api/sessions/{id}/timeline` принимает `include_artifacts=false` и
+`include_spans=false` для более лёгкого payload на длинных сессиях, а
+`GET /api/traces/{id}?span_limit=…&span_offset=…` догружает спаны лениво.
+Таймлайн сессии
 намеренно **не** нумерует ходы и не показывает переходы предыдущий/следующий
 ход: `session_id` (например UID пользователя) может использоваться повторно
 после сброса сессии в приложении, поэтому порядок задаётся id запуска/временем и
@@ -163,9 +174,11 @@ ask/answer-run'ы, время ожидания, ответ и типизиров
 трейс. Леджер не подчиняется retention трейсов (и удаляется вместе с сессией).
 
 `GET /api/hitl` отдаёт страницу вопросов с фильтрами (`status`, `kind`, `q`,
-`session_id`, `scope`, сортировка/порядок) и статистикой waiting/answered/
-expired. В дашборде это страница **`/hitl` (HITL inbox)**: stat-плитки, фильтры,
-таблица по одному вопросу на строку и выезжающая панель деталей с цепочкой
+`session_id`, `scope`, `agent`, `requested_by`, `answered_by`, `min_wait_ms`,
+сортировка/порядок) и статистикой waiting/answered/expired. В дашборде это
+страница **`/hitl` (HITL inbox)**: stat-плитки, фильтры статуса/поиска/агента/
+минимального ожидания, таблица по одному вопросу на строку и выезжающая панель
+деталей с цепочкой
 asked → answered → resolution, типизированным ответом, схемой, notes и
 ссылками на ask/answer-run'ы и таймлайн сессии. Общая таблица `/traces`
 сохраняет группировку answer-над-ask для отладки на уровне run'ов.
@@ -298,22 +311,36 @@ runtime — это аннотации, привязанные к `run_id` *по�
   Tree/Waterfall и подсвечивает его.
 - Поиск по трейсу фильтрует спаны/агентов/текст LLM; **copy link**, **copy JSON**
   и raw-**JSON** — в один клик.
-- Выделите несколько запусков, чтобы пометить или снять тег пакетно.
+- Таблица трейсов остаётся компактной: пустые колонки `workspace`/`tags`
+  скрываются, дополнительные настроенные колонки обрезаются с tooltip,
+  числовые колонки сжимаются по контенту. Выделите несколько запусков, чтобы
+  пакетно пометить/снять теги, экспортировать (JSONL) или удалить.
+- Rollup’ы usage/errors: `/api/traces` возвращает `llm_calls`, `tool_calls`,
+  `error_count`, `max_span_ms` на запуск; фильтры `agent`, `has_errors`,
+  `min_duration_ms`/`max_duration_ms`, `min_tokens`/`max_tokens` и сортировка по
+  `tokens`, `errors`, `llm_calls`, `tool_calls`, `max_span_ms`.
+- На странице запуска есть свёрнутая по умолчанию карточка **Artifacts** с
+  историей артефакта в широком модальном окне (`/api/artifacts/{id}/runs`) и
+  действие **Compare** (`/api/traces/{id}/compare?with=…`) с diff
+  метрик/агентов/артефактов/LLM/полей.
 - `manage tags` переименовывает, перекрашивает или удаляет тег во всех запусках.
 
 ```text
-GET    /api/traces?tag=bad-prompt&tag=review&tag_mode=all&q=refund&sort=duration_ms
+GET    /api/traces?tag=bad-prompt&tag=review&tag_mode=all&q=refund&sort=tokens&has_errors=true
 GET    /api/tags                       # фасеты: name, color, count
 POST   /api/traces/{id}/tags           # {tag, note}
 DELETE /api/traces/{id}/tags/{tag}
 POST   /api/traces/tags                # пакетно: {run_ids, tag, note}
 POST   /api/traces/tags/remove         # пакетно: {run_ids, tag}
+POST   /api/traces/delete              # пакетно: {run_ids}
 PATCH  /api/tags/{name}                # {new_name, color}
 DELETE /api/tags/{name}
-GET    /api/traces/export              # полные трейсы по текущему фильтру
+GET    /api/traces/export              # по фильтру или ?ids=...; format=json|jsonl
+GET    /api/traces/{id}/compare?with={other}
+GET    /api/artifacts/{id}/runs        # запуски и вхождения одного артефакта
 GET    /api/sessions                   # запуски по сессиям, с агрегатами
 GET    /api/sessions/{id}/runs         # хронологические запуски одной сессии
-GET    /api/sessions/{id}/timeline     # связные запуски, HITL-вопросы/ответы
+GET    /api/sessions/{id}/timeline     # ?include_artifacts=false&include_spans=false для лёгкого ответа
 GET    /api/hitl                       # question-centric HITL-леджер
 ```
 

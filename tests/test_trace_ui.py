@@ -328,6 +328,44 @@ def test_run_hitl_card_is_scoped_to_the_current_run():
         assert token in html
 
 
+def test_trace_ui_analytics_artifacts_compare_bulk_and_hitl_filters():
+    root = Path(reactifact.__file__).parent / "tracing" / "templates"
+    ui = (root / "ui.html").read_text()
+    for token in (
+        'id="f-errors"',
+        "has_errors",
+        "llm_calls",
+        "tool_calls",
+        'id="bulk-export"',
+        'id="bulk-delete"',
+        "/api/traces/delete",
+        "error_count",
+    ):
+        assert token in ui
+    run = (root / "ui_run.html").read_text()
+    for token in (
+        '<details class="card" id="artifacts-card"',
+        'id="artifact-history-modal"',
+        "modal xwide",
+        'id="compare-card"',
+        'id="compare-run"',
+        "collectRunArtifacts",
+        "openArtifactHistory",
+        "/api/artifacts/",
+        "/compare?with=",
+        "renderCompare",
+        "fields_diff",
+    ):
+        assert token in run
+    hitl = (root / "hitl.html").read_text()
+    for token in ('id="f-agent"', 'id="f-minwait"', "min_wait_ms", "agent"):
+        assert token in hitl
+    css = (root / "app.css").read_text()
+    assert ".stats{display:flex" in css and "max-width:220px" in css
+    assert ".modal.xwide" in css and "#runs table{min-width:0;}" in css
+    assert "showScope" in ui and "showTags" in ui
+
+
 def test_traces_table_groups_hitl_runs_into_a_ladder():
     root = Path(reactifact.__file__).parent / "tracing" / "templates"
     html = (root / "ui.html").read_text()
@@ -345,7 +383,7 @@ def test_traces_table_groups_hitl_runs_into_a_ladder():
         "resolves",
         "HITL ask",
         "HITL answer",
-        "<th>hitl</th>",
+        '<th class="col-hitl">hitl</th>',
         "col-hitl",
         "data-hitl-parent",
         "hitl-group",

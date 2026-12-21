@@ -104,6 +104,10 @@ def _row_for_query(now: datetime) -> tuple[Any, ...]:
         "q-prev",
         ["ask-1"],
         ["resume-1"],
+        1,
+        2,
+        0,
+        1.0,
     )
 
 
@@ -194,7 +198,7 @@ def test_postgres_store_pools_and_reuses_connections(monkeypatch: Any) -> None:
         if "CREATE" in sql or "ALTER" in sql:
             return []
         if sql.startswith("SELECT COUNT(*), COALESCE(SUM(duration_ms)"):
-            return [(0, 0, 0, 0)]
+            return [(0, 0, 0, 0, 0, 0, 0)]
         return []
 
     state.handler = handler
@@ -273,7 +277,7 @@ def test_postgres_store_query_columns_children_get_and_field_values(
 
     def handler(sql: str, args: tuple[Any, ...]) -> list[tuple[Any, ...]]:
         if sql.startswith("SELECT COUNT(*), COALESCE(SUM(duration_ms)"):
-            return [(1, 12.34, 5, 6)]
+            return [(1, 12.34, 5, 6, 0, 1, 0)]
         if sql.startswith("SELECT id, session_id, scope, parent_run_id"):
             return [_row_for_query(now)]
         if sql.startswith("SELECT rt.run_id, rt.tag"):
@@ -424,7 +428,11 @@ def test_postgres_store_query_columns_children_get_and_field_values(
     state.handler = lambda sql, args: (
         []
         if "CREATE" in sql or "ALTER" in sql
-        else ([(0, 0, 0, 0)] if sql.startswith("SELECT COUNT(*), COALESCE") else [])
+        else (
+            [(0, 0, 0, 0, 0, 0, 0)]
+            if sql.startswith("SELECT COUNT(*), COALESCE")
+            else []
+        )
     )
     empty = asyncio.run(store.query())
     assert empty["items"] == [] and empty["total"] == 0
@@ -916,6 +924,10 @@ def test_postgres_columns_related_run_and_chat_timeline(monkeypatch: Any) -> Non
             "",
             ["q1"],
             [],
+            0,
+            0,
+            0,
+            0.0,
         ),
         (
             "answer",
@@ -933,6 +945,10 @@ def test_postgres_columns_related_run_and_chat_timeline(monkeypatch: Any) -> Non
             "q1",
             [],
             ["q1"],
+            0,
+            0,
+            0,
+            0.0,
         ),
     ]
     meta_rows = [
@@ -944,7 +960,7 @@ def test_postgres_columns_related_run_and_chat_timeline(monkeypatch: Any) -> Non
         if "CREATE" in sql or "ALTER" in sql:
             return []
         if sql.startswith("SELECT COUNT(*), COALESCE(SUM(duration_ms)"):
-            return [(2, 30.0, 0, 0)]
+            return [(2, 30.0, 0, 0, 0, 0, 0)]
         if sql.startswith(
             "SELECT id, session_id, scope, parent_run_id, branch, metadata"
         ):
@@ -981,3 +997,92 @@ def test_postgres_columns_related_run_and_chat_timeline(monkeypatch: Any) -> Non
     assert by_id["answer"]["fields"]["HITL answer"] == "yes, approve it"
     assert by_id["answer"]["fields"]["Assistant message"] == "Refund approved."
     assert by_id["answer"]["fields"]["Question"] == "I'd like a refund"
+
+
+def test_postgres_artifact_history_bulk_delete_and_query_filters(
+    monkeypatch: Any,
+) -> None:
+    state = _State()
+    _install_fake_psycopg(monkeypatch, state)
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+
+    def span_row(run_id: str, artifact_id: str) -> tuple[Any, ...]:
+        return (
+            run_id,
+            "agent",
+            [
+                {
+                    "artifact_id": artifact_id,
+                    "version": 1,
+                    "data_type": "Answer",
+                    "op_type": "read",
+                    "data": '{"a": 1}',
+                }
+            ],
+            [
+                {
+                    "artifact_id": artifact_id,
+                    "version": 2,
+                    "data_type": "Answer",
+                    "op_type": "create",
+                    "data": '{"a": 2}',
+                }
+            ],
+            [
+                {
+                    "source_id": artifact_id,
+                    "relation": "derived_from",
+                    "target_id": "q1",
+                    "source_type": "Answer",
+                    "target_type": "Question",
+                }
+            ],
+            artifact_id,
+            "Answer",
+        )
+
+    def handler(sql: str, args: tuple[Any, ...]) -> list[tuple[Any, ...]]:
+        if "CREATE" in sql or "ALTER" in sql:
+            return []
+        if sql.startswith("SELECT COUNT(*) FROM runs WHERE (EXISTS"):
+            return [(1,)]
+        if sql.startswith(
+            "SELECT id, session_id, scope, parent_run_id, branch, metadata, started_at, duration_ms, outcome, prompt_tokens, completion_tokens, asked_question_ids, resumed_question_ids"
+        ):
+            return [
+                (
+                    "run1",
+                    "s1",
+                    "scope1",
+                    "parent",
+                    "main",
+                    {"m": "v"},
+                    now,
+                    12.0,
+                    "completed",
+                    2,
+                    3,
+                    ["q-ask"],
+                    [],
+                )
+            ]
+        if sql.startswith("SELECT run_id, agent, reads, writes, relations"):
+            return [span_row("run1", "a1")]
+        if sql.startswith("SELECT id FROM runs WHERE id = ANY"):
+            return [("run1",), ("run2",)]
+        if sql.startswith("DELETE FROM"):
+            return []
+        return []
+
+    state.handler = handler
+    store = PostgresStore("postgresql://test/db")
+    history = asyncio.run(store.artifact_runs("a1", scope="scope1"))
+    assert history["total"] == 1
+    item = history["items"][0]
+    assert item["id"] == "run1"
+    roles = {o["role"] for o in item["occurrences"]}
+    assert {"event", "read", "write", "relation_source"} <= roles
+    # run-level HITL question id included in the SQL match args
+    qhistory = asyncio.run(store.artifact_runs("q-ask", scope="scope1"))
+    assert qhistory["items"][0]["occurrences"][0]["role"] == "asked_question"
+    assert asyncio.run(store.delete_runs(["run1", "run2", "run1"])) == 2

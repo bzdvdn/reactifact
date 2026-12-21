@@ -21,12 +21,13 @@ import json
 import sqlite3
 import time
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
 
 from ._shared import (
     SORT_COLUMNS,
+    artifact_occurrences,
     decisions_from_value,
     iso,
     like,
@@ -79,6 +80,12 @@ class TraceReader(Protocol):
         tags: list[str] | None = None,
         tag_mode: str = "any",
         q: str | None = None,
+        agent: str | None = None,
+        has_errors: bool | None = None,
+        min_duration_ms: float | None = None,
+        max_duration_ms: float | None = None,
+        min_tokens: int | None = None,
+        max_tokens: int | None = None,
         sort: str = "started_at",
         order: str = "desc",
         columns: Sequence[TraceColumn] | None = None,
@@ -119,6 +126,10 @@ class TraceReader(Protocol):
         status: str | None = None,
         kind: str | None = None,
         q: str | None = None,
+        agent: str | None = None,
+        requested_by: str | None = None,
+        answered_by: str | None = None,
+        min_wait_ms: float | None = None,
         sort: str = "asked_at",
         order: str = "desc",
         limit: int = 50,
@@ -224,7 +235,11 @@ class TraceStore:
                 idempotency_key TEXT NOT NULL DEFAULT '',
                 resumed_question_id TEXT NOT NULL DEFAULT '',
                 asked_question_ids TEXT NOT NULL DEFAULT '[]',
-                resumed_question_ids TEXT NOT NULL DEFAULT '[]'
+                resumed_question_ids TEXT NOT NULL DEFAULT '[]',
+                llm_calls_count INTEGER NOT NULL DEFAULT 0,
+                tool_calls_count INTEGER NOT NULL DEFAULT 0,
+                error_count INTEGER NOT NULL DEFAULT 0,
+                max_span_ms REAL NOT NULL DEFAULT 0
             );
             CREATE TABLE IF NOT EXISTS spans (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -394,6 +409,24 @@ class TraceStore:
                 self._conn.execute(
                     f"ALTER TABLE runs ADD COLUMN {column} TEXT NOT NULL DEFAULT '[]'"
                 )
+        added_rollups = False
+        for column, ddl in (
+            (
+                "llm_calls_count",
+                "llm_calls_count INTEGER NOT NULL DEFAULT 0",
+            ),
+            (
+                "tool_calls_count",
+                "tool_calls_count INTEGER NOT NULL DEFAULT 0",
+            ),
+            ("error_count", "error_count INTEGER NOT NULL DEFAULT 0"),
+            ("max_span_ms", "max_span_ms REAL NOT NULL DEFAULT 0"),
+        ):
+            if column not in run_cols:
+                self._conn.execute(f"ALTER TABLE runs ADD COLUMN {ddl}")
+                added_rollups = True
+        if added_rollups:
+            self._backfill_rollups_sync()
         self._conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_runs_scope_started "
             "ON runs(scope, started_at DESC)"
@@ -470,6 +503,12 @@ class TraceStore:
         tags: list[str] | None = None,
         tag_mode: str = "any",
         q: str | None = None,
+        agent: str | None = None,
+        has_errors: bool | None = None,
+        min_duration_ms: float | None = None,
+        max_duration_ms: float | None = None,
+        min_tokens: int | None = None,
+        max_tokens: int | None = None,
         sort: str = "started_at",
         order: str = "desc",
         columns: Sequence[TraceColumn] | None = None,
@@ -486,6 +525,12 @@ class TraceStore:
             tags,
             tag_mode,
             q,
+            agent,
+            has_errors,
+            min_duration_ms,
+            max_duration_ms,
+            min_tokens,
+            max_tokens,
             sort,
             order,
             columns,
@@ -537,6 +582,19 @@ class TraceStore:
     ) -> dict[str, str]:
         return await asyncio.to_thread(self._field_values_for_run_sync, run_id, columns)
 
+    async def artifact_runs(
+        self,
+        artifact_id: str,
+        *,
+        scope: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        """Runs that read/wrote/triggered/related one artifact, with occurrences."""
+        return await asyncio.to_thread(
+            self._artifact_runs_sync, artifact_id, scope, limit, offset
+        )
+
     async def sessions(
         self,
         *,
@@ -555,6 +613,10 @@ class TraceStore:
         status: str | None = None,
         kind: str | None = None,
         q: str | None = None,
+        agent: str | None = None,
+        requested_by: str | None = None,
+        answered_by: str | None = None,
+        min_wait_ms: float | None = None,
         sort: str = "asked_at",
         order: str = "desc",
         limit: int = 50,
@@ -568,6 +630,10 @@ class TraceStore:
             status,
             kind,
             q,
+            agent,
+            requested_by,
+            answered_by,
+            min_wait_ms,
             sort,
             order,
             limit,
@@ -577,6 +643,10 @@ class TraceStore:
     async def delete_run(self, trace_id: str) -> bool:
         """Deletes one run and its spans/tags; returns whether it existed."""
         return await asyncio.to_thread(self._delete_run_sync, trace_id)
+
+    async def delete_runs(self, run_ids: list[str]) -> int:
+        """Deletes a batch of runs (and their spans/tags); returns removed."""
+        return await asyncio.to_thread(self._delete_runs_sync, run_ids)
 
     async def delete_session(self, session_id: str) -> int:
         """Deletes every run of a session; returns the number removed."""
@@ -636,8 +706,10 @@ class TraceStore:
             "metadata, started_at, duration_ms, outcome, prompt_tokens, "
             "completion_tokens, truncated, decisions, invocation_id, "
             "invocation_scope, idempotency_key, resumed_question_id, "
-            "asked_question_ids, resumed_question_ids) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "asked_question_ids, resumed_question_ids, llm_calls_count, "
+            "tool_calls_count, error_count, max_span_ms) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
+            "?, ?, ?, ?)",
             run_insert_values(trace, timestamp=lambda moment: moment.timestamp()),
         )
         if trace.spans:
@@ -657,6 +729,23 @@ class TraceStore:
                 ],
             )
         self._update_hitl_sync(trace)
+
+    def _backfill_rollups_sync(self) -> None:
+        """Populate rollup columns for runs stored before they existed."""
+        self._conn.execute(
+            "UPDATE runs SET "
+            "error_count = (SELECT COUNT(*) FROM spans WHERE spans.run_id = runs.id "
+            "AND COALESCE(spans.error, '') != ''), "
+            "max_span_ms = COALESCE((SELECT MAX(latency_ms) FROM spans "
+            "WHERE spans.run_id = runs.id), 0), "
+            "llm_calls_count = COALESCE((SELECT SUM("
+            "CASE WHEN json_valid(llm_calls) THEN json_array_length(llm_calls) "
+            "ELSE 0 END) FROM spans WHERE spans.run_id = runs.id), 0), "
+            "tool_calls_count = COALESCE((SELECT SUM("
+            "CASE WHEN json_valid(tools) THEN json_array_length(tools) "
+            "ELSE 0 END) FROM spans WHERE spans.run_id = runs.id), 0)"
+        )
+        self._conn.commit()
 
     _HITL_COLUMNS = HITL_COLUMNS
 
@@ -752,6 +841,10 @@ class TraceStore:
         status: str | None,
         kind: str | None,
         q: str | None,
+        agent: str | None,
+        requested_by: str | None,
+        answered_by: str | None,
+        min_wait_ms: float | None,
         sort: str,
         order: str,
         limit: int,
@@ -779,6 +872,22 @@ class TraceStore:
         if kind is not None:
             where.append("kind = ?")
             args.append(kind)
+        if agent is not None:
+            where.append("asked_agent = ?")
+            args.append(agent)
+        if requested_by is not None:
+            where.append("requested_by = ?")
+            args.append(requested_by)
+        if answered_by is not None:
+            where.append("answered_by = ?")
+            args.append(answered_by)
+        if min_wait_ms is not None:
+            cutoff = iso(now - timedelta(milliseconds=min_wait_ms))
+            where.append(
+                "((answered = 1 AND COALESCE(wait_ms, 0) >= ?) OR "
+                "(answered = 0 AND asked_at != '' AND asked_at <= ?))"
+            )
+            args.extend([min_wait_ms, cutoff])
         if q:
             pattern = like(q)
             where.append(
@@ -853,6 +962,32 @@ class TraceStore:
         self._conn.execute("DELETE FROM runs WHERE id = ?", (trace_id,))
         self._conn.commit()
         return True
+
+    def _delete_runs_sync(self, run_ids: list[str]) -> int:
+        ids = list(dict.fromkeys(str(item) for item in run_ids if item))
+        if not ids:
+            return 0
+        placeholders = ",".join("?" for _ in ids)
+        existing = [
+            row[0]
+            for row in self._conn.execute(
+                f"SELECT id FROM runs WHERE id IN ({placeholders})", tuple(ids)
+            ).fetchall()
+        ]
+        if not existing:
+            return 0
+        placeholders = ",".join("?" for _ in existing)
+        self._conn.execute(
+            f"DELETE FROM spans WHERE run_id IN ({placeholders})", tuple(existing)
+        )
+        self._conn.execute(
+            f"DELETE FROM run_tags WHERE run_id IN ({placeholders})", tuple(existing)
+        )
+        self._conn.execute(
+            f"DELETE FROM runs WHERE id IN ({placeholders})", tuple(existing)
+        )
+        self._conn.commit()
+        return len(existing)
 
     def _delete_session_sync(self, session_id: str) -> int:
         rows = self._conn.execute(
@@ -1043,6 +1178,12 @@ class TraceStore:
         tags: list[str] | None,
         tag_mode: str,
         q: str | None,
+        agent: str | None = None,
+        has_errors: bool | None = None,
+        min_duration_ms: float | None = None,
+        max_duration_ms: float | None = None,
+        min_tokens: int | None = None,
+        max_tokens: int | None = None,
     ) -> tuple[str, list[Any]]:
         where: list[str] = []
         args: list[Any] = []
@@ -1085,6 +1226,29 @@ class TraceStore:
                 "AND (s.agent LIKE ? ESCAPE '!' OR s.error LIKE ? ESCAPE '!')))"
             )
             args.extend([pattern, pattern, pattern, pattern, pattern])
+        if agent is not None:
+            where.append(
+                "EXISTS (SELECT 1 FROM spans s WHERE s.run_id = runs.id "
+                "AND s.agent = ?)"
+            )
+            args.append(agent)
+        if has_errors is not None:
+            error_clause = (
+                "(error_count > 0 OR (outcome != 'completed' AND outcome != ''))"
+            )
+            where.append(error_clause if has_errors else f"NOT {error_clause}")
+        if min_duration_ms is not None:
+            where.append("duration_ms >= ?")
+            args.append(min_duration_ms)
+        if max_duration_ms is not None:
+            where.append("duration_ms <= ?")
+            args.append(max_duration_ms)
+        if min_tokens is not None:
+            where.append("(prompt_tokens + completion_tokens) >= ?")
+            args.append(min_tokens)
+        if max_tokens is not None:
+            where.append("(prompt_tokens + completion_tokens) <= ?")
+            args.append(max_tokens)
         where_sql = (" WHERE " + " AND ".join(where)) if where else ""
         return where_sql, args
 
@@ -1115,6 +1279,12 @@ class TraceStore:
         tags: list[str] | None,
         tag_mode: str,
         q: str | None,
+        agent: str | None,
+        has_errors: bool | None,
+        min_duration_ms: float | None,
+        max_duration_ms: float | None,
+        min_tokens: int | None,
+        max_tokens: int | None,
         sort: str,
         order: str,
         columns: Sequence[TraceColumn] | None,
@@ -1126,14 +1296,31 @@ class TraceStore:
         Returns ``{"items": [...], "total": n}``, where total is before pagination.
         """
         where_sql, args = self._where(
-            session_id, scope, outcome, branch, parent_run_id, tags, tag_mode, q
+            session_id,
+            scope,
+            outcome,
+            branch,
+            parent_run_id,
+            tags,
+            tag_mode,
+            q,
+            agent,
+            has_errors,
+            min_duration_ms,
+            max_duration_ms,
+            min_tokens,
+            max_tokens,
         )
         sort_col = SORT_COLUMNS.get(sort, "started_at")
         direction = "ASC" if order.lower() == "asc" else "DESC"
 
         totals = self._conn.execute(
             f"SELECT COUNT(*), COALESCE(SUM(duration_ms), 0), "
-            f"COALESCE(SUM(prompt_tokens), 0), COALESCE(SUM(completion_tokens), 0) "
+            f"COALESCE(SUM(prompt_tokens), 0), COALESCE(SUM(completion_tokens), 0), "
+            f"COALESCE(SUM(CASE WHEN error_count > 0 OR "
+            f"(outcome != 'completed' AND outcome != '') THEN 1 ELSE 0 END), 0), "
+            f"COALESCE(SUM(llm_calls_count), 0), "
+            f"COALESCE(SUM(tool_calls_count), 0) "
             f"FROM runs{where_sql}",
             tuple(args),
         ).fetchone()
@@ -1143,12 +1330,16 @@ class TraceStore:
             "duration_ms": round(totals[1], 1),
             "prompt_tokens": totals[2],
             "completion_tokens": totals[3],
+            "errors": totals[4],
+            "llm_calls": totals[5],
+            "tool_calls": totals[6],
         }
         rows = self._conn.execute(
             f"SELECT id, session_id, scope, parent_run_id, branch, metadata, "
             f"started_at, duration_ms, outcome, prompt_tokens, completion_tokens, "
             f"(SELECT COUNT(*) FROM spans WHERE run_id = runs.id) AS spans_count, "
-            f"resumed_question_id, asked_question_ids, resumed_question_ids "
+            f"resumed_question_id, asked_question_ids, resumed_question_ids, "
+            f"llm_calls_count, tool_calls_count, error_count, max_span_ms "
             f"FROM runs{where_sql} ORDER BY {sort_col} {direction}, "
             "rowid ASC LIMIT ? OFFSET ?",
             (*args, limit, offset),
@@ -1196,6 +1387,10 @@ class TraceStore:
                 "resumed_question_id": str(row[12] or "") if len(row) > 12 else "",
                 "asked_question_ids": (string_list(row[13]) if len(row) > 13 else []),
                 "resumed_question_ids": (string_list(row[14]) if len(row) > 14 else []),
+                "llm_calls": row[15] if len(row) > 15 else 0,
+                "tool_calls": row[16] if len(row) > 16 else 0,
+                "error_count": row[17] if len(row) > 17 else 0,
+                "max_span_ms": round(row[18], 1) if len(row) > 18 else 0.0,
                 "tags": tags_by_run.get(row[0], []),
                 "fields": fields_by_run.get(row[0], {}),
                 "fields_truncated": bool(
@@ -1485,6 +1680,96 @@ class TraceStore:
             asked_question_ids=string_list(row[15]) if len(row) > 15 else [],
             resumed_question_ids=string_list(row[16]) if len(row) > 16 else [],
         )
+
+    def _artifact_runs_sync(
+        self,
+        artifact_id: str,
+        scope: str | None,
+        limit: int,
+        offset: int,
+    ) -> dict[str, Any]:
+        where = [
+            "(EXISTS (SELECT 1 FROM spans s WHERE s.run_id = runs.id AND ("
+            "s.event_artifact_id = ? OR "
+            "EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(s.reads) "
+            "THEN s.reads ELSE '[]' END) j WHERE "
+            "json_extract(j.value, '$.artifact_id') = ?) OR "
+            "EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(s.writes) "
+            "THEN s.writes ELSE '[]' END) j WHERE "
+            "json_extract(j.value, '$.artifact_id') = ?) OR "
+            "EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(s.relations) "
+            "THEN s.relations ELSE '[]' END) j WHERE "
+            "json_extract(j.value, '$.source_id') = ? OR "
+            "json_extract(j.value, '$.target_id') = ?)"
+            ")) OR EXISTS (SELECT 1 FROM json_each(CASE WHEN "
+            "json_valid(runs.asked_question_ids) THEN runs.asked_question_ids "
+            "ELSE '[]' END) j WHERE j.value = ?) OR EXISTS (SELECT 1 FROM "
+            "json_each(CASE WHEN json_valid(runs.resumed_question_ids) THEN "
+            "runs.resumed_question_ids ELSE '[]' END) j WHERE j.value = ?))"
+        ]
+        args: list[Any] = [artifact_id] * 7
+        if scope is not None:
+            where.append("runs.scope = ?")
+            args.append(scope)
+        where_sql = " WHERE " + " AND ".join(where)
+        total = self._conn.execute(
+            f"SELECT COUNT(*) FROM runs{where_sql}", tuple(args)
+        ).fetchone()[0]
+        rows = self._conn.execute(
+            "SELECT id, session_id, scope, parent_run_id, branch, metadata, "
+            "started_at, duration_ms, outcome, prompt_tokens, completion_tokens, "
+            "asked_question_ids, resumed_question_ids "
+            f"FROM runs{where_sql} ORDER BY started_at DESC, rowid ASC "
+            "LIMIT ? OFFSET ?",
+            (*args, limit, offset),
+        ).fetchall()
+        run_ids = [row[0] for row in rows]
+        spans_by_run: dict[str, list[tuple[Any, ...]]] = {}
+        if run_ids:
+            placeholders = ",".join("?" for _ in run_ids)
+            for span_row in self._conn.execute(
+                "SELECT run_id, agent, reads, writes, relations, "
+                "event_artifact_id, event_artifact_type FROM spans "
+                f"WHERE run_id IN ({placeholders}) ORDER BY run_id, id",
+                tuple(run_ids),
+            ).fetchall():
+                spans_by_run.setdefault(span_row[0], []).append(span_row[1:])
+        items: list[dict[str, Any]] = []
+        for row in rows:
+            occurrences = artifact_occurrences(
+                artifact_id, spans_by_run.get(row[0], [])
+            )
+            for role, value in (
+                ("asked_question", row[11]),
+                ("resumed_question", row[12]),
+            ):
+                if artifact_id in string_list(value):
+                    occurrences.append(
+                        {
+                            "role": role,
+                            "op_type": role,
+                            "version": 0,
+                            "agent": "",
+                            "data_type": "PendingQuestion",
+                        }
+                    )
+            items.append(
+                {
+                    "id": row[0],
+                    "session_id": row[1],
+                    "scope": row[2],
+                    "parent_run_id": row[3],
+                    "branch": row[4],
+                    "metadata": json.loads(row[5] or "{}"),
+                    "started_at": row[6],
+                    "duration_ms": round(row[7], 1),
+                    "outcome": row[8],
+                    "prompt_tokens": row[9],
+                    "completion_tokens": row[10],
+                    "occurrences": occurrences,
+                }
+            )
+        return {"artifact_id": artifact_id, "items": items, "total": int(total)}
 
     def _sessions_sync(
         self, scope: str | None, q: str | None, limit: int, offset: int

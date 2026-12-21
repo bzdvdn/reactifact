@@ -51,6 +51,7 @@
       <div class="spacer"></div>
       <button class="btn sm" id="copy-link"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.1 0l3-3a5 5 0 0 0-7.1-7.1L11 4.9"/><path d="M14 11a5 5 0 0 0-7.1 0l-3 3A5 5 0 0 0 11 21.1l1.9-1.9"/></svg><span data-label>link</span></button>
       <button class="btn sm" id="copy-json"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span data-label>json</span></button>
+      <button class="btn sm" id="compare-run">compare</button>
       <button class="btn sm" id="open-contracts">contracts</button>
       <button class="btn sm danger" id="delete-run">delete</button>
       <button class="btn sm" id="toggle-json">{ } raw</button>
@@ -66,6 +67,14 @@
         <div class="card-body"><div id="tree"></div></div>
       </div>
       <div class="card" id="fields-card" style="display:none"><div class="card-head"><h2>Fields</h2><span class="hint">configured artifact columns (see <code>create_trace_router(columns=…)</code>)</span></div><div class="card-body"><div class="field-list" id="fields"></div></div></div>
+      <details class="card" id="artifacts-card" style="display:none">
+        <summary class="card-head"><span class="caret">▸</span><h2>Artifacts</h2><span class="hint">artifacts read, written, triggered or linked by this run — click history to see other runs</span></summary>
+        <div class="card-body"><div id="artifacts"></div></div>
+      </details>
+      <div class="card" id="compare-card" style="display:none">
+        <div class="card-head"><h2>Compare</h2><span class="hint" id="compare-title"></span><div class="spacer"></div><button class="btn sm" id="compare-close">close</button></div>
+        <div class="card-body" id="compare-body"></div>
+      </div>
       <div class="card"><div class="card-head"><h2>Review</h2><span class="hint">tag this run so you can find it later and fix the prompt/behaviour it exposes</span></div><div class="card-body"><div id="annot"></div></div></div>
       <div class="card" id="work-card">
         <div class="card-head">
@@ -104,6 +113,12 @@
   </div>
 </div>
 <datalist id="taglist"></datalist>
+<div class="modal-bg" id="artifact-history-modal">
+  <div class="modal xwide">
+    <div class="modal-head"><h2 id="artifact-history-title">Artifact history</h2><span class="hint" id="artifact-history-sub"></span><div class="spacer"></div><button class="btn sm" id="artifact-history-close">close</button></div>
+    <div class="modal-body" id="artifact-history"></div>
+  </div>
+</div>
 <div class="modal-bg" id="data-modal">
   <div class="modal wide">
     <div class="modal-head"><h2 id="data-modal-title">Artifact</h2><div class="spacer"></div><button class="btn sm" id="data-modal-close">close</button></div>
@@ -212,6 +227,7 @@ function setupDiagram(){
 }
 function tile(k,v,title){return '<div class="stat-tile"'+(title?' title="'+escapeHtml(title)+'"':'')+'><div class="k">'+k+'</div><div class="v">'+v+'</div></div>';}
 function fmtTime(t){try{const d=typeof t==='number'?new Date(t*1000):new Date(t);return d.toLocaleString();}catch(_){return '—';}}
+function fmtShortDateTime(t){try{const d=typeof t==='number'?new Date(t*1000):new Date(t);if(isNaN(d.getTime()))return ['—',''];return [d.toLocaleDateString(undefined,{day:'2-digit',month:'2-digit',year:'2-digit'}),d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'})];}catch(_){return ['—',''];}}
 function escapeHtml(s){return String(s??'').replace(/[&<>"']/g,(ch)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
 function debounce(fn,ms){let t;return(...a)=>{clearTimeout(t);t=setTimeout(()=>fn(...a),ms||150);};}
 function hex(c){return /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(String(c||''))?c:'';}
@@ -517,6 +533,136 @@ async function loadSessionInfo(trace){
   nav.innerHTML='<a class="btn sm" href="__BASE__/sessions/'+encodeURIComponent(trace.session_id)+'#run-'+encodeURIComponent(trace.id)+'">session timeline</a>'+
     '<a class="btn sm" href="__BASE__/sessions/'+encodeURIComponent(trace.session_id)+'">all runs in this session</a>';
 }
+let RUN_ARTIFACTS={};
+function collectRunArtifacts(t){
+  const map={};
+  const add=(id,dataType,role,version,op,agent)=>{
+    const key=String(id||'');if(!key)return;
+    let a=map[key];
+    if(!a)a=map[key]={id:key,data_type:'',versions:new Set(),roles:new Set(),ops:new Set(),agents:new Set()};
+    if(dataType)a.data_type=dataType;
+    if(version!==undefined&&version!==null)a.versions.add(Number(version)||0);
+    if(role)a.roles.add(role);
+    if(op)a.ops.add(op);
+    if(agent)a.agents.add(agent);
+  };
+  for(const s of (t&&t.spans)||[]){
+    if(s.event_artifact_id)add(s.event_artifact_id,s.event_artifact_type,'event',0,'trigger',s.agent);
+    for(const r of s.reads||[])add(r.artifact_id,r.data_type,'read',r.version,r.op_type,s.agent);
+    for(const w of s.writes||[])add(w.artifact_id,w.data_type,'write',w.version,w.op_type,s.agent);
+    for(const rel of s.relations||[]){
+      if(rel.source_id)add(rel.source_id,rel.source_type,'relation_source',0,rel.relation,s.agent);
+      if(rel.target_id)add(rel.target_id,rel.target_type,'relation_target',0,rel.relation,s.agent);
+    }
+  }
+  for(const q of (t&&t.asked_question_ids)||[])add(q,'PendingQuestion','asked',0,'ask','');
+  for(const q of (t&&t.resumed_question_ids)||[])add(q,'PendingQuestion','resumed',0,'resume','');
+  if(t&&t.resumed_question_id)add(t.resumed_question_id,'PendingQuestion','resumed',0,'resume','');
+  return Object.values(map).sort((a,b)=>((a.data_type||'').localeCompare(b.data_type||'')||a.id.localeCompare(b.id)));
+}
+function renderArtifacts(t){
+  const card=document.getElementById('artifacts-card'),el=document.getElementById('artifacts');
+  if(!card||!el)return;
+  const list=collectRunArtifacts(t);RUN_ARTIFACTS={};
+  if(!list.length){card.style.display='none';el.innerHTML='';return;}
+  card.style.display='block';
+  if(el.innerHTML==='')card.open=false;
+  el.innerHTML='<div class="table-wrap"><table><thead><tr><th>type</th><th>artifact</th><th>versions</th><th>roles</th><th>ops</th><th>agents</th><th></th></tr></thead><tbody>'+
+    list.map(a=>{
+      RUN_ARTIFACTS[a.id]=a;
+      const roles=Array.from(a.roles).join(', ');
+      const ops=Array.from(a.ops).filter(Boolean).join(', ')||'—';
+      const agents=Array.from(a.agents).filter(Boolean).join(', ')||'—';
+      const versions=Array.from(a.versions).sort((x,y)=>x-y).join(', ');
+      return '<tr><td><code>'+escapeHtml(a.data_type||'—')+'</code></td>'+
+        '<td><code title="'+escapeHtml(a.id)+'">#'+escapeHtml(shortId(a.id))+'</code></td>'+
+        '<td>'+escapeHtml(versions)+'</td><td>'+escapeHtml(roles)+'</td><td>'+escapeHtml(ops)+'</td>'+
+        '<td class="muted">'+escapeHtml(agents)+'</td>'+
+        '<td><button class="btn sm" data-art-history="'+escapeHtml(a.id)+'">history</button></td></tr>';
+    }).join('')+'</tbody></table></div>';
+}
+async function openArtifactHistory(id){
+  const modal=document.getElementById('artifact-history-modal');
+  const el=document.getElementById('artifact-history');
+  const title=document.getElementById('artifact-history-title');
+  const sub=document.getElementById('artifact-history-sub');
+  if(!modal||!el)return;
+  modal.classList.add('show');
+  if(title)title.innerHTML='Artifact history <code>#'+escapeHtml(shortId(id))+'</code>';
+  if(sub)sub.textContent='';
+  el.innerHTML='<div class="muted">Loading artifact history…</div>';
+  const q=new URLSearchParams();q.set('limit','100');if(TRACE&&TRACE.scope)q.set('scope',TRACE.scope);
+  try{
+    const res=await fetch('__BASE__/api/artifacts/'+encodeURIComponent(id)+'/runs?'+q.toString());
+    if(!res.ok)throw new Error('HTTP '+res.status);
+    const d=await res.json();
+    const items=d.items||[];
+    if(sub)sub.textContent=Number(d.total||items.length)+' run(s) · '+id;
+    if(!items.length){el.innerHTML='<div class="muted">No runs recorded for this artifact.</div>';return;}
+    el.innerHTML='<div class="table-wrap"><table><thead><tr><th>run</th><th>session</th><th>outcome</th><th style="text-align:right">duration</th><th>occurrences</th></tr></thead><tbody>'+
+      items.map(run=>{
+        const occ=(run.occurrences||[]).map(o=>{
+          const op=(o.role||'')+(o.op_type?' · '+o.op_type:'')+' v'+(o.version||0)+(o.agent?' · '+o.agent:'');
+          return '<span class="chip" style="margin:1px 3px 1px 0">'+escapeHtml(op)+'</span>';
+        }).join('');
+        return '<tr><td><a href="__BASE__/traces/'+encodeURIComponent(run.id)+'">#'+escapeHtml(shortId(run.id))+'</a></td>'+
+          '<td>'+escapeHtml(run.session_id||'—')+'</td><td>'+escapeHtml(run.outcome||'—')+'</td>'+
+          '<td class="num" style="text-align:right">'+Number(run.duration_ms||0).toFixed(0)+' ms</td><td>'+occ+'</td></tr>';
+      }).join('')+'</tbody></table></div>';
+  }catch(err){
+    el.innerHTML='<div class="muted">Could not load artifact history — '+escapeHtml(err&&err.message?err.message:String(err))+'</div>';
+  }
+}
+function closeArtifactHistory(){const modal=document.getElementById('artifact-history-modal');if(modal)modal.classList.remove('show');}
+function compareMetricRow(label,m){
+  const delta=Number(m.delta||0);
+  const sign=delta>0?'+':'';
+  const cls=delta===0?'':(delta>0?'amber':'ok');
+  return '<tr><td>'+escapeHtml(label)+'</td><td class="num">'+escapeHtml(String(m.left))+'</td><td class="num">'+escapeHtml(String(m.right))+'</td><td class="num '+(cls==='amber'?'':'')+'">'+escapeHtml(sign+delta)+'</td></tr>';
+}
+function renderCompare(d){
+  const card=document.getElementById('compare-card'),body=document.getElementById('compare-body'),title=document.getElementById('compare-title');
+  if(!card||!body||!title)return;
+  card.style.display='block';
+  title.innerHTML='#'+escapeHtml(shortId(d.left||''))+' → #'+escapeHtml(shortId(d.right||''));
+  const s=d.summary||{};
+  const metrics=['duration_ms','total_tokens','prompt_tokens','completion_tokens','spans','llm_calls','tool_calls','errors','max_span_ms'];
+  let html='<div class="table-wrap"><table><thead><tr><th>metric</th><th style="text-align:right">this run</th><th style="text-align:right">other</th><th style="text-align:right">delta</th></tr></thead><tbody>'+
+    metrics.filter(k=>s[k]).map(k=>compareMetricRow(k,s[k])).join('')+'</tbody></table></div>';
+  const agents=(d.agents||[]).filter(a=>a.status!=='same');
+  if(agents.length){
+    html+='<h3 style="margin:14px 0 6px">Agents</h3><div class="table-wrap"><table><thead><tr><th>agent</th><th>status</th><th style="text-align:right">spans</th><th style="text-align:right">ms</th><th style="text-align:right">delta ms</th><th style="text-align:right">errors</th></tr></thead><tbody>'+
+      agents.map(a=>'<tr><td><code>'+escapeHtml(a.agent)+'</code></td><td><span class="badge '+(a.status==='added'?'ok':(a.status==='removed'?'err':'amber'))+'">'+escapeHtml(a.status)+'</span></td>'+
+        '<td class="num">'+a.left_count+' → '+a.right_count+'</td><td class="num">'+Number(a.left_ms||0).toFixed(1)+' → '+Number(a.right_ms||0).toFixed(1)+'</td>'+
+        '<td class="num">'+(Number(a.delta_ms||0)>0?'+':'')+Number(a.delta_ms||0).toFixed(1)+'</td><td class="num">'+a.left_errors+' → '+a.right_errors+'</td></tr>').join('')+
+      '</tbody></table></div>';
+  }
+  const art=d.artifacts||{};
+  const artLines=[];
+  for(const a of art.added||[])artLines.push('<span class="badge ok">+ artifact</span> <code>'+escapeHtml(a.data_type||'')+'</code> #'+escapeHtml(shortId(a.artifact_id))+' v'+a.version);
+  for(const a of art.removed||[])artLines.push('<span class="badge err">− artifact</span> <code>'+escapeHtml(a.data_type||'')+'</code> #'+escapeHtml(shortId(a.artifact_id))+' v'+a.version);
+  for(const a of art.changed||[])artLines.push('<span class="badge amber">~ artifact</span> <code>'+escapeHtml(a.data_type||'')+'</code> #'+escapeHtml(shortId(a.artifact_id))+' v'+(a.left_version||0)+' → v'+(a.right_version||0));
+  if(artLines.length)html+='<h3 style="margin:14px 0 6px">Artifacts</h3><div>'+artLines.map(x=>'<div style="margin:3px 0">'+x+'</div>').join('')+'</div>';
+  const fd=d.fields_diff||{};
+  const fieldKeys=Object.keys(fd);
+  if(fieldKeys.length)html+='<h3 style="margin:14px 0 6px">Fields</h3><div class="table-wrap"><table><thead><tr><th>field</th><th>this run</th><th>other</th></tr></thead><tbody>'+
+    fieldKeys.map(k=>'<tr><td>'+escapeHtml(k)+'</td><td>'+escapeHtml(fd[k].left==null?'—':String(fd[k].left))+'</td><td>'+escapeHtml(fd[k].right==null?'—':String(fd[k].right))+'</td></tr>').join('')+'</tbody></table></div>';
+  const changes=((d.llm_calls||{}).response_changes||[]).slice(0,5);
+  if(changes.length)html+='<h3 style="margin:14px 0 6px">LLM response changes</h3>'+changes.map(c=>'<div style="margin:8px 0"><div class="muted">call #'+(c.index+1)+' · '+escapeHtml(c.left_agent||'')+' → '+escapeHtml(c.right_agent||'')+'</div><pre class="adata">- '+escapeHtml(c.left_response||'')+'\n+ '+escapeHtml(c.right_response||'')+'</pre></div>').join('');
+  body.innerHTML=html;
+}
+async function loadCompare(other){
+  const card=document.getElementById('compare-card'),body=document.getElementById('compare-body'),title=document.getElementById('compare-title');
+  if(!card||!body||!title)return;
+  card.style.display='block';title.textContent='loading…';body.innerHTML='<div class="muted">Comparing runs…</div>';
+  try{
+    const res=await fetch('__BASE__/api/traces/'+encodeURIComponent(RUN_ID)+'/compare?with='+encodeURIComponent(other));
+    if(!res.ok)throw new Error('HTTP '+res.status);
+    renderCompare(await res.json());
+  }catch(err){
+    title.textContent='compare failed';body.innerHTML='<div class="muted">Could not compare — '+escapeHtml(err&&err.message?err.message:String(err))+'</div>';
+  }
+}
 function render(t){
   TRACE=t;
   document.title='Trace #'+t.id+' · reactifact';
@@ -534,22 +680,25 @@ function render(t){
   const ops=spans.reduce((a,s)=>a+(s.operations||[]).length,0);
   const opsMs=spans.reduce((a,s)=>a+(s.operations||[]).reduce((b,x)=>b+(Number(x.latency_ms)||0),0),0);
   const errors=spans.filter(s=>s.error).length;
+  const createdParts=fmtShortDateTime(t.started_at);
+  const createdHtml=escapeHtml(createdParts[0])+(createdParts[1]?' <small>'+escapeHtml(createdParts[1])+'</small>':'');
   document.getElementById('meta').innerHTML=
     tile('duration',Number(t.duration_ms).toFixed(1)+' <small>ms</small>')+
     tile('work',Number(work).toFixed(1)+' <small>ms</small>')+
     tile('spans',String(spans.length))+
     tile('llm',llmCalls+' · '+llmMs.toFixed(0)+' <small>ms</small>')+
     tile('tools',toolCalls+' · '+toolMs.toFixed(0)+' <small>ms</small>')+
-    tile('knowledge ops',ops+' · '+opsMs.toFixed(0)+' <small>ms</small>','embedding, index and retrieval calls (OperationRun) — tools and LLM calls are counted separately')+
+    tile('knowledge',ops+' · '+opsMs.toFixed(0)+' <small>ms</small>','knowledge operations: embedding, index and retrieval calls (OperationRun) — tools and LLM calls are counted separately')+
     tile('errors',String(errors))+
     tile('tokens',String(tokens))+
-    tile('session',t.session_id?'<a href="__BASE__/sessions/'+encodeURIComponent(t.session_id)+'">'+escapeHtml(t.session_id)+'</a>':'—')+
-    (t.resumed_question_id?tile('resumed question','<code>#'+escapeHtml(shortId(t.resumed_question_id))+'</code>'+((t.resumed_question_ids||[]).length>1?' <small>+'+(t.resumed_question_ids.length-1)+' more</small>':'')):'')+
-    ((t.asked_question_ids||[]).length?tile('asked questions',String(t.asked_question_ids.length)+' <small>HITL</small>'):'')+
-    (t.branch?tile('branch',escapeHtml(t.branch)):'')+
-    (t.parent_run_id?tile('parent','<a href="__BASE__/traces/'+encodeURIComponent(t.parent_run_id)+'">#'+escapeHtml(String(t.parent_run_id).slice(0,8))+'</a>'):'')+
-    tile('created',fmtTime(t.started_at));
+    tile('session',t.session_id?'<a href="__BASE__/sessions/'+encodeURIComponent(t.session_id)+'" title="'+escapeHtml(t.session_id)+'">'+escapeHtml(shortId(t.session_id))+'</a>':'—',t.session_id||'')+
+    (t.resumed_question_id?tile('resumed','<code title="'+escapeHtml(t.resumed_question_id)+'">#…'+escapeHtml(String(t.resumed_question_id).slice(-8))+'</code>'+((t.resumed_question_ids||[]).length>1?' <small>+'+(t.resumed_question_ids.length-1)+'</small>':''),'resumed HITL question '+t.resumed_question_id):'')+
+    ((t.asked_question_ids||[]).length?tile('asked',String(t.asked_question_ids.length)+' <small>HITL</small>','asked HITL questions'):'')+
+    (t.branch?tile('branch',escapeHtml(t.branch),'branch: '+t.branch):'')+
+    (t.parent_run_id?tile('parent','<a href="__BASE__/traces/'+encodeURIComponent(t.parent_run_id)+'" title="'+escapeHtml(t.parent_run_id)+'">#'+escapeHtml(String(t.parent_run_id).slice(0,8))+'</a>'):'')+
+    tile('created',createdHtml,fmtTime(t.started_at));
   renderFields(t.fields||{});
+  renderArtifacts(t);
   renderAnnot(t.annotations||[]);
   renderDecisions(t.decisions||[]);
   const jp=document.getElementById('json-pre');if(jp)jp.textContent=JSON.stringify(t,null,2);
@@ -1295,6 +1444,9 @@ function copyTo(btnId,text,label){
   const done=()=>{el.textContent='copied';setTimeout(()=>{el.textContent=label;},900);};
   if(navigator.clipboard)navigator.clipboard.writeText(text).then(done).catch(()=>{fallbackCopy(text);done();});else{fallbackCopy(text);done();}
 }
+document.getElementById('artifact-history-close').addEventListener('click',closeArtifactHistory);
+document.getElementById('artifact-history-modal').addEventListener('click',(e)=>{if(e.target.id==='artifact-history-modal')closeArtifactHistory();});
+document.addEventListener('keydown',(e)=>{if(e.key==='Escape')closeArtifactHistory();});
 document.getElementById('data-modal-close').addEventListener('click',closeDataModal);
 document.getElementById('data-modal').addEventListener('click',(e)=>{if(e.target.id==='data-modal')closeDataModal();});
 document.addEventListener('keydown',(e)=>{if(e.key==='Escape')closeDataModal();});
@@ -1342,6 +1494,15 @@ document.getElementById('toggle-json').addEventListener('click',(e)=>{
   card.style.display=on?'block':'none';e.currentTarget.classList.toggle('on',on);
 });
 
+document.getElementById('compare-run').addEventListener('click',()=>{
+  const other=prompt('Compare this run with run id:');if(other&&other.trim()&&other.trim()!==RUN_ID)loadCompare(other.trim());
+});
+const compareClose=document.getElementById('compare-close');if(compareClose)compareClose.addEventListener('click',()=>{document.getElementById('compare-card').style.display='none';});
+const artifactsEl=document.getElementById('artifacts');
+if(artifactsEl)artifactsEl.addEventListener('click',(e)=>{
+  const b=e.target.closest('[data-art-history]');if(!b)return;
+  openArtifactHistory(b.dataset.artHistory);
+});
 initTheme();load();loadVocab();setupDiagram();initCopy();
 </script>
 </body>

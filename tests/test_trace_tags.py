@@ -130,6 +130,9 @@ def test_query_stats_and_token_rollup(tmp_path):
         "duration_ms": 30.0,
         "prompt_tokens": 4,
         "completion_tokens": 6,
+        "errors": 0,
+        "llm_calls": 2,
+        "tool_calls": 0,
     }
     by_id = {i["id"]: i for i in result["items"]}
     assert (by_id["r1"]["prompt_tokens"], by_id["r1"]["completion_tokens"]) == (4, 6)

@@ -22,13 +22,15 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import inspect
+import json
 import weakref
 from collections.abc import AsyncIterator, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from ._shared import (
     SORT_COLUMNS,
+    artifact_occurrences,
     as_datetime,
     decisions_from_value,
     like,
@@ -268,7 +270,11 @@ class PostgresStore:
                         idempotency_key TEXT NOT NULL DEFAULT '',
                         resumed_question_id TEXT NOT NULL DEFAULT '',
                         asked_question_ids JSONB NOT NULL DEFAULT '[]',
-                        resumed_question_ids JSONB NOT NULL DEFAULT '[]'
+                        resumed_question_ids JSONB NOT NULL DEFAULT '[]',
+                        llm_calls_count INTEGER NOT NULL DEFAULT 0,
+                        tool_calls_count INTEGER NOT NULL DEFAULT 0,
+                        error_count INTEGER NOT NULL DEFAULT 0,
+                        max_span_ms REAL NOT NULL DEFAULT 0
                     )
                     """
                 )
@@ -421,6 +427,15 @@ class PostgresStore:
                         "ALTER TABLE runs ADD COLUMN IF NOT EXISTS "
                         f"{column} JSONB NOT NULL DEFAULT '[]'"
                     )
+                for ddl in (
+                    "llm_calls_count INTEGER NOT NULL DEFAULT 0",
+                    "tool_calls_count INTEGER NOT NULL DEFAULT 0",
+                    "error_count INTEGER NOT NULL DEFAULT 0",
+                    "max_span_ms REAL NOT NULL DEFAULT 0",
+                ):
+                    await cur.execute(
+                        f"ALTER TABLE runs ADD COLUMN IF NOT EXISTS {ddl}"
+                    )
                 await cur.execute(
                     "ALTER TABLE spans ADD COLUMN IF NOT EXISTS started_at TIMESTAMPTZ"
                 )
@@ -495,9 +510,10 @@ class PostgresStore:
                     "metadata, started_at, duration_ms, outcome, prompt_tokens, "
                     "completion_tokens, truncated, decisions, invocation_id, "
                     "invocation_scope, idempotency_key, resumed_question_id, "
-                    "asked_question_ids, resumed_question_ids) "
+                    "asked_question_ids, resumed_question_ids, llm_calls_count, "
+                    "tool_calls_count, error_count, max_span_ms) "
                     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, "
-                    "%s, %s, %s, %s, %s, %s)"
+                    "%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
                 )
                 await self._execute_many_cur(
                     cur,
@@ -809,6 +825,30 @@ class PostgresStore:
             await conn.close()
         return True
 
+    async def delete_runs(self, run_ids: list[str]) -> int:
+        ids = list(dict.fromkeys(str(item) for item in run_ids if item))
+        if not ids:
+            return 0
+        await self._ensure_schema()
+        conn = await self._connect()
+        try:
+            async with conn.cursor() as cur:
+                await cur.execute("SELECT id FROM runs WHERE id = ANY(%s)", (ids,))
+                existing = [r[0] for r in await cur.fetchall()]
+                if not existing:
+                    return 0
+                await cur.execute(
+                    "DELETE FROM spans WHERE run_id = ANY(%s)", (existing,)
+                )
+                await cur.execute(
+                    "DELETE FROM run_tags WHERE run_id = ANY(%s)", (existing,)
+                )
+                await cur.execute("DELETE FROM runs WHERE id = ANY(%s)", (existing,))
+            await conn.commit()
+        finally:
+            await conn.close()
+        return len(existing)
+
     async def delete_session(self, session_id: str) -> int:
         await self._ensure_schema()
         conn = await self._connect()
@@ -849,6 +889,12 @@ class PostgresStore:
         tags: list[str] | None,
         tag_mode: str,
         q: str | None,
+        agent: str | None = None,
+        has_errors: bool | None = None,
+        min_duration_ms: float | None = None,
+        max_duration_ms: float | None = None,
+        min_tokens: int | None = None,
+        max_tokens: int | None = None,
     ) -> tuple[str, list[Any]]:
         where: list[str] = []
         args: list[Any] = []
@@ -891,6 +937,29 @@ class PostgresStore:
                 "AND (s.agent LIKE %s ESCAPE '!' OR s.error LIKE %s ESCAPE '!')))"
             )
             args.extend([pattern, pattern, pattern, pattern, pattern])
+        if agent is not None:
+            where.append(
+                "EXISTS (SELECT 1 FROM spans s WHERE s.run_id = runs.id "
+                "AND s.agent = %s)"
+            )
+            args.append(agent)
+        if has_errors is not None:
+            error_clause = (
+                "(error_count > 0 OR (outcome != 'completed' AND outcome != ''))"
+            )
+            where.append(error_clause if has_errors else f"NOT {error_clause}")
+        if min_duration_ms is not None:
+            where.append("duration_ms >= %s")
+            args.append(min_duration_ms)
+        if max_duration_ms is not None:
+            where.append("duration_ms <= %s")
+            args.append(max_duration_ms)
+        if min_tokens is not None:
+            where.append("(prompt_tokens + completion_tokens) >= %s")
+            args.append(min_tokens)
+        if max_tokens is not None:
+            where.append("(prompt_tokens + completion_tokens) <= %s")
+            args.append(max_tokens)
         where_sql = (" WHERE " + " AND ".join(where)) if where else ""
         return where_sql, args
 
@@ -974,6 +1043,12 @@ class PostgresStore:
         tags: list[str] | None = None,
         tag_mode: str = "any",
         q: str | None = None,
+        agent: str | None = None,
+        has_errors: bool | None = None,
+        min_duration_ms: float | None = None,
+        max_duration_ms: float | None = None,
+        min_tokens: int | None = None,
+        max_tokens: int | None = None,
         sort: str = "started_at",
         order: str = "desc",
         columns: Sequence[TraceColumn] | None = None,
@@ -982,7 +1057,20 @@ class PostgresStore:
     ) -> dict[str, Any]:
         await self._ensure_schema()
         where_sql, args = self._where(
-            session_id, scope, outcome, branch, parent_run_id, tags, tag_mode, q
+            session_id,
+            scope,
+            outcome,
+            branch,
+            parent_run_id,
+            tags,
+            tag_mode,
+            q,
+            agent,
+            has_errors,
+            min_duration_ms,
+            max_duration_ms,
+            min_tokens,
+            max_tokens,
         )
         sort_col = SORT_COLUMNS.get(sort, "started_at")
         direction = "ASC" if order.lower() == "asc" else "DESC"
@@ -993,7 +1081,11 @@ class PostgresStore:
                 await cur.execute(
                     f"SELECT COUNT(*), COALESCE(SUM(duration_ms), 0), "
                     f"COALESCE(SUM(prompt_tokens), 0), "
-                    f"COALESCE(SUM(completion_tokens), 0) "
+                    f"COALESCE(SUM(completion_tokens), 0), "
+                    f"COALESCE(SUM(CASE WHEN error_count > 0 OR "
+                    f"(outcome != 'completed' AND outcome != '') THEN 1 ELSE 0 END), 0), "
+                    f"COALESCE(SUM(llm_calls_count), 0), "
+                    f"COALESCE(SUM(tool_calls_count), 0) "
                     f"FROM runs{where_sql}",
                     tuple(args),
                 )
@@ -1004,13 +1096,17 @@ class PostgresStore:
                     "duration_ms": round(totals[1], 1),
                     "prompt_tokens": totals[2],
                     "completion_tokens": totals[3],
+                    "errors": totals[4],
+                    "llm_calls": totals[5],
+                    "tool_calls": totals[6],
                 }
                 await cur.execute(
                     f"SELECT id, session_id, scope, parent_run_id, branch, "
                     f"metadata, started_at, duration_ms, outcome, prompt_tokens, "
                     f"completion_tokens, "
                     f"(SELECT COUNT(*) FROM spans WHERE run_id = runs.id) AS spans_count, "
-                    f"resumed_question_id, asked_question_ids, resumed_question_ids "
+                    f"resumed_question_id, asked_question_ids, resumed_question_ids, "
+                    f"llm_calls_count, tool_calls_count, error_count, max_span_ms "
                     f"FROM runs{where_sql} ORDER BY {sort_col} {direction} "
                     f"LIMIT %s OFFSET %s",
                     (*args, limit, offset),
@@ -1143,6 +1239,10 @@ class PostgresStore:
                 "resumed_question_id": str(r[12] or "") if len(r) > 12 else "",
                 "asked_question_ids": (string_list(r[13]) if len(r) > 13 else []),
                 "resumed_question_ids": (string_list(r[14]) if len(r) > 14 else []),
+                "llm_calls": r[15] if len(r) > 15 else 0,
+                "tool_calls": r[16] if len(r) > 16 else 0,
+                "error_count": r[17] if len(r) > 17 else 0,
+                "max_span_ms": round(r[18], 1) if len(r) > 18 else 0.0,
                 "tags": tags_by_run.get(r[0], []),
                 "fields": fields_by_run.get(r[0], {}),
                 "fields_truncated": bool(
@@ -1437,6 +1537,104 @@ class PostgresStore:
             timeline_values=timeline_values,
         )
 
+    async def artifact_runs(
+        self,
+        artifact_id: str,
+        *,
+        scope: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        await self._ensure_schema()
+        where = [
+            "(EXISTS (SELECT 1 FROM spans s WHERE s.run_id = runs.id AND ("
+            "s.event_artifact_id = %s OR "
+            "EXISTS (SELECT 1 FROM jsonb_array_elements(s.reads) r "
+            "WHERE r->>'artifact_id' = %s) OR "
+            "EXISTS (SELECT 1 FROM jsonb_array_elements(s.writes) w "
+            "WHERE w->>'artifact_id' = %s) OR "
+            "EXISTS (SELECT 1 FROM jsonb_array_elements(s.relations) rel "
+            "WHERE rel->>'source_id' = %s OR rel->>'target_id' = %s)"
+            ")) OR runs.asked_question_ids @> %s::jsonb "
+            "OR runs.resumed_question_ids @> %s::jsonb)"
+        ]
+        args: list[Any] = [
+            artifact_id,
+            artifact_id,
+            artifact_id,
+            artifact_id,
+            artifact_id,
+            json.dumps([artifact_id]),
+            json.dumps([artifact_id]),
+        ]
+        if scope is not None:
+            where.append("runs.scope = %s")
+            args.append(scope)
+        where_sql = " WHERE " + " AND ".join(where)
+        conn = await self._connect()
+        try:
+            async with conn.cursor() as cur:
+                await cur.execute(f"SELECT COUNT(*) FROM runs{where_sql}", tuple(args))
+                total = (await cur.fetchone())[0]
+                await cur.execute(
+                    "SELECT id, session_id, scope, parent_run_id, branch, metadata, "
+                    "started_at, duration_ms, outcome, prompt_tokens, completion_tokens, "
+                    "asked_question_ids, resumed_question_ids "
+                    f"FROM runs{where_sql} ORDER BY started_at DESC, id DESC "
+                    "LIMIT %s OFFSET %s",
+                    (*args, limit, offset),
+                )
+                rows = await cur.fetchall()
+                run_ids = [row[0] for row in rows]
+                spans_by_run: dict[str, list[tuple[Any, ...]]] = {}
+                if run_ids:
+                    await cur.execute(
+                        "SELECT run_id, agent, reads, writes, relations, "
+                        "event_artifact_id, event_artifact_type FROM spans "
+                        "WHERE run_id = ANY(%s) ORDER BY run_id, id",
+                        (run_ids,),
+                    )
+                    for span_row in await cur.fetchall():
+                        spans_by_run.setdefault(span_row[0], []).append(span_row[1:])
+        finally:
+            await conn.close()
+        items: list[dict[str, Any]] = []
+        for row in rows:
+            occurrences = artifact_occurrences(
+                artifact_id, spans_by_run.get(row[0], [])
+            )
+            for role, value in (
+                ("asked_question", row[11]),
+                ("resumed_question", row[12]),
+            ):
+                if artifact_id in string_list(value):
+                    occurrences.append(
+                        {
+                            "role": role,
+                            "op_type": role,
+                            "version": 0,
+                            "agent": "",
+                            "data_type": "PendingQuestion",
+                        }
+                    )
+            items.append(
+                {
+                    "id": row[0],
+                    "session_id": row[1],
+                    "scope": row[2],
+                    "parent_run_id": row[3],
+                    "branch": row[4],
+                    "metadata": row[5] or {},
+                    "started_at": row[6],
+                    "duration_ms": round(row[7], 1),
+                    "outcome": row[8],
+                    "prompt_tokens": row[9],
+                    "completion_tokens": row[10],
+                    "occurrences": occurrences,
+                }
+            )
+        return {"artifact_id": artifact_id, "items": items, "total": int(total)}
+
     async def sessions(
         self,
         *,
@@ -1495,6 +1693,10 @@ class PostgresStore:
         status: str | None = None,
         kind: str | None = None,
         q: str | None = None,
+        agent: str | None = None,
+        requested_by: str | None = None,
+        answered_by: str | None = None,
+        min_wait_ms: float | None = None,
         sort: str = "asked_at",
         order: str = "desc",
         limit: int = 50,
@@ -1522,6 +1724,22 @@ class PostgresStore:
         if kind is not None:
             where.append("kind = %s")
             args.append(kind)
+        if agent is not None:
+            where.append("asked_agent = %s")
+            args.append(agent)
+        if requested_by is not None:
+            where.append("requested_by = %s")
+            args.append(requested_by)
+        if answered_by is not None:
+            where.append("answered_by = %s")
+            args.append(answered_by)
+        if min_wait_ms is not None:
+            cutoff = (now - timedelta(milliseconds=min_wait_ms)).isoformat()
+            where.append(
+                "((answered = 1 AND COALESCE(wait_ms, 0) >= %s) OR "
+                "(answered = 0 AND asked_at != '' AND asked_at <= %s))"
+            )
+            args.extend([min_wait_ms, cutoff])
         if q:
             pattern = like(q)
             where.append(

@@ -77,6 +77,10 @@
             <input class="input" id="f-session" type="search" placeholder="exact id…" style="min-width:150px"/>
           </div>
           <div class="field">
+            <label>quality</label>
+            <button class="btn sm" id="f-errors">errors only</button>
+          </div>
+          <div class="field">
             <label>workspace</label>
             <input class="input" id="f-scope" type="search" placeholder="exact scope…" style="min-width:140px"/>
           </div>
@@ -86,7 +90,12 @@
               <select class="select" id="f-sort">
                 <option value="started_at">created</option>
                 <option value="duration_ms">duration</option>
+                <option value="tokens">tokens</option>
                 <option value="spans">spans</option>
+                <option value="errors">errors</option>
+                <option value="llm_calls">llm calls</option>
+                <option value="tool_calls">tool calls</option>
+                <option value="max_span_ms">max span</option>
                 <option value="outcome">outcome</option>
                 <option value="session_id">session</option>
                 <option value="scope">workspace</option>
@@ -159,8 +168,10 @@
   <select class="select" id="bulk-remove-sel"><option value="">remove tag…</option></select>
   <button class="btn danger" id="bulk-remove">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m2 0-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
-    remove
+    remove tag
   </button>
+  <button class="btn" id="bulk-export">export</button>
+  <button class="btn danger" id="bulk-delete">delete</button>
   <button class="btn ghost" id="bulk-clear">clear</button>
 </div>
 
@@ -185,7 +196,7 @@
 
 <script>
 const state = {
-  outcome:'', session:'', scope:'', q:'', tags:[], tagMode:'any',
+  outcome:'', session:'', scope:'', q:'', errors:false, tags:[], tagMode:'any',
   sort:'started_at', order:'desc', limit:25, offset:0, total:0,
   runs:[], facets:[], selected:new Set(), live:true, stats:null, columns:[]
 };
@@ -230,6 +241,7 @@ function readURL(){
   state.session=p.get('session_id')||'';
   state.scope=p.get('scope')||'';
   state.q=p.get('q')||'';
+  state.errors=p.get('has_errors')==='true';
   state.tags=p.getAll('tag');
   state.tagMode=p.get('tag_mode')||'any';
   state.sort=p.get('sort')||'started_at';
@@ -243,6 +255,7 @@ function syncControls(){
   document.querySelectorAll('#outcome-pills .pill').forEach(x=>x.classList.toggle('active',x.dataset.v===state.outcome));
   document.getElementById('f-q').value=state.q;
   document.getElementById('f-session').value=state.session;
+  document.getElementById('f-errors').classList.toggle('primary',state.errors);
   document.getElementById('f-scope').value=state.scope;
   document.getElementById('f-sort').value=state.sort;
   document.getElementById('f-order').textContent=state.order==='desc'?'↓':'↑';
@@ -264,6 +277,7 @@ function activeFilters(){
   if(state.session)out.push({k:'session',v:state.session});
   if(state.scope)out.push({k:'workspace',v:state.scope});
   if(state.q)out.push({k:'search',v:state.q});
+  if(state.errors)out.push({k:'errors',v:'only'});
   for(const t of state.tags)out.push({k:'tag',v:t});
   return out;
 }
@@ -294,6 +308,7 @@ function filters(){
   if(state.session)q.set('session_id',state.session);
   if(state.scope)q.set('scope',state.scope);
   if(state.q)q.set('q',state.q);
+  if(state.errors)q.set('has_errors','true');
   if(state.sort!=='started_at')q.set('sort',state.sort);
   if(state.order!=='desc')q.set('order',state.order);
   for(const t of state.tags)q.append('tag',t);
@@ -401,18 +416,23 @@ function render(){
   const el=document.getElementById('runs');
   const s=state.stats||{};
   const avg=s.runs?Math.round(s.duration_ms/s.runs):0;
-  document.getElementById('summary').textContent=(s.runs||state.total)+' runs · avg '+avg+' ms · tokens '+((s.prompt_tokens||0)+(s.completion_tokens||0));
+  document.getElementById('summary').textContent=(s.runs||state.total)+' runs · avg '+avg+' ms · tokens '+((s.prompt_tokens||0)+(s.completion_tokens||0))+' · errors '+(s.errors||0);
   renderFilterChips();renderBulk();
   if(!state.runs.length){el.innerHTML='<div class="empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><div>No traces match. Run something, or clear the filters.</div></div>';updatePager();return;}
   const arrow=k=>state.sort===k?(state.order==='desc'?' ▾':' ▴'):'';
-  const th=(label,k,align)=>'<th class="sortable'+(state.sort===k?' active':'')+'" data-sort="'+k+'"'+(align?' style="text-align:right"':'')+'>'+label+arrow(k)+'</th>';
+  const th=(label,k,align,cls)=>'<th class="sortable'+(align?' num':'')+(cls?' '+cls:'')+(state.sort===k?' active':'')+'" data-sort="'+k+'"'+(align?' style="text-align:right"':'')+'>'+label+arrow(k)+'</th>';
   const allSel=state.runs.every(r=>state.selected.has(r.id));
   const cols=visibleColumns();
+  const showScope=state.runs.some(r=>r.scope);
+  const showTags=state.runs.some(r=>(r.tags||[]).length);
   const extraHead=cols.map(l=>'<th class="col-extra" title="'+escapeHtml(l)+'">'+escapeHtml(l)+'</th>').join('');
   const html='<table><thead><tr><th class="col-check"><input type="checkbox" id="check-all"'+(allSel?' checked':'')+'/></th>'+
-    th('outcome','outcome')+'<th>run</th><th>hitl</th>'+th('session','session_id')+th('workspace','scope')+extraHead+'<th>tags</th>'+
-    th('duration','duration_ms',true)+'<th style="text-align:right">tokens</th>'+
-    th('spans','spans',true)+th('created','started_at',true)+'</tr></thead>';
+    th('outcome','outcome')+'<th class="col-run">run</th><th class="col-hitl">hitl</th>'+
+    th('session','session_id',false,'col-session')+(showScope?th('workspace','scope',false,'col-scope'):'')+extraHead+
+    (showTags?'<th class="col-tags">tags</th>':'')+
+    th('duration','duration_ms',true)+th('tokens','tokens',true)+
+    th('spans','spans',true)+th('llm','llm_calls',true)+th('tools','tool_calls',true)+
+    th('errors','errors',true)+th('created','started_at',true,'col-created')+'</tr></thead>';
   let body='';
   for(const group of groupRuns(state.runs)){
     body+='<tbody class="run-group'+(group.hitl?' hitl-group'+(group.waiting?' hitl-group-waiting':''):'')+'">';
@@ -442,16 +462,19 @@ function render(){
         (depth>0?' hitl-nested hitl-depth-'+Math.min(depth,3):'');
       body+='<tr class="'+rowCls+'" data-id="'+escapeHtml(r.id)+'"'+(parent?' data-hitl-parent="'+escapeHtml(parent)+'"':'')+'>'+
         '<td class="col-check"><input type="checkbox" class="rowcheck" data-id="'+escapeHtml(r.id)+'"'+(state.selected.has(r.id)?' checked':'')+'/></td>'+
-        '<td><span class="status '+cls+'"><span class="dot '+cls+'"></span>'+escapeHtml(r.outcome)+'</span></td>'+
+        '<td><span class="status '+cls+'"><span class="dot '+cls+'"></span>'+escapeHtml(r.outcome)+'</span>'+((r.error_count||0)>0?' <span class="badge err" title="span errors">'+Number(r.error_count)+' err</span>':'')+'</td>'+
         '<td class="run-id col-run" title="'+escapeHtml(r.id)+'">'+(depth>0?'<span class="hitl-connector">↳</span> ':'')+'#'+String(r.id).slice(0,8)+'</td>'+
         '<td class="col-hitl">'+hitlCell+'</td>'+
         '<td class="col-session" title="'+escapeHtml(r.session_id||'')+'">'+escapeHtml(r.session_id||'—')+'</td>'+
-        '<td class="col-scope" title="'+escapeHtml(r.scope||'')+'">'+escapeHtml(r.scope||'—')+'</td>'+extraCells+
-        '<td><div class="row-tags">'+rowTagsHtml(r.tags)+'</div></td>'+
+        (showScope?'<td class="col-scope" title="'+escapeHtml(r.scope||'')+'">'+escapeHtml(r.scope||'—')+'</td>':'')+extraCells+
+        (showTags?'<td class="col-tags"><div class="row-tags">'+rowTagsHtml(r.tags)+'</div></td>':'')+
         '<td class="num" style="text-align:right">'+Number(r.duration_ms).toFixed(0)+' ms</td>'+
         '<td class="num" style="text-align:right">'+(((r.prompt_tokens||0)+(r.completion_tokens||0))||'—')+'</td>'+
         '<td class="num" style="text-align:right">'+Number(r.spans)+'</td>'+
-        '<td class="num" style="text-align:right" title="'+escapeHtml(fmtAbs(r.started_at))+'">'+fmtRel(r.started_at)+'</td></tr>';
+        '<td class="num" style="text-align:right">'+(Number(r.llm_calls||0)||'—')+'</td>'+
+        '<td class="num" style="text-align:right">'+(Number(r.tool_calls||0)||'—')+'</td>'+
+        '<td class="num" style="text-align:right">'+(Number(r.error_count||0)||'—')+'</td>'+
+        '<td class="num col-created" style="text-align:right" title="'+escapeHtml(fmtAbs(r.started_at))+'">'+fmtRel(r.started_at)+'</td></tr>';
     }
     body+='</tbody>';
   }
@@ -497,13 +520,14 @@ function debounce(fn,ms){let t;return(...a)=>{clearTimeout(t);t=setTimeout(()=>f
 async function refresh(){await loadFacets();await load();}
 
 document.getElementById('fchips').addEventListener('click',(e)=>{
-  if(e.target.id==='clear-filters'){state.outcome='';state.session='';state.scope='';state.q='';state.tags=[];state.offset=0;syncURL(false);syncControls();refresh();return;}
+  if(e.target.id==='clear-filters'){state.outcome='';state.session='';state.scope='';state.q='';state.errors=false;state.tags=[];state.offset=0;syncURL(false);syncControls();refresh();return;}
   const x=e.target.closest('.x');if(!x)return;
   const f=activeFilters()[Number(x.dataset.i)];if(!f)return;
   if(f.k==='outcome')state.outcome='';
   else if(f.k==='session')state.session='';
   else if(f.k==='workspace')state.scope='';
   else if(f.k==='search')state.q='';
+  else if(f.k==='errors')state.errors=false;
   else if(f.k==='tag')state.tags=state.tags.filter(t=>t!==f.v);
   state.offset=0;syncURL(false);syncControls();refresh();
 });
@@ -518,6 +542,7 @@ document.getElementById('outcome-pills').addEventListener('click',(e)=>{
   const p=e.target.closest('.pill');if(!p)return;
   state.outcome=p.dataset.v;state.offset=0;syncURL(true);syncControls();load();
 });
+document.getElementById('f-errors').addEventListener('click',()=>{state.errors=!state.errors;state.offset=0;syncURL(true);syncControls();load();});
 document.getElementById('f-q').addEventListener('input',debounce((e)=>{state.q=e.target.value.trim();state.offset=0;syncURL(false);load();}));
 document.getElementById('f-session').addEventListener('input',debounce((e)=>{state.session=e.target.value.trim();state.offset=0;syncURL(false);load();}));
 document.getElementById('f-scope').addEventListener('input',debounce((e)=>{state.scope=e.target.value.trim();state.offset=0;syncURL(false);load();}));
@@ -586,6 +611,20 @@ document.getElementById('bulk-remove').addEventListener('click',async()=>{
   const tag=document.getElementById('bulk-remove-sel').value;if(!tag)return;
   await fetch('__BASE__/api/traces/tags/remove',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({run_ids:Array.from(state.selected),tag:tag})});
   state.selected.clear();toast('Tag removed');await refresh();
+});
+document.getElementById('bulk-export').addEventListener('click',()=>{
+  if(!state.selected.size)return;
+  const q=new URLSearchParams();
+  for(const id of state.selected)q.append('ids',id);
+  q.set('format','jsonl');
+  window.location.href='__BASE__/api/traces/export?'+q.toString();
+});
+document.getElementById('bulk-delete').addEventListener('click',async()=>{
+  if(!state.selected.size)return;
+  if(!confirm('Delete '+state.selected.size+' selected trace(s)? This cannot be undone.'))return;
+  const res=await fetch('__BASE__/api/traces/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({run_ids:Array.from(state.selected)})});
+  if(res.ok){state.selected.clear();toast('Deleted');await refresh();}
+  else toast('Delete failed');
 });
 
 function openModal(){document.getElementById('tagmodal').classList.add('show');renderTagRows();}

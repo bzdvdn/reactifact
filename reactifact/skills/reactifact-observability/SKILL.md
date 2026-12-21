@@ -86,6 +86,23 @@ columns = [
   (usually `—`). Copy configs live in `examples/devops/web.py` and
   `examples/repair/web.py`.
 
+## Trace UI/API refreshers
+
+- `/api/traces` returns rollups (`llm_calls`, `tool_calls`, `error_count`,
+  `max_span_ms`) and accepts `agent`, `has_errors`, duration/token bounds, and
+  `sort=tokens|errors|llm_calls|tool_calls|max_span_ms`.
+- `/api/traces/{id}/compare?with={other}` diffs two runs; the run page has
+  **Compare** and **Artifacts** cards (artifact history is
+  `/api/artifacts/{id}/runs`).
+- Bulk ops: `POST /api/traces/delete` `{run_ids}`; export selected with
+  `/api/traces/export?ids=...&format=jsonl`.
+- `/api/sessions/{id}/timeline?include_artifacts=false&include_spans=false` keeps
+  large session payloads light; `/api/hitl` filters by `agent`,
+  `requested_by`, `answered_by`, `min_wait_ms`.
+- UI: Artifacts card is collapsed by default and its history opens in a wide
+  modal; Compare is on the run page; empty workspace/tags columns hide and
+  extra columns truncate so the traces table remains responsive.
+
 ## Why didn't it run?
 
 `RunTrace.decisions` explains skipped work without turning every non-match into
