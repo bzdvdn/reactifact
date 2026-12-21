@@ -26,6 +26,10 @@ Changelog). При бампе версии:
 выше. Несколько изменений, о которых стоит знать при переходе (см. также
 [migrating.md](migrating.md) для переноса с других фреймворков):
 
+- **0.44.1** — превышение token/cost-бюджета теперь коммитит завершившееся
+  поколение и сохраняет его spans/LLM-вызовы в trace вместо их потери;
+  decision `outcome` содержит usage и лимиты. Без breaking-изменений.
+
 - **0.44.0** — каталог инструментов и выборочная ленивая загрузка
   (`ToolCatalog`, `load_tools(group_id, tool_names=...)`),
   `search_tools`/`invoke_tool` с хуками `resolver`/`ranker`/`formatter` и

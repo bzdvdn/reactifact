@@ -3990,7 +3990,7 @@ wheels = [
 
 [[package]]
 name = "reactifact"
-version = "0.44.0"
+version = "0.44.1"
 source = { editable = "." }
 default-groups = ["dev", "mcp", "web"]
 dependencies = [

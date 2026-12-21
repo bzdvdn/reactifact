@@ -163,8 +163,13 @@ bounds a slow one.
 `max_iterations`; an explicit `Budget.max_iterations` wins.
 
 Token/cost budgets stop the *next* generation or loop step, not the in-flight
-call — so a run can overshoot by at most one call. (`max_seconds` is stricter:
-it cancels the in-flight generation.) They
+call — so a run can overshoot by at most one call. The generation that crossed
+the cap is still committed and traced: its patches are applied, its spans and
+LLM calls are recorded (so the trace shows which agent spent the budget), and
+the `budget_tokens_exceeded`/`budget_cost_exceeded` outcome is reported before
+the next generation starts. The trace's `outcome` decision includes usage and
+limit details. (`max_seconds` is stricter: it cancels the in-flight
+generation.) They
 need no tracer: the runtime installs its own usage counter (`BudgetLLM`) for the
 turn when the budget tracks tokens/cost. Cost needs an injected `Pricer`
 (`reactifact.pricing`); the framework ships no built-in price table on purpose.

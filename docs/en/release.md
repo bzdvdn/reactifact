@@ -27,6 +27,11 @@ entries are marked per the rule above. A few changes worth knowing if you're
 crossing them (see also [migrating.md](migrating.md) for porting from other
 frameworks):
 
+- **0.44.1** — token/cost budget overshoot now commits the completed
+  generation and records its spans/LLM calls in the trace instead of dropping
+  them; the outcome decision includes usage and limit details. No breaking
+  changes.
+
 - **0.44.0** — tool catalog and selective lazy loading (`ToolCatalog`,
   `load_tools(group_id, tool_names=...)`), `search_tools`/`invoke_tool` with
   resolver/ranker/formatter hooks and target-named observations/trace, tool

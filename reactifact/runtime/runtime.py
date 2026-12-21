@@ -646,6 +646,12 @@ class Runtime:
             # Shielded so a hard-deadline cancellation cannot interrupt a save
             # mid-write; the save still completes (marking the generation done).
             await asyncio.shield(self.session.save())
+        # Token/cost budgets stop the *next* generation, not the one whose
+        # completed work just committed above. Materialize the exceeded outcome
+        # here too so single-generation callers (`arun_once`) and staged
+        # schedules report it consistently; the generation loop checks the
+        # same state before starting another pass.
+        self._budget_exhausted()
         logger.debug(
             "generation committed",
             extra={"generation": self._generation, "runs": runs},
@@ -736,8 +742,10 @@ class Runtime:
             produce_run_list,
             tool_run_list,
         ) in results:
-            if self._budget_exhausted():
-                break
+            # Do not drop completed results when a token/cost budget was
+            # crossed during dispatch: the current generation still counts,
+            # records spans (with its LLM calls) and commits its patches; the
+            # budget outcome stops the next generation.
             runs += 1
             self._turn_budget.count_run()
             if error is not None:
@@ -1255,7 +1263,13 @@ class Runtime:
         if total_runs == 0:
             self._warn_no_runs()
         if self.outcome != RunOutcome.COMPLETED:
-            self._trace.decision(build_decision("outcome", reason=self.outcome.value))
+            self._trace.decision(
+                build_decision(
+                    "outcome",
+                    reason=self.outcome.value,
+                    detail=self._outcome_detail(),
+                )
+            )
         await self._trace.end_turn(
             session_id=self.session.session_id if self.session is not None else "",
             # `time.monotonic()` is seconds; the trace's `duration_ms` (and every
@@ -1334,6 +1348,36 @@ class Runtime:
             resources.llm = previous_llm
             resources.tool_recorder = previous_tools
             self.session = previous_session
+
+    def _outcome_detail(self) -> dict[str, str]:
+        """Machine-readable budget/usage snapshot attached to the outcome decision."""
+        detail: dict[str, str] = {
+            "runs": str(self._turn_budget.runs_used),
+            "errors": str(self._turn_budget.errors_used),
+        }
+        tracker = self._turn_budget.tracker
+        if tracker is not None:
+            detail.update(
+                {
+                    "prompt_tokens": str(tracker.prompt_tokens),
+                    "completion_tokens": str(tracker.completion_tokens),
+                    "total_tokens": str(tracker.total_tokens),
+                    "cost": f"{tracker.cost:.6f}",
+                }
+            )
+        active = self._turn_budget.active
+        if active is not None:
+            if active.max_runs is not None:
+                detail["max_runs"] = str(active.max_runs)
+            if active.max_iterations is not None:
+                detail["max_iterations"] = str(active.max_iterations)
+            if active.max_seconds is not None:
+                detail["max_seconds"] = str(active.max_seconds)
+            if active.max_tokens is not None:
+                detail["max_tokens"] = str(active.max_tokens)
+            if active.max_cost is not None:
+                detail["max_cost"] = str(active.max_cost)
+        return detail
 
     def _warn_no_runs(self) -> None:
         if self._no_runs_warned:

@@ -4,6 +4,21 @@ All notable changes to **reactifact** are documented here as releases are cut.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 [SemVer](https://semver.org/) with `rc` marks for pre-releases.
 
+## [0.44.1] — 2026-12-21
+
+### Fixed
+
+- **BudgetLLM token/cost overshoot now keeps the completed generation and its
+  trace span.** When an agent's LLM call pushes `Budget.max_tokens` or
+  `Budget.max_cost` over the cap, the runtime now commits the generation's
+  patches, counts its runs, records its spans/LLM calls and then reports
+  `budget_tokens_exceeded`/`budget_cost_exceeded` before stopping the next
+  generation (works for both `arun()` and `arun_once()`). Previously the
+  budget check in `_get_patches_to_apply()` dropped the completed result,
+  left `RunStats.runs == 0`, and produced a trace with no spans or LLM calls,
+  making it impossible to see which span consumed the budget. The trace's
+  `outcome` decision now also carries usage and limit details.
+
 ## [0.44.0] — 2026-12-21
 
 ### Added
