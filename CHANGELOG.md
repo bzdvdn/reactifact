@@ -4,6 +4,60 @@ All notable changes to **reactifact** are documented here as releases are cut.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 [SemVer](https://semver.org/) with `rc` marks for pre-releases.
 
+## [0.44.0] — 2026-12-21
+
+### Added
+
+- **Tool metadata for catalogs and policies.** `Tool`/`@tool`/`FunctionTool`
+  accept optional `title`, `group`, `tags`, `keywords`, `when_to_use`,
+  `mutating`, `requires_approval` and `schema_version`;
+  `DeferredToolGroup` accepts `title`, `tags`, `keywords` and `when_to_use`.
+  Metadata feeds catalog search/filtering and domain approval layers without
+  changing tool JSON schemas.
+- **`ToolCatalog`: loaded vs active tools, search and selective loading.**
+  `reactifact.tools.ToolCatalog` manages base tools plus
+  `DeferredToolGroup`s with optional `ranker`, `resolver` and `formatter`
+  hooks: `search(...)`, `load(group_id, tool_names=...)`, `resolve(name)`,
+  `visible_tools(filter)`, `render_prompt()`/`render_groups()` and `fork()`.
+  `load_tools(group_id, tool_names=[...])` now activates only the requested
+  tools (loaded-but-unrequested tools stay cached); `tool_names=[]` activates
+  none, omitting it preserves the old load-all behaviour, and unknown names
+  return a structured `UNKNOWN_TOOL` error without changing state. Works in
+  `run_tool_loop`, native `ToolUse` and JSON `ToolUse`.
+- **`search_tools` and `invoke_tool` built-ins.** With
+  `ToolCatalog(search=True, invoke=True)` loops expose `search_tools`
+  (compact records, optional group/tags filters, `include_schema`, `limit`;
+  app-specific `ranker`/`formatter` hooks) and `invoke_tool(name, arguments)`,
+  which resolves active/loaded/lazy/`resolver` tools, validates arguments
+  against the target schema and executes the target through the normal
+  instrumented path (budget, retry, timeout, redaction, compaction,
+  `max_observation_chars`). Observations and events show the real target tool
+  name while keeping the original `tool_call_id`, and only the target's
+  `ToolRun` is recorded.
+- **Dependency-free JSON Schema validation for raw `Tool`s.**
+  `Tool.validate_args(args)` validates raw tool arguments with a Draft
+  2020-12 subset (`type`, `required`, `properties`, `patternProperties`,
+  `additionalProperties`, `enum`, `const`, `anyOf`/`oneOf`/`allOf`/`not`,
+  `if`/`then`/`else`, `items`/`prefixItems`, string/numeric/array bounds and
+  local `$ref`). Invalid arguments fail with
+  `ToolError(code="BAD_ARGS", retryable=False)` before execution; `FunctionTool`
+  keeps Pydantic validation and returns the same `BAD_ARGS` shape instead of
+  raising.
+- **Examples.** The `tour` gains a `catalog` scene (metadata, lazy groups,
+  selective `load_tools`, `search_tools`/`invoke_tool`, per-round
+  `tool_selector` and target-named trace observations) and `devops` adds
+  catalog metadata on its tools plus an offline `examples/devops/catalog.py`
+  walkthrough.
+
+- **Per-round tool selection (`tool_selector` / `ToolFilter`).**
+  `run_tool_loop(..., catalog=..., tool_selector=...)` and
+  `ToolUse(..., catalog=..., tool_selector=...)` (JSON and native) call the
+  selector each round with a `ToolSelectionContext` (round, query, compact
+  observations, active names, loaded groups) and apply the returned
+  `ToolFilter` (groups, include/exclude tags, include/exclude names). Domain
+  routing rules stay in the application; without a selector behaviour is
+  unchanged.
+
 ## [0.43.0] — 2026-12-21
 
 ### Added

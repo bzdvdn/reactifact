@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, suppress
 from dataclasses import replace
 from pathlib import Path
@@ -34,6 +34,14 @@ if TYPE_CHECKING:
     from .contracts.report import ContractReport
     from .daemon import Daemon, SeedSource
     from .validate import ValidationReport
+
+
+async def _flush_tracer(tracer: Any) -> None:
+    """Best-effort flush of a tracer's optional async `flush()` method."""
+    flush = getattr(tracer, "flush", None)
+    if callable(flush):
+        with suppress(Exception):
+            await cast(Callable[[], Awaitable[None]], flush)()
 
 
 class Application:
@@ -175,10 +183,7 @@ class Application:
         if self._lifespan_cm is not None:
             await self._lifespan_cm.__aexit__(exc_type, exc, tb)
             self._lifespan_cm = None
-            flush = getattr(self.tracer, "flush", None)
-            if callable(flush):
-                with suppress(Exception):
-                    await flush()
+            await _flush_tracer(self.tracer)
             self.close()
             return
         await self.aclose()
@@ -192,10 +197,7 @@ class Application:
         not entered as a context manager. A background tracer is flushed first
         so queued traces reach the store before it closes.
         """
-        flush = getattr(self.tracer, "flush", None)
-        if callable(flush):
-            with suppress(Exception):
-                await flush()
+        await _flush_tracer(self.tracer)
         self.close()
         if self._owns_resources and self.resources is not None:
             resources, self._owns_resources = self.resources, False
@@ -660,6 +662,8 @@ class Application:
 
 class _ApplicationTool(Tool):
     """A `Tool` view of an `Application` (schema from seed/answer models)."""
+
+    _args_validated_by_pydantic = True
 
     def __init__(
         self,

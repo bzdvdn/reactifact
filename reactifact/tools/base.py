@@ -12,16 +12,17 @@ from __future__ import annotations
 
 import functools
 from abc import ABC, abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any, ClassVar, overload
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from ..di import from_key_of, optional_base
 from ..policy import RetryPolicy
-from .contracts import ToolOutput
+from .contracts import ToolError, ToolOutput
 from .runlog import _bound_resources, _execute_instrumented
 from .schema import _annotation_kind, _args_model
+from .validation import validate_json_schema
 
 if TYPE_CHECKING:
     from ..context import Context
@@ -38,6 +39,22 @@ class Tool(ABC):
 
     name: str
     description: str = ""
+    #: Human-readable name for catalogs/UI (falls back to `name` when empty).
+    title: str = ""
+    #: Logical group for filtering/searching (`""` when ungrouped).
+    group: str = ""
+    #: Search tags (for `ToolCatalog` filtering, not sent to the model).
+    tags: tuple[str, ...] = ()
+    #: Extra search keywords/synonyms (helpful for non-English catalogs).
+    keywords: tuple[str, ...] = ()
+    #: Short search hint shown by catalogs ("use when ...").
+    when_to_use: str = ""
+    #: Declarative change flags for domain approval layers (`destructive` stays
+    #: the tool-use loop's safety gate).
+    mutating: bool = False
+    requires_approval: bool = False
+    #: Optional schema version for catalog/UI consumers.
+    schema_version: str = ""
     destructive: bool = False
     schema: dict[str, Any] = {}
     #: Retry a failed attempt (`RetryPolicy`); `None` = fail once.
@@ -75,8 +92,19 @@ class Tool(ABC):
         """
         return None
 
+    def validate_args(self, args: dict[str, Any]) -> list[str]:
+        """Validate raw `args` against `schema`; return error strings.
+
+        `FunctionTool` validates through Pydantic instead and skips this hook.
+        The default uses the dependency-free JSON Schema subset in
+        `reactifact.tools.validation`; subclasses may override it.
+        """
+        return validate_json_schema(getattr(self, "schema", None) or {}, args)
+
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
+        if cls.__dict__.get("_reactifact_instrumented", False):
+            return
         raw = cls.__dict__.get("execute")
         if (
             raw is None
@@ -123,12 +151,17 @@ class FunctionTool(Tool):
     sees them); a plain class annotation is an injected collaborator, resolved
     from `RuntimeResources` like a step parameter:
 
+    Arguments are validated by the derived Pydantic model; a validation error
+    is returned as a structured `ToolError(code="BAD_ARGS")` failure.
+
     ```python
     @tool
     async def get_pod(name: str, k8s: K8sClient) -> Pod:
         return await k8s.get(name)
     ```
     """
+
+    _args_validated_by_pydantic: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -137,6 +170,14 @@ class FunctionTool(Tool):
         name: str | None = None,
         destructive: bool = False,
         description: str | None = None,
+        title: str = "",
+        group: str = "",
+        tags: Sequence[str] = (),
+        keywords: Sequence[str] = (),
+        when_to_use: str = "",
+        mutating: bool = False,
+        requires_approval: bool = False,
+        schema_version: str = "",
         retry: RetryPolicy | None = None,
         timeout: float | None = None,
         progress: str | None = None,
@@ -153,6 +194,14 @@ class FunctionTool(Tool):
         self.name = name or fn.__name__
         self.destructive = destructive
         self.description = description or (fn.__doc__ or "").strip() or fn.__name__
+        self.title = title
+        self.group = group
+        self.tags = tuple(tags)
+        self.keywords = tuple(keywords)
+        self.when_to_use = when_to_use
+        self.mutating = mutating
+        self.requires_approval = requires_approval
+        self.schema_version = schema_version
         self.schema = self.args_model.model_json_schema()
         self.retry = retry
         self.timeout = timeout
@@ -168,6 +217,14 @@ class FunctionTool(Tool):
         if self._compact_for_model is None:
             return None
         return self._compact_for_model(data)
+
+    def validate_args(self, args: dict[str, Any]) -> list[str]:
+        """Validate through the derived Pydantic model (no execution)."""
+        try:
+            self.args_model(**args)
+        except ValidationError as exc:
+            return [str(exc)]
+        return []
 
     def _service(self, tool_name: str, param: str, annotation: Any) -> Any:
         key = from_key_of(annotation)
@@ -208,7 +265,16 @@ class FunctionTool(Tool):
         return service
 
     async def execute(self, args: dict[str, Any]) -> ToolOutput:
-        validated = self.args_model(**args)
+        try:
+            validated = self.args_model(**args)
+        except ValidationError as exc:
+            return ToolOutput.failed(
+                ToolError(
+                    code="BAD_ARGS",
+                    message=f"Invalid arguments for tool '{self.name}': {exc}",
+                    retryable=False,
+                )
+            )
         # Read validated attributes instead of `model_dump()` so a pydantic
         # model argument arrives as a model, not a dict.
         kwargs = {
@@ -243,6 +309,14 @@ def tool(
     name: str | None = None,
     destructive: bool = False,
     description: str | None = None,
+    title: str = "",
+    group: str = "",
+    tags: Sequence[str] = (),
+    keywords: Sequence[str] = (),
+    when_to_use: str = "",
+    mutating: bool = False,
+    requires_approval: bool = False,
+    schema_version: str = "",
     retry: RetryPolicy | None = None,
     timeout: float | None = None,
     progress: str | None = None,
@@ -262,6 +336,14 @@ def tool(
     name: str | None = None,
     destructive: bool = False,
     description: str | None = None,
+    title: str = "",
+    group: str = "",
+    tags: Sequence[str] = (),
+    keywords: Sequence[str] = (),
+    when_to_use: str = "",
+    mutating: bool = False,
+    requires_approval: bool = False,
+    schema_version: str = "",
     retry: RetryPolicy | None = None,
     timeout: float | None = None,
     progress: str | None = None,
@@ -280,6 +362,14 @@ def tool(
     name: str | None = None,
     destructive: bool = False,
     description: str | None = None,
+    title: str = "",
+    group: str = "",
+    tags: Sequence[str] = (),
+    keywords: Sequence[str] = (),
+    when_to_use: str = "",
+    mutating: bool = False,
+    requires_approval: bool = False,
+    schema_version: str = "",
     retry: RetryPolicy | None = None,
     timeout: float | None = None,
     progress: str | None = None,
@@ -296,6 +386,8 @@ def tool(
     `max_observation_chars=`, `compact_for_model=` shape the model-facing result;
     `llm_visible=False`/`internal=True` hide a tool from LLM tool lists;
     `parallel_safe=`/`concurrency_key=` control `run_tool_loop` scheduling.
+    `title=`/`group=`/`tags=`/`keywords=`/`when_to_use=`/`mutating=`/
+    `requires_approval=`/`schema_version=` are catalog/search metadata.
     """
 
     def wrap(f: Callable[..., Any]) -> FunctionTool:
@@ -304,6 +396,14 @@ def tool(
             name=name,
             destructive=destructive,
             description=description,
+            title=title,
+            group=group,
+            tags=tags,
+            keywords=keywords,
+            when_to_use=when_to_use,
+            mutating=mutating,
+            requires_approval=requires_approval,
+            schema_version=schema_version,
             retry=retry,
             timeout=timeout,
             progress=progress,

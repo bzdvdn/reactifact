@@ -146,8 +146,9 @@ flow.output(reply)
 - For a plain non-reactive loop inside a node try `recipes.run_tool_loop`
   (bounded rounds, parallel calls, mandatory-tool nudges, observations);
   `keep_recent_observations=` folds old tool messages, `deferred_tool_groups=`
-  loads schemas on demand, and per-tool `parallel_safe`/`concurrency_key`
-  control scheduling.
+  loads schemas on demand, `ToolCatalog` adds selective `load_tools`,
+  `search_tools`/`invoke_tool` and per-round `tool_selector`/`ToolFilter`, and
+  per-tool `parallel_safe`/`concurrency_key` control scheduling.
 - Return `ToolOutput(data=full, llm_text=compact)` (or set
   `@tool(compact_for_model=..., max_observation_chars=...)`) so the model sees a
   compact result while full data stays in observations; `llm_visible=False` /

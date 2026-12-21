@@ -28,6 +28,7 @@ devops/
 │   └── reply.py       #   *Report → ChatReply
 ├── branches.py       # branch/merge prototype: 3 investigations, traces, conflict
 ├── tools.py           # typed @tool + fake K8s/GitLab/Ansible clients (DI, retry)
+├── catalog.py         # offline ToolCatalog demo: metadata, lazy load, search/invoke
 ├── guardrails.py      # trust & safety: custom guardrails + the ops policy
 ├── safety.py          # runnable guardrail demo (no LLM/network)
 ├── online_eval.py     # online-eval: score served runs + the ops evaluators
@@ -104,6 +105,28 @@ handle `clarify` and `approve` alike). Try:
 > restart api in production
 
 The assistant asks for approval, then runs the tool and reports the result.
+
+## Tool catalog: metadata, search/invoke, per-question selector
+
+`tools.py` also carries catalog metadata (`title`, `group`, `tags`,
+`keywords`, `when_to_use`, and `mutating`/`requires_approval` for
+`kubectl_restart`). `catalog.py` puts the same tools into a `ToolCatalog`:
+
+- a per-question filter keeps only the routed domain's tools visible while
+  `search_tools`/`invoke_tool` stay available;
+- `kubectl_restart` sits in a deferred `k8s-mutating` group, is loaded
+  selectively via `load_tools(group_id, tool_names=["kubectl_restart"])`, and
+  its search record still marks it as mutating / requiring approval;
+- `invoke_tool` runs `gitlab_pipeline` through the normal instrumented path,
+  reports the real target name in the trace and returns `BAD_ARGS` for invalid
+  arguments.
+
+```bash
+uv run python ./examples/devops/catalog.py
+```
+
+The HITL chat flow in `agents/` keeps its reactive tool loop; the catalog demo
+is a separate offline walkthrough over the same tool layer.
 
 ## Branches: parallel investigations, merged like features
 

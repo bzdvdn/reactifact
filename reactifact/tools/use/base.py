@@ -202,6 +202,7 @@ class _ToolUseAgentBase:
         *,
         context: Context,
         allow_destructive: bool = False,
+        on_invoked: Callable[[str], None] | None = None,
     ) -> str:
         tool = tools.get(tool_id)
         if tool is None:
@@ -242,20 +243,39 @@ class _ToolUseAgentBase:
             return self._model_tool_result(
                 context, tool, tool_id, args, f"Tool '{tool_id}' failed: {exc}"
             )
+        result_tool: Tool | None = tool
+        result_id = tool_id
+        invoked = getattr(output, "invoked_tool", "") or ""
+        if invoked:
+            result_id = invoked
+            if on_invoked is not None:
+                on_invoked(invoked)
+            catalog = getattr(tool, "_catalog", None)
+            peek = getattr(catalog, "peek", None)
+            if callable(peek):
+                candidate = peek(invoked)
+                if isinstance(candidate, Tool):
+                    result_tool = candidate
         if not output.ok:
             info = output.error_info
             error = output.error or (str(info) if info is not None else "tool failed")
             if info is None:
-                return self._model_tool_result(context, tool, tool_id, args, error)
+                return self._model_tool_result(
+                    context, result_tool, result_id, args, error
+                )
             code = f" [{info.code}]" if info.code else ""
             retryable = " (retryable)" if info.retryable else ""
             return self._model_tool_result(
                 context,
-                tool,
-                tool_id,
+                result_tool,
+                result_id,
                 args,
-                f"Tool '{tool_id}' failed{code}{retryable}: {error}",
+                f"Tool '{result_id}' failed{code}{retryable}: {error}",
             )
         return self._model_tool_result(
-            context, tool, tool_id, args, model_output_text(output, tool)
+            context,
+            result_tool,
+            result_id,
+            args,
+            model_output_text(output, result_tool),
         )

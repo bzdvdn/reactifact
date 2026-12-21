@@ -1,6 +1,15 @@
 """Tools: contracts, execution logging and LLM tool-use loops."""
 
 from .base import FunctionTool, Tool, tool
+from .catalog import (
+    DeferredToolGroup,
+    ToolCatalog,
+    ToolCatalogError,
+    ToolFilter,
+    ToolSelectionContext,
+    ToolSelectionObservation,
+    ToolSelector,
+)
 from .contracts import ToolError, ToolOutput, ToolRun
 from .runlog import (
     begin_tool_runs,
@@ -13,8 +22,15 @@ from .runlog import (
 )
 
 __all__ = [
+    "DeferredToolGroup",
     "FunctionTool",
     "Tool",
+    "ToolCatalog",
+    "ToolCatalogError",
+    "ToolFilter",
+    "ToolSelectionContext",
+    "ToolSelectionObservation",
+    "ToolSelector",
     "ToolError",
     "ToolOutput",
     "ToolRun",

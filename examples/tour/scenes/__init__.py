@@ -1,5 +1,6 @@
 """One module per tour scene; the CLI and tests import only these entry points."""
 
+from .catalog import run_catalog_scene
 from .conflicts import run_conflicts
 from .durable import run_durable
 from .events import run_events
@@ -20,6 +21,7 @@ from .time_travel import run_time_travel
 from .validate import run_validate_scene
 
 __all__ = [
+    "run_catalog_scene",
     "run_conflicts",
     "run_durable",
     "run_events",

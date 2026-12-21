@@ -171,6 +171,7 @@ the standalone demos (no LLM, no network):
 uv run python ./examples/devops/web.py      # SSE UI + trace dashboard
 uv run python ./examples/devops/safety.py   # custom guardrails, end to end
 uv run python ./examples/devops/online_eval.py   # online-eval over served runs
+uv run python ./examples/devops/catalog.py        # ToolCatalog walkthrough (offline)
 ```
 
 ## `workspaces` — two LLM domains with one trace store
@@ -333,7 +334,7 @@ uv run python -m examples.masking --live   # OPENROUTER_API_KEY / OPENAI_BASE_UR
 
 See [Trust & safety](safety.md#prompt-masking).
 
-## `tour` — the framework primitives in eighteen small scenes
+## `tour` — the framework primitives in nineteen small scenes
 
 **What it shows:** the parts that are easy to miss when reading a full app:
 typed artifacts with `version_history` / `diff` / `compact`; typed inputs with
@@ -347,8 +348,10 @@ merge policy; and a subflow on an isolated Context with a parent-run trace link,
 plus a MapReduce fan-out/reduce, a peer-to-peer swarm handoff, tool
 record/replay via `Runtime.replay_run`, an A/B experiment with a winner,
 `ResourceKey` typed DI (`Annotated[T, KEY]`), a static contract validation, namespaced
-long-term memory, and an offline knowledge pipeline with hybrid retrieval and
-metrics. Every scene is offline by
+long-term memory, an offline knowledge pipeline with hybrid retrieval and
+metrics, and a tool-catalog scene (metadata, lazy groups, selective
+`load_tools`, `search_tools`/`invoke_tool`, per-round `tool_selector` and
+target-named trace observations). Every scene is offline by
 default, and the `model` scene runs with a provider only when `--llm` is passed.
 
 ```bash
@@ -369,6 +372,7 @@ uv run python -m examples.tour.main --scene replay
 uv run python -m examples.tour.main --scene experiment
 uv run python -m examples.tour.main --scene validate
 uv run python -m examples.tour.main --scene memory
+uv run python -m examples.tour.main --scene catalog
 uv run python -m examples.tour.main --llm --scene model
 ```
 

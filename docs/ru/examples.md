@@ -171,6 +171,7 @@ summary отчёта записывается как outbox-`PendingAction` (`re
 uv run python ./examples/devops/web.py      # SSE UI + трейс-дашборд
 uv run python ./examples/devops/safety.py   # кастомные guardrails, end-to-end
 uv run python ./examples/devops/online_eval.py   # online-eval по прогонам
+uv run python ./examples/devops/catalog.py       # прогулка по ToolCatalog (офлайн)
 ```
 
 ## `workspaces` — два LLM-домена с одним trace store
@@ -335,7 +336,7 @@ uv run python -m examples.masking --live   # OPENROUTER_API_KEY / OPENAI_BASE_UR
 
 См. [Trust & safety](safety.md).
 
-## `tour` — примитивы фреймворка в восемнадцати маленьких сценах
+## `tour` — примитивы фреймворка в девятнадцати маленьких сценах
 
 **Что показывает:** то, что легко пропустить в большом приложении:
 типизированные артефакты с `version_history` / `diff` / `compact`;
@@ -348,8 +349,11 @@ optimistic-конфликт записи, разрешённый merge-поли�
 Context с trace-ссылкой на родительский run; MapReduce fan-out/reduce,
 peer-to-peer swarm handoff, tool record/replay через `Runtime.replay_run`, A/B
 эксперимент с выбором победителя, typed DI через `ResourceKey` (`Annotated[T, KEY]`),
-статическую проверку контрактов, namespaced long-term memory и офлайн
-knowledge-пайплайн с hybrid-retrieval и метриками. Все сцены по умолчанию офлайн, а `model` идёт через
+статическую проверку контрактов, namespaced long-term memory, офлайн
+knowledge-пайплайн с hybrid-retrieval и метриками и сцену каталога
+инструментов (metadata, ленивые группы, выборочный `load_tools`,
+`search_tools`/`invoke_tool`, per-round `tool_selector` и trace с реальным
+именем target-инструмента). Все сцены по умолчанию офлайн, а `model` идёт через
 провайдера только с `--llm`.
 
 ```bash
@@ -370,6 +374,7 @@ uv run python -m examples.tour.main --scene replay
 uv run python -m examples.tour.main --scene experiment
 uv run python -m examples.tour.main --scene validate
 uv run python -m examples.tour.main --scene memory
+uv run python -m examples.tour.main --scene catalog
 uv run python -m examples.tour.main --llm --scene model
 ```
 

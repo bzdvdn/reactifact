@@ -158,6 +158,9 @@ class _WrappedTool(Tool):
         self.description = inner.description
         self.destructive = inner.destructive
         self.schema = inner.schema
+        self._args_validated_by_pydantic = getattr(
+            inner, "_args_validated_by_pydantic", False
+        )
         self._inner = inner
         self._fault = fault
         self._remaining = fault.times if fault is not None else None

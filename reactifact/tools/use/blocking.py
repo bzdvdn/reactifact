@@ -3,10 +3,8 @@ from __future__ import annotations
 import inspect
 import json
 import time
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Callable, Sequence
 from typing import Any, Literal
-
-from pydantic import BaseModel
 
 from ...artifacts import Artifact, ArtifactKey
 from ...context import Context
@@ -15,6 +13,13 @@ from ...interaction import Progress
 from ...streaming import ProgressKind
 from ...structured import structured_llm
 from ..base import Tool, tool_progress
+from ..catalog import (
+    DeferredToolGroup,
+    ToolCatalog,
+    ToolSelectionContext,
+    ToolSelectionObservation,
+    ToolSelector,
+)
 from .base import (
     AnswerIdOf,
     GoalOf,
@@ -26,46 +31,6 @@ from .base import (
     _ToolUseAgentBase,
     _ToolUseStep,
 )
-
-ToolLoader = Callable[[], Sequence[Tool] | Awaitable[Sequence[Tool]]]
-
-
-class DeferredToolGroup(BaseModel):
-    """A named group of tools whose schemas stay out of the prompt until the
-    LLM asks for them by name — pass a list to `ToolUse(deferred_tool_groups=)`.
-
-    Meant for many MCP servers/tool sources connected at once: dumping every
-    one's full schema into the system prompt on every step burns context for
-    tools most steps never touch. Instead, only `tool_names` (bare names, no
-    schemas) show up in a compact catalog; `loader` is called at most once
-    per group per `ToolUse` run — the first time the LLM asks for it via the
-    built-in `load_tools` tool — and its real `Tool`s (with full schemas)
-    join the regular tool list from then on, for the rest of that run.
-
-        github_group = DeferredToolGroup(
-            group_id="mcp:github",
-            display_name="GitHub",
-            description="Issues, PRs, repos, code search",
-            tool_names=["create_issue", "search_repos"],
-            loader=lambda: mcp_stdio_tools("npx", [...]).tools,  # zero-arg async callable
-        )
-        ToolUse(system, tools=[...], deferred_tool_groups=[github_group])
-
-    Supported by the blocking JSON loop (`mode="json"`), native tool calls via
-    `run_tool_loop`, and directly as `run_tool_loop(deferred_tool_groups=...)`.
-    Not supported on `ToolUseHITL`: its loop is reactive (one `produce()` per
-    LLM step, resumed from `Observation` artifacts between calls, §60), so
-    "which groups are already loaded" would need to be persisted state, not
-    a local variable — a bigger feature than this one.
-    """
-
-    model_config = {"arbitrary_types_allowed": True}
-
-    group_id: str
-    display_name: str
-    description: str
-    tool_names: Sequence[str]
-    loader: ToolLoader
 
 
 def _usable_native_text(text: str) -> bool:
@@ -98,6 +63,8 @@ class ToolUse(_ToolUseAgentBase):
         temperature: float | None = None,
         max_tokens: int | None = None,
         deferred_tool_groups: Sequence[DeferredToolGroup] = (),
+        catalog: ToolCatalog | None = None,
+        tool_selector: ToolSelector | None = None,
         mode: Literal["json", "native", "auto"] = "json",
         max_observation_chars: int | None = None,
         query_id_of: QueryIdOf | None = None,
@@ -125,6 +92,12 @@ class ToolUse(_ToolUseAgentBase):
         )
         self.max_steps = max_steps
         self.deferred_tool_groups = list(deferred_tool_groups)
+        if catalog is not None and self.deferred_tool_groups:
+            raise ValueError(
+                "ToolUse: pass catalog= or deferred_tool_groups=, not both"
+            )
+        self.catalog = catalog
+        self.tool_selector = tool_selector
         self.mode = mode
         self.max_observation_chars = max_observation_chars
         self.native_answer_ok = native_answer_ok
@@ -140,12 +113,12 @@ class ToolUse(_ToolUseAgentBase):
         query_id = self.query_id_of(trigger)
         goal = self.goal_of(context, trigger, query_id)
         if self.mode == "json":
-            text = await self._loop(context, goal)
+            text = await self._json_loop(context, goal)
         else:
             text = await self._native_loop(context, goal)
             accepts = self.native_answer_ok or _usable_native_text
             if self.mode == "auto" and not accepts(text):
-                text = await self._loop(context, goal)
+                text = await self._json_loop(context, goal)
         self._write_answer(effects, trigger, query_id, text)
         return None
 
@@ -164,6 +137,8 @@ class ToolUse(_ToolUseAgentBase):
             user=goal,
             tools=self.tools,
             deferred_tool_groups=self.deferred_tool_groups,
+            catalog=self.catalog,
+            tool_selector=self.tool_selector,
             max_rounds=self.max_steps,
             parallel=True,
             temperature=self.temperature,
@@ -178,12 +153,185 @@ class ToolUse(_ToolUseAgentBase):
         )
         return (result.text or "").strip()
 
+    async def _json_loop(self, context: Context, goal: str) -> str:
+        if self.catalog is not None or self.tool_selector is not None:
+            return await self._catalog_loop(context, goal)
+        return await self._loop(context, goal)
+
+    def _catalog_for_run(self) -> ToolCatalog:
+        if self.catalog is not None:
+            return self.catalog.fork(extra_tools=self.tools)
+        return ToolCatalog(
+            tools=self.tools,
+            groups=self.deferred_tool_groups,
+            search=False,
+            invoke=False,
+        )
+
+    async def _select_catalog_tools(
+        self,
+        catalog: ToolCatalog,
+        round_no: int,
+        goal: str,
+        observations: list[ToolSelectionObservation],
+    ) -> dict[str, Tool]:
+        if self.tool_selector is None:
+            return catalog.visible_tools()
+        context = ToolSelectionContext(
+            round=round_no,
+            query=goal,
+            observations=tuple(observations),
+            available=catalog.active_names(),
+            loaded_groups=catalog.loaded_group_ids,
+        )
+        selected = self.tool_selector(context)
+        if inspect.isawaitable(selected):
+            selected = await selected
+        return catalog.visible_tools(selected)
+
+    async def _catalog_loop(self, context: Context, goal: str) -> str:
+        history: list[str] = []
+        observations: list[ToolSelectionObservation] = []
+        catalog = self._catalog_for_run()
+        budget = context.resources.budget
+        max_tool_calls = budget.max_tool_calls if budget is not None else None
+        deadline = context.resources.budget_deadline
+        tracker = context.resources.budget_tracker
+        executed = 0
+        progress = Progress(context.announce)
+        progress("Deciding next action…", kind=ProgressKind.AGENT, agent=self.name)
+        for round_index in range(self.max_steps):
+            await self._emit_event(
+                "round_start",
+                {"round": round_index + 1, "message": "Deciding next action…"},
+            )
+            if deadline is not None and time.monotonic() >= deadline:
+                break
+            if tracker is not None and tracker.exhausted(budget) is not None:
+                break
+            available = await self._select_catalog_tools(
+                catalog, round_index + 1, goal, observations
+            )
+            decision = await structured_llm(
+                context.resources.llm,
+                schema=_ToolUseStep,
+                system=self._system_prompt(available, catalog=catalog),
+                user=self._user_prompt(goal, history),
+                temperature=self.temperature,
+                max_tokens=self.max_tokens,
+            )
+            if decision is None:
+                text = "Could not reach a decision."
+                await self._emit_event("final", {"text": text})
+                return text
+            if decision.type == "answer":
+                await self._emit_event("final", {"text": decision.text})
+                return decision.text
+            if not decision.tool:
+                text = "Tool not specified."
+                await self._emit_event("final", {"text": text})
+                return text
+            if max_tool_calls is not None and executed >= max_tool_calls:
+                history.append(
+                    "Tool budget exhausted; answer based on the available data."
+                )
+                continue
+            tool = available.get(decision.tool)
+            progress_text = (
+                tool_progress(tool, decision.args, context.resources.redactor)
+                if tool is not None
+                else None
+            )
+            message = progress_text or f"Calling tool '{decision.tool}'…"
+            progress(
+                message,
+                kind=ProgressKind.TOOL,
+                phase="start",
+                tool=decision.tool,
+                agent=self.name,
+            )
+            await self._emit_event(
+                "tool_call",
+                {
+                    "tool": decision.tool,
+                    "args": decision.args,
+                    "message": message,
+                },
+            )
+            started = time.monotonic()
+            shown_name = decision.tool
+
+            def _on_invoked(name: str) -> None:
+                nonlocal shown_name
+                shown_name = name
+
+            try:
+                result = await self._run_tool(
+                    available,
+                    decision.tool,
+                    decision.args,
+                    context=context,
+                    on_invoked=_on_invoked,
+                )
+            except Exception:
+                progress(
+                    f"Tool '{decision.tool}' failed",
+                    kind=ProgressKind.TOOL,
+                    phase="end",
+                    tool=decision.tool,
+                    ok=False,
+                    latency_ms=round((time.monotonic() - started) * 1000, 1),
+                )
+                raise
+            failed = result.startswith("Tool '") and " failed" in result
+            observations.append(
+                ToolSelectionObservation(
+                    tool=shown_name,
+                    result=result,
+                    ok=not failed,
+                    error=result if failed else "",
+                )
+            )
+            progress(
+                f"Tool '{shown_name}' finished",
+                kind=ProgressKind.TOOL,
+                phase="end",
+                tool=shown_name,
+                ok=True,
+                latency_ms=round((time.monotonic() - started) * 1000, 1),
+            )
+            await self._emit_event(
+                "tool_result",
+                {"tool": shown_name, "message": result},
+            )
+            executed += 1
+            history.append(
+                f"tool_call: {decision.tool}({json.dumps(decision.args, ensure_ascii=False)})\n"
+                f"result: {result}"
+            )
+        forced = await structured_llm(
+            context.resources.llm,
+            schema=_FinalAnswer,
+            system="Answer now based on the available data. "
+            'Reply with strict JSON: {"text":"..."}',
+            user=self._user_prompt(goal, history),
+            temperature=self.temperature,
+            max_tokens=self.max_tokens,
+        )
+        if forced is not None and forced.text:
+            await self._emit_event("final", {"text": forced.text})
+            return forced.text
+        text = "Step limit reached; answer based on the available data."
+        await self._emit_event("final", {"text": text})
+        return text
+
     async def _loop(self, context: Context, goal: str) -> str:
         history: list[str] = []
         # group_id -> {tool name -> Tool}, populated lazily by `load_tools`;
         # local to this call, not `self` — `ToolUse` instances are shared
         # across concurrent produce() runs (§ Step is declared once).
         loaded_groups: dict[str, dict[str, Tool]] = {}
+        loaded_pools: dict[str, dict[str, Tool]] = {}
         budget = context.resources.budget
         max_tool_calls = budget.max_tool_calls if budget is not None else None
         # Runtime only enforces Budget.max_seconds *between* agent runs
@@ -227,7 +375,9 @@ class ToolUse(_ToolUseAgentBase):
                 return text
             if decision.tool == "load_tools" and self.deferred_tool_groups:
                 history.append(
-                    await self._load_tool_group(loaded_groups, decision.args)
+                    await self._load_tool_group(
+                        loaded_groups, decision.args, pools=loaded_pools
+                    )
                 )
                 continue
             if max_tool_calls is not None and executed >= max_tool_calls:
@@ -322,7 +472,11 @@ class ToolUse(_ToolUseAgentBase):
         return merged
 
     async def _load_tool_group(
-        self, loaded_groups: dict[str, dict[str, Tool]], args: dict[str, Any]
+        self,
+        loaded_groups: dict[str, dict[str, Tool]],
+        args: dict[str, Any],
+        *,
+        pools: dict[str, dict[str, Tool]] | None = None,
     ) -> str:
         group_id = args.get("group_id", "")
         group = next(
@@ -334,20 +488,38 @@ class ToolUse(_ToolUseAgentBase):
                 f"tool_call: load_tools(group_id={group_id!r})\n"
                 f"result: Unknown tool group. Available: {available}"
             )
-        if group_id not in loaded_groups:
+        pool_cache = pools if pools is not None else {}
+        if group_id not in pool_cache:
             loaded = group.loader()
             if inspect.isawaitable(loaded):
                 loaded = await loaded
-            loaded_groups[group_id] = {
+            pool_cache[group_id] = {
                 t.name: t for t in loaded if getattr(t, "visible_to_llm", True)
             }
-        pool = loaded_groups[group_id]
-        requested = args.get("tool_names") or list(pool)
+        pool = pool_cache[group_id]
+        raw_names = args.get("tool_names")
+        if "tool_names" in args and raw_names is not None:
+            if isinstance(raw_names, str) or not isinstance(raw_names, (list, tuple)):
+                return (
+                    f"tool_call: load_tools(group_id={group_id!r})\n"
+                    "result: tool_names must be a list of strings"
+                )
+            requested = [str(name) for name in raw_names]
+            unknown = [name for name in requested if name not in pool]
+            if unknown:
+                names = ", ".join(sorted(pool)) or "(none)"
+                return (
+                    f"tool_call: load_tools(group_id={group_id!r})\n"
+                    f"result: Unknown tool(s) {', '.join(unknown)!r}. "
+                    f"Available: {names}"
+                )
+        else:
+            requested = list(pool)
+        loaded_groups[group_id] = {name: pool[name] for name in requested}
         schemas = "\n".join(
             f"- {pool[n].name}: {pool[n].description}\n"
             f"  args: {json.dumps(pool[n].schema, ensure_ascii=False)}"
             for n in requested
-            if n in pool
         )
         return (
             f"tool_call: load_tools(group_id={group_id!r})\n"
@@ -377,6 +549,8 @@ class ToolUse(_ToolUseAgentBase):
         self,
         available: dict[str, Tool] | None = None,
         loaded_groups: dict[str, dict[str, Tool]] | None = None,
+        *,
+        catalog: ToolCatalog | None = None,
     ) -> str:
         tools = available if available is not None else self.tools
         usable = [
@@ -388,11 +562,14 @@ class ToolUse(_ToolUseAgentBase):
             f"- {t.name}: {t.description}\n  args: {json.dumps(t.schema, ensure_ascii=False)}"
             for t in usable
         )
-        groups_block = (
-            self._deferred_groups_block(loaded_groups or {})
-            if self.deferred_tool_groups
-            else ""
-        )
+        if catalog is not None:
+            groups_block = catalog.render_groups()
+        else:
+            groups_block = (
+                self._deferred_groups_block(loaded_groups or {})
+                if self.deferred_tool_groups
+                else ""
+            )
         return (
             f"{self.system}\n\n"
             f"Available tools:\n{schemas}\n"

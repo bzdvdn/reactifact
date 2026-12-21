@@ -43,6 +43,8 @@ class SandboxTool(Tool):
     tool failures).
     """
 
+    _args_validated_by_pydantic = True
+
     def __init__(
         self,
         *,

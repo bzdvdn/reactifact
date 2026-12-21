@@ -1,6 +1,6 @@
 """tour — a compact feature tour of reactifact.
 
-Eighteen independent scenes, all runnable offline:
+Nineteen independent scenes, all runnable offline:
 
 - `state`      — typed artifacts, version history, diff, compaction;
 - `reactive`   — typed inputs, `Latest`, read-only typed inputs, debounced fan-out;
@@ -20,7 +20,9 @@ Eighteen independent scenes, all runnable offline:
 - `replay`     — record a tool call, then replay the run without I/O;
 - `experiment` — A/B variants on a dataset, scored, with a winner;
 - `validate`   — static reads/produces contract check;
-- `memory`     — namespaced long-term memory with search/TTL.
+- `memory`     — namespaced long-term memory with search/TTL;
+- `catalog`    — tool metadata, lazy groups, selective load, search/invoke,
+                 per-round tool selector and target-named trace observations.
 
 Run:  .venv/bin/python -m examples.tour.main
       .venv/bin/python -m examples.tour.main --scene state
@@ -40,6 +42,7 @@ from dotenv import load_dotenv
 from reactifact.providers import from_env
 
 from .scenes import (
+    run_catalog_scene,
     run_conflicts,
     run_durable,
     run_events,
@@ -83,6 +86,7 @@ SCENES = (
     "experiment",
     "validate",
     "memory",
+    "catalog",
 )
 
 
@@ -240,6 +244,27 @@ def _print_memory(report: dict[str, Any]) -> None:
     print(f"  forgotten:            {report['forgotten']}")
 
 
+def _print_catalog(report: dict[str, Any]) -> None:
+    print("catalog — metadata, lazy load, search/invoke, per-round selector")
+    print(f"  visible initially:    {', '.join(report['visible_initial'])}")
+    print(f"  search hits:          {', '.join(report['search_hits'])}")
+    print(f"  loaded groups:        {', '.join(report['loaded_groups'])}")
+    print(f"  activated after load: {', '.join(report['activated'])}")
+    print(f"  target names:         {', '.join(report['target_names'])}")
+    print(f"  wrapper call names:   {', '.join(report['call_names'])}")
+    print(f"  trace tools:          {', '.join(report['trace_tools'])}")
+    print(f"  bad args code:        {report['bad_args_code']}")
+    print(f"  loader calls:         {report['loader_calls']}")
+    print(f"  selector rounds:      {report['selector_rounds']}")
+    print(
+        "  metadata:             "
+        f"title={report['metadata']['title']!r} "
+        f"group={report['metadata']['group']!r} "
+        f"tags={report['metadata']['tags']} "
+        f"mutating={report['metadata']['mutating']}"
+    )
+
+
 async def _run(args: argparse.Namespace) -> int:
     provider = from_env() if args.llm else None
     if args.llm and provider is None:
@@ -283,6 +308,8 @@ async def _run(args: argparse.Namespace) -> int:
             _print_validate(run_validate_scene())
         if args.scene in ("all", "memory"):
             _print_memory(await run_memory_scene())
+        if args.scene in ("all", "catalog"):
+            _print_catalog(await run_catalog_scene())
     finally:
         aclose = getattr(provider, "aclose", None)
         if aclose is not None:

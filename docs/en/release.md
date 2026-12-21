@@ -27,6 +27,13 @@ entries are marked per the rule above. A few changes worth knowing if you're
 crossing them (see also [migrating.md](migrating.md) for porting from other
 frameworks):
 
+- **0.44.0** — tool catalog and selective lazy loading (`ToolCatalog`,
+  `load_tools(group_id, tool_names=...)`), `search_tools`/`invoke_tool` with
+  resolver/ranker/formatter hooks and target-named observations/trace, tool
+  metadata fields, dependency-free JSON Schema validation with `BAD_ARGS`, and
+  per-round `tool_selector`/`ToolFilter` in `run_tool_loop`/`ToolUse`. No
+  breaking changes.
+
 - **0.43.0** — model-facing tool compaction (`ToolOutput.llm_text`/`llm_data`,
   `compact_for_model`, per-tool observation caps), observation folding and
   trace events in `run_tool_loop`, per-tool visibility/concurrency metadata,

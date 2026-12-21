@@ -304,6 +304,54 @@ def test_kubectl_get_returns_logs_for_a_specific_pod():
     assert pod["last_state"] == "Terminated (OOMKilled)"
 
 
+def test_devops_catalog_metadata_selector_search_and_invoke():
+    from examples.devops.catalog import (
+        build_devops_catalog,
+        run_catalog_demo,
+        selector_for_question,
+    )
+    from examples.devops.tools import (
+        ansible_run,
+        gitlab_pipeline,
+        gitlab_search,
+        kubectl_get,
+        kubectl_restart,
+    )
+
+    assert kubectl_get.group == "k8s" and "k8s" in kubectl_get.tags
+    assert gitlab_search.group == "gitlab" and gitlab_pipeline.group == "gitlab"
+    assert ansible_run.group == "ansible"
+    assert kubectl_restart.mutating and kubectl_restart.requires_approval
+
+    catalog = build_devops_catalog()
+    visible_gitlab = set(
+        catalog.visible_tools(selector_for_question("статус пайплайна gitlab?"))
+    )
+    assert {"gitlab_search", "gitlab_pipeline"} <= visible_gitlab
+    assert "kubectl_get" not in visible_gitlab
+    assert {"search_tools", "invoke_tool", "load_tools"} <= visible_gitlab
+
+    CALLS.clear()
+    report = asyncio.run(run_catalog_demo())
+    assert report["loaded_groups"] == ["k8s-mutating"]
+    assert report["search_hits"] == ["kubectl_restart"]
+    assert report["restart_requires_approval"] is True
+    assert report["restart_mutating"] is True
+    assert report["restart_visible"] is False
+    assert report["target_tool"] == "gitlab_pipeline"
+    assert report["pipeline_id"] == "#4821"
+    assert report["pipeline_status"] == "failed"
+    assert report["pipeline_stage"] == "deploy"
+    assert report["bad_args_code"] == "BAD_ARGS"
+    assert report["trace_tools"] == [
+        "load_tools",
+        "search_tools",
+        "gitlab_pipeline",
+        "gitlab_pipeline:failed",
+    ]
+    assert CALLS["gitlab_pipeline"] == 1
+
+
 def test_chat_streams_tool_frames_to_the_web_client():
     """Regression: the devops `Chat` must forward `tool` frames (the web UI
     renders them as `event: tool`); an explicit `status_kinds` used to drop

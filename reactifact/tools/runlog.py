@@ -13,7 +13,8 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
 
 from ..redaction import Redactor
-from .contracts import ToolOutput, ToolRun
+from .contracts import ToolError, ToolOutput, ToolRun
+from .validation import validate_json_schema
 
 if TYPE_CHECKING:
     from ..resources import RuntimeResources
@@ -100,6 +101,23 @@ def end_tool_runs(token: Token[Any]) -> None:
     _tool_run_log.reset(token)
 
 
+def _tool_argument_errors(tool: Tool, args: dict[str, Any]) -> list[str]:
+    """Validate raw tool arguments unless Pydantic already owns validation."""
+    if getattr(tool, "_args_validated_by_pydantic", False):
+        return []
+    validator = getattr(tool, "validate_args", None)
+    if callable(validator):
+        try:
+            errors = validator(args)
+        except Exception:  # noqa: BLE001 — a broken validator must not mask the tool
+            return []
+        return [str(item) for item in errors]
+    schema = getattr(tool, "schema", None)
+    if not isinstance(schema, dict) or not schema:
+        return []
+    return validate_json_schema(schema, args)
+
+
 async def _execute_instrumented(
     tool: Tool,
     raw_execute: Callable[[dict[str, Any]], Any],
@@ -118,6 +136,24 @@ async def _execute_instrumented(
         preview = _redact_args(args, log.redactor) if log.record_args else None
         with contextlib.suppress(Exception):  # best-effort observer
             log.on_start(tool.name, preview if isinstance(preview, dict) else None)
+    validation_errors = _tool_argument_errors(tool, args)
+    if validation_errors:
+        message = f"Invalid arguments for tool '{tool.name}': " + "; ".join(
+            validation_errors
+        )
+        output = ToolOutput.failed(
+            ToolError(code="BAD_ARGS", message=message, retryable=False)
+        )
+        run = _record_tool_run(
+            tool.name,
+            started_at=started_at,
+            latency_ms=(time.monotonic() - started) * 1000,
+            ok=False,
+            error=message,
+            args=args,
+        )
+        _notify_tool_end(log, run)
+        return output
     retry = getattr(tool, "retry", None)
     timeout = getattr(tool, "timeout", None)
 

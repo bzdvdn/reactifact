@@ -135,16 +135,22 @@ full text in `result.observations`; `redact_tool_outputs=True` applies the
 resources redactor. `keep_recent_observations=N` folds older tool messages into
 short summaries (full observations stay in `result.observations`, emitting an
 `observations_folded` event/decision). `deferred_tool_groups=` adds on-demand
-`load_tools`; `Tool.parallel_safe=False` and `concurrency_key` serialize calls
-when needed. `None`/failed provider yields an honest empty result, not a crash.
+`load_tools` (pass `tool_names=[...]` to activate only selected tools);
+`ToolCatalog` adds `search_tools`/`invoke_tool`, lazy `resolver` groups and
+per-round `tool_selector`/`ToolFilter`; `Tool.parallel_safe=False` and
+`concurrency_key` serialize calls when needed. `None`/failed provider yields an
+honest empty result, not a crash.
 
 ## Tool results and error handling
 
 `execute_tool` returns a `ToolOutput` with `.ok`, `.text`, `.data`,
 `.error`, `.error_info` (`ToolError(code, retryable, ...)`). A tool raising or
 returning a retryable error is observed by the loop and reported back to the
-model as text; authorization denial is not swallowed. Mark a tool
-`destructive=True` for side-effectful operations that require human approval.
+model as text; authorization denial is not swallowed. Raw `Tool` arguments are
+validated against `Tool.schema` before execution (invalid arguments return
+`ToolError(code="BAD_ARGS")`), while `FunctionTool` validates through Pydantic
+with the same error shape. Mark a tool `destructive=True` for side-effectful
+operations that require human approval.
 
 ## MCP tools
 

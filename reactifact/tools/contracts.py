@@ -72,6 +72,10 @@ class ToolOutput(BaseModel):
     llm_text: str | None = None
     #: Optional compact JSON-serializable payload for the model transcript.
     llm_data: Any = None
+    #: Real target tool name when a wrapper tool (`invoke_tool`) executed
+    #: another tool; loops use it for observations/events/trace lookup while
+    #: keeping the original `tool_call_id`.
+    invoked_tool: str = ""
 
     @classmethod
     def failed(cls, error: ToolError) -> ToolOutput:

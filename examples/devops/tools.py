@@ -147,13 +147,31 @@ def register_clients(resources: RuntimeResources) -> RuntimeResources:
     return resources
 
 
-@tool(retry=API_RETRY, timeout=10)
+@tool(
+    retry=API_RETRY,
+    timeout=10,
+    title="Get Kubernetes resource",
+    group="k8s",
+    tags=("k8s", "read"),
+    keywords=("pods", "deployments", "logs", "kubernetes"),
+    when_to_use="when inspecting Kubernetes resources or pod logs",
+)
 async def kubectl_get(resource: str, namespace: str, k8s: K8sClient) -> K8sSnapshot:
     """Get the state of a k8s resource (pods, deployments, logs) in a namespace."""
     return await k8s.get(resource, namespace)
 
 
-@tool(destructive=True, timeout=10)
+@tool(
+    destructive=True,
+    timeout=10,
+    title="Restart deployment",
+    group="k8s",
+    tags=("k8s", "mutating"),
+    keywords=("restart", "rollout", "deployment"),
+    when_to_use="when explicitly asked to restart a Kubernetes deployment",
+    mutating=True,
+    requires_approval=True,
+)
 async def kubectl_restart(
     deployment: str, namespace: str, k8s: K8sClient
 ) -> RestartResult:
@@ -161,7 +179,15 @@ async def kubectl_restart(
     return await k8s.restart(deployment, namespace)
 
 
-@tool(retry=API_RETRY, timeout=10)
+@tool(
+    retry=API_RETRY,
+    timeout=10,
+    title="Search GitLab",
+    group="gitlab",
+    tags=("gitlab", "read"),
+    keywords=("mr", "merge request", "commit"),
+    when_to_use="when searching merge requests or commits",
+)
 async def gitlab_search(
     query: str, project: str, gitlab: GitLabClient
 ) -> MergeRequests:
@@ -169,13 +195,29 @@ async def gitlab_search(
     return await gitlab.search(query, project)
 
 
-@tool(retry=API_RETRY, timeout=10)
+@tool(
+    retry=API_RETRY,
+    timeout=10,
+    title="GitLab pipeline status",
+    group="gitlab",
+    tags=("gitlab", "read"),
+    keywords=("ci", "pipeline", "job"),
+    when_to_use="when checking the latest GitLab CI pipeline",
+)
 async def gitlab_pipeline(project: str, gitlab: GitLabClient) -> PipelineState:
     """Status of the latest CI pipeline of a GitLab repository."""
     return await gitlab.pipeline(project)
 
 
-@tool(retry=API_RETRY, timeout=10)
+@tool(
+    retry=API_RETRY,
+    timeout=10,
+    title="Ansible dry-run",
+    group="ansible",
+    tags=("ansible", "read"),
+    keywords=("playbook", "inventory", "dry-run"),
+    when_to_use="when checking an Ansible role with a read-only dry-run",
+)
 async def ansible_run(
     playbook: str, hosts: str, role: str, ansible: AnsibleClient
 ) -> PlayRecap:

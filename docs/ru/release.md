@@ -26,6 +26,14 @@ Changelog). При бампе версии:
 выше. Несколько изменений, о которых стоит знать при переходе (см. также
 [migrating.md](migrating.md) для переноса с других фреймворков):
 
+- **0.44.0** — каталог инструментов и выборочная ленивая загрузка
+  (`ToolCatalog`, `load_tools(group_id, tool_names=...)`),
+  `search_tools`/`invoke_tool` с хуками `resolver`/`ranker`/`formatter` и
+  реальным именем target-инструмента в наблюдениях/трейсах, metadata полей
+  `Tool`, JSON Schema-валидация без зависимостей с `BAD_ARGS` и
+  `tool_selector`/`ToolFilter` на каждом раунде в `run_tool_loop`/`ToolUse`.
+  Без breaking-изменений.
+
 - **0.43.0** — компактное модельное представление инструментов
   (`ToolOutput.llm_text`/`llm_data`, `compact_for_model`, лимиты наблюдений на
   tool), сворачивание старых tool-наблюдений и события в `run_tool_loop`,

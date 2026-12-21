@@ -629,11 +629,52 @@ provider or `None`, and no `Context` is needed outside a step.
 - `deferred_tool_groups=[DeferredToolGroup(...)]` adds a built-in `load_tools`
   step: group names stay visible in its description while schemas are loaded
   on demand. The same groups work through native `ToolUse`.
+  `load_tools(group_id, tool_names=[...])` activates only the requested tools
+  (loaded-but-unrequested tools stay cached); omit `tool_names` to load the
+  whole group or pass `[]` to activate none.
+- `ToolCatalog(tools=..., groups=..., ranker=..., resolver=...)` adds a full
+  lazy catalog with `search_tools` and `invoke_tool` built-ins.
+  `invoke_tool(name, arguments)` resolves active/loaded/lazy/`resolver` tools,
+  validates arguments against the target schema and runs the target through
+  the normal trace/budget/retry/compaction path; observations and events use
+  the real target name. Tool metadata (`title`, `group`, `tags`, `keywords`,
+  `when_to_use`, `mutating`, `requires_approval`, `schema_version`) drives
+  search/filtering. Pass `tool_selector=ctx -> ToolFilter(...)` to choose the
+  visible groups/tags/names per round while keeping domain routing rules in
+  the application.
 - `Tool` metadata controls the model surface and scheduling:
   `llm_visible=False`/`internal=True` hides an executor from schemas and calls;
   `parallel_safe=False` makes a call an exclusive sequential barrier;
   `concurrency_key` (callable of args or a static key) serializes calls that
   share a key in `run_tool_loop`.
+
+```python
+from reactifact.tools import DeferredToolGroup, ToolCatalog, ToolFilter
+
+catalog = ToolCatalog(
+    tools=[doc_describe],
+    groups=[
+        DeferredToolGroup(
+            group_id="edit",
+            display_name="Edit",
+            description="Model editing tools",
+            tool_names=["paint_elements"],
+            loader=load_edit_tools,
+            tags=("revit",),
+        )
+    ],
+    ranker=my_ranker,
+)
+
+result = await run_tool_loop(
+    context,
+    system="Use search_tools/invoke_tool or load_tools as needed.",
+    user=question,
+    tools=[],
+    catalog=catalog,
+    tool_selector=lambda ctx: ToolFilter(groups={"edit"}) if ctx.round == 1 else None,
+)
+```
 
 ### Resuming a loop
 

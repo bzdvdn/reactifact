@@ -4,6 +4,7 @@ import asyncio
 from pathlib import Path
 
 from examples.tour.scenes import (
+    run_catalog_scene,
     run_conflicts,
     run_durable,
     run_events,
@@ -204,6 +205,48 @@ def test_knowledge_scene_retrieves_and_scores() -> None:
     assert "refund.md" in report["hits"]
     assert report["score_kind"] == "rrf"
     assert report["recall"] == 1.0
+
+
+def test_catalog_scene_uses_metadata_lazy_load_search_invoke_and_selector() -> None:
+    report = asyncio.run(run_catalog_scene())
+
+    assert report["answer"] == "catalog done"
+    assert report["visible_initial"] == [
+        "find_note",
+        "invoke_tool",
+        "load_tools",
+        "search_tools",
+    ]
+    assert report["search_hits"] == ["add_note", "delete_note", "find_note"]
+    assert report["loaded_groups"] == ["notes"]
+    assert report["activated"] == ["add_note"]
+    assert report["target_names"] == [
+        "load_tools",
+        "search_tools",
+        "add_note",
+        "delete_note",
+        "add_note",
+    ]
+    assert report["call_names"] == [
+        "load_tools",
+        "search_tools",
+        "invoke_tool",
+        "invoke_tool",
+        "invoke_tool",
+    ]
+    assert report["trace_tools"] == report["target_names"]
+    assert report["bad_args_code"] == "BAD_ARGS"
+    assert report["loader_calls"] == 1
+    assert report["selector_rounds"] == 6
+    assert report["add_note_calls"] == ["hello"]
+    assert report["delete_note_calls"] == ["n1"]
+    assert report["metadata"] == {
+        "title": "Add note",
+        "group": "notes",
+        "tags": ["notes", "write"],
+        "when_to_use": "when saving a new note",
+        "mutating": True,
+    }
 
 
 def test_keyed_resources_scene_uses_keyed_di() -> None:

@@ -1,4 +1,4 @@
-# tour — the framework primitives in eighteen small scenes
+# tour — the framework primitives in nineteen small scenes
 
 The domain examples show complete applications. This one is the compact
 counterpart: each scene isolates a primitive that is easy to miss when reading a
@@ -33,6 +33,7 @@ Scenes:
 | `experiment` | A/B variants over a dataset, eval, winner |
 | `validate` | static consumes/produces contract check |
 | `memory` | namespaced long-term memory (`MemoryStore`) |
+| `catalog` | tool metadata, lazy `ToolCatalog`, selective `load_tools`, `search_tools`/`invoke_tool`, per-round `tool_selector`, target-named trace |
 
 Run one scene:
 
@@ -54,6 +55,7 @@ Run one scene:
 .venv/bin/python -m examples.tour.main --scene experiment
 .venv/bin/python -m examples.tour.main --scene validate
 .venv/bin/python -m examples.tour.main --scene memory
+.venv/bin/python -m examples.tour.main --scene catalog
 ```
 
 Keep the durable session to inspect or replay it yourself:
@@ -97,6 +99,7 @@ scene prints the offline brief rather than a fabricated answer.
 - `scenes/keyed_resources.py` — `ResourceKey` in `Annotated` typed DI;
 - `scenes/validate.py` — static contract check;
 - `scenes/memory.py` — namespaced long-term memory;
+- `scenes/catalog.py` — metadata, lazy tool groups, search/invoke and selector;
 - `main.py` — argument parsing and terminal output;
 - `../../tests/test_tour.py` — asserts every scene, including the offline and
   `FakeLLM` model paths.
