@@ -38,6 +38,7 @@ SSE-транспорт и сохранение сессий берёт из фр
 | `outbox` | закоммиченные side effects, retry и replay | паттерн worker/daemon |
 | `repo_agent` | destructive-инструмент за одобрением | CLI/guardrail |
 | `masking` | маскирование промпта: плейсхолдеры уходят, оригиналы возвращаются | CLI demo |
+| `tool_loop_policy` | доменный subclass `ToolLoop`: guard, сводки, streamed-события | офлайн CLI |
 | `tour` | примитивы фреймворка в маленьких сценах | обучение |
 
 Выбирайте пример, ближайший к вашей задаче. Если читать только три — начните
@@ -335,6 +336,19 @@ uv run python -m examples.masking --live   # OPENROUTER_API_KEY / OPENAI_BASE_UR
 ```
 
 См. [Trust & safety](safety.md).
+
+## `tool_loop_policy` — доменный subclass `ToolLoop` (офлайн)
+
+**Что показывает:** расширение core `ToolLoop` через хуки: `guard_tool`
+блокирует destructive-инструмент с причиной, `summarize_observation` сворачивает
+старые наблюдения, `on_tool_result`/`on_event` сообщают прогресс с round/call
+id, `stream=True` принимает нативные tool-call дельты, а явный `max_tool_calls`
+ограничивает выполнения. Scripted-провайдер детерминирован и не требует ключей
+или сети; MCP-инструменты из `reactifact.mcp` подключаются в тот же `tools=`.
+
+```bash
+uv run python -m examples.tool_loop_policy
+```
 
 ## `tour` — примитивы фреймворка в девятнадцати маленьких сценах
 

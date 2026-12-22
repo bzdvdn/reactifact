@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from ...context import Context
 from ...providers import LLMProvider, LLMResponse
@@ -55,9 +55,10 @@ class ToolLoop:
       with no tools, to force a plain-text answer.
     - The turn's `Budget` (`resources.budget`) is honoured between rounds, like
       `ToolUse`'s own loop: `max_tool_calls` caps executed calls, `max_seconds`
-      (via `budget_deadline`) and token/cost limits stop new rounds. The
-      exhausted calls are reported back as tool errors, then the loop falls
-      through to the forced answer.
+      (via `budget_deadline`) and token/cost limits stop new rounds. An explicit
+      `max_tool_calls=` on the loop overrides `budget.max_tool_calls` (`0`
+      executes no calls). The exhausted calls are reported back as tool errors,
+      then the loop falls through to the forced answer.
     - `max_observation_chars` truncates each tool result before it goes back
       to the model (the returned `observations` keep the full text). A tool's
       own `max_observation_chars` overrides this value.
@@ -83,7 +84,7 @@ class ToolLoop:
     - `retry_tool_errors=True` retries a tool call when it returns a
       `ToolError(retryable=True)`, up to `tool_retry_attempts` total attempts
       with exponential `tool_retry_delay` backoff. Retries count as tool
-      executions for `Budget.max_tool_calls`.
+      executions for the effective `max_tool_calls` limit.
     - Built-in tool-call parsing handles native `message.tool_calls` plus
       DSML/XML textual fallback; override `fallback(context, history, text)` to
       handle markup when no calls were parsed (a non-`None` string becomes the
@@ -93,10 +94,13 @@ class ToolLoop:
       is truncated for the prompt.
     - Override `on_event(name, payload)` to receive lifecycle events:
       `round_start`, `round_end`, `tool_call`, `tool_result`, `final`, plus
-      `tool_calls`, `llm_delta` and `tool_call_delta` events; `round_end`
-      carries `finish_reason`, the raw text and the parsed tool names. Lifecycle
-      events also go through `Context.announce` progress when the source is a
-      `Context`.
+      `tool_calls`, `llm_delta` and `tool_call_delta` events. `tool_call` and
+      `tool_result` carry `round`, `call_id` and `target_tool` (plus their
+      existing tool/args/phase/ok/chars keys); `llm_delta` carries `round`, and
+      `tool_call_delta` carries `round`, `index` and `call_id`. `round_end`
+      carries `finish_reason`, the raw text and the parsed tool names; `final`
+      carries `stop_reason`/`budget_source`. Lifecycle events also go through
+      `Context.announce` progress when the source is a `Context`.
     - `stream=True` uses `native_stream` + `NativeStreamAccumulator`; text and
       tool-call deltas are emitted as `llm_delta` / `tool_call_delta` events
       through `on_event`, while the loop still sees a complete response per
@@ -110,7 +114,10 @@ class ToolLoop:
       store substitutions, etc.).
     - `final_answer_on_budget=False` returns `stop_reason="budget"` with an
       empty text instead of spending one more provider call after the budget
-      is exhausted (default `True` keeps the forced plain-text answer).
+      is exhausted; `final_answer_on_budget="last_text"` returns
+      `last_assistant_text` as `text` without another provider call (default
+      `True` keeps the forced plain-text answer). `ToolLoopResult.budget_source`
+      tells which limit stopped the loop.
     - No provider / a failed call yields `text=""` with whatever was observed
       — the same honest-failure contract the rest of the framework uses.
 
@@ -126,8 +133,9 @@ class ToolLoop:
     tool_selector: ToolSelector | None = None
     stream: bool = False
     max_rounds: int = 6
+    max_tool_calls: int | None = None
     parallel: bool = True
-    final_answer_on_budget: bool = True
+    final_answer_on_budget: bool | Literal["last_text"] = True
     mandatory: str | Sequence[str] | None = None
     temperature: float | None = None
     max_tokens: int | None = None
@@ -151,6 +159,8 @@ class ToolLoop:
             raise ValueError("ToolLoop: keep_recent_observations must be >= 0 or None")
         if self.tool_retry_attempts < 1:
             raise ValueError("ToolLoop: tool_retry_attempts must be >= 1")
+        if self.max_tool_calls is not None and self.max_tool_calls < 0:
+            raise ValueError("ToolLoop: max_tool_calls must be >= 0 or None")
 
     # -- overrideable hooks -------------------------------------------------
 

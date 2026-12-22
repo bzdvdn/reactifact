@@ -44,6 +44,9 @@ ToolLoopStopReason = Literal[
     "completed", "max_rounds", "budget", "provider_error", "fallback"
 ]
 
+#: Which budget limit stopped a `stop_reason="budget"` run.
+BudgetSource = Literal["tool_calls", "seconds", "tokens", "cost"]
+
 
 @dataclass
 class ToolLoopResult:
@@ -57,8 +60,14 @@ class ToolLoopResult:
     #: token/cost), `provider_error` (no provider or a failed call), or
     #: `fallback` (the textual-markup hook produced the answer).
     stop_reason: ToolLoopStopReason = "completed"
-    #: Human-readable failure detail, set for `provider_error`.
+    #: Human-readable failure detail, set for `provider_error` and budget
+    #: stops when no text was returned.
     error: str | None = None
+    #: Which limit caused `stop_reason="budget"` (`None` otherwise).
+    budget_source: BudgetSource | None = None
+    #: Last non-empty assistant text observed during the run (useful as a
+    #: preview when `final_answer_on_budget` skips the forced final call).
+    last_assistant_text: str = ""
 
     @property
     def tools_used(self) -> list[str]:
@@ -79,6 +88,7 @@ OnToolLoopEvent = Callable[[str, dict[str, Any]], Any]
 
 
 __all__ = [
+    "BudgetSource",
     "HistoryPolicy",
     "OnToolLoopEvent",
     "ToolGuard",

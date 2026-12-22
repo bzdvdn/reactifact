@@ -7,6 +7,7 @@ import time
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
+from ...budget import RunOutcome
 from ...context import Context
 from ...decisions import record_decision
 from ...logging import get_logger
@@ -35,7 +36,7 @@ from .execution import (
     _truncate,
     _used_call_ids,
 )
-from .models import ToolLoopResult, ToolLoopStopReason, ToolObservation
+from .models import BudgetSource, ToolLoopResult, ToolLoopStopReason, ToolObservation
 
 if TYPE_CHECKING:
     from .loop import ToolLoop
@@ -104,9 +105,12 @@ class _LoopRunner:
             else set(cfg.mandatory or ())
         )
         self.budget = resources.budget if resources is not None else None
-        self.max_tool_calls = (
-            self.budget.max_tool_calls if self.budget is not None else None
-        )
+        if cfg.max_tool_calls is not None:
+            self.max_tool_calls: int | None = cfg.max_tool_calls
+        else:
+            self.max_tool_calls = (
+                self.budget.max_tool_calls if self.budget is not None else None
+            )
         self.deadline = resources.budget_deadline if resources is not None else None
         self.tracker = resources.budget_tracker if resources is not None else None
 
@@ -120,6 +124,8 @@ class _LoopRunner:
         self.tool_messages: list[tuple[dict[str, Any], ToolObservation]] = []
         self.folded_messages: set[int] = set()
         self.stop_reason: ToolLoopStopReason = "completed"
+        self.budget_source: BudgetSource | None = None
+        self.last_assistant_text = ""
 
     def _initial_history(self) -> list[dict[str, Any]]:
         messages = self.messages
@@ -147,8 +153,10 @@ class _LoopRunner:
 
     async def run(self) -> ToolLoopResult:
         for _ in range(max(0, self.cfg.max_rounds)):
-            if self._budget_spent():
+            source = self._budget_source()
+            if source is not None:
                 self.stop_reason = "budget"
+                self.budget_source = self.budget_source or source
                 break
             result = await self._run_round()
             if result is not None:
@@ -157,6 +165,10 @@ class _LoopRunner:
                 break
         return await self._finish()
 
+    def _remember_text(self, text: str | None) -> None:
+        if text and text.strip():
+            self.last_assistant_text = text
+
     async def _run_round(self) -> ToolLoopResult | None:
         cfg = self.cfg
         await self._emit("round_start", {"round": self.rounds + 1})
@@ -164,6 +176,7 @@ class _LoopRunner:
         response = await self._complete(self.history, round_tools)
         if response is None:
             return self._provider_error()
+        self._remember_text(response.text)
         self.rounds += 1
         calls = _ensure_unique_call_ids(cfg._parse_calls(response), self.used_call_ids)
         await self._emit(
@@ -211,17 +224,39 @@ class _LoopRunner:
                 self.context, self.history, response.text
             )
             if fallback_text is not None:
-                await self._emit("final", {"text": fallback_text, "fallback": True})
+                await self._emit(
+                    "final",
+                    {
+                        "text": fallback_text,
+                        "fallback": True,
+                        "stop_reason": "fallback",
+                        "budget_source": self.budget_source,
+                    },
+                )
                 return ToolLoopResult(
                     fallback_text,
                     self.history,
                     self.observations,
                     self.rounds,
                     stop_reason="fallback",
+                    budget_source=self.budget_source,
+                    last_assistant_text=self.last_assistant_text,
                 )
-        await self._emit("final", {"text": response.text})
+        await self._emit(
+            "final",
+            {
+                "text": response.text,
+                "stop_reason": "completed",
+                "budget_source": self.budget_source,
+            },
+        )
         return ToolLoopResult(
-            response.text, self.history, self.observations, self.rounds
+            response.text,
+            self.history,
+            self.observations,
+            self.rounds,
+            budget_source=self.budget_source,
+            last_assistant_text=self.last_assistant_text,
         )
 
     async def _execute_calls(
@@ -245,8 +280,11 @@ class _LoopRunner:
                 {
                     "message": progress_text or f"Calling tool '{call.name}'…",
                     "tool": call.name,
+                    "target_tool": self._target_tool_for_call(call),
                     "args": call.args,
                     "phase": "start",
+                    "round": self.rounds,
+                    "call_id": call.id,
                 },
                 kind=ProgressKind.TOOL,
             )
@@ -286,6 +324,14 @@ class _LoopRunner:
         await cfg.compact_history(self.history, self.observations, self.rounds)
         if skipped:
             self.stop_reason = "budget"
+            self.budget_source = self.budget_source or "tool_calls"
+
+    def _target_tool_for_call(self, call: ToolCall) -> str:
+        if call.name == "invoke_tool" and isinstance(call.args, dict):
+            target = call.args.get("name")
+            if isinstance(target, str):
+                return target
+        return ""
 
     async def _record_tool_observation(
         self, round_tools: dict[str, Tool], observation: ToolObservation
@@ -300,10 +346,14 @@ class _LoopRunner:
                     else f"Tool '{observation.name}' returned {len(content)} chars"
                 ),
                 "tool": observation.name,
+                "target_tool": observation.target_tool
+                or self._target_tool_for_call(observation.call),
                 "phase": "end",
                 "ok": not observation.error,
                 "error": bool(observation.error),
                 "chars": len(content),
+                "round": self.rounds,
+                "call_id": observation.call.id,
             },
             kind=ProgressKind.TOOL,
         )
@@ -327,21 +377,46 @@ class _LoopRunner:
         cfg = self.cfg
         if self.stop_reason == "completed":
             self.stop_reason = "max_rounds"
-        if self.stop_reason == "budget" and not cfg.final_answer_on_budget:
-            await self._emit("final", {"text": "", "budget": True})
+        budget_mode = cfg.final_answer_on_budget
+        if self.stop_reason == "budget" and (
+            budget_mode is False or budget_mode == "last_text"
+        ):
+            text = self.last_assistant_text if budget_mode == "last_text" else ""
+            error: str | None = "budget exhausted before final answer"
+            if budget_mode == "last_text" and text:
+                error = None
+            await self._emit(
+                "final",
+                {
+                    "text": text,
+                    "budget": True,
+                    "stop_reason": "budget",
+                    "budget_source": self.budget_source,
+                },
+            )
             return ToolLoopResult(
-                "",
+                text,
                 self.history,
                 self.observations,
                 self.rounds,
                 stop_reason="budget",
-                error="budget exhausted before final answer",
+                error=error,
+                budget_source=self.budget_source,
+                last_assistant_text=self.last_assistant_text,
             )
         response = await self._complete(self.history, {})
+        self._remember_text(response.text if response is not None else None)
         text = response.text if response is not None else ""
         if response is None and self.stop_reason == "max_rounds":
             self.stop_reason = "provider_error"
-        await self._emit("final", {"text": text})
+        await self._emit(
+            "final",
+            {
+                "text": text,
+                "stop_reason": self.stop_reason,
+                "budget_source": self.budget_source,
+            },
+        )
         return ToolLoopResult(
             text,
             self.history,
@@ -353,6 +428,8 @@ class _LoopRunner:
                 if response is None
                 else None
             ),
+            budget_source=self.budget_source,
+            last_assistant_text=self.last_assistant_text,
         )
 
     def _provider_error(self) -> ToolLoopResult:
@@ -363,6 +440,8 @@ class _LoopRunner:
             self.rounds,
             stop_reason="provider_error",
             error="provider call failed or no provider is configured",
+            budget_source=self.budget_source,
+            last_assistant_text=self.last_assistant_text,
         )
 
     async def _select_round_tools(self, round_no: int) -> dict[str, Tool]:
@@ -410,6 +489,7 @@ class _LoopRunner:
             )
         accumulator = NativeStreamAccumulator()
         saw_chunk = False
+        round_no = self.rounds + 1
         try:
             async for chunk in native_stream(
                 self.llm_source,
@@ -421,9 +501,19 @@ class _LoopRunner:
                 saw_chunk = True
                 accumulator.feed(chunk)
                 if chunk.text:
-                    await cfg.on_event("llm_delta", {"text": chunk.text})
+                    await cfg.on_event(
+                        "llm_delta", {"text": chunk.text, "round": round_no}
+                    )
                 for delta in chunk.tool_calls:
-                    await cfg.on_event("tool_call_delta", {"delta": delta})
+                    await cfg.on_event(
+                        "tool_call_delta",
+                        {
+                            "delta": delta,
+                            "round": round_no,
+                            "index": delta.index,
+                            "call_id": delta.id or "",
+                        },
+                    )
         except Exception as exc:  # noqa: BLE001 — provider failure is an outcome
             logger.warning("ToolLoop: streaming provider call failed: %r", exc)
             return None
@@ -431,12 +521,16 @@ class _LoopRunner:
             return None
         return accumulator.response()
 
-    def _budget_spent(self) -> bool:
-        return (self.deadline is not None and time.monotonic() >= self.deadline) or (
-            self.tracker is not None
-            and self.budget is not None
-            and self.tracker.exhausted(self.budget) is not None
-        )
+    def _budget_source(self) -> BudgetSource | None:
+        if self.deadline is not None and time.monotonic() >= self.deadline:
+            return "seconds"
+        if self.tracker is not None and self.budget is not None:
+            outcome = self.tracker.exhausted(self.budget)
+            if outcome == RunOutcome.BUDGET_TOKENS_EXCEEDED:
+                return "tokens"
+            if outcome == RunOutcome.BUDGET_COST_EXCEEDED:
+                return "cost"
+        return None
 
     async def _emit(
         self,

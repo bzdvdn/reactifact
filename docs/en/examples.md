@@ -1,6 +1,6 @@
 # Examples
 
-Seventeen runnable examples ship in `examples/` (in-repo, not packaged). Most
+Eighteen runnable examples ship in `examples/` (in-repo, not packaged). Most
 are full applications; `tour` isolates the primitives. They are the reference
 implementations for the [recipes](recipes.md),
 [patterns](patterns.md) and the [port matrix](port-matrix.md) — canonical
@@ -38,6 +38,7 @@ transport and session persistence come from the framework.
 | `outbox` | committed side effects, retry and replay | worker/daemon pattern |
 | `repo_agent` | destructive tool behind approval | CLI/guardrail |
 | `masking` | prompt masking: placeholders leave, originals come back | CLI demo |
+| `tool_loop_policy` | domain `ToolLoop` subclass: guard, summaries, streamed events | offline CLI |
 | `tour` | framework primitives in small scenes | learning |
 
 Use this table to pick the example closest to your problem. If you read only
@@ -333,6 +334,20 @@ uv run python -m examples.masking --live   # OPENROUTER_API_KEY / OPENAI_BASE_UR
 ```
 
 See [Trust & safety](safety.md#prompt-masking).
+
+## `tool_loop_policy` — a domain `ToolLoop` subclass (offline)
+
+**What it shows:** the core `ToolLoop` extended through hooks: `guard_tool`
+blocks a destructive tool with an approval reason, `summarize_observation`
+folds older observations, `on_tool_result`/`on_event` report progress with
+round/call ids, `stream=True` consumes native tool-call deltas, and explicit
+`max_tool_calls` bounds execution. The scripted provider runs deterministically
+without keys or network; MCP tools from `reactifact.mcp` plug into the same
+`tools=` list.
+
+```bash
+uv run python -m examples.tool_loop_policy
+```
 
 ## `tour` — the framework primitives in nineteen small scenes
 

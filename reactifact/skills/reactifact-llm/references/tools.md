@@ -43,7 +43,7 @@ resources.register(K8sClient, K8sClient())
   model while `ToolObservation.output/data/result` keep the full result.
   `llm_visible=False` / `internal=True` hides executor-only tools from models;
   `parallel_safe=False` / `concurrency_key=` control concurrent execution in
-  `run_tool_loop`.
+  `ToolLoop`.
 - Outside a loop call
   `execute_tool(get_pod, {"name": "web"}, resources=resources)`.
 
@@ -142,11 +142,17 @@ Override hook methods as needed: `on_event`, `on_tool_result`, `guard_tool`,
 Native `tool_calls` plus DSML/XML textual fallback are parsed by default;
 malformed arguments fail early with `BAD_ARGS`. `stream=True` emits
 `llm_delta`/`tool_call_delta` events through `on_event` (which also gets
-`tool_calls` per round); `guard_tool` blocks calls with `TOOL_BLOCKED`;
-`compact_history` can rewrite history after each round;
-`final_answer_on_budget=False` skips the extra forced call on budget
-exhaustion. `run_tool_loop(...)` is deprecated in favour of `ToolLoop` (it
-still emits a `DeprecationWarning` and maps old callback kwargs to hooks).
+`tool_calls` per round); `tool_call`/`tool_result` carry `round`, `call_id`
+and `target_tool`, and deltas carry `round`/`index`/`call_id`. `guard_tool`
+blocks calls with `TOOL_BLOCKED`; `compact_history` can rewrite history after
+each round. Explicit `max_tool_calls=` overrides `budget.max_tool_calls` (`0`
+executes no calls). `final_answer_on_budget=False` skips the extra forced call
+on budget exhaustion, while `"last_text"` returns `last_assistant_text`;
+`ToolLoopResult.budget_source` reports `tool_calls`/`seconds`/`tokens`/`cost`.
+`run_tool_loop(...)` is deprecated in favour of `ToolLoop` (it still emits a
+`DeprecationWarning` and maps old callback kwargs to hooks). A runnable
+domain subclass is in `examples/tool_loop_policy.py`; MCP tools plug into the
+same `tools=` list.
 `max_observation_chars` truncates what goes back to the model while keeping
 the full text in `result.observations`; `redact_tool_outputs=True` applies the
 resources redactor. `keep_recent_observations=N` folds older tool messages into

@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import time
 import warnings
 from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
-from reactifact import Budget, Context, RuntimeResources, tool
+from reactifact import Budget, BudgetTracker, Context, RuntimeResources, tool
 from reactifact.providers import (
     LLMProvider,
     LLMRequest,
@@ -301,6 +302,7 @@ def test_final_answer_on_budget_false_skips_extra_provider_call() -> None:
     )
 
     assert result.stop_reason == "budget"
+    assert result.budget_source == "tool_calls"
     assert result.text == ""
     assert result.error == "budget exhausted before final answer"
     assert llm.complete_calls == 2  # no extra forced-answer call
@@ -357,6 +359,8 @@ def test_tool_loop_class_validates_configuration_in_init() -> None:
         ToolLoop(keep_recent_observations=-1)
     with pytest.raises(ValueError, match="tool_retry_attempts"):
         ToolLoop(tool_retry_attempts=0)
+    with pytest.raises(ValueError, match="max_tool_calls"):
+        ToolLoop(max_tool_calls=-1)
 
 
 def test_tool_loop_subclass_method_hooks_guard_and_history() -> None:
@@ -608,3 +612,236 @@ def test_tool_use_native_uses_tool_loop_directly_without_deprecation() -> None:
     assert tool_messages
     assert "secret" not in tool_messages[0]["content"]
     assert "***:x" in tool_messages[0]["content"]
+
+
+def test_explicit_max_tool_calls_overrides_budget_and_zero_skips_all() -> None:
+    CALLS.clear()
+    llm = _snapshot_llm(
+        [
+            _tool_call("1", "search", '{"q": "a"}'),
+            _tool_call("2", "search", '{"q": "b"}'),
+            _answer("done"),
+        ]
+    )
+    ctx = Context(resources=RuntimeResources(llm=llm))
+    ctx.resources.budget = Budget(max_tool_calls=1)
+    loop = ToolLoop(
+        system="s",
+        user="u",
+        tools=[search],
+        max_tool_calls=2,
+    )
+    result = asyncio.run(loop.run(ctx))
+    assert result.text == "done"
+    assert CALLS == [("search", "a"), ("search", "b")]
+    assert None not in result.tools_used
+
+    CALLS.clear()
+    llm_zero = _snapshot_llm(
+        [_tool_call("1", "search", '{"q": "x"}'), _answer("forced")]
+    )
+    zero_ctx = Context(resources=RuntimeResources(llm=llm_zero))
+    zero_loop = ToolLoop(
+        system="s",
+        user="u",
+        tools=[search],
+        max_tool_calls=0,
+    )
+    zero = asyncio.run(zero_loop.run(zero_ctx))
+    assert CALLS == []
+    assert zero.stop_reason == "budget"
+    assert zero.budget_source == "tool_calls"
+    assert zero.observations[0].error
+    assert zero.text == "forced"
+
+
+def test_tool_loop_events_carry_round_call_id_and_stream_context() -> None:
+    CALLS.clear()
+    events: list[tuple[str, dict[str, Any]]] = []
+
+    class RecordingLoop(ToolLoop):
+        async def on_event(self, name: str, payload: dict[str, Any]) -> None:
+            events.append((name, payload))
+
+    llm = StreamingLLM(
+        [
+            [
+                LLMResponseChunk(
+                    text="thinking",
+                    tool_calls=[
+                        ToolCallDelta(
+                            index=0,
+                            id="call-stream",
+                            name="search",
+                            arguments='{"q":',
+                        )
+                    ],
+                ),
+                LLMResponseChunk(
+                    tool_calls=[ToolCallDelta(index=0, arguments='"x"}')],
+                    finish_reason="tool_calls",
+                ),
+            ],
+            [LLMResponseChunk(text="done", finish_reason="stop")],
+        ]
+    )
+    loop = RecordingLoop(
+        system="s",
+        user="u",
+        tools=[search],
+        stream=True,
+    )
+    result = asyncio.run(loop.run(Context(resources=RuntimeResources(llm=llm))))
+    assert result.text == "done"
+
+    llm_deltas = [payload for name, payload in events if name == "llm_delta"]
+    assert [(p["text"], p["round"]) for p in llm_deltas] == [
+        ("thinking", 1),
+        ("done", 2),
+    ]
+    call_deltas = [payload for name, payload in events if name == "tool_call_delta"]
+    assert call_deltas[0]["round"] == 1
+    assert call_deltas[0]["index"] == 0
+    assert call_deltas[0]["call_id"] == "call-stream"
+    assert call_deltas[1]["call_id"] == ""
+    tool_call = next(p for name, p in events if name == "tool_call")
+    assert tool_call["round"] == 1
+    assert tool_call["call_id"] == "call-stream"
+    assert tool_call["target_tool"] == ""
+    tool_result = next(p for name, p in events if name == "tool_result")
+    assert tool_result["round"] == 1
+    assert tool_result["call_id"] == "call-stream"
+    assert tool_result["target_tool"] == ""
+    final = next(p for name, p in events if name == "final")
+    assert final["stop_reason"] == "completed"
+    assert final["budget_source"] is None
+
+
+def test_tool_loop_events_expose_invoke_tool_target_tool() -> None:
+    CALLS.clear()
+    events: list[tuple[str, dict[str, Any]]] = []
+
+    def on_event(name: str, payload: dict[str, Any]) -> None:
+        events.append((name, payload))
+
+    catalog = ToolCatalog(tools=[search], invoke=True, search=False)
+    llm = _snapshot_llm(
+        [
+            _tool_call(
+                "call-invoke",
+                "invoke_tool",
+                '{"name": "search", "arguments": {"q": "x"}}',
+            ),
+            _answer("done"),
+        ]
+    )
+    from reactifact.recipes import run_tool_loop
+
+    with pytest.warns(DeprecationWarning):
+        result = asyncio.run(
+            run_tool_loop(
+                Context(resources=RuntimeResources(llm=llm)),
+                system="s",
+                user="u",
+                tools=[],
+                catalog=catalog,
+                on_event=on_event,
+            )
+        )
+    assert result.text == "done"
+    call_payload = next(p for name, p in events if name == "tool_call")
+    assert call_payload["tool"] == "invoke_tool"
+    assert call_payload["target_tool"] == "search"
+    assert call_payload["call_id"] == "call-invoke"
+    assert call_payload["round"] == 1
+    result_payload = next(p for name, p in events if name == "tool_result")
+    assert result_payload["tool"] == "search"
+    assert result_payload["target_tool"] == "search"
+    assert result_payload["call_id"] == "call-invoke"
+    assert result_payload["round"] == 1
+
+
+def test_budget_source_distinguishes_tokens_cost_seconds_and_last_text() -> None:
+    tokens_ctx = Context(resources=RuntimeResources(llm=_snapshot_llm([])))
+    tokens_ctx.resources.budget = Budget(max_tokens=5)
+    tokens_ctx.resources.budget_tracker = BudgetTracker()
+    tokens_ctx.resources.budget_tracker.record(prompt_tokens=5, completion_tokens=0)
+    tokens = asyncio.run(
+        ToolLoop(
+            system="s",
+            user="u",
+            tools=[search],
+            final_answer_on_budget=False,
+        ).run(tokens_ctx)
+    )
+    assert tokens.stop_reason == "budget"
+    assert tokens.budget_source == "tokens"
+    assert tokens.text == ""
+
+    cost_ctx = Context(resources=RuntimeResources(llm=_snapshot_llm([])))
+    cost_ctx.resources.budget = Budget(max_cost=0.01)
+    cost_ctx.resources.budget_tracker = BudgetTracker()
+    cost_ctx.resources.budget_tracker.record(
+        prompt_tokens=0, completion_tokens=0, cost=0.02
+    )
+    cost = asyncio.run(
+        ToolLoop(
+            system="s",
+            user="u",
+            tools=[search],
+            final_answer_on_budget=False,
+        ).run(cost_ctx)
+    )
+    assert cost.stop_reason == "budget"
+    assert cost.budget_source == "cost"
+
+    seconds_ctx = Context(resources=RuntimeResources(llm=_snapshot_llm([])))
+    seconds_ctx.resources.budget_deadline = time.monotonic() - 1
+    seconds = asyncio.run(
+        ToolLoop(
+            system="s",
+            user="u",
+            tools=[search],
+            final_answer_on_budget=False,
+        ).run(seconds_ctx)
+    )
+    assert seconds.stop_reason == "budget"
+    assert seconds.budget_source == "seconds"
+
+    CALLS.clear()
+    preview_body = {
+        "choices": [
+            {
+                "message": {
+                    "content": "preview text",
+                    "tool_calls": [
+                        {
+                            "id": "1",
+                            "type": "function",
+                            "function": {
+                                "name": "search",
+                                "arguments": '{"q": "x"}',
+                            },
+                        }
+                    ],
+                }
+            }
+        ]
+    }
+    preview_llm = _snapshot_llm([preview_body])
+    preview = asyncio.run(
+        ToolLoop(
+            system="s",
+            user="u",
+            tools=[search],
+            max_tool_calls=0,
+            final_answer_on_budget="last_text",
+        ).run(Context(resources=RuntimeResources(llm=preview_llm)))
+    )
+    assert preview.text == "preview text"
+    assert preview.last_assistant_text == "preview text"
+    assert preview.stop_reason == "budget"
+    assert preview.budget_source == "tool_calls"
+    assert preview.error is None
+    assert preview_llm.complete_calls == 1
+    assert CALLS == []

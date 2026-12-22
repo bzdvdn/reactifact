@@ -609,9 +609,9 @@ local, so one configured loop can be reused or shared across concurrent runs.
   fallback are parsed by default; malformed JSON is rejected early with
   `BAD_ARGS` (`ToolCall.parse_error`).
 - `stream=True` uses `native_stream` + `NativeStreamAccumulator`; text and
-  tool-call deltas are emitted as `on_event("llm_delta", {"text": ...})` and
-  `on_event("tool_call_delta", {"delta": ...})`, while each round still
-  receives a complete response.
+  tool-call deltas are emitted as `on_event("llm_delta", {"text": ..., "round": ...})`
+  and `on_event("tool_call_delta", {"delta": ..., "round": ..., "index": ...,
+  "call_id": ...})`, while each round still receives a complete response.
 - `guard_tool(tool, call)` returns a reason string to block a call before
   execution (`TOOL_BLOCKED`).
 - `compact_history(history, observations, round_no)` runs after each round's
@@ -623,21 +623,28 @@ local, so one configured loop can be reused or shared across concurrent runs.
   `tool_result`, `final`, plus `tool_calls` (once per round before calls
   execute), `llm_delta` and `tool_call_delta`; lifecycle events also emit
   `Context.announce(kind="tool")` progress when the source is a `Context`.
-  `round_end` carries `finish_reason`, the raw text and parsed tool names.
+  `tool_call`/`tool_result` carry `round`, `call_id` and `target_tool` (the
+  real target for `invoke_tool`); `round_end` carries `finish_reason`, the raw
+  text and parsed tool names; `final` carries `stop_reason` and
+  `budget_source`.
 - `fallback(context, history, text)` handles textual tool markup when no calls
   were parsed; a non-`None` string becomes the final answer.
 - The turn's `Budget` is honoured between rounds: `max_tool_calls` caps
   executions (extra calls come back as tool errors), `max_seconds` and
-  token/cost limits stop new rounds; `final_answer_on_budget=False` returns
-  `stop_reason="budget"` without spending one more provider call, while the
-  default forces a plain-text answer.
+  token/cost limits stop new rounds. An explicit `ToolLoop(max_tool_calls=...)`
+  overrides `budget.max_tool_calls`; `0` executes no calls.
+  `final_answer_on_budget=False` returns `stop_reason="budget"` without
+  spending one more provider call, while `"last_text"` returns
+  `last_assistant_text` as `text` (default `True` forces a plain-text answer).
+  `ToolLoopResult.budget_source` reports which limit fired (`tool_calls`,
+  `seconds`, `tokens`, `cost`).
 - `ToolLoopResult.stop_reason` is `completed`, `max_rounds`, `budget`,
   `provider_error` or `fallback`; `error` carries the failure detail. Tool
   failures are typed: `ToolOutput.failed(ToolError(code=, message=,
   retryable=))` surfaces as `ToolObservation.error_info`, and
   `retry_tool_errors=True` retries only `retryable=True` ones
   (`tool_retry_attempts`/`tool_retry_delay` control backoff; retries count as
-  tool executions for `Budget.max_tool_calls`).
+  tool executions for the effective `max_tool_calls` limit).
 - Model-facing observations can be compacted without touching the full result:
   set `ToolOutput(llm_text=...)` or `llm_data=...`, or override
   `Tool.compact_for_model(data)` (also `@tool(compact_for_model=...)`).
@@ -669,6 +676,12 @@ local, so one configured loop can be reused or shared across concurrent runs.
   `DeprecationWarning`; it still accepts the old callback kwargs and maps them
   to `ToolLoop` hooks. Prefer `ToolLoop(...).run(...)` from
   `reactifact.tools`.
+
+A runnable domain subclass — `guard_tool`, `summarize_observation`,
+`on_tool_result`, streaming events and explicit `max_tool_calls` — lives in
+[`examples/tool_loop_policy.py`](https://github.com/bzdvdn/reactifact/blob/master/examples/tool_loop_policy.py).
+MCP tools from `reactifact.mcp` plug into the same `tools=` list as ordinary
+`Tool`s.
 
 ```python
 from reactifact.tools import DeferredToolGroup, ToolCatalog, ToolFilter, ToolLoop

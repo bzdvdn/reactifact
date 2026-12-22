@@ -5,7 +5,7 @@ from __future__ import annotations
 import inspect
 import warnings
 from collections.abc import Awaitable, Callable, Sequence
-from typing import Any
+from typing import Any, Literal
 
 from ..context import Context
 from ..providers import LLMProvider, LLMResponse, ToolCallDelta
@@ -14,6 +14,7 @@ from ..tools import Tool
 from ..tools.catalog import DeferredToolGroup, ToolCatalog, ToolSelector
 from ..tools.loop import ToolLoop
 from ..tools.loop.models import (
+    BudgetSource,
     HistoryPolicy,
     OnToolLoopEvent,
     ToolGuard,
@@ -147,8 +148,9 @@ async def run_tool_loop(
     on_llm_delta: Callable[[str], Any] | None = None,
     on_tool_call_delta: Callable[[ToolCallDelta], Any] | None = None,
     max_rounds: int = 6,
+    max_tool_calls: int | None = None,
     parallel: bool = True,
-    final_answer_on_budget: bool = True,
+    final_answer_on_budget: bool | Literal["last_text"] = True,
     mandatory: str | Sequence[str] | None = None,
     temperature: float | None = None,
     max_tokens: int | None = None,
@@ -194,6 +196,7 @@ async def run_tool_loop(
         tool_selector=tool_selector,
         stream=stream,
         max_rounds=max_rounds,
+        max_tool_calls=max_tool_calls,
         parallel=parallel,
         final_answer_on_budget=final_answer_on_budget,
         mandatory=mandatory,
@@ -224,6 +227,7 @@ async def run_tool_loop(
 
 
 __all__ = [
+    "BudgetSource",
     "HistoryPolicy",
     "OnToolLoopEvent",
     "ToolGuard",

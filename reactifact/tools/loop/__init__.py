@@ -2,6 +2,7 @@
 
 from .loop import ToolLoop
 from .models import (
+    BudgetSource,
     HistoryPolicy,
     OnToolLoopEvent,
     ToolGuard,
@@ -11,6 +12,7 @@ from .models import (
 )
 
 __all__ = [
+    "BudgetSource",
     "HistoryPolicy",
     "OnToolLoopEvent",
     "ToolGuard",

@@ -148,9 +148,12 @@ flow.output(reply)
   `compact_history`, `summarize_observation`, `fallback`, `redact_output`):
   bounded rounds, parallel calls, mandatory-tool nudges, observations,
   built-in native/DSML parsing, `stream=True` deltas via `on_event`,
-  `TOOL_BLOCKED` guards, `final_answer_on_budget=False`;
-  `await loop.run(context, user=...)`.
+  `TOOL_BLOCKED` guards, explicit `max_tool_calls=`, and
+  `final_answer_on_budget=False` / `"last_text"` with `budget_source` +
+  `last_assistant_text`; `await loop.run(context, user=...)`.
+  Event payloads carry `round`/`call_id`/`target_tool` and delta context.
   `recipes.run_tool_loop(...)` is the deprecated compatibility wrapper.
+  Domain subclass example: `examples/tool_loop_policy.py`.
   `keep_recent_observations=` folds old tool messages, `deferred_tool_groups=`
   loads schemas on demand, `ToolCatalog` adds selective `load_tools`,
   `search_tools`/`invoke_tool` and per-round `tool_selector`/`ToolFilter`, and

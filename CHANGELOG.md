@@ -39,6 +39,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   or prune history after each round; `final_answer_on_budget=False` skips the
   forced provider call after budget exhaustion. Use `parallel=False` for
   strictly sequential calls.
+- **`ToolLoop` budget and event ergonomics.** `ToolLoop(max_tool_calls=...)`
+  overrides `resources.budget.max_tool_calls` (`0` executes no calls).
+  `tool_call`/`tool_result` events carry `round`, `call_id` and `target_tool`
+  (the real target for `invoke_tool`); `llm_delta` carries `round` and
+  `tool_call_delta` carries `round`/`index`/`call_id`; `final` carries
+  `stop_reason`/`budget_source`. `ToolLoopResult` adds `budget_source`
+  (`tool_calls`/`seconds`/`tokens`/`cost`) and `last_assistant_text`;
+  `final_answer_on_budget="last_text"` returns the last assistant preview
+  without another provider call.
+- **Domain `ToolLoop` example.** `examples/tool_loop_policy.py` is an offline
+  runnable subclass showing `guard_tool`, `summarize_observation`,
+  `on_tool_result`, streaming events and explicit `max_tool_calls`; MCP tools
+  plug into the same `tools=` list.
 
 ### Changed
 

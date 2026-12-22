@@ -604,9 +604,9 @@ effects.create(Answer(text=result.text))
   парсятся по умолчанию; битый JSON сразу даёт `BAD_ARGS`
   (`ToolCall.parse_error`).
 - `stream=True` использует `native_stream` + `NativeStreamAccumulator`; дельты
-  текста и tool calls эмитятся как `on_event("llm_delta", {"text": ...})` и
-  `on_event("tool_call_delta", {"delta": ...})`, при этом раунд всё равно
-  получает полный ответ.
+  текста и tool calls эмитятся как `on_event("llm_delta", {"text": ..., "round": ...})`
+  и `on_event("tool_call_delta", {"delta": ..., "round": ..., "index": ...,
+  "call_id": ...})`, при этом раунд всё равно получает полный ответ.
 - `guard_tool(tool, call)` возвращает причину блокировки вызова до выполнения
   (`TOOL_BLOCKED`).
 - `compact_history(history, observations, round_no)` вызывается после раунда
@@ -617,21 +617,28 @@ effects.create(Answer(text=result.text))
 - `on_event(name, payload)` получает `round_start`, `round_end`, `tool_call`,
   `tool_result`, `final`, плюс `tool_calls` (раз на раунд до выполнения
   вызовов), `llm_delta` и `tool_call_delta`; lifecycle-события также шлют
-  `Context.announce(kind="tool")`, когда источник это `Context`. `round_end`
-  содержит `finish_reason`, сырой текст и имена распарсенных тулов.
+  `Context.announce(kind="tool")`, когда источник это `Context`.
+  `tool_call`/`tool_result` содержат `round`, `call_id` и `target_tool`
+  (реальный target для `invoke_tool`); `round_end` содержит `finish_reason`,
+  сырой текст и имена распарсенных тулов; `final` — `stop_reason` и
+  `budget_source`.
 - `fallback(context, history, text)` обрабатывает textual tool markup, если
   вызовы не распарсились; не-`None` строка становится финальным ответом.
 - `Budget` хода соблюдается между раундами: `max_tool_calls` ограничивает
-  выполнения, `max_seconds` и token/cost лимиты останавливают новые раунды;
-  `final_answer_on_budget=False` возвращает `stop_reason="budget"` без лишнего
-  вызова провайдера, а по умолчанию цикл форсирует plain-text ответ.
+  выполнения, `max_seconds` и token/cost лимиты останавливают новые раунды.
+  Явный `ToolLoop(max_tool_calls=...)` перекрывает `budget.max_tool_calls`;
+  `0` не выполняет ни одного вызова. `final_answer_on_budget=False` возвращает
+  `stop_reason="budget"` без лишнего вызова провайдера, `"last_text"` —
+  возвращает `last_assistant_text` как `text` (по умолчанию `True` форсирует
+  plain-text ответ). `ToolLoopResult.budget_source` показывает сработавший
+  лимит (`tool_calls`, `seconds`, `tokens`, `cost`).
 - `ToolLoopResult.stop_reason` — `completed`, `max_rounds`, `budget`,
   `provider_error` или `fallback`; `error` содержит детали отказа. Ошибки
   тулов типизированы: `ToolOutput.failed(ToolError(code=, message=,
   retryable=))` виден как `ToolObservation.error_info`, а
   `retry_tool_errors=True` повторяет только `retryable=True`
   (`tool_retry_attempts`/`tool_retry_delay` задают backoff; повторы считаются
-  выполнениями для `Budget.max_tool_calls`).
+  выполнениями для эффективного лимита `max_tool_calls`).
 - Модельное представление наблюдений можно сжимать, не трогая полный
   результат: задайте `ToolOutput(llm_text=...)` или `llm_data=...`, либо
   переопределите `Tool.compact_for_model(data)` (или
@@ -665,6 +672,12 @@ effects.create(Answer(text=result.text))
   `DeprecationWarning`; он всё ещё принимает старые callback-kwargs и маппит
   их на хуки `ToolLoop`. Предпочтительно `ToolLoop(...).run(...)` из
   `reactifact.tools`.
+
+Запускаемый доменный subclass — `guard_tool`, `summarize_observation`,
+`on_tool_result`, streaming-события и явный `max_tool_calls` — лежит в
+[`examples/tool_loop_policy.py`](https://github.com/bzdvdn/reactifact/blob/master/examples/tool_loop_policy.py).
+MCP-инструменты из `reactifact.mcp` подключаются в тот же `tools=` как обычные
+`Tool`.
 
 ```python
 from reactifact.tools import DeferredToolGroup, ToolCatalog, ToolFilter, ToolLoop

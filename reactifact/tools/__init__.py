@@ -12,6 +12,7 @@ from .catalog import (
 )
 from .contracts import ToolError, ToolOutput, ToolRun
 from .loop import (
+    BudgetSource,
     HistoryPolicy,
     OnToolLoopEvent,
     ToolGuard,
@@ -31,6 +32,7 @@ from .runlog import (
 )
 
 __all__ = [
+    "BudgetSource",
     "DeferredToolGroup",
     "FunctionTool",
     "Tool",
