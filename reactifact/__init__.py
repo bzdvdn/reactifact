@@ -84,6 +84,7 @@ from .providers import (
     LLMResponse,
     LLMResponseChunk,
     Message,
+    ToolCallDelta,
 )
 from .request import CurrentRequest, current_request
 from .resources import (
@@ -192,6 +193,7 @@ __all__ = [
     "LLMRequest",
     "LLMResponse",
     "LLMResponseChunk",
+    "ToolCallDelta",
     "Session",
     "SessionStore",
     "SessionView",

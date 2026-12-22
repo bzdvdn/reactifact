@@ -20,6 +20,7 @@ from ..catalog import (
     ToolSelectionObservation,
     ToolSelector,
 )
+from ..loop import ToolLoop
 from .base import (
     AnswerIdOf,
     GoalOf,
@@ -122,17 +123,26 @@ class ToolUse(_ToolUseAgentBase):
         self._write_answer(effects, trigger, query_id, text)
         return None
 
-    async def _native_loop(self, context: Context, goal: str) -> str:
-        """Provider-native tool calls (OpenAI/DSML) via `run_tool_loop`."""
-        from ...recipes.tool_loop import run_tool_loop
-        from ...tools.native import parse_tool_calls_with_textual
+    def _native_tool_loop(self, context: Context, goal: str) -> ToolLoop:
+        on_event = self.on_event
+        redactor = self.tool_output_redactor
 
-        def redact_call(ctx: Context, call: Any, text: str) -> str:
-            assert self.tool_output_redactor is not None
-            return self.tool_output_redactor(ctx, call.name, call.args, text)
+        class _NativeToolLoop(ToolLoop):
+            async def on_event(self, name: str, payload: dict[str, Any]) -> None:
+                if on_event is not None:
+                    result = on_event(name, payload)
+                    if inspect.isawaitable(result):
+                        await result
 
-        result = await run_tool_loop(
-            context,
+            def redact_output(
+                self, context: Context, call: Any, text: str
+            ) -> str | None:
+                if redactor is None:
+                    return None
+                return redactor(context, call.name, call.args, text)
+
+        return _NativeToolLoop(
+            source=context,
             system=self.system,
             user=goal,
             tools=self.tools,
@@ -145,12 +155,12 @@ class ToolUse(_ToolUseAgentBase):
             max_tokens=self.max_tokens,
             max_observation_chars=self.max_observation_chars,
             redact_tool_outputs=True,
-            redact_output=(
-                redact_call if self.tool_output_redactor is not None else None
-            ),
-            parse_calls=parse_tool_calls_with_textual,
-            on_event=self.on_event,
         )
+
+    async def _native_loop(self, context: Context, goal: str) -> str:
+        """Provider-native tool calls (OpenAI/DSML) via `ToolLoop`."""
+        loop = self._native_tool_loop(context, goal)
+        result = await loop.run()
         return (result.text or "").strip()
 
     async def _json_loop(self, context: Context, goal: str) -> str:

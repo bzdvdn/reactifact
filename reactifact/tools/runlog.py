@@ -234,7 +234,7 @@ async def execute_tool(
     """Executes a tool with the same trace/record instrumentation as `tool.execute`.
 
     Kept as the compatibility entry point for framework loops (`ToolUse`,
-    `recipes.run_tool_loop`). Instrumentation lives on the `Tool` subclass
+    `ToolLoop`). Instrumentation lives on the `Tool` subclass
     wrapper, so a direct `tool.execute(...)` inside a step is traced too; only
     duck-typed tools that do not inherit `Tool` go through the fallback here.
 

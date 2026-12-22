@@ -162,7 +162,7 @@
 | `max_runs` | обрезка работы + цикл матчинга в `_arun_once_impl` | `budget_runs_exceeded` |
 | `max_seconds` | жёсткий дедлайн хода: цикл поколений идёт под `asyncio.timeout(...)`, поэтому генерация в полёте отменяется; также публикуется в `resources.budget_deadline` для tool-циклов | `budget_time_exceeded` |
 | `max_iterations` | граница цикла `_arun_impl` | `iterations_exhausted` |
-| `max_tool_calls` | tool-циклы (`create_tool_agent` / `run_tool_loop`), не ядро рантайма | цикл останавливается, честный ответ |
+| `max_tool_calls` | tool-циклы (`create_tool_agent` / `ToolLoop`), не ядро рантайма | цикл останавливается, честный ответ |
 | `max_tokens` | `_budget_exhausted()` между поколениями + tool-циклы (через `resources.budget_tracker`); считается из usage каждого ответа LLM, независимо от трейсера | `budget_tokens_exceeded` |
 | `max_cost` | то же, из `RuntimeResources(pricer=…)` | `budget_cost_exceeded` (инертен без pricer) |
 

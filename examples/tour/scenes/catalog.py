@@ -13,12 +13,12 @@ from reactifact.providers import (
     LLMResponse,
     LLMResponseChunk,
 )
-from reactifact.recipes import run_tool_loop
 from reactifact.tools import (
     DeferredToolGroup,
     Tool,
     ToolCatalog,
     ToolFilter,
+    ToolLoop,
     ToolSelectionContext,
     begin_tool_runs,
     end_tool_runs,
@@ -208,17 +208,17 @@ async def run_catalog_scene() -> dict[str, Any]:
         ]
     )
     context = Context(resources=RuntimeResources(llm=llm))
+    loop = ToolLoop(
+        system="Use search/load/invoke to work with notes.",
+        user="add hello and drop n1",
+        tools=[],
+        catalog=catalog,
+        tool_selector=selector,
+        max_rounds=8,
+    )
     token = begin_tool_runs()
     try:
-        result = await run_tool_loop(
-            context,
-            system="Use search/load/invoke to work with notes.",
-            user="add hello and drop n1",
-            tools=[],
-            catalog=catalog,
-            tool_selector=selector,
-            max_rounds=8,
-        )
+        result = await loop.run(context)
         runs = tool_runs()
     finally:
         end_tool_runs(token)

@@ -27,6 +27,16 @@ entries are marked per the rule above. A few changes worth knowing if you're
 crossing them (see also [migrating.md](migrating.md) for porting from other
 frameworks):
 
+- **0.45.0** — streaming native tool calls (`LLMResponseChunk.tool_calls`,
+  `OpenAICompatProvider.stream`, `native_stream`/accumulators, streamed
+  tool-call tracing) and the class-first `ToolLoop` core loop in
+  `reactifact/tools/loop/` (exported from `reactifact.tools`) with overridable
+  hook methods (`on_event`, `on_tool_result`, `guard_tool`,
+  `compact_history`, ...). `run_tool_loop(...)` remains in
+  `reactifact.recipes` as a deprecated compatibility wrapper with a
+  `DeprecationWarning`. No immediate removal; breaking removal comes after the
+  migration window.
+
 - **0.44.1** — token/cost budget overshoot now commits the completed
   generation and records its spans/LLM calls in the trace instead of dropping
   them; the outcome decision includes usage and limit details. No breaking

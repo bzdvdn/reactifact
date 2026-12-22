@@ -164,7 +164,7 @@ Other builders cover memory windows (`add_window_summarizer`,
 approval (`add_approval_interpreter`, `add_approval_clarifier`,
 `add_approval_gate`), plan/execute (`add_plan_execute`), reflection
 (`add_reflection_loop`), tool agents (`create_tool_agent`), `map_reduce`,
-`swarm`, and `run_tool_loop`.
+`swarm`, and the core `reactifact.tools.ToolLoop`.
 
 ## 6. Provenance
 

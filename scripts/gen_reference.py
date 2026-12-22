@@ -161,6 +161,11 @@ PAGES = (
             "[Recipes](../en/recipes.md); this page renders their public classes."
         ),
         modules=("reactifact.recipes",),
+        overrides=(
+            ("ToolLoopResult", "Tool loop (deprecated compat)"),
+            ("ToolObservation", "Tool loop (deprecated compat)"),
+            ("run_tool_loop", "Tool loop (deprecated compat)"),
+        ),
     ),
     Page(
         slug="tracing",

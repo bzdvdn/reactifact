@@ -26,6 +26,15 @@ Changelog). При бампе версии:
 выше. Несколько изменений, о которых стоит знать при переходе (см. также
 [migrating.md](migrating.md) для переноса с других фреймворков):
 
+- **0.45.0** — streaming native tool calls (`LLMResponseChunk.tool_calls`,
+  `OpenAICompatProvider.stream`, `native_stream`/аккумуляторы, trace streamed
+  tool calls) и class-first core-loop `ToolLoop` в `reactifact/tools/loop/`
+  (экспорт из `reactifact.tools`) с переопределяемыми методами-хуками
+  (`on_event`, `on_tool_result`, `guard_tool`, `compact_history`, ...).
+  `run_tool_loop(...)` остаётся в `reactifact.recipes` deprecated-обёрткой
+  совместимости с `DeprecationWarning`. Немедленного удаления нет; ломающее
+  удаление — после migration-окна.
+
 - **0.44.1** — превышение token/cost-бюджета теперь коммитит завершившееся
   поколение и сохраняет его spans/LLM-вызовы в trace вместо их потери;
   decision `outcome` содержит usage и лимиты. Без breaking-изменений.

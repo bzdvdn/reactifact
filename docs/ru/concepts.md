@@ -162,7 +162,7 @@ status = add_status_transition(
 `add_keyed_cleanup`), seed (`add_seed_request`, `add_seed_identity`), approval
 (`add_approval_interpreter`, `add_approval_clarifier`, `add_approval_gate`),
 plan/execute (`add_plan_execute`), reflection (`add_reflection_loop`),
-tool-агентов (`create_tool_agent`), `map_reduce`, `swarm` и `run_tool_loop`.
+tool-агентов (`create_tool_agent`), `map_reduce`, `swarm` и core `reactifact.tools.ToolLoop`.
 
 ## 6. Провенанс
 

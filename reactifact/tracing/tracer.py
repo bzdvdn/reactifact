@@ -32,7 +32,7 @@ from ..observe import OperationKind, reset_active_trace, set_active_trace
 from ..patches import Create, Link, Unlink, Update
 from ..providers import LLMProvider, LLMRequest, LLMResponse, LLMResponseChunk
 from ..tools import ToolRun, current_produce_name
-from ..tools.native import looks_like_tool_markup
+from ..tools.native import ToolCallAccumulator, looks_like_tool_markup
 from .models import (
     AgentContract,
     AgentSpan,
@@ -174,6 +174,53 @@ def _clip_messages(
         role, content = _message_fields(message)
         text = _clip(str(content or ""))
         clipped.append({"role": role, "content": _redact(text, redactor)})
+    return clipped
+
+
+_WIRE_ID_KEYS = frozenset({"role", "type", "id", "tool_call_id", "name"})
+
+
+def _clip_wire_value(
+    value: Any,
+    redactor: Redactor | None,
+    limit: int | None,
+    *,
+    key: str = "",
+) -> Any:
+    if isinstance(value, str):
+        if key in _WIRE_ID_KEYS:
+            return _redact(value, redactor)
+        return _redact(_clip(value, limit), redactor)
+    if isinstance(value, Mapping):
+        return {
+            str(item_key): _clip_wire_value(item, redactor, limit, key=str(item_key))
+            for item_key, item in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [_clip_wire_value(item, redactor, limit) for item in value]
+    return value
+
+
+def _clip_wire_messages(
+    messages: Sequence[Any],
+    redactor: Redactor | None,
+    limit: int | None,
+) -> list[dict[str, Any]]:
+    """Clips/redacts full OpenAI-format messages while keeping tool fields."""
+    clipped: list[dict[str, Any]] = []
+    for message in messages:
+        if isinstance(message, Mapping):
+            cleaned = _clip_wire_value(message, redactor, limit)
+            if isinstance(cleaned, dict):
+                clipped.append(cleaned)
+        else:
+            role, content = _message_fields(message)
+            clipped.append(
+                {
+                    "role": role,
+                    "content": _redact(_clip(str(content or ""), limit), redactor),
+                }
+            )
     return clipped
 
 
@@ -490,11 +537,17 @@ class RecordingLLM(LLMProvider):
         limit = self._truncate
         truncated = False
         usage: dict[str, Any] = {}
+        finish_reason: str | None = None
+        tool_calls = ToolCallAccumulator()
         error: str | None = None
         try:
             async for chunk in self._inner.stream(request):
                 if chunk.usage:
                     usage.update(chunk.usage)
+                if chunk.finish_reason is not None:
+                    finish_reason = chunk.finish_reason
+                if chunk.tool_calls:
+                    tool_calls.feed(chunk.tool_calls)
                 if chunk.text:
                     if limit is None:
                         parts.append(chunk.text)
@@ -521,9 +574,28 @@ class RecordingLLM(LLMProvider):
                 # `_record` clips to `limit` and adds the ellipsis itself;
                 # passing the marker through keeps that single clip honest.
                 text += "…"
+            raw_calls = tool_calls.raw_tool_calls()
+            raw: dict[str, Any] | None = None
+            if raw_calls:
+                raw = {
+                    "choices": [
+                        {
+                            "message": {
+                                "content": text,
+                                "tool_calls": raw_calls,
+                            },
+                            "finish_reason": finish_reason,
+                        }
+                    ]
+                }
             self._safe_record(
                 request,
-                LLMResponse(text=text, usage=usage),
+                LLMResponse(
+                    text=text,
+                    raw=raw,
+                    finish_reason=finish_reason,
+                    usage=usage,
+                ),
                 (time.monotonic() - started) * 1000,
                 error,
                 started_at,
@@ -566,12 +638,23 @@ class RecordingLLM(LLMProvider):
     ) -> None:
         usage = dict(response.usage if response is not None else {})
         raw_calls = _raw_tool_calls(response)
+        wire_messages = (
+            request.extra.get("messages")
+            if isinstance(request.extra, Mapping)
+            else None
+        )
+        if isinstance(wire_messages, list) and wire_messages:
+            recorded_messages = _clip_wire_messages(
+                wire_messages, self._redactor, self._truncate
+            )
+        else:
+            recorded_messages = _clip_messages(request.messages, self._redactor)
         call = LLMCall(
             agent=self._agent_of(),
             step=current_produce_name(),
             provider=self._provider,
             model=self._model,
-            messages=_clip_messages(request.messages, self._redactor),
+            messages=recorded_messages,
             response=(
                 _redact(_clip(response.text, self._truncate), self._redactor)
                 if response is not None

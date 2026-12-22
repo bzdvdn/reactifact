@@ -249,7 +249,7 @@ Flow and returns typed port(s)/handle(s):
 | bounded conversation memory | `add_window_summarizer`, `add_window_pruner`, `add_rolling_digest_summarizer` |
 | fan-out map/reduce | `map_reduce(...)` |
 | peer handoff loop | `swarm(...)` |
-| opt-in native tool loop | `run_tool_loop(...)` |
+| opt-in native tool loop | `reactifact.tools.ToolLoop(...).run(...)` (see `reactifact-llm`; `run_tool_loop` deprecated) |
 
 Builders accept explicit `source` port(s), validate their domain configuration
 at mount time, and preserve stable ids/provenance. See `docs/en/recipes.md` and

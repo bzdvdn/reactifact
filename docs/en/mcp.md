@@ -16,7 +16,7 @@ the install hint if you use it without the extra.
 ## Client: call remote MCP tools
 
 `mcp_stdio_tools`/`mcp_http_tools` connect to an MCP server and yield its
-tools as a `list[Tool]` — the same `Tool` contract `create_tool_agent` / `run_tool_loop` already
+tools as a `list[Tool]` — the same `Tool` contract `create_tool_agent` / `ToolLoop` already
 take, so a remote MCP tool and a local `@tool` function are interchangeable:
 
 ```python
@@ -153,7 +153,7 @@ itself adds no per-resource or per-tool authorization. Concretely, for
   you pass, with no per-artifact-type or per-field redaction.
 - **Tools are not sandboxed by MCP exposure.** Any `Tool` you hand to
   `create_mcp_server` is just as callable — and just as capable of mutating
-  state — as it would be inside your own `create_tool_agent` / `run_tool_loop` loop. If a tool
+  state — as it would be inside your own `create_tool_agent` / `ToolLoop` loop. If a tool
   can write to a database or call a paid API, an MCP client that can call it
   can do the same, exactly like a local tool-calling agent — MCP is a
   transport, not a permission boundary.

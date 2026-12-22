@@ -28,7 +28,7 @@ class ToolError(BaseModel):
 class ToolRun(BaseModel):
     """One tool execution recorded for a trace span (`AgentSpan.tools`).
 
-    `ToolUse`/`run_tool_loop` open a per-task run log via `begin_tool_runs()`;
+    `ToolUse`/`ToolLoop` open a per-task run log via `begin_tool_runs()`;
     the runtime attaches it to the agent span. Args are deliberately not
     recorded (they may carry secrets); name/latency/status/size is enough to
     spot a slow or failing tool.

@@ -20,6 +20,7 @@ from reactifact.providers import (
     LLMResponse,
     LLMResponseChunk,
     Message,
+    ToolCallDelta,
 )
 from reactifact.redaction import RegexRedactor
 from reactifact.tools import ToolRun
@@ -753,3 +754,96 @@ def test_trace_store_bulk_export_and_get(tmp_path) -> None:
             store.close()
 
     asyncio.run(scenario())
+
+
+def test_recording_llm_stream_records_tool_calls_and_wire_messages() -> None:
+    class ToolStreamProvider(LLMProvider):
+        async def complete(self, request: LLMRequest) -> LLMResponse:
+            raise AssertionError("complete is not used")
+
+        async def stream(self, request: LLMRequest):
+            yield LLMResponseChunk(
+                tool_calls=[
+                    ToolCallDelta(
+                        index=0,
+                        id="call_1",
+                        name="lookup",
+                        arguments='{"q":',
+                    )
+                ]
+            )
+            yield LLMResponseChunk(
+                tool_calls=[ToolCallDelta(index=0, arguments='"x"}')],
+                finish_reason="tool_calls",
+                usage={"prompt_tokens": 5, "completion_tokens": 2},
+            )
+
+    recorded: list[Any] = []
+    llm = RecordingLLM(
+        ToolStreamProvider(),
+        on_call=recorded.append,
+        agent_of=lambda: "agent",
+        redactor=RegexRedactor(),
+    )
+    messages = [
+        {"role": "system", "content": "secret a@b.com"},
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {
+                    "id": "prev",
+                    "type": "function",
+                    "function": {"name": "lookup", "arguments": '{"q":"y"}'},
+                }
+            ],
+        },
+        {"role": "tool", "tool_call_id": "prev", "content": "secret result"},
+    ]
+    request = LLMRequest(
+        messages=[Message.user("hi")],
+        extra={"messages": messages, "tools": [{"function": {"name": "lookup"}}]},
+    )
+
+    async def collect() -> list[LLMResponseChunk]:
+        return [chunk async for chunk in llm.stream(request)]
+
+    chunks = asyncio.run(collect())
+    assert chunks[0].tool_calls[0].name == "lookup"
+    call = recorded[-1]
+    assert call.parse_mode == "native"
+    assert call.tool_calls == [
+        {
+            "id": "call_1",
+            "type": "function",
+            "function": {"name": "lookup", "arguments": '{"q":"x"}'},
+        }
+    ]
+    assert call.prompt_tokens == 5 and call.completion_tokens == 2
+    assert call.messages[0]["content"] == "secret [REDACTED:email]"
+    assert call.messages[1]["tool_calls"][0]["id"] == "prev"
+    assert call.messages[2]["tool_call_id"] == "prev"
+    assert call.messages[2]["content"] == "secret result"
+
+
+def test_recording_llm_complete_prefers_openai_wire_messages_for_trace() -> None:
+    recorded: list[Any] = []
+    llm = RecordingLLM(
+        GoodProvider(),
+        on_call=recorded.append,
+        agent_of=lambda: "agent",
+        truncate=5,
+    )
+    wire = [
+        {"role": "system", "content": "long system text"},
+        {"role": "user", "content": "user text"},
+    ]
+    request = LLMRequest(
+        messages=[Message.user("typed only")],
+        extra={"messages": wire},
+    )
+    asyncio.run(llm.complete(request))
+    call = recorded[-1]
+    assert len(call.messages) == 2
+    assert call.messages[0] == {"role": "system", "content": "long …"}
+    assert call.messages[1]["content"] == "user …"

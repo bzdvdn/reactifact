@@ -73,7 +73,7 @@ class Tool(ABC):
     internal: bool = False
     #: Whether this tool may run concurrently with sibling calls in a loop.
     parallel_safe: bool = True
-    #: Calls with the same non-None key are serialized in `run_tool_loop`.
+    #: Calls with the same non-None key are serialized in `ToolLoop`.
     #: May be a callable taking the tool args or a static string key.
     concurrency_key: Callable[[dict[str, Any]], Any] | str | None = None
     _reactifact_instrumented: ClassVar[bool] = False
@@ -385,7 +385,7 @@ def tool(
     `retry=` retries a failed call (`RetryPolicy`), `timeout=` bounds one attempt.
     `max_observation_chars=`, `compact_for_model=` shape the model-facing result;
     `llm_visible=False`/`internal=True` hide a tool from LLM tool lists;
-    `parallel_safe=`/`concurrency_key=` control `run_tool_loop` scheduling.
+    `parallel_safe=`/`concurrency_key=` control `ToolLoop` scheduling.
     `title=`/`group=`/`tags=`/`keywords=`/`when_to_use=`/`mutating=`/
     `requires_approval=`/`schema_version=` are catalog/search metadata.
     """

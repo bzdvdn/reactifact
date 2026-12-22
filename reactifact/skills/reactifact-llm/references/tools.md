@@ -106,40 +106,91 @@ model ask clarifying questions (`kind=clarify`) instead of guessing.
 ## Plain tool loop inside a node
 
 When you do not need reactive interruption or a separate finish node, use
-`recipes.run_tool_loop` inside a typed node. It runs bounded native/JSON rounds,
-executes calls in parallel, feeds observations back, nudges mandatory tools,
-honours `Budget(max_tool_calls=..., max_seconds=..., max_tokens=...)`, and
-returns a `ToolLoopResult`:
+`ToolLoop` inside a typed node (or subclass it and override hooks). It runs
+bounded native/JSON rounds, executes calls in parallel, feeds observations
+back, nudges mandatory tools, honours
+`Budget(max_tool_calls=..., max_seconds=..., max_tokens=...)`, and returns a
+`ToolLoopResult`:
 
 ```python
 # not-run: illustrative
 from reactifact import Context
-from reactifact.recipes import run_tool_loop
+from reactifact.tools import ToolLoop
+
+
+class MyLoop(ToolLoop):
+    async def on_tool_result(self, observation):
+        await store.save(observation)
+
+    async def guard_tool(self, tool, call):
+        return "approval required" if tool.destructive else None
 
 
 async def answer_question(context: Context, question: Question) -> Answer:
-    result = await run_tool_loop(
-        context,
+    loop = MyLoop(
         system="Use lookup before answering.",
-        user=question.text,
         tools=[lookup],
         mandatory="lookup",
         max_rounds=6,
     )
+    result = await loop.run(context, user=question.text)
     return Answer(text=result.text)
 ```
 
-`on_tool_calls`, `on_tool_result`, `on_event` hooks report progress/streaming;
-`max_observation_chars` truncates what goes back to the model while keeping the
-full text in `result.observations`; `redact_tool_outputs=True` applies the
+Override hook methods as needed: `on_event`, `on_tool_result`, `guard_tool`,
+`compact_history`, `summarize_observation`, `fallback`, `redact_output`.
+Native `tool_calls` plus DSML/XML textual fallback are parsed by default;
+malformed arguments fail early with `BAD_ARGS`. `stream=True` emits
+`llm_delta`/`tool_call_delta` events through `on_event` (which also gets
+`tool_calls` per round); `guard_tool` blocks calls with `TOOL_BLOCKED`;
+`compact_history` can rewrite history after each round;
+`final_answer_on_budget=False` skips the extra forced call on budget
+exhaustion. `run_tool_loop(...)` is deprecated in favour of `ToolLoop` (it
+still emits a `DeprecationWarning` and maps old callback kwargs to hooks).
+`max_observation_chars` truncates what goes back to the model while keeping
+the full text in `result.observations`; `redact_tool_outputs=True` applies the
 resources redactor. `keep_recent_observations=N` folds older tool messages into
-short summaries (full observations stay in `result.observations`, emitting an
-`observations_folded` event/decision). `deferred_tool_groups=` adds on-demand
-`load_tools` (pass `tool_names=[...]` to activate only selected tools);
-`ToolCatalog` adds `search_tools`/`invoke_tool`, lazy `resolver` groups and
-per-round `tool_selector`/`ToolFilter`; `Tool.parallel_safe=False` and
-`concurrency_key` serialize calls when needed. `None`/failed provider yields an
+short summaries (`summarize_observation` customizes it); `deferred_tool_groups=`
+adds on-demand `load_tools` (pass `tool_names=[...]` to activate only selected
+tools); `ToolCatalog` adds `search_tools`/`invoke_tool`, lazy `resolver` groups
+and per-round `tool_selector`/`ToolFilter`. `None`/failed provider yields an
 honest empty result, not a crash.
+
+## Streaming native tool calls
+
+`LLMResponseChunk` carries optional `tool_calls` deltas (`ToolCallDelta`) and
+`raw`; `OpenAICompatProvider.stream()` forwards OpenAI/DeepSeek
+`delta.tool_calls`. For a custom agent loop use `native_stream` with the same
+raw OpenAI-format messages as `native_complete`, and collect chunks with
+`NativeStreamAccumulator`:
+
+```python
+# not-run: illustrative
+from reactifact.tools.native import NativeStreamAccumulator, native_stream
+
+messages = [{"role": "user", "content": question}]
+accumulator = NativeStreamAccumulator()
+async for chunk in native_stream(
+    context, messages=messages, tools=[lookup], temperature=0.2
+):
+    if chunk.text:
+        emit_text_delta(chunk.text)
+    for delta in chunk.tool_calls:
+        emit_tool_call_delta(delta)
+    accumulator.feed(chunk)
+
+response = accumulator.response()  # LLMResponse with raw tool_calls/usage
+calls = accumulator.tool_calls()   # complete ToolCall list (args parsed)
+for call in calls:
+    if call.parse_error:
+        send_observation(call.id, f"invalid JSON arguments: {call.parse_error}")
+        continue
+    output = await execute_tool(tools[call.name], call.args, resources=context.resources)
+```
+
+`ToolCallAccumulator` is the lower-level piece if you only need to assemble
+`ToolCallDelta`s. Malformed streamed arguments keep the old `args={}` fallback
+and surface `ToolCall.parse_error` for a targeted error observation.
 
 ## Tool results and error handling
 
@@ -155,7 +206,7 @@ operations that require human approval.
 ## MCP tools
 
 MCP tools can be exposed through `reactifact.mcp` and used like local tools in
-a `create_tool_agent` or `run_tool_loop`. `app.http()` remains the typed HTTP
+a `create_tool_agent` or `ToolLoop`. `app.http()` remains the typed HTTP
 transport; `/contracts` exposes the declared tool/flow surface.
 
 ## Testing tools

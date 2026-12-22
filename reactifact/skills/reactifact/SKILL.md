@@ -69,7 +69,7 @@ express the task.
    `add_cleanup_plan` / `add_*_cleanup`, `add_seed_request` /
    `add_seed_identity`, `add_turn_context`, `add_search_sources` /
    `add_materialize_doc`, `add_window_summarizer` / `add_window_pruner` /
-   `add_rolling_digest_summarizer`, `map_reduce`, `swarm`, `run_tool_loop`.
+   `add_rolling_digest_summarizer`, `map_reduce`, `swarm`.
 4. **Low-level API only when the flow is genuinely imperative:** inside a node
    callable you may take `context: Context` for a direct query, progress
    announce, or a custom `Artifact` with an explicit id/update. This is an

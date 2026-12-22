@@ -197,7 +197,7 @@ change the model.
 | Layer | What is in the box |
 | --- | --- |
 | **Flow & recipes** | `Flow`, typed ports/nodes, `node.case`, `flow.join`, recipe builders |
-| **Tools & interop** | `@tool`, `create_tool_agent`, `run_tool_loop`, MCP client/server, A2A |
+| **Tools & interop** | `@tool`, `create_tool_agent`, `ToolLoop`, MCP client/server, A2A |
 | **Sessions & chat** | `SessionStore`, `Chat`, streaming/history, HITL turns |
 | **Traces & metrics** | `Tracer`/`TraceStore`, spans, LLM/tool calls, dashboards, OTLP/Langfuse, metrics |
 | **Evaluation** | `ScenarioLab`, `Dataset` + deterministic metrics + LLM judges, online eval, `reactifact check` |

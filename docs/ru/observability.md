@@ -806,8 +806,9 @@ resources = RuntimeResources(llm=from_env(), redactor=RegexRedactor())
 
 Наблюдения тулов — это *не* текст трейса: они уходят обратно в промпт модели.
 Если инструменты могут вернуть секреты, передайте `redact_tool_outputs=True`
-в `recipes.run_tool_loop`: тот же `resources.redactor` применяется до того,
-как наблюдение попадёт в LLM и в `ToolLoopResult.observations`.
+в `reactifact.tools.ToolLoop` (или deprecated `recipes.run_tool_loop`): тот же
+`resources.redactor` применяется до того, как наблюдение попадёт в LLM и в
+`ToolLoopResult.observations`.
 
 ## События прогресса (реактивность UI)
 
@@ -829,7 +830,7 @@ async def run(self, question: Artifact[Question], progress: Progress) -> Evidenc
 `kind` — обычно константа `ProgressKind`: `STATUS` (прогресс приложения),
 `AGENT` (внутренний для фреймворка), `TOOL` (жизненный цикл инструмента), плюс
 `RUN_START`/`RUN_END` самого runtime; собственный строковый kind приложения тоже
-работает. Производители инструментов (`ToolUse`, `ToolUseHITL`, `run_tool_loop`)
+работает. Производители инструментов (`ToolUse`, `ToolUseHITL`, `ToolLoop`)
 шлют `TOOL` с `phase` (`start`/`end`), `tool`, `ok` и `latency_ms` в `data`,
 поэтому UI рисует шаг на вызов без разбора сообщений:
 

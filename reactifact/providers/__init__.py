@@ -16,6 +16,7 @@ from .contracts import (
     LLMResponseChunk,
     Message,
     Role,
+    ToolCallDelta,
 )
 from .embedding_spec import EmbeddingSpec
 from .fake import FakeEmbedder, FakeLLM
@@ -169,6 +170,7 @@ __all__ = [
     "LLMRequest",
     "LLMResponse",
     "LLMResponseChunk",
+    "ToolCallDelta",
     "LumaVideoProvider",
     "Message",
     "OpenAICompatEmbedder",

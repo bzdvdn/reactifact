@@ -4,6 +4,60 @@ All notable changes to **reactifact** are documented here as releases are cut.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 [SemVer](https://semver.org/) with `rc` marks for pre-releases.
 
+## [0.45.0] — 2026-12-22
+
+### Added
+
+- **Streaming native tool calls.** `LLMResponseChunk` now carries optional
+  `tool_calls` (`ToolCallDelta`: `index`, `id`, `name`, `arguments` fragment)
+  and `raw`; `OpenAICompatProvider.stream()` forwards `delta.tool_calls`
+  instead of dropping them, and `MaskingLLM.stream()` preserves them.
+  `reactifact.tools.native` adds `native_stream(...)`,
+  `ToolCallAccumulator` and `NativeStreamAccumulator` to consume streamed
+  text/tool-call deltas and assemble complete `ToolCall`s/`LLMResponse`.
+  `RecordingLLM.stream()` records streamed tool calls in `LLMCall.tool_calls`,
+  and traces now prefer the full OpenAI-wire `request.extra["messages"]` when
+  building `LLMCall.messages`. `ToolCall.parse_error` records malformed
+  argument JSON (while `args` still falls back to `{}` for compatibility).
+- **`ToolLoop` class-first core loop (`reactifact.tools.loop`).** The
+  canonical loop is now a reusable `ToolLoop(...)` subclassable class with
+  `await loop.run(source, user=..., messages=..., resources=...)` (per-run
+  transcript/observation state stays local to `run()`). It lives in core
+  `reactifact/tools/loop/` (`models.py`, `execution.py`, `runner.py`,
+  `loop.py`) and is exported from `reactifact.tools` alongside `ToolUse`.
+  Hook methods that may be overridden on a `ToolLoop` subclass: `on_event`,
+  `on_tool_result`, `guard_tool`, `compact_history`, `summarize_observation`,
+  `fallback` and `redact_output`. Built-in tool-call parsing covers native
+  `tool_calls` plus DSML/XML textual fallback, and malformed arguments surface
+  `ToolCall.parse_error`.
+- **Canonical loop capabilities.** `stream=True` emits `llm_delta` /
+  `tool_call_delta` events through `on_event` (using `native_stream` +
+  `NativeStreamAccumulator`); `on_event` also receives `tool_calls` per round
+  alongside the lifecycle events. `guard_tool(tool, call)` blocks a call with
+  a reason (`TOOL_BLOCKED`); malformed tool-call JSON fails early with
+  `BAD_ARGS`; `compact_history(history, observations, round_no)` can rewrite
+  or prune history after each round; `final_answer_on_budget=False` skips the
+  forced provider call after budget exhaustion. Use `parallel=False` for
+  strictly sequential calls.
+
+### Changed
+
+- `ToolLoop` is now the canonical class API: behavior hooks are overridable
+  methods instead of constructor callbacks; per-run state lives in a
+  `_LoopRunner` created by `run()`. Native `ToolUse` uses core `ToolLoop`
+  directly (no `recipes` dependency). `reactifact.recipes.tool_loop` is now a
+  compatibility shim for the deprecated wrapper; `ToolLoopResult` and
+  `ToolObservation` remain re-exported from `reactifact.recipes`.
+
+### Deprecated
+
+- `run_tool_loop(...)` in `reactifact.recipes` is deprecated in favour of
+  `reactifact.tools.ToolLoop(...).run()`. It still works as a compatibility
+  wrapper, emits `DeprecationWarning`, and maps all previous callback/policy
+  kwargs to the corresponding `ToolLoop` hook methods (including legacy
+  `parse_calls=`, `on_tool_calls=`, `on_llm_delta=`,
+  `on_tool_call_delta=`); it will be removed after the migration window.
+
 ## [0.44.1] — 2026-12-21
 
 ### Fixed

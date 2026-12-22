@@ -186,8 +186,8 @@ flow.output(answer)
   (`PendingQuestion(kind="approve")`).
 - `finish` — typed Flow-нода `{name}:finish`; `finish=None` возвращает порт
   `ToolAnswer` напрямую.
-- Для простого цикла внутри ноды используйте `run_tool_loop` (параллельные
-  вызовы, mandatory tools, observations, budget).
+- Для простого цикла внутри ноды используйте `ToolLoop` из `reactifact.tools`
+  (параллельные вызовы, mandatory tools, observations, budget).
 
 ## Structured output
 

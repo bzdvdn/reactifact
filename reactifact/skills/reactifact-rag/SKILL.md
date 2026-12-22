@@ -253,7 +253,7 @@ domain hooks stay injectable and deterministic where possible.
 | `add_turn_context` / `TurnContext` | one artifact per turn: bounded history, digest, previous query, follow-up flag |
 | `add_memory` patterns / `Conversation` / `Transcript` | multi-turn conversation as typed turns |
 | `create_tool_agent` | LLM tool loop (blocking or HITL) with a typed finish port |
-| `run_tool_loop` | plain tool-calling loop inside a node when no reactive tool loop is needed |
+| `ToolLoop` (core `reactifact.tools`) | plain tool-calling loop inside a node when no reactive tool loop is needed (`run_tool_loop` is deprecated) |
 | `find` / `find_all` | pick typed artifacts out of a collected input list |
 | `changed_fields` / `downstream_fields` | the "change → rebuild" model |
 

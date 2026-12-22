@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "reactifact"
-version = "0.44.1"
+version = "0.45.0"
 description = "Reactive, artifact-driven agent runtime: agents transform versioned, typed, provenance-aware artifacts inside an evolving context"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -315,6 +315,13 @@ ignore_imports = [
     "reactifact.cli.knowledge -> reactifact.knowledge.*",
     "reactifact.web.pipeline -> reactifact.knowledge.web",
 ]
+
+[[tool.importlinter.contracts]]
+name = "Core tools stay independent of recipes"
+type = "forbidden"
+allow_indirect_imports = true
+source_modules = ["reactifact.tools"]
+forbidden_modules = ["reactifact.recipes"]
 
 [[tool.importlinter.contracts]]
 name = "Recipes stay independent of app/transport layers"

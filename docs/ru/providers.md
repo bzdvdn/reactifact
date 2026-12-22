@@ -235,7 +235,7 @@ backoff: `retry_backoff` (по умолчанию `0.5` с) — базовая �
   (перекрывая дефолты провайдера) у `OpenAICompatProvider`,
   `AnthropicProvider` и `GeminiProvider`; `LLMRequest.extra` пробрасывает
   провайдер-специфичные поля payload (`model` остаётся override'ом модели).
-- Native tool-calling (`native_complete`, `run_tool_loop`,
+- Native tool-calling (`native_complete`, `ToolLoop`,
   `ToolUse(mode="native")`) использует OpenAI-совместимый wire-формат
   `tools`/`tool_calls` плюс текстовый DSML/Hermes fallback. Нативные tool API
   Anthropic и Gemini пока не замаплены; используйте с ними дефолтный

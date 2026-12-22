@@ -9,6 +9,7 @@ from reactifact.providers import (
     OpenAICompatProvider,
     llm_from_env,
 )
+from reactifact.tools.native import NativeStreamAccumulator, ToolCall, parse_tool_calls
 
 COMPLETION = {
     "choices": [{"message": {"content": "привет мир"}, "finish_reason": "stop"}],
@@ -219,3 +220,119 @@ def test_request_headers_are_sent_and_override_client_headers():
     )
     assert seen[0]["x-request"] == "req"
     assert seen[0]["x-base"] == "override"
+
+
+def test_stream_propagates_tool_call_deltas_and_accumulates_calls():
+    events = [
+        {
+            "choices": [
+                {
+                    "delta": {
+                        "tool_calls": [
+                            {
+                                "index": 0,
+                                "id": "call_1",
+                                "type": "function",
+                                "function": {
+                                    "name": "get_pod",
+                                    "arguments": '{"name":',
+                                },
+                            }
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "choices": [
+                {
+                    "delta": {
+                        "tool_calls": [
+                            {
+                                "index": 0,
+                                "function": {"arguments": '"api"}'},
+                            }
+                        ]
+                    }
+                }
+            ]
+        },
+        {"choices": [{"delta": {}, "finish_reason": "tool_calls"}]},
+        {
+            "choices": [],
+            "usage": {"prompt_tokens": 4, "completion_tokens": 2},
+        },
+    ]
+    sse = "".join(f"data: {json.dumps(event)}\n\n" for event in events)
+    sse += "data: [DONE]\n\n"
+    provider = OpenAICompatProvider(
+        base_url="https://llm.example/v1",
+        model="test-model",
+        transport=httpx.MockTransport(
+            lambda req: httpx.Response(
+                200,
+                content=sse.encode(),
+                headers={"content-type": "text/event-stream"},
+            )
+        ),
+    )
+
+    async def collect():
+        return [
+            chunk
+            async for chunk in provider.stream(
+                LLMRequest(messages=[Message.user("hi")])
+            )
+        ]
+
+    chunks = asyncio.run(collect())
+    deltas = [delta for chunk in chunks for delta in chunk.tool_calls]
+    assert len(deltas) == 2
+    assert deltas[0].index == 0 and deltas[0].id == "call_1"
+    assert deltas[0].name == "get_pod" and deltas[0].arguments == '{"name":'
+    assert deltas[1].index == 0 and deltas[1].id is None
+    assert deltas[1].name is None and deltas[1].arguments == '"api"}'
+    assert chunks[2].finish_reason == "tool_calls"
+
+    accumulator = NativeStreamAccumulator()
+    for chunk in chunks:
+        accumulator.feed(chunk)
+    assert accumulator.text == ""
+    assert accumulator.tool_calls() == [
+        ToolCall(id="call_1", name="get_pod", args={"name": "api"})
+    ]
+    final = accumulator.response()
+    assert final.usage == {"prompt_tokens": 4, "completion_tokens": 2}
+    assert parse_tool_calls(final) == [
+        ToolCall(id="call_1", name="get_pod", args={"name": "api"})
+    ]
+
+    async def collect():
+        return [
+            chunk
+            async for chunk in provider.stream(
+                LLMRequest(messages=[Message.user("hi")])
+            )
+        ]
+
+    chunks = asyncio.run(collect())
+    deltas = [delta for chunk in chunks for delta in chunk.tool_calls]
+    assert len(deltas) == 2
+    assert deltas[0].index == 0 and deltas[0].id == "call_1"
+    assert deltas[0].name == "get_pod" and deltas[0].arguments == '{"name":'
+    assert deltas[1].index == 0 and deltas[1].id is None
+    assert deltas[1].name is None and deltas[1].arguments == '"api"}'
+    assert chunks[2].finish_reason == "tool_calls"
+
+    accumulator = NativeStreamAccumulator()
+    for chunk in chunks:
+        accumulator.feed(chunk)
+    assert accumulator.text == ""
+    assert accumulator.tool_calls() == [
+        ToolCall(id="call_1", name="get_pod", args={"name": "api"})
+    ]
+    final = accumulator.response()
+    assert final.usage == {"prompt_tokens": 4, "completion_tokens": 2}
+    assert parse_tool_calls(final) == [
+        ToolCall(id="call_1", name="get_pod", args={"name": "api"})
+    ]

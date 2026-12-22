@@ -38,7 +38,7 @@ runtime.run()                          # те же артефакты, те же
 ## Запись и воспроизведение tool-вызовов
 
 Та же идея для framework tool-вызовов (`execute_tool`, который используют
-`ToolUse`/`run_tool_loop`):
+`ToolUse`/`ToolLoop`):
 
 ```python
 from reactifact.replay import RecordingToolRecorder, ReplayToolRecorder

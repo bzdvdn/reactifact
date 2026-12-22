@@ -2,10 +2,19 @@ import asyncio
 import json
 
 from reactifact import Context, RuntimeResources, tool
-from reactifact.providers import LLMProvider, LLMRequest, LLMResponse
+from reactifact.providers import (
+    LLMProvider,
+    LLMRequest,
+    LLMResponse,
+    LLMResponseChunk,
+    ToolCallDelta,
+)
 from reactifact.tools.native import (
+    NativeStreamAccumulator,
     ToolCall,
+    ToolCallAccumulator,
     native_complete,
+    native_stream,
     parse_textual_tool_calls,
     parse_tool_calls,
     tools_payload,
@@ -310,3 +319,146 @@ def test_parse_textual_tool_calls_can_start_after_previous_calls():
     assert first[0].id == "textual:0"
     assert second[0].id == "textual:1"
     assert custom[0].id == "turn:5"
+
+
+def test_tool_call_accumulator_handles_fragments_multiple_calls_and_errors():
+    accumulator = ToolCallAccumulator()
+    accumulator.feed(
+        [
+            ToolCallDelta(
+                index=1, id="call_b", name="restart_pod", arguments='{"name":'
+            ),
+            ToolCallDelta(
+                index=0, id="call_a", name="check_pods", arguments='{"namespace":'
+            ),
+        ]
+    )
+    accumulator.feed(
+        [
+            ToolCallDelta(index=0, arguments='"prod"}'),
+            ToolCallDelta(index=1, arguments='"api"}'),
+            ToolCallDelta(index=2, name="broken", arguments="{not-json"),
+        ]
+    )
+    raw = accumulator.raw_tool_calls()
+    assert [item["id"] for item in raw] == ["call_a", "call_b", ""]
+    calls = accumulator.tool_calls()
+    assert calls[0] == ToolCall(
+        id="call_a", name="check_pods", args={"namespace": "prod"}
+    )
+    assert calls[1] == ToolCall(id="call_b", name="restart_pod", args={"name": "api"})
+    assert calls[2].name == "broken"
+    assert calls[2].args == {}
+    assert calls[2].parse_error
+
+
+def test_native_stream_accumulator_collects_text_usage_and_tool_calls():
+    accumulator = NativeStreamAccumulator()
+    accumulator.feed(
+        LLMResponseChunk(
+            text="Let me ",
+            tool_calls=[
+                ToolCallDelta(index=0, id="call_1", name="check", arguments='{"q":')
+            ],
+        )
+    )
+    accumulator.feed(
+        LLMResponseChunk(
+            text="check.",
+            tool_calls=[ToolCallDelta(index=0, arguments='"x"}')],
+            finish_reason="tool_calls",
+            usage={"completion_tokens": 3},
+        )
+    )
+    assert accumulator.text == "Let me check."
+    assert accumulator.finish_reason == "tool_calls"
+    assert accumulator.tool_calls() == [
+        ToolCall(id="call_1", name="check", args={"q": "x"})
+    ]
+    response = accumulator.response()
+    assert response.text == "Let me check."
+    assert response.usage == {"completion_tokens": 3}
+    assert parse_tool_calls(response) == [
+        ToolCall(id="call_1", name="check", args={"q": "x"})
+    ]
+
+
+def test_native_stream_sends_wire_messages_and_yields_tool_deltas():
+    class ChunkLLM(LLMProvider):
+        def __init__(self) -> None:
+            self.last_extra: dict | None = None
+            self.last_messages: list | None = None
+
+        async def complete(self, request: LLMRequest) -> LLMResponse:
+            raise AssertionError("stream must use stream()")
+
+        async def stream(self, request: LLMRequest):
+            self.last_extra = request.extra
+            self.last_messages = request.messages
+            yield LLMResponseChunk(
+                tool_calls=[
+                    ToolCallDelta(
+                        index=0,
+                        id="call_1",
+                        name="check_pods",
+                        arguments='{"namespace":"prod"}',
+                    )
+                ],
+                finish_reason="tool_calls",
+            )
+
+    async def collect() -> list[LLMResponseChunk]:
+        return [
+            chunk
+            async for chunk in native_stream(
+                llm,
+                messages=[{"role": "user", "content": "check"}],
+                tools=[check_pods],
+            )
+        ]
+
+    llm = ChunkLLM()
+    chunks = asyncio.run(collect())
+    assert len(chunks) == 1
+    assert chunks[0].tool_calls[0].name == "check_pods"
+    assert llm.last_extra is not None
+    assert llm.last_extra["messages"] == [{"role": "user", "content": "check"}]
+    assert llm.last_extra["tools"][0]["function"]["name"] == "check_pods"
+    assert llm.last_messages == [llm.last_messages[0]]
+    assert llm.last_messages[0].content == "check"
+
+
+def test_native_stream_no_provider_yields_nothing():
+    async def collect() -> list[LLMResponseChunk]:
+        return [
+            chunk
+            async for chunk in native_stream(
+                Context(resources=RuntimeResources()),
+                messages=[{"role": "user", "content": "hi"}],
+            )
+        ]
+
+    assert asyncio.run(collect()) == []
+
+
+def test_parse_tool_calls_surfaces_parse_error_without_breaking_equality():
+    response = LLMResponse(
+        text="",
+        raw={
+            "choices": [
+                {
+                    "message": {
+                        "tool_calls": [
+                            {
+                                "id": "call_1",
+                                "function": {"name": "check_pods", "arguments": "{bad"},
+                            }
+                        ]
+                    }
+                }
+            ]
+        },
+    )
+    calls = parse_tool_calls(response)
+    assert calls == [ToolCall(id="call_1", name="check_pods", args={})]
+    assert calls[0].parse_error.startswith("invalid JSON arguments")

@@ -143,8 +143,14 @@ flow.output(reply)
 - `finish=None` returns the loop's `ToolAnswer` port directly and requires
   `output=ToolAnswer`.
 - All model calls honour the turn `Budget`, the resources redactor and tracing.
-- For a plain non-reactive loop inside a node try `recipes.run_tool_loop`
-  (bounded rounds, parallel calls, mandatory-tool nudges, observations);
+- For a plain non-reactive loop inside a node use core `tools.ToolLoop` (or a
+  subclass overriding hooks: `on_event`, `on_tool_result`, `guard_tool`,
+  `compact_history`, `summarize_observation`, `fallback`, `redact_output`):
+  bounded rounds, parallel calls, mandatory-tool nudges, observations,
+  built-in native/DSML parsing, `stream=True` deltas via `on_event`,
+  `TOOL_BLOCKED` guards, `final_answer_on_budget=False`;
+  `await loop.run(context, user=...)`.
+  `recipes.run_tool_loop(...)` is the deprecated compatibility wrapper.
   `keep_recent_observations=` folds old tool messages, `deferred_tool_groups=`
   loads schemas on demand, `ToolCatalog` adds selective `load_tools`,
   `search_tools`/`invoke_tool` and per-round `tool_selector`/`ToolFilter`, and
@@ -153,14 +159,19 @@ flow.output(reply)
   `@tool(compact_for_model=..., max_observation_chars=...)`) so the model sees a
   compact result while full data stays in observations; `llm_visible=False` /
   `internal=True` hides executor-only tools.
+- For a custom streaming loop use `tools.native.native_stream(...)` +
+  `NativeStreamAccumulator` (or `ToolLoop(stream=True)` with `on_event`
+  `llm_delta`/`tool_call_delta`): `LLMResponseChunk.tool_calls` carries `ToolCallDelta`
+  fragments (OpenAI/DeepSeek `delta.tool_calls`), assembled into full
+  `ToolCall`s; malformed arguments expose `ToolCall.parse_error`.
 - Tools with `destructive=True` are never offered to the model in blocking mode;
   HITL mode asks before running them. Details: `references/tools.md`.
 
 ### Native vs JSON decisions
 
 Structured decision loops use JSON by default. Provider-native `tool_calls`
-can be used directly through `run_tool_loop` (including DSML/textual parsing),
-and `recipes.tool_loop` honours `context.resources.redactor`.
+(and DSML/textual markup) are parsed by `ToolLoop` by default, and
+`ToolLoop` honours `context.resources.redactor`.
 
 Give tools a localized progress template; the loop formats it with the args and
 passes it through the redactor:

@@ -351,7 +351,7 @@ flow.output(reply)
 `hitl=True` allows clarifications (`PendingQuestion(kind="clarify")`) and approval
 of `destructive=True` tools (`kind="approve"`). `hitl=False` uses a blocking
 loop that never offers destructive tools. A custom tool loop inside a node can
-use `recipes.run_tool_loop` instead.
+use `reactifact.tools.ToolLoop` instead.
 
 ## 2. Retrieval over your own docs
 

@@ -11,6 +11,15 @@ from .catalog import (
     ToolSelector,
 )
 from .contracts import ToolError, ToolOutput, ToolRun
+from .loop import (
+    HistoryPolicy,
+    OnToolLoopEvent,
+    ToolGuard,
+    ToolLoop,
+    ToolLoopResult,
+    ToolLoopStopReason,
+    ToolObservation,
+)
 from .runlog import (
     begin_tool_runs,
     current_produce_name,
@@ -31,7 +40,14 @@ __all__ = [
     "ToolSelectionContext",
     "ToolSelectionObservation",
     "ToolSelector",
+    "HistoryPolicy",
+    "OnToolLoopEvent",
     "ToolError",
+    "ToolGuard",
+    "ToolLoop",
+    "ToolLoopResult",
+    "ToolLoopStopReason",
+    "ToolObservation",
     "ToolOutput",
     "ToolRun",
     "begin_tool_runs",

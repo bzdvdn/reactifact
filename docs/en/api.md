@@ -125,7 +125,7 @@ for every option.
 
 | Area | Builders / helpers |
 | --- | --- |
-| LLM / tools | `llm_step`, `create_tool_agent`, `run_tool_loop`, `parse_textual_tool_calls`, `parse_tool_calls_with_textual`, `looks_like_tool_markup` |
+| LLM / tools | `llm_step`, `create_tool_agent`, `run_tool_loop` (deprecated compat), `parse_textual_tool_calls`, `parse_tool_calls_with_textual`, `looks_like_tool_markup` |
 | Flow / control | `add_router`, `add_approval_gate`, `add_approval_interpreter`, `add_approval_clarifier`, `add_status_transition`, `add_plan_execute`, `add_reflection_loop` |
 | Memory / conversation | `add_window_summarizer`, `add_window_pruner`, `add_rolling_digest_summarizer`, `llm_summarizer`, `llm_digest_summarizer`, `add_turn_context`, `Conversation`, `ConversationMessage`, `Transcript`, `MessageSpec`, `TurnContext`, `TurnFacts` |
 | Retrieval / sources | `add_search_sources`, `search_sources`, `source_ref_id`, `add_materialize_doc` |
@@ -137,7 +137,7 @@ for every option.
 
 | Area | Symbols |
 | --- | --- |
-| Tools (`reactifact.tools`) | `Tool`, `FunctionTool`, `tool`, `ToolOutput`, `ToolError`, `ToolAnswer`, `Observation`, `execute_tool`, `native_complete` |
+| Tools (`reactifact.tools`) | `Tool`, `FunctionTool`, `tool`, `ToolOutput`, `ToolError`, `ToolAnswer`, `Observation`, `ToolUse`, `ToolUseHITL`, `ToolLoop`, `ToolLoopResult`, `ToolObservation`, `execute_tool`, `native_complete`, `native_stream` |
 | Providers (`reactifact.providers`) | `LLMProvider`, `EmbeddingProvider`, `LLMRequest`, `LLMResponse`, `Message`, `Role`, `LLMSpec`, `EmbeddingSpec`, vendor factories, `FakeLLM`, `FakeEmbedder`, `ScriptedLLM`/`QueueLLM` |
 | Structured output | `structured_llm`, `json_schema_llm`, `StructuredLLM`, `llm_reply`, `parse_structured` |
 | Prompts (`reactifact.prompts`) | `PromptTemplate`, `MessagesPrompt`, `PromptSequence`, `PromptPair` |

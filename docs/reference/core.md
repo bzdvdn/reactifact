@@ -151,6 +151,20 @@ disagree, the docstring is the truth; open an issue.
 
 ## Tool loop
 
+### `ToolLoop`
+
+::: reactifact.tools.ToolLoop
+
+### `ToolLoopResult`
+
+::: reactifact.tools.ToolLoopResult
+
+### `ToolObservation`
+
+::: reactifact.tools.ToolObservation
+
+### `run_tool_loop` (deprecated compat)
+
 ::: reactifact.recipes.run_tool_loop
 
 ## Schema types

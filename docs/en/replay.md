@@ -38,7 +38,7 @@ state (or render it with `context_to_mermaid`) to explain the answer.
 ## Tool-level record & replay
 
 The same idea covers framework tool calls (`execute_tool`, used by
-`ToolUse`/`run_tool_loop`):
+`ToolUse`/`ToolLoop`):
 
 ```python
 from reactifact.replay import RecordingToolRecorder, ReplayToolRecorder

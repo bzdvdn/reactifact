@@ -18,6 +18,7 @@ from .contracts import (
     LLMRequest,
     LLMResponse,
     LLMResponseChunk,
+    ToolCallDelta,
     auth_value,
 )
 
@@ -178,11 +179,51 @@ class OpenAICompatProvider(LLMProvider):
                 delta = choice.get("delta") or {}
                 text = delta.get("content")
                 finish_reason = choice.get("finish_reason")
-                if text or usage or finish_reason:
+                tool_deltas: list[ToolCallDelta] = []
+                raw_tool_calls = delta.get("tool_calls")
+                if isinstance(raw_tool_calls, list):
+                    for position, item in enumerate(raw_tool_calls):
+                        if not isinstance(item, dict):
+                            continue
+                        raw_index = item.get("index")
+                        index = (
+                            raw_index
+                            if isinstance(raw_index, int)
+                            and not isinstance(raw_index, bool)
+                            else position
+                        )
+                        raw_id = item.get("id")
+                        call_id = str(raw_id) if raw_id else None
+                        function = item.get("function") or {}
+                        if not isinstance(function, dict):
+                            function = {}
+                        raw_name = function.get("name")
+                        name = str(raw_name) if raw_name else None
+                        raw_arguments = function.get("arguments")
+                        if isinstance(raw_arguments, str):
+                            arguments = raw_arguments
+                        elif raw_arguments is None:
+                            arguments = ""
+                        elif isinstance(raw_arguments, dict):
+                            arguments = json.dumps(raw_arguments, ensure_ascii=False)
+                        else:
+                            arguments = str(raw_arguments)
+                        if call_id is not None or name is not None or arguments:
+                            tool_deltas.append(
+                                ToolCallDelta(
+                                    index=index,
+                                    id=call_id,
+                                    name=name,
+                                    arguments=arguments,
+                                )
+                            )
+                if text or usage or finish_reason or tool_deltas:
                     yield LLMResponseChunk(
                         text=text or "",
                         finish_reason=finish_reason,
                         usage=usage,
+                        tool_calls=tool_deltas,
+                        raw=chunk_,
                     )
 
     async def aclose(self) -> None:

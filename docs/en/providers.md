@@ -240,7 +240,7 @@ backing for the vendor factories. It supports:
   provider defaults) by `OpenAICompatProvider`, `AnthropicProvider` and
   `GeminiProvider`; `LLMRequest.extra` forwards provider-specific payload
   fields (with `model` still acting as the model override).
-- Native tool calling (`native_complete`, `run_tool_loop`,
+- Native tool calling (`native_complete`, `ToolLoop`,
   `ToolUse(mode="native")`) speaks the OpenAI-compatible `tools`/`tool_calls`
   wire shape plus textual DSML/Hermes fallback. Anthropic and Gemini native
   tool APIs are not mapped yet; use the default JSON `ToolUse` mode with them.

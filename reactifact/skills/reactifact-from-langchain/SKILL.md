@@ -18,7 +18,7 @@ create artifacts and the graph grows.
 | mutable state dict + reducers | typed `BaseModel` artifacts in a `Context` |
 | `RunnableLambda` / a chain step | a typed Flow node (plain sync/async callable) |
 | `@tool` / `Tool` | `reactifact.tools.tool` / `Tool` / `FunctionTool` |
-| tool-calling loop (`AgentExecutor`) | `recipes.create_tool_agent` (system + tools + typed `finish`), or `recipes.run_tool_loop` inside a node |
+| tool-calling loop (`AgentExecutor`) | `recipes.create_tool_agent` (system + tools + typed `finish`), or core `tools.ToolLoop` inside a node (`run_tool_loop` is deprecated) |
 | `MemorySaver` / checkpointer | `Session` + a checkpoint/KV store |
 | `messages: list[...]` as memory | artifacts (`Question`/`Answer`/…) across turns, or `ChatMemory` |
 | conditional edges | typed union return + `node.case(Model)`, `flow.any_of`, `flow.join`, or port `.where(...)` |

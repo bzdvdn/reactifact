@@ -802,8 +802,9 @@ default) leaves traces byte-for-byte as before.
 
 Tool observations are *not* trace text — they go back into the model's prompt.
 If tools can return secrets, pass `redact_tool_outputs=True` to
-`recipes.run_tool_loop`: it applies the same `resources.redactor` before the
-observation is fed to the LLM and recorded on `ToolLoopResult.observations`.
+`reactifact.tools.ToolLoop` (or the deprecated `recipes.run_tool_loop`): it
+applies the same `resources.redactor` before the observation is fed to the LLM
+and recorded on `ToolLoopResult.observations`.
 
 ## Progress events (UI reactivity)
 
@@ -825,7 +826,7 @@ should take `Progress` instead of the whole `Context`.
 `kind` is normally a `ProgressKind` constant: `STATUS` (app progress), `AGENT`
 (framework-internal), `TOOL` (tool lifecycle), plus the runtime's `RUN_START`/
 `RUN_END`; an app-defined string still works. Tool producers (`ToolUse`,
-`ToolUseHITL`, `run_tool_loop`) emit `TOOL` with `phase` (`start`/`end`), `tool`,
+`ToolUseHITL`, `ToolLoop`) emit `TOOL` with `phase` (`start`/`end`), `tool`,
 `ok` and `latency_ms` in `data`, so a UI can draw one step per call instead of
 parsing messages:
 

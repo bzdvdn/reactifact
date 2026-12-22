@@ -7,10 +7,18 @@ consume a list, which is what a multi-round agent or a tool loop needs.
 from __future__ import annotations
 
 import copy
+import json
 from collections.abc import AsyncIterator, Iterable
 from typing import Any
 
-from ..providers import LLMProvider, LLMRequest, LLMResponse, LLMResponseChunk
+from ..providers import (
+    LLMProvider,
+    LLMRequest,
+    LLMResponse,
+    LLMResponseChunk,
+    ToolCallDelta,
+)
+from ..tools.native import parse_tool_calls
 
 ResponseSpec = LLMResponse | str | dict[str, Any]
 
@@ -75,14 +83,31 @@ class ScriptedLLM(LLMProvider):
 
     async def stream(self, request: LLMRequest) -> AsyncIterator[LLMResponseChunk]:
         response = await self.complete(request)
+        tool_deltas = [
+            ToolCallDelta(
+                index=index,
+                id=call.id or None,
+                name=call.name or None,
+                arguments=json.dumps(call.args, ensure_ascii=False),
+            )
+            for index, call in enumerate(parse_tool_calls(response))
+        ]
         if response.text:
             yield LLMResponseChunk(
                 text=response.text,
                 finish_reason=response.finish_reason,
                 usage=response.usage or None,
+                tool_calls=tool_deltas,
+                raw=response.raw,
             )
-        elif response.usage:
-            yield LLMResponseChunk(text="", usage=response.usage)
+        elif tool_deltas or response.usage:
+            yield LLMResponseChunk(
+                text="",
+                finish_reason=response.finish_reason,
+                usage=response.usage or None,
+                tool_calls=tool_deltas,
+                raw=response.raw,
+            )
 
 
 #: Familiar name for a queue of responses.

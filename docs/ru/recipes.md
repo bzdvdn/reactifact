@@ -554,61 +554,80 @@ add_cleanup_plan(
 Возвращает `Deleted(...)` для обоих списков за один проход на терминальный
 артефакт. Отдельные scoped/keyed builders нужны, только если требуется один вид.
 
-## `run_tool_loop` — ограниченный цикл native tool-calling (§46, §47)
+## `ToolLoop` — ограниченный цикл native tool-calling (§46, §47)
 
 `reactifact.tools.native` намеренно даёт хелперы на один ход, а не цикл.
-Когда цикл всё-таки нужен — ограниченные раунды, параллельные вызовы,
-форсированный финальный ответ — `run_tool_loop` это opt-in рецепт, а не
-реактивный agent:
+Когда цикл нужен — ограниченные раунды, параллельные вызовы, форсированный
+финальный ответ, streaming-дельты, хуки и политики — канонический core-loop
+это `ToolLoop` (`reactifact.tools.ToolLoop`, его использует и native `ToolUse`),
+а не реактивный agent. Его можно наследовать и переопределять хуки или
+использовать напрямую с no-op хуками по умолчанию. Старая функция
+`run_tool_loop(...)` осталась в `reactifact.recipes` deprecated-обёрткой.
 
 ```python
-from reactifact.recipes import parse_tool_calls_with_textual, run_tool_loop
+from reactifact.tools import ToolLoop
 
-# inside a step with `context: Context` and `effects: Effects`
-result = await run_tool_loop(
-    context,
-    system="You are a research assistant.",
-    user=question,
+
+class ResearchLoop(ToolLoop):
+    async def on_tool_result(self, observation):
+        await store.save(observation)
+
+    async def guard_tool(self, tool, call):
+        return "approval required" if tool.destructive else None
+
+    def summarize_observation(self, observation):
+        return f"{observation.name}: {observation.model_output[:500]}"
+
+
+# внутри шага с `context: Context` и `effects: Effects`
+loop = ResearchLoop(
+    system="Ты исследовательский ассистент.",
     tools=[search_knowledge, read_source],
     mandatory="read_source",
     max_rounds=6,
     max_observation_chars=4_000,   # ограничить то, что уходит обратно в промпт
     redact_tool_outputs=True,      # применить resources.redactor к выводу тула
-    parse_calls=parse_tool_calls_with_textual,  # терпеть DSML/XML-провайдеров
-    on_tool_calls=lambda calls: ...,             # раз на раунд, до запуска tools
-    on_tool_result=lambda observation: ...,      # полный ToolObservation на вызов
-    on_event=lambda name, payload: ...,         # round/tool/final для SSE
 )
+result = await loop.run(context, user=question)
 effects.create(Answer(text=result.text))
 ```
 
-Первый аргумент — `Context | RuntimeResources | LLMProvider | None` (те же
-источники, что у `native_complete`); передавайте `resources=`, если это
-провайдер или `None`, — `Context` вне шага не нужен.
+`source` — `Context | RuntimeResources | LLMProvider | None` (те же источники,
+что у `native_complete`); передайте его в конструктор или в `run(source, ...)`,
+а `resources=` — если источник это провайдер или `None`. Per-run `user=`,
+`messages=` и `resources=` перекрывают значения конструктора; состояние
+раунда локально, поэтому одним loop можно пользоваться повторно и конкурентно.
 
+- Переопределяемые хуки (у всех безопасные дефолты): `on_event`,
+  `on_tool_result`, `guard_tool`, `compact_history`, `summarize_observation`,
+  `fallback`, `redact_output`. Native `tool_calls` и DSML/XML textual fallback
+  парсятся по умолчанию; битый JSON сразу даёт `BAD_ARGS`
+  (`ToolCall.parse_error`).
+- `stream=True` использует `native_stream` + `NativeStreamAccumulator`; дельты
+  текста и tool calls эмитятся как `on_event("llm_delta", {"text": ...})` и
+  `on_event("tool_call_delta", {"delta": ...})`, при этом раунд всё равно
+  получает полный ответ.
+- `guard_tool(tool, call)` возвращает причину блокировки вызова до выполнения
+  (`TOOL_BLOCKED`).
+- `compact_history(history, observations, round_no)` вызывается после раунда
+  и folding и может переписывать/сжимать историю (token-aware pruning или
+  ссылки на внешний observation store).
+- `on_tool_result(observation)` получает полный санитизированный
+  `ToolObservation` (включая `result`/`data`) до усечения для промпта.
+- `on_event(name, payload)` получает `round_start`, `round_end`, `tool_call`,
+  `tool_result`, `final`, плюс `tool_calls` (раз на раунд до выполнения
+  вызовов), `llm_delta` и `tool_call_delta`; lifecycle-события также шлют
+  `Context.announce(kind="tool")`, когда источник это `Context`. `round_end`
+  содержит `finish_reason`, сырой текст и имена распарсенных тулов.
+- `fallback(context, history, text)` обрабатывает textual tool markup, если
+  вызовы не распарсились; не-`None` строка становится финальным ответом.
 - `Budget` хода соблюдается между раундами: `max_tool_calls` ограничивает
-  выполнения (лишние вызовы возвращаются как ошибки тулов), `max_seconds` и
-  лимиты токенов/стоимости останавливают новые раунды; затем цикл форсирует
-  ответ.
-- `fallback(ctx, messages, text)` вызывается, когда вызовов не распарсили, а
-  текст похож на tool-call разметку (`looks_like_tool_markup`); верните строку,
-  чтобы завершить ход (например, делегировать в legacy `ToolUse`), или `None`,
-  чтобы принять текст как ответ. Ему (и `redact_output`) нужен `Context`.
-- `messages=` принимает готовый транскрипт вместо `system=`/`user=`;
-  `on_tool_calls(calls)` вызывается раз на раунд до выполнения вызовов.
-- `on_tool_result(observation)` вызывается на каждый выполненный вызов с полным
-  `ToolObservation` (до усечения для промпта); `observation.result` — исходный
-  `ToolOutput`, `observation.data` — его структурированный payload, поэтому
-  документы/карточки можно собирать без повторного парсинга цикла.
-- `on_event` получает `round_start`, `round_end`, `tool_call`, `tool_result`,
-  `final`; `round_end` содержит `finish_reason`, сырой текст и имена
-  распарсенных тулов. Вызовы инструментов публикуются через
-  `Context.announce(kind="tool")`, когда источник — `Context`, поэтому
-  дефолтный `Chat()` (или явный `Chat(status_kinds=("status", "tool"))`)
-  стримит их без своего цикла; `round_start`/`round_end` остаются `agent`.
+  выполнения, `max_seconds` и token/cost лимиты останавливают новые раунды;
+  `final_answer_on_budget=False` возвращает `stop_reason="budget"` без лишнего
+  вызова провайдера, а по умолчанию цикл форсирует plain-text ответ.
 - `ToolLoopResult.stop_reason` — `completed`, `max_rounds`, `budget`,
-  `provider_error` или `fallback`; `error` содержит детали отказа провайдера.
-  Ошибки тулов тоже типизированы: `ToolOutput.failed(ToolError(code=, message=,
+  `provider_error` или `fallback`; `error` содержит детали отказа. Ошибки
+  тулов типизированы: `ToolOutput.failed(ToolError(code=, message=,
   retryable=))` виден как `ToolObservation.error_info`, а
   `retry_tool_errors=True` повторяет только `retryable=True`
   (`tool_retry_attempts`/`tool_retry_delay` задают backoff; повторы считаются
@@ -621,33 +640,34 @@ effects.create(Answer(text=result.text))
   (затем redaction и лимит). `max_observation_chars` на самом tool перекрывает
   значение цикла.
 - `keep_recent_observations=N` оставляет последние N полных tool-сообщений, а
-  более старые сворачивает в краткие сводки (`summarize_observation=` меняет
+  более старые сворачивает в краткие сводки (`summarize_observation` меняет
   сводку), эмитит событие и trace-decision `observations_folded`, при этом
   `result.observations` сохраняет все полные наблюдения.
 - `deferred_tool_groups=[DeferredToolGroup(...)]` добавляет встроенный
-  `load_tools`: имена групп видны в его описании, схемы подгружаются по
-  запросу. Те же группы работают в native `ToolUse`.
+  `load_tools`: имена групп видны в описании, схемы подгружаются по запросу.
   `load_tools(group_id, tool_names=[...])` активирует только запрошенные
   инструменты (загруженные, но не запрошенные остаются в кэше); без
-  `tool_names` загружается вся группа, `[]` не активирует ничего.
+  `tool_names` загружается вся группа, `[]` не активирует ничего. Те же
+  группы работают в native `ToolUse`.
 - `ToolCatalog(tools=..., groups=..., ranker=..., resolver=...)` добавляет
   полноценный ленивый каталог со встроенными `search_tools` и `invoke_tool`.
   `invoke_tool(name, arguments)` находит активные/загруженные/ленивые/из
   `resolver` инструменты, валидирует аргументы по схеме target'а и запускает
   его штатным путём trace/budget/retry/compaction; наблюдения и события
-  показывают реальное имя target-инструмента. Metadata (`title`, `group`,
-  `tags`, `keywords`, `when_to_use`, `mutating`, `requires_approval`,
-  `schema_version`) используется для поиска и фильтрации. `tool_selector=ctx
-  -> ToolFilter(...)` выбирает видимые группы/теги/имена на каждом раунде,
+  показывают реальное имя target-инструмента. `tool_selector=ctx ->
+  ToolFilter(...)` выбирает видимые группы/теги/имена на каждом раунде,
   оставляя доменные правила маршрутизации в приложении.
 - Metadata `Tool` управляет видимостью и планированием: `llm_visible=False` /
-  `internal=True` скрывает executor из схем и вызовов; `parallel_safe=False`
-  делает вызов эксклюзивным последовательным барьером; `concurrency_key`
-  (callable от args или строковый ключ) сериализует вызовы с одним ключом в
-  `run_tool_loop`.
+  `internal=True` скрывает executor; `parallel_safe=False` делает вызов
+  эксклюзивным последовательным барьером; `concurrency_key` сериализует вызовы
+  с одним ключом; `parallel=False` делает последовательным весь цикл.
+- `run_tool_loop(...)` (в `reactifact.recipes`) deprecated и эмитит
+  `DeprecationWarning`; он всё ещё принимает старые callback-kwargs и маппит
+  их на хуки `ToolLoop`. Предпочтительно `ToolLoop(...).run(...)` из
+  `reactifact.tools`.
 
 ```python
-from reactifact.tools import DeferredToolGroup, ToolCatalog, ToolFilter
+from reactifact.tools import DeferredToolGroup, ToolCatalog, ToolFilter, ToolLoop
 
 catalog = ToolCatalog(
     tools=[doc_describe],
@@ -664,14 +684,13 @@ catalog = ToolCatalog(
     ranker=my_ranker,
 )
 
-result = await run_tool_loop(
-    context,
+loop = ToolLoop(
     system="Используй search_tools/invoke_tool или load_tools по необходимости.",
-    user=question,
     tools=[],
     catalog=catalog,
     tool_selector=lambda ctx: ToolFilter(groups={"edit"}) if ctx.round == 1 else None,
 )
+result = await loop.run(context, user=question)
 ```
 
 ### Продолжение цикла
@@ -681,16 +700,16 @@ result = await run_tool_loop(
 переигрывая уже выполненные вызовы:
 
 ```python
-first = await run_tool_loop(context, messages=messages, tools=tools)
+loop = ToolLoop(tools=tools)
+first = await loop.run(context, messages=messages)
 
 if first.stop_reason == "max_rounds":
-    second = await run_tool_loop(
+    second = await loop.run(
         context,
         messages=[
             *first.messages,
             {"role": "user", "content": "Сначала проверь Confluence."},
         ],
-        tools=tools,
     )
 ```
 

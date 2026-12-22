@@ -194,7 +194,7 @@ def answer(question: Question, evidence: Evidence) -> Linked[Artifact[Answer]]:
 | Слой | Что в коробке |
 | --- | --- |
 | **Flow и рецепты** | `Flow`, типизированные порты/ноды, `node.case`, `flow.join`, builder'ы рецептов |
-| **Tools и interop** | `@tool`, `create_tool_agent`, `run_tool_loop`, MCP client/server, A2A |
+| **Tools и interop** | `@tool`, `create_tool_agent`, `ToolLoop`, MCP client/server, A2A |
 | **Сессии и чат** | `SessionStore`, `Chat`, streaming/history, HITL-ходы |
 | **Трейсы и метрики** | `Tracer`/`TraceStore`, спаны, LLM/tool-вызовы, дашборды, OTLP/Langfuse, метрики |
 | **Оценка** | `ScenarioLab`, `Dataset` + детерминированные метрики + LLM-судьи, online eval, `reactifact check` |

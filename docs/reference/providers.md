@@ -26,6 +26,10 @@ Chat, embedding, image, speech and video providers plus their factory helpers. T
 
 ::: reactifact.providers.LLMResponseChunk
 
+### `ToolCallDelta`
+
+::: reactifact.providers.ToolCallDelta
+
 ### `Message`
 
 ::: reactifact.providers.Message

@@ -350,7 +350,7 @@ flow.output(reply)
 `hitl=True` разрешает уточнения (`PendingQuestion(kind="clarify")`) и
 подтверждение `destructive=True` инструментов (`kind="approve"`). `hitl=False`
 использует blocking-loop без destructive-инструментов. Кастомный tool-loop внутри
-ноды может использовать `recipes.run_tool_loop`.
+ноды может использовать `reactifact.tools.ToolLoop`.
 
 ## 2. Поиск по своим документам
 

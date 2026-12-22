@@ -99,7 +99,7 @@ async for frame in assistant.stream("hi", session_id="s1"):
         show_status(frame.message, frame.data)
 ```
 
-Кадры tool lifecycle приходят из `create_tool_agent`, `run_tool_loop` и
+Кадры tool lifecycle приходят из `create_tool_agent`, `ToolLoop` и
 `@tool(progress=...)` (`phase="start"/"end"`, `tool`, `ok`, `latency_ms`).
 `ChatEvent.data` хранит исходный `ProgressEvent.data`, `source_kind` — kind
 producer'а.

@@ -559,63 +559,85 @@ add_cleanup_plan(
 It returns `Deleted(...)` for both lists in one cleanup pass per terminal
 artifact. Use the scoped/keyed builders separately only when you need one kind.
 
-## `run_tool_loop` — a bounded native tool-calling loop (§46, §47)
+## `ToolLoop` — a bounded native tool-calling loop (§46, §47)
 
 `reactifact.tools.native` deliberately ships one-turn helpers, not a loop.
-When you *do* want the loop — bounded rounds, parallel calls, a forced final
-answer — `run_tool_loop` is the opt-in recipe; it is not a reactive agent:
+When you do want the loop — bounded rounds, parallel calls, a forced final
+answer, streaming deltas, hooks and policies — `ToolLoop` is the canonical
+core loop (`reactifact.tools.ToolLoop`, also used by native `ToolUse`), not a
+reactive agent. Subclass it to override hooks, or use `ToolLoop(...)` directly
+with the default no-op hooks. The old `run_tool_loop(...)` function remains in
+`reactifact.recipes` as a deprecated compatibility wrapper.
 
 ```python
-from reactifact.recipes import parse_tool_calls_with_textual, run_tool_loop
+from reactifact.tools import ToolLoop
+
+
+class ResearchLoop(ToolLoop):
+    async def on_tool_result(self, observation):
+        await store.save(observation)
+
+    async def guard_tool(self, tool, call):
+        return "approval required" if tool.destructive else None
+
+    def summarize_observation(self, observation):
+        return f"{observation.name}: {observation.model_output[:500]}"
+
 
 # inside a step with `context: Context` and `effects: Effects`
-result = await run_tool_loop(
-    context,
+loop = ResearchLoop(
     system="You are a research assistant.",
-    user=question,
     tools=[search_knowledge, read_source],
     mandatory="read_source",
     max_rounds=6,
     max_observation_chars=4_000,   # cap what goes back into the prompt
     redact_tool_outputs=True,      # apply resources.redactor to tool output
-    parse_calls=parse_tool_calls_with_textual,  # tolerate DSML/XML providers
-    on_tool_calls=lambda calls: ...,             # once per round, before tools run
-    on_tool_result=lambda observation: ...,      # full ToolObservation per call
-    on_event=lambda name, payload: ...,         # round/tool/final for SSE
 )
+result = await loop.run(context, user=question)
 effects.create(Answer(text=result.text))
 ```
 
-The first argument is `Context | RuntimeResources | LLMProvider | None` (the
-same sources `native_complete` accepts); pass `resources=` when it is a
-provider or `None`, and no `Context` is needed outside a step.
+`source` is `Context | RuntimeResources | LLMProvider | None` (the same sources
+`native_complete` accepts); pass it to the constructor or to `run(source, ...)`,
+and `resources=` when the source is a provider or `None`. Per-run `user=`,
+`messages=` and `resources=` override the configured defaults; per-run state is
+local, so one configured loop can be reused or shared across concurrent runs.
 
+- Overridable behavior hooks (all have safe defaults): `on_event`,
+  `on_tool_result`, `guard_tool`, `compact_history`, `summarize_observation`,
+  `fallback`, `redact_output`. Native `tool_calls` and DSML/XML textual
+  fallback are parsed by default; malformed JSON is rejected early with
+  `BAD_ARGS` (`ToolCall.parse_error`).
+- `stream=True` uses `native_stream` + `NativeStreamAccumulator`; text and
+  tool-call deltas are emitted as `on_event("llm_delta", {"text": ...})` and
+  `on_event("tool_call_delta", {"delta": ...})`, while each round still
+  receives a complete response.
+- `guard_tool(tool, call)` returns a reason string to block a call before
+  execution (`TOOL_BLOCKED`).
+- `compact_history(history, observations, round_no)` runs after each round's
+  tool messages/folding and may rewrite or prune the mutable history (for
+  token-aware pruning or external observation-store substitutions).
+- `on_tool_result(observation)` receives the sanitized full `ToolObservation`
+  (including `result`/`data`) before prompt truncation.
+- `on_event(name, payload)` receives `round_start`, `round_end`, `tool_call`,
+  `tool_result`, `final`, plus `tool_calls` (once per round before calls
+  execute), `llm_delta` and `tool_call_delta`; lifecycle events also emit
+  `Context.announce(kind="tool")` progress when the source is a `Context`.
+  `round_end` carries `finish_reason`, the raw text and parsed tool names.
+- `fallback(context, history, text)` handles textual tool markup when no calls
+  were parsed; a non-`None` string becomes the final answer.
 - The turn's `Budget` is honoured between rounds: `max_tool_calls` caps
   executions (extra calls come back as tool errors), `max_seconds` and
-  token/cost limits stop new rounds; the loop then forces an answer.
-- `fallback(ctx, messages, text)` runs when no calls were parsed and the text
-  looks like tool-call markup (`looks_like_tool_markup`); return a string to
-  end the turn (e.g. delegate to a legacy `ToolUse` loop), or `None` to accept
-  the text as the answer. It (and `redact_output`) needs a `Context` source.
-- `messages=` accepts a prepared transcript instead of `system=`/`user=`;
-  `on_tool_calls(calls)` fires once per round before those calls execute.
-- `on_tool_result(observation)` runs once per executed call with the full
-  `ToolObservation` (before prompt truncation); `observation.result` is the
-  original `ToolOutput` and `observation.data` its structured payload, so
-  callers can collect documents/cards without re-parsing the loop.
-- `on_event` receives `round_start`, `round_end`, `tool_call`, `tool_result`,
-  `final`; `round_end` carries `finish_reason`, the raw text and parsed tool
-  names. Tool calls are published through `Context.announce(kind="tool")` when
-  the source is a `Context`, so the default `Chat()` (or an explicit
-  `Chat(status_kinds=("status", "tool"))`) streams them without a custom loop;
-  `round_start`/`round_end` stay `agent`.
+  token/cost limits stop new rounds; `final_answer_on_budget=False` returns
+  `stop_reason="budget"` without spending one more provider call, while the
+  default forces a plain-text answer.
 - `ToolLoopResult.stop_reason` is `completed`, `max_rounds`, `budget`,
-  `provider_error` or `fallback`; `error` carries the provider failure detail.
-  Tool failures are also typed: `ToolOutput.failed(ToolError(code=, message=,
+  `provider_error` or `fallback`; `error` carries the failure detail. Tool
+  failures are typed: `ToolOutput.failed(ToolError(code=, message=,
   retryable=))` surfaces as `ToolObservation.error_info`, and
-  `retry_tool_errors=True` retries only the `retryable=True` ones
-  (`tool_retry_attempts`/`tool_retry_delay` control the backoff; retries count
-  as tool executions for `Budget.max_tool_calls`).
+  `retry_tool_errors=True` retries only `retryable=True` ones
+  (`tool_retry_attempts`/`tool_retry_delay` control backoff; retries count as
+  tool executions for `Budget.max_tool_calls`).
 - Model-facing observations can be compacted without touching the full result:
   set `ToolOutput(llm_text=...)` or `llm_data=...`, or override
   `Tool.compact_for_model(data)` (also `@tool(compact_for_model=...)`).
@@ -623,33 +645,33 @@ provider or `None`, and no `Context` is needed outside a step.
   `ToolObservation.model_output` is what the transcript gets (then redacted and
   capped). A tool's own `max_observation_chars` overrides the loop value.
 - `keep_recent_observations=N` keeps the last N full tool messages and folds
-  older ones into short summaries (`summarize_observation=` customizes it),
-  emitting an `observations_folded` event and trace decision while
+  older ones into short summaries (`summarize_observation` customizes the
+  summary), emitting an `observations_folded` event and trace decision while
   `result.observations` retains all full observations.
 - `deferred_tool_groups=[DeferredToolGroup(...)]` adds a built-in `load_tools`
-  step: group names stay visible in its description while schemas are loaded
-  on demand. The same groups work through native `ToolUse`.
-  `load_tools(group_id, tool_names=[...])` activates only the requested tools
-  (loaded-but-unrequested tools stay cached); omit `tool_names` to load the
-  whole group or pass `[]` to activate none.
+  tool: group names stay visible in its description while schemas load on
+  demand. `load_tools(group_id, tool_names=[...])` activates only requested
+  tools (loaded-but-unrequested stay cached); omit `tool_names` to load the
+  whole group or pass `[]` to activate none. The same groups work through
+  native `ToolUse`.
 - `ToolCatalog(tools=..., groups=..., ranker=..., resolver=...)` adds a full
   lazy catalog with `search_tools` and `invoke_tool` built-ins.
   `invoke_tool(name, arguments)` resolves active/loaded/lazy/`resolver` tools,
   validates arguments against the target schema and runs the target through
   the normal trace/budget/retry/compaction path; observations and events use
-  the real target name. Tool metadata (`title`, `group`, `tags`, `keywords`,
-  `when_to_use`, `mutating`, `requires_approval`, `schema_version`) drives
-  search/filtering. Pass `tool_selector=ctx -> ToolFilter(...)` to choose the
-  visible groups/tags/names per round while keeping domain routing rules in
-  the application.
+  the real target name. `tool_selector=ctx -> ToolFilter(...)` chooses visible
+  groups/tags/names per round while domain routing rules stay in the app.
 - `Tool` metadata controls the model surface and scheduling:
-  `llm_visible=False`/`internal=True` hides an executor from schemas and calls;
-  `parallel_safe=False` makes a call an exclusive sequential barrier;
-  `concurrency_key` (callable of args or a static key) serializes calls that
-  share a key in `run_tool_loop`.
+  `llm_visible=False`/`internal=True` hides an executor; `parallel_safe=False`
+  makes a call an exclusive sequential barrier; `concurrency_key` serializes
+  calls sharing a key; `parallel=False` makes the whole loop sequential.
+- `run_tool_loop(...)` (in `reactifact.recipes`) is deprecated and emits
+  `DeprecationWarning`; it still accepts the old callback kwargs and maps them
+  to `ToolLoop` hooks. Prefer `ToolLoop(...).run(...)` from
+  `reactifact.tools`.
 
 ```python
-from reactifact.tools import DeferredToolGroup, ToolCatalog, ToolFilter
+from reactifact.tools import DeferredToolGroup, ToolCatalog, ToolFilter, ToolLoop
 
 catalog = ToolCatalog(
     tools=[doc_describe],
@@ -666,14 +688,13 @@ catalog = ToolCatalog(
     ranker=my_ranker,
 )
 
-result = await run_tool_loop(
-    context,
+loop = ToolLoop(
     system="Use search_tools/invoke_tool or load_tools as needed.",
-    user=question,
     tools=[],
     catalog=catalog,
     tool_selector=lambda ctx: ToolFilter(groups={"edit"}) if ctx.round == 1 else None,
 )
+result = await loop.run(context, user=question)
 ```
 
 ### Resuming a loop
@@ -683,16 +704,16 @@ result = await run_tool_loop(
 replaying completed calls:
 
 ```python
-first = await run_tool_loop(context, messages=messages, tools=tools)
+loop = ToolLoop(tools=tools)
+first = await loop.run(context, messages=messages)
 
 if first.stop_reason == "max_rounds":
-    second = await run_tool_loop(
+    second = await loop.run(
         context,
         messages=[
             *first.messages,
             {"role": "user", "content": "You must check Confluence before answering."},
         ],
-        tools=tools,
     )
 ```
 

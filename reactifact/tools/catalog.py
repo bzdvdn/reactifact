@@ -24,9 +24,8 @@ apps need:
         ranker=my_ranker,
         resolver=my_resolver,
     )
-    result = await run_tool_loop(
-        context, system=..., user=..., tools=[], catalog=catalog,
-    )
+    loop = ToolLoop(system=..., tools=[], catalog=catalog)
+    result = await loop.run(context, user=...)
 """
 
 from __future__ import annotations

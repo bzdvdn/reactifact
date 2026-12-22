@@ -104,7 +104,7 @@ async for frame in assistant.stream("hi", session_id="s1"):
         show_status(frame.message, frame.data)
 ```
 
-Tool lifecycle frames come from `create_tool_agent`, `run_tool_loop` and
+Tool lifecycle frames come from `create_tool_agent`, `ToolLoop` and
 `@tool` progress (`phase="start"`/`"end"`, `tool`, `ok`, `latency_ms`).
 `ChatEvent.data` carries original `ProgressEvent.data`; `ChatEvent.source_kind`
 keeps the producer's kind (`status`, `agent`, `tool`, or app-defined).

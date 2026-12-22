@@ -25,6 +25,7 @@ from reactifact.providers import (
     LLMResponse,
     LLMResponseChunk,
     Message,
+    ToolCallDelta,
 )
 
 
@@ -98,6 +99,10 @@ def _complete(masking: MaskingLLM, text: str) -> LLMResponse:
 
 async def _collect(stream) -> str:
     return "".join([chunk.text async for chunk in stream])
+
+
+async def _collect_chunks(stream):
+    return [chunk async for chunk in stream]
 
 
 def _codec(scope: str = "test") -> PlaceholderCodec:
@@ -532,3 +537,29 @@ def test_masking_does_not_cover_request_extra() -> None:
     assert "user@example.com" not in sent.messages[-1].content
     assert "[[EMAIL:" in sent.messages[-1].content
     assert response.text == "write to user@example.com"
+
+
+def test_stream_preserves_tool_call_deltas_and_raw() -> None:
+    class ToolChunkLLM(LLMProvider):
+        async def complete(self, request: LLMRequest) -> LLMResponse:
+            raise AssertionError("stream only")
+
+        async def stream(self, request: LLMRequest):
+            yield LLMResponseChunk(
+                tool_calls=[
+                    ToolCallDelta(
+                        index=0,
+                        id="call_1",
+                        name="lookup",
+                        arguments='{"q":"x"}',
+                    )
+                ],
+                raw={"choices": [{"delta": {"tool_calls": []}}]},
+            )
+
+    masking = MaskingLLM(ToolChunkLLM(), detectors=[RegexDetector()], codec=_codec())
+    request = LLMRequest(messages=[Message.user("без персональных данных")])
+    chunks = asyncio.run(_collect_chunks(masking.stream(request)))
+    assert len(chunks) == 1
+    assert chunks[0].tool_calls[0].name == "lookup"
+    assert chunks[0].raw is not None

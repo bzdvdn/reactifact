@@ -87,15 +87,35 @@ class LLMResponse:
 
 
 @dataclass
-class LLMResponseChunk:
-    """One streamed diff; the terminal chunk may carry usage."""
+class ToolCallDelta:
+    """One streamed fragment of a native tool call (`delta.tool_calls[]`).
 
-    text: str
+    Providers may split a call across chunks: `id` and `name` usually arrive
+    once, while `arguments` is a sequence of JSON-text fragments for the same
+    `index`. Use `reactifact.tools.native.ToolCallAccumulator` to assemble
+    complete `ToolCall`s.
+    """
+
+    index: int = 0
+    id: str | None = None
+    name: str | None = None
+    arguments: str = ""
+
+
+@dataclass
+class LLMResponseChunk:
+    """One streamed diff; the terminal chunk may carry usage/tool calls."""
+
+    text: str = ""
     finish_reason: str | None = None
     #: Token usage, when the provider reports it on a streaming chunk (usually
     #: the terminal one). `None` for providers/endpoints that don't — such a
     #: stream is then not counted by a token/cost budget.
     usage: dict[str, Any] | None = None
+    #: Streamed native tool-call fragments, in provider order.
+    tool_calls: list[ToolCallDelta] = field(default_factory=list)
+    #: Optional raw provider payload for this chunk (custom parsers/tracing).
+    raw: Any = None
 
 
 class LLMProvider(ABC):

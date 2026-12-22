@@ -186,8 +186,8 @@ flow.output(answer)
   `destructive=True` tools (`PendingQuestion(kind="approve")`).
 - `finish` is a typed Flow node named `{name}:finish`; `finish=None` returns the
   loop's `ToolAnswer` port directly.
-- For a plain loop inside a node use `run_tool_loop` (parallel calls, mandatory
-  tool nudges, observations, budget).
+- For a plain loop inside a node use `ToolLoop` from `reactifact.tools`
+  (parallel calls, mandatory tool nudges, observations, budget).
 
 ## Structured output
 

@@ -26,7 +26,7 @@
 | subgraph / вложенный агент | `AgentAsTool` (изолированный вложенный runtime) или `context.branch()` |
 | conditional router / supervisor | `node.case(Model)` / `flow.any_of` / `flow.join`, или `add_router` / `add_approval_gate` |
 | RAG-цепочка | `Source` + `add_search_sources` + `add_materialize_doc` + `llm_step`/structured-нода |
-| tool loop (`create_react_agent`) | `create_tool_agent` (blocking/HITL) или `run_tool_loop` внутри ноды |
+| tool loop (`create_react_agent`) | `create_tool_agent` (blocking/HITL) или `ToolLoop` внутри ноды |
 | `MemorySaver` + summary | артефакты сообщений + `add_window_pruner` / `add_rolling_digest_summarizer` / `ChatMemory` |
 | callbacks / LangSmith / Langfuse | нативные трейсы (`reactifact.tracing`) + `redactor=`, экспорт в Langfuse/OTLP/Postgres |
 
@@ -163,7 +163,7 @@ capability `Source`; замена источника или `IndexSource` не �
 - Reactive агент с typed output: `create_tool_agent(..., finish=build_answer,
   hitl=True/False)` (`examples/devops`).
 - OpenAI-native `tools`/`tool_calls`: `reactifact.tools.native` или
-  `recipes.run_tool_loop` внутри ноды (bounded, parallel, mandatory-tool aware).
+  `reactifact.tools.ToolLoop` внутри ноды (bounded, parallel, mandatory-tool aware).
 - Бюджеты и честные сбои: `Budget(max_runs=…, max_tool_calls=…)`; ноды
   возвращают `None` вместо выдумки.
 

@@ -26,7 +26,7 @@ If you are upgrading reactifact itself, see the migration guides linked from
 | subgraph / nested agent | `AgentAsTool` (isolated nested runtime) or `context.branch()` |
 | conditional router / supervisor | `node.case(Model)` / `flow.any_of` / `flow.join`, or `add_router` / `add_approval_gate` |
 | RAG chain | `Source` + `add_search_sources` + `add_materialize_doc` + `llm_step`/structured node |
-| tool loop (`create_react_agent`) | `create_tool_agent` (blocking/HITL) or `run_tool_loop` inside a node |
+| tool loop (`create_react_agent`) | `create_tool_agent` (blocking/HITL) or `ToolLoop` inside a node |
 | `MemorySaver` + summary node | message artifacts + `add_window_pruner` / `add_rolling_digest_summarizer` / `ChatMemory` |
 | callbacks / LangSmith / Langfuse | native traces (`reactifact.tracing`) + `redactor=`, export to Langfuse/OTLP/Postgres |
 
@@ -164,7 +164,7 @@ rewriting the graph.
 - Reactive agent with typed output: `create_tool_agent(..., finish=build_answer,
   hitl=True/False)` (`examples/devops`).
 - OpenAI-native `tools`/`tool_calls`: `reactifact.tools.native` or
-  `recipes.run_tool_loop` inside a node (bounded, parallel, mandatory-tool aware).
+  `reactifact.tools.ToolLoop` inside a node (bounded, parallel, mandatory-tool aware).
 - Budgets and honest failure: `Budget(max_runs=…, max_tool_calls=…)`; nodes
   return `None` instead of guessing.
 

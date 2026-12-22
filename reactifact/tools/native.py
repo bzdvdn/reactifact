@@ -1,26 +1,18 @@
-"""reactifact.tools.native — OpenAI-style native tool-calling
-(`message.tool_calls`), as composable functions, not a parallel loop class.
+"""reactifact.tools.native — OpenAI-style native tool-calling wire helpers.
 
 `reactifact.providers.LLMProvider`/`LLMRequest` are text-only by design: no
-`tools`/`tool_calls` fields. That's not a missing feature to patch with a
-new execution loop — `LLMRequest.extra` already forwards arbitrary
-provider-specific fields verbatim, and `LLMResponse.raw` already preserves
-the full, unparsed response body (`providers/chat.py`'s `OpenAICompatProvider`
-confirms both). What's genuinely missing is small, focused helpers for this
-one well-known wire shape: building the `tools=[...]` array from `Tool`s,
-and parsing `message.tool_calls` back out — not a `ToolUseHITL`-shaped
-reactive loop with its own persisted-history artifact and approval gate.
+`tools`/`tool_calls` fields. `LLMRequest.extra` forwards arbitrary
+provider-specific fields verbatim, and `LLMResponse.raw` preserves the full,
+unparsed response body (`providers/chat.py`'s `OpenAICompatProvider` confirms
+both). This module owns the small, focused helpers for that one well-known
+wire shape: building the `tools=[...]` array from `Tool`s, parsing
+`message.tool_calls` (including DSML/textual fallbacks), and streamed delta
+accumulation.
 
-That loop *was* built here initially, and got cut back to this: nothing
-concrete has asked for a reactive, multi-round, HITL-gated native
-tool-calling loop yet — real usage turned out to be a single decision step
-inside a caller's own produce, with its own retry/fallback logic and its
-own message-history shape already built from domain artifacts. Building
-the bigger thing on spec, before a second real use case asks for it,
-would have been exactly the kind of complexity these functions exist to
-avoid. If a genuine multi-round native tool-calling conversation with an
-approval gate on destructive tools shows up, build that loop against a
-concrete case then — these functions are what it would be built on top of.
+The canonical multi-round loop built on these helpers is
+`reactifact.tools.loop.ToolLoop`; `ToolUse(mode="native")` wires it into a
+Flow node. Keeping that policy/loop layer separate keeps these functions
+composable for callers with their own retry/fallback/history shape.
 
     tools = tools_payload([search_knowledge, read_source])
     response = await native_complete(context, messages=my_messages, tools=tools)
@@ -31,14 +23,23 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from dataclasses import dataclass, field
 from typing import Any, cast
 
 from pydantic import BaseModel, Field
 
 from ..context import Context
 from ..logging import get_logger
-from ..providers import LLMProvider, LLMRequest, LLMResponse, Message, Role
+from ..providers import (
+    LLMProvider,
+    LLMRequest,
+    LLMResponse,
+    LLMResponseChunk,
+    Message,
+    Role,
+    ToolCallDelta,
+)
 from ..resources import RuntimeResources
 from .base import Tool
 
@@ -51,6 +52,16 @@ class ToolCall(BaseModel):
     id: str = ""
     name: str = ""
     args: dict[str, Any] = Field(default_factory=dict)
+    #: Set when `function.arguments` was malformed JSON (args then falls back
+    #: to `{}` for backward compatibility; excluded from equality).
+    parse_error: str = Field(default="")
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, ToolCall):
+            return False
+        return (
+            self.id == other.id and self.name == other.name and self.args == other.args
+        )
 
 
 def tools_payload(tools: Sequence[Tool] | dict[str, Tool]) -> list[dict[str, Any]]:
@@ -71,28 +82,8 @@ def tools_payload(tools: Sequence[Tool] | dict[str, Tool]) -> list[dict[str, Any
     ]
 
 
-def parse_tool_calls(response: LLMResponse) -> list[ToolCall]:
-    """Extracts `message.tool_calls` from the provider's raw response.
-
-    `LLMResponse.raw` is the full, unparsed JSON body every
-    `OpenAICompatProvider`-family provider already returns
-    (`providers/chat.py`) — this is deliberately the only place that reaches
-    into it, so a provider shaping `raw` differently only needs to override
-    this one function, not anything that calls it. Malformed `arguments`
-    JSON parses to `{}` rather than raising (§67 — the model's mistake is
-    not a crash), same tolerance `structured_llm.parse_structured` uses.
-    """
-    if not isinstance(response.raw, dict):
-        return []
-    choices = response.raw.get("choices") or []
-    if not choices or not isinstance(choices[0], dict):
-        return []
-    message = choices[0].get("message") or {}
-    if not isinstance(message, dict):
-        return []
-    calls = message.get("tool_calls") or []
-    if not isinstance(calls, list):
-        return []
+def _parse_tool_call_entries(calls: list[Any]) -> list[ToolCall]:
+    """Parse iterable OpenAI-style `tool_calls` dicts into `ToolCall`s."""
     parsed: list[ToolCall] = []
     seen_ids: set[str] = set()
     for index, call in enumerate(calls):
@@ -102,18 +93,27 @@ def parse_tool_calls(response: LLMResponse) -> list[ToolCall]:
         if not isinstance(function, dict):
             continue
         raw_args = function.get("arguments") or "{}"
+        parse_error = ""
         if isinstance(raw_args, dict):
             args = raw_args
         else:
             try:
                 decoded = json.loads(raw_args)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError) as exc:
                 logger.debug(
                     "tools.native: malformed tool_call arguments: %.160r",
                     raw_args,
                 )
                 decoded = {}
-            args = decoded if isinstance(decoded, dict) else {}
+                parse_error = f"invalid JSON arguments: {exc}"
+            if isinstance(decoded, dict):
+                args = decoded
+            else:
+                args = {}
+                parse_error = parse_error or (
+                    f"tool arguments must decode to an object, got "
+                    f"{type(decoded).__name__}"
+                )
         raw_id = str(call.get("id") or "").strip()
         call_id = raw_id or f"call_{index}"
         if call_id in seen_ids:
@@ -127,9 +127,37 @@ def parse_tool_calls(response: LLMResponse) -> list[ToolCall]:
                 id=call_id,
                 name=str(function.get("name", "")),
                 args=args,
+                parse_error=parse_error,
             )
         )
     return parsed
+
+
+def parse_tool_calls(response: LLMResponse) -> list[ToolCall]:
+    """Extracts `message.tool_calls` from the provider's raw response.
+
+    `LLMResponse.raw` is the full, unparsed JSON body every
+    `OpenAICompatProvider`-family provider already returns
+    (`providers/chat.py`) — this is deliberately the only place that reaches
+    into it, so a provider shaping `raw` differently only needs to override
+    this one function, not anything that calls it. Malformed `arguments`
+    JSON parses to `{}` rather than raising (§67 — the model's mistake is
+    not a crash), same tolerance `structured_llm.parse_structured` uses;
+    `ToolCall.parse_error` records the reason for callers that want to
+    surface it back to the model.
+    """
+    if not isinstance(response.raw, dict):
+        return []
+    choices = response.raw.get("choices") or []
+    if not choices or not isinstance(choices[0], dict):
+        return []
+    message = choices[0].get("message") or {}
+    if not isinstance(message, dict):
+        return []
+    calls = message.get("tool_calls") or []
+    if not isinstance(calls, list):
+        return []
+    return _parse_tool_call_entries(calls)
 
 
 #: Textual markers some providers emit instead of native `tool_calls` (DeepSeek
@@ -203,12 +231,11 @@ def parse_textual_tool_calls(
     there is no name/arguments to recover — but `looks_like_tool_markup`
     still returns `True` so a caller can fall back instead of showing it.
 
-    Opt-in: pass it as `parse_calls=` to `run_tool_loop` (or compose it with
-    `parse_tool_calls` via `parse_tool_calls_with_textual`). Malformed markup
+    Used by `parse_tool_calls_with_textual` (the default parser for
+    `ToolLoop`) and available standalone for custom loops. Malformed markup
     yields `[]`, never raises — the same tolerant contract as
     `parse_tool_calls`. `id_prefix`/`start` keep standalone calls unique
-    across successive parses; `run_tool_loop` also normalizes ids across
-    rounds.
+    across successive parses; `ToolLoop` also normalizes ids across rounds.
     """
     if not looks_like_tool_markup(text):
         return []
@@ -266,10 +293,114 @@ def parse_textual_tool_calls(
 def parse_tool_calls_with_textual(response: LLMResponse) -> list[ToolCall]:
     """Native `tool_calls` first, then textual markup as a fallback.
 
-    Drop-in `parse_calls=` for `run_tool_loop` on providers that sometimes
-    return DSML/XML instead of the OpenAI wire shape.
+    Default parser for `ToolLoop`: handles providers that sometimes return
+    DSML/XML instead of the OpenAI wire shape, and records malformed argument
+    JSON in `ToolCall.parse_error`.
     """
     return parse_tool_calls(response) or parse_textual_tool_calls(response.text)
+
+
+@dataclass
+class _StreamingToolCall:
+    id: str = ""
+    name_parts: list[str] = field(default_factory=list)
+    argument_parts: list[str] = field(default_factory=list)
+
+
+class ToolCallAccumulator:
+    """Assembles fragmented streamed tool-call deltas into complete `ToolCall`s.
+
+    Fragments are grouped by `ToolCallDelta.index`; `name`/`arguments` are
+    concatenated across chunks (OpenAI/DeepSeek stream JSON arguments as text
+    fragments), while the first non-empty `id` wins. `raw_tool_calls()` returns
+    OpenAI-wire-compatible dicts for trace/transcript use.
+    """
+
+    def __init__(self) -> None:
+        self._calls: dict[int, _StreamingToolCall] = {}
+
+    def feed(self, deltas: Sequence[ToolCallDelta]) -> None:
+        for delta in deltas:
+            part = self._calls.setdefault(delta.index, _StreamingToolCall())
+            if delta.id and not part.id:
+                part.id = str(delta.id)
+            if delta.name:
+                part.name_parts.append(str(delta.name))
+            if delta.arguments:
+                part.argument_parts.append(str(delta.arguments))
+
+    def raw_tool_calls(self) -> list[dict[str, Any]]:
+        result: list[dict[str, Any]] = []
+        for index in sorted(self._calls):
+            part = self._calls[index]
+            name = "".join(part.name_parts)
+            arguments = "".join(part.argument_parts)
+            if not part.id and not name and not arguments:
+                continue
+            result.append(
+                {
+                    "id": part.id,
+                    "type": "function",
+                    "function": {"name": name, "arguments": arguments or "{}"},
+                }
+            )
+        return result
+
+    def tool_calls(self) -> list[ToolCall]:
+        return _parse_tool_call_entries(self.raw_tool_calls())
+
+
+class NativeStreamAccumulator:
+    """Collects `LLMResponseChunk`s into final text, tool calls and `LLMResponse`."""
+
+    def __init__(self) -> None:
+        self._text_parts: list[str] = []
+        self._tool_calls = ToolCallAccumulator()
+        self.finish_reason: str | None = None
+        self.usage: dict[str, Any] = {}
+        self.last_raw: Any = None
+
+    def feed(self, chunk: LLMResponseChunk) -> None:
+        if chunk.text:
+            self._text_parts.append(chunk.text)
+        if chunk.tool_calls:
+            self._tool_calls.feed(chunk.tool_calls)
+        if chunk.finish_reason is not None:
+            self.finish_reason = chunk.finish_reason
+        if chunk.usage:
+            self.usage.update(chunk.usage)
+        if chunk.raw is not None:
+            self.last_raw = chunk.raw
+
+    @property
+    def text(self) -> str:
+        return "".join(self._text_parts)
+
+    def tool_calls(self) -> list[ToolCall]:
+        return self._tool_calls.tool_calls()
+
+    def response(self) -> LLMResponse:
+        """Final `LLMResponse` with an OpenAI-compatible `raw` tool_calls body."""
+        raw_calls = self._tool_calls.raw_tool_calls()
+        message: dict[str, Any] = {"content": self.text}
+        if raw_calls:
+            message["tool_calls"] = raw_calls
+        raw: dict[str, Any] = {
+            "choices": [
+                {
+                    "message": message,
+                    "finish_reason": self.finish_reason,
+                }
+            ]
+        }
+        if self.usage:
+            raw["usage"] = dict(self.usage)
+        return LLMResponse(
+            text=self.text,
+            raw=raw,
+            finish_reason=self.finish_reason,
+            usage=dict(self.usage),
+        )
 
 
 def _llm_from(
@@ -325,6 +456,26 @@ async def native_complete(
     llm = _llm_from(source)
     if llm is None:
         return None
+    request = _native_request(
+        messages,
+        tools=tools,
+        temperature=temperature,
+        max_tokens=max_tokens,
+    )
+    try:
+        return await llm.complete(request)
+    except Exception as exc:
+        logger.warning("tools.native: provider call failed: %r", exc)
+        return None
+
+
+def _native_request(
+    messages: list[dict[str, Any]],
+    *,
+    tools: Sequence[Tool] | dict[str, Tool] = (),
+    temperature: float | None = None,
+    max_tokens: int | None = None,
+) -> LLMRequest:
     extra: dict[str, Any] = {"messages": messages}
     payload_tools = tools_payload(tools)
     if payload_tools:
@@ -338,23 +489,52 @@ async def native_complete(
         typed_messages.append(
             Message(role=cast(Role, role), content=str(message.get("content") or ""))
         )
-    request = LLMRequest(
+    return LLMRequest(
         messages=typed_messages,
         temperature=temperature,
         max_tokens=max_tokens,
         extra=extra,
     )
-    try:
-        return await llm.complete(request)
-    except Exception as exc:
-        logger.warning("tools.native: provider call failed: %r", exc)
-        return None
+
+
+async def native_stream(
+    source: Context | RuntimeResources | LLMProvider | None,
+    *,
+    messages: list[dict[str, Any]],
+    tools: Sequence[Tool] | dict[str, Tool] = (),
+    temperature: float | None = None,
+    max_tokens: int | None = None,
+) -> AsyncIterator[LLMResponseChunk]:
+    """Streams one native tool-calling turn as `LLMResponseChunk`s.
+
+    Same wire contract as `native_complete` (raw OpenAI-format `messages` via
+    `extra["messages"]`, `tools_payload` in `extra["tools"]`), but calls
+    `provider.stream()` so text deltas and `ToolCallDelta` fragments arrive as
+    they are generated. Feed chunks into `NativeStreamAccumulator` to collect
+    final text/tool calls/response. No configured provider yields nothing;
+    provider exceptions propagate (including cancellation) so the caller owns
+    retry/error policy.
+    """
+    llm = _llm_from(source)
+    if llm is None:
+        return
+    request = _native_request(
+        messages,
+        tools=tools,
+        temperature=temperature,
+        max_tokens=max_tokens,
+    )
+    async for chunk in llm.stream(request):
+        yield chunk
 
 
 __all__ = [
+    "NativeStreamAccumulator",
     "ToolCall",
+    "ToolCallAccumulator",
     "looks_like_tool_markup",
     "native_complete",
+    "native_stream",
     "parse_textual_tool_calls",
     "parse_tool_calls",
     "parse_tool_calls_with_textual",

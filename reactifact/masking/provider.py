@@ -216,11 +216,18 @@ class MaskingLLM(LLMProvider):
             if chunk.finish_reason is not None:
                 text += restorer.flush()
                 finished = True
-            if text or chunk.usage is not None or chunk.finish_reason is not None:
+            if (
+                text
+                or chunk.usage is not None
+                or chunk.finish_reason is not None
+                or chunk.tool_calls
+            ):
                 yield LLMResponseChunk(
                     text=text,
                     finish_reason=chunk.finish_reason,
                     usage=chunk.usage,
+                    tool_calls=list(chunk.tool_calls),
+                    raw=chunk.raw,
                 )
         if not finished:
             tail = restorer.flush()

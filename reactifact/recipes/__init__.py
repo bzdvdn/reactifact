@@ -74,9 +74,9 @@ keep reappearing across agent codebases and the bundled examples:
   map work, then reduce once all results are in — see `recipes.map_reduce`;
 - `swarm` / `Handoff` — peer-to-peer handoff loop with a terminal answer or a
   bounded cycle — see `recipes.swarm`;
-- `run_tool_loop` / `ToolLoopResult` — an opt-in native tool-calling loop over
-  `reactifact.tools.native`, with mandatory-tool nudges and observations — see
-  `recipes.tool_loop`.
+- `run_tool_loop` / `ToolLoopResult` / `ToolObservation` — deprecated
+  compatibility exports for the pre-0.45 function API; the canonical
+  `ToolLoop` class now lives in core `reactifact.tools`.
 
 Deterministic where it can be, LLM-free by design; expose the domain hook.
 Extend by adding a module here (the package stays import-surface-flat).
@@ -245,12 +245,12 @@ __all__ = [
     "match_skills",
     "stem",
     "stem_words",
-    # tool loop
+    # deprecated tool-loop compatibility
     "ToolLoopResult",
     "ToolObservation",
+    "run_tool_loop",
     "llm_step",
     "looks_like_tool_markup",
     "parse_textual_tool_calls",
     "parse_tool_calls_with_textual",
-    "run_tool_loop",
 ]

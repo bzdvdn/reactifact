@@ -386,7 +386,7 @@ Reusable agent shapes. Recipes are documented by example in [Recipes](../en/reci
 
 ::: reactifact.recipes.stem_words
 
-## Tool Loop
+## Tool loop (deprecated compat)
 
 ### `ToolLoopResult`
 
