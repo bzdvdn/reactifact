@@ -150,7 +150,9 @@ executes no calls). `final_answer_on_budget=False` skips the extra forced call
 on budget exhaustion, while `"last_text"` returns `last_assistant_text`;
 `ToolLoopResult.budget_source` reports `tool_calls`/`seconds`/`tokens`/`cost`.
 `run_tool_loop(...)` is deprecated in favour of `ToolLoop` (it still emits a
-`DeprecationWarning` and maps old callback kwargs to hooks). A runnable
+`DeprecationWarning` and maps old callback kwargs to hooks). Final `text` never
+contains tool markup: normal and forced finishes use a non-empty, markup-free
+`fallback(...)` answer (`stop_reason="fallback"`), else return `""`. A runnable
 domain subclass is in `examples/tool_loop_policy.py`; MCP tools plug into the
 same `tools=` list.
 `max_observation_chars` truncates what goes back to the model while keeping

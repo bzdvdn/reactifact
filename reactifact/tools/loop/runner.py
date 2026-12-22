@@ -44,6 +44,14 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 
+def _usable_answer(text: str | None) -> bool:
+    return (
+        isinstance(text, str)
+        and bool(text.strip())
+        and not looks_like_tool_markup(text)
+    )
+
+
 class _LoopRunner:
     """Executes one `ToolLoop.run()` call with isolated per-run state."""
 
@@ -166,8 +174,18 @@ class _LoopRunner:
         return await self._finish()
 
     def _remember_text(self, text: str | None) -> None:
-        if text and text.strip():
-            self.last_assistant_text = text
+        if _usable_answer(text):
+            self.last_assistant_text = text or ""
+
+    async def _safe_final_text(self, text: str) -> tuple[str, bool]:
+        """Return `(text, used_fallback)`, never leaking tool markup."""
+        if not looks_like_tool_markup(text):
+            return text, False
+        if self.context is not None:
+            fallback_text = await self.cfg.fallback(self.context, self.history, text)
+            if _usable_answer(fallback_text):
+                return fallback_text or "", True
+        return "", False
 
     async def _run_round(self) -> ToolLoopResult | None:
         cfg = self.cfg
@@ -208,7 +226,6 @@ class _LoopRunner:
     async def _finish_without_calls(
         self, response: LLMResponse
     ) -> ToolLoopResult | None:
-        cfg = self.cfg
         if self.required - self.called:
             self.history.append({"role": "assistant", "content": response.text})
             missing = ", ".join(sorted(self.required - self.called))
@@ -219,42 +236,22 @@ class _LoopRunner:
                 }
             )
             return None
-        if looks_like_tool_markup(response.text) and self.context is not None:
-            fallback_text = await cfg.fallback(
-                self.context, self.history, response.text
-            )
-            if fallback_text is not None:
-                await self._emit(
-                    "final",
-                    {
-                        "text": fallback_text,
-                        "fallback": True,
-                        "stop_reason": "fallback",
-                        "budget_source": self.budget_source,
-                    },
-                )
-                return ToolLoopResult(
-                    fallback_text,
-                    self.history,
-                    self.observations,
-                    self.rounds,
-                    stop_reason="fallback",
-                    budget_source=self.budget_source,
-                    last_assistant_text=self.last_assistant_text,
-                )
-        await self._emit(
-            "final",
-            {
-                "text": response.text,
-                "stop_reason": "completed",
-                "budget_source": self.budget_source,
-            },
-        )
+        text, used_fallback = await self._safe_final_text(response.text)
+        stop_reason: ToolLoopStopReason = "fallback" if used_fallback else "completed"
+        payload: dict[str, Any] = {
+            "text": text,
+            "stop_reason": stop_reason,
+            "budget_source": self.budget_source,
+        }
+        if used_fallback:
+            payload["fallback"] = True
+        await self._emit("final", payload)
         return ToolLoopResult(
-            response.text,
+            text,
             self.history,
             self.observations,
             self.rounds,
+            stop_reason=stop_reason,
             budget_source=self.budget_source,
             last_assistant_text=self.last_assistant_text,
         )
@@ -405,18 +402,25 @@ class _LoopRunner:
                 last_assistant_text=self.last_assistant_text,
             )
         response = await self._complete(self.history, {})
-        self._remember_text(response.text if response is not None else None)
-        text = response.text if response is not None else ""
+        raw_text = response.text if response is not None else ""
+        self._remember_text(raw_text)
         if response is None and self.stop_reason == "max_rounds":
             self.stop_reason = "provider_error"
-        await self._emit(
-            "final",
-            {
-                "text": text,
-                "stop_reason": self.stop_reason,
-                "budget_source": self.budget_source,
-            },
+        text, used_fallback = (
+            await self._safe_final_text(raw_text)
+            if response is not None
+            else ("", False)
         )
+        if used_fallback:
+            self.stop_reason = "fallback"
+        payload: dict[str, Any] = {
+            "text": text,
+            "stop_reason": self.stop_reason,
+            "budget_source": self.budget_source,
+        }
+        if used_fallback:
+            payload["fallback"] = True
+        await self._emit("final", payload)
         return ToolLoopResult(
             text,
             self.history,

@@ -71,6 +71,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   `parse_calls=`, `on_tool_calls=`, `on_llm_delta=`,
   `on_tool_call_delta=`); it will be removed after the migration window.
 
+### Fixed
+
+- **Tool-call markup no longer leaks into final answers.** Both the normal
+  no-tool-call finish and the forced final call after `max_rounds`/budget now
+  check `looks_like_tool_markup`: a non-empty, markup-free `fallback(...)`
+  answer is used (`stop_reason="fallback"`), otherwise `ToolLoopResult.text`
+  is `""` instead of raw DSML/XML. `last_assistant_text` also skips markup.
+
 ## [0.44.1] — 2026-12-21
 
 ### Fixed

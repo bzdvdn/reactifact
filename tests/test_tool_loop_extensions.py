@@ -19,6 +19,7 @@ from reactifact.providers import (
 )
 from reactifact.recipes import run_tool_loop
 from reactifact.tools import DeferredToolGroup, ToolCatalog, ToolLoop
+from reactifact.tools.native import looks_like_tool_markup
 from reactifact.tools.use import ToolUse
 
 CALLS: list[tuple[str, str]] = []
@@ -845,3 +846,196 @@ def test_budget_source_distinguishes_tokens_cost_seconds_and_last_text() -> None
     assert preview.error is None
     assert preview_llm.complete_calls == 1
     assert CALLS == []
+
+
+DSML_ANSWER = (
+    '<｜｜DSML｜｜calls><｜｜DSML｜｜invoke name="search">'
+    '<｜｜DSML｜｜ parameter name="q" string="true">x</｜｜DSML｜｜ parameter>'
+    "</｜｜DSML｜｜ invoke></｜｜DSML｜｜ calls>"
+)
+
+TRUNCATED_DSML = (
+    '["support://doc"]</｜｜DSML｜｜ parameter>\n'
+    "</｜｜DSML｜｜ invoke>\n"
+    "</｜｜DSML｜｜ calls>"
+)
+
+
+def test_forced_final_answer_filters_dsml_markup() -> None:
+    CALLS.clear()
+    llm = _snapshot_llm([_tool_call("1", "search", '{"q": "x"}'), _answer(DSML_ANSWER)])
+    loop = ToolLoop(
+        system="s",
+        user="u",
+        tools=[search],
+        max_rounds=1,
+    )
+    result = asyncio.run(loop.run(Context(resources=RuntimeResources(llm=llm))))
+    assert result.text == ""
+    assert result.stop_reason == "max_rounds"
+    assert result.last_assistant_text == ""
+    assert not looks_like_tool_markup(result.text)
+
+    CALLS.clear()
+    no_context_llm = _snapshot_llm(
+        [_tool_call("1", "search", '{"q": "x"}'), _answer(DSML_ANSWER)]
+    )
+    no_context = asyncio.run(
+        ToolLoop(system="s", user="u", tools=[search], max_rounds=1).run(no_context_llm)
+    )
+    assert no_context.text == ""
+    assert no_context.stop_reason == "max_rounds"
+
+
+def test_forced_final_answer_uses_valid_fallback_and_rejects_markup_fallback() -> None:
+    CALLS.clear()
+
+    class SafeFallbackLoop(ToolLoop):
+        async def fallback(
+            self,
+            context: Any,
+            history: list[dict[str, Any]],
+            text: str,
+        ) -> str | None:
+            del context, history, text
+            return "safe answer"
+
+    events: list[tuple[str, dict[str, Any]]] = []
+
+    class RecordingSafeLoop(SafeFallbackLoop):
+        async def on_event(self, name: str, payload: dict[str, Any]) -> None:
+            events.append((name, payload))
+
+    llm = _snapshot_llm([_tool_call("1", "search", '{"q": "x"}'), _answer(DSML_ANSWER)])
+    loop = RecordingSafeLoop(
+        system="s",
+        user="u",
+        tools=[search],
+        max_rounds=1,
+    )
+    result = asyncio.run(loop.run(Context(resources=RuntimeResources(llm=llm))))
+    assert result.text == "safe answer"
+    assert result.stop_reason == "fallback"
+    final = next(payload for name, payload in events if name == "final")
+    assert final["text"] == "safe answer"
+    assert final["fallback"] is True
+
+    class MarkupFallbackLoop(ToolLoop):
+        async def fallback(
+            self,
+            context: Any,
+            history: list[dict[str, Any]],
+            text: str,
+        ) -> str | None:
+            del context, history, text
+            return DSML_ANSWER
+
+    CALLS.clear()
+    markup_llm = _snapshot_llm(
+        [_tool_call("1", "search", '{"q": "x"}'), _answer(DSML_ANSWER)]
+    )
+    markup = asyncio.run(
+        MarkupFallbackLoop(
+            system="s",
+            user="u",
+            tools=[search],
+            max_rounds=1,
+        ).run(Context(resources=RuntimeResources(llm=markup_llm)))
+    )
+    assert markup.text == ""
+    assert markup.stop_reason == "max_rounds"
+    assert not looks_like_tool_markup(markup.text)
+
+
+def test_finish_without_calls_filters_dsml_and_uses_valid_fallback() -> None:
+    CALLS.clear()
+    llm = _snapshot_llm([_answer(TRUNCATED_DSML)])
+    result = asyncio.run(
+        ToolLoop(system="s", user="u", tools=[search]).run(
+            Context(resources=RuntimeResources(llm=llm))
+        )
+    )
+    assert result.text == ""
+    assert result.stop_reason == "completed"
+    assert result.last_assistant_text == ""
+
+    no_context_llm = _snapshot_llm([_answer(TRUNCATED_DSML)])
+    no_context = asyncio.run(
+        ToolLoop(system="s", user="u", tools=[search]).run(no_context_llm)
+    )
+    assert no_context.text == ""
+    assert not looks_like_tool_markup(no_context.text)
+
+    class EmptyFallbackLoop(ToolLoop):
+        async def fallback(
+            self,
+            context: Any,
+            history: list[dict[str, Any]],
+            text: str,
+        ) -> str | None:
+            del context, history, text
+            return "   "
+
+    empty_llm = _snapshot_llm([_answer(TRUNCATED_DSML)])
+    empty = asyncio.run(
+        EmptyFallbackLoop(system="s", user="u", tools=[search]).run(
+            Context(resources=RuntimeResources(llm=empty_llm))
+        )
+    )
+    assert empty.text == ""
+
+    class GoodFallbackLoop(ToolLoop):
+        async def fallback(
+            self,
+            context: Any,
+            history: list[dict[str, Any]],
+            text: str,
+        ) -> str | None:
+            del context, history, text
+            return "recovered answer"
+
+    good_llm = _snapshot_llm([_answer(TRUNCATED_DSML)])
+    good = asyncio.run(
+        GoodFallbackLoop(system="s", user="u", tools=[search]).run(
+            Context(resources=RuntimeResources(llm=good_llm))
+        )
+    )
+    assert good.text == "recovered answer"
+    assert good.stop_reason == "fallback"
+
+
+def test_last_text_budget_mode_does_not_leak_markup_preview() -> None:
+    CALLS.clear()
+    body = {
+        "choices": [
+            {
+                "message": {
+                    "content": DSML_ANSWER,
+                    "tool_calls": [
+                        {
+                            "id": "1",
+                            "type": "function",
+                            "function": {
+                                "name": "search",
+                                "arguments": '{"q": "x"}',
+                            },
+                        }
+                    ],
+                }
+            }
+        ]
+    }
+    llm = _snapshot_llm([body])
+    result = asyncio.run(
+        ToolLoop(
+            system="s",
+            user="u",
+            tools=[search],
+            max_tool_calls=0,
+            final_answer_on_budget="last_text",
+        ).run(Context(resources=RuntimeResources(llm=llm)))
+    )
+    assert result.text == ""
+    assert result.last_assistant_text == ""
+    assert result.stop_reason == "budget"
+    assert result.budget_source == "tool_calls"

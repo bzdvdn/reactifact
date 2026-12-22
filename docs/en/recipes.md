@@ -628,7 +628,9 @@ local, so one configured loop can be reused or shared across concurrent runs.
   text and parsed tool names; `final` carries `stop_reason` and
   `budget_source`.
 - `fallback(context, history, text)` handles textual tool markup when no calls
-  were parsed; a non-`None` string becomes the final answer.
+  were parsed or in the forced final answer after `max_rounds`. A non-empty,
+  markup-free return becomes the final text (`stop_reason="fallback"`);
+  otherwise markup is filtered and `result.text=""`, never raw DSML/XML.
 - The turn's `Budget` is honoured between rounds: `max_tool_calls` caps
   executions (extra calls come back as tool errors), `max_seconds` and
   token/cost limits stop new rounds. An explicit `ToolLoop(max_tool_calls=...)`

@@ -86,9 +86,12 @@ class ToolLoop:
       with exponential `tool_retry_delay` backoff. Retries count as tool
       executions for the effective `max_tool_calls` limit.
     - Built-in tool-call parsing handles native `message.tool_calls` plus
-      DSML/XML textual fallback; override `fallback(context, history, text)` to
-      handle markup when no calls were parsed (a non-`None` string becomes the
-      final answer).
+      DSML/XML textual fallback. When a final response (including the forced
+      answer after `max_rounds`) still contains tool markup, override
+      `fallback(context, history, text)` to recover an answer: a non-empty,
+      markup-free return becomes `text` with `stop_reason="fallback"`.
+      Otherwise markup is filtered and `ToolLoopResult.text` is `""` — raw
+      DSML/XML never leaks out.
     - Override `on_tool_result(observation)` to observe each executed call with
       the full `ToolObservation` (including `result`/`data`), before the output
       is truncated for the prompt.

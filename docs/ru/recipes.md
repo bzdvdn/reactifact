@@ -623,7 +623,10 @@ effects.create(Answer(text=result.text))
   сырой текст и имена распарсенных тулов; `final` — `stop_reason` и
   `budget_source`.
 - `fallback(context, history, text)` обрабатывает textual tool markup, если
-  вызовы не распарсились; не-`None` строка становится финальным ответом.
+  вызовы не распарсились, а также в принудительном финальном ответе после
+  `max_rounds`. Непустая строка без markup становится финальным текстом
+  (`stop_reason="fallback"`); иначе markup отфильтровывается и `result.text=""`,
+  сырой DSML/XML наружу не попадает.
 - `Budget` хода соблюдается между раундами: `max_tool_calls` ограничивает
   выполнения, `max_seconds` и token/cost лимиты останавливают новые раунды.
   Явный `ToolLoop(max_tool_calls=...)` перекрывает `budget.max_tool_calls`;

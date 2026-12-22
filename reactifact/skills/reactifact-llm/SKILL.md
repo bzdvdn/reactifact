@@ -152,6 +152,7 @@ flow.output(reply)
   `final_answer_on_budget=False` / `"last_text"` with `budget_source` +
   `last_assistant_text`; `await loop.run(context, user=...)`.
   Event payloads carry `round`/`call_id`/`target_tool` and delta context.
+  Final `text` never leaks tool markup (usable `fallback` or `""`).
   `recipes.run_tool_loop(...)` is the deprecated compatibility wrapper.
   Domain subclass example: `examples/tool_loop_policy.py`.
   `keep_recent_observations=` folds old tool messages, `deferred_tool_groups=`
