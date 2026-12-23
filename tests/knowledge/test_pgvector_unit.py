@@ -134,7 +134,7 @@ def test_pgvector_constructor_validation_and_signature(
     monkeypatch.setenv("PGVECTOR_TEST_DSN", "postgresql://env")
     _install(monkeypatch)
     index = PgVectorIndex(dsn_env="PGVECTOR_TEST_DSN", table="docs", dimensions=4)
-    assert index.signature.startswith("pgvector:docs:")
+    assert index.signature.startswith("pgvector:reactifact.docs:")
     assert len(index.signature.rsplit(":", 1)[1]) == 12
     # No SQL yet; dimensions are pinned.
     asyncio.run(index.aclose())
@@ -170,6 +170,7 @@ def test_pgvector_upsert_search_keyword_count_reconcile_close(
     texts = [text for text, _ in db.statements]
     assert any("CREATE EXTENSION IF NOT EXISTS vector" in text for text in texts)
     assert any("CREATE TABLE IF NOT EXISTS" in text for text in texts)
+    assert any('"reactifact"."docs"' in text for text in texts)
     assert any("USING GIN" in text for text in texts)
     insert_statements = [
         params for text, params in db.statements if "INSERT INTO" in text

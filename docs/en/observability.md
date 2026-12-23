@@ -30,7 +30,9 @@ A `RunTrace` is one run of the runtime (until `astream`/`run` ends):
   the request (`available_tools`) and the raw `tool_calls` the model returned,
   so "the model did not call the tool" vs "the tool was never passed" is
   visible without re-running; `temperature`/`max_tokens`/`response_format` are
-  recorded too; the Work view nests the call under that step.
+  recorded too; provider reasoning/thinking text is stored separately in
+  `LLMCall.reasoning` (redacted and clipped like `response`); the Work view
+  nests the call under that step.
 - **Knowledge operations** (`OperationRun`) — non-LLM, non-tool work inside a
   step, recorded when a trace is active: embedding calls
   (`OperationKind.EMBEDDING`), index search/upsert/keyword/count
@@ -215,6 +217,13 @@ reactifact trace traces.db <run_id> --why --filter evidence
 `skipped_missing_input`, `event_unmatched`, `stage_enter`/`stage_settled`,
 fallback/outcome); `--filter` narrows them. The same list appears in the
 trace detail page and in `RunTrace.decisions`.
+
+Tool policy decisions are recorded too: when `ToolLoop(tool_policy=...)` is
+configured, each call writes a `tool_policy` decision (code/reason with
+`action`, `code`, `tool`, `call_id`, `round` detail) before `guard_tool` runs,
+so blocked calls explain whether they were denied by authz or require approval
+(`APPROVAL_REQUIRED`/`FORBIDDEN`) in the trace and `--why`.
+
 
 `pipeline.to_application(config=RunConfig(traces=True))` or `RunConfig(traces="traces.db")` records every run without
 building a `Tracer` by hand; `result.trace_id` and `await result.trace()` read
@@ -465,6 +474,15 @@ readable in their UI; each step run the agent performed also becomes a child
 observation, so the waterfall shows the `Consume → Step` steps. The SQLite
 `TraceStore` stays a source for the web dashboard; Postgres mirrors the same
 `runs`/`spans` schema.
+
+Postgres tables live in the **`reactifact`** schema by default (`runs`, `spans`,
+`tags`, `run_tags`, `hitl_questions`), created on demand. Pass `schema="public"`
+or `schema=None` to keep legacy unqualified/search_path tables, or another
+simple identifier to namespace them differently. If legacy tables exist in the
+connection's current schema and the target `reactifact` schema is empty,
+initialization raises an actionable error instead of silently showing empty
+tables — move them with `ALTER TABLE public.<table> SET SCHEMA reactifact` (or
+select `schema="public"`).
 
 Both `TraceStore` and `PostgresStore` implement `TraceReader` (async
 `query`/`get`), so `create_trace_router` works against **either**: point the

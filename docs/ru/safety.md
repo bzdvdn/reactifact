@@ -139,6 +139,39 @@ resources = RuntimeResources(
 `access.can("read", id)` для ветвления или `access.require("read", id)`, чтобы
 бросить исключение. Отказ бросает `AuthorizationError`.
 
+### Политика инструментов и одобрения
+
+`ToolLoop(tool_policy=...)` добавляет декларативную проверку перед
+`guard_tool`; она локальна для цикла и при наличии использует authorizer из
+`Context`:
+
+```python
+from reactifact.tools import DefaultToolPolicy, ToolLoop
+
+loop = ToolLoop(
+    system="...",
+    tools=[read_file, delete_file],
+    tool_policy=DefaultToolPolicy(),
+)
+
+# явные переключатели, когда цикл сам владеет обработкой одобрений:
+policy = DefaultToolPolicy(
+    allow_destructive=True,             # разрешить destructive-инструменты
+    require_approval_for_mutating=True, # спрашивать и для mutating
+    respect_authz=True,                 # по умолчанию: отказ, если authorizer против
+)
+```
+
+Каждая проверка возвращает `ToolPolicyDecision(action="allow"|"deny"|"approve",
+reason=, code=, policy=)`. `DefaultToolPolicy` читает metadata `Tool.destructive`,
+`Tool.requires_approval` и `Tool.mutating`; отказ даёт `FORBIDDEN`, инструмент,
+требующий одобрения — `APPROVAL_REQUIRED`. В blocking-цикле оба превращаются в
+неуспешное наблюдение `TOOL_BLOCKED`, причина которого начинается с кода, а
+каждое решение пишется как trace-decision `tool_policy` (для аудита/`--why`).
+Свои политики реализуют `evaluate(tool, call, context)` sync или async;
+`policy_guard(policy)` адаптирует её под обычный async-хук формы
+`guard_tool`.
+
 ## Quota
 
 `Budget` ограничивает один ход; quota ограничивает principal между ходами:

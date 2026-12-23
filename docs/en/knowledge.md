@@ -294,7 +294,9 @@ pipeline checks the protocol and uses the capability or raises a clear
 
 `PgVectorIndex` requires `pip install "reactifact[pg]"` and a database with the
 pgvector extension. Pass `dsn=` or `dsn_env=`; `text_search_config` defaults to
-`simple` (language-neutral) and can be `english` for stemming. When
+`simple` (language-neutral) and can be `english` for stemming. Its table lives
+in the `reactifact` PostgreSQL schema by default (`schema=` overrides,
+`schema=None` keeps the legacy search_path placement). When
 `dimensions=` is omitted, an existing table's `vector(n)` dimension is read
 from the database schema, so reopening an app can query/reconcile without
 re-specifying it; an upsert with a different dimension still fails with
@@ -456,9 +458,11 @@ source = IndexSource(pipeline, expand="document", archive=archive)
 The pipeline writes each successfully extracted document to the archive and
 reconciles removed URIs after a successful run, using the same
 keep-on-failure rules as the index. `PostgresDocumentArchive(dsn)` uses the
-``pg`` extra for a worker fleet; implement the `DocumentArchive` protocol for
-another backend. Existing 0.38 SQLite/Postgres archives are migrated in place
-with a `metadata` column (old rows read as `{}`).
+``pg`` extra for a worker fleet and the `reactifact` schema by default
+(`schema=` overrides, `schema=None` keeps legacy search_path tables); implement
+the `DocumentArchive` protocol for another backend. Existing 0.38
+SQLite/Postgres archives are migrated in place with a `metadata` column (old
+rows read as `{}`).
 
 `Document.metadata` carries the connector's source details (`sourceUrl`, path,
 project, page id, update time, …). Extractors copy it from
@@ -715,7 +719,9 @@ reports = run_specs_sync(
 
 `failure_kind(exc)` classifies `SourceError`, timeouts and connection errors as
 `TRANSIENT` and everything else as `PERMANENT`, so a queue retries only what can
-succeed.
+succeed. `PostgresJobLedger` and `PostgresDocumentArchive` use the `reactifact`
+PostgreSQL schema by default; pass `schema=` for another namespace or
+`schema=None` for legacy search_path tables.
 
 ## Offload policy
 

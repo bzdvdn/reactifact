@@ -37,6 +37,7 @@ from .mock import ResourceFault
 from .record import Mode, mode_from_env
 from .registry import ScenarioCase, collect, scenario
 from .runtime import arun_agents, run_agents
+from .trace_scenario import TraceScenario, scenario_from_trace
 
 __all__ = [
     "ArtifactAssertions",
@@ -66,6 +67,7 @@ __all__ = [
     "ToolCallRecord",
     "ToolCallRecorder",
     "ToolFault",
+    "TraceScenario",
     "assert_golden",
     "assert_golden_file",
     "capture",
@@ -77,4 +79,5 @@ __all__ = [
     "scenario",
     "arun_agents",
     "run_agents",
+    "scenario_from_trace",
 ]

@@ -25,6 +25,12 @@ from pathlib import Path
 from typing import Any, Protocol
 from uuid import uuid4
 
+from .._pg_schema import (
+    DEFAULT_PG_SCHEMA,
+    prepare_pg_schema,
+    qualify_pg_sql,
+    validate_pg_schema,
+)
 from .models import IngestStatus
 
 _SCHEMA = (
@@ -417,19 +423,51 @@ class SqliteJobLedger(_SqlLedger):
 
 
 class PostgresJobLedger(_SqlLedger):
-    """Job ledger in Postgres (``pg`` extra), shared by a worker fleet."""
+    """Job ledger in Postgres (``pg`` extra), shared by a worker fleet.
+
+    Tables live in the ``reactifact`` schema by default (``schema=`` overrides;
+    ``schema=None`` keeps the legacy unqualified/search_path behaviour).
+    """
 
     _placeholder = "%s"
 
-    def __init__(self, dsn: str) -> None:
+    def __init__(
+        self,
+        dsn: str,
+        *,
+        schema: str | None = DEFAULT_PG_SCHEMA,
+    ) -> None:
         from .._extras import require_extra
 
         self._psycopg = require_extra("PostgresJobLedger", "psycopg", "pg")
         self.dsn = dsn
+        self.schema = validate_pg_schema(schema)
         self._ensure_schema()
 
     def _connect(self) -> Any:
         return self._psycopg.connect(self.dsn)
+
+    def _sql(self, sql: str) -> str:
+        return qualify_pg_sql(super()._sql(sql), self.schema, ("knowledge_jobs",))
+
+    def _ensure_schema(self) -> None:
+        connection = self._connect()
+        try:
+            cursor = connection.cursor()
+            try:
+                prepare_pg_schema(
+                    cursor,
+                    schema=self.schema,
+                    tables=("knowledge_jobs",),
+                    legacy_tables=("knowledge_jobs",),
+                )
+                for statement in _SCHEMA:
+                    cursor.execute(self._sql(statement))
+            finally:
+                cursor.close()
+            connection.commit()
+        finally:
+            connection.close()
 
     def _is_conflict(self, exc: BaseException) -> bool:
         return "UniqueViolation" in type(exc).__name__

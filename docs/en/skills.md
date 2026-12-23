@@ -44,12 +44,12 @@ whole team gets the same guidance.
 | --- | --- |
 | `reactifact` | The entry point: the mental model, the three invariants, the working loop (design → implement → wire → test → evaluate), `pipeline.wiring()` inspection, the CI gates, a routing table, and the top mistakes. Read this first. |
 | `reactifact-agents` | Authoring agents and steps deeply: `scope=`/`Unscoped`, `Select` inputs and `Consume` wake-ups, lifecycle forms, side-effect-only steps, every effect, ids/idempotency, provenance, scheduling, and when the low-level API is justified. |
-| `reactifact-llm` | LLM steps: providers, structured output into typed artifacts, `create_tool_agent`/HITL, `@tool`, prompts, and token/cost budgets. |
+| `reactifact-llm` | LLM steps: providers (including native tool calling/reasoning for Anthropic and Gemini), structured output into typed artifacts, `create_tool_agent`/HITL, `ToolLoop` typed events, `ToolPolicy`, `ObservationStore`, `@tool`, prompts, and token/cost budgets. |
 | `reactifact-rag` | Query-time retrieval: sources (filesystem, CSV, web), `add_search_sources`, `add_materialize_doc`, citations, `TurnContext`, and recipes (router, plan-execute, reflection, memory). Uses `IndexSource`; for corpus ingestion see `reactifact-knowledge`. |
 | `reactifact-knowledge` | Ingestion and operations: `KnowledgePipeline`, connectors (S3/GCS/Azure/GitLab/Confluence/InMemory), extractors (PDF/DOCX/XLSX/PPTX/XML), chunking, embedders, indexes, incremental `DocStore`, full-text archive, offload, ACL/hybrid retrieval, `run_specs_sync`/ledger/CLI and the `/knowledge` page. |
-| `reactifact-testing` | Deterministic tests with `ScenarioLab`: assertions, fault injection, record/replay, golden snapshots, the pytest plugin and the `scenario` CLI. |
+| `reactifact-testing` | Deterministic tests with `ScenarioLab`: assertions, fault injection, record/replay, golden snapshots, trace-to-test `TraceScenario`, the pytest plugin and the `scenario` CLI. |
 | `reactifact-eval` | Quality measurement over a dataset: multi-level metrics, typed trajectory matching, LLM-as-judge, and the CI gate. |
-| `reactifact-observability` | Traces and `TraceStore`/`PostgresStore`, Prometheus metrics, sessions/durability, deterministic replay and branching, the graph/trace CLI (`--wiring`, `--dsn`, `--scope`) and wiring overlays. |
+| `reactifact-observability` | Traces and `TraceStore`/`PostgresStore` (default `reactifact` schema), reasoning/tool-policy decisions, Prometheus metrics, sessions/durability, deterministic replay and branching, the graph/trace CLI (`--wiring`, `--dsn`, `--scope`) and wiring overlays. |
 | `reactifact-from-langchain` | Porting LangChain/LangGraph code: the concept map and a step-by-step migration recipe. |
 | `reactifact-from-crewai` | Porting CrewAI crews/flows or coexisting via MCP: concept map, migration recipe and runnable example. |
 

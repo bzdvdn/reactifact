@@ -37,7 +37,10 @@ checks snapshot presence + the `compact_every` threshold and inserts the entry i
 one statement, while `load_bundle` fetches snapshot + append log together.
 Pass `session_save_policy="per_turn"` when a turn spans several generations to
 save once per turn instead of per generation. Many concurrent sessions therefore
-load/save in parallel instead of sharing one libpq connection.
+load/save in parallel instead of sharing one libpq connection. Its `kv_entries`
+and `append_entries` tables live in the `reactifact` PostgreSQL schema by
+default (`schema=` overrides, `schema=None` keeps the legacy search_path
+tables); see the schema/migration note in [Observability](observability.md).
 
 `SessionStore(backend, compact_every=N)` bounds the append log: roughly every
 N saves the store rewrites the snapshot and clears the entries. The default is

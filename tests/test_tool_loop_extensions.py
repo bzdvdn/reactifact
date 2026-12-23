@@ -18,7 +18,22 @@ from reactifact.providers import (
     ToolCallDelta,
 )
 from reactifact.recipes import run_tool_loop
-from reactifact.tools import DeferredToolGroup, ToolCatalog, ToolLoop
+from reactifact.tools import (
+    DeferredToolGroup,
+    FinalAnswer,
+    ObservationsFolded,
+    ReasoningDelta,
+    RoundEnded,
+    RoundStarted,
+    TextDelta,
+    ToolCallDeltaEvent,
+    ToolCallsReady,
+    ToolCallStarted,
+    ToolCatalog,
+    ToolLoop,
+    ToolLoopEvent,
+    ToolResultReady,
+)
 from reactifact.tools.native import looks_like_tool_markup
 from reactifact.tools.use import ToolUse
 
@@ -372,8 +387,8 @@ def test_tool_loop_subclass_method_hooks_guard_and_history() -> None:
             self.results: list[str] = []
             self.history_rounds: list[tuple[int, int]] = []
 
-        async def on_event(self, name: str, payload: dict[str, Any]) -> None:
-            self.events.append(name)
+        async def on_event(self, event: ToolLoopEvent) -> None:
+            self.events.append(event.kind)
 
         async def on_tool_result(self, observation: Any) -> None:
             self.results.append(observation.name)
@@ -448,11 +463,11 @@ def test_tool_loop_subclass_stream_delta_hooks_and_summary() -> None:
             self.text_deltas: list[str] = []
             self.call_deltas: list[ToolCallDelta] = []
 
-        async def on_event(self, name: str, payload: dict[str, Any]) -> None:
-            if name == "llm_delta":
-                self.text_deltas.append(str(payload["text"]))
-            elif name == "tool_call_delta":
-                self.call_deltas.append(payload["delta"])
+        async def on_event(self, event: ToolLoopEvent) -> None:
+            if isinstance(event, TextDelta):
+                self.text_deltas.append(event.text)
+            elif isinstance(event, ToolCallDeltaEvent):
+                self.call_deltas.append(event.delta)
 
         def summarize_observation(self, observation: Any) -> str:
             return f"SUM:{observation.name}"
@@ -661,8 +676,8 @@ def test_tool_loop_events_carry_round_call_id_and_stream_context() -> None:
     events: list[tuple[str, dict[str, Any]]] = []
 
     class RecordingLoop(ToolLoop):
-        async def on_event(self, name: str, payload: dict[str, Any]) -> None:
-            events.append((name, payload))
+        async def on_event(self, event: ToolLoopEvent) -> None:
+            events.append((event.kind, event.to_payload()))
 
     llm = StreamingLLM(
         [
@@ -903,8 +918,8 @@ def test_forced_final_answer_uses_valid_fallback_and_rejects_markup_fallback() -
     events: list[tuple[str, dict[str, Any]]] = []
 
     class RecordingSafeLoop(SafeFallbackLoop):
-        async def on_event(self, name: str, payload: dict[str, Any]) -> None:
-            events.append((name, payload))
+        async def on_event(self, event: ToolLoopEvent) -> None:
+            events.append((event.kind, event.to_payload()))
 
     llm = _snapshot_llm([_tool_call("1", "search", '{"q": "x"}'), _answer(DSML_ANSWER)])
     loop = RecordingSafeLoop(
@@ -1039,3 +1054,164 @@ def test_last_text_budget_mode_does_not_leak_markup_preview() -> None:
     assert result.last_assistant_text == ""
     assert result.stop_reason == "budget"
     assert result.budget_source == "tool_calls"
+
+
+def test_tool_loop_typed_event_classes_and_serialization() -> None:
+    CALLS.clear()
+    seen: list[ToolLoopEvent] = []
+
+    class TypedLoop(ToolLoop):
+        async def on_event(self, event: ToolLoopEvent) -> None:
+            seen.append(event)
+
+    llm = _snapshot_llm(
+        [
+            {
+                "choices": [
+                    {
+                        "message": {
+                            "content": "checking",
+                            "tool_calls": [
+                                {
+                                    "id": "call-typed",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "search",
+                                        "arguments": '{"q": "x"}',
+                                    },
+                                }
+                            ],
+                        }
+                    }
+                ]
+            },
+            _answer("done"),
+        ]
+    )
+    loop = TypedLoop(
+        system="s",
+        user="u",
+        tools=[search],
+        keep_recent_observations=0,
+    )
+    result = asyncio.run(loop.run(Context(resources=RuntimeResources(llm=llm))))
+    assert result.text == "done"
+
+    kinds = [event.kind for event in seen]
+    assert isinstance(seen[0], RoundStarted)
+    assert isinstance(seen[1], RoundEnded)
+    assert isinstance(
+        next(e for e in seen if isinstance(e, ToolCallsReady)), ToolCallsReady
+    )
+    assert isinstance(
+        next(e for e in seen if isinstance(e, ToolCallStarted)), ToolCallStarted
+    )
+    assert isinstance(
+        next(e for e in seen if isinstance(e, ToolResultReady)), ToolResultReady
+    )
+    assert isinstance(
+        next(e for e in seen if isinstance(e, ObservationsFolded)), ObservationsFolded
+    )
+    final = seen[-1]
+    assert isinstance(final, FinalAnswer)
+    assert kinds[0] == "round_start" and final.kind == "final"
+    assert final.to_dict()["stop_reason"] == "completed"
+    assert final.to_payload()["text"] == "done"
+    assert final.progress_message == "final"
+
+    tool_call = next(e for e in seen if isinstance(e, ToolCallStarted))
+    assert tool_call.call_id == "call-typed"
+    assert tool_call.tool == "search"
+    assert tool_call.to_dict()["kind"] == "tool_call"
+    assert tool_call.to_payload()["args"] == {"q": "x"}
+
+    folded = next(e for e in seen if isinstance(e, ObservationsFolded))
+    assert folded.tools == ["search"]
+    assert folded.to_dict()["kind"] == "observations_folded"
+
+
+def test_tool_loop_per_run_listener_and_iter_events() -> None:
+    CALLS.clear()
+    loop = ToolLoop(system="s", user="u", tools=[search])
+    seen: list[ToolLoopEvent] = []
+    llm = _snapshot_llm([_tool_call("1", "search", '{"q": "x"}'), _answer("done")])
+    result = asyncio.run(
+        loop.run(
+            Context(resources=RuntimeResources(llm=llm)),
+            on_event=seen.append,
+        )
+    )
+    assert result.text == "done"
+    assert isinstance(seen[0], RoundStarted)
+    assert isinstance(seen[-1], FinalAnswer)
+
+    async def collect() -> list[ToolLoopEvent]:
+        llm2 = _snapshot_llm([_tool_call("2", "search", '{"q": "y"}'), _answer("iter")])
+        return [
+            event
+            async for event in loop.iter_events(
+                Context(resources=RuntimeResources(llm=llm2))
+            )
+        ]
+
+    events = asyncio.run(collect())
+    assert isinstance(events[0], RoundStarted)
+    assert isinstance(events[-1], FinalAnswer)
+    assert events[-1].text == "iter"
+    assert any(isinstance(event, ToolCallStarted) for event in events)
+
+
+async def _first_event(loop: ToolLoop) -> ToolLoopEvent:
+    llm = _snapshot_llm([_answer("stop-early")])
+    async for event in loop.iter_events(Context(resources=RuntimeResources(llm=llm))):
+        return event
+    raise AssertionError("no events")
+
+
+def test_tool_loop_iter_events_early_break_cancels_run() -> None:
+    first = asyncio.run(_first_event(ToolLoop(system="s", user="u", tools=[search])))
+    assert isinstance(first, RoundStarted)
+
+
+def test_tool_loop_reasoning_delta_event() -> None:
+    llm = StreamingLLM(
+        [
+            [
+                LLMResponseChunk(reasoning="plan "),
+                LLMResponseChunk(reasoning="more"),
+                LLMResponseChunk(text="answer", finish_reason="stop"),
+            ]
+        ]
+    )
+    seen: list[ToolLoopEvent] = []
+    loop = ToolLoop(system="s", user="u", tools=[], stream=True)
+    result = asyncio.run(
+        loop.run(Context(resources=RuntimeResources(llm=llm)), on_event=seen.append)
+    )
+    assert result.text == "answer"
+    reasoning = [event for event in seen if isinstance(event, ReasoningDelta)]
+    assert [event.reasoning for event in reasoning] == ["plan ", "more"]
+    assert reasoning[0].to_dict() == {
+        "kind": "reasoning_delta",
+        "reasoning": "plan ",
+        "round": 1,
+    }
+
+
+def test_tool_use_native_forwards_legacy_and_typed_events() -> None:
+    CALLS.clear()
+    legacy: list[str] = []
+    typed: list[ToolLoopEvent] = []
+    llm = _snapshot_llm([_tool_call("1", "search", '{"q": "x"}'), _answer("done")])
+    context = Context(resources=RuntimeResources(llm=llm))
+    engine = ToolUse(
+        "sys",
+        [search],
+        mode="native",
+        on_event=lambda name, payload: legacy.append(name),
+        on_typed_event=typed.append,
+    )
+    assert asyncio.run(engine._native_loop(context, "q")) == "done"
+    assert legacy
+    assert [event.kind for event in typed] == legacy
+    assert isinstance(typed[-1], FinalAnswer)

@@ -15,8 +15,139 @@ from .contracts import (
     LLMRequest,
     LLMResponse,
     LLMResponseChunk,
+    ToolCallDelta,
     auth_value,
 )
+
+
+def _tool_input(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+        except ValueError:
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+    return {}
+
+
+def _append_anthropic_message(
+    messages: list[dict[str, Any]], role: str, content: Any
+) -> None:
+    if messages and messages[-1]["role"] == role:
+        previous = messages[-1]["content"]
+        if isinstance(previous, str):
+            previous_blocks: list[dict[str, Any]] = (
+                [{"type": "text", "text": previous}] if previous else []
+            )
+        else:
+            previous_blocks = list(previous)
+        if isinstance(content, str):
+            new_blocks: list[dict[str, Any]] = (
+                [{"type": "text", "text": content}] if content else []
+            )
+        else:
+            new_blocks = list(content)
+        blocks = previous_blocks + new_blocks
+        messages[-1] = {"role": role, "content": blocks}
+        return
+    messages.append({"role": role, "content": content})
+
+
+def _anthropic_messages(
+    raw_messages: list[Any],
+) -> tuple[str, list[dict[str, Any]]]:
+    system_parts: list[str] = []
+    messages: list[dict[str, Any]] = []
+    for item in raw_messages:
+        if not isinstance(item, dict):
+            continue
+        role = str(item.get("role") or "user")
+        content = item.get("content")
+        if role == "system":
+            if content:
+                system_parts.append(str(content))
+            continue
+        if role == "tool":
+            tool_result = {
+                "type": "tool_result",
+                "tool_use_id": str(item.get("tool_call_id") or ""),
+                "content": str(content or ""),
+            }
+            _append_anthropic_message(messages, "user", [tool_result])
+            continue
+        if role == "assistant":
+            blocks: list[dict[str, Any]] = []
+            if content:
+                blocks.append({"type": "text", "text": str(content)})
+            tool_calls = item.get("tool_calls")
+            if isinstance(tool_calls, list):
+                for call in tool_calls:
+                    if not isinstance(call, dict):
+                        continue
+                    function = call.get("function")
+                    if not isinstance(function, dict):
+                        continue
+                    name = str(function.get("name") or "")
+                    if not name:
+                        continue
+                    blocks.append(
+                        {
+                            "type": "tool_use",
+                            "id": str(call.get("id") or ""),
+                            "name": name,
+                            "input": _tool_input(function.get("arguments")),
+                        }
+                    )
+            if blocks:
+                if len(blocks) == 1 and blocks[0]["type"] == "text":
+                    _append_anthropic_message(messages, "assistant", blocks[0]["text"])
+                else:
+                    _append_anthropic_message(messages, "assistant", blocks)
+            continue
+        if role == "user":
+            _append_anthropic_message(messages, "user", str(content or ""))
+    if not messages:
+        messages.append({"role": "user", "content": ""})
+    return "\n\n".join(system_parts), messages
+
+
+def _anthropic_tools(raw_tools: Any) -> list[dict[str, Any]]:
+    if not isinstance(raw_tools, list):
+        return []
+    tools: list[dict[str, Any]] = []
+    for item in raw_tools:
+        if not isinstance(item, dict):
+            continue
+        function = (
+            item.get("function") if isinstance(item.get("function"), dict) else item
+        )
+        if not isinstance(function, dict):
+            continue
+        name = str(function.get("name") or "")
+        if not name:
+            continue
+        tool: dict[str, Any] = {
+            "name": name,
+            "input_schema": function.get("parameters")
+            or {"type": "object", "properties": {}},
+        }
+        description = function.get("description")
+        if description:
+            tool["description"] = str(description)
+        tools.append(tool)
+    return tools
+
+
+def _anthropic_tool_choice(value: Any) -> dict[str, Any] | None:
+    if isinstance(value, dict):
+        return value
+    if value == "auto":
+        return {"type": "auto"}
+    if value in ("any", "required"):
+        return {"type": "any"}
+    return None
 
 
 class AnthropicProvider(LLMProvider):
@@ -26,6 +157,9 @@ class AnthropicProvider(LLMProvider):
     is configurable like the other providers (auth_header/auth_scheme/proxy).
     `response_format` does not exist in Anthropic — structured output is obtained
     via plain JSON in the text (the tolerant parse_structured covers this).
+    Native tool calling maps OpenAI-format tool history and tools to Anthropic
+    `tool_use`/`tool_result` blocks and streams `input_json_delta` fragments as
+    `ToolCallDelta`s.
     """
 
     def __init__(
@@ -75,12 +209,18 @@ class AnthropicProvider(LLMProvider):
         return self._http.get()
 
     def _payload(self, request: LLMRequest, stream: bool) -> dict[str, Any]:
-        system = "\n\n".join(m.content for m in request.messages if m.role == "system")
-        messages = [
-            {"role": m.role, "content": m.content}
-            for m in request.messages
-            if m.role in ("user", "assistant")
-        ]
+        raw_messages = request.extra.get("messages")
+        if isinstance(raw_messages, list) and raw_messages:
+            system, messages = _anthropic_messages(raw_messages)
+        else:
+            system = "\n\n".join(
+                m.content for m in request.messages if m.role == "system"
+            )
+            messages = [
+                {"role": m.role, "content": m.content}
+                for m in request.messages
+                if m.role in ("user", "assistant")
+            ]
         if not messages:
             messages = [{"role": "user", "content": ""}]
         temperature = (
@@ -102,8 +242,39 @@ class AnthropicProvider(LLMProvider):
             payload["system"] = system
         if request.stop:
             payload["stop_sequences"] = request.stop
+        if "tools" in request.extra:
+            tools = _anthropic_tools(request.extra.get("tools"))
+            if tools:
+                payload["tools"] = tools
+        if "tool_choice" in request.extra:
+            choice = _anthropic_tool_choice(request.extra.get("tool_choice"))
+            if choice is not None:
+                payload["tool_choice"] = choice
+        response_format = request.response_format
+        if isinstance(response_format, dict):
+            wrapped = response_format.get("json_schema")
+            schema = None
+            schema_name = "structured_response"
+            if isinstance(wrapped, dict):
+                schema = wrapped.get("schema")
+                schema_name = str(wrapped.get("name") or schema_name)
+            elif isinstance(response_format.get("schema"), dict):
+                schema = response_format.get("schema")
+            if isinstance(schema, dict):
+                tools_payload = payload.get("tools")
+                if not isinstance(tools_payload, list):
+                    tools_payload = []
+                    payload["tools"] = tools_payload
+                tools_payload.append(
+                    {
+                        "name": schema_name,
+                        "description": "Return the structured response matching the schema.",
+                        "input_schema": schema,
+                    }
+                )
+                payload["tool_choice"] = {"type": "tool", "name": schema_name}
         for key, value in request.extra.items():
-            if key != "model":
+            if key not in {"model", "messages", "tools", "tool_choice"}:
                 payload[key] = value
         return payload
 
@@ -116,11 +287,27 @@ class AnthropicProvider(LLMProvider):
             )
             response.raise_for_status()
             data = response.json()
+            content = data.get("content", [])
+            blocks = content if isinstance(content, list) else []
             text = "".join(
-                block.get("text", "")
-                for block in data.get("content", [])
-                if block.get("type") == "text"
+                str(block.get("text", ""))
+                for block in blocks
+                if isinstance(block, dict) and block.get("type") == "text"
             )
+            reasoning = "".join(
+                str(block.get("thinking", ""))
+                for block in blocks
+                if isinstance(block, dict) and block.get("type") == "thinking"
+            )
+            if request.response_format:
+                for block in blocks:
+                    if isinstance(block, dict) and block.get("type") == "tool_use":
+                        input_value = block.get("input")
+                        if isinstance(input_value, dict):
+                            text = json.dumps(
+                                input_value, ensure_ascii=False, default=str
+                            )
+                        break
             raw_usage = data.get("usage") or {}
             return LLMResponse(
                 text=text,
@@ -130,6 +317,7 @@ class AnthropicProvider(LLMProvider):
                     "prompt_tokens": int(raw_usage.get("input_tokens") or 0),
                     "completion_tokens": int(raw_usage.get("output_tokens") or 0),
                 },
+                reasoning=reasoning,
             )
 
         return await with_retry(
@@ -172,11 +360,60 @@ class AnthropicProvider(LLMProvider):
                 if blob_type == "message_start":
                     usage = (blob.get("message") or {}).get("usage") or {}
                     prompt_tokens = int(usage.get("input_tokens") or 0)
+                elif blob_type == "content_block_start":
+                    index = int(blob.get("index") or 0)
+                    block = blob.get("content_block") or {}
+                    if isinstance(block, dict) and block.get("type") == "tool_use":
+                        raw_id = block.get("id")
+                        raw_name = block.get("name")
+                        input_value = block.get("input")
+                        arguments = (
+                            json.dumps(input_value, ensure_ascii=False, default=str)
+                            if isinstance(input_value, dict) and input_value
+                            else ""
+                        )
+                        yield LLMResponseChunk(
+                            tool_calls=[
+                                ToolCallDelta(
+                                    index=index,
+                                    id=str(raw_id) if raw_id else None,
+                                    name=str(raw_name) if raw_name else None,
+                                    arguments=arguments,
+                                )
+                            ]
+                        )
+                    elif isinstance(block, dict) and block.get("type") == "text":
+                        text = block.get("text")
+                        if text:
+                            yield LLMResponseChunk(text=str(text))
+                    elif isinstance(block, dict) and block.get("type") == "thinking":
+                        thinking = block.get("thinking")
+                        if thinking:
+                            yield LLMResponseChunk(reasoning=str(thinking))
                 elif blob_type == "content_block_delta":
                     delta = blob.get("delta") or {}
-                    text = delta.get("text")
-                    if text:
-                        yield LLMResponseChunk(text=text)
+                    if not isinstance(delta, dict):
+                        continue
+                    delta_type = delta.get("type")
+                    if delta_type == "input_json_delta":
+                        partial = delta.get("partial_json")
+                        if partial:
+                            yield LLMResponseChunk(
+                                tool_calls=[
+                                    ToolCallDelta(
+                                        index=int(blob.get("index") or 0),
+                                        arguments=str(partial),
+                                    )
+                                ]
+                            )
+                    elif delta_type == "thinking_delta":
+                        thinking = delta.get("thinking")
+                        if thinking:
+                            yield LLMResponseChunk(reasoning=str(thinking))
+                    else:
+                        text = delta.get("text")
+                        if text:
+                            yield LLMResponseChunk(text=str(text))
                 elif blob_type == "message_delta":
                     delta = blob.get("delta") or {}
                     reason = delta.get("stop_reason") or blob.get("stop_reason")

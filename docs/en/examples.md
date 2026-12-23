@@ -339,8 +339,9 @@ See [Trust & safety](safety.md#prompt-masking).
 
 **What it shows:** the core `ToolLoop` extended through hooks: `guard_tool`
 blocks a destructive tool with an approval reason, `summarize_observation`
-folds older observations, `on_tool_result`/`on_event` report progress with
-round/call ids, `stream=True` consumes native tool-call deltas, and explicit
+folds older observations, `on_event(event)` receives typed lifecycle events
+(with round/call ids) and `on_tool_result` reports per-call progress,
+`stream=True` consumes native tool-call deltas as typed events, and explicit
 `max_tool_calls` bounds execution. The scripted provider runs deterministically
 without keys or network; MCP tools from `reactifact.mcp` plug into the same
 `tools=` list.

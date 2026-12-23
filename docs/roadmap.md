@@ -4,7 +4,7 @@ reactifact is pre-1.0 with one maintainer. This page is the honest current state
 of “what’s next” — not a wishlist. Released changes live in
 [CHANGELOG.md](https://github.com/bzdvdn/reactifact/blob/master/CHANGELOG.md).
 
-_Last reviewed: 2026-12-21._
+_Last reviewed: 2026-12-23 (0.46.0)._
 
 ## Now
 
@@ -13,42 +13,59 @@ _Last reviewed: 2026-12-21._
   HITL/outbox, provenance, branching/merge and deterministic replay are the
   runtime. The legacy `Pipeline`/`BaseNode`/`Step`/`Group` authoring layer is
   removed from `reactifact/`.
-- **Align the public storytelling and docs with the typed graph.** README,
-  concepts/why/comparison, this roadmap, `docs/constitution.md`,
-  `docs/decisions/` and the generated reference are being kept in sync with the
-  typed Flow graph: stages, typed artifact edges/ports, provenance, contracts,
-  scenarios/evals, traces and replay as the differentiators over imperative
-  graph frameworks such as LangGraph.
-- **Finish the typed-Flow surface before freezing 1.0.** Keep `Flow`/`FlowStage`
-  names and semantics stable, keep recipes accepting `Flow | FlowStage`, and
-  document migration from the old `Step`/`Group`/`Pipeline` layer in the next
-  migration guide.
+- **Keep the public story and docs in sync.** README, concepts/why/comparison,
+  this roadmap, `docs/constitution.md`, `docs/decisions/`, API/reference pages,
+  recipes/providers/MCP/testing docs, and the packaged Agent Skills describe the
+  same typed Flow graph, tool loops, scenarios/evals, traces and replay. The
+  0.46 migration guide covers the two breaking changes; older guides stay as
+  historical reference.
+- **Typed-Flow surface stays stable before 1.0.** Keep `Flow`/`FlowStage` names
+  and semantics stable and keep recipes accepting `Flow | FlowStage`. New
+  capabilities should arrive as additive options/subclasses (`ToolLoop` hooks,
+  recipes, providers) rather than a parallel agent façade.
 - **Trace & contracts UX as first-class surfaces.** Trace spans carry stages,
-  step runs, typed outputs/writes and nested knowledge operations; the trace
-  dashboard has compact run stat tiles, usage/error rollups and filters,
-  HITL inbox/linking, artifact history (collapsed card + history modal), run
-  comparison, bulk export/delete and lean session timelines. The contracts page
-  stays dark-first with node/stage metadata; further polish remains additive.
-- **Tool-loop context hygiene.** `run_tool_loop` / tool agents support compact
-  model-facing `ToolOutput` (`llm_text`/`llm_data`/`compact_for_model`),
-  per-tool observation caps, observation folding events, deferred tool groups,
-  visibility flags and per-tool concurrency metadata.
+  step runs, typed outputs/writes, tool-policy decisions and nested knowledge
+  operations; the trace dashboard has compact run stat tiles, usage/error
+  rollups and filters, HITL inbox/linking, artifact history (collapsed card +
+  history modal), run comparison, bulk export/delete and lean session timelines.
+  The contracts page stays dark-first with node/stage metadata; further polish
+  remains additive.
+- **Tool-loop and provider surface completed in 0.44–0.46.** The core has the
+  class-first `ToolLoop` with typed `ToolLoopEvent`s (streaming deltas,
+  reasoning, observations folded, final answer), compact model-facing
+  `ToolOutput`/`ObservationStore` recipes, deferred tool groups and catalogs,
+  visibility/concurrency metadata, declarative `ToolPolicy` with audit
+  decisions, and native tool calling across OpenAI-compatible, Anthropic and
+  Gemini providers (with reasoning kept separate and native structured output).
 - **Keep the example set small and real.** Flagship walkthroughs remain
   `examples/support` (typed Flow, tools, HITL, trace) and
   `examples/fintech_audit` (computed answer, citations, replay). Other examples
   stay reference demos rather than a maintained catalogue.
-- **MCP/A2A/durability hardening.** Keep protocol coverage and crash-resume
-  storage fixtures current as the Flow runtime evolves.
+- **MCP/A2A/durability hardening.** The MCP client has a persistent `MCPClient`
+  lifecycle (cached/refreshable tools, reconnect `attach`, namespacing,
+  resources/prompts); A2A and A2A/MCP routers stay covered by protocol fixtures;
+  PostgreSQL stores default to the `reactifact` schema with a legacy-table
+  guard and migration note. Keep crash-resume storage and fixtures current as
+  the Flow runtime evolves.
 
 ## Next
 
-- **Next additive line (0.44+) before 1.0.** 0.42–0.43 shipped the HITL
-  hardening, filterable trace columns, lean trace reads, model-facing tool
-  compaction, loop context controls, trace analytics, artifact history, run
-  comparison and bulk review ops. Next focus is optional token-aware context
-  budgeting/compaction, first-class approval-gate helpers, shared
-  storage/pool lifecycle, catalog/concurrency polish and further trace UX.
-  No further public breaking changes are planned before 1.0.
+- **Next additive line (0.47+) before 1.0.** 0.44 shipped the tool catalog and
+  lazy loading; 0.45 shipped streaming native tool calls and the class-first
+  `ToolLoop`; 0.46 shipped provider parity (Anthropic/Gemini native tools,
+  reasoning, structured output), typed loop events, the `ObservationStore`
+  recipe, trace-to-test scenarios, MCP client lifecycle, `ToolPolicy` and the
+  PostgreSQL `reactifact` schema default. Next focus is optional token-aware
+  context budgeting/compaction, bridging `ToolPolicy` approval decisions into
+  HITL flows, shared storage/pool lifecycle, catalog/concurrency polish,
+  trace-to-test ergonomics and further trace UX. Durable execution and a
+  distributed runner are deferred to a later release (post-1.0 or a separate
+  optional package). After 0.46's two documented breaking changes, the aim is
+  additive work before 1.0; any unavoidable breaking change gets a migration
+  guide and CHANGELOG entry.
+- **Source/connector breadth.** More `Source`/`Connector` implementations are
+  planned, not shipped yet — direct API, keyword and SQL sources should be added
+  when real examples need them, without changing the small `Source` protocol.
 - **1.0 API freeze.** Commit to SemVer 1.x with three tiers:
   - **Core** (frozen hardest): `Context`, `Artifact`, `Flow`, `FlowStage`,
     `Stage`, `NodeHandle`, `Port`, `Effects`, `Patch`, `Application`,
@@ -58,12 +75,12 @@ _Last reviewed: 2026-12-21._
   - **In the box** (stable, evolves faster): `ScenarioLab`/golden/pytest
     plugin, `Tracer`/`TraceStore`/dashboard/exporters, providers, recipes,
     eval/datasets/judges, knowledge ingestion/retrieval, masking, guardrails,
-    authz/quota, MCP, A2A, web/chat adapters.
+    authz/quota, MCP, A2A, web/chat adapters, `ToolLoop`/`ToolPolicy`.
   - **Recipes** (`reactifact.recipes`): explicitly the fastest-growing layer
     post-1.0; new builders/options must remain additive.
-- **Post-1.0 additive work:** more `Source`/`Connector` implementations, richer
-  contract/trace export formats, optional deployment adapters, and deeper
-  stage/visual grouping options once the core graph surface is frozen.
+- **Post-1.0 additive work:** richer contract/trace export formats, optional
+  deployment adapters, and deeper stage/visual grouping options once the core
+  graph surface is frozen.
 
 ## Non-goals (for now)
 
@@ -71,9 +88,12 @@ _Last reviewed: 2026-12-21._
   hosted execution or non-engineer UI platform planned.
 - **No large pre-built agent/tool marketplace.** `Source` and MCP abstractions
   stay small and composable.
+- **No `Agent` façade** layered over `Flow`/`create_tool_agent`/`ToolLoop`; the
+  named primitives are the public surface.
 - **No distributed worker-pool runtime before 1.0.** The contract is
   single-process with durable sessions and an optional outbox dispatcher;
-  scale-out belongs in a separate optional package.
+  scale-out and durable execution belong in a later release or separate
+  optional package.
 - **No revival of the legacy authoring layer.** Do not reintroduce
   `Pipeline`/`BaseNode`/`Step`/`Group` compatibility into core. Compatibility
   lives only in migration guides and historical fixtures.

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import asyncio
+from collections.abc import AsyncIterator, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -12,6 +14,8 @@ from ...resources import RuntimeResources
 from ..base import Tool
 from ..catalog import DeferredToolGroup, ToolCatalog, ToolSelector
 from ..native import ToolCall, parse_tool_calls_with_textual
+from ..policy import ToolPolicy
+from .events import ToolLoopEvent, ToolLoopEventListener
 from .execution import _default_observation_summary
 from .models import (
     ToolLoopResult,
@@ -42,8 +46,8 @@ class ToolLoop:
     `Context` just to carry the provider.
 
     Start from either `messages=` (a prepared transcript) or both `system=`
-    and `user=`. `on_event("tool_calls", ...)` fires once per round, before
-    those calls execute; it may be async.
+    and `user=`. `ToolCallsReady` fires once per round, before those calls
+    execute; it may be async.
 
     - A turn that returns no tool calls ends the loop with its text.
     - Tool calls are executed (in parallel by default) and their results fed
@@ -95,23 +99,26 @@ class ToolLoop:
     - Override `on_tool_result(observation)` to observe each executed call with
       the full `ToolObservation` (including `result`/`data`), before the output
       is truncated for the prompt.
-    - Override `on_event(name, payload)` to receive lifecycle events:
-      `round_start`, `round_end`, `tool_call`, `tool_result`, `final`, plus
-      `tool_calls`, `llm_delta` and `tool_call_delta` events. `tool_call` and
-      `tool_result` carry `round`, `call_id` and `target_tool` (plus their
-      existing tool/args/phase/ok/chars keys); `llm_delta` carries `round`, and
-      `tool_call_delta` carries `round`, `index` and `call_id`. `round_end`
-      carries `finish_reason`, the raw text and the parsed tool names; `final`
-      carries `stop_reason`/`budget_source`. Lifecycle events also go through
+    - Override `on_event(event: ToolLoopEvent)` to receive typed lifecycle
+      events: `RoundStarted`, `RoundEnded`, `ToolCallsReady`, `TextDelta`,
+      `ToolCallDeltaEvent`, `ToolCallStarted`, `ToolResultReady`,
+      `ObservationsFolded` and `FinalAnswer`. Each has typed fields plus
+      `kind`/`to_payload()`/`to_dict()`. Lifecycle events also go through
       `Context.announce` progress when the source is a `Context`.
     - `stream=True` uses `native_stream` + `NativeStreamAccumulator`; text and
-      tool-call deltas are emitted as `llm_delta` / `tool_call_delta` events
+      tool-call deltas are emitted as `TextDelta` / `ToolCallDeltaEvent`
       through `on_event`, while the loop still sees a complete response per
-      round.
+      round. `ReasoningDelta` carries provider thinking deltas separately from
+      `TextDelta`.
+    - Pass `on_event=` to `run()` for a per-run listener (sync or async), or
+      iterate `async for event in loop.iter_events(...)` to consume the typed
+      event stream live. `on_event` subclasses still run first.
     - Override `guard_tool(tool, call)` to return a reason string blocking that
       call before execution; a blocked call becomes a failed observation
-      (`TOOL_BLOCKED`). Malformed tool-call JSON is rejected as `BAD_ARGS`
-      before execution.
+      (`TOOL_BLOCKED`). A declarative `tool_policy=` object is evaluated first
+      (allow/deny/approve, with decisions recorded in the trace) and then the
+      `guard_tool` hook runs. Malformed tool-call JSON is rejected as
+      `BAD_ARGS` before execution.
     - Override `compact_history(history, observations, round_no)` to rewrite or
       prune history after each round (token-aware pruning, external observation
       store substitutions, etc.).
@@ -145,6 +152,7 @@ class ToolLoop:
     max_observation_chars: int | None = None
     keep_recent_observations: int | None = None
     redact_tool_outputs: bool = False
+    tool_policy: ToolPolicy | None = None
     retry_tool_errors: bool = False
     tool_retry_attempts: int = 2
     tool_retry_delay: float = 0.5
@@ -167,8 +175,8 @@ class ToolLoop:
 
     # -- overrideable hooks -------------------------------------------------
 
-    async def on_event(self, name: str, payload: dict[str, Any]) -> None:
-        """Called for each loop lifecycle event (round/tool/final/...)."""
+    async def on_event(self, event: ToolLoopEvent) -> None:
+        """Called for each typed loop lifecycle event."""
         return None
 
     async def on_tool_result(self, observation: ToolObservation) -> None:
@@ -216,15 +224,67 @@ class ToolLoop:
         user: str | None = None,
         messages: Sequence[dict[str, Any]] | None = None,
         resources: RuntimeResources | None = None,
+        on_event: ToolLoopEventListener | None = None,
     ) -> ToolLoopResult:
-        """Run the configured loop against `source` for this turn."""
+        """Run the configured loop against `source` for this turn.
+
+        `on_event=` is an optional per-run typed listener; the subclass
+        `on_event` hook still runs first.
+        """
         return await _LoopRunner(
             self,
             source=source,
             user=user,
             messages=messages,
             resources=resources,
+            on_event=on_event,
         ).run()
+
+    async def iter_events(
+        self,
+        source: Context | RuntimeResources | LLMProvider | None = None,
+        *,
+        user: str | None = None,
+        messages: Sequence[dict[str, Any]] | None = None,
+        resources: RuntimeResources | None = None,
+    ) -> AsyncIterator[ToolLoopEvent]:
+        """Runs the loop and yields typed events as they happen.
+
+        The generator finishes after `FinalAnswer`; get observations/history
+        via `run(on_event=...)` when you need the final `ToolLoopResult`.
+        Breaking out of the iterator cancels the run.
+        """
+        queue: asyncio.Queue[ToolLoopEvent | object] = asyncio.Queue()
+        done = object()
+
+        async def listener(event: ToolLoopEvent) -> None:
+            await queue.put(event)
+
+        async def runner() -> None:
+            try:
+                await self.run(
+                    source,
+                    user=user,
+                    messages=messages,
+                    resources=resources,
+                    on_event=listener,
+                )
+            finally:
+                queue.put_nowait(done)
+
+        task = asyncio.create_task(runner())
+        try:
+            while True:
+                item = await queue.get()
+                if item is done:
+                    break
+                yield item  # type: ignore[misc]
+            await task
+        finally:
+            if not task.done():
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
 
 
 __all__ = ["ToolLoop"]

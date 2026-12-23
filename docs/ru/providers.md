@@ -236,10 +236,24 @@ backoff: `retry_backoff` (по умолчанию `0.5` с) — базовая �
   `AnthropicProvider` и `GeminiProvider`; `LLMRequest.extra` пробрасывает
   провайдер-специфичные поля payload (`model` остаётся override'ом модели).
 - Native tool-calling (`native_complete`, `ToolLoop`,
-  `ToolUse(mode="native")`) использует OpenAI-совместимый wire-формат
-  `tools`/`tool_calls` плюс текстовый DSML/Hermes fallback. Нативные tool API
-  Anthropic и Gemini пока не замаплены; используйте с ними дефолтный
-  JSON-режим `ToolUse`.
+  `ToolUse(mode="native")`) работает с OpenAI-совместимым
+  `tools`/`tool_calls`, блоками Anthropic `tool_use`/`tool_result` и частями
+  Gemini `functionCall`/`functionResponse` (включая streaming-дельты), плюс
+  текстовый DSML/Hermes fallback.
+- Reasoning/thinking не смешивается с ответом: блоки `thinking` Anthropic,
+  части `thought` Gemini и `reasoning_content`/`reasoning` у
+  OpenAI-совместимых провайдеров заполняют `LLMResponse.reasoning` (и
+  `LLMResponseChunk.reasoning` в streaming). `RecordingLLM` записывает его в
+  `LLMCall.reasoning`, `MaskingLLM` восстанавливает в нём плейсхолдеры, а
+  `ToolLoop(stream=True)` эмитит события `ReasoningDelta`. Usage и
+  `finish_reason`/`stop_reason` провайдера сохраняются единообразно, включая
+  терминальные streaming-чанки.
+- Structured output мапит `response_format` в нативную схему провайдера:
+  Anthropic добавляет вынужденный инструмент `tool_use` с JSON Schema и
+  парсит его input JSON; Gemini ставит `response_mime_type:
+  application/json` и `responseSchema`; OpenAI-совместимые пробрасывают
+  `response_format`. Поэтому `structured_llm`/`json_schema_llm` работают не
+  только с OpenAI, но и с Anthropic и Gemini.
 
 11 из вендорных `*_llm` фабрик ниже (Cerebras, DeepSeek, Fireworks, GitHub
 Models, Groq, NVIDIA NIM, Perplexity, Qwen, Together, xAI, z.ai) собраны из

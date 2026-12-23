@@ -24,7 +24,7 @@ from reactifact.providers import (
     LLMResponseChunk,
     ToolCallDelta,
 )
-from reactifact.tools import Tool, ToolLoop, ToolObservation
+from reactifact.tools import Tool, ToolLoop, ToolLoopEvent, ToolObservation
 from reactifact.tools.native import ToolCall
 
 
@@ -93,11 +93,11 @@ class PolicyLoop(ToolLoop):
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
-        self.events: list[tuple[str, dict[str, Any]]] = []
+        self.events: list[ToolLoopEvent] = []
         self.progress: list[str] = []
 
-    async def on_event(self, name: str, payload: dict[str, Any]) -> None:
-        self.events.append((name, payload))
+    async def on_event(self, event: ToolLoopEvent) -> None:
+        self.events.append(event)
 
     async def guard_tool(self, tool: Tool, call: ToolCall) -> str | None:
         del call
@@ -131,18 +131,20 @@ async def main() -> dict[str, Any]:
         "blocked": [obs.name for obs in result.observations if obs.error],
         "progress": loop.progress,
         "rounds": result.rounds,
-        "streamed_deltas": sum(1 for name, _ in loop.events if name == "llm_delta"),
-        "folded": sum(1 for name, _ in loop.events if name == "observations_folded"),
+        "streamed_deltas": sum(1 for event in loop.events if event.kind == "llm_delta"),
+        "folded": sum(
+            1 for event in loop.events if event.kind == "observations_folded"
+        ),
         "tool_events": [
             {
-                "event": name,
-                "round": payload.get("round"),
-                "call_id": payload.get("call_id"),
-                "tool": payload.get("tool"),
-                "target_tool": payload.get("target_tool"),
+                "event": event.kind,
+                "round": getattr(event, "round", None),
+                "call_id": getattr(event, "call_id", None),
+                "tool": getattr(event, "tool", None),
+                "target_tool": getattr(event, "target_tool", None),
             }
-            for name, payload in loop.events
-            if name in {"tool_call", "tool_result"}
+            for event in loop.events
+            if event.kind in {"tool_call", "tool_result"}
         ],
         "max_tool_calls": loop.max_tool_calls,
         "budget_source": result.budget_source,

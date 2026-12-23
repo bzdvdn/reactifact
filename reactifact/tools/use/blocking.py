@@ -20,7 +20,7 @@ from ..catalog import (
     ToolSelectionObservation,
     ToolSelector,
 )
-from ..loop import ToolLoop
+from ..loop import ToolLoop, ToolLoopEvent, ToolLoopEventListener
 from .base import (
     AnswerIdOf,
     GoalOf,
@@ -75,6 +75,7 @@ class ToolUse(_ToolUseAgentBase):
         answer_id: str | ArtifactKey[ToolAnswer] | None = None,
         answer_id_of: AnswerIdOf | None = None,
         on_event: ToolEventHandler | None = None,
+        on_typed_event: ToolLoopEventListener | None = None,
     ):
         if mode not in ("json", "native", "auto"):
             raise ValueError("ToolUse.mode must be 'json', 'native' or 'auto'")
@@ -90,6 +91,7 @@ class ToolUse(_ToolUseAgentBase):
             answer_id=answer_id,
             answer_id_of=answer_id_of,
             on_event=on_event,
+            on_typed_event=on_typed_event,
         )
         self.max_steps = max_steps
         self.deferred_tool_groups = list(deferred_tool_groups)
@@ -125,14 +127,19 @@ class ToolUse(_ToolUseAgentBase):
 
     def _native_tool_loop(self, context: Context, goal: str) -> ToolLoop:
         on_event = self.on_event
+        on_typed_event = self.on_typed_event
         redactor = self.tool_output_redactor
 
         class _NativeToolLoop(ToolLoop):
-            async def on_event(self, name: str, payload: dict[str, Any]) -> None:
+            async def on_event(self, event: ToolLoopEvent) -> None:
                 if on_event is not None:
-                    result = on_event(name, payload)
+                    result = on_event(event.kind, event.to_payload())
                     if inspect.isawaitable(result):
                         await result
+                if on_typed_event is not None:
+                    typed_result = on_typed_event(event)
+                    if inspect.isawaitable(typed_result):
+                        await typed_result
 
             def redact_output(
                 self, context: Context, call: Any, text: str

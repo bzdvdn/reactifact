@@ -114,6 +114,23 @@ raises `ReplayMiss` on divergence. `mode` can come from
 `REACTIFACT_SCENARIO_MODE` via `mode_from_env()`. This is what makes an
 LLM-in-the-loop test deterministic in CI.
 
+## Trace-to-test regressions
+
+Turn a finished `RunTrace` into a reusable `TraceScenario` with
+`scenario_from_trace(trace)` (exported from `reactifact.testing`). It infers
+seed artifacts from external reads (artifacts read but not written during the
+run) and captures outcome, agents, tools and optional request; if a seed was
+clipped in the trace, pass `seed=` explicitly or extraction raises
+`ScenarioError`. `TraceScenario.save()/load()` round-trip JSON, and
+`await scenario.verify(lab)` reruns the seed and fails with `AssertionFailure`
+if outcome, tools or agents drift. `ScenarioLab.from_trace(app, trace)` binds a
+fresh lab directly.
+
+```bash
+reactifact scenario --from-trace traces.db --run-id <id> --output scenario.json
+# or --dsn postgresql://... to read the trace from PostgresStore
+```
+
 ## Golden snapshots
 
 ```

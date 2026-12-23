@@ -22,6 +22,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
+from .._pg_schema import (
+    DEFAULT_PG_SCHEMA,
+    prepare_pg_schema,
+    qualify_pg_sql,
+    validate_pg_schema,
+)
 from .chunk import document_text
 from .models import Document, Section
 
@@ -243,7 +249,11 @@ def _row_to_document(row: Sequence[object]) -> Document:
 
 
 class PostgresDocumentArchive:
-    """A shared Postgres archive for a worker fleet (``pg`` extra)."""
+    """A shared Postgres archive for a worker fleet (``pg`` extra).
+
+    Uses the ``reactifact`` PostgreSQL schema by default; pass ``schema=`` to
+    override, or ``schema=None`` for legacy search_path tables.
+    """
 
     _SCHEMA = (
         """
@@ -267,23 +277,38 @@ class PostgresDocumentArchive:
         """,
     )
 
-    def __init__(self, dsn: str) -> None:
+    def __init__(
+        self,
+        dsn: str,
+        *,
+        schema: str | None = DEFAULT_PG_SCHEMA,
+    ) -> None:
         from .._extras import require_extra
 
         self._psycopg = require_extra("PostgresDocumentArchive", "psycopg", "pg")
         self.dsn = dsn
+        self.schema = validate_pg_schema(schema)
         self._ensure_schema()
 
     def _connect(self) -> Any:
         return self._psycopg.connect(self.dsn)
+
+    def _q(self, sql: str) -> str:
+        return qualify_pg_sql(sql, self.schema, ("archived_documents",))
 
     def _ensure_schema(self) -> None:
         connection = self._connect()
         try:
             cursor = connection.cursor()
             try:
+                prepare_pg_schema(
+                    cursor,
+                    schema=self.schema,
+                    tables=("archived_documents",),
+                    legacy_tables=("archived_documents",),
+                )
                 for statement in self._SCHEMA:
-                    cursor.execute(statement)
+                    cursor.execute(self._q(statement))
             finally:
                 cursor.close()
             connection.commit()
@@ -303,7 +328,8 @@ class PostgresDocumentArchive:
             cursor = connection.cursor()
             try:
                 cursor.execute(
-                    """
+                    self._q(
+                        """
                     INSERT INTO archived_documents
                         (source_id, uri, title, sections, metadata, updated_at)
                     VALUES (%s, %s, %s, %s, %s, now())
@@ -312,7 +338,8 @@ class PostgresDocumentArchive:
                         sections = EXCLUDED.sections,
                         metadata = EXCLUDED.metadata,
                         updated_at = now()
-                    """,
+                        """
+                    ),
                     (
                         source_id,
                         document.uri,
@@ -337,16 +364,20 @@ class PostgresDocumentArchive:
             try:
                 if source_id is None:
                     cursor.execute(
-                        "SELECT uri, title, sections, metadata "
-                        "FROM archived_documents "
-                        "WHERE uri = %s ORDER BY source_id LIMIT 1",
+                        self._q(
+                            "SELECT uri, title, sections, metadata "
+                            "FROM archived_documents "
+                            "WHERE uri = %s ORDER BY source_id LIMIT 1"
+                        ),
                         (uri,),
                     )
                 else:
                     cursor.execute(
-                        "SELECT uri, title, sections, metadata "
-                        "FROM archived_documents "
-                        "WHERE source_id = %s AND uri = %s",
+                        self._q(
+                            "SELECT uri, title, sections, metadata "
+                            "FROM archived_documents "
+                            "WHERE source_id = %s AND uri = %s"
+                        ),
                         (source_id, uri),
                     )
                 row = cursor.fetchone()
@@ -371,13 +402,17 @@ class PostgresDocumentArchive:
             try:
                 if source_id is None:
                     cursor.execute(
-                        "SELECT uri, title, sections, metadata "
-                        "FROM archived_documents ORDER BY source_id, uri"
+                        self._q(
+                            "SELECT uri, title, sections, metadata "
+                            "FROM archived_documents ORDER BY source_id, uri"
+                        )
                     )
                 else:
                     cursor.execute(
-                        "SELECT uri, title, sections, metadata "
-                        "FROM archived_documents WHERE source_id = %s ORDER BY uri",
+                        self._q(
+                            "SELECT uri, title, sections, metadata "
+                            "FROM archived_documents WHERE source_id = %s ORDER BY uri"
+                        ),
                         (source_id,),
                     )
                 rows = cursor.fetchall()
@@ -396,13 +431,15 @@ class PostgresDocumentArchive:
             cursor = connection.cursor()
             try:
                 cursor.execute(
-                    "SELECT uri FROM archived_documents WHERE source_id = %s",
+                    self._q("SELECT uri FROM archived_documents WHERE source_id = %s"),
                     (source_id,),
                 )
                 previous = {str(row[0]) for row in cursor.fetchall()}
                 for stale in previous - uris:
                     cursor.execute(
-                        "DELETE FROM archived_documents WHERE source_id = %s AND uri = %s",
+                        self._q(
+                            "DELETE FROM archived_documents WHERE source_id = %s AND uri = %s"
+                        ),
                         (source_id, stale),
                     )
             finally:

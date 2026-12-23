@@ -194,13 +194,13 @@ def answer(question: Question, evidence: Evidence) -> Linked[Artifact[Answer]]:
 | Слой | Что в коробке |
 | --- | --- |
 | **Flow и рецепты** | `Flow`, типизированные порты/ноды, `node.case`, `flow.join`, builder'ы рецептов |
-| **Tools и interop** | `@tool`, `create_tool_agent`, `ToolLoop`, MCP client/server, A2A |
+| **Tools и interop** | `@tool`, `create_tool_agent`, `ToolLoop` (типизированные события), `ObservationStore`, `ToolPolicy`, MCP client/server, A2A |
 | **Сессии и чат** | `SessionStore`, `Chat`, streaming/history, HITL-ходы |
 | **Трейсы и метрики** | `Tracer`/`TraceStore`, спаны, LLM/tool-вызовы, дашборды, OTLP/Langfuse, метрики |
 | **Оценка** | `ScenarioLab`, `Dataset` + детерминированные метрики + LLM-судьи, online eval, `reactifact check` |
 | **Знания** | опциональный `reactifact.knowledge`: connectors → chunks → гибридный поиск → индексы, `IndexSource` |
 | **Долговечность и replay** | коммиты, checkpoints, `SessionStore`, `replay`, `branch`/`merge`, детерминированный `context_hash` |
-| **Безопасность и контроль** | бюджеты, ретраи, guardrails, authz, квоты, HITL |
+| **Безопасность и контроль** | бюджеты, ретраи, guardrails, authz, квоты, `ToolPolicy`, HITL |
 | **Транспорты** | CLI, FastAPI, daemon, MCP, A2A; `app.http()`, `app.chat()` |
 
 Опциональные части (FastAPI, Postgres, Qdrant, MCP, A2A) — extras с ленивым

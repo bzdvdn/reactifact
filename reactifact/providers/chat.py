@@ -134,11 +134,15 @@ class OpenAICompatProvider(LLMProvider):
             choice = data["choices"][0]
             message = choice.get("message") or {}
             content = message.get("content") or ""
+            reasoning = (
+                message.get("reasoning_content") or message.get("reasoning") or ""
+            )
             return LLMResponse(
                 text=content,
                 raw=data,
                 finish_reason=choice.get("finish_reason"),
                 usage=data.get("usage") or {},
+                reasoning=str(reasoning) if isinstance(reasoning, str) else "",
             )
 
         return await with_retry(
@@ -178,6 +182,8 @@ class OpenAICompatProvider(LLMProvider):
                 choice = choices[0] if choices and isinstance(choices[0], dict) else {}
                 delta = choice.get("delta") or {}
                 text = delta.get("content")
+                reasoning = delta.get("reasoning_content") or delta.get("reasoning")
+                reasoning_text = str(reasoning) if isinstance(reasoning, str) else ""
                 finish_reason = choice.get("finish_reason")
                 tool_deltas: list[ToolCallDelta] = []
                 raw_tool_calls = delta.get("tool_calls")
@@ -217,13 +223,14 @@ class OpenAICompatProvider(LLMProvider):
                                     arguments=arguments,
                                 )
                             )
-                if text or usage or finish_reason or tool_deltas:
+                if text or reasoning_text or usage or finish_reason or tool_deltas:
                     yield LLMResponseChunk(
                         text=text or "",
                         finish_reason=finish_reason,
                         usage=usage,
                         tool_calls=tool_deltas,
                         raw=chunk_,
+                        reasoning=reasoning_text,
                     )
 
     async def aclose(self) -> None:

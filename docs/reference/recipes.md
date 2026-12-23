@@ -260,6 +260,24 @@ Reusable agent shapes. Recipes are documented by example in [Recipes](../en/reci
 
 ::: reactifact.recipes.record_hash
 
+## Observation Store
+
+### `ObservationStore`
+
+::: reactifact.recipes.ObservationStore
+
+### `InMemoryObservationStore`
+
+::: reactifact.recipes.InMemoryObservationStore
+
+### `ObservationStoreCompactor`
+
+::: reactifact.recipes.ObservationStoreCompactor
+
+### `make_observation_read_tool`
+
+::: reactifact.recipes.make_observation_read_tool
+
 ## Turn Context
 
 ### `TurnContext`

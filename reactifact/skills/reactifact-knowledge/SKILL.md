@@ -214,7 +214,10 @@ query_source = IndexSource.from_index(
 )
 ```
 
-`SqliteDocumentArchive` is the zero-config backend; `PostgresDocumentArchive`
+`PostgresDocumentArchive` and `PostgresJobLedger` default to the `reactifact`
+PostgreSQL schema (`schema=` overrides, `schema=None` keeps legacy search_path
+tables); `PgVectorIndex` tables also default to `reactifact`. `SqliteDocumentArchive`
+is the zero-config backend; `PostgresDocumentArchive`
 uses the `pg` extra. The pipeline writes changed documents and reconciles
 removed URIs only after a successful run. `Document.metadata` (sourceUrl, path,
 page id, update time) is stored with the text; `IndexSource.resolve_document`

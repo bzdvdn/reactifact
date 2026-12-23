@@ -30,8 +30,9 @@ Langfuse или Postgres.
   задержки, шаг (`LLMCall.step`), инструменты, переданные в запросе
   (`available_tools`), и сырые `tool_calls` от модели — видно, «модель не
   вызвала инструмент» или «инструмент ей не передали»; `temperature`/
-  `max_tokens`/`response_format` тоже записываются. Waterfall вкладывает вызов
-  в этот шаг.
+  `max_tokens`/`response_format` тоже записываются. Reasoning/thinking
+  провайдера хранится отдельно в `LLMCall.reasoning` (редактируется и
+  обрезается как `response`). Waterfall вкладывает вызов в этот шаг.
 - **Knowledge-операции** (`OperationRun`) — не-LLM и не-tool работа внутри шага
   при активном trace: embedding (`OperationKind.EMBEDDING`), index
   search/upsert/keyword/count (`OperationKind.INDEX`),
@@ -219,6 +220,12 @@ reactifact trace traces.db <run_id> --why --filter evidence
 `skipped_missing_input`, `event_unmatched`, `stage_enter`/`stage_settled`,
 fallback/outcome); `--filter` сужает список. Тот же список виден на странице
 трейса и в `RunTrace.decisions`.
+
+Решения tool-политики тоже записываются: при `ToolLoop(tool_policy=...)` каждый
+вызов пишет decision `tool_policy` (reason/код с деталями `action`, `code`,
+`tool`, `call_id`, `round`) до `guard_tool`, поэтому заблокированные вызовы в
+трейсе и `--why` объясняют, был ли это отказ authz или требование одобрения
+(`APPROVAL_REQUIRED`/`FORBIDDEN`).
 
 `pipeline.to_application(config=RunConfig(traces=True))` или `RunConfig(traces="traces.db")` пишет каждый запуск без ручной
 сборки `Tracer`; `result.trace_id` и `await result.trace()` читают его обратно.
@@ -469,6 +476,14 @@ Langfuse мапит суммарные чтения/записи в `input`/`out
 в их UI; каждый отработавший шаг становится дочерней observation, так что
 waterfall показывает шаги `Consume → Step`. SQLite `TraceStore` остаётся одним
 из источников для веб-дашборда; Postgres зеркалирует ту же схему `runs`/`spans`.
+
+Таблицы Postgres по умолчанию живут в схеме **`reactifact`** (`runs`, `spans`,
+`tags`, `run_tags`, `hitl_questions`) и создаются по требованию. Передайте
+`schema="public"` или `schema=None`, чтобы оставить legacy-таблицы без
+квалификации/search_path, либо другое простое имя. Если в текущей схеме
+соединения есть legacy-таблицы, а целевая схема `reactifact` пуста, инициализация
+бросает понятную ошибку вместо молчаливых пустых таблиц — перенесите их через
+`ALTER TABLE public.<table> SET SCHEMA reactifact` (или укажите `schema="public"`).
 
 И `TraceStore`, и `PostgresStore` реализуют `TraceReader` (async `query`/`get`),
 поэтому `create_trace_router` работает и с теми, и с другими: укажите дашборду

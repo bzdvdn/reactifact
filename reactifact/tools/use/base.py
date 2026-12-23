@@ -104,6 +104,7 @@ class _ToolUseAgentBase:
         answer_id: str | ArtifactKey[ToolAnswer] | None = None,
         answer_id_of: AnswerIdOf | None = None,
         on_event: ToolEventHandler | None = None,
+        on_typed_event: Callable[[Any], Any] | None = None,
     ):
         if answer_id is not None and answer_id_of is not None:
             raise TypeError("pass answer_id= or answer_id_of=, not both")
@@ -115,6 +116,7 @@ class _ToolUseAgentBase:
         self.answer_id = answer_id
         self.answer_id_of = answer_id_of
         self.on_event = on_event
+        self.on_typed_event = on_typed_event
         self.name = name
         self.system = system
         self.tools = (

@@ -28,10 +28,18 @@ await app.run_context(ctx)
 A `RunTrace` holds `outcome`, `duration_ms`, and one `AgentSpan` per agent run
 with its `reads`/`writes` (`ArtifactRef`: `data_type`, `op_type`, truncated
 `data`), `relations` (`RelationRef`), `llm_calls` (`LLMCall`: provider, model,
-tokens, latency, `prompt_hash`, error) and `error`. `store.query(session_id=…,
-outcome=…, tags=…, q=…)` reads runs back; `store.tag_runs(...)` /
-`list_tags(...)` annotate them for review. Sinks: `OTLPTracer` (OpenTelemetry)
-and `LangfuseTracer`; `TraceStore` also has a `PostgresStore` variant.
+tokens, latency, `prompt_hash`, error, and `reasoning` separated from
+`response`) and `error`. `store.query(session_id=…, outcome=…, tags=…, q=…)`
+reads runs back; `store.tag_runs(...)` / `list_tags(...)` annotate them for
+review. Sinks: `OTLPTracer` (OpenTelemetry) and `LangfuseTracer`; `TraceStore`
+also has a `PostgresStore` variant.
+
+PostgreSQL-backed stores (`PostgresStore`, `PostgreSQLKVBackend`,
+`PostgresDocumentArchive`, `PostgresJobLedger`, `PgVectorIndex`) default to the
+`reactifact` schema; pass `schema="public"`/`schema=None` for legacy
+search_path tables or another identifier for a custom namespace. If legacy
+tables exist in the current schema while `reactifact` is empty, initialization
+raises an actionable error instead of silently showing empty data.
 
 ## Trace table columns
 
@@ -109,7 +117,9 @@ columns = [
 a span: `skipped_guard` (code/phase), `skipped_gate` (event mismatch/missing
 input/stale event), `skipped_missing_input` (parameter and expected types),
 `event_unmatched`, `stage_enter`/`stage_settled`, `fallback` and non-completed
-`outcome`. `TraceLimits(max_decisions=...)` bounds the list.
+`outcome`, plus `tool_policy` for `ToolLoop(tool_policy=...)` decisions
+(action/code/tool/call_id/round). `TraceLimits(max_decisions=...)` bounds the
+list.
 
 ```bash
 reactifact trace traces.db <run_id> --why
@@ -233,7 +243,10 @@ assert session.loaded
 ```
 
 Session KV backends: `InMemoryKVBackend`, `FileKVBackend`, `SQLiteKVBackend`,
-`PostgreSQLKVBackend` (the `pg` extra, an `AppendBackend`). Checkpoint backends
+`PostgreSQLKVBackend` (the `pg` extra, an `AppendBackend`). PostgreSQL-backed
+stores use the `reactifact` schema by default (`schema=` overrides;
+`schema=None` keeps legacy search_path tables; legacy data in the current
+schema raises an actionable error instead of silently hiding it). Checkpoint backends
 (`FileBackend`, `SQLiteBackend`) snapshot the working tree/commit chain for
 branching and time travel.
 

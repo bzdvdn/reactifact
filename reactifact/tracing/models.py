@@ -46,6 +46,8 @@ class LLMCall(BaseModel):
     model: str = ""
     messages: list[dict[str, Any]] = Field(default_factory=list)
     response: str = ""
+    #: Provider reasoning/thinking text, kept separate from `response`.
+    reasoning: str = ""
     #: Tool names offered in the request (from `LLMRequest.extra["tools"]`).
     #: Empty means the model had no tools to call.
     available_tools: list[str] = Field(default_factory=list)

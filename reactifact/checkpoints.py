@@ -16,6 +16,13 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 from typing import Any, cast
 
+from ._pg_schema import (
+    DEFAULT_PG_SCHEMA,
+    prepare_pg_schema_async,
+    qualify_pg_sql,
+    validate_pg_schema,
+)
+
 
 class CheckpointBackend(ABC):
     """Interface for saving and loading the Workspace state (single blob)."""
@@ -576,13 +583,24 @@ class PostgreSQLKVBackend(AppendBackend):
     The pool **self-heals**: a query cancelled mid-flight (a client that drops
     a streaming turn) or any protocol error discards that connection; the next
     attempt reconnects, so one bad query cannot wedge the store.
+
+    Tables live in the ``reactifact`` PostgreSQL schema by default (``schema=``
+    overrides it; ``schema=None`` keeps the legacy unqualified/search_path
+    behaviour). The schema is created on demand.
     """
 
-    def __init__(self, dsn: str, *, max_connections: int = 4):
+    def __init__(
+        self,
+        dsn: str,
+        *,
+        max_connections: int = 4,
+        schema: str | None = DEFAULT_PG_SCHEMA,
+    ):
         from ._extras import require_extra
 
         self._psycopg = require_extra("PostgreSQLKVBackend", "psycopg", "pg")
         self.dsn = dsn
+        self.schema = validate_pg_schema(schema)
         self.max_connections = max(1, int(max_connections))
         self._pools: weakref.WeakKeyDictionary[Any, _KVPostgresPool] = (
             weakref.WeakKeyDictionary()
@@ -598,6 +616,9 @@ class PostgreSQLKVBackend(AppendBackend):
 
     async def _new_connection(self) -> Any:
         return await self._psycopg.AsyncConnection.connect(self.dsn)
+
+    def _q(self, sql: str) -> str:
+        return qualify_pg_sql(sql, self.schema, ("kv_entries", "append_entries"))
 
     def _pool(self) -> _KVPostgresPool:
         loop = asyncio.get_running_loop()
@@ -638,18 +659,30 @@ class PostgreSQLKVBackend(AppendBackend):
                 try:
                     async with self._lease() as conn:
                         async with conn.cursor() as cur:
-                            await cur.execute(
-                                "CREATE TABLE IF NOT EXISTS kv_entries "
-                                "(key TEXT PRIMARY KEY, data TEXT NOT NULL)"
+                            await prepare_pg_schema_async(
+                                cur,
+                                schema=self.schema,
+                                tables=("kv_entries", "append_entries"),
+                                legacy_tables=("kv_entries", "append_entries"),
                             )
                             await cur.execute(
-                                "CREATE TABLE IF NOT EXISTS append_entries "
-                                "(seq BIGSERIAL PRIMARY KEY, "
-                                "key TEXT NOT NULL, data TEXT NOT NULL)"
+                                self._q(
+                                    "CREATE TABLE IF NOT EXISTS kv_entries "
+                                    "(key TEXT PRIMARY KEY, data TEXT NOT NULL)"
+                                )
                             )
                             await cur.execute(
-                                "CREATE INDEX IF NOT EXISTS idx_append_entries_key "
-                                "ON append_entries(key, seq)"
+                                self._q(
+                                    "CREATE TABLE IF NOT EXISTS append_entries "
+                                    "(seq BIGSERIAL PRIMARY KEY, "
+                                    "key TEXT NOT NULL, data TEXT NOT NULL)"
+                                )
+                            )
+                            await cur.execute(
+                                self._q(
+                                    "CREATE INDEX IF NOT EXISTS idx_append_entries_key "
+                                    "ON append_entries(key, seq)"
+                                )
                             )
                         await conn.commit()
                     self._schema_ready = True
@@ -688,7 +721,7 @@ class PostgreSQLKVBackend(AppendBackend):
             try:
                 async with self._lease() as conn:
                     async with conn.cursor() as cur:
-                        await cur.execute(sql, params)
+                        await cur.execute(self._q(sql), params)
                         result = await getattr(cur, fetch)() if fetch else None
                     await conn.commit()
                     return result
@@ -708,7 +741,7 @@ class PostgreSQLKVBackend(AppendBackend):
                 async with self._lease() as conn:
                     async with conn.cursor() as cur:
                         for sql, params in statements:
-                            await cur.execute(sql, params)
+                            await cur.execute(self._q(sql), params)
                     await conn.commit()
                     return
             except self._psycopg.Error:

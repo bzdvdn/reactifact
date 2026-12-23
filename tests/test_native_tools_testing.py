@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from pydantic import BaseModel
@@ -58,7 +59,7 @@ from reactifact.testing.mock import (
     _FailingProxy,
 )
 from reactifact.testing.runtime import arun_agents, run_agents
-from reactifact.tools import ToolError, ToolOutput
+from reactifact.tools import FinalAnswer, ToolError, ToolOutput
 from reactifact.tools.agent import AgentAsTool, _agent_name, _as_groups
 from reactifact.tools.use import (
     DeferredToolGroup,
@@ -1178,3 +1179,20 @@ def test_native_tool_use_supports_deferred_tool_groups():
     assert "load_tools" in llm.tools_seen[0]
     assert "lazy_native_tool" not in llm.tools_seen[0]
     assert "lazy_native_tool" in llm.tools_seen[1]
+
+
+def test_create_tool_agent_forwards_typed_native_events() -> None:
+    typed: list[Any] = []
+
+    flow = _agent_flow(mode="native", on_typed_event=typed.append)
+    res = _run_flow(
+        flow,
+        NativeLLM([_tool_call("lookup", {"query": "x"}), _native_answer("done")]),
+    )
+    assert res.latest(Reply).data.text == "done"
+    assert typed[0].kind == "round_start"
+    assert isinstance(typed[-1], FinalAnswer)
+    assert typed[-1].text == "done"
+
+    with pytest.raises(TypeError, match="hitl=False"):
+        _agent_flow(hitl=True, on_typed_event=typed.append)

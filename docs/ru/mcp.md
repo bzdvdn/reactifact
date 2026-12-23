@@ -49,6 +49,45 @@ HTTP — передайте `headers` для сервера, требующег�
 `mcp.ClientSession`; используйте `mcp_tools(session)` напрямую, если сами
 управляете сессией (свой транспорт, …).
 
+### Долгоживущий клиент: refresh, ресурсы, промпты
+
+Для долгоживущего сервера или когда кроме инструментов нужны ресурсы/промпты
+используйте `mcp_stdio_client` / `mcp_http_client` (те же аргументы). Они
+отдают `MCPClient` вокруг инициализированной сессии:
+
+```python
+# not-run: illustrative
+from reactifact.mcp import mcp_stdio_client
+
+async with mcp_stdio_client(
+    "npx",
+    ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"],
+    prefix="fs.",
+) as client:
+    tools = await client.tools()            # кэш; первый вызов делает list_tools
+    assert tools[0].name.startswith("fs.")
+    out = await tools[0].execute({...})     # вызывает удалённое имя без префикса
+
+    tools = await client.refresh_tools()    # перечитать после изменения набора
+    direct = await client.call_tool("read_file", {"path": "/tmp/a"})  # имя на сервере
+
+    resources = await client.list_resources()
+    templates = await client.list_resource_templates()
+    body = await client.read_resource("context://artifact/<id>")
+    prompts = await client.list_prompts()
+    prompt = await client.get_prompt("summarize", {"topic": "release"})
+
+    # после переподключения транспорта:
+    tools = await client.attach(new_session)  # сбрасывает кэш и перечитывает
+```
+
+`prefix=` задаёт namespace для локальных имён `Tool` (`fs.read_file`), а вызов
+всё равно уходит под удалённым именем — это избегает коллизий, когда несколько
+MCP-серверов собраны в одном `tools=`. `attach(session, refresh=False)` меняет
+сессию без list_tools; следующий `tools()` подгрузит лениво. Методы ресурсов и
+промптов возвращают объекты результата MCP SDK напрямую. У `MCPTool` есть
+`call_name`, если нужно серверное имя именованного инструмента.
+
 ### OAuth (client_credentials)
 
 Для сервера, требующего OAuth вместо статического заголовка,

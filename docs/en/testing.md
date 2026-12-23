@@ -170,6 +170,41 @@ result.assert_golden("scenarios/data/gpu.golden.json")
 
 A missing file or `update=True`/`REACTIFACT_GOLDEN_UPDATE=1` writes the snapshot.
 
+## Trace-to-test regressions
+
+Turn a finished `RunTrace` into a reusable JSON scenario with
+`scenario_from_trace(trace)`. It infers seed artifacts from external reads
+(reads whose artifact was not written during the run) and captures the outcome,
+executed agents, tool names and optional request fields. If a seed payload was
+clipped by trace limits (its JSON ends with `…`), extraction raises
+`ScenarioError` — pass `seed=` explicitly (a Pydantic model, `Artifact`, or a
+sequence of them):
+
+```python
+# not-run: illustrative
+from reactifact.testing import ScenarioLab, TraceScenario, scenario_from_trace
+
+scenario = scenario_from_trace(result.trace, seed=Question(text="hello"))
+scenario.save("scenarios/question.json")
+
+# later / in CI:
+loaded = TraceScenario.load("scenarios/question.json")
+verified = await loaded.verify(ScenarioLab(app))
+assert verified.artifacts(Answer).exists().text == "..."
+
+# or bind a fresh lab directly:
+bound = ScenarioLab.from_trace(app, result.trace, seed=Question(text="hello"))
+verified = await bound.verify()
+```
+
+`verify()` reruns the seed(s) and raises `AssertionFailure` if the outcome,
+executed tools or agent set drift. Export a scenario from the CLI too:
+
+```bash
+reactifact scenario --from-trace traces.db --run-id <id> --output scenario.json
+# or read a trace from Postgres with --dsn postgresql://...
+```
+
 ## Debugging a run
 
 `result.explain()` and `scenario.explain()` dump artifacts by type, relations,
@@ -204,6 +239,7 @@ to skip, and provides a `scenario_lab` fixture. Outside pytest:
 ```bash
 reactifact scenario examples.repair.scenarios
 reactifact scenario examples.knowledge.scenarios --mode replay
+reactifact scenario --from-trace traces.db --run-id <id> --output scenario.json
 reactifact check my_app.flow:build_flow --scenarios examples.repair.scenarios
 ```
 

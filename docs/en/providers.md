@@ -241,9 +241,24 @@ backing for the vendor factories. It supports:
   `GeminiProvider`; `LLMRequest.extra` forwards provider-specific payload
   fields (with `model` still acting as the model override).
 - Native tool calling (`native_complete`, `ToolLoop`,
-  `ToolUse(mode="native")`) speaks the OpenAI-compatible `tools`/`tool_calls`
-  wire shape plus textual DSML/Hermes fallback. Anthropic and Gemini native
-  tool APIs are not mapped yet; use the default JSON `ToolUse` mode with them.
+  `ToolUse(mode="native")`) works across OpenAI-compatible `tools`/`tool_calls`,
+  Anthropic Messages `tool_use`/`tool_result` blocks, and Gemini
+  `functionCall`/`functionResponse` parts (including streaming deltas), plus
+  textual DSML/Hermes fallback.
+- Reasoning/thinking stays separate from the answer: Anthropic `thinking`
+  blocks, Gemini `thought` parts and OpenAI-compatible
+  `reasoning_content`/`reasoning` populate `LLMResponse.reasoning` (and
+  streamed `LLMResponseChunk.reasoning`). `RecordingLLM` records it as
+  `LLMCall.reasoning`, `MaskingLLM` restores placeholders in it, and
+  `ToolLoop(stream=True)` emits `ReasoningDelta` events. Usage counts and the
+  provider's `finish_reason`/`stop_reason` are preserved consistently,
+  including terminal stream chunks.
+- Structured output maps `response_format` to each provider's native schema:
+  Anthropic adds a forced `tool_use` tool with the JSON Schema and parses its
+  input JSON; Gemini sets `response_mime_type: application/json` plus
+  `responseSchema`; OpenAI-compatible forwards `response_format`.
+  `structured_llm`/`json_schema_llm` therefore work across Anthropic, Gemini
+  and OpenAI-compatible providers, not just OpenAI.
 
 11 of the vendor `*_llm` factories below (Cerebras, DeepSeek, Fireworks,
 GitHub Models, Groq, NVIDIA NIM, Perplexity, Qwen, Together, xAI, z.ai) are

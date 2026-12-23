@@ -293,7 +293,9 @@ rerank = llm_reranker(
 
 `PgVectorIndex` требует `pip install "reactifact[pg]"` и базу с расширением
 pgvector. Передайте `dsn=` или `dsn_env=`; `text_search_config` по умолчанию
-`simple` (языконейтрально), можно `english` для стемминга. Если `dimensions=`
+`simple` (языконейтрально), можно `english` для стемминга. Таблица по умолчанию
+живёт в PostgreSQL-схеме `reactifact` (`schema=` переопределяет, `schema=None`
+оставляет legacy-размещение по search_path). Если `dimensions=`
 не передан, размерность `vector(n)` существующей таблицы читается из схемы БД,
 поэтому после перезапуска приложения можно искать и делать reconcile без
 повторного указания размерности; upsert вектора другой размерности всё равно
@@ -458,9 +460,11 @@ source = IndexSource(pipeline, expand="document", archive=archive)
 Pipeline записывает каждый успешно извлечённый документ и после успешного
 запуска удаляет URI, которых больше нет, по тем же правилам «не удалять при
 ошибке», что и индекс. `PostgresDocumentArchive(dsn)` использует extra
-``pg`` для флота воркеров; для другого backend реализуйте протокол
-`DocumentArchive`. Существующие SQLite/Postgres-архивы 0.38 мигрируются на
-месте колонкой `metadata` (старые строки читаются как `{}`).
+``pg`` для флота воркеров и по умолчанию схему `reactifact` (`schema=`
+переопределяет, `schema=None` оставляет legacy-таблицы search_path); для
+другого backend реализуйте протокол `DocumentArchive`. Существующие
+SQLite/Postgres-архивы 0.38 мигрируются на месте колонкой `metadata` (старые
+строки читаются как `{}`).
 
 `Document.metadata` несёт исходные детали (`sourceUrl`, path, project, page
 id, время обновления, …). Экстракторы копируют его из
@@ -718,7 +722,9 @@ reports = run_specs_sync(
 
 `failure_kind(exc)` относит `SourceError`, таймауты и ошибки соединения к
 `TRANSIENT`, остальное — к `PERMANENT`, чтобы очередь ретраила только то, что
-может завершиться успешно.
+может завершиться успешно. `PostgresJobLedger` и `PostgresDocumentArchive` по
+умолчанию используют PostgreSQL-схему `reactifact`; `schema=` задаёт другую,
+`schema=None` оставляет legacy-таблицы search_path.
 
 ## Offload-политика
 

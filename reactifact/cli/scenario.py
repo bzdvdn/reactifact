@@ -26,6 +26,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
+from typing import Any
 
 from ..testing.events import ScenarioEvent, reset_event_sink, set_event_sink
 from ..testing.exceptions import ScenarioSkip
@@ -216,9 +217,56 @@ def render_run(run: ScenarioRun, *, show_state: bool = True) -> None:
     print(f"\n{run.summary()}")
 
 
+def _export_from_trace(args: argparse.Namespace) -> int:
+    import json
+
+    from ..testing.trace_scenario import scenario_from_trace
+    from ..tracing import PostgresStore, TraceStore
+
+    async def export() -> int:
+        try:
+            if args.dsn:
+                store: Any = PostgresStore(args.dsn)
+            else:
+                path = Path(args.from_trace)
+                if not path.exists():
+                    print(f"trace store not found: {args.from_trace}", file=sys.stderr)
+                    return 1
+                store = TraceStore(args.from_trace)
+            trace_id = args.run_id
+            if trace_id is None:
+                result = await store.query(limit=1)
+                items = result.get("items") or []
+                if not items:
+                    print("no traces found")
+                    return 1
+                trace_id = str(items[0]["id"])
+            trace = await store.get(trace_id)
+        except Exception as exc:  # noqa: BLE001 — CLI boundary
+            print(f"could not read trace: {exc}", file=sys.stderr)
+            return 1
+        if trace is None:
+            print(f"trace {trace_id!r} not found")
+            return 1
+        scenario = scenario_from_trace(trace)
+        if args.output:
+            scenario.save(args.output)
+            print(f"wrote {args.output}")
+        else:
+            print(json.dumps(scenario.to_dict(), indent=2, ensure_ascii=False))
+        return 0
+
+    return asyncio.run(export())
+
+
 def cmd_scenario(args: argparse.Namespace) -> int:
+    if args.from_trace or args.dsn:
+        return _export_from_trace(args)
     if args.mode is not None:
         os.environ[MODE_ENV_VAR] = args.mode
+    if not args.modules:
+        print("reactifact scenario: pass scenario module(s) or --from-trace STORE")
+        return 1
 
     cases = collect(args.modules)
     if args.filter:
@@ -255,8 +303,29 @@ def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None
     )
     p_scenario.add_argument(
         "modules",
-        nargs="+",
+        nargs="*",
         help='dotted module path(s) to import, e.g. "examples.repair.scenarios"',
+    )
+    p_scenario.add_argument(
+        "--from-trace",
+        metavar="TRACE_STORE",
+        default=None,
+        help="export a TraceScenario JSON from a trace store instead of running modules",
+    )
+    p_scenario.add_argument(
+        "--run-id",
+        default=None,
+        help="with --from-trace: trace id (default: latest)",
+    )
+    p_scenario.add_argument(
+        "--output",
+        default=None,
+        help="with --from-trace: write scenario JSON here (default: stdout)",
+    )
+    p_scenario.add_argument(
+        "--dsn",
+        default=None,
+        help="with --from-trace: read from Postgres via PostgresStore",
     )
     p_scenario.add_argument(
         "-k",

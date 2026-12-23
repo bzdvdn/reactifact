@@ -21,11 +21,25 @@ entry when the version is bumped:
 
 ## Upgrading
 
-0.40.0 has a [migration guide](migration-0.40.md); 0.38.0 has [its own](migration-0.38.md); 0.35.0 has [its own](migration-0.35.md); 0.33.0 has [its own](migration-0.33.md); 0.31.0 has [its own](migration-0.31.md); 0.30.0 has [its own](migration-0.30.md); 0.25.0 has [its own](migration-0.25.md); 0.24.0 has [its own](migration-0.24.md); 0.23.0 has [its own](migration-0.23.md); 0.20.0 has [its own](migration-0.20.md). `CHANGELOG.md`
+0.46.0 has a [migration guide](migration-0.46.md); 0.40.0 has a [migration guide](migration-0.40.md); 0.38.0 has [its own](migration-0.38.md); 0.35.0 has [its own](migration-0.35.md); 0.33.0 has [its own](migration-0.33.md); 0.31.0 has [its own](migration-0.31.md); 0.30.0 has [its own](migration-0.30.md); 0.25.0 has [its own](migration-0.25.md); 0.24.0 has [its own](migration-0.24.md); 0.23.0 has [its own](migration-0.23.md); 0.20.0 has [its own](migration-0.20.md). `CHANGELOG.md`
 remains the source of truth for what changed between versions, and breaking
 entries are marked per the rule above. A few changes worth knowing if you're
 crossing them (see also [migrating.md](migrating.md) for porting from other
 frameworks):
+
+- **0.46.0** — provider parity and tooling hardening: Anthropic/Gemini native
+  tool calling, reasoning/thinking separated as `LLMResponse.reasoning`/
+  `LLMCall.reasoning`, Anthropic forced-tool and Gemini `responseSchema`
+  structured output; typed `ToolLoop` events (`ToolLoopEvent`, `ReasoningDelta`,
+  per-run `on_event=`/`iter_events`, `ToolUse(on_typed_event=...)`);
+  `ObservationStore` recipe; `TraceScenario`/`scenario_from_trace` trace-to-test
+  plus `reactifact scenario --from-trace`; MCP `MCPClient` lifecycle
+  (prefix/refresh/attach/resources/prompts) and `tool_policy=`
+  (`DefaultToolPolicy`, `ToolPolicyDecision`, audit decisions). PostgreSQL
+  stores now default to the `reactifact` schema with a legacy-table guard.
+  Breaking: `ToolLoop.on_event` takes typed events, and existing Postgres tables
+  in `public` need `schema="public"` or moving to `reactifact` — see the
+  [0.46 migration guide](migration-0.46.md).
 
 - **0.45.0** — streaming native tool calls (`LLMResponseChunk.tool_calls`,
   `OpenAICompatProvider.stream`, `native_stream`/accumulators, streamed

@@ -6,15 +6,26 @@ in the `mcp` SDK.
 
 from __future__ import annotations
 
-from .client import MCPTool, mcp_http_tools, mcp_stdio_tools, mcp_tools
+from .client import (
+    MCPClient,
+    MCPTool,
+    mcp_http_client,
+    mcp_http_tools,
+    mcp_stdio_client,
+    mcp_stdio_tools,
+    mcp_tools,
+)
 from .oauth import InMemoryTokenStorage, oauth_client_credentials
 from .server import create_mcp_server
 
 __all__ = [
     "InMemoryTokenStorage",
+    "MCPClient",
     "MCPTool",
     "create_mcp_server",
+    "mcp_http_client",
     "mcp_http_tools",
+    "mcp_stdio_client",
     "mcp_stdio_tools",
     "mcp_tools",
     "oauth_client_credentials",

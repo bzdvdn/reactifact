@@ -341,10 +341,12 @@ uv run python -m examples.masking --live   # OPENROUTER_API_KEY / OPENAI_BASE_UR
 
 **Что показывает:** расширение core `ToolLoop` через хуки: `guard_tool`
 блокирует destructive-инструмент с причиной, `summarize_observation` сворачивает
-старые наблюдения, `on_tool_result`/`on_event` сообщают прогресс с round/call
-id, `stream=True` принимает нативные tool-call дельты, а явный `max_tool_calls`
-ограничивает выполнения. Scripted-провайдер детерминирован и не требует ключей
-или сети; MCP-инструменты из `reactifact.mcp` подключаются в тот же `tools=`.
+старые наблюдения, `on_event(event)` получает типизированные lifecycle-события
+(с round/call id), `on_tool_result` сообщает прогресс по вызовам,
+`stream=True` принимает нативные tool-call дельты как типизированные события, а
+явный `max_tool_calls` ограничивает выполнения. Scripted-провайдер детерминирован
+и не требует ключей или сети; MCP-инструменты из `reactifact.mcp` подключаются
+в тот же `tools=`.
 
 ```bash
 uv run python -m examples.tool_loop_policy

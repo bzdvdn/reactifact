@@ -199,10 +199,15 @@ class MaskingLLM(LLMProvider):
         masked_request, vault, counts = self._mask_request(request)
         response = await self._inner.complete(masked_request)
         text = self._unmask(request, response.text, vault)
+        reasoning = (
+            self._unmask(request, response.reasoning, vault)
+            if response.reasoning
+            else response.reasoning
+        )
         self._emit(counts, vault.unknown_placeholders, vault.repaired_placeholders)
-        if text == response.text:
+        if text == response.text and reasoning == response.reasoning:
             return response
-        return replace(response, text=text)
+        return replace(response, text=text, reasoning=reasoning)
 
     def stream(self, request: LLMRequest) -> AsyncIterator[LLMResponseChunk]:
         return self._stream(request)
@@ -210,14 +215,18 @@ class MaskingLLM(LLMProvider):
     async def _stream(self, request: LLMRequest) -> AsyncIterator[LLMResponseChunk]:
         masked_request, vault, counts = self._mask_request(request)
         restorer = StreamUnmasker(vault)
+        reasoning_restorer = StreamUnmasker(vault)
         finished = False
         async for chunk in self._inner.stream(masked_request):
             text = restorer.feed(chunk.text)
+            reasoning = reasoning_restorer.feed(chunk.reasoning)
             if chunk.finish_reason is not None:
                 text += restorer.flush()
+                reasoning += reasoning_restorer.flush()
                 finished = True
             if (
                 text
+                or reasoning
                 or chunk.usage is not None
                 or chunk.finish_reason is not None
                 or chunk.tool_calls
@@ -228,11 +237,13 @@ class MaskingLLM(LLMProvider):
                     usage=chunk.usage,
                     tool_calls=list(chunk.tool_calls),
                     raw=chunk.raw,
+                    reasoning=reasoning,
                 )
         if not finished:
             tail = restorer.flush()
-            if tail:
-                yield LLMResponseChunk(text=tail)
+            reasoning_tail = reasoning_restorer.flush()
+            if tail or reasoning_tail:
+                yield LLMResponseChunk(text=tail, reasoning=reasoning_tail)
         self._emit(counts, vault.unknown_placeholders, vault.repaired_placeholders)
 
     async def aclose(self) -> None:

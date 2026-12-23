@@ -141,6 +141,12 @@ from .memory import (
     llm_summarizer,
 )
 from .memory_store import MemoryHit, MemoryRecord, MemoryStore, record_hash
+from .observation_store import (
+    InMemoryObservationStore,
+    ObservationStore,
+    ObservationStoreCompactor,
+    make_observation_read_tool,
+)
 from .plan_execute import PlanExecute, add_plan_execute
 from .reflection import ReflectionLoop, add_reflection_loop
 from .resolve import add_materialize_doc
@@ -208,6 +214,10 @@ __all__ = [
     "MemoryRecord",
     "MemoryStore",
     "record_hash",
+    "ObservationStore",
+    "InMemoryObservationStore",
+    "ObservationStoreCompactor",
+    "make_observation_read_tool",
     "Transcript",
     "TranscriptEntry",
     "TurnContext",

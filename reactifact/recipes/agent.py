@@ -98,6 +98,7 @@ def _mount_tool_loop(
     answer_id: Any | None = None,
     answer_id_of: Callable[..., str | None] | None = None,
     on_event: Callable[[str, dict[str, Any]], Any] | None = None,
+    on_typed_event: Callable[[Any], Any] | None = None,
 ) -> Port[ToolAnswer]:
     loop: Any
     if hitl:
@@ -106,10 +107,11 @@ def _mount_tool_loop(
             or deferred_tool_groups
             or native_answer_ok is not None
             or on_event is not None
+            or on_typed_event is not None
         ):
             raise TypeError(
                 "create_tool_agent: mode/native_answer_ok/on_event/"
-                "deferred_tool_groups require hitl=False"
+                "on_typed_event/deferred_tool_groups require hitl=False"
             )
         loop = ToolUseHITL(
             system,
@@ -154,6 +156,7 @@ def _mount_tool_loop(
             answer_id=answer_id,
             answer_id_of=answer_id_of,
             on_event=on_event,
+            on_typed_event=on_typed_event,
         )
 
     source_port = _source_port(source)
@@ -272,6 +275,7 @@ def create_tool_agent(
     answer_id: Any | None = None,
     answer_id_of: Callable[..., str | None] | None = None,
     on_event: Callable[[str, dict[str, Any]], Any] | None = None,
+    on_typed_event: Callable[[Any], Any] | None = None,
 ) -> Port[OutputT]:
     """Mount an LLM tool loop from ``source`` and expose its typed output port.
 
@@ -315,6 +319,7 @@ def create_tool_agent(
         answer_id=answer_id,
         answer_id_of=answer_id_of,
         on_event=on_event,
+        on_typed_event=on_typed_event,
     )
     if finish is None:
         return cast(Port[OutputT], tool_port)

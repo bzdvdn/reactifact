@@ -37,7 +37,10 @@ index, а commit-операции `Create`/`Update` ссылаются на те
 запись, а `load_bundle` забирает снапшот и журнал вместе. Для многошаговых ходов
 используйте `session_save_policy="per_turn"` — сохранение раз на ход, а не на
 каждое поколение. Многие одновременные сессии читаются/пишутся параллельно, не
-деля одно libpq-соединение.
+деля одно libpq-соединение. Его таблицы `kv_entries` и `append_entries` по
+умолчанию живут в PostgreSQL-схеме `reactifact` (`schema=` переопределяет,
+`schema=None` оставляет legacy-таблицы search_path); см. заметку про схему и
+миграцию в [Observability](observability.md).
 
 `SessionStore(backend, compact_every=N)` ограничивает append-журнал: примерно
 каждые N сохранений снапшот перезаписывается, а записи очищаются. По

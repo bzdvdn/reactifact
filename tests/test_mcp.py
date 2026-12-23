@@ -12,6 +12,7 @@ import pytest
 from pydantic import BaseModel
 from reactifact import Context
 from reactifact.mcp import (
+    MCPClient,
     create_mcp_server,
     mcp_http_tools,
     mcp_tools,
@@ -379,3 +380,42 @@ def test_oauth_client_credentials_defaults_to_in_memory_storage():
         issuer="https://auth.example.invalid",
     )
     assert isinstance(auth.context.storage, InMemoryTokenStorage)
+
+
+def test_mcp_client_namespaces_refreshes_and_exposes_resources_and_prompts():
+    ctx = Context()
+    artifact = ctx.create(Answer(text="client-state"))
+    server = create_mcp_server([add], context=ctx, name="test")
+
+    async def scenario():
+        async with connected(server) as session:
+            client = MCPClient(session, prefix="math.")
+            tools = await client.tools()
+            assert [t.name for t in tools] == ["math.add"]
+            output = await tools[0].execute({"a": 2, "b": 3})
+            assert output.text == "5"
+            direct = await client.call_tool("add", {"a": 4, "b": 5})
+            assert direct.text == "9"
+
+            refreshed = await client.refresh_tools()
+            assert [t.name for t in refreshed] == ["math.add"]
+            assert await client.refresh() is not None
+
+            reattached = await client.attach(session)
+            assert [t.name for t in reattached] == ["math.add"]
+            assert await client.attach(session, refresh=False) == []
+            assert [t.name for t in await client.tools()] == ["math.add"]
+
+            resources = await client.list_resources()
+            assert resources.resources == []
+            templates = await client.list_resource_templates()
+            assert any(
+                "context://artifacts" in t.uri_template
+                for t in templates.resource_templates
+            )
+            read = await client.read_resource(f"context://artifact/{artifact.id}")
+            assert "client-state" in read.contents[0].text
+            prompts = await client.list_prompts()
+            assert prompts.prompts == []
+
+    run(scenario())

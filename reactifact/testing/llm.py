@@ -66,11 +66,15 @@ class ScriptedLLM(LLMProvider):
                 if choices and isinstance(choices[0], dict)
                 else None
             )
+            reasoning = (
+                message.get("reasoning_content") or message.get("reasoning") or ""
+            )
             return LLMResponse(
                 text=str(text or ""),
                 raw=body,
                 finish_reason=finish_reason,
                 usage=usage,
+                reasoning=str(reasoning or ""),
             )
         raise TypeError(
             "ScriptedLLM expects LLMResponse, str, or a dict with raw=True; "
@@ -92,13 +96,14 @@ class ScriptedLLM(LLMProvider):
             )
             for index, call in enumerate(parse_tool_calls(response))
         ]
-        if response.text:
+        if response.text or response.reasoning:
             yield LLMResponseChunk(
                 text=response.text,
                 finish_reason=response.finish_reason,
                 usage=response.usage or None,
                 tool_calls=tool_deltas,
                 raw=response.raw,
+                reasoning=response.reasoning,
             )
         elif tool_deltas or response.usage:
             yield LLMResponseChunk(

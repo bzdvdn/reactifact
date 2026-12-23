@@ -124,7 +124,7 @@ Builder'ы монтируются на `Flow` и возвращают типиз
 
 | Область | Builder'ы / хелперы |
 | --- | --- |
-| LLM / tools | `llm_step`, `create_tool_agent`, `run_tool_loop` (deprecated compat), `parse_textual_tool_calls`, `parse_tool_calls_with_textual`, `looks_like_tool_markup` |
+| LLM / tools | `llm_step`, `create_tool_agent`, `run_tool_loop` (deprecated compat), `ObservationStore`, `InMemoryObservationStore`, `ObservationStoreCompactor`, `make_observation_read_tool`, `parse_textual_tool_calls`, `parse_tool_calls_with_textual`, `looks_like_tool_markup` |
 | Flow / control | `add_router`, `add_approval_gate`, `add_approval_interpreter`, `add_approval_clarifier`, `add_status_transition`, `add_plan_execute`, `add_reflection_loop` |
 | Память / диалог | `add_window_summarizer`, `add_window_pruner`, `add_rolling_digest_summarizer`, `llm_summarizer`, `llm_digest_summarizer`, `add_turn_context`, `Conversation`, `ConversationMessage`, `Transcript`, `MessageSpec`, `TurnContext`, `TurnFacts` |
 | Retrieval / sources | `add_search_sources`, `search_sources`, `source_ref_id`, `add_materialize_doc` |
@@ -136,21 +136,21 @@ Builder'ы монтируются на `Flow` и возвращают типиз
 
 | Область | Символы |
 | --- | --- |
-| Tools (`reactifact.tools`) | `Tool`, `FunctionTool`, `tool`, `ToolOutput`, `ToolError`, `ToolAnswer`, `Observation`, `ToolUse`, `ToolUseHITL`, `ToolLoop`, `ToolLoopResult`, `ToolObservation`, `execute_tool`, `native_complete`, `native_stream` |
-| Providers (`reactifact.providers`) | `LLMProvider`, `EmbeddingProvider`, `LLMRequest`, `LLMResponse`, `Message`, `Role`, `LLMSpec`, `EmbeddingSpec`, vendor factories, `FakeLLM`, `FakeEmbedder`, `ScriptedLLM`/`QueueLLM` |
+| Tools (`reactifact.tools`) | `Tool`, `FunctionTool`, `tool`, `ToolOutput`, `ToolError`, `ToolAnswer`, `Observation`, `ToolUse`, `ToolUseHITL`, `ToolLoop`, `ToolLoopResult`, `ToolLoopEvent` (`RoundStarted`, `RoundEnded`, `ToolCallsReady`, `TextDelta`, `ToolCallDeltaEvent`, `ReasoningDelta`, `ToolCallStarted`, `ToolResultReady`, `ObservationsFolded`, `FinalAnswer`), `ToolPolicy`, `DefaultToolPolicy`, `ToolPolicyDecision`, `evaluate_tool_policy`, `policy_guard`, `ToolObservation`, `execute_tool`, `native_complete`, `native_stream` |
+| Providers (`reactifact.providers`) | `LLMProvider`, `EmbeddingProvider`, `LLMRequest`, `LLMResponse`, `LLMResponseChunk`, `ToolCallDelta`, `Message`, `Role`, `LLMSpec`, `EmbeddingSpec`, `OpenAICompatProvider`, `AnthropicProvider`, `GeminiProvider`, vendor factories, `FakeLLM`, `FakeEmbedder`, `ScriptedLLM`/`QueueLLM` |
 | Structured output | `structured_llm`, `json_schema_llm`, `StructuredLLM`, `llm_reply`, `parse_structured` |
 | Prompts (`reactifact.prompts`) | `PromptTemplate`, `MessagesPrompt`, `PromptSequence`, `PromptPair` |
 | Кэш/роутинг | `CachingLLM`, `KVCache`, `RouterLLM`, `retryable_only` |
 | Masking | `MaskingLLM` (`reactifact.masking`) |
 | Sources (`reactifact.sources`) | `Source`, `SourceRef`, `FileSystemSource`, `CSVSource`, `WebSource` |
-| MCP (`reactifact.mcp`) | `mcp_stdio_tools`, `mcp_http_tools`, `mcp_tools`, `MCPTool`, `create_mcp_server` |
+| MCP (`reactifact.mcp`) | `MCPClient`, `MCPTool`, `mcp_stdio_client`, `mcp_http_client`, `mcp_stdio_tools`, `mcp_http_tools`, `mcp_tools`, `create_mcp_server` |
 | A2A (`reactifact.a2a`) | `Agent2Group`, `AgentAsTool` (`reactifact.tools.agent`) |
 
 ## Тестирование, оценка и верификация
 
 | Область | Символы |
 | --- | --- |
-| Testing (`reactifact.testing`) | `ScenarioLab`, `Scenario`, `ScenarioResult`, `ScenarioReport`, `ScenarioEvent`, `run_agents`/`arun_agents`, `capture`, `assert_golden`, `replay_resources`, pytest plugin |
+| Testing (`reactifact.testing`) | `ScenarioLab` (`application`, `from_trace`), `Scenario`, `ScenarioResult`, `ScenarioReport`, `ScenarioEvent`, `TraceScenario`, `scenario_from_trace`, `run_agents`/`arun_agents`, `capture`, `assert_golden`, `replay_resources`, pytest plugin |
 | Evaluation (`reactifact.eval`) | `Dataset`, `Example`, `evaluate`/`aevaluate`, `Evaluator`, `from_metric`, `answer_present`, `provenance_grounded`, `evidence_quality`, `claim_verification`, `answer_coverage`, `calculation_correctness`, `source_coverage`, `confidence_calibration`, `evaluate_retrieval`, `trajectory_match`, `judge_correctness`/`judge_relevance`/`judge_faithfulness`, `llm_judge`, `OnlineEvaluator`, `OnlineEvalConfig` |
 | Verification (`reactifact.verify`) | `Verify`, `VerificationResult`, `VerificationFailed` |
 | Replay (`reactifact.replay`) | `ReplayLLM`, `RecordingToolRecorder`, `ReplayToolRecorder`, `ReplayMiss`, `verify_run`, `counter_ids`, `replay_context`, `replay_summary` |
@@ -159,14 +159,19 @@ Builder'ы монтируются на `Flow` и возвращают типиз
 
 | Область | Символы |
 | --- | --- |
-| Tracing (`reactifact.tracing`) | `Tracer`, `CompositeTracer`, `TraceStore`, `PostgresStore`, `AgentSpan`, `RunTrace`, `LLMCall`, `OperationKind`, `OperationRun`, `ToolRun`, `TraceLimits`, `TraceColumn`, `chat_columns`, `TraceDiff`, `diff_traces`, `Tag`, `OTLPTracer`, `LangfuseTracer`, `create_trace_router` |
+| Tracing (`reactifact.tracing`) | `Tracer`, `CompositeTracer`, `TraceStore`, `PostgresStore`, `AgentSpan`, `RunTrace`, `LLMCall` (вкл. `reasoning`), `OperationKind`, `OperationRun`, `ToolRun`, `TraceLimits`, `TraceColumn`, `chat_columns`, `TraceDiff`, `diff_traces`, `Tag`, `OTLPTracer`, `LangfuseTracer`, `create_trace_router` |
 | Metrics (`reactifact.metrics`) | `Metrics`, `MetricsTracer`, `create_metrics_router` |
 | Сессии/чекпоинты | `SessionStore`, `Session`, `SessionView`, `FileKVBackend`, `SQLiteKVBackend`, `PostgreSQLKVBackend`, `CheckpointBackend`, `FileBackend`, `SQLiteBackend` |
 | Ветвление | `Context.branch`, `Context.merge`, `MergeConflict`, `MergePolicy`, `BranchStore` |
-| Trust & safety | `GuardrailPolicy`, `PIIGuardrail`, `InjectionGuardrail`, `DenyListGuardrail`, `PatternGuardrail`, `SizeGuardrail`, `GuardrailViolation`, `Principal`, `PermissionPolicy`, `Access`, `AuthorizationError`, `Quota`, `QuotaTracker`, `QuotaLLM`, `QuotaExceeded` |
+| Trust & safety | `GuardrailPolicy`, `PIIGuardrail`, `InjectionGuardrail`, `DenyListGuardrail`, `PatternGuardrail`, `SizeGuardrail`, `GuardrailViolation`, `Principal`, `PermissionPolicy`, `Access`, `AuthorizationError`, `ToolPolicy`/`DefaultToolPolicy`/`ToolPolicyDecision`, `evaluate_tool_policy`/`policy_guard`, `Quota`, `QuotaTracker`, `QuotaLLM`, `QuotaExceeded` |
 | Knowledge (`reactifact.knowledge`) | `KnowledgePipeline`, `IndexSource`, connectors, extractors, stores, jobs ledger, `/knowledge` router |
 | Web (`reactifact.web`) | `create_http_app`, `create_chat_app`, `create_chat_router`, `create_pipeline_router`, `create_workspace_app`, `ChatRoutes`, `PipelineRoutes`, `SSEEvent`, `sse`, `sse_stream`, `create_sse_response` |
 | Visualization (`reactifact.viz`) | `blueprint`, `context_to_mermaid`, `trace_to_mermaid`, `trace_provenance_to_mermaid` |
+
+PostgreSQL-хранилища (`PostgresStore`, `PostgreSQLKVBackend`,
+`PostgresDocumentArchive`, `PostgresJobLedger`, `PgVectorIndex`) по умолчанию
+используют схему `reactifact`; передайте `schema="public"` или `schema=None`
+для legacy-таблиц search_path либо другое простое имя для своего namespace.
 
 ## CLI
 
@@ -177,6 +182,8 @@ reactifact contracts MODULE[:factory] --format table --snapshot wiring.json
 reactifact run MODULE[:factory] "seed text"
 reactifact trace [TRACES_DB] [RUN_ID] --why --wiring MODULE[:factory]
 reactifact scenario MODULE --mode replay
+reactifact scenario --from-trace TRACES_DB --run-id ID --output scenario.json
+reactifact scenario --dsn postgresql://... --run-id ID --output scenario.json
 reactifact check MODULE[:factory] --evals evals/qa.json --overall 0.8
 reactifact replay SESSIONS_DB
 reactifact branch SESSIONS_DB SESSION list

@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import sys
 import types
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import pytest
 from reactifact.tracing import chat_columns
 from reactifact.tracing.columns import TraceColumn
 from reactifact.tracing.models import (
@@ -29,7 +31,18 @@ class _State:
         self.closes = 0
         self.connects = 0
         self.executed: list[tuple[str, tuple[Any, ...]]] = []
+        self.raw_executed: list[tuple[str, tuple[Any, ...]]] = []
         self.executemany_calls: list[tuple[str, int]] = []
+        self.raw_executemany_calls: list[tuple[str, int]] = []
+
+
+_SCHEMA_TABLE_RE = re.compile(
+    r'"[A-Za-z_][A-Za-z0-9_]*"\."(runs|spans|tags|run_tags|hitl_questions)"'
+)
+
+
+def _legacy_sql(sql: str) -> str:
+    return _SCHEMA_TABLE_RE.sub(r"\1", sql)
 
 
 def _install_fake_psycopg(monkeypatch: Any, state: _State) -> None:
@@ -45,11 +58,15 @@ def _install_fake_psycopg(monkeypatch: Any, state: _State) -> None:
             return None
 
         async def execute(self, sql: str, args: tuple[Any, ...] = ()) -> None:
+            state.raw_executed.append((sql, tuple(args)))
+            sql = _legacy_sql(sql)
             self.rows = list(state.handler(sql, args))
             self.rowcount = state.rowcount
             state.executed.append((sql, tuple(args)))
 
         async def executemany(self, sql: str, rows: list[tuple[Any, ...]]) -> None:
+            state.raw_executemany_calls.append((sql, len(rows)))
+            sql = _legacy_sql(sql)
             state.executemany_calls.append((sql, len(rows)))
             for params in rows:
                 await self.execute(sql, params)
@@ -1086,3 +1103,56 @@ def test_postgres_artifact_history_bulk_delete_and_query_filters(
     qhistory = asyncio.run(store.artifact_runs("q-ask", scope="scope1"))
     assert qhistory["items"][0]["occurrences"][0]["role"] == "asked_question"
     assert asyncio.run(store.delete_runs(["run1", "run2", "run1"])) == 2
+
+
+def test_postgres_store_qualifies_tables_with_reactifact_schema_by_default(
+    monkeypatch: Any,
+) -> None:
+    state = _State()
+    _install_fake_psycopg(monkeypatch, state)
+    store = PostgresStore("postgresql://test/db")
+    asyncio.run(store.export(RunTrace(id="schema-default", outcome="completed")))
+    raw = [sql for sql, _ in state.raw_executed]
+    assert any('CREATE SCHEMA IF NOT EXISTS "reactifact"' in sql for sql in raw)
+    assert any('"reactifact"."runs"' in sql for sql in raw)
+    assert any('"reactifact"."spans"' in sql for sql in raw)
+    assert not any("CREATE TABLE IF NOT EXISTS runs" in sql for sql in raw)
+
+    custom_state = _State()
+    _install_fake_psycopg(monkeypatch, custom_state)
+    custom = PostgresStore("postgresql://test/db", schema="trace_custom")
+    asyncio.run(custom.export(RunTrace(id="schema-custom", outcome="completed")))
+    custom_raw = [sql for sql, _ in custom_state.raw_executed]
+    assert any(
+        'CREATE SCHEMA IF NOT EXISTS "trace_custom"' in sql for sql in custom_raw
+    )
+    assert any('"trace_custom"."runs"' in sql for sql in custom_raw)
+
+    legacy_state = _State()
+    _install_fake_psycopg(monkeypatch, legacy_state)
+    legacy = PostgresStore("postgresql://test/db", schema=None)
+    asyncio.run(legacy.export(RunTrace(id="schema-legacy", outcome="completed")))
+    legacy_raw = [sql for sql, _ in legacy_state.raw_executed]
+    assert not any("CREATE SCHEMA" in sql for sql in legacy_raw)
+    assert any("CREATE TABLE IF NOT EXISTS runs" in sql for sql in legacy_raw)
+
+
+def test_postgres_store_refuses_to_hide_legacy_tables(
+    monkeypatch: Any,
+) -> None:
+    state = _State()
+
+    def handler(sql: str, args: tuple[Any, ...]) -> list[tuple[Any, ...]]:
+        if sql == "SELECT current_schema()":
+            return [("public",)]
+        if sql.startswith("SELECT c.relname") and args and args[0] == "public":
+            return [("runs",), ("spans",)]
+        return []
+
+    state.handler = handler
+    _install_fake_psycopg(monkeypatch, state)
+    store = PostgresStore("postgresql://test/db")
+    with pytest.raises(RuntimeError, match="schema='public'"):
+        asyncio.run(store.export(RunTrace(id="legacy-guard", outcome="completed")))
+    raw = [sql for sql, _ in state.raw_executed]
+    assert not any("CREATE TABLE" in sql for sql in raw)

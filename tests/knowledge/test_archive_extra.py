@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import sys
 import types
 from typing import Any
@@ -50,7 +51,15 @@ class FakeCursor:
         self._rows: list[tuple[Any, ...]] = []
 
     def execute(self, sql: str, params: tuple[Any, ...] = ()) -> None:
-        text = " ".join(sql.split())
+        raw = " ".join(sql.split())
+        self.db.raw_statements.append((raw, params))
+        text = " ".join(
+            re.sub(
+                r'"[A-Za-z_][A-Za-z0-9_]*"\."archived_documents"',
+                "archived_documents",
+                sql,
+            ).split()
+        )
         self.db.statements.append((text, params))
         if text.startswith("INSERT INTO archived_documents"):
             source_id, uri, title, sections, metadata = params
@@ -122,6 +131,7 @@ class FakePG:
     def __init__(self) -> None:
         self.rows: dict[tuple[str, str], tuple[Any, ...]] = {}
         self.statements: list[tuple[str, tuple[Any, ...]]] = []
+        self.raw_statements: list[tuple[str, tuple[Any, ...]]] = []
         self.commits = 0
 
     def connect(self, dsn: str) -> FakeConnection:
@@ -155,6 +165,9 @@ def test_postgres_archive_fake_driver(
 
     archive = PostgresDocumentArchive("postgresql://test")
     assert any("CREATE TABLE" in stmt for stmt, _ in db.statements)
+    raw = [stmt for stmt, _ in db.raw_statements]
+    assert any('CREATE SCHEMA IF NOT EXISTS "reactifact"' in stmt for stmt in raw)
+    assert any('"reactifact"."archived_documents"' in stmt for stmt in raw)
 
     asyncio.run(archive.put("docs", _doc("a.md", "alpha", tag="one")))
     asyncio.run(archive.put("docs", _doc("b.md", "beta")))

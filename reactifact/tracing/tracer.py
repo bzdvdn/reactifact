@@ -533,9 +533,12 @@ class RecordingLLM(LLMProvider):
         started_at = datetime.now(UTC)
         started = time.monotonic()
         parts: list[str] = []
+        reasoning_parts: list[str] = []
+        reason_size = 0
         size = 0
         limit = self._truncate
-        truncated = False
+        text_truncated = False
+        reasoning_truncated = False
         usage: dict[str, Any] = {}
         finish_reason: str | None = None
         tool_calls = ToolCallAccumulator()
@@ -548,6 +551,17 @@ class RecordingLLM(LLMProvider):
                     finish_reason = chunk.finish_reason
                 if chunk.tool_calls:
                     tool_calls.feed(chunk.tool_calls)
+                if chunk.reasoning:
+                    if limit is None:
+                        reasoning_parts.append(chunk.reasoning)
+                    elif reason_size < limit:
+                        take = chunk.reasoning[: limit - reason_size]
+                        reasoning_parts.append(take)
+                        reason_size += len(take)
+                        if len(take) < len(chunk.reasoning):
+                            reasoning_truncated = True
+                    else:
+                        reasoning_truncated = True
                 if chunk.text:
                     if limit is None:
                         parts.append(chunk.text)
@@ -556,9 +570,9 @@ class RecordingLLM(LLMProvider):
                         parts.append(take)
                         size += len(take)
                         if len(take) < len(chunk.text):
-                            truncated = True
+                            text_truncated = True
                     else:
-                        truncated = True
+                        text_truncated = True
                 if chunk.text:
                     self._safe_delta(chunk.text, streamed=True)
                 yield chunk
@@ -570,10 +584,13 @@ class RecordingLLM(LLMProvider):
             raise
         finally:
             text = "".join(parts)
-            if truncated and limit is not None:
+            reasoning = "".join(reasoning_parts)
+            if text_truncated and limit is not None:
                 # `_record` clips to `limit` and adds the ellipsis itself;
                 # passing the marker through keeps that single clip honest.
                 text += "…"
+            if reasoning_truncated and limit is not None:
+                reasoning += "…"
             raw_calls = tool_calls.raw_tool_calls()
             raw: dict[str, Any] | None = None
             if raw_calls:
@@ -595,6 +612,7 @@ class RecordingLLM(LLMProvider):
                     raw=raw,
                     finish_reason=finish_reason,
                     usage=usage,
+                    reasoning=reasoning,
                 ),
                 (time.monotonic() - started) * 1000,
                 error,
@@ -658,6 +676,11 @@ class RecordingLLM(LLMProvider):
             response=(
                 _redact(_clip(response.text, self._truncate), self._redactor)
                 if response is not None
+                else ""
+            ),
+            reasoning=(
+                _redact(_clip(response.reasoning, self._truncate), self._redactor)
+                if response is not None and response.reasoning
                 else ""
             ),
             available_tools=_available_tool_names(request),

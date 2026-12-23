@@ -504,6 +504,33 @@ class ScenarioLab:
         self._faults: list[ToolFault] = []
         self._resource_faults: list[ResourceFault] = []
 
+    @property
+    def application(self) -> Application:
+        """The application this lab drives."""
+        return self._app
+
+    @classmethod
+    def from_trace(
+        cls,
+        application: Application,
+        trace: RunTrace,
+        *,
+        seed: Any | None = None,
+        request: Mapping[str, Any] | None = None,
+        **kwargs: Any,
+    ) -> Any:
+        """Builds a `TraceScenario` bound to a new lab for `application`.
+
+        `seed=` overrides seed inference when trace payloads were clipped.
+        `kwargs` are forwarded to `ScenarioLab(...)` (mode, faults, on_event,
+        recording_path, ...).
+        """
+        from .trace_scenario import scenario_from_trace
+
+        scenario = scenario_from_trace(trace, seed=seed, request=request)
+        scenario.lab = cls(application, **kwargs)
+        return scenario
+
     def fail(
         self,
         tool_name: str,

@@ -604,24 +604,41 @@ effects.create(Answer(text=result.text))
   парсятся по умолчанию; битый JSON сразу даёт `BAD_ARGS`
   (`ToolCall.parse_error`).
 - `stream=True` использует `native_stream` + `NativeStreamAccumulator`; дельты
-  текста и tool calls эмитятся как `on_event("llm_delta", {"text": ..., "round": ...})`
-  и `on_event("tool_call_delta", {"delta": ..., "round": ..., "index": ...,
-  "call_id": ...})`, при этом раунд всё равно получает полный ответ.
+  текста и tool calls эмитятся как типизированные `TextDelta` /
+  `ToolCallDeltaEvent` через `on_event`, при этом раунд всё равно получает
+  полный ответ.
 - `guard_tool(tool, call)` возвращает причину блокировки вызова до выполнения
   (`TOOL_BLOCKED`).
+- `tool_policy=` вычисляет декларативную `ToolPolicy` до `guard_tool`.
+  `DefaultToolPolicy(...)` опирается на metadata `Tool` (`destructive`,
+  `requires_approval`, `mutating`) и authorizer из `Context`; возвращает
+  `ToolPolicyDecision(action="allow"|"deny"|"approve", reason=, code=,
+  policy=)`. Заблокированные вызовы становятся `TOOL_BLOCKED`-наблюдениями
+  (причина включает код, например `APPROVAL_REQUIRED: ...` или
+  `FORBIDDEN: ...`), а каждое решение пишется как trace-decision `tool_policy`
+  с action, code, tool, call id и round. `policy_guard(policy)` адаптирует тот
+  же объект под `guard_tool`; свои политики реализуют
+  `evaluate(tool, call, context)` sync или async.
 - `compact_history(history, observations, round_no)` вызывается после раунда
   и folding и может переписывать/сжимать историю (token-aware pruning или
   ссылки на внешний observation store).
 - `on_tool_result(observation)` получает полный санитизированный
   `ToolObservation` (включая `result`/`data`) до усечения для промпта.
-- `on_event(name, payload)` получает `round_start`, `round_end`, `tool_call`,
-  `tool_result`, `final`, плюс `tool_calls` (раз на раунд до выполнения
-  вызовов), `llm_delta` и `tool_call_delta`; lifecycle-события также шлют
-  `Context.announce(kind="tool")`, когда источник это `Context`.
-  `tool_call`/`tool_result` содержат `round`, `call_id` и `target_tool`
-  (реальный target для `invoke_tool`); `round_end` содержит `finish_reason`,
-  сырой текст и имена распарсенных тулов; `final` — `stop_reason` и
-  `budget_source`.
+- `on_event(event: ToolLoopEvent)` получает типизированные события:
+  `RoundStarted`, `RoundEnded`, `ToolCallsReady`, `TextDelta`,
+  `ToolCallDeltaEvent`, `ReasoningDelta`, `ToolCallStarted`,
+  `ToolResultReady`, `ObservationsFolded` и `FinalAnswer`; у каждого есть
+  `kind`, типизированные поля, `to_payload()` (legacy dict) и `to_dict()`.
+  События тулов содержат `round`, `call_id` и `target_tool` (реальный target
+  для `invoke_tool`); `RoundEnded` — `finish_reason`, сырой текст и имена
+  распарсенных тулов; `ReasoningDelta` несёт thinking провайдера отдельно от
+  `TextDelta`; `FinalAnswer` — `stop_reason`/`budget_source`. Lifecycle-события
+  также шлют `Context.announce`, когда источник это `Context`. Передайте
+  `on_event=` в `run()` для per-run слушателя (sync/async) или потребляйте
+  `async for event in loop.iter_events(...)`; hook подкласса всё равно идёт
+  первым. `ToolUse(..., on_typed_event=...)` и
+  `create_tool_agent(..., on_typed_event=...)` добавляют типизированный
+  callback рядом с legacy `(name, payload)` `on_event`.
 - `fallback(context, history, text)` обрабатывает textual tool markup, если
   вызовы не распарсились, а также в принудительном финальном ответе после
   `max_rounds`. Непустая строка без markup становится финальным текстом
@@ -733,6 +750,50 @@ if first.stop_reason == "max_rounds":
 вызовы. Id нормализуются на каждом цикле (и подхватываются из готового
 транскрипта), поэтому провайдер без `tool_call.id` или с повторяющейся
 текстовой разметкой не ломает историю.
+
+### ObservationStore: полные результаты инструментов вне промпта
+
+Большие выводы инструментов/MCP полезны для аудита и последующих чтений, но
+дороги при подаче обратно в каждый раунд модели. `reactifact.recipes` даёт
+небольшой опциональный рецепт поверх хуков `ToolLoop`:
+
+```python
+from reactifact.recipes import (
+    InMemoryObservationStore,
+    ObservationStoreCompactor,
+    make_observation_read_tool,
+)
+
+store = InMemoryObservationStore()
+compactor = ObservationStoreCompactor(store, keep_recent=1)
+
+class StoredLoop(ToolLoop):
+    async def compact_history(self, history, observations, round_no):
+        await compactor(history, observations, round_no)
+
+loop = StoredLoop(
+    system="Исследуй внимательно и ответь.",
+    tools=[*tools, make_observation_read_tool(store)],
+)
+```
+
+- `ObservationStore` — минимальный структурный протокол с
+  `put(observation) -> id` и `get(id) -> ToolObservation | None`; оба метода
+  могут быть sync или async, поэтому подходит dict в памяти, JSON-файл, Redis
+  или SQL-таблица.
+- `InMemoryObservationStore` — эталонная реализация без настройки (не
+  переживает перезапуск).
+- `ObservationStoreCompactor(store, keep_recent=N)` сохраняет наблюдения и
+  сворачивает старые tool-сообщения в `obs://<id> — <summary>`, оставляя
+  последние `N` полными. `save_all=True` (по умолчанию) сохраняет все
+  наблюдения заранее; `save_all=False` — только свёрнутые. Сводку меняют
+  через `summarize_observation` или `summary=`.
+- `make_observation_read_tool(store)` возвращает постраничный инструмент
+  `read_observation` (`observation_id`, `offset`, `limit`) с метаданными
+  `next_offset` и типизированной ошибкой `NOT_FOUND` для неизвестных id.
+
+В ядро `ToolLoop` ничего из этого не зашито; собирайте через хуки (или
+используйте собственные store/каталог).
 
 ## `keyword_score` / `stem_words` — детерминированный скоринг текста (§67)
 

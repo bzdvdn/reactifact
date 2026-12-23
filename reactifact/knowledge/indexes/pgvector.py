@@ -21,6 +21,11 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from ..._extras import require_extra
+from ..._pg_schema import (
+    DEFAULT_PG_SCHEMA,
+    prepare_pg_schema_connection_async,
+    validate_pg_schema,
+)
 from ..errors import ConfigError
 from ..models import Chunk, SearchHit
 from .base import check_dimensions, chunk_point_id
@@ -52,6 +57,7 @@ class PgVectorIndex:
         table: str = "reactifact_chunks",
         dimensions: int | None = None,
         text_search_config: str = "simple",
+        schema: str | None = DEFAULT_PG_SCHEMA,
     ) -> None:
         if dsn and dsn_env:
             raise ValueError("provide either dsn or dsn_env, not both")
@@ -63,6 +69,7 @@ class PgVectorIndex:
             raise ValueError("pgvector index requires a 'dsn' (or 'dsn_env')")
         self.dsn = dsn
         self.table = table
+        self.schema = validate_pg_schema(schema)
         self.text_search_config = text_search_config
         self._dimensions = dimensions
         self._ready = False
@@ -75,7 +82,8 @@ class PgVectorIndex:
     def signature(self) -> str:
         """Pipeline fingerprint for this table and DSN."""
         digest = hashlib.sha256(self.dsn.encode("utf-8")).hexdigest()[:12]
-        return f"pgvector:{self.table}:{digest}"
+        qualified = f"{self.schema}.{self.table}" if self.schema else self.table
+        return f"pgvector:{qualified}:{digest}"
 
     async def _connect(self) -> Any:
         return await self._psycopg.AsyncConnection.connect(self.dsn, autocommit=True)
@@ -86,14 +94,20 @@ class PgVectorIndex:
         return self._connection
 
     async def _table_dimensions(self, connection: Any) -> int | None:
+        if self.schema is None:
+            namespace_sql = "n.nspname = current_schema()"
+            params: tuple[Any, ...] = (self.table,)
+        else:
+            namespace_sql = "n.nspname = %s"
+            params = (self.table, self.schema)
         cursor = await connection.execute(
             "SELECT format_type(a.atttypid, a.atttypmod) "
             "FROM pg_attribute a "
             "JOIN pg_class c ON c.oid = a.attrelid "
             "JOIN pg_namespace n ON n.oid = c.relnamespace "
-            "WHERE c.relname = %s AND n.nspname = current_schema() "
+            f"WHERE c.relname = %s AND {namespace_sql} "
             "AND a.attname = 'embedding' AND NOT a.attisdropped",
-            (self.table,),
+            params,
         )
         row = await cursor.fetchone()
         if not row or not isinstance(row[0], str):
@@ -116,7 +130,12 @@ class PgVectorIndex:
             self._connection = None
 
     def _qualified_table(self) -> Any:
-        return self._sql.Identifier(self.table)
+        if self.schema is None:
+            return self._sql.Identifier(self.table)
+        return self._sql.SQL("{}.{}").format(
+            self._sql.Identifier(self.schema),
+            self._sql.Identifier(self.table),
+        )
 
     async def _ensure_table_locked(self, dimensions: int) -> None:
         if self._dimensions is not None and self._dimensions != dimensions:
@@ -127,6 +146,12 @@ class PgVectorIndex:
         if self._ready:
             return
         connection = await self._open_connection()
+        await prepare_pg_schema_connection_async(
+            connection,
+            schema=self.schema,
+            tables=(self.table,),
+            legacy_tables=(self.table,),
+        )
         await connection.execute(self._sql.SQL("CREATE EXTENSION IF NOT EXISTS vector"))
         existing = await self._table_dimensions(connection)
         if existing is not None and existing != dimensions:

@@ -119,6 +119,7 @@ nav:
       - Troubleshooting: en/troubleshooting.md
   - Migrate & compare:
       - Migrating: en/migrating.md
+      - Migrating to 0.46.0: en/migration-0.46.md
       - Migrating to 0.40.0: en/migration-0.40.md
       - Migrating to 0.38.0: en/migration-0.38.md
       - Migrating to 0.35.0: en/migration-0.35.md

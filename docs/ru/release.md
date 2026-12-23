@@ -21,10 +21,26 @@ Changelog). При бампе версии:
 
 ## Обновление между версиями
 
-Для 0.40.0 есть [migration-гайд](migration-0.40.md); для 0.38.0 — [свой](migration-0.38.md); для 0.33.0 — [свой](migration-0.33.md); для 0.31.0 — [свой](migration-0.31.md); для 0.30.0 — [свой](migration-0.30.md); для 0.25.0 — [свой](migration-0.25.md); для 0.24.0 — [свой](migration-0.24.md); для 0.23.0 — [свой](migration-0.23.md); для 0.20.0 — [свой](migration-0.20.md). Источник истины
+Для 0.46.0 есть [migration-гайд](migration-0.46.md); для 0.40.0 есть [migration-гайд](migration-0.40.md); для 0.38.0 — [свой](migration-0.38.md); для 0.33.0 — [свой](migration-0.33.md); для 0.31.0 — [свой](migration-0.31.md); для 0.30.0 — [свой](migration-0.30.md); для 0.25.0 — [свой](migration-0.25.md); для 0.24.0 — [свой](migration-0.24.md); для 0.23.0 — [свой](migration-0.23.md); для 0.20.0 — [свой](migration-0.20.md). Источник истины
 о том, что изменилось, — `CHANGELOG.md`; ломающие изменения помечены по правилу
 выше. Несколько изменений, о которых стоит знать при переходе (см. также
 [migrating.md](migrating.md) для переноса с других фреймворков):
+
+- **0.46.0** — provider parity и надёжность tooling'а: native tool calling для
+  Anthropic/Gemini, reasoning/thinking отдельно в `LLMResponse.reasoning`/
+  `LLMCall.reasoning`, structured output через forced-tool Anthropic и
+  `responseSchema` Gemini; типизированные события `ToolLoop` (`ToolLoopEvent`,
+  `ReasoningDelta`, per-run `on_event=`/`iter_events`,
+  `ToolUse(on_typed_event=...)`); рецепт `ObservationStore`;
+  `TraceScenario`/`scenario_from_trace` (trace-to-test) и
+  `reactifact scenario --from-trace`; lifecycle `MCPClient`
+  (prefix/refresh/attach/ресурсы/промпты) и `tool_policy=`
+  (`DefaultToolPolicy`, `ToolPolicyDecision`, audit-решения). PostgreSQL-хранилища
+  по умолчанию используют схему `reactifact` с проверкой legacy-таблиц.
+  Breaking: `ToolLoop.on_event` принимает типизированные события, а
+  существующие таблицы Postgres в `public` нужно либо открыть через
+  `schema="public"`, либо перенести в `reactifact` — см.
+  [гайд миграции 0.46](migration-0.46.md).
 
 - **0.45.0** — streaming native tool calls (`LLMResponseChunk.tool_calls`,
   `OpenAICompatProvider.stream`, `native_stream`/аккумуляторы, trace streamed

@@ -84,6 +84,8 @@ class LLMResponse:
     raw: Any = None
     finish_reason: str | None = None
     usage: dict[str, Any] = field(default_factory=dict)
+    #: Provider reasoning/thinking text separated from the user-facing answer.
+    reasoning: str = ""
 
 
 @dataclass
@@ -116,6 +118,8 @@ class LLMResponseChunk:
     tool_calls: list[ToolCallDelta] = field(default_factory=list)
     #: Optional raw provider payload for this chunk (custom parsers/tracing).
     raw: Any = None
+    #: Reasoning/thinking delta separated from the answer text.
+    reasoning: str = ""
 
 
 class LLMProvider(ABC):

@@ -9,6 +9,7 @@ configurable like everywhere else.
 from __future__ import annotations
 
 import base64
+import json
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -22,6 +23,7 @@ from .contracts import (
     LLMRequest,
     LLMResponse,
     LLMResponseChunk,
+    ToolCallDelta,
     auth_value,
 )
 from .image import ImageProvider
@@ -34,7 +36,150 @@ def _model_path(model: str) -> str:
 
 
 def _parts_text(parts: list[dict[str, Any]]) -> str:
-    return "".join(p.get("text", "") for p in parts if p.get("text"))
+    return "".join(
+        p.get("text", "") for p in parts if p.get("text") and not p.get("thought")
+    )
+
+
+def _parts_reasoning(parts: list[dict[str, Any]]) -> str:
+    return "".join(
+        p.get("text", "") for p in parts if p.get("text") and p.get("thought")
+    )
+
+
+def _gemini_args(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+        except ValueError:
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+    return {}
+
+
+def _gemini_response(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+        except ValueError:
+            return {"result": value}
+        return parsed if isinstance(parsed, dict) else {"result": parsed}
+    return {"result": value} if value is not None else {}
+
+
+def _append_gemini_content(
+    contents: list[dict[str, Any]], role: str, parts: list[dict[str, Any]]
+) -> None:
+    if parts and contents and contents[-1]["role"] == role:
+        contents[-1]["parts"].extend(parts)
+        return
+    if parts:
+        contents.append({"role": role, "parts": parts})
+
+
+def _gemini_contents(
+    raw_messages: list[Any],
+) -> tuple[list[str], list[dict[str, Any]]]:
+    system_parts: list[str] = []
+    contents: list[dict[str, Any]] = []
+    call_names: dict[str, str] = {}
+    for item in raw_messages:
+        if not isinstance(item, dict):
+            continue
+        part: dict[str, Any]
+        role = str(item.get("role") or "user")
+        content = item.get("content")
+        if role == "system":
+            if content:
+                system_parts.append(str(content))
+            continue
+        if role in ("user", "tool"):
+            if role == "tool":
+                call_id = str(item.get("tool_call_id") or "")
+                name = str(
+                    item.get("name") or call_names.get(call_id) or call_id or "tool"
+                )
+                part = {
+                    "functionResponse": {
+                        "name": name,
+                        "response": _gemini_response(content),
+                    }
+                }
+            else:
+                part = {"text": str(content or "")}
+            _append_gemini_content(contents, "user", [part])
+            continue
+        if role == "assistant":
+            parts: list[dict[str, Any]] = []
+            if content:
+                parts.append({"text": str(content)})
+            tool_calls = item.get("tool_calls")
+            if isinstance(tool_calls, list):
+                for call in tool_calls:
+                    if not isinstance(call, dict):
+                        continue
+                    function = call.get("function")
+                    if not isinstance(function, dict):
+                        continue
+                    name = str(function.get("name") or "")
+                    if not name:
+                        continue
+                    call_id = str(call.get("id") or "")
+                    if call_id:
+                        call_names[call_id] = name
+                    parts.append(
+                        {
+                            "functionCall": {
+                                "name": name,
+                                "args": _gemini_args(function.get("arguments")),
+                            }
+                        }
+                    )
+            _append_gemini_content(contents, "model", parts)
+    return system_parts, contents
+
+
+def _gemini_tools(raw_tools: Any) -> list[dict[str, Any]]:
+    if not isinstance(raw_tools, list):
+        return []
+    declarations: list[dict[str, Any]] = []
+    for item in raw_tools:
+        if not isinstance(item, dict):
+            continue
+        function = (
+            item.get("function") if isinstance(item.get("function"), dict) else item
+        )
+        if not isinstance(function, dict):
+            continue
+        name = str(function.get("name") or "")
+        if not name:
+            continue
+        declaration: dict[str, Any] = {
+            "name": name,
+            "parameters": function.get("parameters")
+            or {"type": "object", "properties": {}},
+        }
+        description = function.get("description")
+        if description:
+            declaration["description"] = str(description)
+        declarations.append(declaration)
+    return [{"functionDeclarations": declarations}] if declarations else []
+
+
+def _gemini_tool_config(value: Any) -> dict[str, Any] | None:
+    if isinstance(value, dict):
+        return value
+    mode = {
+        "auto": "AUTO",
+        "any": "ANY",
+        "required": "ANY",
+        "none": "NONE",
+    }.get(value)
+    return {"functionCallingConfig": {"mode": mode}} if mode else None
 
 
 class GeminiProvider(LLMProvider):
@@ -42,7 +187,9 @@ class GeminiProvider(LLMProvider):
 
     `contents` carries user/model turns; the system instruction is passed
     separately in `systemInstruction`. `response_format` uses
-    `generationConfig.response_mime_type` (e.g. application/json).
+    `generationConfig.response_mime_type` (e.g. application/json). Native tool
+    calling maps `tools`/`functionCall`/`functionResponse` history and streams
+    function calls as `ToolCallDelta`s.
     """
 
     def __init__(
@@ -85,14 +232,18 @@ class GeminiProvider(LLMProvider):
         return self._http.get()
 
     def _payload(self, request: LLMRequest, stream: bool) -> dict[str, Any]:
-        contents: list[dict[str, Any]] = []
-        system_parts: list[str] = []
-        for m in request.messages:
-            if m.role == "system":
-                system_parts.append(m.content)
-            else:
-                role = "model" if m.role == "assistant" else "user"
-                contents.append({"role": role, "parts": [{"text": m.content}]})
+        raw_messages = request.extra.get("messages")
+        if isinstance(raw_messages, list) and raw_messages:
+            system_parts, contents = _gemini_contents(raw_messages)
+        else:
+            contents = []
+            system_parts = []
+            for m in request.messages:
+                if m.role == "system":
+                    system_parts.append(m.content)
+                else:
+                    role = "model" if m.role == "assistant" else "user"
+                    contents.append({"role": role, "parts": [{"text": m.content}]})
         if not contents:
             contents = [{"role": "user", "parts": [{"text": ""}]}]
         payload: dict[str, Any] = {"contents": contents}
@@ -115,9 +266,27 @@ class GeminiProvider(LLMProvider):
             generation["stopSequences"] = request.stop
         if request.response_format:
             generation["response_mime_type"] = "application/json"
+            response_format = request.response_format
+            schema: Any = None
+            if isinstance(response_format, dict):
+                wrapped = response_format.get("json_schema")
+                if isinstance(wrapped, dict):
+                    schema = wrapped.get("schema")
+                elif isinstance(response_format.get("schema"), dict):
+                    schema = response_format.get("schema")
+            if isinstance(schema, dict):
+                generation["responseSchema"] = schema
         payload["generationConfig"] = generation
+        if "tools" in request.extra:
+            tools = _gemini_tools(request.extra.get("tools"))
+            if tools:
+                payload["tools"] = tools
+        if "tool_choice" in request.extra:
+            config = _gemini_tool_config(request.extra.get("tool_choice"))
+            if config is not None:
+                payload["toolConfig"] = config
         for key, value in request.extra.items():
-            if key != "model":
+            if key not in {"model", "messages", "tools", "tool_choice"}:
                 payload[key] = value
         return payload
 
@@ -134,6 +303,7 @@ class GeminiProvider(LLMProvider):
                 "completion_tokens": usage.get("candidatesTokenCount", 0),
                 "total_tokens": usage.get("totalTokenCount", 0),
             },
+            reasoning=_parts_reasoning(parts),
         )
 
     async def complete(self, request: LLMRequest) -> LLMResponse:
@@ -167,6 +337,7 @@ class GeminiProvider(LLMProvider):
         model = request.extra.get("model") or self.model
         usage: dict[str, Any] | None = None
         finish_reason: str | None = None
+        tool_index = 0
         async with self._get_client().stream(
             "POST",
             f"{self.base_url}/{_model_path(model)}:streamGenerateContent?alt=sse",
@@ -190,6 +361,8 @@ class GeminiProvider(LLMProvider):
                         "prompt_tokens": meta.get("promptTokenCount", 0),
                         "completion_tokens": meta.get("candidatesTokenCount", 0),
                     }
+                    if meta.get("totalTokenCount") is not None:
+                        usage["total_tokens"] = meta.get("totalTokenCount", 0)
                 candidates = blob.get("candidates") or []
                 candidate = (
                     candidates[0]
@@ -200,12 +373,43 @@ class GeminiProvider(LLMProvider):
                 if reason is not None:
                     finish_reason = str(reason)
                 content = candidate.get("content") or {}
+                text_parts: list[str] = []
+                reasoning_parts: list[str] = []
+                tool_deltas: list[ToolCallDelta] = []
                 for part in content.get("parts", []) or []:
                     if not isinstance(part, dict):
                         continue
                     text = part.get("text")
                     if text:
-                        yield LLMResponseChunk(text=text)
+                        if part.get("thought"):
+                            reasoning_parts.append(str(text))
+                        else:
+                            text_parts.append(str(text))
+                    function_call = part.get("functionCall")
+                    if isinstance(function_call, dict):
+                        name = function_call.get("name")
+                        call_id = function_call.get("id")
+                        args = function_call.get("args", {})
+                        arguments = (
+                            args
+                            if isinstance(args, str)
+                            else json.dumps(args, ensure_ascii=False, default=str)
+                        )
+                        tool_deltas.append(
+                            ToolCallDelta(
+                                index=tool_index,
+                                id=str(call_id) if call_id else None,
+                                name=str(name) if name is not None else None,
+                                arguments=arguments,
+                            )
+                        )
+                        tool_index += 1
+                if text_parts or reasoning_parts or tool_deltas:
+                    yield LLMResponseChunk(
+                        text="".join(text_parts),
+                        tool_calls=tool_deltas,
+                        reasoning="".join(reasoning_parts),
+                    )
         if usage is not None or finish_reason is not None:
             yield LLMResponseChunk(
                 text="",

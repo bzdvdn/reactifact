@@ -609,24 +609,41 @@ local, so one configured loop can be reused or shared across concurrent runs.
   fallback are parsed by default; malformed JSON is rejected early with
   `BAD_ARGS` (`ToolCall.parse_error`).
 - `stream=True` uses `native_stream` + `NativeStreamAccumulator`; text and
-  tool-call deltas are emitted as `on_event("llm_delta", {"text": ..., "round": ...})`
-  and `on_event("tool_call_delta", {"delta": ..., "round": ..., "index": ...,
-  "call_id": ...})`, while each round still receives a complete response.
+  tool-call deltas are emitted as typed `TextDelta` / `ToolCallDeltaEvent`
+  objects through `on_event`, while each round still receives a complete
+  response.
 - `guard_tool(tool, call)` returns a reason string to block a call before
   execution (`TOOL_BLOCKED`).
+- `tool_policy=` evaluates a declarative `ToolPolicy` before `guard_tool`.
+  `DefaultToolPolicy(...)` uses `Tool` metadata (`destructive`,
+  `requires_approval`, `mutating`) and the `Context` authorizer; it returns a
+  `ToolPolicyDecision(action="allow"|"deny"|"approve", reason=, code=,
+  policy=)`. Blocked calls surface as `TOOL_BLOCKED` observations (the reason
+  includes the code, e.g. `APPROVAL_REQUIRED: ...` or `FORBIDDEN: ...`) and
+  every decision is recorded as a `tool_policy` trace decision with action,
+  code, tool, call id and round. `policy_guard(policy)` adapts the same object
+  to `guard_tool`; custom policies implement `evaluate(tool, call, context)`
+  sync or async.
 - `compact_history(history, observations, round_no)` runs after each round's
   tool messages/folding and may rewrite or prune the mutable history (for
   token-aware pruning or external observation-store substitutions).
 - `on_tool_result(observation)` receives the sanitized full `ToolObservation`
   (including `result`/`data`) before prompt truncation.
-- `on_event(name, payload)` receives `round_start`, `round_end`, `tool_call`,
-  `tool_result`, `final`, plus `tool_calls` (once per round before calls
-  execute), `llm_delta` and `tool_call_delta`; lifecycle events also emit
-  `Context.announce(kind="tool")` progress when the source is a `Context`.
-  `tool_call`/`tool_result` carry `round`, `call_id` and `target_tool` (the
-  real target for `invoke_tool`); `round_end` carries `finish_reason`, the raw
-  text and parsed tool names; `final` carries `stop_reason` and
-  `budget_source`.
+- `on_event(event: ToolLoopEvent)` receives typed lifecycle events:
+  `RoundStarted`, `RoundEnded`, `ToolCallsReady`, `TextDelta`,
+  `ToolCallDeltaEvent`, `ReasoningDelta`, `ToolCallStarted`,
+  `ToolResultReady`, `ObservationsFolded` and `FinalAnswer`; each exposes
+  `kind`, typed fields, `to_payload()` (the legacy dict shape) and `to_dict()`.
+  Tool events carry `round`, `call_id` and `target_tool` (the real target for
+  `invoke_tool`); `RoundEnded` carries `finish_reason`, raw text and parsed
+  tool names; `ReasoningDelta` carries provider thinking text separately from
+  `TextDelta`; `FinalAnswer` carries `stop_reason`/`budget_source`. Lifecycle
+  events also emit `Context.announce` progress when the source is a `Context`.
+  Pass `on_event=` to `run()` for a per-run listener (sync or async) or consume
+  `async for event in loop.iter_events(...)`; the subclass hook still runs
+  first. `ToolUse(..., on_typed_event=...)` and
+  `create_tool_agent(..., on_typed_event=...)` add a typed callback alongside
+  the legacy `(name, payload)` `on_event`.
 - `fallback(context, history, text)` handles textual tool markup when no calls
   were parsed or in the forced final answer after `max_rounds`. A non-empty,
   markup-free return becomes the final text (`stop_reason="fallback"`);
@@ -736,6 +753,49 @@ The model sees the prior tool results, so it does not repeat completed calls.
 Ids are normalised per loop (and seeded from a prepared transcript), so a
 provider that omits `tool_call.id` or repeats textual markers cannot corrupt
 the history.
+
+### ObservationStore: keep full tool results out of the prompt
+
+Large tool/MCP outputs are useful for audit and follow-up reads but expensive
+to feed back into every model round. `reactifact.recipes` ships a small opt-in
+recipe over the `ToolLoop` hooks above:
+
+```python
+from reactifact.recipes import (
+    InMemoryObservationStore,
+    ObservationStoreCompactor,
+    make_observation_read_tool,
+)
+
+store = InMemoryObservationStore()
+compactor = ObservationStoreCompactor(store, keep_recent=1)
+
+class StoredLoop(ToolLoop):
+    async def compact_history(self, history, observations, round_no):
+        await compactor(history, observations, round_no)
+
+loop = StoredLoop(
+    system="Research carefully, then answer.",
+    tools=[*tools, make_observation_read_tool(store)],
+)
+```
+
+- `ObservationStore` is a tiny structural protocol with `put(observation) ->
+  id` and `get(id) -> ToolObservation | None`; both methods may be sync or
+  async, so an in-memory dict, JSON file, Redis or SQL table all fit.
+- `InMemoryObservationStore` is the zero-config reference (not persistent
+  across restarts).
+- `ObservationStoreCompactor(store, keep_recent=N)` stores observations and
+  folds older tool messages into `obs://<id> — <summary>` while the latest `N`
+  tool messages stay inline. `save_all=True` (default) stores every
+  observation eagerly; `save_all=False` stores only folded ones. Customize the
+  summary with `summarize_observation` or `summary=`.
+- `make_observation_read_tool(store)` returns a paged `read_observation` tool
+  (`observation_id`, `offset`, `limit`) with `next_offset` pagination metadata
+  and a structured `NOT_FOUND` error for unknown ids.
+
+Nothing here is hard-coded into core `ToolLoop`; compose the pieces through
+hooks (or use your own store/catalog).
 
 ## `keyword_score` / `stem_words` — deterministic text scoring (§67)
 

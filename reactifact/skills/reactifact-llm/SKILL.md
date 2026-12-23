@@ -53,7 +53,11 @@ assert result is not None and result.label == "positive"
   Schema; `llm.reply(system=..., user=...)` returns plain text or `None`;
   `StructuredLLM(schema).call(llm, user)` is the reusable instance form.
   `structured_llm(llm, ...)`, `json_schema_llm(llm, ...)` and
-  `llm_reply(llm, ...)` are the function equivalents.
+  `llm_reply(llm, ...)` are the function equivalents. `response_format` maps
+  to each provider's native schema (OpenAI-compatible `response_format`,
+  Anthropic forced tool schema, Gemini `responseSchema`), and provider
+  reasoning/thinking is returned separately on `LLMResponse.reasoning` /
+  `LLMResponseChunk.reasoning` (not mixed into `text`).
 
 ## Structured generation on a Flow
 
@@ -147,11 +151,17 @@ flow.output(reply)
   subclass overriding hooks: `on_event`, `on_tool_result`, `guard_tool`,
   `compact_history`, `summarize_observation`, `fallback`, `redact_output`):
   bounded rounds, parallel calls, mandatory-tool nudges, observations,
-  built-in native/DSML parsing, `stream=True` deltas via `on_event`,
+  built-in native/DSML parsing (OpenAI, Anthropic `tool_use`, Gemini
+  `functionCall`), `stream=True` deltas via typed `on_event(event)` objects,
   `TOOL_BLOCKED` guards, explicit `max_tool_calls=`, and
   `final_answer_on_budget=False` / `"last_text"` with `budget_source` +
   `last_assistant_text`; `await loop.run(context, user=...)`.
-  Event payloads carry `round`/`call_id`/`target_tool` and delta context.
+  `on_event` receives `ToolLoopEvent` dataclasses (`RoundStarted`,
+  `ToolCallStarted`, `ToolResultReady`, `TextDelta`, `ToolCallDeltaEvent`,
+  `ReasoningDelta`, `ObservationsFolded`, `FinalAnswer`, ...); `ToolLoop.run(
+  ..., on_event=callback)` adds a per-run listener and `async for event in
+  loop.iter_events(...)` streams the same typed events live. `ToolUse` /
+  `create_tool_agent` accept `on_typed_event=` alongside legacy `on_event`.
   Final `text` never leaks tool markup (usable `fallback` or `""`).
   `recipes.run_tool_loop(...)` is the deprecated compatibility wrapper.
   Domain subclass example: `examples/tool_loop_policy.py`.
@@ -159,15 +169,26 @@ flow.output(reply)
   loads schemas on demand, `ToolCatalog` adds selective `load_tools`,
   `search_tools`/`invoke_tool` and per-round `tool_selector`/`ToolFilter`, and
   per-tool `parallel_safe`/`concurrency_key` control scheduling.
+  `tool_policy=` checks a declarative `ToolPolicy` (`DefaultToolPolicy` reads
+  `destructive`/`requires_approval`/`mutating` and the `Context` authorizer)
+  before `guard_tool`, recording each decision as a `tool_policy` trace
+  decision; `policy_guard(policy)` adapts a policy to a guard hook.
+- Keep huge tool results out of the prompt with the `ObservationStore` recipe
+  (`reactifact.recipes`): `ObservationStore` protocol,
+  `InMemoryObservationStore`, `ObservationStoreCompactor` (fold older tool
+  messages to `obs://<id> — summary`, keep last N) and
+  `make_observation_read_tool(store)` for paged reads. Wire the compactor
+  through `compact_history`; nothing is hard-coded in `ToolLoop`.
 - Return `ToolOutput(data=full, llm_text=compact)` (or set
   `@tool(compact_for_model=..., max_observation_chars=...)`) so the model sees a
   compact result while full data stays in observations; `llm_visible=False` /
   `internal=True` hides executor-only tools.
 - For a custom streaming loop use `tools.native.native_stream(...)` +
-  `NativeStreamAccumulator` (or `ToolLoop(stream=True)` with `on_event`
-  `llm_delta`/`tool_call_delta`): `LLMResponseChunk.tool_calls` carries `ToolCallDelta`
-  fragments (OpenAI/DeepSeek `delta.tool_calls`), assembled into full
-  `ToolCall`s; malformed arguments expose `ToolCall.parse_error`.
+  `NativeStreamAccumulator` (or `ToolLoop(stream=True)` with typed
+  `TextDelta`/`ToolCallDeltaEvent`/`ReasoningDelta` events): `LLMResponseChunk.tool_calls`
+  carries `ToolCallDelta` fragments (OpenAI/DeepSeek `delta.tool_calls` and
+  Anthropic/Gemini streaming calls), assembled into full `ToolCall`s; malformed
+  arguments expose `ToolCall.parse_error`.
 - Tools with `destructive=True` are never offered to the model in blocking mode;
   HITL mode asks before running them. Details: `references/tools.md`.
 

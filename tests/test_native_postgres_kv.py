@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import sys
 import types
 from typing import Any
@@ -14,9 +15,19 @@ class _State:
     def __init__(self) -> None:
         self.handler: Any = lambda sql, args: []
         self.executed: list[tuple[str, tuple[Any, ...]]] = []
+        self.raw_executed: list[tuple[str, tuple[Any, ...]]] = []
         self.commits = 0
         self.connects = 0
         self.closes = 0
+
+
+_SCHEMA_TABLE_RE = re.compile(
+    r'"[A-Za-z_][A-Za-z0-9_]*"\."(kv_entries|append_entries)"'
+)
+
+
+def _legacy_sql(sql: str) -> str:
+    return _SCHEMA_TABLE_RE.sub(r"\1", sql)
 
 
 def _install_fake_psycopg(monkeypatch: Any, state: _State) -> None:
@@ -31,6 +42,8 @@ def _install_fake_psycopg(monkeypatch: Any, state: _State) -> None:
             return None
 
         async def execute(self, sql: str, args: tuple[Any, ...] = ()) -> None:
+            state.raw_executed.append((sql, tuple(args)))
+            sql = _legacy_sql(sql)
             self.rows = list(state.handler(sql, args))
             state.executed.append((sql, tuple(args)))
 
@@ -137,3 +150,50 @@ def test_postgres_kv_retries_on_connection_error(monkeypatch: Any) -> None:
         assert state.closes == 2
 
     asyncio.run(scenario())
+
+
+def test_postgres_kv_uses_reactifact_schema_by_default(monkeypatch: Any) -> None:
+    import pytest
+
+    state = _State()
+    _install_fake_psycopg(monkeypatch, state)
+
+    def handler(sql: str, args: tuple[Any, ...]) -> list[tuple[Any, ...]]:
+        if "CREATE" in sql:
+            return []
+        if sql.startswith("SELECT data FROM kv_entries"):
+            return [('{"v": 1}',)]
+        if sql == "SELECT current_schema()":
+            return [("public",)]
+        if sql.startswith("SELECT c.relname") and args and args[0] == "public":
+            return [("kv_entries",), ("append_entries",)]
+        return []
+
+    state.handler = handler
+    backend = PostgreSQLKVBackend("postgresql://test/db")
+    with pytest.raises(RuntimeError, match="schema='public'"):
+        asyncio.run(backend.get("k"))
+    raw = [sql for sql, _ in state.raw_executed]
+    assert not any("CREATE TABLE" in sql for sql in raw)
+
+    clean_state = _State()
+    _install_fake_psycopg(monkeypatch, clean_state)
+    clean_state.handler = lambda sql, args: (
+        [('{"v": 1}',)] if sql.startswith("SELECT data FROM kv_entries") else []
+    )
+    clean = PostgreSQLKVBackend("postgresql://test/db", max_connections=2)
+    assert asyncio.run(clean.get("k")) == {"v": 1}
+    clean_raw = [sql for sql, _ in clean_state.raw_executed]
+    assert any('CREATE SCHEMA IF NOT EXISTS "reactifact"' in sql for sql in clean_raw)
+    assert any('"reactifact"."kv_entries"' in sql for sql in clean_raw)
+
+    legacy_state = _State()
+    _install_fake_psycopg(monkeypatch, legacy_state)
+    legacy_state.handler = lambda sql, args: (
+        [('{"v": 1}',)] if sql.startswith("SELECT data FROM kv_entries") else []
+    )
+    legacy = PostgreSQLKVBackend("postgresql://test/db", schema=None)
+    assert asyncio.run(legacy.get("k")) == {"v": 1}
+    legacy_raw = [sql for sql, _ in legacy_state.raw_executed]
+    assert not any("CREATE SCHEMA" in sql for sql in legacy_raw)
+    assert any("CREATE TABLE IF NOT EXISTS kv_entries" in sql for sql in legacy_raw)

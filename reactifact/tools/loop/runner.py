@@ -28,6 +28,21 @@ from ..native import (
     native_complete,
     native_stream,
 )
+from ..policy import evaluate_tool_policy
+from .events import (
+    FinalAnswer,
+    ObservationsFolded,
+    ReasoningDelta,
+    RoundEnded,
+    RoundStarted,
+    TextDelta,
+    ToolCallDeltaEvent,
+    ToolCallsReady,
+    ToolCallStarted,
+    ToolLoopEvent,
+    ToolLoopEventListener,
+    ToolResultReady,
+)
 from .execution import (
     _as_message,
     _content,
@@ -63,8 +78,10 @@ class _LoopRunner:
         user: str | None = None,
         messages: Sequence[dict[str, Any]] | None = None,
         resources: RuntimeResources | None = None,
+        on_event: ToolLoopEventListener | None = None,
     ) -> None:
         self.cfg = loop
+        self.on_event = on_event
         self.source = source if source is not None else loop.source
         self.user = user if user is not None else loop.user
         self.messages = messages if messages is not None else loop.messages
@@ -189,7 +206,7 @@ class _LoopRunner:
 
     async def _run_round(self) -> ToolLoopResult | None:
         cfg = self.cfg
-        await self._emit("round_start", {"round": self.rounds + 1})
+        await self._emit(RoundStarted(round=self.rounds + 1))
         round_tools = await self._select_round_tools(self.rounds + 1)
         response = await self._complete(self.history, round_tools)
         if response is None:
@@ -198,18 +215,15 @@ class _LoopRunner:
         self.rounds += 1
         calls = _ensure_unique_call_ids(cfg._parse_calls(response), self.used_call_ids)
         await self._emit(
-            "round_end",
-            {
-                "round": self.rounds,
-                "finish_reason": getattr(response, "finish_reason", None),
-                "text": response.text or "",
-                "tool_calls": [call.name for call in calls],
-            },
+            RoundEnded(
+                round=self.rounds,
+                finish_reason=getattr(response, "finish_reason", None),
+                text=response.text or "",
+                tool_calls=[call.name for call in calls],
+            )
         )
         if calls:
-            await cfg.on_event(
-                "tool_calls", {"round": self.rounds, "calls": list(calls)}
-            )
+            await self._emit(ToolCallsReady(round=self.rounds, calls=list(calls)))
         if not calls:
             return await self._finish_without_calls(response)
 
@@ -238,14 +252,14 @@ class _LoopRunner:
             return None
         text, used_fallback = await self._safe_final_text(response.text)
         stop_reason: ToolLoopStopReason = "fallback" if used_fallback else "completed"
-        payload: dict[str, Any] = {
-            "text": text,
-            "stop_reason": stop_reason,
-            "budget_source": self.budget_source,
-        }
-        if used_fallback:
-            payload["fallback"] = True
-        await self._emit("final", payload)
+        await self._emit(
+            FinalAnswer(
+                text=text,
+                stop_reason=stop_reason,
+                budget_source=self.budget_source,
+                fallback=used_fallback,
+            )
+        )
         return ToolLoopResult(
             text,
             self.history,
@@ -273,16 +287,14 @@ class _LoopRunner:
                 else None
             )
             await self._emit(
-                "tool_call",
-                {
-                    "message": progress_text or f"Calling tool '{call.name}'…",
-                    "tool": call.name,
-                    "target_tool": self._target_tool_for_call(call),
-                    "args": call.args,
-                    "phase": "start",
-                    "round": self.rounds,
-                    "call_id": call.id,
-                },
+                ToolCallStarted(
+                    round=self.rounds,
+                    call_id=call.id,
+                    tool=call.name,
+                    target_tool=self._target_tool_for_call(call),
+                    args=call.args,
+                    message=progress_text or f"Calling tool '{call.name}'…",
+                ),
                 kind=ProgressKind.TOOL,
             )
         batch = (
@@ -293,7 +305,7 @@ class _LoopRunner:
                 resources=self.resources,
                 retry_attempts=self.retry_attempts,
                 retry_delay=self.retry_delay,
-                tool_guard=cfg.guard_tool,
+                tool_guard=self._tool_guard(),
             )
             if to_run
             else []
@@ -323,6 +335,33 @@ class _LoopRunner:
             self.stop_reason = "budget"
             self.budget_source = self.budget_source or "tool_calls"
 
+    def _tool_guard(self) -> Any:
+        cfg = self.cfg
+        policy = cfg.tool_policy
+        if policy is None:
+            return cfg.guard_tool
+
+        async def guard(tool: Tool, call: ToolCall) -> str | None:
+            decision = await evaluate_tool_policy(policy, tool, call, self.context)
+            record_decision(
+                "tool_policy",
+                reason=decision.code or decision.action,
+                detail={
+                    "round": str(self.rounds),
+                    "tool": tool.name,
+                    "call_id": call.id,
+                    "action": decision.action,
+                    "code": decision.code,
+                },
+            )
+            if not decision.allowed:
+                label = decision.code or decision.action
+                detail = decision.reason or f"tool '{tool.name}' blocked by policy"
+                return f"{label}: {detail}"
+            return await cfg.guard_tool(tool, call)
+
+        return guard
+
     def _target_tool_for_call(self, call: ToolCall) -> str:
         if call.name == "invoke_tool" and isinstance(call.args, dict):
             target = call.args.get("name")
@@ -335,23 +374,21 @@ class _LoopRunner:
     ) -> None:
         content = _content(observation)
         await self._emit(
-            "tool_result",
-            {
-                "message": (
+            ToolResultReady(
+                round=self.rounds,
+                call_id=observation.call.id,
+                tool=observation.name,
+                target_tool=observation.target_tool
+                or self._target_tool_for_call(observation.call),
+                ok=not observation.error,
+                error=bool(observation.error),
+                chars=len(content),
+                message=(
                     f"Tool '{observation.name}' failed"
                     if observation.error
                     else f"Tool '{observation.name}' returned {len(content)} chars"
                 ),
-                "tool": observation.name,
-                "target_tool": observation.target_tool
-                or self._target_tool_for_call(observation.call),
-                "phase": "end",
-                "ok": not observation.error,
-                "error": bool(observation.error),
-                "chars": len(content),
-                "round": self.rounds,
-                "call_id": observation.call.id,
-            },
+            ),
             kind=ProgressKind.TOOL,
         )
         tool = round_tools.get(observation.call.name)
@@ -383,13 +420,12 @@ class _LoopRunner:
             if budget_mode == "last_text" and text:
                 error = None
             await self._emit(
-                "final",
-                {
-                    "text": text,
-                    "budget": True,
-                    "stop_reason": "budget",
-                    "budget_source": self.budget_source,
-                },
+                FinalAnswer(
+                    text=text,
+                    stop_reason="budget",
+                    budget_source=self.budget_source,
+                    budget=True,
+                )
             )
             return ToolLoopResult(
                 text,
@@ -413,14 +449,14 @@ class _LoopRunner:
         )
         if used_fallback:
             self.stop_reason = "fallback"
-        payload: dict[str, Any] = {
-            "text": text,
-            "stop_reason": self.stop_reason,
-            "budget_source": self.budget_source,
-        }
-        if used_fallback:
-            payload["fallback"] = True
-        await self._emit("final", payload)
+        await self._emit(
+            FinalAnswer(
+                text=text,
+                stop_reason=self.stop_reason,
+                budget_source=self.budget_source,
+                fallback=used_fallback,
+            )
+        )
         return ToolLoopResult(
             text,
             self.history,
@@ -504,19 +540,20 @@ class _LoopRunner:
             ):
                 saw_chunk = True
                 accumulator.feed(chunk)
-                if chunk.text:
-                    await cfg.on_event(
-                        "llm_delta", {"text": chunk.text, "round": round_no}
+                if chunk.reasoning:
+                    await self._emit(
+                        ReasoningDelta(reasoning=chunk.reasoning, round=round_no)
                     )
+                if chunk.text:
+                    await self._emit(TextDelta(text=chunk.text, round=round_no))
                 for delta in chunk.tool_calls:
-                    await cfg.on_event(
-                        "tool_call_delta",
-                        {
-                            "delta": delta,
-                            "round": round_no,
-                            "index": delta.index,
-                            "call_id": delta.id or "",
-                        },
+                    await self._emit(
+                        ToolCallDeltaEvent(
+                            round=round_no,
+                            index=delta.index,
+                            call_id=delta.id or "",
+                            delta=delta,
+                        )
                     )
         except Exception as exc:  # noqa: BLE001 — provider failure is an outcome
             logger.warning("ToolLoop: streaming provider call failed: %r", exc)
@@ -538,16 +575,22 @@ class _LoopRunner:
 
     async def _emit(
         self,
-        name: str,
-        payload: dict[str, Any],
+        event: ToolLoopEvent,
         *,
         kind: ProgressKind | str = ProgressKind.AGENT,
     ) -> None:
-        message = str(payload.get("message", name))
-        data = {key: value for key, value in payload.items() if key != "message"}
         if self.context is not None:
-            self.context.announce(message, kind=kind, **data)
-        await self.cfg.on_event(name, payload)
+            data = {
+                key: value
+                for key, value in event.to_payload().items()
+                if key != "message"
+            }
+            self.context.announce(event.progress_message, kind=kind, **data)
+        await self.cfg.on_event(event)
+        if self.on_event is not None:
+            result = self.on_event(event)
+            if inspect.isawaitable(result):
+                await result
 
     def _sanitize(self, observation: ToolObservation) -> ToolObservation:
         cfg = self.cfg
@@ -623,16 +666,15 @@ class _LoopRunner:
             detail=detail,
         )
         await self._emit(
-            "observations_folded",
-            {
-                "message": f"Compacted {len(folded_now)} older tool observation(s)",
-                "round": self.rounds,
-                "folded": len(folded_now),
-                "kept": keep,
-                "chars_before": chars_before,
-                "chars_after": chars_after,
-                "tools": folded_now,
-            },
+            ObservationsFolded(
+                round=self.rounds,
+                folded=len(folded_now),
+                kept=keep,
+                chars_before=chars_before,
+                chars_after=chars_after,
+                tools=folded_now,
+                message=f"Compacted {len(folded_now)} older tool observation(s)",
+            )
         )
 
 

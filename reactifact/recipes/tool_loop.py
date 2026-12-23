@@ -12,7 +12,13 @@ from ..providers import LLMProvider, LLMResponse, ToolCallDelta
 from ..resources import RuntimeResources
 from ..tools import Tool
 from ..tools.catalog import DeferredToolGroup, ToolCatalog, ToolSelector
-from ..tools.loop import ToolLoop
+from ..tools.loop import (
+    TextDelta,
+    ToolCallDeltaEvent,
+    ToolCallsReady,
+    ToolLoop,
+    ToolLoopEvent,
+)
 from ..tools.loop.models import (
     BudgetSource,
     HistoryPolicy,
@@ -23,6 +29,7 @@ from ..tools.loop.models import (
     ToolObservation,
 )
 from ..tools.native import ToolCall, parse_tool_calls
+from ..tools.policy import ToolPolicy
 
 
 async def _maybe_call(callback: Callable[..., Any] | None, *args: Any) -> Any:
@@ -79,17 +86,17 @@ class _CallbackToolLoop(ToolLoop):
         self._cb_on_tool_result = on_tool_result
         self._cb_on_event = on_event
 
-    async def on_event(self, name: str, payload: dict[str, Any]) -> None:
-        if name == "tool_calls":
-            await _maybe_call(self._cb_on_tool_calls, payload.get("calls", []))
+    async def on_event(self, event: ToolLoopEvent) -> None:
+        if isinstance(event, ToolCallsReady):
+            await _maybe_call(self._cb_on_tool_calls, event.calls)
             return
-        if name == "llm_delta":
-            await _maybe_call(self._cb_on_llm_delta, payload.get("text", ""))
+        if isinstance(event, TextDelta):
+            await _maybe_call(self._cb_on_llm_delta, event.text)
             return
-        if name == "tool_call_delta":
-            await _maybe_call(self._cb_on_tool_call_delta, payload.get("delta"))
+        if isinstance(event, ToolCallDeltaEvent):
+            await _maybe_call(self._cb_on_tool_call_delta, event.delta)
             return
-        await _maybe_call(self._cb_on_event, name, payload)
+        await _maybe_call(self._cb_on_event, event.kind, event.to_payload())
 
     async def on_tool_result(self, observation: ToolObservation) -> None:
         await _maybe_call(self._cb_on_tool_result, observation)
@@ -159,6 +166,7 @@ async def run_tool_loop(
     summarize_observation: Callable[[ToolObservation], str] | None = None,
     redact_tool_outputs: bool = False,
     redact_output: Callable[[Context, ToolCall, str], str] | None = None,
+    tool_policy: ToolPolicy | None = None,
     retry_tool_errors: bool = False,
     tool_retry_attempts: int = 2,
     tool_retry_delay: float = 0.5,
@@ -205,6 +213,7 @@ async def run_tool_loop(
         max_observation_chars=max_observation_chars,
         keep_recent_observations=keep_recent_observations,
         redact_tool_outputs=redact_tool_outputs,
+        tool_policy=tool_policy,
         retry_tool_errors=retry_tool_errors,
         tool_retry_attempts=tool_retry_attempts,
         tool_retry_delay=tool_retry_delay,

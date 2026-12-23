@@ -168,6 +168,42 @@ result.assert_golden("scenarios/data/gpu.golden.json")
 Отсутствующий файл или `update=True`/`REACTIFACT_GOLDEN_UPDATE=1` записывает
 snapshot; drift падает.
 
+## Trace-to-test регрессии
+
+Превратите завершённый `RunTrace` в переиспользуемый JSON-сценарий через
+`scenario_from_trace(trace)`. Он выводит seed-артефакты из внешних чтений
+(чтений артефакта, который не писался во время запуска) и сохраняет outcome,
+исполнявшиеся агенты, имена инструментов и опциональные поля запроса. Если
+payload seed был обрезан лимитами trace (JSON заканчивается на `…`), извлечение
+бросает `ScenarioError` — передайте `seed=` явно (Pydantic-модель, `Artifact`
+или их последовательность):
+
+```python
+# not-run: illustrative
+from reactifact.testing import ScenarioLab, TraceScenario, scenario_from_trace
+
+scenario = scenario_from_trace(result.trace, seed=Question(text="hello"))
+scenario.save("scenarios/question.json")
+
+# позже / в CI:
+loaded = TraceScenario.load("scenarios/question.json")
+verified = await loaded.verify(ScenarioLab(app))
+assert verified.artifacts(Answer).exists().text == "..."
+
+# или сразу привязать свежий lab:
+bound = ScenarioLab.from_trace(app, result.trace, seed=Question(text="hello"))
+verified = await bound.verify()
+```
+
+`verify()` перезапускает seed(ы) и бросает `AssertionFailure`, если разошлись
+outcome, выполненные инструменты или набор агентов. Экспорт сценария есть и в
+CLI:
+
+```bash
+reactifact scenario --from-trace traces.db --run-id <id> --output scenario.json
+# или прочитать trace из Postgres через --dsn postgresql://...
+```
+
 ## Отладка запуска
 
 `result.explain()`/`scenario.explain()` дампит артефакты по типам, связи, путь,
@@ -201,6 +237,7 @@ skip и даёт fixture `scenario_lab`. Вне pytest:
 ```bash
 reactifact scenario examples.repair.scenarios
 reactifact scenario examples.knowledge.scenarios --mode replay
+reactifact scenario --from-trace traces.db --run-id <id> --output scenario.json
 reactifact check my_app.flow:build_flow --scenarios examples.repair.scenarios
 ```
 

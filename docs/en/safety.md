@@ -136,6 +136,39 @@ resources = RuntimeResources(
 `access.can("read", id)` to branch or `access.require("read", id)` to raise.
 Denial raises `AuthorizationError`.
 
+### Tool policy and approvals
+
+`ToolLoop(tool_policy=...)` adds a declarative policy check in front of
+`guard_tool`; it is local to the loop and uses the same `Context` authorizer
+when present:
+
+```python
+from reactifact.tools import DefaultToolPolicy, ToolLoop
+
+loop = ToolLoop(
+    system="...",
+    tools=[read_file, delete_file],
+    tool_policy=DefaultToolPolicy(),
+)
+
+# explicit knobs when the loop owns approval handling:
+policy = DefaultToolPolicy(
+    allow_destructive=True,             # let destructive tools run anyway
+    require_approval_for_mutating=True, # ask for mutating tools too
+    respect_authz=True,                 # default: deny when authorizer says no
+)
+```
+
+Each check returns a `ToolPolicyDecision(action="allow"|"deny"|"approve",
+reason=, code=, policy=)`. `DefaultToolPolicy` reads `Tool.destructive`,
+`Tool.requires_approval` and `Tool.mutating` metadata; a denial returns
+`FORBIDDEN`, a tool needing approval returns `APPROVAL_REQUIRED`. In the
+blocking loop both appear as a failed `TOOL_BLOCKED` observation whose reason
+starts with the code, and every decision is recorded as a `tool_policy` trace
+decision (for audit/`--why`). Custom policies implement
+`evaluate(tool, call, context)` sync or async; `policy_guard(policy)` adapts
+one to a plain `guard_tool`-shaped async hook.
+
 ## Quota
 
 A `Budget` bounds a single turn; a quota bounds a principal across turns:

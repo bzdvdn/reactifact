@@ -140,14 +140,27 @@ async def answer_question(context: Context, question: Question) -> Answer:
 Override hook methods as needed: `on_event`, `on_tool_result`, `guard_tool`,
 `compact_history`, `summarize_observation`, `fallback`, `redact_output`.
 Native `tool_calls` plus DSML/XML textual fallback are parsed by default;
-malformed arguments fail early with `BAD_ARGS`. `stream=True` emits
-`llm_delta`/`tool_call_delta` events through `on_event` (which also gets
-`tool_calls` per round); `tool_call`/`tool_result` carry `round`, `call_id`
-and `target_tool`, and deltas carry `round`/`index`/`call_id`. `guard_tool`
+malformed arguments fail early with `BAD_ARGS`. `on_event(event)` receives
+typed `ToolLoopEvent` dataclasses (`RoundStarted`, `RoundEnded`,
+`ToolCallsReady`, `TextDelta`, `ToolCallDeltaEvent`, `ReasoningDelta`,
+`ToolCallStarted`, `ToolResultReady`, `ObservationsFolded`, `FinalAnswer`) with
+`kind`/`to_payload()`/`to_dict()`; `stream=True` emits `TextDelta`,
+`ToolCallDeltaEvent` and `ReasoningDelta` while each round still sees a complete
+response. For a per-run listener pass `on_event=callback` to `run()`, or use
+`async for event in loop.iter_events(...)`; `ToolUse(..., on_typed_event=...)`
+and `create_tool_agent(..., on_typed_event=...)` expose the typed callback next
+to the legacy `(name, payload)` `on_event`. Tool events carry `round`,
+`call_id` and `target_tool`; deltas carry `round`/`index`/`call_id`. `guard_tool`
 blocks calls with `TOOL_BLOCKED`; `compact_history` can rewrite history after
-each round. Explicit `max_tool_calls=` overrides `budget.max_tool_calls` (`0`
-executes no calls). `final_answer_on_budget=False` skips the extra forced call
-on budget exhaustion, while `"last_text"` returns `last_assistant_text`;
+each round. `tool_policy=` adds a declarative `ToolPolicy` check before
+`guard_tool`: `DefaultToolPolicy` uses `destructive`/`requires_approval`/
+`mutating` metadata and the `Context` authorizer, returns
+`ToolPolicyDecision(action="allow"|"deny"|"approve", reason=, code=, policy=)`,
+and records a `tool_policy` trace decision per call; `policy_guard(policy)`
+adapts a policy to a guard hook. Explicit `max_tool_calls=` overrides
+`budget.max_tool_calls` (`0` executes no calls).
+`final_answer_on_budget=False` skips the extra forced call on budget exhaustion,
+while `"last_text"` returns `last_assistant_text`;
 `ToolLoopResult.budget_source` reports `tool_calls`/`seconds`/`tokens`/`cost`.
 `run_tool_loop(...)` is deprecated in favour of `ToolLoop` (it still emits a
 `DeprecationWarning` and maps old callback kwargs to hooks). Final `text` never
@@ -163,6 +176,12 @@ adds on-demand `load_tools` (pass `tool_names=[...]` to activate only selected
 tools); `ToolCatalog` adds `search_tools`/`invoke_tool`, lazy `resolver` groups
 and per-round `tool_selector`/`ToolFilter`. `None`/failed provider yields an
 honest empty result, not a crash.
+
+For large outputs, the `ObservationStore` recipe in `reactifact.recipes`
+(`ObservationStore`, `InMemoryObservationStore`, `ObservationStoreCompactor`,
+`make_observation_read_tool`) stores observations and folds older tool messages
+to `obs://<id> — summary` through `compact_history`; `make_observation_read_tool`
+adds a paged read tool. It is opt-in composition, not core loop behavior.
 
 ## Streaming native tool calls
 
@@ -216,6 +235,14 @@ operations that require human approval.
 MCP tools can be exposed through `reactifact.mcp` and used like local tools in
 a `create_tool_agent` or `ToolLoop`. `app.http()` remains the typed HTTP
 transport; `/contracts` exposes the declared tool/flow surface.
+
+For a long-lived server use `mcp_stdio_client` / `mcp_http_client` (yielding
+`MCPClient`) instead of the one-shot `*_tools` helpers: `client.tools()` caches
+the tool list, `refresh_tools()` re-lists after server changes, `attach(session)`
+swaps a reconnected session and clears the cache, and `prefix=` namespaces local
+names (`fs.read_file`) while calls keep the remote name. The same client exposes
+`list_resources`/`list_resource_templates`/`read_resource` and
+`list_prompts`/`get_prompt`.
 
 ## Testing tools
 

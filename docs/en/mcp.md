@@ -48,6 +48,45 @@ way — pass `headers` for a server that requires a static credential (e.g.
 `mcp.ClientSession` — use `mcp_tools(session)` directly if you're managing
 the session yourself (a custom transport, …).
 
+### Persistent client: refresh, resources, prompts
+
+For a long-lived server, or when you need resources/prompts in addition to
+tools, use `mcp_stdio_client` / `mcp_http_client` (same arguments). They yield
+an `MCPClient` around the initialized session:
+
+```python
+# not-run: illustrative
+from reactifact.mcp import mcp_stdio_client
+
+async with mcp_stdio_client(
+    "npx",
+    ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"],
+    prefix="fs.",
+) as client:
+    tools = await client.tools()            # cached; first access calls list_tools
+    assert tools[0].name.startswith("fs.")
+    out = await tools[0].execute({...})     # calls the remote (unprefixed) name
+
+    tools = await client.refresh_tools()    # re-list after the server tool set changes
+    direct = await client.call_tool("read_file", {"path": "/tmp/a"})  # server-side name
+
+    resources = await client.list_resources()
+    templates = await client.list_resource_templates()
+    body = await client.read_resource("context://artifact/<id>")
+    prompts = await client.list_prompts()
+    prompt = await client.get_prompt("summarize", {"topic": "release"})
+
+    # after a transport reconnect:
+    tools = await client.attach(new_session)  # clears cache and re-lists
+```
+
+`prefix=` namespaces local `Tool` names (`fs.read_file`) while execution still
+uses the remote name; this avoids collisions when several MCP servers are
+combined in one `tools=` list. `attach(session, refresh=False)` swaps the
+session without listing; the next `tools()` call fetches lazily. Resource and
+prompt methods return the MCP SDK result objects directly. `MCPTool` exposes
+`call_name` when you need the server-side name of a namespaced tool.
+
 ### OAuth (client_credentials)
 
 For a server that requires OAuth rather than a static header,

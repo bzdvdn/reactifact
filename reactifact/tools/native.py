@@ -4,10 +4,10 @@
 `tools`/`tool_calls` fields. `LLMRequest.extra` forwards arbitrary
 provider-specific fields verbatim, and `LLMResponse.raw` preserves the full,
 unparsed response body (`providers/chat.py`'s `OpenAICompatProvider` confirms
-both). This module owns the small, focused helpers for that one well-known
-wire shape: building the `tools=[...]` array from `Tool`s, parsing
-`message.tool_calls` (including DSML/textual fallbacks), and streamed delta
-accumulation.
+both). This module owns the small, focused helpers for native tool calling:
+building the `tools=[...]` array from `Tool`s, parsing provider-native tool
+calls (OpenAI-compatible `tool_calls`, Anthropic `tool_use`, Gemini
+`functionCall`, plus DSML/textual fallbacks), and streamed delta accumulation.
 
 The canonical multi-round loop built on these helpers is
 `reactifact.tools.loop.ToolLoop`; `ToolUse(mode="native")` wires it into a
@@ -133,31 +133,94 @@ def _parse_tool_call_entries(calls: list[Any]) -> list[ToolCall]:
     return parsed
 
 
-def parse_tool_calls(response: LLMResponse) -> list[ToolCall]:
-    """Extracts `message.tool_calls` from the provider's raw response.
+def _arguments_json(value: Any) -> str:
+    if isinstance(value, str):
+        return value
+    if value is None:
+        return "{}"
+    return json.dumps(value, ensure_ascii=False, default=str)
 
-    `LLMResponse.raw` is the full, unparsed JSON body every
-    `OpenAICompatProvider`-family provider already returns
-    (`providers/chat.py`) — this is deliberately the only place that reaches
-    into it, so a provider shaping `raw` differently only needs to override
-    this one function, not anything that calls it. Malformed `arguments`
-    JSON parses to `{}` rather than raising (§67 — the model's mistake is
-    not a crash), same tolerance `structured_llm.parse_structured` uses;
-    `ToolCall.parse_error` records the reason for callers that want to
-    surface it back to the model.
+
+def parse_tool_calls(response: LLMResponse) -> list[ToolCall]:
+    """Extracts native tool calls from the provider's raw response.
+
+    Supports the OpenAI-compatible `choices[0].message.tool_calls` wire shape
+    (`providers/chat.py`), Anthropic Messages `content[]` `tool_use` blocks,
+    and Gemini `candidates[0].content.parts[]` `functionCall` parts.
+    `LLMResponse.raw` preserves each provider's full JSON body — this is
+    deliberately the only place that reaches into it. Malformed `arguments`
+    JSON parses to `{}` rather than raising (§67 — the model's mistake is not
+    a crash), same tolerance `structured_llm.parse_structured` uses;
+    `ToolCall.parse_error` records the reason for callers that want to surface
+    it back to the model.
     """
     if not isinstance(response.raw, dict):
         return []
-    choices = response.raw.get("choices") or []
-    if not choices or not isinstance(choices[0], dict):
+    raw = response.raw
+    choices = raw.get("choices")
+    if isinstance(choices, list) and choices:
+        choice = choices[0]
+        if isinstance(choice, dict):
+            message = choice.get("message") or {}
+            if isinstance(message, dict):
+                calls = message.get("tool_calls") or []
+                if isinstance(calls, list):
+                    return _parse_tool_call_entries(calls)
         return []
-    message = choices[0].get("message") or {}
-    if not isinstance(message, dict):
-        return []
-    calls = message.get("tool_calls") or []
-    if not isinstance(calls, list):
-        return []
-    return _parse_tool_call_entries(calls)
+
+    content = raw.get("content")
+    if isinstance(content, list):
+        entries: list[dict[str, Any]] = []
+        for block in content:
+            if not isinstance(block, dict) or block.get("type") != "tool_use":
+                continue
+            name = str(block.get("name") or "")
+            if not name:
+                continue
+            entries.append(
+                {
+                    "id": str(block.get("id") or ""),
+                    "function": {
+                        "name": name,
+                        "arguments": _arguments_json(block.get("input")),
+                    },
+                }
+            )
+        return _parse_tool_call_entries(entries)
+
+    candidates = raw.get("candidates")
+    if isinstance(candidates, list) and candidates:
+        candidate = candidates[0] if isinstance(candidates[0], dict) else {}
+        candidate_content = (
+            candidate.get("content") if isinstance(candidate, dict) else {}
+        )
+        parts = (
+            candidate_content.get("parts")
+            if isinstance(candidate_content, dict)
+            else None
+        )
+        if isinstance(parts, list):
+            entries = []
+            for part in parts:
+                if not isinstance(part, dict):
+                    continue
+                function_call = part.get("functionCall")
+                if not isinstance(function_call, dict):
+                    continue
+                name = str(function_call.get("name") or "")
+                if not name:
+                    continue
+                entries.append(
+                    {
+                        "id": str(function_call.get("id") or part.get("id") or ""),
+                        "function": {
+                            "name": name,
+                            "arguments": _arguments_json(function_call.get("args")),
+                        },
+                    }
+                )
+            return _parse_tool_call_entries(entries)
+    return []
 
 
 #: Textual markers some providers emit instead of native `tool_calls` (DeepSeek
@@ -355,6 +418,7 @@ class NativeStreamAccumulator:
 
     def __init__(self) -> None:
         self._text_parts: list[str] = []
+        self._reasoning_parts: list[str] = []
         self._tool_calls = ToolCallAccumulator()
         self.finish_reason: str | None = None
         self.usage: dict[str, Any] = {}
@@ -363,6 +427,8 @@ class NativeStreamAccumulator:
     def feed(self, chunk: LLMResponseChunk) -> None:
         if chunk.text:
             self._text_parts.append(chunk.text)
+        if chunk.reasoning:
+            self._reasoning_parts.append(chunk.reasoning)
         if chunk.tool_calls:
             self._tool_calls.feed(chunk.tool_calls)
         if chunk.finish_reason is not None:
@@ -375,6 +441,10 @@ class NativeStreamAccumulator:
     @property
     def text(self) -> str:
         return "".join(self._text_parts)
+
+    @property
+    def reasoning(self) -> str:
+        return "".join(self._reasoning_parts)
 
     def tool_calls(self) -> list[ToolCall]:
         return self._tool_calls.tool_calls()
@@ -400,6 +470,7 @@ class NativeStreamAccumulator:
             raw=raw,
             finish_reason=self.finish_reason,
             usage=dict(self.usage),
+            reasoning=self.reasoning,
         )
 
 
@@ -432,9 +503,9 @@ async def native_complete(
     provider applies *after* building its own messages list from
     `LLMRequest.messages` (`providers/chat.py`'s `_payload` — `request.extra`
     is merged into the payload last, overriding anything built from typed
-    fields). That's the documented escape hatch for provider-specific wire
-    shapes, not a hack — see `_payload`'s own comment on arbitrary `extra`
-    fields.
+    fields). Anthropic and Gemini translate the same raw history/tools into
+    their native wire shapes; that's the documented escape hatch for
+    provider-specific wire shapes, not a hack.
 
     `LLMRequest.messages` is *also* populated, with a best-effort typed
     rendering (role + content, `tool_calls`/`tool_call_id` dropped — `Message`
@@ -507,10 +578,11 @@ async def native_stream(
 ) -> AsyncIterator[LLMResponseChunk]:
     """Streams one native tool-calling turn as `LLMResponseChunk`s.
 
-    Same wire contract as `native_complete` (raw OpenAI-format `messages` via
-    `extra["messages"]`, `tools_payload` in `extra["tools"]`), but calls
-    `provider.stream()` so text deltas and `ToolCallDelta` fragments arrive as
-    they are generated. Feed chunks into `NativeStreamAccumulator` to collect
+    Same provider-translated wire contract as `native_complete` (raw
+    OpenAI-format `messages` via `extra["messages"]`, `tools_payload` in
+    `extra["tools"]`), but calls `provider.stream()` so text deltas and
+    `ToolCallDelta` fragments arrive as they are generated. Feed chunks into
+    `NativeStreamAccumulator` to collect
     final text/tool calls/response. No configured provider yields nothing;
     provider exceptions propagate (including cancellation) so the caller owns
     retry/error policy.

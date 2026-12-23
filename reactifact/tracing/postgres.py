@@ -28,6 +28,12 @@ from collections.abc import AsyncIterator, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from .._pg_schema import (
+    DEFAULT_PG_SCHEMA,
+    prepare_pg_schema_async,
+    qualify_pg_sql,
+    validate_pg_schema,
+)
 from ._shared import (
     SORT_COLUMNS,
     artifact_occurrences,
@@ -62,18 +68,32 @@ from .models import (
 )
 from .retention import RetentionPolicy
 
+_TRACE_TABLES = ("runs", "spans", "tags", "run_tags", "hitl_questions")
+_TRACE_LEGACY_TABLES = ("runs", "spans")
+
 
 class _PgCursor:
     """Cursor proxy that marks its lease dirty/broken for safe pool reuse."""
 
-    def __init__(self, lease: _PgLease, raw: Any):
+    def __init__(self, lease: _PgLease, raw: Any, schema: str | None = None):
         self._lease = lease
         self._raw = raw
+        self._schema = schema
 
     async def execute(self, sql: str, args: tuple[Any, ...] = ()) -> Any:
         self._lease._dirty = True
+        qualified = qualify_pg_sql(sql, self._schema, _TRACE_TABLES)
         try:
-            return await self._raw.execute(sql, args)
+            return await self._raw.execute(qualified, args)
+        except BaseException:
+            self._lease._broken = True
+            raise
+
+    async def executemany(self, sql: str, rows: list[tuple[Any, ...]]) -> Any:
+        self._lease._dirty = True
+        qualified = qualify_pg_sql(sql, self._schema, _TRACE_TABLES)
+        try:
+            return await self._raw.executemany(qualified, rows)
         except BaseException:
             self._lease._broken = True
             raise
@@ -91,9 +111,10 @@ class _PgCursor:
 class _PgLease:
     """One checked-out pool connection; `close()` returns it to the pool."""
 
-    def __init__(self, raw: Any, pool: _PgPool):
+    def __init__(self, raw: Any, pool: _PgPool, schema: str | None = None):
         self._raw = raw
         self._pool = pool
+        self._schema = schema
         self._dirty = False
         self._broken = False
         self._released = False
@@ -102,7 +123,7 @@ class _PgLease:
     async def cursor(self) -> AsyncIterator[_PgCursor]:
         try:
             async with self._raw.cursor() as raw:
-                yield _PgCursor(self, raw)
+                yield _PgCursor(self, raw, self._schema)
         except BaseException:
             self._broken = True
             raise
@@ -177,7 +198,12 @@ class _PgPool:
 
 
 class PostgresStore:
-    """Postgres trace sink with async write + read. Requires the `pg` extra."""
+    """Postgres trace sink with async write + read. Requires the `pg` extra.
+
+    Tables live in the ``reactifact`` PostgreSQL schema by default; pass
+    ``schema=`` to override, or ``schema=None`` for legacy unqualified tables
+    (the DSN's search_path). The schema is created on demand.
+    """
 
     def __init__(
         self,
@@ -188,11 +214,13 @@ class PostgresStore:
         max_session_runs: int = 50,
         retention: RetentionPolicy | None = None,
         max_connections: int = 4,
+        schema: str | None = DEFAULT_PG_SCHEMA,
     ):
         from .._extras import require_extra
 
         self._psycopg = require_extra("PostgresStore", "psycopg", "pg")
         self.dsn = dsn
+        self.schema = validate_pg_schema(schema)
         self.retention = retention or RetentionPolicy(max_runs=max_runs)
         self.max_runs = self.retention.max_runs
         self.column_scan_limit = column_scan_limit
@@ -217,7 +245,7 @@ class PostgresStore:
         raw = await pool.acquire(
             lambda: self._psycopg.AsyncConnection.connect(self.dsn)
         )
-        return _PgLease(raw, pool)
+        return _PgLease(raw, pool, self.schema)
 
     async def aclose(self) -> None:
         """Closes pooled connections for the current event loop."""
@@ -249,6 +277,12 @@ class PostgresStore:
         conn = await self._connect()
         try:
             async with conn.cursor() as cur:
+                await prepare_pg_schema_async(
+                    cur,
+                    schema=self.schema,
+                    tables=_TRACE_TABLES,
+                    legacy_tables=_TRACE_LEGACY_TABLES,
+                )
                 await cur.execute(
                     """
                     CREATE TABLE IF NOT EXISTS runs (

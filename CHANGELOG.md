@@ -4,6 +4,84 @@ All notable changes to **reactifact** are documented here as releases are cut.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 [SemVer](https://semver.org/) with `rc` marks for pre-releases.
 
+## [0.46.0] — 2026-12-23
+
+### Added
+
+- **Typed `ToolLoop` lifecycle events.** `reactifact.tools` exports the
+  `ToolLoopEvent` dataclasses `RoundStarted`, `RoundEnded`, `ToolCallsReady`,
+  `TextDelta`, `ToolCallDeltaEvent`, `ReasoningDelta`, `ToolCallStarted`,
+  `ToolResultReady`, `ObservationsFolded` and `FinalAnswer`; each has typed
+  fields, `kind`, `to_payload()` and `to_dict()`. `Context.announce` progress
+  payloads stay compatible, and deprecated `run_tool_loop(on_event=...)`
+  callbacks are adapted back to their historical `(name, payload)` shape.
+  Pass `on_event=` to `ToolLoop.run()` for a per-run listener, iterate
+  `loop.iter_events(...)` for a live typed event stream, or use
+  `ToolUse(..., on_typed_event=...)` / `create_tool_agent(..., on_typed_event=...)`.
+- **Anthropic and Gemini native tool calling.** `AnthropicProvider` maps
+  OpenAI-format history/tools to `tool_use`/`tool_result` blocks and streams
+  `input_json_delta` fragments; `GeminiProvider` maps them to
+  `functionCall`/`functionResponse` parts and streams function calls. Both
+  preserve provider `raw` responses, usage/stop reasons and expose tool calls
+  through `parse_tool_calls` / `ToolLoop` / `ToolUse(mode="native")` (including
+  malformed-argument `ToolCall.parse_error`).
+- **Provider parity: reasoning and structured output.** `LLMResponse.reasoning`
+  and `LLMResponseChunk.reasoning` carry Anthropic `thinking` blocks, Gemini
+  `thought` parts and OpenAI-compatible `reasoning_content`/`reasoning` outside
+  the answer text. `MaskingLLM` restores placeholders in reasoning,
+  `RecordingLLM` records it as `LLMCall.reasoning`, `ScriptedLLM` accepts it,
+  and streaming `ToolLoop` emits it as `ReasoningDelta`. `response_format` maps
+  natively for Anthropic (forced schema `tool_use` + JSON parse) and Gemini
+  (`response_mime_type` + `responseSchema`); OpenAI-compatible providers keep
+  forwarding it. Terminal stream chunks preserve usage and stop/finish reasons.
+- **`ObservationStore` recipe.** `reactifact.recipes` exports
+  `ObservationStore`, `InMemoryObservationStore`, `ObservationStoreCompactor`
+  and `make_observation_read_tool`: folded tool messages become
+  `obs://<id> — <summary>` while the latest observations stay inline, and a
+  paged `read_observation` tool retrieves stored full outputs (sync or async
+  stores).
+- **Trace-to-test scenarios.** `reactifact.testing` exports `TraceScenario` and
+  `scenario_from_trace`; `ScenarioLab` adds `application` and `from_trace`.
+  External artifact reads become inferred seeds (explicit `seed=` when clipped;
+  truncated traces raise `ScenarioError`), `TraceScenario.save/load/verify`
+  round-trips JSON and checks outcome/tool/agent drift, and
+  `reactifact scenario --from-trace STORE [--run-id ID] [--output FILE]` exports
+  a scenario from a SQLite `TraceStore` or `--dsn` Postgres store.
+- **MCP lifecycle.** `reactifact.mcp` exports `MCPClient`,
+  `mcp_stdio_client` and `mcp_http_client`: cached/refreshable tools
+  (`tools`, `refresh_tools`, `refresh`), `attach(session)` after reconnect,
+  `prefix=` namespacing (with `MCPTool.call_name` keeping the remote name), and
+  `list_resources`/`list_resource_templates`/`read_resource`/
+  `list_prompts`/`get_prompt`. Existing `mcp_stdio_tools`/`mcp_http_tools`/
+  `mcp_tools` helpers accept `prefix=` too.
+- **Declarative tool policies.** `reactifact.tools` exports `ToolPolicy`,
+  `DefaultToolPolicy`, `ToolPolicyDecision`, `PolicyAction`,
+  `evaluate_tool_policy` and `policy_guard`; `ToolLoop(tool_policy=...)` and
+  `run_tool_loop(tool_policy=...)` evaluate allow/deny/approve before
+  `guard_tool`. `DefaultToolPolicy` reads `destructive`/`requires_approval`/
+  `mutating` metadata and the `Context` authorizer; blocked calls surface as
+  `TOOL_BLOCKED` observations (`FORBIDDEN:`/`APPROVAL_REQUIRED:`) and each
+  decision is recorded as a `tool_policy` trace decision.
+
+### Breaking
+
+- **`ToolLoop.on_event` now receives a typed event object.** Subclasses
+  overriding `on_event(name, payload)` must accept `event: ToolLoopEvent`;
+  `event.to_payload()` returns the previous dictionary shape. The deprecated
+  `run_tool_loop(on_event=...)` callback API is unchanged.
+- **PostgreSQL tables now default to the `reactifact` schema.** `PostgresStore`
+  (`runs`, `spans`, `tags`, `run_tags`, `hitl_questions`), `PostgreSQLKVBackend`
+  (`kv_entries`, `append_entries`), `PostgresDocumentArchive`,
+  `PostgresJobLedger` and `PgVectorIndex` create/use schema `reactifact`
+  instead of the DSN's current/search_path schema (usually `public`). Pass
+  `schema="public"` or `schema=None` to keep the legacy unqualified behavior,
+  or another simple identifier for a custom namespace. If legacy tables exist
+  in the connection's current schema and `reactifact` is empty, initialization
+  raises an actionable error rather than hiding existing data; move tables with
+  `ALTER TABLE public.<table> SET SCHEMA reactifact` or select `schema="public"`.
+  Creating the schema requires `CREATE` on the database (or pre-create/grant the
+  schema).
+
 ## [0.45.0] — 2026-12-22
 
 ### Added
