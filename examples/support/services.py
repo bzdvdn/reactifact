@@ -12,6 +12,7 @@ import json
 import re
 from pathlib import Path
 
+from reactifact.audit import data_hash
 from reactifact.knowledge import (
     FilesystemConnector,
     HashEmbedder,
@@ -59,6 +60,15 @@ class PolicyBook:
         self.window_days = int(rules["window_days"])
         self.auto_refund_limit = float(rules["auto_refund_limit"])
         self.currency = str(rules.get("currency", "USD"))
+        self.approval_ttl_seconds = int(rules.get("approval_ttl_seconds", 3600))
+        # Refund-semantics version (rules only; TTL is operational config).
+        self.policy_version = data_hash(
+            {
+                "window_days": self.window_days,
+                "auto_refund_limit": self.auto_refund_limit,
+                "currency": self.currency,
+            }
+        )[:16]
         self._pipeline = KnowledgePipeline(
             FilesystemConnector(self.data_dir, source_id="policy"),
             chunker=SectionsChunker(max_tokens=220, overlap=40),
@@ -95,6 +105,8 @@ class PolicyBook:
             window_days=self.window_days,
             auto_refund_limit=self.auto_refund_limit,
             currency=self.currency,
+            policy_version=self.policy_version,
+            approval_ttl_seconds=self.approval_ttl_seconds,
         )
 
 

@@ -115,3 +115,297 @@ def test_a_custom_llm_can_phrase_the_reply_without_owning_the_facts():
     assert "ORD-1042" in reply.text
     assert "$89.00" in reply.text
     assert result.llm.calls == 1
+
+
+class WrongAmountLLM:
+    """A model that tries to change the refund amount; the code must reject it."""
+
+    model = "wrong-amount"
+
+    async def complete(self, request):
+        from reactifact.providers import LLMResponse
+
+        return LLMResponse(
+            text=json.dumps(
+                {"text": "Polished: refund $999.00 for order ORD-1042 approved."}
+            )
+        )
+
+    async def stream(self, request):
+        from reactifact.providers import LLMResponseChunk
+
+        yield LLMResponseChunk(text='{"text": "Polished"}')
+
+
+class DroppedOrderLLM:
+    """A model that drops the order id; the code must fall back to facts."""
+
+    model = "dropped-order"
+
+    async def complete(self, request):
+        from reactifact.providers import LLMResponse
+
+        return LLMResponse(
+            text=json.dumps({"text": "Polished: your $89.00 refund is approved."})
+        )
+
+    async def stream(self, request):
+        from reactifact.providers import LLMResponseChunk
+
+        yield LLMResponseChunk(text='{"text": "Polished"}')
+
+
+class SmuggledAmountLLM:
+    """Correct tokens plus an extra fabricated amount in another format."""
+
+    model = "smuggled-amount"
+
+    async def complete(self, request):
+        from reactifact.providers import LLMResponse
+
+        return LLMResponse(
+            text=json.dumps(
+                {
+                    "text": (
+                        "Polished: refund $89.00 for order ORD-1042; "
+                        "fees bring it to $1,000."
+                    )
+                }
+            )
+        )
+
+    async def stream(self, request):
+        from reactifact.providers import LLMResponseChunk
+
+        yield LLMResponseChunk(text='{"text": "Polished"}')
+
+
+class OtherCurrencyLLM:
+    """Correct id and amount, plus a different-currency duplicate."""
+
+    model = "other-currency"
+
+    async def complete(self, request):
+        from reactifact.providers import LLMResponse
+
+        return LLMResponse(
+            text=json.dumps(
+                {
+                    "text": (
+                        "Polished: refund $89.00 (€89.00) for order ORD-1042 approved."
+                    )
+                }
+            )
+        )
+
+    async def stream(self, request):
+        from reactifact.providers import LLMResponseChunk
+
+        yield LLMResponseChunk(text='{"text": "Polished"}')
+
+
+def test_negative_llm_paths_keep_decision_amount_and_order_id():
+    from examples.support.models import Decision
+
+    cases = [
+        (WrongAmountLLM(), "$999.00"),
+        (DroppedOrderLLM(), None),
+        (SmuggledAmountLLM(), "$1,000"),
+        (OtherCurrencyLLM(), "€89.00"),
+    ]
+    for llm, forbidden in cases:
+        result = asyncio.run(
+            ScenarioLab(build_app(llm=llm)).run(
+                Question(text="refund ORD-1042", order_id="ORD-1042")
+            )
+        )
+        decision = result.context.latest(Decision)
+        reply = result.artifacts(Reply).exists()
+        assert decision is not None
+        assert reply.amount == decision.data.amount == 89.0
+        assert reply.order_id == decision.data.order_id == "ORD-1042"
+        assert "$89.00" in reply.text
+        assert "ORD-1042" in reply.text
+        assert "Polished:" not in reply.text
+        if forbidden is not None:
+            assert forbidden not in reply.text
+
+
+def test_decision_and_refund_key_are_stable_across_sessions():
+    from examples.support.models import Decision
+
+    def run() -> tuple[object, object]:
+        result = asyncio.run(
+            ScenarioLab(build_app()).run(
+                Question(text="refund ORD-1042", order_id="ORD-1042")
+            )
+        )
+        decision = result.context.latest(Decision)
+        assert decision is not None
+        return decision, result
+
+    first, _ = run()
+    second, _ = run()
+    assert first.id == second.id == "decision:ORD-1042"
+    assert first.data.query_id != second.data.query_id
+    assert first.data.refund_key == second.data.refund_key
+    assert first.data.refund_key == "refund:ORD-1042"
+    assert first.data.policy_version
+
+
+def test_approval_is_bound_to_decision_hash_and_expires(tmp_path):
+    from datetime import timedelta
+
+    from examples.support.models import ApprovalState, Decision
+    from examples.support.steps import approval_rejection, approval_state
+    from reactifact import Artifact
+    from reactifact.audit import data_hash
+
+    chat = build_chat(
+        store=SessionStore(InMemoryKVBackend()),
+        trace_store=TraceStore(str(tmp_path / "traces.db")),
+    )
+    first = asyncio.run(chat.invoke("I'd like a refund for ORD-2087", session_id="s1"))
+    assert first["waiting"] is True
+
+    view = asyncio.run(chat.session("s1"))
+    pending = view.context.latest_pending_question()
+    assert pending is not None
+    notes = pending.data.notes
+    assert notes["decision_id"] == "decision:ORD-2087"
+    assert notes["order_id"] == "ORD-2087"
+    assert notes["amount"] == 349.0
+    assert notes["ttl_seconds"] == 3600
+    decision_artifact = view.context.get(notes["decision_id"])
+    assert decision_artifact is not None
+    decision = decision_artifact.data
+    assert isinstance(decision, Decision)
+    assert notes["decision_hash"] == data_hash(decision)
+    assert notes["decision_hash_algorithm"] == "sha256"
+    assert notes["decision_hash_canonicalization"] == "canonical-json-v1"
+    assert notes["policy_version"] == decision.policy_version
+    assert notes["refund_key"] == decision.refund_key
+
+    answered = Artifact(
+        pending.data.model_copy(update={"answered": True, "resolution": "yes"}),
+        id=pending.id,
+        created_at=pending.created_at,
+    )
+    assert approval_rejection(answered, decision_artifact) == ""
+    assert approval_state(answered, decision_artifact) is None
+
+    expired_at = pending.created_at + timedelta(seconds=3601)
+    assert approval_state(answered, decision_artifact, now=expired_at) is (
+        ApprovalState.EXPIRED
+    )
+    expired = approval_rejection(
+        answered,
+        decision_artifact,
+        now=expired_at,
+    )
+    assert "expired" in expired
+
+    changed_decision = Artifact(
+        decision.model_copy(update={"amount": decision.amount + 100.0}),
+        id=decision_artifact.id,
+    )
+    assert approval_state(answered, changed_decision) is ApprovalState.STALE
+    changed = approval_rejection(answered, changed_decision)
+    assert "changed" in changed
+
+    foreign = Artifact(
+        pending.data.model_copy(
+            update={
+                "answered": True,
+                "resolution": "yes",
+                "notes": {
+                    **notes,
+                    "decision_hash_canonicalization": "future-v9",
+                },
+            }
+        ),
+        id=pending.id,
+        created_at=pending.created_at,
+    )
+    assert approval_state(foreign, decision_artifact) is ApprovalState.STALE
+    assert "canonicalization" in approval_rejection(foreign, decision_artifact)
+
+
+def test_finalize_records_stale_approval_state_not_rejection() -> None:
+    from examples.support.models import ApprovalState, Decision, Order, Policy
+    from examples.support.steps import finalize
+    from reactifact import Context, PendingQuestion, Progress
+    from reactifact.audit import data_hash
+    from reactifact.interrupt import QuestionKind
+    from reactifact.recipes import ApprovalDecision
+
+    context = Context()
+    order = context.create(
+        Order(
+            order_id="ORD-1",
+            customer="c",
+            item="item",
+            total=349.0,
+        ),
+        id="order:ORD-1",
+    )
+    policy = context.create(Policy(order_id="ORD-1"), id="policy:ORD-1")
+    decision = Decision(
+        order_id="ORD-1",
+        approved=True,
+        needs_approval=True,
+        amount=349.0,
+        reason="over limit",
+        window_days=30,
+        auto_refund_limit=100.0,
+        policy_version="p1",
+        refund_key="refund:ORD-1",
+    )
+    decision_artifact = context.create(decision, id="decision:ORD-1")
+    pending = context.create(
+        PendingQuestion(
+            question="approve?",
+            kind=QuestionKind.APPROVAL,
+            answered=True,
+            resolution="yes",
+            notes={
+                "decision_id": decision_artifact.id,
+                "decision_hash": data_hash(decision),
+                "decision_hash_algorithm": "sha256",
+                "decision_hash_canonicalization": "canonical-json-v1",
+                "ttl_seconds": 3600,
+            },
+        ),
+        id="approval:decision:ORD-1",
+    )
+    # The decision changes after the manager answered: the approval is stale.
+    context.update(
+        decision_artifact.id,
+        decision.model_copy(update={"amount": 400.0}),
+    )
+    decision_artifact = context.get(decision_artifact.id)
+    answer = context.create(
+        ApprovalDecision(
+            question_id=pending.id,
+            decision="approve",
+            confidence=1.0,
+        ),
+        id="approval:answer",
+    )
+    result = asyncio.run(
+        finalize(
+            answer,
+            decision_artifact,
+            order,
+            policy,
+            context,
+            Progress(lambda message, **data: None),
+        )
+    )
+    assert result is not None
+    reply_artifact = result.value
+    reply = reply_artifact.data
+    assert isinstance(reply, Reply)
+    assert reply.approval_state is ApprovalState.STALE
+    assert reply.approved is False
+    assert reply.model_dump()["approval_state"] == "stale"

@@ -8,20 +8,52 @@ reply. The model never computes the refund.
 
 from __future__ import annotations
 
+import re
+from datetime import UTC, datetime
+from typing import Any
+
 from reactifact import Artifact, Context, Linked, PendingQuestion, Progress, tool
+from reactifact.audit import (
+    CANONICALIZATION_VERSION,
+    HASH_ALGORITHM,
+    data_hash,
+)
 from reactifact.interrupt import QuestionKind
 from reactifact.providers import LLMProvider
 from reactifact.recipes import ApprovalDecision
 from reactifact.tools import ToolOutput, execute_tool
 
-from examples.support.models import Decision, Order, Policy, Question, Reply
+from examples.support.models import (
+    ApprovalState,
+    Decision,
+    Order,
+    Policy,
+    Question,
+    Reply,
+)
 from examples.support.services import OrderRepository, PolicyBook
 
 CURRENCY_SYMBOLS = {"USD": "$", "EUR": "€", "GBP": "£"}
+_NUMBER_TOKEN_RE = re.compile(r"(?:(?:USD|EUR|GBP)\s*)?[$€£]?\s*\d[\d,]*(?:\.\d+)?")
+
+
+def _number_tokens(text: str) -> set[str]:
+    return {" ".join(match.split()) for match in _NUMBER_TOKEN_RE.findall(text)}
 
 
 def money(amount: float, currency: str = "USD") -> str:
     return f"{CURRENCY_SYMBOLS.get(currency, currency + ' ')}{amount:,.2f}"
+
+
+def refund_key(order_id: str) -> str:
+    """Idempotency key for the external refund: the business order id.
+
+    Never derive it from a question/artifact id, and do not include a policy
+    version: the same order must refund once even if policy changes. A policy
+    bump stays in Decision/audit hash (and the approval binding), not in the
+    uniqueness key.
+    """
+    return f"refund:{order_id}"
 
 
 @tool
@@ -74,7 +106,7 @@ async def lookup_order(
     order = Order(**output.data)
     order.query_id = question.id
     return Linked(
-        Artifact(order, id=f"order:{question.id}"),
+        Artifact(order, id=f"order:{order.order_id}"),
         links=[("derived_from", question)],
     )
 
@@ -93,7 +125,7 @@ async def retrieve_policy(
         query_id=question.id,
     )
     return Linked(
-        Artifact(policy, id=f"policy:{question.id}"),
+        Artifact(policy, id=f"policy:{order_id or question.id}"),
         links=[("derived_from", question)],
     )
 
@@ -131,8 +163,10 @@ async def decide(
                     ),
                     window_days=rules.window_days,
                     auto_refund_limit=rules.auto_refund_limit,
+                    policy_version=rules.policy_version,
+                    refund_key=refund_key(data.order_id),
                 ),
-                id=f"decision:{order.id}",
+                id=f"decision:{data.order_id}",
             ),
             links=[("calculated_from", order), ("calculated_from", policy)],
         )
@@ -153,8 +187,10 @@ async def decide(
                     ),
                     window_days=rules.window_days,
                     auto_refund_limit=rules.auto_refund_limit,
+                    policy_version=rules.policy_version,
+                    refund_key=refund_key(data.order_id),
                 ),
-                id=f"decision:{order.id}",
+                id=f"decision:{data.order_id}",
             ),
             links=[("calculated_from", order), ("calculated_from", policy)],
         )
@@ -181,8 +217,10 @@ async def decide(
                 ),
                 window_days=rules.window_days,
                 auto_refund_limit=rules.auto_refund_limit,
+                policy_version=rules.policy_version,
+                refund_key=refund_key(data.order_id),
             ),
-            id=f"decision:{order.id}",
+            id=f"decision:{data.order_id}",
         ),
         links=[("calculated_from", order), ("calculated_from", policy)],
     )
@@ -251,7 +289,13 @@ async def _compose(
     if not text:
         return base
     required = [decision.order_id, money(decision.amount, decision.currency)]
-    return text if all(token in text for token in required) else base
+    if not all(token in text for token in required):
+        return base
+    # Reject any fabricated/reformatted number or currency token, not only a
+    # missing fact: "$89.00 ... plus $1,000" or "€89.00" must fall back too.
+    if not _number_tokens(text) <= _number_tokens(base):
+        return base
+    return text
 
 
 async def ask_or_answer(
@@ -280,6 +324,12 @@ async def ask_or_answer(
                     "amount": data.amount,
                     "currency": data.currency,
                     "decision_id": decision.id,
+                    "decision_hash": data_hash(data),
+                    "decision_hash_algorithm": HASH_ALGORITHM,
+                    "decision_hash_canonicalization": CANONICALIZATION_VERSION,
+                    "policy_version": data.policy_version,
+                    "refund_key": data.refund_key,
+                    "ttl_seconds": policy.data.approval_ttl_seconds,
                     "citations": list(policy.data.citations),
                 },
             ),
@@ -305,15 +355,130 @@ async def ask_or_answer(
     )
 
 
+def _approval_problem(
+    question: Artifact[Any],
+    decision: Artifact[Decision],
+    *,
+    now: datetime | None = None,
+) -> tuple[ApprovalState | None, str]:
+    data = question.data
+    if not isinstance(data, PendingQuestion) or not data.answered:
+        return ApprovalState.STALE, "the approval question is no longer available"
+    notes = data.notes
+    if str(notes.get("decision_id") or "") != decision.id:
+        return ApprovalState.STALE, "this approval was issued for a different decision"
+    algorithm = str(notes.get("decision_hash_algorithm") or "")
+    if algorithm != HASH_ALGORITHM:
+        return (
+            ApprovalState.STALE,
+            "the approval was bound to a different hash algorithm; "
+            "please confirm again",
+        )
+    canonicalization = str(notes.get("decision_hash_canonicalization") or "")
+    if not canonicalization:
+        return (
+            ApprovalState.STALE,
+            "the approval is missing its hash canonicalization; please confirm again",
+        )
+    try:
+        expected_hash = data_hash(
+            decision.data,
+            canonicalization=canonicalization,
+        )
+    except ValueError:
+        return (
+            ApprovalState.STALE,
+            "the approval was bound to an unsupported hash canonicalization; "
+            "please confirm again",
+        )
+    recorded_hash = str(notes.get("decision_hash") or "")
+    if not recorded_hash or recorded_hash != expected_hash:
+        return (
+            ApprovalState.STALE,
+            "the refund decision changed while waiting for approval; "
+            "please confirm the updated amount",
+        )
+    raw_ttl = notes.get("ttl_seconds")
+    if isinstance(raw_ttl, (int, float)) and raw_ttl > 0:
+        current = now or datetime.now(UTC)
+        created = question.created_at
+        if current.tzinfo is None:
+            current = current.replace(tzinfo=UTC)
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=UTC)
+        if (current - created).total_seconds() > float(raw_ttl):
+            return (
+                ApprovalState.EXPIRED,
+                "the approval request expired; please start a new refund request",
+            )
+    return None, ""
+
+
+def approval_state(
+    question: Artifact[Any],
+    decision: Artifact[Decision],
+    *,
+    now: datetime | None = None,
+) -> ApprovalState | None:
+    """`STALE`/`EXPIRED` when an approval cannot be applied; `None` if valid.
+
+    Call this before `finalize` to surface why a pending approval is no longer
+    usable, instead of treating every non-applicable approval as a rejection.
+    """
+    return _approval_problem(question, decision, now=now)[0]
+
+
+def approval_rejection(
+    question: Artifact[Any],
+    decision: Artifact[Decision],
+    *,
+    now: datetime | None = None,
+) -> str:
+    """Why a human approval may not be applied to `decision` ("" if valid).
+
+    An approval is bound to the exact `Decision` content (hash), not just the
+    pending question id; a changed order/amount or an expired request cannot be
+    approved by a stale "yes".
+    """
+    return _approval_problem(question, decision, now=now)[1]
+
+
 async def finalize(
     answer: Artifact[ApprovalDecision],
     decision: Artifact[Decision],
     order: Artifact[Order],
     policy: Artifact[Policy],
+    context: Context,
     progress: Progress,
     llm: LLMProvider | None = None,
 ) -> Linked[Artifact[Reply]] | None:
     """Turn a manager's answer into the final reply, with the decision recorded."""
+    question = context.get(answer.data.question_id)
+    if question is None:
+        state: ApprovalState | None = ApprovalState.STALE
+        problem = "the approval question is no longer available"
+    else:
+        state, problem = _approval_problem(question, decision)
+    if problem:
+        progress("The approval no longer matches the decision…")
+        return Linked(
+            Artifact(
+                Reply(
+                    order_id=decision.data.order_id,
+                    query_id=decision.data.query_id,
+                    text=f"I couldn't apply that approval: {problem}.",
+                    amount=decision.data.amount,
+                    currency=decision.data.currency,
+                    approved=False,
+                    needs_approval=False,
+                    citations=list(policy.data.citations),
+                    escalated=True,
+                    approval_state=state,
+                ),
+                id=f"reply:invalid-approval:{decision.id}",
+            ),
+            links=[("supported_by", decision), ("supported_by", answer)],
+        )
     progress(
         "Finalizing the approved refund…"
         if answer.data.allows()
@@ -339,6 +504,9 @@ async def finalize(
                 needs_approval=False,
                 citations=list(policy.data.citations),
                 escalated=True,
+                approval_state=(
+                    ApprovalState.APPROVED if approved else ApprovalState.REJECTED
+                ),
             ),
             id=f"reply:{decision.id}",
         ),
@@ -347,10 +515,13 @@ async def finalize(
 
 
 __all__ = [
+    "approval_rejection",
+    "approval_state",
     "ask_or_answer",
     "decide",
     "finalize",
     "lookup_order",
     "money",
+    "refund_key",
     "retrieve_policy",
 ]

@@ -92,11 +92,29 @@ support/
   `OrderRepository`; `/traces` shows its latency, status and output size next to
   the nested knowledge operations.
 - **The model does not compute money.** `decide` is ordinary Python over
-  `Order` and `Policy`; `Decision.reason` is what the reply cites.
+  `Order` and `Policy`; `Decision.reason` is what the reply cites. A model that
+  drops the order id, returns another amount, or smuggles an extra numeric/
+  currency token (`$1,000`, `€89.00`) is ignored and the deterministic reply is
+  used (`Reply.amount` always comes from `Decision.amount`).
+- **Idempotency is business-keyed.** `Order`, `Policy` and `Decision` use
+  stable order-scoped ids, and `Decision.refund_key` is `refund:{order_id}`.
+  The same order asked about in two sessions—or after a policy version
+  bump—yields the same external refund idempotency key instead of two credits;
+  the refund call (when you add one) must pass that key to the payment API and
+  enforce a unique `(order_id, kind)` intent in its ledger. `policy_version`
+  stays in the Decision content hash and approval binding for audit.
 - **Human-in-the-loop is state.** The over-limit branch returns a
   `PendingQuestion(kind="approval")`; the approval recipe turns the next chat
   message into `ApprovalDecision`, and `finalize` closes the reply. No separate
-  HITL endpoint.
+  HITL endpoint. The pending question binds the exact `Decision` content hash
+  (order, amount, currency, policy version) and a TTL from
+  `policy.json` (`approval_ttl_seconds`) and stores the hash algorithm/
+  canonicalization tags on the question itself, so `approval_state` hashes with
+  the tag the question was created with (unknown/unsupported tags become
+  `stale`). `finalize` refuses a stale or expired approval instead of applying a
+  recomputed amount. `Reply.approval_state` records
+  `approved`/`rejected`/`stale`/`expired`, so an expired request is not read as
+  a manager rejection in the audit trail.
 - **Trace, not logs.** `retrieve_policy` runs `knowledge.query` inside the
   turn, so `/traces` shows `knowledge.query` with nested embedding/index calls,
   the decision, the approval, and the reply provenance.
@@ -115,5 +133,10 @@ than quoting these numbers.
 - `PolicyBook` → your real `KnowledgePipeline` (Qdrant/PgVector/Chroma + provider
   embeddings); the step interface stays the same.
 - In-memory approval/session store → your `SessionStore` (SQLite/Postgres).
+- The optional LLM → your provider; keep `_compose`'s fallback on missing
+  order id/amount and test a model that tries to change the amount.
+- Audit receipts → call `reactifact.audit.build_report` on the final `Reply`;
+  set `REACTIFACT_CODE_VERSION` to the deployment git SHA and pass the policy
+  version as receipt metadata.
 - Add auth around the FastAPI app and the trace/contracts routers; the example is
   intentionally local-first and unauthenticated.
