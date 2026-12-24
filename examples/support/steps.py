@@ -9,6 +9,7 @@ reply. The model never computes the refund.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from datetime import UTC, datetime
 from typing import Any
 
@@ -34,11 +35,17 @@ from examples.support.models import (
 from examples.support.services import OrderRepository, PolicyBook
 
 CURRENCY_SYMBOLS = {"USD": "$", "EUR": "€", "GBP": "£"}
-_NUMBER_TOKEN_RE = re.compile(r"(?:(?:USD|EUR|GBP)\s*)?[$€£]?\s*\d[\d,]*(?:\.\d+)?")
+#: Literal numeric/currency tokens as the formatter wrote them (no digit or
+#: separator normalisation): "$89.00", "CHF 89.00", "1,000", "1.000".
+_NUMBER_TOKEN_RE = re.compile(
+    r"(?:(?:[A-Z]{3}\s*)?[$€£]\s*|[A-Z]{3}\s+)?\d[\d,]*(?:\.\d+)?"
+)
+#: Pre-0.46 pending questions had no hash tags; they used this canonical form.
+LEGACY_APPROVAL_CANONICALIZATION = "canonical-json-v1"
 
 
-def _number_tokens(text: str) -> set[str]:
-    return {" ".join(match.split()) for match in _NUMBER_TOKEN_RE.findall(text)}
+def _literal_number_tokens(text: str) -> Counter[str]:
+    return Counter(_NUMBER_TOKEN_RE.findall(text))
 
 
 def money(amount: float, currency: str = "USD") -> str:
@@ -291,9 +298,11 @@ async def _compose(
     required = [decision.order_id, money(decision.amount, decision.currency)]
     if not all(token in text for token in required):
         return base
-    # Reject any fabricated/reformatted number or currency token, not only a
-    # missing fact: "$89.00 ... plus $1,000" or "€89.00" must fall back too.
-    if not _number_tokens(text) <= _number_tokens(base):
+    # Compare against the formatter's own literal tokens with exact
+    # multiplicity/length. This rejects extra/reformatted numbers ("$1,000",
+    # "€89.00"), repeated units ("$89.00 … $89.00"), and bare duplicates, while
+    # keeping locale/separator semantics in the single formatter.
+    if _literal_number_tokens(text) != _literal_number_tokens(base):
         return base
     return text
 
@@ -368,18 +377,31 @@ def _approval_problem(
     if str(notes.get("decision_id") or "") != decision.id:
         return ApprovalState.STALE, "this approval was issued for a different decision"
     algorithm = str(notes.get("decision_hash_algorithm") or "")
-    if algorithm != HASH_ALGORITHM:
-        return (
-            ApprovalState.STALE,
-            "the approval was bound to a different hash algorithm; "
-            "please confirm again",
-        )
     canonicalization = str(notes.get("decision_hash_canonicalization") or "")
-    if not canonicalization:
-        return (
-            ApprovalState.STALE,
-            "the approval is missing its hash canonicalization; please confirm again",
-        )
+    legacy = not algorithm and not canonicalization
+    if legacy:
+        # Pre-0.46 questions had no hash tags; verify with the legacy
+        # canonicaliser and surface a distinct LEGACY state instead of mass
+        # STALE after an upgrade.
+        canonicalization = LEGACY_APPROVAL_CANONICALIZATION
+    else:
+        if not algorithm:
+            return (
+                ApprovalState.STALE,
+                "the approval is missing its hash algorithm; please confirm again",
+            )
+        if algorithm != HASH_ALGORITHM:
+            return (
+                ApprovalState.STALE,
+                "the approval was bound to a different hash algorithm; "
+                "please confirm again",
+            )
+        if not canonicalization:
+            return (
+                ApprovalState.STALE,
+                "the approval is missing its hash canonicalization; "
+                "please confirm again",
+            )
     try:
         expected_hash = data_hash(
             decision.data,
@@ -411,7 +433,7 @@ def _approval_problem(
                 ApprovalState.EXPIRED,
                 "the approval request expired; please start a new refund request",
             )
-    return None, ""
+    return (ApprovalState.LEGACY if legacy else None), ""
 
 
 def approval_state(
@@ -420,10 +442,11 @@ def approval_state(
     *,
     now: datetime | None = None,
 ) -> ApprovalState | None:
-    """`STALE`/`EXPIRED` when an approval cannot be applied; `None` if valid.
+    """Why an approval is not a normal current-scheme approval.
 
-    Call this before `finalize` to surface why a pending approval is no longer
-    usable, instead of treating every non-applicable approval as a rejection.
+    Returns `STALE`/`EXPIRED` when it cannot be applied, `LEGACY` when a
+    pre-0.46 untagged binding verifies under the legacy canonicalizer, and
+    `None` for a valid current-scheme approval.
     """
     return _approval_problem(question, decision, now=now)[0]
 
@@ -504,9 +527,8 @@ async def finalize(
                 needs_approval=False,
                 citations=list(policy.data.citations),
                 escalated=True,
-                approval_state=(
-                    ApprovalState.APPROVED if approved else ApprovalState.REJECTED
-                ),
+                approval_state=state
+                or (ApprovalState.APPROVED if approved else ApprovalState.REJECTED),
             ),
             id=f"reply:{decision.id}",
         ),

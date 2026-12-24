@@ -65,6 +65,8 @@ class ApprovalState(StrEnum):
     REJECTED = "rejected"
     STALE = "stale"
     EXPIRED = "expired"
+    #: Valid pre-0.46 approval verified with the legacy canonicalizer.
+    LEGACY = "legacy"
 
 
 class Reply(BaseModel):

@@ -93,9 +93,12 @@ support/
   the nested knowledge operations.
 - **The model does not compute money.** `decide` is ordinary Python over
   `Order` and `Policy`; `Decision.reason` is what the reply cites. A model that
-  drops the order id, returns another amount, or smuggles an extra numeric/
-  currency token (`$1,000`, `€89.00`) is ignored and the deterministic reply is
-  used (`Reply.amount` always comes from `Decision.amount`).
+  drops the order id, returns another amount, or changes the numeric/currency
+  tokens is ignored and the deterministic reply is used (`Reply.amount` always
+  comes from `Decision.amount`). The validator compares the model text against
+  the formatter's literal token multiset (including length and one currency unit
+  per amount): `$1,000`, `€89.00`, repeated `$89.00`, bare `89.00` and locale
+  variants like `$1.000` all fail closed.
 - **Idempotency is business-keyed.** `Order`, `Policy` and `Decision` use
   stable order-scoped ids, and `Decision.refund_key` is `refund:{order_id}`.
   The same order asked about in two sessions—or after a policy version
@@ -111,10 +114,12 @@ support/
   `policy.json` (`approval_ttl_seconds`) and stores the hash algorithm/
   canonicalization tags on the question itself, so `approval_state` hashes with
   the tag the question was created with (unknown/unsupported tags become
-  `stale`). `finalize` refuses a stale or expired approval instead of applying a
-  recomputed amount. `Reply.approval_state` records
-  `approved`/`rejected`/`stale`/`expired`, so an expired request is not read as
-  a manager rejection in the audit trail.
+  `stale`). Pre-0.46 questions without tags are verified with the legacy
+  canonicalizer and resolve to `legacy` rather than mass `stale`. `finalize`
+  refuses a stale or expired approval instead of applying a recomputed amount.
+  `Reply.approval_state` records `approved`/`rejected`/`stale`/`expired`/
+  `legacy`, so an expired request is not read as a manager rejection in the
+  audit trail.
 - **Trace, not logs.** `retrieve_policy` runs `knowledge.query` inside the
   turn, so `/traces` shows `knowledge.query` with nested embedding/index calls,
   the decision, the approval, and the reply provenance.

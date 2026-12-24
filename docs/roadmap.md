@@ -79,8 +79,9 @@ _Last reviewed: 2026-12-24 (0.46 line + temporal snapshot follow-ups)._
     `code_version_dirty` schema fields (and Markdown rendering),
     `register_canonicalizer(tag, fn)` + golden `canonical-json-v1` fixture, plus
     the support example's `Reply.approval_state`
-    (`approved`/`rejected`/`stale`/`expired`), stored approval hash tags,
-    `refund:{order_id}` business key and stricter numeric/currency validation;
+    (`approved`/`rejected`/`stale`/`expired`/`legacy`), stored approval hash
+    tags with legacy pre-0.46 verification, `refund:{order_id}` business key and
+    literal formatter-token/exact-multiset reply validation;
   - `FixtureManifest` / `CalibrationReport` / `calibrate_extractor` in
     `reactifact.testing`: frozen manifest hash, separate fixture authorship,
     `n`/seeds/false-negative/false-positive rates and status, explicitly a
@@ -107,17 +108,8 @@ _Last reviewed: 2026-12-24 (0.46 line + temporal snapshot follow-ups)._
     approval `PendingQuestion` is pending, mark/surface the question as `stale`
     before `finalize` (trace/UI), keeping `stale`/`expired`/`rejected` distinct
     instead of only reporting the mismatch when the answer is applied.
-  - Strict factual reply rendering: generate the allowed numeric/currency text
-    with one formatter and compare model prose against its literal output
-    tokens (no locale-blind digit/separator re-normalisation); use an exact
-    multiset including length and one currency unit per formatted amount, so a
-    repeated unit or bare duplicate amount cannot slide through. Record the
-    test names backing each documented claim next to the claim.
-  - Legacy approval tags: define absent `decision_hash_algorithm`/
-    `decision_hash_canonicalization` on pre-0.46 pending questions as an
-    explicit `LEGACY` state verified with the pre-0.46 canonicaliser (rather
-    than mass `STALE`), or document draining pending approvals before deploy;
-    only present-but-mismatched/unsupported tags become `STALE`.
+  - Claim-to-test mapping: list the test names that back each documented claim
+    next to the claim so review can check the sentence against the suite.
   - Business-key effect-ledger helpers: unique partial index on `order_id`
     where `kind='refund'` (uniqueness belongs to the intent, never failed
     attempts — keep attempts in their own table or exclude them by predicate)

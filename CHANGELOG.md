@@ -97,12 +97,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   Decision hash/approval binding), binds approval `PendingQuestion`s to the
   exact `Decision` content hash with the hash algorithm/canonicalization tags
   stored on the question (`decision_hash_algorithm`,
-  `decision_hash_canonicalization`) and a TTL (`approval_ttl_seconds`), rejects
-  stale/expired approvals in `finalize` with distinct `stale`/`expired`
-  `Reply.approval_state` states (so an expired request is not read as a manager
-  rejection in the audit trail), and tightens the LLM reply validator to reject
-  fabricated numeric/currency tokens (`$1,000`, `€89.00`) in addition to missing
-  order/amount facts.
+  `decision_hash_canonicalization`) and a TTL (`approval_ttl_seconds`), verifies
+  untagged pre-0.46 pending questions with the legacy canonicalizer and marks
+  them `LEGACY` (instead of mass `STALE`) while rejecting stale/expired
+  approvals with distinct states in `Reply.approval_state` (so an expired
+  request is not read as a manager rejection in the audit trail). The LLM reply
+  validator now compares against the formatter's literal numeric/currency tokens
+  with an exact multiset/length (rejecting `$1,000`, `€89.00`, repeated
+  `$89.00`, bare duplicates and locale variants rather than subset-matching),
+  and tests cover each negative path.
 - **Capture stores, verification and attestation records.** `reactifact.capture`
   adds `CaptureStore`, `InMemoryCaptureStore`, `FileCaptureStore` (content-
   addressed raw bytes), `verify_extraction` / `ExtractionCheck`
