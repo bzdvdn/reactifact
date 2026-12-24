@@ -7,11 +7,12 @@ behavior that already exists in the implementation (constitution §21–§24,
 
 If the code and this page ever disagree, one of them is a bug. The contract
 suite pins the load-bearing claims so that a refactor that changes them fails
-CI instead of silently drifting this document: `tests/test_scheduler_semantics.py`
-(ordering, quiescence, budget precedence), `tests/test_scheduler.py`
-(`Scheduler`/`uncertainty_policy`), `tests/test_debounce.py`,
-`tests/test_budget.py`, `tests/test_concurrency.py`, `tests/test_runtime_errors.py`
-and `tests/test_durability_e2e.py` (cross-process crash/resume).
+CI instead of silently drifting this document: `tests/test_triggers.py`
+(trigger matching/ordering), `tests/test_budget_tracing.py` (budget precedence),
+`tests/test_checkpoints_concurrency.py` (concurrency/commit isolation),
+`tests/test_native_runtime_components.py` (runtime errors/retry paths),
+`tests/test_durability_e2e.py` (cross-process crash/resume) and
+`tests/test_medic_lab.py` (`Scheduler`/`relation_balance_metric`).
 
 ## 1. Vocabulary
 

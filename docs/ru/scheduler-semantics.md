@@ -8,11 +8,12 @@
 Если код и эта страница когда-нибудь разойдутся — баг в одном из них. Набор
 контрактных тестов фиксирует ключевые утверждения, чтобы рефакторинг, меняющий
 их, падал в CI, а не тихо расходился с документом:
-`tests/test_scheduler_semantics.py` (порядок, quiescence, приоритет бюджета),
-`tests/test_scheduler.py` (`Scheduler`/`uncertainty_policy`),
-`tests/test_debounce.py`, `tests/test_budget.py`, `tests/test_concurrency.py`,
-`tests/test_runtime_errors.py` и `tests/test_durability_e2e.py` (крэш/возобновление
-между процессами).
+`tests/test_triggers.py` (матчинг/порядок триггеров),
+`tests/test_budget_tracing.py` (приоритет бюджета),
+`tests/test_checkpoints_concurrency.py` (изоляция конкурентных коммитов),
+`tests/test_native_runtime_components.py` (runtime-ошибки/retry),
+`tests/test_durability_e2e.py` (крэш/возобновление между процессами) и
+`tests/test_medic_lab.py` (`Scheduler`/`relation_balance_metric`).
 
 ## 1. Термины
 
