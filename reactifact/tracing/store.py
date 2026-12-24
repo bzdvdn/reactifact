@@ -189,6 +189,10 @@ class TraceStore:
         self.column_scan_limit = column_scan_limit
         self.max_session_runs = max_session_runs
         self._conn = sqlite3.connect(path, check_same_thread=False, timeout=timeout)
+        # WAL keeps readers (the dashboard) from blocking the single trace
+        # writer on a long-running box; one transaction per exported batch
+        # already amortizes fsync/commit overhead.
+        self._conn.execute("PRAGMA journal_mode=WAL")
         self._closed = False
         self._prune_exports = 0
         self._create_schema()
