@@ -107,14 +107,33 @@ _Last reviewed: 2026-12-24 (0.46 line + temporal snapshot follow-ups)._
     approval `PendingQuestion` is pending, mark/surface the question as `stale`
     before `finalize` (trace/UI), keeping `stale`/`expired`/`rejected` distinct
     instead of only reporting the mismatch when the answer is applied.
-  - Business-key effect-ledger helpers: unique `(order_id, kind='refund')`
-    constraint and lookup by order id (not key string), intent row written
-    before the external call, reconciler settling pending rows by order id,
-    concurrent-worker tests, and a one-retention-window alias/read-by-order-id
-    migration path for pre-release keys. Idempotency retention is
+  - Strict factual reply rendering: generate the allowed numeric/currency text
+    with one formatter and compare model prose against its literal output
+    tokens (no locale-blind digit/separator re-normalisation); use an exact
+    multiset including length and one currency unit per formatted amount, so a
+    repeated unit or bare duplicate amount cannot slide through. Record the
+    test names backing each documented claim next to the claim.
+  - Legacy approval tags: define absent `decision_hash_algorithm`/
+    `decision_hash_canonicalization` on pre-0.46 pending questions as an
+    explicit `LEGACY` state verified with the pre-0.46 canonicaliser (rather
+    than mass `STALE`), or document draining pending approvals before deploy;
+    only present-but-mismatched/unsupported tags become `STALE`.
+  - Business-key effect-ledger helpers: unique partial index on `order_id`
+    where `kind='refund'` (uniqueness belongs to the intent, never failed
+    attempts — keep attempts in their own table or exclude them by predicate)
+    and lookup by order id (not key string); intent row written before the
+    external call, reconciler settling pending rows by order id, concurrent
+    worker tests, and a one-retention-window alias/read-by-order-id migration
+    path for pre-release keys. During migration take a row/advisory lock on
+    `order_id` before insert, and make the reconciler deterministic (prefer the
+    succeeded row, assert amount/currency agree, otherwise flag for review).
+    Idempotency retention is
     `max(longest retry window, longest approval window) + margin`, separate from
-    trace retention; the pruner refuses keys referenced by a pending decision
-    or open reconciler row and exposes a dry-run count/refusal report.
+    trace retention; use the DB `now()` for the window (record it beside app
+    time if app-side skew grace is kept), have the pruner refuse keys
+    referenced by a pending decision or open reconciler row, and make the
+    dry-run report include the count, kept/refused reasons, a digest of the
+    would-delete set and a per-run deletion cap.
 - **Warehouse/table snapshot capture (0.47+).** SQL/warehouse Sources should pin
   data snapshots, not only artifact versions: a `TableSnapshot`/`WarehouseSource`
   capture with warehouse/table/partition, `snapshot_id`/`as_of`/`query_id`, a
