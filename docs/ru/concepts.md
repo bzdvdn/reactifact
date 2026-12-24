@@ -124,7 +124,20 @@ flow.output(plan)
   `.subclasses()`.
 - `node.case(Model)` выбирает вариант union-результата.
 - `flow.any_of(a, b)` просыпается на альтернативы; `flow.join(a, b, key=...)` —
-  один раз, когда для ключа есть все типы.
+  один раз, когда для ключа есть все типы. В join каждый тип артефакта
+  указывается один раз; если в рантайме два артефакта одного типа с разными id
+  делят ключ, дефолтный `on_duplicate="error"` бросает `AmbiguousJoinError`
+  (`LatestBy(...)` или селектор — только явный opt-in, когда приоритет —
+  бизнес-правило). Ошибка содержит кандидатов с версиями/хешами, node/event/
+  run/generation и `context_sha256`; abort происходит до commit/consume,
+  поэтому тот же `Context`/session можно повторить с селектором. Replay-handle
+  проверяется через `verify_replay_state(error, context)`: несовпадение
+  `context_sha256` бросает `ReplayStateMismatch`, в `drift` которого есть
+  пропавшие, изменённые (версия/хеш содержимого) и новые подходящие кандидаты.
+  `allow_drift=True` требует `reason` (и опционально `actor`) и помечает
+  результат как `fresh_after_drift`; перед повтором вызовите
+  `record_replay_provenance(context, drift)`, чтобы `AuditReport.replays`
+  отличал настоящий replay от fresh run с принятым drift.
 - `flow.stage(name, reopen=..., wake=...)` открывает именованную фазу исполнения;
   объявляйте её ноды через возвращённый stage (`with flow.stage("collect") as s:
   s.node(...)`) или передавайте stage в рецепты. Stages компилируются в

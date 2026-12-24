@@ -1,16 +1,15 @@
-# starter_app — a copy-pasteable app over typed pipelines
+# starter_app — a copy-pasteable app over typed Flows
 
 One FastAPI process covering the shapes most apps start with, so you can clone
 it, run it, and then swap the domain. Every endpoint runs a normal
-`Application` over explicit `Pipeline`/`Group`/`Step` wiring — no separate
-facade:
+`Application` over explicit `Flow`/node/port wiring — no separate facade:
 
 | endpoint | case | wiring |
 | --- | --- | --- |
-| `POST /api/ask {mode:"agent"}` | one structured LLM call | `recipes.llm_step` + `Pipeline` |
-| `POST /api/ask {mode:"rag"}` | retrieval over `knowledge/`, with citations | explicit search → resolve → answer groups (`agents/rag.py`) |
-| `POST /api/ask {mode:"tools"}` | an LLM that can call `add()` | `create_tool_agent` in `TOOLS_PIPELINE` |
-| `POST /api/chat` | session-persisted assistant | `CHAT_PIPELINE` + `Application.chat()` |
+| `POST /api/ask {mode:"agent"}` | one structured LLM call | `recipes.llm_step` on `STRUCTURED_FLOW` |
+| `POST /api/ask {mode:"rag"}` | retrieval over `knowledge/`, with citations | explicit search → resolve → answer nodes (`RAG_FLOW`, `agents/rag.py`) |
+| `POST /api/ask {mode:"tools"}` | an LLM that can call `add()` | `create_tool_agent` in `TOOLS_FLOW` |
+| `POST /api/chat` | session-persisted assistant | `CHAT_FLOW` + `Application.chat()` |
 | `GET /traces` | trace dashboard for every run above | `reactifact.tracing` |
 | `GET /api/ready` | readiness: in-flight turns (`active_runs()`) | `reactifact.runtime` |
 
@@ -57,10 +56,10 @@ same handler. `GET /api/ready` reports how many turns are in flight
 - `app.py` — the wiring: provider → `Tracer(TraceStore(...))` → the four
   `Application`s → the FastAPI routes. Replace the domain (prompts,
   `knowledge/`, tools), keep the edges.
-- `agents/` — `structured.py` (`llm_step` pipeline), `rag.py` (explicit
-  search/resolve/answer groups), `tools.py` (`create_tool_agent` flow) and
-  `chat.py` (`CHAT_PIPELINE`); `app.py` builds each `Application` and opens the
-  web chat with `app.chat(...)`.
+- `agents/` — `structured.py` (`STRUCTURED_FLOW` with `llm_step`), `rag.py`
+  (`RAG_FLOW`: search → resolve → answer), `tools.py` (`TOOLS_FLOW` with
+  `create_tool_agent`) and `chat.py` (`CHAT_FLOW`); `app.py` compiles each Flow
+  with `.compile(...)` and opens the web chat with `app.chat(...)`.
 - `tools.py` — the `add` tool used by the tools case.
 - `models.py` — your wire/artifact models.
 - `.env` handling and the `/traces` mount are the two things people forget.
@@ -82,8 +81,11 @@ starter_app/
 ├── knowledge/         # your docs (RAG corpus)
 ├── web/index.html     # tiny no-build UI
 ├── agents/
-│   ├── __init__.py    # CHAT_PIPELINE (built into an app in app.py)
-│   └── chat.py        # @step: Question -> ChatReply
+│   ├── __init__.py    # exports CHAT_FLOW/chat helpers
+│   ├── chat.py        # Flow: Question -> ChatReply
+│   ├── rag.py         # Flow: search -> resolve -> answer
+│   ├── structured.py  # Flow: llm_step
+│   └── tools.py       # Flow: create_tool_agent
 ├── tools.py           # add() for the tools case
 ├── models.py          # AskRequest/AskResponse/Chat… + AnswerBody/ChatReply
 ├── app.py             # create_app(...) + the 4 endpoints + traces
@@ -99,4 +101,4 @@ starter_app/
 - `examples/devops`, `examples/knowledge` — fuller apps on the same chat/trace
   contract, with HITL and richer agents.
 - `reactifact.quick` — legacy compatibility facade; new code should use
-  `recipes` and explicit typed `Pipeline`/`Group`/`@step` wiring.
+  `Flow` nodes/ports (`flow.node(...)`) and `recipes`.

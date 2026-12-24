@@ -73,6 +73,27 @@ only the pages it decides it needs, then links the matched document to the ref:
 SourceRef --materialized_from--> TypedDoc
 ```
 
+## Captured resolution (extraction receipts)
+
+`Source.resolve_captured(ref) -> ResolvedSource` resolves content together with
+the evidence needed for an auditable receipt: `raw` bytes, `content_type`,
+`source_revision` (ETag/commit/version when available) and `complete`.
+`FileSystemSource`, `CSVSource` and `WebSource` pin the real source bytes (and
+for web, the ETag/Last-Modified revision). A custom `Source` that only
+implements `resolve()` still works: the default `resolve_captured()` hashes a
+canonical representation of the returned content and marks the capture
+`partial` (`complete=False`). Override `resolve_captured()` for real raw bytes
+and `capture_identity(ref)` for extractor id/version/config.
+
+`add_materialize_doc(..., capture=True)` writes a `SourceCapture` artifact
+(`capture:resolved:{ref_id}`) linked
+`doc --extracted_from--> capture --materialized_from--> SourceRef`; a failed
+resolution creates a `failed` capture with the error instead of hiding it.
+`AuditReport.captures` and `report_to_markdown` surface the raw digest,
+extractor identity and status; `verify_capture_bytes` checks archived/fetched
+bytes against the pinned digest. This certifies the extraction step; it does
+not claim the source itself is truthful.
+
 The [`add_materialize_doc` recipe](recipes.md) encodes exactly this flow.
 
 ## Typical retrieval stages in a demo

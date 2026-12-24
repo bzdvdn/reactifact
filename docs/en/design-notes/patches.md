@@ -1,6 +1,9 @@
-> **Historical design note.** It records the 0.1.x Patch/Produce
-> exploration; the current API uses `Step` + injected `effects` (see
-> [effects](../effects.md)).
+> **Historical design note.** It records the 0.1.x Patch/Produce exploration
+> and the intermediate `Effects` decision. The current authoring API is typed
+> `Flow` nodes returning models/`Artifact`/`Linked`/`Updated`/`Deleted`/`Human`/
+> `Outbox` (see [effects](../effects.md) and [concepts](../concepts.md));
+> `Effects` remains the low-level escape hatch, and `Patch` is the runtime
+> transport.
 
 # Design note — how we build patches in the examples
 
@@ -181,28 +184,24 @@ Option A mostly delivers already. Worth a spike on a branch, not a fast commit.
    rolls back on exceptions. Decision to keep B is deferred until the spike
    shows the rollback path stays simple with events/traces.
 
-## 10. Decision (updated)
+## 10. Decision (historical: `Effects` as an intermediate surface)
 
-**`Effects` was adopted as the authoring surface** (§24). A produce writes
-`effects.create/update/delete/link/upsert(...)` and returns `None`; the runtime
-pushes a fresh effect slot per execution (contextvar — concurrency-safe) and
-compiles it into one atomic patch. `Patch` is now the runtime's *transport*
-type, not something users assemble:
+At this point `Effects` was adopted as the authoring surface (§24): a produce
+wrote `effects.create/update/delete/link/upsert(...)` and returned `None`, and
+the runtime pushed a fresh effect slot per execution (contextvar —
+concurrency-safe) and compiled it into one atomic patch. `Patch` became the
+runtime's *transport* type rather than something users assemble.
 
-- Demos, `recipes` (`add_search_sources`, `add_materialize_doc`), `add_status_transition`,
-  the tool loop (`ToolUse`/`ToolUseHITL`) and HITL (`Ask`) all use
-  effects; `Patch`-returns remain only as an internal/advanced escape hatch.
-- The `merge_existing_patch` / responder-glue boiler in the examples is gone —
-  produces are linear: guard → compute → `effects.*` → `None`.
-- Atomicity stays structural (nothing is applied until the runtime compiles the
-  slot), so no rollback machinery was needed — the "imperative B" concern does
-  not apply to declarative effects. Runtime op ordering: a produce's *returned*
-  patch (if any) goes first, then its effects, preserving create→link and
-  update ordering (§12 end-to-end).
+Later releases replaced the `Produce`/`Step` layer with the typed `Flow` graph:
+a node returns a typed model/`Artifact`/`Linked`/`Updated`/`Deleted`/`Human`/
+`Outbox` (or a list/tuple), and the runtime compiles that returned change into
+one atomic patch. `Effects` remains a low-level escape hatch for
+batched/conditional writes that need handles before commit; `Patch` stays the
+runtime transport. The `merge_existing_patch` / responder-glue boiler is gone.
 
 Option B's imperative-mutation variant and Option C remain rejected.
 
-## 11. Open questions
+## 11. Open questions (historical; superseded by the Flow/Effects docs)
 
 - Does `|` need an in-place `|=` for the common `patch = patch | reply` case?
 - Should the responder kit move into `recipes` as a *documented example-only*

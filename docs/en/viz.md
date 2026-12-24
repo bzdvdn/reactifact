@@ -16,10 +16,10 @@ GitHub, Notion, or [mermaid.live](https://mermaid.live).
 
 ## Wiring table
 
-`pipeline.wiring()` is the reading view of the same declarations: one row per
-step (`wake`, `gate`, `reads`, `produces`, `deletes`, `scope`) plus an artifact
+`flow.wiring()` is the reading view of the same declarations: one row per
+node (`wake`, `gate`, `reads`, `produces`, `deletes`, `scope`) plus an artifact
 inventory with `seed`/`internal`/`terminal` roles and the groups that
-produce/consume each type. `pipeline.artifacts()` returns just the inventory.
+produce/consume each type. `flow.artifacts()` returns just the inventory.
 
 Reads use type-like markers: `T` required, `T?` optional, `T[]` a list. A
 branch case is inline (`wake=ResearchTurn[case=answerable]`,
@@ -31,7 +31,7 @@ and artifacts with `!!` errors and `~` warnings from `validate()`;
 `wiring(validate=False)` is the fast "as declared" view.
 
 ```python
-report = pipeline.wiring()
+report = flow.wiring()
 print(report.to_text())        # fixed-width table for a terminal
 print(report.to_markdown())    # Markdown table for a PR/docs page
 print(report.why("answer_builder"))       # branch, gates, reads, deletes
@@ -39,30 +39,30 @@ print(report.artifact("ResearchTurn"))    # producers/consumers/required_by
 print(report.to_mermaid())                # artifact-first flow
 ```
 
-`pipeline.artifact_mermaid()` is the artifact-first flow without the table.
-It includes every read edge, so seed artifacts such as a question or a
-policy stay connected even when another artifact wakes the step.
+`flow.wiring(validate=False).to_mermaid()` is the artifact-first flow without
+the table. It includes every read edge, so seed artifacts such as a question or
+a policy stay connected even when another artifact wakes the node.
 
 CLI module specs may be a ready object or a zero-argument factory:
-`module:build_pipeline` works for `contracts`, `validate`, `graph` and
-`trace --wiring`. `contracts` accepts a `Pipeline`/`Application` directly and
-keeps its seed/answer schemas and validated wiring.
+`module:build_flow` works for `contracts`, `validate`, `graph` and
+`trace --wiring`. `contracts` accepts a `Flow`/`Application`/compiled Flow
+directly and keeps its seed/answer schemas and validated wiring.
 
 Narrow and compare snapshots without leaving Python:
 
 ```python
-report.filter(group="answer_builder")   # one group/step
+report.filter(group="answer_builder")   # one group/node
 report.filter(artifact="ResearchTurn")  # one type and its steps
 report.diff(previous)                   # +added/-removed/~changed steps and artifacts
 report.overlay(trace)                   # ✓ran/✗not run, actual produces and missing types
 ```
 
 `overlay()` is text-first and works with any trace exposing `spans`; it marks
-which declared steps ran, their trigger type and actual writes, plus declared
+which declared nodes ran, their trigger type and actual writes, plus declared
 outputs that never appeared. `to_dict()` carries `schema_version` for stable
 snapshots; `WiringReport.schema()` returns the published Draft 2020-12 JSON
 Schema and `to_json()` serializes the same payload. `reactifact contracts
---schema` prints it without loading a pipeline.
+--schema` prints it without loading a flow.
 
 The contracts page (`create_contracts_router` / `create_http_app`) shows the
 same view: a Wiring table, an artifact-first flow, the group graph and the
@@ -72,17 +72,17 @@ includes the `## Wiring` section.
 The same table is available from the CLI:
 
 ```bash
-reactifact contracts app.pipeline:pipeline --format table --group answer_builder
-reactifact contracts app.pipeline:pipeline --format table --artifact ResearchTurn
+reactifact contracts app.flow:build_flow --format table --group answer_builder
+reactifact contracts app.flow:build_flow --format table --artifact ResearchTurn
 ```
 
-`Step.signature()` is the compact one-line form for a single step:
+`StepWiring.signature` is the compact one-line form for a single wiring row:
 `classify: Question -> Intent`.
 
 ## CLI
 
 ```bash
-python -m reactifact run app:pipeline "why is checkout down?"
+python -m reactifact run app.flow:build_flow "why is checkout down?"
 reactifact graph examples.knowledge.agents        # all agents of a module
 python -m reactifact graph examples.knowledge.agents:Planner # one agent
 python -m reactifact graph examples.knowledge.agents --check --seed UserQuery --terminal Answer
@@ -90,11 +90,11 @@ reactifact contracts examples.knowledge.agents          # Markdown contracts
 reactifact contracts examples.knowledge.agents --format json
 python -m reactifact context examples/knowledge/sessions/sessions.sqlite3
 python -m reactifact trace traces.db [run_id]
-reactifact trace traces.db [run_id] --wiring app.pipeline:pipeline
-reactifact trace --dsn postgresql://... [run_id] --wiring app.pipeline:pipeline
+reactifact trace traces.db [run_id] --wiring app.flow:build_flow
+reactifact trace --dsn postgresql://... [run_id] --wiring app.flow:build_flow
 reactifact trace --dsn postgresql://... --scope tenant-a
-reactifact check app.pipeline:pipeline --scenarios app.scenarios
-reactifact daemon app.pipeline:pipeline --seed app.seeds:next_tick --interval 60
+reactifact check app.flow:build_flow --scenarios app.scenarios
+reactifact daemon app.flow:build_flow --seed app.seeds:next_tick --interval 60
 reactifact new agent my-agent
 reactifact dev app.main:app
 reactifact demo --web
@@ -104,19 +104,18 @@ reactifact demo --web
   `pyproject.toml` (`agents`, `seeds`, `terminal`, `budget`, `scenarios`,
   `evals`, `overall`, `gates`) when the matching flags are absent; flags win.
 - `check` is the quality gate: static contracts, any number of `@scenario`
-  modules and an optional `Dataset` eval against a `Pipeline` (`--gate
+  modules and an optional `Dataset` eval against a `Flow`/`Application` (`--gate
   KEY=VALUE`, `--overall`); it exits non-zero when a stage fails.
-- `daemon` runs a `Pipeline` on an interval (`--seed module:fn` seeds each
-  tick); `new agent` writes a minimal one-file pipeline; `dev` boots an ASGI
+- `daemon` runs a `Flow`/`Application` on an interval (`--seed module:fn` seeds
+  each tick); `new agent` writes a minimal one-file Flow; `dev` boots an ASGI
   app with reload and prints the app/`/contracts`/`/traces` URLs; `demo --web`
   serves the no-key demo in a browser.
-- `graph` discovers module-level `Group` (or legacy `Group`) instances and
-  takes a single one via `module:Attr`, then prints the
-  blueprint. With `--check` it
+- `graph` discovers a module-level `Flow`/`Application` (or an explicit
+  `module:Attr`), then prints the blueprint. With `--check` it
   runs `validate_contracts` instead: unknown inputs are errors (exit 1), dead
   outputs/unreachable/cycles are warnings; `--seed TYPE`/`--terminal TYPE` are
   repeatable.
-- `contracts` prints the declared surface (steps, reads/produces, tools,
+- `contracts` prints the declared surface (nodes, reads/produces, tools,
   timeout/retry) as Markdown or JSON; no run and no LLM.
 - `context` reads a saved session from a KV backend (file directory or
   SQLite) and prints its provenance graph; `--session` picks a session,

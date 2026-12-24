@@ -48,28 +48,38 @@ are the proof.
    [confirmed] backoff/retry lived in the app; the runtime saw one clean outcome.
 ```
 
-## The split in one step
+## The split in one node
 
 ```python
-@step(produces=(Receipt, PendingAction), select=Order)
-async def process_order(order: Artifact[Order], effects: Effects) -> None:
-    outbox.act(
-        "notify",
-        key=f"notify:{order.data.id}",
-        payload={"to": order.data.customer, "order": order.data.id},
-    )
-    effects.upsert(
-        Receipt(order_id=order.data.id, text=f"order {order.data.id} confirmed"),
-        id=f"receipt:{order.data.id}",
+async def process_order(
+    order: Artifact[Order],
+) -> tuple[Artifact[Receipt], Outbox[NotifyPayload]]:
+    return (
+        Artifact(
+            Receipt(order_id=order.data.id, text=f"order {order.data.id} confirmed"),
+            id=f"receipt:{order.data.id}",
+        ),
+        Outbox(
+            NotifyPayload(
+                to=order.data.customer,
+                order=order.data.id,
+                total=order.data.total,
+            ),
+            kind="notify",
+            idempotency_key=f"notify:{order.data.id}",
+        ),
     )
 ```
 
-`produces=(Receipt, PendingAction)` declares the primary output first and the
-extra create after it. The runtime performs the intent after the commit,
-exactly once per id:
+The `Artifact[Receipt]` creates the receipt and `Outbox[NotifyPayload]` commits
+the `PendingAction` intent in the same patch. The runtime performs the intent
+after the commit, exactly once per id:
 
 ```python
-app = Application(PIPELINE, validate=False)
+FLOW = Flow(name="outbox")
+order = FLOW.input(Order)
+FLOW.node(process_order, inputs={"order": order}, name="process_order")
+app = FLOW.compile(validate=False)
 await app.runtime(context, dispatcher=dispatch).arun()
 ```
 
@@ -113,8 +123,8 @@ policy** — case 7 wraps the dispatcher with `with_retries(...)`;
 ```text
 outbox/
 ├── models.py       # Order (input) + Receipt (committed state)
-├── agents/order.py # records the intent via outbox.act — never does the I/O
-├── agents.py  # order · mirror agents (same-generation duplicate)
+├── agents/order.py # records the intent via Outbox — never does the I/O
+├── agents/__init__.py # FLOW + DUPLICATE_FLOW (same-generation duplicate)
 ├── dispatcher.py   # the fake external world: SentLog + idempotent dispatcher
 └── main.py         # seven cases
 ```

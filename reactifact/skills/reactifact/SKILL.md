@@ -233,8 +233,8 @@ print(flow.describe().to_dict())
 - CLI gates: `validate --strict`/`--max-warnings N`/`--format json`,
   `contracts --snapshot PATH`, `contracts --diff PATH --fail-on-drift`,
   `trace ... --wiring MODULE`.
-- A CLI source can be a `Flow`, a legacy pipeline definition, a list of
-  groups, or a zero-argument factory (`module:build_flow`).
+- A CLI source can be a `Flow`, an `Application`/compiled Flow, a list of
+  runtime units, or a zero-argument factory (`module:build_flow`).
 
 ## The working loop
 

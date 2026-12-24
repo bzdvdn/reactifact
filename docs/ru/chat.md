@@ -31,7 +31,7 @@ escape hatch; `resource_types=` покрывает типизированные 
 | `thread_id` + checkpointer | `session_id` + `SessionStore` (`FileKVBackend` / `SQLiteKVBackend` / `PostgreSQLKVBackend`) |
 | `MessagesState` + reducer | `Conversation` / `ConversationMessage`; состояние — типизированные артефакты с версиями |
 | `graph.invoke(input, config)` | `Chat.stream()/invoke()` |
-| `interrupt()` / `Command(resume=…)` | `Human[T]` → `PendingQuestion` → `ctx.resume(...)` / следующий ход Chat |
+| `interrupt()` / `Command(resume=…)` | `Human[T]` → `PendingQuestion` → `ctx.resume(...)` (типизированно); `PendingQuestion` + `add_approval_interpreter` для free-text хода Chat |
 | история/checkpoint | `context.history()` / `context.checkout(v)` / `context.branch()` / `reactifact replay` |
 | ограничить/суммаризировать транскрипт | `ChatMemory` → `add_window_pruner` / `add_rolling_digest_summarizer`; `Context.compact` — для истории |
 | `store` (между тредами) | `MemoryStore` (namespace, TTL, `forget_source`); `SessionStore` остаётся историей |

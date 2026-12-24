@@ -34,7 +34,7 @@ For demos, quickstarts and tests without a settings object:
 from reactifact import RunConfig, RuntimeResources
 
 resources = RuntimeResources.from_env()
-app = pipeline.to_application(config=RunConfig(resources=resources))
+app = flow.compile(config=RunConfig(resources=resources))
 ```
 
 `from_env()` builds the LLM (`OPENROUTER_API_KEY` first, else an
@@ -141,7 +141,7 @@ async def lifespan():
         yield resources
 
 
-app = pipeline.to_application(config=RunConfig(lifespan=lifespan, traces=True))
+app = flow.compile(config=RunConfig(lifespan=lifespan, traces=True))
 ```
 
 For `Chat`, use a zero-argument factory (or one taking `ResourceContext`) as

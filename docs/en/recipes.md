@@ -152,6 +152,13 @@ The produced document is linked back:
 `TypedDoc ──resolved_from──► SourceRef` (§34), so the provenance walk
 `Answer → Claim → Evidence → Doc → SourceRef` stays complete.
 
+Pass `capture=True` (and optionally `extractor=ExtractorIdentity(...)`) to pin
+the extraction layer too: the node also creates a `SourceCapture` artifact
+(`capture:resolved:{ref_id}`) with the raw-source digest, extractor identity and
+status, linked `doc --extracted_from--> capture --materialized_from--> SourceRef`.
+A failure emits a `failed` capture instead of only calling `on_error`. See
+[Sources](sources.md#captured-resolution-extraction-receipts).
+
 ## `add_status_transition` — deterministic lifecycles
 
 Status machines model "an artifact that moves through states" (a research turn:

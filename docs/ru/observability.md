@@ -21,7 +21,7 @@ Langfuse или Postgres.
   умолчанию не пишутся — включите `RuntimeResources(record_tool_args=True)`
   (вычищаются `redactor=`). `Tool.execute` инструментируется на классе, поэтому
   прямой вызов внутри шага попадает в тот же `tools`, что и `execute_tool`.
-- **Контракт agent** (`AgentContract`, алиас `AgentContract`) — объявленные `consumes`/`produces`/
+- **Контракт agent** (`AgentContract`) — объявленные `consumes`/`produces`/
   `tools`/`priority` и конкретный `event_artifact_id`. В Work-view видны
   отдельные списки `consumes → produces`: элементы, которые объявлены, но не
   запускались, показаны приглушённо; клик по чипу оставляет только спаны,
@@ -227,9 +227,89 @@ fallback/outcome); `--filter` сужает список. Тот же списо�
 трейсе и `--why` объясняют, был ли это отказ authz или требование одобрения
 (`APPROVAL_REQUIRED`/`FORBIDDEN`).
 
-`pipeline.to_application(config=RunConfig(traces=True))` или `RunConfig(traces="traces.db")` пишет каждый запуск без ручной
+`flow.compile(config=RunConfig(traces=True))` или `RunConfig(traces="traces.db")` пишет каждый запуск без ручной
 сборки `Tracer`; `result.trace_id` и `await result.trace()` читают его обратно.
 Это путь без FastAPI: скрипты, ноутбуки и CI используют тот же trace store.
+
+### Аудируемые отчёты и что покрывает `context_hash`
+
+`reactifact.audit.build_report(context, answer)` превращает завершённый запуск
+в переносимый отчёт (`AuditReport`, JSON или Markdown): хеш содержимого ответа,
+цепочку провенанса с хешами содержимого артефактов, рёбра связей, локаторы
+источников и `context_sha256`.
+
+`context_hash` покрывает каноническое **состояние**: версию контекста,
+id/тип/версию и канонический хеш содержимого каждого артефакта, а также связи.
+Таймстемпы (включая transient-поля конверта вроде `resolved_at` и
+`dispatched_at`) исключены, поэтому одинаковое состояние хешируется одинаково.
+Это не хеш кода, модели или промпта: другой текст меняет хеш содержимого
+артефакта ответа, но семантически то же состояние, полученное другой моделью,
+промптом или версией кода, даст тот же хеш.
+
+Поэтому отчёты записывают эти версии рядом с хешем:
+`AuditReport.code_version` (`REACTIFACT_CODE_VERSION`, иначе версия
+установленного reactifact), `model_id` (модель настроенного провайдера или имя
+класса), `prompt_version` и `metadata` (например, доменный
+`policy_version`). Передайте их явно в
+`build_report(..., code_version="git:<sha>", model_id=..., prompt_version=...,
+metadata={"policy_version": ...})`; в CI/деплое задайте
+`REACTIFACT_CODE_VERSION` равным git SHA, чтобы каждый отчёт этого деплоя его
+содержал. Контракт самого хеша тоже входит в схему: `AuditReport.hash_algorithm`
+(`sha256`), `hash_canonicalization` (`canonical-json-v1`; тег, а не заявление о
+полном RFC 8785 JCS) и `hash_scope` (версия контекста, id/тип/версия/хеш
+содержимого артефактов, отсортированные связи; без таймстемпов и версий
+кода/модели/промпта/политики); все поля рендерятся в Markdown.
+`code_version_dirty` записывает, был ли код dirty (`True`/`False`, или `None`
+если неизвестно) из `REACTIFACT_CODE_VERSION_DIRTY` или
+`build_report(..., code_version_dirty=...)`. `register_canonicalizer(tag, fn)`
+регистрирует старый canonicalizer, чтобы отчёт можно было пересчитать по тегу
+из него (`hash_canonicalization` / `canonicalization=` у
+`data_hash`/`context_hash`/`build_report`), не держа старые ветки в основном
+пути; у `canonical-json-v1` есть golden fixture.
+
+```python
+from reactifact.audit import build_report, report_to_json
+
+report = build_report(
+    context,
+    answer,
+    prompt_version="classify:v2",
+    metadata={"policy_version": "refund-policy:v3"},
+)
+print(report_to_json(report))
+```
+
+Если материализация фиксирует шаг извлечения, в цепочке провенанса
+появляются артефакты `SourceCapture` (`add_materialize_doc(..., capture=True)`
+или источник, возвращающий `resolve_captured`). `AuditReport.captures`
+перечисляет для каждого capture локатор источника, статус, SHA-256 и размер
+сырых данных, версию источника, identity/version/config hash extractor'а,
+параметры retrieval и флаг архива; `report_to_markdown` добавляет таблицу
+**Captures**. `verify_capture_bytes(capture, raw)` сверяет `raw` с
+`capture.raw_sha256`; `verify_extraction(capture, raw, artifact_hash=...,
+extractor=...)` перезапускает детерминированный extractor и возвращает
+`match`, `drift` или `unverifiable` (partial/model/attested честно
+непроверяемы, без `verified`). `InMemoryCaptureStore` и `FileCaptureStore`
+(`root/<sha[:2]>/<sha>`) архивируют сырые байты вне `Context`, если передан
+`capture_store=`. Опциональные `Attestation`-записи несут
+`attestor_id`/`key_id`/`nonce`/`subject_sha256`/`output_sha256`/подпись и
+проверяются переданным вызывающим verifier'ом; `duplicate_attestation_keys`
+помечает аттестации с общим ключом/identity, а
+`duplicate_attestation_outputs` — байт-идентичные выходы у разных principals.
+`CaptureReceipt` отдаёт `attestation_key_collisions` и
+`attestation_output_collisions` (для детерминированных extractor'ов совпадение
+выходов ожидаемо и не помечается). Это сигналы, а не доказательство
+независимости аттесторов, истинности или связи с внешним миром. В capture нет
+wall-clock timestamp (`created_at` артефакта несёт время), поэтому capture
+сохраняет воспроизводимость `context_hash`. Качество извлечения калибруется
+отдельно на замороженных fixture-манифестах; см. [Testing](testing.md).
+
+Когда same-`Context` retry идёт после неоднозначного join, `ReplayDrift`
+хранит diff состояния/кандидатов; `allow_drift=True` требует reason/actor и
+даёт `mode="fresh_after_drift"`. Перед запуском повтора вызовите
+`record_replay_provenance(context, drift)`: `AuditReport.replays` (и таблица
+**Replay provenance** в Markdown) покажет, был ли запуск настоящим `replay` или
+fresh run с принятым drift, с expected/actual `context_sha256`, actor и reason.
 
 ### Retention (диск и аудит)
 
@@ -460,7 +540,7 @@ HITL `Question` остаётся виден и на resumed answer-строке.
 from reactifact import Application
 from reactifact.tracing import LangfuseTracer, PostgresStore, Tracer, TraceStore
 
-runtime = PIPELINE.to_application().runtime(
+runtime = flow.compile().runtime(
     ctx,
     tracer=[
         Tracer(store=TraceStore("traces.db")),          # локальный дашборд
@@ -474,7 +554,7 @@ runtime = PIPELINE.to_application().runtime(
 Трейсы доставляются один раз в конце хода (семантика доставки-один-раз); трейсер
 Langfuse мапит суммарные чтения/записи в `input`/`output`, чтобы таймлайн читался
 в их UI; каждый отработавший шаг становится дочерней observation, так что
-waterfall показывает шаги `Consume → Step`. SQLite `TraceStore` остаётся одним
+waterfall показывает шаги `Consume → нода`. SQLite `TraceStore` остаётся одним
 из источников для веб-дашборда; Postgres зеркалирует ту же схему `runs`/`spans`.
 
 Таблицы Postgres по умолчанию живут в схеме **`reactifact`** (`runs`, `spans`,
@@ -539,7 +619,7 @@ OTLP/HTTP-коллектор: Jaeger, Tempo, Honeycomb, Datadog Agent, лока�
 from reactifact import Application
 from reactifact.tracing import OTLPTracer
 
-runtime = PIPELINE.to_application().runtime(
+runtime = flow.compile().runtime(
     ctx,
     tracer=OTLPTracer(endpoint="http://localhost:4318/v1/traces"),
 )
@@ -595,7 +675,7 @@ from reactifact import Application
 from reactifact.metrics import Metrics, MetricsTracer, create_metrics_router
 
 metrics = Metrics()
-runtime = PIPELINE.to_application().runtime(ctx, tracer=MetricsTracer(metrics))
+runtime = flow.compile().runtime(ctx, tracer=MetricsTracer(metrics))
 app.include_router(create_metrics_router(metrics))   # GET /metrics
 ```
 
@@ -625,7 +705,7 @@ agent,status}`, `reactifact_agent_latency_seconds{agent}`,
 ```python
 from reactifact import Application
 metrics = Metrics()
-runtime = PIPELINE.to_application().runtime(
+runtime = flow.compile().runtime(
     Context(resources=RuntimeResources(metrics=metrics)),
     tracer=MetricsTracer(metrics),
 )

@@ -5,7 +5,7 @@ counterpart: each scene isolates a primitive that is easy to miss when reading a
 large app. It runs offline by default and needs no web server.
 
 Scenes use the low-level `Runtime` directly on purpose — they teach the engine
-under the app. Application code starts one level up: `app = Application(PIPELINE)`,
+under the app. Application code starts one level up: `app = FLOW.compile()`,
 then `app.run(...)` / `app.chat(...)` / `app.runtime(context, ...)`.
 
 ```bash
@@ -16,12 +16,12 @@ Scenes:
 
 | Scene | What it shows |
 | --- | --- |
-| `state` | typed `Step`, artifact versions, `version_history`, `at`, `diff`, `compact` |
+| `state` | typed `Flow` node, artifact versions, `version_history`, `at`, `diff`, `compact` |
 | `reactive` | typed inputs, `Latest`, implicit read-only inputs, `Consume(..., debounce=True)` |
 | `durable` | `SQLiteKVBackend` + `SessionStore`, restart, pending-event resume, `replay_context` |
 | `model` | an optional LLM step through `llm_reply`, with an offline fallback |
-| `resilience` | `Group.retry` with `RetryPolicy`, `Step.timeout` |
-| `hitl` | `human.ask(..., schema=Model)` + typed `context.resume(...)` |
+| `resilience` | `RetryPolicy` on a node and a per-node `timeout=` |
+| `hitl` | `Human[Model]` + typed `context.resume(...)` |
 | `knowledge` | offline ingestion, hybrid retrieval, diagnostics and retrieval metrics |
 | `time_travel` | `context.checkpoints()`, `context.at(checkpoint)`, `SessionStore.fork` |
 | `events` | `Runtime.astream_events` with all `stream_mode`s |

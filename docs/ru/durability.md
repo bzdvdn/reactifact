@@ -57,10 +57,11 @@ index, а commit-операции `Create`/`Update` ссылаются на те
 реплеится, а тот, чей consumer так и не запускался, — остаётся.
 
 ```python
-from reactifact import SessionStore, Application
+from reactifact import SessionStore
 from reactifact.checkpoints import SQLiteKVBackend
 
-app = PIPELINE.to_application()
+# FLOW — ваше определение Flow
+app = FLOW.compile()
 store = SessionStore(SQLiteKVBackend("sessions.sqlite3"))
 session = await store.open("user-1")            # загружает или создаёт
 await app.runtime(session.context, session=session).arun()
@@ -68,7 +69,7 @@ await app.runtime(session.context, session=session).arun()
 
 ```text
 # после краха / рестарта — новый процесс, в памяти ничего нет
-app = PIPELINE.to_application()                         # пересобрать то же приложение
+app = FLOW.compile()                                   # пересобрать то же приложение
 session = await store.open("user-1")
 await app.runtime(session.context, session=session).arun()
 # продолжает: отложенные триггеры на месте

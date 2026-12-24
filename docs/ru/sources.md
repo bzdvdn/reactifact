@@ -74,6 +74,28 @@ class SourceRef(BaseModel):
 SourceRef --materialized_from--> TypedDoc
 ```
 
+## Captured resolution (квитанции извлечения)
+
+`Source.resolve_captured(ref) -> ResolvedSource` возвращает контент вместе с
+доказательствами для аудируемой квитанции: сырые `raw`-байты, `content_type`,
+`source_revision` (ETag/commit/версия, если доступны) и `complete`.
+`FileSystemSource`, `CSVSource` и `WebSource` фиксируют реальные байты
+источника (а для web — ещё и ревизию ETag/Last-Modified). Свой `Source`,
+реализующий только `resolve()`, продолжает работать: дефолтный
+`resolve_captured()` хеширует каноническое представление контента и помечает
+capture как `partial` (`complete=False`). Переопределите `resolve_captured()`
+для настоящих сырых байтов и `capture_identity(ref)` для id/версии/конфига
+extractor'а.
+
+`add_materialize_doc(..., capture=True)` создаёт артефакт `SourceCapture`
+(`capture:resolved:{ref_id}`) со связями
+`doc --extracted_from--> capture --materialized_from--> SourceRef`; сбой
+разрешения создаёт `failed`-capture с ошибкой, а не прячет его.
+`AuditReport.captures` и `report_to_markdown` показывают сырой digest,
+identity extractor'а и статус; `verify_capture_bytes` сверяет
+архивные/скачанные байты с зафиксированным digest. Это подтверждает шаг
+извлечения, но не заявляет, что сам источник правдив.
+
 Рецепт [`add_materialize_doc`](recipes.md) кодирует ровно этот поток.
 
 ## Типовые стадии поиска в демо

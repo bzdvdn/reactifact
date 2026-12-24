@@ -79,7 +79,7 @@ answer sha256 5461290d…  ·  context sha256 24449f6f…
                                    EVENT (created/updated)
                                           │
                                           ▼
-CONTEXT ───────► ARTIFACTS ──► STEPS REACT ──effects──► EFFECTS
+CONTEXT ───────► ARTIFACTS ──► NODES REACT ──effects──► EFFECTS
    ▲                 │                                            │
    │                 │                                            │  compile
    └────── CONTEXT' ◄────────────────┘ PATCH ◄────────────────────┘
@@ -95,7 +95,7 @@ CONTEXT ───────► ARTIFACTS ──► STEPS REACT ──effects�
 | Программа идёт по графу/плану    | Агенты **реагируют на изменения состояния**                       |
 | Сообщения — строки               | **Типизированные артефакты** (`Claim`, `Evidence`, `Answer`, …)   |
 | Оркестрация явная                | Оркестрация **выводится из состояния**                            |
-| Компонент _возвращает_ результат | Step **пишет effects** (`effects`) — компилирует runtime  |
+| Компонент _возвращает_ результат | Нода **возвращает типизированные артефакты** (`Effects` — низкоуровневый escape hatch) — runtime компилирует один патч |
 | Ретраи/откаты вручную            | Контекст **версионируется** (коммиты как в git, diff, checkout/at) |
 | «Кто это произвёл?» теряется     | **Провенанс** связывает каждый производный артефакт с его входами |
 
@@ -227,7 +227,7 @@ print("supported_by:", evidence_artifact.data.text)
   без графа, почему детерминизм, почему версионируемое состояние.
 - [Сравнение](comparison.md) — reactifact vs LangGraph/CrewAI по пунктам, и когда
   reactifact *не* стоит использовать.
-- [Concepts](concepts.md) — Context, Artifact, Patch, Step, Group.
+- [Concepts](concepts.md) — Context, Artifact, Patch, Flow, ноды/порты.
 
 **Строить на этом**
 

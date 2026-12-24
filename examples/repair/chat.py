@@ -7,7 +7,7 @@ Run:  .venv/bin/python examples/repair/chat.py
 
 Keys are taken from .env (see examples/repair/.env.example):
   OPENROUTER_API_KEY / OPENROUTER_MODEL — chat via OpenRouter·DeepSeek.
-Pipeline: collect → design_choice → plan → estimate → final_approval → assistant.
+Flow: collect → design_choice → plan → estimate → final_approval → assistant.
 The estimate is deterministic from price.csv (no LLM and no embedders).
 """
 

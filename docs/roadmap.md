@@ -4,7 +4,7 @@ reactifact is pre-1.0 with one maintainer. This page is the honest current state
 of “what’s next” — not a wishlist. Released changes live in
 [CHANGELOG.md](https://github.com/bzdvdn/reactifact/blob/master/CHANGELOG.md).
 
-_Last reviewed: 2026-12-23 (0.46.0)._
+_Last reviewed: 2026-12-24 (0.46 line + temporal snapshot follow-ups)._
 
 ## Now
 
@@ -50,19 +50,114 @@ _Last reviewed: 2026-12-23 (0.46.0)._
 
 ## Next
 
-- **Next additive line (0.47+) before 1.0.** 0.44 shipped the tool catalog and
-  lazy loading; 0.45 shipped streaming native tool calls and the class-first
-  `ToolLoop`; 0.46 shipped provider parity (Anthropic/Gemini native tools,
-  reasoning, structured output), typed loop events, the `ObservationStore`
-  recipe, trace-to-test scenarios, MCP client lifecycle, `ToolPolicy` and the
-  PostgreSQL `reactifact` schema default. Next focus is optional token-aware
-  context budgeting/compaction, bridging `ToolPolicy` approval decisions into
-  HITL flows, shared storage/pool lifecycle, catalog/concurrency polish,
-  trace-to-test ergonomics and further trace UX. Durable execution and a
-  distributed runner are deferred to a later release (post-1.0 or a separate
-  optional package). After 0.46's two documented breaking changes, the aim is
-  additive work before 1.0; any unavoidable breaking change gets a migration
-  guide and CHANGELOG entry.
+- **0.46 — extraction receipts and calibration.** 0.44 shipped the tool
+  catalog and lazy loading; 0.45 shipped streaming native tool calls and the
+  class-first `ToolLoop`; 0.46 (unreleased) shipped provider parity, typed loop
+  events, `ObservationStore`, trace-to-test, MCP lifecycle, `ToolPolicy`, the
+  PostgreSQL `reactifact` schema default, join ambiguity guards
+  (`AmbiguousJoinError`/`LatestBy`) and the full capture/calibration boundary
+  without claiming semantic truth:
+  - `SourceCapture`/`ExtractorIdentity`/`ResolvedSource` and capture at
+    `Source.resolve_captured()`, `add_materialize_doc(capture=True)` and
+    `knowledge` ingestion (`KnowledgePipeline(capture=True, capture_store=...)`);
+  - `CaptureStore` raw-byte archive (`InMemoryCaptureStore`/`FileCaptureStore`)
+    and `add_materialize_doc(capture_store=...)` (`raw_archived`);
+  - `Document.metadata["capture"]`, archive/chunk/ref propagation and
+    failed-capture records on `IngestFailure`;
+  - honest verification: `verify_capture_bytes` and `verify_extraction` →
+    `match` / `drift` / `unverifiable` (deterministic re-run only, never truth);
+  - optional `Attestation` records + verifier hook, duplicate-key/identity
+    warnings for aliased attestors, `output_sha256` + kind-aware
+    `duplicate_attestation_outputs` and receipt collision flags (no crypto
+    dependency in core; a signal, not proof of independence);
+  - replay-state guard for same-Context retries: `verify_replay_state` /
+    `ReplayStateMismatch` / `ReplayDrift` with missing/changed/added candidate
+    diff, explicit `allow_drift=True` requiring a reason/actor, and
+    `record_replay_provenance` / `AuditReport.replays` distinguishing a true
+    replay from a drift-accepted fresh run;
+  - `AuditReport.hash_algorithm` / `hash_canonicalization` / `hash_scope` and
+    `code_version_dirty` schema fields (and Markdown rendering),
+    `register_canonicalizer(tag, fn)` + golden `canonical-json-v1` fixture, plus
+    the support example's `Reply.approval_state`
+    (`approved`/`rejected`/`stale`/`expired`), stored approval hash tags,
+    `refund:{order_id}` business key and stricter numeric/currency validation;
+  - `FixtureManifest` / `CalibrationReport` / `calibrate_extractor` in
+    `reactifact.testing`: frozen manifest hash, separate fixture authorship,
+    `n`/seeds/false-negative/false-positive rates and status, explicitly a
+    measurement rather than a per-run certificate (selection bias remains out
+    of scope).
+- **0.47+ additive line.** Next focus is optional token-aware context
+  budgeting/compaction, bridging `ToolPolicy` approval decisions into HITL
+  flows, shared storage/pool lifecycle, catalog/concurrency polish,
+  trace-to-test ergonomics, provider/attestation verifier adapters and further
+  trace UX. Durable execution and a distributed runner stay deferred (post-1.0
+  or a separate optional package). After 0.46's two documented breaking
+  changes, the aim is additive work before 1.0; any unavoidable breaking
+  change gets a migration guide and CHANGELOG entry.
+- **Receipt/replay/effect hardening follow-ups (0.47+, from review).**
+  - Dirty-tree-aware default `code_version`/`code_version_dirty` population
+    (`git describe --dirty` or per-node function hashes); explicit
+    `REACTIFACT_CODE_VERSION` / `REACTIFACT_CODE_VERSION_DIRTY` remains the
+    deployment contract.
+  - Fixture protocol hardening: witnessed `frozen_at`/published manifest
+    reference before outputs, falsifiable scope strings and explicitly separate
+    extractor authorship (the manifest already records fixture authorship and
+    hashes; representativeness stays unclaimed).
+  - Proactive HITL stale state: when a `Decision` hash changes while its
+    approval `PendingQuestion` is pending, mark/surface the question as `stale`
+    before `finalize` (trace/UI), keeping `stale`/`expired`/`rejected` distinct
+    instead of only reporting the mismatch when the answer is applied.
+  - Business-key effect-ledger helpers: unique `(order_id, kind='refund')`
+    constraint and lookup by order id (not key string), intent row written
+    before the external call, reconciler settling pending rows by order id,
+    concurrent-worker tests, and a one-retention-window alias/read-by-order-id
+    migration path for pre-release keys. Idempotency retention is
+    `max(longest retry window, longest approval window) + margin`, separate from
+    trace retention; the pruner refuses keys referenced by a pending decision
+    or open reconciler row and exposes a dry-run count/refusal report.
+- **Warehouse/table snapshot capture (0.47+).** SQL/warehouse Sources should pin
+  data snapshots, not only artifact versions: a `TableSnapshot`/`WarehouseSource`
+  capture with warehouse/table/partition, `snapshot_id`/`as_of`/`query_id`, a
+  canonical engine-agnostic `query_sha256` (SQL + bound params), `result_sha256`,
+  row count, environment metadata (engine/schema/column version, collation/
+  timezone/planner settings), plus an optional raw-result archive in
+  `CaptureStore` when the warehouse has no immutable snapshot. Pin the exact
+  extract the node consumed (table name is only a locator): inline small
+  extracts or content-address them in `CaptureStore`, with `result_sha256`
+  alongside query hash/parameters. Verification must report `drift`/
+  `unverifiable` when a restated live table no longer matches the pinned
+  snapshot; direct tool/DB reads without capture stay `partial` and must not
+  claim snapshot pinning.
+  - **As-read vs as-now is the design principle.** A capture is a time-slice,
+    not a timeless pin: the difference between the recorded “as read” result and
+    a current “as now” re-read is the measurement of restatement. Replay against
+    a restated source must never report `clean`; `clean` would require
+    restatement to be impossible, which cannot be verified from inside.
+  - **Keep semantic, content, temporal and environment identity separate.**
+    `query_sha256` covers the canonical query + bound params + explicit
+    extraction contract and is engine-agnostic; `result_sha256` covers exact
+    result bytes; temporal identity is `snapshot_id`/`as_of`; engine/schema/
+    column version, collation/timezone and planner settings are attestable
+    environment metadata, never folded into the semantic query hash. Hashing
+    temporal identity into the capture/receipt identity tuple (`query_sha256`,
+    `result_sha256`, `snapshot_id`/`as_of`, extractor identity) prevents a
+    corrected-then-reverted table (identical bytes at a different time) from
+    collapsing two receipts into one; verification can report “content matches,
+    temporal identity differs” without erasing restatement evidence. Prefer
+    source-authoritative `snapshot_id`/revision/commit over a client-only
+    timestamp.
+  - **Engine upgrades are a verdict, not an audit amnesty.** Compare semantics
+    first (“same extraction?”), then content/temporal identity, then
+    environment metadata; a bumped engine/schema yields a distinct reportable
+    verdict (`same_extraction_newer_engine` / `environment_drift`) rather than
+    making every prior receipt unverifiable-by-construction or silently passing
+    as identical. If engine semantics actually changed, the result may be
+    non-comparable, but the receipt states why.
+  - **Identity is not reproducibility.** Document at the top of the receipt
+    schema: `query_sha256` and bound parameters identify the extraction, they
+    do not reproduce it; only a pinned snapshot or archived result bytes
+    reproduce it. The reproducibility claim pins semantics (canonical query +
+    params + snapshot), not the engine version string.
 - **Source/connector breadth.** More `Source`/`Connector` implementations are
   planned, not shipped yet — direct API, keyword and SQL sources should be added
   when real examples need them, without changing the small `Source` protocol.

@@ -16,14 +16,14 @@ deterministic — not text.
 
 ```
 knowledge/
-├── assistant.py      # Application(PIPELINE) -> app.chat(): resources, reply, transcript
+├── assistant.py      # FLOW.compile() -> app.chat(): resources, reply, transcript
 ├── chat.py           # CLI entry (terminal loop over the Chat)
 ├── index.py          # reactifact.knowledge backend (pipeline, DocStore, IndexSource)
 ├── eval.py            # offline retrieval metrics (no API key)
 ├── web.py            # FastAPI/SSE app + traces + /knowledge status
 ├── models.py         # artifact types (Question, Evidence, Claim, Answer, …)
-├── agents/           # one public Group per capability
-│   ├── __init__.py   #   AGENTS + the shared PIPELINE
+├── agents/           # FLOW: nodes/recipes per capability
+│   ├── __init__.py   #   FLOW + AGENTS aliases
 │   ├── common.py     #   routing regexes, chat memory, claim/verdict helpers
 │   ├── planner.py    #   greeting / direct reply vs research
 │   ├── search.py     #   fan-out over sources + text/table materialization

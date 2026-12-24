@@ -61,11 +61,16 @@ result = app.run(Question(text="hello"))
 ## HITL: humans as first-class participants
 
 A human pause is an artifact (`PendingQuestion`). Return `Human[AnswerModel]`
-from a node; answer via `ctx.resume(question_id, ...)` or the next `Chat` turn.
+from a node for a typed answer via `ctx.resume(question_id, value)`; for
+free-text chat turns, use `PendingQuestion` + `add_approval_interpreter`.
 
 ```python
 from pydantic import BaseModel
 from reactifact import Flow, Human
+
+
+class Report(BaseModel):
+    text: str
 
 
 class Approval(BaseModel):
@@ -100,7 +105,7 @@ dispatcher sends it once after commit.
 
 ```python
 from pydantic import BaseModel
-from reactifact import Artifact, Flow, Outbox, PendingAction
+from reactifact import Artifact, Context, Flow, Outbox, PendingAction
 
 
 class Order(BaseModel):
@@ -136,6 +141,7 @@ async def dispatch(context, action: Artifact[PendingAction]) -> None:
 flow = Flow("notify")
 order = flow.input(Order)
 flow.node(notify, inputs={"order": order}, name="notify")
+ctx = Context()
 runtime = flow.compile(validate=False).runtime(
     ctx, dispatcher=dispatch
 )

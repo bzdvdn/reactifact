@@ -59,7 +59,10 @@ app = flow.compile(config=RunConfig(traces=True))
 | `flow.node(fn, *, name=, inputs=, provenance=, scope=, priority=, concurrency_limit=, capabilities=, retry=, timeout=)` | смонтировать sync/async typed callable; возвращает `NodeHandle` |
 | `NodeHandle` | типизированные порты `.created` / `.updated` / `.changed` / `.deleted`; `.case(Model)` для union-результатов; `.in_(Model)` для `connect` |
 | `Port[T]` | `.created`, `.updated`, `.changed`, `.deleted`; `.where(pred)`, `.debounce()`, `.readonly()`, `.subclasses()`, `.trigger` |
-| `flow.any_of(*ports)` / `flow.join(*ports, key=..., debounce=...)` | fan-in альтернатив / коррелированный all-of барьер |
+| `flow.any_of(*ports)` / `flow.join(*ports, key=..., debounce=..., on_duplicate=...)` | fan-in альтернатив / коррелированный all-of барьер; дубликат типа отклоняется, неоднозначные runtime-совпадения дают `AmbiguousJoinError`, если не задан явный `LatestBy(...)`/селектор |
+| `AmbiguousJoinError` / `JoinCandidate` / `LatestBy` | ошибка неоднозначного join (кандидаты, agent, event, run/generation, context hash, `to_dict()`) и явная политика latest-by (`reactifact` / `reactifact.consume`) |
+| `verify_replay_state` / `ReplayStateMismatch` / `ReplayDrift` | проверка same-Context retry: жёсткий отказ при несовпадении `context_sha256` с drift по пропавшим/изменённым/новым `JoinCandidate`; `allow_drift=True` требует reason/actor и помечает `fresh_after_drift` |
+| `record_replay_provenance` / `ReplayRecord` | пишет результат replay/drift в Context; `AuditReport.replays` (JSON/Markdown) отличает настоящий replay от fresh run с принятым drift |
 | `flow.connect(source, target)` | привязать source-порт к input-порту ноды |
 | `flow.output(port)` | пометить терминальный порт |
 | `flow.groups` / `flow.pipeline` | кэшированные скомпилированные группы / снимок определения (`turn_schedule` — `StagedSchedule`, если объявлены стадии) |
@@ -150,7 +153,7 @@ Builder'ы монтируются на `Flow` и возвращают типиз
 
 | Область | Символы |
 | --- | --- |
-| Testing (`reactifact.testing`) | `ScenarioLab` (`application`, `from_trace`), `Scenario`, `ScenarioResult`, `ScenarioReport`, `ScenarioEvent`, `TraceScenario`, `scenario_from_trace`, `run_agents`/`arun_agents`, `capture`, `assert_golden`, `replay_resources`, pytest plugin |
+| Testing (`reactifact.testing`) | `ScenarioLab` (`application`, `from_trace`), `Scenario`, `ScenarioResult`, `ScenarioReport`, `ScenarioEvent`, `TraceScenario`, `scenario_from_trace`, `FixtureManifest`/`FixtureCase`, `CalibrationReport`, `calibrate_extractor`, `run_agents`/`arun_agents`, `capture`, `assert_golden`, `replay_resources`, pytest plugin |
 | Evaluation (`reactifact.eval`) | `Dataset`, `Example`, `evaluate`/`aevaluate`, `Evaluator`, `from_metric`, `answer_present`, `provenance_grounded`, `evidence_quality`, `claim_verification`, `answer_coverage`, `calculation_correctness`, `source_coverage`, `confidence_calibration`, `evaluate_retrieval`, `trajectory_match`, `judge_correctness`/`judge_relevance`/`judge_faithfulness`, `llm_judge`, `OnlineEvaluator`, `OnlineEvalConfig` |
 | Verification (`reactifact.verify`) | `Verify`, `VerificationResult`, `VerificationFailed` |
 | Replay (`reactifact.replay`) | `ReplayLLM`, `RecordingToolRecorder`, `ReplayToolRecorder`, `ReplayMiss`, `verify_run`, `counter_ids`, `replay_context`, `replay_summary` |
@@ -159,6 +162,7 @@ Builder'ы монтируются на `Flow` и возвращают типиз
 
 | Область | Символы |
 | --- | --- |
+| Audit & capture (`reactifact.audit`/`reactifact.capture`) | `build_report`, `AuditReport` (`captures`, `replays`, `hash_canonicalization`, `code_version_dirty`), `CaptureReceipt`, `ReplayRecord`, `context_hash`, `data_hash`, `artifact_hash`, `canonical_json`, `register_canonicalizer`, `SourceCapture`, `ExtractorIdentity`, `CaptureStatus`, `ResolvedSource`, `CaptureStore`, `FileCaptureStore`, `InMemoryCaptureStore`, `build_capture`, `verify_capture_bytes`, `verify_extraction`, `Attestation`, `verify_attestation`, `duplicate_attestation_keys`, `duplicate_attestation_outputs`, `capture_from_metadata` |
 | Tracing (`reactifact.tracing`) | `Tracer`, `CompositeTracer`, `TraceStore`, `PostgresStore`, `AgentSpan`, `RunTrace`, `LLMCall` (вкл. `reasoning`), `OperationKind`, `OperationRun`, `ToolRun`, `TraceLimits`, `TraceColumn`, `chat_columns`, `TraceDiff`, `diff_traces`, `Tag`, `OTLPTracer`, `LangfuseTracer`, `create_trace_router` |
 | Metrics (`reactifact.metrics`) | `Metrics`, `MetricsTracer`, `create_metrics_router` |
 | Сессии/чекпоинты | `SessionStore`, `Session`, `SessionView`, `FileKVBackend`, `SQLiteKVBackend`, `PostgreSQLKVBackend`, `CheckpointBackend`, `FileBackend`, `SQLiteBackend` |

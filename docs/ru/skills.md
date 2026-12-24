@@ -7,7 +7,7 @@ reactifact поставляет **Agent Skills** — файлы `SKILL.md`, ко
 совпадают с версией reactifact.
 
 Для этой библиотеки это важнее, чем для типичной: парадигма reactifact
-(артефакты, Group/Step/Select, эффекты, провенанс) не похожа на
+(артефакты, Flow-ноды/порты/рецепты, эффекты, провенанс) не похожа на
 mutation-ориентированные агентные фреймворки, и модель, обученная на них, иначе
 напишет императивный код с состоянием, воюющий с рантаймом. Скиллы кодируют
 ментальную модель и типовые ошибки — а каждый исполняемый блок кода в
@@ -41,7 +41,7 @@ OpenCode; Claude Code читает ещё и `.claude/skills/`, а проект�
 
 | Скилл | Для чего |
 | --- | --- |
-| `reactifact` | Точка входа: ментальная модель, три инварианта, рабочая петля (design → implement → wire → test → evaluate), инспекция `pipeline.wiring()`, CI-гейты, таблица маршрутизации и топ-ошибки. Читать первым. |
+| `reactifact` | Точка входа: ментальная модель, три инварианта, рабочая петля (design → implement → wire → test → evaluate), инспекция `flow.wiring()`, CI-гейты, таблица маршрутизации и топ-ошибки. Читать первым. |
 | `reactifact-agents` | Глубокий авторинг агентов и шагов: `scope=`/`Unscoped`, входы `Select` и пробуждения `Consume`, lifecycle-формы, side-effect-only шаги, все эффекты, id/идемпотентность, провенанс, планирование и когда нужен низкоуровневый API. |
 | `reactifact-llm` | LLM-шаги: провайдеры, структурный вывод в типизированные артефакты, `create_tool_agent`/HITL, `@tool`, промпты, бюджеты токенов/стоимости. |
 | `reactifact-rag` | Query-time retrieval: источники (filesystem, CSV, web), `add_search_sources`, `add_materialize_doc`, цитаты, `TurnContext` и рецепты (router, plan-execute, reflection, memory). Использует `IndexSource`; для ингестии корпуса — `reactifact-knowledge`. |
@@ -61,7 +61,7 @@ OpenCode; Claude Code читает ещё и `.claude/skills/`, а проект�
    skills-директории при старте.
 3. Укажите entry-скилл явно в задаче: «используй скилл `reactifact`».
    Триггером служит `description` во frontmatter — в нём перечислены wiring,
-   contracts, `StepReaction`, CI-гейты и другие симптомы, из-за которых агент
+   contracts, `Flow`/порты, CI-гейты и другие симптомы, из-за которых агент
    иначе уходит в исходники.
 4. Держите установленную копию в version control: устаревшая копия описывает
    старый API и хуже, чем её отсутствие.

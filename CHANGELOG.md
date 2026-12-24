@@ -62,6 +62,103 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   `mutating` metadata and the `Context` authorizer; blocked calls surface as
   `TOOL_BLOCKED` observations (`FORBIDDEN:`/`APPROVAL_REQUIRED:`) and each
   decision is recorded as a `tool_policy` trace decision.
+- **Audit receipt version metadata, hash scope and canonicalization tags.**
+  `reactifact.audit.AuditReport` now records `code_version`
+  (`REACTIFACT_CODE_VERSION` or the installed reactifact version),
+  `code_version_dirty: bool | None` (`REACTIFACT_CODE_VERSION_DIRTY` or
+  explicit `build_report(..., code_version_dirty=...)`; `None` means unknown),
+  `model_id`, `prompt_version` and caller-supplied `metadata` (for example a
+  domain `policy_version`) alongside `context_sha256`; it also carries
+  `hash_algorithm` (`sha256`), `hash_canonicalization`
+  (`canonical-json-v1`, deliberately not named `jcs-v1` because it is
+  sorted-key UTF-8 JSON, not full RFC 8785) and `hash_scope` (the exact
+  canonical state fields covered) as machine-readable schema fields, and
+  `report_to_markdown` renders them. `canonical_json`, `data_hash`,
+  `artifact_hash`, `context_hash` and `build_report` accept a named
+  `canonicalization=` tag; `register_canonicalizer(tag, fn)` lets an old receipt
+  be re-derived with its old canonicalizer rather than keeping old branches in
+  the main path. `context_hash` remains a canonical **state** fingerprint
+  (artifact ids/types/versions/content hashes and relations), not a hash of
+  code/model/prompt — both are documented explicitly.
+- **Source capture receipts.** `reactifact.capture` adds `SourceCapture`,
+  `ExtractorIdentity`, `CaptureStatus`/`ExtractionKind`, `ResolvedSource`,
+  `build_capture` and `verify_capture_bytes`. `Source.resolve_captured()`
+  returns content plus raw bytes/content type/revision
+  (`FileSystemSource`, `CSVSource` and `WebSource` pin real bytes; custom
+  sources fall back to a `partial` canonical-content capture and can override
+  `capture_identity()`). `add_materialize_doc(..., capture=True)` writes a
+  `SourceCapture` artifact linked `doc --extracted_from--> capture --
+  materialized_from--> SourceRef` and records failed resolutions; `AuditReport.
+  captures` + Markdown expose raw SHA-256, extractor identity and status, and
+  `examples/fintech_audit` now includes captures in its audit report.
+- **Hardened support example.** `examples/support` now uses order-scoped stable
+  ids and `Decision.refund_key` (`refund:{order_id}`) for external idempotency
+  (a policy bump keeps the same business key; `policy_version` stays in the
+  Decision hash/approval binding), binds approval `PendingQuestion`s to the
+  exact `Decision` content hash with the hash algorithm/canonicalization tags
+  stored on the question (`decision_hash_algorithm`,
+  `decision_hash_canonicalization`) and a TTL (`approval_ttl_seconds`), rejects
+  stale/expired approvals in `finalize` with distinct `stale`/`expired`
+  `Reply.approval_state` states (so an expired request is not read as a manager
+  rejection in the audit trail), and tightens the LLM reply validator to reject
+  fabricated numeric/currency tokens (`$1,000`, `€89.00`) in addition to missing
+  order/amount facts.
+- **Capture stores, verification and attestation records.** `reactifact.capture`
+  adds `CaptureStore`, `InMemoryCaptureStore`, `FileCaptureStore` (content-
+  addressed raw bytes), `verify_extraction` / `ExtractionCheck`
+  (`match`/`drift`/`unverifiable`), `Attestation` (including optional
+  `output_sha256`), `verify_attestation`, `duplicate_attestation_keys`,
+  `duplicate_attestation_outputs` and `capture_from_metadata`;
+  `add_materialize_doc(capture=True, capture_store=...)` archives raw bytes and
+  marks `raw_archived`. `CaptureReceipt` surfaces
+  `attestation_key_collisions` and (for non-deterministic extractors, where
+  byte-identical agreement is a signal rather than expected)
+  `attestation_output_collisions`; these are flagged signals, not proof of
+  attestor independence or truth.
+- **Knowledge-pipeline capture.** `KnowledgePipeline(capture=True,
+  capture_store=...)` attaches a `SourceCapture` to
+  `Document.metadata["capture"]` (raw digest/size, source revision, extractor
+  identity/config), propagates it into archive/chunk/index metadata, and
+  records failed captures on `IngestFailure.capture`; `IndexSource` refs carry
+  the capture metadata.
+- **Extraction calibration fixtures.** `reactifact.testing` exports
+  `FixtureCase`, `FixtureManifest`, `fixture_case`, `build_fixture_manifest`,
+  `CalibrationStatus`, `CalibrationOutcome`, `CalibrationReport` and
+  `calibrate_extractor`: frozen fixture hashes, separate fixture authorship,
+  seeds, per-case outcomes and false-negative/false-positive rates. It is a
+  measurement, not a per-run correctness certificate.
+
+### Changed
+
+- **Join ambiguity guards.** `flow.join` rejects a join group that lists the
+  same artifact type twice (a type-keyed join cannot distinguish two same-type
+  ports). `CorrelatedConsume`/`JoinConsume` default `on_duplicate="error"`:
+  multiple same-type artifacts sharing a key raise `AmbiguousJoinError` before
+  commit instead of silently picking the last in insertion order;
+  `on_duplicate=LatestBy("version"|"created_at"|callable)` or a selector is an
+  explicit opt-in. `AmbiguousJoinError` carries `JoinCandidate`s
+  (`artifact_id`/`artifact_type`/`version`/`content_hash`), agent/node,
+  triggering event, `run_id`/`generation`, `context_version`/`context_sha256`
+  and `to_dict()` as a replay handle; `with_context()` enriches it and an
+  isolated/aborted error can be retried from the same `Context`/session once a
+  selector is configured. `verify_replay_state(error, context)` checks that
+  same-Context retry is still on the recorded state: a `context_sha256` mismatch
+  raises `ReplayStateMismatch` by default, whose `ReplayDrift` reports missing,
+  changed (version/content hash) and newly matching candidates. `allow_drift=True`
+  requires a non-empty `reason` (optionally `actor`) and marks the drift
+  `mode="fresh_after_drift"`, `accepted=True`; call
+  `record_replay_provenance(context, drift)` before the retry so the new run's
+  `AuditReport.replays` (JSON/Markdown) distinguishes a true `replay` from an
+  accepted-drift fresh run. `validate()` warns `join_multiple_producers` when a
+  joined type has multiple declared producers; ambiguity never auto-creates a
+  `PendingQuestion`. `AmbiguousJoinError`, `JoinCandidate`, `JoinCandidateDiff`,
+  `LatestBy`, `verify_replay_state`, `record_replay_provenance`, `ReplayDrift`,
+  `ReplayRecord` and `ReplayStateMismatch` are exported from
+  `reactifact`/`reactifact.consume`.
+- **SQLite `TraceStore` uses WAL for file databases** (`PRAGMA
+  journal_mode=WAL`), alongside the existing one-transaction-per-batch export
+  and retention pruning, so dashboard readers do not block the trace writer on a
+  long-running box.
 
 ### Breaking
 

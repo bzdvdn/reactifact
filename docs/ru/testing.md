@@ -204,6 +204,42 @@ reactifact scenario --from-trace traces.db --run-id <id> --output scenario.json
 # или прочитать trace из Postgres через --dsn postgresql://...
 ```
 
+## Калибровочные фикстуры извлечения
+
+Для качества извлечения `reactifact.testing` даёт калибровочный harness
+отдельно от per-run receipt: `FixtureManifest`/`FixtureCase` замораживают
+список фикстур (id + `input_sha256` + ожидаемая метка), `calibrate_extractor`
+прогоняет extractor и возвращает `CalibrationReport` с хешем манифеста,
+identity extractor'а, `n`, `seeds`, числами passed/failed и
+false-negative/false-positive rates.
+
+```python
+# not-run: illustrative
+from reactifact.testing import (
+    build_fixture_manifest, calibrate_extractor, fixture_case,
+)
+
+manifest = build_fixture_manifest(
+    [
+        fixture_case("refund-1", b"refund ORD-1042", expected="positive"),
+        fixture_case("norefund-1", b"what is the weather?", expected="negative"),
+    ],
+    authored_by="fixture-author",
+    scope="refund-intent",
+)
+report = await calibrate_extractor(
+    manifest,
+    {"refund-1": b"refund ORD-1042", "norefund-1": b"what is the weather?"},
+    my_extractor,
+    seeds=[0, 1],
+)
+```
+
+Авторов фикстур стоит отделять от авторов extractor'а, а хеш манифеста
+публиковать до просмотра выходов. Отчёт — измерение на данном распределении
+фикстур, а не per-run сертификат: сам выбор фикстур остаётся claim'ом, который
+хеширование делает аудируемым, но не репрезентативным.
+
 ## Отладка запуска
 
 `result.explain()`/`scenario.explain()` дампит артефакты по типам, связи, путь,

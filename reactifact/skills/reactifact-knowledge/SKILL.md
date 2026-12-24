@@ -116,6 +116,10 @@ invalidates fingerprints instead of serving stale chunks.
 - `on_progress` receives `IngestProgress` (`start`, `fetch`, `extract`, `embed`,
   `index`, `reconcile`, `done`, per-document and failed events).
 - `document_concurrency=N` parallelizes extract/chunk across documents.
+- `KnowledgePipeline(..., capture=True, capture_store=FileCaptureStore(...))`
+  attaches a `SourceCapture` to `Document.metadata["capture"]` (raw digest,
+  source revision, extractor identity/config; archive/chunks/refs propagate
+  it) and records failed captures on `IngestFailure.capture`.
 - `OffloadPolicy(io=THREAD, parsers=THREAD)` is the default: sync SDK calls and
   PDF/DOCX/XLSX/PPTX/XML parsing stay off the caller's event loop. Use `INLINE`
   in a Celery prefork worker that already isolated the job; `PROCESS` only for

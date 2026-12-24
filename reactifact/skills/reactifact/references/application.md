@@ -47,7 +47,7 @@ result = app.run(Question(text="hello"))
 `flow.compile()` validates the static contract and freezes the wiring by
 default. `validate=False` is for a deliberately partial/dynamic graph;
 `strict=True` also rejects warnings. `Application` remains the low-level
-constructor for legacy pipeline definitions.
+constructor when you already have an `Application` or a pre-built definition.
 
 ## `RunConfig` fields
 

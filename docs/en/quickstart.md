@@ -258,8 +258,8 @@ reactifact check app.flow:build_flow --evals evals/qa.json --overall 0.8
 reactifact dev app.flow:build_flow
 ```
 
-The CLI accepts a `Flow`, a zero-argument factory (`module:build_flow`), or a
-legacy pipeline definition.
+The CLI accepts a `Flow`, a zero-argument factory (`module:build_flow`), or an
+`Application`/compiled Flow.
 
 ## HTTP in one line
 

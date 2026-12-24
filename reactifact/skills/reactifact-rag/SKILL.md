@@ -129,7 +129,9 @@ doc = add_materialize_doc(
 ```
 
 It creates the document with a stable id and links it `materialized_from →
-SourceRef` (configurable relation). A missing source or resolve failure is a
+SourceRef` (configurable relation). Pass `capture=True` to also create a
+`SourceCapture` artifact with raw-source digest + extractor identity linked
+`extracted_from` (and a failed capture on resolve errors). A missing source or resolve failure is a
 `None`, not a crash.
 
 ## Knowledge-backed retrieval

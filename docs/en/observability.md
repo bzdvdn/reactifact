@@ -8,7 +8,7 @@ traces to Langfuse or Postgres.
 
 A `RunTrace` is one run of the runtime (until `astream`/`run` ends):
 
-- **Group spans** (`AgentSpan`) — what each agent did: artifact reads and
+- **Agent spans** (`AgentSpan`) — what each agent did: artifact reads and
   writes, the key/value summary of the patch it produced, the consumed artifact
   type that triggered it (`event_artifact_type`), which produces actually ran
   (`produces`: name, authored operations, latency), and which tools it executed
@@ -21,7 +21,7 @@ A `RunTrace` is one run of the runtime (until `astream`/`run` ends):
   `RuntimeResources(record_tool_args=True)` to include them (scrubbed by
   `redactor=`). `Tool.execute` is instrumented on the class, so a direct call
   inside a step lands in the same `tools` list as `execute_tool`.
-- **Group contract** (`AgentContract`, alias `AgentContract`) — the declared `consumes`/`produces`/
+- **Agent contract** (`AgentContract`) — the declared `consumes`/`produces`/
   `tools`/`priority`, plus the concrete `event_artifact_id`. The Work view
   renders explicit `consumes → produces` lists, mutes declared-but-not-run
   items, and a click on any chip filters the visible spans.
@@ -53,8 +53,8 @@ A `RunTrace` is one run of the runtime (until `astream`/`run` ends):
   per operation (with the matching parent span), and their LLM generation
   spans carry
   `available_tools`/`tool_calls`/`parse_mode` plus request parameters.
-- **Timing and ordering** — the whole causal chain of a run, in order. Group
-  spans, steps (`StepRun.started_at`), LLM calls (`LLMCall.started_at`) and tools
+- **Timing and ordering** — the whole causal chain of a run, in order. Agent
+  spans, step runs (`StepRun.started_at`), LLM calls (`LLMCall.started_at`) and tools
   (`ToolRun.started_at`) carry wall-clock starts, so the timeline can place
   parallel work and nested calls without guessing.
 
@@ -225,10 +225,90 @@ so blocked calls explain whether they were denied by authz or require approval
 (`APPROVAL_REQUIRED`/`FORBIDDEN`) in the trace and `--why`.
 
 
-`pipeline.to_application(config=RunConfig(traces=True))` or `RunConfig(traces="traces.db")` records every run without
+`flow.compile(config=RunConfig(traces=True))` or `RunConfig(traces="traces.db")` records every run without
 building a `Tracer` by hand; `result.trace_id` and `await result.trace()` read
 it back. This is the non-FastAPI path: scripts, notebooks and CI use the same
 trace store.
+
+### Audit receipts and what `context_hash` covers
+
+`reactifact.audit.build_report(context, answer)` turns a finished run into a
+portable receipt (`AuditReport`, JSON or Markdown): the answer content hash, the
+provenance chain with per-artifact content hashes, relation edges, source
+locators and `context_sha256`.
+
+`context_hash` covers the canonical **state**: context version, every
+artifact's id/type/version and canonical content hash, plus relations.
+Timestamps (including transient envelope fields such as `resolved_at` and
+`dispatched_at`) are excluded, so an identical state hashes identically. It is
+not a hash of code, model or prompt: different prose changes the answer
+artifact's content hash, but a semantically identical state produced by another
+model, prompt or code version would hash the same.
+
+Receipts therefore record those version markers alongside the hash:
+`AuditReport.code_version` (`REACTIFACT_CODE_VERSION` when set, otherwise the
+installed reactifact version), `model_id` (the configured provider's model or
+class name), `prompt_version` and `metadata` (for example a domain
+`policy_version`). Pass them explicitly to
+`build_report(..., code_version="git:<sha>", model_id=..., prompt_version=...,
+metadata={"policy_version": ...})`; in CI/deploy set `REACTIFACT_CODE_VERSION`
+to the git SHA so every receipt from that deployment carries it. The hash
+contract itself is also part of the schema: `AuditReport.hash_algorithm`
+(`sha256`), `hash_canonicalization` (`canonical-json-v1`; a tag, not a claim of
+RFC 8785 JCS) and `hash_scope` (context version, artifact id/type/version/content
+hash, sorted relations, excluding timestamps and code/model/prompt/policy
+versions), all rendered in Markdown. `code_version_dirty` records whether the
+code tree was dirty (`True`/`False`, or `None` when unknown) from
+`REACTIFACT_CODE_VERSION_DIRTY` or `build_report(..., code_version_dirty=...)`.
+`register_canonicalizer(tag, fn)` registers an old canonicalizer so a receipt
+can be re-derived with the tag stored on it (`hash_canonicalization` /
+`canonicalization=` on `data_hash`/`context_hash`/`build_report`) instead of
+keeping old branches in the main path; `canonical-json-v1` has a golden test
+fixture.
+
+```python
+from reactifact.audit import build_report, report_to_json
+
+report = build_report(
+    context,
+    answer,
+    prompt_version="classify:v2",
+    metadata={"policy_version": "refund-policy:v3"},
+)
+print(report_to_json(report))
+```
+
+When materialization pins its extraction step, the provenance chain also
+contains `SourceCapture` artifacts (`add_materialize_doc(..., capture=True)`,
+or a source returning `resolve_captured`). `AuditReport.captures` lists each
+capture's source locator, status, raw-source SHA-256 and size, source revision,
+extractor identity/version/config hash, retrieval parameters and archive flag;
+`report_to_markdown` adds a **Captures** table. `verify_capture_bytes(capture,
+raw)` checks `raw` against `capture.raw_sha256`; `verify_extraction(capture,
+raw, artifact_hash=..., extractor=...)` re-runs a deterministic extractor and
+returns `match`, `drift` or `unverifiable` (partial/model/attested captures are
+honestly unverifiable, never `verified`). `InMemoryCaptureStore` and
+`FileCaptureStore` (`root/<sha[:2]>/<sha>`) archive raw bytes outside the
+Context when `capture_store=` is passed. Optional `Attestation` records carry
+`attestor_id`/`key_id`/`nonce`/`subject_sha256`/`output_sha256`/signature and
+are checked by a caller-supplied verifier; `duplicate_attestation_keys` flags
+attestations that share a key/identity and `duplicate_attestation_outputs`
+flags byte-identical outputs under distinct principals. `CaptureReceipt`
+surfaces `attestation_key_collisions` and `attestation_output_collisions`
+(output collisions are omitted for deterministic extractors, where identical
+output is expected). These are flagged signals, not proof of attestor
+independence, truth or attachment to the world. Captures contain no wall-clock
+timestamp (artifact `created_at` carries it), so enabling capture keeps
+`context_hash` reproducible. Extraction quality is calibrated separately with
+frozen fixture manifests; see [Testing](testing.md).
+
+When a same-`Context` retry follows an ambiguous join, `ReplayDrift` records the
+state/candidate diff; `allow_drift=True` requires a reason/actor and yields
+`mode="fresh_after_drift"`. Call `record_replay_provenance(context, drift)`
+before starting the retry: `AuditReport.replays` (and the **Replay provenance**
+Markdown table) then shows whether the run was a true `replay` or a
+drift-accepted fresh run, with expected/actual `context_sha256`, actor and
+reason.
 
 ### Retention (disk and audit)
 
@@ -457,7 +537,7 @@ from reactifact import Application
 from reactifact.runtime import Runtime
 from reactifact.tracing import LangfuseTracer, PostgresStore, Tracer, TraceStore
 
-runtime = PIPELINE.to_application().runtime(
+runtime = flow.compile().runtime(
     ctx,
     tracer=[
         Tracer(store=TraceStore("traces.db")),          # local dashboard
@@ -471,7 +551,7 @@ runtime = PIPELINE.to_application().runtime(
 Spans are delivered once per turn end (delivery-once semantics); the Langfuse
 tracer maps read/write summaries into `input`/`output`, so the timeline is
 readable in their UI; each step run the agent performed also becomes a child
-observation, so the waterfall shows the `Consume → Step` steps. The SQLite
+observation, so the waterfall shows the `Consume → node` steps. The SQLite
 `TraceStore` stays a source for the web dashboard; Postgres mirrors the same
 `runs`/`spans` schema.
 
@@ -536,7 +616,7 @@ collector: Jaeger, Tempo, Honeycomb, Datadog Agent, a local
 from reactifact import Application
 from reactifact.tracing import OTLPTracer
 
-runtime = PIPELINE.to_application().runtime(
+runtime = flow.compile().runtime(
     ctx,
     tracer=OTLPTracer(endpoint="http://localhost:4318/v1/traces"),
 )
@@ -592,7 +672,7 @@ from reactifact import Application
 from reactifact.metrics import Metrics, MetricsTracer, create_metrics_router
 
 metrics = Metrics()
-runtime = PIPELINE.to_application().runtime(ctx, tracer=MetricsTracer(metrics))
+runtime = flow.compile().runtime(ctx, tracer=MetricsTracer(metrics))
 app.include_router(create_metrics_router(metrics))   # GET /metrics
 ```
 
@@ -622,7 +702,7 @@ there is no `None` to check:
 ```python
 from reactifact import Application
 metrics = Metrics()
-runtime = PIPELINE.to_application().runtime(
+runtime = flow.compile().runtime(
     Context(resources=RuntimeResources(metrics=metrics)),
     tracer=MetricsTracer(metrics),
 )

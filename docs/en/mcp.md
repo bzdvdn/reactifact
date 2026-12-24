@@ -141,13 +141,13 @@ await server.run_stdio_async()
 ```
 
 A typed `Application` is a tool as well — the MCP argument schema comes
-from the pipeline's `seed_type`, and the result is the latest `answer_type`:
+from the flow's `seed_type`, and the result is the latest `answer_type`:
 
 ```python
-from reactifact import Application
-app = pipeline.to_application()
+# flow is a Flow with typed input/output endpoints
+app = flow.compile()
 server = create_mcp_server(
-    [app.as_tool(name="ask_knowledge", description="Ask the KB pipeline")],
+    [app.as_tool(name="ask_knowledge", description="Ask the KB flow")],
     name="my-app",
 )
 ```

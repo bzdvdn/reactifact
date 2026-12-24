@@ -47,10 +47,10 @@ context, so the highest-value candidate's events drive the next round (§24).
 ## API
 
 ```python
-from reactifact import Application
 from reactifact.scheduler import uncertainty_policy
 
-runtime = PIPELINE.to_application().runtime(
+# FLOW is your Flow definition
+runtime = FLOW.compile().runtime(
     ctx,
     scheduler=uncertainty_policy(
         rules=[not_refuted],        # Rule = (context, agent, event) -> bool
@@ -61,18 +61,19 @@ runtime = PIPELINE.to_application().runtime(
 )
 ```
 
-`Group.capabilities` (§25) is metadata the policy and the LLM tie-break use to
-describe candidates; it changes nothing on its own.
+Flow node/agent `capabilities` (`flow.node(..., capabilities=...)`, §25) is
+metadata the policy and the LLM tie-break use to describe candidates; it changes
+nothing on its own.
 
 `reactifact.scheduler.relation_balance_metric` is the built-in
 uncertainty-driven `Metric`: ranks a candidate by how lopsided the
 `supports`/`contradicts` relations are on the artifact its event is about —
 deterministic, provider-agnostic, the same structural signal
 `examples/medic_lab` used to compute by hand for its report only
-(`produce/evaluate.py`). `medic_lab` now wires it into its own
-`app.runtime(ctx, scheduler=medic_lab_scheduler())`, so the most-contradicted open
-hypothesis is actually investigated first, not just ranked highest
-afterward.
+(`agents/_evaluate.py`). `medic_lab` now wires it into its own
+`FLOW.compile().runtime(ctx, scheduler=medic_lab_scheduler())`, so the
+most-contradicted open hypothesis is actually investigated first, not just
+ranked highest afterward.
 
 ## What it is NOT
 
@@ -89,10 +90,9 @@ afterward.
 
 - `reactifact/scheduler.py` — `Scheduler`, `uncertainty_policy`,
   `relation_balance_metric`, types.
-- Runtime hook (`scheduler=` param), `Group.capabilities`.
+- Runtime hook (`scheduler=` param), Flow node `capabilities`
+  (`flow.node(..., capabilities=...)`).
 - `examples/medic_lab` — `medic_lab_scheduler()` wires `relation_balance_metric`
   into both the console (`chat.py`) and web (`api/chat.py`) entrypoints.
-  offline skip, HITL pin, demo runs, `relation_balance_metric` (weights,
-  custom relation names, end-to-end scheduling).
 - `tests/test_medic_lab.py` — `medic_lab_scheduler()` prioritizes the
   more-contradicted open hypothesis.

@@ -31,7 +31,7 @@ Chat-owned memory agents; `with_memory=False` is the user graph only.
 | `thread_id` + checkpointer | `session_id` + `SessionStore` (`FileKVBackend` / `SQLiteKVBackend` / `PostgreSQLKVBackend`) |
 | `MessagesState` + `add_messages` reducer | `Conversation` / `ConversationMessage` (`recipes.conversation`); state is typed artifacts, versioned per change |
 | `graph.invoke(input, config)` | `Chat.stream()/invoke()` |
-| `interrupt()` / `Command(resume=…)` | `Human[T]` → `PendingQuestion` → `ctx.resume(...)` / next Chat turn |
+| `interrupt()` / `Command(resume=…)` | `Human[T]` → `PendingQuestion` → `ctx.resume(...)` (typed); `PendingQuestion` + `add_approval_interpreter` for free-text Chat turns |
 | `get_state_history` / resume checkpoint | `context.history()` / `context.checkout(v)` / `context.branch()` / `reactifact replay` |
 | bound transcript / summarize | `ChatMemory` → `add_window_pruner` / `add_rolling_digest_summarizer`; `Context.compact` for history |
 | `store` (cross-thread) | `MemoryStore` recipe (namespaced facts, TTL, `forget_source`) while `SessionStore` remains history |

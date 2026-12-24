@@ -22,7 +22,7 @@ FACT_LABELS: dict[str, str] = {
     "floor_material": "пол",
 }
 
-#: Pipeline stages in order.
+#: Flow stages in order.
 STAGES: tuple[str, ...] = (
     "collect",
     "design_choice",

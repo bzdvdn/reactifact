@@ -28,7 +28,7 @@ transport and session persistence come from the framework.
 | `knowledge_formats` | XLSX/PPTX/XML extraction, GCS/Azure stores, job ledger, `knowledge sync` / `jobs`, `/knowledge` page | ingestion/CLI + small web |
 | `medic_lab` | competing hypotheses, scoring, HITL steering | domain service |
 | `devops` | HITL tools, authz, per-user memory, traces | closest to production; demo auth |
-| `support` | typed refund flow: fan-out/join, deterministic decision, HITL approval, nested knowledge traces | CLI + small web console |
+| `support` | typed refund flow: fan-out/join, deterministic decision, business-keyed idempotency, decision-bound HITL approval, nested knowledge traces | CLI + small web console |
 | `workspaces` | two LLM domains, one process, one shared trace store, scoped dashboards + admin | composition reference |
 | `code_review` | deterministic diff rules + optional LLM, linked report | CLI/worker |
 | `repair` | stage-driven replanning, budget, HITL | domain web app |
@@ -54,8 +54,7 @@ shapes most apps start with — a structured call (`recipes.llm_step`), RAG buil
 from explicit `add_search_sources`/`add_materialize_doc` steps with `supported_by`
 provenance, an LLM with tools (`create_tool_agent`), and a session-persisted chat
 (`Chat`) — plus a trace dashboard for all of them. It uses no separate facade:
-every endpoint runs an `Application` over typed `Pipeline`/`Group`/`Step`
-wiring. The provider is chosen by `from_env()`: no key →
+every endpoint runs an `Application` over a typed `Flow` graph. The provider is chosen by `from_env()`: no key →
 offline/deterministic fallbacks (RAG still answers from `knowledge/` with
 citations); `OPENROUTER_API_KEY` → OpenRouter; `OPENAI_BASE_URL` → any
 OpenAI-compatible endpoint. Copy the directory and swap the domain.
@@ -82,7 +81,7 @@ uv run python -m examples.knowledge.eval    # offline retrieval metrics
 
 ![CLI demo: asking "how much does gpu cost in total?" — search, compute, verify, and answer with sources.](../img/knowledge-cli-demo.gif)
 
-Key files: `agents/` (planner, search, evidence, calculate, evaluate + the `PIPELINE`), `assistant.py` (`PIPELINE.to_application()` → `app.chat()`), `web.py`.
+Key files: `agents/` (planner, search, evidence, calculate, evaluate + the shared `FLOW`), `assistant.py` (`FLOW.compile()` → `app.chat()`), `web.py`.
 
 ## `knowledge_base` — code-first ingestion and retrieval
 

@@ -125,7 +125,8 @@ Typical contract errors:
 CLI equivalents: `reactifact validate <module|module:factory> --strict`,
 `reactifact graph <module|module:factory>`, `reactifact contracts
 <module|module:factory> --format table`. A CLI source may be a ready `Flow`,
-a legacy pipeline definition, a list of groups, or a zero-argument factory.
+an `Application`/compiled Flow, a list of runtime units, or a zero-argument
+factory.
 
 For topology drift in CI:
 

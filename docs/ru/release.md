@@ -35,12 +35,17 @@ Changelog). При бампе версии:
   `TraceScenario`/`scenario_from_trace` (trace-to-test) и
   `reactifact scenario --from-trace`; lifecycle `MCPClient`
   (prefix/refresh/attach/ресурсы/промпты) и `tool_policy=`
-  (`DefaultToolPolicy`, `ToolPolicyDecision`, audit-решения). PostgreSQL-хранилища
-  по умолчанию используют схему `reactifact` с проверкой legacy-таблиц.
-  Breaking: `ToolLoop.on_event` принимает типизированные события, а
-  существующие таблицы Postgres в `public` нужно либо открыть через
-  `schema="public"`, либо перенести в `reactifact` — см.
-  [гайд миграции 0.46](migration-0.46.md).
+  (`DefaultToolPolicy`, `ToolPolicyDecision`, audit-решения). Добавлены
+  extraction receipts и калибровка (`SourceCapture`/`CaptureStore`,
+  `verify_extraction`, `Attestation`, `FixtureManifest`/`calibrate_extractor`),
+  join ambiguity guards (`AmbiguousJoinError`/`LatestBy`/replay provenance),
+  поля audit-отчёта hash scope/canonicalization/dirty-version и усиленный
+  support-пример (business-key idempotency, decision-bound HITL, строгая
+  numeric-валидация ответа). PostgreSQL-хранилища по умолчанию используют схему
+  `reactifact` с проверкой legacy-таблиц. Breaking: `ToolLoop.on_event`
+  принимает типизированные события, а существующие таблицы Postgres в `public`
+  нужно либо открыть через `schema="public"`, либо перенести в `reactifact` —
+  см. [гайд миграции 0.46](migration-0.46.md).
 
 - **0.45.0** — streaming native tool calls (`LLMResponseChunk.tool_calls`,
   `OpenAICompatProvider.stream`, `native_stream`/аккумуляторы, trace streamed

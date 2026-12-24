@@ -60,7 +60,7 @@
 
 4. **Order.** Не-debounced работа собирается в порядке `(порядок событий ×
    приоритет агента)`; debounced-записи добавляются после, затем весь список
-   **стабильно сортируется по `Group.priority`** (по возрастанию). То есть
+   **стабильно сортируется по приоритету ноды/агента** (по возрастанию). То есть
    `priority` — внешний ключ упорядочивания, а при равенстве сохраняется
    порядок вставки.
 
@@ -145,8 +145,8 @@
 - **Сериализованный коммит.** Патчи применяются только после того, как все
   воркеры поколения завершились — поколение это барьер.
 - **Ограниченный параллелизм.** `Runtime.max_concurrency` ограничивает глобально;
-  `Group.concurrency_limit` — отдельного агента (удобно тормозить LLM-bound
-  produces отдельно от дешёвого I/O).
+  `concurrency_limit` ноды/агента ограничивает одну ноду (удобно тормозить
+  LLM-bound produces отдельно от дешёвого I/O).
 - **Изолированные слоты эффектов.** Один слот `Effects` на produce (contextvar,
   который пушит рантайм) — параллельные produces не наблюдают незакоммиченные
   эффекты друг друга.
@@ -252,7 +252,7 @@
 | Понятие | Код | Конституция |
 | --- | --- | --- |
 | Цикл поколений | `reactifact/runtime/runtime.py` `_arun_once_impl`, `_arun_impl` | §21, §23, §24 |
-| Матчинг | `reactifact/triggers.py` `Trigger.matches`, `reactifact/group/group.py` `Group.matching_triggers` (`reactifact/pipeline/wiring.py` для веток) | §22 |
+| Матчинг | `reactifact/triggers.py` `Trigger.matches`, `reactifact/flow/compiled.py` (`CompiledNode._should_run`/branch matching) | §22 |
 | Debounce / порядок / обрезка бюджета | `reactifact/runtime/runtime.py` `_arun_once_impl` | §24, §58 |
 | Политика планирования | `reactifact/scheduler.py` `Scheduler` | §26 |
 | Конкурентность | `reactifact/runtime/runtime.py` `_dispatch` | §42, §58 |

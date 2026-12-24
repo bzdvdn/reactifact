@@ -1,7 +1,7 @@
-"""starter_app — a copy-pasteable app over four typed pipelines.
+"""starter_app — a copy-pasteable app over four typed Flows.
 
 One FastAPI process you can clone and run, covering the shapes most apps start
-with — all wired through ordinary `Pipeline`/`Application` objects:
+with — all wired through ordinary `Flow`/`Application` objects:
 
 - **agent**  — `POST /api/ask {mode:"agent"}` `recipes.llm_step`
 - **rag**    — `POST /api/ask {mode:"rag"}` explicit search → resolve → answer

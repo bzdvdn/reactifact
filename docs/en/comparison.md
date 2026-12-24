@@ -106,7 +106,7 @@ this is not a prompting problem, it's what generative token-by-token math
 does. Both LangGraph and CrewAI leave this entirely up to you (write a tool,
 remember to call it, remember to trust its output over the model's).
 
-reactifact's design bias — not a hard rule — is that a `Step` doing arithmetic
+reactifact's design bias — not a hard rule — is that a node doing arithmetic
 over structured data (a CSV, a query result) should compute it in plain Python
 and hand the LLM the *result* to explain, not the raw numbers to guess from.
 The [`knowledge` example](examples.md) does exactly this: the LLM writes the

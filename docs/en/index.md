@@ -77,7 +77,7 @@ re-running the pipeline hashes identically — or verify a saved run:
                                    EVENT (created/updated)
                                           │
                                           ▼
-CONTEXT ───────► ARTIFACTS ──► STEPS REACT ──effects──► EFFECTS
+CONTEXT ───────► ARTIFACTS ──► NODES REACT ──effects──► EFFECTS
    ▲                 │                                            │
    │                 │                                            │  compile
    └────── CONTEXT' ◄────────────────┘ PATCH ◄────────────────────┘
@@ -90,10 +90,10 @@ with them*. The runtime does the plumbing.
 
 | Traditional agent | reactifact |
 | --- | --- |
-| A program follows a graph / plan | Groups **react** to state changes |
+| A program follows a graph / plan | Nodes **react** to state changes |
 | Messages are strings | **Typed artifacts** (`Claim`, `Evidence`, `Answer`, …) |
 | Orchestration is explicit | Orchestration **falls out of the state** |
-| A unit of work *returns* a change | A step **writes effects** (`effects`) — the runtime compiles them |
+| A unit of work *returns* a change | A node **returns typed artifacts** (`Effects` is the low-level escape hatch) — the runtime compiles one patch |
 | Retries/rollback are manual | Context is **versioned** (git-like commits, diff, checkout/at) |
 | "Who produced this?" is lost | **Provenance** links every derived artifact to its inputs |
 
@@ -223,7 +223,7 @@ it's trimmed from.
   graph, why determinism, why versioned state.
 - [Comparison](comparison.md) — reactifact vs LangGraph/CrewAI, feature by
   feature, and when *not* to use reactifact.
-- [Concepts](concepts.md) — Context, Artifact, Patch, Step, Group.
+- [Concepts](concepts.md) — Context, Artifact, Patch, Flow, nodes/ports.
 
 **Build with it**
 

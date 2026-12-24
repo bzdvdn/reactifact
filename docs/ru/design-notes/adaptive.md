@@ -50,10 +50,10 @@ filter (жёсткие правила → МОГУТ отсеять) → rank (�
 ## API
 
 ```python
-from reactifact import Application
 from reactifact.scheduler import uncertainty_policy
 
-runtime = PIPELINE.to_application().runtime(
+# FLOW — определение Flow
+runtime = FLOW.compile().runtime(
     ctx,
     scheduler=uncertainty_policy(
         rules=[not_refuted],        # Rule = (context, agent, event) -> bool
@@ -64,18 +64,19 @@ runtime = PIPELINE.to_application().runtime(
 )
 ```
 
-`Group.capabilities` (§25) — метаданные, которые политика и LLM-разруливание
-используют для описания кандидатов; сами по себе они ничего не меняют.
+`capabilities` ноды/агента Flow (`flow.node(..., capabilities=...)`, §25) —
+метаданные, которые политика и LLM-разруливание используют для описания
+кандидатов; сами по себе они ничего не меняют.
 
 `reactifact.scheduler.relation_balance_metric` — встроенная uncertainty-driven
 `Metric`: ранжирует кандидата по тому, насколько несимметричны связи
 `supports`/`contradicts` у артефакта, к которому относится его событие —
 детерминированно, без привязки к провайдеру, тот же структурный сигнал,
 который `examples/medic_lab` раньше считал вручную только для отчёта
-(`produce/evaluate.py`). `medic_lab` теперь подключает его через собственный
-`app.runtime(ctx, scheduler=medic_lab_scheduler())`, так что самая противоречивая
-открытая гипотеза реально исследуется первой, а не просто оказывается
-наверху в итоговом отчёте.
+(`agents/_evaluate.py`). `medic_lab` теперь подключает его через собственный
+`FLOW.compile().runtime(ctx, scheduler=medic_lab_scheduler())`, так что самая
+противоречивая открытая гипотеза реально исследуется первой, а не просто
+оказывается наверху в итоговом отчёте.
 
 ## Чем это НЕ является
 
@@ -92,12 +93,10 @@ runtime = PIPELINE.to_application().runtime(
 
 - `reactifact/scheduler.py` — `Scheduler`, `uncertainty_policy`,
   `relation_balance_metric`, типы.
-- Хук в runtime (параметр `scheduler=`), `Group.capabilities`.
+- Хук в runtime (параметр `scheduler=`), `capabilities` ноды Flow
+  (`flow.node(..., capabilities=...)`).
 - `examples/medic_lab` — `medic_lab_scheduler()` подключает
   `relation_balance_metric` и в консольный (`chat.py`), и в веб (`api/chat.py`)
   вход.
-- `tests/test_adaptive.py` — ранжирование, отсев, fallback, LLM-разруливание,
-  пропуск офлайн, HITL pin, прогон демо, `relation_balance_metric` (веса,
-  кастомные имена связей, сквозное планирование).
 - `tests/test_medic_lab.py` — `medic_lab_scheduler()` приоритизирует более
   противоречивую открытую гипотезу.

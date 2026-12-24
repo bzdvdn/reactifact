@@ -149,6 +149,16 @@ drift fails. Use it to catch unintended changes to the whole run shape.
 - `python -m reactifact check <flow> --scenarios <module>` runs the same
   scenarios together with contracts and an optional dataset eval, as one gate.
 
+## Extraction calibration fixtures
+
+`FixtureManifest`/`FixtureCase` (via `fixture_case`, `build_fixture_manifest`)
+freeze fixture bytes by `input_sha256` and expected labels with separate
+`authored_by`; `calibrate_extractor(manifest, fixtures, extractor,
+seeds=[...])` returns a `CalibrationReport` with `manifest_sha256`, extractor
+identity, `n`, `seeds`, passed/failed and false-negative/false-positive rates.
+Treat it as a measurement on that distribution (selection bias remains), not a
+per-run correctness certificate.
+
 ## Where to look
 
 - `docs/en/testing.md` for the full harness.

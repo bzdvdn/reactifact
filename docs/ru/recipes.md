@@ -151,6 +151,12 @@ docs = add_materialize_doc(
 `TypedDoc ──resolved_from──► SourceRef`, так что обход провенанса
 `Answer → Claim → Evidence → Doc → SourceRef` остаётся полным.
 
+Передайте `capture=True` (и при необходимости `extractor=ExtractorIdentity(...)`), чтобы зафиксировать и слой извлечения: нода также создаёт артефакт
+`SourceCapture` (`capture:resolved:{ref_id}`) с digest сырых данных, identity
+extractor'а и статусом, связывая
+`doc --extracted_from--> capture --materialized_from--> SourceRef`. Сбой
+создаёт `failed`-capture, а не только вызывает `on_error`. См. [Sources](sources.md).
+
 ## `add_status_transition` — детерминированные жизненные циклы
 
 Машина статусов моделирует «артефакт, который движется по состояниям» (ход

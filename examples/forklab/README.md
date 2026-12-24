@@ -69,9 +69,9 @@ examples/forklab/
   models.py          Question(topic), Strategy, Evidence(Body), Review, Answer(Body), Budget
   prompts.py         PromptPair-based wording/synthesis — every call knows the topic + question
   agents/
-    __init__.py      InvestigateAgent (per fork) · EvaluateAgent (on merged)
-    investigate.py   one @step + Group — deterministic pick + LLM wording
-    evaluate.py      one @step + Group — deterministic ranking/links, LLM/fallback synthesis
+    __init__.py      INVESTIGATE_FLOW / EVALUATE_FLOW + group aliases
+    investigate.py   one Flow node — deterministic pick + LLM wording
+    evaluate.py      one Flow node — deterministic ranking/links, LLM/fallback synthesis
   pipeline.py        application orchestration (fork → run → merge → Review → evaluate)
   main.py            CLI entry — arguments + printing only
   web.py             FastAPI/SSE app streaming the pipeline + merged graph
@@ -87,5 +87,5 @@ tag-routes hypotheses via `hypothesis_id`; it could be rewritten on top of
 surviving findings (§39).
 
 See also `examples/outbox`: the same branch/merge, but the thing that merges is
-an outbound side effect that must fire exactly once (`outbox.act(...)` a
-`PendingAction`, then the app runtime with a dispatcher, §42).
+an outbound side effect that must fire exactly once (`Outbox(...)` → a
+committed `PendingAction`, then the app runtime with a dispatcher, §42).

@@ -139,7 +139,20 @@ k8s, gitlab = flow.join(k8s_report, gitlab_report, key=lambda r: r.query_id)
 - `flow.any_of(*ports)` wakes on any alternative.
 - `flow.join(*ports, key=...)` is a correlated all-of barrier: the node wakes
   once a matching artifact of every type exists for the key. Bind the returned
-  ports as node inputs.
+  ports as node inputs. Each artifact type may appear once; two same-type
+  artifacts with distinct ids sharing a key raise `AmbiguousJoinError` by
+  default (`on_duplicate=LatestBy("version"|"created_at"|callable)` or a
+  selector is an explicit opt-in; it never auto-creates `PendingQuestion`).
+  The error carries `JoinCandidate`s, node/event, `run_id`/`generation` and
+  `context_sha256` (`to_dict()`); because it aborts before commit/consume, the
+  same `Context`/session can be retried with a selector. Before retrying, call
+  `verify_replay_state(error, context)` — a `context_sha256` mismatch raises
+  `ReplayStateMismatch` with candidate drift (missing/changed/added).
+  `allow_drift=True` requires a `reason`/`actor` and marks `fresh_after_drift`;
+  call `record_replay_provenance(context, drift)` before retrying so
+  `AuditReport.replays` distinguishes a true replay from a drift-accepted fresh
+  run. With `isolate_errors=True` the batch is consumed and recovery is a fresh
+  run.
 
 For a union result, `routed = flow.node(route, ...)` then
 `routed.case(Billing)` / `routed.case(Support)` gives one typed port per variant;

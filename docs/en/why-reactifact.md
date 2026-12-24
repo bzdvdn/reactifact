@@ -125,9 +125,9 @@ Path decisions are data:
 - a node wakes on its ports; branch a union result with `node.case(Model)`;
 - `flow.any_of(...)` / `flow.join(...)` express alternatives and barriers;
 - `add_router(...)` adds a classifier with deterministic fallback;
-- a human pause is a `PendingQuestion` artifact — `Human[T]` inside a node, then
-  `ctx.resume(question_id, answer)` (or the next `Chat` turn with
-  `resume_pending=True`);
+- a human pause is a `PendingQuestion` artifact — `Human[T]` inside a node for
+  a typed answer via `ctx.resume(question_id, value)`, or `PendingQuestion` +
+  `add_approval_interpreter` for free-text chat with `resume_pending=True`;
 - a loop is an artifact cycle bounded by `Budget` and declared with
   `allow_cycles` when expected.
 

@@ -7,7 +7,7 @@ package (`reactifact/skills/`), so the skills you install always match the
 version of reactifact you have.
 
 This matters more here than for a typical library: reactifact's paradigm
-(artifacts, Group/Step/Select, effects, provenance) is unlike mutation-style agent
+(artifacts, Flow nodes/ports/recipes, effects, provenance) is unlike mutation-style agent
 frameworks, and a model trained on those will otherwise write stateful,
 imperative code that fights the runtime. The skills encode the mental model and
 the failure modes — and every runnable code block in a `SKILL.md` is executed
@@ -42,7 +42,7 @@ whole team gets the same guidance.
 
 | Skill | Use it for |
 | --- | --- |
-| `reactifact` | The entry point: the mental model, the three invariants, the working loop (design → implement → wire → test → evaluate), `pipeline.wiring()` inspection, the CI gates, a routing table, and the top mistakes. Read this first. |
+| `reactifact` | The entry point: the mental model, the three invariants, the working loop (design → implement → wire → test → evaluate), `flow.wiring()` inspection, the CI gates, a routing table, and the top mistakes. Read this first. |
 | `reactifact-agents` | Authoring agents and steps deeply: `scope=`/`Unscoped`, `Select` inputs and `Consume` wake-ups, lifecycle forms, side-effect-only steps, every effect, ids/idempotency, provenance, scheduling, and when the low-level API is justified. |
 | `reactifact-llm` | LLM steps: providers (including native tool calling/reasoning for Anthropic and Gemini), structured output into typed artifacts, `create_tool_agent`/HITL, `ToolLoop` typed events, `ToolPolicy`, `ObservationStore`, `@tool`, prompts, and token/cost budgets. |
 | `reactifact-rag` | Query-time retrieval: sources (filesystem, CSV, web), `add_search_sources`, `add_materialize_doc`, citations, `TurnContext`, and recipes (router, plan-execute, reflection, memory). Uses `IndexSource`; for corpus ingestion see `reactifact-knowledge`. |
@@ -62,7 +62,7 @@ whole team gets the same guidance.
    startup.
 3. Point at the entry skill explicitly in the task: "use the `reactifact`
    skill". The frontmatter `description` is the trigger — it names wiring,
-   contracts, `StepReaction`, CI gates and the other symptoms that otherwise
+   contracts, `Flow` ports/wiring, CI gates and the other symptoms that otherwise
    send an agent to the sources.
 4. Keep the installed copy in version control; a stale copy describes an older
    API and is worse than none.

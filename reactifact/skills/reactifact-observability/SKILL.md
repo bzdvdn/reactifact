@@ -34,6 +34,28 @@ reads runs back; `store.tag_runs(...)` / `list_tags(...)` annotate them for
 review. Sinks: `OTLPTracer` (OpenTelemetry) and `LangfuseTracer`; `TraceStore`
 also has a `PostgresStore` variant.
 
+`reactifact.audit.build_report(context, answer)` returns a portable
+`AuditReport` (JSON/Markdown): provenance chain with content hashes,
+`context_sha256`, `hash_algorithm`/`hash_canonicalization`/`hash_scope`,
+`code_version` (`REACTIFACT_CODE_VERSION` or package version),
+`code_version_dirty` (`True`/`False`/`None`), `model_id`, `prompt_version`,
+`metadata` and `captures`. `context_hash` covers canonical state (artifact
+ids/types/versions/content hashes + relations), not code/model/prompt; record
+those version markers alongside the receipt. `canonical-json-v1` is a tagged
+canonicalizer; `register_canonicalizer` lets an old receipt be re-derived with
+its old tag.
+`SourceCapture` artifacts (`add_materialize_doc(..., capture=True)`,
+`Source.resolve_captured`, `KnowledgePipeline(capture=True, ...)`) pin raw-source
+digest, source revision, extractor identity/config and retrieval params;
+`AuditReport.captures` surfaces them, `FileCaptureStore`/`InMemoryCaptureStore`
+archive raw bytes, `verify_capture_bytes` checks the digest and
+`verify_extraction` returns `match`/`drift`/`unverifiable`. Attestations are
+optional records checked by a caller-supplied verifier (`output_sha256`
+supports byte-identical collision checks); `duplicate_attestation_keys` and
+`duplicate_attestation_outputs` plus `CaptureReceipt` collision fields flag
+aliasing/identical outputs as signals, not proof of truth or independence —
+the framework does not claim either from inside.
+
 PostgreSQL-backed stores (`PostgresStore`, `PostgreSQLKVBackend`,
 `PostgresDocumentArchive`, `PostgresJobLedger`, `PgVectorIndex`) default to the
 `reactifact` schema; pass `schema="public"`/`schema=None` for legacy
@@ -262,6 +284,9 @@ branching and time travel.
   action counts.
 - Branching forks a session's state (`BranchStore` over a KV backend);
   `python -m reactifact branch <path> <session> <action>` manages forks.
+- After an ambiguous join, `record_replay_provenance(context, drift)` writes a
+  `ReplayRecord`; `AuditReport.replays` (JSON/Markdown) shows `mode=replay`
+  vs `mode=fresh_after_drift`, plus actor/reason and expected/actual hashes.
 
 ## Correlated logging
 

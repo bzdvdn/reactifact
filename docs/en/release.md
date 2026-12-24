@@ -35,11 +35,16 @@ frameworks):
   `ObservationStore` recipe; `TraceScenario`/`scenario_from_trace` trace-to-test
   plus `reactifact scenario --from-trace`; MCP `MCPClient` lifecycle
   (prefix/refresh/attach/resources/prompts) and `tool_policy=`
-  (`DefaultToolPolicy`, `ToolPolicyDecision`, audit decisions). PostgreSQL
-  stores now default to the `reactifact` schema with a legacy-table guard.
-  Breaking: `ToolLoop.on_event` takes typed events, and existing Postgres tables
-  in `public` need `schema="public"` or moving to `reactifact` — see the
-  [0.46 migration guide](migration-0.46.md).
+  (`DefaultToolPolicy`, `ToolPolicyDecision`, audit decisions). It also adds
+  extraction receipts and calibration (`SourceCapture`/`CaptureStore`,
+  `verify_extraction`, `Attestation`, `FixtureManifest`/`calibrate_extractor`),
+  join ambiguity guards (`AmbiguousJoinError`/`LatestBy`/replay provenance),
+  audit hash scope/canonicalization/dirty-version fields and a hardened support
+  example (business-key idempotency, decision-bound HITL, strict numeric reply
+  validation). PostgreSQL stores now default to the `reactifact` schema with a
+  legacy-table guard. Breaking: `ToolLoop.on_event` takes typed events, and
+  existing Postgres tables in `public` need `schema="public"` or moving to
+  `reactifact` — see the [0.46 migration guide](migration-0.46.md).
 
 - **0.45.0** — streaming native tool calls (`LLMResponseChunk.tool_calls`,
   `OpenAICompatProvider.stream`, `native_stream`/accumulators, streamed

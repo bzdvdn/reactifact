@@ -142,13 +142,13 @@ await server.run_stdio_async()
 ```
 
 Типизированный `Application` — тоже инструмент: схема аргументов MCP
-берётся из `seed_type` пайплайна, результат — последний `answer_type`:
+берётся из `seed_type` Flow, результат — последний `answer_type`:
 
 ```python
-from reactifact import Application
-app = pipeline.to_application()
+# flow — Flow с типизированными входом/выходом
+app = flow.compile()
 server = create_mcp_server(
-    [app.as_tool(name="ask_knowledge", description="Ask the KB pipeline")],
+    [app.as_tool(name="ask_knowledge", description="Ask the KB flow")],
     name="my-app",
 )
 ```

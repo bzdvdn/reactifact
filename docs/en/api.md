@@ -59,7 +59,10 @@ app = flow.compile(config=RunConfig(traces=True))
 | `flow.node(fn, *, name=, inputs=, provenance=, scope=, priority=, concurrency_limit=, capabilities=, retry=, timeout=)` | mount a sync/async typed callable; returns `NodeHandle` |
 | `NodeHandle` | `.created` / `.updated` / `.changed` / `.deleted` typed ports; `.case(Model)` for union results; `.in_(Model)` for `connect` |
 | `Port[T]` | `.created`, `.updated`, `.changed`, `.deleted`; `.where(pred)`, `.debounce()`, `.readonly()`, `.subclasses()`, `.trigger` |
-| `flow.any_of(*ports)` / `flow.join(*ports, key=..., debounce=...)` | alternative fan-in / correlated all-of barrier |
+| `flow.any_of(*ports)` / `flow.join(*ports, key=..., debounce=..., on_duplicate=...)` | alternative fan-in / correlated all-of barrier; duplicate type rejected, ambiguous runtime matches raise `AmbiguousJoinError` unless `LatestBy(...)`/selector is explicit |
+| `AmbiguousJoinError` / `JoinCandidate` / `LatestBy` | join ambiguity error (candidates, agent, event, run/generation, context hash, `to_dict()`) and explicit latest-by policy (`reactifact` / `reactifact.consume`) |
+| `verify_replay_state` / `ReplayStateMismatch` / `ReplayDrift` | same-Context retry guard: hard-fails on `context_sha256` mismatch with missing/changed/added `JoinCandidate` drift; explicit `allow_drift=True` requires reason/actor and marks `fresh_after_drift` |
+| `record_replay_provenance` / `ReplayRecord` | writes replay/drift result into the Context; surfaced by `AuditReport.replays` (JSON/Markdown) to distinguish true replay from drift-accepted fresh run |
 | `flow.connect(source, target)` | bind a source port to a node input port |
 | `flow.output(port)` | mark a terminal port |
 | `flow.groups` / `flow.pipeline` | cached compiled native groups / compiled definition snapshot (`turn_schedule` is `StagedSchedule` when stages are declared) |
@@ -151,7 +154,7 @@ for every option.
 
 | Area | Symbols |
 | --- | --- |
-| Testing (`reactifact.testing`) | `ScenarioLab` (`application`, `from_trace`), `Scenario`, `ScenarioResult`, `ScenarioReport`, `ScenarioEvent`, `TraceScenario`, `scenario_from_trace`, `run_agents`/`arun_agents`, `capture`, `assert_golden`, `replay_resources`, pytest plugin |
+| Testing (`reactifact.testing`) | `ScenarioLab` (`application`, `from_trace`), `Scenario`, `ScenarioResult`, `ScenarioReport`, `ScenarioEvent`, `TraceScenario`, `scenario_from_trace`, `FixtureManifest`/`FixtureCase`, `CalibrationReport`, `calibrate_extractor`, `run_agents`/`arun_agents`, `capture`, `assert_golden`, `replay_resources`, pytest plugin |
 | Evaluation (`reactifact.eval`) | `Dataset`, `Example`, `evaluate`/`aevaluate`, `Evaluator`, `from_metric`, `answer_present`, `provenance_grounded`, `evidence_quality`, `claim_verification`, `answer_coverage`, `calculation_correctness`, `source_coverage`, `confidence_calibration`, `evaluate_retrieval`, `trajectory_match`, `judge_correctness`/`judge_relevance`/`judge_faithfulness`, `llm_judge`, `OnlineEvaluator`, `OnlineEvalConfig` |
 | Verification (`reactifact.verify`) | `Verify`, `VerificationResult`, `VerificationFailed` |
 | Replay (`reactifact.replay`) | `ReplayLLM`, `RecordingToolRecorder`, `ReplayToolRecorder`, `ReplayMiss`, `verify_run`, `counter_ids`, `replay_context`, `replay_summary` |
@@ -160,6 +163,7 @@ for every option.
 
 | Area | Symbols |
 | --- | --- |
+| Audit & capture (`reactifact.audit`/`reactifact.capture`) | `build_report`, `AuditReport` (`captures`, `replays`, `hash_canonicalization`, `code_version_dirty`), `CaptureReceipt`, `ReplayRecord`, `context_hash`, `data_hash`, `artifact_hash`, `canonical_json`, `register_canonicalizer`, `SourceCapture`, `ExtractorIdentity`, `CaptureStatus`, `ResolvedSource`, `CaptureStore`, `FileCaptureStore`, `InMemoryCaptureStore`, `build_capture`, `verify_capture_bytes`, `verify_extraction`, `Attestation`, `verify_attestation`, `duplicate_attestation_keys`, `duplicate_attestation_outputs`, `capture_from_metadata` |
 | Tracing (`reactifact.tracing`) | `Tracer`, `CompositeTracer`, `TraceStore`, `PostgresStore`, `AgentSpan`, `RunTrace`, `LLMCall` (incl. `reasoning`), `OperationKind`, `OperationRun`, `ToolRun`, `TraceLimits`, `TraceColumn`, `chat_columns`, `TraceDiff`, `diff_traces`, `Tag`, `OTLPTracer`, `LangfuseTracer`, `create_trace_router` |
 | Metrics (`reactifact.metrics`) | `Metrics`, `MetricsTracer`, `create_metrics_router` |
 | Sessions/checkpoints | `SessionStore`, `Session`, `SessionView`, `FileKVBackend`, `SQLiteKVBackend`, `PostgreSQLKVBackend`, `CheckpointBackend`, `FileBackend`, `SQLiteBackend` |

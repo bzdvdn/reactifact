@@ -102,7 +102,7 @@ examples/masking/
   models.py      DirectoryRequest · Analysis (text) · Report/TopEmployee (typed)
   policy.py      what is masked and what stays: build_llm, PHONE, aliases
   offline.py     demo scaffolding: OfflineAnalyst + RecordingProvider (not a pattern)
-  pipeline.py    TEXT_PIPELINE and JSON_PIPELINE
+  pipeline.py    TEXT_FLOW and JSON_FLOW
   runner.py      RecordingProvider, run_demo, expected_report, check/compare
   main.py        CLI: --live, --json, printing only
   .env.example   optional live mode

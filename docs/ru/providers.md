@@ -34,7 +34,7 @@
 from reactifact import RunConfig, RuntimeResources
 
 resources = RuntimeResources.from_env()
-app = pipeline.to_application(config=RunConfig(resources=resources))
+app = flow.compile(config=RunConfig(resources=resources))
 ```
 
 `from_env()` собирает LLM (`OPENROUTER_API_KEY`, иначе OpenAI-compatible
@@ -136,7 +136,7 @@ async def lifespan():
         yield resources
 
 
-app = pipeline.to_application(config=RunConfig(lifespan=lifespan, traces=True))
+app = flow.compile(config=RunConfig(lifespan=lifespan, traces=True))
 ```
 
 Для `Chat` используйте zero-arg factory (или factory с `ResourceContext`) как

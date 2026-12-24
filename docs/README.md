@@ -15,12 +15,12 @@ reference.
 | --- | --- |
 | [index](en/index.md) | What reactifact is, the mental model, quick start |
 | [why-reactifact](en/why-reactifact.md) | the *design argument*: why effects, why no graph, why determinism, why versioned state |
-| [concepts](en/concepts.md) | Context, Artifact, Patch, Agent, Produce, provenance, HITL, budget |
+| [concepts](en/concepts.md) | Context, Artifact, Patch, Flow, nodes/ports, provenance, HITL, budget |
 | [sources](en/sources.md) | Retrieval: FileSystem, Embedding, CSV, Web; SourceRef |
 | [providers](en/providers.md) | LLMs, embedders, images, speech, video — 20+ vendors |
 | [chat](en/chat.md) | sessions, history, streaming, memory policies |
 | [recipes](en/recipes.md) | `add_search_sources`, `add_materialize_doc`, `add_status_transition` |
-| [patterns](en/patterns.md) | HITL tool approvals, structured LLM, fallbacks, sessions |
+| [patterns](en/patterns.md) | nodes/ports, HITL, outbox, tool agents, structured output, budgets, status machines |
 | [observability](en/observability.md) | Traces, SQLite store, dashboard, Langfuse, Postgres |
 | [mcp](en/mcp.md) | MCP client (call remote tools) and server (expose `Tool`s/`Context` as MCP) |
 | [viz](en/viz.md) | Mermaid rendering: blueprint, context, trace + `python -m reactifact` CLI |
@@ -41,12 +41,12 @@ reference.
 | --- | --- |
 | [index](ru/index.md) | Что такое reactifact, ментальная модель, быстрый старт |
 | [why-reactifact](ru/why-reactifact.md) | *дизайн-аргумент*: почему effects, почему без графа, почему детерминизм, почему версионируемое состояние |
-| [concepts](ru/concepts.md) | Context, Artifact, Patch, Agent, Produce, provenance, HITL, баджеты |
+| [concepts](ru/concepts.md) | Context, Artifact, Patch, Flow, ноды/порты, provenance, HITL, бюджеты |
 | [sources](ru/sources.md) | Получение данных: FileSystem, Embedding, CSV, Web; SourceRef |
 | [providers](ru/providers.md) | LLM, эмбединги, изображения, речь, видео — 20+ вендоров |
 | [chat](ru/chat.md) | сессии, история, стриминг, политики памяти |
 | [recipes](ru/recipes.md) | `add_search_sources`, `add_materialize_doc`, `add_status_transition` |
-| [patterns](ru/patterns.md) | HITL-подтверждение инструментов, structured LLM, фолбэки, сессии |
+| [patterns](ru/patterns.md) | ноды/порты, HITL, outbox, tool-агенты, structured output, бюджеты, status-машины |
 | [observability](ru/observability.md) | Трейсы, SQLite-хранилище, дашборд, Langfuse, Postgres |
 | [mcp](ru/mcp.md) | MCP-клиент (вызов удалённых инструментов) и сервер (отдать `Tool`/`Context` как MCP) |
 | [viz](ru/viz.md) | Рендер в Mermaid: blueprint, context, trace + CLI `python -m reactifact` |

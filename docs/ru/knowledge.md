@@ -320,6 +320,35 @@ embedding). Изменение размера чанка или модели э�
 Ошибка коннектора прерывает запуск **до** reconcile, поэтому временная
 недоступность источника никогда не выглядит как удаление корпуса.
 
+### Capture-квитанции ingestion
+
+Передайте `capture=True` (или `capture_store=...`, который включает capture)
+в `KnowledgePipeline`, чтобы фиксировать шаг извлечения для каждого
+изменённого документа:
+
+```python
+from reactifact.capture import FileCaptureStore
+from reactifact.knowledge import KnowledgePipeline
+
+pipeline = KnowledgePipeline(
+    connector,
+    embedder=embedder,
+    index=index,
+    archive=archive,
+    capture=True,
+    capture_store=FileCaptureStore(".reactifact/knowledge/captures"),
+)
+```
+
+Тогда `Document.metadata["capture"]` содержит `SourceCapture` с SHA-256 и
+размером сырых `RawDocument`, content type, fingerprint/ревизией источника,
+identity/config hash extractor'а и флагом `raw_archived`; архив, chunk'и и
+`IndexSource`-refs его пробрасывают. При ошибке извлечения с
+`on_error="collect"` failed-capture записывается в `IngestFailure.capture`, а не
+скрывается. Прочитать обратно:
+`capture_from_metadata(document.metadata)`. Это фиксирует воспроизводимость и
+дрейф извлечения, но не сертифицирует правильность интерпретации источника.
+
 ### Бэкенды DocStore
 
 `DocStore` — это протокол. `JsonDocStore` (по умолчанию при `state_path=`) —
@@ -457,7 +486,7 @@ pipeline = KnowledgePipeline(connector, embedder=embedder, index=index, archive=
 source = IndexSource(pipeline, expand="document", archive=archive)
 ```
 
-Pipeline записывает каждый успешно извлечённый документ и после успешного
+`KnowledgePipeline` записывает каждый успешно извлечённый документ и после успешного
 запуска удаляет URI, которых больше нет, по тем же правилам «не удалять при
 ошибке», что и индекс. `PostgresDocumentArchive(dsn)` использует extra
 ``pg`` для флота воркеров и по умолчанию схему `reactifact` (`schema=`

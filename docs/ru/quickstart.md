@@ -256,8 +256,8 @@ reactifact check app.flow:build_flow --evals evals/qa.json --overall 0.8
 reactifact dev app.flow:build_flow
 ```
 
-CLI принимает `Flow`, zero-arg фабрику (`module:build_flow`) или legacy
-pipeline-определение.
+CLI принимает `Flow`, zero-arg фабрику (`module:build_flow`) или
+`Application`/скомпилированный Flow.
 
 ## HTTP в одну строку
 

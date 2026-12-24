@@ -3,8 +3,10 @@
 0.46 — широкий релиз по tooling'у и надёжности: parity провайдеров Anthropic и
 Gemini (native tools, reasoning, structured output), типизированные события
 `ToolLoop`, рецепт `ObservationStore`, trace-to-test сценарии, долгоживущий
-MCP-клиент, декларативные политики инструментов и более безопасная схема
-PostgreSQL по умолчанию. Ломающих изменений два; остальное — additive.
+MCP-клиент, декларативные политики инструментов, extraction receipts/калибровка,
+join-ambiguity guards, поля audit-отчёта hash scope/canonicalization/dirty-version
+и более безопасная схема PostgreSQL по умолчанию. Ломающих изменений два;
+остальное — additive.
 
 ## 1. Таблицы PostgreSQL по умолчанию в схеме `reactifact`
 

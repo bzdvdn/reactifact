@@ -3,8 +3,10 @@
 0.46 is a broad tooling and reliability release: provider parity for Anthropic
 and Gemini (native tools, reasoning, structured output), typed `ToolLoop`
 events, the `ObservationStore` recipe, trace-to-test scenarios, a persistent
-MCP client, declarative tool policies and a safer PostgreSQL default schema.
-Two changes are breaking; everything else is additive.
+MCP client, declarative tool policies, extraction receipts/calibration,
+join-ambiguity guards, audit hash-scope/canonicalization/dirty-version fields
+and a safer PostgreSQL default schema. Two changes are breaking; everything
+else is additive.
 
 ## 1. PostgreSQL tables default to the `reactifact` schema
 

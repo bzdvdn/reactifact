@@ -61,12 +61,16 @@ result = app.run(Question(text="hello"))
 ## HITL: человек — полноценный участник
 
 Пауза для человека — артефакт (`PendingQuestion`). Верните `Human[AnswerModel]`
-из ноды; ответ передаётся через `ctx.resume(question_id, ...)` или следующий ход
-`Chat`.
+из ноды для типизированного ответа через `ctx.resume(question_id, value)`; для
+free-text хода `Chat` используйте `PendingQuestion` + `add_approval_interpreter`.
 
 ```python
 from pydantic import BaseModel
 from reactifact import Flow, Human
+
+
+class Report(BaseModel):
+    text: str
 
 
 class Approval(BaseModel):
@@ -101,7 +105,7 @@ idempotency_key=...)`; runtime коммитит `PendingAction`, а настро
 
 ```python
 from pydantic import BaseModel
-from reactifact import Artifact, Flow, Outbox, PendingAction
+from reactifact import Artifact, Context, Flow, Outbox, PendingAction
 
 
 class Order(BaseModel):
@@ -137,6 +141,7 @@ async def dispatch(context, action: Artifact[PendingAction]) -> None:
 flow = Flow("notify")
 order = flow.input(Order)
 flow.node(notify, inputs={"order": order}, name="notify")
+ctx = Context()
 runtime = flow.compile(validate=False).runtime(ctx, dispatcher=dispatch)
 ```
 

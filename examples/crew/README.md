@@ -1,17 +1,17 @@
-# crew — a CrewAI-style support crew on typed reactifact pipelines
+# crew — a CrewAI-style support crew on a typed reactifact Flow
 
 A small, runnable port of the CrewAI shape (`Agent`/`Task`/`Crew` → sequential
 policy check, decision, reply). The point is the model: each task's output is a
 typed artifact (`PolicyCheck`, `Decision`, `Reply`) in one `Context`, and the
-crew is a normal `Pipeline` of reactive steps — deterministic policy first,
+crew is a normal `Flow` of reactive nodes — deterministic policy first,
 optional LLM for phrasing.
 
 | CrewAI | Here |
 | --- | --- |
-| `Agent(role="policy analyst", ...)` + `Task` | `@step check_policy(Ticket) -> PolicyCheck` |
-| `Agent(role="decision maker", ...)` + `Task` | `@step decide(PolicyCheck) -> Decision` |
-| `Agent(role="support writer", ...)` + `Task` | `@step draft_reply(Decision, Ticket, llm) -> Reply` |
-| `Crew(process=Process.sequential).kickoff()` | `PIPELINE` + `Application.run(Ticket(...))` |
+| `Agent(role="policy analyst", ...)` + `Task` | node `check_policy(Ticket) -> PolicyCheck` |
+| `Agent(role="decision maker", ...)` + `Task` | node `decide(PolicyCheck) -> Decision` |
+| `Agent(role="support writer", ...)` + `Task` | node `draft_reply(Decision, Ticket, llm) -> Reply` |
+| `Crew(process=Process.sequential).kickoff()` | `FLOW.compile().run(Ticket(...))` |
 | no provider | `llm_reply` returns `None` → deterministic fallback reply, never a fake answer |
 
 Run it offline (no API key):

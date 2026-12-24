@@ -56,7 +56,7 @@ plain `pytest` run never needs a model key or a network connection:
 ```
 examples/repair/
   models.py            Project/ProjectInfo/PlanStep/Estimate/ChatReply/…
-  agents/              RepairFlow + private staged pipeline
+  agents/              FLOW + staged node implementations
     common.py          shared helpers + the reset map (change → rebuild)
     design.py          LLM design options
     stages/            one module per stage
@@ -72,8 +72,7 @@ examples/repair/
     images.py          preview render settings (`ImageRenderSettings`) + renderer
   fallbacks.py         demo-mode fallbacks (no model)
   image_prompt.py      photo-preview prompt builder
-  agents.py       RepairFlow (thin container over the stages)
-  assistant.py    app assembly: Application(PIPELINE) -> app.chat() (shared hooks)
+  assistant.py    app assembly: FLOW.compile() -> app.chat() (shared hooks)
   chat.py · web.py     entrypoints (console · FastAPI/SSE)
   scenarios/           ScenarioLab scenarios (see above; recorded fixtures in scenarios/data/)
   data/ · web/ · sessions/

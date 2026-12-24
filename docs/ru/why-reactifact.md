@@ -122,9 +122,10 @@ app.override(LLMProvider, FakeLLM())
 - нода просыпается на свои порты; ветвление union-результата — `node.case(Model)`;
 - `flow.any_of(...)` / `flow.join(...)` выражают альтернативы и барьеры;
 - `add_router(...)` добавляет классификатор с детерминированным fallback;
-- пауза для человека — артефакт `PendingQuestion`: `Human[T]` в ноде, затем
-  `ctx.resume(question_id, answer)` (или следующий ход `Chat` с
-  `resume_pending=True`);
+- пауза для человека — артефакт `PendingQuestion`: `Human[T]` в ноде для
+  типизированного ответа через `ctx.resume(question_id, value)` или
+  `PendingQuestion` + `add_approval_interpreter` для free-text чата с
+  `resume_pending=True`;
 - цикл — это цикл артефактов, ограниченный `Budget` и объявленный через
   `allow_cycles`, если он ожидаем.
 

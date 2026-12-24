@@ -28,7 +28,7 @@ SSE-транспорт и сохранение сессий берёт из фр
 | `knowledge_formats` | извлечение XLSX/PPTX/XML, хранилища GCS/Azure, ledger заданий, `knowledge sync` / `jobs`, страница `/knowledge` | ingestion/CLI + небольшой web |
 | `medic_lab` | конкурирующие гипотезы, скоринг, HITL steering | доменный сервис |
 | `devops` | HITL-инструменты, authz, per-user memory, трейсы | ближе всего к production; demo auth |
-| `support` | типизированный refund-флоу: fan-out/join, детерминированное решение, HITL-одобрение, вложенные knowledge-трейсы | CLI + небольшая web-консоль |
+| `support` | типизированный refund-флоу: fan-out/join, детерминированное решение, идемпотентность по бизнес-ключу, HITL-одобрение, привязанное к решению, вложенные knowledge-трейсы | CLI + небольшая web-консоль |
 | `workspaces` | два LLM-домена, один процесс, общий trace store, scoped-дашборды + admin | эталон композиции |
 | `code_review` | детерминированные правила по diff + опциональный LLM, связанный отчёт | CLI/worker |
 | `repair` | stage-driven replanning, бюджет, HITL | доменное web-приложение |
@@ -54,7 +54,7 @@ SSE-транспорт и сохранение сессий берёт из фр
 `add_search_sources`/`add_materialize_doc` с провенансом `supported_by`, LLM с тулами
 (`create_tool_agent`) и чат с сессиями (`Chat`) — плюс дашборд трасс по всем
 запускам. Никакого отдельного фасада: каждый endpoint запускает `Application`
-над типизированной проводкой `Pipeline`/`Group`/`Step`. Провайдер выбирается
+над типизированным графом `Flow`. Провайдер выбирается
 `from_env()`: без ключа → офлайн/детерминированные фолбэки (RAG всё равно
 отвечает из `knowledge/` с цитатами); `OPENROUTER_API_KEY` → OpenRouter;
 `OPENAI_BASE_URL` → любой OpenAI-совместимый эндпоинт. Копируй директорию и
@@ -82,7 +82,7 @@ uv run python -m examples.knowledge.eval    # метрики retrieval без AP
 
 ![CLI-демо: «сколько всего стоит gpu?» — поиск, расчёт, проверка и ответ с источниками.](../img/knowledge-cli-demo.gif)
 
-Ключевые файлы: `agents/` (planner, search, evidence, calculate, evaluate + `PIPELINE`), `assistant.py` (`PIPELINE.to_application()` → `app.chat()`), `web.py`.
+Ключевые файлы: `agents/` (planner, search, evidence, calculate, evaluate + общий `FLOW`), `assistant.py` (`FLOW.compile()` → `app.chat()`), `web.py`.
 
 ## `knowledge_base` — code-first индексация и поиск
 

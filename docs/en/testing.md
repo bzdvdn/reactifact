@@ -205,6 +205,42 @@ reactifact scenario --from-trace traces.db --run-id <id> --output scenario.json
 # or read a trace from Postgres with --dsn postgresql://...
 ```
 
+## Extraction calibration fixtures
+
+For extraction quality, `reactifact.testing` provides a calibration harness
+separate from per-run receipts: `FixtureManifest`/`FixtureCase` freeze a list
+of fixtures (id + `input_sha256` + expected label), `calibrate_extractor`
+runs the extractor over them and returns a `CalibrationReport` with the
+manifest hash, extractor identity, `n`, `seeds`, passed/failed counts and
+false-negative/false-positive rates.
+
+```python
+# not-run: illustrative
+from reactifact.testing import (
+    build_fixture_manifest, calibrate_extractor, fixture_case,
+)
+
+manifest = build_fixture_manifest(
+    [
+        fixture_case("refund-1", b"refund ORD-1042", expected="positive"),
+        fixture_case("norefund-1", b"what is the weather?", expected="negative"),
+    ],
+    authored_by="fixture-author",
+    scope="refund-intent",
+)
+report = await calibrate_extractor(
+    manifest,
+    {"refund-1": b"refund ORD-1042", "norefund-1": b"what is the weather?"},
+    my_extractor,
+    seeds=[0, 1],
+)
+```
+
+Keep fixture authorship separate from extractor authorship and publish the
+manifest hash before looking at extractor output. The report is a measurement
+on that fixture distribution, not a per-run certificate: the fixture selection
+itself is a claim that hashing makes auditable, not representative.
+
 ## Debugging a run
 
 `result.explain()` and `scenario.explain()` dump artifacts by type, relations,

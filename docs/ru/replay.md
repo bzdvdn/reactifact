@@ -86,10 +86,10 @@ from reactifact.replay import verify_run
 
 
 async def build(resources):
-    # PIPELINE is the definition used above (or `pipeline.to_application()`).
+    # FLOW — определение Flow из примера выше (или используйте Application).
     context = Context(resources=resources)
     context.create(Question(...))
-    await PIPELINE.to_application().runtime(context).arun()
+    await FLOW.compile().runtime(context).arun()
     return context
 
 

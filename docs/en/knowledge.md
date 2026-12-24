@@ -320,6 +320,34 @@ one ingestion writer per source (use an external lock if you fan out).
 A connector failure aborts **before** reconciliation, so a transient outage
 never makes the corpus look deleted.
 
+### Capture receipts for ingestion
+
+Pass `capture=True` (or `capture_store=...`, which implies it) to
+`KnowledgePipeline` to pin the extraction step on every changed document:
+
+```python
+from reactifact.capture import FileCaptureStore
+from reactifact.knowledge import KnowledgePipeline
+
+pipeline = KnowledgePipeline(
+    connector,
+    embedder=embedder,
+    index=index,
+    archive=archive,
+    capture=True,
+    capture_store=FileCaptureStore(".reactifact/knowledge/captures"),
+)
+```
+
+Each `Document.metadata["capture"]` then carries a `SourceCapture` with the raw
+`RawDocument` SHA-256/size, content type, source fingerprint/revision, extractor
+identity/config hash and `raw_archived` flag; the archive, chunks and
+`IndexSource` refs propagate it. Failed extraction with
+`on_error="collect"` records the failed capture on
+`IngestFailure.capture` instead of hiding the attempt. Read it back with
+`capture_from_metadata(document.metadata)`. This pins reproducibility and drift
+of extraction; it does not certify that the source interpretation is correct.
+
 ### DocStore backends
 
 `DocStore` is a protocol. `JsonDocStore` (the default behind `state_path=`) is

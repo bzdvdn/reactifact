@@ -125,7 +125,20 @@ flow.output(plan)
   `.subclasses()`.
 - `node.case(Model)` selects one variant of a union result.
 - `flow.any_of(a, b)` wakes on alternatives; `flow.join(a, b, key=...)` wakes
-  once when every joined type exists for a key.
+  once when every joined type exists for a key. A join lists each artifact type
+  once; if two same-type artifacts with distinct ids share a key at runtime the
+  default `on_duplicate="error"` raises `AmbiguousJoinError` (opt into
+  `LatestBy(...)` or a selector only when precedence is an explicit rule).
+  The error includes candidate versions/hashes plus node/event/run/generation
+  and `context_sha256`; abort happens before commit/consume, so the same
+  `Context`/session can be retried with a selector. Check the replay handle with
+  `verify_replay_state(error, context)`: a `context_sha256` mismatch raises
+  `ReplayStateMismatch`, whose `drift` lists missing, changed
+  (version/content hash) and newly matching candidates. `allow_drift=True`
+  requires a `reason` (optionally `actor`) and marks the result
+  `fresh_after_drift`; call `record_replay_provenance(context, drift)` before
+  retrying so `AuditReport.replays` distinguishes a true replay from an
+  accepted-drift fresh run.
 - `flow.stage(name, reopen=..., wake=...)` opens a named execution phase;
   declare its nodes through the returned stage (`with flow.stage("collect") as s:
   s.node(...)`) or pass it to recipes. Stages compile to `StagedSchedule`.

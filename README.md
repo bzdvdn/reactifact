@@ -161,33 +161,56 @@ history="/chat/history", clear="/chat/clear")` for the DEVOPS-style paths.
 
 Approval is a `PendingQuestion`, not a separate service. Ask from a typed Flow
 node, let `Chat` report `waiting`, and the next user message resumes the same
-flow:
+flow. Free-text approvals go through the approval recipe, which parses explicit
+yes/no deterministically and falls back to an optional LLM:
 
 ```python
 import asyncio
 
-from reactifact import Flow, Human
+from pydantic import BaseModel
+from reactifact import Flow, PendingQuestion
+from reactifact.interrupt import QuestionKind
+from reactifact.recipes import ApprovalDecision, add_approval_interpreter
 
 
-async def approve(question: Question) -> Human[Answer]:
-    return Human("Deploy to production?", kind="approval")
+class Question(BaseModel):
+    text: str
 
 
-flow = Flow("qa")
+class Answer(BaseModel):
+    text: str
+
+
+async def ask(question: Question) -> PendingQuestion:
+    return PendingQuestion(
+        question=f"Deploy {question.text!r} to production?",
+        kind=QuestionKind.APPROVAL,
+    )
+
+
+async def finish(decision: ApprovalDecision, question: Question) -> Answer | None:
+    if not decision.allows():
+        return Answer(text="Deployment cancelled.")
+    return Answer(text=f"Deployed {question.text!r}.")
+
+
+flow = Flow("qa", allow_cycles=[PendingQuestion, ApprovalDecision])
 question = flow.input(Question)
-approval = flow.node(approve, inputs={"question": question}, name="approve")
-flow.output(approval.case(Answer))
+asked = flow.node(ask, inputs={"question": question}, name="ask")
+decision = add_approval_interpreter(flow, source=asked.changed, name="interpret")
+flow.output(
+    flow.node(
+        finish,
+        inputs={"decision": decision, "question": question.readonly()},
+        name="finish",
+    )
+)
 
 
 async def main() -> None:
-    app = flow.compile()
-    chat = app.chat(
-        store="sessions.db",
-        resume_pending=True,       # "yes" answers the pending question
-    )
-
-    await chat.invoke("ship it")   # {"waiting": True, "question": {...}}
-    await chat.invoke("yes")       # same PendingQuestion resumed; flow continues
+    chat = flow.compile().chat(store="sessions.db", resume_pending=True)
+    await chat.invoke("ship it")        # {"waiting": True, "question": {...}}
+    await chat.invoke("yes, ship it")   # resumes the same PendingQuestion
 
 
 asyncio.run(main())
@@ -199,25 +222,41 @@ There is no `/hitl` endpoint: `Chat.http()` keeps the normal
 `/chat`, `/chat/stream` and history contract, so the answer is just another turn.
 `Flow` stays stateless; when it needs a person, wrap it in `Chat`.
 
-For free-text answers, spread the ready approval flow instead of naming its
-internal steps:
+For a **typed** answer instead of free text, return `Human[AnswerModel]`:
 
 ```python
-from reactifact import Flow
-from reactifact.recipes import add_approval_interpreter
+from pydantic import BaseModel
+from reactifact import Flow, Human
+
+
+class Approval(BaseModel):
+    approved: bool
+
+
+async def ask(question: Question) -> Human[Approval]:
+    return Human(f"Deploy {question.text!r} to production?", kind="approval")
+
 
 flow = Flow("approval")
 question = flow.input(Question)
-approval_port = add_approval_interpreter(flow, source=question, output=Answer)
-flow.output(approval_port)
-chat = flow.compile().chat()
+approval = flow.node(ask, inputs={"question": question}, name="ask")
+flow.output(approval.case(Approval))
+
+# Resume from a form/API with a typed value (or mapping):
+# ctx.resume(pending.id, {"approved": True})
 ```
 
-`ApprovalFlow` includes a deterministic yes/no parser plus an optional LLM
-fallback; `ApprovalPolicy` is the single place for custom prompts, few-shot
-examples, domain vocabulary and the confidence threshold. `ApprovalDecision`
-records `policy_hash`, and downstream code still checks
-`decision.allows(min_confidence=0.8)` — ambiguity never auto-approves.
+`Human[AnswerModel]` creates a `PendingQuestion` whose `resolution_schema` is
+the model schema; the runtime bridges the typed answer into an `AnswerModel`
+artifact. Plain `Chat(resume_pending=True)` text is not automatically parsed
+into a model — use the approval recipe above for free-text chat, or resume a
+`Human[...]` question with a model/mapping from a form or API.
+
+`classify_approval` / `add_approval_interpreter` include a deterministic yes/no
+parser plus an optional LLM fallback; `ApprovalPolicy` is the single place for
+custom prompts, few-shot examples, domain vocabulary and the confidence
+threshold. `ApprovalDecision` records `policy_hash`, and downstream code still
+checks `decision.allows(min_confidence=0.8)` — ambiguity never auto-approves.
 
 LLM calls are provider methods: a step takes `llm: LLMProvider` and calls
 `llm.structured` / `llm.reply` — see [An agent step](#an-agent-step).
@@ -328,7 +367,7 @@ reactifact demo --web   # same run + provenance, contracts and traces
 | --- | --- |
 | every answer links to its inputs | `context.related(answer.id, "supported_by")` |
 | a rerun is deterministic | `reactifact demo` prints the same `context_hash` |
-| contracts fail before a run | `reactifact check app.pipeline:pipeline` |
+| contracts fail before a run | `reactifact check app.flow:build_flow` |
 | tests run without an API key | `FakeLLM`, `ReplayLLM`, `ScenarioLab` |
 | traces and replay are local | `reactifact trace`, `reactifact replay` |
 
@@ -339,7 +378,7 @@ actually happened:
 
 | Stage | Built in |
 | --- | --- |
-| **Design** | `pipeline.validate()` / `.describe()`, contracts page, `reactifact validate` |
+| **Design** | `flow.validate()` / `.describe()`, contracts page, `reactifact validate` |
 | **Test** | `ScenarioLab(Application(...))`, `@scenario`, tool faults, record/replay, `check --scenarios` |
 | **Evaluate** | `Dataset` + deterministic metrics + LLM judge, `check --evals`, online eval |
 | **Observe** | typed `TraceStore`, spans, reads/writes, provenance, usage/error rollups, artifact history, run comparison, `/traces` dashboard |
@@ -348,14 +387,14 @@ actually happened:
 One CI command:
 
 ```bash
-reactifact check app.pipeline:pipeline \
+reactifact check app.flow:build_flow \
   --scenarios app.scenarios \
   --evals evals/qa.json \
   --overall 0.8
 ```
 
 It runs contracts, scenarios and dataset evals in one gate and exits non-zero
-when any stage fails. The same loop is available as code (`pipeline.validate()`,
+when any stage fails. The same loop is available as code (`flow.validate()`,
 `ScenarioLab`, `evaluate`) — the CLI is not a separate implementation.
 
 ## What makes it different
@@ -515,7 +554,7 @@ reactifact skills install          # teach your coding agent the model
 Then read [Quickstart](docs/en/quickstart.md) or [Concepts](docs/en/concepts.md).
 
 Upgrading from 0.39? Read the [0.40 migration guide](docs/en/migration-0.40.md)
-(removed compatibility aliases, canonical `Group` vocabulary).
+(removed compatibility aliases and the legacy authoring vocabulary).
 
 ## Examples (in-repo, not shipped)
 
