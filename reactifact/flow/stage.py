@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from pydantic import BaseModel
 
+from ..consume import DuplicatePolicy
 from ..policy import RetryPolicy
 from ..provenance import DERIVED_FROM, RelationName
 from ..runtime.schedule import WakeMode
@@ -123,9 +124,12 @@ class FlowStage:
         *ports: Port[Any],
         key: Callable[[Any], Any] | None = None,
         debounce: bool = False,
+        on_duplicate: DuplicatePolicy = "error",
     ) -> tuple[Port[Any], ...]:
         self._require_open()
-        return self._flow.join(*ports, key=key, debounce=debounce)
+        return self._flow.join(
+            *ports, key=key, debounce=debounce, on_duplicate=on_duplicate
+        )
 
     def connect(
         self,

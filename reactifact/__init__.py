@@ -32,7 +32,20 @@ from .budget import Budget, BudgetTracker, RunOutcome, RunStats
 from .chat import Chat
 from .commit import ContextCheckpoint
 from .config import RunConfig
-from .consume import Consume, IdempotentConsume
+from .consume import (
+    AmbiguousJoinError,
+    Consume,
+    IdempotentConsume,
+    JoinCandidate,
+    JoinCandidateDiff,
+    LatestBy,
+    ReplayDrift,
+    ReplayMode,
+    ReplayRecord,
+    ReplayStateMismatch,
+    record_replay_provenance,
+    verify_replay_state,
+)
 from .context import Context, ProvenanceLink, View
 from .daemon import Daemon
 from .decisions import Decision
@@ -127,6 +140,7 @@ __all__ = [
     "Updated",
     "Artifact",
     "ArtifactKey",
+    "AmbiguousJoinError",
     "ArtifactConflict",
     "Tombstone",
     "Budget",
@@ -157,6 +171,15 @@ __all__ = [
     "MergeConflict",
     "Inject",
     "Injected",
+    "JoinCandidate",
+    "JoinCandidateDiff",
+    "LatestBy",
+    "ReplayDrift",
+    "ReplayMode",
+    "ReplayRecord",
+    "ReplayStateMismatch",
+    "record_replay_provenance",
+    "verify_replay_state",
     "Invocation",
     "InvocationStore",
     "current_invocation",

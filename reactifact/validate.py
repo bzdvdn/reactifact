@@ -612,6 +612,30 @@ def validate_contracts(
 
     all_consumed = set().union(*consumers.values()) if consumers else set()
     all_produced = set(producers)
+    reported_joins: set[tuple[str, str]] = set()
+    for agent in agent_list:
+        for consume in agent.consumes or ():
+            if not isinstance(consume, CorrelatedConsume):
+                continue
+            for part in consume.require:
+                name = _name(part)
+                producers_of = sorted(producers.get(name, ()))
+                marker = (agent.name, name)
+                if len(producers_of) <= 1 or marker in reported_joins:
+                    continue
+                reported_joins.add(marker)
+                report.issues.append(
+                    ValidationIssue(
+                        "warning",
+                        "join_multiple_producers",
+                        f"agent {agent.name!r} joins {name!r}, which has "
+                        f"multiple declared producers ({', '.join(producers_of)}); "
+                        "ensure one artifact per key/type or set an explicit "
+                        "on_duplicate=LatestBy/selector policy",
+                        (agent.name,),
+                        name,
+                    )
+                )
     for artifact in sorted(all_consumed - all_produced - seed_names - resource_names):
         producers_of_it = sorted(
             agent for agent, types_ in consumers.items() if artifact in types_

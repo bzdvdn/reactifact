@@ -45,7 +45,7 @@ from ..application import Application
 from ..artifacts import Artifact
 from ..budget import Budget
 from ..config import RunConfig
-from ..consume import Consume, CorrelatedConsume
+from ..consume import Consume, CorrelatedConsume, DuplicatePolicy
 from ..events import EventType
 from ..interrupt import PendingAction, PendingQuestion
 from ..policy import RetryPolicy
@@ -140,6 +140,7 @@ class TypeRegistry:
 class _JoinSpec:
     key: Callable[[Any], Any]
     debounce: bool = False
+    on_duplicate: DuplicatePolicy = "error"
 
 
 @dataclass(frozen=True)
@@ -435,6 +436,7 @@ class Flow:
         *,
         key: Callable[[Any], Any] | None = None,
         debounce: bool = False,
+        on_duplicate: DuplicatePolicy = "error",
     ) -> tuple[Port[T], Port[U]]: ...
 
     @overload
@@ -443,6 +445,7 @@ class Flow:
         *ports: Port[Any],
         key: Callable[[Any], Any] | None = None,
         debounce: bool = False,
+        on_duplicate: DuplicatePolicy = "error",
     ) -> tuple[Port[Any], ...]: ...
 
     def join(
@@ -450,6 +453,7 @@ class Flow:
         *ports: Port[Any],
         key: Callable[[Any], Any] | None = None,
         debounce: bool = False,
+        on_duplicate: DuplicatePolicy = "error",
     ) -> tuple[Port[Any], ...]:
         """Correlate trigger ports into one all-of wake group.
 
@@ -460,12 +464,38 @@ class Flow:
 
         The node wakes once for a key when every joined type is present; a
         complete group is debounced when ``debounce=True``.
+
+        A type-keyed join requires each artifact type at most once; listing the
+        same type twice is rejected (use distinct wrapper models or a
+        predicate). If two same-type artifacts with distinct ids share a key at
+        runtime, the default `on_duplicate="error"` raises
+        `AmbiguousJoinError`; opt into `LatestBy(...)` or a selector policy only
+        when deterministic precedence is an explicit business rule.
         """
         if len(ports) < 2:
             raise ValueError("Flow.join needs at least two ports")
+        seen: dict[type[BaseModel], str] = {}
+        for port in ports:
+            for model in _union_parts(port.base_model):
+                if not isinstance(model, type) or not issubclass(model, BaseModel):
+                    continue
+                if model in seen:
+                    raise TypeError(
+                        f"Flow {self.name!r}: flow.join groups artifact type "
+                        f"{model.__name__!r} more than once; a type-keyed join "
+                        "cannot distinguish two same-type ports. Use distinct "
+                        "wrapper models or a predicate instead."
+                    )
+                seen[model] = port.name or model.__name__
+        if not (on_duplicate in ("error", "latest") or callable(on_duplicate)):
+            raise TypeError(
+                "Flow.join on_duplicate must be 'error', 'latest', LatestBy "
+                "or a selector callable"
+            )
         spec = _JoinSpec(
             key=key or (lambda _data: None),
             debounce=debounce,
+            on_duplicate=on_duplicate,
         )
         return tuple(replace(port, join=spec) for port in ports)
 
@@ -800,10 +830,11 @@ class Flow:
             consumes.append(
                 CorrelatedConsume(
                     key=join_spec.key,
-                    require=tuple(dict.fromkeys(require)),
+                    require=tuple(require),
                     require_conditions=conditions or None,
                     event_types=tuple(dict.fromkeys(events)),
                     debounce=join_spec.debounce,
+                    on_duplicate=join_spec.on_duplicate,
                 )
             )
         return consumes or None

@@ -30,7 +30,7 @@ from typing import (
 from pydantic import BaseModel
 
 from ..artifacts import Artifact
-from ..consume import Consume, CorrelatedConsume
+from ..consume import AmbiguousJoinError, Consume, CorrelatedConsume
 from ..context import Context
 from ..decisions import record_decision
 from ..di import from_key_of, is_injected
@@ -802,15 +802,21 @@ class CompiledNode:
                 continue
             if from_key_of(annotation) is not None or is_injected(annotation):
                 continue
-            _, resolved = self._resolve_artifact_param(
-                context,
-                event,
-                trigger,
-                join,
-                param_name,
-                annotation,
-                missing_ok=True,
-            )
+            try:
+                _, resolved = self._resolve_artifact_param(
+                    context,
+                    event,
+                    trigger,
+                    join,
+                    param_name,
+                    annotation,
+                    missing_ok=True,
+                )
+            except AmbiguousJoinError:
+                # Surface the typed error during node execution so
+                # isolate_errors/on_agent_error can handle it; read collection
+                # must not abort before dispatch.
+                continue
             for artifact in resolved:
                 if artifact.id in seen:
                     continue
@@ -843,9 +849,46 @@ class CompiledNode:
                     args[param_name] = None
                     continue
                 raise MissingResourceError(param_name, missing, step_name=self.name)
-            value, resolved = self._resolve_artifact_param(
-                context, event, trigger, join, param_name, annotation
-            )
+            try:
+                value, resolved = self._resolve_artifact_param(
+                    context, event, trigger, join, param_name, annotation
+                )
+            except AmbiguousJoinError as exc:
+                from ..audit import context_hash
+                from ..logging import current_context
+
+                correlation = current_context()
+                enriched = exc.with_context(
+                    agent=self.name,
+                    event_type=str(getattr(event.type, "value", event.type)),
+                    event_artifact_id=event.artifact_id,
+                    run_id=str(
+                        correlation.get("run_id")
+                        or getattr(context.resources, "run_id", "")
+                        or ""
+                    ),
+                    generation=int(correlation.get("generation") or 0),
+                    context_version=context.version,
+                    context_sha256=context_hash(context),
+                )
+                record_decision(
+                    "join_ambiguous",
+                    agent=self.name,
+                    step=self.name,
+                    reason=str(enriched),
+                    event=event,
+                    detail={
+                        "key": str(enriched.to_dict()["key"]),
+                        "type": enriched.artifact_type,
+                        "candidate_ids": ", ".join(enriched.candidate_ids),
+                        "policy": enriched.policy,
+                        "run_id": enriched.run_id,
+                        "generation": str(enriched.generation),
+                        "context_version": str(enriched.context_version or ""),
+                        "context_sha256": enriched.context_sha256,
+                    },
+                )
+                raise enriched from None
             args[param_name] = value
             if resolved:
                 call.resolved_params[param_name] = resolved

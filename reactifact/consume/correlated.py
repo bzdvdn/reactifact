@@ -3,13 +3,195 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
 
 from ..artifacts import Artifact, ArtifactType
 from ..context import Context
 from ..events import EventType
 from ..triggers import Trigger
 from .base import Consume
+
+DuplicatePolicy = (
+    Literal["error", "latest"] | Callable[[Any, Sequence[Artifact[Any]]], Artifact[Any]]
+)
+
+
+class JoinCandidate(BaseModel):
+    """One artifact that participated in an ambiguous join."""
+
+    artifact_id: str
+    artifact_type: str
+    version: int = 0
+    content_hash: str = ""
+
+
+class AmbiguousJoinError(RuntimeError):
+    """More than one artifact of a required type matches one join key.
+
+    Raised before a joined node runs/commits unless the join opts into an
+    explicit policy (`LatestBy` or a selector). It is never auto-escalated to
+    a `PendingQuestion`; a domain that wants HITL must opt into that too.
+
+    The error is also a replay handle: it records the join key/type, candidate
+    ids/versions/content hashes, the node/trigger, `run_id`/`generation` and
+    the state fingerprint (`context_version`/`context_sha256`) so a caller can
+    verify that a same-Context/session retry starts from the same state.
+    """
+
+    def __init__(
+        self,
+        key: Any,
+        artifact_type: type | str,
+        candidates: Sequence[Artifact[Any]] = (),
+        *,
+        joined_candidates: Sequence[JoinCandidate] | None = None,
+        agent: str = "",
+        event_type: str = "",
+        event_artifact_id: str = "",
+        run_id: str = "",
+        generation: int = 0,
+        context_version: int | None = None,
+        context_sha256: str = "",
+        policy: str = "error",
+        artifact_cls: type | None = None,
+        key_fn: Callable[[Any], Any] | None = None,
+    ) -> None:
+        self.key = key
+        self._artifact_cls = artifact_cls
+        self._key_fn = key_fn
+        self.artifact_type = (
+            artifact_type.__name__
+            if isinstance(artifact_type, type)
+            else str(artifact_type)
+        )
+        self.candidates: list[JoinCandidate] = (
+            list(joined_candidates)
+            if joined_candidates is not None
+            else [
+                JoinCandidate(
+                    artifact_id=artifact.id,
+                    artifact_type=type(artifact.data).__name__,
+                    version=artifact.version,
+                    content_hash=artifact.content_hash,
+                )
+                for artifact in candidates
+            ]
+        )
+        self.agent = agent
+        self.event_type = event_type
+        self.event_artifact_id = event_artifact_id
+        self.run_id = run_id
+        self.generation = generation
+        self.context_version = context_version
+        self.context_sha256 = context_sha256
+        self.policy = policy
+        ids = ", ".join(self.candidate_ids)
+        super().__init__(
+            f"ambiguous join for {self.artifact_type} key={key!r}: "
+            f"multiple artifacts match ({ids}); use a stable id per business "
+            "entity or an explicit on_duplicate=LatestBy/selector policy"
+        )
+
+    @property
+    def candidate_ids(self) -> list[str]:
+        return [candidate.artifact_id for candidate in self.candidates]
+
+    def with_context(
+        self,
+        *,
+        agent: str = "",
+        event_type: str = "",
+        event_artifact_id: str = "",
+        run_id: str = "",
+        generation: int = 0,
+        context_version: int | None = None,
+        context_sha256: str = "",
+    ) -> AmbiguousJoinError:
+        """Return a copy enriched with execution/replay context."""
+        return AmbiguousJoinError(
+            self.key,
+            self.artifact_type,
+            joined_candidates=self.candidates,
+            agent=agent or self.agent,
+            event_type=event_type or self.event_type,
+            event_artifact_id=event_artifact_id or self.event_artifact_id,
+            run_id=run_id or self.run_id,
+            generation=generation or self.generation,
+            context_version=(
+                context_version if context_version is not None else self.context_version
+            ),
+            context_sha256=context_sha256 or self.context_sha256,
+            policy=self.policy,
+            artifact_cls=self._artifact_cls,
+            key_fn=self._key_fn,
+        )
+
+    @staticmethod
+    def _json_key(value: Any) -> Any:
+        if value is None or isinstance(value, (str, int, float, bool)):
+            return value
+        if isinstance(value, (list, tuple)):
+            return [AmbiguousJoinError._json_key(item) for item in value]
+        if isinstance(value, dict):
+            return {
+                str(key): AmbiguousJoinError._json_key(item)
+                for key, item in value.items()
+            }
+        return str(value)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "error": type(self).__name__,
+            "message": str(self),
+            "artifact_type": self.artifact_type,
+            "key": self._json_key(self.key),
+            "candidates": [
+                candidate.model_dump(mode="json") for candidate in self.candidates
+            ],
+            "candidate_ids": self.candidate_ids,
+            "agent": self.agent,
+            "event_type": self.event_type,
+            "event_artifact_id": self.event_artifact_id,
+            "run_id": self.run_id,
+            "generation": self.generation,
+            "context_version": self.context_version,
+            "context_sha256": self.context_sha256,
+            "policy": self.policy,
+        }
+
+
+@dataclass(frozen=True)
+class LatestBy:
+    """Explicit join duplicate policy: pick the latest candidate by a key.
+
+    `field` may be an artifact attribute (`"version"`, `"created_at"`) or a
+    callable taking the `Artifact`; ties break deterministically by artifact
+    id. Use `LatestBy("version")` or `LatestBy("created_at")` only when the
+    latest artifact is the real business rule, not as a silent default.
+    """
+
+    field: str | Callable[[Artifact[Any]], Any] = "created_at"
+
+    def _value(self, artifact: Artifact[Any]) -> Any:
+        if callable(self.field):
+            return self.field(artifact)
+        if hasattr(artifact, self.field):
+            return getattr(artifact, self.field)
+        return getattr(artifact.data, self.field)
+
+    def __call__(self, key: Any, candidates: Sequence[Artifact[Any]]) -> Artifact[Any]:
+        del key
+        if not candidates:
+            raise ValueError("LatestBy needs at least one candidate")
+
+        def rank(artifact: Artifact[Any]) -> tuple[bool, Any, str]:
+            value = self._value(artifact)
+            return (value is not None, value if value is not None else 0, artifact.id)
+
+        return max(candidates, key=rank)
 
 
 class IdempotentConsume(Consume):
@@ -147,13 +329,28 @@ class CorrelatedConsume(Consume):
         wakes: bool = True,
         debounce: bool = False,
         cross_turn: bool = False,
+        on_duplicate: DuplicatePolicy = "error",
     ):
         if not require:
             raise ValueError(
                 "CorrelatedConsume needs at least one required artifact type"
             )
+        if len(set(require)) != len(require):
+            names = ", ".join(getattr(item, "__name__", str(item)) for item in require)
+            raise TypeError(
+                "CorrelatedConsume/join require each artifact type once; "
+                f"got duplicate types in ({names}). Use distinct wrapper models "
+                "or a predicate instead."
+            )
+        if not (on_duplicate in ("error", "latest") or callable(on_duplicate)):
+            raise TypeError(
+                "on_duplicate must be 'error', 'latest', LatestBy or a selector callable"
+            )
         self.key = key
         self.require = tuple(require)
+        self.on_duplicate: DuplicatePolicy | LatestBy = (
+            LatestBy("created_at") if on_duplicate == "latest" else on_duplicate
+        )
         self.require_conditions = dict(require_conditions or {})
         self.forbid = tuple(forbid)
         self.forbid_conditions = dict(forbid_conditions or {})
@@ -173,13 +370,61 @@ class CorrelatedConsume(Consume):
         condition = self.require_conditions.get(part_type)
         return condition is None or condition(artifact.data)
 
-    def _groups(self, context: Context) -> dict[Any, dict[ArtifactType, Artifact[Any]]]:
-        groups: dict[Any, dict[ArtifactType, Artifact[Any]]] = {}
+    def _group_candidates(
+        self, context: Context
+    ) -> dict[Any, dict[ArtifactType, list[Artifact[Any]]]]:
+        groups: dict[Any, dict[ArtifactType, list[Artifact[Any]]]] = {}
         for part_type in self.require:
             for artifact in context.list_artifacts(part_type):
                 if not self._passes_require(part_type, artifact):
                     continue
-                groups.setdefault(self.key(artifact.data), {})[part_type] = artifact
+                groups.setdefault(self.key(artifact.data), {}).setdefault(
+                    part_type, []
+                ).append(artifact)
+        return groups
+
+    def _choose_duplicate(
+        self,
+        key: Any,
+        part_type: ArtifactType,
+        candidates: Sequence[Artifact[Any]],
+    ) -> Artifact[Any]:
+        policy = self.on_duplicate
+        if policy == "error":
+            raise AmbiguousJoinError(
+                key,
+                part_type,
+                candidates,
+                artifact_cls=part_type if isinstance(part_type, type) else None,
+                key_fn=self.key,
+            )
+        if policy == "latest":
+            return LatestBy("created_at")(key, candidates)
+        if isinstance(policy, LatestBy):
+            return policy(key, candidates)
+        selected = policy(key, candidates)
+        if not isinstance(selected, Artifact) or selected.id not in {
+            item.id for item in candidates
+        }:
+            raise TypeError(
+                "join on_duplicate selector must return one of the candidate artifacts"
+            )
+        return selected
+
+    def _groups(self, context: Context) -> dict[Any, dict[ArtifactType, Artifact[Any]]]:
+        groups: dict[Any, dict[ArtifactType, Artifact[Any]]] = {}
+        for key, by_type in self._group_candidates(context).items():
+            selected: dict[ArtifactType, Artifact[Any]] = {}
+            for part_type in self.require:
+                candidates = by_type.get(part_type)
+                if not candidates:
+                    continue
+                selected[part_type] = (
+                    candidates[0]
+                    if len(candidates) == 1
+                    else self._choose_duplicate(key, part_type, candidates)
+                )
+            groups[key] = selected
         return groups
 
     def _blocked(self, k: Any, context: Context) -> bool:
@@ -217,9 +462,16 @@ class CorrelatedConsume(Consume):
         late-agent closures over a loop variable)."""
 
         def condition(artifact: Artifact[Any], context: Context) -> bool:
-            return self._passes_require(part_type, artifact) and self._group_ready(
-                self.key(artifact.data), context
-            )
+            if not self._passes_require(part_type, artifact):
+                return False
+            try:
+                return self._group_ready(self.key(artifact.data), context)
+            except AmbiguousJoinError:
+                # Schedule the joined node; its input resolution raises the
+                # typed error inside execution so isolate_errors/on_agent_error
+                # handle it like any other agent failure instead of aborting
+                # during trigger matching.
+                return True
 
         return condition
 
@@ -258,12 +510,15 @@ def JoinConsume(
     ),
     wakes: bool = True,
     debounce: bool = False,
+    on_duplicate: DuplicatePolicy = "error",
 ) -> CorrelatedConsume:
     """`CorrelatedConsume(require=parts)` — fires (and feeds inputs) only
     once artifacts of *every* type in `parts` exist, correlated by `key`,
     e.g. an approval gate waiting on a `Report` and its `PendingQuestion` by
-    `thread_id`. See `CorrelatedConsume`'s docstring for the mechanism and
-    why this is a thin factory over it, not its own class.
+    `thread_id`. `on_duplicate` defaults to `"error"`; pass `LatestBy(...)` or
+    a selector only when a deterministic precedence rule is explicit. See
+    `CorrelatedConsume`'s docstring for the mechanism and why this is a thin
+    factory over it, not its own class.
     """
     if len(parts) < 2:
         raise ValueError("JoinConsume needs at least two artifact types to join")
@@ -274,6 +529,7 @@ def JoinConsume(
         event_types=event_types,
         wakes=wakes,
         debounce=debounce,
+        on_duplicate=on_duplicate,
     )
 
 
@@ -320,9 +576,235 @@ def AbsentConsume(
     )
 
 
+class JoinCandidateDiff(BaseModel):
+    """A recorded join candidate whose current artifact changed."""
+
+    artifact_id: str
+    recorded_version: int
+    recorded_hash: str
+    current_version: int
+    current_hash: str
+
+
+ReplayMode = Literal["replay", "fresh_after_drift", "drift"]
+
+
+class ReplayDrift(BaseModel):
+    """State/candidate drift found before retrying an ambiguous join.
+
+    `mode` distinguishes a true same-state replay (`replay`) from a fresh run
+    whose drift was explicitly accepted (`fresh_after_drift`, with `accepted`
+    and a required `reason`), and from a rejected mismatch (`drift`).
+    """
+
+    expected_sha256: str
+    actual_sha256: str
+    hash_matches: bool
+    missing: list[str] = Field(default_factory=list)
+    changed: list[JoinCandidateDiff] = Field(default_factory=list)
+    added: list[JoinCandidate] = Field(default_factory=list)
+    mode: ReplayMode = "drift"
+    accepted: bool = False
+    reason: str = ""
+    actor: str = ""
+
+    @property
+    def candidates_changed(self) -> bool:
+        return bool(self.missing or self.changed or self.added)
+
+    def to_dict(self) -> dict[str, Any]:
+        return self.model_dump(mode="json")
+
+
+class ReplayRecord(BaseModel):
+    """Provenance artifact recording a replay check before a retry run."""
+
+    drift: ReplayDrift
+
+
+class ReplayStateMismatch(RuntimeError):
+    """The Context is not the same state recorded in AmbiguousJoinError."""
+
+    def __init__(
+        self,
+        expected_sha256: str,
+        actual_sha256: str,
+        drift: ReplayDrift,
+    ) -> None:
+        self.expected_sha256 = expected_sha256
+        self.actual_sha256 = actual_sha256
+        self.drift = drift
+        details: list[str] = []
+        if drift.missing:
+            details.append(f"missing={drift.missing}")
+        if drift.changed:
+            details.append(
+                "changed="
+                + ", ".join(
+                    f"{item.artifact_id}@{item.recorded_version}->{item.current_version}"
+                    for item in drift.changed
+                )
+            )
+        if drift.added:
+            details.append(f"added={[item.artifact_id for item in drift.added]}")
+        suffix = f" ({'; '.join(details)})" if details else ""
+        super().__init__(
+            "replay state mismatch: expected context_sha256="
+            f"{expected_sha256 or '(unrecorded)'}, actual={actual_sha256}{suffix}"
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "error": type(self).__name__,
+            "message": str(self),
+            "expected_sha256": self.expected_sha256,
+            "actual_sha256": self.actual_sha256,
+            "drift": self.drift.model_dump(mode="json"),
+        }
+
+
+def verify_replay_state(
+    error: AmbiguousJoinError,
+    context: Context,
+    *,
+    allow_drift: bool = False,
+    reason: str = "",
+    actor: str = "",
+) -> ReplayDrift:
+    """Verify a same-Context retry is still on the recorded state.
+
+    A `context_sha256` mismatch raises `ReplayStateMismatch` by default; pass
+    `allow_drift=True` with a non-empty `reason` (and optionally `actor`) to
+    deliberately start a fresh run and mark the returned drift as
+    `mode="fresh_after_drift"`, `accepted=True`. Candidate drift compares the
+    recorded `JoinCandidate`s with the current artifacts: missing ids, changed
+    version/content_hash, and added same-type artifacts matching the same key
+    when the join key is known. Record the returned drift in the new run's
+    provenance with `record_replay_provenance(context, drift)`.
+    """
+    from ..audit import context_hash
+
+    actual = context_hash(context)
+    expected = error.context_sha256
+    recorded_ids = {item.artifact_id for item in error.candidates}
+    missing: list[str] = []
+    changed: list[JoinCandidateDiff] = []
+    for item in error.candidates:
+        current = context.get(item.artifact_id)
+        if current is None:
+            missing.append(item.artifact_id)
+            continue
+        if current.version != item.version or current.content_hash != item.content_hash:
+            changed.append(
+                JoinCandidateDiff(
+                    artifact_id=item.artifact_id,
+                    recorded_version=item.version,
+                    recorded_hash=item.content_hash,
+                    current_version=current.version,
+                    current_hash=current.content_hash,
+                )
+            )
+    added: list[JoinCandidate] = []
+    artifact_cls: Any = error._artifact_cls
+    key_fn = error._key_fn
+    if artifact_cls is not None and key_fn is not None:
+        for artifact in context.list_artifacts(artifact_cls):
+            if artifact.id in recorded_ids:
+                continue
+            try:
+                matches = key_fn(artifact.data) == error.key
+            except Exception:  # noqa: BLE001 — drift inspection is best-effort
+                matches = False
+            if matches:
+                added.append(
+                    JoinCandidate(
+                        artifact_id=artifact.id,
+                        artifact_type=type(artifact.data).__name__,
+                        version=artifact.version,
+                        content_hash=artifact.content_hash,
+                    )
+                )
+    matches = actual == expected
+    drift = ReplayDrift(
+        expected_sha256=expected,
+        actual_sha256=actual,
+        hash_matches=matches,
+        missing=missing,
+        changed=changed,
+        added=added,
+        mode="replay" if matches else "drift",
+    )
+    if not matches:
+        if not allow_drift:
+            raise ReplayStateMismatch(expected, actual, drift)
+        if not reason.strip():
+            raise ValueError(
+                "verify_replay_state(allow_drift=True) requires a non-empty reason"
+            )
+        drift = drift.model_copy(
+            update={
+                "mode": "fresh_after_drift",
+                "accepted": True,
+                "reason": reason.strip(),
+                "actor": actor.strip(),
+            }
+        )
+    else:
+        drift = drift.model_copy(
+            update={"reason": reason.strip(), "actor": actor.strip()}
+        )
+    return drift
+
+
+def record_replay_provenance(
+    context: Context,
+    drift: ReplayDrift,
+    *,
+    artifact_id: str = "",
+) -> Artifact[ReplayRecord]:
+    """Write a replay check/accepted drift into the Context's provenance.
+
+    Call this before starting the retry run: the resulting `ReplayRecord`
+    artifact is surfaced by `AuditReport.replays` (JSON/Markdown), so an
+    auditor can tell a true `replay` from a `fresh_after_drift` run. Rejected
+    drift (`mode="drift"`) cannot be recorded; accepted drift must carry a
+    reason.
+    """
+    if drift.mode == "drift" or (not drift.hash_matches and not drift.accepted):
+        raise ValueError(
+            "cannot record unaccepted replay drift; pass allow_drift=True and "
+            "a reason to verify_replay_state()"
+        )
+    if drift.accepted and not drift.reason.strip():
+        raise ValueError("accepted replay drift requires a non-empty reason")
+    record = ReplayRecord(drift=drift)
+    target_id = artifact_id or (
+        f"replay:{drift.expected_sha256[:12] or 'none'}:{drift.actual_sha256[:12]}"
+    )
+    existing = context.get(target_id)
+    if existing is not None:
+        if existing.data == record:
+            return existing
+        updated = context.update(target_id, record)
+        assert updated is not None
+        return updated
+    return context.create(record, id=target_id)
+
+
 __all__ = [
     "AbsentConsume",
+    "AmbiguousJoinError",
     "CorrelatedConsume",
+    "DuplicatePolicy",
     "IdempotentConsume",
+    "JoinCandidate",
+    "JoinCandidateDiff",
     "JoinConsume",
+    "LatestBy",
+    "ReplayDrift",
+    "ReplayMode",
+    "ReplayRecord",
+    "ReplayStateMismatch",
+    "record_replay_provenance",
+    "verify_replay_state",
 ]
