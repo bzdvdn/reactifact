@@ -4,15 +4,23 @@ import asyncio
 import csv
 import hashlib
 import html as _html
+import io
 import re
 from abc import ABC, abstractmethod
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, Field
 
 from ._httpx import LoopBoundClient
+from .capture import (
+    ExtractorIdentity,
+    ResolvedSource,
+    canonical_content_bytes,
+    package_version,
+)
 
 
 class SourceRef(BaseModel):
@@ -76,6 +84,26 @@ class Source(ABC):
     async def resolve(self, ref: SourceRef) -> Any:
         """Resolves a reference into materialized data (e.g., text, structure)."""
         ...
+
+    async def resolve_captured(self, ref: SourceRef) -> ResolvedSource:
+        """Resolves a reference plus capture metadata for audit receipts.
+
+        The default hashes a canonical representation of the returned content
+        and marks the capture `PARTIAL` because it did not see the original
+        source bytes. Sources that can expose raw bytes/revisions override this
+        so `SourceCapture.raw_sha256` is the real source digest.
+        """
+        content = await self.resolve(ref)
+        return ResolvedSource(
+            content=content,
+            raw=canonical_content_bytes(content),
+            complete=False,
+        )
+
+    def capture_identity(self, ref: SourceRef) -> ExtractorIdentity:
+        """Identity of the extraction step; override for custom parsers/models."""
+        del ref
+        return ExtractorIdentity(id=type(self).__name__, version=package_version())
 
 
 def _token_overlap_score(text: str, query: str) -> float:
@@ -157,6 +185,23 @@ class FileSystemSource(Source):
             raise FileNotFoundError(f"File not found: {full_path}")
         return await asyncio.to_thread(full_path.read_text, encoding="utf-8")
 
+    async def resolve_captured(self, ref: SourceRef) -> ResolvedSource:
+        """Read raw file bytes and pin their digest with the decoded text."""
+        full_path = self.root / ref.locator
+        if not full_path.exists():
+            raise FileNotFoundError(f"File not found: {full_path}")
+        data = await asyncio.to_thread(full_path.read_bytes)
+        suffix = full_path.suffix.lower()
+        content_type = (
+            "text/markdown" if suffix in (".md", ".markdown") else "text/plain"
+        )
+        return ResolvedSource(
+            content=data.decode("utf-8"),
+            raw=data,
+            content_type=content_type,
+            complete=True,
+        )
+
 
 class CSVSource(Source):
     """CSV source: structured data, not text (§29).
@@ -186,9 +231,16 @@ class CSVSource(Source):
         self.scorer = scorer or _token_overlap_score
 
     @staticmethod
+    def _parse(data: bytes) -> list[list[str]]:
+        text = data.decode("utf-8")
+        return [
+            [(cell or "").strip() for cell in row]
+            for row in csv.reader(io.StringIO(text))
+        ]
+
+    @staticmethod
     def _read(path: Path) -> list[list[str]]:
-        with path.open(newline="", encoding="utf-8") as fh:
-            return [[(cell or "").strip() for cell in row] for row in csv.reader(fh)]
+        return CSVSource._parse(path.read_bytes())
 
     def search(self, query: str, limit: int = 10) -> list[SourceRef]:
         """Rank matching files by the configured scorer."""
@@ -243,6 +295,25 @@ class CSVSource(Source):
             return {"columns": [], "rows": []}
         return {"columns": rows[0], "rows": rows[1:]}
 
+    async def resolve_captured(self, ref: SourceRef) -> ResolvedSource:
+        """Return parsed rows plus the original CSV bytes' digest."""
+        full_path = self.root / ref.locator
+        if not full_path.exists():
+            raise FileNotFoundError(f"File not found: {full_path}")
+        data = await asyncio.to_thread(full_path.read_bytes)
+        rows = self._parse(data)
+        content = (
+            {"columns": rows[0], "rows": rows[1:]}
+            if rows
+            else {"columns": [], "rows": []}
+        )
+        return ResolvedSource(
+            content=content,
+            raw=data,
+            content_type="text/csv",
+            complete=True,
+        )
+
 
 _CSV_SEARCH_SAMPLE = 5
 
@@ -269,6 +340,15 @@ def _html_to_text(html: str) -> str:
     text = _html.unescape(without_tags)
     paragraphs = [p.strip() for p in re.split(r"\s*\n\s*", text) if p.strip()]
     return "\n".join(paragraphs).strip()
+
+
+@dataclass(frozen=True)
+class _CachedWebPage:
+    title: str
+    text: str
+    raw: bytes = b""
+    content_type: str = ""
+    source_revision: str = ""
 
 
 class WebSource(Source):
@@ -300,7 +380,7 @@ class WebSource(Source):
         self._fetch_loop: asyncio.AbstractEventLoop | None = None
         self._fetch_slots: asyncio.Semaphore | None = None
         self._urls: list[tuple[str, str]] = []
-        self._cache: dict[str, tuple[str, str]] = {}  # url -> (title, text)
+        self._cache: dict[str, _CachedWebPage] = {}
         self._timeout = timeout
         self._transport = transport
         self._headers = {"User-Agent": user_agent, "Accept": "text/html,*/*"}
@@ -333,10 +413,26 @@ class WebSource(Source):
         """Close the HTTP client (if one was created) on the current loop."""
         await self._http.aclose()
 
-    async def _fetch(self, url: str) -> str:
+    async def _fetch(self, url: str, title: str = "") -> _CachedWebPage:
         response = await self._get_client().get(url)
         response.raise_for_status()
-        return str(response.text)
+        html_text = str(response.text)
+        page_title = title
+        if not page_title:
+            match = re.search(r"<title[^>]*>(.*?)</title>", html_text, re.S | re.I)
+            page_title = match.group(1).strip() if match else url
+        headers = response.headers
+        content_type = str(headers.get("content-type", "")).split(";", 1)[0].strip()
+        revision = str(
+            headers.get("etag") or headers.get("last-modified") or ""
+        ).strip()
+        return _CachedWebPage(
+            title=page_title or url,
+            text=_html_to_text(html_text),
+            raw=bytes(response.content),
+            content_type=content_type,
+            source_revision=revision,
+        )
 
     def _slots(self) -> asyncio.Semaphore:
         """The fetch semaphore for the running loop (recreated on loop change)."""
@@ -346,8 +442,8 @@ class WebSource(Source):
             self._fetch_loop = loop
         return self._fetch_slots
 
-    async def _ensure(self, url: str, title: str = "") -> tuple[str, str]:
-        """Fetches and caches (title, text) for a URL if it is not cached yet.
+    async def _ensure(self, url: str, title: str = "") -> _CachedWebPage:
+        """Fetches and caches page text + raw bytes if not cached yet.
 
         Fetches are bounded by `max_concurrency`; the double check after
         acquiring a slot means concurrent `asearch` calls for the same URL
@@ -356,17 +452,7 @@ class WebSource(Source):
         if url not in self._cache:
             async with self._slots():
                 if url not in self._cache:
-                    html_text = await self._fetch(url)
-                    page_title = title
-                    if not page_title:
-                        match = re.search(
-                            r"<title[^>]*>(.*?)</title>", html_text, re.S | re.I
-                        )
-                        page_title = match.group(1).strip() if match else url
-                    self._cache[url] = (
-                        page_title,
-                        _html_to_text(html_text),
-                    )
+                    self._cache[url] = await self._fetch(url, title)
         return self._cache[url]
 
     def search(self, query: str, limit: int = 10) -> list[SourceRef]:
@@ -380,7 +466,7 @@ class WebSource(Source):
             entry = self._cache.get(url)
             if entry is None:
                 continue
-            page_title, text = entry
+            text = entry.text
             score = _token_overlap_score(text, query)
             if score <= 0:
                 continue
@@ -389,7 +475,7 @@ class WebSource(Source):
                     source_id=self.source_id,
                     locator=url,
                     score=round(score, 3),
-                    title=page_title or title,
+                    title=entry.title or title,
                     excerpt=text[:220],
                 )
             )
@@ -404,5 +490,16 @@ class WebSource(Source):
 
     async def resolve(self, ref: SourceRef) -> str:
         """Return the fetched text of the referenced URL."""
-        _, text = await self._ensure(ref.locator, ref.title)
-        return text
+        page = await self._ensure(ref.locator, ref.title)
+        return page.text
+
+    async def resolve_captured(self, ref: SourceRef) -> ResolvedSource:
+        """Return cleaned text plus raw response bytes/revision for capture."""
+        page = await self._ensure(ref.locator, ref.title)
+        return ResolvedSource(
+            content=page.text,
+            raw=page.raw,
+            content_type=page.content_type,
+            source_revision=page.source_revision,
+            complete=True,
+        )

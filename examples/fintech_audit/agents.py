@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from reactifact import Artifact, Context, Linked
+from reactifact.capture import SourceCapture, build_capture
 from reactifact.recipes import search_sources as search_source_refs
 from reactifact.recipes import source_ref_id
 from reactifact.sources import SourceRef
@@ -44,31 +45,58 @@ async def search_sources(
 
 async def materialize(
     context: Context, ref: Artifact[SourceRef]
-) -> Linked[Artifact[Table]] | Linked[Artifact[Policy]] | None:
-    """Resolves a `SourceRef` into a `Table` (CSV) or a `Policy` (Markdown)."""
+) -> (
+    tuple[
+        Linked[Artifact[SourceCapture]],
+        Linked[Artifact[Table]] | Linked[Artifact[Policy]],
+    ]
+    | None
+):
+    """Resolve a `SourceRef` into a captured `Table` (CSV) or `Policy` (Markdown)."""
     source = context.resources.get_source(ref.data.source_id)
     if source is None:
         return None
     try:
-        content = await source.resolve(ref.data)
+        resolution = await source.resolve_captured(ref.data)
     except Exception:  # a missing/unreadable source is a None, not a crash
         return None
 
     doc_id = f"doc:{ref.data.locator}"
+    capture_id = f"capture:{doc_id}"
+    capture = build_capture(
+        source_id=ref.data.source_id,
+        locator=ref.data.locator,
+        fragment=ref.data.fragment,
+        resolution=resolution,
+        extractor=source.capture_identity(ref.data),
+        retrieval={
+            "source_id": ref.data.source_id,
+            "locator": ref.data.locator,
+        },
+    )
+    capture_result = Linked(
+        Artifact(capture, id=capture_id),
+        links=[("materialized_from", ref)],
+    )
+    doc_links: list[tuple[str, Any]] = [
+        ("materialized_from", ref),
+        ("extracted_from", capture_id),
+    ]
+    content = resolution.content
     if ref.data.metadata.get("structured") and isinstance(content, dict):
         table = Table(
             columns=list(content.get("columns", [])),
             rows=list(content.get("rows", [])),
             locator=ref.data.locator,
         )
-        return Linked(
-            Artifact(table, id=doc_id),
-            links=[("materialized_from", ref)],
+        return (
+            capture_result,
+            Linked(Artifact(table, id=doc_id), links=doc_links),
         )
     policy = Policy(text=str(content), locator=ref.data.locator)
-    return Linked(
-        Artifact(policy, id=doc_id),
-        links=[("materialized_from", ref)],
+    return (
+        capture_result,
+        Linked(Artifact(policy, id=doc_id), links=doc_links),
     )
 
 

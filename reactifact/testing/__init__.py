@@ -19,6 +19,16 @@ from .assertions import (
     RelationAssertions,
     ToolAssertions,
 )
+from .calibration import (
+    CalibrationOutcome,
+    CalibrationReport,
+    CalibrationStatus,
+    FixtureCase,
+    FixtureManifest,
+    build_fixture_manifest,
+    calibrate_extractor,
+    fixture_case,
+)
 from .client import TestChat, TestPipeline
 from .events import EventCallback, ScenarioEvent
 from .exceptions import AssertionFailure, ScenarioError, ScenarioSkip
@@ -42,8 +52,13 @@ from .trace_scenario import TraceScenario, scenario_from_trace
 __all__ = [
     "ArtifactAssertions",
     "AssertionFailure",
+    "CalibrationOutcome",
+    "CalibrationReport",
+    "CalibrationStatus",
     "ErrorAssertions",
     "EventCallback",
+    "FixtureCase",
+    "FixtureManifest",
     "GoldenRun",
     "LLMAssertions",
     "Mode",
@@ -70,9 +85,12 @@ __all__ = [
     "TraceScenario",
     "assert_golden",
     "assert_golden_file",
+    "build_fixture_manifest",
+    "calibrate_extractor",
     "capture",
     "collect",
     "current_result",
+    "fixture_case",
     "mode_from_env",
     "prompt_hashes",
     "replay_resources",

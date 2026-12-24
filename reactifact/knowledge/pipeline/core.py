@@ -28,6 +28,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal, cast
 
+from ...capture import CaptureStore
 from ...observe import instrument_embedder, instrument_indexer
 from ...providers import EmbeddingProvider
 from .._closers import aclose_of
@@ -95,6 +96,8 @@ class KnowledgePipeline:
         source_id: str | None = None,
         acl: Sequence[str] | None = None,
         document_concurrency: int = 1,
+        capture: bool = False,
+        capture_store: CaptureStore | None = None,
     ) -> None:
         self.connector = connector
         resolved_source_id = source_id or getattr(connector, "source_id", None)
@@ -114,6 +117,9 @@ class KnowledgePipeline:
         if document_concurrency < 1:
             raise ConfigError("document_concurrency must be >= 1")
         self.document_concurrency = document_concurrency
+        #: Pin raw-source/extractor metadata on every extracted Document.
+        self.capture = bool(capture or capture_store is not None)
+        self.capture_store = capture_store
         self._run_lock = asyncio.Lock()
 
     @classmethod
@@ -327,6 +333,8 @@ class KnowledgePipeline:
             batch_size=batch_size,
             offload=self.offload,
             should_cancel=should_cancel,
+            capture=self.capture,
+            capture_store=self.capture_store,
         )
         _progress(state, "start")
         await _fetch(state)

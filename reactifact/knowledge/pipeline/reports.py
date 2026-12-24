@@ -20,6 +20,7 @@ into `reactifact.Source` / `reactifact.Step`.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any
 
 from ..models import (
     IngestStatus,
@@ -33,6 +34,8 @@ class IngestFailure:
     uri: str
     stage: str
     error: str
+    #: Failed `SourceCapture` (status/error/raw digest) when capture is enabled.
+    capture: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)

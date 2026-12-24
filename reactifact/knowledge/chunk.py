@@ -139,12 +139,15 @@ def _chunk_metadata(
     chunk_index: int,
 ) -> dict[str, object]:
     """Stable citation coordinates merged into every chunk."""
-    return {
+    metadata: dict[str, object] = {
         "title": document.title,
         "heading": heading,
         "section_index": section_index,
         "chunk_index": chunk_index,
     }
+    if "capture" in document.metadata:
+        metadata["capture"] = document.metadata["capture"]
+    return metadata
 
 
 def section_text(document: Document, section: Section) -> str:

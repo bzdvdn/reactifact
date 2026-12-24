@@ -22,6 +22,15 @@ from __future__ import annotations
 import asyncio
 from typing import cast
 
+from ...capture import (
+    CaptureStatus,
+    ExtractorIdentity,
+    ResolvedSource,
+    SourceCapture,
+    build_capture,
+    package_version,
+)
+from ...hashing import content_hash as canonical_hash
 from ..connectors import ListingConnector, has_listing
 from ..docstore import DocEntry
 from ..errors import PipelineError, SourceError
@@ -36,7 +45,7 @@ from ..models import (
 )
 from ..offload import run_with
 from .reports import IngestFailure
-from .state import _check_cancel, _progress, _RunState
+from .state import _check_cancel, _progress, _RunState, _signature
 
 
 async def _fetch(state: _RunState) -> None:
@@ -86,6 +95,51 @@ async def _fetch(state: _RunState) -> None:
             )
             for artifact in state.artifacts
         ]
+
+
+def _capture_identity(state: _RunState) -> ExtractorIdentity:
+    return ExtractorIdentity(
+        id=type(state.extractor).__name__,
+        version=package_version(),
+        config_sha256=canonical_hash({"extractor": _signature(state.extractor)}),
+    )
+
+
+def _document_capture(
+    state: _RunState,
+    artifact: RawDocument,
+    listed: DocumentMeta | None,
+    *,
+    status: CaptureStatus = CaptureStatus.OK,
+    error: str = "",
+) -> SourceCapture:
+    revision = listed.fingerprint if listed is not None else ""
+    if not revision:
+        for key in ("source_revision", "etag", "version"):
+            value = artifact.metadata.get(key)
+            if isinstance(value, str) and value:
+                revision = value
+                break
+    resolution = ResolvedSource(
+        content=artifact.data,
+        raw=artifact.data,
+        content_type=artifact.content_type,
+        source_revision=revision,
+        complete=status is CaptureStatus.OK,
+    )
+    return build_capture(
+        source_id=state.source_id,
+        locator=artifact.uri,
+        resolution=resolution if status is CaptureStatus.OK else None,
+        extractor=_capture_identity(state),
+        status=status,
+        error=error,
+        retrieval={
+            "source_id": state.source_id,
+            "uri": artifact.uri,
+            "step_id": artifact.step_id,
+        },
+    )
 
 
 async def _run_batch(state: _RunState) -> None:
@@ -159,6 +213,19 @@ async def _extract(state: _RunState) -> None:
             try:
                 _check_cancel(state)
                 document = await state.extractor.extract(artifact)
+                if state.capture:
+                    capture = _document_capture(state, artifact, listed)
+                    if state.capture_store is not None:
+                        await state.capture_store.put(artifact.data)
+                        capture = capture.model_copy(update={"raw_archived": True})
+                    document = document.model_copy(
+                        update={
+                            "metadata": {
+                                **document.metadata,
+                                "capture": capture.model_dump(mode="json"),
+                            }
+                        }
+                    )
                 chunks = await state.chunker.chunk(document)
                 if state.archive is not None:
                     await state.archive.put(state.source_id, document)
@@ -178,8 +245,24 @@ async def _extract(state: _RunState) -> None:
                     f"failed on artifact {artifact.uri}: {error}"
                 ) from error
             state.failed += 1
+            failed_capture = (
+                _document_capture(
+                    state,
+                    artifact,
+                    listed,
+                    status=CaptureStatus.FAILED,
+                    error=f"{type(error).__name__}: {error}",
+                ).model_dump(mode="json")
+                if state.capture
+                else None
+            )
             state.failures.append(
-                IngestFailure(uri=artifact.uri, stage="extract", error=str(error))
+                IngestFailure(
+                    uri=artifact.uri,
+                    stage="extract",
+                    error=str(error),
+                    capture=failed_capture,
+                )
             )
             # Keep the previous version's points/state: a transient extract
             # failure must not look like a deleted document, and the next

@@ -316,7 +316,7 @@ class IngestReportArtifact(BaseModel):
     documents_skipped: int = 0
     documents_deleted: int = 0
     documents_failed: int = 0
-    failures: list[dict[str, str]] = []
+    failures: list[dict[str, Any]] = []
     embed_cache_hits: int = 0
     embed_cache_misses: int = 0
     status: str = "ok"
@@ -378,7 +378,12 @@ def _artifact(
         documents_deleted=report.documents_deleted,
         documents_failed=report.documents_failed,
         failures=[
-            {"uri": failure.uri, "stage": failure.stage, "error": failure.error}
+            {
+                "uri": failure.uri,
+                "stage": failure.stage,
+                "error": failure.error,
+                **({"capture": failure.capture} if failure.capture else {}),
+            }
             for failure in report.failures
         ],
         embed_cache_hits=report.embed_cache_hits,

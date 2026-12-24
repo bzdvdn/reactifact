@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from ...capture import CaptureStore
 from ..archive import DocumentArchive
 from ..chunk import Chunker
 from ..connectors import Connector
@@ -63,6 +64,8 @@ class _RunState:
     batch_size: int | None = None
     offload: OffloadPolicy = field(default_factory=OffloadPolicy)
     should_cancel: Callable[[], bool] | None = None
+    capture: bool = False
+    capture_store: CaptureStore | None = None
     use_listing: bool = False
     wanted: set[str] = field(default_factory=set)
     uri_by_meta: dict[str, DocumentMeta] = field(default_factory=dict)
