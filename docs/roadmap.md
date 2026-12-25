@@ -79,14 +79,21 @@ _Last reviewed: 2026-12-24 (0.46 line + temporal snapshot follow-ups)._
     `code_version_dirty` schema fields (and Markdown rendering),
     `register_canonicalizer(tag, fn)` + golden `canonical-json-v1` fixture, plus
     the support example's `Reply.approval_state`
-    (`approved`/`rejected`/`stale`/`expired`/`legacy`), stored approval hash
-    tags with legacy pre-0.46 verification, `refund:{order_id}` business key and
+    (`approved`/`rejected`/`stale`/`expired`/`legacy`/`unverifiable`),
+    frozen `reactifact.legacy.canonical_json_v1` vector + recorded
+    `approval_hash_canonicalization`, `refund:{order_id}` business key and
     literal formatter-token/exact-multiset reply validation;
   - `FixtureManifest` / `CalibrationReport` / `calibrate_extractor` in
     `reactifact.testing`: frozen manifest hash, separate fixture authorship,
     `n`/seeds/false-negative/false-positive rates and status, explicitly a
     measurement rather than a per-run certificate (selection bias remains out
-    of scope).
+    of scope);
+  - typed artifact expectations (`Expectation`, `ExpectationOp`,
+    `ExpectationAction`, `ExpectationManifest`, `ExpectationResult`,
+    `ExpectationViolation`): attached to nodes, checked before commit, BLOCK
+    fails loudly and FLAG records a deviation artifact/trace decision, with
+    the content-addressed manifest seeded into Context and surfaced in
+    `AuditReport`.
 - **0.47+ additive line.** Next focus is optional token-aware context
   budgeting/compaction, bridging `ToolPolicy` approval decisions into HITL
   flows, shared storage/pool lifecycle, catalog/concurrency polish,
@@ -108,24 +115,31 @@ _Last reviewed: 2026-12-24 (0.46 line + temporal snapshot follow-ups)._
     approval `PendingQuestion` is pending, mark/surface the question as `stale`
     before `finalize` (trace/UI), keeping `stale`/`expired`/`rejected` distinct
     instead of only reporting the mismatch when the answer is applied.
+  - Expectation extensions: cross-artifact/aggregate predicates (for example
+    per-message grades vs an aggregate verdict), policy composition with
+    `Verify`/`Guardrail`, versioned expectation registry and dashboard/UI.
   - Claim-to-test mapping: list the test names that back each documented claim
     next to the claim so review can check the sentence against the suite.
-  - Business-key effect-ledger helpers: unique partial index on `order_id`
-    where `kind='refund'` (uniqueness belongs to the intent, never failed
-    attempts — keep attempts in their own table or exclude them by predicate)
-    and lookup by order id (not key string); intent row written before the
-    external call, reconciler settling pending rows by order id, concurrent
-    worker tests, and a one-retention-window alias/read-by-order-id migration
-    path for pre-release keys. During migration take a row/advisory lock on
-    `order_id` before insert, and make the reconciler deterministic (prefer the
-    succeeded row, assert amount/currency agree, otherwise flag for review).
-    Idempotency retention is
+  - Business-key effect-ledger helpers: explicit model — immutable intent row
+    per `order_id` (partial unique index on `order_id` where `kind='refund'`)
+    with attempts in a separate log, or attempts sharing the table with
+    `failed` excluded by predicate and a documented retry transition; uniquely
+    belongs to the intent, never failed attempts. Lookup by order id (not key
+    string); intent row written before the external call, reconciler settling
+    pending rows by order id, concurrent worker tests, and a
+    one-retention-window alias/read-by-order-id migration path for pre-release
+    keys. Always lock `order_id` before reading ledger rows, use a short
+    lock timeout (e.g. 3s) with a retryable error, and never auto-retry a refund
+    create without the caller's idempotency key. During migration make the
+    reconciler deterministic (prefer the succeeded row, assert amount/currency
+    agree, otherwise flag for review). Idempotency retention is
     `max(longest retry window, longest approval window) + margin`, separate from
     trace retention; use the DB `now()` for the window (record it beside app
     time if app-side skew grace is kept), have the pruner refuse keys
     referenced by a pending decision or open reconciler row, and make the
     dry-run report include the count, kept/refused reasons, a digest of the
-    would-delete set and a per-run deletion cap.
+    would-delete set (including cutoff and DB `now()`) and a per-run deletion
+    cap of `min(absolute_limit, percentage_of_current_table)`.
 - **Warehouse/table snapshot capture (0.47+).** SQL/warehouse Sources should pin
   data snapshots, not only artifact versions: a `TableSnapshot`/`WarehouseSource`
   capture with warehouse/table/partition, `snapshot_id`/`as_of`/`query_id`, a

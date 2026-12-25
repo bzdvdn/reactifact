@@ -62,6 +62,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   `mutating` metadata and the `Context` authorizer; blocked calls surface as
   `TOOL_BLOCKED` observations (`FORBIDDEN:`/`APPROVAL_REQUIRED:`) and each
   decision is recorded as a `tool_policy` trace decision.
+- **Typed artifact expectations.** `reactifact.expectations` (also exported from
+  `reactifact`) adds `Expectation`, enum `ExpectationOp` (`EQ`/`NE`/`IN`/
+  `NOT_IN`/`EXISTS`/`NOT_EXISTS`/`GT`/`GE`/`LT`/`LE`/`CONTAINS`/`MATCHES`),
+  `ExpectationAction` (`BLOCK`/`FLAG`), `ExpectationManifest`,
+  `ExpectationResult`, `ExpectationViolation`,
+  `build_expectation_manifest` and `evaluate_expectation`. Attach expectations
+  to a node (`flow.node(..., expectations=[...],
+  on_expectation_violation=ExpectationAction.BLOCK)`) and they are checked
+  before commit: `BLOCK` raises typed `ExpectationViolation` with no patch
+  committed; `FLAG` records an `ExpectationResult` artifact and trace decision.
+  `ExpectationManifest` (content-addressed by expectation id/spec) is seeded in
+  the Context before the first turn and surfaced by `AuditReport.
+  expectation_manifests`/`expectation_results` (JSON/Markdown).
 - **Audit receipt version metadata, hash scope and canonicalization tags.**
   `reactifact.audit.AuditReport` now records `code_version`
   (`REACTIFACT_CODE_VERSION` or the installed reactifact version),
@@ -91,6 +104,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   materialized_from--> SourceRef` and records failed resolutions; `AuditReport.
   captures` + Markdown expose raw SHA-256, extractor identity and status, and
   `examples/fintech_audit` now includes captures in its audit report.
+- **Approval lifecycle state in recipes.** `reactifact.recipes` exports
+  `ApprovalState` (`approved`/`rejected`/`stale`/`expired`/`legacy`/
+  `unverifiable`), shared by approval recipes and applications instead of
+  being defined inside an example.
 - **Hardened support example.** `examples/support` now uses order-scoped stable
   ids and `Decision.refund_key` (`refund:{order_id}`) for external idempotency
   (a policy bump keeps the same business key; `policy_version` stays in the
@@ -98,10 +115,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   exact `Decision` content hash with the hash algorithm/canonicalization tags
   stored on the question (`decision_hash_algorithm`,
   `decision_hash_canonicalization`) and a TTL (`approval_ttl_seconds`), verifies
-  untagged pre-0.46 pending questions with the legacy canonicalizer and marks
-  them `LEGACY` (instead of mass `STALE`) while rejecting stale/expired
-  approvals with distinct states in `Reply.approval_state` (so an expired
-  request is not read as a manager rejection in the audit trail). The LLM reply
+  untagged pre-0.46 pending questions with the frozen
+  `reactifact.legacy.canonical_json_v1` canonicalizer (locked with a test
+  vector) and marks them `LEGACY` (instead of mass `STALE`); missing
+  binding/hash metadata or unsupported verifiers become `UNVERIFIABLE`, and
+  stale/expired approvals keep distinct states in `Reply.approval_state` (so an
+  expired request is not read as a manager rejection in the audit trail).
+  `Reply.approval_hash_canonicalization` records the verifier tag used. The LLM reply
   validator now compares against the formatter's literal numeric/currency tokens
   with an exact multiset/length (rejecting `$1,000`, `€89.00`, repeated
   `$89.00`, bare duplicates and locale variants rather than subset-matching),

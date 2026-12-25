@@ -58,6 +58,43 @@ result = app.run(Question(text="hello"))
   `T | None`, `Context`, инжектированные ресурсы).
 - `Application`/`RunConfig` владеют ресурсами, бюджетом, трейсингом и транспортами.
 
+## Предзарегистрированные ожидания артефактов
+
+Привяжите типизированные `Expectation` к ноде; они проверяются после возврата
+ноды и до коммита патча. `ExpectationOp` и `ExpectationAction` — enum'ы, а не
+строковые флаги:
+
+```python
+# not-run: illustrative — Question/Answer — модели выше
+from reactifact import Expectation, ExpectationAction, ExpectationOp
+
+out = flow.node(
+    answer,
+    inputs={"question": question},
+    name="answer",
+    expectations=[
+        Expectation(
+            id="non-empty-answer",
+            artifact_type=Answer,
+            field="text",
+            op=ExpectationOp.MATCHES,
+            value=r"\S",
+            description="ответ не должен быть пустым",
+        )
+    ],
+    on_expectation_violation=ExpectationAction.BLOCK,
+)
+```
+
+`BLOCK` бросает `ExpectationViolation` до коммита; `FLAG` записывает
+типизированный артефакт `ExpectationResult` (с `artifact_id`) и trace-decision
+`expectation_failed`, не роняя run — удобно для пост-фактум анализа.
+`flow.expectation_manifest()` возвращает content-addressed
+`ExpectationManifest`; runtime кладёт его в Context до первого хода, а
+`AuditReport` отдаёт `expectation_manifests` / `expectation_results`, так что
+receipt можно сверить с обязательством, зафиксированным до исполнения.
+Кросс-артефактные/агрегатные предикаты и UI реестра ожиданий — следующие шаги.
+
 ## HITL: человек — полноценный участник
 
 Пауза для человека — артефакт (`PendingQuestion`). Верните `Human[AnswerModel]`

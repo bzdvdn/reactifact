@@ -39,9 +39,11 @@ Changelog). При бампе версии:
   extraction receipts и калибровка (`SourceCapture`/`CaptureStore`,
   `verify_extraction`, `Attestation`, `FixtureManifest`/`calibrate_extractor`),
   join ambiguity guards (`AmbiguousJoinError`/`LatestBy`/replay provenance),
-  поля audit-отчёта hash scope/canonicalization/dirty-version и усиленный
-  support-пример (business-key idempotency, decision-bound HITL, строгая
-  numeric-валидация ответа). PostgreSQL-хранилища по умолчанию используют схему
+  поля audit-отчёта hash scope/canonicalization/dirty-version, типизированные
+  pre-commit expectation'ы нод (`Expectation`/`ExpectationManifest`, enum-операции/
+  действия, BLOCK/FLAG и поля receipt), общий lifecycle-enum `ApprovalState` и
+  усиленный support-пример (business-key idempotency, decision-bound HITL,
+  строгая numeric-валидация ответа). PostgreSQL-хранилища по умолчанию используют схему
   `reactifact` с проверкой legacy-таблиц. Breaking: `ToolLoop.on_event`
   принимает типизированные события, а существующие таблицы Postgres в `public`
   нужно либо открыть через `schema="public"`, либо перенести в `reactifact` —

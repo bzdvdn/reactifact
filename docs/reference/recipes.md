@@ -24,6 +24,10 @@ Reusable agent shapes. Recipes are documented by example in [Recipes](../en/reci
 
 ::: reactifact.recipes.ApprovalIntent
 
+### `ApprovalState`
+
+::: reactifact.recipes.ApprovalState
+
 ### `ConversationMessage`
 
 ::: reactifact.recipes.ConversationMessage

@@ -63,6 +63,7 @@ app = flow.compile(config=RunConfig(traces=True))
 | `AmbiguousJoinError` / `JoinCandidate` / `LatestBy` | join ambiguity error (candidates, agent, event, run/generation, context hash, `to_dict()`) and explicit latest-by policy (`reactifact` / `reactifact.consume`) |
 | `verify_replay_state` / `ReplayStateMismatch` / `ReplayDrift` | same-Context retry guard: hard-fails on `context_sha256` mismatch with missing/changed/added `JoinCandidate` drift; explicit `allow_drift=True` requires reason/actor and marks `fresh_after_drift` |
 | `record_replay_provenance` / `ReplayRecord` | writes replay/drift result into the Context; surfaced by `AuditReport.replays` (JSON/Markdown) to distinguish true replay from drift-accepted fresh run |
+| `Expectation` / `ExpectationOp` / `ExpectationAction` | typed pre-registered artifact expectation attached via `flow.node(expectations=[...], on_expectation_violation=...)`; enum ops and BLOCK/FLAG |
 | `flow.connect(source, target)` | bind a source port to a node input port |
 | `flow.output(port)` | mark a terminal port |
 | `flow.groups` / `flow.pipeline` | cached compiled native groups / compiled definition snapshot (`turn_schedule` is `StagedSchedule` when stages are declared) |
@@ -129,7 +130,7 @@ for every option.
 | Area | Builders / helpers |
 | --- | --- |
 | LLM / tools | `llm_step`, `create_tool_agent`, `run_tool_loop` (deprecated compat), `ObservationStore`, `InMemoryObservationStore`, `ObservationStoreCompactor`, `make_observation_read_tool`, `parse_textual_tool_calls`, `parse_tool_calls_with_textual`, `looks_like_tool_markup` |
-| Flow / control | `add_router`, `add_approval_gate`, `add_approval_interpreter`, `add_approval_clarifier`, `add_status_transition`, `add_plan_execute`, `add_reflection_loop` |
+| Flow / control | `add_router`, `add_approval_gate`, `add_approval_interpreter`, `add_approval_clarifier`, `ApprovalState`, `add_status_transition`, `add_plan_execute`, `add_reflection_loop` |
 | Memory / conversation | `add_window_summarizer`, `add_window_pruner`, `add_rolling_digest_summarizer`, `llm_summarizer`, `llm_digest_summarizer`, `add_turn_context`, `Conversation`, `ConversationMessage`, `Transcript`, `MessageSpec`, `TurnContext`, `TurnFacts` |
 | Retrieval / sources | `add_search_sources`, `search_sources`, `source_ref_id`, `add_materialize_doc` |
 | Cleanup / seed | `add_scoped_cleanup`, `add_keyed_cleanup`, `add_cleanup_plan`, `add_ephemeral_cleanup`, `add_prefixed_cleanup`, `add_seed_request`, `add_seed_identity` |
@@ -163,7 +164,7 @@ for every option.
 
 | Area | Symbols |
 | --- | --- |
-| Audit & capture (`reactifact.audit`/`reactifact.capture`) | `build_report`, `AuditReport` (`captures`, `replays`, `hash_canonicalization`, `code_version_dirty`), `CaptureReceipt`, `ReplayRecord`, `context_hash`, `data_hash`, `artifact_hash`, `canonical_json`, `register_canonicalizer`, `SourceCapture`, `ExtractorIdentity`, `CaptureStatus`, `ResolvedSource`, `CaptureStore`, `FileCaptureStore`, `InMemoryCaptureStore`, `build_capture`, `verify_capture_bytes`, `verify_extraction`, `Attestation`, `verify_attestation`, `duplicate_attestation_keys`, `duplicate_attestation_outputs`, `capture_from_metadata` |
+| Audit & capture (`reactifact.audit`/`reactifact.capture`) | `build_report`, `AuditReport` (`captures`, `replays`, `expectation_manifests`, `expectation_results`, `hash_canonicalization`, `code_version_dirty`), `ExpectationManifest`, `ExpectationResult`, `ExpectationViolation`, `CaptureReceipt`, `ReplayRecord`, `context_hash`, `data_hash`, `artifact_hash`, `canonical_json`, `register_canonicalizer`, `SourceCapture`, `ExtractorIdentity`, `CaptureStatus`, `ResolvedSource`, `CaptureStore`, `FileCaptureStore`, `InMemoryCaptureStore`, `build_capture`, `verify_capture_bytes`, `verify_extraction`, `Attestation`, `verify_attestation`, `duplicate_attestation_keys`, `duplicate_attestation_outputs`, `capture_from_metadata` |
 | Tracing (`reactifact.tracing`) | `Tracer`, `CompositeTracer`, `TraceStore`, `PostgresStore`, `AgentSpan`, `RunTrace`, `LLMCall` (incl. `reasoning`), `OperationKind`, `OperationRun`, `ToolRun`, `TraceLimits`, `TraceColumn`, `chat_columns`, `TraceDiff`, `diff_traces`, `Tag`, `OTLPTracer`, `LangfuseTracer`, `create_trace_router` |
 | Metrics (`reactifact.metrics`) | `Metrics`, `MetricsTracer`, `create_metrics_router` |
 | Sessions/checkpoints | `SessionStore`, `Session`, `SessionView`, `FileKVBackend`, `SQLiteKVBackend`, `PostgreSQLKVBackend`, `CheckpointBackend`, `FileBackend`, `SQLiteBackend` |

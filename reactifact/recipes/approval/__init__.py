@@ -23,6 +23,7 @@ from .models import (
     ApprovalChoice,
     ApprovalDecision,
     ApprovalIntent,
+    ApprovalState,
 )
 from .policy import APPROVAL_SYSTEM, APPROVAL_USER, ApprovalPolicy
 from .steps import add_approval_clarifier, add_approval_interpreter
@@ -36,6 +37,7 @@ __all__ = [
     "ApprovalDecision",
     "ApprovalIntent",
     "ApprovalPolicy",
+    "ApprovalState",
     "add_approval_clarifier",
     "add_approval_interpreter",
     "classify_approval",

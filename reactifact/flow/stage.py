@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 from pydantic import BaseModel
 
 from ..consume import DuplicatePolicy
+from ..expectations import Expectation, ExpectationAction
 from ..policy import RetryPolicy
 from ..provenance import DERIVED_FROM, RelationName
 from ..runtime.schedule import WakeMode
@@ -91,6 +92,8 @@ class FlowStage:
         capabilities: Sequence[str] | None = None,
         retry: RetryPolicy | None = None,
         timeout: float | None = None,
+        expectations: Sequence[Expectation] | None = None,
+        on_expectation_violation: ExpectationAction = ExpectationAction.BLOCK,
     ) -> NodeHandle[Any]:
         self._require_open()
         return self._flow._add_node(
@@ -104,6 +107,8 @@ class FlowStage:
             capabilities=capabilities,
             retry=retry,
             timeout=timeout,
+            expectations=expectations,
+            on_expectation_violation=on_expectation_violation,
             stage=self._spec,
         )
 

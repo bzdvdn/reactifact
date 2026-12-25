@@ -311,6 +311,13 @@ wall-clock timestamp (`created_at` артефакта несёт время), п
 **Replay provenance** в Markdown) покажет, был ли запуск настоящим `replay` или
 fresh run с принятым drift, с expected/actual `context_sha256`, actor и reason.
 
+Типизированные артефакты `ExpectationManifest` (кладятся в Context до первого
+хода для flow с expectation'ами на нодах) видны в
+`AuditReport.expectation_manifests`; `FLAG`-ошибки добавляют типизированные
+`ExpectationResult` в `AuditReport.expectation_results`. Оба поля рендерятся в
+Markdown-receipt, поэтому аудитор может сравнить записанный результат с
+ожиданиями, зафиксированными до исполнения.
+
 ### Retention (диск и аудит)
 
 `RetentionPolicy` управляет тем, что store удаляет:

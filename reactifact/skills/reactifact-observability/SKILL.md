@@ -43,7 +43,9 @@ also has a `PostgresStore` variant.
 ids/types/versions/content hashes + relations), not code/model/prompt; record
 those version markers alongside the receipt. `canonical-json-v1` is a tagged
 canonicalizer; `register_canonicalizer` lets an old receipt be re-derived with
-its old tag.
+its old tag. `AuditReport.expectation_manifests` /
+`expectation_results` show pre-registered artifact expectations and flagged
+deviations.
 `SourceCapture` artifacts (`add_materialize_doc(..., capture=True)`,
 `Source.resolve_captured`, `KnowledgePipeline(capture=True, ...)`) pin raw-source
 digest, source revision, extractor identity/config and retrieval params;

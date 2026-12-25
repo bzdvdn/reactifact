@@ -47,6 +47,11 @@ from ..budget import Budget
 from ..config import RunConfig
 from ..consume import Consume, CorrelatedConsume, DuplicatePolicy
 from ..events import EventType
+from ..expectations import (
+    Expectation,
+    ExpectationAction,
+    ExpectationManifest,
+)
 from ..interrupt import PendingAction, PendingQuestion
 from ..policy import RetryPolicy
 from ..provenance import DERIVED_FROM, RelationName
@@ -353,6 +358,8 @@ class _NodeSpec:
     capabilities: Sequence[str] | None = None
     retry: RetryPolicy | None = None
     timeout: float | None = None
+    expectations: tuple[Expectation, ...] = ()
+    on_expectation_violation: ExpectationAction = ExpectationAction.BLOCK
     stage: str = ""
 
 
@@ -541,6 +548,8 @@ class Flow:
         capabilities: Sequence[str] | None = None,
         retry: RetryPolicy | None = None,
         timeout: float | None = None,
+        expectations: Sequence[Expectation] | None = None,
+        on_expectation_violation: ExpectationAction = ExpectationAction.BLOCK,
     ) -> NodeHandle[U]: ...
 
     @overload
@@ -557,6 +566,8 @@ class Flow:
         capabilities: Sequence[str] | None = None,
         retry: RetryPolicy | None = None,
         timeout: float | None = None,
+        expectations: Sequence[Expectation] | None = None,
+        on_expectation_violation: ExpectationAction = ExpectationAction.BLOCK,
     ) -> NodeHandle[U]: ...
 
     @overload
@@ -573,6 +584,8 @@ class Flow:
         capabilities: Sequence[str] | None = None,
         retry: RetryPolicy | None = None,
         timeout: float | None = None,
+        expectations: Sequence[Expectation] | None = None,
+        on_expectation_violation: ExpectationAction = ExpectationAction.BLOCK,
     ) -> NodeHandle[U]: ...
 
     @overload
@@ -589,6 +602,8 @@ class Flow:
         capabilities: Sequence[str] | None = None,
         retry: RetryPolicy | None = None,
         timeout: float | None = None,
+        expectations: Sequence[Expectation] | None = None,
+        on_expectation_violation: ExpectationAction = ExpectationAction.BLOCK,
     ) -> NodeHandle[U]: ...
 
     @overload
@@ -605,6 +620,8 @@ class Flow:
         capabilities: Sequence[str] | None = None,
         retry: RetryPolicy | None = None,
         timeout: float | None = None,
+        expectations: Sequence[Expectation] | None = None,
+        on_expectation_violation: ExpectationAction = ExpectationAction.BLOCK,
     ) -> NodeHandle[Any]: ...
 
     def node(
@@ -620,6 +637,8 @@ class Flow:
         capabilities: Sequence[str] | None = None,
         retry: RetryPolicy | None = None,
         timeout: float | None = None,
+        expectations: Sequence[Expectation] | None = None,
+        on_expectation_violation: ExpectationAction = ExpectationAction.BLOCK,
     ) -> NodeHandle[Any]:
         if self._stages:
             raise ValueError(
@@ -637,6 +656,8 @@ class Flow:
             capabilities=capabilities,
             retry=retry,
             timeout=timeout,
+            expectations=tuple(expectations or ()),
+            on_expectation_violation=ExpectationAction(on_expectation_violation),
             stage=None,
         )
 
@@ -653,6 +674,8 @@ class Flow:
         capabilities: Sequence[str] | None = None,
         retry: RetryPolicy | None = None,
         timeout: float | None = None,
+        expectations: Sequence[Expectation] | None = None,
+        on_expectation_violation: ExpectationAction = ExpectationAction.BLOCK,
         stage: _StageSpec | None = None,
     ) -> NodeHandle[Any]:
         if self._find_node(fn) is not None:
@@ -696,6 +719,8 @@ class Flow:
             capabilities=capabilities,
             retry=retry,
             timeout=timeout,
+            expectations=tuple(expectations or ()),
+            on_expectation_violation=ExpectationAction(on_expectation_violation),
             stage=stage.name if stage is not None else "",
         )
         self._nodes.append(spec)
@@ -984,6 +1009,10 @@ class Flow:
 
     def artifacts(self) -> tuple[ArtifactWiring, ...]:
         return self._build_flow().artifacts()
+
+    def expectation_manifest(self) -> ExpectationManifest:
+        """Content-addressed pre-registration of this flow's expectations."""
+        return self._build_flow().expectation_manifest
 
     def compile(
         self,

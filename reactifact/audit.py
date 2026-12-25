@@ -44,6 +44,11 @@ from .capture import (
 )
 from .consume.correlated import ReplayRecord
 from .context import Context
+from .expectations import ExpectationManifest, ExpectationResult
+from .legacy.canonical_json_v1 import (
+    CANONICALIZATION_VERSION as LEGACY_CANONICALIZATION_VERSION,
+)
+from .legacy.canonical_json_v1 import canonical_json_v1
 
 #: Relations followed by default when walking an answer's provenance chain.
 from .provenance import DEFAULT_RELATIONS as DEFAULT_RELATIONS
@@ -51,7 +56,7 @@ from .provenance import DEFAULT_RELATIONS as DEFAULT_RELATIONS
 HASH_ALGORITHM = "sha256"
 CONTEXT_HASH_ALGORITHM = HASH_ALGORITHM
 #: Tag of the canonicalization used by `data_hash`/`context_hash` today.
-CANONICALIZATION_VERSION = "canonical-json-v1"
+CANONICALIZATION_VERSION = LEGACY_CANONICALIZATION_VERSION
 CONTEXT_HASH_SCOPE = (
     "state: context.version + sorted artifacts (id, type, version, "
     "content_sha256) + sorted relations (source, relation, target); "
@@ -81,40 +86,7 @@ def canonical_json(value: Any, *, version: str = CANONICALIZATION_VERSION) -> st
     return canonicalizer(value)
 
 
-def _transient_fields(model: type[BaseModel]) -> set[str]:
-    """Field names a model declares as transactional *envelope*, not state.
-
-    A model lists them as ``transient_fields: ClassVar[frozenset[str]]``
-    (e.g. `PendingAction.dispatched_at`, `PendingQuestion.resolved_at`).
-    Wall-clock transitions are excluded from the content hash so an otherwise
-    identical state doesn't hash differently run to run — the *fact* of the
-    transition stays hashed (`status`/`resolution`); only its timestamp drops.
-    """
-    names = getattr(model, "transient_fields", ())
-    return set(names) if names else set()
-
-
-def _canonical_v1(value: Any) -> str:
-    """Canonical JSON v1 (sorted keys; pydantic models dumped).
-
-    A model's `transient_fields` are dropped before hashing — envelope, not
-    state. This is deliberately tagged `canonical-json-v1` rather than `jcs-v1`:
-    it is sorted-key UTF-8 JSON (not full RFC 8785 JCS).
-    """
-    if isinstance(value, BaseModel):
-        payload: Any = value.model_dump(
-            mode="json", exclude=_transient_fields(type(value)) or None
-        )
-    else:
-        payload = value
-    return json.dumps(payload, sort_keys=True, ensure_ascii=False, default=str)
-
-
-register_canonicalizer(CANONICALIZATION_VERSION, _canonical_v1)
-
-
-def _canonical(value: Any) -> str:
-    return canonical_json(value)
+register_canonicalizer(CANONICALIZATION_VERSION, canonical_json_v1)
 
 
 def data_hash(value: Any, *, canonicalization: str = CANONICALIZATION_VERSION) -> str:
@@ -264,6 +236,8 @@ class AuditReport(BaseModel):
     metadata: dict[str, str] = Field(default_factory=dict)
     captures: list[CaptureReceipt] = Field(default_factory=list)
     replays: list[ReplayRecord] = Field(default_factory=list)
+    expectation_manifests: list[ExpectationManifest] = Field(default_factory=list)
+    expectation_results: list[ExpectationResult] = Field(default_factory=list)
     hash_algorithm: str = HASH_ALGORITHM
     hash_canonicalization: str = CANONICALIZATION_VERSION
     hash_scope: str = CONTEXT_HASH_SCOPE
@@ -428,6 +402,12 @@ def build_report(
         metadata=dict(metadata or {}),
         captures=captures,
         replays=[artifact.data for artifact in context.list_artifacts(ReplayRecord)],
+        expectation_manifests=[
+            artifact.data for artifact in context.list_artifacts(ExpectationManifest)
+        ],
+        expectation_results=[
+            artifact.data for artifact in context.list_artifacts(ExpectationResult)
+        ],
         hash_canonicalization=version,
     )
 
@@ -533,6 +513,34 @@ def report_to_markdown(report: AuditReport) -> str:
                 f"| {drift.mode} | {'yes' if drift.accepted else 'no'} | "
                 f"{expected} | {actual} | {drift.actor or '—'} | "
                 f"{drift.reason or '—'} |"
+            )
+    if report.expectation_manifests:
+        lines += ["", "## Expectations", ""]
+        for manifest in report.expectation_manifests:
+            lines.append(
+                f"- manifest `{manifest.manifest_sha256}` "
+                f"({len(manifest.expectations)} expectation(s))"
+            )
+            for expectation in manifest.expectations:
+                target = expectation.artifact_type or "*"
+                field_name = f".{expectation.field}" if expectation.field else ""
+                op = expectation.op.value
+                lines.append(
+                    f"  - `{expectation.id}`: `{target}{field_name}` `{op}` "
+                    f"{expectation.value!r}"
+                )
+    if report.expectation_results:
+        lines += [
+            "",
+            "### Expectation results",
+            "",
+            "| expectation | artifact | passed | message |",
+            "| --- | --- | --- | --- |",
+        ]
+        for item in report.expectation_results:
+            lines.append(
+                f"| `{item.expectation_id}` | `{item.artifact_id}` | "
+                f"{'yes' if item.passed else 'no'} | {item.message or '—'} |"
             )
     if report.sources:
         lines += ["", "## Sources", ""]

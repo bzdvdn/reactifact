@@ -141,6 +141,14 @@ Custom `LLMProvider` implementations are unaffected: `LLMResponse.reasoning` and
   exports a scenario (use `--dsn` for `PostgresStore`). Seeds are inferred from
   external trace reads; pass `seed=` explicitly when trace payloads were
   clipped.
+- **Artifact expectations** — `reactifact` exports `Expectation`,
+  `ExpectationOp`, `ExpectationAction`, `ExpectationManifest`,
+  `ExpectationResult` and `ExpectationViolation`. Attach with
+  `flow.node(..., expectations=[...], on_expectation_violation=ExpectationAction.BLOCK)`;
+  checks run before commit (`BLOCK` raises, `FLAG` records a result artifact),
+  the manifest hash is seeded into the Context and surfaced in `AuditReport`.
+  `ApprovalState` is now a shared lifecycle enum exported by
+  `reactifact.recipes`.
 - **MCP lifecycle** — `reactifact.mcp` exports `MCPClient`,
   `mcp_stdio_client` and `mcp_http_client`: cached/refreshable tools, `prefix=`
   namespacing (`MCPTool.call_name` keeps the remote name), `refresh_tools()`,
@@ -155,3 +163,19 @@ Custom `LLMProvider` implementations are unaffected: `LLMResponse.reasoning` and
 - `run_tool_loop(...)` remains a deprecated compatibility wrapper with its
   legacy callback signature.
 - Durable execution and a distributed runner are deferred to a later release.
+
+## 6. Support example: approval hash tags and legacy pending questions
+
+The example `PendingQuestion` now stores `decision_hash_algorithm` and
+`decision_hash_canonicalization` with the decision binding. Untagged pre-0.46
+bindings are verified with the frozen `reactifact.legacy.canonical_json_v1`
+canonicalizer and resolve to `ApprovalState.LEGACY`; missing binding/hash
+metadata or unsupported verifier tags resolve to `UNVERIFIABLE` and must be
+drained or re-asked (never auto-approved). `Reply.approval_hash_canonicalization`
+records the canonicalization tag that verified the hash.
+
+Rolling deploy: write the tags in the same state commit as the decision/pending
+question, and enable the legacy read path only after old workers are drained or
+all writers emit tags. Otherwise an old worker can produce an untagged hash while
+new code is reading; surface those rows for re-ask/reconciliation instead of
+silently applying them.

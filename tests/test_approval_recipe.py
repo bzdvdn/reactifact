@@ -184,3 +184,16 @@ def test_example_round_trip_asks_then_deploys():
     assert result["waiting"]["waiting"] is True
     assert result["answer"]["reply"] == "deployed 'checkout'"
     assert result["answer"]["waiting"] is False
+
+
+def test_approval_state_enum_is_framework_export() -> None:
+    from reactifact.recipes import ApprovalState
+
+    assert {state.value for state in ApprovalState} == {
+        "approved",
+        "rejected",
+        "stale",
+        "expired",
+        "legacy",
+        "unverifiable",
+    }

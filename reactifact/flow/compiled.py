@@ -38,6 +38,14 @@ from ..di import is_optional as _annotation_is_optional
 from ..di import strip_annotated as _strip_annotated_di
 from ..effects import Effects, current_effects
 from ..events import Event, EventType
+from ..expectations import (
+    Expectation,
+    ExpectationAction,
+    ExpectationManifest,
+    ExpectationViolation,
+    build_expectation_manifest,
+    evaluate_expectation,
+)
 from ..interaction import Progress
 from ..interrupt import PendingAction, PendingQuestion
 from ..invocation import Invocation, current_invocation
@@ -497,6 +505,9 @@ class CompiledNode:
         scope: Any = None,
         provenance: RelationName | str | bool | None = DERIVED_FROM,
         marker_base: str = "",
+        expectations: Sequence[Expectation] = (),
+        on_expectation_violation: ExpectationAction = ExpectationAction.BLOCK,
+        expectation_manifest_sha256: str = "",
     ) -> None:
         if inspect.isclass(fn):
             raise TypeError("Flow.node: pass a callable, not a class")
@@ -583,6 +594,9 @@ class CompiledNode:
         self._effective_consumes: tuple[Consume, ...] | None = None
         self._default_relation = _normalize_provenance(provenance)
         self._marker_base = marker_base
+        self.expectations = tuple(expectations)
+        self.on_expectation_violation = ExpectationAction(on_expectation_violation)
+        self.expectation_manifest_sha256 = expectation_manifest_sha256
         self._group: Any = None
         self.once = True
         self._selects: tuple[SelectSpec, ...] = self._derive_input_specs()
@@ -915,6 +929,7 @@ class CompiledNode:
             if inspect.isawaitable(result):
                 result = await result
             self._apply_result(result, effects, call)
+            self._evaluate_expectations(context, effects, before_operations)
         finally:
             record_produce_run(
                 self.name,
@@ -925,6 +940,60 @@ class CompiledNode:
             reset_current_produce(produce_token)
             reset_step_invocation(invocation_token)
             reset_step_context(context_token)
+
+    def _evaluate_expectations(
+        self,
+        context: Context,
+        effects: Effects,
+        before_operations: int,
+    ) -> None:
+        if not self.expectations:
+            return
+        produced: list[tuple[str, Any, int]] = []
+        for op in effects.operations[before_operations:]:
+            if isinstance(op, Create):
+                artifact_id = op.id or op.artifact_id or ""
+                existing = context.get(artifact_id) if artifact_id else None
+                version = existing.version + 1 if existing is not None else 0
+                produced.append((artifact_id, op.data, version))
+            elif isinstance(op, UpdatePatch):
+                artifact_id = op.artifact_id
+                existing = context.get(artifact_id)
+                version = existing.version + 1 if existing is not None else 0
+                produced.append((artifact_id, op.new_data, version))
+        for expectation in self.expectations:
+            for artifact_id, data, version in produced:
+                result = evaluate_expectation(
+                    expectation,
+                    data,
+                    artifact_id=artifact_id,
+                    artifact_version=version,
+                    manifest_sha256=self.expectation_manifest_sha256,
+                )
+                if result is None or result.passed:
+                    continue
+                record_decision(
+                    "expectation_failed",
+                    agent=self.name,
+                    step=self.name,
+                    reason=result.message,
+                    detail={
+                        "expectation_id": result.expectation_id,
+                        "artifact_id": result.artifact_id,
+                        "artifact_type": result.artifact_type,
+                        "op": result.op.value,
+                        "field": result.field,
+                        "action": self.on_expectation_violation.value,
+                        "manifest_sha256": result.manifest_sha256,
+                    },
+                )
+                if self.on_expectation_violation is ExpectationAction.BLOCK:
+                    raise ExpectationViolation(result)
+                result_id = (
+                    f"expectation-result:{self.name}:{result.expectation_id}:"
+                    f"{result.artifact_id}:{result.artifact_version}"
+                )
+                effects.create_once(result, id=result_id)
 
     @staticmethod
     def _created_ids_since(effects: Effects, before: int) -> list[str]:
@@ -1368,6 +1437,14 @@ def _compile_flow(flow: Any) -> CompiledFlow:
     groups: list[Any] = []
     groups_by_stage: dict[str, list[Any]] = {}
     registered = 0
+    expectation_manifest = build_expectation_manifest(
+        [expectation for spec in flow._nodes for expectation in spec.expectations]
+    )
+    expectation_manifest_sha256 = (
+        expectation_manifest.manifest_sha256
+        if expectation_manifest.expectations
+        else ""
+    )
 
     def append_group(group: CompiledGroup, stage_name: str) -> None:
         group.stage = stage_name
@@ -1410,6 +1487,9 @@ def _compile_flow(flow: Any) -> CompiledFlow:
             timeout=spec.timeout,
             scope=spec.scope,
             provenance=spec.provenance,
+            expectations=spec.expectations,
+            on_expectation_violation=spec.on_expectation_violation,
+            expectation_manifest_sha256=expectation_manifest_sha256,
         )
         consumes = list(wake or (node.gate_specs() or ()))
         group = CompiledGroup(node, consumes=consumes)
@@ -1465,6 +1545,7 @@ def _compile_flow(flow: Any) -> CompiledFlow:
         extra_terminal_types=flow._terminal_models(),
         groups=groups,
         stages=stages,
+        expectation_manifest=expectation_manifest,
     )
     return compiled
 
@@ -1483,6 +1564,7 @@ class CompiledFlow:
         extra_terminal_types: Sequence[type | str] = (),
         groups: Sequence[Any],
         stages: Sequence[Any] = (),
+        expectation_manifest: ExpectationManifest | None = None,
     ) -> None:
         self.name = name
         self.seed_type = seed_type
@@ -1494,6 +1576,7 @@ class CompiledFlow:
         self._groups = list(groups)
         self._groups_view: list[Any] | None = None
         self._stages = tuple(stages)
+        self.expectation_manifest = expectation_manifest or ExpectationManifest()
         from ..runtime.schedule import ReactiveSchedule, StagedSchedule
 
         self._turn_schedule: Any = (

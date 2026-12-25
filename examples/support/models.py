@@ -7,9 +7,8 @@ to the `Question` that started it, so the chat adapter can project a reply.
 
 from __future__ import annotations
 
-from enum import StrEnum
-
 from pydantic import BaseModel, Field
+from reactifact.recipes import ApprovalState
 
 
 class Question(BaseModel):
@@ -58,17 +57,6 @@ class Decision(BaseModel):
     refund_key: str = ""
 
 
-class ApprovalState(StrEnum):
-    """Outcome of applying a human approval to a refund decision."""
-
-    APPROVED = "approved"
-    REJECTED = "rejected"
-    STALE = "stale"
-    EXPIRED = "expired"
-    #: Valid pre-0.46 approval verified with the legacy canonicalizer.
-    LEGACY = "legacy"
-
-
 class Reply(BaseModel):
     order_id: str
     query_id: str = ""
@@ -82,6 +70,8 @@ class Reply(BaseModel):
     #: Set on HITL replies so an expired/stale approval is not read as a
     #: human rejection in the audit trail.
     approval_state: ApprovalState | None = None
+    #: Canonicalization tag that verified the approval hash (if verification ran).
+    approval_hash_canonicalization: str = ""
 
 
-__all__ = ["ApprovalState", "Decision", "Order", "Policy", "Question", "Reply"]
+__all__ = ["Decision", "Order", "Policy", "Question", "Reply"]

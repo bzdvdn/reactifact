@@ -350,6 +350,7 @@ class Application:
         merged = self._merged_resources(context.resources)
         if merged is not context.resources:
             context.resources = merged
+        self._seed_expectation_manifest(context)
         self.last_context = context
         options: dict[str, Any] = {
             "budget": self.budget,
@@ -363,6 +364,15 @@ class Application:
         }
         options.update(kwargs)
         return Runtime(context, pipeline=self.pipeline, **options)
+
+    def _seed_expectation_manifest(self, context: Context) -> None:
+        """Pre-register this flow's expectations before the first turn."""
+        manifest = getattr(self.pipeline, "expectation_manifest", None)
+        if manifest is None or not getattr(manifest, "expectations", None):
+            return
+        manifest_id = f"expectation-manifest:{manifest.manifest_sha256}"
+        if context.get(manifest_id) is None:
+            context.create(manifest, id=manifest_id)
 
     def _require_lifespan(self) -> None:
         if self.lifespan is not None and self._lifespan_cm is None:

@@ -237,8 +237,19 @@ decision = ask.case(Approval)
 
 Approval recipe builders (`add_approval_gate`, `add_approval_interpreter`,
 `add_approval_clarifier`) package the common approval vocabulary, policy hash
-and follow-up loop. `PendingAction`/`PendingQuestion` are terminal types
-automatically when HITL is present.
+and follow-up loop; `reactifact.recipes.ApprovalState` is the shared
+`approved`/`rejected`/`stale`/`expired`/`legacy`/`unverifiable` lifecycle enum.
+`PendingAction`/`PendingQuestion` are terminal types automatically when HITL is
+present.
+
+For artifact-level checks, attach typed `Expectation`s to a node with
+`expectations=[Expectation(id=..., artifact_type=Model, field="path",
+op=ExpectationOp.GT, value=0)]`; `ExpectationOp`/`ExpectationAction` are enums.
+`on_expectation_violation=ExpectationAction.BLOCK` raises
+`ExpectationViolation` before commit; `FLAG` records a typed
+`ExpectationResult` artifact and trace decision. `flow.expectation_manifest()`
+is content-addressed and `AuditReport` exposes `expectation_manifests` /
+`expectation_results`.
 
 ## Recipes
 

@@ -310,6 +310,13 @@ Markdown table) then shows whether the run was a true `replay` or a
 drift-accepted fresh run, with expected/actual `context_sha256`, actor and
 reason.
 
+Typed `ExpectationManifest` artifacts (seeded before the first turn for flows
+with node-level expectations) are surfaced by
+`AuditReport.expectation_manifests`; `FLAG` failures add typed
+`ExpectationResult` artifacts to `AuditReport.expectation_results`. Both are
+rendered in the Markdown receipt, so an auditor can compare the recorded
+outcome with expectations committed before execution.
+
 ### Retention (disk and audit)
 
 `RetentionPolicy` controls what the store deletes:

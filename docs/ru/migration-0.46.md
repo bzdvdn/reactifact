@@ -141,6 +141,13 @@ Anthropic и Gemini переводят OpenAI-формат истории инс
   `reactifact scenario --from-trace traces.db --run-id <id> --output scenario.json`
   экспортирует сценарий (`--dsn` для `PostgresStore`). Seeds выводятся из
   внешних чтений trace; передайте `seed=` явно, если payload в trace усечён.
+- **Artifact expectations** — `reactifact` экспортирует `Expectation`,
+  `ExpectationOp`, `ExpectationAction`, `ExpectationManifest`,
+  `ExpectationResult` и `ExpectationViolation`. Привязка:
+  `flow.node(..., expectations=[...], on_expectation_violation=ExpectationAction.BLOCK)`;
+  проверка идёт до commit (`BLOCK` бросает, `FLAG` пишет result-артефакт), хеш
+  манифеста кладётся в Context и виден в `AuditReport`. `ApprovalState` теперь
+  общий lifecycle-enum, экспортируемый из `reactifact.recipes`.
 - **MCP lifecycle** — `reactifact.mcp` экспортирует `MCPClient`,
   `mcp_stdio_client` и `mcp_http_client`: кэшируемые/обновляемые инструменты,
   namespace через `prefix=` (`MCPTool.call_name` хранит удалённое имя),
@@ -156,3 +163,20 @@ Anthropic и Gemini переводят OpenAI-формат истории инс
 - `run_tool_loop(...)` остаётся deprecated-обёрткой совместимости со старым
   callback-контрактом.
 - Durable execution и распределённый runner отложены до следующего релиза.
+
+## 6. Support-пример: approval hash-теги и legacy pending-вопросы
+
+`PendingQuestion` в примере теперь хранит `decision_hash_algorithm` и
+`decision_hash_canonicalization` вместе с привязкой к decision. Старые
+pre-0.46 привязки без тегов проверяются замороженным
+`reactifact.legacy.canonical_json_v1` и дают `ApprovalState.LEGACY`; отсутствие
+binding/hash-метаданных или неподдерживаемый verifier даёт `UNVERIFIABLE` —
+такие строки нужно дренировать или переспросить (никогда не auto-approve).
+`Reply.approval_hash_canonicalization` записывает тег canonicalizer’а, которым
+проверен hash.
+
+Rolling deploy: теги пишутся в том же состоянии/коммите, что и decision/pending
+question; legacy-read включайте только после остановки старых воркеров или
+когда все писатели уже ставят теги. Иначе старый воркер может записать
+untagged-hash, пока новый код читает; такие строки нужно отправлять на
+re-ask/reconciliation, а не применять молча.

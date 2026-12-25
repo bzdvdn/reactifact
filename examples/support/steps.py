@@ -20,18 +20,14 @@ from reactifact.audit import (
     data_hash,
 )
 from reactifact.interrupt import QuestionKind
+from reactifact.legacy.canonical_json_v1 import (
+    CANONICALIZATION_VERSION as LEGACY_APPROVAL_CANONICALIZATION,
+)
 from reactifact.providers import LLMProvider
-from reactifact.recipes import ApprovalDecision
+from reactifact.recipes import ApprovalDecision, ApprovalState
 from reactifact.tools import ToolOutput, execute_tool
 
-from examples.support.models import (
-    ApprovalState,
-    Decision,
-    Order,
-    Policy,
-    Question,
-    Reply,
-)
+from examples.support.models import Decision, Order, Policy, Question, Reply
 from examples.support.services import OrderRepository, PolicyBook
 
 CURRENCY_SYMBOLS = {"USD": "$", "EUR": "€", "GBP": "£"}
@@ -40,8 +36,6 @@ CURRENCY_SYMBOLS = {"USD": "$", "EUR": "€", "GBP": "£"}
 _NUMBER_TOKEN_RE = re.compile(
     r"(?:(?:[A-Z]{3}\s*)?[$€£]\s*|[A-Z]{3}\s+)?\d[\d,]*(?:\.\d+)?"
 )
-#: Pre-0.46 pending questions had no hash tags; they used this canonical form.
-LEGACY_APPROVAL_CANONICALIZATION = "canonical-json-v1"
 
 
 def _literal_number_tokens(text: str) -> Counter[str]:
@@ -369,38 +363,60 @@ def _approval_problem(
     decision: Artifact[Decision],
     *,
     now: datetime | None = None,
-) -> tuple[ApprovalState | None, str]:
+) -> tuple[ApprovalState | None, str, str]:
+    """Return ``(state, problem, verified_with_canonicalization)``."""
     data = question.data
     if not isinstance(data, PendingQuestion) or not data.answered:
-        return ApprovalState.STALE, "the approval question is no longer available"
+        return ApprovalState.STALE, "the approval question is no longer available", ""
     notes = data.notes
-    if str(notes.get("decision_id") or "") != decision.id:
-        return ApprovalState.STALE, "this approval was issued for a different decision"
+    decision_id = str(notes.get("decision_id") or "")
+    if not decision_id:
+        return (
+            ApprovalState.UNVERIFIABLE,
+            "the approval is missing its decision binding; please re-ask or drain it",
+            "",
+        )
+    if decision_id != decision.id:
+        return (
+            ApprovalState.STALE,
+            "this approval was issued for a different decision",
+            "",
+        )
+    recorded_hash = str(notes.get("decision_hash") or "")
+    if not recorded_hash:
+        return (
+            ApprovalState.UNVERIFIABLE,
+            "the approval is missing its decision hash; please re-ask or drain it",
+            "",
+        )
     algorithm = str(notes.get("decision_hash_algorithm") or "")
     canonicalization = str(notes.get("decision_hash_canonicalization") or "")
     legacy = not algorithm and not canonicalization
     if legacy:
-        # Pre-0.46 questions had no hash tags; verify with the legacy
+        # Pre-0.46 questions had no hash tags; verify with the frozen legacy
         # canonicaliser and surface a distinct LEGACY state instead of mass
         # STALE after an upgrade.
         canonicalization = LEGACY_APPROVAL_CANONICALIZATION
     else:
         if not algorithm:
             return (
-                ApprovalState.STALE,
-                "the approval is missing its hash algorithm; please confirm again",
+                ApprovalState.UNVERIFIABLE,
+                "the approval is missing its hash algorithm; please re-ask or drain it",
+                "",
             )
         if algorithm != HASH_ALGORITHM:
             return (
-                ApprovalState.STALE,
+                ApprovalState.UNVERIFIABLE,
                 "the approval was bound to a different hash algorithm; "
-                "please confirm again",
+                "please re-ask or drain it",
+                "",
             )
         if not canonicalization:
             return (
-                ApprovalState.STALE,
+                ApprovalState.UNVERIFIABLE,
                 "the approval is missing its hash canonicalization; "
-                "please confirm again",
+                "please re-ask or drain it",
+                "",
             )
     try:
         expected_hash = data_hash(
@@ -409,16 +425,17 @@ def _approval_problem(
         )
     except ValueError:
         return (
-            ApprovalState.STALE,
+            ApprovalState.UNVERIFIABLE,
             "the approval was bound to an unsupported hash canonicalization; "
-            "please confirm again",
+            "please re-ask or drain it",
+            "",
         )
-    recorded_hash = str(notes.get("decision_hash") or "")
-    if not recorded_hash or recorded_hash != expected_hash:
+    if recorded_hash != expected_hash:
         return (
             ApprovalState.STALE,
             "the refund decision changed while waiting for approval; "
             "please confirm the updated amount",
+            canonicalization,
         )
     raw_ttl = notes.get("ttl_seconds")
     if isinstance(raw_ttl, (int, float)) and raw_ttl > 0:
@@ -432,8 +449,9 @@ def _approval_problem(
             return (
                 ApprovalState.EXPIRED,
                 "the approval request expired; please start a new refund request",
+                canonicalization,
             )
-    return (ApprovalState.LEGACY if legacy else None), ""
+    return (ApprovalState.LEGACY if legacy else None), "", canonicalization
 
 
 def approval_state(
@@ -444,9 +462,10 @@ def approval_state(
 ) -> ApprovalState | None:
     """Why an approval is not a normal current-scheme approval.
 
-    Returns `STALE`/`EXPIRED` when it cannot be applied, `LEGACY` when a
-    pre-0.46 untagged binding verifies under the legacy canonicalizer, and
-    `None` for a valid current-scheme approval.
+    Returns `STALE`/`EXPIRED` when it cannot be applied, `UNVERIFIABLE` when
+    binding/hash metadata is missing or uses an unsupported verifier, `LEGACY`
+    when a pre-0.46 untagged binding verifies under the frozen legacy
+    canonicalizer, and `None` for a valid current-scheme approval.
     """
     return _approval_problem(question, decision, now=now)[0]
 
@@ -480,16 +499,22 @@ async def finalize(
     if question is None:
         state: ApprovalState | None = ApprovalState.STALE
         problem = "the approval question is no longer available"
+        verified_with = ""
     else:
-        state, problem = _approval_problem(question, decision)
+        state, problem, verified_with = _approval_problem(question, decision)
     if problem:
         progress("The approval no longer matches the decision…")
+        prefix = (
+            "I couldn't verify that approval"
+            if state is ApprovalState.UNVERIFIABLE
+            else "I couldn't apply that approval"
+        )
         return Linked(
             Artifact(
                 Reply(
                     order_id=decision.data.order_id,
                     query_id=decision.data.query_id,
-                    text=f"I couldn't apply that approval: {problem}.",
+                    text=f"{prefix}: {problem}.",
                     amount=decision.data.amount,
                     currency=decision.data.currency,
                     approved=False,
@@ -497,6 +522,7 @@ async def finalize(
                     citations=list(policy.data.citations),
                     escalated=True,
                     approval_state=state,
+                    approval_hash_canonicalization=verified_with,
                 ),
                 id=f"reply:invalid-approval:{decision.id}",
             ),
@@ -529,6 +555,7 @@ async def finalize(
                 escalated=True,
                 approval_state=state
                 or (ApprovalState.APPROVED if approved else ApprovalState.REJECTED),
+                approval_hash_canonicalization=verified_with,
             ),
             id=f"reply:{decision.id}",
         ),

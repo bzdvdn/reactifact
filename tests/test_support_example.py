@@ -335,10 +335,11 @@ def test_decision_and_refund_key_are_stable_across_sessions():
 def test_approval_is_bound_to_decision_hash_and_expires(tmp_path):
     from datetime import timedelta
 
-    from examples.support.models import ApprovalState, Decision
+    from examples.support.models import Decision
     from examples.support.steps import approval_rejection, approval_state
     from reactifact import Artifact
     from reactifact.audit import data_hash
+    from reactifact.recipes import ApprovalState
 
     chat = build_chat(
         store=SessionStore(InMemoryKVBackend()),
@@ -406,8 +407,36 @@ def test_approval_is_bound_to_decision_hash_and_expires(tmp_path):
         id=pending.id,
         created_at=pending.created_at,
     )
-    assert approval_state(foreign, decision_artifact) is ApprovalState.STALE
+    assert approval_state(foreign, decision_artifact) is ApprovalState.UNVERIFIABLE
     assert "canonicalization" in approval_rejection(foreign, decision_artifact)
+
+    missing_notes = Artifact(
+        pending.data.model_copy(
+            update={"answered": True, "resolution": "yes", "notes": {}}
+        ),
+        id=pending.id,
+        created_at=pending.created_at,
+    )
+    assert (
+        approval_state(missing_notes, decision_artifact) is ApprovalState.UNVERIFIABLE
+    )
+    assert "decision binding" in approval_rejection(missing_notes, decision_artifact)
+
+    missing_hash = Artifact(
+        pending.data.model_copy(
+            update={
+                "answered": True,
+                "resolution": "yes",
+                "notes": {
+                    key: value for key, value in notes.items() if key != "decision_hash"
+                },
+            }
+        ),
+        id=pending.id,
+        created_at=pending.created_at,
+    )
+    assert approval_state(missing_hash, decision_artifact) is ApprovalState.UNVERIFIABLE
+    assert "decision hash" in approval_rejection(missing_hash, decision_artifact)
 
     legacy = Artifact(
         pending.data.model_copy(
@@ -442,12 +471,12 @@ def test_approval_is_bound_to_decision_hash_and_expires(tmp_path):
 
 
 def test_finalize_records_stale_approval_state_not_rejection() -> None:
-    from examples.support.models import ApprovalState, Decision, Order, Policy
+    from examples.support.models import Decision, Order, Policy
     from examples.support.steps import finalize
     from reactifact import Context, PendingQuestion, Progress
     from reactifact.audit import data_hash
     from reactifact.interrupt import QuestionKind
-    from reactifact.recipes import ApprovalDecision
+    from reactifact.recipes import ApprovalDecision, ApprovalState
 
     context = Context()
     order = context.create(
@@ -519,15 +548,16 @@ def test_finalize_records_stale_approval_state_not_rejection() -> None:
     assert reply.approval_state is ApprovalState.STALE
     assert reply.approved is False
     assert reply.model_dump()["approval_state"] == "stale"
+    assert reply.approval_hash_canonicalization == "canonical-json-v1"
 
 
 def test_finalize_accepts_legacy_approval_and_marks_legacy_state() -> None:
-    from examples.support.models import ApprovalState, Decision, Order, Policy
+    from examples.support.models import Decision, Order, Policy
     from examples.support.steps import finalize
     from reactifact import Context, PendingQuestion, Progress
     from reactifact.audit import data_hash
     from reactifact.interrupt import QuestionKind
-    from reactifact.recipes import ApprovalDecision
+    from reactifact.recipes import ApprovalDecision, ApprovalState
 
     context = Context()
     order = context.create(
@@ -581,3 +611,62 @@ def test_finalize_accepts_legacy_approval_and_marks_legacy_state() -> None:
     assert reply.approval_state is ApprovalState.LEGACY
     assert reply.approved is True
     assert reply.model_dump()["approval_state"] == "legacy"
+    assert reply.approval_hash_canonicalization == "canonical-json-v1"
+
+
+def test_finalize_marks_unverifiable_approval() -> None:
+    from examples.support.models import Decision, Order, Policy
+    from examples.support.steps import finalize
+    from reactifact import Context, PendingQuestion, Progress
+    from reactifact.interrupt import QuestionKind
+    from reactifact.recipes import ApprovalDecision, ApprovalState
+
+    context = Context()
+    order = context.create(
+        Order(order_id="ORD-3", customer="c", item="item", total=349.0),
+        id="order:ORD-3",
+    )
+    policy = context.create(Policy(order_id="ORD-3"), id="policy:ORD-3")
+    decision = Decision(
+        order_id="ORD-3",
+        approved=True,
+        needs_approval=True,
+        amount=349.0,
+        reason="over limit",
+        window_days=30,
+        auto_refund_limit=100.0,
+        policy_version="p1",
+        refund_key="refund:ORD-3",
+    )
+    decision_artifact = context.create(decision, id="decision:ORD-3")
+    pending = context.create(
+        PendingQuestion(
+            question="approve?",
+            kind=QuestionKind.APPROVAL,
+            answered=True,
+            resolution="yes",
+            notes={"decision_id": decision_artifact.id},
+        ),
+        id="approval:decision:ORD-3",
+    )
+    answer = context.create(
+        ApprovalDecision(question_id=pending.id, decision="approve", confidence=1.0),
+        id="approval:answer:3",
+    )
+    result = asyncio.run(
+        finalize(
+            answer,
+            decision_artifact,
+            order,
+            policy,
+            context,
+            Progress(lambda message, **data: None),
+        )
+    )
+    assert result is not None
+    reply = result.value.data
+    assert isinstance(reply, Reply)
+    assert reply.approval_state is ApprovalState.UNVERIFIABLE
+    assert reply.approved is False
+    assert "couldn't verify" in reply.text
+    assert reply.approval_hash_canonicalization == ""

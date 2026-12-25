@@ -39,9 +39,12 @@ frameworks):
   extraction receipts and calibration (`SourceCapture`/`CaptureStore`,
   `verify_extraction`, `Attestation`, `FixtureManifest`/`calibrate_extractor`),
   join ambiguity guards (`AmbiguousJoinError`/`LatestBy`/replay provenance),
-  audit hash scope/canonicalization/dirty-version fields and a hardened support
-  example (business-key idempotency, decision-bound HITL, strict numeric reply
-  validation). PostgreSQL stores now default to the `reactifact` schema with a
+  audit hash scope/canonicalization/dirty-version fields, typed pre-committed
+  node expectations (`Expectation`/`ExpectationManifest`, enum ops/actions,
+  BLOCK/FLAG and receipt surfaces), the shared `ApprovalState` lifecycle enum
+  and a hardened support example (business-key idempotency, decision-bound
+  HITL, strict numeric reply validation). PostgreSQL stores now default to the
+  `reactifact` schema with a
   legacy-table guard. Breaking: `ToolLoop.on_event` takes typed events, and
   existing Postgres tables in `public` need `schema="public"` or moving to
   `reactifact` — see the [0.46 migration guide](migration-0.46.md).

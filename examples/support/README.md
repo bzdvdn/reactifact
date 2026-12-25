@@ -113,13 +113,21 @@ support/
   (order, amount, currency, policy version) and a TTL from
   `policy.json` (`approval_ttl_seconds`) and stores the hash algorithm/
   canonicalization tags on the question itself, so `approval_state` hashes with
-  the tag the question was created with (unknown/unsupported tags become
-  `stale`). Pre-0.46 questions without tags are verified with the legacy
-  canonicalizer and resolve to `legacy` rather than mass `stale`. `finalize`
-  refuses a stale or expired approval instead of applying a recomputed amount.
-  `Reply.approval_state` records `approved`/`rejected`/`stale`/`expired`/
-  `legacy`, so an expired request is not read as a manager rejection in the
-  audit trail.
+  the tag the question was created with. Pre-0.46 questions without tags are
+  verified with the frozen `reactifact.legacy.canonical_json_v1` module and
+  resolve to `legacy` rather than mass `stale`; missing binding/hash metadata
+  or unsupported verifiers resolve to `unverifiable` (drain/re-ask by hand, never
+  auto-approve). `finalize` refuses stale/expired/unverifiable approvals instead
+  of applying a recomputed amount. `Reply.approval_state` records
+  `approved`/`rejected`/`stale`/`expired`/`legacy`/`unverifiable`, and
+  `Reply.approval_hash_canonicalization` records the verifier tag used, so a
+  re-check yields the same answer.
+- **Rolling deploy order.** New pending questions write the hash tags together
+  with the decision binding; the legacy read path is enabled only after old
+  workers are drained, or once every writer emits tags. In a mixed fleet an old
+  worker can write an untagged pre-0.46 hash while new code is reading, so
+  `unverifiable`/`legacy` rows should be drained or re-asked rather than
+  silently applied.
 - **Trace, not logs.** `retrieve_policy` runs `knowledge.query` inside the
   turn, so `/traces` shows `knowledge.query` with nested embedding/index calls,
   the decision, the approval, and the reply provenance.

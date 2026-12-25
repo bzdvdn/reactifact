@@ -58,6 +58,44 @@ result = app.run(Question(text="hello"))
   `T | None`, `Context`, injected resources).
 - `Application`/`RunConfig` own resources, budget, tracing and transports.
 
+## Pre-registered artifact expectations
+
+Attach typed `Expectation`s to a node; they are evaluated after the node
+returns and before the runtime commits its patch. `ExpectationOp` and
+`ExpectationAction` are enums, not string flags:
+
+```python
+# not-run: illustrative — Question/Answer are the models above
+from reactifact import Expectation, ExpectationAction, ExpectationOp
+
+out = flow.node(
+    answer,
+    inputs={"question": question},
+    name="answer",
+    expectations=[
+        Expectation(
+            id="non-empty-answer",
+            artifact_type=Answer,
+            field="text",
+            op=ExpectationOp.MATCHES,
+            value=r"\S",
+            description="the answer must not be blank",
+        )
+    ],
+    on_expectation_violation=ExpectationAction.BLOCK,
+)
+```
+
+`BLOCK` raises `ExpectationViolation` before commit; `FLAG` records a typed
+`ExpectationResult` artifact (linked by `artifact_id`) plus an
+`expectation_failed` trace decision and lets the run continue for post-hoc
+analysis. `flow.expectation_manifest()` returns the content-addressed
+`ExpectationManifest`; the runtime seeds it in the Context before the first
+turn, and `AuditReport` exposes `expectation_manifests` /
+`expectation_results` so the receipt can be checked against the commitment
+made before execution. Cross-artifact/aggregate predicates and expectation
+registry UI are follow-ups.
+
 ## HITL: humans as first-class participants
 
 A human pause is an artifact (`PendingQuestion`). Return `Human[AnswerModel]`

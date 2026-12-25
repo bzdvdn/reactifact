@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -18,6 +19,19 @@ class Approval(BaseModel):
     """Typed answer for a UI: two buttons instead of free text."""
 
     approved: bool
+
+
+class ApprovalState(StrEnum):
+    """Lifecycle outcome of applying a human approval to a bound decision."""
+
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    STALE = "stale"
+    EXPIRED = "expired"
+    #: Valid pre-0.46 approval verified with the frozen legacy canonicalizer.
+    LEGACY = "legacy"
+    #: Binding metadata/hash is absent or uses an unsupported verifier.
+    UNVERIFIABLE = "unverifiable"
 
 
 class ApprovalIntent(BaseModel):
@@ -53,4 +67,5 @@ __all__ = [
     "ApprovalChoice",
     "ApprovalDecision",
     "ApprovalIntent",
+    "ApprovalState",
 ]

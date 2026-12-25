@@ -53,6 +53,16 @@ from .di import Depends, Inject, Injected
 from .effects import Effects, Handle
 from .erasure import Tombstone
 from .events import Event, EventType
+from .expectations import (
+    Expectation,
+    ExpectationAction,
+    ExpectationManifest,
+    ExpectationOp,
+    ExpectationResult,
+    ExpectationViolation,
+    build_expectation_manifest,
+    evaluate_expectation,
+)
 from .flow import (
     AnyOfPort,
     Deleted,
@@ -161,6 +171,14 @@ __all__ = [
     "Deletion",
     "Event",
     "EventType",
+    "Expectation",
+    "ExpectationAction",
+    "ExpectationManifest",
+    "ExpectationOp",
+    "ExpectationResult",
+    "ExpectationViolation",
+    "build_expectation_manifest",
+    "evaluate_expectation",
     "FakeEmbedder",
     "FakeLLM",
     "FunctionTool",
