@@ -203,7 +203,11 @@ function renderContext(payload) {
     <div class="row"><span class="k">refund</span><span class="v">${amount}</span></div>
     <div class="row"><span class="k">state</span><span class="pill ${cls}">${state}</span></div>
     <div style="margin-top:12px"><div class="k">policy evidence</div>${cites}</div>
-    <div class="trace-row"><a href="/traces?session_id=${encodeURIComponent(sid)}" target="_blank" rel="noreferrer">Open trace →</a></div>`;
+    <div class="trace-row">
+      <a href="/traces?session_id=${encodeURIComponent(sid)}" target="_blank" rel="noreferrer">Open trace →</a>
+      <span style="color:var(--faint)"> · </span>
+      <a href="/api/support/receipt/${encodeURIComponent(sid)}" target="_blank" rel="noreferrer">Receipt JSON →</a>
+    </div>`;
 }
 async function send(text) {
   if (busy || !text.trim()) return;

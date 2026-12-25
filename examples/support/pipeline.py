@@ -15,6 +15,9 @@ from reactifact import (
     Application,
     Budget,
     Chat,
+    Expectation,
+    ExpectationAction,
+    ExpectationOp,
     Flow,
     PendingQuestion,
     RunConfig,
@@ -35,6 +38,30 @@ from examples.support.steps import (
 
 ROOT = Path(__file__).resolve().parent
 DEFAULT_DATA = ROOT / "data"
+
+#: Pre-registered 0.46 expectations for the deterministic decision step. They
+#: are checked before commit; the content-addressed manifest is seeded into the
+#: Context and surfaced in `AuditReport.expectation_manifests`.
+SUPPORT_EXPECTATIONS: tuple[Expectation, ...] = (
+    Expectation(
+        id="refund-non-negative",
+        description="a refund amount is never negative",
+        artifact_type=Decision.__name__,
+        field="amount",
+        op=ExpectationOp.GE,
+        value=0,
+        message="refund amount must be non-negative",
+    ),
+    Expectation(
+        id="refund-supported-currency",
+        description="refund currency is one of the supported currencies",
+        artifact_type=Decision.__name__,
+        field="currency",
+        op=ExpectationOp.IN,
+        value=["USD", "EUR", "GBP"],
+        message="refund currency must be USD, EUR or GBP",
+    ),
+)
 
 FLOW = Flow(
     # The approval loop revisits PendingQuestion/ApprovalDecision once.
@@ -69,6 +96,8 @@ _decision_node = FLOW.node(
     name="decide",
     concurrency_limit=1,
     provenance=None,
+    expectations=SUPPORT_EXPECTATIONS,
+    on_expectation_violation=ExpectationAction.BLOCK,
 )
 _decision = _decision_node.case(Decision)
 _reply_node = FLOW.node(
@@ -241,6 +270,7 @@ def build_chat(
 __all__ = [
     "DEFAULT_DATA",
     "FLOW",
+    "SUPPORT_EXPECTATIONS",
     "build_app",
     "build_chat",
     "build_llm",

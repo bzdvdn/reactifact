@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 from pydantic import BaseModel
 from reactifact import (
@@ -175,6 +177,36 @@ def test_flag_expectation_records_result_and_receipt() -> None:
     assert "## Expectations" in rendered
     assert "positive-amount" in rendered
     assert "### Expectation results" in rendered
+
+
+def test_chat_seeds_expectation_manifest_into_session_context() -> None:
+    from reactifact import SessionStore
+    from reactifact.checkpoints import InMemoryKVBackend
+
+    expectation = Expectation(
+        id="positive-amount",
+        artifact_type=Payment,
+        field="amount",
+        op=ExpectationOp.GT,
+        value=0,
+    )
+    flow = _payment_flow(expectation, ExpectationAction.FLAG)
+    chat = flow.compile(validate=False).chat(
+        store=SessionStore(InMemoryKVBackend()),
+        seed_factory=lambda _text, _session_id, _request: Request(amount=10),
+        memory=None,
+    )
+
+    async def scenario() -> None:
+        await chat.invoke("hello", session_id="s1")
+        view = await chat.session("s1")
+        manifest = view.context.latest(ExpectationManifest)
+        assert manifest is not None
+        assert (
+            manifest.data.manifest_sha256 == flow.expectation_manifest().manifest_sha256
+        )
+
+    asyncio.run(scenario())
 
 
 def test_passing_expectation_creates_no_result_artifact() -> None:

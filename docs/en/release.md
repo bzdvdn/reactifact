@@ -46,7 +46,8 @@ frameworks):
   node expectations (`Expectation`/`ExpectationManifest`, enum ops/actions,
   BLOCK/FLAG and receipt surfaces), the shared `ApprovalState` lifecycle enum
   and a hardened support example (business-key idempotency, decision-bound
-  HITL, strict numeric reply validation). PostgreSQL stores now default to the
+  HITL, strict numeric reply validation, pre-committed expectations and an
+  audit receipt exposed by CLI and `/api/support/receipt/{session_id}`). PostgreSQL stores now default to the
   `reactifact` schema with a
   legacy-table guard. Breaking: `ToolLoop.on_event` takes typed events, and
   existing Postgres tables in `public` need `schema="public"` or moving to

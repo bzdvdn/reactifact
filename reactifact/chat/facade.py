@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, suppress
 from functools import wraps
@@ -31,6 +32,17 @@ if TYPE_CHECKING:
     from ..flow import Flow
     from ..flow.compiled import CompiledFlow
     from ..validate import ValidationReport
+
+
+async def _await_tracer_flush(tracer: Any) -> None:
+    """Best-effort flush for tracers whose `flush` is async (or sync)."""
+    flush = getattr(tracer, "flush", None)
+    if not callable(flush):
+        return
+    with suppress(Exception):
+        result = cast("Callable[[], Any]", flush)()
+        if inspect.isawaitable(result):
+            await result
 
 
 class Chat:
@@ -88,9 +100,6 @@ class Chat:
         from ..application import Application
         from ..flow import Flow
 
-        if isinstance(pipeline, Flow):
-            pipeline._require_endpoints()
-            pipeline = pipeline.pipeline
         if isinstance(pipeline, Application):
             app = pipeline
             if config is None:
@@ -105,11 +114,16 @@ class Chat:
             validation = app.validation
             if app._resources_factory is None:
                 app_resources = app.resources
-            pipeline = app.pipeline
-        agents = pipeline.groups
-        seed_type = pipeline.seed_type
-        seed_field = pipeline.seed_field
-        answer_type = pipeline.answer_type
+            compiled = app.pipeline
+        elif isinstance(pipeline, Flow):
+            pipeline._require_endpoints()
+            compiled = pipeline.pipeline
+        else:
+            compiled = cast("CompiledFlow", pipeline)
+        agents = compiled.groups
+        seed_type = compiled.seed_type
+        seed_field = compiled.seed_field
+        answer_type = compiled.answer_type
         # A pipeline contributes structure and seed/answer models; its
         # runtime settings live in Application/RunConfig.
         if validation is None and validate:
@@ -121,12 +135,13 @@ class Chat:
                 validation_seeds.extend(candidate.registered_types)
             if seed_type is not None:
                 validation_seeds.append(seed_type)
-            validation = pipeline.validate(
+            report = compiled.validate(
                 extra_seed_types=validation_seeds,
                 budget=base.budget,
             )
-            validation.raise_for_errors()
-        pipeline_schedule = pipeline.turn_schedule
+            report.raise_for_errors()
+            validation = report
+        pipeline_schedule = compiled.turn_schedule
         # Runtime settings come from RunConfig; resources are either the
         # app-wide instance or the per-turn factory on that config.
         resources = base.resources
@@ -161,10 +176,9 @@ class Chat:
                 resources = (resources or RuntimeResources()).with_overrides(
                     app_overrides
                 )
-        self.steps = pipeline.steps
-        self.agents = pipeline.groups
+        self.steps = compiled.steps
         self.agents = list(agents)
-        self.pipeline = pipeline
+        self.pipeline: CompiledFlow = compiled
         self.config = config
         self.validation = validation
         self.seed_type = seed_type
@@ -249,6 +263,7 @@ class Chat:
             drain_unmatched_events=base.drain_unmatched_events,
             post_turn=base.post_turn,
             workspace_id=self.workspace_id,
+            expectation_manifest=compiled.expectation_manifest,
         )
 
     def _seed(
@@ -260,7 +275,7 @@ class Chat:
         kwargs: dict[str, Any] = {self.seed_field: text}
         if "session_id" in fields:
             kwargs["session_id"] = session_id
-        return self.seed_type(**kwargs)
+        return cast(BaseModel, self.seed_type(**kwargs))
 
     def _create_message(
         self,
@@ -345,20 +360,14 @@ class Chat:
         if self._lifespan_cm is not None:
             await self._lifespan_cm.__aexit__(exc_type, exc, tb)
             self._lifespan_cm = None
-            flush = getattr(self.tracer, "flush", None)
-            if callable(flush):
-                with suppress(Exception):
-                    await flush()
+            await _await_tracer_flush(self.tracer)
             self.close()
             return
         await self.aclose()
 
     async def aclose(self) -> None:
         """Close this Chat's trace store and any resources it created itself."""
-        flush = getattr(self.tracer, "flush", None)
-        if callable(flush):
-            with suppress(Exception):
-                await flush()
+        await _await_tracer_flush(self.tracer)
         self.close()
         if self._owns_resources and isinstance(self.resources, RuntimeResources):
             resources, self._owns_resources = self.resources, False
@@ -463,7 +472,7 @@ class Chat:
         payload = await self.invoke(text, session_id=session_id, request=request)
         raw = payload.get("answer")
         if isinstance(raw, Mapping):
-            return self.answer_type.model_validate(raw)
+            return cast(BaseModel, self.answer_type.model_validate(raw))
         session = await self._engine._open(session_id)
         artifact = session.context.latest(self.answer_type)
         if artifact is None:

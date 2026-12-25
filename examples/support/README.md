@@ -45,6 +45,22 @@ The web console streams each pipeline stage ("Looking up the order…",
 pending question into an approval card with the amount and policy citation, and
 links the turn to `/traces?session_id=…`.
 
+After a final reply the CLI also prints the compact audit receipt
+(`context_sha256`, hash algorithm/canonicalization/scope, code/model/prompt
+metadata, policy version and expectation manifest), and the web app serves the
+full JSON:
+
+```bash
+curl -s http://127.0.0.1:8000/api/support/receipt/<session_id> | python -m json.tool
+```
+
+`examples/support/receipt.py` builds it with `reactifact.audit.build_report`:
+the state hash stays separate from code/model/prompt/policy metadata, and the
+pre-registered expectation manifest travels in the same receipt. Pass
+`--receipt-json` to the CLI to print the full JSON receipt for each scenario
+instead of the compact summary. The web console's decision-context panel links
+to both the trace and `Receipt JSON`.
+
 No API key is required. The provider is optional and only phrases the reply:
 the amount and order id are still computed and checked by code. Pass `--llm` to
 use the provider configured in the environment, or inject one directly:
@@ -74,6 +90,7 @@ support/
 ├── services.py     # OrderRepository + PolicyBook (knowledge retrieval)
 ├── steps.py        # fetch_order tool → policy → decide → ask/reply → finalize
 ├── pipeline.py     # FLOW, resources, Chat hooks
+├── receipt.py      # audit receipt: build_report + compact summary
 ├── main.py         # offline CLI walkthrough
 ├── web.py          # FastAPI: chat + traces + contracts
 ├── web/index.html  # small support console
@@ -131,6 +148,35 @@ support/
 - **Trace, not logs.** `retrieve_policy` runs `knowledge.query` inside the
   turn, so `/traces` shows `knowledge.query` with nested embedding/index calls,
   the decision, the approval, and the reply provenance.
+- **Receipt, not just a trace screenshot.** `receipt.py` turns any final
+  `Reply` into an `AuditReport`: provenance entries/sources, `context_sha256`,
+  `hash_algorithm` (`sha256`), `hash_canonicalization` (`canonical-json-v1`),
+  `hash_scope`, `code_version`/`code_version_dirty`, model id/prompt version
+  and `policy_version` metadata (outside the state hash). It also carries the
+  pre-registered `ExpectationManifest` and any `ExpectationResult` artifacts.
+- **Expectations are pre-committed control.** `decide` attaches two
+  `ExpectationAction.BLOCK` checks (`refund-non-negative`,
+  `refund-supported-currency`). They are evaluated after the node returns and
+  before its patch commits: a bad `Decision` never exists for downstream nodes,
+  a valid run has the content-addressed manifest seeded before execution, and
+  the receipt shows that exact manifest hash.
+- **Demo dedupe, not production reconciliation.** `decide` returns `None` when
+  a `Decision` for the order already exists, so a join that wakes twice commits
+  once. That is an app-level single-run guard; a production flow that must
+  react to a changed order or policy version should update a stable
+  `decision:{order_id}` artifact or compare the existing content hash instead
+  of skipping on `order_id` alone.
+
+## Claims and proof
+
+| Claim | Implementation | Test(s) |
+| --- | --- | --- |
+| Refund arithmetic is Python-owned; the model only phrases | `steps.py::decide`, `steps.py::_compose` | `test_auto_refund_links_the_decision_and_policy`, `test_negative_llm_paths_keep_decision_amount_and_order_id` |
+| Refund idempotency is the business order key | `steps.py::refund_key` | `test_decision_and_refund_key_are_stable_across_sessions` |
+| Approval binds exact Decision hash + TTL and never auto-applies stale/unverifiable rows | `steps.py::_approval_problem`, `steps.py::finalize` | `test_approval_is_bound_to_decision_hash_and_expires`, `test_finalize_records_stale_approval_state_not_rejection`, `test_finalize_accepts_legacy_approval_and_marks_legacy_state`, `test_finalize_marks_unverifiable_approval` |
+| Frozen legacy canonicalizer/tag; current scheme tagged | `reactifact/legacy/canonical_json_v1.py`, `steps.py` | `tests/test_legacy_canonical.py`, approval tests above |
+| Receipt states scope/algorithm/canonicalization/versions and policy metadata | `receipt.py`, `reactifact/audit.py` | `test_support_receipt_surfaces_pre_registered_expectations_and_versions`, `test_support_web_receipt_endpoint` |
+| Expectations are pre-registered, checked pre-commit and surfaced in the receipt | `pipeline.py::SUPPORT_EXPECTATIONS`, `reactifact/expectations.py` | `test_support_receipt_surfaces_pre_registered_expectations_and_versions`, `test_support_expectation_blocks_unsupported_currency`, `tests/test_expectations.py` |
 
 ## Benchmark
 
@@ -148,8 +194,9 @@ than quoting these numbers.
 - In-memory approval/session store → your `SessionStore` (SQLite/Postgres).
 - The optional LLM → your provider; keep `_compose`'s fallback on missing
   order id/amount and test a model that tries to change the amount.
-- Audit receipts → call `reactifact.audit.build_report` on the final `Reply`;
-  set `REACTIFACT_CODE_VERSION` to the deployment git SHA and pass the policy
-  version as receipt metadata.
+- Audit receipts → already built in `examples/support/receipt.py`; in production
+  set `REACTIFACT_CODE_VERSION`/`REACTIFACT_CODE_VERSION_DIRTY` (or pass
+  `model_id`/`prompt_version`) so deployment markers are truthful. The receipt
+  keeps `policy_version` in metadata, outside the state hash.
 - Add auth around the FastAPI app and the trace/contracts routers; the example is
   intentionally local-first and unauthenticated.

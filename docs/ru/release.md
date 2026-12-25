@@ -46,7 +46,8 @@ Changelog). При бампе версии:
   pre-commit expectation'ы нод (`Expectation`/`ExpectationManifest`, enum-операции/
   действия, BLOCK/FLAG и поля receipt), общий lifecycle-enum `ApprovalState` и
   усиленный support-пример (business-key idempotency, decision-bound HITL,
-  строгая numeric-валидация ответа). PostgreSQL-хранилища по умолчанию используют схему
+  строгая numeric-валидация ответа, pre-committed expectations и audit receipt
+  в CLI и `/api/support/receipt/{session_id}`). PostgreSQL-хранилища по умолчанию используют схему
   `reactifact` с проверкой legacy-таблиц. Breaking: `ToolLoop.on_event`
   принимает типизированные события, а существующие таблицы Postgres в `public`
   нужно либо открыть через `schema="public"`, либо перенести в `reactifact` —

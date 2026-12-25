@@ -4,7 +4,7 @@ All notable changes to **reactifact** are documented here as releases are cut.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 [SemVer](https://semver.org/) with `rc` marks for pre-releases.
 
-## [0.46.0] — 2026-12-23
+## [0.46.0] — 2026-12-25
 
 ### Added
 
@@ -90,8 +90,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   before commit: `BLOCK` raises typed `ExpectationViolation` with no patch
   committed; `FLAG` records an `ExpectationResult` artifact and trace decision.
   `ExpectationManifest` (content-addressed by expectation id/spec) is seeded in
-  the Context before the first turn and surfaced by `AuditReport.
-  expectation_manifests`/`expectation_results` (JSON/Markdown).
+  the Context before the first turn (including `Chat` sessions) and surfaced by
+  `AuditReport.expectation_manifests`/`expectation_results` (JSON/Markdown).
 - **Audit receipt version metadata, hash scope and canonicalization tags.**
   `reactifact.audit.AuditReport` now records `code_version`
   (`REACTIFACT_CODE_VERSION` or the installed reactifact version),
@@ -142,7 +142,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   validator now compares against the formatter's literal numeric/currency tokens
   with an exact multiset/length (rejecting `$1,000`, `€89.00`, repeated
   `$89.00`, bare duplicates and locale variants rather than subset-matching),
-  and tests cover each negative path.
+  and tests cover each negative path. The flow pre-registers two BLOCK
+  expectations on `decide`; `receipt.py` builds an `AuditReport` for a final
+  reply and the CLI prints a compact receipt summary while the web app exposes
+  `/api/support/receipt/{session_id}`.
 - **Capture stores, verification and attestation records.** `reactifact.capture`
   adds `CaptureStore`, `InMemoryCaptureStore`, `FileCaptureStore` (content-
   addressed raw bytes), `verify_extraction` / `ExtractionCheck`

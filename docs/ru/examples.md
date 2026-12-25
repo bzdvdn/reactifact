@@ -28,7 +28,7 @@ SSE-транспорт и сохранение сессий берёт из фр
 | `knowledge_formats` | извлечение XLSX/PPTX/XML, хранилища GCS/Azure, ledger заданий, `knowledge sync` / `jobs`, страница `/knowledge` | ingestion/CLI + небольшой web |
 | `medic_lab` | конкурирующие гипотезы, скоринг, HITL steering | доменный сервис |
 | `devops` | HITL-инструменты, authz, per-user memory, трейсы | ближе всего к production; demo auth |
-| `support` | типизированный refund-флоу: fan-out/join, детерминированное решение, идемпотентность по бизнес-ключу, HITL-одобрение, привязанное к решению, вложенные knowledge-трейсы | CLI + небольшая web-консоль |
+| `support` | типизированный refund-флоу: fan-out/join, детерминированное решение, идемпотентность по бизнес-ключу, HITL-одобрение, привязанное к решению, pre-committed expectations, audit receipt, вложенные knowledge-трейсы | CLI + небольшая web-консоль |
 | `workspaces` | два LLM-домена, один процесс, общий trace store, scoped-дашборды + admin | эталон композиции |
 | `code_review` | детерминированные правила по diff + опциональный LLM, связанный отчёт | CLI/worker |
 | `repair` | stage-driven replanning, бюджет, HITL | доменное web-приложение |

@@ -614,6 +614,141 @@ def test_finalize_accepts_legacy_approval_and_marks_legacy_state() -> None:
     assert reply.approval_hash_canonicalization == "canonical-json-v1"
 
 
+def test_support_receipt_surfaces_pre_registered_expectations_and_versions(tmp_path):
+    from examples.support.models import Decision
+    from examples.support.pipeline import FLOW
+    from examples.support.receipt import (
+        PROMPT_VERSION,
+        build_support_receipt,
+        latest_reply,
+        receipt_summary,
+    )
+    from reactifact.expectations import ExpectationManifest
+
+    result = asyncio.run(
+        ScenarioLab(build_app()).run(
+            Question(text="refund ORD-1042", order_id="ORD-1042")
+        )
+    )
+    reply = latest_reply(result.context)
+    assert reply is not None
+    manifest = FLOW.expectation_manifest()
+    assert {item.id for item in manifest.expectations} == {
+        "refund-non-negative",
+        "refund-supported-currency",
+    }
+    seeded = result.context.latest(ExpectationManifest)
+    assert seeded is not None
+    assert seeded.data.manifest_sha256 == manifest.manifest_sha256
+
+    report = build_support_receipt(result.context, reply)
+    assert report.hash_algorithm == "sha256"
+    assert report.hash_canonicalization == "canonical-json-v1"
+    assert report.hash_scope
+    assert report.code_version
+    assert report.prompt_version == PROMPT_VERSION
+    assert report.metadata["policy_version"]
+    decision = result.context.latest(Decision)
+    assert decision is not None
+    assert report.metadata["policy_version"] == decision.data.policy_version
+    assert [item.manifest_sha256 for item in report.expectation_manifests] == [
+        manifest.manifest_sha256
+    ]
+    assert report.expectation_results == []
+    summary = receipt_summary(report)
+    assert any("canonical-json-v1" in line for line in summary)
+    assert any("expectations: manifest=" in line for line in summary)
+
+
+def test_support_expectation_blocks_unsupported_currency(tmp_path):
+    import shutil
+    from pathlib import Path
+
+    from examples.support.models import Decision
+    from reactifact.expectations import ExpectationResult
+
+    source = Path(__file__).resolve().parents[1] / "examples" / "support" / "data"
+    data = tmp_path / "data"
+    data.mkdir()
+    shutil.copy(source / "policy.json", data / "policy.json")
+    shutil.copy(source / "policy.md", data / "policy.md")
+    orders = json.loads((source / "orders.json").read_text(encoding="utf-8"))
+    orders[0]["currency"] = "XYZ"
+    (data / "orders.json").write_text(json.dumps(orders), encoding="utf-8")
+
+    result = asyncio.run(
+        ScenarioLab(build_app(data_dir=data)).run(
+            Question(text="refund ORD-1042", order_id="ORD-1042")
+        )
+    )
+    assert result.errors.count() == 1
+    error = result.errors.expected("decide").error or ""
+    assert "refund-supported-currency" in error
+    assert result.context.latest(Decision) is None
+    assert result.context.latest(ExpectationResult) is None
+
+
+def test_support_receipt_matches_decision_to_reply_query():
+    from examples.support.models import Decision, Reply
+    from examples.support.receipt import build_support_receipt
+    from reactifact import Context
+
+    context = Context()
+    first_reply = context.create(
+        Reply(order_id="ORD-1", query_id="q1", text="first"), id="reply:1"
+    )
+    context.create(
+        Decision(
+            order_id="ORD-1",
+            query_id="q1",
+            approved=True,
+            needs_approval=False,
+            amount=10.0,
+            reason="ok",
+            window_days=30,
+            auto_refund_limit=100.0,
+            policy_version="policy-1",
+            refund_key="refund:ORD-1",
+        ),
+        id="decision:ORD-1",
+    )
+    context.create(
+        Decision(
+            order_id="ORD-2",
+            query_id="q2",
+            approved=True,
+            needs_approval=False,
+            amount=20.0,
+            reason="ok",
+            window_days=30,
+            auto_refund_limit=100.0,
+            policy_version="policy-2",
+            refund_key="refund:ORD-2",
+        ),
+        id="decision:ORD-2",
+    )
+    report = build_support_receipt(context, first_reply)
+    assert report.metadata["policy_version"] == "policy-1"
+
+
+def test_support_web_receipt_endpoint(tmp_path):
+    from examples.support.web import create_app
+    from fastapi.testclient import TestClient
+
+    app = create_app(store_dir=tmp_path)
+    asyncio.run(app.state.chat.invoke("refund ORD-1042", session_id="s1"))
+    with TestClient(app) as client:
+        response = client.get("/api/support/receipt/s1")
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["hash_algorithm"] == "sha256"
+        assert payload["hash_canonicalization"] == "canonical-json-v1"
+        assert payload["metadata"]["policy_version"]
+        assert payload["expectation_manifests"]
+        assert payload["expectation_manifests"][0]["manifest_sha256"]
+        assert client.get("/api/support/receipt/missing").status_code == 404
+
+
 def test_finalize_marks_unverifiable_approval() -> None:
     from examples.support.models import Decision, Order, Policy
     from examples.support.steps import finalize

@@ -11,13 +11,15 @@ lives in `pipeline.py`/`steps.py`; this module only mounts transports.
 from __future__ import annotations
 
 import sys
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from reactifact import SessionStore
 from reactifact.checkpoints import SQLiteKVBackend
@@ -28,6 +30,11 @@ from reactifact.web import create_chat_router
 
 from examples.support.models import Decision, Order, Question, Reply
 from examples.support.pipeline import FLOW, build_chat, build_llm
+from examples.support.receipt import (
+    build_support_receipt,
+    latest_reply,
+    receipt_payload,
+)
 
 ROOT = Path(__file__).resolve().parent
 
@@ -47,7 +54,27 @@ def create_app(
         trace_store=trace_store,
     )
 
-    app = FastAPI(title="Northstar Support — reactifact")
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        try:
+            yield
+        finally:
+            await chat.aclose()
+            await store.backend.aclose()
+            trace_store.close()
+
+    app = FastAPI(title="Northstar Support — reactifact", lifespan=lifespan)
+    app.state.chat = chat
+
+    @app.get("/api/support/receipt/{session_id}")
+    async def support_receipt(session_id: str) -> dict[str, Any]:
+        view = await chat.session(session_id)
+        reply = latest_reply(view.context)
+        if reply is None:
+            raise HTTPException(status_code=404, detail="no reply in session")
+        report = build_support_receipt(view.context, reply)
+        return receipt_payload(report)
+
     app.include_router(
         create_trace_router(
             trace_store,
@@ -102,10 +129,13 @@ def create_app(
     return app
 
 
-app = create_app()
-
-
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("examples.support.web:app", host="127.0.0.1", port=8000, reload=False)
+    uvicorn.run(
+        "examples.support.web:create_app",
+        factory=True,
+        host="127.0.0.1",
+        port=8000,
+        reload=False,
+    )

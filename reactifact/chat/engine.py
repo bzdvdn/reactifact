@@ -101,6 +101,7 @@ class _ChatEngine:
         drain_unmatched_events: bool = True,
         post_turn: Callable[[Context], Any] | None = None,
         workspace_id: str = "",
+        expectation_manifest: Any | None = None,
     ):
         if agents is None:
             raise TypeError("_ChatEngine requires agents=")
@@ -129,6 +130,7 @@ class _ChatEngine:
         self._drain_unmatched_events = drain_unmatched_events
         self._post_turn = post_turn
         self.workspace_id = workspace_id
+        self._expectation_manifest = expectation_manifest
         # Serializes concurrent turns on the *same* session_id (a double
         # submit, a client retry): without this, two overlapping stream()
         # calls both load the same starting state and the later save() wins,
@@ -178,7 +180,15 @@ class _ChatEngine:
             # deliberately not invoked for a read-only open (history()).
             resources = self._resources
         try:
-            return await self.store.open(session_id, resources=resources)
+            session = await self.store.open(session_id, resources=resources)
+            if build_resources:
+                manifest = self._expectation_manifest
+                expectations = getattr(manifest, "expectations", None)
+                if manifest is not None and expectations:
+                    manifest_id = f"expectation-manifest:{manifest.manifest_sha256}"
+                    if session.context.get(manifest_id) is None:
+                        session.context.create(manifest, id=manifest_id)
+            return session
         except Exception:
             # A callable `resources=` built a fresh per-turn instance; if the
             # store fails to open the session nothing else will close it.

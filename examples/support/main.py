@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,12 @@ from reactifact.checkpoints import InMemoryKVBackend
 from reactifact.tracing import TraceStore
 
 from examples.support.pipeline import build_chat, build_llm
+from examples.support.receipt import (
+    build_support_receipt,
+    latest_reply,
+    receipt_payload,
+    receipt_summary,
+)
 
 ROOT = Path(__file__).resolve().parent
 TRACE_PATH = ROOT / ".reactifact" / "traces.db"
@@ -60,6 +67,21 @@ def _llm_label(llm: Any | None) -> str:
     return str(model)
 
 
+async def _print_receipt(chat: Any, session_id: str, *, as_json: bool = False) -> None:
+    view = await chat.session(session_id)
+    reply = latest_reply(view.context)
+    if reply is None:
+        return
+    report = build_support_receipt(view.context, reply)
+    if as_json:
+        print("  receipt (JSON):")
+        print(json.dumps(receipt_payload(report), indent=2, ensure_ascii=False))
+        return
+    print("  receipt:")
+    for line in receipt_summary(report):
+        print(f"    {line}")
+
+
 async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -69,6 +91,11 @@ async def main() -> None:
             "phrase replies with the provider configured in the environment "
             "(AI_* / OPENAI_*); without it the demo stays fully deterministic"
         ),
+    )
+    parser.add_argument(
+        "--receipt-json",
+        action="store_true",
+        help="print the full JSON audit receipt for each scenario",
     )
     args = parser.parse_args()
 
@@ -87,21 +114,26 @@ async def main() -> None:
     print("Northstar Support — typed refund agent")
     print(f"prose: {_llm_label(llm)}")
     print("refunds: computed in Python, never by the model\n")
-    for index, (label, text) in enumerate(SCENARIOS):
-        session_id = f"demo-{index}"
-        payload = await chat.invoke(text, session_id=session_id)
-        _print_reply(label, payload)
-        if payload.get("waiting"):
-            answer = await chat.invoke("yes, approve it", session_id=session_id)
-            _print_reply(f"{label} → manager answer", answer)
+    try:
+        for index, (label, text) in enumerate(SCENARIOS):
+            session_id = f"demo-{index}"
+            payload = await chat.invoke(text, session_id=session_id)
+            _print_reply(label, payload)
+            if payload.get("waiting"):
+                answer = await chat.invoke("yes, approve it", session_id=session_id)
+                _print_reply(f"{label} → manager answer", answer)
+            await _print_receipt(chat, session_id, as_json=args.receipt_json)
 
-    latest = await trace_store.query(limit=1)
-    runs = latest.get("items") or []
-    print(f"\ntrace store: {TRACE_PATH}")
-    if runs:
-        print(f"latest run:  #{runs[0].get('id')}")
-    print("open the traces UI:  .venv/bin/python -m examples.support.web")
-    print("then browse http://127.0.0.1:8000/traces")
+        latest = await trace_store.query(limit=1)
+        runs = latest.get("items") or []
+        print(f"\ntrace store: {TRACE_PATH}")
+        if runs:
+            print(f"latest run:  #{runs[0].get('id')}")
+        print("open the traces UI:  .venv/bin/python -m examples.support.web")
+        print("then browse http://127.0.0.1:8000/traces")
+    finally:
+        await chat.aclose()
+        trace_store.close()
 
 
 if __name__ == "__main__":
