@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+from pathlib import Path
 from typing import ClassVar
 
 from pydantic import BaseModel
@@ -11,6 +13,13 @@ from reactifact.legacy.canonical_json_v1 import (
     canonical_json_v1,
 )
 
+#: SHA-256 of the frozen legacy module source bytes. Any edit — even one that
+#: keeps this test's canonicalization output unchanged — must fail CI; add a
+#: new versioned module/tag instead of touching the legacy file.
+LEGACY_MODULE_SHA256 = (
+    "9e09ac9ef5666b3013b2e9c30bcd66c322cbc4e973c5e5d38c39f6895b05d67e"
+)
+
 
 class _LegacyDecision(BaseModel):
     order_id: str
@@ -18,6 +27,17 @@ class _LegacyDecision(BaseModel):
     currency: str
     transient: str = ""
     transient_fields: ClassVar[frozenset[str]] = frozenset({"transient"})
+
+
+def test_legacy_module_blob_is_frozen() -> None:
+    source = (
+        Path(__file__).resolve().parents[1]
+        / "reactifact"
+        / "legacy"
+        / "canonical_json_v1.py"
+    )
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    assert digest == LEGACY_MODULE_SHA256
 
 
 def test_legacy_canonical_json_v1_vector_is_frozen() -> None:

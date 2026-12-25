@@ -749,6 +749,95 @@ def test_support_web_receipt_endpoint(tmp_path):
         assert client.get("/api/support/receipt/missing").status_code == 404
 
 
+def test_approval_state_vector_pins_legacy_and_unverifiable_rows() -> None:
+    from examples.support.models import Decision, Order, Policy
+    from examples.support.steps import approval_rejection, approval_state, finalize
+    from reactifact import Context, PendingQuestion, Progress
+    from reactifact.audit import data_hash
+    from reactifact.interrupt import QuestionKind
+    from reactifact.recipes import ApprovalDecision, ApprovalState
+
+    def run_row(
+        make_notes,
+        expected_state: ApprovalState,
+        problem_fragment: str,
+        expected_approved: bool,
+    ) -> None:
+        context = Context()
+        order = context.create(
+            Order(order_id="ORD-V", customer="c", item="item", total=349.0),
+            id="order:ORD-V",
+        )
+        policy = context.create(Policy(order_id="ORD-V"), id="policy:ORD-V")
+        decision = Decision(
+            order_id="ORD-V",
+            approved=True,
+            needs_approval=True,
+            amount=349.0,
+            reason="over limit",
+            window_days=30,
+            auto_refund_limit=100.0,
+            policy_version="p1",
+            refund_key="refund:ORD-V",
+        )
+        decision_artifact = context.create(decision, id="decision:ORD-V")
+        base_notes = {
+            "decision_id": decision_artifact.id,
+            "decision_hash": data_hash(decision),
+            "ttl_seconds": 3600,
+        }
+        notes = make_notes(base_notes)
+        pending = context.create(
+            PendingQuestion(
+                question="approve?",
+                kind=QuestionKind.APPROVAL,
+                answered=True,
+                resolution="yes",
+                notes=notes,
+            ),
+            id="approval:decision:ORD-V",
+        )
+        answer = context.create(
+            ApprovalDecision(
+                question_id=pending.id,
+                decision="approve",
+                confidence=1.0,
+            ),
+            id="approval:answer:ORD-V",
+        )
+
+        assert approval_state(pending, decision_artifact) is expected_state
+        problem = approval_rejection(pending, decision_artifact)
+        if problem_fragment:
+            assert problem_fragment in problem
+        else:
+            assert problem == ""
+
+        result = asyncio.run(
+            finalize(
+                answer,
+                decision_artifact,
+                order,
+                policy,
+                context,
+                Progress(lambda message, **data: None),
+            )
+        )
+        assert result is not None
+        reply = result.value.data
+        assert isinstance(reply, Reply)
+        assert reply.approval_state is expected_state
+        assert reply.approved is expected_approved
+
+    run_row(lambda notes: dict(notes), ApprovalState.LEGACY, "", True)
+    run_row(
+        lambda notes: {"decision_id": notes["decision_id"]},
+        ApprovalState.UNVERIFIABLE,
+        "decision hash",
+        False,
+    )
+
+
 def test_finalize_marks_unverifiable_approval() -> None:
     from examples.support.models import Decision, Order, Policy
     from examples.support.steps import finalize
