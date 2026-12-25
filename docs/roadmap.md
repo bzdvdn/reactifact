@@ -4,7 +4,7 @@ reactifact is pre-1.0 with one maintainer. This page is the honest current state
 of “what’s next” — not a wishlist. Released changes live in
 [CHANGELOG.md](https://github.com/bzdvdn/reactifact/blob/master/CHANGELOG.md).
 
-_Last reviewed: 2026-12-24 (0.46 line + temporal snapshot follow-ups)._
+_Last reviewed: 2026-12-25 (0.46 line + review follow-ups)._
 
 ## Now
 
@@ -126,6 +126,23 @@ _Last reviewed: 2026-12-24 (0.46 line + temporal snapshot follow-ups)._
   - Expectation extensions: cross-artifact/aggregate predicates (for example
     per-message grades vs an aggregate verdict), policy composition with
     `Verify`/`Guardrail`, versioned expectation registry and dashboard/UI.
+  - Expectation consumer safety: a static `flow.validate()`/lint nudge for a
+    node that consumes an artifact type with an upstream `FLAG` expectation
+    without declaring that it observes/acknowledges (or explicitly waives)
+    `ExpectationResult`; start as a warning with an explicit opt-out rather
+    than implicit gating. Separately, an explicit `QUARANTINE`/taint action or
+    artifact marker with opt-in propagation/compensation for committed outputs
+    and their consumers — never retroactive undo; `FLAG` remains observational
+    by default.
+  - Replay drift acceptance vocabulary and registry: keep free-text `reason` +
+    `actor`, add optional namespaced `reason_code` (`core.*` /
+    `app.<name>.*`) with write-strict/read-tolerant validation (typos rejected
+    at write time; unknown or future codes preserved and surfaced as
+    `unclassified`), deprecated entries (`deprecated_since`/`replaced_by`)
+    kept through the audit retention window and rejected for new writes, and
+    an exportable registry snapshot alongside receipts when an app is
+    decommissioned. No hard closed core enum; the registry only governs the
+    queryable code.
   - Claim-to-test mapping: list the test names that back each documented claim
     next to the claim so review can check the sentence against the suite.
   - Business-key effect-ledger helpers: explicit model — immutable intent row
@@ -172,8 +189,10 @@ _Last reviewed: 2026-12-24 (0.46 line + temporal snapshot follow-ups)._
     result bytes; temporal identity is `snapshot_id`/`as_of`; engine/schema/
     column version, collation/timezone and planner settings are attestable
     environment metadata, never folded into the semantic query hash. Hashing
-    temporal identity into the capture/receipt identity tuple (`query_sha256`,
-    `result_sha256`, `snapshot_id`/`as_of`, extractor identity) prevents a
+    temporal identity into a separate `capture_sha256` over that identity tuple
+    (`query_sha256`, `result_sha256`, `snapshot_id`/`as_of`, extractor
+    identity) — alongside `result_sha256` as the content-only hash used for
+    comparison and content-addressed dedup — prevents a
     corrected-then-reverted table (identical bytes at a different time) from
     collapsing two receipts into one; verification can report “content matches,
     temporal identity differs” without erasing restatement evidence. Prefer
