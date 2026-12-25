@@ -1,6 +1,6 @@
 # Примеры
 
-В `examples/` живут запускаемые примеры (в репозитории, не в пайплайне
+В `examples/` живут двадцать запускаемых примеров (в репозитории, не в пайплайне
 сборки). Большинство — полноценные приложения; `tour` изолирует примитивы. Это
 эталонные реализации
 [рецептов](recipes.md), [паттернов](patterns.md) и
@@ -33,6 +33,7 @@ SSE-транспорт и сохранение сессий берёт из фр
 | `code_review` | детерминированные правила по diff + опциональный LLM, связанный отчёт | CLI/worker |
 | `repair` | stage-driven replanning, бюджет, HITL | доменное web-приложение |
 | `chat` | минимальный транскрипт + ограниченный `ChatMemory` | офлайн-чат |
+| `chat_mcp` | чат-флоу + MCP-сервер в одном FastAPI-приложении: один `TraceStore`, раздельные scope `chat`/`mcp` и дашборды, типизированные колонки `McpToolCall` | эталон композиции |
 | `forklab` | `branch`/`merge`, конфликты и политики | CLI/исследование состояния |
 | `fintech_audit` | вычисленный воспроизводимый ответ с context hash | CLI/аудируемый пайплайн |
 | `outbox` | закоммиченные side effects, retry и replay | паттерн worker/daemon |
@@ -243,6 +244,34 @@ uv run python ./examples/repair/chat.py
 ```bash
 .venv/bin/python -m examples.chat.main
 ```
+
+## `chat_mcp` — чат и MCP в одном приложении, разные trace-дашборды
+
+**Что показывает:** FastAPI-процесс, который одновременно обслуживает
+типизированный чат-флоу (`POST /api/chat` и канонический `/api/chat/stream`) и
+MCP-сервер на `/mcp`. Оба пишут в **один** `TraceStore` через один `Tracer`, но
+с разными scope: `chat` через `RunConfig(workspace_id="chat")` и `mcp` через
+`MCPTraceContext(scope="mcp")`. У каждой поверхности свой дашборд:
+
+- `/dashboards/chat/traces` — колонки `Question`/`Reply` из чатовых
+  артефактов;
+- `/dashboards/mcp/traces` — `mcp_columns()` (`McpToolCall` → `MCP tool`),
+  один самостоятельный trace на `tools/call` с аргументами, отредактированным
+  превью результата и классификацией ошибок.
+
+Дашборды делят store и origin, а `dashboard_id=` разделяет браузерные настройки
+колонок и views. LLM и API-ключ не нужны: инструменты и чат-нода ищут по
+маленькому in-memory каталогу. Lifespan MCP streamable-HTTP session manager
+запускается из lifespan родительского FastAPI-приложения.
+
+```bash
+.venv/bin/python -m examples.chat_mcp.app
+# http://127.0.0.1:8000/dashboards/chat/traces
+# http://127.0.0.1:8000/dashboards/mcp/traces
+```
+
+См. [`examples/chat_mcp/README.md`](https://github.com/bzdvdn/reactifact/blob/master/examples/chat_mcp/README.md) — там
+минимальный вызов через `mcp_http_client` и заметки по сборке.
 
 ## `forklab` — ветвление и слияние (§39-§40)
 

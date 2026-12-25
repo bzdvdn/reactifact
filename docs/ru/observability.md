@@ -537,6 +537,43 @@ create_trace_router(
 `Stage` + pending-HITL `Pending`); `devops` использует `related_run`, поэтому
 HITL `Question` остаётся виден и на resumed answer-строке.
 
+### Несколько trace-дашбордов в одном приложении
+
+Список `columns` у роутера общий для всей таблицы. Если у чата и MCP разная
+форма артефактов, смонтируйте несколько trace-роутеров над одним store — у
+каждого свой prefix, `scope`, `columns` и `dashboard_id`:
+
+```python
+from reactifact.mcp import mcp_columns
+from reactifact.tracing import chat_columns
+from reactifact.tracing.web import create_trace_router
+
+app.include_router(
+    create_trace_router(
+        store,
+        scope=f"{environment}:{app_type}",
+        columns=chat_columns(),
+        dashboard_id="chat",
+    ),
+    prefix=f"{prefix}/dashboards/chat",
+)
+app.include_router(
+    create_trace_router(
+        store,
+        scope=f"mcp:{environment}:{app_type}",
+        columns=mcp_columns(),
+        dashboard_id="mcp",
+    ),
+    prefix=f"{prefix}/dashboards/mcp",
+)
+```
+
+Разные prefix исключают конфликт маршрутов; `scope` ограничивает дашборд
+своими запусками; `dashboard_id` разделяет браузерные настройки видимости
+колонок и сохранённых views, чтобы дашборды не перетирали друг друга. Store
+(и его теги) общий; для общего admin-дашборда можно не задавать `scope`.
+Запускаемый пример чата и MCP с такой схемой — `chat_mcp`.
+
 ### Langfuse и Postgres как дополнительные приёмники
 
 Трейс можно отправлять в несколько мест сразу через `CompositeTracer`, передаваемый

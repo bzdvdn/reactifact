@@ -533,6 +533,43 @@ The `devops` and `repair` examples wire this up (`Question` + `Answer`, and the
 latter also `Stage` + a pending HITL `Pending`); `devops` uses `related_run` so
 a HITL `Question` stays visible on the resumed answer row.
 
+### Multiple trace dashboards in one app
+
+A router's `columns` list is table-wide. When chat and MCP artifacts have
+different shapes, mount separate trace routers over the same store — each with
+its own prefix, `scope`, `columns` and `dashboard_id`:
+
+```python
+from reactifact.mcp import mcp_columns
+from reactifact.tracing import chat_columns
+from reactifact.tracing.web import create_trace_router
+
+app.include_router(
+    create_trace_router(
+        store,
+        scope=f"{environment}:{app_type}",
+        columns=chat_columns(),
+        dashboard_id="chat",
+    ),
+    prefix=f"{prefix}/dashboards/chat",
+)
+app.include_router(
+    create_trace_router(
+        store,
+        scope=f"mcp:{environment}:{app_type}",
+        columns=mcp_columns(),
+        dashboard_id="mcp",
+    ),
+    prefix=f"{prefix}/dashboards/mcp",
+)
+```
+
+Distinct prefixes avoid route collisions; `scope` limits each dashboard to its
+own runs; `dashboard_id` namespaces the browser's column-visibility and
+saved-view preferences so the dashboards do not overwrite each other. The store
+(and its tags) is shared; omit `scope` for an unscoped admin dashboard. See the
+`chat_mcp` example for a runnable chat + MCP app wired this way.
+
 ### Langfuse and Postgres as additional sinks
 
 A trace can go to several places at once via `CompositeTracer`, passed to the

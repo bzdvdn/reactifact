@@ -34,8 +34,11 @@ frameworks):
   per-run `on_event=`/`iter_events`, `ToolUse(on_typed_event=...)`);
   `ObservationStore` recipe; `TraceScenario`/`scenario_from_trace` trace-to-test
   plus `reactifact scenario --from-trace`; MCP `MCPClient` lifecycle
-  (prefix/refresh/attach/resources/prompts) and `tool_policy=`
-  (`DefaultToolPolicy`, `ToolPolicyDecision`, audit decisions). It also adds
+  (prefix/refresh/attach/resources/prompts), server-side MCP tracing
+  (`MCPTraceConfig`/`McpToolCall`, one standalone trace per tool call) and
+  `tool_policy=` (`DefaultToolPolicy`, `ToolPolicyDecision`, audit decisions);
+  multiple trace dashboards over one store with `dashboard_id=`-isolated UI
+  preferences. It also adds
   extraction receipts and calibration (`SourceCapture`/`CaptureStore`,
   `verify_extraction`, `Attestation`, `FixtureManifest`/`calibrate_extractor`),
   join ambiguity guards (`AmbiguousJoinError`/`LatestBy`/replay provenance),

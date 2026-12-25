@@ -455,6 +455,7 @@ part of the runtime.
 | [`forklab`](examples/forklab) | deterministic branch/merge and explicit conflict handling |
 | [`devops`](examples/devops) | HITL tool agents, tool router, trace dashboard |
 | [`workspaces`](examples/workspaces) | two LLM domains, one process, one shared trace store, scoped dashboards |
+| [`chat_mcp`](examples/chat_mcp) | chat flow + MCP server in one app: shared store, separate `chat`/`mcp` trace dashboards |
 | [`repair`](examples/repair) | budget-aware replanning |
 | [`approval_gate`](examples/approval_gate.py) | HITL approval in a chat turn |
 | [`masking`](examples/masking) | prompt masking: placeholders leave, originals stay |

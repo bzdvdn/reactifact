@@ -1,6 +1,6 @@
 # Examples
 
-Eighteen runnable examples ship in `examples/` (in-repo, not packaged). Most
+Twenty runnable examples ship in `examples/` (in-repo, not packaged). Most
 are full applications; `tour` isolates the primitives. They are the reference
 implementations for the [recipes](recipes.md),
 [patterns](patterns.md) and the [port matrix](port-matrix.md) — canonical
@@ -33,6 +33,7 @@ transport and session persistence come from the framework.
 | `code_review` | deterministic diff rules + optional LLM, linked report | CLI/worker |
 | `repair` | stage-driven replanning, budget, HITL | domain web app |
 | `chat` | minimal transcript + bounded `ChatMemory` | offline chat |
+| `chat_mcp` | chat flow + MCP server in one FastAPI app: one `TraceStore`, separate `chat`/`mcp` scopes and dashboards, typed `McpToolCall` columns | composition reference |
 | `forklab` | `branch`/`merge`, conflicts and policies | CLI/state exploration |
 | `fintech_audit` | computed, reproducible answer with context hash | CLI/auditable pipeline |
 | `outbox` | committed side effects, retry and replay | worker/daemon pattern |
@@ -241,6 +242,35 @@ question/answer types) is in the `repair`/`devops`/`knowledge` examples, via
 ```bash
 .venv/bin/python -m examples.chat.main
 ```
+
+## `chat_mcp` — chat and MCP in one app, separate trace dashboards
+
+**What it shows:** a FastAPI process that serves a typed chat flow
+(`POST /api/chat` and the canonical `/api/chat/stream`) and an MCP server at
+`/mcp` at the same time. Both write to the **same** `TraceStore` through one
+`Tracer`, but with different scopes: `chat` via `RunConfig(workspace_id="chat")`
+and `mcp` via `MCPTraceContext(scope="mcp")`. Each surface gets its own
+dashboard:
+
+- `/dashboards/chat/traces` — `Question`/`Reply` columns from the chat
+  artifacts;
+- `/dashboards/mcp/traces` — `mcp_columns()` (`McpToolCall` → `MCP tool`),
+  one standalone trace per `tools/call` with arguments, redacted result preview
+  and error classification.
+
+The dashboards share the store and origin, while `dashboard_id=` namespaces
+their browser column/view preferences. No LLM or API key is needed; the tools
+and chat node search a small in-memory catalog. The MCP streamable-HTTP session
+manager's lifespan is entered from the parent FastAPI lifespan.
+
+```bash
+.venv/bin/python -m examples.chat_mcp.app
+# http://127.0.0.1:8000/dashboards/chat/traces
+# http://127.0.0.1:8000/dashboards/mcp/traces
+```
+
+See [`examples/chat_mcp/README.md`](https://github.com/bzdvdn/reactifact/blob/master/examples/chat_mcp/README.md) for a
+minimal `mcp_http_client` call and the wiring notes.
 
 ## `forklab` — branch & merge (§39-§40)
 

@@ -180,6 +180,72 @@ FastAPI app as `create_trace_router`/`create_chat_router`:
 app.mount("/mcp", server.streamable_http_app())
 ```
 
+### Tracing server calls
+
+`create_mcp_server(..., tracing=MCPTraceConfig(...))` records every
+`tools/call` as a standalone `RunTrace` — no `Runtime` or `Context` is needed.
+Each call becomes one `AgentSpan` (`agent="mcp"`, `stage="mcp"`) with a
+`ToolRun` and a typed `McpToolCall` write artifact (`tool`, `arguments`,
+`result_preview`, `is_error`, `error`, `duration_ms`). A stateless HTTP MCP
+server therefore uses the same trace store, filters, tags and dashboard as chat
+turns, with its own scope (for example `mcp:<environment>:<app_type>`).
+
+```python
+from reactifact.mcp import (
+    MCPTraceConfig,
+    MCPTraceContext,
+    create_mcp_server,
+    mcp_columns,
+)
+
+tracing = MCPTraceConfig(
+    tracer=lambda: app.state.mcp_tracer,  # Tracer/CompositeTracer or provider; None = off
+    context=lambda: MCPTraceContext(
+        scope=f"mcp:{environment}:{app_type}",
+        session_id=f"mcp:{uid or 'local'}",
+        metadata={"app_type": app_type, "environment": environment},
+    ),
+    record_arguments=True,
+    record_output=True,
+    redactor=...,
+    classify_error=classify_json_error,
+)
+server = create_mcp_server(tools, name="my-app", tracing=tracing)
+```
+
+- `context` is resolved on every call, so request-scoped principal/session data
+  (including values read from a `ContextVar`) is captured per call. The callback
+  may accept an `MCPRequestInfo` argument (`tool`, `request_id`, `transport`,
+  `protocol_version`, `client_name`, `client_version`, `session_id`) or take no
+  arguments. The framework adds `channel="mcp"` and the non-empty request fields
+  as `mcp_tool`, `mcp_request_id`, `mcp_transport`, `mcp_protocol_version`,
+  `mcp_client_name`, `mcp_client_version` and `mcp_session_id` on
+  `RunTrace.metadata`.
+- `record_arguments` is off by default; `record_output` is on. Recorded
+  arguments mask sensitive keys by default (`token`, `secret`, `password`,
+  `authorization`, `cookie`, `api_key`, `apikey`; pass `sensitive_keys=()` to
+  disable) and both arguments and output pass through `redactor` and the
+  `max_data_chars`/`Tracer.limits.max_data_chars` bound.
+- `classify_error` receives the `ToolOutput` and can return an error string for
+  an application-level error payload (for example JSON `{"error": ...}`).
+  It marks the trace `is_error`/`error` without changing the MCP response;
+  `ToolOutput.error` and raised exceptions are always recorded.
+- `mcp_columns()` returns the default `TraceColumn` for the typed
+  `McpToolCall` artifact (`tool`, `arguments`, `result_preview`, `is_error`,
+  `error`, `duration_ms`). Applications can use the generic model directly or
+  add their own `TraceColumn` filters for the same `McpToolCall` write payload.
+  For a dedicated MCP dashboard, combine it with `dashboard_id=` as described
+  in [Observability](observability.md).
+- The bridge instruments the tool call itself, so the same tracing works for
+  stdio, streamable HTTP and in-memory MCP transports. Export uses the existing
+  `Tracer`: `TraceLimits`, sampling/`background=True` queueing and
+  `flush()`/`aclose()` behave exactly as for runtime turns.
+
+Tracing is observational: a tracer provider/sink failure is logged and never
+fails the tool call, and no `Context` is mutated. See
+[`examples/chat_mcp`](https://github.com/bzdvdn/reactifact/tree/master/examples/chat_mcp) for a complete FastAPI app
+with chat and MCP in one process and separate scoped trace dashboards.
+
 ## Security model: no built-in authorization
 
 reactifact's authorization is opt-in on `RuntimeResources` (`Principal`,

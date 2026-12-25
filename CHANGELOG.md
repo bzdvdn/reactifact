@@ -54,6 +54,23 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   `list_resources`/`list_resource_templates`/`read_resource`/
   `list_prompts`/`get_prompt`. Existing `mcp_stdio_tools`/`mcp_http_tools`/
   `mcp_tools` helpers accept `prefix=` too.
+- **MCP server tracing and multiple trace dashboards.** `reactifact.mcp`
+  exports `MCPTraceConfig`, `MCPTraceContext`, `MCPRequestInfo`, `McpToolCall`
+  and `mcp_columns`; `create_mcp_server(..., tracing=...)` records one
+  standalone `RunTrace` per `tools/call` with an `AgentSpan` (`agent="mcp"`),
+  `ToolRun` and typed `McpToolCall` write artifact. Context is resolved per
+  call (scope/session/metadata, optionally receiving `MCPRequestInfo` with
+  tool, request id, transport, protocol version, clientInfo and MCP session
+  id; the non-empty fields also appear on `RunTrace.metadata`), arguments are
+  opt-in and outputs on by default, both redacted and bounded;
+  `classify_error` can mark application-level error payloads without changing
+  the MCP response, and tracing failures never fail the tool. The same bridge
+  covers stdio and streamable HTTP and exports through the existing `Tracer`
+  (limits/sampling/background queue/flush). Several `create_trace_router`
+  instances can share one store with distinct prefixes, scopes and `columns`;
+  `dashboard_id=` namespaces browser column/views preferences. The runnable
+  `examples/chat_mcp` app shows a chat flow and MCP server in one FastAPI
+  process with separate `chat`/`mcp` trace dashboards.
 - **Declarative tool policies.** `reactifact.tools` exports `ToolPolicy`,
   `DefaultToolPolicy`, `ToolPolicyDecision`, `PolicyAction`,
   `evaluate_tool_policy` and `policy_guard`; `ToolLoop(tool_policy=...)` and

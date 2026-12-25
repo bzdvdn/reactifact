@@ -43,7 +43,10 @@ _Last reviewed: 2026-12-24 (0.46 line + temporal snapshot follow-ups)._
   stay reference demos rather than a maintained catalogue.
 - **MCP/A2A/durability hardening.** The MCP client has a persistent `MCPClient`
   lifecycle (cached/refreshable tools, reconnect `attach`, namespacing,
-  resources/prompts); A2A and A2A/MCP routers stay covered by protocol fixtures;
+  resources/prompts); `create_mcp_server(..., tracing=...)` traces server tool
+  calls as standalone runs, and multiple `create_trace_router` dashboards can
+  share one store with distinct columns/scopes and `dashboard_id=` UI
+  preferences. A2A and A2A/MCP routers stay covered by protocol fixtures;
   PostgreSQL stores default to the `reactifact` schema with a legacy-table
   guard and migration note. Keep crash-resume storage and fixtures current as
   the Flow runtime evolves.
@@ -93,7 +96,12 @@ _Last reviewed: 2026-12-24 (0.46 line + temporal snapshot follow-ups)._
     `ExpectationViolation`): attached to nodes, checked before commit, BLOCK
     fails loudly and FLAG records a deviation artifact/trace decision, with
     the content-addressed manifest seeded into Context and surfaced in
-    `AuditReport`.
+    `AuditReport`;
+  - server-side MCP tracing (`MCPTraceConfig`/`MCPTraceContext`/`McpToolCall`/
+    `mcp_columns`: one standalone `RunTrace` per `tools/call` with per-call
+    scope/session/metadata, redaction/limits and optional error classifier) and
+    multiple trace dashboards over one store (`dashboard_id=` namespaces UI
+    preferences, distinct prefixes/scopes/columns).
 - **0.47+ additive line.** Next focus is optional token-aware context
   budgeting/compaction, bridging `ToolPolicy` approval decisions into HITL
   flows, shared storage/pool lifecycle, catalog/concurrency polish,

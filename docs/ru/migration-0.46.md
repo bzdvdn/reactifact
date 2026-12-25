@@ -155,6 +155,16 @@ Anthropic и Gemini переводят OpenAI-формат истории инс
   `list_resources`/`list_resource_templates`/`read_resource`/
   `list_prompts`/`get_prompt`. Старые хелперы `*_tools` работают как раньше и
   принимают `prefix=`.
+- **Трассировка MCP-сервера и несколько trace-дашбордов** — `reactifact.mcp`
+  экспортирует `MCPTraceConfig`, `MCPTraceContext`, `MCPRequestInfo`,
+  `McpToolCall` и `mcp_columns`; передайте `tracing=` в `create_mcp_server`,
+  чтобы записывать один самостоятельный `RunTrace` на `tools/call` с
+  артефактом `McpToolCall` и `ToolRun` (scope/session/metadata на каждый вызов,
+  опциональный аргумент колбэка `MCPRequestInfo` с request id/transport/
+  protocol/clientInfo, аргументы opt-in, редакция/лимиты, опциональный
+  `classify_error`). Несколько `create_trace_router` могут делить один store с
+  разными `prefix`/`scope`/`columns`; `dashboard_id=` разделяет браузерные
+  настройки колонок и views.
 
 ## 5. Что остаётся
 

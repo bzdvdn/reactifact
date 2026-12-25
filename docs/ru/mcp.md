@@ -182,6 +182,75 @@ server = create_mcp_server(tools, context=ctx, name="my-app")
 app.mount("/mcp", server.streamable_http_app())
 ```
 
+### Трассировка серверных вызовов
+
+`create_mcp_server(..., tracing=MCPTraceConfig(...))` записывает каждый
+`tools/call` как самостоятельный `RunTrace` — `Runtime` и `Context` не нужны.
+Один вызов становится одним `AgentSpan` (`agent="mcp"`, `stage="mcp"`) с
+`ToolRun` и типизированным артефактом `McpToolCall` в `writes` (`tool`,
+`arguments`, `result_preview`, `is_error`, `error`, `duration_ms`). Поэтому
+stateless HTTP MCP-сервер использует тот же trace store, фильтры, теги и
+дашборд, что и ходы чата, со своим scope (например
+`mcp:<environment>:<app_type>`).
+
+```python
+from reactifact.mcp import (
+    MCPTraceConfig,
+    MCPTraceContext,
+    create_mcp_server,
+    mcp_columns,
+)
+
+tracing = MCPTraceConfig(
+    tracer=lambda: app.state.mcp_tracer,  # Tracer/CompositeTracer или провайдер; None = выкл.
+    context=lambda: MCPTraceContext(
+        scope=f"mcp:{environment}:{app_type}",
+        session_id=f"mcp:{uid or 'local'}",
+        metadata={"app_type": app_type, "environment": environment},
+    ),
+    record_arguments=True,
+    record_output=True,
+    redactor=...,
+    classify_error=classify_json_error,
+)
+server = create_mcp_server(tools, name="my-app", tracing=tracing)
+```
+
+- `context` вычисляется на каждом вызове, поэтому principal/session из запроса
+  (в том числе прочитанные из `ContextVar`) попадают в нужный trace. Колбэк
+  может принимать аргумент `MCPRequestInfo` (`tool`, `request_id`, `transport`,
+  `protocol_version`, `client_name`, `client_version`, `session_id`) или не
+  принимать аргументов. Фреймворк добавляет `channel="mcp"` и непустые поля
+  запроса в `RunTrace.metadata`: `mcp_tool`, `mcp_request_id`, `mcp_transport`,
+  `mcp_protocol_version`, `mcp_client_name`, `mcp_client_version`,
+  `mcp_session_id`.
+- `record_arguments` по умолчанию выключен, `record_output` — включён.
+  Записанные аргументы маскируют чувствительные ключи по умолчанию (`token`,
+  `secret`, `password`, `authorization`, `cookie`, `api_key`, `apikey`;
+  `sensitive_keys=()` отключает маскирование), а аргументы и вывод проходят
+  через `redactor` и ограничение
+  `max_data_chars`/`Tracer.limits.max_data_chars`.
+- `classify_error` получает `ToolOutput` и может вернуть строку ошибки для
+  прикладного error-payload'а (например JSON `{"error": ...}`). Он помечает
+  trace как `is_error`/`error`, не меняя MCP-ответ; `ToolOutput.error` и
+  выброшенные исключения записываются всегда.
+- `mcp_columns()` возвращает стандартный `TraceColumn` для типизированного
+  артефакта `McpToolCall` (`tool`, `arguments`, `result_preview`, `is_error`,
+  `error`, `duration_ms`). Приложение может использовать общую модель или
+  добавить свои `TraceColumn`-фильтры по тому же write-payload'у
+  `McpToolCall`. Для отдельного MCP-дашборда используйте его вместе с
+  `dashboard_id=`, как описано в [Observability](observability.md).
+- Мост инструментирует сам вызов инструмента, поэтому трассировка одинаково
+  работает для stdio, streamable HTTP и in-memory MCP-транспортов. Экспорт идёт
+  через существующий `Tracer`: `TraceLimits`, sampling/очередь
+  `background=True`, `flush()`/`aclose()` ведут себя так же, как для ходов
+  runtime.
+
+Трассировка наблюдательная: сбой tracer-провайдера/приёмника логируется и
+никогда не ломает вызов инструмента, а `Context` не мутируется. Полный пример
+FastAPI-приложения с чатом и MCP в одном процессе и раздельными trace-дашбордами
+— [`examples/chat_mcp`](https://github.com/bzdvdn/reactifact/tree/master/examples/chat_mcp).
+
 ## Модель безопасности: встроенной авторизации нет
 
 Авторизация в reactifact включается опционально на `RuntimeResources`

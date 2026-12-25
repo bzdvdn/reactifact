@@ -34,8 +34,11 @@ Changelog). При бампе версии:
   `ToolUse(on_typed_event=...)`); рецепт `ObservationStore`;
   `TraceScenario`/`scenario_from_trace` (trace-to-test) и
   `reactifact scenario --from-trace`; lifecycle `MCPClient`
-  (prefix/refresh/attach/ресурсы/промпты) и `tool_policy=`
-  (`DefaultToolPolicy`, `ToolPolicyDecision`, audit-решения). Добавлены
+  (prefix/refresh/attach/ресурсы/промпты), трассировка серверных MCP-вызовов
+  (`MCPTraceConfig`/`McpToolCall`, отдельный trace на вызов инструмента) и
+  `tool_policy=` (`DefaultToolPolicy`, `ToolPolicyDecision`, audit-решения);
+  несколько trace-дашбордов над одним store с раздельными UI-настройками через
+  `dashboard_id=`. Добавлены
   extraction receipts и калибровка (`SourceCapture`/`CaptureStore`,
   `verify_extraction`, `Attestation`, `FixtureManifest`/`calibrate_extractor`),
   join ambiguity guards (`AmbiguousJoinError`/`LatestBy`/replay provenance),

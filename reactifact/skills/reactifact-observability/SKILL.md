@@ -113,6 +113,11 @@ columns = [
 - `chat_columns()` builds timeline-backed chat presets from
   `build_session_timeline`: `user_message`, `assistant_message`,
   `hitl_question`, `hitl_answer`; pass `only=` and `labels=` to select/rename.
+- `mcp_columns()` (from `reactifact.mcp`) builds the default `MCP tool` column
+  for server-side MCP traces (`McpToolCall` write artifact, agent `mcp`).
+  Multiple trace dashboards can share one store: give each router a distinct
+  prefix, `scope`, `columns` and `dashboard_id=` so browser column/views
+  preferences stay separate.
 - `/api/columns` lists labels; `/api/traces` items carry `fields`. Columns honor
   `TraceLimits(max_data_chars=…)`; missing/unparseable values use `default`
   (usually `—`). Copy configs live in `examples/devops/web.py` and

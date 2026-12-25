@@ -147,7 +147,7 @@ Builder'ы монтируются на `Flow` и возвращают типиз
 | Кэш/роутинг | `CachingLLM`, `KVCache`, `RouterLLM`, `retryable_only` |
 | Masking | `MaskingLLM` (`reactifact.masking`) |
 | Sources (`reactifact.sources`) | `Source`, `SourceRef`, `FileSystemSource`, `CSVSource`, `WebSource` |
-| MCP (`reactifact.mcp`) | `MCPClient`, `MCPTool`, `mcp_stdio_client`, `mcp_http_client`, `mcp_stdio_tools`, `mcp_http_tools`, `mcp_tools`, `create_mcp_server` |
+| MCP (`reactifact.mcp`) | `MCPClient`, `MCPTool`, `MCPRequestInfo`, `MCPTraceConfig`, `MCPTraceContext`, `McpToolCall`, `mcp_columns`, `mcp_stdio_client`, `mcp_http_client`, `mcp_stdio_tools`, `mcp_http_tools`, `mcp_tools`, `create_mcp_server` |
 | A2A (`reactifact.a2a`) | `Agent2Group`, `AgentAsTool` (`reactifact.tools.agent`) |
 
 ## Тестирование, оценка и верификация

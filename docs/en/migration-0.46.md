@@ -155,6 +155,16 @@ Custom `LLMProvider` implementations are unaffected: `LLMResponse.reasoning` and
   `attach(session)` after reconnect, and `list_resources`/`list_resource_templates`/
   `read_resource`/`list_prompts`/`get_prompt`. The existing `*_tools` helpers
   still work and accept `prefix=`.
+- **MCP server tracing and multiple trace dashboards** — `reactifact.mcp`
+  exports `MCPTraceConfig`, `MCPTraceContext`, `MCPRequestInfo`, `McpToolCall`
+  and `mcp_columns`; pass `tracing=` to `create_mcp_server` to record one
+  standalone `RunTrace` per `tools/call` with an `McpToolCall` write artifact
+  and `ToolRun` (per-call scope/session/metadata, optional `MCPRequestInfo`
+  callback argument with request id/transport/protocol/clientInfo, opt-in
+  arguments, redaction/limits, optional `classify_error`). Multiple
+  `create_trace_router` instances can share one store with different
+  `prefix`/`scope`/`columns`; pass `dashboard_id=` to isolate browser
+  column/views preferences.
 
 ## 5. What stays
 

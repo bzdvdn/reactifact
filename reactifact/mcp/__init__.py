@@ -17,12 +17,24 @@ from .client import (
 )
 from .oauth import InMemoryTokenStorage, oauth_client_credentials
 from .server import create_mcp_server
+from .trace import (
+    MCPRequestInfo,
+    McpToolCall,
+    MCPTraceConfig,
+    MCPTraceContext,
+    mcp_columns,
+)
 
 __all__ = [
     "InMemoryTokenStorage",
     "MCPClient",
     "MCPTool",
+    "MCPRequestInfo",
+    "MCPTraceConfig",
+    "MCPTraceContext",
+    "McpToolCall",
     "create_mcp_server",
+    "mcp_columns",
     "mcp_http_client",
     "mcp_http_tools",
     "mcp_stdio_client",

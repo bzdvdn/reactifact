@@ -149,6 +149,7 @@ def create_trace_router(
     *,
     scope: str | None = None,
     columns: Sequence[TraceColumn] | None = None,
+    dashboard_id: str | None = None,
     username: str | None = None,
     password: str | None = None,
     export_limit: int = 500,
@@ -169,6 +170,12 @@ def create_trace_router(
     (see `TraceColumn` / `chat_columns()`): each names an agent/artifact
     type/field, computed server-side per run and shown in the UI (which can
     hide/reorder them).
+
+    `dashboard_id=` namespaces the browser-side table preferences (visible
+    columns and saved views) so several trace routers can share one origin and
+    store without overwriting each other's UI state. Mount each dashboard on a
+    distinct router prefix; omit `dashboard_id` to keep the historical shared
+    localStorage keys.
 
     Returns `fastapi.APIRouter`; fastapi is imported here (lazily)
     so that `reactifact.tracing.web` works without it.
@@ -785,7 +792,12 @@ def create_trace_router(
 
     @router.get("/traces", response_class=HTMLResponse)
     async def traces_list_page(request: Request) -> str:
-        return _render_page(request, "ui.html", "/traces")
+        return _render_page(
+            request,
+            "ui.html",
+            "/traces",
+            __DASHBOARD_ID__=json.dumps(dashboard_id or ""),
+        )
 
     @router.get("/sessions", response_class=HTMLResponse)
     async def sessions_list_page(request: Request) -> str:

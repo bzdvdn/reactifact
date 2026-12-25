@@ -202,8 +202,9 @@ const state = {
 };
 let timer=null;
 let loading=false;
-const VIEWS_KEY='reactifact-views';
-const COLS_KEY='reactifact-columns';
+const DASHBOARD_ID=__DASHBOARD_ID__;
+const VIEWS_KEY=DASHBOARD_ID?'reactifact-views:'+DASHBOARD_ID:'reactifact-views';
+const COLS_KEY=DASHBOARD_ID?'reactifact-columns:'+DASHBOARD_ID:'reactifact-columns';
 let VISIBLE_COLS=null;  // null = all configured columns visible
 
 function loadColumnPref(){try{const raw=localStorage.getItem(COLS_KEY);VISIBLE_COLS=raw?JSON.parse(raw):null;}catch(_){VISIBLE_COLS=null;}}

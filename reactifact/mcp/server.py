@@ -20,7 +20,8 @@ from typing import Any
 
 from .._extras import require_extra
 from ..context import Context
-from ..tools import Tool
+from ..tools import Tool, ToolOutput
+from .trace import MCPTraceConfig, _trace_tool_call
 
 _JSON_TYPE_TO_PY: dict[str, Any] = {
     "string": str,
@@ -38,6 +39,7 @@ def create_mcp_server(
     context: Context | None = None,
     name: str = "reactifact",
     instructions: str = "",
+    tracing: MCPTraceConfig | None = None,
 ) -> Any:
     """Builds an `mcp.server.mcpserver.MCPServer` exposing `tools`.
 
@@ -45,6 +47,11 @@ def create_mcp_server(
     inspect a running Context: `context://artifacts/{artifact_type}` (list,
     e.g. `context://artifacts/Answer`) and `context://artifact/{artifact_id}`
     (one artifact, its current data and version).
+
+    With `tracing=`, every `tools/call` is recorded as a standalone `RunTrace`
+    with an `AgentSpan`, `ToolRun`, and typed `McpToolCall` write artifact —
+    see `reactifact.mcp.MCPTraceConfig`. Tracing is observational and never
+    changes the tool result or fails the call.
 
     Run it with `server.run_stdio_async()`, or mount `server.streamable_http_app()`
     on a FastAPI app alongside `create_trace_router` / `create_chat_router`.
@@ -54,21 +61,25 @@ def create_mcp_server(
 
     server = MCPServer(name=name, instructions=instructions or None)
     for t in tools:
-        _register_tool(server, t)
+        _register_tool(server, t, tracing=tracing)
     if context is not None:
         _register_context_resources(server, context)
     return server
 
 
-def _register_tool(server: Any, t: Tool) -> None:
+def _register_tool(
+    server: Any, t: Tool, *, tracing: MCPTraceConfig | None = None
+) -> None:
     from mcp.types import ToolAnnotations
 
-    fn = _bridge_function(t)
+    fn = _bridge_function(t, tracing=tracing)
     annotations = ToolAnnotations(destructive_hint=True) if t.destructive else None
     server.add_tool(fn, name=t.name, description=t.description, annotations=annotations)
 
 
-def _bridge_function(t: Tool) -> Callable[..., Any]:
+def _bridge_function(
+    t: Tool, *, tracing: MCPTraceConfig | None = None
+) -> Callable[..., Any]:
     """Builds a signature-preserving wrapper for `t` without `exec`.
 
     `mcp` publishes a tool's parameters by introspecting a Python function.
@@ -112,13 +123,44 @@ def _bridge_function(t: Tool) -> Callable[..., Any]:
         )
         annotations[pname] = annotation
 
-    async def _call(args: dict[str, Any]) -> Any:
+    # Give the SDK's context injection a hidden parameter so tracing can read
+    # request id, clientInfo, transport and protocol version from the active
+    # MCP request. It is skipped from the tool's JSON schema/arguments.
+    from mcp.server.mcpserver.context import Context as MCPContext
+
+    context_param = "mcp_context"
+    while context_param in properties:
+        context_param += "_"
+    parameters.append(
+        inspect.Parameter(
+            context_param,
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            default=None,
+            annotation=MCPContext,
+        )
+    )
+    annotations[context_param] = MCPContext
+
+    async def _call(args: dict[str, Any], mcp_context: Any | None = None) -> Any:
         from mcp.server.mcpserver.exceptions import ToolError
 
         # optional params default to None above; drop unset ones so `Tool`s
         # with real (non-None) defaults in their own schema see those instead
         args = {k: v for k, v in args.items() if v is not None or k in required}
-        result = await t.execute(args)
+
+        async def _execute() -> ToolOutput:
+            return await t.execute(args)
+
+        if tracing is None:
+            result = await _execute()
+        else:
+            result = await _trace_tool_call(
+                t.name,
+                args,
+                _execute,
+                tracing,
+                request_context=mcp_context,
+            )
         if result.error:
             # `ToolError`, not a bare exception: an anticipated `Tool` failure
             # reaches the MCP client as `is_error=True` with this message —
@@ -127,7 +169,8 @@ def _bridge_function(t: Tool) -> Callable[..., Any]:
         return result.data or result.text
 
     async def _bridge(**kwargs: Any) -> Any:
-        return await _call(kwargs)
+        mcp_context = kwargs.pop(context_param, None)
+        return await _call(kwargs, mcp_context)
 
     _bridge.__signature__ = inspect.Signature(parameters)  # type: ignore[attr-defined]
     _bridge.__annotations__ = annotations
