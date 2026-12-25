@@ -836,6 +836,16 @@ def test_approval_state_vector_pins_legacy_and_unverifiable_rows() -> None:
         "decision hash",
         False,
     )
+    run_row(
+        lambda notes: {
+            **notes,
+            "decision_hash_algorithm": "sha256",
+            "decision_hash_canonicalization": "future-v9",
+        },
+        ApprovalState.UNVERIFIABLE,
+        "unsupported hash canonicalization",
+        False,
+    )
 
 
 def test_finalize_marks_unverifiable_approval() -> None:
