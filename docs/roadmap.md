@@ -4,7 +4,7 @@ reactifact is pre-1.0 with one maintainer. This page is the honest current state
 of “what’s next” — not a wishlist. Released changes live in
 [CHANGELOG.md](https://github.com/bzdvdn/reactifact/blob/master/CHANGELOG.md).
 
-_Last reviewed: 2026-12-25 (0.46 line + review follow-ups)._
+_Last reviewed: 2026-12-26 (0.46 line + review follow-ups)._
 
 ## Now
 
@@ -130,10 +130,23 @@ _Last reviewed: 2026-12-25 (0.46 line + review follow-ups)._
     node that consumes an artifact type with an upstream `FLAG` expectation
     without declaring that it observes/acknowledges (or explicitly waives)
     `ExpectationResult`; start as a warning with an explicit opt-out rather
-    than implicit gating. Separately, an explicit `QUARANTINE`/taint action or
-    artifact marker with opt-in propagation/compensation for committed outputs
-    and their consumers — never retroactive undo; `FLAG` remains observational
-    by default.
+    than implicit gating. Waivers are explicit records (`expectation_id`,
+    consumer, `reason`/`actor`, `expires_at` or explicit indefinite) visible in
+    `flow.describe()`, validation reports and trace, not source-only; an
+    expired waiver re-enables the check with the same gate severity and a
+    distinct diagnostic (`waiver_expired` vs `unwaived`), and renewals create
+    a new record rather than mutating the old one. Rollout is per-expectation
+    (`warning` → `error`, optional `warn_until` auto-promotion or
+    policy-required promote/renew), and policy may require a distinct approver
+    after a self-renewal threshold with its own rejection code. Separately, an
+    explicit `QUARANTINE`/taint action or artifact marker with opt-in
+    propagation/compensation for committed outputs and their consumers — never
+    retroactive undo; `FLAG` remains observational by default.
+  - Approval reason codes: if alerts need finer granularity than
+    `ApprovalState`, add an additive typed `reason_code`/`ApprovalReasonCode`
+    beside the human message for `UNVERIFIABLE` cases (for example
+    `unsupported_canonicalization`, `missing_hash`) in 0.47+; 0.46 keeps the
+    stable `UNVERIFIABLE` state and manual-review path.
   - Replay drift acceptance vocabulary and registry: keep free-text `reason` +
     `actor`, add optional namespaced `reason_code` (`core.*` /
     `app.<name>.*`) with write-strict/read-tolerant validation (typos rejected

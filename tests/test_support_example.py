@@ -836,6 +836,8 @@ def test_approval_state_vector_pins_legacy_and_unverifiable_rows() -> None:
         "decision hash",
         False,
     )
+    # One row per canonicalization version: every new tag must add its own
+    # vector; this future-v9 row is only the unknown-tag/manual-review case.
     run_row(
         lambda notes: {
             **notes,

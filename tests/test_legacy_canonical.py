@@ -73,3 +73,22 @@ def test_legacy_and_current_canonicalizers_agree_on_simple_case() -> None:
         canonicalization=CANONICALIZATION_VERSION,
     )
     assert CURRENT_CANONICALIZATION == CANONICALIZATION_VERSION
+
+
+def test_unchanged_legacy_record_resaves_byte_identically() -> None:
+    decision = _LegacyDecision(
+        order_id="ORD-1042",
+        amount=89.0,
+        currency="USD",
+        transient="ignored",
+    )
+    canonical = canonical_json_v1(decision)
+    digest = data_hash(decision)
+
+    resaved = _LegacyDecision.model_validate_json(decision.model_dump_json())
+    assert canonical_json_v1(resaved) == canonical
+    assert data_hash(resaved) == digest
+
+    touched = decision.model_copy(update={"transient": "changed on re-save"})
+    assert canonical_json_v1(touched) == canonical
+    assert data_hash(touched) == digest
