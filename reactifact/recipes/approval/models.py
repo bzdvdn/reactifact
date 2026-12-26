@@ -34,6 +34,28 @@ class ApprovalState(StrEnum):
     UNVERIFIABLE = "unverifiable"
 
 
+class ApprovalReasonCode(StrEnum):
+    """Stable machine-readable reason beside an `UNVERIFIABLE` approval.
+
+    Alerts and dashboards key on these snake_case tokens instead of parsing the
+    human sentence. The state (`unverifiable`) stays the coarse alert key; the
+    code refines it without changing existing rows that have no code (older
+    records simply carry `None`, and their state still reads `unverifiable`).
+    """
+
+    MISSING_DECISION_BINDING = "missing_decision_binding"
+    MISSING_HASH = "missing_hash"
+    MISSING_HASH_ALGORITHM = "missing_hash_algorithm"
+    UNSUPPORTED_HASH_ALGORITHM = "unsupported_hash_algorithm"
+    MISSING_CANONICALIZATION = "missing_canonicalization"
+    UNSUPPORTED_CANONICALIZATION = "unsupported_canonicalization"
+
+
+#: Every reason code in one registry; tests assert each `UNVERIFIABLE` record
+#: carries a non-empty member of this list.
+APPROVAL_REASON_CODES: tuple[ApprovalReasonCode, ...] = tuple(ApprovalReasonCode)
+
+
 class ApprovalIntent(BaseModel):
     """The classifier's reading of a human answer."""
 
@@ -63,9 +85,11 @@ class ApprovalDecision(BaseModel):
 
 __all__ = [
     "APPROVAL_KINDS",
+    "APPROVAL_REASON_CODES",
     "Approval",
     "ApprovalChoice",
     "ApprovalDecision",
     "ApprovalIntent",
+    "ApprovalReasonCode",
     "ApprovalState",
 ]

@@ -61,7 +61,7 @@ app = flow.compile(config=RunConfig(traces=True))
 | `Port[T]` | `.created`, `.updated`, `.changed`, `.deleted`; `.where(pred)`, `.debounce()`, `.readonly()`, `.subclasses()`, `.trigger` |
 | `flow.any_of(*ports)` / `flow.join(*ports, key=..., debounce=..., on_duplicate=...)` | alternative fan-in / correlated all-of barrier; duplicate type rejected, ambiguous runtime matches raise `AmbiguousJoinError` unless `LatestBy(...)`/selector is explicit |
 | `AmbiguousJoinError` / `JoinCandidate` / `LatestBy` | join ambiguity error (candidates, agent, event, run/generation, context hash, `to_dict()`) and explicit latest-by policy (`reactifact` / `reactifact.consume`) |
-| `verify_replay_state` / `ReplayStateMismatch` / `ReplayDrift` | same-Context retry guard: hard-fails on `context_sha256` mismatch with missing/changed/added `JoinCandidate` drift; explicit `allow_drift=True` requires reason/actor and marks `fresh_after_drift` |
+| `verify_replay_state` / `ReplayStateMismatch` / `ReplayDrift` | same-Context retry guard: hard-fails on `context_sha256` mismatch with missing/changed/added `JoinCandidate` drift; explicit `allow_drift=True` requires reason/actor and marks `fresh_after_drift`; optional namespaced `reason_code` via the write-strict/read-tolerant registry (`register_replay_reason_code`, `deprecate_replay_reason_code`, `classify_replay_reason_code`, `export_replay_reason_codes`) |
 | `record_replay_provenance` / `ReplayRecord` | writes replay/drift result into the Context; surfaced by `AuditReport.replays` (JSON/Markdown) to distinguish true replay from drift-accepted fresh run |
 | `Expectation` / `ExpectationOp` / `ExpectationAction` | typed pre-registered artifact expectation attached via `flow.node(expectations=[...], on_expectation_violation=...)`; enum ops and BLOCK/FLAG |
 | `flow.connect(source, target)` | bind a source port to a node input port |
@@ -130,7 +130,7 @@ for every option.
 | Area | Builders / helpers |
 | --- | --- |
 | LLM / tools | `llm_step`, `create_tool_agent`, `run_tool_loop` (deprecated compat), `ObservationStore`, `InMemoryObservationStore`, `ObservationStoreCompactor`, `make_observation_read_tool`, `parse_textual_tool_calls`, `parse_tool_calls_with_textual`, `looks_like_tool_markup` |
-| Flow / control | `add_router`, `add_approval_gate`, `add_approval_interpreter`, `add_approval_clarifier`, `ApprovalState`, `add_status_transition`, `add_plan_execute`, `add_reflection_loop` |
+| Flow / control | `add_router`, `add_approval_gate`, `add_approval_interpreter`, `add_approval_clarifier`, `ApprovalState`, `ApprovalReasonCode`/`APPROVAL_REASON_CODES`, `add_status_transition`, `add_plan_execute`, `add_reflection_loop` |
 | Memory / conversation | `add_window_summarizer`, `add_window_pruner`, `add_rolling_digest_summarizer`, `llm_summarizer`, `llm_digest_summarizer`, `add_turn_context`, `Conversation`, `ConversationMessage`, `Transcript`, `MessageSpec`, `TurnContext`, `TurnFacts` |
 | Retrieval / sources | `add_search_sources`, `search_sources`, `source_ref_id`, `add_materialize_doc` |
 | Cleanup / seed | `add_scoped_cleanup`, `add_keyed_cleanup`, `add_cleanup_plan`, `add_ephemeral_cleanup`, `add_prefixed_cleanup`, `add_seed_request`, `add_seed_identity` |

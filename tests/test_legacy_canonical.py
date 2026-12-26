@@ -92,3 +92,52 @@ def test_unchanged_legacy_record_resaves_byte_identically() -> None:
     touched = decision.model_copy(update={"transient": "changed on re-save"})
     assert canonical_json_v1(touched) == canonical
     assert data_hash(touched) == digest
+
+
+class _WideLegacyDecision(BaseModel):
+    order_id: str
+    amount: float
+    currency: str
+    description: str
+    note: str | None = None
+    transient: str = ""
+    transient_fields: ClassVar[frozenset[str]] = frozenset({"transient"})
+
+
+#: Pinned literal bytes for the widened vector: non-ASCII description, an
+#: absent optional field (serialized as null) and the excluded transient field.
+#: Kept literal on purpose — never re-derive the expected bytes from the
+#: canonicalizer under test.
+WIDE_VECTOR_CANONICAL = (
+    '{"amount": 89.0, "currency": "USD", '
+    '"description": "Возврат средств — 89,00 ₽", '
+    '"note": null, "order_id": "ORD-1042"}'
+)
+WIDE_VECTOR_SHA256 = "4210b0fa9fa8994fc299a457ba3165e695f34c3f4cfc87d0ed537cf2db48bddb"
+
+
+def test_widened_legacy_vector_pins_unicode_optional_and_transient() -> None:
+    decision = _WideLegacyDecision(
+        order_id="ORD-1042",
+        amount=89.0,
+        currency="USD",
+        description="Возврат средств — 89,00 ₽",
+        transient="ignored",
+    )
+    assert canonical_json_v1(decision) == WIDE_VECTOR_CANONICAL
+    assert data_hash(decision) == WIDE_VECTOR_SHA256
+    # UTF-8 text is emitted literally, never \u-escaped.
+    assert "\\u" not in canonical_json_v1(decision)
+    assert '"note": null' in canonical_json_v1(decision)
+    assert "transient" not in canonical_json_v1(decision)
+
+
+def test_widened_legacy_vector_ignores_unknown_extra_field() -> None:
+    raw = (
+        '{"order_id": "ORD-1042", "amount": 89.0, "currency": "USD", '
+        '"description": "Возврат средств — 89,00 ₽", '
+        '"unknown_extra_field": "ignored"}'
+    )
+    parsed = _WideLegacyDecision.model_validate_json(raw)
+    assert canonical_json_v1(parsed) == WIDE_VECTOR_CANONICAL
+    assert data_hash(parsed) == WIDE_VECTOR_SHA256

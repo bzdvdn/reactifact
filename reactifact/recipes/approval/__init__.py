@@ -19,10 +19,12 @@ from __future__ import annotations
 from .classify import classify_approval
 from .models import (
     APPROVAL_KINDS,
+    APPROVAL_REASON_CODES,
     Approval,
     ApprovalChoice,
     ApprovalDecision,
     ApprovalIntent,
+    ApprovalReasonCode,
     ApprovalState,
 )
 from .policy import APPROVAL_SYSTEM, APPROVAL_USER, ApprovalPolicy
@@ -30,6 +32,7 @@ from .steps import add_approval_clarifier, add_approval_interpreter
 
 __all__ = [
     "APPROVAL_KINDS",
+    "APPROVAL_REASON_CODES",
     "APPROVAL_SYSTEM",
     "APPROVAL_USER",
     "Approval",
@@ -37,6 +40,7 @@ __all__ = [
     "ApprovalDecision",
     "ApprovalIntent",
     "ApprovalPolicy",
+    "ApprovalReasonCode",
     "ApprovalState",
     "add_approval_clarifier",
     "add_approval_interpreter",

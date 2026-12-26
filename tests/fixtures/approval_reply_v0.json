@@ -1,0 +1,13 @@
+{
+  "order_id": "ORD-OLD",
+  "query_id": "old-query",
+  "text": "I couldn't verify that approval: the approval is missing its decision hash; please re-ask or drain it.",
+  "amount": 89.0,
+  "currency": "USD",
+  "approved": false,
+  "needs_approval": false,
+  "citations": ["policy.md"],
+  "escalated": true,
+  "approval_state": "unverifiable",
+  "approval_hash_canonicalization": ""
+}

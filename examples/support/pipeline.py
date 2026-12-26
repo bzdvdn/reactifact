@@ -23,7 +23,11 @@ from reactifact import (
     RunConfig,
     RuntimeResources,
 )
-from reactifact.recipes import ApprovalDecision, add_approval_interpreter
+from reactifact.recipes import (
+    ApprovalDecision,
+    ApprovalState,
+    add_approval_interpreter,
+)
 from reactifact.tracing import Tracer
 
 from examples.support.models import Decision, Order, Policy, Question, Reply
@@ -33,6 +37,7 @@ from examples.support.steps import (
     decide,
     finalize,
     lookup_order,
+    pending_approval_state,
     retrieve_policy,
 )
 
@@ -186,14 +191,23 @@ def terminal_reply(context: Any, msg_id: str) -> dict[str, Any]:
     ]
     if pending:
         question = pending[0]
-        return {
+        state = pending_approval_state(context)
+        payload: dict[str, Any] = {
             "reply": question.data.question,
             "waiting": True,
             "question": question.data.model_dump(mode="json"),
             "order_id": question.data.notes.get("order_id", ""),
             "amount": question.data.notes.get("amount", 0.0),
             "citations": question.data.notes.get("citations", []),
+            "approval_state": state.value if state is not None else "",
+            "stale": state is ApprovalState.STALE,
         }
+        if state is not None:
+            payload["reply"] = (
+                "This approval request is no longer valid "
+                f"({state.value}); please ask again."
+            )
+        return payload
     replies = [r for r in context.list_artifacts(Reply) if r.data.query_id == msg_id]
     if not replies:
         # A resumed PendingQuestion becomes the turn's msg_id, while the reply
@@ -225,7 +239,9 @@ def support_state(context: Any) -> dict[str, Any]:
         elif isinstance(data, Reply):
             messages.append({"role": "assistant", "text": data.text})
     pending = context.latest_pending_question()
-    if pending is not None and not pending.data.answered:
+    waiting = bool(pending is not None and not pending.data.answered)
+    pending_state = pending_approval_state(context) if waiting else None
+    if pending is not None and waiting:
         messages.append({"role": "assistant", "text": pending.data.question})
     replies = context.list_artifacts(Reply)
     last = max(replies, key=lambda item: item.created_at) if replies else None
@@ -243,7 +259,9 @@ def support_state(context: Any) -> dict[str, Any]:
             if last is not None
             else None
         ),
-        "waiting": bool(pending is not None and not pending.data.answered),
+        "waiting": waiting,
+        "approval_state": pending_state.value if pending_state is not None else "",
+        "stale": pending_state is ApprovalState.STALE,
     }
 
 

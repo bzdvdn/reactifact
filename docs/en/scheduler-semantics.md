@@ -8,7 +8,11 @@ behavior that already exists in the implementation (constitution §21–§24,
 If the code and this page ever disagree, one of them is a bug. The contract
 suite pins the load-bearing claims so that a refactor that changes them fails
 CI instead of silently drifting this document: `tests/test_triggers.py`
-(trigger matching/ordering), `tests/test_budget_tracing.py` (budget precedence),
+(trigger matching/ordering), `tests/test_scheduler_semantics.py` (generation
+snapshot, stage quiescence, budget slicing), `tests/test_determinism.py`
+(reproducible hash and commit order for reactive and staged flows),
+`tests/test_execution_model.py` (event-loop inline sync nodes and per-turn
+contextvar isolation), `tests/test_budget_tracing.py` (budget precedence),
 `tests/test_checkpoints_concurrency.py` (concurrency/commit isolation),
 `tests/test_native_runtime_components.py` (runtime errors/retry paths),
 `tests/test_durability_e2e.py` (cross-process crash/resume) and
@@ -146,6 +150,24 @@ bounds a slow one.
   effects.
 - Side effects inside a produce (LLM calls, network, disk) do run concurrently;
   only their **state changes** are serialized.
+
+### The event loop and sync nodes
+
+Dispatch runs on the caller's `asyncio` event loop. A node declared `def`
+(sync) is invoked **directly on that loop thread** — it is not offloaded to a
+thread pool — so blocking work inside a sync node stalls every concurrent
+produce in the process. Prefer `async def` nodes and use
+`await asyncio.to_thread(...)` (or an async client) for blocking I/O. A sync
+node may return an awaitable; the runtime awaits it.
+
+Per-turn collaborators — `CurrentRequest`, `current_invocation()`, the
+produce's `Effects` slot and logging bindings — are contextvars. Each
+concurrent turn runs in its own task and sees only its own values; tasks
+spawned from a node inherit a copy at creation, and values are reset when the
+turn ends. A `Runtime` instance is still single-turn (see failure semantics);
+use a separate `Runtime` per concurrent turn (an `Application` creates one per
+call), and share `RuntimeResources` only when it is safe for the resources
+themselves.
 
 ## 6. Budget semantics
 

@@ -1,0 +1,26 @@
+# Claims and proof
+
+reactifact's documentation makes claims about runtime behaviour; this page
+maps the load-bearing ones to the code that implements them and the tests that
+pin them. `tests/test_claims_map.py` parses the tables on this page, the
+contract-test list in [Scheduler semantics](scheduler-semantics.md) and the
+test references in the support example README, and fails if a referenced test
+or file is missing — a claim without a test is a docs bug.
+
+| Claim | Implementation | Tests |
+| --- | --- | --- |
+| A typed `Flow` derives dispatch from artifact ports, stages and lifecycle events | `reactifact/flow/flow.py`, `reactifact/flow/compiled.py` | `tests/test_flow_ports.py::test_typed_flow_explicit_ports_and_registry`, `tests/test_flow_ports.py::test_typed_flow_lifecycle_event_ports` |
+| Staged flows run stages as quiescence barriers and record the stage on spans | `reactifact/runtime/schedule.py`, `reactifact/flow/stage.py` | `tests/test_flow_ports.py::test_flow_stages_group_nodes_schedule_and_record_stage_on_spans`, `tests/test_scheduler_semantics.py::test_stage_runs_to_quiescence_before_the_next_stage` |
+| Same flow + seed + deterministic ids produce the same state hash and commit order | `reactifact/audit.py`, `reactifact/replay.py` | `tests/test_determinism.py::test_reactive_flow_is_reproducible_run_to_run`, `tests/test_determinism.py::test_staged_flow_is_reproducible_run_to_run` |
+| Work and commit order follow priority, not registration order or task completion | `reactifact/runtime/runtime.py` | `tests/test_determinism.py::test_priority_orders_commits_independently_of_registration_order`, `tests/test_determinism.py::test_equal_priority_keeps_registration_order` |
+| A generation reads a snapshot, so same-generation writes are invisible to siblings | `reactifact/runtime/runtime.py` | `tests/test_scheduler_semantics.py::test_generation_snapshot_defers_consumer_of_same_generation_write` |
+| Budget slicing stops at `max_runs` and reports `budget_runs_exceeded` | `reactifact/runtime/runtime.py`, `reactifact/budget.py` | `tests/test_scheduler_semantics.py::test_budget_slice_runs_by_priority_and_reports_exceeded` |
+| Sync nodes run inline on the event loop; per-turn contextvars are isolated under `asyncio.gather` | `reactifact/flow/compiled.py`, `reactifact/request.py`, `reactifact/effects.py` | `tests/test_execution_model.py::test_sync_node_runs_inline_on_the_event_loop_thread`, `tests/test_execution_model.py::test_parallel_turns_isolate_request_invocation_and_effects` |
+| `verify_run` certifies repeated runs by stable `context_hash` | `reactifact/replay.py`, `reactifact/audit.py` | `tests/test_replay.py::test_verify_run_deterministic_and_recording`, `tests/test_determinism.py::test_verify_run_certifies_repeated_staged_runs` |
+| An audit report walks provenance and records code/model/prompt versions outside the state hash | `reactifact/audit.py` | `tests/test_fintech_audit.py::test_fintech_audit_computes_figures_and_walks_provenance`, `tests/test_audit_versions.py::test_git_describe_is_the_checkout_default` |
+| The legacy `canonical-json-v1` verifier is frozen byte-for-byte; widened vectors pin Unicode, absent optional and unknown fields | `reactifact/legacy/canonical_json_v1.py` | `tests/test_legacy_canonical.py::test_legacy_module_blob_is_frozen`, `tests/test_legacy_canonical.py::test_widened_legacy_vector_pins_unicode_optional_and_transient`, `tests/test_legacy_canonical.py::test_widened_legacy_vector_ignores_unknown_extra_field` |
+| Approval binds the exact Decision hash + TTL; every `unverifiable` reply carries a registered reason code, while older rows without one still read as `unverifiable` | `examples/support/steps.py`, `examples/support/models.py`, `reactifact/recipes/approval/models.py` | `tests/test_support_example.py::test_approval_is_bound_to_decision_hash_and_expires`, `tests/test_support_example.py::test_unverifiable_approval_carries_stable_reason_code`, `tests/test_support_example.py::test_old_unverifiable_reply_fixture_stays_valid_without_reason_code` |
+| A pending approval whose Decision changed is surfaced as `stale` before `finalize` | `examples/support/steps.py`, `examples/support/pipeline.py` | `tests/test_support_example.py::test_pending_approval_is_surfaced_stale_before_finalize` |
+| Replay drift reason codes are namespaced, write-strict and read-tolerant; deprecated codes stay exportable but reject new writes | `reactifact/consume/correlated.py` | `tests/test_replay_reason_codes.py::test_register_deprecate_export_and_read_tolerant_classification`, `tests/test_replay_reason_codes.py::test_unknown_future_reason_code_is_preserved_and_surfaced_unclassified`, `tests/test_join_ambiguity.py::test_replay_reason_code_is_write_strict_and_accepts_registered_code` |
+| The public API surface is snapshotted; removals and signature changes fail CI | `tests/test_public_api.py`, `tests/fixtures/public_api.json` | `tests/test_public_api.py::test_public_api_matches_snapshot`, `tests/test_public_api.py::test_core_tier_exports_are_present` |
+| The version is consistent between `pyproject.toml`, the installed package and the latest `CHANGELOG.md` entry | `pyproject.toml`, `CHANGELOG.md` | `tests/test_version.py::test_version_matches_pyproject_and_latest_changelog_entry` |

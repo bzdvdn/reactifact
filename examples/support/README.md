@@ -134,11 +134,20 @@ support/
   verified with the frozen `reactifact.legacy.canonical_json_v1` module and
   resolve to `legacy` rather than mass `stale`; missing binding/hash metadata
   or unsupported verifiers resolve to `unverifiable` (drain/re-ask by hand, never
-  auto-approve). `finalize` refuses stale/expired/unverifiable approvals instead
-  of applying a recomputed amount. `Reply.approval_state` records
+  auto-approve), paired with a stable `ApprovalReasonCode` (`missing_hash`,
+  `unsupported_canonicalization`, …) in `Reply.approval_reason_code` so alerts
+  key on a token instead of the sentence; older rows without a code still read
+  as `unverifiable`. `finalize` refuses stale/expired/unverifiable approvals
+  instead of applying a recomputed amount. `Reply.approval_state` records
   `approved`/`rejected`/`stale`/`expired`/`legacy`/`unverifiable`, and
   `Reply.approval_hash_canonicalization` records the verifier tag used, so a
   re-check yields the same answer.
+- **Stale approvals surface before `finalize`.** `pending_approval_state`
+  checks the unanswered approval question against the current `Decision` hash,
+  binding metadata and TTL; `terminal_reply`/`support_state` expose
+  `approval_state` (`stale`/`expired`/`unverifiable`) and `stale: true`, and
+  the web UI marks the approval card instead of waiting until the manager
+  answers to discover the mismatch.
 - **Rolling deploy order.** New pending questions write the hash tags together
   with the decision binding; the legacy read path is enabled only after old
   workers are drained, or once every writer emits tags. In a mixed fleet an old
@@ -174,6 +183,8 @@ support/
 | Refund arithmetic is Python-owned; the model only phrases | `steps.py::decide`, `steps.py::_compose` | `test_auto_refund_links_the_decision_and_policy`, `test_negative_llm_paths_keep_decision_amount_and_order_id` |
 | Refund idempotency is the business order key | `steps.py::refund_key` | `test_decision_and_refund_key_are_stable_across_sessions` |
 | Approval binds exact Decision hash + TTL and never auto-applies stale/unverifiable rows | `steps.py::_approval_problem`, `steps.py::finalize` | `test_approval_is_bound_to_decision_hash_and_expires`, `test_finalize_records_stale_approval_state_not_rejection`, `test_finalize_accepts_legacy_approval_and_marks_legacy_state`, `test_finalize_marks_unverifiable_approval` |
+| Every `unverifiable` approval carries a registered reason code; pre-code rows stay `unverifiable` | `steps.py::_approval_problem`, `models.py::Reply`, `reactifact/recipes/approval/models.py` | `test_unverifiable_approval_carries_stable_reason_code`, `test_old_unverifiable_reply_fixture_stays_valid_without_reason_code` |
+| A pending approval that no longer matches its Decision is surfaced `stale` before `finalize` | `steps.py::pending_approval_state`, `pipeline.py::terminal_reply`, `pipeline.py::support_state` | `test_pending_approval_is_surfaced_stale_before_finalize` |
 | Frozen legacy canonicalizer/tag; current scheme tagged | `reactifact/legacy/canonical_json_v1.py`, `steps.py` | `tests/test_legacy_canonical.py`, approval tests above |
 | Receipt states scope/algorithm/canonicalization/versions and policy metadata | `receipt.py`, `reactifact/audit.py` | `test_support_receipt_surfaces_pre_registered_expectations_and_versions`, `test_support_web_receipt_endpoint` |
 | Expectations are pre-registered, checked pre-commit and surfaced in the receipt | `pipeline.py::SUPPORT_EXPECTATIONS`, `reactifact/expectations.py` | `test_support_receipt_surfaces_pre_registered_expectations_and_versions`, `test_support_expectation_blocks_unsupported_currency`, `tests/test_expectations.py` |

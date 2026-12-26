@@ -146,7 +146,16 @@ _Last reviewed: 2026-12-26 (0.46 line + review follow-ups)._
     `ApprovalState`, add an additive typed `reason_code`/`ApprovalReasonCode`
     beside the human message for `UNVERIFIABLE` cases (for example
     `unsupported_canonicalization`, `missing_hash`) in 0.47+; 0.46 keeps the
-    stable `UNVERIFIABLE` state and manual-review path.
+    stable `UNVERIFIABLE` state and manual-review path. Keep the literals in
+    one registry/list, test that every `UNVERIFIABLE` record carries a
+    non-empty token from it beside the human sentence, freeze the serialized
+    snake_case spelling, and retain a fixture written with the old literal so
+    alert keys keep matching when the enum lands.
+  - Legacy canonicalization golden fixtures: widen the frozen
+    `canonical-json-v1` vectors with a non-ASCII description, an absent optional
+    field and an unknown/extra field, pinning canonical bytes literally (not
+    re-derived from the canonicalizer under test) so a lossy round-trip or
+    parser drift fails on a fixture rather than on a production record.
   - Replay drift acceptance vocabulary and registry: keep free-text `reason` +
     `actor`, add optional namespaced `reason_code` (`core.*` /
     `app.<name>.*`) with write-strict/read-tolerant validation (typos rejected

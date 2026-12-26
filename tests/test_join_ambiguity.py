@@ -340,3 +340,89 @@ def test_allowed_drift_is_recorded_in_run_provenance_and_receipt() -> None:
     assert "fresh_after_drift" in rendered
     assert "unrelated note added before retry" in rendered
     assert "| fresh_after_drift | yes |" in rendered
+
+
+def test_replay_reason_code_is_write_strict_and_accepts_registered_code() -> None:
+    from reactifact import (
+        classify_replay_reason_code,
+        deprecate_replay_reason_code,
+        register_replay_reason_code,
+    )
+
+    code = "app.join_test.accepted_after_review"
+    replacement = "app.join_test.accepted_by_operator"
+    register_replay_reason_code(code, description="review accepted")
+    register_replay_reason_code(replacement, description="operator accepted")
+
+    flow, _ = _ambiguous_flow()
+    context = Context()
+    context.create(Request(order_id="o9"), id="req:9")
+    with pytest.raises(AmbiguousJoinError) as caught:
+        flow.compile(validate=False).run_context(context)
+    context.create(Note(text="moved before retry"), id="note:9")
+
+    with pytest.raises(ValueError, match="namespaced"):
+        verify_replay_state(
+            caught.value,
+            context,
+            allow_drift=True,
+            reason="ops",
+            reason_code="not a namespaced code",
+        )
+    with pytest.raises(ValueError, match="unknown reason code"):
+        verify_replay_state(
+            caught.value,
+            context,
+            allow_drift=True,
+            reason="ops",
+            reason_code="app.join_test.unregistered",
+        )
+
+    drift = verify_replay_state(
+        caught.value,
+        context,
+        allow_drift=True,
+        reason="candidate changed by ops",
+        actor="ops",
+        reason_code=code,
+    )
+    assert drift.reason_code == code
+    assert drift.reason_code_status == "active"
+    assert classify_replay_reason_code(code) == "active"
+    assert drift.to_dict()["reason_code_status"] == "active"
+    record = record_replay_provenance(context, drift)
+    assert record.data.drift.reason_code == code
+
+    future = drift.model_copy(update={"reason_code": "app.join_test.future_v9"})
+    assert future.reason_code_status == "unclassified"
+    future_record = record_replay_provenance(
+        context, future, artifact_id="replay:future"
+    )
+    assert future_record.data.drift.reason_code == "app.join_test.future_v9"
+    report = build_report(context, context.get("req:9"))
+    assert sorted(record.drift.reason_code for record in report.replays) == [
+        "app.join_test.accepted_after_review",
+        "app.join_test.future_v9",
+    ]
+    rendered = report_to_markdown(report)
+    assert "app.join_test.accepted_after_review" in rendered
+    assert "app.join_test.future_v9 (unclassified)" in rendered
+
+    deprecate_replay_reason_code(code, since="0.47", replaced_by=replacement)
+    assert classify_replay_reason_code(code) == "deprecated"
+    with pytest.raises(ValueError, match="deprecated in 0.47"):
+        verify_replay_state(
+            caught.value,
+            context,
+            allow_drift=True,
+            reason="ops",
+            reason_code=code,
+        )
+    replacement_drift = verify_replay_state(
+        caught.value,
+        context,
+        allow_drift=True,
+        reason="ops",
+        reason_code=replacement,
+    )
+    assert replacement_drift.reason_code == replacement

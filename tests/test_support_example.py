@@ -906,3 +906,202 @@ def test_finalize_marks_unverifiable_approval() -> None:
     assert reply.approved is False
     assert "couldn't verify" in reply.text
     assert reply.approval_hash_canonicalization == ""
+
+
+def test_unverifiable_approval_carries_stable_reason_code() -> None:
+    from examples.support.models import Decision, Order, Policy
+    from examples.support.steps import approval_reason_code, finalize
+    from reactifact import Context, PendingQuestion, Progress
+    from reactifact.audit import data_hash
+    from reactifact.interrupt import QuestionKind
+    from reactifact.recipes import (
+        APPROVAL_REASON_CODES,
+        ApprovalDecision,
+        ApprovalReasonCode,
+        ApprovalState,
+    )
+
+    def run_case(make_notes, expected_state, expected_code):
+        context = Context()
+        order = context.create(
+            Order(order_id="ORD-R", customer="c", item="item", total=349.0),
+            id="order:ORD-R",
+        )
+        policy = context.create(Policy(order_id="ORD-R"), id="policy:ORD-R")
+        decision = Decision(
+            order_id="ORD-R",
+            approved=True,
+            needs_approval=True,
+            amount=349.0,
+            reason="over limit",
+            window_days=30,
+            auto_refund_limit=100.0,
+            policy_version="p1",
+            refund_key="refund:ORD-R",
+        )
+        decision_artifact = context.create(decision, id="decision:ORD-R")
+        base = {
+            "decision_id": decision_artifact.id,
+            "decision_hash": data_hash(decision),
+            "ttl_seconds": 3600,
+        }
+        pending = context.create(
+            PendingQuestion(
+                question="approve?",
+                kind=QuestionKind.APPROVAL,
+                answered=True,
+                resolution="yes",
+                notes=make_notes(base),
+            ),
+            id="approval:decision:ORD-R",
+        )
+        answer = context.create(
+            ApprovalDecision(
+                question_id=pending.id,
+                decision="approve",
+                confidence=1.0,
+            ),
+            id="approval:answer:ORD-R",
+        )
+        result = asyncio.run(
+            finalize(
+                answer,
+                decision_artifact,
+                order,
+                policy,
+                context,
+                Progress(lambda message, **data: None),
+            )
+        )
+        assert result is not None
+        return pending, decision_artifact, result.value.data
+
+    valid_tags = {
+        "decision_hash_algorithm": "sha256",
+        "decision_hash_canonicalization": "canonical-json-v1",
+    }
+    cases = [
+        (
+            lambda notes: {"decision_hash": notes["decision_hash"]},
+            ApprovalState.UNVERIFIABLE,
+            ApprovalReasonCode.MISSING_DECISION_BINDING,
+        ),
+        (
+            lambda notes: {"decision_id": notes["decision_id"]},
+            ApprovalState.UNVERIFIABLE,
+            ApprovalReasonCode.MISSING_HASH,
+        ),
+        (
+            lambda notes: {
+                **notes,
+                "decision_hash_algorithm": "sha256",
+                "decision_hash_canonicalization": "",
+            },
+            ApprovalState.UNVERIFIABLE,
+            ApprovalReasonCode.MISSING_CANONICALIZATION,
+        ),
+        (
+            lambda notes: {
+                **notes,
+                "decision_hash_algorithm": "",
+                "decision_hash_canonicalization": "canonical-json-v1",
+            },
+            ApprovalState.UNVERIFIABLE,
+            ApprovalReasonCode.MISSING_HASH_ALGORITHM,
+        ),
+        (
+            lambda notes: {
+                **notes,
+                "decision_hash_algorithm": "md5",
+                "decision_hash_canonicalization": "canonical-json-v1",
+            },
+            ApprovalState.UNVERIFIABLE,
+            ApprovalReasonCode.UNSUPPORTED_HASH_ALGORITHM,
+        ),
+        (
+            lambda notes: {
+                **notes,
+                "decision_hash_algorithm": "sha256",
+                "decision_hash_canonicalization": "future-v9",
+            },
+            ApprovalState.UNVERIFIABLE,
+            ApprovalReasonCode.UNSUPPORTED_CANONICALIZATION,
+        ),
+        (
+            lambda notes: {**notes, **valid_tags},
+            ApprovalState.APPROVED,
+            None,
+        ),
+    ]
+    for make_notes, expected_state, expected_code in cases:
+        pending, decision_artifact, reply = run_case(
+            make_notes, expected_state, expected_code
+        )
+        assert isinstance(reply, Reply)
+        assert reply.approval_state is expected_state
+        if expected_state is ApprovalState.UNVERIFIABLE:
+            code = reply.approval_reason_code
+            assert code is not None and code.value
+            assert code is expected_code
+            assert code in APPROVAL_REASON_CODES
+            assert approval_reason_code(pending, decision_artifact) is code
+            assert reply.model_dump(mode="json")["approval_reason_code"] == code.value
+        else:
+            assert reply.approval_reason_code is None
+
+
+def test_old_unverifiable_reply_fixture_stays_valid_without_reason_code() -> None:
+    from pathlib import Path
+
+    from reactifact.recipes import ApprovalState
+
+    path = Path(__file__).resolve().parent / "fixtures" / "approval_reply_v0.json"
+    reply = Reply.model_validate_json(path.read_text(encoding="utf-8"))
+    assert reply.approval_state is ApprovalState.UNVERIFIABLE
+    assert reply.approval_reason_code is None
+    assert str(reply.approval_state) == "unverifiable"
+    assert reply.model_dump(mode="json")["approval_state"] == "unverifiable"
+
+
+def test_pending_approval_is_surfaced_stale_before_finalize() -> None:
+    from datetime import timedelta
+
+    from examples.support.models import Decision
+    from examples.support.pipeline import support_state, terminal_reply
+    from examples.support.steps import pending_approval_state
+    from reactifact.recipes import ApprovalState
+
+    result = asyncio.run(
+        build_app().arun(
+            Question(text="I'd like a refund for ORD-2087", order_id="ORD-2087")
+        )
+    )
+    context = result.context
+    pending = context.latest_pending_question()
+    decision = context.latest(Decision)
+    assert pending is not None and not pending.data.answered
+    assert decision is not None
+    assert pending_approval_state(context) is None
+    assert (
+        pending_approval_state(context, now=pending.created_at + timedelta(hours=2))
+        is ApprovalState.EXPIRED
+    )
+
+    payload = terminal_reply(context, "msg")
+    assert payload["waiting"] is True
+    assert payload["stale"] is False
+    assert payload["approval_state"] == ""
+    assert support_state(context)["stale"] is False
+
+    context.update(
+        decision.id,
+        decision.data.model_copy(update={"amount": decision.data.amount + 50.0}),
+    )
+    assert pending_approval_state(context) is ApprovalState.STALE
+    stale_payload = terminal_reply(context, "msg")
+    assert stale_payload["waiting"] is True
+    assert stale_payload["stale"] is True
+    assert stale_payload["approval_state"] == "stale"
+    assert "no longer valid" in stale_payload["reply"]
+    assert support_state(context)["stale"] is True
+    assert support_state(context)["approval_state"] == "stale"

@@ -91,10 +91,13 @@ from ..tools.native import (
 )
 from .agent import create_tool_agent
 from .approval import (
+    APPROVAL_KINDS,
+    APPROVAL_REASON_CODES,
     Approval,
     ApprovalDecision,
     ApprovalIntent,
     ApprovalPolicy,
+    ApprovalReasonCode,
     ApprovalState,
     add_approval_clarifier,
     add_approval_interpreter,
@@ -163,11 +166,14 @@ from .tool_loop import ToolLoopResult, ToolObservation, run_tool_loop
 __all__ = [
     # agent / approval
     "create_tool_agent",
+    "APPROVAL_KINDS",
+    "APPROVAL_REASON_CODES",
     "Approval",
     "ApprovalDecision",
     "ApprovalGate",
     "ApprovalIntent",
     "ApprovalPolicy",
+    "ApprovalReasonCode",
     "ApprovalState",
     "add_approval_clarifier",
     "add_approval_gate",

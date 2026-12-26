@@ -24,7 +24,12 @@ from reactifact.legacy.canonical_json_v1 import (
     CANONICALIZATION_VERSION as LEGACY_APPROVAL_CANONICALIZATION,
 )
 from reactifact.providers import LLMProvider
-from reactifact.recipes import ApprovalDecision, ApprovalState
+from reactifact.recipes import (
+    APPROVAL_KINDS,
+    ApprovalDecision,
+    ApprovalReasonCode,
+    ApprovalState,
+)
 from reactifact.tools import ToolOutput, execute_tool
 
 from examples.support.models import Decision, Order, Policy, Question, Reply
@@ -363,11 +368,21 @@ def _approval_problem(
     decision: Artifact[Decision],
     *,
     now: datetime | None = None,
-) -> tuple[ApprovalState | None, str, str]:
-    """Return ``(state, problem, verified_with_canonicalization)``."""
+) -> tuple[ApprovalState | None, str, str, ApprovalReasonCode | None]:
+    """Return ``(state, problem, verified_with_canonicalization, reason_code)``.
+
+    `reason_code` is set exactly when `state` is `UNVERIFIABLE`, so every
+    unverifiable approval carries a stable machine-readable token beside the
+    human sentence.
+    """
     data = question.data
     if not isinstance(data, PendingQuestion) or not data.answered:
-        return ApprovalState.STALE, "the approval question is no longer available", ""
+        return (
+            ApprovalState.STALE,
+            "the approval question is no longer available",
+            "",
+            None,
+        )
     notes = data.notes
     decision_id = str(notes.get("decision_id") or "")
     if not decision_id:
@@ -375,12 +390,14 @@ def _approval_problem(
             ApprovalState.UNVERIFIABLE,
             "the approval is missing its decision binding; please re-ask or drain it",
             "",
+            ApprovalReasonCode.MISSING_DECISION_BINDING,
         )
     if decision_id != decision.id:
         return (
             ApprovalState.STALE,
             "this approval was issued for a different decision",
             "",
+            None,
         )
     recorded_hash = str(notes.get("decision_hash") or "")
     if not recorded_hash:
@@ -388,6 +405,7 @@ def _approval_problem(
             ApprovalState.UNVERIFIABLE,
             "the approval is missing its decision hash; please re-ask or drain it",
             "",
+            ApprovalReasonCode.MISSING_HASH,
         )
     algorithm = str(notes.get("decision_hash_algorithm") or "")
     canonicalization = str(notes.get("decision_hash_canonicalization") or "")
@@ -403,6 +421,7 @@ def _approval_problem(
                 ApprovalState.UNVERIFIABLE,
                 "the approval is missing its hash algorithm; please re-ask or drain it",
                 "",
+                ApprovalReasonCode.MISSING_HASH_ALGORITHM,
             )
         if algorithm != HASH_ALGORITHM:
             return (
@@ -410,6 +429,7 @@ def _approval_problem(
                 "the approval was bound to a different hash algorithm; "
                 "please re-ask or drain it",
                 "",
+                ApprovalReasonCode.UNSUPPORTED_HASH_ALGORITHM,
             )
         if not canonicalization:
             return (
@@ -417,6 +437,7 @@ def _approval_problem(
                 "the approval is missing its hash canonicalization; "
                 "please re-ask or drain it",
                 "",
+                ApprovalReasonCode.MISSING_CANONICALIZATION,
             )
     try:
         expected_hash = data_hash(
@@ -429,6 +450,7 @@ def _approval_problem(
             "the approval was bound to an unsupported hash canonicalization; "
             "please re-ask or drain it",
             "",
+            ApprovalReasonCode.UNSUPPORTED_CANONICALIZATION,
         )
     if recorded_hash != expected_hash:
         return (
@@ -436,6 +458,7 @@ def _approval_problem(
             "the refund decision changed while waiting for approval; "
             "please confirm the updated amount",
             canonicalization,
+            None,
         )
     raw_ttl = notes.get("ttl_seconds")
     if isinstance(raw_ttl, (int, float)) and raw_ttl > 0:
@@ -450,8 +473,9 @@ def _approval_problem(
                 ApprovalState.EXPIRED,
                 "the approval request expired; please start a new refund request",
                 canonicalization,
+                None,
             )
-    return (ApprovalState.LEGACY if legacy else None), "", canonicalization
+    return (ApprovalState.LEGACY if legacy else None), "", canonicalization, None
 
 
 def approval_state(
@@ -485,6 +509,56 @@ def approval_rejection(
     return _approval_problem(question, decision, now=now)[1]
 
 
+def approval_reason_code(
+    question: Artifact[Any],
+    decision: Artifact[Decision],
+    *,
+    now: datetime | None = None,
+) -> ApprovalReasonCode | None:
+    """The stable reason code for an `UNVERIFIABLE` approval (`None` otherwise)."""
+    return _approval_problem(question, decision, now=now)[3]
+
+
+def pending_approval_state(
+    context: Context,
+    *,
+    now: datetime | None = None,
+) -> ApprovalState | None:
+    """Check a still-unanswered approval question before `finalize` runs.
+
+    Reuses the same binding/hash/TTL rules as `_approval_problem` by probing the
+    pending question as if it were answered. Returns `STALE` when the bound
+    decision changed, `EXPIRED` past its TTL, `UNVERIFIABLE` when metadata is
+    missing/unsupported, and `None` while it is still a valid pending question.
+    """
+    for question in context.pending_questions():
+        data = question.data
+        if (
+            not isinstance(data, PendingQuestion)
+            or data.kind not in APPROVAL_KINDS
+            or data.answered
+        ):
+            continue
+        decision_id = str(data.notes.get("decision_id") or "")
+        decision = context.get(decision_id) if decision_id else None
+        if decision is None:
+            return ApprovalState.STALE if decision_id else ApprovalState.UNVERIFIABLE
+        probe = Artifact(
+            data.model_copy(update={"answered": True}),
+            id=question.id,
+            created_at=question.created_at,
+        )
+        state = _approval_problem(probe, decision, now=now)[0]
+        if state in (
+            ApprovalState.STALE,
+            ApprovalState.EXPIRED,
+            ApprovalState.UNVERIFIABLE,
+        ):
+            return state
+        return None
+    return None
+
+
 async def finalize(
     answer: Artifact[ApprovalDecision],
     decision: Artifact[Decision],
@@ -496,12 +570,15 @@ async def finalize(
 ) -> Linked[Artifact[Reply]] | None:
     """Turn a manager's answer into the final reply, with the decision recorded."""
     question = context.get(answer.data.question_id)
+    reason_code: ApprovalReasonCode | None = None
     if question is None:
         state: ApprovalState | None = ApprovalState.STALE
         problem = "the approval question is no longer available"
         verified_with = ""
     else:
-        state, problem, verified_with = _approval_problem(question, decision)
+        state, problem, verified_with, reason_code = _approval_problem(
+            question, decision
+        )
     if problem:
         progress("The approval no longer matches the decision…")
         prefix = (
@@ -522,6 +599,7 @@ async def finalize(
                     citations=list(policy.data.citations),
                     escalated=True,
                     approval_state=state,
+                    approval_reason_code=reason_code,
                     approval_hash_canonicalization=verified_with,
                 ),
                 id=f"reply:invalid-approval:{decision.id}",
@@ -564,6 +642,7 @@ async def finalize(
 
 
 __all__ = [
+    "approval_reason_code",
     "approval_rejection",
     "approval_state",
     "ask_or_answer",
@@ -571,6 +650,7 @@ __all__ = [
     "finalize",
     "lookup_order",
     "money",
+    "pending_approval_state",
     "refund_key",
     "retrieve_policy",
 ]

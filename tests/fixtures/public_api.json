@@ -1,0 +1,4902 @@
+{
+  "modules": {
+    "reactifact": [
+      "AmbiguousJoinError",
+      "AnyOfPort",
+      "Application",
+      "Artifact",
+      "ArtifactConflict",
+      "ArtifactKey",
+      "Budget",
+      "BudgetTracker",
+      "CALCULATED_FROM",
+      "CONTRADICTED_BY",
+      "CORE_REPLAY_REASON_CODES",
+      "Chat",
+      "Context",
+      "ContextCheckpoint",
+      "Create",
+      "CurrentRequest",
+      "DERIVED_FROM",
+      "Daemon",
+      "Decision",
+      "Delete",
+      "Deleted",
+      "Deletion",
+      "DeletionEvent",
+      "Depends",
+      "EXTRACTED_FROM",
+      "Effects",
+      "EmbeddingProvider",
+      "Event",
+      "EventType",
+      "Expectation",
+      "ExpectationAction",
+      "ExpectationManifest",
+      "ExpectationOp",
+      "ExpectationResult",
+      "ExpectationViolation",
+      "FakeEmbedder",
+      "FakeLLM",
+      "Flow",
+      "FlowStage",
+      "FunctionTool",
+      "Handle",
+      "Human",
+      "Inject",
+      "Injected",
+      "InputPort",
+      "Invocation",
+      "InvocationStore",
+      "JoinCandidate",
+      "JoinCandidateDiff",
+      "LLMProvider",
+      "LLMRequest",
+      "LLMResponse",
+      "LLMResponseChunk",
+      "LatestBy",
+      "Link",
+      "Linked",
+      "MATERIALIZED_FROM",
+      "MergeConflict",
+      "Message",
+      "NodeHandle",
+      "Outbox",
+      "Patch",
+      "PendingAction",
+      "PendingQuestion",
+      "Port",
+      "Progress",
+      "ProvenanceLink",
+      "REFUTED_BY",
+      "RESOLVED_FROM",
+      "Relation",
+      "RelationName",
+      "ReplayDrift",
+      "ReplayMode",
+      "ReplayReasonCodeEntry",
+      "ReplayRecord",
+      "ReplayStateMismatch",
+      "ResourceContext",
+      "ResourceKey",
+      "ResourceScope",
+      "ResourcesFactory",
+      "ResourcesSpec",
+      "RetryPolicy",
+      "RunConfig",
+      "RunOutcome",
+      "RunResult",
+      "RunStats",
+      "RuntimeResources",
+      "SUPPORTED_BY",
+      "Session",
+      "SessionStore",
+      "SessionView",
+      "SubflowResult",
+      "Tombstone",
+      "Tool",
+      "ToolCallDelta",
+      "ToolError",
+      "ToolOutput",
+      "Trigger",
+      "TypeInfo",
+      "TypeRegistry",
+      "Unlink",
+      "Unscoped",
+      "Update",
+      "Updated",
+      "ValidationError",
+      "ValidationIssue",
+      "ValidationReport",
+      "View",
+      "bind",
+      "build_expectation_manifest",
+      "classify_replay_reason_code",
+      "configure_logging",
+      "current_invocation",
+      "current_request",
+      "deprecate_replay_reason_code",
+      "evaluate_expectation",
+      "export_replay_reason_codes",
+      "get_logger",
+      "record_replay_provenance",
+      "register_replay_reason_code",
+      "register_type",
+      "run_subflow",
+      "tool",
+      "validate_contracts",
+      "verify_replay_state"
+    ],
+    "reactifact._env": [
+      "dev_mode"
+    ],
+    "reactifact._extras": [
+      "require_extra"
+    ],
+    "reactifact._httpx": [
+      "LoopBoundClient"
+    ],
+    "reactifact.a2a": [
+      "A2AAgentTool",
+      "A2AClient",
+      "A2AError",
+      "A2ARemoteProduce",
+      "AGENT_CARD_PATH",
+      "AgentCapabilities",
+      "AgentCard",
+      "AgentProvider",
+      "AgentSkill",
+      "Artifact",
+      "ErrorCode",
+      "JSONRPCError",
+      "JSONRPCRequest",
+      "JSONRPCResponse",
+      "LEGACY_AGENT_CARD_PATH",
+      "Message",
+      "MessageSendParams",
+      "Part",
+      "Task",
+      "TaskState",
+      "TaskStatus",
+      "UserMessage",
+      "a2a_tool",
+      "create_a2a_router",
+      "default_create_message",
+      "default_reply",
+      "remote_agent"
+    ],
+    "reactifact.a2a.client": [
+      "A2AAgentTool",
+      "A2AClient",
+      "A2AError",
+      "AGENT_CARD_PATH",
+      "LEGACY_AGENT_CARD_PATH",
+      "a2a_tool"
+    ],
+    "reactifact.a2a.models": [
+      "AgentCapabilities",
+      "AgentCard",
+      "AgentProvider",
+      "AgentSkill",
+      "Artifact",
+      "ErrorCode",
+      "INTERRUPTED_STATES",
+      "JSONRPCError",
+      "JSONRPCRequest",
+      "JSONRPCResponse",
+      "Message",
+      "MessageSendParams",
+      "Part",
+      "PartKind",
+      "Role",
+      "TERMINAL_STATES",
+      "Task",
+      "TaskIdParams",
+      "TaskQueryParams",
+      "TaskState",
+      "TaskStatus",
+      "UserMessage",
+      "artifact_from_text",
+      "reply_message"
+    ],
+    "reactifact.a2a.remote": [
+      "A2ARemoteProduce",
+      "A2ARemoteStep",
+      "BuildOutput",
+      "MessageOf",
+      "remote_agent"
+    ],
+    "reactifact.a2a.server": [
+      "ContextFactory",
+      "CreateMessage",
+      "Reply",
+      "create_a2a_router",
+      "default_create_message",
+      "default_reply"
+    ],
+    "reactifact.application": [
+      "Application"
+    ],
+    "reactifact.audit": [
+      "AuditReport",
+      "CANONICALIZATION_VERSION",
+      "CONTEXT_HASH_ALGORITHM",
+      "CONTEXT_HASH_SCOPE",
+      "CaptureReceipt",
+      "DEFAULT_RELATIONS",
+      "HASH_ALGORITHM",
+      "ProvenanceEntry",
+      "artifact_hash",
+      "build_report",
+      "canonical_json",
+      "context_hash",
+      "data_hash",
+      "register_canonicalizer",
+      "report_to_json",
+      "report_to_markdown"
+    ],
+    "reactifact.authz": [
+      "Access",
+      "AuthorizationError",
+      "Authorizer",
+      "PermissionPolicy",
+      "Principal"
+    ],
+    "reactifact.branching": [
+      "BranchStore",
+      "MergeConflict",
+      "MergePolicy",
+      "clone_context",
+      "fork_context",
+      "merge_context_from",
+      "merge_contexts"
+    ],
+    "reactifact.branching.cases": [
+      "Case",
+      "case_label",
+      "case_matches",
+      "resolve_default",
+      "validate_cases"
+    ],
+    "reactifact.branching.ops": [
+      "MergeConflict",
+      "MergePolicy",
+      "clone_context",
+      "fork_context",
+      "merge_context_from",
+      "merge_contexts"
+    ],
+    "reactifact.branching.store": [
+      "BranchStore"
+    ],
+    "reactifact.cache": [
+      "CACHE_HIT",
+      "CachingLLM",
+      "InMemoryCache",
+      "KVCache",
+      "ResponseCache",
+      "cache_key",
+      "is_cache_hit"
+    ],
+    "reactifact.capture": [
+      "Attestation",
+      "AttestationVerifier",
+      "CaptureStatus",
+      "CaptureStore",
+      "ExtractionCheck",
+      "ExtractionKind",
+      "ExtractorIdentity",
+      "FileCaptureStore",
+      "InMemoryCaptureStore",
+      "ResolvedSource",
+      "SourceCapture",
+      "build_capture",
+      "canonical_content_bytes",
+      "capture_from_metadata",
+      "duplicate_attestation_keys",
+      "duplicate_attestation_outputs",
+      "package_version",
+      "raw_digest",
+      "verify_attestation",
+      "verify_capture_bytes",
+      "verify_extraction"
+    ],
+    "reactifact.chat": [
+      "Chat",
+      "ChatConfigError",
+      "ChatEvent",
+      "ChatEventKind",
+      "ChatMemory",
+      "ChatReply",
+      "SummarizeFn",
+      "default_session_state",
+      "run_message"
+    ],
+    "reactifact.chat._log": [
+      "logger"
+    ],
+    "reactifact.chat.engine": [
+      "_ChatEngine"
+    ],
+    "reactifact.chat.errors": [
+      "ChatConfigError"
+    ],
+    "reactifact.chat.events": [
+      "ChatEvent",
+      "ChatEventKind"
+    ],
+    "reactifact.chat.facade": [
+      "Chat"
+    ],
+    "reactifact.chat.hooks": [],
+    "reactifact.chat.memory": [
+      "ChatMemory",
+      "SummarizeFn"
+    ],
+    "reactifact.chat.reply": [
+      "ChatReply",
+      "default_session_state"
+    ],
+    "reactifact.chat.turn": [
+      "run_message"
+    ],
+    "reactifact.cli.check": [
+      "add_parser"
+    ],
+    "reactifact.cli.config": [
+      "ProjectConfig",
+      "budget_from_config",
+      "load_config"
+    ],
+    "reactifact.cli.daemon": [
+      "add_parser"
+    ],
+    "reactifact.cli.dev": [
+      "add_parser"
+    ],
+    "reactifact.cli.doctor": [
+      "Finding",
+      "add_parser",
+      "check_runtime",
+      "check_settings"
+    ],
+    "reactifact.cli.new": [
+      "add_parser"
+    ],
+    "reactifact.commit_log": [
+      "CommitLog"
+    ],
+    "reactifact.config": [
+      "RunConfig"
+    ],
+    "reactifact.consume": [
+      "AbsentConsume",
+      "AmbiguousJoinError",
+      "CORE_REPLAY_REASON_CODES",
+      "Consume",
+      "CorrelatedConsume",
+      "DuplicatePolicy",
+      "IdempotentConsume",
+      "JoinCandidate",
+      "JoinCandidateDiff",
+      "JoinConsume",
+      "LatestBy",
+      "ReplayDrift",
+      "ReplayMode",
+      "ReplayReasonCodeEntry",
+      "ReplayRecord",
+      "ReplayStateMismatch",
+      "classify_replay_reason_code",
+      "deprecate_replay_reason_code",
+      "export_replay_reason_codes",
+      "record_replay_provenance",
+      "register_replay_reason_code",
+      "verify_replay_state"
+    ],
+    "reactifact.consume.base": [
+      "Consume"
+    ],
+    "reactifact.consume.correlated": [
+      "AbsentConsume",
+      "AmbiguousJoinError",
+      "CORE_REPLAY_REASON_CODES",
+      "CorrelatedConsume",
+      "DuplicatePolicy",
+      "IdempotentConsume",
+      "JoinCandidate",
+      "JoinCandidateDiff",
+      "JoinConsume",
+      "LatestBy",
+      "ReplayDrift",
+      "ReplayMode",
+      "ReplayReasonCodeEntry",
+      "ReplayRecord",
+      "ReplayStateMismatch",
+      "classify_replay_reason_code",
+      "deprecate_replay_reason_code",
+      "export_replay_reason_codes",
+      "record_replay_provenance",
+      "register_replay_reason_code",
+      "verify_replay_state"
+    ],
+    "reactifact.context": [
+      "CONTEXT_FORMAT_VERSION",
+      "Context",
+      "ProvenanceLink",
+      "SerializedContext",
+      "View",
+      "migrate_context_payload"
+    ],
+    "reactifact.context.index": [
+      "dependents_of",
+      "has_stale",
+      "producing_commit",
+      "recompute_stale",
+      "reindex_by_type",
+      "stale_artifacts"
+    ],
+    "reactifact.context.pending": [
+      "has_pending_question",
+      "interrupt",
+      "latest_pending_question",
+      "mark_dispatched",
+      "mark_failed",
+      "pending_actions",
+      "pending_questions",
+      "resume",
+      "retry_action"
+    ],
+    "reactifact.context.serialization": [
+      "CONTEXT_FORMAT_VERSION",
+      "SerializedContext",
+      "deserialize_context",
+      "migrate_context_payload",
+      "serialize_context"
+    ],
+    "reactifact.contracts": [
+      "AgentContract",
+      "ArtifactWiring",
+      "ConsumeContract",
+      "ContractReport",
+      "PortContract",
+      "StageContract",
+      "StepContract",
+      "StepOverlay",
+      "StepWiring",
+      "ToolContract",
+      "WiringOverlay",
+      "WiringReport",
+      "build_wiring",
+      "describe_contracts"
+    ],
+    "reactifact.contracts.describe": [
+      "describe_contracts"
+    ],
+    "reactifact.contracts.html": [
+      "report_to_html"
+    ],
+    "reactifact.contracts.markdown": [
+      "report_to_markdown"
+    ],
+    "reactifact.contracts.mermaid": [
+      "report_to_mermaid"
+    ],
+    "reactifact.contracts.models": [
+      "AgentContract",
+      "BranchCaseContract",
+      "BranchContract",
+      "ConsumeContract",
+      "ContractReport",
+      "PortContract",
+      "StageContract",
+      "StepContract",
+      "ToolContract"
+    ],
+    "reactifact.contracts.ports": [
+      "_dedupe_ports",
+      "_edge_label",
+      "_endpoint_names",
+      "_group_inputs",
+      "_group_outputs",
+      "_group_signature",
+      "_port_label",
+      "_port_signature",
+      "_report_stages",
+      "_signature_for_ports",
+      "_slug",
+      "_step_inputs",
+      "_step_outputs"
+    ],
+    "reactifact.contracts.report": [
+      "AgentContract",
+      "BranchCaseContract",
+      "BranchContract",
+      "ConsumeContract",
+      "ContractReport",
+      "PortContract",
+      "StageContract",
+      "StepContract",
+      "ToolContract",
+      "describe_contracts"
+    ],
+    "reactifact.contracts.serialize": [
+      "report_to_dict"
+    ],
+    "reactifact.contracts.web": [
+      "create_contracts_router"
+    ],
+    "reactifact.contracts.wiring": [
+      "ArtifactWiring",
+      "StepOverlay",
+      "StepWiring",
+      "WiringOverlay",
+      "WiringReport",
+      "build_wiring"
+    ],
+    "reactifact.daemon": [
+      "Daemon"
+    ],
+    "reactifact.decisions": [
+      "Decision",
+      "DecisionSink",
+      "build_decision",
+      "record_decision",
+      "reset_decision_sink",
+      "set_decision_sink"
+    ],
+    "reactifact.demo": [
+      "Answer",
+      "FLOW",
+      "Policy",
+      "Question",
+      "STEPS",
+      "Spend",
+      "Table",
+      "Variance",
+      "build_app",
+      "main",
+      "render",
+      "run_demo"
+    ],
+    "reactifact.demo_web": [
+      "build_demo_app",
+      "main_web"
+    ],
+    "reactifact.di": [
+      "Depends",
+      "Inject",
+      "Injected",
+      "from_key_of",
+      "is_injected",
+      "is_optional",
+      "optional_base",
+      "strip_annotated"
+    ],
+    "reactifact.effects": [
+      "Effects",
+      "Handle",
+      "current_effects",
+      "reset_effects",
+      "set_effects"
+    ],
+    "reactifact.erasure": [
+      "Tombstone"
+    ],
+    "reactifact.eval": [
+      "CORRECTNESS_INSTRUCTIONS",
+      "Dataset",
+      "EvalCase",
+      "EvalFailure",
+      "EvalInput",
+      "EvalReport",
+      "EvalResult",
+      "Evaluator",
+      "EvaluatorResult",
+      "Example",
+      "Extractor",
+      "FAITHFULNESS_INSTRUCTIONS",
+      "Feedback",
+      "FeedbackLike",
+      "JUDGE_SYSTEM",
+      "JudgeParser",
+      "Metric",
+      "MetricFn",
+      "OnlineEvalConfig",
+      "OnlineEvaluator",
+      "OnlineReport",
+      "RELEVANCE_INSTRUCTIONS",
+      "ResultCallback",
+      "RetrievalCase",
+      "RetrievalReport",
+      "RunFn",
+      "RunResult",
+      "StepExtractor",
+      "SummaryEvaluator",
+      "Target",
+      "TraceSource",
+      "TrajectoryMode",
+      "aevaluate",
+      "answer_coverage",
+      "answer_present",
+      "assert_eval",
+      "calculation_correctness",
+      "claim_verification",
+      "confidence_calibration",
+      "context_source",
+      "core_metrics",
+      "create_online_eval_router",
+      "default_outputs",
+      "evaluate",
+      "evaluate_retrieval",
+      "evidence_quality",
+      "from_metric",
+      "hit_rate_at_k",
+      "judge_correctness",
+      "judge_faithfulness",
+      "judge_relevance",
+      "llm_judge",
+      "ndcg_at_k",
+      "no_errors",
+      "online_evaluate",
+      "output_present",
+      "parse_judgement",
+      "precision_at_k",
+      "provenance_grounded",
+      "recall_at_k",
+      "reciprocal_rank",
+      "run_case",
+      "run_suite",
+      "source_coverage",
+      "summary_mean",
+      "summary_pass_rate",
+      "trace_source",
+      "trajectory_match"
+    ],
+    "reactifact.eval.dataset": [
+      "Dataset",
+      "Example"
+    ],
+    "reactifact.eval.evaluators": [
+      "EvalInput",
+      "Evaluator",
+      "EvaluatorResult",
+      "Feedback",
+      "FeedbackLike",
+      "StepExtractor",
+      "TrajectoryMode",
+      "from_metric",
+      "trajectory_match"
+    ],
+    "reactifact.eval.judge": [
+      "CORRECTNESS_INSTRUCTIONS",
+      "FAITHFULNESS_INSTRUCTIONS",
+      "JUDGE_SYSTEM",
+      "JudgeParser",
+      "RELEVANCE_INSTRUCTIONS",
+      "judge_correctness",
+      "judge_faithfulness",
+      "judge_relevance",
+      "llm_judge",
+      "parse_judgement"
+    ],
+    "reactifact.eval.online": [
+      "OnlineEvalConfig",
+      "OnlineEvaluator",
+      "OnlineReport",
+      "RunFn",
+      "TraceSource",
+      "context_source",
+      "create_online_eval_router",
+      "no_errors",
+      "online_evaluate",
+      "output_present",
+      "trace_source"
+    ],
+    "reactifact.eval.retrieval": [
+      "RetrievalCase",
+      "RetrievalReport",
+      "evaluate_retrieval",
+      "hit_rate_at_k",
+      "ndcg_at_k",
+      "precision_at_k",
+      "recall_at_k",
+      "reciprocal_rank"
+    ],
+    "reactifact.eval.runner": [
+      "Extractor",
+      "RunResult",
+      "SummaryEvaluator",
+      "Target",
+      "aevaluate",
+      "assert_eval",
+      "default_outputs",
+      "evaluate",
+      "summary_mean",
+      "summary_pass_rate"
+    ],
+    "reactifact.eval.scoring": [
+      "EvalCase",
+      "EvalFailure",
+      "EvalReport",
+      "EvalResult",
+      "Metric",
+      "answer_coverage",
+      "answer_present",
+      "calculation_correctness",
+      "claim_verification",
+      "confidence_calibration",
+      "core_metrics",
+      "evidence_quality",
+      "provenance_grounded",
+      "run_case",
+      "run_suite",
+      "source_coverage"
+    ],
+    "reactifact.expectations": [
+      "Expectation",
+      "ExpectationAction",
+      "ExpectationManifest",
+      "ExpectationOp",
+      "ExpectationResult",
+      "ExpectationViolation",
+      "build_expectation_manifest",
+      "evaluate_expectation"
+    ],
+    "reactifact.experiments": [
+      "Experiment",
+      "ExperimentReport",
+      "ExperimentVariant",
+      "VariantResult"
+    ],
+    "reactifact.flow": [
+      "AnyOfPort",
+      "Deleted",
+      "Deletion",
+      "DeletionEvent",
+      "Flow",
+      "FlowStage",
+      "Human",
+      "InputPort",
+      "Linked",
+      "NodeHandle",
+      "Outbox",
+      "Port",
+      "TypeInfo",
+      "TypeRegistry",
+      "Unscoped",
+      "Updated"
+    ],
+    "reactifact.flow.annotations": [
+      "Scope",
+      "Unscoped"
+    ],
+    "reactifact.flow.compiled": [
+      "CompiledFlow",
+      "CompiledGroup",
+      "CompiledNode"
+    ],
+    "reactifact.flow.flow": [
+      "AnyOfPort",
+      "DeletionEvent",
+      "Flow",
+      "InputPort",
+      "NodeHandle",
+      "Port",
+      "TypeInfo",
+      "TypeRegistry"
+    ],
+    "reactifact.flow.primitives": [
+      "Deleted",
+      "Deletion",
+      "Human",
+      "Linked",
+      "Outbox",
+      "Updated"
+    ],
+    "reactifact.flow.specs": [
+      "SelectSpec"
+    ],
+    "reactifact.flow.stage": [
+      "FlowStage"
+    ],
+    "reactifact.flow.types": [
+      "BranchCase",
+      "LinkSpec",
+      "LinkTarget",
+      "NodeCallable",
+      "ParamSelect",
+      "ParamSelects",
+      "WakeItem",
+      "WakeSpec"
+    ],
+    "reactifact.guardrails": [
+      "DEFAULT_INJECTION_PATTERNS",
+      "DenyListGuardrail",
+      "Guardrail",
+      "GuardrailAction",
+      "GuardrailDecision",
+      "GuardrailPolicy",
+      "GuardrailViolation",
+      "InjectionGuardrail",
+      "PIIGuardrail",
+      "PatternGuardrail",
+      "SizeGuardrail"
+    ],
+    "reactifact.hashing": [
+      "CANONICAL_SCHEME",
+      "ENVELOPE_SCHEME",
+      "HASH_PREFIX",
+      "canonical_json",
+      "content_hash",
+      "domain_hash",
+      "sha256_hex",
+      "verify_domain_hash"
+    ],
+    "reactifact.interaction": [
+      "Act",
+      "Ask",
+      "Progress",
+      "Resume"
+    ],
+    "reactifact.invocation": [
+      "Invocation",
+      "InvocationStore",
+      "current_invocation",
+      "reset_invocation",
+      "set_invocation"
+    ],
+    "reactifact.knowledge": [
+      "AutoChunker",
+      "AutoExtractor",
+      "AzureBlobConnector",
+      "BatchIndexer",
+      "CCT_SCHEMA_VERSION",
+      "CachingEmbedder",
+      "ChromaIndex",
+      "Chunk",
+      "Chunker",
+      "ConfigError",
+      "ConfluenceConnector",
+      "Connector",
+      "CountableIndex",
+      "CsvExtractor",
+      "DEFAULT_IO_OFFLOAD",
+      "DEFAULT_PARSER_OFFLOAD",
+      "DEFAULT_RERANK_SYSTEM",
+      "DictRegistry",
+      "DocEntry",
+      "DocStore",
+      "Document",
+      "DocumentArchive",
+      "DocumentMeta",
+      "DocxExtractor",
+      "Embedder",
+      "EmbeddingCache",
+      "Extractor",
+      "FailureKind",
+      "FileEmbeddingCache",
+      "FilesystemConnector",
+      "GcsConnector",
+      "GitLabConnector",
+      "HashEmbedder",
+      "HtmlExtractor",
+      "HttpConnector",
+      "InMemoryConnector",
+      "InMemoryEmbeddingCache",
+      "IndexSource",
+      "Indexer",
+      "IngestCancelled",
+      "IngestFailure",
+      "IngestJob",
+      "IngestProgress",
+      "IngestReport",
+      "IngestReportArtifact",
+      "IngestRequest",
+      "IngestSpec",
+      "IngestStatus",
+      "IngestStep",
+      "JobLedger",
+      "JobRecord",
+      "JobStatus",
+      "JsonDocStore",
+      "JsonExtractor",
+      "KeywordIndexer",
+      "KnowledgeError",
+      "KnowledgePipeline",
+      "KnowledgeRefresher",
+      "ListingConnector",
+      "MMR",
+      "MarkdownExtractor",
+      "MemoryIndex",
+      "NullLedger",
+      "OffloadMode",
+      "OffloadPolicy",
+      "PdfExtractor",
+      "PgVectorIndex",
+      "PipelineError",
+      "PipelineRegistry",
+      "PipelineResult",
+      "PostgresDocumentArchive",
+      "PostgresJobLedger",
+      "PptxExtractor",
+      "ProviderEmbedder",
+      "QdrantIndex",
+      "RERANK_OUTPUT_CONTRACT",
+      "RawDocument",
+      "RerankFn",
+      "RerankPrompt",
+      "RerankResult",
+      "RunRecord",
+      "S3Connector",
+      "SearchHit",
+      "Section",
+      "SectionsChunker",
+      "SizeChunker",
+      "SourceError",
+      "SqliteDocStore",
+      "SqliteDocumentArchive",
+      "SqliteIndex",
+      "SqliteJobLedger",
+      "XlsxExtractor",
+      "XmlExtractor",
+      "apply_rerank",
+      "assert_index_contract",
+      "cache_key",
+      "cases_from_dataset",
+      "chunk_key",
+      "content_hash",
+      "document_key",
+      "document_text",
+      "evaluate_pipeline",
+      "failure_kind",
+      "ingest_all",
+      "ingest_all_sync",
+      "llm_reranker",
+      "mmr_select",
+      "query",
+      "query_by_vector",
+      "reciprocal_rank_fusion",
+      "render_rerank_prompt",
+      "run",
+      "run_blocking",
+      "run_cpu",
+      "run_specs",
+      "run_specs_sync",
+      "run_with"
+    ],
+    "reactifact.knowledge._closers": [
+      "aclose_of",
+      "close_of"
+    ],
+    "reactifact.knowledge.archive": [
+      "DocumentArchive",
+      "PostgresDocumentArchive",
+      "SqliteDocumentArchive"
+    ],
+    "reactifact.knowledge.bridge": [
+      "IndexSource",
+      "IngestReportArtifact",
+      "IngestRequest",
+      "IngestStep",
+      "document_text"
+    ],
+    "reactifact.knowledge.chunk": [
+      "AutoChunker",
+      "Chunker",
+      "SectionsChunker",
+      "SizeChunker",
+      "document_text",
+      "section_text"
+    ],
+    "reactifact.knowledge.connectors": [
+      "AzureBlobConnector",
+      "ConfluenceConnector",
+      "Connector",
+      "FilesystemConnector",
+      "GcsConnector",
+      "GitLabConnector",
+      "HttpConnector",
+      "InMemoryConnector",
+      "ListingConnector",
+      "S3Connector",
+      "has_listing"
+    ],
+    "reactifact.knowledge.connectors._util": [
+      "content_type_for",
+      "matches"
+    ],
+    "reactifact.knowledge.connectors.azure": [
+      "AzureBlobConnector"
+    ],
+    "reactifact.knowledge.connectors.base": [
+      "Connector",
+      "ListingConnector",
+      "has_listing"
+    ],
+    "reactifact.knowledge.connectors.confluence": [
+      "ConfluenceConnector",
+      "ContentMode"
+    ],
+    "reactifact.knowledge.connectors.filesystem": [
+      "FilesystemConnector"
+    ],
+    "reactifact.knowledge.connectors.gcs": [
+      "GcsConnector"
+    ],
+    "reactifact.knowledge.connectors.gitlab": [
+      "GitLabConnector"
+    ],
+    "reactifact.knowledge.connectors.http": [
+      "HttpConnector"
+    ],
+    "reactifact.knowledge.connectors.memory": [
+      "InMemoryConnector"
+    ],
+    "reactifact.knowledge.connectors.s3": [
+      "S3Connector"
+    ],
+    "reactifact.knowledge.diversity": [
+      "MMR",
+      "mmr_select"
+    ],
+    "reactifact.knowledge.docstore": [
+      "DocEntry",
+      "DocStore",
+      "JsonDocStore",
+      "RunRecord",
+      "SqliteDocStore"
+    ],
+    "reactifact.knowledge.embed": [
+      "CachingEmbedder",
+      "Embedder",
+      "EmbeddingCache",
+      "FileEmbeddingCache",
+      "HashEmbedder",
+      "InMemoryEmbeddingCache",
+      "ProviderEmbedder",
+      "cache_key"
+    ],
+    "reactifact.knowledge.errors": [
+      "ConfigError",
+      "KnowledgeError",
+      "PipelineError",
+      "SourceError"
+    ],
+    "reactifact.knowledge.eval": [
+      "cases_from_dataset",
+      "chunk_key",
+      "document_key",
+      "evaluate_pipeline"
+    ],
+    "reactifact.knowledge.extract": [
+      "AutoExtractor",
+      "CsvExtractor",
+      "DocxExtractor",
+      "Extractor",
+      "HtmlExtractor",
+      "JsonExtractor",
+      "MarkdownExtractor",
+      "PdfExtractor",
+      "PptxExtractor",
+      "XlsxExtractor",
+      "XmlExtractor",
+      "document_title"
+    ],
+    "reactifact.knowledge.extract._ooxml": [
+      "check_ooxml"
+    ],
+    "reactifact.knowledge.extract.auto": [
+      "AutoExtractor"
+    ],
+    "reactifact.knowledge.extract.base": [
+      "Extractor",
+      "OffloadedExtractor",
+      "document_title"
+    ],
+    "reactifact.knowledge.extract.docx": [
+      "DocxExtractor"
+    ],
+    "reactifact.knowledge.extract.pdf": [
+      "PdfExtractor"
+    ],
+    "reactifact.knowledge.extract.pptx": [
+      "PptxExtractor"
+    ],
+    "reactifact.knowledge.extract.structured": [
+      "CsvExtractor",
+      "JsonExtractor"
+    ],
+    "reactifact.knowledge.extract.text": [
+      "HtmlExtractor",
+      "MarkdownExtractor"
+    ],
+    "reactifact.knowledge.extract.xlsx": [
+      "XlsxExtractor"
+    ],
+    "reactifact.knowledge.extract.xml": [
+      "XmlExtractor"
+    ],
+    "reactifact.knowledge.http": [
+      "HttpClient"
+    ],
+    "reactifact.knowledge.indexes": [
+      "BatchIndexer",
+      "ChromaIndex",
+      "CountableIndex",
+      "Indexer",
+      "KeywordIndexer",
+      "MemoryIndex",
+      "PgVectorIndex",
+      "QdrantIndex",
+      "SqliteIndex",
+      "assert_index_contract",
+      "bm25_scores",
+      "check_dimensions",
+      "point_id",
+      "reciprocal_rank_fusion",
+      "tokenize"
+    ],
+    "reactifact.knowledge.indexes.acl": [
+      "acl_visible"
+    ],
+    "reactifact.knowledge.indexes.base": [
+      "BatchIndexer",
+      "CountableIndex",
+      "Indexer",
+      "KeywordIndexer",
+      "check_dimensions",
+      "chunk_point_id",
+      "point_id"
+    ],
+    "reactifact.knowledge.indexes.chroma": [
+      "ChromaIndex"
+    ],
+    "reactifact.knowledge.indexes.contract": [
+      "assert_index_contract"
+    ],
+    "reactifact.knowledge.indexes.fusion": [
+      "reciprocal_rank_fusion"
+    ],
+    "reactifact.knowledge.indexes.keyword": [
+      "bm25_scores",
+      "tokenize"
+    ],
+    "reactifact.knowledge.indexes.math": [
+      "clamp",
+      "cosine_similarity"
+    ],
+    "reactifact.knowledge.indexes.memory": [
+      "MemoryIndex"
+    ],
+    "reactifact.knowledge.indexes.pgvector": [
+      "PgVectorIndex"
+    ],
+    "reactifact.knowledge.indexes.qdrant": [
+      "QdrantIndex"
+    ],
+    "reactifact.knowledge.indexes.sqlite": [
+      "SqliteIndex"
+    ],
+    "reactifact.knowledge.ledger": [
+      "IngestSpec",
+      "JobLedger",
+      "JobRecord",
+      "JobStatus",
+      "NullLedger",
+      "PostgresJobLedger",
+      "SqliteJobLedger"
+    ],
+    "reactifact.knowledge.models": [
+      "CCT_SCHEMA_VERSION",
+      "Chunk",
+      "Document",
+      "DocumentMeta",
+      "IngestStatus",
+      "RawDocument",
+      "SearchHit",
+      "Section",
+      "chunk_point_id",
+      "content_hash",
+      "point_id"
+    ],
+    "reactifact.knowledge.offload": [
+      "DEFAULT_IO_OFFLOAD",
+      "DEFAULT_PARSER_OFFLOAD",
+      "OffloadMode",
+      "OffloadPolicy",
+      "run_blocking",
+      "run_cpu",
+      "run_with"
+    ],
+    "reactifact.knowledge.pipeline": [
+      "IngestFailure",
+      "IngestJob",
+      "IngestProgress",
+      "IngestReport",
+      "KnowledgePipeline",
+      "MMR",
+      "PipelineResult",
+      "ingest_all",
+      "ingest_all_sync",
+      "query",
+      "query_by_vector",
+      "run"
+    ],
+    "reactifact.knowledge.rerank": [
+      "DEFAULT_RERANK_SYSTEM",
+      "RERANK_OUTPUT_CONTRACT",
+      "RerankFn",
+      "RerankPrompt",
+      "RerankResult",
+      "apply_rerank",
+      "llm_reranker",
+      "render_rerank_prompt"
+    ],
+    "reactifact.knowledge.scheduling": [
+      "KnowledgeRefresher",
+      "RefreshFn"
+    ],
+    "reactifact.knowledge.tasks": [
+      "DictRegistry",
+      "FailureKind",
+      "IngestSpec",
+      "IngestStatus",
+      "PipelineRegistry",
+      "failure_kind",
+      "run_specs",
+      "run_specs_sync"
+    ],
+    "reactifact.knowledge.web": [
+      "create_knowledge_router"
+    ],
+    "reactifact.logging": [
+      "JSONFormatter",
+      "bind",
+      "configure_logging",
+      "current_context",
+      "get_logger",
+      "reset_context",
+      "set_context"
+    ],
+    "reactifact.masking": [
+      "Detector",
+      "DictionaryDetector",
+      "MaskAction",
+      "MaskBlocked",
+      "MaskEvent",
+      "MaskLimitExceeded",
+      "MaskStorage",
+      "MaskVault",
+      "MaskingError",
+      "MaskingLLM",
+      "MaskingPolicy",
+      "PLACEHOLDER_HINT",
+      "PlaceholderCodec",
+      "RegexDetector",
+      "Span",
+      "StreamUnmasker"
+    ],
+    "reactifact.masking.detectors": [
+      "DictionaryDetector",
+      "MaskStorage",
+      "RegexDetector"
+    ],
+    "reactifact.masking.errors": [
+      "MaskBlocked",
+      "MaskLimitExceeded",
+      "MaskingError"
+    ],
+    "reactifact.masking.placeholders": [
+      "Detector",
+      "MaskVault",
+      "PlaceholderCodec",
+      "Span",
+      "StreamUnmasker",
+      "kind_tag",
+      "slugify",
+      "strip_placeholders"
+    ],
+    "reactifact.masking.policy": [
+      "MaskAction",
+      "MaskEvent",
+      "MaskingPolicy",
+      "resolve_spans",
+      "verify_masked"
+    ],
+    "reactifact.masking.provider": [
+      "MaskingLLM"
+    ],
+    "reactifact.mcp": [
+      "InMemoryTokenStorage",
+      "MCPClient",
+      "MCPRequestInfo",
+      "MCPTool",
+      "MCPTraceConfig",
+      "MCPTraceContext",
+      "McpToolCall",
+      "create_mcp_server",
+      "mcp_columns",
+      "mcp_http_client",
+      "mcp_http_tools",
+      "mcp_stdio_client",
+      "mcp_stdio_tools",
+      "mcp_tools",
+      "oauth_client_credentials"
+    ],
+    "reactifact.mcp.client": [
+      "MCPClient",
+      "MCPTool",
+      "mcp_http_client",
+      "mcp_http_tools",
+      "mcp_stdio_client",
+      "mcp_stdio_tools",
+      "mcp_tools"
+    ],
+    "reactifact.mcp.trace": [
+      "MCPRequestInfo",
+      "MCPTraceConfig",
+      "MCPTraceContext",
+      "McpToolCall",
+      "mcp_columns"
+    ],
+    "reactifact.metrics": [
+      "DEFAULT_BUCKETS",
+      "Metrics",
+      "MetricsInvocationObserver",
+      "MetricsTracer",
+      "create_metrics_router"
+    ],
+    "reactifact.observe": [
+      "OperationKind",
+      "TracedEmbedder",
+      "TracedEmbeddingProvider",
+      "TracedIndexer",
+      "current_run_tracer",
+      "instrument_embedder",
+      "instrument_indexer",
+      "reset_active_trace",
+      "set_active_trace"
+    ],
+    "reactifact.operations": [
+      "Create",
+      "Delete",
+      "Link",
+      "Operation",
+      "Relation",
+      "Unlink",
+      "Update",
+      "operation_from_dict"
+    ],
+    "reactifact.patcher": [
+      "apply_operations",
+      "validate_patch_versions"
+    ],
+    "reactifact.patches": [
+      "Create",
+      "Delete",
+      "Link",
+      "Operation",
+      "Patch",
+      "Relation",
+      "Unlink",
+      "Update",
+      "operation_from_dict"
+    ],
+    "reactifact.policy": [
+      "RetryPolicy"
+    ],
+    "reactifact.pricing": [
+      "Pricer",
+      "cost_of"
+    ],
+    "reactifact.prompts": [
+      "MessagesPrompt",
+      "PromptKwargs",
+      "PromptPair",
+      "PromptSequence",
+      "PromptTemplate",
+      "RenderedPrompt"
+    ],
+    "reactifact.provenance": [
+      "CALCULATED_FROM",
+      "CONTRADICTED_BY",
+      "DEFAULT_RELATIONS",
+      "DERIVED_FROM",
+      "EXTRACTED_FROM",
+      "MATERIALIZED_FROM",
+      "REFUTED_BY",
+      "RESOLVED_FROM",
+      "RelationName",
+      "SUPPORTED_BY"
+    ],
+    "reactifact.providers": [
+      "AnthropicProvider",
+      "EmbeddingProvider",
+      "EmbeddingSpec",
+      "FakeEmbedder",
+      "FakeLLM",
+      "GeminiImageProvider",
+      "GeminiProvider",
+      "ImageProvider",
+      "LLMProvider",
+      "LLMRequest",
+      "LLMResponse",
+      "LLMResponseChunk",
+      "LLMSpec",
+      "LumaVideoProvider",
+      "Message",
+      "OpenAICompatEmbedder",
+      "OpenAICompatImageProvider",
+      "OpenAICompatProvider",
+      "OpenAICompatSpeech",
+      "OpenAICompatTranscriber",
+      "OpenRouterImageProvider",
+      "OpenRouterVideoProvider",
+      "PacedEmbedder",
+      "PacedLLM",
+      "ProviderConfigError",
+      "Role",
+      "RunwayVideoProvider",
+      "SoraVideoProvider",
+      "SpeechProvider",
+      "ToolCallDelta",
+      "TranscriberProvider",
+      "VideoProvider",
+      "VideoResult",
+      "anthropic_llm",
+      "azure_llm",
+      "cerebras_llm",
+      "deepseek_llm",
+      "embedder_from_env",
+      "fireworks_embedder",
+      "fireworks_llm",
+      "from_env",
+      "gemini_image",
+      "gemini_llm",
+      "github_models_llm",
+      "groq_llm",
+      "groq_transcriber",
+      "image_from_env",
+      "llm_from_env",
+      "mistral_embedder",
+      "mistral_llm",
+      "nvidia_embedder",
+      "nvidia_nim_llm",
+      "ollama_llm",
+      "openai_embedder",
+      "openai_llm",
+      "openrouter_embedder",
+      "openrouter_image",
+      "openrouter_llm",
+      "openrouter_speech",
+      "perplexity_llm",
+      "qwen_embedder",
+      "qwen_llm",
+      "speech_from_env",
+      "together_embedder",
+      "together_llm",
+      "transcriber_from_env",
+      "video_from_env",
+      "xai_llm",
+      "zai_llm"
+    ],
+    "reactifact.providers._retry": [
+      "MAX_RETRY_AFTER_SECONDS",
+      "RETRYABLE_STATUS",
+      "with_retry",
+      "with_stream_retry"
+    ],
+    "reactifact.providers.embedding_spec": [
+      "EmbeddingSpec"
+    ],
+    "reactifact.providers.pacing": [
+      "PacedEmbedder",
+      "PacedLLM"
+    ],
+    "reactifact.providers.spec": [
+      "LLMSpec",
+      "ProviderConfigError"
+    ],
+    "reactifact.quota": [
+      "InMemoryQuotaStore",
+      "Quota",
+      "QuotaExceeded",
+      "QuotaLLM",
+      "QuotaStore",
+      "QuotaTracker",
+      "Usage"
+    ],
+    "reactifact.recipes": [
+      "APPROVAL_KINDS",
+      "APPROVAL_REASON_CODES",
+      "Approval",
+      "ApprovalDecision",
+      "ApprovalGate",
+      "ApprovalIntent",
+      "ApprovalPolicy",
+      "ApprovalReasonCode",
+      "ApprovalState",
+      "Conversation",
+      "ConversationMessage",
+      "EN_STOPWORDS",
+      "Handoff",
+      "InMemoryObservationStore",
+      "MapPlan",
+      "MapReduceResult",
+      "MapReduced",
+      "MapResult",
+      "MapTask",
+      "MemoryHit",
+      "MemoryRecord",
+      "MemoryStore",
+      "MessageSpec",
+      "ObservationStore",
+      "ObservationStoreCompactor",
+      "PlanExecute",
+      "ReflectionLoop",
+      "Router",
+      "Skill",
+      "StatusState",
+      "SwarmCycle",
+      "SwarmError",
+      "SwarmLimit",
+      "SwarmResult",
+      "ToolLoopResult",
+      "ToolObservation",
+      "Transcript",
+      "TranscriptEntry",
+      "TurnContext",
+      "TurnFacts",
+      "add_approval_clarifier",
+      "add_approval_gate",
+      "add_approval_interpreter",
+      "add_cleanup_plan",
+      "add_ephemeral_cleanup",
+      "add_keyed_cleanup",
+      "add_materialize_doc",
+      "add_message",
+      "add_plan_execute",
+      "add_prefixed_cleanup",
+      "add_reflection_loop",
+      "add_rolling_digest_summarizer",
+      "add_router",
+      "add_scoped_cleanup",
+      "add_search_sources",
+      "add_seed_identity",
+      "add_seed_request",
+      "add_status_transition",
+      "add_turn_context",
+      "add_window_pruner",
+      "add_window_summarizer",
+      "changed_fields",
+      "classify_approval",
+      "conversation_state",
+      "correlation_id_of",
+      "create_tool_agent",
+      "create_turn",
+      "downstream_fields",
+      "earliest_stage",
+      "find",
+      "find_all",
+      "keyword_score",
+      "llm_digest_summarizer",
+      "llm_step",
+      "llm_summarizer",
+      "load_skills",
+      "looks_like_follow_up",
+      "looks_like_tool_markup",
+      "make_observation_read_tool",
+      "map_reduce",
+      "match_skills",
+      "parse_textual_tool_calls",
+      "parse_tool_calls_with_textual",
+      "record_hash",
+      "run_tool_loop",
+      "search_sources",
+      "source_ref_id",
+      "stem",
+      "stem_words",
+      "swarm",
+      "transcript",
+      "turn_count"
+    ],
+    "reactifact.recipes.agent": [
+      "create_tool_agent"
+    ],
+    "reactifact.recipes.approval": [
+      "APPROVAL_KINDS",
+      "APPROVAL_REASON_CODES",
+      "APPROVAL_SYSTEM",
+      "APPROVAL_USER",
+      "Approval",
+      "ApprovalChoice",
+      "ApprovalDecision",
+      "ApprovalIntent",
+      "ApprovalPolicy",
+      "ApprovalReasonCode",
+      "ApprovalState",
+      "add_approval_clarifier",
+      "add_approval_interpreter",
+      "classify_approval"
+    ],
+    "reactifact.recipes.approval.classify": [
+      "classify_approval"
+    ],
+    "reactifact.recipes.approval.models": [
+      "APPROVAL_KINDS",
+      "APPROVAL_REASON_CODES",
+      "Approval",
+      "ApprovalChoice",
+      "ApprovalDecision",
+      "ApprovalIntent",
+      "ApprovalReasonCode",
+      "ApprovalState"
+    ],
+    "reactifact.recipes.approval.policy": [
+      "APPROVAL_SYSTEM",
+      "APPROVAL_USER",
+      "ApprovalPolicy"
+    ],
+    "reactifact.recipes.approval.steps": [
+      "add_approval_clarifier",
+      "add_approval_interpreter"
+    ],
+    "reactifact.recipes.cleanup": [
+      "add_cleanup_plan",
+      "add_ephemeral_cleanup",
+      "add_keyed_cleanup",
+      "add_prefixed_cleanup",
+      "add_scoped_cleanup"
+    ],
+    "reactifact.recipes.conversation": [
+      "Conversation",
+      "ConversationMessage",
+      "MessageBuilder",
+      "MessageSpec",
+      "Role",
+      "Transcript",
+      "TranscriptEntry",
+      "Turn",
+      "TurnContext",
+      "TurnFacts",
+      "add_message",
+      "add_turn_context",
+      "conversation_state",
+      "create_turn",
+      "looks_like_follow_up",
+      "transcript",
+      "turn_count"
+    ],
+    "reactifact.recipes.conversation.turn": [
+      "Turn"
+    ],
+    "reactifact.recipes.conversation.turn_context": [
+      "TurnContext",
+      "TurnFacts",
+      "add_turn_context",
+      "looks_like_follow_up"
+    ],
+    "reactifact.recipes.identity": [
+      "add_seed_identity",
+      "add_seed_request"
+    ],
+    "reactifact.recipes.inputs": [
+      "correlation_id_of",
+      "find",
+      "find_all"
+    ],
+    "reactifact.recipes.llm": [
+      "llm_step"
+    ],
+    "reactifact.recipes.map_reduce": [
+      "MapPlan",
+      "MapReduceResult",
+      "MapReduced",
+      "MapResult",
+      "MapTask",
+      "map_reduce"
+    ],
+    "reactifact.recipes.memory": [
+      "add_rolling_digest_summarizer",
+      "add_window_pruner",
+      "add_window_summarizer",
+      "llm_digest_summarizer",
+      "llm_summarizer"
+    ],
+    "reactifact.recipes.memory_store": [
+      "MEMORY_ACTION",
+      "MemoryHit",
+      "MemoryRecord",
+      "MemoryStore",
+      "Searcher",
+      "record_hash"
+    ],
+    "reactifact.recipes.observation_store": [
+      "InMemoryObservationStore",
+      "ObservationStore",
+      "ObservationStoreCompactor",
+      "make_observation_read_tool"
+    ],
+    "reactifact.recipes.plan_execute": [
+      "PlanExecute",
+      "add_plan_execute"
+    ],
+    "reactifact.recipes.reflection": [
+      "ReflectionLoop",
+      "add_reflection_loop"
+    ],
+    "reactifact.recipes.resolve": [
+      "add_materialize_doc"
+    ],
+    "reactifact.recipes.rollback": [
+      "changed_fields",
+      "downstream_fields",
+      "earliest_stage"
+    ],
+    "reactifact.recipes.search": [
+      "add_search_sources",
+      "search_sources",
+      "source_ref_id"
+    ],
+    "reactifact.recipes.skills": [
+      "Skill",
+      "load_skills",
+      "match_skills",
+      "parse_skill"
+    ],
+    "reactifact.recipes.status": [
+      "NextStatus",
+      "StatusState",
+      "TransitionHook",
+      "add_status_transition"
+    ],
+    "reactifact.recipes.supervisor": [
+      "ApprovalGate",
+      "Router",
+      "add_approval_gate",
+      "add_router"
+    ],
+    "reactifact.recipes.swarm": [
+      "Handoff",
+      "SwarmCycle",
+      "SwarmError",
+      "SwarmLimit",
+      "SwarmResult",
+      "swarm"
+    ],
+    "reactifact.recipes.text": [
+      "EN_STOPWORDS",
+      "keyword_score",
+      "stem",
+      "stem_words"
+    ],
+    "reactifact.recipes.tool_loop": [
+      "BudgetSource",
+      "HistoryPolicy",
+      "OnToolLoopEvent",
+      "ToolGuard",
+      "ToolLoopResult",
+      "ToolLoopStopReason",
+      "ToolObservation",
+      "run_tool_loop"
+    ],
+    "reactifact.redaction": [
+      "DEFAULT_PATTERNS",
+      "NoopRedactor",
+      "Redactor",
+      "RegexRedactor"
+    ],
+    "reactifact.relations": [
+      "RelationGraph",
+      "RelationKey"
+    ],
+    "reactifact.replay": [
+      "RecordingToolRecorder",
+      "ReplayLLM",
+      "ReplayMiss",
+      "ReplayToolRecorder",
+      "ReproReport",
+      "counter_ids",
+      "replay_context",
+      "replay_summary",
+      "verify_run"
+    ],
+    "reactifact.request": [
+      "CurrentRequest",
+      "current_request",
+      "reset_request",
+      "set_request"
+    ],
+    "reactifact.routing": [
+      "FallbackPredicate",
+      "OnFallback",
+      "RouterLLM",
+      "retryable_only"
+    ],
+    "reactifact.runtime": [
+      "DispatchErrorHandler",
+      "Dispatcher",
+      "Outbox",
+      "RunInfo",
+      "RunResult",
+      "Runtime",
+      "active_runs",
+      "cancel_run"
+    ],
+    "reactifact.runtime.budget": [
+      "TurnBudget"
+    ],
+    "reactifact.runtime.context": [
+      "StepInvocation",
+      "begin_produce_runs",
+      "current_step_context",
+      "current_step_invocation",
+      "end_produce_runs",
+      "produce_runs",
+      "record_produce_run",
+      "reset_step_context",
+      "reset_step_invocation",
+      "set_step_context",
+      "set_step_invocation"
+    ],
+    "reactifact.runtime.errors": [
+      "MissingInputError",
+      "MissingResourceError"
+    ],
+    "reactifact.runtime.events": [
+      "RunEventCollector"
+    ],
+    "reactifact.runtime.loop": [
+      "run_generations",
+      "run_stages"
+    ],
+    "reactifact.runtime.outbox": [
+      "DispatchErrorHandler",
+      "Dispatcher",
+      "Outbox"
+    ],
+    "reactifact.runtime.patch": [
+      "PatchApplicator"
+    ],
+    "reactifact.runtime.schedule": [
+      "ReactiveSchedule",
+      "Schedule",
+      "Stage",
+      "StagedSchedule",
+      "WakeMode"
+    ],
+    "reactifact.runtime.unit": [
+      "normalize_groups"
+    ],
+    "reactifact.sandbox": [
+      "DockerSandbox",
+      "DockerSandboxBackend",
+      "DockerSandboxPolicy",
+      "E2BSandboxPolicy",
+      "FakeSandbox",
+      "FakeSandboxBackend",
+      "Sandbox",
+      "SandboxBackend",
+      "SandboxClosed",
+      "SandboxError",
+      "SandboxPolicy",
+      "SandboxResult",
+      "SandboxTool",
+      "SandboxUnavailable",
+      "normalize_command",
+      "sandbox_resource"
+    ],
+    "reactifact.sandbox.docker": [
+      "DockerSandbox",
+      "DockerSandboxBackend"
+    ],
+    "reactifact.sandbox.errors": [
+      "SandboxClosed",
+      "SandboxError",
+      "SandboxUnavailable"
+    ],
+    "reactifact.sandbox.fake": [
+      "FakeResponder",
+      "FakeSandbox",
+      "FakeSandboxBackend"
+    ],
+    "reactifact.sandbox.models": [
+      "DockerSandboxPolicy",
+      "E2BSandboxPolicy",
+      "SandboxPolicy",
+      "SandboxResult",
+      "normalize_command"
+    ],
+    "reactifact.sandbox.observe": [
+      "record_sandbox_run"
+    ],
+    "reactifact.sandbox.protocol": [
+      "Command",
+      "Sandbox",
+      "SandboxBackend"
+    ],
+    "reactifact.sandbox.tool": [
+      "SandboxTool",
+      "sandbox_resource"
+    ],
+    "reactifact.scheduler": [
+      "DEFAULT_TIE_BREAK_SYSTEM",
+      "Metric",
+      "Rule",
+      "Scheduler",
+      "WorkItem",
+      "relation_balance_metric",
+      "uncertainty_policy"
+    ],
+    "reactifact.selector": [
+      "Condition",
+      "Selector",
+      "describe_condition"
+    ],
+    "reactifact.streaming": [
+      "AgentEnd",
+      "AgentRetry",
+      "AgentStart",
+      "ArtifactWrite",
+      "CustomEvent",
+      "EventHub",
+      "GenerationStart",
+      "LLMDelta",
+      "ProgressEvent",
+      "ProgressKind",
+      "QueueEvent",
+      "RUN_EVENT_MODES",
+      "RunEnd",
+      "RunEvent",
+      "RunEventMode",
+      "RunFailed",
+      "RunStart",
+      "ToolEnd",
+      "ToolStart",
+      "Values"
+    ],
+    "reactifact.subflow": [
+      "SubflowResult",
+      "run_subflow"
+    ],
+    "reactifact.testing": [
+      "ArtifactAssertions",
+      "AssertionFailure",
+      "CalibrationOutcome",
+      "CalibrationReport",
+      "CalibrationStatus",
+      "ErrorAssertions",
+      "EventCallback",
+      "FixtureCase",
+      "FixtureManifest",
+      "GoldenRun",
+      "LLMAssertions",
+      "Mode",
+      "OperationAssertions",
+      "PathAssertions",
+      "QueueLLM",
+      "RelationAssertions",
+      "ResourceFault",
+      "Scenario",
+      "ScenarioCase",
+      "ScenarioError",
+      "ScenarioEvent",
+      "ScenarioLab",
+      "ScenarioReport",
+      "ScenarioResult",
+      "ScenarioSkip",
+      "ScriptedLLM",
+      "TestChat",
+      "TestPipeline",
+      "ToolAssertions",
+      "ToolCallRecord",
+      "ToolCallRecorder",
+      "ToolFault",
+      "TraceScenario",
+      "arun_agents",
+      "assert_golden",
+      "assert_golden_file",
+      "build_fixture_manifest",
+      "calibrate_extractor",
+      "capture",
+      "collect",
+      "current_result",
+      "fixture_case",
+      "mode_from_env",
+      "prompt_hashes",
+      "replay_resources",
+      "run_agents",
+      "scenario",
+      "scenario_from_trace"
+    ],
+    "reactifact.testing.calibration": [
+      "CalibrationOutcome",
+      "CalibrationReport",
+      "CalibrationStatus",
+      "FixtureCase",
+      "FixtureManifest",
+      "build_fixture_manifest",
+      "calibrate_extractor",
+      "fixture_case"
+    ],
+    "reactifact.testing.client": [
+      "TestChat",
+      "TestPipeline"
+    ],
+    "reactifact.testing.events": [
+      "EventCallback",
+      "ScenarioEvent",
+      "current_event_sink",
+      "reset_event_sink",
+      "set_event_sink"
+    ],
+    "reactifact.testing.golden": [
+      "GOLDEN_UPDATE_ENV_VAR",
+      "GoldenRun",
+      "assert_golden",
+      "assert_golden_file",
+      "capture",
+      "prompt_hashes",
+      "replay_resources"
+    ],
+    "reactifact.testing.llm": [
+      "QueueLLM",
+      "ResponseSpec",
+      "ScriptedLLM"
+    ],
+    "reactifact.testing.registry": [
+      "ScenarioCase",
+      "collect",
+      "scenario"
+    ],
+    "reactifact.testing.runtime": [
+      "arun_agents",
+      "run_agents"
+    ],
+    "reactifact.testing.trace_scenario": [
+      "TraceScenario",
+      "scenario_from_trace"
+    ],
+    "reactifact.tools": [
+      "BudgetSource",
+      "DefaultToolPolicy",
+      "DeferredToolGroup",
+      "FinalAnswer",
+      "FunctionTool",
+      "HistoryPolicy",
+      "ObservationsFolded",
+      "OnToolLoopEvent",
+      "RoundEnded",
+      "RoundStarted",
+      "TextDelta",
+      "Tool",
+      "ToolCallDeltaEvent",
+      "ToolCallStarted",
+      "ToolCallsReady",
+      "ToolCatalog",
+      "ToolCatalogError",
+      "ToolError",
+      "ToolFilter",
+      "ToolGuard",
+      "ToolLoop",
+      "ToolLoopEvent",
+      "ToolLoopEventListener",
+      "ToolLoopResult",
+      "ToolLoopStopReason",
+      "ToolObservation",
+      "ToolOutput",
+      "ToolPolicy",
+      "ToolPolicyDecision",
+      "ToolResultReady",
+      "ToolRun",
+      "ToolSelectionContext",
+      "ToolSelectionObservation",
+      "ToolSelector",
+      "begin_tool_runs",
+      "current_produce_name",
+      "end_tool_runs",
+      "evaluate_tool_policy",
+      "execute_tool",
+      "policy_guard",
+      "reset_current_produce",
+      "set_current_produce",
+      "tool",
+      "tool_runs"
+    ],
+    "reactifact.tools.base": [
+      "FunctionTool",
+      "Tool",
+      "tool",
+      "tool_progress"
+    ],
+    "reactifact.tools.catalog": [
+      "DeferredToolGroup",
+      "ToolCatalog",
+      "ToolCatalogError",
+      "ToolFilter",
+      "ToolItemFormatter",
+      "ToolLoader",
+      "ToolRanker",
+      "ToolResolver",
+      "ToolSelectionContext",
+      "ToolSelectionObservation",
+      "ToolSelector"
+    ],
+    "reactifact.tools.contracts": [
+      "ToolError",
+      "ToolOutput",
+      "ToolRun",
+      "model_output_text",
+      "truncate_text"
+    ],
+    "reactifact.tools.loop": [
+      "BudgetSource",
+      "FinalAnswer",
+      "HistoryPolicy",
+      "ObservationsFolded",
+      "OnToolLoopEvent",
+      "ReasoningDelta",
+      "RoundEnded",
+      "RoundStarted",
+      "TextDelta",
+      "ToolCallDeltaEvent",
+      "ToolCallStarted",
+      "ToolCallsReady",
+      "ToolGuard",
+      "ToolLoop",
+      "ToolLoopEvent",
+      "ToolLoopEventListener",
+      "ToolLoopResult",
+      "ToolLoopStopReason",
+      "ToolObservation",
+      "ToolResultReady"
+    ],
+    "reactifact.tools.loop.events": [
+      "FinalAnswer",
+      "ObservationsFolded",
+      "ReasoningDelta",
+      "RoundEnded",
+      "RoundStarted",
+      "TextDelta",
+      "ToolCallDeltaEvent",
+      "ToolCallStarted",
+      "ToolCallsReady",
+      "ToolLoopEvent",
+      "ToolLoopEventListener",
+      "ToolResultReady"
+    ],
+    "reactifact.tools.loop.execution": [
+      "_execute",
+      "_execute_one",
+      "_execution_batches",
+      "_observation"
+    ],
+    "reactifact.tools.loop.loop": [
+      "ToolLoop"
+    ],
+    "reactifact.tools.loop.models": [
+      "BudgetSource",
+      "HistoryPolicy",
+      "OnToolLoopEvent",
+      "ToolGuard",
+      "ToolLoopResult",
+      "ToolLoopStopReason",
+      "ToolObservation"
+    ],
+    "reactifact.tools.loop.runner": [
+      "_LoopRunner"
+    ],
+    "reactifact.tools.native": [
+      "NativeStreamAccumulator",
+      "ToolCall",
+      "ToolCallAccumulator",
+      "looks_like_tool_markup",
+      "native_complete",
+      "native_stream",
+      "parse_textual_tool_calls",
+      "parse_tool_calls",
+      "parse_tool_calls_with_textual",
+      "tools_payload"
+    ],
+    "reactifact.tools.policy": [
+      "DefaultToolPolicy",
+      "PolicyAction",
+      "ToolPolicy",
+      "ToolPolicyDecision",
+      "evaluate_tool_policy",
+      "policy_guard"
+    ],
+    "reactifact.tools.runlog": [
+      "_bound_resources",
+      "_execute_instrumented",
+      "begin_tool_runs",
+      "current_produce_name",
+      "end_tool_runs",
+      "execute_tool",
+      "reset_current_produce",
+      "set_current_produce",
+      "tool_runs"
+    ],
+    "reactifact.tools.schema": [
+      "_args_model",
+      "_is_injected"
+    ],
+    "reactifact.tools.use": [
+      "DeferredToolGroup",
+      "NativeToolUse",
+      "Observation",
+      "ToolAnswer",
+      "ToolCatalog",
+      "ToolFilter",
+      "ToolSelectionContext",
+      "ToolSelectionObservation",
+      "ToolSelector",
+      "ToolUse",
+      "ToolUseHITL"
+    ],
+    "reactifact.tools.validation": [
+      "validate_json_schema"
+    ],
+    "reactifact.tracing": [
+      "AgentContract",
+      "AgentSpan",
+      "ArtifactRef",
+      "CompositeTracer",
+      "Decision",
+      "LLMCall",
+      "LangfuseTracer",
+      "OTLPTracer",
+      "OperationKind",
+      "OperationRun",
+      "PostgresStore",
+      "RecordingLLM",
+      "RelationRef",
+      "RetentionPolicy",
+      "RunTrace",
+      "RunTracer",
+      "SamplingPolicy",
+      "StepRun",
+      "Tag",
+      "TagAssignment",
+      "ToolRun",
+      "TraceAnnotator",
+      "TraceColumn",
+      "TraceDiff",
+      "TraceLimits",
+      "TraceReader",
+      "TraceSink",
+      "TraceStore",
+      "TraceStoreProtocol",
+      "Tracer",
+      "build_session_timeline",
+      "chat_columns",
+      "diff_traces",
+      "instrument_embedder",
+      "instrument_indexer",
+      "keep_trace"
+    ],
+    "reactifact.tracing._shared": [
+      "SORT_COLUMNS",
+      "artifact_occurrences",
+      "as_datetime",
+      "decisions_from_value",
+      "iso",
+      "like",
+      "run_insert_values",
+      "span_from_row",
+      "span_insert_values",
+      "string_list",
+      "tag_assignment_from_row"
+    ],
+    "reactifact.tracing.diff": [
+      "TraceDiff",
+      "diff_traces"
+    ],
+    "reactifact.tracing.hitl": [
+      "HITL_COLUMNS",
+      "decode_hitl_row",
+      "hitl_patch_for_run",
+      "hitl_row_for_update",
+      "merge_hitl_row",
+      "parse_iso"
+    ],
+    "reactifact.tracing.retention": [
+      "RetentionPolicy"
+    ],
+    "reactifact.tracing.sampling": [
+      "Sample",
+      "SamplingPolicy",
+      "keep_trace"
+    ],
+    "reactifact.tracing.timeline": [
+      "build_session_timeline"
+    ],
+    "reactifact.triggers": [
+      "Trigger"
+    ],
+    "reactifact.types": [
+      "Migrate",
+      "TypeNotFoundError",
+      "TypeSpec",
+      "migrate_payload",
+      "register",
+      "registered_types",
+      "resolve",
+      "type_id_of"
+    ],
+    "reactifact.validate": [
+      "ValidationError",
+      "ValidationIssue",
+      "ValidationReport",
+      "validate_contracts"
+    ],
+    "reactifact.verify": [
+      "DEFAULT_THRESHOLD",
+      "VerificationFailed",
+      "VerificationResult",
+      "Verify"
+    ],
+    "reactifact.viz": [
+      "blueprint",
+      "context_to_mermaid",
+      "trace_provenance_graph",
+      "trace_provenance_to_mermaid",
+      "trace_to_mermaid"
+    ],
+    "reactifact.web": [
+      "AdminRoutes",
+      "ChatMessage",
+      "ChatRoutes",
+      "DEFAULT_EVENT_NAMES",
+      "PipelineRoutes",
+      "SSEEvent",
+      "Workspace",
+      "create_chat_app",
+      "create_chat_router",
+      "create_http_app",
+      "create_pipeline_router",
+      "create_sse_response",
+      "create_workspace_app",
+      "install_error_handlers",
+      "install_request_id",
+      "sse",
+      "sse_stream"
+    ],
+    "reactifact.web.workspace": [
+      "AdminRoutes",
+      "Workspace",
+      "create_workspace_app"
+    ]
+  },
+  "signatures": {
+    "AmbiguousJoinError": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "key",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "artifact_type",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "candidates",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "joined_candidates",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "agent",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "event_type",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "event_artifact_id",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "run_id",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "generation",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "context_version",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "context_sha256",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "policy",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "artifact_cls",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "key_fn",
+        "required": false
+      }
+    ],
+    "AnyOfPort": [
+      {
+        "kind": "VAR_POSITIONAL",
+        "name": "ports",
+        "required": true
+      }
+    ],
+    "Application": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "pipeline",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "config",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "validate",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "strict",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "resource_types",
+        "required": false
+      }
+    ],
+    "Artifact": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "data",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "id",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "created_by_commit",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "version",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "content_hash",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "created_at",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "updated_at",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "store",
+        "required": false
+      }
+    ],
+    "ArtifactConflict": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "artifact_id",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "expected",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "actual",
+        "required": true
+      }
+    ],
+    "ArtifactKey": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "artifact_type",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "prefix",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "field",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "id_of",
+        "required": false
+      }
+    ],
+    "Budget": [
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "max_runs",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "max_iterations",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "max_seconds",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "max_tool_calls",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "max_tokens",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "max_cost",
+        "required": false
+      }
+    ],
+    "BudgetTracker": [],
+    "Chat": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "pipeline",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "config",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "validate",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "resource_types",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "store",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "trace_store",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "seed_factory",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "reply",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "session_state",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "memory",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "session_save_policy",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "status_kinds",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "status_filter",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "fallback_reply",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "per_turn",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "create_message",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "resume_pending",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "dispatcher",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "on_dispatch_error",
+        "required": false
+      }
+    ],
+    "Context": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "resources",
+        "required": false
+      }
+    ],
+    "ContextCheckpoint": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "id",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "version",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "parent_ids",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "created_at",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "author",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "message",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "writes",
+        "required": false
+      }
+    ],
+    "Create": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "data",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "data_type",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "artifact_id",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "id",
+        "required": false
+      }
+    ],
+    "CurrentRequest": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "data",
+        "required": true
+      }
+    ],
+    "Daemon": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "pipeline",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "config",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "seed_source",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "tick",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "interval",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "run_once",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "max_ticks",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "raise_on_error",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "install_signal_handlers",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "stop_event",
+        "required": false
+      }
+    ],
+    "Decision": [
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "code",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "agent",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "step",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "reason",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "detail",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "event_type",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "event_artifact_type",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "event_artifact_id",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "at",
+        "required": false
+      }
+    ],
+    "Delete": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "artifact_id",
+        "required": true
+      }
+    ],
+    "Deleted": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "target",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "reason",
+        "required": false
+      }
+    ],
+    "Deletion": [
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "artifact_id",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "artifact_type",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "version",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "content_hash",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "reason",
+        "required": false
+      }
+    ],
+    "DeletionEvent": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "artifact_id",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "artifact_type",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "version",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "reason",
+        "required": false
+      }
+    ],
+    "Depends": [],
+    "Effects": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "context",
+        "required": true
+      }
+    ],
+    "EmbeddingProvider": [],
+    "Event": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "type",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "artifact_type",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "artifact_id",
+        "required": true
+      }
+    ],
+    "EventType": [
+      {
+        "kind": "VAR_POSITIONAL",
+        "name": "values",
+        "required": true
+      }
+    ],
+    "Expectation": [
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "id",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "description",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "artifact_type",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "field",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "op",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "value",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "message",
+        "required": false
+      }
+    ],
+    "ExpectationAction": [
+      {
+        "kind": "VAR_POSITIONAL",
+        "name": "values",
+        "required": true
+      }
+    ],
+    "ExpectationManifest": [
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "schema_version",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "expectations",
+        "required": false
+      }
+    ],
+    "ExpectationOp": [
+      {
+        "kind": "VAR_POSITIONAL",
+        "name": "values",
+        "required": true
+      }
+    ],
+    "ExpectationResult": [
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "expectation_id",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "artifact_id",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "artifact_type",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "artifact_version",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "passed",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "op",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "field",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "expected",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "actual",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "message",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "manifest_sha256",
+        "required": false
+      }
+    ],
+    "ExpectationViolation": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "result",
+        "required": true
+      }
+    ],
+    "FakeEmbedder": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "dim",
+        "required": false
+      }
+    ],
+    "FakeLLM": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "response",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "usage",
+        "required": false
+      }
+    ],
+    "Flow": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "name",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "allow_cycles",
+        "required": false
+      }
+    ],
+    "FlowStage": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "flow",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "spec",
+        "required": true
+      }
+    ],
+    "FunctionTool": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "fn",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "name",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "destructive",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "description",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "title",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "group",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "tags",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "keywords",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "when_to_use",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "mutating",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "requires_approval",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "schema_version",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "retry",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "timeout",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "progress",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "max_observation_chars",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "llm_visible",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "internal",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "parallel_safe",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "concurrency_key",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "compact_for_model",
+        "required": false
+      }
+    ],
+    "Handle": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "effects",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "artifact_id",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "data",
+        "required": true
+      }
+    ],
+    "Human": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "question",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "kind",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "notes",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "id",
+        "required": false
+      }
+    ],
+    "Inject": [],
+    "InputPort": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "node",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "model",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "param",
+        "required": false
+      }
+    ],
+    "Invocation": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "id",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "idempotency_key",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "scope",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "metadata",
+        "required": false
+      }
+    ],
+    "InvocationStore": [
+      {
+        "kind": "VAR_POSITIONAL",
+        "name": "args",
+        "required": true
+      },
+      {
+        "kind": "VAR_KEYWORD",
+        "name": "kwargs",
+        "required": true
+      }
+    ],
+    "JoinCandidate": [
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "artifact_id",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "artifact_type",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "version",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "content_hash",
+        "required": false
+      }
+    ],
+    "JoinCandidateDiff": [
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "artifact_id",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "recorded_version",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "recorded_hash",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "current_version",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "current_hash",
+        "required": true
+      }
+    ],
+    "LLMProvider": [],
+    "LLMRequest": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "messages",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "temperature",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "max_tokens",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "stop",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "response_format",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "headers",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "extra",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "prompt_hash",
+        "required": false
+      }
+    ],
+    "LLMResponse": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "text",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "raw",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "finish_reason",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "usage",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "reasoning",
+        "required": false
+      }
+    ],
+    "LLMResponseChunk": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "text",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "finish_reason",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "usage",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "tool_calls",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "raw",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "reasoning",
+        "required": false
+      }
+    ],
+    "LatestBy": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "field",
+        "required": false
+      }
+    ],
+    "Link": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "artifact_id",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "relation",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "target_id",
+        "required": true
+      }
+    ],
+    "Linked": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "value",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "links",
+        "required": false
+      }
+    ],
+    "MergeConflict": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "message",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "conflicts",
+        "required": false
+      }
+    ],
+    "Message": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "role",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "content",
+        "required": true
+      }
+    ],
+    "NodeHandle": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "spec",
+        "required": true
+      }
+    ],
+    "Outbox": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "payload",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "kind",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "idempotency_key",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "id",
+        "required": false
+      }
+    ],
+    "Patch": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "operations",
+        "required": false
+      }
+    ],
+    "PendingAction": [
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "kind",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "idempotency_key",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "payload",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "status",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "attempts",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "dispatched_at",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "error",
+        "required": false
+      }
+    ],
+    "PendingQuestion": [
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "question",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "kind",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "notes",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "answered",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "resolution",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "resolution_data",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "resolution_schema",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "resolved_at",
+        "required": false
+      }
+    ],
+    "Port": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "flow",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "base_model",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "event",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "node",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "trigger",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "name",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "is_input",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "watch",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "condition",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "debounced",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "include_subclasses",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "join",
+        "required": false
+      }
+    ],
+    "Progress": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "emit",
+        "required": true
+      }
+    ],
+    "ProvenanceLink": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "relation",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "artifact",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "depth",
+        "required": true
+      }
+    ],
+    "Relation": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "source_id",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "relation",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "target_id",
+        "required": true
+      }
+    ],
+    "RelationName": [
+      {
+        "kind": "VAR_POSITIONAL",
+        "name": "values",
+        "required": true
+      }
+    ],
+    "ReplayDrift": [
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "expected_sha256",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "actual_sha256",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "hash_matches",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "missing",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "changed",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "added",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "mode",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "accepted",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "reason",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "actor",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "reason_code",
+        "required": false
+      }
+    ],
+    "ReplayReasonCodeEntry": [
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "code",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "description",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "deprecated_since",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "replaced_by",
+        "required": false
+      }
+    ],
+    "ReplayRecord": [
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "drift",
+        "required": true
+      }
+    ],
+    "ReplayStateMismatch": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "expected_sha256",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "actual_sha256",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "drift",
+        "required": true
+      }
+    ],
+    "ResourceContext": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "session_id",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "request",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "tick",
+        "required": false
+      }
+    ],
+    "ResourceKey": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "name",
+        "required": true
+      }
+    ],
+    "ResourceScope": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "factory",
+        "required": true
+      }
+    ],
+    "RetryPolicy": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "max_attempts",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "backoff",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "max_backoff",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "retry_on",
+        "required": false
+      }
+    ],
+    "RunConfig": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "resources",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "budget",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "workspace_id",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "tracer",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "max_concurrency",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "isolate_errors",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "on_agent_error",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "lifespan",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "traces",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "trace_sample",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "trace_background",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "drain_unmatched_events",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "post_turn",
+        "required": false
+      }
+    ],
+    "RunOutcome": [
+      {
+        "kind": "VAR_POSITIONAL",
+        "name": "values",
+        "required": true
+      }
+    ],
+    "RunResult": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "context",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "runs",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "outcome",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "trace_id",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "trace_store",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "invocation",
+        "required": false
+      }
+    ],
+    "RunStats": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "runs",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "iterations",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "outcome",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "duration",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "errors",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "prompt_tokens",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "completion_tokens",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "cost",
+        "required": false
+      }
+    ],
+    "RuntimeResources": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "llm",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "embedder",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "sources",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "context_builder",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "verification_threshold",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "redactor",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "record_tool_args",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "id_factory",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "pricer",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "metrics",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "principal",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "authorizer",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "guardrails",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "quota",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "tool_recorder",
+        "required": false
+      },
+      {
+        "kind": "VAR_KEYWORD",
+        "name": "additional",
+        "required": true
+      }
+    ],
+    "Session": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "session_id",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "context",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "store",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "loaded",
+        "required": true
+      }
+    ],
+    "SessionStore": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "backend",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "compact_every",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "invocation_stale_after",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "observer",
+        "required": false
+      }
+    ],
+    "SessionView": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "session",
+        "required": true
+      }
+    ],
+    "SubflowResult": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "context",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "seed",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "outputs",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "output",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "run_id",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "parent_run_id",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "stats",
+        "required": false
+      }
+    ],
+    "Tombstone": [
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "artifact_id",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "data_type",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "version",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "content_hash",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "reason",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "erased_at",
+        "required": false
+      }
+    ],
+    "Tool": [],
+    "ToolCallDelta": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "index",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "id",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "name",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "arguments",
+        "required": false
+      }
+    ],
+    "ToolError": [
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "code",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "message",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "retryable",
+        "required": false
+      }
+    ],
+    "ToolOutput": [
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "text",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "data",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "error",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "error_info",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "llm_text",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "llm_data",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "invoked_tool",
+        "required": false
+      }
+    ],
+    "Trigger": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "event_type",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "artifact_type",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "condition",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "context_condition",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "debounce",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "include_subclasses",
+        "required": false
+      }
+    ],
+    "TypeInfo": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "model",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "name",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "type_id",
+        "required": true
+      }
+    ],
+    "TypeRegistry": [],
+    "Unlink": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "artifact_id",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "relation",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "target_id",
+        "required": false
+      }
+    ],
+    "Unscoped": [],
+    "Update": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "artifact_id",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "new_data",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "data_type",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "expected_version",
+        "required": false
+      }
+    ],
+    "Updated": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "data",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "id",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "expected_version",
+        "required": false
+      }
+    ],
+    "ValidationError": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "report",
+        "required": true
+      }
+    ],
+    "ValidationIssue": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "severity",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "code",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "message",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "agents",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "artifact",
+        "required": false
+      }
+    ],
+    "ValidationReport": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "issues",
+        "required": false
+      }
+    ],
+    "View": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "artifacts",
+        "required": false
+      }
+    ],
+    "bind": [
+      {
+        "kind": "VAR_KEYWORD",
+        "name": "fields",
+        "required": true
+      }
+    ],
+    "build_expectation_manifest": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "expectations",
+        "required": true
+      }
+    ],
+    "classify_replay_reason_code": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "code",
+        "required": true
+      }
+    ],
+    "configure_logging": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "level",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "json",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "stream",
+        "required": false
+      }
+    ],
+    "current_invocation": [],
+    "current_request": [],
+    "deprecate_replay_reason_code": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "code",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "since",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "replaced_by",
+        "required": false
+      }
+    ],
+    "evaluate_expectation": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "expectation",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "artifact",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "artifact_id",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "artifact_type",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "artifact_version",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "manifest_sha256",
+        "required": false
+      }
+    ],
+    "export_replay_reason_codes": [],
+    "get_logger": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "name",
+        "required": true
+      }
+    ],
+    "record_replay_provenance": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "context",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "drift",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "artifact_id",
+        "required": false
+      }
+    ],
+    "register_replay_reason_code": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "code",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "description",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "deprecated_since",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "replaced_by",
+        "required": false
+      }
+    ],
+    "register_type": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "model",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "type_id",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "aliases",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "migrate",
+        "required": false
+      }
+    ],
+    "run_subflow": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "parent",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "agents",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "input",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "output_type",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "isolate",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "link",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "source",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "inherit_trace",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "inherit_budget",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "budget",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "max_iterations",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "name",
+        "required": false
+      }
+    ],
+    "tool": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "fn",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "name",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "destructive",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "description",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "title",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "group",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "tags",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "keywords",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "when_to_use",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "mutating",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "requires_approval",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "schema_version",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "retry",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "timeout",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "progress",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "max_observation_chars",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "llm_visible",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "internal",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "parallel_safe",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "concurrency_key",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "compact_for_model",
+        "required": false
+      }
+    ],
+    "validate_contracts": [
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "steps",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "groups",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "seeds",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "terminal",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "resource_types",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "budget",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "allow_cycles",
+        "required": false
+      }
+    ],
+    "verify_replay_state": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "error",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "context",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "allow_drift",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "reason",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "actor",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "reason_code",
+        "required": false
+      }
+    ]
+  },
+  "version": 1
+}

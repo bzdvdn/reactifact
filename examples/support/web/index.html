@@ -174,7 +174,8 @@ function add(kind, text, payload) {
     meta.className = "meta";
     if (payload.order_id) meta.innerHTML += `<span class="pill">${escapeHtml(payload.order_id)}</span>`;
     if (payload.amount) meta.innerHTML += `<span class="pill">$${Number(payload.amount).toFixed(2)}</span>`;
-    if (payload.waiting) meta.innerHTML += `<span class="pill warn">waiting for approval</span>`;
+    if (payload.waiting && payload.stale) meta.innerHTML += `<span class="pill bad">approval stale</span>`;
+    else if (payload.waiting) meta.innerHTML += `<span class="pill warn">waiting for approval</span>`;
     else if (payload.approved === true) meta.innerHTML += `<span class="pill ok">approved</span>`;
     else if (payload.approved === false) meta.innerHTML += `<span class="pill bad">not approved</span>`;
     if (payload.escalated) meta.innerHTML += `<span class="pill">manager</span>`;
@@ -195,8 +196,11 @@ function renderContext(payload) {
     approval.classList.remove("show");
   }
   const amount = payload.amount ? `$${Number(payload.amount).toFixed(2)}` : "—";
-  const state = payload.waiting ? "needs approval" : (payload.approved ? "approved" : "not approved");
-  const cls = payload.waiting ? "warn" : (payload.approved ? "ok" : "bad");
+  const stale = payload.waiting && payload.stale;
+  const state = payload.waiting
+    ? (stale ? `approval ${payload.approval_state || "stale"}` : "needs approval")
+    : (payload.approved ? "approved" : "not approved");
+  const cls = payload.waiting ? (stale ? "bad" : "warn") : (payload.approved ? "ok" : "bad");
   const cites = (payload.citations || []).map(c => `<span class="cite">${escapeHtml(c)}</span>`).join("") || '<div class="empty">no citations</div>';
   contextEl.innerHTML = `
     <div class="row"><span class="k">order</span><span class="v mono">${escapeHtml(payload.order_id || "—")}</span></div>

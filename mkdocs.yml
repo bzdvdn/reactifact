@@ -151,6 +151,8 @@ nav:
       - Adaptive scheduler: en/design-notes/adaptive.md
       - Patch model: en/design-notes/patches.md
   - Project:
+      - Claims and proof: en/claims.md
+      - API stability: en/api-stability.md
       - Roadmap: roadmap.md
       - Architecture decisions:
           - Overview: decisions/README.md

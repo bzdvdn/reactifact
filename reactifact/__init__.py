@@ -33,6 +33,7 @@ from .chat import Chat
 from .commit import ContextCheckpoint
 from .config import RunConfig
 from .consume import (
+    CORE_REPLAY_REASON_CODES,
     AmbiguousJoinError,
     Consume,
     IdempotentConsume,
@@ -41,9 +42,14 @@ from .consume import (
     LatestBy,
     ReplayDrift,
     ReplayMode,
+    ReplayReasonCodeEntry,
     ReplayRecord,
     ReplayStateMismatch,
+    classify_replay_reason_code,
+    deprecate_replay_reason_code,
+    export_replay_reason_codes,
     record_replay_provenance,
+    register_replay_reason_code,
     verify_replay_state,
 )
 from .context import Context, ProvenanceLink, View
@@ -194,8 +200,14 @@ __all__ = [
     "LatestBy",
     "ReplayDrift",
     "ReplayMode",
+    "ReplayReasonCodeEntry",
     "ReplayRecord",
     "ReplayStateMismatch",
+    "CORE_REPLAY_REASON_CODES",
+    "classify_replay_reason_code",
+    "deprecate_replay_reason_code",
+    "export_replay_reason_codes",
+    "register_replay_reason_code",
     "record_replay_provenance",
     "verify_replay_state",
     "Invocation",

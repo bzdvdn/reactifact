@@ -10,6 +10,20 @@ Reusable agent shapes. Recipes are documented by example in [Recipes](../en/reci
 
 ::: reactifact.recipes.create_tool_agent
 
+## Recipes
+
+### `APPROVAL_KINDS`
+
+::: reactifact.recipes.APPROVAL_KINDS
+
+### `APPROVAL_REASON_CODES`
+
+::: reactifact.recipes.APPROVAL_REASON_CODES
+
+### `EN_STOPWORDS`
+
+::: reactifact.recipes.EN_STOPWORDS
+
 ## Models
 
 ### `Approval`
@@ -23,6 +37,10 @@ Reusable agent shapes. Recipes are documented by example in [Recipes](../en/reci
 ### `ApprovalIntent`
 
 ::: reactifact.recipes.ApprovalIntent
+
+### `ApprovalReasonCode`
+
+::: reactifact.recipes.ApprovalReasonCode
 
 ### `ApprovalState`
 
@@ -373,12 +391,6 @@ Reusable agent shapes. Recipes are documented by example in [Recipes](../en/reci
 ### `map_reduce`
 
 ::: reactifact.recipes.map_reduce
-
-## Recipes
-
-### `EN_STOPWORDS`
-
-::: reactifact.recipes.EN_STOPWORDS
 
 ## Skills
 

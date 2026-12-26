@@ -8,7 +8,7 @@ to the `Question` that started it, so the chat adapter can project a reply.
 from __future__ import annotations
 
 from pydantic import BaseModel, Field
-from reactifact.recipes import ApprovalState
+from reactifact.recipes import ApprovalReasonCode, ApprovalState
 
 
 class Question(BaseModel):
@@ -70,6 +70,9 @@ class Reply(BaseModel):
     #: Set on HITL replies so an expired/stale approval is not read as a
     #: human rejection in the audit trail.
     approval_state: ApprovalState | None = None
+    #: Stable machine-readable reason for `UNVERIFIABLE` replies; `None` for
+    #: other states and for pre-0.47 records written without a code.
+    approval_reason_code: ApprovalReasonCode | None = None
     #: Canonicalization tag that verified the approval hash (if verification ran).
     approval_hash_canonicalization: str = ""
 

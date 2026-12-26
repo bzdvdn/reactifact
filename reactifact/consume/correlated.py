@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -588,6 +589,159 @@ class JoinCandidateDiff(BaseModel):
 
 ReplayMode = Literal["replay", "fresh_after_drift", "drift"]
 
+_REPLAY_REASON_CODE_RE = re.compile(
+    r"^(?:core|app\.[a-z][a-z0-9_]*)\.[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$"
+)
+
+
+class ReplayReasonCodeEntry(BaseModel):
+    """One registered replay-drift reason code.
+
+    `deprecated_since`/`replaced_by` keep retired codes readable through the
+    audit retention window; new writes using a deprecated code are rejected.
+    """
+
+    code: str
+    description: str = ""
+    deprecated_since: str = ""
+    replaced_by: str = ""
+
+    def to_dict(self) -> dict[str, str]:
+        return self.model_dump(mode="json")
+
+
+_REPLAY_REASON_CODES: dict[str, ReplayReasonCodeEntry] = {}
+
+#: Built-in core reason codes; applications register their own `app.<name>.*`
+#: codes with `register_replay_reason_code`.
+CORE_REPLAY_REASON_CODES: tuple[ReplayReasonCodeEntry, ...] = (
+    ReplayReasonCodeEntry(
+        code="core.operator_override",
+        description="An operator reviewed the drift and accepted the fresh run",
+    ),
+    ReplayReasonCodeEntry(
+        code="core.upstream_refresh",
+        description="The upstream source changed and was deliberately refreshed",
+    ),
+    ReplayReasonCodeEntry(
+        code="core.retry_after_review",
+        description="Retried after a manual review of the recorded state diff",
+    ),
+)
+
+
+def _validate_replay_reason_code_shape(code: str) -> None:
+    if not _REPLAY_REASON_CODE_RE.match(code):
+        raise ValueError(
+            f"reason code {code!r} must be namespaced as "
+            "`core.<name>` or `app.<app>.<name>` (lower snake_case)"
+        )
+
+
+def register_replay_reason_code(
+    code: str,
+    *,
+    description: str = "",
+    deprecated_since: str = "",
+    replaced_by: str = "",
+) -> ReplayReasonCodeEntry:
+    """Register one writable reason code in the queryable registry.
+
+    Codes are namespaced (`core.*` or `app.<name>.*`), lower snake_case, and
+    write-strict: only registered active codes are accepted by
+    `verify_replay_state(..., reason_code=...)`.
+    """
+    _validate_replay_reason_code_shape(code)
+    replacement = replaced_by.strip()
+    if replacement:
+        _validate_replay_reason_code_shape(replacement)
+        if replacement == code:
+            raise ValueError("a reason code cannot replace itself")
+        if replacement not in _REPLAY_REASON_CODES:
+            raise ValueError(
+                f"replaced_by {replacement!r} is not a registered reason code"
+            )
+    if code in _REPLAY_REASON_CODES:
+        raise ValueError(f"reason code {code!r} is already registered")
+    entry = ReplayReasonCodeEntry(
+        code=code,
+        description=description,
+        deprecated_since=deprecated_since.strip(),
+        replaced_by=replacement,
+    )
+    _REPLAY_REASON_CODES[code] = entry
+    return entry
+
+
+def deprecate_replay_reason_code(
+    code: str,
+    *,
+    since: str,
+    replaced_by: str = "",
+) -> ReplayReasonCodeEntry:
+    """Mark a registered code deprecated; reads keep working, new writes fail."""
+    entry = _REPLAY_REASON_CODES.get(code)
+    if entry is None:
+        raise ValueError(f"unknown reason code {code!r}")
+    if not since.strip():
+        raise ValueError("deprecate_replay_reason_code requires a non-empty since")
+    if entry.deprecated_since:
+        raise ValueError(f"reason code {code!r} is already deprecated")
+    replacement = replaced_by.strip()
+    if replacement:
+        _validate_replay_reason_code_shape(replacement)
+        if replacement == code:
+            raise ValueError("a reason code cannot replace itself")
+        if replacement not in _REPLAY_REASON_CODES:
+            raise ValueError(
+                f"replaced_by {replacement!r} is not a registered reason code"
+            )
+    updated = entry.model_copy(
+        update={"deprecated_since": since.strip(), "replaced_by": replacement}
+    )
+    _REPLAY_REASON_CODES[code] = updated
+    return updated
+
+
+def classify_replay_reason_code(code: str) -> str:
+    """Classify a stored code read-tolerantly: active / deprecated / unclassified."""
+    if not code:
+        return ""
+    entry = _REPLAY_REASON_CODES.get(code)
+    if entry is None:
+        return "unclassified"
+    return "deprecated" if entry.deprecated_since else "active"
+
+
+def export_replay_reason_codes() -> list[dict[str, str]]:
+    """Export the registry snapshot (active + deprecated) for audit hand-off."""
+    return [
+        _REPLAY_REASON_CODES[code].to_dict() for code in sorted(_REPLAY_REASON_CODES)
+    ]
+
+
+def _validate_replay_reason_code_write(code: str) -> ReplayReasonCodeEntry:
+    _validate_replay_reason_code_shape(code)
+    entry = _REPLAY_REASON_CODES.get(code)
+    if entry is None:
+        raise ValueError(
+            f"unknown reason code {code!r}; register it with "
+            "register_replay_reason_code() before writing it"
+        )
+    if entry.deprecated_since:
+        replacement = (
+            f"; use {entry.replaced_by!r} instead" if entry.replaced_by else ""
+        )
+        raise ValueError(
+            f"reason code {code!r} was deprecated in {entry.deprecated_since}"
+            f"{replacement}"
+        )
+    return entry
+
+
+for _entry in CORE_REPLAY_REASON_CODES:
+    _REPLAY_REASON_CODES[_entry.code] = _entry
+
 
 class ReplayDrift(BaseModel):
     """State/candidate drift found before retrying an ambiguous join.
@@ -595,6 +749,11 @@ class ReplayDrift(BaseModel):
     `mode` distinguishes a true same-state replay (`replay`) from a fresh run
     whose drift was explicitly accepted (`fresh_after_drift`, with `accepted`
     and a required `reason`), and from a rejected mismatch (`drift`).
+
+    `reason_code` is an optional namespaced token (`core.*` / `app.<name>.*`)
+    registered in the replay reason-code registry. Reads are tolerant: an
+    unknown or future code is preserved and its `reason_code_status` is
+    `unclassified` rather than rejected.
     """
 
     expected_sha256: str
@@ -607,13 +766,22 @@ class ReplayDrift(BaseModel):
     accepted: bool = False
     reason: str = ""
     actor: str = ""
+    reason_code: str = ""
 
     @property
     def candidates_changed(self) -> bool:
         return bool(self.missing or self.changed or self.added)
 
+    @property
+    def reason_code_status(self) -> str:
+        """`active` / `deprecated` / `unclassified` (or `""` when unset)."""
+        return classify_replay_reason_code(self.reason_code)
+
     def to_dict(self) -> dict[str, Any]:
-        return self.model_dump(mode="json")
+        payload = self.model_dump(mode="json")
+        if self.reason_code:
+            payload["reason_code_status"] = self.reason_code_status
+        return payload
 
 
 class ReplayRecord(BaseModel):
@@ -670,6 +838,7 @@ def verify_replay_state(
     allow_drift: bool = False,
     reason: str = "",
     actor: str = "",
+    reason_code: str = "",
 ) -> ReplayDrift:
     """Verify a same-Context retry is still on the recorded state.
 
@@ -681,8 +850,17 @@ def verify_replay_state(
     version/content_hash, and added same-type artifacts matching the same key
     when the join key is known. Record the returned drift in the new run's
     provenance with `record_replay_provenance(context, drift)`.
+
+    `reason_code` is optional. When supplied it is validated write-strictly
+    against the registry: it must be a registered, non-deprecated name
+    (`core.*` or `app.<name>.*`). Codes read back from older/future records are
+    preserved and classified read-tolerantly.
     """
     from ..audit import context_hash
+
+    normalized_code = reason_code.strip()
+    if normalized_code:
+        _validate_replay_reason_code_write(normalized_code)
 
     actual = context_hash(context)
     expected = error.context_sha256
@@ -747,11 +925,16 @@ def verify_replay_state(
                 "accepted": True,
                 "reason": reason.strip(),
                 "actor": actor.strip(),
+                "reason_code": normalized_code,
             }
         )
     else:
         drift = drift.model_copy(
-            update={"reason": reason.strip(), "actor": actor.strip()}
+            update={
+                "reason": reason.strip(),
+                "actor": actor.strip(),
+                "reason_code": normalized_code,
+            }
         )
     return drift
 
@@ -794,6 +977,7 @@ def record_replay_provenance(
 __all__ = [
     "AbsentConsume",
     "AmbiguousJoinError",
+    "CORE_REPLAY_REASON_CODES",
     "CorrelatedConsume",
     "DuplicatePolicy",
     "IdempotentConsume",
@@ -803,8 +987,13 @@ __all__ = [
     "LatestBy",
     "ReplayDrift",
     "ReplayMode",
+    "ReplayReasonCodeEntry",
     "ReplayRecord",
     "ReplayStateMismatch",
+    "classify_replay_reason_code",
+    "deprecate_replay_reason_code",
+    "export_replay_reason_codes",
     "record_replay_provenance",
+    "register_replay_reason_code",
     "verify_replay_state",
 ]

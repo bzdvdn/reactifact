@@ -308,7 +308,13 @@ state/candidate diff; `allow_drift=True` requires a reason/actor and yields
 before starting the retry: `AuditReport.replays` (and the **Replay provenance**
 Markdown table) then shows whether the run was a true `replay` or a
 drift-accepted fresh run, with expected/actual `context_sha256`, actor and
-reason.
+reason. An optional namespaced `reason_code` (`core.*` / `app.<name>.*`) adds a
+queryable token beside the free-text reason: writes accept only registered
+active codes (`register_replay_reason_code` / `deprecate_replay_reason_code`,
+`CORE_REPLAY_REASON_CODES`); reads preserve unknown or future codes and classify
+them as `unclassified` (`classify_replay_reason_code`,
+`export_replay_reason_codes` for an audit hand-off snapshot). Deprecated codes
+stay readable/exportable through the retention window but reject new writes.
 
 Typed `ExpectationManifest` artifacts (seeded before the first turn for flows
 with node-level expectations) are surfaced by

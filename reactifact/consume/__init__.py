@@ -2,6 +2,7 @@
 
 from .base import Consume
 from .correlated import (
+    CORE_REPLAY_REASON_CODES,
     AbsentConsume,
     AmbiguousJoinError,
     CorrelatedConsume,
@@ -13,15 +14,21 @@ from .correlated import (
     LatestBy,
     ReplayDrift,
     ReplayMode,
+    ReplayReasonCodeEntry,
     ReplayRecord,
     ReplayStateMismatch,
+    classify_replay_reason_code,
+    deprecate_replay_reason_code,
+    export_replay_reason_codes,
     record_replay_provenance,
+    register_replay_reason_code,
     verify_replay_state,
 )
 
 __all__ = [
     "AbsentConsume",
     "AmbiguousJoinError",
+    "CORE_REPLAY_REASON_CODES",
     "Consume",
     "CorrelatedConsume",
     "DuplicatePolicy",
@@ -32,8 +39,13 @@ __all__ = [
     "LatestBy",
     "ReplayDrift",
     "ReplayMode",
+    "ReplayReasonCodeEntry",
     "ReplayRecord",
     "ReplayStateMismatch",
+    "classify_replay_reason_code",
+    "deprecate_replay_reason_code",
+    "export_replay_reason_codes",
     "record_replay_provenance",
+    "register_replay_reason_code",
     "verify_replay_state",
 ]

@@ -187,7 +187,11 @@ def test_example_round_trip_asks_then_deploys():
 
 
 def test_approval_state_enum_is_framework_export() -> None:
-    from reactifact.recipes import ApprovalState
+    from reactifact.recipes import (
+        APPROVAL_REASON_CODES,
+        ApprovalReasonCode,
+        ApprovalState,
+    )
 
     assert {state.value for state in ApprovalState} == {
         "approved",
@@ -197,3 +201,13 @@ def test_approval_state_enum_is_framework_export() -> None:
         "legacy",
         "unverifiable",
     }
+    assert tuple(ApprovalReasonCode) == APPROVAL_REASON_CODES
+    assert {code.value for code in ApprovalReasonCode} == {
+        "missing_decision_binding",
+        "missing_hash",
+        "missing_hash_algorithm",
+        "unsupported_hash_algorithm",
+        "missing_canonicalization",
+        "unsupported_canonicalization",
+    }
+    assert all(code.value == code.value.lower() for code in ApprovalReasonCode)

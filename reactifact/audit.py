@@ -23,11 +23,15 @@ fingerprint is.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import os
+import shutil
+import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -155,15 +159,56 @@ class ProvenanceEntry(BaseModel):
     created_at: datetime | None = None
 
 
+def _inspect_git_tree(root: Path) -> tuple[str, bool] | None:
+    """`(describe, dirty)` for the git work tree containing `root`, if any.
+
+    Uses `git describe --tags --always --dirty` so a checkout at a tagged
+    release reports the tag and a checkout with uncommitted changes is marked
+    dirty. Returns `None` outside a git work tree (for example an installed
+    wheel) or when git is unavailable.
+    """
+    git = shutil.which("git")
+    if git is None:
+        return None
+    try:
+        completed = subprocess.run(
+            [git, "-C", str(root), "describe", "--tags", "--always", "--dirty"],
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    described = completed.stdout.strip()
+    if completed.returncode != 0 or not described:
+        return None
+    dirty = described.endswith("-dirty")
+    if dirty:
+        described = described[: -len("-dirty")]
+    return described, dirty
+
+
+@functools.lru_cache(maxsize=1)
+def _git_code_state() -> tuple[str, bool] | None:
+    """Cached `(describe, dirty)` for the reactifact package's work tree."""
+    return _inspect_git_tree(Path(__file__).resolve().parent)
+
+
 def _default_code_version() -> str:
     """Deployment code version for receipts.
 
     `REACTIFACT_CODE_VERSION` (e.g. a git SHA injected by CI/deploy) wins;
-    otherwise the installed reactifact distribution version is the fallback.
+    otherwise a source checkout reports `git describe` (tag or commit, without
+    the `-dirty` suffix — dirty is a separate field); an installed distribution
+    falls back to the reactifact version.
     """
     configured = os.getenv("REACTIFACT_CODE_VERSION", "").strip()
     if configured:
         return configured
+    git_state = _git_code_state()
+    if git_state is not None:
+        return git_state[0]
     try:
         from . import __version__
     except Exception:  # pragma: no cover - package metadata is best-effort
@@ -172,12 +217,20 @@ def _default_code_version() -> str:
 
 
 def _default_code_version_dirty() -> bool | None:
-    """Whether the deployed code tree was dirty; `None` when unknown."""
+    """Whether the deployed code tree was dirty; `None` when unknown.
+
+    `REACTIFACT_CODE_VERSION_DIRTY` wins; otherwise a git checkout reports
+    `git describe --dirty`, and a non-git install stays unknown (`None`) rather
+    than claiming a clean tree.
+    """
     raw = os.getenv("REACTIFACT_CODE_VERSION_DIRTY", "").strip().lower()
     if raw in {"1", "true", "yes", "on"}:
         return True
     if raw in {"0", "false", "no", "off"}:
         return False
+    git_state = _git_code_state()
+    if git_state is not None:
+        return git_state[1]
     return None
 
 
@@ -336,12 +389,13 @@ def build_report(
     its content hash and producing author. `SourceRef` locators in the chain
     become `sources`.
 
-    `code_version=` defaults to `REACTIFACT_CODE_VERSION` or the reactifact
-    version, and `code_version_dirty=` to `REACTIFACT_CODE_VERSION_DIRTY`
-    (`None` when unknown); `model_id=` defaults to the configured provider's
-    model (or class name); `prompt_version=` and `metadata=` are explicit
-    caller-supplied version markers (e.g. policy_version). They are recorded
-    alongside the state hash, not inside it. `canonicalization=` selects a
+    `code_version=` defaults to `REACTIFACT_CODE_VERSION`, then `git describe`
+    in a source checkout, then the reactifact version; `code_version_dirty=`
+    defaults to `REACTIFACT_CODE_VERSION_DIRTY`, then `git describe --dirty`
+    (`None` when neither applies); `model_id=` defaults to the configured
+    provider's model (or class name); `prompt_version=` and `metadata=` are
+    explicit caller-supplied version markers (e.g. policy_version). They are
+    recorded alongside the state hash, not inside it. `canonicalization=` selects a
     registered canonicalizer tag (defaults to `canonical-json-v1`) so an old
     receipt can be re-derived after the default form changes.
     """
@@ -500,8 +554,8 @@ def report_to_markdown(report: AuditReport) -> str:
             "",
             "## Replay provenance",
             "",
-            "| mode | accepted | expected | actual | actor | reason |",
-            "| --- | --- | --- | --- | --- | --- |",
+            "| mode | accepted | expected | actual | actor | code | reason |",
+            "| --- | --- | --- | --- | --- | --- | --- |",
         ]
         for record in report.replays:
             drift = record.drift
@@ -509,10 +563,13 @@ def report_to_markdown(report: AuditReport) -> str:
                 f"`{drift.expected_sha256[:12]}…`" if drift.expected_sha256 else "—"
             )
             actual = f"`{drift.actual_sha256[:12]}…`" if drift.actual_sha256 else "—"
+            code = drift.reason_code or "—"
+            if drift.reason_code and drift.reason_code_status == "unclassified":
+                code = f"{code} (unclassified)"
             lines.append(
                 f"| {drift.mode} | {'yes' if drift.accepted else 'no'} | "
                 f"{expected} | {actual} | {drift.actor or '—'} | "
-                f"{drift.reason or '—'} |"
+                f"{code} | {drift.reason or '—'} |"
             )
     if report.expectation_manifests:
         lines += ["", "## Expectations", ""]
