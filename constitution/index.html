@@ -1,0 +1,4122 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Reactive, artifact-driven agent runtime: agents transform versioned, typed, provenance-aware artifacts inside an evolving context">
+      
+      
+      
+        <link rel="canonical" href="https://bzdvdn.github.io/reactifact/constitution/">
+      
+      
+        <link rel="prev" href="../decisions/0009-flow-results-and-effects/">
+      
+      
+        <link rel="next" href="../en/release/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../img/reactifact-favicon.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+    
+    
+      
+        <title>Constitution - Reactifact</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.ec1eaa64.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/_mkdocstrings.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#constitution-of-the-reactifact-runtime" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="Reactifact" class="md-header__button md-logo" aria-label="Reactifact" data-md-component="logo">
+      
+  <img src="../img/reactifact-mark-header.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Reactifact
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Constitution
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/bzdvdn/reactifact" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    bzdvdn/reactifact
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../en/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Start here
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../en/effects/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Build
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../en/scheduler-semantics/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Operate
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../en/migrating/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Migrate & compare
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../en/api/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../en/design-notes/adaptive/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Design notes
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../roadmap/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Project
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="Reactifact" class="md-nav__button md-logo" aria-label="Reactifact" data-md-component="logo">
+      
+  <img src="../img/reactifact-mark-header.svg" alt="logo">
+
+    </a>
+    Reactifact
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/bzdvdn/reactifact" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    bzdvdn/reactifact
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_1" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../en/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Start here
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_1" id="__nav_1_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Start here
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quickstart
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/concepts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Concepts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/chat/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Multi-turn & chat
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/skills/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agent skills
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Build
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Build
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/effects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Effects
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/sources/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sources
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/knowledge/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Knowledge base
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/providers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Providers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/recipes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Recipes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/patterns/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Patterns
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/eval/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/safety/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Trust & safety
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/testing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Testing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/mcp/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MCP
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/a2a/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    A2A
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Operate
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Operate
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/scheduler-semantics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Execution model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/observability/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Observability
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/durability/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Durability & resume
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/branching/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Branching & merge
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/replay/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Replay
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/sandbox/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sandbox
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/viz/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Visualization & CLI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Troubleshooting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrate & compare
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Migrate & compare
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/migrating/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/migration-0.46/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating to 0.46.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/migration-0.40/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating to 0.40.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/migration-0.38/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating to 0.38.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/migration-0.35/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating to 0.35.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/migration-0.33/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating to 0.33.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/migration-0.32/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating to 0.32.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/migration-0.31/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating to 0.31.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/migration-0.30/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating to 0.30.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/migration-0.25/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating to 0.25.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/migration-0.24/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating to 0.24.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/migration-0.23/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating to 0.23.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/migration-0.20/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating from 0.1.x
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/why-reactifact/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Why reactifact
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/comparison/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Comparison
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/port-matrix/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Port matrix
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../reference/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Auto-generated reference
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_5_2" id="__nav_5_2_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Auto-generated reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/knowledge/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Knowledge
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/eval/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/sources/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sources
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/providers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Providers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/masking/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Masking
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/recipes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Recipes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/tracing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tracing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/examples/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Design notes
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Design notes
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/design-notes/adaptive/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Adaptive scheduler
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/design-notes/patches/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Patch model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Project
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Project
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../roadmap/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Roadmap
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../decisions/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture decisions
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_7_2" id="__nav_7_2_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_7_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Architecture decisions
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../decisions/0001-derived-graph/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Derived graph
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../decisions/0002-agent-owns-wake-contract/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agent wake contract
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../decisions/0003-select-vs-consume/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Select vs Consume
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../decisions/0004-return-style-first/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Return-style first
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../decisions/0005-single-process-boundary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Single-process boundary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../decisions/0006-canonical-select/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Canonical Select
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../decisions/0007-typed-flow-graph/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Typed Flow graph
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../decisions/0008-flow-nodes-ports-and-stages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Flow nodes, ports and stages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../decisions/0009-flow-results-and-effects/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Flow results and effects
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Constitution
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Constitution
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#0-executive-summary" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0. Executive Summary
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="0. Executive Summary">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#core-primitives" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Core primitives
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#1-thesis" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Thesis
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1. Thesis">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#11-problems-with-imperative-orchestration" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.1 Problems with imperative orchestration
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#12-what-derived-vs-explicit-means" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.2 What "derived" vs "explicit" means
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-context-and-artifacts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Context and Artifacts
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="2. Context and Artifacts">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#21-context-is-versioned-state" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.1 Context is versioned state
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#22-artifacts-are-typed-immutable-handles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.2 Artifacts are typed, immutable handles
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#23-patches-are-atomic" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.3 Patches are atomic
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#24-provenance-is-first-class" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.4 Provenance is first-class
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-the-flow-graph" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. The Flow Graph
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="3. The Flow Graph">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#31-flow-is-the-authoring-surface" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.1 Flow is the authoring surface
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#32-nodes-and-typed-ports" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.2 Nodes and typed ports
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#33-stages-group-nodes-and-order-execution" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.3 Stages group nodes and order execution
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#34-validation-and-contracts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.4 Validation and contracts
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-execution-semantics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Execution Semantics
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="4. Execution Semantics">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#41-reactive-loop" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.1 Reactive loop
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#42-determinism-and-replay" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.2 Determinism and replay
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#43-stateful-subsystems" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.3 Stateful subsystems
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-single-process-boundary" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Single-Process Boundary
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-observability-testing-eval-knowledge" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Observability, Testing, Eval, Knowledge
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="6. Observability, Testing, Eval, Knowledge">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#61-tracing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6.1 Tracing
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#62-contracts-and-scenarios" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6.2 Contracts and scenarios
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#63-evaluation-and-knowledge" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6.3 Evaluation and knowledge
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7-design-rules" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. Design Rules
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#8-api-stability-tiers-pre-10-freeze-plan" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8. API Stability Tiers (pre-1.0 freeze plan)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#9-non-goals" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9. Non-goals
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#10-implementation-status-appendix" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        10. Implementation Status Appendix
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../en/release/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release process
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#0-executive-summary" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0. Executive Summary
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="0. Executive Summary">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#core-primitives" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Core primitives
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#1-thesis" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Thesis
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1. Thesis">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#11-problems-with-imperative-orchestration" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.1 Problems with imperative orchestration
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#12-what-derived-vs-explicit-means" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.2 What "derived" vs "explicit" means
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-context-and-artifacts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Context and Artifacts
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="2. Context and Artifacts">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#21-context-is-versioned-state" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.1 Context is versioned state
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#22-artifacts-are-typed-immutable-handles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.2 Artifacts are typed, immutable handles
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#23-patches-are-atomic" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.3 Patches are atomic
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#24-provenance-is-first-class" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.4 Provenance is first-class
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-the-flow-graph" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. The Flow Graph
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="3. The Flow Graph">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#31-flow-is-the-authoring-surface" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.1 Flow is the authoring surface
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#32-nodes-and-typed-ports" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.2 Nodes and typed ports
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#33-stages-group-nodes-and-order-execution" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.3 Stages group nodes and order execution
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#34-validation-and-contracts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.4 Validation and contracts
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-execution-semantics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Execution Semantics
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="4. Execution Semantics">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#41-reactive-loop" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.1 Reactive loop
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#42-determinism-and-replay" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.2 Determinism and replay
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#43-stateful-subsystems" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.3 Stateful subsystems
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-single-process-boundary" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Single-Process Boundary
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-observability-testing-eval-knowledge" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Observability, Testing, Eval, Knowledge
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="6. Observability, Testing, Eval, Knowledge">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#61-tracing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6.1 Tracing
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#62-contracts-and-scenarios" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6.2 Contracts and scenarios
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#63-evaluation-and-knowledge" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6.3 Evaluation and knowledge
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7-design-rules" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. Design Rules
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#8-api-stability-tiers-pre-10-freeze-plan" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8. API Stability Tiers (pre-1.0 freeze plan)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#9-non-goals" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9. Non-goals
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#10-implementation-status-appendix" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        10. Implementation Status Appendix
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+    <a href="https://github.com/bzdvdn/reactifact/edit/master/docs/constitution.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="constitution-of-the-reactifact-runtime">Constitution of the Reactifact Runtime<a class="headerlink" href="#constitution-of-the-reactifact-runtime" title="Permanent link">&para;</a></h1>
+<blockquote>
+<p><strong>Status:</strong> Current architecture and contribution rules (reviewed 2026-12-18,
+0.41 development line).</p>
+<p><strong>Scope:</strong> This is the stable mental model for authors and contributors. For
+signatures use the generated <a href="../reference/">reference</a> and <a href="../en/api/">API
+map</a>; for narrative guides start at <a href="../en/concepts/">Concepts</a>.
+The old 0.25-era design essay is preserved in git history and is <strong>not</strong> the
+current API contract.</p>
+</blockquote>
+<hr />
+<h2 id="0-executive-summary">0. Executive Summary<a class="headerlink" href="#0-executive-summary" title="Permanent link">&para;</a></h2>
+<p>Reactifact is a Python runtime for <strong>typed, reactive agent graphs</strong>.</p>
+<p>A <code>Flow</code> is a graph. Its vertices are typed Python nodes; its edges are typed
+artifact ports with lifecycle semantics; optional <code>Flow.stage(...)</code> blocks group
+nodes into ordered execution phases. Unlike an imperative orchestration graph,
+the graph is made of typed artifacts rather than a mutable shared state dict,
+and the runtime derives which node can run from artifact state changes rather
+than from hand-maintained <code>goto</code> instructions.</p>
+<p>The fundamental execution loop is:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>                      ┌──────────────────────────┐
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>                      │ Context                  │
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>                      │  typed artifacts         │
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>                      │  versions + commits      │
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>                      │  provenance + events     │
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>                      └────────────┬─────────────┘
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>                                   │ changed / produced
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>                                   ▼
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>                      ┌──────────────────────────┐
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>                      │ Flow graph dispatch      │
+<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>                      │  typed ports / stages    │
+<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>                      │  node / recipe matching  │
+<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>                      └────────────┬─────────────┘
+<a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>                                   │ node returns typed result
+<a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a>                                   ▼
+<a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a>                      ┌──────────────────────────┐
+<a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a>                      │ effects slot → Patch     │
+<a id="__codelineno-0-18" name="__codelineno-0-18" href="#__codelineno-0-18"></a>                      │  atomic commit           │
+<a id="__codelineno-0-19" name="__codelineno-0-19" href="#__codelineno-0-19"></a>                      └────────────┬─────────────┘
+<a id="__codelineno-0-20" name="__codelineno-0-20" href="#__codelineno-0-20"></a>                                   │
+<a id="__codelineno-0-21" name="__codelineno-0-21" href="#__codelineno-0-21"></a>                                   ▼
+<a id="__codelineno-0-22" name="__codelineno-0-22" href="#__codelineno-0-22"></a>                      Context v+1 + events + provenance
+</code></pre></div>
+<p>Everything else — tools, MCP/A2A, retrieval, knowledge ingestion, HITL,
+outbox, budgets, branching, sessions, traces, scenarios, evals and replay — is
+built around these primitives.</p>
+<h3 id="core-primitives">Core primitives<a class="headerlink" href="#core-primitives" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>Context, Artifact, Flow, FlowStage, NodeHandle, Port, Stage,
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>Effects, Patch, Application, RuntimeResources, Source, Tool,
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>Tracer, TraceStore, ScenarioLab
+</code></pre></div>
+<hr />
+<h2 id="1-thesis">1. Thesis<a class="headerlink" href="#1-thesis" title="Permanent link">&para;</a></h2>
+<h3 id="11-problems-with-imperative-orchestration">1.1 Problems with imperative orchestration<a class="headerlink" href="#11-problems-with-imperative-orchestration" title="Permanent link">&para;</a></h3>
+<p>State-machine frameworks make the orchestration graph explicit: nodes plus
+edges plus a shared state object. That is a good contract for a fixed workflow.
+For knowledge work, the useful path is often not known until the request
+arrives — one question needs a spreadsheet and a policy; the next needs a web
+page, a ticket and verification; a third needs a human approval.</p>
+<p>Reactifact keeps the graph, but changes what edges and state are:</p>
+<ul>
+<li><strong>Nodes</strong> are typed Python callables, sync or async.</li>
+<li><strong>Edges</strong> are typed artifact ports with lifecycle selectors and joins.</li>
+<li><strong>State</strong> is a versioned <code>Context</code> of immutable typed artifacts, not a
+  mutable <code>TypedDict</code>.</li>
+<li><strong>Stages</strong> group nodes into ordered phases with quiescence barriers when
+  ordering matters.</li>
+<li><strong>Scheduling</strong> is reactive: the runtime wakes nodes when artifacts/events
+  exist, bounded by budgets and deterministic commit order.</li>
+<li><strong>Provenance, contracts, traces, scenarios, evals and replay</strong> are part of
+  the runtime, not an optional second stack.</li>
+</ul>
+<h3 id="12-what-derived-vs-explicit-means">1.2 What "derived" vs "explicit" means<a class="headerlink" href="#12-what-derived-vs-explicit-means" title="Permanent link">&para;</a></h3>
+<p>The graph is explicit in code (<code>flow.input</code>, <code>flow.node</code>, <code>flow.stage</code>,
+<code>flow.output</code>) and statically inspectable (<code>flow.validate()</code>,
+<code>flow.describe()</code>, <code>flow.wiring()</code>). What is <em>derived</em> is the per-run execution
+trace: which nodes actually run, in which order, and with which artifact
+instances — because that depends on the current <code>Context</code> and request.</p>
+<p>There is no separate imperative <code>Command(goto=...)</code> layer to keep synchronized
+with typed artifacts.</p>
+<hr />
+<h2 id="2-context-and-artifacts">2. Context and Artifacts<a class="headerlink" href="#2-context-and-artifacts" title="Permanent link">&para;</a></h2>
+<h3 id="21-context-is-versioned-state">2.1 Context is versioned state<a class="headerlink" href="#21-context-is-versioned-state" title="Permanent link">&para;</a></h3>
+<p><code>Context</code> stores typed artifacts, commits, history, provenance relations and
+pending events. It is the single source of truth during a run. Resources
+(providers, sources, clients, authz, metrics, budget config) live on
+<code>RuntimeResources</code>, not in artifacts.</p>
+<h3 id="22-artifacts-are-typed-immutable-handles">2.2 Artifacts are typed, immutable handles<a class="headerlink" href="#22-artifacts-are-typed-immutable-handles" title="Permanent link">&para;</a></h3>
+<p>An <code>Artifact[T]</code> is a handle to a Pydantic model payload at a specific id,
+version and content hash. Updating an artifact creates a new version. This
+makes diff, replay, branch/merge, provenance and audit structural operations
+rather than log reconstruction.</p>
+<p>Artifacts are domain data, not chat messages: <code>Question</code>, <code>Evidence</code>, <code>Order</code>,
+<code>Decision</code>, <code>Reply</code>, <code>PendingQuestion</code>, <code>PendingAction</code>, <code>Deletion</code>, etc.</p>
+<h3 id="23-patches-are-atomic">2.3 Patches are atomic<a class="headerlink" href="#23-patches-are-atomic" title="Permanent link">&para;</a></h3>
+<p>A node does not mutate context in place. It returns typed results (or writes to
+the scoped <code>Effects</code> slot) and the runtime compiles the whole change set into
+one <code>Patch</code>. All operations in a patch commit together or none do. Commits carry
+author, reads, writes, operations and parent links.</p>
+<h3 id="24-provenance-is-first-class">2.4 Provenance is first-class<a class="headerlink" href="#24-provenance-is-first-class" title="Permanent link">&para;</a></h3>
+<p>Every derived artifact can link to its inputs (<code>derived_from</code>, <code>supported_by</code>,
+<code>calculated_from</code>, <code>extracted_from</code>, custom relations). Provenance is queryable
+(<code>context.related</code>, <code>context.sources</code>) and visible in contracts, traces and
+visualization. The runtime records read/write provenance automatically from
+bound ports; nodes can add explicit <code>Linked(...)</code> edges or effects links.</p>
+<hr />
+<h2 id="3-the-flow-graph">3. The Flow Graph<a class="headerlink" href="#3-the-flow-graph" title="Permanent link">&para;</a></h2>
+<h3 id="31-flow-is-the-authoring-surface">3.1 <code>Flow</code> is the authoring surface<a class="headerlink" href="#31-flow-is-the-authoring-surface" title="Permanent link">&para;</a></h3>
+<p><code>Flow</code> owns typed inputs, nodes, ports, stages and outputs. It compiles to a
+cached <code>CompiledFlow</code> snapshot; mutations invalidate the snapshot. <code>Application</code>
+wraps a snapshot with <code>RunConfig</code>, resources, tracing, sessions and transports.</p>
+<p>A minimal flow:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reactifact</span><span class="w"> </span><span class="kn">import</span> <span class="n">Flow</span>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="k">class</span><span class="w"> </span><span class="nc">Question</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>    <span class="n">text</span><span class="p">:</span> <span class="nb">str</span>
+<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a>
+<a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>
+<a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="k">class</span><span class="w"> </span><span class="nc">Answer</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+<a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a>    <span class="n">text</span><span class="p">:</span> <span class="nb">str</span>
+<a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a>
+<a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a>
+<a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a><span class="k">def</span><span class="w"> </span><span class="nf">answer</span><span class="p">(</span><span class="n">question</span><span class="p">:</span> <span class="n">Question</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Answer</span><span class="p">:</span>
+<a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a>    <span class="k">return</span> <span class="n">Answer</span><span class="p">(</span><span class="n">text</span><span class="o">=</span><span class="sa">f</span><span class="s2">"you asked: </span><span class="si">{</span><span class="n">question</span><span class="o">.</span><span class="n">text</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<a id="__codelineno-2-15" name="__codelineno-2-15" href="#__codelineno-2-15"></a>
+<a id="__codelineno-2-16" name="__codelineno-2-16" href="#__codelineno-2-16"></a>
+<a id="__codelineno-2-17" name="__codelineno-2-17" href="#__codelineno-2-17"></a><span class="n">flow</span> <span class="o">=</span> <span class="n">Flow</span><span class="p">(</span><span class="s2">"qa"</span><span class="p">)</span>
+<a id="__codelineno-2-18" name="__codelineno-2-18" href="#__codelineno-2-18"></a><span class="n">question</span> <span class="o">=</span> <span class="n">flow</span><span class="o">.</span><span class="n">input</span><span class="p">(</span><span class="n">Question</span><span class="p">)</span>
+<a id="__codelineno-2-19" name="__codelineno-2-19" href="#__codelineno-2-19"></a><span class="n">out</span> <span class="o">=</span> <span class="n">flow</span><span class="o">.</span><span class="n">node</span><span class="p">(</span><span class="n">answer</span><span class="p">,</span> <span class="n">inputs</span><span class="o">=</span><span class="p">{</span><span class="s2">"question"</span><span class="p">:</span> <span class="n">question</span><span class="p">},</span> <span class="n">name</span><span class="o">=</span><span class="s2">"answer"</span><span class="p">)</span>
+<a id="__codelineno-2-20" name="__codelineno-2-20" href="#__codelineno-2-20"></a><span class="n">flow</span><span class="o">.</span><span class="n">output</span><span class="p">(</span><span class="n">out</span><span class="p">)</span>
+<a id="__codelineno-2-21" name="__codelineno-2-21" href="#__codelineno-2-21"></a><span class="n">app</span> <span class="o">=</span> <span class="n">flow</span><span class="o">.</span><span class="n">compile</span><span class="p">()</span>
+</code></pre></div>
+<p><code>flow.groups</code> and <code>flow.pipeline.groups</code> expose the cached native scheduling
+units; <code>flow.pipeline</code> is the compiled definition snapshot. <code>Application</code>
+never rebuilds the graph behind your back.</p>
+<h3 id="32-nodes-and-typed-ports">3.2 Nodes and typed ports<a class="headerlink" href="#32-nodes-and-typed-ports" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Node callables declare typed parameters and return annotations. No bare
+  <code>Any</code>; pydantic models are artifacts, plain classes/<code>Injected[T]</code> are
+  injected resources, <code>Context</code>/<code>CurrentRequest</code>/<code>Progress</code> are built-ins.</li>
+<li><code>inputs={...}</code> binds a source port/handle to a parameter; <code>flow.connect</code> and
+  <code>node.in_(Model, param=...)</code> fill a binding.</li>
+<li>Ports select lifecycle events: <code>.created</code> (default), <code>.updated</code>, <code>.changed</code>,
+  <code>.deleted</code>, plus <code>.where(pred)</code>, <code>.debounce()</code>, <code>.readonly()</code>,
+  <code>.subclasses()</code>.</li>
+<li><code>flow.any_of(...)</code> fans in alternatives; <code>flow.join(..., key=...)</code> is a
+  correlated all-of barrier; <code>node.case(Model)</code> selects a union branch.</li>
+<li>Optional typed parameters (<code>T | None</code>) and collections are read contracts;
+  required scalar inputs gate execution unless explicitly read-only.</li>
+<li><code>Annotated[T, Unscoped()]</code> reads matching artifacts across correlation scopes.</li>
+</ul>
+<h3 id="33-stages-group-nodes-and-order-execution">3.3 Stages group nodes and order execution<a class="headerlink" href="#33-stages-group-nodes-and-order-execution" title="Permanent link">&para;</a></h3>
+<p><code>with flow.stage(name, wake=..., reopen=...) as s:</code> returns an explicit
+<code>FlowStage</code> builder. Nodes are registered through <code>s.node(...)</code>; recipes accept
+<code>Flow | FlowStage</code>, so they can be mounted flat or inside a stage.</p>
+<p>Stages compile to native <code>Stage</code> / <code>StagedSchedule</code> objects: each stage runs to
+quiescence before the next, with optional re-entry (<code>reopen=True</code>) and wake
+modes (<code>turn</code>, <code>context</code>, <code>events</code>). Flat and staged flows cannot be mixed.
+Stages are both execution barriers and logical grouping in contracts/traces;
+they do <strong>not</strong> merge multiple nodes into one scheduling unit. One Flow node is
+one scheduling unit and one span.</p>
+<h3 id="34-validation-and-contracts">3.4 Validation and contracts<a class="headerlink" href="#34-validation-and-contracts" title="Permanent link">&para;</a></h3>
+<p>Static validation runs before a run (<code>flow.validate()</code> / <code>Application</code>
+construction). It catches unknown inputs, dead outputs, unreachable nodes/steps,
+step gates outside a group's wake set, lifecycle-aware cycles/self-wakes (for
+example <code>created → Updated[T]</code> is not a cycle) and stage order errors. <code>Deletion</code>
+is a built-in internal terminal.</p>
+<p><code>flow.describe()</code> / <code>flow.wiring()</code> / <code>flow.mermaid()</code> derive contracts,
+wiring tables and diagrams from the same compiled graph the runtime executes.
+The web contracts page renders those definitions and is dark-first by default.</p>
+<hr />
+<h2 id="4-execution-semantics">4. Execution Semantics<a class="headerlink" href="#4-execution-semantics" title="Permanent link">&para;</a></h2>
+<h3 id="41-reactive-loop">4.1 Reactive loop<a class="headerlink" href="#41-reactive-loop" title="Permanent link">&para;</a></h3>
+<p><code>Runtime.arun</code> runs generations until quiescence, budget exhaustion, iteration
+limit, stop or error. A generation:</p>
+<ol>
+<li>takes pending events that match a scheduling unit;</li>
+<li>runs matching nodes (bounded by concurrency limits);</li>
+<li>compiles successful effects into patches and applies them atomically;</li>
+<li>emits created/updated/deleted events and drains outbox actions;</li>
+<li>saves session state at the configured boundary;</li>
+<li>repeats while pending work remains.</li>
+</ol>
+<p>No-op node executions are not committed, avoiding trace noise. Failed nodes
+either propagate (default fail-loud) or are isolated when <code>isolate_errors=True</code>.</p>
+<h3 id="42-determinism-and-replay">4.2 Determinism and replay<a class="headerlink" href="#42-determinism-and-replay" title="Permanent link">&para;</a></h3>
+<p>Given the same seed/state, deterministic nodes and a deterministic provider
+(fake/replayed), the runtime produces the same commit sequence and
+<code>context_hash</code>. <code>ReplayLLM</code>, tool record/replay, <code>reactifact replay --verify</code>
+and persisted sessions make runs verifiable. Model output is never trusted as a
+calculation; deterministic work belongs in Python nodes/tools.</p>
+<h3 id="43-stateful-subsystems">4.3 Stateful subsystems<a class="headerlink" href="#43-stateful-subsystems" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>HITL</strong>: <code>Human[T]</code> returns a <code>PendingQuestion</code> artifact; answering it via
+  <code>Context.resume</code> or the next <code>Chat</code> turn emits a typed answer artifact.</li>
+<li><strong>Outbox</strong>: <code>Outbox[T]</code> records a <code>PendingAction</code>; the configured dispatcher
+  performs external I/O after commit, once per idempotency key and with
+  persisted failure state.</li>
+<li><strong>Sessions/memory</strong>: <code>SessionStore</code> persists contexts and pending events;
+  <code>Chat</code> manages turns, history, memory recipes and resumable approvals.</li>
+<li><strong>Branching/merge</strong>: <code>Context.branch</code>/<code>merge</code> support parallel explorations
+  with explicit conflicts and policy resolution.</li>
+</ul>
+<hr />
+<h2 id="5-single-process-boundary">5. Single-Process Boundary<a class="headerlink" href="#5-single-process-boundary" title="Permanent link">&para;</a></h2>
+<p>Reactifact is a <strong>library with a single-process runtime</strong>, not a distributed
+queue or managed platform. One <code>Application</code> drives one local runtime.</p>
+<ul>
+<li>Durable state is an explicit store/session/backend choice.</li>
+<li>Horizontal scaling is the deployer’s queue/scheduler around the app, not a
+  hidden cluster mode.</li>
+<li>There are no exactly-once distributed-delivery promises; idempotent artifact
+  ids and outbox actions provide safe retries inside the documented model.</li>
+<li>FastAPI, Postgres, MCP, A2A and vector stores are optional adapters/extras,
+  lazily imported so the core stays dependency-light.</li>
+</ul>
+<hr />
+<h2 id="6-observability-testing-eval-knowledge">6. Observability, Testing, Eval, Knowledge<a class="headerlink" href="#6-observability-testing-eval-knowledge" title="Permanent link">&para;</a></h2>
+<h3 id="61-tracing">6.1 Tracing<a class="headerlink" href="#61-tracing" title="Permanent link">&para;</a></h3>
+<p><code>Tracer</code> records runs as <code>RunTrace</code>/<code>AgentSpan</code>: trigger event, declared
+contract, <code>reads</code>/<code>writes</code>, <code>steps</code> (<code>StepRun</code> with latency and
+operations), tools, LLM calls, knowledge operations, lifecycle stage and errors.
+The dashboard (<code>/traces</code>) shows stage grouping, output artifact chips, steps,
+waterfall and causal chain; SQLite/Postgres stores persist it, with optional
+Langfuse/OTLP exporters. Observability is best-effort and must never break the
+business run.</p>
+<h3 id="62-contracts-and-scenarios">6.2 Contracts and scenarios<a class="headerlink" href="#62-contracts-and-scenarios" title="Permanent link">&para;</a></h3>
+<p>Contracts are static; scenarios are behavioral. <code>ScenarioLab(Application)</code>
+seeds artifacts, runs the app, injects tool/resource faults/stubs, captures
+tools/traces/events and asserts on artifacts, relations, path, tools, LLM usage,
+operations, errors and golden snapshots. <code>request=</code> is forwarded into
+<code>Runtime.arun</code> symmetrically with <code>Application</code>/<code>Chat</code>.</p>
+<h3 id="63-evaluation-and-knowledge">6.3 Evaluation and knowledge<a class="headerlink" href="#63-evaluation-and-knowledge" title="Permanent link">&para;</a></h3>
+<p><code>reactifact.eval</code> provides deterministic metrics, datasets, retrieval metrics
+and optional LLM judges; <code>reactifact.knowledge</code> is an optional code-first
+ingestion/retrieval layer (connectors → chunks → indexes → <code>IndexSource</code>).
+Neither is required to use <code>Flow</code>/<code>Application</code>.</p>
+<hr />
+<h2 id="7-design-rules">7. Design Rules<a class="headerlink" href="#7-design-rules" title="Permanent link">&para;</a></h2>
+<ol>
+<li><strong>State is typed artifacts, not strings/dicts.</strong></li>
+<li><strong>A Flow is a typed graph; dispatch derives from artifact state, not a
+   separate imperative router.</strong></li>
+<li><strong>Nodes return typed changes; <code>Effects</code> is the low-level escape hatch.</strong></li>
+<li><strong>One atomic patch per node execution; no in-place mutation.</strong></li>
+<li><strong>Every derived artifact can explain its provenance.</strong></li>
+<li><strong>Determinism where it matters: calculations in Python, model for reasoning
+   and prose; context hash + replay verify the run.</strong></li>
+<li><strong>Static contracts fail before a run; scenarios fail before production.</strong></li>
+<li><strong>HITL, outbox, budget and retry are runtime primitives, not ad-hoc code.</strong></li>
+<li><strong>Injected collaborators are typed resources; optional dependencies are
+   explicit (<code>T | None</code>), missing required resources fail loudly.</strong></li>
+<li><strong>Recipes compose typed builders; they never hide graph structure or bypass
+    validation.</strong></li>
+<li><strong>Adapters (CLI/HTTP/daemon/MCP/A2A) are thin over the same <code>Flow</code>/
+    <code>Application</code>; they are not a second runtime.</strong></li>
+<li><strong>Observability is best-effort; tracing failures never alter business
+    outcomes.</strong></li>
+<li><strong>Keep the core dependency-light; optional features stay lazy imports.</strong></li>
+<li><strong>Stages are explicit when order matters; flat dispatch is the default
+    when reactive composition is enough.</strong></li>
+<li><strong>Breaking changes before 1.0 require a migration guide, ADR when
+    architectural, and updated docs/skills/reference.</strong></li>
+</ol>
+<hr />
+<h2 id="8-api-stability-tiers-pre-10-freeze-plan">8. API Stability Tiers (pre-1.0 freeze plan)<a class="headerlink" href="#8-api-stability-tiers-pre-10-freeze-plan" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Core:</strong> <code>Context</code>, <code>Artifact</code>, <code>Flow</code>, <code>FlowStage</code>, <code>Stage</code>, <code>NodeHandle</code>,
+  <code>Port</code>, <code>Effects</code>, <code>Patch</code>, <code>Application</code>, provenance, HITL/outbox,
+  <code>RuntimeResources</code>, <code>Source</code>, <code>Tool</code>, <code>Injected</code>/<code>Unscoped</code>, <code>RunConfig</code>,
+  <code>Budget</code>.</li>
+<li><strong>In the box:</strong> testing (<code>ScenarioLab</code>/golden/plugins), tracing stores &amp;
+  dashboard, providers, knowledge, eval, masking, guardrails/authz/quota, MCP,
+  A2A, web/chat adapters.</li>
+<li><strong>Recipes:</strong> <code>reactifact.recipes</code> builders. Additive after 1.0; keep names
+  and options stable.</li>
+</ul>
+<p>Pre-1.0 API changes must be documented in <code>CHANGELOG.md</code>, a migration guide and
+if architectural an ADR under <a href="../decisions/">decisions</a>. The generated
+<a href="../reference/">reference</a> is pinned by tests; edit docstrings, not
+generated pages. Skills under <code>reactifact/skills/</code> are part of the public
+surface and must move with API changes.</p>
+<hr />
+<h2 id="9-non-goals">9. Non-goals<a class="headerlink" href="#9-non-goals" title="Permanent link">&para;</a></h2>
+<ul>
+<li>No managed hosting/SaaS platform.</li>
+<li>No large pre-built agent/tool marketplace.</li>
+<li>No distributed worker-pool runtime in core; scale-out belongs to an external
+  deployment layer.</li>
+<li>No return of legacy <code>Pipeline</code>/<code>BaseNode</code>/<code>Step</code>/<code>Group</code> authoring layers;
+  old APIs live only in historical docs/fixtures and migration notes.</li>
+</ul>
+<hr />
+<h2 id="10-implementation-status-appendix">10. Implementation Status Appendix<a class="headerlink" href="#10-implementation-status-appendix" title="Permanent link">&para;</a></h2>
+<p>State of the repository at the 0.41 development line (reviewed 2026-12-18).</p>
+<table>
+<thead>
+<tr>
+<th>Area</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Typed Flow graph + native compiled scheduler</td>
+<td>implemented — <code>Flow</code>/<code>FlowStage</code>/<code>Port</code>/<code>NodeHandle</code>, cached <code>CompiledFlow</code>, reactive dispatch, lifecycle ports, cases/joins, static validation</td>
+</tr>
+<tr>
+<td>Stages</td>
+<td>implemented — <code>flow.stage(...)</code>, <code>Stage</code>/<code>StagedSchedule</code>, wake/reopen policies, trace stage grouping</td>
+</tr>
+<tr>
+<td>Context/Artifact/commits/provenance</td>
+<td>implemented — versioned stores, atomic patches, relation graph, diff/branch/merge/compact/erase</td>
+</tr>
+<tr>
+<td>Return-style results + effects escape hatch</td>
+<td>implemented — models/<code>Artifact</code>/<code>Linked</code>/<code>Updated</code>/<code>Deleted</code>/<code>Human</code>/<code>Outbox</code>; <code>Effects</code> low-level slot</td>
+</tr>
+<tr>
+<td>DI/resources</td>
+<td>implemented — <code>Injected</code>, optional <code>ResourceKey</code>/<code>Annotated</code>, <code>Unscoped</code>, <code>RuntimeResources</code>, overrides</td>
+</tr>
+<tr>
+<td>HITL/outbox/durability</td>
+<td>implemented — <code>PendingQuestion</code>, <code>resume</code>, <code>PendingAction</code> dispatcher, sessions/kv/store, crash-resume tests</td>
+</tr>
+<tr>
+<td>Tools/recipes/agent loops</td>
+<td>implemented — <code>@tool</code>, <code>create_tool_agent</code>, <code>run_tool_loop</code>, recipes for memory, RAG, approval, plan/execute, reflection, cleanup, routing</td>
+</tr>
+<tr>
+<td>A2A/MCP</td>
+<td>implemented — A2A client/server/tool/remote node, MCP client/server with read-only context resources</td>
+</tr>
+<tr>
+<td>Contracts/reference UI</td>
+<td>implemented — static contracts/wiring/JSON/Markdown/dark web page with stages/nodes</td>
+</tr>
+<tr>
+<td>Tracing/visualization</td>
+<td>implemented — spans, steps, outputs/writes, stages, SQLite/Postgres/Langfuse/OTLP, <code>/traces</code> tree/waterfall/causal/diagram</td>
+</tr>
+<tr>
+<td>Testing/eval</td>
+<td>implemented — <code>ScenarioLab</code>/<code>Scenario</code>, faults/stubs, golden, pytest plugin, datasets/metrics/judges</td>
+</tr>
+<tr>
+<td>Knowledge</td>
+<td>optional, implemented — connectors/extractors/chunkers/indexes/retrieval/eval; extras remain optional</td>
+</tr>
+<tr>
+<td>Legacy cleanup</td>
+<td>complete in code — <code>_step</code>, <code>_group</code>, <code>_pipeline</code>, legacy node/group modules removed; docs/skills/reference/ADRs are being aligned in this branch</td>
+</tr>
+</tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.tabs", "navigation.sections", "navigation.indexes", "navigation.top", "toc.follow", "search.suggest", "search.highlight", "content.code.copy", "content.action.edit"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+    
+  </body>
+</html>
