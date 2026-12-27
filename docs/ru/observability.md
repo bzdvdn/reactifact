@@ -324,7 +324,10 @@ waiver'ов. Истечение `warn_until` продвигает gate в `error
 validation-notice `expectation_stage_promoted` (с owner/deadline и
 активным/истёкшим acknowledgment) даже при отсутствии нарушений;
 `flow.describe()` показывает эффективную стадию, owner, канонический
-`artifact_type_id` и записи `ExpectationStageAck`.
+`artifact_type_id` и записи `ExpectationStageAck`. Страница `/contracts`
+рендерит секцию **Expectations** с manifest hash, политикой waiver'ов,
+эффективными стадиями, owner/deadline, waiver'ами (включая self-renewal
+streak/пороги) и подтверждениями; `/api/contracts` отдаёт те же данные в JSON.
 
 Артефакты `TableSnapshot` (чтения warehouse/table с раздельными `query_sha256`,
 `result_sha256`, `snapshot_id`/`as_of` и метаданными окружения) собираются в

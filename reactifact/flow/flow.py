@@ -55,6 +55,8 @@ from ..expectations import (
     ExpectationManifest,
     ExpectationStageAck,
     ExpectationWaiver,
+    ExpectationWaiverPolicy,
+    check_waiver_renewal_policy,
 )
 from ..interrupt import PendingAction, PendingQuestion
 from ..policy import RetryPolicy
@@ -382,9 +384,11 @@ class Flow:
         name: str = "flow",
         *,
         allow_cycles: bool | Sequence[type | str] = False,
+        waiver_policy: ExpectationWaiverPolicy | None = None,
     ) -> None:
         self.name = name
         self.allow_cycles = allow_cycles
+        self._waiver_policy = waiver_policy or ExpectationWaiverPolicy()
         self.types = TypeRegistry()
         self._nodes: list[_NodeSpec] = []
         self._inputs: list[Port[Any]] = []
@@ -1065,6 +1069,13 @@ class Flow:
         )
         if waiver_id in existing_ids:
             raise ValueError(f"duplicate expectation waiver id {waiver_id!r}")
+        check_waiver_renewal_policy(
+            self._expectation_waivers,
+            expectation_id=expectation_id,
+            consumer=consumer,
+            actor=actor,
+            policy=self._waiver_policy,
+        )
         waiver = ExpectationWaiver(
             id=waiver_id,
             expectation_id=expectation_id,
@@ -1082,6 +1093,10 @@ class Flow:
     def expectation_waivers(self) -> tuple[ExpectationWaiver, ...]:
         """Explicit expectation waivers attached to this flow."""
         return tuple(self._expectation_waivers)
+
+    def waiver_policy(self) -> ExpectationWaiverPolicy:
+        """Renewal policy applied to expectation waivers on this flow."""
+        return self._waiver_policy
 
     def _find_expectation(
         self, expectation_id: str

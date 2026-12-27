@@ -229,7 +229,10 @@ class Receipt(BaseModel):
 
 
 def _flag_consumer_flow(
-    *, acknowledge: bool = False, expectation: Expectation | None = None
+    *,
+    acknowledge: bool = False,
+    expectation: Expectation | None = None,
+    waiver_policy: object | None = None,
 ) -> Flow:
     expectation = expectation or Expectation(
         id="positive-amount",
@@ -238,7 +241,7 @@ def _flag_consumer_flow(
         op=ExpectationOp.GT,
         value=0,
     )
-    flow = Flow("payments")
+    flow = Flow("payments", waiver_policy=waiver_policy)  # type: ignore[arg-type]
     request = flow.input(Request)
 
     def pay(req: Request) -> Payment:
@@ -1024,6 +1027,195 @@ def test_expired_stage_ack_resurfaces_notice_and_renewal_appends() -> None:
         issue.code == "expectation_stage_promoted" for issue in report.issues
     )
     assert {item["status"] for item in report.stage_acks} == {"active", "expired"}
+
+
+def test_waiver_policy_warns_on_repeated_self_renewals_and_actor_resets():
+    from datetime import timedelta
+
+    from reactifact import ExpectationWaiverPolicy
+
+    future = datetime.now(UTC) + timedelta(days=2)
+    flow = _flag_consumer_flow(
+        waiver_policy=ExpectationWaiverPolicy(
+            max_self_renewals=2,
+            require_distinct_after=None,
+        )
+    )
+    first = flow.waive_expectation(
+        "positive-amount",
+        "receive",
+        reason="initial",
+        actor="alice",
+        expires_at=future,
+    )
+    second = flow.waive_expectation(
+        "positive-amount",
+        "receive",
+        reason="renew 1",
+        actor="alice",
+        expires_at=future,
+        renewed_from=first.id,
+    )
+    third = flow.waive_expectation(
+        "positive-amount",
+        "receive",
+        reason="renew 2",
+        actor="alice",
+        expires_at=future,
+        renewed_from=second.id,
+    )
+    report = flow.validate()
+    warnings = [
+        issue for issue in report.issues if issue.code == "waiver_self_renewal_repeated"
+    ]
+    assert len(warnings) == 1
+    assert warnings[0].severity == "warning"
+    assert warnings[0].detail["self_renewals"] == "2"
+    assert warnings[0].detail["threshold"] == "2"
+    assert warnings[0].detail["actor"] == "alice"
+    assert [entry["self_renewal_streak"] for entry in report.waivers] == [0, 1, 2]
+    assert [entry["repeated"] for entry in report.waivers] == [False, False, True]
+    assert not any(
+        error.code == "waiver_distinct_approver_required" for error in report.issues
+    )
+
+    # A different actor resets the consecutive self-renewal streak.
+    fourth = flow.waive_expectation(
+        "positive-amount",
+        "receive",
+        reason="distinct reviewer",
+        actor="bob",
+        expires_at=future,
+        renewed_from=third.id,
+    )
+    report = flow.validate()
+    assert not any(
+        issue.code == "waiver_self_renewal_repeated" for issue in report.issues
+    )
+    assert report.waivers[-1]["self_renewal_streak"] == 0
+    assert report.waivers[-1]["actor"] == "bob"
+    assert fourth.renewed_from == third.id
+    contract = flow.describe()
+    assert contract.waiver_policy is not None
+    assert contract.waiver_policy.max_self_renewals == 2
+    assert contract.waiver_policy.require_distinct_after is None
+    assert contract.to_dict()["waiver_policy"] == {
+        "max_self_renewals": 2,
+        "require_distinct_after": None,
+    }
+
+
+def test_waiver_policy_rejects_self_renewal_past_distinct_threshold():
+    from datetime import timedelta
+
+    from reactifact import (
+        WAIVER_DISTINCT_APPROVER_REQUIRED,
+        ExpectationWaiverPolicy,
+        WaiverPolicyViolation,
+    )
+
+    future = datetime.now(UTC) + timedelta(days=2)
+    flow = _flag_consumer_flow(
+        waiver_policy=ExpectationWaiverPolicy(
+            max_self_renewals=1,
+            require_distinct_after=1,
+        )
+    )
+    first = flow.waive_expectation(
+        "positive-amount",
+        "receive",
+        reason="initial",
+        actor="alice",
+        expires_at=future,
+    )
+    second = flow.waive_expectation(
+        "positive-amount",
+        "receive",
+        reason="self renewal allowed at threshold",
+        actor="alice",
+        expires_at=future,
+        renewed_from=first.id,
+    )
+    report = flow.validate()
+    assert any(
+        issue.code == "waiver_self_renewal_repeated" and issue.severity == "warning"
+        for issue in report.issues
+    )
+    assert report.waivers[-1]["requires_distinct_approver"] is True
+    assert report.waivers[-1]["policy_violation"] is False
+
+    with pytest.raises(WaiverPolicyViolation) as caught:
+        flow.waive_expectation(
+            "positive-amount",
+            "receive",
+            reason="same actor past threshold",
+            actor="alice",
+            expires_at=future,
+            renewed_from=second.id,
+        )
+    error = caught.value
+    assert error.reason_code == WAIVER_DISTINCT_APPROVER_REQUIRED
+    assert error.code == WAIVER_DISTINCT_APPROVER_REQUIRED
+    assert error.expectation_id == "positive-amount"
+    assert error.consumer == "receive"
+    assert error.actor == "alice"
+    assert error.self_renewals == 2
+    assert error.threshold == 1
+    assert error.to_dict()["code"] == WAIVER_DISTINCT_APPROVER_REQUIRED
+    assert len(flow.expectation_waivers()) == 2
+
+    distinct = flow.waive_expectation(
+        "positive-amount",
+        "receive",
+        reason="second pair of eyes",
+        actor="bob",
+        expires_at=future,
+        renewed_from=second.id,
+    )
+    assert distinct.actor == "bob"
+    assert flow.validate().waivers[-1]["self_renewal_streak"] == 0
+
+
+def test_validation_reports_policy_violation_for_constructed_waiver_chain():
+    from datetime import timedelta
+
+    from reactifact import (
+        WAIVER_DISTINCT_APPROVER_REQUIRED,
+        ExpectationWaiver,
+        ExpectationWaiverPolicy,
+    )
+    from reactifact.validate import validate_contracts
+
+    future = datetime.now(UTC) + timedelta(days=2)
+    waivers = [
+        ExpectationWaiver(
+            id=f"w{i}",
+            expectation_id="positive-amount",
+            consumer="receive",
+            reason="r",
+            actor="alice",
+            expires_at=future,
+            renewed_from="" if i == 0 else f"w{i - 1}",
+        )
+        for i in range(3)
+    ]
+    report = validate_contracts(
+        groups=[],
+        expectation_waivers=waivers,
+        waiver_policy=ExpectationWaiverPolicy(
+            max_self_renewals=1,
+            require_distinct_after=1,
+        ),
+    )
+    errors = [
+        issue
+        for issue in report.issues
+        if issue.code == WAIVER_DISTINCT_APPROVER_REQUIRED
+    ]
+    assert len(errors) == 1
+    assert errors[0].severity == "error"
+    assert errors[0].detail["self_renewals"] == "2"
+    assert errors[0].detail["threshold"] == "1"
 
 
 def test_stage_ack_validation_and_aggregate_promotion() -> None:

@@ -9,7 +9,11 @@ from typing import TYPE_CHECKING, Any
 from ..flow.specs import SelectSpec
 
 if TYPE_CHECKING:
-    from ..expectations import ExpectationStageAck, ExpectationWaiver
+    from ..expectations import (
+        ExpectationStageAck,
+        ExpectationWaiver,
+        ExpectationWaiverPolicy,
+    )
     from .wiring import WiringReport
 
 
@@ -143,6 +147,10 @@ class ContractReport:
     stages: tuple[StageContract, ...] = ()
     #: Explicit expectation waivers visible in `flow.describe()`.
     expectation_waivers: tuple[ExpectationWaiver, ...] = ()
+    #: Content-addressed expectation manifest hash for this flow (or empty).
+    expectation_manifest_sha256: str = ""
+    #: Waiver renewal policy configured on the flow.
+    waiver_policy: ExpectationWaiverPolicy | None = None
     #: Expectation stage/status rows (effective severity, owner, promotion).
     expectations: tuple[ExpectationContract, ...] = ()
     #: Scoped acknowledgments of stage promotions.

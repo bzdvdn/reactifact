@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..expectations import waiver_renewal_statuses
 from ..flow.specs import SelectSpec
 from .models import (
     AgentContract,
@@ -144,6 +145,16 @@ def report_to_dict(report: ContractReport) -> dict[str, Any]:
         payload["expectation_waivers"] = [
             waiver.model_dump(mode="json") for waiver in report.expectation_waivers
         ]
+        payload["expectation_waiver_statuses"] = [
+            status.to_dict()
+            for status in waiver_renewal_statuses(
+                report.expectation_waivers, report.waiver_policy
+            )
+        ]
+    if report.expectation_manifest_sha256:
+        payload["expectation_manifest_sha256"] = report.expectation_manifest_sha256
+    if report.waiver_policy is not None:
+        payload["waiver_policy"] = report.waiver_policy.model_dump(mode="json")
     if report.expectations:
         payload["expectations"] = [
             {

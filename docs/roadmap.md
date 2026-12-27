@@ -65,7 +65,8 @@ _Last reviewed: 2026-12-26 (0.47 follow-up line unreleased; 0.46.0 released)._
   `reactifact.legacy.canonical_json_v1` and support-example audit receipts.
 - **0.47 — article follow-up line (unreleased, additive).** This line closes
   the receipt/replay/expectation/effect/warehouse follow-ups named in the 0.46
-  writing:
+  writing. **Status: features below are implemented on `dev`; the 0.47.0
+  version bump/changelog/tag release cut is pending.**
   - **Audit and approval hardening.** Public API snapshot/version checks and
     API-stability docs; determinism, scheduler and execution-model contract
     tests; `code_version`/`code_version_dirty` default from `git describe`
@@ -94,7 +95,18 @@ _Last reviewed: 2026-12-26 (0.47 follow-up line unreleased; 0.46.0 released)._
     violations (warning-level notice, effective gate stays `error`) and
     `flow.acknowledge_stage_promotion(...)` records config/deadline-bound
     `ExpectationStageAck` records with expiry or explicit indefinite;
-    `flow.describe()` exposes expectation stage rows and acknowledgments.
+    `flow.describe()` exposes expectation stage rows, manifest hash and
+    acknowledgments.
+  - **Waiver renewal policy and expectation dashboard.** `ExpectationWaiverPolicy`
+    on `Flow(...)` tracks consecutive same-actor waiver renewals:
+    `waiver_self_renewal_repeated` warning at `max_self_renewals` and optional
+    `require_distinct_after` gate rejecting the next same-actor renewal with
+    `WaiverPolicyViolation` / `waiver_distinct_approver_required`; a different
+    actor resets the streak, threshold crossings are visible in validation and
+    `describe()`. `/contracts` renders an **Expectations** dashboard section
+    (manifest hash, waiver policy, stages/owners/deadlines, waivers with
+    streaks, acknowledgments); `/api/contracts` and Markdown expose the same
+    data.
   - **Explicit quarantine/taint.** `ExpectationAction.QUARANTINE` records a
     `QuarantineMarker` without retroactive undo; consumers opt in with
     `quarantine_policy="skip"`/`"propagate"`; `record_quarantine_compensation`
@@ -123,11 +135,9 @@ _Last reviewed: 2026-12-26 (0.47 follow-up line unreleased; 0.46.0 released)._
   0.47: token-aware context budgeting/compaction, bridging `ToolPolicy`
   approval decisions into HITL flows, shared storage/pool lifecycle,
   catalog/concurrency polish, trace-to-test ergonomics, provider/attestation
-  verifier adapters, further trace UX, expectation registry dashboard/UI,
-  policy-required distinct approver after waiver self-renewal (with its own
-  rejection code), production PostgreSQL effect-ledger adapter/migration
-  helpers beyond the SQLite reference and DDL, and live engine adapters beyond
-  the `WarehouseSource` protocol. Durable execution and a distributed runner
+  verifier adapters, further trace UX, production PostgreSQL effect-ledger
+  adapter/migration helpers beyond the SQLite reference and DDL, and live
+  engine adapters beyond the `WarehouseSource` protocol. Durable execution and a distributed runner
   stay deferred (post-1.0 or a separate optional package). After 0.46's two
   documented breaking changes, the aim is additive work before 1.0; any
   unavoidable breaking change gets a migration guide and CHANGELOG entry.

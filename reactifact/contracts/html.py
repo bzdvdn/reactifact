@@ -6,9 +6,17 @@ import base64
 import html as _html
 import json
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 
-from .models import AgentContract, ContractReport, StageContract, StepContract
+from ..expectations.waivers import waiver_renewal_statuses
+from .models import (
+    AgentContract,
+    ContractReport,
+    ExpectationContract,
+    StageContract,
+    StepContract,
+)
 from .ports import (
     _endpoint_names,
     _group_inputs,
@@ -394,6 +402,227 @@ def _overview_html(
     )
 
 
+def _badge(label: str, tone: str = "") -> str:
+    cls = f"badge {tone}".strip()
+    return f'<span class="{cls}">{_html.escape(label)}</span>'
+
+
+def _expectation_stage_html(item: ExpectationContract) -> str:
+    parts: list[str] = []
+    if item.severity != item.effective_severity or item.promoted:
+        parts.append(
+            f"<code>{_html.escape(item.severity)}</code> → "
+            f"<code>{_html.escape(item.effective_severity)}</code>"
+        )
+    else:
+        parts.append(f"<code>{_html.escape(item.effective_severity)}</code>")
+    parts.append(
+        _badge(
+            "promoted" if item.promoted else item.effective_severity,
+            (
+                "warn"
+                if item.promoted
+                else ("danger" if item.effective_severity == "error" else "ok")
+            ),
+        )
+    )
+    if item.acknowledged:
+        parts.append(_badge("promotion acknowledged", "ok"))
+    return " ".join(parts)
+
+
+def _expectation_waivers_html(report: ContractReport, expectation_id: str) -> str:
+    statuses = {
+        status.waiver_id: status
+        for status in waiver_renewal_statuses(
+            report.expectation_waivers, report.waiver_policy
+        )
+    }
+    rows: list[str] = []
+    for waiver in report.expectation_waivers:
+        if waiver.expectation_id != expectation_id:
+            continue
+        status = statuses[waiver.id]
+        expiry = (
+            "indefinite"
+            if waiver.indefinite
+            else (
+                waiver.expires_at.isoformat()
+                if waiver.expires_at is not None
+                else "unknown"
+            )
+        )
+        badges = [
+            _badge(
+                waiver.status(),
+                "ok" if waiver.status() == "active" else "warn",
+            )
+        ]
+        if status.repeated:
+            badges.append(_badge("repeated self-renewal", "warn"))
+        if status.requires_distinct_approver:
+            badges.append(_badge("distinct approver required", "warn"))
+        if status.policy_violation:
+            badges.append(_badge("policy violation", "danger"))
+        if waiver.renewed_from:
+            badges.append(f"renews <code>{_html.escape(waiver.renewed_from)}</code>")
+        rows.append(
+            '<div class="exp-person">'
+            f"<code>{_html.escape(waiver.id)}</code> "
+            f'<span class="muted">actor</span> '
+            f"<strong>{_html.escape(waiver.actor)}</strong> "
+            f'<span class="muted">expires</span> '
+            f"<code>{_html.escape(expiry)}</code> "
+            + " ".join(badges)
+            + f'<div class="muted exp-reason">{_html.escape(waiver.reason)}</div>'
+            f'<div class="muted exp-meta">consumer '
+            f"<code>{_html.escape(waiver.consumer)}</code> · "
+            f"self-renewals {status.self_renewal_streak}"
+            + (
+                f" / {status.warning_threshold}"
+                if status.warning_threshold is not None
+                else ""
+            )
+            + "</div></div>"
+        )
+    return "".join(rows) if rows else '<span class="muted">—</span>'
+
+
+def _expectation_acks_html(report: ContractReport, expectation_id: str) -> str:
+    now = datetime.now(UTC)
+    rows: list[str] = []
+    for ack in report.expectation_stage_acks:
+        if ack.expectation_id != expectation_id:
+            continue
+        expiry = (
+            "indefinite"
+            if ack.indefinite
+            else (
+                ack.expires_at.isoformat() if ack.expires_at is not None else "unknown"
+            )
+        )
+        status = ack.status(now=now)
+        rows.append(
+            '<div class="exp-person">'
+            f"<code>{_html.escape(ack.id)}</code> "
+            f'<span class="muted">actor</span> '
+            f"<strong>{_html.escape(ack.actor)}</strong> "
+            f'<span class="muted">expires</span> '
+            f"<code>{_html.escape(expiry)}</code> "
+            + _badge(status, "ok" if status == "active" else "warn")
+            + f'<div class="muted exp-reason">{_html.escape(ack.reason)}</div>'
+            "</div>"
+        )
+    return "".join(rows) if rows else '<span class="muted">—</span>'
+
+
+def _expectations_html(report: ContractReport) -> str:
+    now = datetime.now(UTC)
+    if (
+        not report.expectations
+        and not report.expectation_waivers
+        and not report.expectation_stage_acks
+    ):
+        return ""
+    errors = sum(
+        1 for item in report.expectations if item.effective_severity == "error"
+    )
+    promoted = sum(1 for item in report.expectations if item.promoted)
+    waivers_active = sum(
+        1 for waiver in report.expectation_waivers if waiver.is_active(now=now)
+    )
+    waivers_expired = len(report.expectation_waivers) - waivers_active
+    acks_active = sum(
+        1 for ack in report.expectation_stage_acks if ack.is_active(now=now)
+    )
+    acks_expired = len(report.expectation_stage_acks) - acks_active
+    stats = [
+        f"<span><b>{len(report.expectations)}</b> expectations</span>",
+        f'<span><b class="{"err" if errors else "ok"}">{errors}</b> error stage</span>',
+        f'<span><b class="{"warn" if promoted else "ok"}">{promoted}</b> promoted</span>',
+        f"<span><b>{waivers_active}</b> active waivers</span>",
+        f"<span><b>{waivers_expired}</b> expired waivers</span>",
+        f"<span><b>{acks_active}</b> active acks</span>",
+        f"<span><b>{acks_expired}</b> expired acks</span>",
+    ]
+    meta: list[str] = []
+    if report.expectation_manifest_sha256:
+        meta.append(
+            "manifest <code>"
+            + _html.escape(report.expectation_manifest_sha256)
+            + "</code>"
+        )
+    if report.waiver_policy is not None:
+        meta.append(
+            "waiver policy: max_self_renewals="
+            f"<code>{report.waiver_policy.max_self_renewals}</code>"
+            + (
+                ", require_distinct_after=<code>"
+                + str(report.waiver_policy.require_distinct_after)
+                + "</code>"
+                if report.waiver_policy.require_distinct_after is not None
+                else ", require_distinct_after=<code>none</code>"
+            )
+        )
+    rows: list[str] = []
+    seen_expectations: set[str] = set()
+    for item in report.expectations:
+        seen_expectations.add(item.id)
+        kind = item.kind + (f":{item.aggregate}" if item.aggregate else "")
+        type_label = f"<code>{_html.escape(item.artifact_type or 'any')}</code>"
+        if item.artifact_type_id and item.artifact_type_id != item.artifact_type:
+            type_label += f'<div class="muted"><code>{_html.escape(item.artifact_type_id)}</code></div>'
+        owner = _html.escape(item.owner) if item.owner else "—"
+        deadline = (
+            f"<code>{_html.escape(item.warn_until)}</code>" if item.warn_until else "—"
+        )
+        rows.append(
+            "<tr>"
+            f"<td><code>{_html.escape(item.id)}</code>"
+            f'<div class="muted">{_html.escape(kind)}</div></td>'
+            f"<td>{type_label}</td>"
+            f"<td>{_expectation_stage_html(item)}</td>"
+            f'<td>{owner}<div class="muted">{deadline}</div></td>'
+            f"<td>{_expectation_waivers_html(report, item.id)}</td>"
+            f"<td>{_expectation_acks_html(report, item.id)}</td>"
+            "</tr>"
+        )
+    orphan_waivers = [
+        waiver
+        for waiver in report.expectation_waivers
+        if waiver.expectation_id not in seen_expectations
+    ]
+    for expectation_id in sorted({w.expectation_id for w in orphan_waivers}):
+        rows.append(
+            "<tr>"
+            f"<td><code>{_html.escape(expectation_id)}</code>"
+            '<div class="muted">waiver without declared expectation</div></td>'
+            "<td>—</td><td>—</td><td>—</td>"
+            f"<td>{_expectation_waivers_html(report, expectation_id)}</td>"
+            "<td>—</td>"
+            "</tr>"
+        )
+    if not rows:
+        rows.append(
+            '<tr><td colspan="6"><span class="muted">No expectations declared.</span></td></tr>'
+        )
+    return (
+        '<section class="card" id="expectations">'
+        '<div class="card-head"><h2>Expectations</h2>'
+        '<span class="hint">pre-committed checks, waivers, stage promotions and acknowledgments</span>'
+        "</div>"
+        f'<div class="stats exp-stats">{"".join(stats)}</div>'
+        + (f'<div class="exp-meta-line">{" · ".join(meta)}</div>' if meta else "")
+        + '<div class="wiring-view"><div class="wiring-scroll">'
+        '<table class="wiring-table expectations-table"><thead><tr>'
+        "<th>Expectation</th><th>Artifact type</th><th>Stage</th>"
+        "<th>Owner / deadline</th><th>Waivers</th><th>Acknowledgments</th>"
+        "</tr></thead><tbody>"
+        + "".join(rows)
+        + "</tbody></table></div></div></section>"
+    )
+
+
 def report_to_html(
     report: ContractReport, *, title: str = "reactifact contracts"
 ) -> str:
@@ -424,6 +653,12 @@ def report_to_html(
         if report.wiring is not None
         else '<p class="empty">No wiring.</p>'
     )
+    expectations_html = _expectations_html(report)
+    expectations_nav = (
+        '<a class="toplink" href="#expectations">Expectations</a>'
+        if expectations_html
+        else ""
+    )
     sources = {
         "flow": report.to_mermaid(max_nodes=160, max_edges=320, view="flow"),
         "artifacts": report.to_mermaid(max_nodes=160, max_edges=320, view="artifacts"),
@@ -432,7 +667,9 @@ def report_to_html(
         template.replace("__TITLE__", _html.escape(title))
         .replace("__FAVICON__", favicon)
         .replace("__SUMMARY__", summary)
+        .replace("__EXPECTATIONS_NAV__", expectations_nav)
         .replace("__OVERVIEW__", _overview_html(report, stages, errors, warnings))
+        .replace("__EXPECTATIONS__", expectations_html)
         .replace("__WIRING__", wiring_html)
         .replace("__GROUPS__", groups)
         .replace(

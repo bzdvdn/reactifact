@@ -288,7 +288,14 @@ expires_at=... | indefinite=True)`; `flow.validate()` emits `unwaived` /
 After `warn_until`, `expectation_stage_promoted` is emitted (warning notice, gate
 stays `error`); `flow.acknowledge_stage_promotion(...)` records a scoped
 `ExpectationStageAck` that never lowers the gate. `flow.describe()` lists
-waivers, stage statuses and acks.
+waivers, stage statuses and acks. `ExpectationWaiverPolicy` (passed as
+`Flow(..., waiver_policy=...)`) tracks consecutive self-renewal streaks:
+`max_self_renewals` emits `waiver_self_renewal_repeated`, and
+`require_distinct_after=N` raises `WaiverPolicyViolation`
+(`waiver_distinct_approver_required`) for the next same-actor renewal past N
+self-renewals; a different actor resets the streak. `/contracts` renders an
+Expectations dashboard (manifest hash, policy, stages, owners, waivers/streaks,
+acks) and `/api/contracts` exposes the same JSON.
 
 ## Recipes
 

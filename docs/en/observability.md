@@ -328,7 +328,11 @@ while `flow.describe()` lists waiver records. A `warn_until` expiry promotes
 the gate to `error` and surfaces an `expectation_stage_promoted` validation
 notice (with owner/deadline and any expired/active acknowledgment) even when
 there are no violations; `flow.describe()` shows the effective stage, owner,
-canonical `artifact_type_id` and `ExpectationStageAck` records.
+canonical `artifact_type_id` and `ExpectationStageAck` records. The `/contracts`
+page renders an **Expectations** dashboard section with manifest hash, waiver
+policy, effective stages, owners/deadlines, waivers (including self-renewal
+streaks/threshold flags) and acknowledgments; `/api/contracts` exposes the same
+data as JSON.
 
 `TableSnapshot` artifacts (warehouse/table reads with `query_sha256`,
 `result_sha256`, `snapshot_id`/`as_of` and environment metadata kept separate)

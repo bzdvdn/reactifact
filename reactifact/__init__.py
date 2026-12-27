@@ -60,6 +60,8 @@ from .effects import Effects, Handle
 from .erasure import Tombstone
 from .events import Event, EventType
 from .expectations import (
+    WAIVER_DISTINCT_APPROVER_REQUIRED,
+    WAIVER_SELF_RENEWAL_REPEATED,
     AggregateExpectation,
     AggregateOp,
     Expectation,
@@ -71,8 +73,10 @@ from .expectations import (
     ExpectationStageAck,
     ExpectationViolation,
     ExpectationWaiver,
+    ExpectationWaiverPolicy,
     QuarantineCompensation,
     QuarantineMarker,
+    WaiverPolicyViolation,
     build_expectation_manifest,
     evaluate_aggregate_expectation,
     evaluate_expectation,
@@ -203,8 +207,12 @@ __all__ = [
     "ExpectationStageAck",
     "ExpectationViolation",
     "ExpectationWaiver",
+    "ExpectationWaiverPolicy",
     "QuarantineCompensation",
     "QuarantineMarker",
+    "WAIVER_DISTINCT_APPROVER_REQUIRED",
+    "WAIVER_SELF_RENEWAL_REPEATED",
+    "WaiverPolicyViolation",
     "build_expectation_manifest",
     "evaluate_aggregate_expectation",
     "evaluate_expectation",

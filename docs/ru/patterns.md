@@ -149,6 +149,18 @@ reason/actor и `expires_at` или явным `indefinite=True`), которы�
 не понижает gate. `flow.describe()` показывает стадии ожиданий и
 подтверждения.
 
+Повторные self-renewal waiver'ов управляются `ExpectationWaiverPolicy` на flow
+(`Flow(..., waiver_policy=...)`). Последовательные продления одним и тем же
+`actor` увеличивают счётчик для пары `(expectation_id, consumer)`; достижение
+`max_self_renewals` даёт `waiver_self_renewal_repeated` (по умолчанию warning).
+Другой `actor` сбрасывает счётчик. Если задан `require_distinct_after=N`, то
+следующее продление тем же `actor` после N последовательных self-renewal
+бросает `WaiverPolicyViolation` с
+`reason_code="waiver_distinct_approver_required"`; validation также сообщает
+этот код ошибкой для такой цепочки. Пороги, счётчики и нарушения политики видны
+в `flow.describe()`, Expectations dashboard на `/contracts` и JSON validation/
+receipt.
+
 ```python
 # not-run: illustrative
 flow.waive_expectation(

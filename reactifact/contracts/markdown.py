@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from ..expectations.waivers import waiver_renewal_statuses
 from .models import AgentContract, ConsumeContract, ContractReport, StepContract
 from .ports import _endpoint_names, _port_label, _report_stages
 
@@ -117,6 +118,19 @@ def report_to_markdown(report: ContractReport) -> str:
             lines.append("")
     if report.expectations:
         lines.extend(["## Expectations", ""])
+        if report.expectation_manifest_sha256:
+            lines.append(f"- manifest: `{report.expectation_manifest_sha256}`")
+        if report.waiver_policy is not None:
+            lines.append(
+                "- waiver policy: "
+                f"max_self_renewals={report.waiver_policy.max_self_renewals}, "
+                "require_distinct_after="
+                + (
+                    str(report.waiver_policy.require_distinct_after)
+                    if report.waiver_policy.require_distinct_after is not None
+                    else "none"
+                )
+            )
         for item in report.expectations:
             kind = item.kind
             if item.aggregate:
@@ -155,6 +169,12 @@ def report_to_markdown(report: ContractReport) -> str:
         lines.append("")
     if report.expectation_waivers:
         lines.extend(["## Expectation waivers", ""])
+        statuses = {
+            status.waiver_id: status
+            for status in waiver_renewal_statuses(
+                report.expectation_waivers, report.waiver_policy
+            )
+        }
         for waiver in report.expectation_waivers:
             expiry = (
                 "indefinite"
@@ -165,10 +185,20 @@ def report_to_markdown(report: ContractReport) -> str:
                     else "unknown"
                 )
             )
+            renewal_status = statuses[waiver.id]
+            renewal = (
+                f", self-renewals: {renewal_status.self_renewal_streak}"
+                + (" (repeated)" if renewal_status.repeated else "")
+                + (
+                    ", distinct approver required"
+                    if renewal_status.requires_distinct_approver
+                    else ""
+                )
+            )
             lines.append(
                 f"- `{waiver.id}`: expectation `{waiver.expectation_id}` for "
                 f"consumer `{waiver.consumer}` — {waiver.reason} "
-                f"(actor: {waiver.actor}, expires: {expiry})"
+                f"(actor: {waiver.actor}, expires: {expiry}{renewal})"
             )
         lines.append("")
     if not report.agents:

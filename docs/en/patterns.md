@@ -150,6 +150,17 @@ suppresses only that notice; config changes or expiry make it resurface, and
 an ack never lowers the gate. `flow.describe()` shows expectation stages and
 acknowledgments.
 
+Repeated waiver self-renewals are governed by `ExpectationWaiverPolicy` on the
+flow (`Flow(..., waiver_policy=...)`). Consecutive renewals by the same actor
+increment a per-`(expectation_id, consumer)` streak; reaching
+`max_self_renewals` emits `waiver_self_renewal_repeated` (warning by default). A
+different actor resets the streak. Setting `require_distinct_after=N` makes the
+next same-actor renewal past N consecutive self-renewals raise
+`WaiverPolicyViolation` with `reason_code="waiver_distinct_approver_required"`;
+validation also reports that code as an error for such a chain. Thresholds,
+streaks and policy violations are visible in `flow.describe()`, `/contracts`
+Expectations dashboard and validation/receipt JSON.
+
 ```python
 # not-run: illustrative
 flow.waive_expectation(

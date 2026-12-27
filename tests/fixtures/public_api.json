@@ -41,6 +41,7 @@
       "ExpectationStageAck",
       "ExpectationViolation",
       "ExpectationWaiver",
+      "ExpectationWaiverPolicy",
       "FakeEmbedder",
       "FakeLLM",
       "Flow",
@@ -118,6 +119,9 @@
       "ValidationIssue",
       "ValidationReport",
       "View",
+      "WAIVER_DISTINCT_APPROVER_REQUIRED",
+      "WAIVER_SELF_RENEWAL_REPEATED",
+      "WaiverPolicyViolation",
       "bind",
       "build_expectation_manifest",
       "classify_replay_reason_code",
@@ -770,15 +774,22 @@
       "ExpectationStageAck",
       "ExpectationViolation",
       "ExpectationWaiver",
+      "ExpectationWaiverPolicy",
       "QuarantineCompensation",
       "QuarantineMarker",
+      "WAIVER_DISTINCT_APPROVER_REQUIRED",
+      "WAIVER_SELF_RENEWAL_REPEATED",
+      "WaiverPolicyViolation",
+      "WaiverRenewalStatus",
       "build_expectation_manifest",
+      "check_waiver_renewal_policy",
       "evaluate_aggregate_expectation",
       "evaluate_expectation",
       "is_quarantined",
       "quarantine_markers",
       "record_quarantine_compensation",
-      "stage_ack_matches"
+      "stage_ack_matches",
+      "waiver_renewal_statuses"
     ],
     "reactifact.expectations.evaluation": [
       "evaluate_aggregate_expectation",
@@ -809,7 +820,14 @@
       "stage_ack_matches"
     ],
     "reactifact.expectations.waivers": [
-      "ExpectationWaiver"
+      "ExpectationWaiver",
+      "ExpectationWaiverPolicy",
+      "WAIVER_DISTINCT_APPROVER_REQUIRED",
+      "WAIVER_SELF_RENEWAL_REPEATED",
+      "WaiverPolicyViolation",
+      "WaiverRenewalStatus",
+      "check_waiver_renewal_policy",
+      "waiver_renewal_statuses"
     ],
     "reactifact.experiments": [
       "Experiment",
@@ -3386,6 +3404,18 @@
         "required": false
       }
     ],
+    "ExpectationWaiverPolicy": [
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "max_self_renewals",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "require_distinct_after",
+        "required": false
+      }
+    ],
     "FakeEmbedder": [
       {
         "kind": "POSITIONAL_OR_KEYWORD",
@@ -3414,6 +3444,11 @@
       {
         "kind": "KEYWORD_ONLY",
         "name": "allow_cycles",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "waiver_policy",
         "required": false
       }
     ],
@@ -4919,6 +4954,38 @@
         "required": false
       }
     ],
+    "WaiverPolicyViolation": [
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "expectation_id",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "consumer",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "actor",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "self_renewals",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "threshold",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "reason_code",
+        "required": false
+      }
+    ],
     "bind": [
       {
         "kind": "VAR_KEYWORD",
@@ -5402,6 +5469,11 @@
       {
         "kind": "KEYWORD_ONLY",
         "name": "expectation_stage_acks",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "waiver_policy",
         "required": false
       }
     ],

@@ -22,12 +22,16 @@ from .budget import Budget
 from .consume import Consume, CorrelatedConsume
 from .events import EventType
 from .expectations import (
+    WAIVER_DISTINCT_APPROVER_REQUIRED,
+    WAIVER_SELF_RENEWAL_REPEATED,
     AggregateExpectation,
     Expectation,
     ExpectationAction,
     ExpectationStageAck,
     ExpectationWaiver,
+    ExpectationWaiverPolicy,
     stage_ack_matches,
+    waiver_renewal_statuses,
 )
 from .flow.primitives import Deletion
 from .provenance import is_known_relation
@@ -505,6 +509,7 @@ def _expectation_consumer_issues(
     waivers: Iterable[ExpectationWaiver],
     *,
     now: datetime,
+    waiver_policy: ExpectationWaiverPolicy | None = None,
 ) -> None:
     """Warn when a consumer ignores an upstream FLAG expectation.
 
@@ -516,7 +521,10 @@ def _expectation_consumer_issues(
     """
     agent_list = list(agents)
     waiver_list = list(waivers)
+    statuses = waiver_renewal_statuses(waiver_list, waiver_policy)
+    status_by_id = {status.waiver_id: status for status in statuses}
     for waiver in waiver_list:
+        status = status_by_id[waiver.id]
         report.waivers.append(
             {
                 "id": waiver.id,
@@ -531,8 +539,65 @@ def _expectation_consumer_issues(
                     else ""
                 ),
                 "indefinite": str(waiver.indefinite).lower(),
+                "renewal_index": status.renewal_index,
+                "self_renewal_streak": status.self_renewal_streak,
+                "repeated": status.repeated,
+                "requires_distinct_approver": status.requires_distinct_approver,
+                "policy_violation": status.policy_violation,
             }
         )
+    # Policy issues are reported even if there are no FLAG producers.
+    grouped: dict[tuple[str, str], list[Any]] = {}
+    for waiver, status in zip(waiver_list, statuses, strict=True):
+        grouped.setdefault((waiver.expectation_id, waiver.consumer), []).append(
+            (waiver, status)
+        )
+    for pair, items in grouped.items():
+        for waiver, status in items:
+            if not status.policy_violation:
+                continue
+            report.issues.append(
+                ValidationIssue(
+                    "error",
+                    WAIVER_DISTINCT_APPROVER_REQUIRED,
+                    f"waiver renewal {waiver.id!r} for expectation {pair[0]!r} "
+                    f"on consumer {pair[1]!r} by actor {waiver.actor!r} requires "
+                    f"a distinct approver ({status.self_renewal_streak} "
+                    f"consecutive self-renewals, threshold "
+                    f"{status.threshold}); ask a different actor to approve it",
+                    (pair[1],),
+                    detail={
+                        "waiver_id": waiver.id,
+                        "expectation_id": pair[0],
+                        "consumer": pair[1],
+                        "actor": waiver.actor,
+                        "self_renewals": str(status.self_renewal_streak),
+                        "threshold": str(status.threshold),
+                    },
+                )
+            )
+        latest_waiver, latest_status = items[-1]
+        if latest_status.repeated and not latest_status.policy_violation:
+            report.issues.append(
+                ValidationIssue(
+                    "warning",
+                    WAIVER_SELF_RENEWAL_REPEATED,
+                    f"waiver for expectation {pair[0]!r} on consumer {pair[1]!r} "
+                    f"was self-renewed {latest_status.self_renewal_streak} "
+                    f"time(s) in a row by {latest_waiver.actor!r} "
+                    f"(threshold {latest_status.warning_threshold}); consider "
+                    "reviewing or requiring a distinct approver",
+                    (pair[1],),
+                    detail={
+                        "waiver_id": latest_waiver.id,
+                        "expectation_id": pair[0],
+                        "consumer": pair[1],
+                        "actor": latest_waiver.actor,
+                        "self_renewals": str(latest_status.self_renewal_streak),
+                        "threshold": str(latest_status.warning_threshold),
+                    },
+                )
+            )
     flag_producers: list[tuple[Any, str, str, set[str]]] = []
     for agent in agent_list:
         for step in agent.steps or ():
@@ -743,6 +808,7 @@ def validate_contracts(
     allow_cycles: bool | Iterable[type | str] = False,
     expectation_waivers: Iterable[ExpectationWaiver] = (),
     expectation_stage_acks: Iterable[ExpectationStageAck] = (),
+    waiver_policy: ExpectationWaiverPolicy | None = None,
 ) -> ValidationReport:
     """Checks artifact-contract reachability without running anything.
 
@@ -1049,6 +1115,7 @@ def validate_contracts(
         agent_list,
         expectation_waivers,
         now=datetime.now(UTC),
+        waiver_policy=waiver_policy,
     )
     return report
 

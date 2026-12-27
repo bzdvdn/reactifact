@@ -119,6 +119,107 @@ def test_contracts_router_accepts_the_agents_keyword():
     assert payload["agents"] == payload["agents"]
 
 
+def test_contracts_page_shows_expectation_dashboard():
+    from datetime import UTC, datetime, timedelta
+
+    from reactifact import (
+        Expectation,
+        ExpectationAction,
+        ExpectationOp,
+        ExpectationWaiverPolicy,
+    )
+
+    past = datetime.now(UTC) - timedelta(minutes=1)
+    future = datetime.now(UTC) + timedelta(days=1)
+    flow = Flow(
+        "expectations-contracts",
+        waiver_policy=ExpectationWaiverPolicy(
+            max_self_renewals=1, require_distinct_after=2
+        ),
+    )
+    question = flow.input(Question)
+    answered = flow.node(
+        answer,
+        inputs={"question": question},
+        name="answer",
+        expectations=[
+            Expectation(
+                id="non-empty-answer",
+                artifact_type=Answer,
+                field="text",
+                op=ExpectationOp.MATCHES,
+                value=r"\S",
+                warn_until=past,
+                owner="team:quality",
+            )
+        ],
+        on_expectation_violation=ExpectationAction.FLAG,
+    )
+    flow.output(answered)
+    first = flow.waive_expectation(
+        "non-empty-answer",
+        "answer",
+        reason="initial migration waiver",
+        actor="alice",
+        expires_at=future,
+    )
+    second = flow.waive_expectation(
+        "non-empty-answer",
+        "answer",
+        reason="renewed migration waiver",
+        actor="alice",
+        expires_at=future,
+        renewed_from=first.id,
+    )
+    ack = flow.acknowledge_stage_promotion(
+        "non-empty-answer",
+        actor="alice",
+        reason="promotion reviewed",
+        expires_at=future,
+    )
+
+    report = flow.describe()
+    assert (
+        report.expectation_manifest_sha256
+        == flow.expectation_manifest().manifest_sha256
+    )
+    app = FastAPI()
+    app.include_router(create_contracts_router(report))
+    client = TestClient(app)
+    page = client.get("/contracts").text
+    assert 'id="expectations"' in page
+    assert 'href="#expectations"' in page
+    assert "Expectations" in page
+    assert "non-empty-answer" in page
+    assert "team:quality" in page
+    assert "promotion acknowledged" in page
+    assert "initial migration waiver" in page
+    assert "renewed migration waiver" in page
+    assert "repeated self-renewal" in page
+    assert "waiver policy: max_self_renewals" in page
+    assert "require_distinct_after" in page
+    assert ack.id in page
+    assert report.expectation_manifest_sha256 in page
+
+    payload = client.get("/api/contracts").json()
+    assert payload["expectation_manifest_sha256"] == report.expectation_manifest_sha256
+    assert payload["waiver_policy"] == {
+        "max_self_renewals": 1,
+        "require_distinct_after": 2,
+    }
+    assert payload["expectations"][0]["id"] == "non-empty-answer"
+    assert payload["expectations"][0]["promoted"] is True
+    assert payload["expectations"][0]["acknowledged"] is True
+    statuses = payload["expectation_waiver_statuses"]
+    assert [item["self_renewal_streak"] for item in statuses] == [0, 1]
+    assert statuses[-1]["repeated"] is True
+    assert second.id == payload["expectation_waivers"][-1]["id"]
+
+    markdown = client.get("/contracts.md").text
+    assert "## Expectations" in markdown
+    assert "non-empty-answer" in markdown
+
+
 def test_staged_flow_contracts_show_typed_ports_stages_and_parity():
     flow = Flow("staged-contracts")
     ticket = flow.input(FlowTicket)

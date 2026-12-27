@@ -46,6 +46,7 @@ from ..expectations import (
     ExpectationStageAck,
     ExpectationViolation,
     ExpectationWaiver,
+    ExpectationWaiverPolicy,
     QuarantineMarker,
     build_expectation_manifest,
     evaluate_aggregate_expectation,
@@ -1662,6 +1663,7 @@ def _compile_flow(flow: Any) -> CompiledFlow:
     )
     expectation_waivers = tuple(flow._expectation_waivers)
     expectation_stage_acks = tuple(flow._stage_acks)
+    waiver_policy = flow._waiver_policy
     expectation_manifest_sha256 = (
         expectation_manifest.manifest_sha256
         if expectation_manifest.expectations or expectation_manifest.aggregates
@@ -1777,6 +1779,7 @@ def _compile_flow(flow: Any) -> CompiledFlow:
         expectation_manifest=expectation_manifest,
         expectation_waivers=expectation_waivers,
         expectation_stage_acks=expectation_stage_acks,
+        waiver_policy=waiver_policy,
     )
     return compiled
 
@@ -1798,6 +1801,7 @@ class CompiledFlow:
         expectation_manifest: ExpectationManifest | None = None,
         expectation_waivers: Sequence[ExpectationWaiver] = (),
         expectation_stage_acks: Sequence[ExpectationStageAck] = (),
+        waiver_policy: ExpectationWaiverPolicy | None = None,
     ) -> None:
         self.name = name
         self.seed_type = seed_type
@@ -1812,6 +1816,7 @@ class CompiledFlow:
         self.expectation_manifest = expectation_manifest or ExpectationManifest()
         self.expectation_waivers = tuple(expectation_waivers)
         self.expectation_stage_acks = tuple(expectation_stage_acks)
+        self.waiver_policy = waiver_policy or ExpectationWaiverPolicy()
         from ..runtime.schedule import ReactiveSchedule, StagedSchedule
 
         self._turn_schedule: Any = (
@@ -1888,6 +1893,7 @@ class CompiledFlow:
             allow_cycles=(self.allow_cycles if allow_cycles is None else allow_cycles),
             expectation_waivers=self.expectation_waivers,
             expectation_stage_acks=self.expectation_stage_acks,
+            waiver_policy=self.waiver_policy,
         )
         if self._stages:
             from ..validate import _staged_issues
@@ -1958,6 +1964,13 @@ class CompiledFlow:
                 else None
             ),
             expectation_waivers=self.expectation_waivers,
+            expectation_manifest_sha256=(
+                self.expectation_manifest.manifest_sha256
+                if self.expectation_manifest.expectations
+                or self.expectation_manifest.aggregates
+                else ""
+            ),
+            waiver_policy=self.waiver_policy,
             expectations=tuple(expectation_rows),
             expectation_stage_acks=self.expectation_stage_acks,
         )

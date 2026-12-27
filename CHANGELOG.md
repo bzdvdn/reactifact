@@ -17,6 +17,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   drift `reason_code` registry with write-strict/read-tolerant classification
   and export; widened frozen `canonical-json-v1` vectors; and the
   `docs/en/claims.md` claim-to-test map.
+- **Waiver renewal policy and expectation dashboard.** `ExpectationWaiverPolicy`
+  on `Flow(...)` tracks consecutive same-actor waiver renewals:
+  `waiver_self_renewal_repeated` warning (`max_self_renewals`) and optional
+  `require_distinct_after` gate rejecting the next same-actor renewal with
+  `WaiverPolicyViolation` / `waiver_distinct_approver_required`; a different
+  actor resets the streak. `/contracts` now renders an **Expectations**
+  dashboard section (manifest hash, policy, stages, owners/deadlines, waivers
+  with streaks, acknowledgments); `/api/contracts` and Markdown include the
+  same fields.
 - **Provenance relation registry and validation.** `RelationSpec` +
   `register_relation(...)` registers custom provenance edges with description,
   `include_in_audit` and aliases; `RelationRef = RelationName | RelationSpec |

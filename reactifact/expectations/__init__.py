@@ -36,7 +36,16 @@ from .quarantine import (
     record_quarantine_compensation,
 )
 from .stages import ExpectationStageAck, stage_ack_matches
-from .waivers import ExpectationWaiver
+from .waivers import (
+    WAIVER_DISTINCT_APPROVER_REQUIRED,
+    WAIVER_SELF_RENEWAL_REPEATED,
+    ExpectationWaiver,
+    ExpectationWaiverPolicy,
+    WaiverPolicyViolation,
+    WaiverRenewalStatus,
+    check_waiver_renewal_policy,
+    waiver_renewal_statuses,
+)
 
 __all__ = [
     "AggregateExpectation",
@@ -51,13 +60,20 @@ __all__ = [
     "ExpectationStageAck",
     "ExpectationViolation",
     "ExpectationWaiver",
+    "ExpectationWaiverPolicy",
     "QuarantineCompensation",
     "QuarantineMarker",
+    "WAIVER_DISTINCT_APPROVER_REQUIRED",
+    "WAIVER_SELF_RENEWAL_REPEATED",
+    "WaiverPolicyViolation",
+    "WaiverRenewalStatus",
     "build_expectation_manifest",
+    "check_waiver_renewal_policy",
     "evaluate_aggregate_expectation",
     "evaluate_expectation",
     "is_quarantined",
     "quarantine_markers",
     "record_quarantine_compensation",
     "stage_ack_matches",
+    "waiver_renewal_statuses",
 ]
