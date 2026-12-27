@@ -62,7 +62,14 @@ result = app.run(Question(text="hello"))
 
 Attach typed `Expectation`s to a node; they are evaluated after the node
 returns and before the runtime commits its patch. `ExpectationOp` and
-`ExpectationAction` are enums, not string flags:
+`ExpectationAction` are enums, not string flags. In Python code
+`artifact_type=` accepts a Pydantic model class (preferred) or a string;
+`ExpectationManifest`/receipts store the display name plus a canonical
+`artifact_type_id` (`reactifact.types.type_id_of(model)` — a registered stable
+`type_id` or qualified name) and match against `Artifact.data_type`. Legacy
+name-only string expectations keep the 0.46 matching/digest behavior, while
+`register(Model, type_id=..., aliases=[...])` keeps receipts stable across model
+renames/moves:
 
 ```python
 # not-run: illustrative — Question/Answer are the models above
@@ -89,12 +96,81 @@ out = flow.node(
 `BLOCK` raises `ExpectationViolation` before commit; `FLAG` records a typed
 `ExpectationResult` artifact (linked by `artifact_id`) plus an
 `expectation_failed` trace decision and lets the run continue for post-hoc
-analysis. `flow.expectation_manifest()` returns the content-addressed
+analysis. `QUARANTINE` commits the produced artifact with a typed
+`QuarantineMarker` (never retroactive undo); `ExpectationGuardrail` composes
+an expectation with `GuardrailPolicy`.
+
+`flow.expectation_manifest()` returns the content-addressed
 `ExpectationManifest`; the runtime seeds it in the Context before the first
 turn, and `AuditReport` exposes `expectation_manifests` /
 `expectation_results` so the receipt can be checked against the commitment
-made before execution. Cross-artifact/aggregate predicates and expectation
-registry UI are follow-ups.
+made before execution.
+
+### Aggregate expectations and consumer safety
+
+`AggregateExpectation` spans multiple artifacts of one type (for example all
+`MessageGrade`s before a verdict), and `ExpectationRegistry` pins named
+definitions by `(id, version)`:
+
+```python
+# not-run: illustrative — Grade/Answer are your models
+from reactifact import AggregateExpectation, AggregateOp, ExpectationOp
+
+flow.node(
+    verdict,
+    inputs={"question": question},
+    name="verdict",
+    aggregate_expectations=[
+        AggregateExpectation(
+            id="all-grades-present",
+            artifact_type="MessageGrade",
+            aggregate=AggregateOp.COUNT,
+            op=ExpectationOp.GE,
+            value=2,
+        )
+    ],
+)
+```
+
+A consumer of a type produced by a `FLAG` expectation should read
+`ExpectationResult` (acknowledge the deviation) or be covered by an explicit
+`ExpectationWaiver` added with `flow.waive_expectation(expectation_id,
+consumer, reason=..., actor=..., expires_at=... | indefinite=True)`. Waivers
+are append-only records visible in `flow.describe()`, validation reports and
+trace decisions (`expectation_waived` / `expectation_waiver_expired`); an
+expired waiver re-enables the diagnostic as `waiver_expired`. Per-expectation
+`severity="warning"|"error"`, optional `warn_until` and `owner` control when
+the consumer gate becomes an error. Once `warn_until` passes,
+`flow.validate()` emits `expectation_stage_promoted` as a warning-level notice
+even when there are no violations (the effective gate stays `error`). An
+explicit `flow.acknowledge_stage_promotion(...)` appends a scoped
+`ExpectationStageAck` (bound to the expectation config digest and `warn_until`,
+with reason/actor and `expires_at` or explicit `indefinite=True`) that
+suppresses only that notice; config changes or expiry make it resurface, and
+an ack never lowers the gate. `flow.describe()` shows expectation stages and
+acknowledgments.
+
+```python
+# not-run: illustrative
+flow.waive_expectation(
+    "positive-amount",
+    "receive",
+    reason="legacy reply path is audited downstream",
+    actor="team:payments",
+    indefinite=True,
+)
+```
+
+### Quarantine and taint
+
+With `on_expectation_violation=ExpectationAction.QUARANTINE`, the produced
+artifact is committed with a `QuarantineMarker`. Consumers opt in with
+`quarantine_policy="skip"` (do not run on marked inputs) or `"propagate"`
+(mark outputs derived from a marked input); the default `"ignore"` preserves
+observation-only behavior. `quarantine_markers(context, artifact_id)` and
+`is_quarantined` inspect markers; `record_quarantine_compensation` records an
+explicit compensating action as a new artifact rather than pretending to undo
+the original commit.
 
 ## HITL: humans as first-class participants
 

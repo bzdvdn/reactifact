@@ -20,6 +20,10 @@ Reusable agent shapes. Recipes are documented by example in [Recipes](../en/reci
 
 ::: reactifact.recipes.APPROVAL_REASON_CODES
 
+### `POSTGRES_LEDGER_DDL`
+
+::: reactifact.recipes.POSTGRES_LEDGER_DDL
+
 ### `EN_STOPWORDS`
 
 ::: reactifact.recipes.EN_STOPWORDS
@@ -169,6 +173,36 @@ Reusable agent shapes. Recipes are documented by example in [Recipes](../en/reci
 ### `find_all`
 
 ::: reactifact.recipes.find_all
+
+## Effect Ledger
+
+### `EffectAttempt`
+
+::: reactifact.recipes.EffectAttempt
+
+### `EffectIntent`
+
+::: reactifact.recipes.EffectIntent
+
+### `EffectLedger`
+
+::: reactifact.recipes.EffectLedger
+
+### `EffectLockTimeout`
+
+::: reactifact.recipes.EffectLockTimeout
+
+### `EffectOperationLocked`
+
+::: reactifact.recipes.EffectOperationLocked
+
+### `IntentStatus`
+
+::: reactifact.recipes.IntentStatus
+
+### `PruneReport`
+
+::: reactifact.recipes.PruneReport
 
 ## Resolve
 

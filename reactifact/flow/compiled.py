@@ -39,19 +39,32 @@ from ..di import strip_annotated as _strip_annotated_di
 from ..effects import Effects, current_effects
 from ..events import Event, EventType
 from ..expectations import (
+    AggregateExpectation,
     Expectation,
     ExpectationAction,
     ExpectationManifest,
+    ExpectationStageAck,
     ExpectationViolation,
+    ExpectationWaiver,
+    QuarantineMarker,
     build_expectation_manifest,
+    evaluate_aggregate_expectation,
     evaluate_expectation,
+    stage_ack_matches,
 )
 from ..interaction import Progress
 from ..interrupt import PendingAction, PendingQuestion
 from ..invocation import Invocation, current_invocation
 from ..patches import Create, Patch
 from ..patches import Update as UpdatePatch
-from ..provenance import DERIVED_FROM, RelationName
+from ..provenance import (
+    DERIVED_FROM,
+    RelationName,
+    RelationRef,
+    RelationSpec,
+    is_known_relation,
+    relation_name,
+)
 from ..request import CurrentRequest, current_request
 from ..runtime.context import (
     StepInvocation,
@@ -242,13 +255,15 @@ def _result_annotation_parts(annotation: object, count: int) -> list[object]:
 
 
 def _normalize_link_relation(relation: object) -> str:
-    if isinstance(relation, RelationName):
-        return str(relation)
+    if isinstance(relation, (RelationName, RelationSpec)):
+        name = relation_name(relation)
+        if name:
+            return name
     if isinstance(relation, str) and relation:
         return relation
     raise TypeError(
-        "Linked.links entries need a non-empty RelationName or string as relation, "
-        f"got {relation!r}"
+        "Linked.links entries need a non-empty RelationName, RelationSpec or "
+        f"string as relation, got {relation!r}"
     )
 
 
@@ -265,21 +280,19 @@ def _link_target_id(target: object) -> str:
 
 
 def _normalize_provenance(
-    value: RelationName | str | bool | None,
+    value: RelationRef | bool | None,
 ) -> str | None:
     if value is None or value is False:
         return None
     if value is True:
         return str(DERIVED_FROM)
-    if isinstance(value, RelationName):
-        return str(value)
+    if isinstance(value, (RelationName, RelationSpec)):
+        return relation_name(value)
     if isinstance(value, str):
         if not value:
             raise TypeError("Flow.node provenance= must be non-empty")
         return value
-    raise TypeError(
-        "Flow.node provenance= must be a RelationName, string, bool or None"
-    )
+    raise TypeError("Flow.node provenance= must be a RelationRef, bool or None")
 
 
 def _strip_annotated(annotation: Any) -> Any:
@@ -473,8 +486,8 @@ def _annotation_relation(annotation: Any) -> str | None:
     if get_origin(annotation) is not Annotated:
         return None
     for meta in get_args(annotation)[1:]:
-        if isinstance(meta, RelationName):
-            return str(meta)
+        if isinstance(meta, (RelationName, RelationSpec)):
+            return relation_name(meta)
         if isinstance(meta, str):
             return meta
     return None
@@ -503,11 +516,14 @@ class CompiledNode:
         retry: Any = None,
         timeout: float | None = None,
         scope: Any = None,
-        provenance: RelationName | str | bool | None = DERIVED_FROM,
+        provenance: RelationRef | bool | None = DERIVED_FROM,
         marker_base: str = "",
         expectations: Sequence[Expectation] = (),
+        aggregate_expectations: Sequence[AggregateExpectation] = (),
         on_expectation_violation: ExpectationAction = ExpectationAction.BLOCK,
+        quarantine_policy: str = "ignore",
         expectation_manifest_sha256: str = "",
+        expectation_waivers: Sequence[ExpectationWaiver] = (),
     ) -> None:
         if inspect.isclass(fn):
             raise TypeError("Flow.node: pass a callable, not a class")
@@ -595,8 +611,15 @@ class CompiledNode:
         self._default_relation = _normalize_provenance(provenance)
         self._marker_base = marker_base
         self.expectations = tuple(expectations)
+        self.aggregate_expectations = tuple(aggregate_expectations)
         self.on_expectation_violation = ExpectationAction(on_expectation_violation)
+        if quarantine_policy not in {"ignore", "skip", "propagate"}:
+            raise ValueError(
+                "quarantine_policy must be 'ignore', 'skip' or 'propagate'"
+            )
+        self.quarantine_policy = quarantine_policy
         self.expectation_manifest_sha256 = expectation_manifest_sha256
+        self.expectation_waivers = tuple(expectation_waivers)
         self._group: Any = None
         self.once = True
         self._selects: tuple[SelectSpec, ...] = self._derive_input_specs()
@@ -907,6 +930,34 @@ class CompiledNode:
             if resolved:
                 call.resolved_params[param_name] = resolved
 
+        input_ids = {
+            artifact.id
+            for artifacts in call.resolved_params.values()
+            for artifact in artifacts
+        }
+        input_markers = [
+            marker_artifact
+            for marker_artifact in context.list_artifacts(QuarantineMarker)
+            if marker_artifact.data.artifact_id in input_ids
+        ]
+        if input_markers and self.quarantine_policy == "skip":
+            record_decision(
+                "skipped_quarantined",
+                agent=self.name,
+                step=self.name,
+                reason="input artifact is quarantined",
+                event=event,
+                detail={
+                    "marker_ids": ", ".join(artifact.id for artifact in input_markers),
+                    "artifact_ids": ", ".join(
+                        sorted(
+                            {artifact.data.artifact_id for artifact in input_markers}
+                        )
+                    ),
+                },
+            )
+            return
+
         invocation = StepInvocation(
             context=context,
             inputs=[
@@ -918,6 +969,22 @@ class CompiledNode:
             trigger=trigger,
             resolved_params=call.resolved_params,
         )
+        for waiver in self.expectation_waivers:
+            waived = waiver.is_active()
+            record_decision(
+                "expectation_waived" if waived else "expectation_waiver_expired",
+                agent=self.name,
+                step=self.name,
+                reason=waiver.reason,
+                event=event,
+                detail={
+                    "waiver_id": waiver.id,
+                    "expectation_id": waiver.expectation_id,
+                    "consumer": waiver.consumer,
+                    "actor": waiver.actor,
+                    "status": waiver.status(),
+                },
+            )
         context_token = set_step_context(context)
         invocation_token = set_step_invocation(invocation)
         produce_token = set_current_produce(self.name)
@@ -929,7 +996,10 @@ class CompiledNode:
             if inspect.isawaitable(result):
                 result = await result
             self._apply_result(result, effects, call)
+            if input_markers and self.quarantine_policy == "propagate":
+                self._propagate_quarantine(effects, before_operations, input_markers)
             self._evaluate_expectations(context, effects, before_operations)
+            self._evaluate_aggregate_expectations(context, effects, before_operations)
         finally:
             record_produce_run(
                 self.name,
@@ -994,6 +1064,127 @@ class CompiledNode:
                     f"{result.artifact_id}:{result.artifact_version}"
                 )
                 effects.create_once(result, id=result_id)
+                if self.on_expectation_violation is ExpectationAction.QUARANTINE:
+                    marker = QuarantineMarker(
+                        expectation_id=result.expectation_id,
+                        artifact_id=result.artifact_id,
+                        artifact_type=result.artifact_type,
+                        artifact_type_id=result.artifact_type_id,
+                        artifact_version=result.artifact_version,
+                        reason=result.message,
+                        manifest_sha256=result.manifest_sha256,
+                    )
+                    effects.create_once(
+                        marker,
+                        id=(
+                            f"quarantine:{self.name}:{result.expectation_id}:"
+                            f"{result.artifact_id}:{result.artifact_version}"
+                        ),
+                    )
+
+    def _propagate_quarantine(
+        self,
+        effects: Effects,
+        before_operations: int,
+        input_markers: Sequence[Artifact[QuarantineMarker]],
+    ) -> None:
+        produced: list[tuple[str, Any, int]] = []
+        context = effects.context if hasattr(effects, "context") else None
+        for op in effects.operations[before_operations:]:
+            if isinstance(op, Create):
+                artifact_id = op.id or op.artifact_id or ""
+                existing = context.get(artifact_id) if context and artifact_id else None
+                version = existing.version + 1 if existing is not None else 0
+                produced.append((artifact_id, op.data, version))
+            elif isinstance(op, UpdatePatch):
+                artifact_id = op.artifact_id
+                existing = context.get(artifact_id) if context else None
+                version = existing.version + 1 if existing is not None else 0
+                produced.append((artifact_id, op.new_data, version))
+        for artifact_id, data, version in produced:
+            for marker_artifact in input_markers:
+                source = marker_artifact.data
+                marker = QuarantineMarker(
+                    expectation_id=source.expectation_id,
+                    artifact_id=artifact_id,
+                    artifact_type=type(data).__name__,
+                    artifact_type_id=type_id_of(type(data)),
+                    artifact_version=version,
+                    reason=f"propagated from quarantined {source.artifact_id}",
+                    manifest_sha256=source.manifest_sha256,
+                    propagated_from=source.artifact_id or marker_artifact.id,
+                )
+                effects.create_once(
+                    marker,
+                    id=(
+                        f"quarantine:{self.name}:{source.expectation_id}:"
+                        f"{artifact_id}:{marker_artifact.id}"
+                    ),
+                )
+
+    def _evaluate_aggregate_expectations(
+        self,
+        context: Context,
+        effects: Effects,
+        before_operations: int,
+    ) -> None:
+        if not self.aggregate_expectations:
+            return
+        produced: list[tuple[str, Any]] = []
+        for op in effects.operations[before_operations:]:
+            if isinstance(op, Create):
+                produced.append((op.id or op.artifact_id or "", op.data))
+            elif isinstance(op, UpdatePatch):
+                produced.append((op.artifact_id, op.new_data))
+        produced_ids = {artifact_id for artifact_id, _ in produced if artifact_id}
+        candidates = [
+            artifact.data
+            for artifact in context.list_artifacts()
+            if artifact.id not in produced_ids
+        ]
+        candidates.extend(data for _, data in produced)
+        for expectation in self.aggregate_expectations:
+            result = evaluate_aggregate_expectation(
+                expectation,
+                candidates,
+                manifest_sha256=self.expectation_manifest_sha256,
+            )
+            if result.passed:
+                continue
+            record_decision(
+                "expectation_failed",
+                agent=self.name,
+                step=self.name,
+                reason=result.message,
+                detail={
+                    "expectation_id": result.expectation_id,
+                    "artifact_type": result.artifact_type,
+                    "aggregate": result.aggregate,
+                    "op": result.op.value,
+                    "field": result.field,
+                    "action": self.on_expectation_violation.value,
+                    "manifest_sha256": result.manifest_sha256,
+                },
+            )
+            if self.on_expectation_violation is ExpectationAction.BLOCK:
+                raise ExpectationViolation(result)
+            result_id = (
+                f"expectation-result:{self.name}:{result.expectation_id}:aggregate"
+            )
+            effects.create_once(result, id=result_id)
+            if self.on_expectation_violation is ExpectationAction.QUARANTINE:
+                marker = QuarantineMarker(
+                    expectation_id=result.expectation_id,
+                    artifact_type=result.artifact_type,
+                    artifact_type_id=result.artifact_type_id,
+                    reason=result.message,
+                    manifest_sha256=result.manifest_sha256,
+                    aggregate=result.aggregate,
+                )
+                effects.create_once(
+                    marker,
+                    id=(f"quarantine:{self.name}:{result.expectation_id}:aggregate"),
+                )
 
     @staticmethod
     def _created_ids_since(effects: Effects, before: int) -> list[str]:
@@ -1115,6 +1306,17 @@ class CompiledNode:
             new_ids = created[before:]
             for relation, target in result.links:
                 relation_name = _normalize_link_relation(relation)
+                if not is_known_relation(relation_name):
+                    record_decision(
+                        "unregistered_relation",
+                        agent=self.name,
+                        step=self.name,
+                        reason=(
+                            f"Linked.links uses unregistered relation "
+                            f"{relation_name!r}; register it with register_relation()"
+                        ),
+                        detail={"relation": relation_name, "source": "linked"},
+                    )
                 target_id = _link_target_id(target)
                 for artifact_id in new_ids:
                     if artifact_id == target_id:
@@ -1190,6 +1392,7 @@ class CompiledNode:
             return
         skipped = skip_ids or set()
         seen: set[tuple[str, str, str]] = set()
+        warned: set[str] = set()
         for param_name, artifacts in call.resolved_params.items():
             relation = self._param_relations.get(param_name)
             if relation is None:
@@ -1198,6 +1401,18 @@ class CompiledNode:
                 relation = self._default_relation
                 if relation is None:
                     continue
+            if relation not in warned and not is_known_relation(relation):
+                warned.add(relation)
+                record_decision(
+                    "unregistered_relation",
+                    agent=self.name,
+                    step=self.name,
+                    reason=(
+                        f"node provenance uses unregistered relation "
+                        f"{relation!r}; register it with register_relation()"
+                    ),
+                    detail={"relation": relation, "source": "provenance"},
+                )
             for artifact in artifacts:
                 if artifact.id in skipped:
                     continue
@@ -1438,11 +1653,18 @@ def _compile_flow(flow: Any) -> CompiledFlow:
     groups_by_stage: dict[str, list[Any]] = {}
     registered = 0
     expectation_manifest = build_expectation_manifest(
-        [expectation for spec in flow._nodes for expectation in spec.expectations]
+        [expectation for spec in flow._nodes for expectation in spec.expectations],
+        [
+            expectation
+            for spec in flow._nodes
+            for expectation in spec.aggregate_expectations
+        ],
     )
+    expectation_waivers = tuple(flow._expectation_waivers)
+    expectation_stage_acks = tuple(flow._stage_acks)
     expectation_manifest_sha256 = (
         expectation_manifest.manifest_sha256
-        if expectation_manifest.expectations
+        if expectation_manifest.expectations or expectation_manifest.aggregates
         else ""
     )
 
@@ -1488,8 +1710,15 @@ def _compile_flow(flow: Any) -> CompiledFlow:
             scope=spec.scope,
             provenance=spec.provenance,
             expectations=spec.expectations,
+            aggregate_expectations=spec.aggregate_expectations,
             on_expectation_violation=spec.on_expectation_violation,
+            quarantine_policy=spec.quarantine_policy,
             expectation_manifest_sha256=expectation_manifest_sha256,
+            expectation_waivers=[
+                waiver
+                for waiver in expectation_waivers
+                if waiver.consumer in {spec.name, "*"}
+            ],
         )
         consumes = list(wake or (node.gate_specs() or ()))
         group = CompiledGroup(node, consumes=consumes)
@@ -1546,6 +1775,8 @@ def _compile_flow(flow: Any) -> CompiledFlow:
         groups=groups,
         stages=stages,
         expectation_manifest=expectation_manifest,
+        expectation_waivers=expectation_waivers,
+        expectation_stage_acks=expectation_stage_acks,
     )
     return compiled
 
@@ -1565,6 +1796,8 @@ class CompiledFlow:
         groups: Sequence[Any],
         stages: Sequence[Any] = (),
         expectation_manifest: ExpectationManifest | None = None,
+        expectation_waivers: Sequence[ExpectationWaiver] = (),
+        expectation_stage_acks: Sequence[ExpectationStageAck] = (),
     ) -> None:
         self.name = name
         self.seed_type = seed_type
@@ -1577,6 +1810,8 @@ class CompiledFlow:
         self._groups_view: list[Any] | None = None
         self._stages = tuple(stages)
         self.expectation_manifest = expectation_manifest or ExpectationManifest()
+        self.expectation_waivers = tuple(expectation_waivers)
+        self.expectation_stage_acks = tuple(expectation_stage_acks)
         from ..runtime.schedule import ReactiveSchedule, StagedSchedule
 
         self._turn_schedule: Any = (
@@ -1651,6 +1886,8 @@ class CompiledFlow:
             resource_types=resource_types,
             budget=budget,
             allow_cycles=(self.allow_cycles if allow_cycles is None else allow_cycles),
+            expectation_waivers=self.expectation_waivers,
+            expectation_stage_acks=self.expectation_stage_acks,
         )
         if self._stages:
             from ..validate import _staged_issues
@@ -1664,11 +1901,47 @@ class CompiledFlow:
         return report
 
     def describe(self) -> Any:
-        from ..contracts.report import ContractReport, describe_contracts
+        from ..contracts.models import ContractReport, ExpectationContract
+        from ..contracts.report import describe_contracts
 
         base = describe_contracts(
             self.groups, branches=self.branches, stages=self.stages
         )
+        now = datetime.now(UTC)
+        expectation_rows: list[ExpectationContract] = []
+        expectations: list[Expectation | AggregateExpectation] = []
+        expectations.extend(self.expectation_manifest.expectations)
+        expectations.extend(self.expectation_manifest.aggregates)
+        for expectation in expectations:
+            acknowledged = any(
+                stage_ack_matches(ack, expectation) and ack.is_active(now=now)
+                for ack in self.expectation_stage_acks
+            )
+            is_aggregate = isinstance(expectation, AggregateExpectation)
+            aggregate_name = (
+                expectation.aggregate.value
+                if isinstance(expectation, AggregateExpectation)
+                else ""
+            )
+            expectation_rows.append(
+                ExpectationContract(
+                    id=expectation.id,
+                    kind="aggregate" if is_aggregate else "artifact",
+                    artifact_type=cast(str, expectation.artifact_type),
+                    artifact_type_id=expectation.artifact_type_id,
+                    aggregate=aggregate_name,
+                    severity=expectation.severity,
+                    effective_severity=expectation.effective_severity(now=now),
+                    warn_until=(
+                        expectation.warn_until.isoformat()
+                        if expectation.warn_until is not None
+                        else ""
+                    ),
+                    owner=expectation.owner,
+                    promoted=expectation.is_promoted(now=now),
+                    acknowledged=acknowledged,
+                )
+            )
         return ContractReport(
             agents=base.agents,
             branches=base.branches,
@@ -1684,6 +1957,9 @@ class CompiledFlow:
                 if self.answer_type is not None
                 else None
             ),
+            expectation_waivers=self.expectation_waivers,
+            expectations=tuple(expectation_rows),
+            expectation_stage_acks=self.expectation_stage_acks,
         )
 
     def wiring(self, *, validate: bool = True) -> Any:

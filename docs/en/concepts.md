@@ -189,6 +189,15 @@ argument of a recipe:
 Answer ──supported_by──► Claim ──derived_from──► Evidence ──extracted_from──► Doc
 ```
 
+Core relations live in `RelationName` (`SUPPORTED_BY`, `DERIVED_FROM`,
+`CALCULATED_FROM`, ...). App-specific edges are registered with
+`register_relation("refund_of", include_in_audit=True) -> RelationSpec`; the
+`RelationSpec` handle is accepted anywhere a relation is written, is stored as
+its name string, and registered `include_in_audit=True` relations are followed
+by `build_report()` by default. Unregistered relation names warn during
+`flow.validate()` (`unregistered_relation`) and are recorded as trace
+decisions for dynamic links; reading old persisted contexts stays tolerant.
+
 Why it matters:
 
 - **Explainability** — "show your sources" is a graph query, not model memory.

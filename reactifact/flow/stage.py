@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
 from pydantic import BaseModel
 
 from ..consume import DuplicatePolicy
-from ..expectations import Expectation, ExpectationAction
+from ..expectations import AggregateExpectation, Expectation, ExpectationAction
 from ..policy import RetryPolicy
-from ..provenance import DERIVED_FROM, RelationName
+from ..provenance import DERIVED_FROM, RelationRef
 from ..runtime.schedule import WakeMode
 from .annotations import Scope
 
@@ -85,7 +85,7 @@ class FlowStage:
         *,
         name: str | None = None,
         inputs: Mapping[str, PortLike] | None = None,
-        provenance: RelationName | str | bool | None = DERIVED_FROM,
+        provenance: RelationRef | bool | None = DERIVED_FROM,
         scope: Scope | str | None = None,
         priority: int | None = None,
         concurrency_limit: int | None = None,
@@ -93,7 +93,9 @@ class FlowStage:
         retry: RetryPolicy | None = None,
         timeout: float | None = None,
         expectations: Sequence[Expectation] | None = None,
+        aggregate_expectations: Sequence[AggregateExpectation] | None = None,
         on_expectation_violation: ExpectationAction = ExpectationAction.BLOCK,
+        quarantine_policy: Literal["ignore", "skip", "propagate"] = "ignore",
     ) -> NodeHandle[Any]:
         self._require_open()
         return self._flow._add_node(
@@ -108,13 +110,23 @@ class FlowStage:
             retry=retry,
             timeout=timeout,
             expectations=expectations,
+            aggregate_expectations=aggregate_expectations,
             on_expectation_violation=on_expectation_violation,
+            quarantine_policy=quarantine_policy,
             stage=self._spec,
         )
 
     def input(self, model: type[U], *, name: str | None = None) -> Port[U]:
         self._require_open()
         return self._flow.input(model, name=name)
+
+    def waive_expectation(self, *args: Any, **kwargs: Any) -> Any:
+        self._require_open()
+        return self._flow.waive_expectation(*args, **kwargs)
+
+    def acknowledge_stage_promotion(self, *args: Any, **kwargs: Any) -> Any:
+        self._require_open()
+        return self._flow.acknowledge_stage_promotion(*args, **kwargs)
 
     def watch(self, model: type[U], *, name: str | None = None) -> Port[U]:
         self._require_open()
@@ -141,7 +153,7 @@ class FlowStage:
         source: PortLike,
         target: InputPort[Any],
         *,
-        relate: RelationName | str | None = None,
+        relate: RelationRef | None = None,
     ) -> FlowStage:
         self._require_open()
         self._flow.connect(source, target, relate=relate)

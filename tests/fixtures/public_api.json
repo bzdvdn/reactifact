@@ -1,6 +1,8 @@
 {
   "modules": {
     "reactifact": [
+      "AggregateExpectation",
+      "AggregateOp",
       "AmbiguousJoinError",
       "AnyOfPort",
       "Application",
@@ -34,8 +36,11 @@
       "ExpectationAction",
       "ExpectationManifest",
       "ExpectationOp",
+      "ExpectationRegistry",
       "ExpectationResult",
+      "ExpectationStageAck",
       "ExpectationViolation",
+      "ExpectationWaiver",
       "FakeEmbedder",
       "FakeLLM",
       "Flow",
@@ -68,10 +73,13 @@
       "Port",
       "Progress",
       "ProvenanceLink",
+      "QuarantineCompensation",
+      "QuarantineMarker",
       "REFUTED_BY",
       "RESOLVED_FROM",
       "Relation",
       "RelationName",
+      "RelationSpec",
       "ReplayDrift",
       "ReplayMode",
       "ReplayReasonCodeEntry",
@@ -101,6 +109,7 @@
       "Trigger",
       "TypeInfo",
       "TypeRegistry",
+      "UnknownRelationError",
       "Unlink",
       "Unscoped",
       "Update",
@@ -116,13 +125,19 @@
       "current_invocation",
       "current_request",
       "deprecate_replay_reason_code",
+      "evaluate_aggregate_expectation",
       "evaluate_expectation",
       "export_replay_reason_codes",
       "get_logger",
+      "is_quarantined",
+      "quarantine_markers",
+      "record_quarantine_compensation",
       "record_replay_provenance",
+      "register_relation",
       "register_replay_reason_code",
       "register_type",
       "run_subflow",
+      "stage_ack_matches",
       "tool",
       "validate_contracts",
       "verify_replay_state"
@@ -290,16 +305,24 @@
       "InMemoryCaptureStore",
       "ResolvedSource",
       "SourceCapture",
+      "TableRead",
+      "TableSnapshot",
+      "TableSnapshotCheck",
+      "WarehouseSource",
       "build_capture",
+      "build_table_snapshot",
       "canonical_content_bytes",
       "capture_from_metadata",
       "duplicate_attestation_keys",
       "duplicate_attestation_outputs",
       "package_version",
       "raw_digest",
+      "table_query_digest",
       "verify_attestation",
       "verify_capture_bytes",
-      "verify_extraction"
+      "verify_extraction",
+      "verify_table_snapshot",
+      "verify_table_snapshot_bytes"
     ],
     "reactifact.chat": [
       "Chat",
@@ -487,6 +510,7 @@
       "BranchContract",
       "ConsumeContract",
       "ContractReport",
+      "ExpectationContract",
       "PortContract",
       "StageContract",
       "StepContract",
@@ -513,6 +537,7 @@
       "BranchContract",
       "ConsumeContract",
       "ContractReport",
+      "ExpectationContract",
       "PortContract",
       "StageContract",
       "StepContract",
@@ -733,14 +758,58 @@
       "source_coverage"
     ],
     "reactifact.expectations": [
+      "AggregateExpectation",
+      "AggregateOp",
+      "ArtifactTypeField",
       "Expectation",
       "ExpectationAction",
       "ExpectationManifest",
       "ExpectationOp",
+      "ExpectationRegistry",
+      "ExpectationResult",
+      "ExpectationStageAck",
+      "ExpectationViolation",
+      "ExpectationWaiver",
+      "QuarantineCompensation",
+      "QuarantineMarker",
+      "build_expectation_manifest",
+      "evaluate_aggregate_expectation",
+      "evaluate_expectation",
+      "is_quarantined",
+      "quarantine_markers",
+      "record_quarantine_compensation",
+      "stage_ack_matches"
+    ],
+    "reactifact.expectations.evaluation": [
+      "evaluate_aggregate_expectation",
+      "evaluate_expectation"
+    ],
+    "reactifact.expectations.models": [
+      "AggregateExpectation",
+      "AggregateOp",
+      "ArtifactTypeField",
+      "Expectation",
+      "ExpectationAction",
+      "ExpectationManifest",
+      "ExpectationOp",
+      "ExpectationRegistry",
       "ExpectationResult",
       "ExpectationViolation",
-      "build_expectation_manifest",
-      "evaluate_expectation"
+      "build_expectation_manifest"
+    ],
+    "reactifact.expectations.quarantine": [
+      "QuarantineCompensation",
+      "QuarantineMarker",
+      "is_quarantined",
+      "quarantine_markers",
+      "record_quarantine_compensation"
+    ],
+    "reactifact.expectations.stages": [
+      "ExpectationStageAck",
+      "stage_ack_matches"
+    ],
+    "reactifact.expectations.waivers": [
+      "ExpectationWaiver"
     ],
     "reactifact.experiments": [
       "Experiment",
@@ -812,6 +881,7 @@
     "reactifact.guardrails": [
       "DEFAULT_INJECTION_PATTERNS",
       "DenyListGuardrail",
+      "ExpectationGuardrail",
       "Guardrail",
       "GuardrailAction",
       "GuardrailDecision",
@@ -1400,6 +1470,7 @@
     "reactifact.provenance": [
       "CALCULATED_FROM",
       "CONTRADICTED_BY",
+      "CORE_RELATIONS",
       "DEFAULT_RELATIONS",
       "DERIVED_FROM",
       "EXTRACTED_FROM",
@@ -1407,7 +1478,17 @@
       "REFUTED_BY",
       "RESOLVED_FROM",
       "RelationName",
-      "SUPPORTED_BY"
+      "RelationRef",
+      "RelationSpec",
+      "SUPPORTED_BY",
+      "UnknownRelationError",
+      "default_relations",
+      "get_relation",
+      "is_known_relation",
+      "register_relation",
+      "registered_relations",
+      "relation_name",
+      "validate_relation"
     ],
     "reactifact.providers": [
       "AnthropicProvider",
@@ -1519,8 +1600,14 @@
       "Conversation",
       "ConversationMessage",
       "EN_STOPWORDS",
+      "EffectAttempt",
+      "EffectIntent",
+      "EffectLedger",
+      "EffectLockTimeout",
+      "EffectOperationLocked",
       "Handoff",
       "InMemoryObservationStore",
+      "IntentStatus",
       "MapPlan",
       "MapReduceResult",
       "MapReduced",
@@ -1532,7 +1619,9 @@
       "MessageSpec",
       "ObservationStore",
       "ObservationStoreCompactor",
+      "POSTGRES_LEDGER_DDL",
       "PlanExecute",
+      "PruneReport",
       "ReflectionLoop",
       "Router",
       "Skill",
@@ -1675,6 +1764,16 @@
       "TurnFacts",
       "add_turn_context",
       "looks_like_follow_up"
+    ],
+    "reactifact.recipes.effect_ledger": [
+      "EffectAttempt",
+      "EffectIntent",
+      "EffectLedger",
+      "EffectLockTimeout",
+      "EffectOperationLocked",
+      "IntentStatus",
+      "POSTGRES_LEDGER_DDL",
+      "PruneReport"
     ],
     "reactifact.recipes.identity": [
       "add_seed_identity",
@@ -1967,6 +2066,7 @@
       "CalibrationStatus",
       "ErrorAssertions",
       "EventCallback",
+      "FixtureAnchor",
       "FixtureCase",
       "FixtureManifest",
       "GoldenRun",
@@ -2013,6 +2113,7 @@
       "CalibrationOutcome",
       "CalibrationReport",
       "CalibrationStatus",
+      "FixtureAnchor",
       "FixtureCase",
       "FixtureManifest",
       "build_fixture_manifest",
@@ -2369,6 +2470,75 @@
     ]
   },
   "signatures": {
+    "AggregateExpectation": [
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "id",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "description",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "artifact_type",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "artifact_type_id",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "field",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "aggregate",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "op",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "value",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "message",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "severity",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "warn_until",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "owner",
+        "required": false
+      }
+    ],
+    "AggregateOp": [
+      {
+        "kind": "VAR_POSITIONAL",
+        "name": "values",
+        "required": true
+      }
+    ],
     "AmbiguousJoinError": [
       {
         "kind": "POSITIONAL_OR_KEYWORD",
@@ -2977,6 +3147,11 @@
       },
       {
         "kind": "KEYWORD_ONLY",
+        "name": "artifact_type_id",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
         "name": "field",
         "required": false
       },
@@ -2993,6 +3168,21 @@
       {
         "kind": "KEYWORD_ONLY",
         "name": "message",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "severity",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "warn_until",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "owner",
         "required": false
       }
     ],
@@ -3013,6 +3203,11 @@
         "kind": "KEYWORD_ONLY",
         "name": "expectations",
         "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "aggregates",
+        "required": false
       }
     ],
     "ExpectationOp": [
@@ -3022,6 +3217,7 @@
         "required": true
       }
     ],
+    "ExpectationRegistry": [],
     "ExpectationResult": [
       {
         "kind": "KEYWORD_ONLY",
@@ -3036,6 +3232,11 @@
       {
         "kind": "KEYWORD_ONLY",
         "name": "artifact_type",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "artifact_type_id",
         "required": false
       },
       {
@@ -3077,6 +3278,63 @@
         "kind": "KEYWORD_ONLY",
         "name": "manifest_sha256",
         "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "aggregate",
+        "required": false
+      }
+    ],
+    "ExpectationStageAck": [
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "id",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "expectation_id",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "config_sha256",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "warn_until",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "actor",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "reason",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "acknowledged_at",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "expires_at",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "indefinite",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "renewed_from",
+        "required": false
       }
     ],
     "ExpectationViolation": [
@@ -3084,6 +3342,48 @@
         "kind": "POSITIONAL_OR_KEYWORD",
         "name": "result",
         "required": true
+      }
+    ],
+    "ExpectationWaiver": [
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "id",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "expectation_id",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "consumer",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "reason",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "actor",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "expires_at",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "indefinite",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "renewed_from",
+        "required": false
       }
     ],
     "FakeEmbedder": [
@@ -3739,6 +4039,80 @@
         "required": true
       }
     ],
+    "QuarantineCompensation": [
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "marker_id",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "actor",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "reason",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "note",
+        "required": false
+      }
+    ],
+    "QuarantineMarker": [
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "schema_version",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "expectation_id",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "artifact_id",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "artifact_type",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "artifact_type_id",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "artifact_version",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "reason",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "manifest_sha256",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "propagated_from",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "aggregate",
+        "required": false
+      }
+    ],
     "Relation": [
       {
         "kind": "POSITIONAL_OR_KEYWORD",
@@ -3761,6 +4135,28 @@
         "kind": "VAR_POSITIONAL",
         "name": "values",
         "required": true
+      }
+    ],
+    "RelationSpec": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "name",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "description",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "include_in_audit",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "aliases",
+        "required": false
       }
     ],
     "ReplayDrift": [
@@ -4396,6 +4792,13 @@
       }
     ],
     "TypeRegistry": [],
+    "UnknownRelationError": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "relation",
+        "required": true
+      }
+    ],
     "Unlink": [
       {
         "kind": "POSITIONAL_OR_KEYWORD",
@@ -4485,12 +4888,27 @@
         "kind": "POSITIONAL_OR_KEYWORD",
         "name": "artifact",
         "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "detail",
+        "required": false
       }
     ],
     "ValidationReport": [
       {
         "kind": "POSITIONAL_OR_KEYWORD",
         "name": "issues",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "waivers",
+        "required": false
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "stage_acks",
         "required": false
       }
     ],
@@ -4513,6 +4931,11 @@
         "kind": "POSITIONAL_OR_KEYWORD",
         "name": "expectations",
         "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "aggregates",
+        "required": false
       }
     ],
     "classify_replay_reason_code": [
@@ -4558,6 +4981,23 @@
         "required": false
       }
     ],
+    "evaluate_aggregate_expectation": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "expectation",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "artifacts",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "manifest_sha256",
+        "required": false
+      }
+    ],
     "evaluate_expectation": [
       {
         "kind": "POSITIONAL_OR_KEYWORD",
@@ -4581,6 +5021,11 @@
       },
       {
         "kind": "KEYWORD_ONLY",
+        "name": "artifact_type_id",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
         "name": "artifact_version",
         "required": false
       },
@@ -4598,6 +5043,57 @@
         "required": true
       }
     ],
+    "is_quarantined": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "context",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "artifact_id",
+        "required": true
+      }
+    ],
+    "quarantine_markers": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "context",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "artifact_id",
+        "required": false
+      }
+    ],
+    "record_quarantine_compensation": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "context",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "marker_id",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "actor",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "reason",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "note",
+        "required": false
+      }
+    ],
     "record_replay_provenance": [
       {
         "kind": "POSITIONAL_OR_KEYWORD",
@@ -4612,6 +5108,28 @@
       {
         "kind": "KEYWORD_ONLY",
         "name": "artifact_id",
+        "required": false
+      }
+    ],
+    "register_relation": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "name",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "description",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "include_in_audit",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "aliases",
         "required": false
       }
     ],
@@ -4719,6 +5237,18 @@
         "kind": "KEYWORD_ONLY",
         "name": "name",
         "required": false
+      }
+    ],
+    "stage_ack_matches": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "ack",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "expectation",
+        "required": true
       }
     ],
     "tool": [
@@ -4862,6 +5392,16 @@
       {
         "kind": "KEYWORD_ONLY",
         "name": "allow_cycles",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "expectation_waivers",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "expectation_stage_acks",
         "required": false
       }
     ],

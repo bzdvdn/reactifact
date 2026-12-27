@@ -15,12 +15,22 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from datetime import UTC, datetime
+from typing import Any, Literal, cast
 
 from .budget import Budget
 from .consume import Consume, CorrelatedConsume
 from .events import EventType
+from .expectations import (
+    AggregateExpectation,
+    Expectation,
+    ExpectationAction,
+    ExpectationStageAck,
+    ExpectationWaiver,
+    stage_ack_matches,
+)
 from .flow.primitives import Deletion
+from .provenance import is_known_relation
 from .runtime.unit import normalize_groups
 
 Severity = Literal["error", "warning"]
@@ -41,11 +51,17 @@ class ValidationIssue:
     message: str
     agents: tuple[str, ...] = ()
     artifact: str = ""
+    detail: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
 class ValidationReport:
     issues: list[ValidationIssue] = field(default_factory=list)
+    #: Explicit expectation waivers considered while validating (active and
+    #: expired), so validation output can show what was opted out of.
+    waivers: list[dict[str, Any]] = field(default_factory=list)
+    #: Scoped stage-promotion acknowledgments considered while validating.
+    stage_acks: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def errors(self) -> list[ValidationIssue]:
@@ -70,6 +86,8 @@ class ValidationReport:
             "ok": self.ok,
             "errors": len(self.errors),
             "warnings": len(self.warnings),
+            "waivers": list(self.waivers),
+            "stage_acks": list(self.stage_acks),
             "issues": [
                 {
                     "severity": issue.severity,
@@ -77,6 +95,7 @@ class ValidationReport:
                     "message": issue.message,
                     "agents": list(issue.agents),
                     "artifact": issue.artifact,
+                    "detail": dict(issue.detail),
                 }
                 for issue in self.issues
             ],
@@ -86,7 +105,7 @@ class ValidationReport:
         return json.dumps(self.to_dict(), ensure_ascii=False, indent=2)
 
     def render(self) -> str:
-        if not self.issues:
+        if not self.issues and not self.waivers and not self.stage_acks:
             return "reactifact validate: ok"
         lines = [
             f"reactifact validate: {len(self.errors)} error(s), "
@@ -94,8 +113,28 @@ class ValidationReport:
         ]
         for issue in self.issues:
             who = f" [{', '.join(issue.agents)}]" if issue.agents else ""
+            suffix = (
+                " {"
+                + ", ".join(f"{key}={value}" for key, value in issue.detail.items())
+                + "}"
+                if issue.detail
+                else ""
+            )
             lines.append(
-                f"{issue.severity.upper():<7} {issue.code}: {issue.message}{who}"
+                f"{issue.severity.upper():<7} {issue.code}: "
+                f"{issue.message}{who}{suffix}"
+            )
+        for waiver in self.waivers:
+            lines.append(
+                f"WAIVED  {waiver.get('id', '')} "
+                f"({waiver.get('status', 'active')}): expectation "
+                f"{waiver.get('expectation_id', '')} for "
+                f"{waiver.get('consumer', '')}"
+            )
+        for ack in self.stage_acks:
+            lines.append(
+                f"ACK     {ack.get('id', '')} ({ack.get('status', 'active')}): "
+                f"expectation {ack.get('expectation_id', '')}"
             )
         return "\n".join(lines)
 
@@ -445,6 +484,254 @@ def _scratch_issues(report: ValidationReport, agents: Iterable[Any]) -> None:
                 )
 
 
+def _step_all_read_types(step: Any) -> set[str]:
+    """Every type a step reads, including read-only inputs and collections."""
+    types: set[str] = set()
+    effective = getattr(step, "_effective_consumes", None)
+    if effective is not None:
+        types.update(_types_of(effective))
+    wake = step.wake_specs() if hasattr(step, "wake_specs") else None
+    types.update(_types_of(wake or ()))
+    gate = step.gate_specs() if hasattr(step, "gate_specs") else None
+    types.update(_types_of(gate or ()))
+    if getattr(step, "consumes", None):
+        types.update(_types_of(step.consumes))
+    return types
+
+
+def _expectation_consumer_issues(
+    report: ValidationReport,
+    agents: Iterable[Any],
+    waivers: Iterable[ExpectationWaiver],
+    *,
+    now: datetime,
+) -> None:
+    """Warn when a consumer ignores an upstream FLAG expectation.
+
+    A producer whose failed expectation only records an `ExpectationResult`
+    must not silently feed a consumer that never reads that result, unless the
+    consumer has an active explicit waiver. Acknowledging is declared by taking
+    `ExpectationResult` as a param/input; waivers are immutable records with
+    reason/actor/expiry.
+    """
+    agent_list = list(agents)
+    waiver_list = list(waivers)
+    for waiver in waiver_list:
+        report.waivers.append(
+            {
+                "id": waiver.id,
+                "expectation_id": waiver.expectation_id,
+                "consumer": waiver.consumer,
+                "actor": waiver.actor,
+                "reason": waiver.reason,
+                "status": waiver.status(now=now),
+                "expires_at": (
+                    waiver.expires_at.isoformat()
+                    if waiver.expires_at is not None
+                    else ""
+                ),
+                "indefinite": str(waiver.indefinite).lower(),
+            }
+        )
+    flag_producers: list[tuple[Any, str, str, set[str]]] = []
+    for agent in agent_list:
+        for step in agent.steps or ():
+            if (
+                getattr(step, "on_expectation_violation", None)
+                is not ExpectationAction.FLAG
+            ):
+                continue
+            produced = _step_produced_types(step)
+            for expectation in getattr(step, "expectations", ()) or ():
+                types = (
+                    {cast(str, expectation.artifact_type)}
+                    if expectation.artifact_type
+                    else set(produced)
+                )
+                if types:
+                    flag_producers.append((expectation, agent.name, step.name, types))
+    if not flag_producers:
+        return
+    reported: set[tuple[str, str, str, str]] = set()
+    for agent in agent_list:
+        for step in agent.steps or ():
+            reads = _step_all_read_types(step)
+            if "ExpectationResult" in reads:
+                continue
+            for expectation, producer_agent, producer_step, types in flag_producers:
+                if (agent.name, step.name) == (producer_agent, producer_step):
+                    continue
+                for artifact in sorted(types & reads):
+                    key = (agent.name, step.name, expectation.id, artifact)
+                    if key in reported:
+                        continue
+                    relevant = [
+                        waiver
+                        for waiver in waiver_list
+                        if waiver.expectation_id == expectation.id
+                        and waiver.consumer in {step.name, agent.name, "*"}
+                    ]
+                    if any(waiver.is_active(now=now) for waiver in relevant):
+                        continue
+                    reported.add(key)
+                    severity = expectation.effective_severity(now=now)
+                    if relevant:
+                        expired = sorted(
+                            relevant, key=lambda w: (w.expires_at is None, w.id)
+                        )[-1]
+                        report.issues.append(
+                            ValidationIssue(
+                                severity,
+                                "waiver_expired",
+                                f"waiver {expired.id!r} for expectation "
+                                f"{expectation.id!r} on consumer {step.name!r} "
+                                f"expired; {artifact!r} is still consumed "
+                                f"without ExpectationResult. Renew with a new "
+                                "waiver record or declare ExpectationResult.",
+                                (agent.name, step.name),
+                                artifact,
+                            )
+                        )
+                    else:
+                        report.issues.append(
+                            ValidationIssue(
+                                severity,
+                                "unwaived",
+                                f"node {step.name!r} consumes {artifact!r} from "
+                                f"{producer_step!r}, which has FLAG expectation "
+                                f"{expectation.id!r}, without reading "
+                                "ExpectationResult; add an ExpectationResult "
+                                "input or call flow.waive_expectation(...)",
+                                (agent.name, step.name),
+                                artifact,
+                            )
+                        )
+
+
+def _expectation_stage_issues(
+    report: ValidationReport,
+    agents: Iterable[Any],
+    acks: Iterable[ExpectationStageAck],
+    *,
+    now: datetime,
+) -> None:
+    """Report warning→error promotions even when there are zero violations.
+
+    The issue is a notification (severity `warning`) while the effective gate
+    stays `error`. A scoped, active acknowledgment bound to this exact
+    expectation config/deadline suppresses the notice; an expired or
+    config-stale ack lets it resurface.
+    """
+    ack_list = list(acks)
+    for ack in ack_list:
+        report.stage_acks.append(
+            {
+                "id": ack.id,
+                "expectation_id": ack.expectation_id,
+                "actor": ack.actor,
+                "reason": ack.reason,
+                "config_sha256": ack.config_sha256,
+                "status": ack.status(now=now),
+                "expires_at": (
+                    ack.expires_at.isoformat() if ack.expires_at is not None else ""
+                ),
+                "indefinite": str(ack.indefinite).lower(),
+            }
+        )
+    seen: set[str] = set()
+    for agent in agents:
+        for step in agent.steps or ():
+            expectations: list[Expectation | AggregateExpectation] = [
+                *getattr(step, "expectations", ()),
+                *getattr(step, "aggregate_expectations", ()),
+            ]
+            for expectation in expectations:
+                if expectation.id in seen:
+                    continue
+                seen.add(expectation.id)
+                if not expectation.is_promoted(now=now):
+                    continue
+                matching = [
+                    ack for ack in ack_list if stage_ack_matches(ack, expectation)
+                ]
+                if any(ack.is_active(now=now) for ack in matching):
+                    continue
+                expired = [ack for ack in matching if not ack.is_active(now=now)]
+                deadline = expectation.warn_until
+                assert deadline is not None
+                deadline_iso = deadline.isoformat()
+                owner = expectation.owner or "unassigned"
+                if expired:
+                    ack = sorted(expired, key=lambda item: item.id)[-1]
+                    ack_note = (
+                        f"acknowledgment {ack.id!r} expired at "
+                        f"{ack.expires_at.isoformat() if ack.expires_at else 'unknown'}"
+                    )
+                    acknowledged = "expired"
+                    ack_id = ack.id
+                else:
+                    ack_note = "not acknowledged"
+                    acknowledged = "missing"
+                    ack_id = ""
+                report.issues.append(
+                    ValidationIssue(
+                        "warning",
+                        "expectation_stage_promoted",
+                        f"expectation {expectation.id!r} auto-promoted from "
+                        f"warning to error at {deadline_iso} "
+                        f"(owner: {owner}); effective gate is error — {ack_note}",
+                        (agent.name, step.name),
+                        cast(str, expectation.artifact_type),
+                        detail={
+                            "expectation_id": expectation.id,
+                            "old_stage": "warning",
+                            "new_stage": "error",
+                            "effective_stage": "error",
+                            "warn_until": deadline_iso,
+                            "owner": expectation.owner,
+                            "config_sha256": expectation.config_digest(),
+                            "acknowledged": acknowledged,
+                            "ack_id": ack_id,
+                        },
+                    )
+                )
+
+
+def _relation_issues(report: ValidationReport, agents: Iterable[Any]) -> None:
+    """Warn about unregistered provenance relation names on compiled steps.
+
+    This is the static half of relation validation: core `RelationName` values
+    and `register_relation(...)` specs pass; unregistered custom strings warn
+    (strict validation turns the warning into an error). Dynamic links created
+    inside a node are reported at runtime as an `unregistered_relation` trace
+    decision; persisted old contexts remain readable.
+    """
+    for agent in agents:
+        for step in agent.steps or ():
+            relations: set[str] = set()
+            default = getattr(step, "_default_relation", None)
+            if isinstance(default, str) and default:
+                relations.add(default)
+            param_relations = getattr(step, "_param_relations", {}) or {}
+            for relation in param_relations.values():
+                if isinstance(relation, str) and relation:
+                    relations.add(relation)
+            for relation in sorted(relations):
+                if is_known_relation(relation):
+                    continue
+                report.issues.append(
+                    ValidationIssue(
+                        "warning",
+                        "unregistered_relation",
+                        f"step {step.name!r} uses unregistered provenance "
+                        f"relation {relation!r}; register it with "
+                        "register_relation(...) or use a core RelationName",
+                        (agent.name, step.name),
+                        detail={"relation": relation},
+                    )
+                )
+
+
 def validate_contracts(
     *,
     steps: Iterable[Any] | None = None,
@@ -454,6 +741,8 @@ def validate_contracts(
     resource_types: Iterable[type | str] = (),
     budget: Budget | None = None,
     allow_cycles: bool | Iterable[type | str] = False,
+    expectation_waivers: Iterable[ExpectationWaiver] = (),
+    expectation_stage_acks: Iterable[ExpectationStageAck] = (),
 ) -> ValidationReport:
     """Checks artifact-contract reachability without running anything.
 
@@ -483,6 +772,10 @@ def validate_contracts(
 
     Multiple producers of one artifact type are normal in a reactive graph;
     they are not reported as a contract problem.
+
+    `expectation_waivers=` are explicit immutable waiver records. An active
+    waiver suppresses the `unwaived` consumer-safety diagnostic; an expired one
+    re-enables it as `waiver_expired` at the expectation's effective severity.
     """
     agent_list = normalize_groups(
         steps=list(steps) if steps is not None else None,
@@ -744,6 +1037,19 @@ def validate_contracts(
                 )
             )
 
+    _relation_issues(report, agent_list)
+    _expectation_stage_issues(
+        report,
+        agent_list,
+        expectation_stage_acks,
+        now=datetime.now(UTC),
+    )
+    _expectation_consumer_issues(
+        report,
+        agent_list,
+        expectation_waivers,
+        now=datetime.now(UTC),
+    )
     return report
 
 

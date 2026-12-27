@@ -31,7 +31,7 @@ from reactifact.recipes import (
 from reactifact.tracing import Tracer
 
 from examples.support.models import Decision, Order, Policy, Question, Reply
-from examples.support.services import OrderRepository, PolicyBook
+from examples.support.services import OrderRepository, PolicyBook, RefundLedger
 from examples.support.steps import (
     ask_or_answer,
     decide,
@@ -44,14 +44,15 @@ from examples.support.steps import (
 ROOT = Path(__file__).resolve().parent
 DEFAULT_DATA = ROOT / "data"
 
-#: Pre-registered 0.46 expectations for the deterministic decision step. They
-#: are checked before commit; the content-addressed manifest is seeded into the
-#: Context and surfaced in `AuditReport.expectation_manifests`.
+#: Pre-registered expectations for the deterministic decision step. The model
+#: class is resolved to its canonical `artifact_type_id`; the content-addressed
+#: manifest is seeded into the Context and surfaced in
+#: `AuditReport.expectation_manifests`.
 SUPPORT_EXPECTATIONS: tuple[Expectation, ...] = (
     Expectation(
         id="refund-non-negative",
         description="a refund amount is never negative",
-        artifact_type=Decision.__name__,
+        artifact_type=Decision,
         field="amount",
         op=ExpectationOp.GE,
         value=0,
@@ -60,7 +61,7 @@ SUPPORT_EXPECTATIONS: tuple[Expectation, ...] = (
     Expectation(
         id="refund-supported-currency",
         description="refund currency is one of the supported currencies",
-        artifact_type=Decision.__name__,
+        artifact_type=Decision,
         field="currency",
         op=ExpectationOp.IN,
         value=["USD", "EUR", "GBP"],
@@ -154,6 +155,7 @@ def build_resources(
     resources = RuntimeResources(llm=llm)
     resources.register(OrderRepository, OrderRepository(data / "orders.json"))
     resources.register(PolicyBook, PolicyBook(data))
+    resources.register(RefundLedger, RefundLedger())
     return resources
 
 

@@ -187,6 +187,16 @@ tool-агентов (`create_tool_agent`), `map_reduce`, `swarm` и core `reacti
 Answer ──supported_by──► Claim ──derived_from──► Evidence ──extracted_from──► Doc
 ```
 
+Core-связи живут в `RelationName` (`SUPPORTED_BY`, `DERIVED_FROM`,
+`CALCULATED_FROM`, ...). Прикладные рёбра регистрируются через
+`register_relation("refund_of", include_in_audit=True) -> RelationSpec`;
+handle `RelationSpec` принимается везде, где пишется связь, хранится как строка
+имени, а зарегистрированные связи с `include_in_audit=True` по умолчанию
+обходятся `build_report()`. Незарегистрированные имена связей дают warning в
+`flow.validate()` (`unregistered_relation`) и записываются как trace decisions
+для динамических ссылок; чтение старых сохранённых контекстов остаётся
+толерантным.
+
 Зачем это нужно:
 
 - **Объяснимость** — «покажи источники» это запрос к графу, а не память модели.

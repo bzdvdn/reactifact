@@ -27,6 +27,7 @@ from ..patches import (
     Unlink,
     Update,
 )
+from ..provenance import RelationRef, relation_name
 from ..relations import RelationGraph
 from ..resources import RuntimeResources
 from ..streaming import EventHub, ProgressEvent, ProgressKind, QueueEvent
@@ -465,34 +466,44 @@ class Context:
 
     # ---- Relations: the artifact graph (§15) ----
 
-    def link(self, source_id: str, relation: str, target_id: str) -> Relation:
+    def link(self, source_id: str, relation: RelationRef, target_id: str) -> Relation:
         """Establishes a link `source_id —relation→ target_id` (idempotently, §42)."""
-        return self._relations.link(source_id, str(relation), target_id)
+        return self._relations.link(source_id, relation_name(relation), target_id)
 
     def unlink(
         self,
         source_id: str,
-        relation: str | None = None,
+        relation: RelationRef | None = None,
         target_id: str | None = None,
     ) -> int:
         """Removes links; `relation`/`target_id` = None mean "any"."""
-        return self._relations.unlink(source_id, relation, target_id)
+        return self._relations.unlink(
+            source_id,
+            relation_name(relation) if relation is not None else None,
+            target_id,
+        )
 
     def relations(
         self,
         source_id: str | None = None,
-        relation: str | None = None,
+        relation: RelationRef | None = None,
         target_id: str | None = None,
     ) -> list[Relation]:
         """All links, optionally filtered by any edge component."""
-        return self._relations.relations(source_id, relation, target_id)
+        return self._relations.relations(
+            source_id,
+            relation_name(relation) if relation is not None else None,
+            target_id,
+        )
 
-    def incoming(self, target_id: str, relation: str | None = None) -> list[Relation]:
+    def incoming(
+        self, target_id: str, relation: RelationRef | None = None
+    ) -> list[Relation]:
         """Links pointing at `target_id` (for provenance: who references what)."""
         return self.relations(target_id=target_id, relation=relation)
 
     def related(
-        self, source_id: str, relation: str | None = None
+        self, source_id: str, relation: RelationRef | None = None
     ) -> list[Artifact[Any]]:
         """Target artifacts of outgoing links (existing ones; "dangling" ones are skipped)."""
         targets: list[Artifact[Any]] = []
@@ -508,7 +519,7 @@ class Context:
         self,
         artifact: Artifact[Any] | str,
         *,
-        relations: Iterable[str] | None = None,
+        relations: Iterable[RelationRef] | None = None,
         max_depth: int | None = None,
     ) -> list[ProvenanceLink]:
         """Walk the provenance edges behind `artifact`, breadth-first.
@@ -523,7 +534,11 @@ class Context:
         it was derived from), the same direction as `context.related()`.
         """
         root_id = artifact if isinstance(artifact, str) else artifact.id
-        allowed = set(relations) if relations is not None else None
+        allowed = (
+            {relation_name(item) for item in relations}
+            if relations is not None
+            else None
+        )
         links: list[ProvenanceLink] = []
         seen = {root_id}
         queue: list[tuple[str, int]] = [(root_id, 0)]
@@ -547,7 +562,7 @@ class Context:
         self,
         artifact: Artifact[Any] | str,
         *,
-        relations: Iterable[str] | None = None,
+        relations: Iterable[RelationRef] | None = None,
         max_depth: int | None = None,
     ) -> list[str]:
         """Source locators behind `artifact` (the citation list, as a query).

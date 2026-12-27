@@ -62,7 +62,14 @@ result = app.run(Question(text="hello"))
 
 Привяжите типизированные `Expectation` к ноде; они проверяются после возврата
 ноды и до коммита патча. `ExpectationOp` и `ExpectationAction` — enum'ы, а не
-строковые флаги:
+строковые флаги. В Python-коде `artifact_type=` принимает класс Pydantic-модели
+(предпочтительно) или строку; `ExpectationManifest`/receipts хранят
+отображаемое имя плюс канонический `artifact_type_id`
+(`reactifact.types.type_id_of(model)` — зарегистрированный стабильный `type_id`
+или qualified name) и матчатся по `Artifact.data_type`. Legacy-ожидания только
+со строковым именем сохраняют поведение матчинга/digest'ов 0.46, а
+`register(Model, type_id=..., aliases=[...])` сохраняет receipts стабильными
+при переименовании/переносе модели:
 
 ```python
 # not-run: illustrative — Question/Answer — модели выше
@@ -89,11 +96,80 @@ out = flow.node(
 `BLOCK` бросает `ExpectationViolation` до коммита; `FLAG` записывает
 типизированный артефакт `ExpectationResult` (с `artifact_id`) и trace-decision
 `expectation_failed`, не роняя run — удобно для пост-фактум анализа.
+`QUARANTINE` коммитит созданный артефакт с типизированным `QuarantineMarker`
+(никогда не retroactive undo); `ExpectationGuardrail` композирует ожидание с
+`GuardrailPolicy`.
+
 `flow.expectation_manifest()` возвращает content-addressed
 `ExpectationManifest`; runtime кладёт его в Context до первого хода, а
 `AuditReport` отдаёт `expectation_manifests` / `expectation_results`, так что
 receipt можно сверить с обязательством, зафиксированным до исполнения.
-Кросс-артефактные/агрегатные предикаты и UI реестра ожиданий — следующие шаги.
+
+### Агрегатные ожидания и безопасность потребителей
+
+`AggregateExpectation` охватывает несколько артефактов одного типа (например,
+все `MessageGrade` перед вердиктом), а `ExpectationRegistry` фиксирует именованные
+определения по `(id, version)`:
+
+```python
+# not-run: illustrative — Grade/Answer — ваши модели
+from reactifact import AggregateExpectation, AggregateOp, ExpectationOp
+
+flow.node(
+    verdict,
+    inputs={"question": question},
+    name="verdict",
+    aggregate_expectations=[
+        AggregateExpectation(
+            id="all-grades-present",
+            artifact_type="MessageGrade",
+            aggregate=AggregateOp.COUNT,
+            op=ExpectationOp.GE,
+            value=2,
+        )
+    ],
+)
+```
+
+Потребитель типа, созданного `FLAG`-ожиданием, должен читать
+`ExpectationResult` (подтвердить отклонение) либо быть покрыт явным
+`ExpectationWaiver`, добавленным через `flow.waive_expectation(expectation_id,
+consumer, reason=..., actor=..., expires_at=... | indefinite=True)`. Waivers —
+append-only записи, видимые в `flow.describe()`, validation reports и trace
+decisions (`expectation_waived` / `expectation_waiver_expired`); истёкший waiver
+снова включает диагностику как `waiver_expired`. Per-expectation
+`severity="warning"|"error"`, опциональный `warn_until` и `owner` управляют тем,
+когда consumer gate становится ошибкой. После наступления `warn_until`
+`flow.validate()` выдаёт `expectation_stage_promoted` как warning-level notice
+даже при отсутствии нарушений (эффективный gate остаётся `error`). Явный
+`flow.acknowledge_stage_promotion(...)` добавляет scoped
+`ExpectationStageAck` (привязанный к config digest ожидания и `warn_until`, с
+reason/actor и `expires_at` или явным `indefinite=True`), который подавляет
+только этот notice; изменение конфига или expiry возвращают его, а ack никогда
+не понижает gate. `flow.describe()` показывает стадии ожиданий и
+подтверждения.
+
+```python
+# not-run: illustrative
+flow.waive_expectation(
+    "positive-amount",
+    "receive",
+    reason="legacy reply path is audited downstream",
+    actor="team:payments",
+    indefinite=True,
+)
+```
+
+### Карантин и taint
+
+С `on_expectation_violation=ExpectationAction.QUARANTINE` созданный артефакт
+коммитится с `QuarantineMarker`. Потребители включают это явно через
+`quarantine_policy="skip"` (не запускаться на помеченных входах) или
+`"propagate"` (помечать выходы, производные от помеченного входа); значение по
+умолчанию `"ignore"` сохраняет observe-only поведение.
+`quarantine_markers(context, artifact_id)` и `is_quarantined` смотрят маркеры;
+`record_quarantine_compensation` записывает явное компенсирующее действие новым
+артефактом, а не притворяется отменой исходного коммита.
 
 ## HITL: человек — полноценный участник
 

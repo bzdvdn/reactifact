@@ -144,3 +144,29 @@ from reactifact import CALCULATED_FROM
 Используйте `SUPPORTED_BY` для ответов/утверждений,
 `CALCULATED_FROM`/`DERIVED_FROM` для производных данных. Импортируйте константы
 отношений из `reactifact`, не пишите строки в прикладном коде.
+
+Кастомные связи регистрируются явно и получают типизированный handle:
+
+```python
+from reactifact import register_relation
+
+REFUND_OF = register_relation(
+    "refund_of",
+    description="refund decision derived from an order",
+    include_in_audit=True,
+)
+```
+
+`register_relation` возвращает `RelationSpec` (сериализуется как строка имени;
+`RelationRef = RelationName | RelationSpec | str`). `Linked.links`,
+`flow.node(provenance=...)`, `Context.link`, `Effects.link`, `Patch.link` и
+`relation=` у рецептов принимают его, а сохранённое состояние/сессии по-прежнему
+хранят строки. Некорректные имена отклоняются; кастомные имена — lower
+snake_case. Незарегистрированные строковые связи дают warning
+`unregistered_relation` в `flow.validate()` (ошибку при `compile(strict=True)`)
+и trace decision `unregistered_relation` для динамических `Linked`-ссылок, а
+старые сохранённые контексты остаются читаемыми. `build_report()` по умолчанию
+обходит core `DEFAULT_RELATIONS` плюс зарегистрированные specs с
+`include_in_audit=True`; передайте `relations=[...]` для переопределения или
+`include_in_audit=False` для не-провенансных связей, которые не нужны в
+receipts.

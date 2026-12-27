@@ -321,7 +321,21 @@ with node-level expectations) are surfaced by
 `AuditReport.expectation_manifests`; `FLAG` failures add typed
 `ExpectationResult` artifacts to `AuditReport.expectation_results`. Both are
 rendered in the Markdown receipt, so an auditor can compare the recorded
-outcome with expectations committed before execution.
+outcome with expectations committed before execution. `QUARANTINE` failures
+also add typed `QuarantineMarker` artifacts, and explicit waiver decisions
+appear as `expectation_waived` / `expectation_waiver_expired` trace decisions
+while `flow.describe()` lists waiver records. A `warn_until` expiry promotes
+the gate to `error` and surfaces an `expectation_stage_promoted` validation
+notice (with owner/deadline and any expired/active acknowledgment) even when
+there are no violations; `flow.describe()` shows the effective stage, owner,
+canonical `artifact_type_id` and `ExpectationStageAck` records.
+
+`TableSnapshot` artifacts (warehouse/table reads with `query_sha256`,
+`result_sha256`, `snapshot_id`/`as_of` and environment metadata kept separate)
+are collected by `AuditReport.table_snapshots` and rendered as a **Table
+snapshots** section in the Markdown receipt. See [Testing](testing.md) for
+`WarehouseSource` capture and the verification verdicts (`match`, `drift`,
+`unverifiable`, `same_extraction_newer_engine`, `environment_drift`).
 
 ### Retention (disk and audit)
 

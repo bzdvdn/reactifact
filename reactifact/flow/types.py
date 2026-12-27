@@ -9,7 +9,7 @@ from ..artifacts import Artifact, ArtifactType
 from ..branching.cases import Case
 from ..consume import Consume
 from ..effects import Handle
-from ..provenance import RelationName
+from ..provenance import RelationRef
 
 #: A plain typed Python callable accepted as a Flow node.
 NodeCallable: TypeAlias = Callable[..., object]
@@ -28,7 +28,7 @@ BranchCase: TypeAlias = Case
 
 #: A provenance link target: an artifact handle, planned handle, or id.
 LinkTarget: TypeAlias = "Artifact[Any] | Handle[Any] | str"
-LinkSpec: TypeAlias = "tuple[RelationName | str, LinkTarget]"
+LinkSpec: TypeAlias = "tuple[RelationRef, LinkTarget]"
 
 __all__ = [
     "BranchCase",

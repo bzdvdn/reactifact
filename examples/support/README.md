@@ -87,7 +87,7 @@ chat = build_chat(store=store, llm=my_provider)  # chat/web
 ```text
 support/
 ├── models.py       # Question, Order, Policy, Decision, Reply
-├── services.py     # OrderRepository + PolicyBook (knowledge retrieval)
+├── services.py     # OrderRepository + PolicyBook + RefundLedger
 ├── steps.py        # fetch_order tool → policy → decide → ask/reply → finalize
 ├── pipeline.py     # FLOW, resources, Chat hooks
 ├── receipt.py      # audit receipt: build_report + compact summary
@@ -119,10 +119,14 @@ support/
 - **Idempotency is business-keyed.** `Order`, `Policy` and `Decision` use
   stable order-scoped ids, and `Decision.refund_key` is `refund:{order_id}`.
   The same order asked about in two sessions—or after a policy version
-  bump—yields the same external refund idempotency key instead of two credits;
-  the refund call (when you add one) must pass that key to the payment API and
-  enforce a unique `(order_id, kind)` intent in its ledger. `policy_version`
-  stays in the Decision content hash and approval binding for audit.
+  bump—yields the same external refund idempotency key instead of two credits.
+  Auto-approved and manager-approved paths reserve an immutable intent row via
+  `RefundLedger` (the in-memory `EffectLedger` recipe, keyed by
+  `refund:{order_id}` with amount/currency payload) before returning the reply;
+  attempts, the external payment call and the reconciler stay at the production
+  payment boundary, and the demo makes no external call. `policy_version` stays
+  in the Decision content hash and approval binding for audit, not in the
+  ledger identity.
 - **Human-in-the-loop is state.** The over-limit branch returns a
   `PendingQuestion(kind="approval")`; the approval recipe turns the next chat
   message into `ApprovalDecision`, and `finalize` closes the reply. No separate
@@ -165,10 +169,12 @@ support/
   pre-registered `ExpectationManifest` and any `ExpectationResult` artifacts.
 - **Expectations are pre-committed control.** `decide` attaches two
   `ExpectationAction.BLOCK` checks (`refund-non-negative`,
-  `refund-supported-currency`). They are evaluated after the node returns and
-  before its patch commits: a bad `Decision` never exists for downstream nodes,
-  a valid run has the content-addressed manifest seeded before execution, and
-  the receipt shows that exact manifest hash.
+  `refund-supported-currency`) using `Decision` as the model class, which
+  resolves to the canonical `artifact_type_id` in the manifest/receipt. They
+  are evaluated after the node returns and before its patch commits: a bad
+  `Decision` never exists for downstream nodes, a valid run has the
+  content-addressed manifest seeded before execution, and the receipt shows
+  that exact manifest hash and canonical type id.
 - **Demo dedupe, not production reconciliation.** `decide` returns `None` when
   a `Decision` for the order already exists, so a join that wakes twice commits
   once. That is an app-level single-run guard; a production flow that must
@@ -181,13 +187,13 @@ support/
 | Claim | Implementation | Test(s) |
 | --- | --- | --- |
 | Refund arithmetic is Python-owned; the model only phrases | `steps.py::decide`, `steps.py::_compose` | `test_auto_refund_links_the_decision_and_policy`, `test_negative_llm_paths_keep_decision_amount_and_order_id` |
-| Refund idempotency is the business order key | `steps.py::refund_key` | `test_decision_and_refund_key_are_stable_across_sessions` |
+| Refund idempotency is the business order key | `steps.py::refund_key`, `services.py::RefundLedger` | `test_decision_and_refund_key_are_stable_across_sessions`, `test_support_refund_ledger_records_business_key_intent` |
 | Approval binds exact Decision hash + TTL and never auto-applies stale/unverifiable rows | `steps.py::_approval_problem`, `steps.py::finalize` | `test_approval_is_bound_to_decision_hash_and_expires`, `test_finalize_records_stale_approval_state_not_rejection`, `test_finalize_accepts_legacy_approval_and_marks_legacy_state`, `test_finalize_marks_unverifiable_approval` |
 | Every `unverifiable` approval carries a registered reason code; pre-code rows stay `unverifiable` | `steps.py::_approval_problem`, `models.py::Reply`, `reactifact/recipes/approval/models.py` | `test_unverifiable_approval_carries_stable_reason_code`, `test_old_unverifiable_reply_fixture_stays_valid_without_reason_code` |
 | A pending approval that no longer matches its Decision is surfaced `stale` before `finalize` | `steps.py::pending_approval_state`, `pipeline.py::terminal_reply`, `pipeline.py::support_state` | `test_pending_approval_is_surfaced_stale_before_finalize` |
 | Frozen legacy canonicalizer/tag; current scheme tagged | `reactifact/legacy/canonical_json_v1.py`, `steps.py` | `tests/test_legacy_canonical.py`, approval tests above |
 | Receipt states scope/algorithm/canonicalization/versions and policy metadata | `receipt.py`, `reactifact/audit.py` | `test_support_receipt_surfaces_pre_registered_expectations_and_versions`, `test_support_web_receipt_endpoint` |
-| Expectations are pre-registered, checked pre-commit and surfaced in the receipt | `pipeline.py::SUPPORT_EXPECTATIONS`, `reactifact/expectations.py` | `test_support_receipt_surfaces_pre_registered_expectations_and_versions`, `test_support_expectation_blocks_unsupported_currency`, `tests/test_expectations.py` |
+| Expectations are pre-registered, checked pre-commit and surfaced in the receipt with canonical model type id | `pipeline.py::SUPPORT_EXPECTATIONS`, `reactifact/expectations/` | `test_support_receipt_surfaces_pre_registered_expectations_and_versions`, `test_support_expectation_blocks_unsupported_currency`, `tests/test_expectations.py` |
 
 ## Benchmark
 

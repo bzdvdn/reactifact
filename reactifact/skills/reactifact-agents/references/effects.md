@@ -46,7 +46,30 @@ def answer(question: Artifact[Question], evidence: Evidence) -> Linked[Artifact[
 
 `provenance=` on `flow.node` defaults to `DERIVED_FROM`: created artifacts link
 to the triggering/gating inputs. Use `provenance=None` when the node provides
-its own links, or pass an explicit relation name/`True`.
+its own links, or pass an explicit `RelationName`/`RelationSpec`/`True`.
+
+Custom relations are typed and validated via `reactifact.register_relation`:
+
+```python
+# not-run: illustrative
+from reactifact import Linked, register_relation
+
+REFUND_OF = register_relation(
+    "refund_of",
+    description="refund derived from an order",
+    include_in_audit=True,
+)
+
+# Linked(..., links=((REFUND_OF, order_artifact),))
+```
+
+Core `RelationName` constants and registered `RelationSpec`s are accepted by
+`Linked.links`, `flow.node(provenance=...)`, `Context.link`, `Effects.link`,
+`Patch.link` and recipe `relation=`; storage stays the relation name string.
+Unregistered strings warn in `flow.validate()` (`unregistered_relation`) and
+record a trace decision for dynamic links; `compile(strict=True)` escalates the
+warning. `build_report()` follows core relations plus registered specs with
+`include_in_audit=True` by default.
 
 ## Stable ids and idempotency
 
@@ -83,8 +106,8 @@ handle = effects.create(Answer(text="..."), id="ans:q1")    # stable id
 effects.create_once(SearchDone(qid=q), id=f"search:{q}")    # idempotent
 effects.upsert(Summary(qid=q, text="..."), id=f"summary:{q}")
 effects.update(report, status="approved")
-effects.link(answer, "supported_by", evidence)
-effects.unlink(answer, "supported_by", evidence)
+effects.link(answer, SUPPORTED_BY, evidence)
+effects.unlink(answer, SUPPORTED_BY, evidence)
 effects.delete(scratch)
 ```
 

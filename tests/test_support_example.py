@@ -623,19 +623,32 @@ def test_support_receipt_surfaces_pre_registered_expectations_and_versions(tmp_p
         latest_reply,
         receipt_summary,
     )
+    from examples.support.services import RefundLedger
     from reactifact.expectations import ExpectationManifest
+    from reactifact.types import type_id_of
 
+    app = build_app()
     result = asyncio.run(
-        ScenarioLab(build_app()).run(
-            Question(text="refund ORD-1042", order_id="ORD-1042")
-        )
+        ScenarioLab(app).run(Question(text="refund ORD-1042", order_id="ORD-1042"))
     )
+    ledger = app.resources.require(RefundLedger)
+    intent = ledger.intent("ORD-1042")
+    decision = result.context.latest(Decision)
+    assert intent is not None and decision is not None
+    assert intent.idempotency_key == "refund:ORD-1042"
+    assert intent.status.value == "pending"
+    assert intent.payload["amount"] == decision.data.amount
+    assert intent.payload["currency"] == decision.data.currency
+    assert ledger.attempts("ORD-1042") == []
     reply = latest_reply(result.context)
     assert reply is not None
     manifest = FLOW.expectation_manifest()
     assert {item.id for item in manifest.expectations} == {
         "refund-non-negative",
         "refund-supported-currency",
+    }
+    assert {item.artifact_type_id for item in manifest.expectations} == {
+        type_id_of(Decision)
     }
     seeded = result.context.latest(ExpectationManifest)
     assert seeded is not None
@@ -658,6 +671,32 @@ def test_support_receipt_surfaces_pre_registered_expectations_and_versions(tmp_p
     summary = receipt_summary(report)
     assert any("canonical-json-v1" in line for line in summary)
     assert any("expectations: manifest=" in line for line in summary)
+
+
+def test_support_refund_ledger_records_business_key_intent() -> None:
+    from examples.support.models import Decision
+    from examples.support.services import RefundLedger
+
+    app = build_app()
+    result = asyncio.run(
+        ScenarioLab(app).run(Question(text="refund ORD-1042", order_id="ORD-1042"))
+    )
+    decision = result.context.latest(Decision)
+    ledger = app.resources.require(RefundLedger)
+    intent = ledger.intent("ORD-1042")
+    assert decision is not None and intent is not None
+    assert intent.idempotency_key == "refund:ORD-1042"
+    assert intent.status.value == "pending"
+    assert intent.payload["amount"] == decision.data.amount
+    assert intent.payload["currency"] == decision.data.currency
+    assert intent.payload["refund_key"] == decision.data.refund_key
+    assert ledger.attempts("ORD-1042") == []
+
+    denied = asyncio.run(
+        ScenarioLab(app).run(Question(text="refund ORD-3301", order_id="ORD-3301"))
+    )
+    assert denied.context.latest(Decision) is not None
+    assert ledger.intent("ORD-3301") is None
 
 
 def test_support_expectation_blocks_unsupported_currency(tmp_path):

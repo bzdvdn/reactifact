@@ -7,9 +7,11 @@ A **Source** is a retrieval capability. Vector search is one strategy, not
 first-class today, and **embeddings are optional**. The `Source` protocol
 (`reactifact/sources.py`) is intentionally small so this list grows by adding
 implementations, not by changing the abstraction — direct API, keyword, and
-SQL sources are on the roadmap, not yet shipped (see
-[roadmap](../roadmap.md#next)); don't reach for them until they land. Sources
-live in `Context.resources.sources`.
+SQL `Source` classes are on the roadmap, not yet shipped (see
+[roadmap](../roadmap.md#next)); don't reach for them until they land. The
+warehouse snapshot capture protocol (`WarehouseSource`/`TableSnapshot`, see
+below) exists for SQL/table read auditing, but it is not a `Source`
+implementation. Sources live in `Context.resources.sources`.
 
 A `Source` answers *how to retrieve at query time*. To build and incrementally
 update an index from documents, use [`reactifact.knowledge`](knowledge.md) and
@@ -95,6 +97,59 @@ bytes against the pinned digest. This certifies the extraction step; it does
 not claim the source itself is truthful.
 
 The [`add_materialize_doc` recipe](recipes.md) encodes exactly this flow.
+
+## Warehouse/table snapshot captures
+
+SQL/warehouse reads pin a time-slice, not just an artifact version. Subclass
+`WarehouseSource` and implement `read_table(...) -> TableRead`; `capture(...)`
+produces a `TableSnapshot` and can archive result bytes in a `CaptureStore`:
+
+```python
+# not-run: illustrative
+from reactifact.capture import (
+    InMemoryCaptureStore,
+    TableRead,
+    WarehouseSource,
+    verify_table_snapshot,
+)
+
+class SalesWarehouse(WarehouseSource):
+    def read_table(self, *, table, query, params, partition=""):
+        # query your warehouse; return rows/raw bytes + source identity
+        return TableRead(
+            rows=rows,
+            snapshot_id="warehouse-snapshot-id",
+            as_of="2026-12-26T00:00:00Z",
+            environment={"engine": "postgres", "engine_version": "16.2"},
+        )
+
+snapshot = await SalesWarehouse("warehouse:sales", warehouse="analytics").capture(
+    table="refunds",
+    query="SELECT amount, currency FROM refunds WHERE day = :day",
+    params={"day": "2026-12-26"},
+    capture_store=InMemoryCaptureStore(),
+)
+check = verify_table_snapshot(
+    snapshot,
+    rows=restated_rows,
+    snapshot_id=live_snapshot_id,
+    as_of=live_as_of,
+    environment=live_environment,
+)
+```
+
+`query_sha256` covers the canonical query, bound params and extraction
+contract; `result_sha256` pins exact result bytes; `snapshot_id`/`as_of` are
+temporal identity; environment metadata (engine/schema/column version,
+collation/timezone/planner settings) is kept separate; `capture_sha256` binds
+the identity tuple so corrected-then-reverted bytes at a different time do not
+collapse. `verify_table_snapshot` checks semantics first, then content, then
+temporal identity, then environment: verdicts are `match`, `drift`,
+`unverifiable` (including partial captures with no snapshot id/archive),
+`same_extraction_newer_engine` and `environment_drift`. Matching bytes with a
+different snapshot id/as-of is `drift` with `content_matches=True` and
+`temporal_matches=False`; it never reports clean. Direct DB/tool reads that
+bypass capture stay partial and cannot claim snapshot pinning.
 
 ## Typical retrieval stages in a demo
 

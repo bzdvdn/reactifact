@@ -140,6 +140,31 @@ def report_to_dict(report: ContractReport) -> dict[str, Any]:
         payload["wiring"] = report.wiring.to_dict()
     if report.stages:
         payload["stages"] = [_stage_dict(stage) for stage in report.stages]
+    if report.expectation_waivers:
+        payload["expectation_waivers"] = [
+            waiver.model_dump(mode="json") for waiver in report.expectation_waivers
+        ]
+    if report.expectations:
+        payload["expectations"] = [
+            {
+                "id": item.id,
+                "kind": item.kind,
+                "artifact_type": item.artifact_type,
+                "artifact_type_id": item.artifact_type_id,
+                "aggregate": item.aggregate,
+                "severity": item.severity,
+                "effective_severity": item.effective_severity,
+                "warn_until": item.warn_until,
+                "owner": item.owner,
+                "promoted": item.promoted,
+                "acknowledged": item.acknowledged,
+            }
+            for item in report.expectations
+        ]
+    if report.expectation_stage_acks:
+        payload["expectation_stage_acks"] = [
+            ack.model_dump(mode="json") for ack in report.expectation_stage_acks
+        ]
     return payload
 
 

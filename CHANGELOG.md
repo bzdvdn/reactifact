@@ -4,6 +4,80 @@ All notable changes to **reactifact** are documented here as releases are cut.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 [SemVer](https://semver.org/) with `rc` marks for pre-releases.
 
+## [Unreleased]
+
+### Added
+
+- **Audit and approval hardening from the 0.47 line.** Public API snapshot
+  (`tests/fixtures/public_api.json`, `docs/en/api-stability.md`) and version
+  consistency checks; typed-Flow determinism/scheduler/execution-model contract
+  tests; `code_version`/`code_version_dirty` default from `git describe` with
+  env override; `ApprovalReasonCode` registry beside `UNVERIFIABLE` approvals;
+  proactive `stale`/`expired` pending-approval surfacing; namespaced replay
+  drift `reason_code` registry with write-strict/read-tolerant classification
+  and export; widened frozen `canonical-json-v1` vectors; and the
+  `docs/en/claims.md` claim-to-test map.
+- **Provenance relation registry and validation.** `RelationSpec` +
+  `register_relation(...)` registers custom provenance edges with description,
+  `include_in_audit` and aliases; `RelationRef = RelationName | RelationSpec |
+  str` is accepted by `Linked`, `flow.node(provenance=...)`,
+  `connect(relate=...)`, `Context.link`, `Effects.link`, `Patch.link` and recipe
+  `relation=` while storage stays string-keyed. `flow.validate()` emits
+  `unregistered_relation` warnings for unknown relations (errors under
+  `compile(strict=True)`), dynamic links record an `unregistered_relation`
+  trace decision, `build_report()` follows core + registered audit relations by
+  default, and old persisted contexts remain read-tolerant.
+- **Expectations package split.** `reactifact.expectations` is now a package
+  split into internal submodules (`models`, `evaluation`, `waivers`, `stages`,
+  `quarantine`); existing imports from `reactifact.expectations` and the root
+  `reactifact` namespace stay unchanged.
+- **Fixture protocol hardening.** `FixtureAnchor` records witnessed
+  `frozen_at`/`published_ref`/`witnessed_by`; `FixtureManifest` rejects vague
+  scope strings and exposes protocol warnings; `CalibrationReport` separates
+  `fixture_authored_by` from `extractor_author` and surfaces anchor/protocol
+  warnings without pretending an unanchored manifest was witnessed.
+- **Expectation extensions and consumer safety.** `AggregateExpectation` /
+  `AggregateOp` evaluate cross-artifact predicates (`count`, `sum`, `min`,
+  `max`, `mean`, `all`, `any`, `distinct_count`) pre-commit; versioned
+  `ExpectationRegistry` pins `(id, version)` definitions and builds manifests;
+  `ExpectationManifest` keeps 0.46 digests when no aggregates exist;
+  `flow.validate()` warns `unwaived` when a consumer of a `FLAG` expectation
+  does not read `ExpectationResult`; explicit `ExpectationWaiver` records
+  (`reason`, `actor`, `expires_at` or explicit indefinite, renewals append)
+  surface in `describe()`, validation reports and trace decisions; expired
+  waivers report `waiver_expired`; per-expectation `severity` and `warn_until`
+  control the gate severity. `Expectation.artifact_type` and
+  `AggregateExpectation.artifact_type` accept a Pydantic model class or string:
+  the manifest/receipt keeps the display name plus canonical
+  `artifact_type_id = type_id_of(model)` (registered stable `type_id` or
+  qualified name), matches `Artifact.data_type`, resolves registered
+  aliases/renames, and still honors legacy name-only strings and 0.46 manifest
+  digests. Expectations also carry optional `owner`;
+  `flow.validate()` reports `expectation_stage_promoted` (a warning-level
+  notification even with zero violations) once `warn_until` passes, while the
+  effective gate remains `error`; `flow.acknowledge_stage_promotion(...)`
+  appends a config/deadline-bound `ExpectationStageAck` (reason/actor/expiry or
+  explicit indefinite) that suppresses only the notice, not the gate, and
+  `flow.describe()` exposes expectation stages and acks.
+- **Explicit quarantine/taint.** `ExpectationAction.QUARANTINE` commits the
+  produced artifact with a typed `QuarantineMarker` (never retroactive undo);
+  consumers opt in with `quarantine_policy="skip"` or `"propagate"` (default
+  `"ignore"`); `quarantine_markers`/`is_quarantined` inspect markers and
+  `record_quarantine_compensation` records an explicit compensation artifact.
+  `ExpectationGuardrail` composes an expectation with `GuardrailPolicy`.
+- **Business-key effect ledger recipe.** `EffectLedger` (SQLite reference with
+  `POSTGRES_LEDGER_DDL`) stores one immutable intent per `(order_id, kind)` and
+  separate attempts, defaults `refund:{order_id}` keys, uses short retryable
+  lock timeouts, deterministically reconciles pending rows, and prunes by DB
+  time with protected keys, open-row refusals, per-run caps and a dry-run
+  digest.
+- **Warehouse/table snapshot capture.** `TableSnapshot`, `WarehouseSource`,
+  `TableRead`, `build_table_snapshot` and `verify_table_snapshot` keep
+  `query_sha256`, `result_sha256`, `snapshot_id`/`as_of` temporal identity and
+  environment metadata separate; verification reports `match`, `drift`,
+  `unverifiable`, `same_extraction_newer_engine` and `environment_drift`, and
+  `AuditReport.table_snapshots` renders pinned snapshots in the receipt.
+
 ## [0.46.0] — 2026-12-26
 
 ### Added

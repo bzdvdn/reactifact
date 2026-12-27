@@ -23,4 +23,5 @@ def test_version_matches_pyproject_and_latest_changelog_entry() -> None:
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     released = re.findall(r"^## \[([^\]]+)\]", changelog, flags=re.MULTILINE)
     assert released, "CHANGELOG.md has no release headings"
-    assert released[0] == reactifact.__version__
+    assert released[0] == "Unreleased"
+    assert released[1] == reactifact.__version__

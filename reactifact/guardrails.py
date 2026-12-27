@@ -217,6 +217,43 @@ class SizeGuardrail:
 
 
 @dataclass
+class ExpectationGuardrail:
+    """Compose a typed expectation with a `GuardrailPolicy`.
+
+    For a single-artifact `Expectation` the data being committed is checked;
+    for an `AggregateExpectation` the check runs over Context artifacts plus
+    the pending value. Returning `violation` defers to the policy's
+    `on_violation`; pass `action="flag"`/`"block"` to override per guardrail.
+    """
+
+    expectation: Any
+    action: GuardrailAction = "violation"
+    name: str = "expectation"
+
+    def check(self, data: Any, context: Context) -> GuardrailDecision:
+        from .expectations import (
+            AggregateExpectation,
+            evaluate_aggregate_expectation,
+            evaluate_expectation,
+        )
+
+        result: Any
+        if isinstance(self.expectation, AggregateExpectation):
+            items = [artifact.data for artifact in context.list_artifacts()]
+            items.append(data)
+            result = evaluate_aggregate_expectation(self.expectation, items)
+        else:
+            result = evaluate_expectation(self.expectation, data)
+        if result is None or result.passed:
+            return GuardrailDecision(guardrail=self.name)
+        return GuardrailDecision(
+            action=self.action,
+            reason=result.message,
+            guardrail=self.name,
+        )
+
+
+@dataclass
 class GuardrailPolicy:
     """Ordered guardrails plus the default handling of a violation.
 
@@ -260,6 +297,7 @@ class GuardrailPolicy:
 __all__ = [
     "DEFAULT_INJECTION_PATTERNS",
     "DenyListGuardrail",
+    "ExpectationGuardrail",
     "Guardrail",
     "GuardrailAction",
     "GuardrailDecision",

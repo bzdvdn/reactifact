@@ -20,8 +20,9 @@ from reactifact.knowledge import (
     MemoryIndex,
     SectionsChunker,
 )
+from reactifact.recipes import EffectAttempt, EffectIntent, EffectLedger
 
-from examples.support.models import Order, Policy
+from examples.support.models import Decision, Order, Policy
 
 ORDER_ID_RE = re.compile(r"\bORD-\d+\b", re.IGNORECASE)
 
@@ -110,4 +111,44 @@ class PolicyBook:
         )
 
 
-__all__ = ["DEFAULT_DATA", "OrderRepository", "PolicyBook", "ORDER_ID_RE"]
+class RefundLedger:
+    """Business-keyed refund intent ledger (in-memory SQLite in the demo).
+
+    The intent row is written before any external refund call, keyed by
+    `(order_id, kind)` with the default `refund:{order_id}` identity. Attempts
+    and reconciliation stay at the real payment boundary; this service records
+    the intent so the example does not stop at merely computing the key.
+    """
+
+    def __init__(self, path: str = ":memory:") -> None:
+        self.ledger = EffectLedger(path)
+
+    def reserve(self, decision: Decision) -> EffectIntent:
+        intent, _ = self.ledger.reserve_intent(
+            decision.order_id,
+            kind="refund",
+            payload={
+                "amount": decision.amount,
+                "currency": decision.currency,
+                "refund_key": decision.refund_key,
+            },
+        )
+        return intent
+
+    def intent(self, order_id: str) -> EffectIntent | None:
+        return self.ledger.get_intent(order_id, kind="refund")
+
+    def attempts(self, order_id: str) -> list[EffectAttempt]:
+        return list(self.ledger.attempts(order_id, kind="refund"))
+
+    def close(self) -> None:
+        self.ledger.close()
+
+
+__all__ = [
+    "DEFAULT_DATA",
+    "OrderRepository",
+    "PolicyBook",
+    "RefundLedger",
+    "ORDER_ID_RE",
+]

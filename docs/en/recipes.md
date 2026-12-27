@@ -1065,3 +1065,39 @@ reset = downstream_fields(target, field_stages=field_stages, order=order)
 `changed_fields` ignores fields the new state left `None` (the model didn't
 know); `earliest_stage` returns `None` when nothing changed; `downstream_fields`
 is target-inclusive (everything at that stage or later is reset, upstream kept).
+
+## `EffectLedger` — business-keyed effect ledger helpers
+
+External side effects such as refunds need an idempotency identity owned by
+the business object (`order_id`), not by a question id or policy version.
+`EffectLedger` is a small SQLite reference implementation with
+`POSTGRES_LEDGER_DDL` documenting the PostgreSQL shape:
+
+```python
+from reactifact.recipes import EffectLedger
+
+with EffectLedger("effects.db") as ledger:
+    intent, created = ledger.reserve_intent(
+        "ORD-1042", kind="refund", payload={"currency": "USD"}
+    )
+    # intent.idempotency_key == "refund:ORD-1042"; written before the call
+    attempt = ledger.start_attempt("ORD-1042")
+    ledger.finish_attempt(attempt.attempt_id, status="succeeded")
+    ledger.settle_intent("ORD-1042", status="succeeded")
+```
+
+- One immutable intent per `(order_id, kind)`; attempts live in a separate log
+  and never define identity. Duplicate reservations return the existing row.
+- Lock the business key before reading/settling (`BEGIN IMMEDIATE` here;
+  `pg_advisory_xact_lock` in the DDL) with a short retryable lock timeout.
+- `reconcile_pending(resolver)` settles pending rows deterministically by
+  business id; unresolved rows stay pending.
+- `prune(max_age_days=..., dry_run=True, protected_keys=...)` uses DB time and
+  is independent of trace retention: pending/open rows and protected keys are
+  refused, each run is capped by `min(absolute_limit, fraction * total)`, and
+  the report includes cutoff, DB now and a digest of the would-delete set.
+- Compensation is an explicit new state/record, never a retroactive undo. A
+  production PostgreSQL adapter (using the DDL) and pre-release migration
+  helpers remain follow-up work.
+
+See `tests/test_effect_ledger.py` for runnable cases.

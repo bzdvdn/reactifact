@@ -25,6 +25,7 @@ from .operations import (
     Update,
     operation_from_dict,
 )
+from .provenance import RelationRef
 
 if TYPE_CHECKING:
     from .artifacts import Artifact
@@ -91,19 +92,19 @@ class Patch:
     def delete(self, artifact_id: Any) -> Patch:
         return self.add(Delete(_id_of(artifact_id)))
 
-    def link(self, artifact_id: Any, relation: str, target_id: Any) -> Patch:
-        return self.add(Link(_id_of(artifact_id), relation, _id_of(target_id)))
+    def link(self, artifact_id: Any, relation: RelationRef, target_id: Any) -> Patch:
+        return self.add(Link(_id_of(artifact_id), str(relation), _id_of(target_id)))
 
     def unlink(
         self,
         artifact_id: Any,
-        relation: str | None = None,
+        relation: RelationRef | None = None,
         target_id: Any | None = None,
     ) -> Patch:
         return self.add(
             Unlink(
                 _id_of(artifact_id),
-                relation,
+                str(relation) if relation is not None else None,
                 _id_of(target_id) if target_id is not None else None,
             )
         )

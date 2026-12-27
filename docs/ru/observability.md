@@ -316,7 +316,22 @@ fresh run с принятым drift, с expected/actual `context_sha256`, actor 
 `AuditReport.expectation_manifests`; `FLAG`-ошибки добавляют типизированные
 `ExpectationResult` в `AuditReport.expectation_results`. Оба поля рендерятся в
 Markdown-receipt, поэтому аудитор может сравнить записанный результат с
-ожиданиями, зафиксированными до исполнения.
+ожиданиями, зафиксированными до исполнения. `QUARANTINE`-ошибки также
+добавляют типизированные артефакты `QuarantineMarker`, а явные решения по
+waiver'ам появляются как trace-decisions `expectation_waived` /
+`expectation_waiver_expired`, тогда как `flow.describe()` перечисляет записи
+waiver'ов. Истечение `warn_until` продвигает gate в `error` и выдаёт
+validation-notice `expectation_stage_promoted` (с owner/deadline и
+активным/истёкшим acknowledgment) даже при отсутствии нарушений;
+`flow.describe()` показывает эффективную стадию, owner, канонический
+`artifact_type_id` и записи `ExpectationStageAck`.
+
+Артефакты `TableSnapshot` (чтения warehouse/table с раздельными `query_sha256`,
+`result_sha256`, `snapshot_id`/`as_of` и метаданными окружения) собираются в
+`AuditReport.table_snapshots` и рендерятся секцией **Table snapshots** в
+Markdown-receipt. См. [Testing](testing.md) про `WarehouseSource` capture и
+вердикты проверки (`match`, `drift`, `unverifiable`,
+`same_extraction_newer_engine`, `environment_drift`).
 
 ### Retention (диск и аудит)
 

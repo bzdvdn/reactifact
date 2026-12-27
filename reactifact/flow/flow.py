@@ -20,6 +20,7 @@ import inspect
 import types
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from functools import reduce
 from operator import or_
 from pathlib import Path
@@ -48,13 +49,16 @@ from ..config import RunConfig
 from ..consume import Consume, CorrelatedConsume, DuplicatePolicy
 from ..events import EventType
 from ..expectations import (
+    AggregateExpectation,
     Expectation,
     ExpectationAction,
     ExpectationManifest,
+    ExpectationStageAck,
+    ExpectationWaiver,
 )
 from ..interrupt import PendingAction, PendingQuestion
 from ..policy import RetryPolicy
-from ..provenance import DERIVED_FROM, RelationName
+from ..provenance import DERIVED_FROM, RelationRef
 from ..resources import ResourcesSpec
 from ..runtime import RunResult
 from ..runtime.schedule import Stage, WakeMode
@@ -351,7 +355,7 @@ class _NodeSpec:
     human_answers: tuple[type[BaseModel], ...]
     port_model: Any
     bindings: dict[str, PortLike] = field(default_factory=dict)
-    provenance: RelationName | str | bool | None = DERIVED_FROM
+    provenance: RelationRef | bool | None = DERIVED_FROM
     scope: Scope | str | None = None
     priority: int | None = None
     concurrency_limit: int | None = None
@@ -359,7 +363,9 @@ class _NodeSpec:
     retry: RetryPolicy | None = None
     timeout: float | None = None
     expectations: tuple[Expectation, ...] = ()
+    aggregate_expectations: tuple[AggregateExpectation, ...] = ()
     on_expectation_violation: ExpectationAction = ExpectationAction.BLOCK
+    quarantine_policy: Literal["ignore", "skip", "propagate"] = "ignore"
     stage: str = ""
 
 
@@ -388,6 +394,8 @@ class Flow:
         self._revision = 0
         self._compiled_revision = -1
         self._compiled: CompiledFlow | None = None
+        self._expectation_waivers: list[ExpectationWaiver] = []
+        self._stage_acks: list[ExpectationStageAck] = []
 
     def _touch(self) -> None:
         self._revision += 1
@@ -541,7 +549,7 @@ class Flow:
         *,
         name: str | None = None,
         inputs: Mapping[str, PortLike] | None = None,
-        provenance: RelationName | str | bool | None = DERIVED_FROM,
+        provenance: RelationRef | bool | None = DERIVED_FROM,
         scope: Scope | str | None = None,
         priority: int | None = None,
         concurrency_limit: int | None = None,
@@ -549,7 +557,9 @@ class Flow:
         retry: RetryPolicy | None = None,
         timeout: float | None = None,
         expectations: Sequence[Expectation] | None = None,
+        aggregate_expectations: Sequence[AggregateExpectation] | None = None,
         on_expectation_violation: ExpectationAction = ExpectationAction.BLOCK,
+        quarantine_policy: Literal["ignore", "skip", "propagate"] = "ignore",
     ) -> NodeHandle[U]: ...
 
     @overload
@@ -559,7 +569,7 @@ class Flow:
         *,
         name: str | None = None,
         inputs: Mapping[str, PortLike] | None = None,
-        provenance: RelationName | str | bool | None = DERIVED_FROM,
+        provenance: RelationRef | bool | None = DERIVED_FROM,
         scope: Scope | str | None = None,
         priority: int | None = None,
         concurrency_limit: int | None = None,
@@ -567,7 +577,9 @@ class Flow:
         retry: RetryPolicy | None = None,
         timeout: float | None = None,
         expectations: Sequence[Expectation] | None = None,
+        aggregate_expectations: Sequence[AggregateExpectation] | None = None,
         on_expectation_violation: ExpectationAction = ExpectationAction.BLOCK,
+        quarantine_policy: Literal["ignore", "skip", "propagate"] = "ignore",
     ) -> NodeHandle[U]: ...
 
     @overload
@@ -577,7 +589,7 @@ class Flow:
         *,
         name: str | None = None,
         inputs: Mapping[str, PortLike] | None = None,
-        provenance: RelationName | str | bool | None = DERIVED_FROM,
+        provenance: RelationRef | bool | None = DERIVED_FROM,
         scope: Scope | str | None = None,
         priority: int | None = None,
         concurrency_limit: int | None = None,
@@ -585,7 +597,9 @@ class Flow:
         retry: RetryPolicy | None = None,
         timeout: float | None = None,
         expectations: Sequence[Expectation] | None = None,
+        aggregate_expectations: Sequence[AggregateExpectation] | None = None,
         on_expectation_violation: ExpectationAction = ExpectationAction.BLOCK,
+        quarantine_policy: Literal["ignore", "skip", "propagate"] = "ignore",
     ) -> NodeHandle[U]: ...
 
     @overload
@@ -595,7 +609,7 @@ class Flow:
         *,
         name: str | None = None,
         inputs: Mapping[str, PortLike] | None = None,
-        provenance: RelationName | str | bool | None = DERIVED_FROM,
+        provenance: RelationRef | bool | None = DERIVED_FROM,
         scope: Scope | str | None = None,
         priority: int | None = None,
         concurrency_limit: int | None = None,
@@ -603,7 +617,9 @@ class Flow:
         retry: RetryPolicy | None = None,
         timeout: float | None = None,
         expectations: Sequence[Expectation] | None = None,
+        aggregate_expectations: Sequence[AggregateExpectation] | None = None,
         on_expectation_violation: ExpectationAction = ExpectationAction.BLOCK,
+        quarantine_policy: Literal["ignore", "skip", "propagate"] = "ignore",
     ) -> NodeHandle[U]: ...
 
     @overload
@@ -613,7 +629,7 @@ class Flow:
         *,
         name: str | None = None,
         inputs: Mapping[str, PortLike] | None = None,
-        provenance: RelationName | str | bool | None = DERIVED_FROM,
+        provenance: RelationRef | bool | None = DERIVED_FROM,
         scope: Scope | str | None = None,
         priority: int | None = None,
         concurrency_limit: int | None = None,
@@ -621,7 +637,9 @@ class Flow:
         retry: RetryPolicy | None = None,
         timeout: float | None = None,
         expectations: Sequence[Expectation] | None = None,
+        aggregate_expectations: Sequence[AggregateExpectation] | None = None,
         on_expectation_violation: ExpectationAction = ExpectationAction.BLOCK,
+        quarantine_policy: Literal["ignore", "skip", "propagate"] = "ignore",
     ) -> NodeHandle[Any]: ...
 
     def node(
@@ -630,7 +648,7 @@ class Flow:
         *,
         name: str | None = None,
         inputs: Mapping[str, PortLike] | None = None,
-        provenance: RelationName | str | bool | None = DERIVED_FROM,
+        provenance: RelationRef | bool | None = DERIVED_FROM,
         scope: Scope | str | None = None,
         priority: int | None = None,
         concurrency_limit: int | None = None,
@@ -638,7 +656,9 @@ class Flow:
         retry: RetryPolicy | None = None,
         timeout: float | None = None,
         expectations: Sequence[Expectation] | None = None,
+        aggregate_expectations: Sequence[AggregateExpectation] | None = None,
         on_expectation_violation: ExpectationAction = ExpectationAction.BLOCK,
+        quarantine_policy: Literal["ignore", "skip", "propagate"] = "ignore",
     ) -> NodeHandle[Any]:
         if self._stages:
             raise ValueError(
@@ -657,7 +677,9 @@ class Flow:
             retry=retry,
             timeout=timeout,
             expectations=tuple(expectations or ()),
+            aggregate_expectations=tuple(aggregate_expectations or ()),
             on_expectation_violation=ExpectationAction(on_expectation_violation),
+            quarantine_policy=quarantine_policy,
             stage=None,
         )
 
@@ -667,7 +689,7 @@ class Flow:
         *,
         name: str | None = None,
         inputs: Mapping[str, PortLike] | None = None,
-        provenance: RelationName | str | bool | None = DERIVED_FROM,
+        provenance: RelationRef | bool | None = DERIVED_FROM,
         scope: Scope | str | None = None,
         priority: int | None = None,
         concurrency_limit: int | None = None,
@@ -675,7 +697,9 @@ class Flow:
         retry: RetryPolicy | None = None,
         timeout: float | None = None,
         expectations: Sequence[Expectation] | None = None,
+        aggregate_expectations: Sequence[AggregateExpectation] | None = None,
         on_expectation_violation: ExpectationAction = ExpectationAction.BLOCK,
+        quarantine_policy: Literal["ignore", "skip", "propagate"] = "ignore",
         stage: _StageSpec | None = None,
     ) -> NodeHandle[Any]:
         if self._find_node(fn) is not None:
@@ -720,7 +744,9 @@ class Flow:
             retry=retry,
             timeout=timeout,
             expectations=tuple(expectations or ()),
+            aggregate_expectations=tuple(aggregate_expectations or ()),
             on_expectation_violation=ExpectationAction(on_expectation_violation),
+            quarantine_policy=quarantine_policy,
             stage=stage.name if stage is not None else "",
         )
         self._nodes.append(spec)
@@ -737,7 +763,7 @@ class Flow:
         source: PortLike,
         target: InputPort[Any],
         *,
-        relate: RelationName | str | None = None,
+        relate: RelationRef | None = None,
     ) -> Flow:
         spec = target.node.spec
         param = target.param or self._resolve_param(spec, target.model)
@@ -1013,6 +1039,112 @@ class Flow:
     def expectation_manifest(self) -> ExpectationManifest:
         """Content-addressed pre-registration of this flow's expectations."""
         return self._build_flow().expectation_manifest
+
+    def waive_expectation(
+        self,
+        expectation_id: str,
+        consumer: str,
+        *,
+        reason: str,
+        actor: str,
+        expires_at: datetime | None = None,
+        indefinite: bool = False,
+        id: str | None = None,
+        renewed_from: str = "",
+    ) -> ExpectationWaiver:
+        """Append an explicit waiver record for one expectation/consumer pair.
+
+        Waivers are immutable records: renewing creates a new record (optionally
+        linking `renewed_from`) rather than editing an existing one. Pass
+        `indefinite=True` or an `expires_at`; an expired record stays visible in
+        validation/describe and re-enables the diagnostic as `waiver_expired`.
+        """
+        existing_ids = {waiver.id for waiver in self._expectation_waivers}
+        waiver_id = id or (
+            f"waiver:{expectation_id}:{consumer}:{len(self._expectation_waivers) + 1}"
+        )
+        if waiver_id in existing_ids:
+            raise ValueError(f"duplicate expectation waiver id {waiver_id!r}")
+        waiver = ExpectationWaiver(
+            id=waiver_id,
+            expectation_id=expectation_id,
+            consumer=consumer,
+            reason=reason,
+            actor=actor,
+            expires_at=expires_at,
+            indefinite=indefinite,
+            renewed_from=renewed_from,
+        )
+        self._expectation_waivers.append(waiver)
+        self._touch()
+        return waiver
+
+    def expectation_waivers(self) -> tuple[ExpectationWaiver, ...]:
+        """Explicit expectation waivers attached to this flow."""
+        return tuple(self._expectation_waivers)
+
+    def _find_expectation(
+        self, expectation_id: str
+    ) -> Expectation | AggregateExpectation | None:
+        for spec in self._nodes:
+            for expectation in spec.expectations:
+                if expectation.id == expectation_id:
+                    return expectation
+            for aggregate_expectation in spec.aggregate_expectations:
+                if aggregate_expectation.id == expectation_id:
+                    return aggregate_expectation
+        return None
+
+    def acknowledge_stage_promotion(
+        self,
+        expectation_id: str,
+        *,
+        actor: str,
+        reason: str,
+        expires_at: datetime | None = None,
+        indefinite: bool = False,
+        acknowledged_at: datetime | None = None,
+        id: str | None = None,
+        renewed_from: str = "",
+    ) -> ExpectationStageAck:
+        """Append a scoped acknowledgment of one stage-promotion notice.
+
+        The ack is bound to the exact expectation config digest and
+        `warn_until`, and suppresses only the `expectation_stage_promoted`
+        notification issue; the gate's effective `error` severity is unchanged.
+        It requires `expires_at` or explicit `indefinite=True`; renewals append a
+        new record.
+        """
+        expectation = self._find_expectation(expectation_id)
+        if expectation is None:
+            raise ValueError(f"unknown expectation id {expectation_id!r}")
+        if expectation.severity != "warning" or expectation.warn_until is None:
+            raise ValueError(
+                f"expectation {expectation_id!r} has no warning stage promotion to acknowledge"
+            )
+        existing_ids = {ack.id for ack in self._stage_acks}
+        ack_id = id or (f"stage-ack:{expectation_id}:{len(self._stage_acks) + 1}")
+        if ack_id in existing_ids:
+            raise ValueError(f"duplicate stage acknowledgment id {ack_id!r}")
+        ack = ExpectationStageAck(
+            id=ack_id,
+            expectation_id=expectation_id,
+            config_sha256=expectation.config_digest(),
+            warn_until=expectation.warn_until,
+            actor=actor,
+            reason=reason,
+            acknowledged_at=acknowledged_at or datetime.now(UTC),
+            expires_at=expires_at,
+            indefinite=indefinite,
+            renewed_from=renewed_from,
+        )
+        self._stage_acks.append(ack)
+        self._touch()
+        return ack
+
+    def expectation_stage_acks(self) -> tuple[ExpectationStageAck, ...]:
+        """Scoped acknowledgments of expectation stage promotions."""
+        return tuple(self._stage_acks)
 
     def compile(
         self,

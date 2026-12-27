@@ -7,8 +7,10 @@
 такие же первоклассные, а **эмбеддинги не обязательны**. Протокол `Source`
 (`reactifact/sources.py`) специально маленький, чтобы этот список рос
 добавлением реализаций, а не изменением абстракции — прямой API, поиск по
-ключевым словам и SQL-источники в роадмапе, но ещё не реализованы (см.
+ключевым словам и SQL-классы `Source` в роадмапе, но ещё не реализованы (см.
 [roadmap](../roadmap.md#next)); не рассчитывайте на них, пока не появятся.
+Протокол захвата warehouse-снимков (`WarehouseSource`/`TableSnapshot`, см.
+ниже) существует для аудита SQL/table-чтений, но это не реализация `Source`.
 Источники живут в `Context.resources.sources`.
 
 `Source` отвечает на вопрос *как искать во время запроса*. Чтобы построить и
@@ -97,6 +99,61 @@ identity extractor'а и статус; `verify_capture_bytes` сверяет
 извлечения, но не заявляет, что сам источник правдив.
 
 Рецепт [`add_materialize_doc`](recipes.md) кодирует ровно этот поток.
+
+## Захват warehouse/table-снимков
+
+SQL/warehouse-чтения фиксируют временной срез, а не только версию артефакта.
+Отнаследуйтесь от `WarehouseSource` и реализуйте
+`read_table(...) -> TableRead`; `capture(...)` создаёт `TableSnapshot` и может
+заархивировать байты результата в `CaptureStore`:
+
+```python
+# not-run: illustrative
+from reactifact.capture import (
+    InMemoryCaptureStore,
+    TableRead,
+    WarehouseSource,
+    verify_table_snapshot,
+)
+
+class SalesWarehouse(WarehouseSource):
+    def read_table(self, *, table, query, params, partition=""):
+        # выполните запрос к warehouse; верните rows/raw bytes + identity источника
+        return TableRead(
+            rows=rows,
+            snapshot_id="warehouse-snapshot-id",
+            as_of="2026-12-26T00:00:00Z",
+            environment={"engine": "postgres", "engine_version": "16.2"},
+        )
+
+snapshot = await SalesWarehouse("warehouse:sales", warehouse="analytics").capture(
+    table="refunds",
+    query="SELECT amount, currency FROM refunds WHERE day = :day",
+    params={"day": "2026-12-26"},
+    capture_store=InMemoryCaptureStore(),
+)
+check = verify_table_snapshot(
+    snapshot,
+    rows=restated_rows,
+    snapshot_id=live_snapshot_id,
+    as_of=live_as_of,
+    environment=live_environment,
+)
+```
+
+`query_sha256` покрывает канонический запрос, привязанные параметры и контракт
+извлечения; `result_sha256` фиксирует точные байты результата;
+`snapshot_id`/`as_of` — временная идентичность; метаданные окружения
+(engine/schema/column version, collation/timezone/planner settings) хранятся
+отдельно; `capture_sha256` связывает кортеж идентичности, поэтому
+исправленные-и-возвращённые байты в другое время не схлопываются.
+`verify_table_snapshot` проверяет сначала семантику, затем контент, затем
+временную идентичность, затем окружение: вердикты — `match`, `drift`,
+`unverifiable` (включая partial-capture без snapshot id/архива),
+`same_extraction_newer_engine` и `environment_drift`. Совпадение байтов при
+другом snapshot id/as-of — это `drift` с `content_matches=True` и
+`temporal_matches=False`; чистым он никогда не считается. Прямые DB/tool-чтения
+в обход capture остаются partial и не могут заявлять snapshot pinning.
 
 ## Типовые стадии поиска в демо
 

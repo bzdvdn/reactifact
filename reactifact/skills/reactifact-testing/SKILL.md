@@ -156,8 +156,13 @@ freeze fixture bytes by `input_sha256` and expected labels with separate
 `authored_by`; `calibrate_extractor(manifest, fixtures, extractor,
 seeds=[...])` returns a `CalibrationReport` with `manifest_sha256`, extractor
 identity, `n`, `seeds`, passed/failed and false-negative/false-positive rates.
-Treat it as a measurement on that distribution (selection bias remains), not a
-per-run correctness certificate.
+Pre-registration can be anchored with `FixtureAnchor` (`frozen_at`,
+`published_ref`, `witnessed_by`); `scope` must name a falsifiable population
+(vague values like `"all"` are rejected); `protocol_warnings()` and
+`CalibrationReport.manifest_anchored`/`protocol_warnings` keep unanchored
+manifests visibly unanchored, and `fixture_authored_by` stays separate from
+`extractor_author`. Treat calibration as a measurement on that distribution
+(selection bias remains), not a per-run correctness certificate.
 
 ## Where to look
 

@@ -43,6 +43,7 @@ from .capture import (
     ExtractionKind,
     ExtractorIdentity,
     SourceCapture,
+    TableSnapshot,
     duplicate_attestation_keys,
     duplicate_attestation_outputs,
 )
@@ -56,6 +57,7 @@ from .legacy.canonical_json_v1 import canonical_json_v1
 
 #: Relations followed by default when walking an answer's provenance chain.
 from .provenance import DEFAULT_RELATIONS as DEFAULT_RELATIONS
+from .provenance import RelationRef, default_relations, relation_name
 
 HASH_ALGORITHM = "sha256"
 CONTEXT_HASH_ALGORITHM = HASH_ALGORITHM
@@ -288,6 +290,7 @@ class AuditReport(BaseModel):
     prompt_version: str = ""
     metadata: dict[str, str] = Field(default_factory=dict)
     captures: list[CaptureReceipt] = Field(default_factory=list)
+    table_snapshots: list[TableSnapshot] = Field(default_factory=list)
     replays: list[ReplayRecord] = Field(default_factory=list)
     expectation_manifests: list[ExpectationManifest] = Field(default_factory=list)
     expectation_results: list[ExpectationResult] = Field(default_factory=list)
@@ -373,7 +376,7 @@ def build_report(
     context: Context,
     answer: Artifact[Any] | str,
     *,
-    relations: Sequence[str] | None = None,
+    relations: Sequence[RelationRef] | None = None,
     session_id: str = "",
     code_version: str | None = None,
     model_id: str | None = None,
@@ -399,7 +402,11 @@ def build_report(
     registered canonicalizer tag (defaults to `canonical-json-v1`) so an old
     receipt can be re-derived after the default form changes.
     """
-    followed = set(relations) if relations is not None else set(DEFAULT_RELATIONS)
+    followed = (
+        {relation_name(item) for item in relations}
+        if relations is not None
+        else set(default_relations())
+    )
     version = CANONICALIZATION_VERSION if canonicalization is None else canonicalization
     answer_artifact = _resolve_answer(context, answer)
     producers = _producers(context)
@@ -455,6 +462,9 @@ def build_report(
         prompt_version="" if prompt_version is None else str(prompt_version),
         metadata=dict(metadata or {}),
         captures=captures,
+        table_snapshots=[
+            artifact.data for artifact in context.list_artifacts(TableSnapshot)
+        ],
         replays=[artifact.data for artifact in context.list_artifacts(ReplayRecord)],
         expectation_manifests=[
             artifact.data for artifact in context.list_artifacts(ExpectationManifest)
@@ -548,6 +558,22 @@ def report_to_markdown(report: AuditReport) -> str:
                 f"| `{capture.artifact_id}` | `{capture.locator}` | "
                 f"{capture.status.value} | {raw_sha} | `{label}` | "
                 f"{capture.source_revision or '—'} |"
+            )
+    if report.table_snapshots:
+        lines += [
+            "",
+            "## Table snapshots",
+            "",
+            "| snapshot | table | snapshot id | as-of | query sha256 | result sha256 | capture sha256 |",
+            "| --- | --- | --- | --- | --- | --- | --- |",
+        ]
+        for snapshot in report.table_snapshots:
+            lines.append(
+                f"| `{snapshot.source_id}` | `{snapshot.locator}` | "
+                f"`{snapshot.snapshot_id or '—'}` | `{snapshot.as_of or '—'}` | "
+                f"`{snapshot.query_sha256[:12]}…` | "
+                f"`{snapshot.result_sha256[:12]}…` | "
+                f"`{snapshot.capture_sha256[:12]}…` |"
             )
     if report.replays:
         lines += [

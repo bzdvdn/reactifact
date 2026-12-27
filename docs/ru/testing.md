@@ -213,8 +213,22 @@ reactifact scenario --from-trace traces.db --run-id <id> --output scenario.json
 identity extractor'а, `n`, `seeds`, числами passed/failed и
 false-negative/false-positive rates.
 
+Предзарегистрированный манифест можно заякорить через `FixtureAnchor`
+(`frozen_at`, `published_ref` — например, release/commit/receipt URL,
+`witnessed_by`), а `scope` манифеста должен называть фальсифицируемую
+популяцию и её исключения (расплывчатые значения вроде `"all"` отклоняются).
+Фреймворк записывает anchor, но не может доказать, что он был опубликован до
+получения выходов; `FixtureManifest.protocol_warnings()` и
+`CalibrationReport.manifest_anchored`/`protocol_warnings` оставляют
+незаякоренный манифест видимо незаякоренным. Авторство фикстур
+(`FixtureManifest.authored_by`, отражается как
+`CalibrationReport.fixture_authored_by`) отделено от
+`CalibrationReport.extractor_author`.
+
 ```python
 # not-run: illustrative
+from datetime import UTC, datetime
+
 from reactifact.testing import (
     build_fixture_manifest, calibrate_extractor, fixture_case,
 )
@@ -225,12 +239,16 @@ manifest = build_fixture_manifest(
         fixture_case("norefund-1", b"what is the weather?", expected="negative"),
     ],
     authored_by="fixture-author",
-    scope="refund-intent",
+    scope="refund-intent; excludes non-USD requests",
+    frozen_at=datetime(2026, 12, 26, 12, 0, tzinfo=UTC),
+    published_ref="https://github.com/bzdvdn/reactifact/releases/tag/v0.46.0",
+    witnessed_by="ci:release",
 )
 report = await calibrate_extractor(
     manifest,
     {"refund-1": b"refund ORD-1042", "norefund-1": b"what is the weather?"},
     my_extractor,
+    extractor_author="team:extraction",
     seeds=[0, 1],
 )
 ```

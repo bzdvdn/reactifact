@@ -56,14 +56,17 @@ app = flow.compile(config=RunConfig(traces=True))
 | `flow.stages` | compiled runtime `Stage` values in declaration order |
 | `flow.input(Model)` | declare an external typed input port |
 | `flow.watch(Model)` | observe-only typed port |
-| `flow.node(fn, *, name=, inputs=, provenance=, scope=, priority=, concurrency_limit=, capabilities=, retry=, timeout=)` | mount a sync/async typed callable; returns `NodeHandle` |
+| `flow.node(fn, *, name=, inputs=, provenance=, scope=, priority=, concurrency_limit=, capabilities=, retry=, timeout=, expectations=, aggregate_expectations=, on_expectation_violation=, quarantine_policy=)` | mount a sync/async typed callable; returns `NodeHandle` |
 | `NodeHandle` | `.created` / `.updated` / `.changed` / `.deleted` typed ports; `.case(Model)` for union results; `.in_(Model)` for `connect` |
 | `Port[T]` | `.created`, `.updated`, `.changed`, `.deleted`; `.where(pred)`, `.debounce()`, `.readonly()`, `.subclasses()`, `.trigger` |
 | `flow.any_of(*ports)` / `flow.join(*ports, key=..., debounce=..., on_duplicate=...)` | alternative fan-in / correlated all-of barrier; duplicate type rejected, ambiguous runtime matches raise `AmbiguousJoinError` unless `LatestBy(...)`/selector is explicit |
 | `AmbiguousJoinError` / `JoinCandidate` / `LatestBy` | join ambiguity error (candidates, agent, event, run/generation, context hash, `to_dict()`) and explicit latest-by policy (`reactifact` / `reactifact.consume`) |
 | `verify_replay_state` / `ReplayStateMismatch` / `ReplayDrift` | same-Context retry guard: hard-fails on `context_sha256` mismatch with missing/changed/added `JoinCandidate` drift; explicit `allow_drift=True` requires reason/actor and marks `fresh_after_drift`; optional namespaced `reason_code` via the write-strict/read-tolerant registry (`register_replay_reason_code`, `deprecate_replay_reason_code`, `classify_replay_reason_code`, `export_replay_reason_codes`) |
 | `record_replay_provenance` / `ReplayRecord` | writes replay/drift result into the Context; surfaced by `AuditReport.replays` (JSON/Markdown) to distinguish true replay from drift-accepted fresh run |
-| `Expectation` / `ExpectationOp` / `ExpectationAction` | typed pre-registered artifact expectation attached via `flow.node(expectations=[...], on_expectation_violation=...)`; enum ops and BLOCK/FLAG |
+| `Expectation` / `AggregateExpectation` / `ExpectationOp` / `AggregateOp` / `ExpectationAction` | pre-registered per-artifact and cross-artifact aggregate expectations attached via `flow.node(...)`; `artifact_type` accepts a model class or string, stores display name + canonical `artifact_type_id` (`type_id_of`) while legacy name-only strings keep 0.46 matching/digests; enums ops and BLOCK/FLAG/QUARANTINE; `ExpectationRegistry` pins versioned `(id, version)` definitions; `ExpectationGuardrail` composes with `GuardrailPolicy` |
+| `ExpectationWaiver` / `flow.waive_expectation(...)` / `flow.expectation_waivers()` | append-only waivers (`reason`, `actor`, `expires_at` or `indefinite`) visible in `describe()`/validation/trace; expired waivers yield `waiver_expired`; per-expectation `severity`/`warn_until`/`owner` |
+| `ExpectationStageAck` / `flow.acknowledge_stage_promotion(...)` / `flow.expectation_stage_acks()` | scoped acknowledgment of `expectation_stage_promoted` (config digest + `warn_until` bound, reason/actor, expiry or explicit indefinite); suppresses only the notice, not the effective gate; visible in `describe()`/validation |
+| `QuarantineMarker` / `quarantine_markers` / `is_quarantined` / `record_quarantine_compensation` | explicit quarantine marker for QUARANTINE failures (no retroactive undo), opt-in `quarantine_policy="skip"|"propagate"`, and explicit compensation records |
 | `flow.connect(source, target)` | bind a source port to a node input port |
 | `flow.output(port)` | mark a terminal port |
 | `flow.groups` / `flow.pipeline` | cached compiled native groups / compiled definition snapshot (`turn_schedule` is `StagedSchedule` when stages are declared) |
@@ -80,7 +83,8 @@ a list/tuple of them, or `None`.
 | Symbol | Role |
 | --- | --- |
 | `Artifact` | immutable `(id, version, data, content_hash)` handle |
-| `Linked(value, links=((relation, target), ...))` | attach explicit provenance edges |
+| `Linked(value, links=((relation, target), ...))` | attach explicit provenance edges (`relation` accepts `RelationName`, `RelationSpec` or string) |
+| `RelationName` / `RelationSpec` / `RelationRef` / `register_relation` / `is_known_relation` / `default_relations` | core provenance enum; registered custom relation spec (`description`, `include_in_audit`, `aliases`); typed authoring ref; validation and audit-default helpers; unregistered names warn in `flow.validate()` and surface as `unregistered_relation` trace decisions |
 | `Updated(data, *, id, expected_version=None)` | optimistic update of an existing artifact |
 | `Deleted(target, *, reason="")` | delete + emit a `Deletion` marker |
 | `Deletion` | content-free marker artifact recording a normal delete |
@@ -135,7 +139,7 @@ for every option.
 | Retrieval / sources | `add_search_sources`, `search_sources`, `source_ref_id`, `add_materialize_doc` |
 | Cleanup / seed | `add_scoped_cleanup`, `add_keyed_cleanup`, `add_cleanup_plan`, `add_ephemeral_cleanup`, `add_prefixed_cleanup`, `add_seed_request`, `add_seed_identity` |
 | Composition | `map_reduce`, `MapTask`, `MapResult`, `MapPlan`, `MapReduced`, `MapReduceResult`, `swarm`, `Handoff`, `SwarmResult`, `SwarmError`, `SwarmLimit`, `SwarmCycle` |
-| Helpers | `find`, `find_all`, `correlation_id_of`, `keyword_score`, `stem`, `stem_words`, `EN_STOPWORDS`, `changed_fields`, `earliest_stage`, `downstream_fields`, `MemoryStore`, `MemoryRecord`, `MemoryHit`, `record_hash`, `Skill`, `load_skills`, `match_skills` |
+| Helpers | `find`, `find_all`, `correlation_id_of`, `keyword_score`, `stem`, `stem_words`, `EN_STOPWORDS`, `changed_fields`, `earliest_stage`, `downstream_fields`, `MemoryStore`, `MemoryRecord`, `MemoryHit`, `record_hash`, `Skill`, `load_skills`, `match_skills`, `EffectLedger`, `EffectIntent`, `EffectAttempt`, `IntentStatus`, `EffectLockTimeout`, `EffectOperationLocked`, `PruneReport`, `POSTGRES_LEDGER_DDL` |
 
 ## Tools, providers and prompts
 
@@ -155,7 +159,7 @@ for every option.
 
 | Area | Symbols |
 | --- | --- |
-| Testing (`reactifact.testing`) | `ScenarioLab` (`application`, `from_trace`), `Scenario`, `ScenarioResult`, `ScenarioReport`, `ScenarioEvent`, `TraceScenario`, `scenario_from_trace`, `FixtureManifest`/`FixtureCase`, `CalibrationReport`, `calibrate_extractor`, `run_agents`/`arun_agents`, `capture`, `assert_golden`, `replay_resources`, pytest plugin |
+| Testing (`reactifact.testing`) | `ScenarioLab` (`application`, `from_trace`), `Scenario`, `ScenarioResult`, `ScenarioReport`, `ScenarioEvent`, `TraceScenario`, `scenario_from_trace`, `FixtureAnchor`/`FixtureManifest`/`FixtureCase`, `CalibrationReport`, `calibrate_extractor`, `run_agents`/`arun_agents`, `capture`, `assert_golden`, `replay_resources`, pytest plugin |
 | Evaluation (`reactifact.eval`) | `Dataset`, `Example`, `evaluate`/`aevaluate`, `Evaluator`, `from_metric`, `answer_present`, `provenance_grounded`, `evidence_quality`, `claim_verification`, `answer_coverage`, `calculation_correctness`, `source_coverage`, `confidence_calibration`, `evaluate_retrieval`, `trajectory_match`, `judge_correctness`/`judge_relevance`/`judge_faithfulness`, `llm_judge`, `OnlineEvaluator`, `OnlineEvalConfig` |
 | Verification (`reactifact.verify`) | `Verify`, `VerificationResult`, `VerificationFailed` |
 | Replay (`reactifact.replay`) | `ReplayLLM`, `RecordingToolRecorder`, `ReplayToolRecorder`, `ReplayMiss`, `verify_run`, `counter_ids`, `replay_context`, `replay_summary` |
@@ -164,12 +168,12 @@ for every option.
 
 | Area | Symbols |
 | --- | --- |
-| Audit & capture (`reactifact.audit`/`reactifact.capture`) | `build_report`, `AuditReport` (`captures`, `replays`, `expectation_manifests`, `expectation_results`, `hash_canonicalization`, `code_version_dirty`), `ExpectationManifest`, `ExpectationResult`, `ExpectationViolation`, `CaptureReceipt`, `ReplayRecord`, `context_hash`, `data_hash`, `artifact_hash`, `canonical_json`, `register_canonicalizer`, `SourceCapture`, `ExtractorIdentity`, `CaptureStatus`, `ResolvedSource`, `CaptureStore`, `FileCaptureStore`, `InMemoryCaptureStore`, `build_capture`, `verify_capture_bytes`, `verify_extraction`, `Attestation`, `verify_attestation`, `duplicate_attestation_keys`, `duplicate_attestation_outputs`, `capture_from_metadata` |
+| Audit & capture (`reactifact.audit`/`reactifact.capture`) | `build_report`, `AuditReport` (`captures`, `table_snapshots`, `replays`, `expectation_manifests`, `expectation_results`, `hash_canonicalization`, `code_version_dirty`), `ExpectationManifest`, `ExpectationResult`, `ExpectationViolation`, `CaptureReceipt`, `ReplayRecord`, `context_hash`, `data_hash`, `artifact_hash`, `canonical_json`, `register_canonicalizer`, `SourceCapture`, `ExtractorIdentity`, `CaptureStatus`, `ResolvedSource`, `CaptureStore`, `FileCaptureStore`, `InMemoryCaptureStore`, `build_capture`, `verify_capture_bytes`, `verify_extraction`, `Attestation`, `verify_attestation`, `duplicate_attestation_keys`, `duplicate_attestation_outputs`, `capture_from_metadata`, `TableSnapshot`, `TableRead`, `WarehouseSource`, `build_table_snapshot`, `table_query_digest`, `verify_table_snapshot`, `verify_table_snapshot_bytes` |
 | Tracing (`reactifact.tracing`) | `Tracer`, `CompositeTracer`, `TraceStore`, `PostgresStore`, `AgentSpan`, `RunTrace`, `LLMCall` (incl. `reasoning`), `OperationKind`, `OperationRun`, `ToolRun`, `TraceLimits`, `TraceColumn`, `chat_columns`, `TraceDiff`, `diff_traces`, `Tag`, `OTLPTracer`, `LangfuseTracer`, `create_trace_router` |
 | Metrics (`reactifact.metrics`) | `Metrics`, `MetricsTracer`, `create_metrics_router` |
 | Sessions/checkpoints | `SessionStore`, `Session`, `SessionView`, `FileKVBackend`, `SQLiteKVBackend`, `PostgreSQLKVBackend`, `CheckpointBackend`, `FileBackend`, `SQLiteBackend` |
 | Branching | `Context.branch`, `Context.merge`, `MergeConflict`, `MergePolicy`, `BranchStore` |
-| Trust & safety | `GuardrailPolicy`, `PIIGuardrail`, `InjectionGuardrail`, `DenyListGuardrail`, `PatternGuardrail`, `SizeGuardrail`, `GuardrailViolation`, `Principal`, `PermissionPolicy`, `Access`, `AuthorizationError`, `ToolPolicy`/`DefaultToolPolicy`/`ToolPolicyDecision`, `evaluate_tool_policy`/`policy_guard`, `Quota`, `QuotaTracker`, `QuotaLLM`, `QuotaExceeded` |
+| Trust & safety | `GuardrailPolicy`, `ExpectationGuardrail`, `PIIGuardrail`, `InjectionGuardrail`, `DenyListGuardrail`, `PatternGuardrail`, `SizeGuardrail`, `GuardrailViolation`, `Principal`, `PermissionPolicy`, `Access`, `AuthorizationError`, `ToolPolicy`/`DefaultToolPolicy`/`ToolPolicyDecision`, `evaluate_tool_policy`/`policy_guard`, `Quota`, `QuotaTracker`, `QuotaLLM`, `QuotaExceeded` |
 | Knowledge (`reactifact.knowledge`) | `KnowledgePipeline`, `IndexSource`, connectors, extractors, stores, jobs ledger, `/knowledge` router |
 | Web (`reactifact.web`) | `create_http_app`, `create_chat_app`, `create_chat_router`, `create_pipeline_router`, `create_workspace_app`, `ChatRoutes`, `PipelineRoutes`, `SSEEvent`, `sse`, `sse_stream`, `create_sse_response` |
 | Visualization (`reactifact.viz`) | `blueprint`, `context_to_mermaid`, `trace_to_mermaid`, `trace_provenance_to_mermaid` |

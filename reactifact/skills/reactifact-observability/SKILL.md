@@ -37,15 +37,23 @@ also has a `PostgresStore` variant.
 `reactifact.audit.build_report(context, answer)` returns a portable
 `AuditReport` (JSON/Markdown): provenance chain with content hashes,
 `context_sha256`, `hash_algorithm`/`hash_canonicalization`/`hash_scope`,
-`code_version` (`REACTIFACT_CODE_VERSION` or package version),
-`code_version_dirty` (`True`/`False`/`None`), `model_id`, `prompt_version`,
-`metadata` and `captures`. `context_hash` covers canonical state (artifact
+`code_version` (`REACTIFACT_CODE_VERSION`, else `git describe` in a source
+checkout, else package version),
+`code_version_dirty` (`True`/`False`/`None`; env override or git dirty state), `model_id`, `prompt_version`,
+`metadata` and `captures`. Provenance traversal follows core `RelationName`s
+plus custom relations registered with `include_in_audit=True`
+(`default_relations()`); pass `relations=[...]` to override, and use
+`include_in_audit=False` for non-provenance links. `context_hash` covers canonical state (artifact
 ids/types/versions/content hashes + relations), not code/model/prompt; record
 those version markers alongside the receipt. `canonical-json-v1` is a tagged
 canonicalizer; `register_canonicalizer` lets an old receipt be re-derived with
 its old tag. `AuditReport.expectation_manifests` /
 `expectation_results` show pre-registered artifact expectations and flagged
-deviations.
+deviations; `QUARANTINE` failures add `QuarantineMarker` artifacts, waiver
+decisions appear as `expectation_waived` / `expectation_waiver_expired` trace
+decisions, and `flow.describe()` shows expectation stages/owners/acks (an
+expired `warn_until` emits `expectation_stage_promoted` even with zero
+violations while the gate stays `error`).
 `SourceCapture` artifacts (`add_materialize_doc(..., capture=True)`,
 `Source.resolve_captured`, `KnowledgePipeline(capture=True, ...)`) pin raw-source
 digest, source revision, extractor identity/config and retrieval params;
@@ -57,6 +65,17 @@ supports byte-identical collision checks); `duplicate_attestation_keys` and
 `duplicate_attestation_outputs` plus `CaptureReceipt` collision fields flag
 aliasing/identical outputs as signals, not proof of truth or independence —
 the framework does not claim either from inside.
+
+Warehouse/table reads pin a time-slice with `WarehouseSource`/`TableSnapshot`:
+`query_sha256` (canonical query + params + extraction contract)`,
+`result_sha256` (exact result bytes), `snapshot_id`/`as_of` temporal identity,
+environment metadata (engine/schema/collation/timezone/planner) and
+`capture_sha256` binding the identity tuple; `CaptureStore` can archive result
+bytes. `verify_table_snapshot` reports `match`, `drift`, `unverifiable`,
+`same_extraction_newer_engine` or `environment_drift` — matching bytes at a
+different snapshot id/as-of is `drift`, never clean; direct DB/tool reads
+without capture stay partial. `AuditReport.table_snapshots` renders the pinned
+snapshots; this protocol is not a `Source` implementation.
 
 PostgreSQL-backed stores (`PostgresStore`, `PostgreSQLKVBackend`,
 `PostgresDocumentArchive`, `PostgresJobLedger`, `PgVectorIndex`) default to the

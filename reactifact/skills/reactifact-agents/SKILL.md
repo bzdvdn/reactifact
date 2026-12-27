@@ -20,7 +20,7 @@ typed ports and nodes:
 
 ```python
 from pydantic import BaseModel
-from reactifact import Artifact, Flow, Linked
+from reactifact import SUPPORTED_BY, Artifact, Flow, Linked
 
 
 class Question(BaseModel):
@@ -45,7 +45,7 @@ def answer(
 ) -> Linked[Artifact[Answer]]:
     return Linked(
         Artifact(Answer(text=question.text.upper()), id=f"answer:{question.text}"),
-        links=(("supported_by", evidence),),
+        links=((SUPPORTED_BY, evidence),),
     )
 
 
@@ -62,7 +62,7 @@ flow.output(out)
 result = flow.run(Question(text="hello"))
 answer_artifact = result.latest(Answer)
 assert answer_artifact is not None
-assert result.context.related(answer_artifact.id, "supported_by")
+assert result.context.related(answer_artifact.id, SUPPORTED_BY)
 ```
 
 The key point: `scout` wakes on `Question`; `answer` wakes on `Evidence` and
@@ -112,8 +112,21 @@ expose one branch of a union return as a typed port.
 
 Every node has `provenance` (default `DERIVED_FROM`): created artifacts link to
 the triggering/gating inputs. Pass `provenance=None` when a node owns its links
-explicitly (for example a `Linked` result), or a relation name/`True` to select
-another relation.
+explicitly (for example a `Linked` result), or a relation reference/`True` to
+select another relation.
+
+Relations are a typed vocabulary, not arbitrary strings: use core
+`RelationName` constants (`SUPPORTED_BY`, `DERIVED_FROM`, `CALCULATED_FROM`, …)
+or register an app-specific edge with
+`register_relation("refund_of", description=..., include_in_audit=True)` and
+pass the returned `RelationSpec` anywhere a relation is accepted (`Linked.links`,
+`provenance=`, `connect(relate=...)`, `Effects.link`, `Context.link`,
+`Patch.link`). `RelationSpec` serializes as its name string and is read-tolerant
+with old persisted strings. Unregistered relation names emit
+`unregistered_relation` warnings in `flow.validate()` (errors under
+`compile(strict=True)`) and trace decisions for dynamic links; registered
+`include_in_audit=True` relations are followed by `build_report()` by default
+(opt out with `include_in_audit=False`).
 
 ## Ports and lifecycle
 
@@ -208,6 +221,14 @@ Use `ArtifactKey(...)` for shared id schemes (for example
 concurrency, and `Deleted(...)` for explicit removal. A `Context` query by id
 (`context.get(id)`) is the normal idempotency guard for count/aggregate nodes.
 
+External side effects (refunds, payments) need a business-keyed ledger, not a
+question/policy-derived key: `reactifact.recipes.EffectLedger` keeps one
+immutable intent per `(order_id, kind)` (default `refund:{order_id}`), attempts
+in a separate log, retryable lock timeouts, deterministic `reconcile_pending`,
+and DB-time `prune` with protected-key/open-row refusals and a dry-run digest;
+`POSTGRES_LEDGER_DDL` documents the PostgreSQL shape. Look rows up by
+`order_id`, not key string, and record the intent before the external call.
+
 ## HITL: asking a human
 
 Return `Human[AnswerType](...)` from a node to create a `PendingQuestion` with a
@@ -244,12 +265,30 @@ present.
 
 For artifact-level checks, attach typed `Expectation`s to a node with
 `expectations=[Expectation(id=..., artifact_type=Model, field="path",
-op=ExpectationOp.GT, value=0)]`; `ExpectationOp`/`ExpectationAction` are enums.
+op=ExpectationOp.GT, value=0)]`; `artifact_type` accepts a model class (preferred)
+or a string, and manifests/receipts store the display name plus canonical
+`artifact_type_id` (`type_id_of(model)`; legacy name-only strings keep 0.46
+matching/digests). `ExpectationOp`/`ExpectationAction` are enums.
 `on_expectation_violation=ExpectationAction.BLOCK` raises
 `ExpectationViolation` before commit; `FLAG` records a typed
-`ExpectationResult` artifact and trace decision. `flow.expectation_manifest()`
-is content-addressed and `AuditReport` exposes `expectation_manifests` /
-`expectation_results`.
+`ExpectationResult` artifact and trace decision; `QUARANTINE` commits with a
+typed `QuarantineMarker` and consumers opt in with
+`quarantine_policy="skip"|"propagate"` (default `"ignore"`; no retroactive
+undo; `record_quarantine_compensation` records explicit compensation).
+
+`AggregateExpectation`/`AggregateOp` reduce across artifacts of one type
+pre-commit; `ExpectationRegistry` pins versioned `(id, version)` definitions;
+`ExpectationGuardrail` composes expectations with `GuardrailPolicy`.
+`flow.expectation_manifest()` is content-addressed and `AuditReport` exposes
+`expectation_manifests` / `expectation_results`. A consumer of a `FLAG` type
+should read `ExpectationResult` or be covered by an explicit append-only
+`flow.waive_expectation(expectation_id, consumer, reason=..., actor=...,
+expires_at=... | indefinite=True)`; `flow.validate()` emits `unwaived` /
+`waiver_expired`, and `severity`/`warn_until`/`owner` control the consumer gate.
+After `warn_until`, `expectation_stage_promoted` is emitted (warning notice, gate
+stays `error`); `flow.acknowledge_stage_promotion(...)` records a scoped
+`ExpectationStageAck` that never lowers the gate. `flow.describe()` lists
+waivers, stage statuses and acks.
 
 ## Recipes
 

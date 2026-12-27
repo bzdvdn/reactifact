@@ -235,6 +235,11 @@ print(flow.describe().to_dict())
   `trace ... --wiring MODULE`.
 - A CLI source can be a `Flow`, an `Application`/compiled Flow, a list of
   runtime units, or a zero-argument factory (`module:build_flow`).
+- Expectations/waivers/stage acks and quarantine are inspected by the same
+  surfaces: `flow.validate()` reports `unwaived`/`waiver_expired` and
+  `expectation_stage_promoted`, `flow.describe()` lists expectation stages,
+  canonical `artifact_type_id`, waivers and acks; see `reactifact-agents` and
+  `docs/en/patterns.md`.
 
 ## The working loop
 
@@ -270,6 +275,7 @@ mutate state or call nodes directly, and turn those into the model above —
 | Add an LLM node, structured output, tools, budget | `reactifact-llm` | `reactifact-llm/references/providers.md`, `reactifact-llm/references/tools.md` |
 | Assemble an app, transports, lifecycle | this skill | `reactifact/references/application.md` |
 | Branching, joins, validation, contracts | this skill | `reactifact/references/pipeline-wiring.md` |
+| Pre-commit expectations, waivers, quarantine, aggregate checks | `reactifact-agents` | `docs/en/patterns.md` |
 | Stable artifact ids and idempotency | `reactifact-agents` | `reactifact-agents/references/ids-and-keys.md` |
 | Project layout and scaffolding | this skill | `reactifact/references/project-layout.md` |
 | Register/inject app services into nodes or tools | this skill | `reactifact/references/injection.md` |
@@ -355,7 +361,9 @@ Docs (when the skills are not enough): `docs/en/concepts.md`,
 - **CurrentRequest** — read-only `Mapping` of `Runtime.arun(request=...)`.
 - **TurnContext** — a recipe artifact with the current query, previous query,
   window and digest, so downstream nodes need no `Context`.
-- **Relation** — a typed provenance edge (source —relation→ target).
+- **Relation** — a typed provenance edge (source —relation→ target): core
+  `RelationName` constants or registered `RelationSpec`s via
+  `register_relation(...)`; stored as its name string.
 
 ## Self-check before you are done
 

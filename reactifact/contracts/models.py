@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 from ..flow.specs import SelectSpec
 
 if TYPE_CHECKING:
+    from ..expectations import ExpectationStageAck, ExpectationWaiver
     from .wiring import WiringReport
 
 
@@ -105,6 +106,23 @@ class BranchContract:
 
 
 @dataclass(frozen=True)
+class ExpectationContract:
+    """Declared stage/status of one expectation in `flow.describe()`."""
+
+    id: str
+    kind: str = "artifact"
+    artifact_type: str = ""
+    artifact_type_id: str = ""
+    aggregate: str = ""
+    severity: str = "warning"
+    effective_severity: str = "warning"
+    warn_until: str = ""
+    owner: str = ""
+    promoted: bool = False
+    acknowledged: bool = False
+
+
+@dataclass(frozen=True)
 class ContractReport:
     """The declared contract of one or more Flow nodes.
 
@@ -123,6 +141,12 @@ class ContractReport:
     #: The reading view (`Flow.wiring()`/`build_wiring`), when available.
     wiring: WiringReport | None = None
     stages: tuple[StageContract, ...] = ()
+    #: Explicit expectation waivers visible in `flow.describe()`.
+    expectation_waivers: tuple[ExpectationWaiver, ...] = ()
+    #: Expectation stage/status rows (effective severity, owner, promotion).
+    expectations: tuple[ExpectationContract, ...] = ()
+    #: Scoped acknowledgments of stage promotions.
+    expectation_stage_acks: tuple[ExpectationStageAck, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         from .serialize import report_to_dict
@@ -164,6 +188,7 @@ __all__ = [
     "BranchContract",
     "ConsumeContract",
     "ContractReport",
+    "ExpectationContract",
     "PortContract",
     "StageContract",
     "StepContract",

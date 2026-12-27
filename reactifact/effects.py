@@ -39,6 +39,7 @@ from .patches import (
     _auto_id,
     _id_of,
 )
+from .provenance import RelationRef
 
 if TYPE_CHECKING:
     from .artifacts import Artifact
@@ -62,16 +63,18 @@ class Handle(Generic[_T]):
         self.id = artifact_id
         self._data = data
 
-    def link(self, relation: str, target: Any) -> Handle[_T]:
+    def link(self, relation: RelationRef, target: Any) -> Handle[_T]:
         """Appends `Link` from this planned artifact to `target` (id/Artifact/Handle)."""
         self._effects.link(self.id, relation, _id_of(target))
         return self
 
     def unlink(
-        self, relation: str | None = None, target: Any | None = None
+        self, relation: RelationRef | None = None, target: Any | None = None
     ) -> Handle[_T]:
         self._effects.unlink(
-            self.id, relation, _id_of(target) if target is not None else None
+            self.id,
+            str(relation) if relation is not None else None,
+            _id_of(target) if target is not None else None,
         )
         return self
 
@@ -217,7 +220,7 @@ class Effects:
         self.operations.append(Delete(_id_of(artifact)))
         return self
 
-    def link(self, source: Any, relation: str, target: Any) -> Effects:
+    def link(self, source: Any, relation: RelationRef, target: Any) -> Effects:
         self.operations.append(Link(_id_of(source), str(relation), _id_of(target)))
         return self
 
@@ -304,12 +307,14 @@ class Effects:
     def unlink(
         self,
         source: Any,
-        relation: str | None = None,
+        relation: RelationRef | None = None,
         target: Any | None = None,
     ) -> Effects:
         self.operations.append(
             Unlink(
-                _id_of(source), relation, _id_of(target) if target is not None else None
+                _id_of(source),
+                str(relation) if relation is not None else None,
+                _id_of(target) if target is not None else None,
             )
         )
         return self

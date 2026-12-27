@@ -1066,3 +1066,40 @@ reset = downstream_fields(target, field_stages=field_stages, order=order)
 (модель не знала); `earliest_stage` возвращает `None`, если ничего не изменилось;
 `downstream_fields` включает саму цель (всё на этой стадии и позже сбрасывается,
 выше по потоку — сохраняется).
+
+## `EffectLedger` — хелперы бизнес-ключевого ledger'а эффектов
+
+Внешним побочным эффектам вроде возвратов нужна idempotency-идентичность,
+принадлежащая бизнес-объекту (`order_id`), а не question id или версии политики.
+`EffectLedger` — небольшая SQLite-референс-реализация с `POSTGRES_LEDGER_DDL`,
+документирующим форму для PostgreSQL:
+
+```python
+from reactifact.recipes import EffectLedger
+
+with EffectLedger("effects.db") as ledger:
+    intent, created = ledger.reserve_intent(
+        "ORD-1042", kind="refund", payload={"currency": "USD"}
+    )
+    # intent.idempotency_key == "refund:ORD-1042"; записывается до вызова
+    attempt = ledger.start_attempt("ORD-1042")
+    ledger.finish_attempt(attempt.attempt_id, status="succeeded")
+    ledger.settle_intent("ORD-1042", status="succeeded")
+```
+
+- Один неизменяемый intent на `(order_id, kind)`; попытки (attempts) живут в
+  отдельном логе и никогда не определяют идентичность. Повторные резервации
+  возвращают существующую строку.
+- Блокируйте бизнес-ключ до чтения/завершения (`BEGIN IMMEDIATE` здесь;
+  `pg_advisory_xact_lock` в DDL) с коротким retryable timeout блокировки.
+- `reconcile_pending(resolver)` детерминированно завершает pending-строки по
+  бизнес-id; неразрешённые строки остаются pending.
+- `prune(max_age_days=..., dry_run=True, protected_keys=...)` использует время БД
+  и независим от retention трейсов: pending/open-строки и защищённые ключи
+  отклоняются, каждый запуск ограничен `min(absolute_limit, fraction * total)`,
+  а отчёт содержит cutoff, DB now и digest множества к удалению.
+- Компенсация — это явное новое состояние/запись, а не retroactive undo.
+  Продакшн-адаптер PostgreSQL (по DDL) и хелперы миграции с pre-release ключей
+  остаются следующими шагами.
+
+Запускаемые случаи — в `tests/test_effect_ledger.py`.

@@ -143,3 +143,28 @@ from reactifact import CALCULATED_FROM
 Use `SUPPORTED_BY` for answers/claims, `CALCULATED_FROM`/`DERIVED_FROM` for
 derived data. Import relation constants from `reactifact` instead of spelling
 strings in application code.
+
+Custom relations are registered explicitly and get a typed handle:
+
+```python
+from reactifact import register_relation
+
+REFUND_OF = register_relation(
+    "refund_of",
+    description="refund decision derived from an order",
+    include_in_audit=True,
+)
+```
+
+`register_relation` returns a `RelationSpec` (serialized as its name string;
+`RelationRef = RelationName | RelationSpec | str`). `Linked.links`,
+`flow.node(provenance=...)`, `Context.link`, `Effects.link`, `Patch.link` and
+recipe `relation=` accept it, while persisted state/sessions still store
+strings. Invalid names are rejected; custom names should stay lower snake_case.
+Unregistered string relations produce a `unregistered_relation` warning in
+`flow.validate()` (an error under `compile(strict=True)`) and an
+`unregistered_relation` trace decision for dynamic `Linked` links, while old
+persisted contexts remain readable. `build_report()` follows core
+`DEFAULT_RELATIONS` plus registered specs with `include_in_audit=True` by
+default; pass `relations=[...]` to override and `include_in_audit=False` for
+non-provenance links you do not want in receipts.

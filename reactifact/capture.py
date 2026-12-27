@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -401,6 +402,431 @@ def capture_from_metadata(
     return None
 
 
+class TableSnapshot(BaseModel):
+    """Pinned warehouse/table read with separate semantic/content/temporal ids.
+
+    `query_sha256` identifies the canonical query + bound params + extraction
+    contract; `result_sha256` pins exact result bytes; `snapshot_id`/`as_of`
+    are source-authoritative temporal identity; `environment` is attestable
+    engine/schema/planner metadata, never folded into the semantic query hash.
+    `capture_sha256` binds all identity pieces so corrected-then-reverted
+    tables at different times do not collapse into one receipt.
+    """
+
+    schema_version: int = 1
+    source_id: str
+    warehouse: str = ""
+    table: str
+    partition: str = ""
+    snapshot_id: str = ""
+    as_of: str = ""
+    query: str = ""
+    query_params: dict[str, Any] = Field(default_factory=dict)
+    extraction_contract: dict[str, Any] = Field(default_factory=dict)
+    query_sha256: str = ""
+    result_sha256: str = ""
+    capture_sha256: str = ""
+    row_count: int = 0
+    columns: list[str] = Field(default_factory=list)
+    extractor: ExtractorIdentity | None = None
+    environment: dict[str, Any] = Field(default_factory=dict)
+    raw_archived: bool = False
+    complete: bool = False
+    notes: dict[str, Any] = Field(default_factory=dict)
+
+    @property
+    def locator(self) -> str:
+        parts = [self.warehouse, self.table]
+        if self.partition:
+            parts.append(self.partition)
+        return ".".join(part for part in parts if part)
+
+    def identity_digest(self) -> str:
+        extractor = self.extractor.model_dump(mode="json") if self.extractor else None
+        payload = {
+            "query_sha256": self.query_sha256,
+            "result_sha256": self.result_sha256,
+            "snapshot_id": self.snapshot_id,
+            "as_of": self.as_of,
+            "extractor": extractor,
+        }
+        return hashlib.sha256(canonical_json(payload).encode("utf-8")).hexdigest()
+
+
+def table_query_digest(
+    query: str,
+    params: Mapping[str, Any] | None = None,
+    extraction_contract: Mapping[str, Any] | None = None,
+) -> str:
+    """Engine-agnostic identity of one extraction (query + params + contract)."""
+    payload = {
+        "query": query,
+        "params": dict(params or {}),
+        "extraction_contract": dict(extraction_contract or {}),
+    }
+    return hashlib.sha256(canonical_json(payload).encode("utf-8")).hexdigest()
+
+
+def build_table_snapshot(
+    *,
+    source_id: str,
+    table: str,
+    warehouse: str = "",
+    partition: str = "",
+    snapshot_id: str = "",
+    as_of: str = "",
+    query: str = "",
+    params: Mapping[str, Any] | None = None,
+    extraction_contract: Mapping[str, Any] | None = None,
+    rows: Any = None,
+    raw_bytes: bytes | None = None,
+    columns: Sequence[str] = (),
+    extractor: ExtractorIdentity | None = None,
+    environment: Mapping[str, Any] | None = None,
+    raw_archived: bool = False,
+    notes: Mapping[str, Any] | None = None,
+) -> TableSnapshot:
+    """Build a `TableSnapshot` with semantic/content/temporal ids separated."""
+    if raw_bytes is not None:
+        result_bytes = raw_bytes
+    elif rows is not None:
+        result_bytes = canonical_content_bytes(rows)
+    else:
+        result_bytes = b""
+    result_sha = raw_digest(result_bytes) if result_bytes else ""
+    query_sha = table_query_digest(query, params, extraction_contract)
+    derived_columns = list(columns)
+    if not derived_columns and isinstance(rows, Sequence) and rows:
+        first = rows[0]
+        if isinstance(first, BaseModel):
+            derived_columns = list(type(first).model_fields)
+        elif isinstance(first, Mapping):
+            derived_columns = [str(key) for key in first]
+    row_count = (
+        len(rows)
+        if isinstance(rows, Sequence) and not isinstance(rows, (str, bytes, bytearray))
+        else 0
+    )
+    complete = bool(snapshot_id or as_of or raw_archived)
+    snapshot = TableSnapshot(
+        source_id=source_id,
+        warehouse=warehouse,
+        table=table,
+        partition=partition,
+        snapshot_id=snapshot_id,
+        as_of=as_of,
+        query=query,
+        query_params=dict(params or {}),
+        extraction_contract=dict(extraction_contract or {}),
+        query_sha256=query_sha,
+        result_sha256=result_sha,
+        row_count=row_count,
+        columns=derived_columns,
+        extractor=extractor,
+        environment=dict(environment or {}),
+        raw_archived=raw_archived,
+        complete=complete,
+        notes=dict(notes or {}),
+    )
+    return snapshot.model_copy(update={"capture_sha256": snapshot.identity_digest()})
+
+
+@dataclass
+class TableRead:
+    """One raw warehouse read returned by a `WarehouseSource`."""
+
+    rows: Any = None
+    raw_bytes: bytes | None = None
+    snapshot_id: str = ""
+    as_of: str = ""
+    columns: Sequence[str] = ()
+    environment: Mapping[str, Any] | None = None
+    notes: Mapping[str, Any] | None = None
+
+
+class WarehouseSource(ABC):
+    """Small warehouse adapter that captures `TableSnapshot`s.
+
+    Implement `read_table` for your engine; this base class computes the
+    canonical query/result/identity hashes and optionally archives raw result
+    bytes in a `CaptureStore`. Any direct DB read that bypasses this helper is
+    not magically snapshot-pinned.
+    """
+
+    def __init__(self, source_id: str, *, warehouse: str = "") -> None:
+        self.source_id = source_id
+        self.warehouse = warehouse
+
+    @abstractmethod
+    def read_table(
+        self,
+        *,
+        table: str,
+        query: str,
+        params: Mapping[str, Any],
+        partition: str = "",
+    ) -> TableRead: ...
+
+    async def capture(
+        self,
+        *,
+        table: str,
+        query: str,
+        params: Mapping[str, Any] | None = None,
+        partition: str = "",
+        extraction_contract: Mapping[str, Any] | None = None,
+        extractor: ExtractorIdentity | None = None,
+        capture_store: CaptureStore | None = None,
+    ) -> TableSnapshot:
+        read = self.read_table(
+            table=table,
+            query=query,
+            params=dict(params or {}),
+            partition=partition,
+        )
+        result_bytes = read.raw_bytes
+        if result_bytes is None and read.rows is not None:
+            result_bytes = canonical_content_bytes(read.rows)
+        raw_archived = False
+        if capture_store is not None and result_bytes is not None:
+            await capture_store.put(result_bytes)
+            raw_archived = True
+        return build_table_snapshot(
+            source_id=self.source_id,
+            warehouse=self.warehouse,
+            table=table,
+            partition=partition,
+            snapshot_id=read.snapshot_id,
+            as_of=read.as_of,
+            query=query,
+            params=params,
+            extraction_contract=extraction_contract,
+            rows=read.rows,
+            raw_bytes=result_bytes,
+            columns=read.columns,
+            extractor=extractor,
+            environment=read.environment,
+            raw_archived=raw_archived,
+            notes=read.notes,
+        )
+
+
+class TableSnapshotCheck(BaseModel):
+    """Verification verdict for a table snapshot vs a restated live read."""
+
+    status: Literal[
+        "match",
+        "drift",
+        "unverifiable",
+        "same_extraction_newer_engine",
+        "environment_drift",
+    ]
+    reason: str = ""
+    expected_sha256: str = ""
+    actual_sha256: str = ""
+    content_matches: bool | None = None
+    temporal_matches: bool | None = None
+    environment_matches: bool | None = None
+    environment_diff: list[str] = Field(default_factory=list)
+
+
+_ENGINE_KEYS = frozenset(
+    {
+        "engine",
+        "engine_version",
+        "schema_version",
+        "column_version",
+        "warehouse_version",
+        "planner_settings",
+    }
+)
+
+
+def verify_table_snapshot(
+    snapshot: TableSnapshot,
+    *,
+    live: TableSnapshot | None = None,
+    rows: Any = None,
+    raw_bytes: bytes | None = None,
+    query: str | None = None,
+    query_params: Mapping[str, Any] | None = None,
+    extraction_contract: Mapping[str, Any] | None = None,
+    snapshot_id: str | None = None,
+    as_of: str | None = None,
+    environment: Mapping[str, Any] | None = None,
+    extractor: ExtractorIdentity | None = None,
+) -> TableSnapshotCheck:
+    """Compare a pinned `TableSnapshot` with an as-now restated read.
+
+    Semantics are checked first, then content, then temporal identity, then
+    environment metadata. A changed engine/schema is reported as
+    `same_extraction_newer_engine` (or `environment_drift`), not erased into
+    `unverifiable`. Matching content with a different snapshot_id/as_of is
+    `drift`, with `content_matches=True` and `temporal_matches=False`.
+    """
+    expected = snapshot.result_sha256
+    live_extractor = extractor
+    if live_extractor is None and live is not None:
+        live_extractor = live.extractor
+    if (
+        snapshot.extractor is not None
+        and live_extractor is not None
+        and snapshot.extractor.model_dump(mode="json")
+        != live_extractor.model_dump(mode="json")
+    ):
+        return TableSnapshotCheck(
+            status="drift",
+            reason="extractor identity differs from the pinned snapshot",
+            expected_sha256=expected,
+        )
+
+    live_query_sha = ""
+    if live is not None and live.query_sha256:
+        live_query_sha = live.query_sha256
+    elif query is not None:
+        live_query_sha = table_query_digest(
+            query,
+            query_params if query_params is not None else snapshot.query_params,
+            (
+                extraction_contract
+                if extraction_contract is not None
+                else snapshot.extraction_contract
+            ),
+        )
+    if (
+        live_query_sha
+        and snapshot.query_sha256
+        and live_query_sha != snapshot.query_sha256
+    ):
+        return TableSnapshotCheck(
+            status="drift",
+            reason="canonical query/extraction contract differs",
+            expected_sha256=snapshot.query_sha256,
+            actual_sha256=live_query_sha,
+        )
+
+    if raw_bytes is not None:
+        live_sha = raw_digest(raw_bytes)
+    elif rows is not None:
+        live_sha = raw_digest(canonical_content_bytes(rows))
+    elif live is not None:
+        live_sha = live.result_sha256
+    else:
+        live_sha = ""
+    if not live_sha:
+        return TableSnapshotCheck(
+            status="unverifiable",
+            reason="no live result supplied to compare with the pinned snapshot",
+            expected_sha256=expected,
+        )
+    content_matches = live_sha == expected
+    if not content_matches:
+        return TableSnapshotCheck(
+            status="drift",
+            reason="result bytes differ from the pinned result_sha256",
+            expected_sha256=expected,
+            actual_sha256=live_sha,
+            content_matches=False,
+        )
+
+    live_snapshot_id = snapshot_id
+    live_as_of = as_of
+    if live is not None:
+        if live_snapshot_id is None and live.snapshot_id:
+            live_snapshot_id = live.snapshot_id
+        if live_as_of is None and live.as_of:
+            live_as_of = live.as_of
+    temporal_matches: bool | None = None
+    if snapshot.snapshot_id or snapshot.as_of:
+        live_has_temporal = bool(live_snapshot_id or live_as_of)
+        if not live_has_temporal:
+            if not snapshot.raw_archived:
+                return TableSnapshotCheck(
+                    status="unverifiable",
+                    reason=(
+                        "live read carries no snapshot_id/as_of; cannot establish "
+                        "temporal identity"
+                    ),
+                    expected_sha256=expected,
+                    actual_sha256=live_sha,
+                    content_matches=True,
+                    temporal_matches=None,
+                )
+        else:
+            sid_matches = not snapshot.snapshot_id or (
+                bool(live_snapshot_id) and live_snapshot_id == snapshot.snapshot_id
+            )
+            asof_matches = not snapshot.as_of or (
+                bool(live_as_of) and live_as_of == snapshot.as_of
+            )
+            temporal_matches = sid_matches and asof_matches
+            if not temporal_matches:
+                return TableSnapshotCheck(
+                    status="drift",
+                    reason="content matches, temporal identity differs",
+                    expected_sha256=expected,
+                    actual_sha256=live_sha,
+                    content_matches=True,
+                    temporal_matches=False,
+                )
+    elif not snapshot.complete:
+        return TableSnapshotCheck(
+            status="unverifiable",
+            reason=(
+                "snapshot has no snapshot_id/as_of and no archived result; "
+                "cannot verify a restated read"
+            ),
+            expected_sha256=expected,
+            actual_sha256=live_sha,
+            content_matches=True,
+        )
+
+    live_environment = environment
+    if live_environment is None and live is not None:
+        live_environment = live.environment
+    environment_diff: list[str] = []
+    environment_matches: bool | None = None
+    if live_environment is not None:
+        keys = set(snapshot.environment) | set(live_environment)
+        environment_diff = sorted(
+            key
+            for key in keys
+            if snapshot.environment.get(key) != dict(live_environment).get(key)
+        )
+        environment_matches = not environment_diff
+        if environment_diff:
+            engine_changed = bool(_ENGINE_KEYS & set(environment_diff))
+            keys_text = ", ".join(environment_diff)
+            return TableSnapshotCheck(
+                status=(
+                    "same_extraction_newer_engine"
+                    if engine_changed
+                    else "environment_drift"
+                ),
+                reason=f"content matches; environment differs: {keys_text}",
+                expected_sha256=expected,
+                actual_sha256=live_sha,
+                content_matches=True,
+                temporal_matches=temporal_matches,
+                environment_matches=False,
+                environment_diff=environment_diff,
+            )
+
+    return TableSnapshotCheck(
+        status="match",
+        expected_sha256=expected,
+        actual_sha256=live_sha,
+        content_matches=True,
+        temporal_matches=temporal_matches,
+        environment_matches=environment_matches,
+    )
+
+
+def verify_table_snapshot_bytes(snapshot: TableSnapshot, raw: bytes) -> bool:
+    """Whether archived result bytes match `snapshot.result_sha256`."""
+    return bool(snapshot.result_sha256) and raw_digest(raw) == snapshot.result_sha256
+
+
 __all__ = [
     "Attestation",
     "AttestationVerifier",
@@ -413,14 +839,22 @@ __all__ = [
     "InMemoryCaptureStore",
     "ResolvedSource",
     "SourceCapture",
+    "TableRead",
+    "TableSnapshot",
+    "TableSnapshotCheck",
+    "WarehouseSource",
     "build_capture",
+    "build_table_snapshot",
     "canonical_content_bytes",
     "capture_from_metadata",
     "duplicate_attestation_keys",
     "duplicate_attestation_outputs",
     "package_version",
     "raw_digest",
+    "table_query_digest",
     "verify_attestation",
     "verify_capture_bytes",
     "verify_extraction",
+    "verify_table_snapshot",
+    "verify_table_snapshot_bytes",
 ]

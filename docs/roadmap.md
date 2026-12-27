@@ -4,7 +4,7 @@ reactifact is pre-1.0 with one maintainer. This page is the honest current state
 of “what’s next” — not a wishlist. Released changes live in
 [CHANGELOG.md](https://github.com/bzdvdn/reactifact/blob/master/CHANGELOG.md).
 
-_Last reviewed: 2026-12-26 (0.46 line + review follow-ups)._
+_Last reviewed: 2026-12-26 (0.47 follow-up line unreleased; 0.46.0 released)._
 
 ## Now
 
@@ -53,185 +53,84 @@ _Last reviewed: 2026-12-26 (0.46 line + review follow-ups)._
 
 ## Next
 
-- **0.46 — extraction receipts and calibration.** 0.44 shipped the tool
-  catalog and lazy loading; 0.45 shipped streaming native tool calls and the
-  class-first `ToolLoop`; 0.46 (unreleased) shipped provider parity, typed loop
-  events, `ObservationStore`, trace-to-test, MCP lifecycle, `ToolPolicy`, the
-  PostgreSQL `reactifact` schema default, join ambiguity guards
-  (`AmbiguousJoinError`/`LatestBy`) and the full capture/calibration boundary
-  without claiming semantic truth:
-  - `SourceCapture`/`ExtractorIdentity`/`ResolvedSource` and capture at
-    `Source.resolve_captured()`, `add_materialize_doc(capture=True)` and
-    `knowledge` ingestion (`KnowledgePipeline(capture=True, capture_store=...)`);
-  - `CaptureStore` raw-byte archive (`InMemoryCaptureStore`/`FileCaptureStore`)
-    and `add_materialize_doc(capture_store=...)` (`raw_archived`);
-  - `Document.metadata["capture"]`, archive/chunk/ref propagation and
-    failed-capture records on `IngestFailure`;
-  - honest verification: `verify_capture_bytes` and `verify_extraction` →
-    `match` / `drift` / `unverifiable` (deterministic re-run only, never truth);
-  - optional `Attestation` records + verifier hook, duplicate-key/identity
-    warnings for aliased attestors, `output_sha256` + kind-aware
-    `duplicate_attestation_outputs` and receipt collision flags (no crypto
-    dependency in core; a signal, not proof of independence);
-  - replay-state guard for same-Context retries: `verify_replay_state` /
-    `ReplayStateMismatch` / `ReplayDrift` with missing/changed/added candidate
-    diff, explicit `allow_drift=True` requiring a reason/actor, and
-    `record_replay_provenance` / `AuditReport.replays` distinguishing a true
-    replay from a drift-accepted fresh run;
-  - `AuditReport.hash_algorithm` / `hash_canonicalization` / `hash_scope` and
-    `code_version_dirty` schema fields (and Markdown rendering),
-    `register_canonicalizer(tag, fn)` + golden `canonical-json-v1` fixture, plus
-    the support example's `Reply.approval_state`
-    (`approved`/`rejected`/`stale`/`expired`/`legacy`/`unverifiable`),
-    frozen `reactifact.legacy.canonical_json_v1` vector + recorded
-    `approval_hash_canonicalization`, `refund:{order_id}` business key and
-    literal formatter-token/exact-multiset reply validation;
-  - `FixtureManifest` / `CalibrationReport` / `calibrate_extractor` in
-    `reactifact.testing`: frozen manifest hash, separate fixture authorship,
-    `n`/seeds/false-negative/false-positive rates and status, explicitly a
-    measurement rather than a per-run certificate (selection bias remains out
-    of scope);
-  - typed artifact expectations (`Expectation`, `ExpectationOp`,
-    `ExpectationAction`, `ExpectationManifest`, `ExpectationResult`,
-    `ExpectationViolation`): attached to nodes, checked before commit, BLOCK
-    fails loudly and FLAG records a deviation artifact/trace decision, with
-    the content-addressed manifest seeded into Context and surfaced in
-    `AuditReport`;
-  - server-side MCP tracing (`MCPTraceConfig`/`MCPTraceContext`/`McpToolCall`/
-    `mcp_columns`: one standalone `RunTrace` per `tools/call` with per-call
-    scope/session/metadata, redaction/limits and optional error classifier) and
-    multiple trace dashboards over one store (`dashboard_id=` namespaces UI
-    preferences, distinct prefixes/scopes/columns).
-- **0.47+ additive line.** Next focus is optional token-aware context
-  budgeting/compaction, bridging `ToolPolicy` approval decisions into HITL
-  flows, shared storage/pool lifecycle, catalog/concurrency polish,
-  trace-to-test ergonomics, provider/attestation verifier adapters and further
-  trace UX. Durable execution and a distributed runner stay deferred (post-1.0
-  or a separate optional package). After 0.46's two documented breaking
-  changes, the aim is additive work before 1.0; any unavoidable breaking
-  change gets a migration guide and CHANGELOG entry.
-- **Receipt/replay/effect hardening follow-ups (0.47+, from review).**
-  - Dirty-tree-aware default `code_version`/`code_version_dirty` population
-    (`git describe --dirty` or per-node function hashes); explicit
-    `REACTIFACT_CODE_VERSION` / `REACTIFACT_CODE_VERSION_DIRTY` remains the
-    deployment contract.
-  - Fixture protocol hardening: witnessed `frozen_at`/published manifest
-    reference before outputs, falsifiable scope strings and explicitly separate
-    extractor authorship (the manifest already records fixture authorship and
-    hashes; representativeness stays unclaimed).
-  - Proactive HITL stale state: when a `Decision` hash changes while its
-    approval `PendingQuestion` is pending, mark/surface the question as `stale`
-    before `finalize` (trace/UI), keeping `stale`/`expired`/`rejected` distinct
-    instead of only reporting the mismatch when the answer is applied.
-  - Expectation extensions: cross-artifact/aggregate predicates (for example
-    per-message grades vs an aggregate verdict), policy composition with
-    `Verify`/`Guardrail`, versioned expectation registry and dashboard/UI.
-  - Expectation consumer safety: a static `flow.validate()`/lint nudge for a
-    node that consumes an artifact type with an upstream `FLAG` expectation
-    without declaring that it observes/acknowledges (or explicitly waives)
-    `ExpectationResult`; start as a warning with an explicit opt-out rather
-    than implicit gating. Waivers are explicit records (`expectation_id`,
-    consumer, `reason`/`actor`, `expires_at` or explicit indefinite) visible in
-    `flow.describe()`, validation reports and trace, not source-only; an
-    expired waiver re-enables the check with the same gate severity and a
-    distinct diagnostic (`waiver_expired` vs `unwaived`), and renewals create
-    a new record rather than mutating the old one. Rollout is per-expectation
-    (`warning` → `error`, optional `warn_until` auto-promotion or
-    policy-required promote/renew), and policy may require a distinct approver
-    after a self-renewal threshold with its own rejection code. Separately, an
-    explicit `QUARANTINE`/taint action or artifact marker with opt-in
-    propagation/compensation for committed outputs and their consumers — never
-    retroactive undo; `FLAG` remains observational by default.
-  - Approval reason codes: if alerts need finer granularity than
-    `ApprovalState`, add an additive typed `reason_code`/`ApprovalReasonCode`
-    beside the human message for `UNVERIFIABLE` cases (for example
-    `unsupported_canonicalization`, `missing_hash`) in 0.47+; 0.46 keeps the
-    stable `UNVERIFIABLE` state and manual-review path. Keep the literals in
-    one registry/list, test that every `UNVERIFIABLE` record carries a
-    non-empty token from it beside the human sentence, freeze the serialized
-    snake_case spelling, and retain a fixture written with the old literal so
-    alert keys keep matching when the enum lands.
-  - Legacy canonicalization golden fixtures: widen the frozen
-    `canonical-json-v1` vectors with a non-ASCII description, an absent optional
-    field and an unknown/extra field, pinning canonical bytes literally (not
-    re-derived from the canonicalizer under test) so a lossy round-trip or
-    parser drift fails on a fixture rather than on a production record.
-  - Replay drift acceptance vocabulary and registry: keep free-text `reason` +
-    `actor`, add optional namespaced `reason_code` (`core.*` /
-    `app.<name>.*`) with write-strict/read-tolerant validation (typos rejected
-    at write time; unknown or future codes preserved and surfaced as
-    `unclassified`), deprecated entries (`deprecated_since`/`replaced_by`)
-    kept through the audit retention window and rejected for new writes, and
-    an exportable registry snapshot alongside receipts when an app is
-    decommissioned. No hard closed core enum; the registry only governs the
-    queryable code.
-  - Claim-to-test mapping: list the test names that back each documented claim
-    next to the claim so review can check the sentence against the suite.
-  - Business-key effect-ledger helpers: explicit model — immutable intent row
-    per `order_id` (partial unique index on `order_id` where `kind='refund'`)
-    with attempts in a separate log, or attempts sharing the table with
-    `failed` excluded by predicate and a documented retry transition; uniquely
-    belongs to the intent, never failed attempts. Lookup by order id (not key
-    string); intent row written before the external call, reconciler settling
-    pending rows by order id, concurrent worker tests, and a
-    one-retention-window alias/read-by-order-id migration path for pre-release
-    keys. Always lock `order_id` before reading ledger rows, use a short
-    lock timeout (e.g. 3s) with a retryable error, and never auto-retry a refund
-    create without the caller's idempotency key. During migration make the
-    reconciler deterministic (prefer the succeeded row, assert amount/currency
-    agree, otherwise flag for review). Idempotency retention is
-    `max(longest retry window, longest approval window) + margin`, separate from
-    trace retention; use the DB `now()` for the window (record it beside app
-    time if app-side skew grace is kept), have the pruner refuse keys
-    referenced by a pending decision or open reconciler row, and make the
-    dry-run report include the count, kept/refused reasons, a digest of the
-    would-delete set (including cutoff and DB `now()`) and a per-run deletion
-    cap of `min(absolute_limit, percentage_of_current_table)`.
-- **Warehouse/table snapshot capture (0.47+).** SQL/warehouse Sources should pin
-  data snapshots, not only artifact versions: a `TableSnapshot`/`WarehouseSource`
-  capture with warehouse/table/partition, `snapshot_id`/`as_of`/`query_id`, a
-  canonical engine-agnostic `query_sha256` (SQL + bound params), `result_sha256`,
-  row count, environment metadata (engine/schema/column version, collation/
-  timezone/planner settings), plus an optional raw-result archive in
-  `CaptureStore` when the warehouse has no immutable snapshot. Pin the exact
-  extract the node consumed (table name is only a locator): inline small
-  extracts or content-address them in `CaptureStore`, with `result_sha256`
-  alongside query hash/parameters. Verification must report `drift`/
-  `unverifiable` when a restated live table no longer matches the pinned
-  snapshot; direct tool/DB reads without capture stay `partial` and must not
-  claim snapshot pinning.
-  - **As-read vs as-now is the design principle.** A capture is a time-slice,
-    not a timeless pin: the difference between the recorded “as read” result and
-    a current “as now” re-read is the measurement of restatement. Replay against
-    a restated source must never report `clean`; `clean` would require
-    restatement to be impossible, which cannot be verified from inside.
-  - **Keep semantic, content, temporal and environment identity separate.**
-    `query_sha256` covers the canonical query + bound params + explicit
-    extraction contract and is engine-agnostic; `result_sha256` covers exact
-    result bytes; temporal identity is `snapshot_id`/`as_of`; engine/schema/
-    column version, collation/timezone and planner settings are attestable
-    environment metadata, never folded into the semantic query hash. Hashing
-    temporal identity into a separate `capture_sha256` over that identity tuple
-    (`query_sha256`, `result_sha256`, `snapshot_id`/`as_of`, extractor
-    identity) — alongside `result_sha256` as the content-only hash used for
-    comparison and content-addressed dedup — prevents a
-    corrected-then-reverted table (identical bytes at a different time) from
-    collapsing two receipts into one; verification can report “content matches,
-    temporal identity differs” without erasing restatement evidence. Prefer
-    source-authoritative `snapshot_id`/revision/commit over a client-only
-    timestamp.
-  - **Engine upgrades are a verdict, not an audit amnesty.** Compare semantics
-    first (“same extraction?”), then content/temporal identity, then
-    environment metadata; a bumped engine/schema yields a distinct reportable
-    verdict (`same_extraction_newer_engine` / `environment_drift`) rather than
-    making every prior receipt unverifiable-by-construction or silently passing
-    as identical. If engine semantics actually changed, the result may be
-    non-comparable, but the receipt states why.
-  - **Identity is not reproducibility.** Document at the top of the receipt
-    schema: `query_sha256` and bound parameters identify the extraction, they
-    do not reproduce it; only a pinned snapshot or archived result bytes
-    reproduce it. The reproducibility claim pins semantics (canonical query +
-    params + snapshot), not the engine version string.
+- **0.46 — extraction receipts and calibration (released 2026-12-26).**
+  Provider parity, typed loop events, `ObservationStore`, trace-to-test, MCP
+  lifecycle, `ToolPolicy`, the PostgreSQL `reactifact` schema default, join
+  ambiguity guards (`AmbiguousJoinError`/`LatestBy`), typed pre-commit
+  expectations (`Expectation`/`ExpectationManifest`, BLOCK/FLAG) and the
+  capture/calibration boundary without claiming semantic truth:
+  `SourceCapture`/`CaptureStore`/`verify_capture_bytes`/`verify_extraction`,
+  `Attestation` signals, replay-state guards and provenance, `FixtureManifest`/
+  `calibrate_extractor`, audit hash/canonicalization fields, frozen
+  `reactifact.legacy.canonical_json_v1` and support-example audit receipts.
+- **0.47 — article follow-up line (unreleased, additive).** This line closes
+  the receipt/replay/expectation/effect/warehouse follow-ups named in the 0.46
+  writing:
+  - **Audit and approval hardening.** Public API snapshot/version checks and
+    API-stability docs; determinism, scheduler and execution-model contract
+    tests; `code_version`/`code_version_dirty` default from `git describe`
+    (env override wins); `ApprovalReasonCode` beside `UNVERIFIABLE` approvals;
+    proactive pending-approval `stale`/`expired` surfacing; namespaced replay
+    drift `reason_code` registry (write-strict, read-tolerant, deprecatable,
+    exportable); widened frozen canonicalization vectors; `docs/en/claims.md`
+    claim-to-test map.
+  - **Fixture protocol hardening.** `FixtureAnchor` (`frozen_at`,
+    `published_ref`, `witnessed_by`), falsifiable scope validation,
+    `FixtureManifest.protocol_warnings()`, and separate fixture/extractor
+    authorship on `CalibrationReport`; unanchored manifests remain visibly
+    unanchored.
+  - **Expectation extensions and consumer safety.** `AggregateExpectation`/
+    `AggregateOp` for cross-artifact predicates, versioned
+    `ExpectationRegistry`, `ExpectationGuardrail` composition with
+    `GuardrailPolicy`; static `flow.validate()` `unwaived` check for consumers
+    of `FLAG` expectations that do not read `ExpectationResult`; explicit
+    `ExpectationWaiver` records visible in `describe()`/validation/trace with
+    `waiver_expired` diagnostics, append-only renewals, and per-expectation
+    `severity`/`warn_until` promotion. Expectations carry optional `owner`;
+    `artifact_type` accepts a model class or string and stores the display
+    name plus canonical `artifact_type_id` (`type_id_of`, registered aliases,
+    legacy name-only matching and digest compatibility preserved);
+    `warn_until` expiry emits `expectation_stage_promoted` even with zero
+    violations (warning-level notice, effective gate stays `error`) and
+    `flow.acknowledge_stage_promotion(...)` records config/deadline-bound
+    `ExpectationStageAck` records with expiry or explicit indefinite;
+    `flow.describe()` exposes expectation stage rows and acknowledgments.
+  - **Explicit quarantine/taint.** `ExpectationAction.QUARANTINE` records a
+    `QuarantineMarker` without retroactive undo; consumers opt in with
+    `quarantine_policy="skip"`/`"propagate"`; `record_quarantine_compensation`
+    records compensating actions as new artifacts.
+  - **Provenance relation registry and validation.** `RelationSpec` +
+    `register_relation(...)` (description, `include_in_audit`, aliases) with
+    `RelationRef` accepted across `Linked`, node provenance, `connect`,
+    `Context`/`Effects`/`Patch` links and recipe relations; string storage stays
+    read-tolerant. `flow.validate()` warns `unregistered_relation` for unknown
+    names (strict compile errors), dynamic links record a trace decision, and
+    `build_report()` follows core + registered audit relations by default.
+  - **Business-key effect ledger helpers.** `EffectLedger` reference SQLite
+    implementation plus `POSTGRES_LEDGER_DDL`: immutable intent per
+    `(order_id, kind)`, separate attempts, `refund:{order_id}` default keys,
+    short retryable lock timeouts, deterministic pending reconciliation, and
+    pruning by DB time with protected keys, open-row refusals, caps and a
+    dry-run digest independent of trace retention.
+  - **Warehouse/table snapshot capture.** `TableSnapshot`, `WarehouseSource`,
+    `TableRead`, `build_table_snapshot` and `verify_table_snapshot` keep
+    semantic (`query_sha256`), content (`result_sha256`), temporal
+    (`snapshot_id`/`as_of`) and environment identity separate; optional raw
+    result archive in `CaptureStore`; verdicts `match`/`drift`/`unverifiable`/
+    `same_extraction_newer_engine`/`environment_drift`; `AuditReport` renders
+    pinned snapshots.
+- **Remaining 0.47+ additive line.** Still open and explicitly not claimed by
+  0.47: token-aware context budgeting/compaction, bridging `ToolPolicy`
+  approval decisions into HITL flows, shared storage/pool lifecycle,
+  catalog/concurrency polish, trace-to-test ergonomics, provider/attestation
+  verifier adapters, further trace UX, expectation registry dashboard/UI,
+  policy-required distinct approver after waiver self-renewal (with its own
+  rejection code), production PostgreSQL effect-ledger adapter/migration
+  helpers beyond the SQLite reference and DDL, and live engine adapters beyond
+  the `WarehouseSource` protocol. Durable execution and a distributed runner
+  stay deferred (post-1.0 or a separate optional package). After 0.46's two
+  documented breaking changes, the aim is additive work before 1.0; any
+  unavoidable breaking change gets a migration guide and CHANGELOG entry.
 - **Source/connector breadth.** More `Source`/`Connector` implementations are
   planned, not shipped yet — direct API, keyword and SQL sources should be added
   when real examples need them, without changing the small `Source` protocol.

@@ -214,8 +214,20 @@ runs the extractor over them and returns a `CalibrationReport` with the
 manifest hash, extractor identity, `n`, `seeds`, passed/failed counts and
 false-negative/false-positive rates.
 
+Pre-registration can be anchored with `FixtureAnchor` (`frozen_at`,
+`published_ref` such as a release/commit/receipt URL, `witnessed_by`), and the
+manifest scope should name a falsifiable population and its exclusions (vague
+values like `"all"` are rejected). The framework records the anchor but cannot
+prove it was published before outputs; `FixtureManifest.protocol_warnings()`
+and `CalibrationReport.manifest_anchored`/`protocol_warnings` keep an
+unanchored manifest visibly unanchored. Fixture authorship
+(`FixtureManifest.authored_by`, surfaced as `CalibrationReport.fixture_authored_by`)
+stays separate from `CalibrationReport.extractor_author`.
+
 ```python
 # not-run: illustrative
+from datetime import UTC, datetime
+
 from reactifact.testing import (
     build_fixture_manifest, calibrate_extractor, fixture_case,
 )
@@ -226,12 +238,16 @@ manifest = build_fixture_manifest(
         fixture_case("norefund-1", b"what is the weather?", expected="negative"),
     ],
     authored_by="fixture-author",
-    scope="refund-intent",
+    scope="refund-intent; excludes non-USD requests",
+    frozen_at=datetime(2026, 12, 26, 12, 0, tzinfo=UTC),
+    published_ref="https://github.com/bzdvdn/reactifact/releases/tag/v0.46.0",
+    witnessed_by="ci:release",
 )
 report = await calibrate_extractor(
     manifest,
     {"refund-1": b"refund ORD-1042", "norefund-1": b"what is the weather?"},
     my_extractor,
+    extractor_author="team:extraction",
     seeds=[0, 1],
 )
 ```

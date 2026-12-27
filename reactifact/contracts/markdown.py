@@ -115,6 +115,62 @@ def report_to_markdown(report: ContractReport) -> str:
                     detail += f" [{agents}]"
                 lines.append(f"- `{case.case}`{detail}")
             lines.append("")
+    if report.expectations:
+        lines.extend(["## Expectations", ""])
+        for item in report.expectations:
+            kind = item.kind
+            if item.aggregate:
+                kind = f"aggregate:{item.aggregate}"
+            status = f"effective `{item.effective_severity}`" + (
+                " (promoted)" if item.promoted else ""
+            )
+            if item.warn_until:
+                status += f", warn_until `{item.warn_until}`"
+            if item.owner:
+                status += f", owner `{item.owner}`"
+            if item.acknowledged:
+                status += ", promotion acknowledged"
+            type_label = f"`{item.artifact_type or 'any'}`"
+            if item.artifact_type_id and item.artifact_type_id != item.artifact_type:
+                type_label += f" (`{item.artifact_type_id}`)"
+            lines.append(f"- `{item.id}` ({kind}, {type_label}): {status}")
+        lines.append("")
+    if report.expectation_stage_acks:
+        lines.extend(["## Expectation stage acknowledgments", ""])
+        for ack in report.expectation_stage_acks:
+            expiry = (
+                "indefinite"
+                if ack.indefinite
+                else (
+                    ack.expires_at.isoformat()
+                    if ack.expires_at is not None
+                    else "unknown"
+                )
+            )
+            lines.append(
+                f"- `{ack.id}`: expectation `{ack.expectation_id}` "
+                f"(config `{ack.config_sha256[:12]}`), actor: {ack.actor}, "
+                f"expires: {expiry}, reason: {ack.reason}"
+            )
+        lines.append("")
+    if report.expectation_waivers:
+        lines.extend(["## Expectation waivers", ""])
+        for waiver in report.expectation_waivers:
+            expiry = (
+                "indefinite"
+                if waiver.indefinite
+                else (
+                    waiver.expires_at.isoformat()
+                    if waiver.expires_at is not None
+                    else "unknown"
+                )
+            )
+            lines.append(
+                f"- `{waiver.id}`: expectation `{waiver.expectation_id}` for "
+                f"consumer `{waiver.consumer}` — {waiver.reason} "
+                f"(actor: {waiver.actor}, expires: {expiry})"
+            )
+        lines.append("")
     if not report.agents:
         lines.append("_No nodes._")
         return "\n".join(lines) + "\n"

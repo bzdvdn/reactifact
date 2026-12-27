@@ -86,6 +86,37 @@ add_keyed_cleanup(
 `add_seed_request` accepts an `ArtifactKey` as `id`, so per-request data gets
 the same stable address.
 
+## External side effects: business-keyed `EffectLedger`
+
+Artifact idempotency guards what enters the `Context`; an external refund/payment
+is different. Use `reactifact.recipes.EffectLedger` rather than deriving an
+idempotency key from a question id or policy version:
+
+```python
+from reactifact.recipes import EffectLedger
+
+with EffectLedger("effects.db") as ledger:
+    intent, created = ledger.reserve_intent(
+        "ORD-1042", kind="refund", payload={"currency": "USD"}
+    )
+    # intent.idempotency_key == "refund:ORD-1042"; write before the call
+    attempt = ledger.start_attempt("ORD-1042")
+    ledger.finish_attempt(attempt.attempt_id, status="succeeded")
+    ledger.settle_intent("ORD-1042", status="succeeded")
+```
+
+- One immutable intent per `(order_id, kind)`; attempts are a separate log and
+  never define identity. Duplicate reservations return the existing row.
+- Look rows up by `order_id`, not by key string; lock the business key before
+  reading/settling and keep the lock timeout short/retryable.
+- `reconcile_pending(resolver)` settles pending rows deterministically by id;
+  `prune(max_age_days=..., dry_run=True, protected_keys=...)` uses DB time,
+  refuses pending/open rows and protected keys, caps each run and returns a
+  digest of the would-delete set. Retention is separate from trace retention.
+- Compensation is an explicit new record/state, never a retroactive undo.
+  `POSTGRES_LEDGER_DDL` documents the PostgreSQL shape; the SQLite class is the
+  reference implementation.
+
 ## When not to use it
 
 - An artifact with a single natural id can use that id directly.

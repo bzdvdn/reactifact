@@ -13,7 +13,17 @@ from collections import Counter
 from datetime import UTC, datetime
 from typing import Any
 
-from reactifact import Artifact, Context, Linked, PendingQuestion, Progress, tool
+from reactifact import (
+    CALCULATED_FROM,
+    DERIVED_FROM,
+    SUPPORTED_BY,
+    Artifact,
+    Context,
+    Linked,
+    PendingQuestion,
+    Progress,
+    tool,
+)
 from reactifact.audit import (
     CANONICALIZATION_VERSION,
     HASH_ALGORITHM,
@@ -33,7 +43,7 @@ from reactifact.recipes import (
 from reactifact.tools import ToolOutput, execute_tool
 
 from examples.support.models import Decision, Order, Policy, Question, Reply
-from examples.support.services import OrderRepository, PolicyBook
+from examples.support.services import OrderRepository, PolicyBook, RefundLedger
 
 CURRENCY_SYMBOLS = {"USD": "$", "EUR": "€", "GBP": "£"}
 #: Literal numeric/currency tokens as the formatter wrote them (no digit or
@@ -113,7 +123,7 @@ async def lookup_order(
     order.query_id = question.id
     return Linked(
         Artifact(order, id=f"order:{order.order_id}"),
-        links=[("derived_from", question)],
+        links=[(DERIVED_FROM, question)],
     )
 
 
@@ -132,7 +142,7 @@ async def retrieve_policy(
     )
     return Linked(
         Artifact(policy, id=f"policy:{order_id or question.id}"),
-        links=[("derived_from", question)],
+        links=[(DERIVED_FROM, question)],
     )
 
 
@@ -174,7 +184,7 @@ async def decide(
                 ),
                 id=f"decision:{data.order_id}",
             ),
-            links=[("calculated_from", order), ("calculated_from", policy)],
+            links=[(CALCULATED_FROM, order), (CALCULATED_FROM, policy)],
         )
     if data.days_since_delivery > rules.window_days:
         return Linked(
@@ -198,7 +208,7 @@ async def decide(
                 ),
                 id=f"decision:{data.order_id}",
             ),
-            links=[("calculated_from", order), ("calculated_from", policy)],
+            links=[(CALCULATED_FROM, order), (CALCULATED_FROM, policy)],
         )
     needs_approval = data.total > rules.auto_refund_limit
     progress("Calculating the refund…")
@@ -228,7 +238,7 @@ async def decide(
             ),
             id=f"decision:{data.order_id}",
         ),
-        links=[("calculated_from", order), ("calculated_from", policy)],
+        links=[(CALCULATED_FROM, order), (CALCULATED_FROM, policy)],
     )
 
 
@@ -312,6 +322,7 @@ async def ask_or_answer(
     policy: Artifact[Policy],
     progress: Progress,
     llm: LLMProvider | None = None,
+    ledger: RefundLedger | None = None,
 ) -> Artifact[PendingQuestion] | Linked[Artifact[Reply]] | None:
     """Reply automatically, or ask a manager when the amount needs approval."""
     data = decision.data
@@ -343,6 +354,8 @@ async def ask_or_answer(
             ),
             id=f"approval:{decision.id}",
         )
+    if ledger is not None and data.approved:
+        ledger.reserve(data)
     progress("Composing the reply…")
     text = await _compose(llm, data, order.data, policy.data)
     return Linked(
@@ -359,7 +372,7 @@ async def ask_or_answer(
             ),
             id=f"reply:{decision.id}",
         ),
-        links=[("supported_by", decision), ("supported_by", policy)],
+        links=[(SUPPORTED_BY, decision), (SUPPORTED_BY, policy)],
     )
 
 
@@ -567,6 +580,7 @@ async def finalize(
     context: Context,
     progress: Progress,
     llm: LLMProvider | None = None,
+    ledger: RefundLedger | None = None,
 ) -> Linked[Artifact[Reply]] | None:
     """Turn a manager's answer into the final reply, with the decision recorded."""
     question = context.get(answer.data.question_id)
@@ -604,7 +618,7 @@ async def finalize(
                 ),
                 id=f"reply:invalid-approval:{decision.id}",
             ),
-            links=[("supported_by", decision), ("supported_by", answer)],
+            links=[(SUPPORTED_BY, decision), (SUPPORTED_BY, answer)],
         )
     progress(
         "Finalizing the approved refund…"
@@ -612,6 +626,8 @@ async def finalize(
         else "Recording the decision…"
     )
     approved = answer.data.allows()
+    if ledger is not None and approved:
+        ledger.reserve(decision.data)
     text = await _compose(
         llm,
         decision.data,
@@ -637,7 +653,7 @@ async def finalize(
             ),
             id=f"reply:{decision.id}",
         ),
-        links=[("supported_by", decision), ("supported_by", answer)],
+        links=[(SUPPORTED_BY, decision), (SUPPORTED_BY, answer)],
     )
 
 
