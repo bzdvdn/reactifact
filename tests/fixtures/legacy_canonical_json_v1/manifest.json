@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "canonicalization": "canonical-json-v1",
+  "legacy_module": {
+    "path": "reactifact/legacy/canonical_json_v1.py",
+    "sha256": "9e09ac9ef5666b3013b2e9c30bcd66c322cbc4e973c5e5d38c39f6895b05d67e"
+  },
+  "fixtures": [
+    {
+      "id": "wide-unicode-optional-unknown",
+      "file": "wide_unicode_optional_unknown.json",
+      "file_sha256": "eb3deacc898e9a14a7b8c4c1cc13508b76dd765b7735d5e240491291df257b21",
+      "canonical_sha256": "4210b0fa9fa8994fc299a457ba3165e695f34c3f4cfc87d0ed537cf2db48bddb"
+    }
+  ]
+}

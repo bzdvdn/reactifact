@@ -15,8 +15,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   env override; `ApprovalReasonCode` registry beside `UNVERIFIABLE` approvals;
   proactive `stale`/`expired` pending-approval surfacing; namespaced replay
   drift `reason_code` registry with write-strict/read-tolerant classification
-  and export; widened frozen `canonical-json-v1` vectors; and the
-  `docs/en/claims.md` claim-to-test map.
+  and export; widened frozen `canonical-json-v1` vectors stored in an external
+  schema-versioned fixture manifest with `file_sha256`/`canonical_sha256`; and
+  the `docs/en/claims.md` claim-to-test map.
 - **Waiver renewal policy and expectation dashboard.** `ExpectationWaiverPolicy`
   on `Flow(...)` tracks consecutive same-actor waiver renewals:
   `waiver_self_renewal_repeated` warning (`max_self_renewals`) and optional

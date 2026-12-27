@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "canonicalization": "canonical-json-v1",
+  "fixture_id": "wide-unicode-optional-unknown",
+  "description": "Pinned canonical bytes with non-ASCII text, an absent optional field serialized as null, and an excluded transient field; unknown extra fields must not affect canonicalization or re-save bytes.",
+  "canonical_sha256": "4210b0fa9fa8994fc299a457ba3165e695f34c3f4cfc87d0ed537cf2db48bddb",
+  "canonical_bytes": "{\"amount\": 89.0, \"currency\": \"USD\", \"description\": \"Возврат средств — 89,00 ₽\", \"note\": null, \"order_id\": \"ORD-1042\"}"
+}

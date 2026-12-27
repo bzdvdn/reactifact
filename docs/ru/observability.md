@@ -265,7 +265,10 @@ metadata={"policy_version": ...})`; в CI/деплое задайте
 регистрирует старый canonicalizer, чтобы отчёт можно было пересчитать по тегу
 из него (`hash_canonicalization` / `canonicalization=` у
 `data_hash`/`context_hash`/`build_report`), не держа старые ветки в основном
-пути; у `canonical-json-v1` есть golden fixture.
+пути; у `canonical-json-v1` есть golden test-вектор в
+`tests/fixtures/legacy_canonical_json_v1/` (версионированный header плюс
+manifest `file_sha256`/`canonical_sha256`: осознанный re-baseline показывает
+old→new hashes в diff, а drift падает с обоими hash).
 
 ```python
 from reactifact.audit import build_report, report_to_json

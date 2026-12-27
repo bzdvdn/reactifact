@@ -264,7 +264,9 @@ code tree was dirty (`True`/`False`, or `None` when unknown) from
 can be re-derived with the tag stored on it (`hash_canonicalization` /
 `canonicalization=` on `data_hash`/`context_hash`/`build_report`) instead of
 keeping old branches in the main path; `canonical-json-v1` has a golden test
-fixture.
+fixture in `tests/fixtures/legacy_canonical_json_v1/` (versioned header plus
+manifest `file_sha256`/`canonical_sha256`, so a deliberate re-baseline shows
+old→new hashes in the diff and drift fails with both hashes).
 
 ```python
 from reactifact.audit import build_report, report_to_json

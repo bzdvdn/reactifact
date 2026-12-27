@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from pydantic import BaseModel
 from reactifact.audit import CANONICALIZATION_VERSION as CURRENT_CANONICALIZATION
@@ -14,13 +15,10 @@ from reactifact.legacy.canonical_json_v1 import (
     canonical_json_v1,
 )
 
-#: SHA-256 of the frozen legacy module source bytes. Any edit — even one that
-#: keeps this test's canonicalization output unchanged — must fail CI; add a
-#: new versioned module/tag instead of touching the legacy file. Rollout and
-#: decision context: docs/en/migration-0.46.md §6 + examples/support/README.md.
-LEGACY_MODULE_SHA256 = (
-    "9e09ac9ef5666b3013b2e9c30bcd66c322cbc4e973c5e5d38c39f6895b05d67e"
-)
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURE_DIR = ROOT / "tests" / "fixtures" / "legacy_canonical_json_v1"
+FIXTURE_MANIFEST = FIXTURE_DIR / "manifest.json"
+WIDE_FIXTURE_ID = "wide-unicode-optional-unknown"
 
 
 class _LegacyDecision(BaseModel):
@@ -31,15 +29,55 @@ class _LegacyDecision(BaseModel):
     transient_fields: ClassVar[frozenset[str]] = frozenset({"transient"})
 
 
+def _load_manifest() -> dict[str, Any]:
+    return json.loads(FIXTURE_MANIFEST.read_text(encoding="utf-8"))
+
+
+def _load_wide_fixture() -> tuple[dict[str, Any], dict[str, Any], Path]:
+    manifest = _load_manifest()
+    entry = next(item for item in manifest["fixtures"] if item["id"] == WIDE_FIXTURE_ID)
+    path = FIXTURE_DIR / entry["file"]
+    fixture = json.loads(path.read_text(encoding="utf-8"))
+    return manifest, entry, fixture
+
+
 def test_legacy_module_blob_is_frozen() -> None:
-    source = (
-        Path(__file__).resolve().parents[1]
-        / "reactifact"
-        / "legacy"
-        / "canonical_json_v1.py"
-    )
+    manifest = _load_manifest()
+    legacy = manifest["legacy_module"]
+    source = ROOT / legacy["path"]
     digest = hashlib.sha256(source.read_bytes()).hexdigest()
-    assert digest == LEGACY_MODULE_SHA256
+    assert digest == legacy["sha256"], (
+        f"legacy module blob hash mismatch: actual={digest}, "
+        f"manifest={legacy['sha256']}"
+    )
+
+
+def test_golden_fixture_manifest_and_hashes_are_consistent() -> None:
+    manifest = _load_manifest()
+    assert manifest["schema_version"] == 1
+    assert manifest["canonicalization"] == CANONICALIZATION_VERSION
+    assert manifest["fixtures"]
+    for entry in manifest["fixtures"]:
+        path = FIXTURE_DIR / entry["file"]
+        raw = path.read_bytes()
+        actual_file_sha = hashlib.sha256(raw).hexdigest()
+        assert actual_file_sha == entry["file_sha256"], (
+            f"golden fixture file hash mismatch for {entry['file']}: "
+            f"actual={actual_file_sha}, manifest={entry['file_sha256']}"
+        )
+        fixture = json.loads(raw)
+        assert fixture["schema_version"] == manifest["schema_version"] == 1
+        assert fixture["canonicalization"] == manifest["canonicalization"]
+        assert fixture["canonicalization"] == CANONICALIZATION_VERSION
+        assert fixture["fixture_id"] == entry["id"]
+        canonical_bytes = fixture["canonical_bytes"].encode("utf-8")
+        actual_canonical_sha = hashlib.sha256(canonical_bytes).hexdigest()
+        assert actual_canonical_sha == fixture["canonical_sha256"], (
+            f"golden canonical bytes hash mismatch for {entry['file']}: "
+            f"actual={actual_canonical_sha}, "
+            f"fixture={fixture['canonical_sha256']}"
+        )
+        assert entry["canonical_sha256"] == fixture["canonical_sha256"]
 
 
 def test_legacy_canonical_json_v1_vector_is_frozen() -> None:
@@ -104,19 +142,14 @@ class _WideLegacyDecision(BaseModel):
     transient_fields: ClassVar[frozenset[str]] = frozenset({"transient"})
 
 
-#: Pinned literal bytes for the widened vector: non-ASCII description, an
-#: absent optional field (serialized as null) and the excluded transient field.
-#: Kept literal on purpose — never re-derive the expected bytes from the
-#: canonicalizer under test.
-WIDE_VECTOR_CANONICAL = (
-    '{"amount": 89.0, "currency": "USD", '
-    '"description": "Возврат средств — 89,00 ₽", '
-    '"note": null, "order_id": "ORD-1042"}'
-)
-WIDE_VECTOR_SHA256 = "4210b0fa9fa8994fc299a457ba3165e695f34c3f4cfc87d0ed537cf2db48bddb"
-
-
+#: Pinned literal bytes for the widened vector live in
+#: `tests/fixtures/legacy_canonical_json_v1/` (header + manifest hashes). The
+#: test compares canonicalizer output to those bytes; it never derives the
+#: expected value from the canonicalizer under test.
 def test_widened_legacy_vector_pins_unicode_optional_and_transient() -> None:
+    _, entry, fixture = _load_wide_fixture()
+    canonical = fixture["canonical_bytes"]
+    digest = entry["canonical_sha256"]
     decision = _WideLegacyDecision(
         order_id="ORD-1042",
         amount=89.0,
@@ -124,8 +157,8 @@ def test_widened_legacy_vector_pins_unicode_optional_and_transient() -> None:
         description="Возврат средств — 89,00 ₽",
         transient="ignored",
     )
-    assert canonical_json_v1(decision) == WIDE_VECTOR_CANONICAL
-    assert data_hash(decision) == WIDE_VECTOR_SHA256
+    assert canonical_json_v1(decision) == canonical
+    assert data_hash(decision) == digest
     # UTF-8 text is emitted literally, never \u-escaped.
     assert "\\u" not in canonical_json_v1(decision)
     assert '"note": null' in canonical_json_v1(decision)
@@ -133,11 +166,20 @@ def test_widened_legacy_vector_pins_unicode_optional_and_transient() -> None:
 
 
 def test_widened_legacy_vector_ignores_unknown_extra_field() -> None:
+    _, entry, fixture = _load_wide_fixture()
+    canonical = fixture["canonical_bytes"]
+    digest = entry["canonical_sha256"]
     raw = (
         '{"order_id": "ORD-1042", "amount": 89.0, "currency": "USD", '
         '"description": "Возврат средств — 89,00 ₽", '
         '"unknown_extra_field": "ignored"}'
     )
     parsed = _WideLegacyDecision.model_validate_json(raw)
-    assert canonical_json_v1(parsed) == WIDE_VECTOR_CANONICAL
-    assert data_hash(parsed) == WIDE_VECTOR_SHA256
+    assert canonical_json_v1(parsed) == canonical
+    assert data_hash(parsed) == digest
+    # The unknown extra field is not preserved by the model and cannot leak
+    # into canonical bytes or change the digest on re-save.
+    resaved = _WideLegacyDecision.model_validate_json(parsed.model_dump_json())
+    assert canonical_json_v1(resaved) == canonical
+    assert data_hash(resaved) == digest
+    assert "unknown_extra_field" not in canonical
