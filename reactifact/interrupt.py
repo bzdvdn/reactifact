@@ -60,6 +60,51 @@ def answer_payload(answer: Any) -> tuple[str, dict[str, Any] | None]:
     return json.dumps(data, ensure_ascii=False, sort_keys=True), data
 
 
+class AnswerValidationError(ValueError):
+    """A HITL answer failed validation against the question's schema.
+
+    `errors` keeps the validator's field-level messages (also available as the
+    exception text) so HTTP adapters can return a structured 422 response.
+    """
+
+    def __init__(self, errors: list[str]) -> None:
+        self.errors = list(errors)
+        super().__init__("; ".join(self.errors))
+
+
+def validate_answer(
+    schema: Mapping[str, Any] | None, answer: Any
+) -> str | dict[str, Any]:
+    """Validate a HITL answer against `PendingQuestion.resolution_schema`.
+
+    A question without a schema is free-text: strings stay strings and
+    mappings stay mappings. A question with a schema expects a JSON object
+    (a Pydantic model is dumped first); the dependency-free JSON Schema
+    validator checks required fields, types, enums and bounds before the
+    answer reaches `Context.resume`. Custom Pydantic validators still run in
+    the typed `Human[T]` bridge when it materializes the answer artifact.
+
+    Raises `AnswerValidationError` with field-level messages on failure.
+    """
+    if isinstance(answer, BaseModel):
+        answer = answer.model_dump(mode="json")
+    if not schema:
+        if isinstance(answer, str):
+            return answer
+        if isinstance(answer, Mapping):
+            return dict(answer)
+        raise AnswerValidationError(["$: expected a string or object"])
+    if not isinstance(answer, Mapping):
+        raise AnswerValidationError(["$: expected an object"])
+    data = dict(answer)
+    from .tools.validation import validate_json_schema
+
+    errors = validate_json_schema(schema, data)
+    if errors:
+        raise AnswerValidationError(errors)
+    return data
+
+
 class PendingQuestion(BaseModel):
     """Artifact awaiting a human response (HITL, constitution §60).
 

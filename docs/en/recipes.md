@@ -43,7 +43,10 @@ The output gets a stable id (`answer:<source-id>` lowered from the model name),
 links to its input with `derived_from` provenance (disable with `provenance=None`),
 and returns `None` on no provider/unparseable reply. For tools use
 `create_tool_agent(flow, source=..., output=..., tools=..., finish=...)`;
-`llm_step` is the small structured-call recipe, not a separate facade.
+`llm_step` is the small structured-call recipe, not a separate facade. With
+`hitl=True`, pass `approval_schema=Model` to attach a typed form schema to
+destructive-tool approval questions (the typed answer needs a boolean
+`approved` field).
 
 ## `find` / `find_all` — locate typed artifacts in `inputs`
 

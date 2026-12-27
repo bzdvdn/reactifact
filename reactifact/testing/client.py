@@ -138,6 +138,27 @@ class TestChat:
     async def answer(self, text: str, session_id: str = "", **kwargs: Any) -> Any:
         return await self.chat.answer(text, session_id=session_id, **kwargs)
 
+    async def respond(
+        self,
+        session_id: str,
+        question_id: str,
+        answer: Any,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        return await self.chat.respond(session_id, question_id, answer, **kwargs)
+
+    async def respond_stream(
+        self,
+        session_id: str,
+        question_id: str,
+        answer: Any,
+        **kwargs: Any,
+    ) -> AsyncIterator[ChatEvent]:
+        async for event in self.chat.respond_stream(
+            session_id, question_id, answer, **kwargs
+        ):
+            yield event
+
     async def stream(
         self, text: str, session_id: str = "", **kwargs: Any
     ) -> AsyncIterator[ChatEvent]:

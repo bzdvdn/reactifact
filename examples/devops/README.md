@@ -33,7 +33,7 @@ devops/
 ├── safety.py          # runnable guardrail demo (no LLM/network)
 ├── online_eval.py     # online-eval: score served runs + the ops evaluators
 ├── prompts.py         # per-specialist system prompts
-└── web/index.html     # UI
+└── web/index.html     # chat UI
 ```
 
 ## Run
@@ -105,6 +105,27 @@ handle `clarify` and `approve` alike). Try:
 > restart api in production
 
 The assistant asks for approval, then runs the tool and reports the result.
+
+## Typed approval form
+
+The k8s specialist passes `approval_schema=RestartApproval` to
+`create_tool_agent(..., hitl=True)`, so the destructive `kubectl_restart`
+approval question carries a JSON Schema:
+
+```python
+class RestartApproval(BaseModel):
+    approved: bool = Field(description="Approve running this destructive restart")
+    change_ticket: str = Field(pattern=r"^CHG-[0-9]+$", title="Change ticket")
+    reason: str = ""
+```
+
+`terminal_reply` forwards `question.schema` with `waiting: true`; the web UI in
+`web/index.html` renders a form from it (checkbox, pattern input, textarea) and
+submits the typed object to `POST /api/chat/answer`. The server validates the
+answer before `Context.resume` (`422` on `change_ticket="bad"` and the question
+stays waiting), then `ToolUseHITL._resume_approval` reads
+`resolution_data["approved"]` and runs or rejects the tool. A plain text `yes`
+through the normal chat stream still works via `assistant.create_message`.
 
 ## Tool catalog: metadata, search/invoke, per-question selector
 

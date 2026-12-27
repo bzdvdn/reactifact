@@ -175,6 +175,11 @@ uv run python ./examples/devops/online_eval.py   # online-eval over served runs
 uv run python ./examples/devops/catalog.py        # ToolCatalog walkthrough (offline)
 ```
 
+The k8s destructive `kubectl_restart` approval is a typed
+`RestartApproval` form (`approval_schema=` on `create_tool_agent`): the web UI
+renders its fields from `resolution_schema` and submits the validated object to
+`POST /api/chat/answer` (see [Chat](chat.md#human-in-the-loop-turns)).
+
 ## `workspaces` — two LLM domains with one trace store
 
 **What it shows:** `create_workspace_app` mounting two independent

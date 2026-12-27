@@ -438,6 +438,75 @@ class Chat:
             ):
                 yield event
 
+    async def respond_stream(
+        self,
+        session_id: str,
+        question_id: str,
+        answer: Mapping[str, Any] | BaseModel | str,
+        *,
+        request: Mapping[str, Any] | None = None,
+        invocation: Invocation | None = None,
+    ) -> AsyncIterator[ChatEvent]:
+        """Resume a pending `PendingQuestion` with a validated answer.
+
+        Unlike a new chat message, `answer` is checked against the question's
+        `resolution_schema` (`validate_answer`) before `Context.resume`: an
+        invalid answer raises `AnswerValidationError`, an unknown question
+        raises `LookupError`, and an already answered one raises
+        `ChatConfigError` — none of these mutate the session. A question
+        without a schema accepts a free-text string; a `Human[T]` question
+        expects an object (mapping or model). After a valid answer the turn
+        streams like any other chat turn (statuses, bridge artifacts, terminal
+        message).
+        """
+        self._check_lifespan()
+        if self.per_turn is None:
+            async for event in self._engine.stream(
+                "",
+                session_id=session_id,
+                request=request,
+                invocation=invocation,
+                resume=(question_id, answer),
+            ):
+                yield event
+            return
+        async with self.per_turn("", session_id, request or {}):
+            async for event in self._engine.stream(
+                "",
+                session_id=session_id,
+                request=request,
+                invocation=invocation,
+                resume=(question_id, answer),
+            ):
+                yield event
+
+    async def respond(
+        self,
+        session_id: str,
+        question_id: str,
+        answer: Mapping[str, Any] | BaseModel | str,
+        *,
+        request: Mapping[str, Any] | None = None,
+        invocation: Invocation | None = None,
+    ) -> dict[str, Any]:
+        """Resume a pending `PendingQuestion` and return the next reply payload.
+
+        The typed counterpart of `invoke`: validates `answer` against
+        `PendingQuestion.resolution_schema`, resumes the question, runs the
+        resulting turn, and returns its terminal message payload.
+        """
+        payload: dict[str, Any] = {}
+        async for event in self.respond_stream(
+            session_id,
+            question_id,
+            answer,
+            request=request,
+            invocation=invocation,
+        ):
+            if event.kind == "message":
+                payload = dict(event.payload)
+        return payload
+
     async def invoke(
         self,
         text: str,

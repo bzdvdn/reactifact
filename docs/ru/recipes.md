@@ -43,7 +43,10 @@ print(result.latest(Answer).data.text)
 `derived_from` на вход (отключается `provenance=None`) и возвращает `None`, если
 провайдера нет или ответ не распарсен. Для инструментов используйте
 `create_tool_agent(flow, source=..., output=..., tools=..., finish=...)`;
-`llm_step` — небольшой рецепт одного structured-вызова.
+`llm_step` — небольшой рецепт одного structured-вызова. При `hitl=True`
+передайте `approval_schema=Model`, чтобы прикрепить типизированную форму к
+вопросам одобрения деструктивных инструментов (в типизированном ответе нужно
+булево поле `approved`).
 
 ## `find` / `find_all` — поиск типизированных артефактов в `inputs`
 

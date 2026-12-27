@@ -21,7 +21,7 @@ optional ``finish`` node turns its ``ToolAnswer`` into the domain output.
 from __future__ import annotations
 
 import inspect
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from functools import reduce
 from operator import or_
 from typing import Any, TypeVar, cast
@@ -80,6 +80,7 @@ def _mount_tool_loop(
     max_steps: int,
     max_asks: int | None,
     max_approvals: int | None,
+    approval_schema: Mapping[str, Any] | type | None,
     resume_announce: Callable[[str], str] | None,
     temperature: float | None,
     max_tokens: int | None,
@@ -120,6 +121,7 @@ def _mount_tool_loop(
             max_steps=max_steps,
             max_asks=max_asks if max_asks is not None else 2,
             max_approvals=max_approvals if max_approvals is not None else 3,
+            approval_schema=approval_schema,
             resume_announce=resume_announce,
             temperature=temperature,
             max_tokens=max_tokens,
@@ -135,9 +137,11 @@ def _mount_tool_loop(
             resume_announce is not None
             or max_asks is not None
             or max_approvals is not None
+            or approval_schema is not None
         ):
             raise TypeError(
-                "create_tool_agent: resume_announce/max_asks/max_approvals require hitl=True"
+                "create_tool_agent: resume_announce/max_asks/max_approvals/"
+                "approval_schema require hitl=True"
             )
         loop = ToolUse(
             system,
@@ -257,6 +261,7 @@ def create_tool_agent(
     max_steps: int = 8,
     max_asks: int | None = None,
     max_approvals: int | None = None,
+    approval_schema: Mapping[str, Any] | type | None = None,
     resume_announce: Callable[[str], str] | None = None,
     temperature: float | None = None,
     max_tokens: int | None = None,
@@ -283,6 +288,10 @@ def create_tool_agent(
     ``output``; for example a domain report builder. With ``finish=None`` the
     loop's typed ``ToolAnswer`` port is returned directly (``output`` must be
     ``ToolAnswer``).
+
+    With ``hitl=True``, ``approval_schema=`` (a Pydantic model or JSON Schema
+    mapping) attaches a form schema to destructive-tool approval questions;
+    the typed answer must contain a boolean ``approved`` field.
     """
     if finish is not None and not callable(finish):
         raise TypeError(f"create_tool_agent {name!r}: finish must be a typed callable")
@@ -301,6 +310,7 @@ def create_tool_agent(
         max_steps=max_steps,
         max_asks=max_asks,
         max_approvals=max_approvals,
+        approval_schema=approval_schema,
         resume_announce=resume_announce,
         temperature=temperature,
         max_tokens=max_tokens,

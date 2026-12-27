@@ -26,6 +26,15 @@
   button { padding:10px 18px; border-radius:10px; border:1px solid var(--acc); background:transparent; color:var(--acc); cursor:pointer; }
   button:hover { background:#ff9d5c22; }
   select { background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:7px 9px; }
+  .approval-form { align-self:flex-start; width:min(100%, 560px); padding:14px; border-radius:12px;
+                   border:1px solid #ffd47966; background:#ffd47912; display:flex; flex-direction:column; gap:8px; }
+  .approval-form label { display:flex; flex-direction:column; gap:4px; font-size:13px; color:#ffd479; }
+  .approval-form input, .approval-form select, .approval-form textarea {
+    padding:8px 10px; border-radius:8px; border:1px solid var(--line); background:var(--panel); color:var(--fg); font:inherit; }
+  .approval-form input[type="checkbox"] { width:18px; height:18px; align-self:flex-start; }
+  .approval-form textarea { min-height:60px; resize:vertical; }
+  .approval-form .form-actions { display:flex; gap:8px; margin-top:4px; }
+  .approval-form .errors { color:#ff7b72; white-space:pre-wrap; font-size:12.5px; }
 </style>
 </head>
 <body>
@@ -94,13 +103,113 @@ async function send(text) {
       } else if (event === "message") {
         if (statusEl) { statusEl.remove(); statusEl = null; }
         add("assistant", payload.reply);
-        if (payload.waiting) {
-          const w = addTo("status", "… waiting for your answer");
-          w.classList.add("waiting");
-        }
+        if (payload.waiting) handleWaiting(payload);
       }
     }
   }
+}
+
+function handleWaiting(payload) {
+  const q = payload.question;
+  if (q && q.schema && Object.keys(q.schema.properties || {}).length) {
+    renderApprovalForm(q);
+    return;
+  }
+  const w = addTo("status", "… waiting for your answer");
+  w.classList.add("waiting");
+}
+
+function renderApprovalForm(question) {
+  const schema = question.schema;
+  const card = document.createElement("form");
+  card.className = "approval-form";
+  const title = document.createElement("div");
+  title.textContent = question.question;
+  card.appendChild(title);
+
+  const required = new Set(schema.required || []);
+  const fields = [];
+  for (const [name, spec] of Object.entries(schema.properties || {})) {
+    const label = document.createElement("label");
+    label.textContent = (spec.title || name) + (required.has(name) ? " *" : "");
+    if (spec.description) label.title = spec.description;
+
+    let input;
+    if (Array.isArray(spec.enum)) {
+      input = document.createElement("select");
+      for (const value of spec.enum) {
+        const opt = document.createElement("option");
+        opt.value = String(value);
+        opt.textContent = String(value);
+        if (value === spec.default) opt.selected = true;
+        input.appendChild(opt);
+      }
+    } else if (spec.type === "boolean") {
+      input = document.createElement("input");
+      input.type = "checkbox";
+      input.checked = Boolean(spec.default);
+    } else if (spec.type === "integer" || spec.type === "number") {
+      input = document.createElement("input");
+      input.type = "number";
+      if (spec.minimum != null) input.min = spec.minimum;
+      if (spec.maximum != null) input.max = spec.maximum;
+      if (spec.default != null) input.value = spec.default;
+    } else if (name === "reason") {
+      input = document.createElement("textarea");
+      input.value = spec.default ?? "";
+    } else {
+      input = document.createElement("input");
+      input.type = "text";
+      if (spec.pattern) input.pattern = spec.pattern;
+      if (spec.default != null) input.value = spec.default;
+      if (spec.description) input.placeholder = spec.description;
+    }
+    input.name = name;
+    label.appendChild(input);
+    card.appendChild(label);
+    fields.push([name, spec, input]);
+  }
+
+  const error = document.createElement("div");
+  error.className = "errors";
+  const actions = document.createElement("div");
+  actions.className = "form-actions";
+  const submit = document.createElement("button");
+  submit.type = "submit";
+  submit.textContent = "Submit approval";
+  actions.appendChild(submit);
+  card.appendChild(actions);
+  card.appendChild(error);
+
+  card.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    error.textContent = "";
+    const answer = {};
+    for (const [name, spec, input] of fields) {
+      if (spec.type === "boolean") answer[name] = input.checked;
+      else if (spec.type === "integer" || spec.type === "number") {
+        if (input.value !== "") answer[name] = Number(input.value);
+      } else {
+        answer[name] = input.value;
+      }
+    }
+    const resp = await fetch("/api/chat/answer", {
+      method: "POST",
+      headers: {"Content-Type": "application/json", "X-User": user},
+      body: JSON.stringify({session_id: sid, question_id: question.id, answer}),
+    });
+    const data = await resp.json();
+    if (!resp.ok) {
+      const errors = data.detail?.errors || [data.detail || ("HTTP " + resp.status)];
+      error.textContent = errors.join("\n");
+      return;
+    }
+    card.remove();
+    add("assistant", data.reply || "");
+    if (data.waiting) handleWaiting(data);
+  });
+  document.getElementById("messages").appendChild(card);
+  card.scrollIntoView();
 }
 
 function addTo(kind, text) {

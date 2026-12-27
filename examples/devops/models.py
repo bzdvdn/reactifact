@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class UserMsg(BaseModel):
@@ -82,6 +82,23 @@ class RestartResult(BaseModel):
     namespace: str
     status: str
     message: str
+
+
+class RestartApproval(BaseModel):
+    """Typed approval form attached to a destructive `kubectl_restart` call."""
+
+    approved: bool = Field(
+        description="Approve running this destructive restart",
+    )
+    change_ticket: str = Field(
+        pattern=r"^CHG-[0-9]+$",
+        title="Change ticket",
+        description="Ticket id from the change system, e.g. CHG-1042",
+    )
+    reason: str = Field(
+        default="",
+        description="Why this restart is needed (optional)",
+    )
 
 
 # Reports that each LLM agent builds its own way

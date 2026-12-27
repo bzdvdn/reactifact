@@ -18,6 +18,7 @@ from ..models import (
     GitlabReport,
     K8sProblem,
     K8sReport,
+    RestartApproval,
     UserMsg,
 )
 from ..prompts import ANSIBLE_SYSTEM, GITLAB_SYSTEM, K8S_SYSTEM
@@ -59,6 +60,7 @@ def build_flow() -> Flow:
         name="k8s",
         max_steps=4,
         max_asks=1,
+        approval_schema=RestartApproval,
         resume_announce=_announce_answer,
     )
     gitlab_report = create_tool_agent(

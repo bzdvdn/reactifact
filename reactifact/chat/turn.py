@@ -9,11 +9,13 @@ from typing import Any
 from pydantic import BaseModel
 
 from ..context import Context
+from ..interrupt import AnswerValidationError, PendingQuestion, validate_answer
 from ..invocation import Invocation
 from ..request import reset_request, set_request
 from ..runtime import Runtime
 from ..streaming import ProgressEvent, ProgressKind
 from ._log import logger
+from .errors import ChatConfigError
 from .events import ChatEvent, ChatEventKind, _fallback_payload
 from .hooks import _call_create_message
 from .reply import ChatReply
@@ -33,6 +35,7 @@ async def run_message(
     request: Mapping[str, Any] | None = None,
     invocation: Invocation | None = None,
     on_message: Callable[[str], None] | None = None,
+    resume: tuple[str, Any] | None = None,
 ) -> AsyncIterator[ChatEvent]:
     """Run one user turn: create the input artifact, stream status events,
     emit the terminal reply.
@@ -59,6 +62,14 @@ async def run_message(
     else a `status` frame). `status_filter(event)` can further filter on
     `event.data` — e.g. only the `agent` or one tool name the UI cares about.
 
+    `resume=(question_id, answer)` enters the turn by answering a pending
+    question instead of creating a user message: the answer is validated
+    against `PendingQuestion.resolution_schema` and written with
+    `ctx.resume(...)` before the runtime runs. Invalid answers raise
+    `AnswerValidationError`; missing/already-answered questions raise
+    `LookupError`/`ChatConfigError`. These also propagate instead of degrading
+    to the fallback reply so callers can report 422/404/409.
+
     Errors never escape: a failed runtime/reply degrades to the `fallback_reply`
     `message` event (logged via `reactifact.chat` logger) so a web layer never
     delivers a 500 mid-stream.
@@ -68,7 +79,21 @@ async def run_message(
     try:
         token = set_request(request) if request is not None else None
         try:
-            if create_message is not None:
+            if resume is not None:
+                question_id, answer = resume
+                artifact = ctx.get(question_id)
+                if artifact is None or not isinstance(artifact.data, PendingQuestion):
+                    raise LookupError(
+                        f"no pending question {question_id!r} in session {session_id!r}"
+                    )
+                if artifact.data.answered:
+                    raise ChatConfigError(
+                        f"question {question_id!r} is already answered"
+                    )
+                validated = validate_answer(artifact.data.resolution_schema, answer)
+                ctx.resume(question_id, validated)
+                msg_id = question_id
+            elif create_message is not None:
                 msg_id = _call_create_message(
                     create_message, ctx, text, session_id, request
                 )
@@ -79,7 +104,11 @@ async def run_message(
         finally:
             if token is not None:
                 reset_request(token)
-    except Exception:
+    except Exception as exc:
+        if resume is not None and isinstance(
+            exc, (AnswerValidationError, LookupError, ChatConfigError)
+        ):
+            raise
         logger.exception("chat.run_message: failed to enter the turn")
         yield ChatEvent(
             kind=ChatEventKind.MESSAGE,

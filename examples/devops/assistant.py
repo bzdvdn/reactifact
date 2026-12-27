@@ -16,7 +16,15 @@ from dotenv import load_dotenv
 from examples.devops.agents import FLOW
 from examples.devops.guardrails import devops_guardrail_policy, screen
 from examples.devops.models import ChatReply, UserMsg
-from reactifact import Application, Budget, Chat, RunConfig, SessionStore
+from reactifact import (
+    Application,
+    Artifact,
+    Budget,
+    Chat,
+    PendingQuestion,
+    RunConfig,
+    SessionStore,
+)
 from reactifact.chat import ChatMemory
 from reactifact.providers import from_env
 from reactifact.recipes import MemoryStore
@@ -80,13 +88,40 @@ def create_message(ctx: Any, text: str, session_id: str) -> str:
     return str(ctx.create(message).id)
 
 
+def _reply_for(ctx: Any, msg_id: str) -> Artifact[ChatReply] | None:
+    replies = [r for r in ctx.list_artifacts(ChatReply) if r.data.query_id == msg_id]
+    if not replies:
+        pending = ctx.get(msg_id)
+        if pending is not None and isinstance(pending.data, PendingQuestion):
+            qid = str(pending.data.notes.get("query_id") or "")
+            problem = ctx.get(qid) if qid else None
+            original = getattr(getattr(problem, "data", None), "query_id", "")
+            if original:
+                replies = [
+                    r
+                    for r in ctx.list_artifacts(ChatReply)
+                    if r.data.query_id == original
+                ]
+    return max(replies, key=lambda r: r.created_at) if replies else None
+
+
 def terminal_reply(ctx: Any, msg_id: str) -> dict[str, Any]:
     """Terminal reply: any pending question → waiting:true, else the ChatReply."""
     waiting = ctx.pending_questions()
     if waiting:
-        return {"reply": waiting[0].data.question, "waiting": True}
-    replies = [r for r in ctx.list_artifacts(ChatReply) if r.data.query_id == msg_id]
-    reply = max(replies, key=lambda r: r.created_at) if replies else None
+        question = waiting[0]
+        return {
+            "reply": question.data.question,
+            "waiting": True,
+            "question": {
+                "id": question.id,
+                "kind": question.data.kind,
+                "question": question.data.question,
+                "schema": question.data.resolution_schema,
+                "notes": dict(question.data.notes),
+            },
+        }
+    reply = _reply_for(ctx, msg_id)
     return {"reply": reply.data.text if reply else FALLBACK_REPLY, "waiting": False}
 
 

@@ -1,4 +1,5 @@
 import asyncio
+import json
 from pathlib import Path
 
 from examples.devops.web import create_app
@@ -97,6 +98,73 @@ def test_sse_destructive_tool_approval_asks_and_resumes(tmp_path):
         body2 = "".join(response.iter_text())
     assert '"waiting": false' in body2
     assert "Restart requested for api." in body2
+    assert CALLS["kubectl_restart"] == 1
+
+
+def test_sse_destructive_tool_approval_typed_form(tmp_path):
+    """The restart approval carries a schema; /api/chat/answer validates it."""
+    from examples.devops.tools import CALLS
+
+    CALLS.clear()
+    llm = ScriptedLLM(
+        [
+            '{"target":"k8s"}',
+            '{"type":"tool_call","tool":"kubectl_restart","args":'
+            '{"deployment":"api","namespace":"production"}}',
+            '{"type":"answer","text":"Restart requested for api."}',
+        ]
+    )
+    app = create_app(llm=llm, store_dir=str(tmp_path))
+    client = TestClient(app)
+    assert "renderApprovalForm" in client.get("/").text
+
+    with client.stream(
+        "POST",
+        "/api/chat/stream",
+        json={"message": "restart api in production", "session_id": "s-form"},
+    ) as response:
+        body = "".join(response.iter_text())
+
+    frames = [
+        json.loads(line[5:].strip())
+        for line in body.splitlines()
+        if line.startswith("data:") and line[5:].strip()
+    ]
+    waiting = [frame for frame in frames if frame.get("waiting") is True][-1]
+    question = waiting["question"]
+    props = question["schema"]["properties"]
+    assert props["approved"]["type"] == "boolean"
+    assert props["change_ticket"]["pattern"] == r"^CHG-[0-9]+$"
+    assert "kubectl_restart" not in CALLS
+
+    invalid = client.post(
+        "/api/chat/answer",
+        json={
+            "session_id": "s-form",
+            "question_id": question["id"],
+            "answer": {"approved": True, "change_ticket": "bad"},
+        },
+    )
+    assert invalid.status_code == 422
+    assert "change_ticket" in invalid.json()["detail"]["errors"][0]
+    assert "kubectl_restart" not in CALLS
+
+    answered = client.post(
+        "/api/chat/answer",
+        json={
+            "session_id": "s-form",
+            "question_id": question["id"],
+            "answer": {
+                "approved": True,
+                "change_ticket": "CHG-1042",
+                "reason": "OOM restarts",
+            },
+        },
+    )
+    assert answered.status_code == 200
+    payload = answered.json()
+    assert payload["waiting"] is False
+    assert "Restart requested for api." in payload["reply"]
     assert CALLS["kubectl_restart"] == 1
 
 

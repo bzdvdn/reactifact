@@ -176,6 +176,11 @@ uv run python ./examples/devops/online_eval.py   # online-eval по прогон
 uv run python ./examples/devops/catalog.py       # прогулка по ToolCatalog (офлайн)
 ```
 
+Деструктивное одобрение `kubectl_restart` в k8s-агенте — типизированная форма
+`RestartApproval` (`approval_schema=` у `create_tool_agent`): веб-UI рисует
+поля из `resolution_schema` и отправляет провалидированный объект в
+`POST /api/chat/answer` (см. [Chat](chat.md)).
+
 ## `workspaces` — два LLM-домена с одним trace store
 
 **Что показывает:** `create_workspace_app` монтирует два независимых

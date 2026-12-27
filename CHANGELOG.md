@@ -8,6 +8,26 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 
 ### Added
 
+- **Typed HITL answers: validation and `Chat.respond`.** `validate_answer(schema,
+  answer)` and `AnswerValidationError` (both re-exported from `reactifact`)
+  validate a human answer against `PendingQuestion.resolution_schema` with the
+  dependency-free JSON Schema validator before resume: no schema keeps
+  free-text answers, a `Human[T]` schema requires an object and reports
+  field-level errors. `Chat.respond` / `Chat.respond_stream` (and the
+  `Chat.test_client()` wrappers) resume a pending question with a validated
+  mapping/model and run the next turn: invalid answers raise
+  `AnswerValidationError`, an unknown question `LookupError`, and an
+  already-answered one `ChatConfigError` without mutating the session.
+  `create_chat_router` adds `POST /chat/answer` under its prefix (default
+  `/api/chat/answer`; `ChatRoutes.answer` moves or disables it) returning `422`
+  (`{"detail": {"errors": [...]}}`), `404` and `409` respectively.
+- **Typed approval forms for destructive tools.** `ToolUseHITL(...,
+  approval_schema=Model|schema)` and `create_tool_agent(...,
+  hitl=True, approval_schema=...)` attach `resolution_schema` to
+  destructive-tool approval questions; a typed answer must include a boolean
+  `approved` field for `PendingQuestion.approved()` to run the tool. The devops
+  example uses a `RestartApproval` form on `kubectl_restart` and renders it in
+  the existing chat UI through `POST /api/chat/answer`.
 - **Audit and approval hardening from the 0.47 line.** Public API snapshot
   (`tests/fixtures/public_api.json`, `docs/en/api-stability.md`) and version
   consistency checks; typed-Flow determinism/scheduler/execution-model contract

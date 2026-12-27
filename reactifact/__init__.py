@@ -104,7 +104,12 @@ from .flow import (
     Updated,
 )
 from .interaction import Progress
-from .interrupt import PendingAction, PendingQuestion
+from .interrupt import (
+    AnswerValidationError,
+    PendingAction,
+    PendingQuestion,
+    validate_answer,
+)
 from .invocation import Invocation, InvocationStore, current_invocation
 from .logging import bind, configure_logging, get_logger
 from .patches import Create, Delete, Link, Patch, Relation, Unlink, Update
@@ -252,6 +257,7 @@ __all__ = [
     "Application",
     "Outbox",
     "RunConfig",
+    "AnswerValidationError",
     "PendingAction",
     "PendingQuestion",
     "Progress",
@@ -305,5 +311,6 @@ __all__ = [
     "register_type",
     "run_subflow",
     "tool",
+    "validate_answer",
     "validate_contracts",
 ]

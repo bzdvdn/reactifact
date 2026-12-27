@@ -111,6 +111,7 @@ a list/tuple of them, or `None`.
 | `Deleted` / `Updated` / `Human` / `Outbox` / `Deletion` | typed node results (also top-level exports) |
 | `Progress` / `ProgressEvent` | ephemeral UI status via `context.announce` |
 | `PendingQuestion` / `PendingAction` / `QuestionKind` | HITL and outbox artifacts |
+| `validate_answer` / `AnswerValidationError` | validate a HITL answer against `resolution_schema` (`errors`) before resume |
 | `Budget` / `RunOutcome` / `RunStats` / `RetryPolicy` | run limits, outcomes, retries |
 
 ## Application, chat and config
@@ -120,7 +121,7 @@ a list/tuple of them, or `None`.
 | `Application` | runnable app from `flow.compile(...)`; `run/arun/astream`, `run_context`, `answer`, `chat`, `http`, `router`, `daemon`, `as_tool`, `test_client`, `override`, `validate`, `describe`, `mermaid` |
 | `RunConfig` | `resources`, `budget`, `tracer`, `traces`, `trace_sample`, `max_concurrency`, `isolate_errors`, `on_agent_error`, `lifespan`, `drain_unmatched_events`, `post_turn` |
 | `RunResult` | `.context`, `.runs`, `.outcome`, `.latest(Type)`, `.sources(artifact)`, `.hash`, `.trace_id`, `.trace()` |
-| `Chat` | session chat facade over `Flow`/`Application`: `invoke`, `stream`, `history`, `answer`, `session`, `router`, `http`, `test_client`, `resume_pending` |
+| `Chat` | session chat facade over `Flow`/`Application`: `invoke`, `stream`, `respond`, `respond_stream`, `history`, `answer`, `session`, `router`, `http`, `test_client`, `resume_pending` |
 | `ChatMemory` (`reactifact.chat`) | bounded memory (`keep`, `summarize`+`summary_type`, `compact_commits`, `message_type(s)`) |
 | `SessionStore` / KV backends | durable sessions over file/SQLite/Postgres |
 | `Invocation` / `Turn` | retry-safe request identity and chat turn wrapper |

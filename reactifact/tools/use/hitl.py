@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -10,7 +10,7 @@ from ...artifacts import Artifact, ArtifactKey
 from ...context import Context
 from ...effects import Effects
 from ...events import Event
-from ...interrupt import PendingQuestion, QuestionKind
+from ...interrupt import PendingQuestion, QuestionKind, schema_json
 from ...streaming import ProgressKind
 from ...structured import structured_llm
 from ..base import Tool
@@ -46,6 +46,10 @@ class ToolUseHITL(_ToolUseAgentBase):
     destructive tool creates a `PendingQuestion(kind=QuestionKind.APPROVE)` instead, and
     the call only runs once a human resolves it with an affirmative answer
     (`max_approvals` bounds how many times one conversation can ask).
+    Pass `approval_schema=` (a Pydantic model or JSON Schema mapping) to attach
+    `resolution_schema` to that approval question so a UI can render a typed
+    form; a typed answer must include a boolean `approved` field for
+    `question.approved()` to approve the call.
 
     `_history`/the `ask` dedup check filter `context.list_artifacts(Observation
     | PendingQuestion)` by `query_id` in Python — O(count of that type in the
@@ -74,6 +78,7 @@ class ToolUseHITL(_ToolUseAgentBase):
         max_steps: int = 8,
         max_asks: int = 2,
         max_approvals: int = 3,
+        approval_schema: Mapping[str, Any] | type | None = None,
         resume_announce: Callable[[str], str] | None = None,
         temperature: float | None = None,
         max_tokens: int | None = None,
@@ -99,6 +104,7 @@ class ToolUseHITL(_ToolUseAgentBase):
         self.max_steps = max_steps
         self.max_asks = max_asks
         self.max_approvals = max_approvals
+        self.approval_schema = schema_json(approval_schema)
         self.max_observation_chars = max_observation_chars
         # App callback: human answer → status message (kind="status").
         self.resume_announce = resume_announce
@@ -374,6 +380,11 @@ class ToolUseHITL(_ToolUseAgentBase):
                     "tool_id": decision.tool,
                     "args": decision.args,
                 },
+                resolution_schema=(
+                    dict(self.approval_schema)
+                    if self.approval_schema is not None
+                    else None
+                ),
             )
         )
         return True

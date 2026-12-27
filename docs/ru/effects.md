@@ -109,7 +109,9 @@ effects.delete(scratch_artifact)
 `PendingQuestion` со схемой из `AnswerModel`; после
 `ctx.resume(question_id, answer)` записывается `AnswerModel`-артефакт и
 нижестоящие порты продолжают. `context.pending_questions()` показывает ожидающие
-вопросы.
+вопросы. Для валидации ответа из формы/API до resume используйте
+`validate_answer(question.resolution_schema, answer)` (или
+`Chat.respond(...)` / `POST /api/chat/answer`).
 
 ## Внешние side effects
 

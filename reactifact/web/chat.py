@@ -9,9 +9,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from .._extras import require_extra
-from ..chat import Chat, ChatEvent
+from ..chat import Chat, ChatConfigError, ChatEvent
+from ..interrupt import AnswerValidationError
 from .common import (
     DEFAULT_EVENT_NAMES,
+    ChatAnswerRequest,
     ChatMessage,
     ChatRoutes,
     SSEEvent,
@@ -49,6 +51,7 @@ def create_chat_router(
 
     Routes (default prefix `/api`):
       POST   /api/chat/stream       — SSE turn (session → status… → message)
+      POST   /api/chat/answer       — typed HITL answer (validated resume)
       GET    /api/runs/{id}         — reconstructed chat thread
       DELETE /api/runs/{id}         — delete a session's history
       GET    /api/health            — liveness (opt-out via `with_health=False`)
@@ -81,7 +84,7 @@ def create_chat_router(
     # Readable error when the `web` extra is missing — then a regular
     # (mypy-visible) import for the real types.
     require_extra("web.create_chat_router", "fastapi", "web")
-    from fastapi import APIRouter, Request
+    from fastapi import APIRouter, HTTPException, Request
     from fastapi.responses import JSONResponse, StreamingResponse
 
     # Endpoint annotations are strings (`from __future__ import annotations`);
@@ -93,7 +96,7 @@ def create_chat_router(
     routes = cast(ChatRoutes, _routes(ChatRoutes(), routes_override, ChatRoutes))
     if not with_health:
         routes = replace(routes, health=None)
-    for name in ("stream", "invoke", "history", "clear", "health"):
+    for name in ("stream", "invoke", "answer", "history", "clear", "health"):
         _check_path(getattr(routes, name), f"chat {name}")
     if routes.clear_method not in ("DELETE", "POST"):
         raise ValueError(
@@ -203,6 +206,40 @@ def create_chat_router(
             response_model=None,
             summary="Run one chat turn and return the reply",
             operation_id="chat_invoke",
+        )
+
+    if routes.answer is not None:
+
+        async def chat_answer(req: ChatAnswerRequest, request: Request) -> JSONResponse:
+            try:
+                payload = await assistant.respond(
+                    req.session_id,
+                    req.question_id,
+                    req.answer,
+                    request=await _turn_request(request),
+                )
+            except AnswerValidationError as exc:
+                raise HTTPException(
+                    status_code=422, detail={"errors": exc.errors}
+                ) from exc
+            except LookupError as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
+            except ChatConfigError as exc:
+                raise HTTPException(status_code=409, detail=str(exc)) from exc
+            return JSONResponse(payload)
+
+        chat_answer.__annotations__ = {
+            "req": ChatAnswerRequest,
+            "request": Request,
+            "return": JSONResponse,
+        }
+        router.add_api_route(
+            routes.answer,
+            chat_answer,
+            methods=["POST"],
+            response_model=None,
+            summary="Submit a typed HITL answer",
+            operation_id="chat_answer",
         )
 
     if routes.history is not None:

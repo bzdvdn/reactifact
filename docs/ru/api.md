@@ -111,6 +111,7 @@ Callable ноды принимает типизированные артефак
 | `Deleted` / `Updated` / `Human` / `Outbox` / `Deletion` | типизированные результаты ноды (также top-level) |
 | `Progress` / `ProgressEvent` | эфемерный UI-статус через `context.announce` |
 | `PendingQuestion` / `PendingAction` / `QuestionKind` | артефакты HITL и outbox |
+| `validate_answer` / `AnswerValidationError` | валидация HITL-ответа по `resolution_schema` (`errors`) до resume |
 | `Budget` / `RunOutcome` / `RunStats` / `RetryPolicy` | лимиты запуска, исходы, ретраи |
 
 ## Application, chat и конфигурация
@@ -120,7 +121,7 @@ Callable ноды принимает типизированные артефак
 | `Application` | исполняемое приложение из `flow.compile(...)`; `run/arun/astream`, `run_context`, `answer`, `chat`, `http`, `router`, `daemon`, `as_tool`, `test_client`, `override`, `validate`, `describe`, `mermaid` |
 | `RunConfig` | `resources`, `budget`, `tracer`, `traces`, `trace_sample`, `max_concurrency`, `isolate_errors`, `on_agent_error`, `lifespan`, `drain_unmatched_events`, `post_turn` |
 | `RunResult` | `.context`, `.runs`, `.outcome`, `.latest(Type)`, `.sources(artifact)`, `.hash`, `.trace_id`, `.trace()` |
-| `Chat` | chat-фасад над `Flow`/`Application`: `invoke`, `stream`, `history`, `answer`, `session`, `router`, `http`, `test_client`, `resume_pending` |
+| `Chat` | chat-фасад над `Flow`/`Application`: `invoke`, `stream`, `respond`, `respond_stream`, `history`, `answer`, `session`, `router`, `http`, `test_client`, `resume_pending` |
 | `ChatMemory` (`reactifact.chat`) | ограниченная память (`keep`, `summarize`+`summary_type`, `compact_commits`, `message_type(s)`) |
 | `SessionStore` / KV backends | долговечные сессии на file/SQLite/Postgres |
 | `Invocation` / `Turn` | retry-safe identity запроса и обёртка хода чата |

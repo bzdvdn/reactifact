@@ -109,6 +109,9 @@ Return `Human[AnswerModel](question, kind="approve", id=...)`. The runtime
 creates a `PendingQuestion` with `resolution_schema` from `AnswerModel`; after
 `ctx.resume(question_id, answer)` an `AnswerModel` artifact is written and
 downstream ports continue. `context.pending_questions()` lists waiting asks.
+Use `validate_answer(question.resolution_schema, answer)` (or
+`Chat.respond(...)` / `POST /api/chat/answer`) to validate a form/API payload
+before resuming.
 
 ## Outbound side effects
 

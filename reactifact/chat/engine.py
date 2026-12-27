@@ -318,8 +318,13 @@ class _ChatEngine:
         *,
         request: Mapping[str, Any] | None = None,
         invocation: Invocation | None = None,
+        resume: tuple[str, Any] | None = None,
     ) -> AsyncIterator[ChatEvent]:
         """Stream one turn: ``session`` → ``status``/``tool``… → ``message``.
+
+        With ``resume=(question_id, answer)`` the turn enters by answering a
+        pending question (typed or free-text) instead of creating a user
+        message; entry validation errors propagate so adapters can report them.
 
         Never raises for app-level failures: session open / runtime crash /
         reply hook all degrade to the fallback `message` and are logged via the
@@ -465,6 +470,7 @@ class _ChatEngine:
                     request=request,
                     invocation=inv,
                     on_message=message_ids.append,
+                    resume=resume,
                 ):
                     if event.kind == "message" and storage_key is not None:
                         payload = event.payload or {}

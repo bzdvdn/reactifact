@@ -45,6 +45,14 @@ class ChatMessage(BaseModel):
     session_id: str = ""
 
 
+class ChatAnswerRequest(BaseModel):
+    """Wire shape of a typed HITL answer for an existing pending question."""
+
+    question_id: str
+    answer: dict[str, Any] | str
+    session_id: str = ""
+
+
 @dataclass(frozen=True, slots=True)
 class SSEEvent:
     """One transport-neutral Server-Sent-Events frame."""
@@ -275,6 +283,7 @@ class ChatRoutes:
         ChatRoutes(
             stream="/chat/stream",
             invoke="/chat",
+            answer="/chat/answer",
             history="/chat/history",
             clear="/chat/clear",
             clear_method="POST",
@@ -282,12 +291,14 @@ class ChatRoutes:
         )
 
     `history`/`clear` may contain `{session_id}` (path parameter) or not (query
-    parameter). `invoke` adds a non-streaming `POST`; `history_messages=True`
-    returns the thread as a list instead of the full history mapping.
+    parameter). `invoke` adds a non-streaming `POST`; `answer` adds a typed
+    HITL resume endpoint; `history_messages=True` returns the thread as a list
+    instead of the full history mapping.
     """
 
     stream: str | None = "/chat/stream"
     invoke: str | None = None
+    answer: str | None = "/chat/answer"
     history: str | None = "/runs/{session_id}"
     clear: str | None = "/runs/{session_id}"
     health: str | None = "/health"

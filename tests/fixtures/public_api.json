@@ -4,6 +4,7 @@
       "AggregateExpectation",
       "AggregateOp",
       "AmbiguousJoinError",
+      "AnswerValidationError",
       "AnyOfPort",
       "Application",
       "Artifact",
@@ -143,6 +144,7 @@
       "run_subflow",
       "stage_ack_matches",
       "tool",
+      "validate_answer",
       "validate_contracts",
       "verify_replay_state"
     ],
@@ -2627,6 +2629,13 @@
         "kind": "KEYWORD_ONLY",
         "name": "key_fn",
         "required": false
+      }
+    ],
+    "AnswerValidationError": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "errors",
+        "required": true
       }
     ],
     "AnyOfPort": [
@@ -5423,6 +5432,18 @@
         "kind": "KEYWORD_ONLY",
         "name": "compact_for_model",
         "required": false
+      }
+    ],
+    "validate_answer": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "schema",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "answer",
+        "required": true
       }
     ],
     "validate_contracts": [

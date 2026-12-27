@@ -250,7 +250,10 @@ flow.output(approval.case(Approval))
 the model schema; the runtime bridges the typed answer into an `AnswerModel`
 artifact. Plain `Chat(resume_pending=True)` text is not automatically parsed
 into a model — use the approval recipe above for free-text chat, or resume a
-`Human[...]` question with a model/mapping from a form or API.
+`Human[...]` question with a model/mapping from a form or API:
+`await chat.respond(session_id, question_id, {"approved": True})` (or
+`POST /api/chat/answer`) validates the answer against `resolution_schema`
+before resuming.
 
 `classify_approval` / `add_approval_interpreter` include a deterministic yes/no
 parser plus an optional LLM fallback; `ApprovalPolicy` is the single place for

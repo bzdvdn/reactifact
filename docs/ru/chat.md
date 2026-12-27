@@ -267,6 +267,36 @@ def ask(report: Report) -> Human[Approval]:
 ctx.resume(question_id, {"approved": True})
 ```
 
+Типизированные ответы валидируются на границе и возобновляются через
+`Chat.respond`:
+
+```python
+# not-run: illustrative
+payload = await assistant.invoke("ship it", session_id="s1")
+# payload["waiting"] is True; payload["question"]["schema"] — JSON Schema
+
+answer = await assistant.respond(
+    "s1",
+    payload["question"]["id"],
+    {"approved": True},
+)
+# невалидный ответ -> AnswerValidationError; неизвестный вопрос -> LookupError;
+# уже отвеченный -> ChatConfigError; ни одна из ошибок не меняет сессию.
+```
+
+`respond_stream(...)` — потоковый вариант (и `Chat.test_client()` пробрасывает
+оба). По HTTP `create_chat_router` / `Chat.http()` дают
+`POST /api/chat/answer` с
+`{"session_id": "...", "question_id": "...", "answer": {...}}` (`ChatRoutes.answer`
+меняет путь или отключает маршрут): ошибка валидации — `422` с
+`{"detail": {"errors": [...]}}`, неизвестный вопрос — `404`, уже отвеченный —
+`409`. Вопрос без схемы — free-text (ответ-строка); вопрос `Human[T]` ожидает
+объект, проверенный по JSON Schema `T` до `Context.resume`.
+`validate_answer(schema, answer)` — dependency-free хелпер для обоих путей.
+Одобрения в tool-loop тоже могут нести схему: передайте
+`approval_schema=Model` в `create_tool_agent(..., hitl=True)` (типизированный
+ответ должен содержать булево поле `approved`).
+
 Ожидающий вопрос — состояние, поэтому переживает перезапуск. См. примеры
 `devops` и `repair`.
 

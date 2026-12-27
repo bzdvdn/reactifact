@@ -281,6 +281,35 @@ def ask(report: Report) -> Human[Approval]:
 ctx.resume(question_id, {"approved": True})
 ```
 
+Typed answers are validated at the boundary and resumed with `Chat.respond`:
+
+```python
+# not-run: illustrative
+payload = await assistant.invoke("ship it", session_id="s1")
+# payload["waiting"] is True; payload["question"]["schema"] is the JSON Schema
+
+answer = await assistant.respond(
+    "s1",
+    payload["question"]["id"],
+    {"approved": True},
+)
+# invalid answer -> AnswerValidationError; unknown question -> LookupError;
+# already answered -> ChatConfigError; none of these mutate the session.
+```
+
+`respond_stream(...)` is the streaming variant (and `Chat.test_client()`
+forwards both). Over HTTP, `create_chat_router` / `Chat.http()` expose
+`POST /api/chat/answer` with
+`{"session_id": "...", "question_id": "...", "answer": {...}}` (set
+`ChatRoutes.answer` to move or omit it): validation failures return `422` with
+`{"detail": {"errors": [...]}}`, an unknown question `404`, and an
+already-answered one `409`. A question without a schema is free-text (string
+answer); a `Human[T]` question expects an object validated against `T`'s JSON
+Schema before `Context.resume`. `validate_answer(schema, answer)` is the
+dependency-free helper used by both paths. Tool-loop approvals can carry a
+schema too: pass `approval_schema=Model` to `create_tool_agent(..., hitl=True)`
+(the typed answer must include a boolean `approved` field).
+
 The pending question is state, so it survives restart. See `devops` and `repair`
 examples.
 
