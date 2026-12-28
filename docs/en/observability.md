@@ -265,8 +265,10 @@ can be re-derived with the tag stored on it (`hash_canonicalization` /
 `canonicalization=` on `data_hash`/`context_hash`/`build_report`) instead of
 keeping old branches in the main path; `canonical-json-v1` has a golden test
 fixture in `tests/fixtures/legacy_canonical_json_v1/` (versioned header plus
-manifest `file_sha256`/`canonical_sha256`, so a deliberate re-baseline shows
-old→new hashes in the diff and drift fails with both hashes).
+manifest `file_sha256`/`canonical_sha256`, one-to-one directory/manifest
+entries, and the legacy module path read from the manifest so a move is checked
+too; a deliberate re-baseline shows old→new hashes in the diff and drift fails
+with both hashes).
 
 ```python
 from reactifact.audit import build_report, report_to_json
@@ -334,7 +336,12 @@ canonical `artifact_type_id` and `ExpectationStageAck` records. The `/contracts`
 page renders an **Expectations** dashboard section with manifest hash, waiver
 policy, effective stages, owners/deadlines, waivers (including self-renewal
 streaks/threshold flags) and acknowledgments; `/api/contracts` exposes the same
-data as JSON.
+data as JSON. Validation JSON includes `stage_ack_summary` and contracts JSON
+includes `expectation_stage_ack_summary` (`total`, `active`, `expired`,
+`indefinite`, `active_expiring`), derived by one helper shared with the
+dashboard: `active = indefinite + active_expiring` and
+`total = active + expired`. `active_expiring` means active time-bounded
+acknowledgments (`expires_at` set), not a "next 7 days" window.
 
 `TableSnapshot` artifacts (warehouse/table reads with `query_sha256`,
 `result_sha256`, `snapshot_id`/`as_of` and environment metadata kept separate)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Literal
 
@@ -85,6 +86,40 @@ def stage_ack_matches(
         ack.config_sha256 == expectation.config_digest()
         and ack_deadline == expected_deadline
     )
+
+
+def stage_ack_summary(
+    acks: Iterable[ExpectationStageAck],
+    *,
+    now: datetime | None = None,
+) -> dict[str, int]:
+    """Derived counts shared by validation JSON and the contracts dashboard.
+
+    `indefinite` and `active_expiring` partition `active` (an indefinite ack
+    has no expiry; an active expiring ack has `expires_at` and is still live),
+    and `active` + `expired` is `total`. `active_expiring` means time-bounded
+    active posture, not an arbitrary "expiring soon" window.
+    """
+    current = now or datetime.now(UTC)
+    items = list(acks)
+    active = 0
+    indefinite = 0
+    active_expiring = 0
+    for ack in items:
+        if not ack.is_active(now=current):
+            continue
+        active += 1
+        if ack.indefinite:
+            indefinite += 1
+        else:
+            active_expiring += 1
+    return {
+        "total": len(items),
+        "active": active,
+        "expired": len(items) - active,
+        "indefinite": indefinite,
+        "active_expiring": active_expiring,
+    }
 
 
 __all__ = ["ExpectationStageAck", "stage_ack_matches"]

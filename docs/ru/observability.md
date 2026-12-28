@@ -267,7 +267,9 @@ metadata={"policy_version": ...})`; в CI/деплое задайте
 `data_hash`/`context_hash`/`build_report`), не держа старые ветки в основном
 пути; у `canonical-json-v1` есть golden test-вектор в
 `tests/fixtures/legacy_canonical_json_v1/` (версионированный header плюс
-manifest `file_sha256`/`canonical_sha256`: осознанный re-baseline показывает
+manifest `file_sha256`/`canonical_sha256`, взаимно-однозначное соответствие
+файлов и записей manifest, а путь legacy-модуля читается из manifest, так что
+его перенос тоже проверяется хешем; осознанный re-baseline показывает
 old→new hashes в diff, а drift падает с обоими hash).
 
 ```python
@@ -331,6 +333,13 @@ validation-notice `expectation_stage_promoted` (с owner/deadline и
 рендерит секцию **Expectations** с manifest hash, политикой waiver'ов,
 эффективными стадиями, owner/deadline, waiver'ами (включая self-renewal
 streak/пороги) и подтверждениями; `/api/contracts` отдаёт те же данные в JSON.
+Validation JSON содержит `stage_ack_summary`, а contracts JSON —
+`expectation_stage_ack_summary` (`total`, `active`, `expired`, `indefinite`,
+`active_expiring`), и оба строятся тем же helper'ом, что и счётчики
+dashboard: `active = indefinite + active_expiring`,
+`total = active + expired`. `active_expiring` означает активные
+time-bounded подтверждения (с `expires_at`), а не окно «истекают в ближайшие
+7 дней».
 
 Артефакты `TableSnapshot` (чтения warehouse/table с раздельными `query_sha256`,
 `result_sha256`, `snapshot_id`/`as_of` и метаданными окружения) собираются в

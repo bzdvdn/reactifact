@@ -1029,6 +1029,67 @@ def test_expired_stage_ack_resurfaces_notice_and_renewal_appends() -> None:
     assert {item["status"] for item in report.stage_acks} == {"active", "expired"}
 
 
+def test_stage_ack_summary_is_derived_consistently_in_validation_and_contracts() -> (
+    None
+):
+    from datetime import timedelta
+
+    now = datetime.now(UTC)
+    past = now - timedelta(days=1)
+    future = now + timedelta(days=1)
+    flow = _flag_consumer_flow(expectation=_promoted_expectation(warn_until=past))
+    flow.acknowledge_stage_promotion(
+        "positive-amount",
+        actor="alice",
+        reason="active expiring ack",
+        expires_at=future,
+        acknowledged_at=now,
+        id="ack-expiring",
+    )
+    flow.acknowledge_stage_promotion(
+        "positive-amount",
+        actor="alice",
+        reason="expired ack",
+        expires_at=past,
+        acknowledged_at=now - timedelta(days=2),
+        id="ack-expired",
+    )
+    flow.acknowledge_stage_promotion(
+        "positive-amount",
+        actor="alice",
+        reason="permanent ack",
+        indefinite=True,
+        acknowledged_at=now,
+        id="ack-indefinite",
+    )
+
+    summary = {
+        "total": 3,
+        "active": 2,
+        "expired": 1,
+        "indefinite": 1,
+        "active_expiring": 1,
+    }
+    report = flow.validate()
+    validation_payload = report.to_dict()
+    assert validation_payload["stage_ack_summary"] == summary
+    assert summary["active"] == summary["indefinite"] + summary["active_expiring"]
+    assert summary["total"] == summary["active"] + summary["expired"]
+
+    contract = flow.describe()
+    contract_payload = contract.to_dict()
+    assert contract_payload["expectation_stage_ack_summary"] == summary
+    rendered = contract.to_html()
+    assert "2</b> active acks" in rendered
+    assert "1</b> indefinite acks" in rendered
+    assert "1</b> expiring acks" in rendered
+    assert "1</b> expired acks" in rendered
+    assert (
+        "3 recorded: 2 active (1 indefinite, 1 expiring), 1 expired."
+        in contract.to_markdown()
+    )
+
+
 def test_waiver_policy_warns_on_repeated_self_renewals_and_actor_resets():
     from datetime import timedelta
 

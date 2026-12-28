@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
+from ..expectations.stages import stage_ack_summary
 from ..expectations.waivers import waiver_renewal_statuses
 from .models import (
     AgentContract,
@@ -532,18 +533,19 @@ def _expectations_html(report: ContractReport) -> str:
         1 for waiver in report.expectation_waivers if waiver.is_active(now=now)
     )
     waivers_expired = len(report.expectation_waivers) - waivers_active
-    acks_active = sum(
-        1 for ack in report.expectation_stage_acks if ack.is_active(now=now)
+    ack_summary = report.expectation_stage_ack_summary or stage_ack_summary(
+        report.expectation_stage_acks, now=now
     )
-    acks_expired = len(report.expectation_stage_acks) - acks_active
     stats = [
         f"<span><b>{len(report.expectations)}</b> expectations</span>",
         f'<span><b class="{"err" if errors else "ok"}">{errors}</b> error stage</span>',
         f'<span><b class="{"warn" if promoted else "ok"}">{promoted}</b> promoted</span>',
         f"<span><b>{waivers_active}</b> active waivers</span>",
         f"<span><b>{waivers_expired}</b> expired waivers</span>",
-        f"<span><b>{acks_active}</b> active acks</span>",
-        f"<span><b>{acks_expired}</b> expired acks</span>",
+        f"<span><b>{ack_summary['active']}</b> active acks</span>",
+        f"<span><b>{ack_summary['indefinite']}</b> indefinite acks</span>",
+        f"<span><b>{ack_summary['active_expiring']}</b> expiring acks</span>",
+        f"<span><b>{ack_summary['expired']}</b> expired acks</span>",
     ]
     meta: list[str] = []
     if report.expectation_manifest_sha256:

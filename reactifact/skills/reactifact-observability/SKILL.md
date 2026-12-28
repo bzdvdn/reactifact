@@ -195,7 +195,8 @@ wiring table, artifact inventory, artifact-first flow, group graph and
 collapsed contract tree; when the report has expectations it also renders an
 **Expectations** dashboard section: manifest hash, waiver policy, effective
 stages/owners/deadlines, waivers (actor/reason/expiry/self-renewal streaks) and
-stage acknowledgments. `flow.wiring()` / `flow.describe()` keep the seed/answer
+stage acknowledgments with a shared `total/active/expired/indefinite/active_expiring`
+summary. `flow.wiring()` / `flow.describe()` keep the seed/answer
 schemas and validated wiring. CLI: `reactifact contracts <module|module:factory>
 --format table`, `--snapshot PATH`, `--diff PATH --fail-on-drift`.
 

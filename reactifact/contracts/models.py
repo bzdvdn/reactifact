@@ -155,6 +155,8 @@ class ContractReport:
     expectations: tuple[ExpectationContract, ...] = ()
     #: Scoped acknowledgments of stage promotions.
     expectation_stage_acks: tuple[ExpectationStageAck, ...] = ()
+    #: Derived counts for stage acknowledgments, shared by JSON/HTML/Markdown.
+    expectation_stage_ack_summary: dict[str, int] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         from .serialize import report_to_dict

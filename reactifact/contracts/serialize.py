@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..expectations import waiver_renewal_statuses
+from ..expectations.stages import stage_ack_summary
 from ..flow.specs import SelectSpec
 from .models import (
     AgentContract,
@@ -176,6 +177,11 @@ def report_to_dict(report: ContractReport) -> dict[str, Any]:
         payload["expectation_stage_acks"] = [
             ack.model_dump(mode="json") for ack in report.expectation_stage_acks
         ]
+        payload["expectation_stage_ack_summary"] = (
+            dict(report.expectation_stage_ack_summary)
+            if report.expectation_stage_ack_summary
+            else stage_ack_summary(report.expectation_stage_acks)
+        )
     return payload
 
 

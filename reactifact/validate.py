@@ -33,6 +33,7 @@ from .expectations import (
     stage_ack_matches,
     waiver_renewal_statuses,
 )
+from .expectations.stages import stage_ack_summary
 from .flow.primitives import Deletion
 from .provenance import is_known_relation
 from .runtime.unit import normalize_groups
@@ -67,6 +68,9 @@ class ValidationReport:
     #: Scoped stage-promotion acknowledgments considered while validating.
     stage_acks: list[dict[str, Any]] = field(default_factory=list)
 
+    def __post_init__(self) -> None:
+        self._stage_ack_summary: dict[str, int] = stage_ack_summary(())
+
     @property
     def errors(self) -> list[ValidationIssue]:
         return [issue for issue in self.issues if issue.severity == "error"]
@@ -92,6 +96,7 @@ class ValidationReport:
             "warnings": len(self.warnings),
             "waivers": list(self.waivers),
             "stage_acks": list(self.stage_acks),
+            "stage_ack_summary": dict(self._stage_ack_summary),
             "issues": [
                 {
                     "severity": issue.severity,
@@ -703,6 +708,7 @@ def _expectation_stage_issues(
                 "indefinite": str(ack.indefinite).lower(),
             }
         )
+    report._stage_ack_summary = stage_ack_summary(ack_list, now=now)
     seen: set[str] = set()
     for agent in agents:
         for step in agent.steps or ():

@@ -295,7 +295,9 @@ waivers, stage statuses and acks. `ExpectationWaiverPolicy` (passed as
 (`waiver_distinct_approver_required`) for the next same-actor renewal past N
 self-renewals; a different actor resets the streak. `/contracts` renders an
 Expectations dashboard (manifest hash, policy, stages, owners, waivers/streaks,
-acks) and `/api/contracts` exposes the same JSON.
+acks, and an ack summary where `active = indefinite + active_expiring`) and
+`/api/contracts` exposes the same JSON; validation JSON carries the same
+`stage_ack_summary`.
 
 ## Recipes
 

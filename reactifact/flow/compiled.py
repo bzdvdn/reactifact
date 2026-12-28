@@ -1990,6 +1990,7 @@ class CompiledFlow:
     def describe(self) -> Any:
         from ..contracts.models import ContractReport, ExpectationContract
         from ..contracts.report import describe_contracts
+        from ..expectations.stages import stage_ack_summary
 
         base = describe_contracts(
             self.groups, branches=self.branches, stages=self.stages
@@ -2054,6 +2055,9 @@ class CompiledFlow:
             waiver_policy=self.waiver_policy,
             expectations=tuple(expectation_rows),
             expectation_stage_acks=self.expectation_stage_acks,
+            expectation_stage_ack_summary=stage_ack_summary(
+                self.expectation_stage_acks, now=now
+            ),
         )
 
     def wiring(self, *, validate: bool = True) -> Any:

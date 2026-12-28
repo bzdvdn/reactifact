@@ -150,7 +150,22 @@ def report_to_markdown(report: ContractReport) -> str:
             lines.append(f"- `{item.id}` ({kind}, {type_label}): {status}")
         lines.append("")
     if report.expectation_stage_acks:
-        lines.extend(["## Expectation stage acknowledgments", ""])
+        from ..expectations.stages import stage_ack_summary
+
+        ack_summary = report.expectation_stage_ack_summary or stage_ack_summary(
+            report.expectation_stage_acks
+        )
+        lines.extend(
+            [
+                "## Expectation stage acknowledgments",
+                "",
+                f"{ack_summary['total']} recorded: {ack_summary['active']} active "
+                f"({ack_summary['indefinite']} indefinite, "
+                f"{ack_summary['active_expiring']} expiring), "
+                f"{ack_summary['expired']} expired.",
+                "",
+            ]
+        )
         for ack in report.expectation_stage_acks:
             expiry = (
                 "indefinite"
