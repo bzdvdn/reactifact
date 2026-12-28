@@ -4,7 +4,7 @@ reactifact is pre-1.0 with one maintainer. This page is the honest current state
 of “what’s next” — not a wishlist. Released changes live in
 [CHANGELOG.md](https://github.com/bzdvdn/reactifact/blob/master/CHANGELOG.md).
 
-_Last reviewed: 2026-12-26 (0.47 follow-up line unreleased; 0.46.0 released)._
+_Last reviewed: 2026-12-29 (0.47 follow-up line unreleased; 0.46.0 released)._
 
 ## Now
 
@@ -79,7 +79,8 @@ _Last reviewed: 2026-12-26 (0.47 follow-up line unreleased; 0.46.0 released)._
     `published_ref`, `witnessed_by`), falsifiable scope validation,
     `FixtureManifest.protocol_warnings()`, and separate fixture/extractor
     authorship on `CalibrationReport`; unanchored manifests remain visibly
-    unanchored.
+    unanchored. The external legacy golden fixture has a directory/manifest
+    one-to-one parity gate with a manifest-driven legacy module path.
   - **Expectation extensions and consumer safety.** `AggregateExpectation`/
     `AggregateOp` for cross-artifact predicates, versioned
     `ExpectationRegistry`, `ExpectationGuardrail` composition with
@@ -106,7 +107,10 @@ _Last reviewed: 2026-12-26 (0.47 follow-up line unreleased; 0.46.0 released)._
     `describe()`. `/contracts` renders an **Expectations** dashboard section
     (manifest hash, waiver policy, stages/owners/deadlines, waivers with
     streaks, acknowledgments); `/api/contracts` and Markdown expose the same
-    data.
+    data. Validation JSON (`stage_ack_summary`) and contracts JSON/HTML/Markdown
+    (`expectation_stage_ack_summary`) expose one derived acknowledgment summary
+    (`total`/`active`/`expired`/`indefinite`/`active_expiring`, with
+    `active = indefinite + active_expiring`).
   - **Explicit quarantine/taint.** `ExpectationAction.QUARANTINE` records a
     `QuarantineMarker` without retroactive undo; consumers opt in with
     `quarantine_policy="skip"`/`"propagate"`; `record_quarantine_compensation`
@@ -131,14 +135,24 @@ _Last reviewed: 2026-12-26 (0.47 follow-up line unreleased; 0.46.0 released)._
     result archive in `CaptureStore`; verdicts `match`/`drift`/`unverifiable`/
     `same_extraction_newer_engine`/`environment_drift`; `AuditReport` renders
     pinned snapshots.
+  - **Runtime and trace overhead.** Sync `Application.run()`/`run_context()`
+    reuse a per-application event loop (flushed/closed with the app);
+    `CompiledNode` precomputes parameter/service/wake metadata; `Context` keeps
+    an ordered per-type artifact index; memory knowledge search caches norms
+    and uses `math.sumprod` when available; background tracer queues survive
+    across sync runs and flush on close/aclose.
 - **Remaining 0.47+ additive line.** Still open and explicitly not claimed by
   0.47: token-aware context budgeting/compaction, bridging `ToolPolicy`
   approval decisions into HITL flows, shared storage/pool lifecycle,
   catalog/concurrency polish, trace-to-test ergonomics, provider/attestation
   verifier adapters, further trace UX, production PostgreSQL effect-ledger
-  adapter/migration helpers beyond the SQLite reference and DDL, and live
-  engine adapters beyond the `WarehouseSource` protocol. Durable execution and a distributed runner
-  stay deferred (post-1.0 or a separate optional package). After 0.46's two
+  adapter/migration helpers beyond the SQLite reference and DDL, live
+  engine adapters beyond the `WarehouseSource` protocol, and an optional
+  opt-in `review_view`/`expiring_soon` stage-ack view with explicit `as_of` +
+  `review_within`, echoed `clock`/`generated_at`, and read-only historical
+  mode shared by HTML/JSON/Markdown/CLI. Durable execution and a distributed
+  runner stay deferred (post-1.0 or a separate optional package). After 0.46's
+  two
   documented breaking changes, the aim is additive work before 1.0; any
   unavoidable breaking change gets a migration guide and CHANGELOG entry.
 - **Source/connector breadth.** More `Source`/`Connector` implementations are
