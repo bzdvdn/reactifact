@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from typing import Any, ClassVar
 
+import pytest
 from pydantic import BaseModel
 from reactifact.audit import CANONICALIZATION_VERSION as CURRENT_CANONICALIZATION
 from reactifact.audit import canonical_json, data_hash
@@ -33,6 +34,53 @@ def _load_manifest() -> dict[str, Any]:
     return json.loads(FIXTURE_MANIFEST.read_text(encoding="utf-8"))
 
 
+def _assert_manifest_directory_match(
+    fixture_dir: Path, entries: list[dict[str, Any]]
+) -> None:
+    entries_by_file: dict[str, str] = {}
+    duplicate_files: dict[str, list[str]] = {}
+    for entry in entries:
+        file_name = str(entry["file"])
+        entry_id = str(entry.get("id", ""))
+        if file_name in entries_by_file:
+            duplicate_files.setdefault(file_name, [entries_by_file[file_name]]).append(
+                entry_id
+            )
+        else:
+            entries_by_file[file_name] = entry_id
+    if duplicate_files:
+        file_name = sorted(duplicate_files)[0]
+        ids = ", ".join(repr(value) for value in duplicate_files[file_name])
+        raise AssertionError(
+            f"fixture manifest duplicate entries for file {file_name!r}: {ids} "
+            f"(manifest_entries={len(entries)})"
+        )
+    manifest_files = sorted(entries_by_file)
+    actual_files = sorted(
+        path.name
+        for path in fixture_dir.iterdir()
+        if path.is_file() and path.name not in {"manifest.json", "README.md"}
+    )
+    if manifest_files == actual_files:
+        return
+    actual_set = set(actual_files)
+    for file_name in sorted(set(manifest_files) | actual_set):
+        if file_name in actual_set and file_name not in entries_by_file:
+            derived_id = Path(file_name).stem.replace("_", "-")
+            raise AssertionError(
+                f"fixture directory/manifest mismatch: fixture file "
+                f"{file_name!r} (derived id {derived_id!r}) has no manifest entry "
+                f"(manifest_entries={len(entries)}, fixture_files={len(actual_files)})"
+            )
+        if file_name in entries_by_file and file_name not in actual_set:
+            entry_id = entries_by_file[file_name]
+            raise AssertionError(
+                f"fixture directory/manifest mismatch: manifest entry "
+                f"{entry_id!r} for {file_name!r} has no fixture file "
+                f"(manifest_entries={len(entries)}, fixture_files={len(actual_files)})"
+            )
+
+
 def _load_wide_fixture() -> tuple[dict[str, Any], dict[str, Any], Path]:
     manifest = _load_manifest()
     entry = next(item for item in manifest["fixtures"] if item["id"] == WIDE_FIXTURE_ID)
@@ -57,6 +105,7 @@ def test_golden_fixture_manifest_and_hashes_are_consistent() -> None:
     assert manifest["schema_version"] == 1
     assert manifest["canonicalization"] == CANONICALIZATION_VERSION
     assert manifest["fixtures"]
+    _assert_manifest_directory_match(FIXTURE_DIR, manifest["fixtures"])
     for entry in manifest["fixtures"]:
         path = FIXTURE_DIR / entry["file"]
         raw = path.read_bytes()
@@ -78,6 +127,37 @@ def test_golden_fixture_manifest_and_hashes_are_consistent() -> None:
             f"fixture={fixture['canonical_sha256']}"
         )
         assert entry["canonical_sha256"] == fixture["canonical_sha256"]
+
+
+def test_fixture_manifest_directory_mismatch_fails_by_name(tmp_path: Path) -> None:
+    (tmp_path / "manifest.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "README.md").write_text("", encoding="utf-8")
+    orphan = tmp_path / "orphan.json"
+    orphan.write_text("{}", encoding="utf-8")
+    with pytest.raises(AssertionError, match="orphan.json") as orphan_info:
+        _assert_manifest_directory_match(tmp_path, [])
+    orphan_message = str(orphan_info.value)
+    assert "derived id 'orphan'" in orphan_message
+    assert "manifest_entries=0, fixture_files=1" in orphan_message
+
+    orphan.unlink()
+    with pytest.raises(AssertionError, match="missing.json") as missing_info:
+        _assert_manifest_directory_match(
+            tmp_path, [{"id": "missing-id", "file": "missing.json"}]
+        )
+    message = str(missing_info.value)
+    assert "missing-id" in message and "manifest_entries=1, fixture_files=0" in message
+
+    fixture = tmp_path / "a.json"
+    fixture.write_text("{}", encoding="utf-8")
+    with pytest.raises(AssertionError, match="a.json"):
+        _assert_manifest_directory_match(
+            tmp_path,
+            [
+                {"id": "first-id", "file": "a.json"},
+                {"id": "second-id", "file": "a.json"},
+            ],
+        )
 
 
 def test_legacy_canonical_json_v1_vector_is_frozen() -> None:
