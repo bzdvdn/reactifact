@@ -64,10 +64,14 @@ def recompute_stale(context: Context) -> None:
 
 def reindex_by_type(context: Context) -> None:
     """Full rebuild of `_by_type` after a bulk rewrite."""
-    by_type: dict[type, set[str]] = {}
-    for aid, artifact in context._artifacts.items():
-        by_type.setdefault(type(artifact.data), set()).add(aid)
+    by_type: dict[type, list[str]] = {}
+    order: dict[str, int] = {}
+    for index, (aid, artifact) in enumerate(context._artifacts.items()):
+        by_type.setdefault(type(artifact.data), []).append(aid)
+        order[aid] = index
     context._by_type = by_type
+    context._artifact_seq = order
+    context._next_seq = len(order)
 
 
 __all__ = [

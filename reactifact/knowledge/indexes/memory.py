@@ -9,7 +9,7 @@ from ..models import Chunk, SearchHit
 from .acl import acl_visible
 from .base import check_dimensions, chunk_point_id
 from .keyword import bm25_scores, tokenize
-from .math import clamp, cosine_similarity
+from .math import _dot, _vector_norm, clamp
 
 
 def _matches(metadata: Mapping[str, object], filters: Mapping[str, str] | None) -> bool:
@@ -24,6 +24,7 @@ class _Point:
     artifact_hash: str
     chunk: Chunk
     vector: list[float]
+    norm: float
 
 
 @dataclass
@@ -49,6 +50,7 @@ class MemoryIndex:
             artifact_hash=artifact_hash,
             chunk=chunk,
             vector=vector,
+            norm=_vector_norm(vector),
         )
 
     async def reconcile(
@@ -88,25 +90,29 @@ class MemoryIndex:
     ) -> list[SearchHit]:
         """Rank points by cosine similarity to `vector`."""
         check_dimensions(self._dimensions, vector, backend="memory")
-        points = [
-            point
-            for point in self.points.values()
-            if (source_id is None or point.source_id == source_id)
-            and _matches(point.chunk.metadata, filters)
-            and acl_visible(point.chunk.metadata, principals)
-        ]
-        points.sort(
-            key=lambda point: cosine_similarity(vector, point.vector),
-            reverse=True,
-        )
+        query_norm = _vector_norm(vector)
+        scored: list[tuple[_Point, float]] = []
+        for point in self.points.values():
+            if (
+                (source_id is not None and point.source_id != source_id)
+                or not _matches(point.chunk.metadata, filters)
+                or not acl_visible(point.chunk.metadata, principals)
+            ):
+                continue
+            if query_norm == 0.0 or point.norm == 0.0:
+                score = 0.0
+            else:
+                score = _dot(vector, point.vector) / (query_norm * point.norm)
+            scored.append((point, score))
+        scored.sort(key=lambda item: item[1], reverse=True)
         return [
             SearchHit(
                 text=point.chunk.text,
                 source_uri=point.chunk.source_uri,
                 metadata=dict(point.chunk.metadata),
-                score=clamp(cosine_similarity(vector, point.vector)),
+                score=clamp(score),
             )
-            for point in points[:top_k]
+            for point, score in scored[:top_k]
         ]
 
     async def keyword_search(

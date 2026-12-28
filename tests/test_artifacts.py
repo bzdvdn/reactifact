@@ -9,6 +9,18 @@ class Person(BaseModel):
     address: dict = {}
 
 
+class BaseRecord(BaseModel):
+    name: str
+
+
+class ChildRecord(BaseRecord):
+    extra: int = 0
+
+
+class OtherRecord(BaseModel):
+    name: str
+
+
 def test_create_artifact():
     person = Person(name="Alice", age=30)
     artifact = Artifact(data=person)
@@ -43,6 +55,18 @@ def test_history_is_immutable():
     history = context.version_history(created.id)
     history.clear()
     assert len(context.version_history(created.id)) == 2
+
+
+def test_list_artifacts_preserves_creation_order_across_subclasses():
+    context = Context()
+    context.create(BaseRecord(name="first"), id="first")
+    context.create(OtherRecord(name="other"), id="other")
+    context.create(ChildRecord(name="second", extra=1), id="second")
+    context.update("first", ChildRecord(name="first-updated", extra=2))
+
+    assert [a.id for a in context.list_artifacts(BaseRecord)] == ["first", "second"]
+    assert [a.id for a in context.list_artifacts(ChildRecord)] == ["first", "second"]
+    assert [a.id for a in context.list_artifacts()] == ["first", "other", "second"]
 
 
 def test_artifact_versions():

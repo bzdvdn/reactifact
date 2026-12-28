@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, TypeVar, cast, overload
 
@@ -129,15 +130,16 @@ class Context:
         # `stale_artifacts()`/`has_stale()` never rescan the whole context.
         self._stale: set[str] = set()
         # Incrementally maintained: exact `type(data)` -> ids of that exact
-        # type. Kept up to date by `create()`/`update()`/`delete()` so
-        # `list_artifacts(T)` doesn't call `isinstance()` per artifact — it
-        # unions the ids of every *distinct type ever created* that is an
-        # `issubclass` of `T` (a small set — bounded by distinct types, not
-        # artifact count) into an O(1) membership test, still walked in
-        # insertion order to preserve tie-break order in callers' own sorts.
+        # type in global insertion order (tracked by `_artifact_seq`). Kept up
+        # to date by `create()`/`update()`/`delete()` so `list_artifacts(T)`
+        # doesn't scan every artifact — it unions the ordered id lists of the
+        # distinct types that are `issubclass` of `T` (bounded by distinct
+        # types, not artifact count), preserving creation order.
         # Any bulk rewrite that bypasses create/update/delete must call
         # `_reindex_by_type()` (mirrors `_recompute_stale()`, same reasoning).
-        self._by_type: dict[type, set[str]] = {}
+        self._by_type: dict[type, list[str]] = {}
+        self._artifact_seq: dict[str, int] = {}
+        self._next_seq = 0
         # Per storage key: (version, compaction baseline) already persisted.
         # A Context can be saved under several keys (a session + named
         # branches), so this is keyed rather than a single global marker.
@@ -157,6 +159,35 @@ class Context:
         # chat engine skip a redundant final save when the runtime already
         # saved the current version/compaction baseline during the turn.
         self._persisted_saves = 0
+
+    def _index_artifact(self, artifact_id: str, data_type: type) -> None:
+        seq = self._artifact_seq.get(artifact_id)
+        if seq is None:
+            seq = self._next_seq
+            self._next_seq += 1
+            self._artifact_seq[artifact_id] = seq
+        ids = self._by_type.setdefault(data_type, [])
+        if not ids or self._artifact_seq[ids[-1]] < seq:
+            ids.append(artifact_id)
+            return
+        lo, hi = 0, len(ids)
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if self._artifact_seq[ids[mid]] < seq:
+                lo = mid + 1
+            else:
+                hi = mid
+        ids.insert(lo, artifact_id)
+
+    def _unindex_artifact(self, artifact_id: str, data_type: type) -> None:
+        ids = self._by_type.get(data_type)
+        if ids:
+            with suppress(ValueError):
+                ids.remove(artifact_id)
+
+    def _forget_indexed_artifact(self, artifact_id: str, data_type: type) -> None:
+        self._unindex_artifact(artifact_id, data_type)
+        self._artifact_seq.pop(artifact_id, None)
 
     def persisted_state(self, key: str) -> tuple[int, int]:
         """`(version, compacted_at)` already written for `key`.
@@ -249,7 +280,7 @@ class Context:
         artifact = Artifact(data=data, id=id)
         self._artifacts[artifact.id] = artifact
         self._store.create(data, artifact.id, created_at=artifact.created_at)
-        self._by_type.setdefault(type(data), set()).add(artifact.id)
+        self._index_artifact(artifact.id, type(data))
         self._events.append(
             Event(
                 type=EventType.ARTIFACT_CREATED,
@@ -291,8 +322,8 @@ class Context:
         self._artifacts[artifact_id] = updated
         new_type = type(new_data)
         if new_type is not old_type:
-            self._by_type.get(old_type, set()).discard(artifact_id)
-            self._by_type.setdefault(new_type, set()).add(artifact_id)
+            self._unindex_artifact(artifact_id, old_type)
+            self._index_artifact(artifact_id, new_type)
         self._events.append(
             Event(
                 type=EventType.ARTIFACT_UPDATED,
@@ -318,7 +349,7 @@ class Context:
             return False
         self._stale.discard(artifact_id)
         self._store.delete(artifact_id)
-        self._by_type.get(type(artifact.data), set()).discard(artifact_id)
+        self._forget_indexed_artifact(artifact_id, type(artifact.data))
         self._events.append(
             Event(
                 type=EventType.ARTIFACT_DELETED,
@@ -372,8 +403,9 @@ class Context:
         )
         self._artifacts.pop(artifact_id, None)
         self._stale.discard(artifact_id)
-        for ids in self._by_type.values():
-            ids.discard(artifact_id)
+        for data_type in list(self._by_type):
+            self._unindex_artifact(artifact_id, data_type)
+        self._artifact_seq.pop(artifact_id, None)
         self._store.purge(artifact_id)
         for relation in list(self._relations.values()):
             if artifact_id in (relation.source_id, relation.target_id):
@@ -415,15 +447,24 @@ class Context:
         """
         if artifact_type is None:
             return list(self._artifacts.values())
-        matching_ids: set[str] = set()
-        for t, ids in self._by_type.items():
-            if issubclass(t, artifact_type):
-                matching_ids |= ids
-        return [
-            cast(Artifact[TArtifact], a)
-            for aid, a in self._artifacts.items()
-            if aid in matching_ids
+        matching = [
+            ids
+            for t, ids in self._by_type.items()
+            if ids and issubclass(t, artifact_type)
         ]
+        if not matching:
+            return []
+        if len(matching) == 1:
+            return cast(
+                list[Artifact[TArtifact]],
+                [self._artifacts[aid] for aid in matching[0]],
+            )
+        merged = [aid for ids in matching for aid in ids]
+        merged.sort(key=self._artifact_seq.__getitem__)
+        return cast(
+            list[Artifact[TArtifact]],
+            [self._artifacts[aid] for aid in merged],
+        )
 
     def latest(self, artifact_type: type[TArtifact]) -> Artifact[TArtifact] | None:
         """The most recently created artifact of a type, or None.
@@ -807,14 +848,14 @@ class Context:
                     )
                 existing = self._artifacts.get(artifact_id)
                 if existing is not None:
-                    self._by_type.get(type(existing.data), set()).discard(artifact_id)
+                    self._unindex_artifact(artifact_id, type(existing.data))
                     self._store.update(
                         artifact_id,
                         op.data,
                         commit_id=commit.id,
                         created_at=commit.timestamp,
                     )
-                    self._by_type.setdefault(type(op.data), set()).add(artifact_id)
+                    self._index_artifact(artifact_id, type(op.data))
                 else:
                     self._store.create(
                         op.data,
@@ -822,7 +863,7 @@ class Context:
                         commit_id=commit.id,
                         created_at=commit.timestamp,
                     )
-                    self._by_type.setdefault(type(op.data), set()).add(artifact_id)
+                    self._index_artifact(artifact_id, type(op.data))
                 applied = self._store.current_artifact(artifact_id)
                 assert applied is not None
                 self._artifacts[artifact_id] = applied
@@ -842,15 +883,13 @@ class Context:
                 self._artifacts[op.artifact_id] = applied
                 new_type = type(op.new_data)
                 if new_type is not old_type:
-                    self._by_type.get(old_type, set()).discard(op.artifact_id)
-                    self._by_type.setdefault(new_type, set()).add(op.artifact_id)
+                    self._unindex_artifact(op.artifact_id, old_type)
+                    self._index_artifact(op.artifact_id, new_type)
             elif isinstance(op, Delete):
                 artifact = self._artifacts.pop(op.artifact_id, None)
                 if artifact is not None:
                     self._store.delete(op.artifact_id)
-                    self._by_type.get(type(artifact.data), set()).discard(
-                        op.artifact_id
-                    )
+                    self._forget_indexed_artifact(op.artifact_id, type(artifact.data))
             elif isinstance(op, Link):
                 self.link(op.artifact_id, op.relation, op.target_id)
             elif isinstance(op, Unlink):

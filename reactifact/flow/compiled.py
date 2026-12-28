@@ -424,7 +424,37 @@ def _missing_service_type(annotation: Any) -> Any | None:
     return None
 
 
-def _service_for(context: Context, annotation: Any) -> Any:
+@dataclass(frozen=True)
+class _ServicePlan:
+    special: str | None
+    key: Any | None
+    candidates: tuple[Any, ...]
+    injected: bool
+    optional: bool
+
+
+@dataclass(frozen=True)
+class _ArtifactParam:
+    name: str
+    types: tuple[type, ...]
+    names: tuple[str, ...]
+    is_list: bool
+    optional: bool
+    handles: bool
+    unscoped: bool
+
+
+@dataclass(frozen=True)
+class _ParamPlan:
+    name: str
+    is_context: bool
+    service: _ServicePlan
+    missing_service_type: Any | None
+    optional: bool
+    artifact: _ArtifactParam
+
+
+def _service_plan(annotation: Any) -> _ServicePlan:
     stripped = _strip_annotated(annotation)
     origin = get_origin(stripped)
     members = (
@@ -432,34 +462,57 @@ def _service_for(context: Context, annotation: Any) -> Any:
         if origin in (types.UnionType, Union)
         else [stripped]
     )
+    special: str | None = None
     for member in members:
         if member is Progress:
-            return Progress(context.announce)
+            special = "progress"
+            break
         if member is CurrentRequest:
-            return current_request()
+            special = "request"
+            break
         if member is Invocation:
-            return current_invocation()
+            special = "invocation"
+            break
     optional = _is_optional(annotation)
     injected = is_injected(annotation)
     key = from_key_of(annotation)
     if key is not None:
-        value = context.resources.get(key)
+        candidates: tuple[Any, ...] = ()
+    else:
+        annotation = _strip_annotated(annotation)
+        origin = get_origin(annotation)
+        if origin in (types.UnionType, Union):
+            candidates = tuple(
+                _strip_annotated(arg)
+                for arg in get_args(annotation)
+                if arg is not type(None)
+            )
+        else:
+            candidates = (_strip_annotated(annotation),)
+    return _ServicePlan(
+        special=special,
+        key=key,
+        candidates=candidates,
+        injected=injected,
+        optional=optional,
+    )
+
+
+def _resolve_service_plan(context: Context, plan: _ServicePlan) -> Any:
+    if plan.special == "progress":
+        return Progress(context.announce)
+    if plan.special == "request":
+        return current_request()
+    if plan.special == "invocation":
+        return current_invocation()
+    if plan.key is not None:
+        value = context.resources.get(plan.key)
         if value is not None:
             return value
-        if optional:
+        if plan.optional:
             return None
-        return context.resources.require(key)
-    annotation = _strip_annotated(annotation)
-    origin = get_origin(annotation)
-    if origin in (types.UnionType, Union):
-        candidates = [
-            _strip_annotated(arg)
-            for arg in get_args(annotation)
-            if arg is not type(None)
-        ]
-    else:
-        candidates = [_strip_annotated(annotation)]
-    for candidate in candidates:
+        return context.resources.require(plan.key)
+    for candidate in plan.candidates:
         if candidate is Context:
             return context
         registered = context.resources.get(candidate)
@@ -467,14 +520,41 @@ def _service_for(context: Context, annotation: Any) -> Any:
             return registered
         if not isinstance(candidate, type):
             continue
-        if issubclass(candidate, BaseModel) and not injected:
+        if issubclass(candidate, BaseModel) and not plan.injected:
             continue
         service = context.resources.resolve(candidate)
         if service is not None:
             return service
-    if injected and optional:
+    if plan.injected and plan.optional:
         return None
     return _MISSING
+
+
+def _service_for(context: Context, annotation: Any) -> Any:
+    return _resolve_service_plan(context, _service_plan(annotation))
+
+
+def _build_param_plan(name: str, annotation: Any) -> _ParamPlan:
+    shape = _handles_shape(annotation)
+    handles = shape is not None
+    types_, is_list, optional = shape or _annotation_types(annotation)
+    artifact = _ArtifactParam(
+        name=name,
+        types=tuple(types_),
+        names=tuple(t.__name__ for t in types_),
+        is_list=is_list,
+        optional=optional,
+        handles=handles,
+        unscoped=_is_unscoped(annotation),
+    )
+    return _ParamPlan(
+        name=name,
+        is_context=annotation is Context,
+        service=_service_plan(annotation),
+        missing_service_type=_missing_service_type(annotation),
+        optional=_is_optional(annotation),
+        artifact=artifact,
+    )
 
 
 @dataclass
@@ -555,6 +635,7 @@ class CompiledNode:
         self._func = fn
         self._param_relations: dict[str, str | None] = {}
         self._param_gated: dict[str, bool] = {}
+        plans: list[_ParamPlan] = []
         for param_name, param in self._signature.parameters.items():
             if param_name in _RESERVED_PARAMS:
                 raise TypeError(
@@ -587,6 +668,7 @@ class CompiledNode:
             )
             self._param_relations[param_name] = _annotation_relation(annotation)
             self._param_gated[param_name] = _annotation_gated(annotation)
+            plans.append(_build_param_plan(param_name, annotation))
 
         return_annotation = self._hints.get("return", self._signature.return_annotation)
         if return_annotation is inspect.Signature.empty or return_annotation is Any:
@@ -623,6 +705,11 @@ class CompiledNode:
         self.expectation_waivers = tuple(expectation_waivers)
         self._group: Any = None
         self.once = True
+        self._param_plans: tuple[_ParamPlan, ...] = tuple(plans)
+        self._artifact_plans: tuple[_ArtifactParam, ...] = tuple(
+            plan.artifact for plan in self._param_plans if plan.artifact.types
+        )
+        self._wake_specs_cache: tuple[Consume, ...] | None = self._compute_wake_specs()
         self._selects: tuple[SelectSpec, ...] = self._derive_input_specs()
 
     def _derive_input_specs(self) -> tuple[SelectSpec, ...]:
@@ -664,7 +751,7 @@ class CompiledNode:
     def input_specs(self) -> tuple[SelectSpec, ...]:
         return self._selects
 
-    def wake_specs(self) -> tuple[Consume, ...] | None:
+    def _compute_wake_specs(self) -> tuple[Consume, ...] | None:
         specs: list[Consume] = []
         skipped = {"self", "call", "step_call", "context", "effects", "inputs"}
         for param_name, param in self._signature.parameters.items():
@@ -692,8 +779,11 @@ class CompiledNode:
                 )
         return tuple(specs) or None
 
+    def wake_specs(self) -> tuple[Consume, ...] | None:
+        return self._wake_specs_cache
+
     def gate_specs(self) -> tuple[Consume, ...] | None:
-        return self.wake_specs()
+        return self._wake_specs_cache
 
     def signature_text(self) -> str:
         reads = ", ".join(spec.artifact for spec in self._selects)
@@ -717,22 +807,17 @@ class CompiledNode:
         event: Event,
         trigger: Artifact[Any] | None,
         join: CorrelatedConsume | None,
-        param_name: str,
-        annotation: Any,
+        plan: _ArtifactParam,
         *,
         missing_ok: bool = False,
     ) -> tuple[Any, list[Artifact[Any]]]:
-        shape = _handles_shape(annotation)
-        handles = shape is not None
-        types_, is_list, optional = shape or _annotation_types(annotation)
-        names = [t.__name__ for t in types_]
+        types_ = plan.types
+        names = list(plan.names)
         if not types_:
             if missing_ok:
                 return None, []
-            raise MissingInputError(param_name, names, [], step_name=self.name)
-        scope = self.scope
-        if _is_unscoped(annotation):
-            scope = None
+            raise MissingInputError(plan.name, names, [], step_name=self.name)
+        scope = None if plan.unscoped else self.scope
         scope_value = _scope_value(scope, trigger)
 
         joined_map: dict[type, Artifact[Any]] = {}
@@ -765,7 +850,7 @@ class CompiledNode:
                     seen.add(artifact.id)
                     candidates.append(artifact)
 
-        if is_list:
+        if plan.is_list:
             chosen = candidates
             if (
                 trigger is not None
@@ -774,7 +859,7 @@ class CompiledNode:
                 and _scope_matches(scope, scope_value, trigger)
             ):
                 chosen.append(trigger)
-            return (chosen if handles else [a.data for a in chosen]), chosen
+            return (chosen if plan.handles else [a.data for a in chosen]), chosen
 
         chosen_artifact: Artifact[Any] | None = None
         if (
@@ -786,15 +871,17 @@ class CompiledNode:
         elif candidates:
             chosen_artifact = candidates[-1]
         if chosen_artifact is None:
-            if optional or missing_ok:
+            if plan.optional or missing_ok:
                 return None, []
             raise MissingInputError(
-                param_name,
+                plan.name,
                 names,
                 [type(a.data).__name__ for a in context.list_artifacts()],
                 step_name=self.name,
             )
-        return (chosen_artifact if handles else chosen_artifact.data), [chosen_artifact]
+        return (chosen_artifact if plan.handles else chosen_artifact.data), [
+            chosen_artifact
+        ]
 
     def _trigger_and_join(
         self,
@@ -834,20 +921,14 @@ class CompiledNode:
         trigger, join = self._trigger_and_join(context, event)
         out: list[Artifact[Any]] = []
         seen: set[str] = set()
-        for param_name, param in self._signature.parameters.items():
-            annotation = self._hints.get(param_name, param.annotation)
-            if annotation is Context:
-                continue
-            if from_key_of(annotation) is not None or is_injected(annotation):
-                continue
+        for plan in self._artifact_plans:
             try:
                 _, resolved = self._resolve_artifact_param(
                     context,
                     event,
                     trigger,
                     join,
-                    param_name,
-                    annotation,
+                    plan,
                     missing_ok=True,
                 )
             except AmbiguousJoinError:
@@ -872,24 +953,24 @@ class CompiledNode:
 
         args: dict[str, Any] = {}
         call = _Call(trigger=trigger)
-        for param_name, param in self._signature.parameters.items():
-            annotation = self._hints.get(param_name, param.annotation)
-            if annotation is Context:
+        for param_plan in self._param_plans:
+            param_name = param_plan.name
+            if param_plan.is_context:
                 args[param_name] = context
                 continue
-            service = _service_for(context, annotation)
+            service = _resolve_service_plan(context, param_plan.service)
             if service is not _MISSING:
                 args[param_name] = service
                 continue
-            missing = _missing_service_type(annotation)
+            missing = param_plan.missing_service_type
             if missing is not None:
-                if _is_optional(annotation):
+                if param_plan.optional:
                     args[param_name] = None
                     continue
                 raise MissingResourceError(param_name, missing, step_name=self.name)
             try:
                 value, resolved = self._resolve_artifact_param(
-                    context, event, trigger, join, param_name, annotation
+                    context, event, trigger, join, param_plan.artifact
                 )
             except AmbiguousJoinError as exc:
                 from ..audit import context_hash
