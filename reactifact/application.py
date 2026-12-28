@@ -3,13 +3,22 @@
 from __future__ import annotations
 
 import asyncio
+import atexit
 import copy
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+import threading
+from collections.abc import (
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Coroutine,
+    Mapping,
+    Sequence,
+)
 from contextlib import AbstractAsyncContextManager, suppress
 from dataclasses import replace
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from pydantic import BaseModel
 
@@ -34,6 +43,54 @@ if TYPE_CHECKING:
     from .contracts.report import ContractReport
     from .daemon import Daemon, SeedSource
     from .validate import ValidationReport
+
+_T = TypeVar("_T")
+_DEFERRED_RUNNERS: list[asyncio.Runner] = []
+
+
+def _close_runner_quietly(runner: asyncio.Runner) -> None:
+    try:
+        loop = runner.get_loop()
+    except RuntimeError:
+        return
+    if loop.is_closed():
+        return
+    with suppress(Exception):
+        runner.close()
+
+
+def _close_deferred_runners() -> None:
+    while _DEFERRED_RUNNERS:
+        runner = _DEFERRED_RUNNERS.pop()
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            _close_runner_quietly(runner)
+            continue
+        thread = threading.Thread(
+            target=_close_runner_quietly,
+            args=(runner,),
+            name="reactifact-app-finalize",
+            daemon=True,
+        )
+        thread.start()
+        thread.join()
+
+
+atexit.register(_close_deferred_runners)
+
+
+def _close_runner_best_effort(runner: asyncio.Runner) -> None:
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        _close_runner_quietly(runner)
+        return
+    # `Runner.close()` drives its loop with `run_until_complete`, which cannot
+    # run while another event loop is active on this thread. Defer cleanup so
+    # GC during an unrelated `asyncio.run(...)` cannot emit pending-coroutine
+    # warnings or touch the running loop.
+    _DEFERRED_RUNNERS.append(runner)
 
 
 async def _flush_tracer(tracer: Any) -> None:
@@ -138,6 +195,12 @@ class Application:
         self._lifespan_cm: AbstractAsyncContextManager[RuntimeResources] | None = None
         self.last_context: Context | None = None
         self.last_result: RunResult | None = None
+        # Sync entry points (`run`/`run_context`) reuse one event loop instead
+        # of calling `asyncio.run` per turn. That keeps loop-bound resources
+        # (trace background workers, Postgres pools, async locks) alive across
+        # turns; `close()`/`aclose()` flush and close it.
+        self._runner: asyncio.Runner | None = None
+        self._runner_thread: int | None = None
 
     @property
     def steps(self) -> Sequence[Any] | None:
@@ -197,11 +260,96 @@ class Application:
         not entered as a context manager. A background tracer is flushed first
         so queued traces reach the store before it closes.
         """
+        if self._runner is not None:
+            try:
+                await asyncio.to_thread(
+                    self._shutdown_runner_sync, close_resources=True
+                )
+            finally:
+                self.close()
+            return
         await _flush_tracer(self.tracer)
         self.close()
         if self._owns_resources and self.resources is not None:
             resources, self._owns_resources = self.resources, False
             await resources.aclose()
+
+    def _ensure_runner(self) -> asyncio.Runner:
+        current_thread = threading.get_ident()
+        if self._runner is None:
+            # `loop_factory` avoids installing the private loop as the
+            # process/thread current event loop (asyncio.run does), so mixing
+            # sync `run()` with external `asyncio.run`/`arun()` keeps working.
+            self._runner = asyncio.Runner(loop_factory=asyncio.new_event_loop)
+            self._runner_thread = current_thread
+        elif self._runner_thread != current_thread:
+            raise RuntimeError(
+                "Application's sync runner is bound to another thread; "
+                "use a separate Application per thread or close it there"
+            )
+        return self._runner
+
+    @staticmethod
+    def _ensure_not_in_running_loop() -> None:
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        raise RuntimeError(
+            "Application sync run cannot be called from a running event loop; "
+            "use `await app.arun(...)` instead"
+        )
+
+    def _run_sync(self, coro: Coroutine[Any, Any, _T]) -> _T:
+        try:
+            runner = self._ensure_runner()
+            return runner.run(coro)
+        except BaseException:
+            coro.close()
+            raise
+
+    async def _flush_owned_resources(self, close_resources: bool) -> None:
+        await _flush_tracer(self.tracer)
+        if close_resources and self._owns_resources and self.resources is not None:
+            resources, self._owns_resources = self.resources, False
+            await resources.aclose()
+
+    def _shutdown_runner_sync(self, *, close_resources: bool = False) -> None:
+        runner = self._runner
+        if runner is None:
+            return
+        self._runner = None
+        self._runner_thread = None
+        try:
+            runner.run(self._flush_owned_resources(close_resources))
+        finally:
+            runner.close()
+
+    def _shutdown_runner(self, *, close_resources: bool = False) -> None:
+        if self._runner is None:
+            return
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            self._shutdown_runner_sync(close_resources=close_resources)
+            return
+        errors: list[BaseException] = []
+
+        def shutdown() -> None:
+            try:
+                self._shutdown_runner_sync(close_resources=close_resources)
+            except BaseException as exc:  # noqa: BLE001
+                errors.append(exc)
+
+        thread = threading.Thread(
+            target=shutdown,
+            name="reactifact-app-close",
+            daemon=True,
+        )
+        thread.start()
+        thread.join()
+        if errors:
+            raise errors[0]
 
     def override(self, kind: type[Any], instance: Any) -> Application:
         """Replace a typed resource for this application (tests, local fakes)."""
@@ -450,11 +598,28 @@ class Application:
             context.create(seed)
         return context, self.runtime(context), owned
 
-    @staticmethod
-    def _close_sync(resources: RuntimeResources | None) -> None:
-        if resources is None:
-            return
-        asyncio.run(resources.aclose())
+    async def _arun_prepared(
+        self,
+        context: Context,
+        runtime: Runtime,
+        owned: RuntimeResources | None,
+        *,
+        max_iterations: int,
+        budget: Budget | None,
+        request: Mapping[str, Any] | None,
+        invocation: Invocation | None,
+    ) -> RunResult:
+        try:
+            runs = await runtime.arun(
+                max_iterations=max_iterations,
+                budget=budget,
+                request=request,
+                invocation=invocation,
+            )
+            return self._finish(context, runtime, runs)
+        finally:
+            if owned is not None:
+                await owned.aclose()
 
     def run(
         self,
@@ -467,17 +632,20 @@ class Application:
         tick: int | None = None,
     ) -> RunResult:
         """Seed one artifact, run to completion, return a `RunResult`."""
+        self._ensure_not_in_running_loop()
+        self._ensure_runner()
         context, runtime, owned = self._prepare(seed, request, tick=tick)
-        try:
-            runs = runtime.run(
+        return self._run_sync(
+            self._arun_prepared(
+                context,
+                runtime,
+                owned,
                 max_iterations=max_iterations,
                 budget=budget or self.budget,
                 request=request,
                 invocation=invocation,
             )
-            return self._finish(context, runtime, runs)
-        finally:
-            self._close_sync(owned)
+        )
 
     def run_context(
         self,
@@ -493,14 +661,20 @@ class Application:
         Use it when the caller already owns the inputs (several seeded
         artifacts, stable ids for reproducibility, or a restored session).
         """
+        self._ensure_not_in_running_loop()
+        self._ensure_runner()
         runtime = self.runtime(context)
-        runs = runtime.run(
-            max_iterations=max_iterations,
-            budget=budget or self.budget,
-            request=request,
-            invocation=invocation,
+        return self._run_sync(
+            self._arun_prepared(
+                context,
+                runtime,
+                None,
+                max_iterations=max_iterations,
+                budget=budget or self.budget,
+                request=request,
+                invocation=invocation,
+            )
         )
-        return self._finish(context, runtime, runs)
 
     async def arun_context(
         self,
@@ -533,17 +707,15 @@ class Application:
     ) -> RunResult:
         """Async form of `run()`."""
         context, runtime, owned = self._prepare(seed, request, tick=tick)
-        try:
-            runs = await runtime.arun(
-                max_iterations=max_iterations,
-                budget=budget or self.budget,
-                request=request,
-                invocation=invocation,
-            )
-            return self._finish(context, runtime, runs)
-        finally:
-            if owned is not None:
-                await owned.aclose()
+        return await self._arun_prepared(
+            context,
+            runtime,
+            owned,
+            max_iterations=max_iterations,
+            budget=budget or self.budget,
+            request=request,
+            invocation=invocation,
+        )
 
     def answer(
         self,
@@ -657,17 +829,27 @@ class Application:
         return result
 
     def close(self) -> None:
-        """Close the trace store this app opened (a borrowed one stays open).
+        """Close the sync runner and the trace store this app opened.
 
-        ``RunConfig(traces="path")`` and ``traces=True`` create an owned store;
-        a ``TraceStore``/``PostgresStore`` instance passed by the caller is
-        borrowed, so a shared store is closed once by its owner.
+        A sync runner is shut down on its own loop after flushing a background
+        tracer; a borrowed trace store stays open. ``RunConfig(traces="path")``
+        and ``traces=True`` create an owned store.
         """
-        if not self._owns_trace_store:
+        try:
+            self._shutdown_runner()
+        finally:
+            if self._owns_trace_store:
+                self._owns_trace_store = False
+                if self.trace_store is not None and hasattr(self.trace_store, "close"):
+                    self.trace_store.close()
+
+    def __del__(self) -> None:
+        runner = getattr(self, "_runner", None)
+        if runner is None:
             return
-        self._owns_trace_store = False
-        if self.trace_store is not None and hasattr(self.trace_store, "close"):
-            self.trace_store.close()
+        self._runner = None
+        self._runner_thread = None
+        _close_runner_best_effort(runner)
 
 
 class _ApplicationTool(Tool):

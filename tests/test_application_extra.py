@@ -129,6 +129,102 @@ def test_application_streaming_answer_and_tool_adapter() -> None:
     assert app.last_result.context.latest(Ans).data.text == "ctx-stream:"  # type: ignore[union-attr]
 
 
+def test_application_sync_run_reuses_loop_and_closes_it() -> None:
+    async def answer(ask: Ask) -> Ans:
+        return Ans(text=str(id(asyncio.get_running_loop())))
+
+    flow = Flow("loop-reuse")
+    ask = flow.input(Ask)
+    ans = flow.node(answer, inputs={"ask": ask}, name="answer")
+    flow.output(ans)
+    app = flow.compile(validate=False)
+    first = app.run(Ask(text="a")).context.latest(Ans)
+    second = app.run(Ask(text="b")).context.latest(Ans)
+    assert first is not None and second is not None
+    assert first.data.text == second.data.text
+    app.close()
+    app.close()
+
+
+def test_application_sync_run_background_trace_and_resources_on_same_loop() -> None:
+    from reactifact.tracing import Tracer
+
+    run_loops: list[int] = []
+    close_loops: list[int] = []
+    exported_loops: list[int] = []
+
+    class Sink:
+        def __init__(self) -> None:
+            self.traces: list[object] = []
+
+        async def export(self, trace: object) -> None:
+            await asyncio.sleep(0)
+            exported_loops.append(id(asyncio.get_running_loop()))
+            self.traces.append(trace)
+
+    class Resources(RuntimeResources):
+        async def aclose(self) -> None:
+            close_loops.append(id(asyncio.get_running_loop()))
+            await super().aclose()
+
+    async def answer(ask: Ask) -> Ans:
+        run_loops.append(id(asyncio.get_running_loop()))
+        return Ans(text=ask.text)
+
+    flow = Flow("sync-background")
+    ask = flow.input(Ask)
+    ans = flow.node(answer, inputs={"ask": ask}, name="answer")
+    flow.output(ans)
+    sink = Sink()
+    app = flow.compile(
+        config=RunConfig(
+            resources=lambda _ctx: Resources(),
+            tracer=Tracer(sinks=[sink], background=True),
+        ),
+        validate=False,
+    )
+    app.run(Ask(text="one"))
+    app.run(Ask(text="two"))
+    assert len(run_loops) == 2 and len(set(run_loops)) == 1
+    assert close_loops == run_loops
+    app.close()
+    assert len(sink.traces) == 2
+    assert exported_loops and set(exported_loops) == set(run_loops)
+
+
+def test_application_aclose_flushes_sync_runner_from_another_loop() -> None:
+    from reactifact.tracing import Tracer
+
+    class Sink:
+        def __init__(self) -> None:
+            self.traces: list[object] = []
+
+        async def export(self, trace: object) -> None:
+            await asyncio.sleep(0)
+            self.traces.append(trace)
+
+    sink = Sink()
+    app = _flow().compile(
+        config=RunConfig(tracer=Tracer(sinks=[sink], background=True)),
+        validate=False,
+    )
+    app.run(Ask(text="sync"))
+    asyncio.run(app.aclose())
+    assert app._runner is None
+    assert len(sink.traces) == 1
+
+
+def test_application_run_rejects_running_event_loop() -> None:
+    app = _flow().compile(validate=False)
+
+    async def scenario() -> None:
+        with pytest.raises(RuntimeError, match="running event loop"):
+            app.run(Ask(text="nested"))
+
+    asyncio.run(scenario())
+    app.close()
+
+
 def test_application_override_and_runtime_guards() -> None:
     app = _flow().compile(config=RunConfig(resources=RuntimeResources(llm=FakeLLM())))
     fake_llm = FakeLLM()
