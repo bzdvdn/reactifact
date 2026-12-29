@@ -44,8 +44,10 @@ class DefaultToolPolicy:
     """Metadata-driven default policy.
 
     - `destructive=True` or `requires_approval=True` -> `"approve"`
-      (`APPROVAL_REQUIRED`), which blocking `ToolLoop` reports as blocked with
-      a clear reason.
+      (`APPROVAL_REQUIRED`): blocking `ToolLoop` reports it as blocked with a
+      clear reason, while `ToolUseHITL(tool_policy=...)` /
+      `create_tool_agent(..., hitl=True, tool_policy=...)` turns it into a
+      `PendingQuestion(kind="approve")`.
     - Authz denial when a `RuntimeResources.authorizer` is configured ->
       `"deny"` (`FORBIDDEN`).
     - Everything else -> `"allow"`.

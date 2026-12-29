@@ -276,6 +276,13 @@ Replay reads recorded actions without re-sending; retries/merges dedupe by
 `idempotency_key`; a failing dispatcher marks `failed` and re-raises. Merge is
 pure state — call `flush_pending_actions()` after merge if needed.
 
+For business-critical external effects, wrap the dispatcher with
+`reactifact.recipes.LedgerOutboxDispatcher(ledger, dispatch)` — an important but
+optional companion that records the business-key intent, attempts and
+settlement in `EffectLedger`/`PostgresEffectLedger` and skips redelivered
+actions whose ledger intent already succeeded. Core outbox does not require it;
+see [Recipes](recipes.md).
+
 ## Tool agents: LLM + tools
 
 Use `create_tool_agent` for a reactive tool loop with a typed output port:

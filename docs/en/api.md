@@ -142,7 +142,7 @@ for every option.
 | Retrieval / sources | `add_search_sources`, `search_sources`, `source_ref_id`, `add_materialize_doc` |
 | Cleanup / seed | `add_scoped_cleanup`, `add_keyed_cleanup`, `add_cleanup_plan`, `add_ephemeral_cleanup`, `add_prefixed_cleanup`, `add_seed_request`, `add_seed_identity` |
 | Composition | `map_reduce`, `MapTask`, `MapResult`, `MapPlan`, `MapReduced`, `MapReduceResult`, `swarm`, `Handoff`, `SwarmResult`, `SwarmError`, `SwarmLimit`, `SwarmCycle` |
-| Helpers | `find`, `find_all`, `correlation_id_of`, `keyword_score`, `stem`, `stem_words`, `EN_STOPWORDS`, `changed_fields`, `earliest_stage`, `downstream_fields`, `MemoryStore`, `MemoryRecord`, `MemoryHit`, `record_hash`, `Skill`, `load_skills`, `match_skills`, `EffectLedger`, `EffectIntent`, `EffectAttempt`, `IntentStatus`, `EffectLockTimeout`, `EffectOperationLocked`, `PruneReport`, `POSTGRES_LEDGER_DDL` |
+| Helpers | `find`, `find_all`, `correlation_id_of`, `keyword_score`, `stem`, `stem_words`, `EN_STOPWORDS`, `changed_fields`, `earliest_stage`, `downstream_fields`, `MemoryStore`, `MemoryRecord`, `MemoryHit`, `record_hash`, `Skill`, `load_skills`, `match_skills`, `EffectLedger`, `EffectIntent`, `EffectAttempt`, `IntentStatus`, `EffectLockTimeout`, `EffectOperationLocked`, `PruneReport`, `POSTGRES_LEDGER_DDL`, `PostgresEffectLedger`, `LedgerMigration`, `POSTGRES_LEDGER_MIGRATIONS`, `apply_postgres_ledger_migrations`, `postgres_ledger_ddl`, `LedgerOutboxDispatcher` |
 
 ## Tools, providers and prompts
 
@@ -182,9 +182,10 @@ for every option.
 | Visualization (`reactifact.viz`) | `blueprint`, `context_to_mermaid`, `trace_to_mermaid`, `trace_provenance_to_mermaid` |
 
 Postgres-backed stores (`PostgresStore`, `PostgreSQLKVBackend`,
-`PostgresDocumentArchive`, `PostgresJobLedger`, `PgVectorIndex`) default to the
-`reactifact` schema; pass `schema="public"` or `schema=None` for legacy
-search_path tables, or another simple identifier for a custom namespace.
+`PostgresDocumentArchive`, `PostgresJobLedger`, `PostgresEffectLedger`,
+`PgVectorIndex`) default to the `reactifact` schema; pass `schema="public"` or
+`schema=None` for legacy search_path tables, or another simple identifier for a
+custom namespace.
 
 ## CLI
 

@@ -46,7 +46,10 @@ and returns `None` on no provider/unparseable reply. For tools use
 `llm_step` is the small structured-call recipe, not a separate facade. With
 `hitl=True`, pass `approval_schema=Model` to attach a typed form schema to
 destructive-tool approval questions (the typed answer needs a boolean
-`approved` field).
+`approved` field). Pass `tool_policy=DefaultToolPolicy()` (or a custom
+`ToolPolicy`) with `hitl=True` to bridge policy decisions into the HITL gate:
+`"approve"` becomes an approval question with policy metadata in `notes`,
+`"deny"` becomes a blocked observation, and `"allow"` runs the call.
 
 ## `find` / `find_all` — locate typed artifacts in `inputs`
 
@@ -633,7 +636,9 @@ local, so one configured loop can be reused or shared across concurrent runs.
   every decision is recorded as a `tool_policy` trace decision with action,
   code, tool, call id and round. `policy_guard(policy)` adapts the same object
   to `guard_tool`; custom policies implement `evaluate(tool, call, context)`
-  sync or async.
+  sync or async. In HITL flows pass the policy to `ToolUseHITL(tool_policy=...)`
+  or `create_tool_agent(..., hitl=True, tool_policy=...)` to route `approve`
+  into a `PendingQuestion(kind=approve)` and `deny` into a blocked observation.
 - `compact_history(history, observations, round_no)` runs after each round's
   tool messages/folding and may rewrite or prune the mutable history (for
   token-aware pruning or external observation-store substitutions).
@@ -1099,8 +1104,82 @@ with EffectLedger("effects.db") as ledger:
   is independent of trace retention: pending/open rows and protected keys are
   refused, each run is capped by `min(absolute_limit, fraction * total)`, and
   the report includes cutoff, DB now and a digest of the would-delete set.
-- Compensation is an explicit new state/record, never a retroactive undo. A
-  production PostgreSQL adapter (using the DDL) and pre-release migration
-  helpers remain follow-up work.
+- Compensation is an explicit new state/record, never a retroactive undo.
 
-See `tests/test_effect_ledger.py` for runnable cases.
+For a worker fleet install the optional `pg` extra and use
+`PostgresEffectLedger(dsn, schema="reactifact")` (same synchronous API;
+`schema=None` keeps legacy search_path tables). It creates the tables in the
+default `reactifact` schema, takes a transaction-local `lock_timeout` and
+`pg_advisory_xact_lock(hashtext('kind:order_id'))` around intent mutations, and
+lazily imports psycopg (`pip install "reactifact[pg]"`):
+
+```python
+# not-run: illustrative
+from reactifact.recipes import PostgresEffectLedger
+
+with PostgresEffectLedger("postgresql://app@db/reactifact") as ledger:
+    intent, created = ledger.reserve_intent("ORD-1042")
+    attempt = ledger.start_attempt("ORD-1042")
+    ledger.finish_attempt(attempt.attempt_id, status="succeeded")
+    ledger.settle_intent("ORD-1042", status="succeeded")
+```
+
+Migration helpers: `POSTGRES_LEDGER_MIGRATIONS` is an ordered tuple of
+`LedgerMigration(version, statements)`;
+`apply_postgres_ledger_migrations(cursor, schema="reactifact")` guards/creates
+the schema, adopts pre-release tables created from `POSTGRES_LEDGER_DDL`
+idempotently, applies missing migrations and records them in
+`effect_ledger_migrations` (the caller commits).
+`PostgresEffectLedger.apply_migrations()` runs it on the ledger connection.
+`postgres_ledger_ddl(schema="reactifact")` returns the DDL qualified for a
+schema (or the original `POSTGRES_LEDGER_DDL` with `schema=None`) for external
+migration tools.
+
+See `tests/test_effect_ledger.py` and `tests/test_effect_ledger_postgres.py`
+for runnable cases.
+
+## `LedgerOutboxDispatcher` — outbox + business-key ledger
+
+The core outbox is already replay/retry safe inside one `Context`; the ledger is
+its **important but optional** production companion for business-critical
+effects (refunds, payments). `LedgerOutboxDispatcher` wraps a normal outbox
+dispatcher and records each action in an `EffectLedger` or
+`PostgresEffectLedger`: reserve the intent by business key, start an attempt,
+run the external call, then mark the attempt and intent succeeded. Ledger calls
+run via `asyncio.to_thread`, so a synchronous psycopg ledger does not block the
+event loop.
+
+```python
+# not-run: illustrative
+from reactifact import Artifact, Context, PendingAction
+from reactifact.recipes import EffectLedger, LedgerOutboxDispatcher
+
+
+async def execute(context: Context, action: Artifact[PendingAction]) -> None:
+    await provider.refund(
+        order_id=str(action.data.payload["order_id"]),
+        amount=str(action.data.payload["amount"]),
+        idempotency_key=action.data.idempotency_key,
+    )
+
+
+with EffectLedger("effects.db") as ledger:
+    dispatcher = LedgerOutboxDispatcher(ledger, execute)
+    runtime = app.runtime(context, dispatcher=dispatcher)
+```
+
+- The business key defaults to `payload["order_id"]` and the ledger kind to
+  `action.data.kind`; pass `order_id_of=` / `kind_of=` to map another payload.
+  The outbox `idempotency_key` is stored on the ledger intent and passed to the
+  external call unchanged. `execute` may be sync or async.
+- Returning from `execute` settles the intent `succeeded`; raising records a
+  failed attempt and **leaves the intent pending** for a later retry or
+  `reconcile_pending`, then re-raises so the runtime marks `PendingAction`
+  `failed` (retry/backoff stays app-owned).
+- A redelivered action whose ledger intent is already `succeeded` or
+  `compensated` skips the external call, letting the runtime mark the outbox
+  action `dispatched` (closes the crash-after-effect window). A terminal
+  `failed` intent raises instead of re-sending.
+- The outbox itself stays optional core: use this recipe only when you need the
+  shared business-key identity, separate attempt log, locking and reconciliation
+  the ledger provides. `PostgresEffectLedger` plugs in the same way.

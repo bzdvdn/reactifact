@@ -91,6 +91,8 @@ Options:
 | Option | Meaning |
 | --- | --- |
 | `hitl=True` | allow `PendingQuestion` asks and approval of destructive tools |
+| `tool_policy` | with `hitl=True`, bridge a `ToolPolicy`: approve → approval question, deny → blocked observation, allow → run |
+| `approval_schema` | with `hitl=True`, JSON Schema/Pydantic form attached to approval questions |
 | `max_asks` / `max_approvals` | bounds for the HITL loop |
 | `finish` | typed callable `Artifact[ToolAnswer] -> Output` (or `ToolAnswer -> Output`); mounted as a Flow node named `{name}:finish` |
 | `finish=None` | return the loop's `ToolAnswer` port directly (requires `output=ToolAnswer`) |
@@ -100,8 +102,14 @@ Options:
 `create_tool_agent` packages the common case; `ToolAnswer.agent` carries the
 agent name so the `finish` port only reacts to its own agent. Destructive tools
 are never offered in blocking mode; in HITL mode the model must ask approval
-(`PendingQuestion(kind=approve)`) before they execute. HITL mode also lets the
-model ask clarifying questions (`kind=clarify`) instead of guessing.
+(`PendingQuestion(kind=approve)`) before they execute, and `approval_schema=`
+attaches a typed form. Pass `tool_policy=` with `hitl=True` to let a declarative
+`ToolPolicy` own the gate: `"approve"` decisions create approval questions
+(notes carry `policy`, `policy_action`, `policy_code`, `policy_reason`),
+`"deny"` returns a blocked observation, and `"allow"` runs the call (including
+destructive tools the policy explicitly allows); `hitl=False` rejects
+`tool_policy`. HITL mode also lets the model ask clarifying questions
+(`kind=clarify`) instead of guessing.
 
 ## Plain tool loop inside a node
 

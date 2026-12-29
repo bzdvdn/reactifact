@@ -127,7 +127,10 @@ and downstream ports continue. Approval recipes (`add_approval_gate`,
 Never call an email/webhook inside a node. Return
 `Outbox(payload, idempotency_key=...)` (or enqueue an `Act` in legacy
 integrations); the runtime dispatcher performs it once after commit under the
-stable `PendingAction` id.
+stable `PendingAction` id. For business-critical effects, wrap the dispatcher
+with `reactifact.recipes.LedgerOutboxDispatcher(ledger, dispatch)` to add
+durable business-key intents/attempts and reconciliation (optional companion;
+core outbox does not require it).
 
 ## Why not mutate?
 

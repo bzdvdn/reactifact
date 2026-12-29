@@ -275,6 +275,13 @@ Replay читает записанные actions без повторной от�
 пробрасывает ошибку. Merge — чистое состояние; вызывайте
 `flush_pending_actions()` после merge при необходимости.
 
+Для бизнес-критичных внешних эффектов оберните dispatcher в
+`reactifact.recipes.LedgerOutboxDispatcher(ledger, dispatch)` — важный, но
+опциональный компаньон, который записывает бизнес-ключевой intent, attempts и
+settlement в `EffectLedger`/`PostgresEffectLedger` и пропускает повторно
+доставленные действия, чей ledger-intent уже succeeded. Core-outbox его не
+требует; см. [Рецепты](recipes.md).
+
 ## Агенты с инструментами
 
 `create_tool_agent` — reactive tool-loop с типизированным выходным портом:

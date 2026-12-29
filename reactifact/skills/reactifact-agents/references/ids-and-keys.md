@@ -115,7 +115,18 @@ with EffectLedger("effects.db") as ledger:
   digest of the would-delete set. Retention is separate from trace retention.
 - Compensation is an explicit new record/state, never a retroactive undo.
   `POSTGRES_LEDGER_DDL` documents the PostgreSQL shape; the SQLite class is the
-  reference implementation.
+  reference implementation. For PostgreSQL use `PostgresEffectLedger(dsn,
+  schema="reactifact")` (psycopg, `pg` extra) with the same API,
+  advisory-key locks and `apply_postgres_ledger_migrations` /
+  `POSTGRES_LEDGER_MIGRATIONS` migration helpers (pre-release tables are
+  adopted idempotently and versions recorded in `effect_ledger_migrations`).
+- Compose with the core outbox via `LedgerOutboxDispatcher(ledger, execute)`
+  (`dispatcher=dispatcher` or `.dispatch`): defaults `order_id` to
+  `payload["order_id"]` and ledger kind to `action.data.kind` (override with
+  `order_id_of=`/`kind_of=`). Success settles the intent; a failed external call
+  records a failed attempt, leaves the intent pending for retry/reconcile and
+  re-raises; redelivery of an already succeeded/compensated intent skips the
+  call, while a terminal failed intent raises. Core outbox works without it.
 
 ## When not to use it
 

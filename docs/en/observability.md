@@ -222,7 +222,10 @@ Tool policy decisions are recorded too: when `ToolLoop(tool_policy=...)` is
 configured, each call writes a `tool_policy` decision (code/reason with
 `action`, `code`, `tool`, `call_id`, `round` detail) before `guard_tool` runs,
 so blocked calls explain whether they were denied by authz or require approval
-(`APPROVAL_REQUIRED`/`FORBIDDEN`) in the trace and `--why`.
+(`APPROVAL_REQUIRED`/`FORBIDDEN`) in the trace and `--why`. The HITL loop
+(`ToolUseHITL(tool_policy=...)` / `create_tool_agent(hitl=True, tool_policy=...)`)
+writes the same `tool_policy` decision with `query_id`/`step` details before it
+asks approval or blocks the call.
 
 
 `flow.compile(config=RunConfig(traces=True))` or `RunConfig(traces="traces.db")` records every run without

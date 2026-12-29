@@ -141,7 +141,7 @@ Builder'ы монтируются на `Flow` и возвращают типиз
 | Retrieval / sources | `add_search_sources`, `search_sources`, `source_ref_id`, `add_materialize_doc` |
 | Cleanup / seed | `add_scoped_cleanup`, `add_keyed_cleanup`, `add_cleanup_plan`, `add_ephemeral_cleanup`, `add_prefixed_cleanup`, `add_seed_request`, `add_seed_identity` |
 | Композиция | `map_reduce`, `MapTask`, `MapResult`, `MapPlan`, `MapReduced`, `MapReduceResult`, `swarm`, `Handoff`, `SwarmResult`, `SwarmError`, `SwarmLimit`, `SwarmCycle` |
-| Хелперы | `find`, `find_all`, `correlation_id_of`, `keyword_score`, `stem`, `stem_words`, `EN_STOPWORDS`, `changed_fields`, `earliest_stage`, `downstream_fields`, `MemoryStore`, `MemoryRecord`, `MemoryHit`, `record_hash`, `Skill`, `load_skills`, `match_skills`, `EffectLedger`, `EffectIntent`, `EffectAttempt`, `IntentStatus`, `EffectLockTimeout`, `EffectOperationLocked`, `PruneReport`, `POSTGRES_LEDGER_DDL` |
+| Хелперы | `find`, `find_all`, `correlation_id_of`, `keyword_score`, `stem`, `stem_words`, `EN_STOPWORDS`, `changed_fields`, `earliest_stage`, `downstream_fields`, `MemoryStore`, `MemoryRecord`, `MemoryHit`, `record_hash`, `Skill`, `load_skills`, `match_skills`, `EffectLedger`, `EffectIntent`, `EffectAttempt`, `IntentStatus`, `EffectLockTimeout`, `EffectOperationLocked`, `PruneReport`, `POSTGRES_LEDGER_DDL`, `PostgresEffectLedger`, `LedgerMigration`, `POSTGRES_LEDGER_MIGRATIONS`, `apply_postgres_ledger_migrations`, `postgres_ledger_ddl`, `LedgerOutboxDispatcher` |
 
 ## Tools, providers и prompts
 
@@ -181,9 +181,10 @@ Builder'ы монтируются на `Flow` и возвращают типиз
 | Visualization (`reactifact.viz`) | `blueprint`, `context_to_mermaid`, `trace_to_mermaid`, `trace_provenance_to_mermaid` |
 
 PostgreSQL-хранилища (`PostgresStore`, `PostgreSQLKVBackend`,
-`PostgresDocumentArchive`, `PostgresJobLedger`, `PgVectorIndex`) по умолчанию
-используют схему `reactifact`; передайте `schema="public"` или `schema=None`
-для legacy-таблиц search_path либо другое простое имя для своего namespace.
+`PostgresDocumentArchive`, `PostgresJobLedger`, `PostgresEffectLedger`,
+`PgVectorIndex`) по умолчанию используют схему `reactifact`; передайте
+`schema="public"` или `schema=None` для legacy-таблиц search_path либо другое
+простое имя для своего namespace.
 
 ## CLI
 

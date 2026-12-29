@@ -143,7 +143,13 @@ flow.output(reply)
 
 - Pass `hitl=True` when destructive tools need approval or the model may ask
   clarifying questions (`PendingQuestion`); `max_asks=` and
-  `max_approvals=` bound that loop.
+  `max_approvals=` bound that loop. With `hitl=True`, pass `tool_policy=`
+  (`DefaultToolPolicy` or a custom `ToolPolicy`) to bridge policy decisions
+  into the HITL gate: `"approve"` creates a `PendingQuestion(kind=approve)`
+  with policy code/reason in `notes`, `"deny"` becomes a model-facing blocked
+  observation, and `"allow"` runs the call (including destructive tools the
+  policy explicitly allows); each decision is recorded as `tool_policy` trace
+  decision. `tool_policy` is rejected with `hitl=False`.
 - `finish=None` returns the loop's `ToolAnswer` port directly and requires
   `output=ToolAnswer`.
 - All model calls honour the turn `Budget`, the resources redactor and tracing.
@@ -172,7 +178,10 @@ flow.output(reply)
   `tool_policy=` checks a declarative `ToolPolicy` (`DefaultToolPolicy` reads
   `destructive`/`requires_approval`/`mutating` and the `Context` authorizer)
   before `guard_tool`, recording each decision as a `tool_policy` trace
-  decision; `policy_guard(policy)` adapts a policy to a guard hook.
+  decision; `policy_guard(policy)` adapts a policy to a guard hook. The same
+  policy on `ToolUseHITL(tool_policy=...)` / `create_tool_agent(..., hitl=True,
+  tool_policy=...)` routes `approve` to `PendingQuestion(kind=approve)`,
+  `deny` to a blocked observation, and `allow` to execution.
 - Keep huge tool results out of the prompt with the `ObservationStore` recipe
   (`reactifact.recipes`): `ObservationStore` protocol,
   `InMemoryObservationStore`, `ObservationStoreCompactor` (fold older tool

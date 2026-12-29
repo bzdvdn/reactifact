@@ -135,6 +135,22 @@ _Last reviewed: 2026-12-29 (0.47 follow-up line unreleased; 0.46.0 released)._
     short retryable lock timeouts, deterministic pending reconciliation, and
     pruning by DB time with protected keys, open-row refusals, caps and a
     dry-run digest independent of trace retention.
+  - **PostgreSQL effect-ledger adapter and migrations.** `PostgresEffectLedger`
+    (psycopg, optional `pg` extra, default `reactifact` schema) mirrors the
+    synchronous `EffectLedger` API with transaction-local `lock_timeout` and
+    `pg_advisory_xact_lock(hashtext('kind:order_id'))` business-key locks.
+    `POSTGRES_LEDGER_MIGRATIONS` / `apply_postgres_ledger_migrations(cursor,
+    schema=...)` guard the schema, adopt pre-release tables idempotently and
+    record applied versions in `effect_ledger_migrations`;
+    `postgres_ledger_ddl(schema=...)` returns schema-qualified DDL for external
+    migration tools.
+  - **Outbox + ledger dispatcher.** `LedgerOutboxDispatcher(ledger, execute)` is
+    an optional production companion to the core outbox: it maps
+    `PendingAction`s to ledger intents by `order_id`/kind, records attempts,
+    settles succeeded effects, leaves failed attempts pending for retry or
+    reconciliation and skips redelivered actions whose ledger intent already
+    succeeded; terminal failed intents raise instead of re-sending. Outbox
+    itself remains dependency-free and usable without the ledger.
   - **Warehouse/table snapshot capture.** `TableSnapshot`, `WarehouseSource`,
     `TableRead`, `build_table_snapshot` and `verify_table_snapshot` keep
     semantic (`query_sha256`), content (`result_sha256`), temporal
@@ -148,13 +164,19 @@ _Last reviewed: 2026-12-29 (0.47 follow-up line unreleased; 0.46.0 released)._
     an ordered per-type artifact index; memory knowledge search caches norms
     and uses `math.sumprod` when available; background tracer queues survive
     across sync runs and flush on close/aclose.
+  - **ToolPolicy → HITL bridge.** `ToolUseHITL(tool_policy=...)` and
+    `create_tool_agent(..., hitl=True, tool_policy=...)` route declarative
+    policy decisions into the HITL gate: `approve` creates a
+    `PendingQuestion(kind=approve)` with policy code/reason in `notes` (human
+    approval resumes and runs the call), `deny` returns a model-facing blocked
+    observation, `allow` runs the call (including destructive tools the policy
+    explicitly allows), and every evaluation records a `tool_policy` trace
+    decision. `tool_policy` is rejected with `hitl=False`.
 - **Remaining 0.47+ additive line.** Still open and explicitly not claimed by
-  0.47: token-aware context budgeting/compaction, bridging `ToolPolicy`
-  approval decisions into HITL flows, shared storage/pool lifecycle,
-  catalog/concurrency polish, trace-to-test ergonomics, provider/attestation
-  verifier adapters, further trace UX, production PostgreSQL effect-ledger
-  adapter/migration helpers beyond the SQLite reference and DDL, and live
-  engine adapters beyond the `WarehouseSource` protocol. Durable execution and
+  0.47: token-aware context budgeting/compaction, shared storage/pool
+  lifecycle, catalog/concurrency polish, trace-to-test ergonomics,
+  provider/attestation verifier adapters, further trace UX, and live engine
+  adapters beyond the `WarehouseSource` protocol. Durable execution and
   a distributed runner stay deferred (post-1.0 or a separate optional package).
   After 0.46's two documented breaking changes, the aim is additive work before
   1.0; any unavoidable breaking change gets a migration guide and CHANGELOG

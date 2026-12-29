@@ -225,7 +225,9 @@ fallback/outcome); `--filter` сужает список. Тот же списо�
 вызов пишет decision `tool_policy` (reason/код с деталями `action`, `code`,
 `tool`, `call_id`, `round`) до `guard_tool`, поэтому заблокированные вызовы в
 трейсе и `--why` объясняют, был ли это отказ authz или требование одобрения
-(`APPROVAL_REQUIRED`/`FORBIDDEN`).
+(`APPROVAL_REQUIRED`/`FORBIDDEN`). HITL-цикл (`ToolUseHITL(tool_policy=...)` /
+`create_tool_agent(hitl=True, tool_policy=...)`) пишет тот же decision
+`tool_policy` с деталями `query_id`/`step` до вопроса об одобрении или блокировки.
 
 `flow.compile(config=RunConfig(traces=True))` или `RunConfig(traces="traces.db")` пишет каждый запуск без ручной
 сборки `Tracer`; `result.trace_id` и `await result.trace()` читают его обратно.

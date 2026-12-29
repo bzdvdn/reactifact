@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from reactifact import Context, RuntimeResources, tool
+import pytest
+from pydantic import BaseModel
+from reactifact import Context, Flow, RuntimeResources, tool
 from reactifact.authz import PermissionPolicy, Principal
 from reactifact.decisions import reset_decision_sink, set_decision_sink
 from reactifact.providers import (
@@ -14,12 +16,14 @@ from reactifact.providers import (
     LLMResponse,
     LLMResponseChunk,
 )
+from reactifact.recipes import create_tool_agent
 from reactifact.tools import (
     DefaultToolPolicy,
     ToolLoop,
     ToolPolicyDecision,
     policy_guard,
 )
+from reactifact.tools.use import Observation, ToolAnswer
 
 CALLS: list[str] = []
 
@@ -176,3 +180,246 @@ def test_custom_async_policy_and_policy_guard_adapter() -> None:
         )
 
     assert asyncio.run(check_guard_toolcall()) == "CUSTOM_DENY: blocked read_file/a"
+
+
+@tool(requires_approval=True)
+async def publish_file(path: str) -> str:
+    """Publish a file."""
+    CALLS.append(f"publish:{path}")
+    return f"published:{path}"
+
+
+class Ask(BaseModel):
+    text: str
+
+
+class Reply(BaseModel):
+    text: str
+
+
+async def _finish(answer: ToolAnswer) -> Reply:
+    return Reply(text=answer.text)
+
+
+def _json_message(text: str) -> dict[str, Any]:
+    return {"choices": [{"message": {"content": text}}]}
+
+
+def _hitl_app(
+    llm: LLMProvider,
+    *,
+    tools: list[Any],
+    policy: Any,
+    max_approvals: int | None = None,
+    traces: bool = False,
+) -> Any:
+    flow = Flow("policy-hitl")
+    source = flow.input(Ask)
+    port = create_tool_agent(
+        flow,
+        name="assistant",
+        source=source,
+        output=Reply,
+        system="Use tools when needed.",
+        tools=tools,
+        finish=_finish,
+        hitl=True,
+        tool_policy=policy,
+        max_approvals=max_approvals,
+    )
+    flow.output(port)
+    return flow.compile(
+        resources=RuntimeResources(llm=llm),
+        traces=traces,
+        validate=False,
+    )
+
+
+def test_hitl_policy_approval_bridges_question_resume_and_trace() -> None:
+    CALLS.clear()
+    llm = ScriptedLLM(
+        [
+            _json_message(
+                '{"type":"tool_call","tool":"delete_file","args":{"path":"a"}}'
+            ),
+            _json_message('{"type":"answer","text":"done"}'),
+        ]
+    )
+    app = _hitl_app(llm, tools=[delete_file], policy=DefaultToolPolicy(), traces=True)
+    result = app.run(Ask(text="go"))
+
+    assert CALLS == []
+    questions = result.context.pending_questions()
+    assert len(questions) == 1
+    question = questions[0].data
+    assert question.kind == "approve"
+    assert question.notes["tool_id"] == "delete_file"
+    assert question.notes["policy"] == "default"
+    assert question.notes["policy_action"] == "approve"
+    assert question.notes["policy_code"] == "APPROVAL_REQUIRED"
+    assert question.notes["policy_reason"] == "tool 'delete_file' requires approval"
+    assert "requires approval" in question.question
+
+    trace = asyncio.run(result.trace())
+    assert trace is not None
+    decisions = [d for d in trace.decisions if d.code == "tool_policy"]
+    assert len(decisions) == 1
+    assert decisions[0].agent == "assistant"
+    assert decisions[0].reason == "APPROVAL_REQUIRED"
+    assert decisions[0].detail["tool"] == "delete_file"
+    assert decisions[0].detail["action"] == "approve"
+    assert decisions[0].detail["code"] == "APPROVAL_REQUIRED"
+    assert decisions[0].detail["policy"] == "default"
+
+    result.context.resume(questions[0].id, "yes")
+    resumed = app.run_context(result.context)
+    assert resumed.latest(Reply).data.text == "done"
+    assert CALLS == ["delete:a"]
+    observations = [
+        artifact.data.text for artifact in resumed.context.list_artifacts(Observation)
+    ]
+    assert "deleted:a" in observations
+
+
+def test_hitl_policy_requires_approval_metadata_becomes_question() -> None:
+    CALLS.clear()
+    llm = ScriptedLLM(
+        [
+            _json_message(
+                '{"type":"tool_call","tool":"publish_file","args":{"path":"a"}}'
+            ),
+            _json_message('{"type":"answer","text":"done"}'),
+        ]
+    )
+    app = _hitl_app(llm, tools=[publish_file], policy=DefaultToolPolicy())
+    result = app.run(Ask(text="go"))
+
+    assert CALLS == []
+    questions = result.context.pending_questions()
+    assert len(questions) == 1
+    assert questions[0].data.kind == "approve"
+    assert questions[0].data.notes["policy_code"] == "APPROVAL_REQUIRED"
+    result.context.resume(questions[0].id, "yes")
+    resumed = app.run_context(result.context)
+    assert resumed.latest(Reply).data.text == "done"
+    assert CALLS == ["publish:a"]
+
+
+def test_hitl_policy_allow_runs_destructive_and_deny_blocks() -> None:
+    CALLS.clear()
+    allowed = ScriptedLLM(
+        [
+            _json_message(
+                '{"type":"tool_call","tool":"delete_file","args":{"path":"a"}}'
+            ),
+            _json_message('{"type":"answer","text":"done"}'),
+        ]
+    )
+    app = _hitl_app(
+        allowed,
+        tools=[delete_file],
+        policy=DefaultToolPolicy(allow_destructive=True),
+        traces=True,
+    )
+    result = app.run(Ask(text="go"))
+    assert result.context.pending_questions() == []
+    assert result.latest(Reply).data.text == "done"
+    assert CALLS == ["delete:a"]
+    trace = asyncio.run(result.trace())
+    assert trace is not None
+    decisions = [d for d in trace.decisions if d.code == "tool_policy"]
+    assert [d.detail["action"] for d in decisions] == ["allow"]
+
+    class DenyPolicy:
+        async def evaluate(
+            self, tool: Any, call: Any, context: Any = None
+        ) -> ToolPolicyDecision:
+            return ToolPolicyDecision(
+                "deny",
+                reason=f"blocked {tool.name}/{call.args.get('path')}",
+                code="CUSTOM_DENY",
+                policy="custom",
+            )
+
+    CALLS.clear()
+    denied = ScriptedLLM(
+        [
+            _json_message(
+                '{"type":"tool_call","tool":"read_file","args":{"path":"a"}}'
+            ),
+            _json_message('{"type":"answer","text":"skipped"}'),
+        ]
+    )
+    app_deny = _hitl_app(denied, tools=[read_file], policy=DenyPolicy(), traces=True)
+    result_deny = app_deny.run(Ask(text="go"))
+    assert result_deny.context.pending_questions() == []
+    assert result_deny.latest(Reply).data.text == "skipped"
+    assert CALLS == []
+    observations = [
+        artifact.data.text
+        for artifact in result_deny.context.list_artifacts(Observation)
+    ]
+    assert observations == ["CUSTOM_DENY: blocked read_file/a"]
+    trace = asyncio.run(result_deny.trace())
+    assert trace is not None
+    decisions = [d for d in trace.decisions if d.code == "tool_policy"]
+    assert len(decisions) == 1
+    assert decisions[0].detail["action"] == "deny"
+    assert decisions[0].detail["code"] == "CUSTOM_DENY"
+
+
+def test_hitl_policy_approve_for_non_destructive_respects_denial() -> None:
+    CALLS.clear()
+
+    class ApproveReads:
+        def evaluate(
+            self, tool: Any, call: Any, context: Any = None
+        ) -> ToolPolicyDecision:
+            return ToolPolicyDecision(
+                "approve",
+                reason="review before reading",
+                code="REVIEW_READ",
+                policy="custom",
+            )
+
+    llm = ScriptedLLM(
+        [
+            _json_message(
+                '{"type":"tool_call","tool":"read_file","args":{"path":"a"}}'
+            ),
+            _json_message('{"type":"answer","text":"ok"}'),
+        ]
+    )
+    app = _hitl_app(llm, tools=[read_file], policy=ApproveReads())
+    result = app.run(Ask(text="go"))
+
+    assert CALLS == []
+    question = result.context.pending_questions()[0].data
+    assert question.kind == "approve"
+    assert "tool 'read_file'" in question.question
+    assert "review before reading" in question.question
+    assert question.notes["policy_code"] == "REVIEW_READ"
+    result.context.resume(result.context.pending_questions()[0].id, "no")
+    resumed = app.run_context(result.context)
+    assert resumed.latest(Reply).data.text == "ok"
+    assert CALLS == []
+    observations = [
+        artifact.data.text for artifact in resumed.context.list_artifacts(Observation)
+    ]
+    assert "Tool 'read_file' call was not approved by the user." in observations
+
+
+def test_create_tool_agent_tool_policy_requires_hitl() -> None:
+    flow = Flow("blocking")
+    source = flow.input(Ask)
+    with pytest.raises(TypeError, match="tool_policy require hitl=True"):
+        create_tool_agent(
+            flow,
+            name="assistant",
+            source=source,
+            output=Reply,
+            tools=[read_file],
+            finish=_finish,
+            hitl=False,
+            tool_policy=DefaultToolPolicy(),
+        )

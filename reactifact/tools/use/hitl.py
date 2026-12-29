@@ -8,12 +8,15 @@ from typing import Any, Literal
 
 from ...artifacts import Artifact, ArtifactKey
 from ...context import Context
+from ...decisions import record_decision
 from ...effects import Effects
 from ...events import Event
 from ...interrupt import PendingQuestion, QuestionKind, schema_json
 from ...streaming import ProgressKind
 from ...structured import structured_llm
 from ..base import Tool
+from ..native import ToolCall
+from ..policy import ToolPolicy, ToolPolicyDecision, evaluate_tool_policy
 from .base import (
     AnswerIdOf,
     GoalOf,
@@ -51,6 +54,15 @@ class ToolUseHITL(_ToolUseAgentBase):
     form; a typed answer must include a boolean `approved` field for
     `question.approved()` to approve the call.
 
+    Pass `tool_policy=` to bridge a declarative `ToolPolicy` into the same HITL
+    gate: `"allow"` runs the call (including destructive tools the policy
+    explicitly allows), `"deny"` records a `tool_policy` trace decision and
+    returns the blocked reason as an `Observation` the model can answer from,
+    and `"approve"` creates the same `PendingQuestion(kind=approve)` with the
+    policy code/reason in `notes` (and in the question text). Every policy
+    evaluation records a `tool_policy` trace decision. With a policy configured
+    the policy owns the approval gate instead of the `destructive` flag alone.
+
     `_history`/the `ask` dedup check filter `context.list_artifacts(Observation
     | PendingQuestion)` by `query_id` in Python — O(count of that type in the
     whole context), not indexed by `query_id`. Bounded per conversation
@@ -79,6 +91,7 @@ class ToolUseHITL(_ToolUseAgentBase):
         max_asks: int = 2,
         max_approvals: int = 3,
         approval_schema: Mapping[str, Any] | type | None = None,
+        tool_policy: ToolPolicy | None = None,
         resume_announce: Callable[[str], str] | None = None,
         temperature: float | None = None,
         max_tokens: int | None = None,
@@ -105,6 +118,7 @@ class ToolUseHITL(_ToolUseAgentBase):
         self.max_asks = max_asks
         self.max_approvals = max_approvals
         self.approval_schema = schema_json(approval_schema)
+        self.tool_policy = tool_policy
         self.max_observation_chars = max_observation_chars
         # App callback: human answer → status message (kind="status").
         self.resume_announce = resume_announce
@@ -159,9 +173,40 @@ class ToolUseHITL(_ToolUseAgentBase):
         if not decision.tool:
             self._answer(qid, "Tool not specified.", effects, trigger=trigger)
             return None
-        if self._handle_destructive(context, effects, qid, history, decision):
+        target = self._visible_tools().get(decision.tool)
+        policy_decision = await self._evaluate_tool_policy(
+            context, qid, history, decision, target
+        )
+        if policy_decision is not None:
+            if policy_decision.action == "approve":
+                self._request_approval(
+                    context,
+                    effects,
+                    qid,
+                    history,
+                    decision,
+                    target=target,
+                    policy_decision=policy_decision,
+                )
+                return None
+            if not policy_decision.allowed:
+                self._observe(
+                    effects,
+                    qid,
+                    len(history) + 1,
+                    self._policy_blocked_text(decision.tool, policy_decision),
+                )
+                return None
+        elif self._handle_destructive(context, effects, qid, history, decision):
             return None
-        await self._handle_tool_call(context, effects, qid, history, decision)
+        await self._handle_tool_call(
+            context,
+            effects,
+            qid,
+            history,
+            decision,
+            allow_destructive=policy_decision is not None and policy_decision.allowed,
+        )
 
     def _observe(
         self,
@@ -320,6 +365,46 @@ class ToolUseHITL(_ToolUseAgentBase):
             )
         )
 
+    async def _evaluate_tool_policy(
+        self,
+        context: Context,
+        qid: str,
+        history: list[Observation],
+        decision: _ToolUseStepHITL,
+        target: Tool | None,
+    ) -> ToolPolicyDecision | None:
+        policy = self.tool_policy
+        if policy is None or target is None:
+            return None
+        step = len(history) + 1
+        call = ToolCall(
+            id=f"{qid}:{step}",
+            name=decision.tool,
+            args=dict(decision.args),
+        )
+        result = await evaluate_tool_policy(policy, target, call, context)
+        record_decision(
+            "tool_policy",
+            agent=self.name,
+            reason=result.code or result.action,
+            detail={
+                "tool": target.name,
+                "call_id": call.id,
+                "action": result.action,
+                "code": result.code,
+                "policy": result.policy,
+                "query_id": qid,
+                "step": str(step),
+            },
+        )
+        return result
+
+    @staticmethod
+    def _policy_blocked_text(tool_name: str, decision: ToolPolicyDecision) -> str:
+        label = decision.code or decision.action
+        detail = decision.reason or f"tool '{tool_name}' blocked by policy"
+        return f"{label}: {detail}"
+
     def _handle_destructive(
         self,
         context: Context,
@@ -331,6 +416,21 @@ class ToolUseHITL(_ToolUseAgentBase):
         target = self._visible_tools().get(decision.tool)
         if target is None or not target.destructive:
             return False
+        return self._request_approval(
+            context, effects, qid, history, decision, target=target
+        )
+
+    def _request_approval(
+        self,
+        context: Context,
+        effects: Effects,
+        qid: str,
+        history: list[Observation],
+        decision: _ToolUseStepHITL,
+        *,
+        target: Tool | None,
+        policy_decision: ToolPolicyDecision | None = None,
+    ) -> bool:
         step = len(history) + 1
         prior = [
             question
@@ -357,29 +457,59 @@ class ToolUseHITL(_ToolUseAgentBase):
             len(self._pending(context, qid, kind=QuestionKind.APPROVE))
             >= self.max_approvals
         ):
+            what = (
+                f"destructive tool '{decision.tool}'"
+                if policy_decision is None and target is not None and target.destructive
+                else f"tool '{decision.tool}'"
+            )
             self._observe(
                 effects,
                 qid,
                 step,
                 (
                     f"Approval limit ({self.max_approvals}) reached; cannot "
-                    f"run destructive tool '{decision.tool}'. Proceed without it."
+                    f"run {what}. Proceed without it."
                 ),
             )
             return True
+        args_json = json.dumps(decision.args, ensure_ascii=False)
+        reason = (
+            policy_decision.reason
+            if policy_decision is not None and policy_decision.reason
+            else ""
+        )
+        if target is not None and target.destructive:
+            suffix = f" ({reason})" if reason else ""
+            question = (
+                f"Approve running destructive tool '{decision.tool}' with "
+                f"args {args_json}?{suffix} (yes/no)"
+            )
+        else:
+            suffix = f" ({reason})" if reason else ""
+            question = (
+                f"Approve running tool '{decision.tool}' with args "
+                f"{args_json}?{suffix} (yes/no)"
+            )
+        notes: dict[str, Any] = {
+            "query_id": qid,
+            "agent": self.name,
+            "tool_id": decision.tool,
+            "args": decision.args,
+        }
+        if policy_decision is not None:
+            notes.update(
+                {
+                    "policy": policy_decision.policy,
+                    "policy_action": policy_decision.action,
+                    "policy_code": policy_decision.code,
+                    "policy_reason": policy_decision.reason,
+                }
+            )
         effects.create(
             PendingQuestion(
-                question=(
-                    f"Approve running destructive tool '{decision.tool}' with args "
-                    f"{json.dumps(decision.args, ensure_ascii=False)}? (yes/no)"
-                ),
+                question=question,
                 kind=QuestionKind.APPROVE,
-                notes={
-                    "query_id": qid,
-                    "agent": self.name,
-                    "tool_id": decision.tool,
-                    "args": decision.args,
-                },
+                notes=notes,
                 resolution_schema=(
                     dict(self.approval_schema)
                     if self.approval_schema is not None
@@ -396,6 +526,8 @@ class ToolUseHITL(_ToolUseAgentBase):
         qid: str,
         history: list[Observation],
         decision: _ToolUseStepHITL,
+        *,
+        allow_destructive: bool = False,
     ) -> None:
         step = len(history) + 1
         budget = context.resources.budget
@@ -436,6 +568,7 @@ class ToolUseHITL(_ToolUseAgentBase):
                 decision.tool,
                 decision.args,
                 context=context,
+                allow_destructive=allow_destructive,
             )
         except Exception:
             context.announce(
@@ -536,7 +669,12 @@ class ToolUseHITL(_ToolUseAgentBase):
                 " (destructive — running it requires human approval; you may "
                 "still call it, the user will be asked to confirm first)"
                 if t.destructive
-                else ""
+                else (
+                    " (running it requires human approval; you may still call "
+                    "it, the user will be asked to confirm first)"
+                    if self.tool_policy is not None and t.requires_approval
+                    else ""
+                )
             )
             + f"\n  args: {json.dumps(t.schema, ensure_ascii=False)}"
             for t in self._visible_tools().values()

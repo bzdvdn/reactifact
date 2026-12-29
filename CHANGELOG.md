@@ -8,6 +8,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 
 ### Added
 
+- **HITL bridge for declarative tool policies.** `ToolUseHITL(..., tool_policy=...)`
+  and `create_tool_agent(..., hitl=True, tool_policy=...)` bridge `ToolPolicy`
+  decisions into reactive HITL flows: `approve` creates a
+  `PendingQuestion(kind="approve")` with the policy code/reason in `notes`
+  (`policy`, `policy_action`, `policy_code`, `policy_reason`) and question
+  text, and human approval resumes and runs the call; `deny` returns a
+  model-facing blocked `Observation` without executing the tool; `allow` runs
+  the call, including destructive tools the policy explicitly allows. Every
+  evaluation records a `tool_policy` trace decision (`tool`, `call_id`,
+  `action`, `code`, `policy`, `query_id`, `step`). `tool_policy` requires
+  `hitl=True`; `approval_schema` and `max_approvals` apply to policy approval
+  questions too.
 - **Stage-ack review view and contracts schema v2.** Contracts payloads now
   carry `schema_version: 2` and a required `review_view` (`mode` `live`/`as_of`,
   `clock` `server`/`explicit`, `historical`, `legacy`, `as_of`, `generated_at`,
@@ -112,6 +124,25 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   lock timeouts, deterministically reconciles pending rows, and prunes by DB
   time with protected keys, open-row refusals, per-run caps and a dry-run
   digest.
+- **PostgreSQL effect-ledger adapter and migration helpers.** `PostgresEffectLedger`
+  (legacy `pg` extra / psycopg imported lazily, default `reactifact` schema)
+  mirrors the synchronous `EffectLedger` API with transaction-local
+  `lock_timeout` and `pg_advisory_xact_lock(hashtext('kind:order_id'))`
+  business-key locks. `POSTGRES_LEDGER_MIGRATIONS` and
+  `apply_postgres_ledger_migrations(cursor, schema=...)` create/guard the
+  schema, adopt pre-release tables from `POSTGRES_LEDGER_DDL` idempotently and
+  record versions in `effect_ledger_migrations`;
+  `postgres_ledger_ddl(schema=...)` returns schema-qualified DDL for external
+  migration tools, and `PostgresEffectLedger.apply_migrations()` runs on the
+  ledger connection.
+- **Outbox + ledger dispatcher recipe.** `LedgerOutboxDispatcher(ledger,
+  execute)` wraps an outbox dispatcher with an `EffectLedger` or
+  `PostgresEffectLedger`: it reserves a business-key intent and attempt before
+  the external call, settles on success, records failed attempts while leaving
+  the intent pending for retry/`reconcile_pending`, skips redelivered actions
+  whose ledger intent already succeeded, and rejects terminal failed intents
+  instead of re-sending. Core outbox remains usable without it; ledger calls
+  run via `asyncio.to_thread` and `order_id_of=`/`kind_of=` map custom payloads.
 - **Warehouse/table snapshot capture.** `TableSnapshot`, `WarehouseSource`,
   `TableRead`, `build_table_snapshot` and `verify_table_snapshot` keep
   `query_sha256`, `result_sha256`, `snapshot_id`/`as_of` temporal identity and

@@ -34,7 +34,7 @@ from ..effects import current_effects
 from ..events import Event, EventType
 from ..flow import Flow, FlowStage, Port
 from ..interrupt import PendingQuestion
-from ..tools import Tool
+from ..tools import Tool, ToolPolicy
 from ..tools.use import Observation, ToolAnswer, ToolUse, ToolUseHITL
 
 InputT = TypeVar("InputT", bound=BaseModel)
@@ -81,6 +81,7 @@ def _mount_tool_loop(
     max_asks: int | None,
     max_approvals: int | None,
     approval_schema: Mapping[str, Any] | type | None,
+    tool_policy: ToolPolicy | None,
     resume_announce: Callable[[str], str] | None,
     temperature: float | None,
     max_tokens: int | None,
@@ -122,6 +123,7 @@ def _mount_tool_loop(
             max_asks=max_asks if max_asks is not None else 2,
             max_approvals=max_approvals if max_approvals is not None else 3,
             approval_schema=approval_schema,
+            tool_policy=tool_policy,
             resume_announce=resume_announce,
             temperature=temperature,
             max_tokens=max_tokens,
@@ -138,10 +140,11 @@ def _mount_tool_loop(
             or max_asks is not None
             or max_approvals is not None
             or approval_schema is not None
+            or tool_policy is not None
         ):
             raise TypeError(
                 "create_tool_agent: resume_announce/max_asks/max_approvals/"
-                "approval_schema require hitl=True"
+                "approval_schema/tool_policy require hitl=True"
             )
         loop = ToolUse(
             system,
@@ -262,6 +265,7 @@ def create_tool_agent(
     max_asks: int | None = None,
     max_approvals: int | None = None,
     approval_schema: Mapping[str, Any] | type | None = None,
+    tool_policy: ToolPolicy | None = None,
     resume_announce: Callable[[str], str] | None = None,
     temperature: float | None = None,
     max_tokens: int | None = None,
@@ -291,7 +295,10 @@ def create_tool_agent(
 
     With ``hitl=True``, ``approval_schema=`` (a Pydantic model or JSON Schema
     mapping) attaches a form schema to destructive-tool approval questions;
-    the typed answer must contain a boolean ``approved`` field.
+    the typed answer must contain a boolean ``approved`` field. ``tool_policy=``
+    (also ``hitl=True`` only) bridges a declarative ``ToolPolicy`` into the HITL
+    loop: ``"approve"`` decisions become approval questions, ``"deny"``
+    decisions become blocked observations, and ``"allow"`` runs the call.
     """
     if finish is not None and not callable(finish):
         raise TypeError(f"create_tool_agent {name!r}: finish must be a typed callable")
@@ -311,6 +318,7 @@ def create_tool_agent(
         max_asks=max_asks,
         max_approvals=max_approvals,
         approval_schema=approval_schema,
+        tool_policy=tool_policy,
         resume_announce=resume_announce,
         temperature=temperature,
         max_tokens=max_tokens,

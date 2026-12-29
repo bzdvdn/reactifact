@@ -1636,6 +1636,8 @@
       "Handoff",
       "InMemoryObservationStore",
       "IntentStatus",
+      "LedgerMigration",
+      "LedgerOutboxDispatcher",
       "MapPlan",
       "MapReduceResult",
       "MapReduced",
@@ -1648,7 +1650,9 @@
       "ObservationStore",
       "ObservationStoreCompactor",
       "POSTGRES_LEDGER_DDL",
+      "POSTGRES_LEDGER_MIGRATIONS",
       "PlanExecute",
+      "PostgresEffectLedger",
       "PruneReport",
       "ReflectionLoop",
       "Router",
@@ -1685,6 +1689,7 @@
       "add_turn_context",
       "add_window_pruner",
       "add_window_summarizer",
+      "apply_postgres_ledger_migrations",
       "changed_fields",
       "classify_approval",
       "conversation_state",
@@ -1707,6 +1712,7 @@
       "match_skills",
       "parse_textual_tool_calls",
       "parse_tool_calls_with_textual",
+      "postgres_ledger_ddl",
       "record_hash",
       "run_tool_loop",
       "search_sources",
@@ -1800,8 +1806,13 @@
       "EffectLockTimeout",
       "EffectOperationLocked",
       "IntentStatus",
+      "LedgerMigration",
       "POSTGRES_LEDGER_DDL",
-      "PruneReport"
+      "POSTGRES_LEDGER_MIGRATIONS",
+      "PostgresEffectLedger",
+      "PruneReport",
+      "apply_postgres_ledger_migrations",
+      "postgres_ledger_ddl"
     ],
     "reactifact.recipes.identity": [
       "add_seed_identity",
@@ -1843,6 +1854,9 @@
       "ObservationStore",
       "ObservationStoreCompactor",
       "make_observation_read_tool"
+    ],
+    "reactifact.recipes.outbox": [
+      "LedgerOutboxDispatcher"
     ],
     "reactifact.recipes.plan_execute": [
       "PlanExecute",

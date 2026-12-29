@@ -169,6 +169,19 @@ decision (for audit/`--why`). Custom policies implement
 `evaluate(tool, call, context)` sync or async; `policy_guard(policy)` adapts
 one to a plain `guard_tool`-shaped async hook.
 
+In HITL tool flows, pass the same policy to `ToolUseHITL(tool_policy=...)` or
+`create_tool_agent(..., hitl=True, tool_policy=...)` (`tool_policy` is rejected
+with `hitl=False`). The policy owns the approval gate there: `"allow"` runs the
+call — including destructive tools the policy explicitly allows — `"deny"`
+becomes a model-facing blocked `Observation` (`FORBIDDEN: ...` or the custom
+code) without executing the tool, and `"approve"` creates a
+`PendingQuestion(kind="approve")` carrying the policy code/reason in `notes`
+(`policy`, `policy_action`, `policy_code`, `policy_reason`) and in the question
+text. A human `yes`/`{"approved": true}` resumes and runs the call; a denial
+returns "not approved" to the model. Each evaluation is recorded as a
+`tool_policy` trace decision with `tool`, `call_id`, `action`, `code`, `policy`,
+`query_id` and `step`.
+
 ## Quota
 
 A `Budget` bounds a single turn; a quota bounds a principal across turns:

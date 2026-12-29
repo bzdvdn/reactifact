@@ -24,6 +24,10 @@ Reusable agent shapes. Recipes are documented by example in [Recipes](../en/reci
 
 ::: reactifact.recipes.POSTGRES_LEDGER_DDL
 
+### `POSTGRES_LEDGER_MIGRATIONS`
+
+::: reactifact.recipes.POSTGRES_LEDGER_MIGRATIONS
+
 ### `EN_STOPWORDS`
 
 ::: reactifact.recipes.EN_STOPWORDS
@@ -200,9 +204,31 @@ Reusable agent shapes. Recipes are documented by example in [Recipes](../en/reci
 
 ::: reactifact.recipes.IntentStatus
 
+### `LedgerMigration`
+
+::: reactifact.recipes.LedgerMigration
+
+### `PostgresEffectLedger`
+
+::: reactifact.recipes.PostgresEffectLedger
+
 ### `PruneReport`
 
 ::: reactifact.recipes.PruneReport
+
+### `apply_postgres_ledger_migrations`
+
+::: reactifact.recipes.apply_postgres_ledger_migrations
+
+### `postgres_ledger_ddl`
+
+::: reactifact.recipes.postgres_ledger_ddl
+
+## Outbox
+
+### `LedgerOutboxDispatcher`
+
+::: reactifact.recipes.LedgerOutboxDispatcher
 
 ## Resolve
 

@@ -159,6 +159,12 @@ With those four in place it is production-ready; if you want the framework
 itself to keep retrying with no app timer, that is a broker/relay — out of scope
 by design (§75). Implement the dispatcher-level retry wrapper in the app.
 
+For business-critical effects that need a shared business-key record, attempt
+log and reconciliation across workers, wrap the dispatcher with
+`reactifact.recipes.LedgerOutboxDispatcher(ledger, dispatch)` over an
+`EffectLedger`/`PostgresEffectLedger`. It is an optional companion, not a
+requirement of the core outbox.
+
 ## Schema evolution
 
 A persisted artifact's type is stored as a string (`Artifact.data_type`, the

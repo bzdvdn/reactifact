@@ -46,7 +46,10 @@ print(result.latest(Answer).data.text)
 `llm_step` — небольшой рецепт одного structured-вызова. При `hitl=True`
 передайте `approval_schema=Model`, чтобы прикрепить типизированную форму к
 вопросам одобрения деструктивных инструментов (в типизированном ответе нужно
-булево поле `approved`).
+булево поле `approved`). Передайте `tool_policy=DefaultToolPolicy()` (или свою
+`ToolPolicy`) вместе с `hitl=True`, чтобы связать решения политики с HITL-гейтом:
+`"approve"` становится вопросом одобрения с metadata политики в `notes`,
+`"deny"` — заблокированным observation, а `"allow"` выполняет вызов.
 
 ## `find` / `find_all` — поиск типизированных артефактов в `inputs`
 
@@ -627,7 +630,10 @@ effects.create(Answer(text=result.text))
   `FORBIDDEN: ...`), а каждое решение пишется как trace-decision `tool_policy`
   с action, code, tool, call id и round. `policy_guard(policy)` адаптирует тот
   же объект под `guard_tool`; свои политики реализуют
-  `evaluate(tool, call, context)` sync или async.
+  `evaluate(tool, call, context)` sync или async. В HITL-потоках передайте
+  политику в `ToolUseHITL(tool_policy=...)` или
+  `create_tool_agent(..., hitl=True, tool_policy=...)`, чтобы `approve` создавал
+  `PendingQuestion(kind=approve)`, а `deny` — заблокированное observation.
 - `compact_history(history, observations, round_no)` вызывается после раунда
   и folding и может переписывать/сжимать историю (token-aware pruning или
   ссылки на внешний observation store).
@@ -1102,7 +1108,84 @@ with EffectLedger("effects.db") as ledger:
   отклоняются, каждый запуск ограничен `min(absolute_limit, fraction * total)`,
   а отчёт содержит cutoff, DB now и digest множества к удалению.
 - Компенсация — это явное новое состояние/запись, а не retroactive undo.
-  Продакшн-адаптер PostgreSQL (по DDL) и хелперы миграции с pre-release ключей
-  остаются следующими шагами.
 
-Запускаемые случаи — в `tests/test_effect_ledger.py`.
+Для парка воркеров установите optional-extra `pg` и используйте
+`PostgresEffectLedger(dsn, schema="reactifact")` (тот же синхронный API;
+`schema=None` оставляет legacy-таблицы search_path). Он создаёт таблицы в
+схеме `reactifact` по умолчанию, ставит transaction-local `lock_timeout` и
+`pg_advisory_xact_lock(hashtext('kind:order_id'))` вокруг изменений intent'ов
+и лениво импортирует psycopg (`pip install "reactifact[pg]"`):
+
+```python
+# not-run: illustrative
+from reactifact.recipes import PostgresEffectLedger
+
+with PostgresEffectLedger("postgresql://app@db/reactifact") as ledger:
+    intent, created = ledger.reserve_intent("ORD-1042")
+    attempt = ledger.start_attempt("ORD-1042")
+    ledger.finish_attempt(attempt.attempt_id, status="succeeded")
+    ledger.settle_intent("ORD-1042", status="succeeded")
+```
+
+Хелперы миграций: `POSTGRES_LEDGER_MIGRATIONS` — упорядоченный tuple
+`LedgerMigration(version, statements)`;
+`apply_postgres_ledger_migrations(cursor, schema="reactifact")` проверяет/создаёт
+схему, идемпотентно подхватывает pre-release таблицы из `POSTGRES_LEDGER_DDL`,
+применяет недостающие миграции и записывает их версии в
+`effect_ledger_migrations` (commit делает вызывающий).
+`PostgresEffectLedger.apply_migrations()` запускает это на соединении ledger'а.
+`postgres_ledger_ddl(schema="reactifact")` возвращает DDL, отквалифицированный
+для схемы (или исходный `POSTGRES_LEDGER_DDL` при `schema=None`) для внешних
+migration-инструментов.
+
+Запускаемые случаи — в `tests/test_effect_ledger.py` и
+`tests/test_effect_ledger_postgres.py`.
+
+## `LedgerOutboxDispatcher` — outbox + бизнес-ключевой ledger
+
+Core-outbox уже replay/retry-safe внутри одного `Context`; ledger — его
+**важный, но опциональный** продакшн-компаньон для бизнес-критичных эффектов
+(возвраты, платежи). `LedgerOutboxDispatcher` оборачивает обычный outbox
+dispatcher и записывает каждое действие в `EffectLedger` или
+`PostgresEffectLedger`: резервирует intent по бизнес-ключу, начинает attempt,
+выполняет внешний вызов и завершает attempt/intent со статусом `succeeded`.
+Вызовы ledger идут через `asyncio.to_thread`, чтобы синхронный psycopg-ledger
+не блокировал event loop.
+
+```python
+# not-run: illustrative
+from reactifact import Artifact, Context, PendingAction
+from reactifact.recipes import EffectLedger, LedgerOutboxDispatcher
+
+
+async def execute(context: Context, action: Artifact[PendingAction]) -> None:
+    await provider.refund(
+        order_id=str(action.data.payload["order_id"]),
+        amount=str(action.data.payload["amount"]),
+        idempotency_key=action.data.idempotency_key,
+    )
+
+
+with EffectLedger("effects.db") as ledger:
+    dispatcher = LedgerOutboxDispatcher(ledger, execute)
+    runtime = app.runtime(context, dispatcher=dispatcher)
+```
+
+- Бизнес-ключ по умолчанию берётся из `payload["order_id"]`, kind ledger'а —
+  из `action.data.kind`; передайте `order_id_of=` / `kind_of=` для своего
+  payload. Outbox-овый `idempotency_key` сохраняется в ledger-intent и
+  передаётся во внешний вызов без изменений. `execute` может быть sync или
+  async.
+- Успешный возврат из `execute` завершает intent как `succeeded`; исключение
+  записывает failed attempt и **оставляет intent pending** для повторной
+  попытки или `reconcile_pending`, после чего пробрасывается дальше, чтобы
+  runtime пометил `PendingAction` как `failed` (retry/backoff остаётся у
+  приложения).
+- Повторно доставленное действие, чей ledger-intent уже `succeeded` или
+  `compensated`, пропускает внешний вызов — runtime помечает outbox-действие
+  `dispatched` (закрывает окно краха после эффекта). Терминальный `failed`
+  intent бросает ошибку вместо повторной отправки.
+- Сам outbox остаётся опциональной core-фичей; используйте этот рецепт, только
+  когда нужны разделяемая бизнес-идентичность, отдельный журнал attempts,
+  блокировки и reconciliation из ledger'а. `PostgresEffectLedger` подключается
+  так же.

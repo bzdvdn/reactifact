@@ -226,8 +226,14 @@ question/policy-derived key: `reactifact.recipes.EffectLedger` keeps one
 immutable intent per `(order_id, kind)` (default `refund:{order_id}`), attempts
 in a separate log, retryable lock timeouts, deterministic `reconcile_pending`,
 and DB-time `prune` with protected-key/open-row refusals and a dry-run digest;
-`POSTGRES_LEDGER_DDL` documents the PostgreSQL shape. Look rows up by
+`POSTGRES_LEDGER_DDL` documents the PostgreSQL shape and
+`PostgresEffectLedger` (psycopg, `pg` extra) exposes the same API with schema
+default `reactifact`, advisory-key locks and migration helpers. Look rows up by
 `order_id`, not key string, and record the intent before the external call.
+For outbox-driven effects, `LedgerOutboxDispatcher(ledger, execute)` is the
+optional production companion to core `Outbox`: it records the intent/attempt,
+settles on success, leaves failed attempts pending for retry/`reconcile_pending`
+and skips redelivered actions whose ledger intent already succeeded.
 
 ## HITL: asking a human
 

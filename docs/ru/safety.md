@@ -172,6 +172,19 @@ reason=, code=, policy=)`. `DefaultToolPolicy` читает metadata `Tool.destr
 `policy_guard(policy)` адаптирует её под обычный async-хук формы
 `guard_tool`.
 
+В HITL-циклах передайте ту же политику в `ToolUseHITL(tool_policy=...)` или
+`create_tool_agent(..., hitl=True, tool_policy=...)` (при `hitl=False`
+`tool_policy` отклоняется). Политика владеет approval-гейтом: `"allow"`
+выполняет вызов, включая destructive-инструменты, которые политика явно
+разрешила; `"deny"` превращается в наблюдение `Observation` для модели
+(`FORBIDDEN: ...` или свой код) без выполнения инструмента; `"approve"`
+создаёт `PendingQuestion(kind="approve")` с кодом/причиной политики в `notes`
+(`policy`, `policy_action`, `policy_code`, `policy_reason`) и в тексте вопроса.
+Ответ человека `yes`/`{"approved": true}` возобновляет и выполняет вызов, отказ
+возвращает модели «not approved». Каждая проверка пишется как trace-decision
+`tool_policy` с деталями `tool`, `call_id`, `action`, `code`, `policy`,
+`query_id` и `step`.
+
 ## Quota
 
 `Budget` ограничивает один ход; quota ограничивает principal между ходами:

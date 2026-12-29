@@ -74,6 +74,10 @@ keep reappearing across agent codebases and the bundled examples:
   map work, then reduce once all results are in — see `recipes.map_reduce`;
 - `swarm` / `Handoff` — peer-to-peer handoff loop with a terminal answer or a
   bounded cycle — see `recipes.swarm`;
+- `EffectLedger` / `PostgresEffectLedger` — business-key immutable intents,
+  attempts, reconciliation and pruning for external effects; `LedgerOutboxDispatcher`
+  composes the ledger with core `Outbox` (optional production companion) — see
+  `recipes.effect_ledger` and `recipes.outbox`;
 - `run_tool_loop` / `ToolLoopResult` / `ToolObservation` — deprecated
   compatibility exports for the pre-0.45 function API; the canonical
   `ToolLoop` class now lives in core `reactifact.tools`.
@@ -128,13 +132,18 @@ from .conversation import (
 )
 from .effect_ledger import (
     POSTGRES_LEDGER_DDL,
+    POSTGRES_LEDGER_MIGRATIONS,
     EffectAttempt,
     EffectIntent,
     EffectLedger,
     EffectLockTimeout,
     EffectOperationLocked,
     IntentStatus,
+    LedgerMigration,
+    PostgresEffectLedger,
     PruneReport,
+    apply_postgres_ledger_migrations,
+    postgres_ledger_ddl,
 )
 from .identity import add_seed_identity, add_seed_request
 from .inputs import correlation_id_of, find, find_all
@@ -161,6 +170,7 @@ from .observation_store import (
     ObservationStoreCompactor,
     make_observation_read_tool,
 )
+from .outbox import LedgerOutboxDispatcher
 from .plan_execute import PlanExecute, add_plan_execute
 from .reflection import ReflectionLoop, add_reflection_loop
 from .resolve import add_materialize_doc
@@ -209,8 +219,14 @@ __all__ = [
     "EffectLockTimeout",
     "EffectOperationLocked",
     "IntentStatus",
+    "LedgerMigration",
     "POSTGRES_LEDGER_DDL",
+    "POSTGRES_LEDGER_MIGRATIONS",
+    "PostgresEffectLedger",
+    "LedgerOutboxDispatcher",
     "PruneReport",
+    "apply_postgres_ledger_migrations",
+    "postgres_ledger_ddl",
     "find",
     "find_all",
     # search / resolve
