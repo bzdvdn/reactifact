@@ -196,9 +196,13 @@ collapsed contract tree; when the report has expectations it also renders an
 **Expectations** dashboard section: manifest hash, waiver policy, effective
 stages/owners/deadlines, waivers (actor/reason/expiry/self-renewal streaks) and
 stage acknowledgments with a shared `total/active/expired/indefinite/active_expiring`
-summary. `flow.wiring()` / `flow.describe()` keep the seed/answer
-schemas and validated wiring. CLI: `reactifact contracts <module|module:factory>
---format table`, `--snapshot PATH`, `--diff PATH --fail-on-drift`.
+summary. Contracts payloads are schema v2 with a required `review_view`; pass
+`?as_of=...&review_within=7d` (or CLI `--as-of`/`--review-within`) for a
+read-only historical view with `expiring_soon`; legacy payloads read as
+`unknown` via `review_view_from_payload(...)`. `flow.wiring()` /
+`flow.describe()` keep the seed/answer schemas and validated wiring. CLI:
+`reactifact contracts <module|module:factory> --format table`, `--snapshot PATH`,
+`--diff PATH --fail-on-drift`.
 
 ## Knowledge ingestion jobs
 

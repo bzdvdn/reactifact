@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 from reactifact import Flow, RetryPolicy, tool
+from reactifact.contracts import (
+    CONTRACT_REPORT_SCHEMA_VERSION,
+    parse_as_of,
+    parse_review_within,
+    review_view_from_payload,
+)
 from reactifact.contracts.web import create_contracts_router
 
 
@@ -218,6 +225,173 @@ def test_contracts_page_shows_expectation_dashboard():
     markdown = client.get("/contracts.md").text
     assert "## Expectations" in markdown
     assert "non-empty-answer" in markdown
+
+
+def test_contract_review_view_schema_is_live_and_legacy_is_unknown():
+    payload = _flow.describe().to_dict(generated_at=datetime_fixed())
+    assert payload["schema_version"] == CONTRACT_REPORT_SCHEMA_VERSION
+    view = payload["review_view"]
+    assert view == {
+        "mode": "live",
+        "clock": "server",
+        "historical": False,
+        "legacy": False,
+        "as_of": "2026-12-29T12:00:00+00:00",
+        "generated_at": "2026-12-29T12:00:00+00:00",
+        "review_within_seconds": None,
+    }
+    assert "expiring_soon" not in payload
+    assert review_view_from_payload(payload, strict=True) == view
+
+    legacy = {"schema_version": 1, "agents": []}
+    legacy_view = review_view_from_payload(legacy)
+    assert legacy_view["mode"] == "unknown"
+    assert legacy_view["clock"] == "unknown"
+    assert legacy_view["historical"] is True
+    assert legacy_view["legacy"] is True
+    with pytest.raises(ValueError, match="schema_version"):
+        review_view_from_payload(legacy, strict=True)
+    with pytest.raises(ValueError, match="review_view"):
+        review_view_from_payload(
+            {"schema_version": CONTRACT_REPORT_SCHEMA_VERSION}, strict=True
+        )
+    assert parse_as_of("2026-12-29T13:00:00+01:00").isoformat() == (
+        "2026-12-29T12:00:00+00:00"
+    )
+    assert parse_review_within("7d") == 604800
+    assert parse_review_within("90m") == 5400
+    with pytest.raises(ValueError, match="timezone"):
+        parse_as_of("2026-12-29T12:00:00")
+    with pytest.raises(ValueError, match="review_within"):
+        parse_review_within("0")
+
+
+def test_review_view_as_of_and_expiring_soon_shared_by_routes():
+    from datetime import UTC, datetime, timedelta
+
+    from reactifact import Expectation, ExpectationAction, ExpectationOp
+
+    now = datetime.now(UTC).replace(microsecond=0)
+    as_of = now
+    generated_at = now + timedelta(seconds=5)
+    flow = Flow("review-view")
+    question = flow.input(Question)
+    answered = flow.node(
+        answer,
+        inputs={"question": question},
+        name="answer",
+        expectations=[
+            Expectation(
+                id="non-empty-answer",
+                artifact_type=Answer,
+                field="text",
+                op=ExpectationOp.MATCHES,
+                value=r"\S",
+                warn_until=as_of - timedelta(days=1),
+            )
+        ],
+        on_expectation_violation=ExpectationAction.FLAG,
+    )
+    flow.output(answered)
+    flow.acknowledge_stage_promotion(
+        "non-empty-answer",
+        actor="alice",
+        reason="expires soon",
+        expires_at=as_of + timedelta(days=1),
+        acknowledged_at=as_of,
+        id="ack-soon",
+    )
+    flow.acknowledge_stage_promotion(
+        "non-empty-answer",
+        actor="alice",
+        reason="later",
+        expires_at=as_of + timedelta(days=30),
+        acknowledged_at=as_of,
+        id="ack-later",
+    )
+    flow.acknowledge_stage_promotion(
+        "non-empty-answer",
+        actor="alice",
+        reason="expired",
+        expires_at=as_of - timedelta(hours=1),
+        acknowledged_at=as_of - timedelta(days=2),
+        id="ack-expired",
+    )
+    flow.acknowledge_stage_promotion(
+        "non-empty-answer",
+        actor="alice",
+        reason="permanent",
+        acknowledged_at=as_of,
+        indefinite=True,
+        id="ack-indefinite",
+    )
+
+    report = flow.describe()
+    app = FastAPI()
+    app.include_router(create_contracts_router(report))
+    client = TestClient(app)
+    params = {"as_of": as_of.isoformat(), "review_within": "7d"}
+
+    payload = client.get("/api/contracts", params=params).json()
+    assert payload["review_view"]["mode"] == "as_of"
+    assert payload["review_view"]["clock"] == "explicit"
+    assert payload["review_view"]["historical"] is True
+    assert payload["review_view"]["legacy"] is False
+    assert payload["review_view"]["as_of"] == as_of.isoformat()
+    assert payload["review_view"]["generated_at"] != as_of.isoformat()
+    assert payload["review_view"]["review_within_seconds"] == 604800
+    assert payload["expectation_stage_ack_summary"] == {
+        "total": 4,
+        "active": 3,
+        "expired": 1,
+        "indefinite": 1,
+        "active_expiring": 2,
+    }
+    assert payload["expiring_soon"] == {
+        "ack_ids": ["ack-soon"],
+        "count": 1,
+        "expires_before": (as_of + timedelta(days=7)).isoformat(),
+    }
+
+    default_payload = client.get("/api/contracts").json()
+    assert default_payload["review_view"]["mode"] == "live"
+    assert "expiring_soon" not in default_payload
+
+    page = client.get("/contracts", params=params).text
+    assert "historical as-of view" in page
+    assert as_of.isoformat() in page
+    assert "1</b> expiring soon" in page
+    assert "expiring soon" in page
+
+    markdown = client.get("/contracts.md", params=params).text
+    assert "Historical as-of view." in markdown
+    assert as_of.isoformat() in markdown
+    assert "1 expiring soon by" in markdown
+
+    assert client.get("/api/contracts").status_code == 200
+    assert (
+        client.get(
+            "/api/contracts", params={"as_of": "2026-12-29T12:00:00"}
+        ).status_code
+        == 422
+    )
+    assert (
+        client.get("/api/contracts", params={"review_within": "0"}).status_code == 422
+    )
+    assert client.get("/contracts", params={"review_within": "bad"}).status_code == 422
+
+    # The contract payloads are deterministic when generated_at is pinned.
+    pinned = report.to_dict(
+        as_of=as_of, review_within=timedelta(days=7), generated_at=generated_at
+    )
+    assert pinned["review_view"]["generated_at"] == generated_at.isoformat()
+    assert pinned["review_view"]["as_of"] == as_of.isoformat()
+
+
+def datetime_fixed():
+    from datetime import UTC, datetime
+
+    return datetime(2026, 12, 29, 12, 0, tzinfo=UTC)
 
 
 def test_staged_flow_contracts_show_typed_ports_stages_and_parity():

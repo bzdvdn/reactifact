@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import datetime, timedelta
+from typing import Any
 
+from ..expectations.stages import stage_ack_review_view
 from ..expectations.waivers import waiver_renewal_statuses
 from .models import AgentContract, ConsumeContract, ContractReport, StepContract
 from .ports import _endpoint_names, _port_label, _report_stages
@@ -84,8 +87,34 @@ def _markdown_step(
         lines.append("")
 
 
-def report_to_markdown(report: ContractReport) -> str:
-    lines = ["# reactifact contracts", ""]
+def _markdown_review_banner(review: dict[str, Any]) -> list[str]:
+    view = review["review_view"]
+    if not view.get("historical"):
+        return []
+    seconds = view.get("review_within_seconds")
+    window = f", review_within `{seconds}s`" if seconds else ""
+    return [
+        f"> **Historical as-of view.** `as_of` `{view.get('as_of', '')}` · "
+        f"`generated_at` `{view.get('generated_at', '')}` · "
+        f"`clock` `{view.get('clock', '')}`{window}. Not live state.",
+        "",
+    ]
+
+
+def report_to_markdown(
+    report: ContractReport,
+    *,
+    as_of: datetime | None = None,
+    review_within: timedelta | int | float | None = None,
+    generated_at: datetime | None = None,
+) -> str:
+    review = stage_ack_review_view(
+        report.expectation_stage_acks,
+        as_of=as_of,
+        generated_at=generated_at,
+        review_within=review_within,
+    )
+    lines = ["# reactifact contracts", "", *_markdown_review_banner(review)]
     stages = _report_stages(report)
     seed_names = _endpoint_names(report, seed=True)
     answer_names = _endpoint_names(report, seed=False)
@@ -150,11 +179,14 @@ def report_to_markdown(report: ContractReport) -> str:
             lines.append(f"- `{item.id}` ({kind}, {type_label}): {status}")
         lines.append("")
     if report.expectation_stage_acks:
-        from ..expectations.stages import stage_ack_summary
-
-        ack_summary = report.expectation_stage_ack_summary or stage_ack_summary(
-            report.expectation_stage_acks
+        ack_summary = review["summary"]
+        soon = review.get("expiring_soon")
+        soon_text = (
+            f", {soon['count']} expiring soon by {soon['expires_before']}"
+            if soon is not None
+            else ""
         )
+        expiring_ids = set((soon or {}).get("ack_ids", []))
         lines.extend(
             [
                 "## Expectation stage acknowledgments",
@@ -162,7 +194,7 @@ def report_to_markdown(report: ContractReport) -> str:
                 f"{ack_summary['total']} recorded: {ack_summary['active']} active "
                 f"({ack_summary['indefinite']} indefinite, "
                 f"{ack_summary['active_expiring']} expiring), "
-                f"{ack_summary['expired']} expired.",
+                f"{ack_summary['expired']} expired{soon_text}.",
                 "",
             ]
         )
@@ -176,10 +208,11 @@ def report_to_markdown(report: ContractReport) -> str:
                     else "unknown"
                 )
             )
+            soon_badge = ", expiring soon" if ack.id in expiring_ids else ""
             lines.append(
                 f"- `{ack.id}`: expectation `{ack.expectation_id}` "
                 f"(config `{ack.config_sha256[:12]}`), actor: {ack.actor}, "
-                f"expires: {expiry}, reason: {ack.reason}"
+                f"expires: {expiry}, reason: {ack.reason}{soon_badge}"
             )
         lines.append("")
     if report.expectation_waivers:

@@ -8,6 +8,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 
 ### Added
 
+- **Stage-ack review view and contracts schema v2.** Contracts payloads now
+  carry `schema_version: 2` and a required `review_view` (`mode` `live`/`as_of`,
+  `clock` `server`/`explicit`, `historical`, `legacy`, `as_of`, `generated_at`,
+  optional `review_within_seconds`). `/contracts`, `/api/contracts`,
+  `/contracts.md` and `reactifact contracts --as-of ... --review-within ...`
+  support an opt-in read-only historical view with explicit `as_of` and
+  `expiring_soon` ack IDs/count shared across HTML/JSON/Markdown/CLI.
+  `review_view_from_payload(...)` reads legacy payloads as `unknown`/legacy
+  (never implicitly live), with `strict=True` available for consumers that
+  require schema v2; `parse_as_of`/`parse_review_within` validate explicit
+  timestamps and durations.
 - **Typed HITL answers: validation and `Chat.respond`.** `validate_answer(schema,
   answer)` and `AnswerValidationError` (both re-exported from `reactifact`)
   validate a human answer against `PendingQuestion.resolution_schema` with the

@@ -72,6 +72,7 @@ app = flow.compile(config=RunConfig(traces=True))
 | `flow.output(port)` | пометить терминальный порт |
 | `flow.groups` / `flow.pipeline` | кэшированные скомпилированные группы / снимок определения (`turn_schedule` — `StagedSchedule`, если объявлены стадии) |
 | `flow.validate(...)` / `flow.wiring(...)` / `flow.describe()` / `flow.mermaid()` / `flow.artifacts()` | статический контракт/инспекция |
+| `CONTRACT_REPORT_SCHEMA_VERSION` / `review_view_from_payload` / `parse_as_of` / `parse_review_within` | contracts payload schema v2 требует `schema_version` + `review_view`; helper'ы различают legacy/strict payloads и парсят явные `as_of`/review-окна |
 | `flow.compile(...)` / `flow.run(...)` / `flow.arun(...)` | собрать `Application` или запустить свежий контекст |
 
 Callable ноды принимает типизированные артефактные параметры (`T`, `Artifact[T]`,

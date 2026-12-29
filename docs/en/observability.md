@@ -343,6 +343,17 @@ dashboard: `active = indefinite + active_expiring` and
 `total = active + expired`. `active_expiring` means active time-bounded
 acknowledgments (`expires_at` set), not a "next 7 days" window.
 
+Contracts payloads are schema version 2 (`CONTRACT_REPORT_SCHEMA_VERSION = 2`)
+and require a `review_view` object (`mode`: `live` or `as_of`; echoed `clock`,
+`historical`, `as_of`, `generated_at`, optional `review_within_seconds`).
+Passing `?as_of=...&review_within=7d` to `/contracts`, `/api/contracts` or
+`/contracts.md` (or `reactifact contracts --as-of ... --review-within ...`)
+renders an opt-in read-only historical view with expiring-soon ack IDs/count;
+all time-derived fields in that view use the same `as_of`. Legacy payloads
+without `review_view` stay readable via `review_view_from_payload(...)` as
+`mode="unknown"`/`legacy=True`, never implicitly live; `strict=True` rejects
+legacy or schema-incomplete payloads explicitly.
+
 `TableSnapshot` artifacts (warehouse/table reads with `query_sha256`,
 `result_sha256`, `snapshot_id`/`as_of` and environment metadata kept separate)
 are collected by `AuditReport.table_snapshots` and rendered as a **Table

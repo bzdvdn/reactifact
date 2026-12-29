@@ -381,6 +381,43 @@ def test_validate_strict_and_json(capsys):
     assert payload["warnings"] == 1
 
 
+def test_contracts_command_exposes_review_view_flags(capsys):
+    assert (
+        main(
+            [
+                "contracts",
+                "tests.cli_pipeline_fixture:build_pipeline",
+                "--format",
+                "json",
+                "--as-of",
+                "2026-12-29T12:00:00+00:00",
+                "--review-within",
+                "7d",
+            ]
+        )
+        == 0
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["schema_version"] == 2
+    assert payload["review_view"]["mode"] == "as_of"
+    assert payload["review_view"]["historical"] is True
+    assert payload["review_view"]["review_within_seconds"] == 604800
+    assert payload["expiring_soon"]["count"] == 0
+
+    assert (
+        main(
+            [
+                "contracts",
+                "tests.cli_pipeline_fixture:build_pipeline",
+                "--review-within",
+                "bad",
+            ]
+        )
+        == 1
+    )
+    assert "invalid review_within" in capsys.readouterr().err
+
+
 def test_contracts_snapshot_and_drift_gate(tmp_path, capsys):
     snapshot = tmp_path / "wiring.json"
     assert (

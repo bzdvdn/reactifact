@@ -297,7 +297,9 @@ self-renewals; a different actor resets the streak. `/contracts` renders an
 Expectations dashboard (manifest hash, policy, stages, owners, waivers/streaks,
 acks, and an ack summary where `active = indefinite + active_expiring`) and
 `/api/contracts` exposes the same JSON; validation JSON carries the same
-`stage_ack_summary`.
+`stage_ack_summary`. Contracts payloads are schema v2 with a required
+`review_view`; opt-in `as_of`/`review_within` gives read-only historical views
+and `expiring_soon`, while legacy payloads read as `unknown`/legacy.
 
 ## Recipes
 

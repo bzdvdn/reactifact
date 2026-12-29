@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import re
+from collections.abc import Mapping
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from ..expectations import waiver_renewal_statuses
-from ..expectations.stages import stage_ack_summary
+from ..expectations.stages import stage_ack_review_view
 from ..flow.specs import SelectSpec
 from .models import (
     AgentContract,
@@ -15,6 +18,102 @@ from .models import (
     PortContract,
     StageContract,
 )
+
+CONTRACT_REPORT_SCHEMA_VERSION = 2
+_DURATION_RE = re.compile(r"^(\d+(?:\.\d+)?)([smhd])$")
+_UNIT_SECONDS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
+_LEGACY_REVIEW_VIEW: dict[str, Any] = {
+    "mode": "unknown",
+    "clock": "unknown",
+    "historical": True,
+    "legacy": True,
+    "as_of": "",
+    "generated_at": "",
+    "review_within_seconds": None,
+}
+
+
+def parse_as_of(value: str | None) -> datetime | None:
+    """Parse an explicit timezone-aware ISO timestamp for a review view."""
+    if value is None:
+        return None
+    raw = value.strip()
+    if not raw:
+        raise ValueError("as_of must be a non-empty timezone-aware ISO timestamp")
+    try:
+        parsed = datetime.fromisoformat(raw)
+    except ValueError as exc:
+        raise ValueError(f"invalid as_of timestamp {value!r}") from exc
+    if parsed.tzinfo is None:
+        raise ValueError("as_of must include a timezone offset")
+    return parsed.astimezone(UTC)
+
+
+def parse_review_within(value: str | int | float | timedelta | None) -> int | None:
+    """Parse a positive review window (`7d`, `24h`, `30m`, or seconds)."""
+    if value is None:
+        return None
+    if isinstance(value, timedelta):
+        seconds = value.total_seconds()
+    elif isinstance(value, (int, float)):
+        seconds = float(value)
+    else:
+        raw = value.strip().lower()
+        match = _DURATION_RE.match(raw)
+        if match:
+            seconds = float(match.group(1)) * _UNIT_SECONDS[match.group(2)]
+        else:
+            try:
+                seconds = float(raw)
+            except ValueError as exc:
+                raise ValueError(
+                    f"invalid review_within {value!r}; use seconds or <n>s/m/h/d"
+                ) from exc
+    result = int(seconds)
+    if result <= 0 or result != seconds:
+        raise ValueError("review_within must be a positive whole number of seconds")
+    return result
+
+
+def review_view_from_payload(
+    payload: Mapping[str, Any],
+    *,
+    strict: bool = False,
+) -> dict[str, Any]:
+    """Read `review_view` from a contracts payload.
+
+    Legacy payloads without one are classified as `unknown` (never implicitly
+    `live`). Strict consumers can reject them explicitly; new schema payloads
+    must carry `schema_version == CONTRACT_REPORT_SCHEMA_VERSION` and
+    `review_view`.
+    """
+    schema_version = payload.get("schema_version")
+    view = payload.get("review_view")
+    if strict:
+        if schema_version != CONTRACT_REPORT_SCHEMA_VERSION:
+            raise ValueError(
+                f"contract payload schema_version {schema_version!r} is not "
+                f"{CONTRACT_REPORT_SCHEMA_VERSION}"
+            )
+        if not isinstance(view, Mapping):
+            raise ValueError("contract payload has no review_view")
+        required = {
+            "mode",
+            "clock",
+            "historical",
+            "legacy",
+            "as_of",
+            "generated_at",
+            "review_within_seconds",
+        }
+        missing = sorted(required - set(view))
+        if missing:
+            raise ValueError(
+                "review_view is missing required field(s): " + ", ".join(missing)
+            )
+    if isinstance(view, Mapping):
+        return dict(view)
+    return dict(_LEGACY_REVIEW_VIEW)
 
 
 def _branch_dict(branch: BranchContract) -> dict[str, Any]:
@@ -129,9 +228,25 @@ def _consume_dict(consume: ConsumeContract) -> dict[str, Any]:
     }
 
 
-def report_to_dict(report: ContractReport) -> dict[str, Any]:
+def report_to_dict(
+    report: ContractReport,
+    *,
+    as_of: datetime | None = None,
+    review_within: timedelta | int | float | None = None,
+    generated_at: datetime | None = None,
+) -> dict[str, Any]:
+    review = stage_ack_review_view(
+        report.expectation_stage_acks,
+        as_of=as_of,
+        generated_at=generated_at,
+        review_within=review_within,
+    )
     groups = [_group_dict(group) for group in report.agents]
-    payload: dict[str, Any] = {"agents": groups}
+    payload: dict[str, Any] = {
+        "schema_version": CONTRACT_REPORT_SCHEMA_VERSION,
+        "review_view": review["review_view"],
+        "agents": groups,
+    }
     if report.seed_schema is not None:
         payload["seed"] = report.seed_schema
     if report.answer_schema is not None:
@@ -177,12 +292,17 @@ def report_to_dict(report: ContractReport) -> dict[str, Any]:
         payload["expectation_stage_acks"] = [
             ack.model_dump(mode="json") for ack in report.expectation_stage_acks
         ]
-        payload["expectation_stage_ack_summary"] = (
-            dict(report.expectation_stage_ack_summary)
-            if report.expectation_stage_ack_summary
-            else stage_ack_summary(report.expectation_stage_acks)
-        )
+        payload["expectation_stage_ack_summary"] = review["summary"]
+    if "expiring_soon" in review:
+        payload["expectation_stage_ack_summary"] = review["summary"]
+        payload["expiring_soon"] = review["expiring_soon"]
     return payload
 
 
-__all__ = ["report_to_dict"]
+__all__ = [
+    "CONTRACT_REPORT_SCHEMA_VERSION",
+    "parse_as_of",
+    "parse_review_within",
+    "report_to_dict",
+    "review_view_from_payload",
+]

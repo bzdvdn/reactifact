@@ -485,6 +485,7 @@
     "reactifact.contracts": [
       "AgentContract",
       "ArtifactWiring",
+      "CONTRACT_REPORT_SCHEMA_VERSION",
       "ConsumeContract",
       "ContractReport",
       "PortContract",
@@ -496,7 +497,10 @@
       "WiringOverlay",
       "WiringReport",
       "build_wiring",
-      "describe_contracts"
+      "describe_contracts",
+      "parse_as_of",
+      "parse_review_within",
+      "review_view_from_payload"
     ],
     "reactifact.contracts.describe": [
       "describe_contracts"
@@ -551,7 +555,11 @@
       "describe_contracts"
     ],
     "reactifact.contracts.serialize": [
-      "report_to_dict"
+      "CONTRACT_REPORT_SCHEMA_VERSION",
+      "parse_as_of",
+      "parse_review_within",
+      "report_to_dict",
+      "review_view_from_payload"
     ],
     "reactifact.contracts.web": [
       "create_contracts_router"

@@ -341,6 +341,17 @@ dashboard: `active = indefinite + active_expiring`,
 time-bounded подтверждения (с `expires_at`), а не окно «истекают в ближайшие
 7 дней».
 
+Contracts payload'ы используют schema version 2 (`CONTRACT_REPORT_SCHEMA_VERSION
+= 2`) и требуют объект `review_view` (`mode`: `live` или `as_of`; эхо `clock`,
+`historical`, `as_of`, `generated_at`, опциональный `review_within_seconds`).
+`?as_of=...&review_within=7d` для `/contracts`, `/api/contracts` и
+`/contracts.md` (или `reactifact contracts --as-of ... --review-within ...`)
+рендерит opt-in read-only исторический view с expiring-soon ack id/счётчиком;
+все time-derived поля используют один и тот же `as_of`. Старые payload без
+`review_view` читаются через `review_view_from_payload(...)` как
+`mode="unknown"`/`legacy=True`, никогда не implicit live; `strict=True` явно
+отклоняет legacy или неполные payload'ы.
+
 Артефакты `TableSnapshot` (чтения warehouse/table с раздельными `query_sha256`,
 `result_sha256`, `snapshot_id`/`as_of` и метаданными окружения) собираются в
 `AuditReport.table_snapshots` и рендерятся секцией **Table snapshots** в

@@ -72,6 +72,7 @@ app = flow.compile(config=RunConfig(traces=True))
 | `flow.output(port)` | mark a terminal port |
 | `flow.groups` / `flow.pipeline` | cached compiled native groups / compiled definition snapshot (`turn_schedule` is `StagedSchedule` when stages are declared) |
 | `flow.validate(...)` / `flow.wiring(...)` / `flow.describe()` / `flow.mermaid()` / `flow.artifacts()` | static contract/inspection |
+| `CONTRACT_REPORT_SCHEMA_VERSION` / `review_view_from_payload` / `parse_as_of` / `parse_review_within` | contracts payload schema v2 requires `schema_version` + `review_view`; helpers validate legacy vs strict payloads and parse explicit `as_of`/review windows |
 | `flow.compile(...)` / `flow.run(...)` / `flow.arun(...)` | build `Application` or run a fresh context |
 
 Node callables accept typed artifact parameters (`T`, `Artifact[T]`, `list[T]`,

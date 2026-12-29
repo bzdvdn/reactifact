@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from ..flow.specs import SelectSpec
@@ -158,13 +159,39 @@ class ContractReport:
     #: Derived counts for stage acknowledgments, shared by JSON/HTML/Markdown.
     expectation_stage_ack_summary: dict[str, int] = field(default_factory=dict)
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(
+        self,
+        *,
+        as_of: datetime | None = None,
+        review_within: timedelta | int | float | None = None,
+        generated_at: datetime | None = None,
+    ) -> dict[str, Any]:
         from .serialize import report_to_dict
 
-        return report_to_dict(self)
+        return report_to_dict(
+            self,
+            as_of=as_of,
+            review_within=review_within,
+            generated_at=generated_at,
+        )
 
-    def to_json(self) -> str:
-        return json.dumps(self.to_dict(), ensure_ascii=False, indent=2)
+    def to_json(
+        self,
+        *,
+        indent: int | None = 2,
+        as_of: datetime | None = None,
+        review_within: timedelta | int | float | None = None,
+        generated_at: datetime | None = None,
+    ) -> str:
+        return json.dumps(
+            self.to_dict(
+                as_of=as_of,
+                review_within=review_within,
+                generated_at=generated_at,
+            ),
+            ensure_ascii=False,
+            indent=indent,
+        )
 
     def to_mermaid(
         self,
@@ -180,16 +207,40 @@ class ContractReport:
             self, max_nodes=max_nodes, max_edges=max_edges, view=view
         )
 
-    def to_html(self, *, title: str = "reactifact contracts") -> str:
+    def to_html(
+        self,
+        *,
+        title: str = "reactifact contracts",
+        as_of: datetime | None = None,
+        review_within: timedelta | int | float | None = None,
+        generated_at: datetime | None = None,
+    ) -> str:
         """A self-contained HTML page (no external CSS/JS, dark-mode aware)."""
         from .html import report_to_html
 
-        return report_to_html(self, title=title)
+        return report_to_html(
+            self,
+            title=title,
+            as_of=as_of,
+            review_within=review_within,
+            generated_at=generated_at,
+        )
 
-    def to_markdown(self) -> str:
+    def to_markdown(
+        self,
+        *,
+        as_of: datetime | None = None,
+        review_within: timedelta | int | float | None = None,
+        generated_at: datetime | None = None,
+    ) -> str:
         from .markdown import report_to_markdown
 
-        return report_to_markdown(self)
+        return report_to_markdown(
+            self,
+            as_of=as_of,
+            review_within=review_within,
+            generated_at=generated_at,
+        )
 
 
 __all__ = [

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from .._extras import require_extra
 from .report import ContractReport, describe_contracts
+from .serialize import parse_as_of, parse_review_within
 
 if TYPE_CHECKING:
     from fastapi import APIRouter
@@ -81,18 +82,33 @@ def create_contracts_router(
 
     router = APIRouter(prefix=prefix, dependencies=dependencies)
 
+    def _view_kwargs(as_of: str | None, review_within: str | None) -> dict[str, Any]:
+        try:
+            return {
+                "as_of": parse_as_of(as_of),
+                "review_within": parse_review_within(review_within),
+            }
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
     @router.get("/contracts", response_class=HTMLResponse)
-    async def contracts_page() -> str:
-        return _report().to_html(title=title)
+    async def contracts_page(
+        as_of: str | None = None, review_within: str | None = None
+    ) -> str:
+        return _report().to_html(title=title, **_view_kwargs(as_of, review_within))
 
     @router.get("/api/contracts")
-    async def contracts_json() -> JSONResponse:
-        return JSONResponse(_report().to_dict())
+    async def contracts_json(
+        as_of: str | None = None, review_within: str | None = None
+    ) -> JSONResponse:
+        return JSONResponse(_report().to_dict(**_view_kwargs(as_of, review_within)))
 
     @router.get("/contracts.md")
-    async def contracts_markdown() -> Response:
+    async def contracts_markdown(
+        as_of: str | None = None, review_within: str | None = None
+    ) -> Response:
         return Response(
-            _report().to_markdown(),
+            _report().to_markdown(**_view_kwargs(as_of, review_within)),
             media_type="text/markdown",
         )
 

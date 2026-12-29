@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from ..contracts import WiringReport, build_wiring, describe_contracts
+from ..contracts.serialize import parse_as_of, parse_review_within
 from .common import as_agents, load_agents, load_definition
 
 
@@ -59,6 +60,12 @@ def cmd_contracts(args: argparse.Namespace) -> int:
         )
         print(f"wrote {args.snapshot}")
         return 0
+    try:
+        as_of = parse_as_of(args.as_of)
+        review_within = parse_review_within(args.review_within)
+    except ValueError as exc:
+        print(f"contracts: {exc}", file=sys.stderr)
+        return 1
     if args.format == "table":
         selected = current_wiring()
         if args.group or args.artifact:
@@ -66,7 +73,11 @@ def cmd_contracts(args: argparse.Namespace) -> int:
         text = selected.to_text()
     else:
         contract = report or describe_contracts(agents)
-        text = contract.to_json() if args.format == "json" else contract.to_markdown()
+        text = (
+            contract.to_json(as_of=as_of, review_within=review_within)
+            if args.format == "json"
+            else contract.to_markdown(as_of=as_of, review_within=review_within)
+        )
     if args.out:
         Path(args.out).write_text(text, encoding="utf-8")
     else:
@@ -119,6 +130,16 @@ def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None
         "--schema",
         action="store_true",
         help="print the JSON Schema for wiring().to_dict() snapshots",
+    )
+    p_contracts.add_argument(
+        "--as-of",
+        metavar="ISO",
+        help="render a read-only historical view at a timezone-aware timestamp",
+    )
+    p_contracts.add_argument(
+        "--review-within",
+        metavar="WINDOW",
+        help="opt-in expiring-soon window (e.g. 7d, 24h, 30m or seconds)",
     )
     p_contracts.add_argument("--out", metavar="PATH", help="write to a file")
     p_contracts.set_defaults(func=cmd_contracts)

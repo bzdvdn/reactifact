@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Literal
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
@@ -120,6 +120,96 @@ def stage_ack_summary(
         "indefinite": indefinite,
         "active_expiring": active_expiring,
     }
+
+
+def _aware_utc(moment: datetime, *, field: str) -> datetime:
+    if moment.tzinfo is None:
+        raise ValueError(f"{field} must be timezone-aware")
+    return moment.astimezone(UTC)
+
+
+def _ack_deadline(ack: ExpectationStageAck) -> datetime | None:
+    deadline = ack.expires_at
+    if deadline is None:
+        return None
+    if deadline.tzinfo is None:
+        return deadline.replace(tzinfo=UTC)
+    return deadline.astimezone(UTC)
+
+
+def _review_seconds(review_within: timedelta | int | float | None) -> int | None:
+    if review_within is None:
+        return None
+    if isinstance(review_within, timedelta):
+        seconds = review_within.total_seconds()
+    else:
+        seconds = float(review_within)
+    value = int(seconds)
+    if value <= 0 or value != seconds:
+        raise ValueError("review_within must be a positive whole number of seconds")
+    return value
+
+
+def stage_ack_review_view(
+    acks: Iterable[ExpectationStageAck],
+    *,
+    as_of: datetime | None = None,
+    generated_at: datetime | None = None,
+    review_within: timedelta | int | float | None = None,
+) -> dict[str, Any]:
+    """Explicit, export-safe stage-ack review view.
+
+    With no `as_of`, this is a live server-clock view. With an explicit `as_of`,
+    it is a read-only historical/as-of view; all time-derived fields are
+    computed from that same timestamp and the clock assumptions are echoed.
+    `expiring_soon` is opt-in via `review_within` and is never part of the
+    structural summary.
+    """
+    items = list(acks)
+    generated = _aware_utc(generated_at or datetime.now(UTC), field="generated_at")
+    if as_of is None:
+        viewed_at = generated
+        mode = "live"
+        clock = "server"
+        historical = False
+    else:
+        viewed_at = _aware_utc(as_of, field="as_of")
+        mode = "as_of"
+        clock = "explicit"
+        historical = True
+    seconds = _review_seconds(review_within)
+    review_view: dict[str, Any] = {
+        "mode": mode,
+        "clock": clock,
+        "historical": historical,
+        "legacy": False,
+        "as_of": viewed_at.isoformat(),
+        "generated_at": generated.isoformat(),
+        "review_within_seconds": seconds,
+    }
+    result: dict[str, Any] = {
+        "review_view": review_view,
+        "summary": stage_ack_summary(items, now=viewed_at),
+    }
+    if seconds is not None:
+        until = viewed_at + timedelta(seconds=seconds)
+        soon = sorted(
+            (
+                ack
+                for ack in items
+                if ack.is_active(now=viewed_at)
+                and not ack.indefinite
+                and (deadline := _ack_deadline(ack)) is not None
+                and deadline <= until
+            ),
+            key=lambda ack: (_ack_deadline(ack), ack.id),
+        )
+        result["expiring_soon"] = {
+            "ack_ids": [ack.id for ack in soon],
+            "count": len(soon),
+            "expires_before": until.isoformat(),
+        }
+    return result
 
 
 __all__ = ["ExpectationStageAck", "stage_ack_matches"]

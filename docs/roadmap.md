@@ -111,6 +111,13 @@ _Last reviewed: 2026-12-29 (0.47 follow-up line unreleased; 0.46.0 released)._
     (`expectation_stage_ack_summary`) expose one derived acknowledgment summary
     (`total`/`active`/`expired`/`indefinite`/`active_expiring`, with
     `active = indefinite + active_expiring`).
+  - **Stage-ack review view.** Contracts payload schema v2 requires
+    `schema_version` and `review_view` (`mode` live/as_of, echoed `clock`/
+    `generated_at`/`as_of`, optional `review_within_seconds`); opt-in
+    `as_of`/`review_within` renders a read-only historical view with
+    `expiring_soon` shared by HTML/JSON/Markdown/CLI, while legacy payloads
+    remain readable as `unknown`/legacy via `review_view_from_payload(...)`
+    (never implicitly live; strict consumers may reject).
   - **Explicit quarantine/taint.** `ExpectationAction.QUARANTINE` records a
     `QuarantineMarker` without retroactive undo; consumers opt in with
     `quarantine_policy="skip"`/`"propagate"`; `record_quarantine_compensation`
@@ -146,15 +153,12 @@ _Last reviewed: 2026-12-29 (0.47 follow-up line unreleased; 0.46.0 released)._
   approval decisions into HITL flows, shared storage/pool lifecycle,
   catalog/concurrency polish, trace-to-test ergonomics, provider/attestation
   verifier adapters, further trace UX, production PostgreSQL effect-ledger
-  adapter/migration helpers beyond the SQLite reference and DDL, live
-  engine adapters beyond the `WarehouseSource` protocol, and an optional
-  opt-in `review_view`/`expiring_soon` stage-ack view with explicit `as_of` +
-  `review_within`, echoed `clock`/`generated_at`, and read-only historical
-  mode shared by HTML/JSON/Markdown/CLI. Durable execution and a distributed
-  runner stay deferred (post-1.0 or a separate optional package). After 0.46's
-  two
-  documented breaking changes, the aim is additive work before 1.0; any
-  unavoidable breaking change gets a migration guide and CHANGELOG entry.
+  adapter/migration helpers beyond the SQLite reference and DDL, and live
+  engine adapters beyond the `WarehouseSource` protocol. Durable execution and
+  a distributed runner stay deferred (post-1.0 or a separate optional package).
+  After 0.46's two documented breaking changes, the aim is additive work before
+  1.0; any unavoidable breaking change gets a migration guide and CHANGELOG
+  entry.
 - **Source/connector breadth.** More `Source`/`Connector` implementations are
   planned, not shipped yet — direct API, keyword and SQL sources should be added
   when real examples need them, without changing the small `Source` protocol.
