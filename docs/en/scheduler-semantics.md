@@ -266,7 +266,7 @@ decisions deterministically; see [Replay](replay.md).
 | Concept | Code | Constitution |
 | --- | --- | --- |
 | Generation loop | `reactifact/runtime/runtime.py` `_arun_once_impl`, `_arun_impl` | §21, §23, §24 |
-| Matching | `reactifact/triggers.py` `Trigger.matches`, `reactifact/flow/compiled.py` (`CompiledNode._should_run`/branch matching) | §22 |
+| Matching | `reactifact/triggers.py` `Trigger.matches`, `reactifact/flow/compiled/group.py` (`CompiledGroup._should_run`/branch matching) | §22 |
 | Debounce / order / budget slice | `reactifact/runtime/runtime.py` `_arun_once_impl` | §24, §58 |
 | Scheduling policy | `reactifact/scheduler.py` `Scheduler` | §26 |
 | Concurrency | `reactifact/runtime/runtime.py` `_dispatch` | §42, §58 |

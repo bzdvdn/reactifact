@@ -253,7 +253,7 @@
 | Понятие | Код | Конституция |
 | --- | --- | --- |
 | Цикл поколений | `reactifact/runtime/runtime.py` `_arun_once_impl`, `_arun_impl` | §21, §23, §24 |
-| Матчинг | `reactifact/triggers.py` `Trigger.matches`, `reactifact/flow/compiled.py` (`CompiledNode._should_run`/branch matching) | §22 |
+| Матчинг | `reactifact/triggers.py` `Trigger.matches`, `reactifact/flow/compiled/group.py` (`CompiledGroup._should_run`/branch matching) | §22 |
 | Debounce / порядок / обрезка бюджета | `reactifact/runtime/runtime.py` `_arun_once_impl` | §24, §58 |
 | Политика планирования | `reactifact/scheduler.py` `Scheduler` | §26 |
 | Конкурентность | `reactifact/runtime/runtime.py` `_dispatch` | §42, §58 |
