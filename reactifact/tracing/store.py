@@ -21,7 +21,7 @@ import json
 import sqlite3
 import time
 from collections.abc import Sequence
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -48,9 +48,11 @@ from .columns import (
 )
 from .hitl import (
     HITL_COLUMNS,
-    decode_hitl_row,
+    build_hitl_queue_query,
     hitl_patch_for_run,
+    hitl_queue_payload,
     hitl_row_for_update,
+    hitl_stats_sql,
     merge_hitl_row,
 )
 from .models import (
@@ -60,11 +62,15 @@ from .models import (
 )
 from .quarantine import (
     QUARANTINE_COLUMNS,
-    QUARANTINE_DISPOSITIONS,
+    build_quarantine_queue_query,
     decode_quarantine_row,
     merge_quarantine_row,
+    quarantine_disposition_where,
     quarantine_patch_for_run,
+    quarantine_queue_payload,
     quarantine_row_for_update,
+    quarantine_stats_sql,
+    validate_quarantine_disposition,
 )
 from .retention import RetentionPolicy
 
@@ -1026,94 +1032,30 @@ class TraceStore:
     ) -> dict[str, Any]:
         self._backfill_quarantine_sync()
         now = datetime.now(UTC)
-        where: list[str] = []
-        args: list[Any] = []
-        if scope is not None:
-            where.append("scope = ?")
-            args.append(scope)
-        if session_id is not None:
-            where.append("session_id = ?")
-            args.append(session_id)
-        if status == "unresolved":
-            where.append("disposition = ''")
-        elif status == "resolved":
-            where.append("disposition != ''")
-        elif status in QUARANTINE_DISPOSITIONS:
-            where.append("disposition = ?")
-            args.append(status)
-        if owner is not None:
-            where.append("owner = ?")
-            args.append(owner)
-        if min_age_ms is not None:
-            cutoff = iso(now - timedelta(milliseconds=min_age_ms))
-            where.append("asked_at != '' AND asked_at <= ?")
-            args.append(cutoff)
-        if q:
-            pattern = like(q)
-            where.append(
-                "("
-                "marker_id LIKE ? ESCAPE '!' OR expectation_id LIKE ? ESCAPE '!' OR "
-                "artifact_id LIKE ? ESCAPE '!' OR artifact_type LIKE ? ESCAPE '!' OR "
-                "reason LIKE ? ESCAPE '!' OR owner LIKE ? ESCAPE '!' OR "
-                "session_id LIKE ? ESCAPE '!' OR asked_agent LIKE ? ESCAPE '!' OR "
-                "asked_in_run_id LIKE ? ESCAPE '!' OR disposition_actor LIKE ? ESCAPE '!' OR "
-                "disposition_reason LIKE ? ESCAPE '!'"
-                ")"
-            )
-            args.extend([pattern] * 11)
-        where_sql = (" WHERE " + " AND ".join(where)) if where else ""
-        sort_map = {
-            "asked_at": "asked_at",
-            "age_ms": "asked_at",
-            "updated_at": "updated_at",
-            "status": "disposition",
-            "owner": "owner",
-            "expectation_id": "expectation_id",
-            "artifact_id": "artifact_id",
-            "session_id": "session_id",
-            "marker_id": "marker_id",
-        }
-        sort_col = sort_map.get(sort, "asked_at")
-        direction = "ASC" if order.lower() == "asc" else "DESC"
+        plan = build_quarantine_queue_query(
+            scope=scope,
+            session_id=session_id,
+            status=status,
+            owner=owner,
+            q=q,
+            min_age_ms=min_age_ms,
+            sort=sort,
+            order=order,
+            placeholder="?",
+            now=now,
+        )
         stats_row = self._conn.execute(
-            "SELECT COUNT(*), "
-            "COALESCE(SUM(CASE WHEN disposition = '' THEN 1 ELSE 0 END), 0), "
-            "COALESCE(SUM(CASE WHEN disposition != '' THEN 1 ELSE 0 END), 0), "
-            "COALESCE(SUM(CASE WHEN disposition = 'acknowledged' THEN 1 ELSE 0 END), 0), "
-            "COALESCE(SUM(CASE WHEN disposition = 'compensated' THEN 1 ELSE 0 END), 0), "
-            "COALESCE(SUM(CASE WHEN disposition = 'released' THEN 1 ELSE 0 END), 0), "
-            "COALESCE(SUM(CASE WHEN disposition = 'expired' THEN 1 ELSE 0 END), 0), "
-            "COUNT(DISTINCT session_id) "
-            f"FROM quarantine_items{where_sql}",
-            tuple(args),
+            quarantine_stats_sql(plan.where_sql), plan.args
         ).fetchone()
         rows = self._conn.execute(
             "SELECT "
             + ", ".join(self._QUARANTINE_COLUMNS)
-            + f" FROM quarantine_items{where_sql} "
-            f"ORDER BY {sort_col} {direction}, marker_id ASC LIMIT ? OFFSET ?",
-            (*args, limit, offset),
+            + f" FROM quarantine_items{plan.where_sql} "
+            f"ORDER BY {plan.sort_col} {plan.direction}, marker_id ASC "
+            "LIMIT ? OFFSET ?",
+            (*plan.args, limit, offset),
         ).fetchall()
-        items = [
-            decode_quarantine_row(
-                dict(zip(self._QUARANTINE_COLUMNS, row, strict=False)), now=now
-            )
-            for row in rows
-        ]
-        return {
-            "items": items,
-            "total": int(stats_row[0] or 0),
-            "stats": {
-                "total": int(stats_row[0] or 0),
-                "unresolved": int(stats_row[1] or 0),
-                "resolved": int(stats_row[2] or 0),
-                "acknowledged": int(stats_row[3] or 0),
-                "compensated": int(stats_row[4] or 0),
-                "released": int(stats_row[5] or 0),
-                "expired": int(stats_row[6] or 0),
-                "sessions": int(stats_row[7] or 0),
-            },
-        }
+        return quarantine_queue_payload(rows, stats_row or (0,) * 8, now=now)
 
     def _record_quarantine_disposition_sync(
         self,
@@ -1126,30 +1068,20 @@ class TraceStore:
         scope: str | None = None,
         session_id: str | None = None,
     ) -> dict[str, Any] | None:
-        if disposition not in QUARANTINE_DISPOSITIONS:
-            raise ValueError(
-                "quarantine disposition must be one of: "
-                f"{', '.join(QUARANTINE_DISPOSITIONS)}"
-            )
-        marker_id = str(marker_id or "").strip()
-        if not marker_id:
-            raise ValueError("marker_id must be non-empty")
-        actor = str(actor or "").strip()
-        reason = str(reason or "").strip()
-        if not actor:
-            raise ValueError("quarantine disposition actor must be non-empty")
-        if not reason:
-            raise ValueError("quarantine disposition reason must be non-empty")
+        marker_id, actor, reason = validate_quarantine_disposition(
+            marker_id,
+            disposition=disposition,
+            actor=actor,
+            reason=reason,
+        )
         self._backfill_quarantine_sync()
-        where = ["marker_id = ?"]
-        args: list[Any] = [marker_id]
-        if scope is not None:
-            where.append("scope = ?")
-            args.append(scope)
-        if session_id is not None:
-            where.append("session_id = ?")
-            args.append(session_id)
-        where_sql = " AND ".join(where)
+        where_sql, target_args = quarantine_disposition_where(
+            marker_id,
+            scope=scope,
+            session_id=session_id,
+            placeholder="?",
+        )
+        args = list(target_args)
         rows = self._conn.execute(
             "SELECT "
             + ", ".join(self._QUARANTINE_COLUMNS)
@@ -1229,104 +1161,34 @@ class TraceStore:
     ) -> dict[str, Any]:
         self._backfill_hitl_sync()
         now = datetime.now(UTC)
-        now_iso = iso(now)
-        where: list[str] = []
-        args: list[Any] = []
-        if scope is not None:
-            where.append("scope = ?")
-            args.append(scope)
-        if session_id is not None:
-            where.append("session_id = ?")
-            args.append(session_id)
-        if status == "answered":
-            where.append("answered = 1")
-        elif status == "waiting":
-            where.append("answered = 0 AND (expires_at = '' OR expires_at > ?)")
-            args.append(now_iso)
-        elif status == "expired":
-            where.append("answered = 0 AND expires_at != '' AND expires_at <= ?")
-            args.append(now_iso)
-        if kind is not None:
-            where.append("kind = ?")
-            args.append(kind)
-        if agent is not None:
-            where.append("asked_agent = ?")
-            args.append(agent)
-        if requested_by is not None:
-            where.append("requested_by = ?")
-            args.append(requested_by)
-        if answered_by is not None:
-            where.append("answered_by = ?")
-            args.append(answered_by)
-        if min_wait_ms is not None:
-            cutoff = iso(now - timedelta(milliseconds=min_wait_ms))
-            where.append(
-                "((answered = 1 AND COALESCE(wait_ms, 0) >= ?) OR "
-                "(answered = 0 AND asked_at != '' AND asked_at <= ?))"
-            )
-            args.extend([min_wait_ms, cutoff])
-        if q:
-            pattern = like(q)
-            where.append(
-                "("
-                "question LIKE ? ESCAPE '!' OR resolution LIKE ? ESCAPE '!' OR "
-                "question_id LIKE ? ESCAPE '!' OR session_id LIKE ? ESCAPE '!' OR "
-                "kind LIKE ? ESCAPE '!' OR asked_agent LIKE ? ESCAPE '!' OR "
-                "requested_by LIKE ? ESCAPE '!' OR answered_by LIKE ? ESCAPE '!' OR "
-                "asked_in_run_id LIKE ? ESCAPE '!' OR answered_in_run_id LIKE ? ESCAPE '!'"
-                ")"
-            )
-            args.extend([pattern] * 10)
-        where_sql = (" WHERE " + " AND ".join(where)) if where else ""
-        sort_map = {
-            "asked_at": "asked_at",
-            "answered_at": "answered_at",
-            "updated_at": "updated_at",
-            "status": "answered",
-            "question": "question",
-            "session_id": "session_id",
-            "kind": "kind",
-            "wait_ms": "wait_ms",
-        }
-        sort_col = sort_map.get(sort, "asked_at")
-        direction = "ASC" if order.lower() == "asc" else "DESC"
+        plan = build_hitl_queue_query(
+            scope=scope,
+            session_id=session_id,
+            status=status,
+            kind=kind,
+            q=q,
+            agent=agent,
+            requested_by=requested_by,
+            answered_by=answered_by,
+            min_wait_ms=min_wait_ms,
+            sort=sort,
+            order=order,
+            placeholder="?",
+            now=now,
+        )
         stats_row = self._conn.execute(
-            "SELECT COUNT(*), "
-            "COALESCE(SUM(CASE WHEN answered = 0 AND (expires_at = '' OR expires_at > ?) "
-            "THEN 1 ELSE 0 END), 0), "
-            "COALESCE(SUM(CASE WHEN answered = 1 THEN 1 ELSE 0 END), 0), "
-            "COALESCE(SUM(CASE WHEN answered = 0 AND expires_at != '' "
-            "AND expires_at <= ? THEN 1 ELSE 0 END), 0), "
-            "COUNT(DISTINCT session_id), "
-            "AVG(CASE WHEN answered = 1 THEN wait_ms END) "
-            f"FROM hitl_questions{where_sql}",
-            (now_iso, now_iso, *args),
+            hitl_stats_sql(plan.where_sql),
+            (plan.now_iso, plan.now_iso, *plan.args),
         ).fetchone()
         rows = self._conn.execute(
             "SELECT "
             + ", ".join(self._HITL_COLUMNS)
-            + f" FROM hitl_questions{where_sql} "
-            f"ORDER BY {sort_col} {direction}, question_id ASC LIMIT ? OFFSET ?",
-            (*args, limit, offset),
+            + f" FROM hitl_questions{plan.where_sql} "
+            f"ORDER BY {plan.sort_col} {plan.direction}, question_id ASC "
+            "LIMIT ? OFFSET ?",
+            (*plan.args, limit, offset),
         ).fetchall()
-        items = [
-            decode_hitl_row(dict(zip(self._HITL_COLUMNS, row, strict=False)), now=now)
-            for row in rows
-        ]
-        return {
-            "items": items,
-            "total": int(stats_row[0] or 0),
-            "stats": {
-                "total": int(stats_row[0] or 0),
-                "waiting": int(stats_row[1] or 0),
-                "answered": int(stats_row[2] or 0),
-                "expired": int(stats_row[3] or 0),
-                "sessions": int(stats_row[4] or 0),
-                "avg_wait_ms": (
-                    round(float(stats_row[5]), 1) if stats_row[5] is not None else None
-                ),
-            },
-        }
+        return hitl_queue_payload(rows, stats_row or (0, 0, 0, 0, 0), now=now)
 
     def _delete_run_sync(self, trace_id: str) -> bool:
         exists = self._conn.execute(

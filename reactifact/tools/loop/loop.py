@@ -9,12 +9,15 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from ...context import Context
+from ...context_builder import TokenCounter
 from ...providers import LLMProvider, LLMResponse
 from ...resources import RuntimeResources
 from ..base import Tool
 from ..catalog import DeferredToolGroup, ToolCatalog, ToolSelector
 from ..native import ToolCall, parse_tool_calls_with_textual
+from ..pacing import ToolPacing
 from ..policy import ToolPolicy
+from .compaction import SummarizeHistory, TokenBudgetHistoryCompactor
 from .events import ToolLoopEvent, ToolLoopEventListener
 from .execution import _default_observation_summary
 from .models import (
@@ -119,9 +122,18 @@ class ToolLoop:
       (allow/deny/approve, with decisions recorded in the trace) and then the
       `guard_tool` hook runs. Malformed tool-call JSON is rejected as
       `BAD_ARGS` before execution.
+    - Pass `tool_pacing=ToolPacing(...)` to bound concurrent tool calls
+      (`max_concurrent`), rate-limit attempts (`rate_limit` /
+      `per_tool_rate_limits`) and open a per-tool circuit breaker
+      (`circuit_breaker=CircuitBreakerPolicy(...)`) that returns a
+      `CIRCUIT_OPEN` observation instead of hammering a failing tool.
     - Override `compact_history(history, observations, round_no)` to rewrite or
       prune history after each round (token-aware pruning, external observation
-      store substitutions, etc.).
+      store substitutions, etc.). Pass `history_max_tokens=` (and optional
+      `history_token_counter=`/`history_keep_recent=`/`history_summarize=`) to
+      use the built-in `TokenBudgetHistoryCompactor` without a subclass; it
+      folds older message/tool-call groups into a bounded summary message while
+      always keeping the newest `history_keep_recent` groups.
     - `final_answer_on_budget=False` returns `stop_reason="budget"` with an
       empty text instead of spending one more provider call after the budget
       is exhausted; `final_answer_on_budget="last_text"` returns
@@ -151,8 +163,13 @@ class ToolLoop:
     max_tokens: int | None = None
     max_observation_chars: int | None = None
     keep_recent_observations: int | None = None
+    history_max_tokens: int | None = None
+    history_token_counter: TokenCounter | None = None
+    history_keep_recent: int = 1
+    history_summarize: SummarizeHistory | None = None
     redact_tool_outputs: bool = False
     tool_policy: ToolPolicy | None = None
+    tool_pacing: ToolPacing | None = None
     retry_tool_errors: bool = False
     tool_retry_attempts: int = 2
     tool_retry_delay: float = 0.5
@@ -172,6 +189,10 @@ class ToolLoop:
             raise ValueError("ToolLoop: tool_retry_attempts must be >= 1")
         if self.max_tool_calls is not None and self.max_tool_calls < 0:
             raise ValueError("ToolLoop: max_tool_calls must be >= 0 or None")
+        if self.history_max_tokens is not None and self.history_max_tokens < 1:
+            raise ValueError("ToolLoop: history_max_tokens must be >= 1 or None")
+        if self.history_keep_recent < 1:
+            raise ValueError("ToolLoop: history_keep_recent must be >= 1")
 
     # -- overrideable hooks -------------------------------------------------
 
@@ -194,7 +215,15 @@ class ToolLoop:
         round_no: int,
     ) -> None:
         """Rewrite/prune the mutable OpenAI-format history after a round."""
-        return None
+        if self.history_max_tokens is None:
+            return None
+        compactor = TokenBudgetHistoryCompactor(
+            max_tokens=self.history_max_tokens,
+            token_counter=self.history_token_counter,
+            summarize=self.history_summarize,
+            keep_recent=self.history_keep_recent,
+        )
+        await compactor(history, observations, round_no)
 
     def summarize_observation(self, observation: ToolObservation) -> str:
         """Summary used when an older tool message is folded."""

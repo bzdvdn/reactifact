@@ -1,5 +1,12 @@
 """The canonical native/DSML tool-calling loop engine."""
 
+from .compaction import (
+    SummarizeHistory,
+    TokenBudgetHistoryCompactor,
+    history_tokens,
+    message_tokens,
+    truncate_to_tokens,
+)
 from .events import (
     FinalAnswer,
     ObservationsFolded,
@@ -26,6 +33,11 @@ from .models import (
 )
 
 __all__ = [
+    "SummarizeHistory",
+    "TokenBudgetHistoryCompactor",
+    "history_tokens",
+    "message_tokens",
+    "truncate_to_tokens",
     "BudgetSource",
     "FinalAnswer",
     "HistoryPolicy",

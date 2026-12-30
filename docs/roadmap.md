@@ -4,7 +4,7 @@ reactifact is pre-1.0 with one maintainer. This page is the honest current state
 of “what’s next” — not a wishlist. Released changes live in
 [CHANGELOG.md](https://github.com/bzdvdn/reactifact/blob/master/CHANGELOG.md).
 
-_Last reviewed: 2026-12-29 (0.47 follow-up line unreleased; 0.46.0 released)._
+_Last reviewed: 2026-12-30 (0.47.0 released)._
 
 ## Now
 
@@ -63,10 +63,10 @@ _Last reviewed: 2026-12-29 (0.47 follow-up line unreleased; 0.46.0 released)._
   `Attestation` signals, replay-state guards and provenance, `FixtureManifest`/
   `calibrate_extractor`, audit hash/canonicalization fields, frozen
   `reactifact.legacy.canonical_json_v1` and support-example audit receipts.
-- **0.47 — article follow-up line (unreleased, additive).** This line closes
-  the receipt/replay/expectation/effect/warehouse follow-ups named in the 0.46
-  writing. **Status: features below are implemented on `dev`; the 0.47.0
-  version bump/changelog/tag release cut is pending.**
+- **0.47 — article follow-up line (released 2026-12-30, additive).** This line
+  closes the receipt/replay/expectation/effect/warehouse and operational
+  follow-ups named in the 0.46 writing. **Status: released as 0.47.0
+  (additive; no migration guide required).**
   - **Audit and approval hardening.** Public API snapshot/version checks and
     API-stability docs; determinism, scheduler and execution-model contract
     tests; `code_version`/`code_version_dirty` default from `git describe`
@@ -195,18 +195,50 @@ _Last reviewed: 2026-12-29 (0.47 follow-up line unreleased; 0.46.0 released)._
     observation, `allow` runs the call (including destructive tools the policy
     explicitly allows), and every evaluation records a `tool_policy` trace
     decision. `tool_policy` is rejected with `hitl=False`.
-- **Remaining 0.47+ additive line.** Still open and explicitly not claimed by
-  0.47: token-aware context budgeting/compaction, shared storage/pool
-  lifecycle, catalog/concurrency polish, trace-to-test ergonomics,
-  provider/attestation verifier adapters, further trace UX, and live engine
-  adapters beyond the `WarehouseSource` protocol. Durable execution and
-  a distributed runner stay deferred (post-1.0 or a separate optional package).
-  After 0.46's two documented breaking changes, the aim is additive work before
-  1.0; any unavoidable breaking change gets a migration guide and CHANGELOG
-  entry.
-- **Source/connector breadth.** More `Source`/`Connector` implementations are
-  planned, not shipped yet — direct API, keyword and SQL sources should be added
-  when real examples need them, without changing the small `Source` protocol.
+  - **Token-aware context budgeting and compaction.** `add_token_budget_compactor`
+    folds reactive/chat messages into a digest once the estimated token cost of
+    the digest + raw window exceeds `max_tokens`; `ChatMemory(max_tokens=...)`
+    selects it; `TokenBudgetHistoryCompactor` / `ToolLoop(history_max_tokens=,
+    history_token_counter=, history_keep_recent=, history_summarize=)` bounds
+    the whole OpenAI-format transcript while keeping assistant tool-call/tool
+    groups intact; `ObservationStoreCompactor(max_tokens=)` caps inline tool
+    observations; `HeuristicTokenCounter`/`TokenCounter` and
+    `history_tokens`/`message_tokens`/`truncate_to_tokens` are the measurement
+    seam.
+  - **Shared PostgreSQL pool and lifecycle.** Public `PostgresPool`
+    (`reactifact.postgres`; lazy per-loop pooling, `connection()`/`acquire()`,
+    `ping()`, `aclose()`) can be passed via `pool=` to `PostgresStore` and
+    `PostgreSQLKVBackend`; borrowed pools stay open on store close. Trace/KV
+    queue filters share one projection builder (`build_hitl_queue_query`,
+    `build_quarantine_queue_query`, payload decoders), `tracing/postgres.py`
+    passes strict mypy (no `ignore-errors`), and the opt-in Postgres CI job runs
+    a real-database conformance/parity suite (`TEST_PG_DSN`).
+  - **Trace-to-test ergonomics.** `scenario_from_trace` accepts seed type
+    filters, recursive `redact_fields`, `max_string_chars`, exports
+    `written_types`, and `verify(golden=..., update_golden=...)` preserves
+    recorded seed artifact ids for stable context hashes; the
+    `reactifact scenario --from-trace` CLI mirrors filters/redaction/request
+    JSON; `ScenarioLab.run`/`from_trace` accept `Artifact` seeds.
+  - **Attestation, source and warehouse adapters.** `HmacAttestationVerifier`
+    (stdlib HMAC-SHA256 `sign`/`verify` with key ids) and
+    `HttpAttestationVerifier` (external endpoint, fail-closed); `JSONSource`
+    and `SQLiteSource`; live `SQLiteWarehouseSource` and
+    `PostgresWarehouseSource` implementing `WarehouseSource`.
+  - **Catalog and concurrency polish.** `ToolPacing` (`max_concurrent`,
+    `ToolRateLimit` global/per-tool token buckets, per-tool
+    `CircuitBreakerPolicy` returning typed `CIRCUIT_OPEN` observations) wired
+    into `ToolLoop(tool_pacing=...)`; catalog search records include
+    `parallel_safe`, `has_concurrency_key` and `timeout`.
+- **Remaining 0.47+ additive line.** Still open: further trace UX polish,
+  broader connector breadth for niche systems, and the 1.0 API freeze. Durable
+  execution and a distributed runner stay deferred (post-1.0 or a separate
+  optional package). After 0.46's two documented breaking changes, the aim is
+  additive work before 1.0; any unavoidable breaking change gets a migration
+  guide and CHANGELOG entry.
+- **Source/connector breadth.** JSON files, keyword search over SQLite tables
+  and live SQLite/PostgreSQL warehouse capture adapters shipped; additional
+  direct-API/connector implementations can still be added without changing the
+  small `Source` protocol.
 - **1.0 API freeze.** Commit to SemVer 1.x with three tiers:
   - **Core** (frozen hardest): `Context`, `Artifact`, `Flow`, `FlowStage`,
     `Stage`, `NodeHandle`, `Port`, `Effects`, `Patch`, `Application`,

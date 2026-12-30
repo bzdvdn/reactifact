@@ -129,6 +129,12 @@ class PgVectorIndex:
                 await self._connection.close()
             self._connection = None
 
+    async def __aenter__(self) -> PgVectorIndex:
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        await self.aclose()
+
     def _qualified_table(self) -> Any:
         if self.schema is None:
             return self._sql.Identifier(self.table)

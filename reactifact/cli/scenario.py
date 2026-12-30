@@ -248,7 +248,29 @@ def _export_from_trace(args: argparse.Namespace) -> int:
         if trace is None:
             print(f"trace {trace_id!r} not found")
             return 1
-        scenario = scenario_from_trace(trace)
+        request: dict[str, Any] | None = None
+        if getattr(args, "request_json", None):
+            try:
+                parsed = json.loads(args.request_json)
+            except ValueError as exc:
+                print(f"invalid --request-json: {exc}", file=sys.stderr)
+                return 1
+            if not isinstance(parsed, dict):
+                print("--request-json must be a JSON object", file=sys.stderr)
+                return 1
+            request = parsed
+        try:
+            scenario = scenario_from_trace(
+                trace,
+                request=request,
+                include_seed_types=args.seed_type,
+                exclude_seed_types=args.exclude_seed_type,
+                redact_fields=args.redact_field or (),
+                max_string_chars=args.max_string_chars,
+            )
+        except Exception as exc:  # noqa: BLE001 — CLI boundary
+            print(f"could not build scenario: {exc}", file=sys.stderr)
+            return 1
         if args.output:
             scenario.save(args.output)
             print(f"wrote {args.output}")
@@ -326,6 +348,40 @@ def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None
         "--dsn",
         default=None,
         help="with --from-trace: read from Postgres via PostgresStore",
+    )
+    p_scenario.add_argument(
+        "--seed-type",
+        action="append",
+        default=None,
+        metavar="TYPE",
+        help="with --from-trace: keep only seed artifacts of this data_type (repeatable)",
+    )
+    p_scenario.add_argument(
+        "--exclude-seed-type",
+        action="append",
+        default=None,
+        metavar="TYPE",
+        help="with --from-trace: drop seed artifacts of this data_type (repeatable)",
+    )
+    p_scenario.add_argument(
+        "--redact-field",
+        action="append",
+        default=None,
+        metavar="FIELD",
+        help="with --from-trace: replace matching JSON keys with '[redacted]' (repeatable)",
+    )
+    p_scenario.add_argument(
+        "--max-string-chars",
+        type=int,
+        default=None,
+        metavar="N",
+        help="with --from-trace: truncate seed string values longer than N chars",
+    )
+    p_scenario.add_argument(
+        "--request-json",
+        default=None,
+        metavar="JSON",
+        help="with --from-trace: request mapping to store in the scenario",
     )
     p_scenario.add_argument(
         "-k",

@@ -306,6 +306,14 @@ extractor=...)` перезапускает детерминированный ex
 проверяются переданным вызывающим verifier'ом; `duplicate_attestation_keys`
 помечает аттестации с общим ключом/identity, а
 `duplicate_attestation_outputs` — байт-идентичные выходы у разных principals.
+`HmacAttestationVerifier(keys, key_id=...)` — встроенный stdlib-адаптер
+HMAC-SHA256 (`sign(...)` создаёт ключевую `Attestation`; `verify(...)` проверяет
+привязку subject, алгоритм, key id и constant-time подпись), а
+`HttpAttestationVerifier(url, ...)` отправляет attestation + subject на
+внешний endpoint, ожидающий `{"valid": bool}` (fail-closed при ошибках;
+`transport=` принимает `httpx` `MockTransport`). Оба реализуют
+`AttestationVerifier`; используйте их вместо ручных callable-verifier'ов.
+
 `CaptureReceipt` отдаёт `attestation_key_collisions` и
 `attestation_output_collisions` (для детерминированных extractor'ов совпадение
 выходов ожидаемо и не помечается). Это сигналы, а не доказательство
@@ -369,7 +377,9 @@ Contracts payload'ы используют schema version 2 (`CONTRACT_REPORT_SCH
 Артефакты `TableSnapshot` (чтения warehouse/table с раздельными `query_sha256`,
 `result_sha256`, `snapshot_id`/`as_of` и метаданными окружения) собираются в
 `AuditReport.table_snapshots` и рендерятся секцией **Table snapshots** в
-Markdown-receipt. См. [Testing](testing.md) про `WarehouseSource` capture и
+Markdown-receipt. `SQLiteWarehouseSource` и `PostgresWarehouseSource` — живые
+адаптеры `WarehouseSource` (read-only SQL, метаданные движка/окружения,
+snapshot-идентичность Postgres). См. [Testing](testing.md) про `WarehouseSource` capture и
 вердикты проверки (`match`, `drift`, `unverifiable`,
 `same_extraction_newer_engine`, `environment_drift`).
 
@@ -673,8 +683,14 @@ SQLite-файла.
 
 Для Postgres-store с множеством одновременных сессий соединения пулятся на
 event loop (`max_connections=`, по умолчанию 4), вставка спанов идёт пакетно
-через `executemany`, а автоматическая чистка retention амортизирована. Чтобы
-I/O приёмника не тормозил ход, включите фоновый экспорт:
+через `executemany`, а автоматическая чистка retention амортизирована.
+`PostgresPool` (`reactifact.postgres`) — общий async-пул: передайте `pool=` в
+`PostgresStore`/`PostgreSQLKVBackend`, чтобы трейсы, сессии и свои запросы
+делили один ограниченный набор соединений; закрытие заимствующего store'а не
+закрывает пул (владелец вызывает `await pool.aclose()`).
+`pool.ping()`/`store.ping()` — health-check `SELECT 1`; пулы и lifecycle-
+методы привязаны к event loop. Чтобы I/O приёмника не тормозил ход, включите
+фоновый экспорт:
 
 ```python
 from reactifact.tracing import PostgresStore, Tracer

@@ -19,6 +19,8 @@ Register sources on `RuntimeResources(sources={...})`; an agent retrieves via
 | --- | --- |
 | `FileSystemSource(root, source_id=..., scorer=...)` | lexical over `.md`/`.txt` |
 | `CSVSource(root, source_id=..., scorer=...)` | lexical over rows; `resolve` returns a row dict |
+| `JSONSource(root, source_id=..., scorer=...)` | lexical over `.json` files; `resolve` returns parsed JSON, captures raw bytes |
+| `SQLiteSource(db, table=..., text_columns=..., locator_column=...)` | keyword over SQLite text columns; `resolve` returns a row dict; identifiers validated, `where` is trusted SQL |
 | `WebSource(urls=[...])` | fetch + keyword |
 
 For a maintained corpus, the optional knowledge layer provides

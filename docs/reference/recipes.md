@@ -400,6 +400,50 @@ Reusable agent shapes. Recipes are documented by example in [Recipes](../en/reci
 
 ::: reactifact.recipes.llm_summarizer
 
+## Context Budget
+
+### `add_token_budget_compactor`
+
+::: reactifact.recipes.add_token_budget_compactor
+
+## Constants and aliases
+
+### `HeuristicTokenCounter`
+
+::: reactifact.recipes.HeuristicTokenCounter
+
+### `TokenBudgetHistoryCompactor`
+
+::: reactifact.recipes.TokenBudgetHistoryCompactor
+
+### `TokenCounter`
+
+::: reactifact.recipes.TokenCounter
+
+### `history_tokens`
+
+::: reactifact.recipes.history_tokens
+
+### `message_tokens`
+
+::: reactifact.recipes.message_tokens
+
+### `truncate_to_tokens`
+
+::: reactifact.recipes.truncate_to_tokens
+
+### `looks_like_tool_markup`
+
+::: reactifact.recipes.looks_like_tool_markup
+
+### `parse_textual_tool_calls`
+
+::: reactifact.recipes.parse_textual_tool_calls
+
+### `parse_tool_calls_with_textual`
+
+::: reactifact.recipes.parse_tool_calls_with_textual
+
 ## Swarm
 
 ### `Handoff`
@@ -499,17 +543,3 @@ Reusable agent shapes. Recipes are documented by example in [Recipes](../en/reci
 ### `llm_step`
 
 ::: reactifact.recipes.llm_step
-
-## Constants and aliases
-
-### `looks_like_tool_markup`
-
-::: reactifact.recipes.looks_like_tool_markup
-
-### `parse_textual_tool_calls`
-
-::: reactifact.recipes.parse_textual_tool_calls
-
-### `parse_tool_calls_with_textual`
-
-::: reactifact.recipes.parse_tool_calls_with_textual

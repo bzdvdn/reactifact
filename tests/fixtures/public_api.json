@@ -319,13 +319,18 @@
       "ExtractionKind",
       "ExtractorIdentity",
       "FileCaptureStore",
+      "HmacAttestationVerifier",
+      "HttpAttestationVerifier",
       "InMemoryCaptureStore",
+      "PostgresWarehouseSource",
       "ResolvedSource",
+      "SQLiteWarehouseSource",
       "SourceCapture",
       "TableRead",
       "TableSnapshot",
       "TableSnapshotCheck",
       "WarehouseSource",
+      "attestation_signing_payload",
       "build_capture",
       "build_table_snapshot",
       "canonical_content_bytes",
@@ -1516,6 +1521,10 @@
     "reactifact.policy": [
       "RetryPolicy"
     ],
+    "reactifact.postgres": [
+      "PostgresLease",
+      "PostgresPool"
+    ],
     "reactifact.pricing": [
       "Pricer",
       "cost_of"
@@ -1667,6 +1676,7 @@
       "EffectLockTimeout",
       "EffectOperationLocked",
       "Handoff",
+      "HeuristicTokenCounter",
       "InMemoryObservationStore",
       "IntentStatus",
       "LedgerMigration",
@@ -1695,6 +1705,8 @@
       "SwarmError",
       "SwarmLimit",
       "SwarmResult",
+      "TokenBudgetHistoryCompactor",
+      "TokenCounter",
       "ToolLoopResult",
       "ToolObservation",
       "Transcript",
@@ -1719,6 +1731,7 @@
       "add_seed_identity",
       "add_seed_request",
       "add_status_transition",
+      "add_token_budget_compactor",
       "add_turn_context",
       "add_window_pruner",
       "add_window_summarizer",
@@ -1733,6 +1746,7 @@
       "earliest_stage",
       "find",
       "find_all",
+      "history_tokens",
       "keyword_score",
       "llm_digest_summarizer",
       "llm_step",
@@ -1743,6 +1757,7 @@
       "make_observation_read_tool",
       "map_reduce",
       "match_skills",
+      "message_tokens",
       "parse_textual_tool_calls",
       "parse_tool_calls_with_textual",
       "postgres_ledger_ddl",
@@ -1754,6 +1769,7 @@
       "stem_words",
       "swarm",
       "transcript",
+      "truncate_to_tokens",
       "turn_count"
     ],
     "reactifact.recipes.agent": [
@@ -1803,6 +1819,15 @@
       "add_keyed_cleanup",
       "add_prefixed_cleanup",
       "add_scoped_cleanup"
+    ],
+    "reactifact.recipes.context_budget": [
+      "HeuristicTokenCounter",
+      "TokenBudgetHistoryCompactor",
+      "TokenCounter",
+      "add_token_budget_compactor",
+      "history_tokens",
+      "message_tokens",
+      "truncate_to_tokens"
     ],
     "reactifact.recipes.conversation": [
       "Conversation",
@@ -2235,6 +2260,7 @@
     ],
     "reactifact.tools": [
       "BudgetSource",
+      "CircuitBreakerPolicy",
       "DefaultToolPolicy",
       "DeferredToolGroup",
       "FinalAnswer",
@@ -2244,7 +2270,9 @@
       "OnToolLoopEvent",
       "RoundEnded",
       "RoundStarted",
+      "SummarizeHistory",
       "TextDelta",
+      "TokenBudgetHistoryCompactor",
       "Tool",
       "ToolCallDeltaEvent",
       "ToolCallStarted",
@@ -2261,8 +2289,10 @@
       "ToolLoopStopReason",
       "ToolObservation",
       "ToolOutput",
+      "ToolPacing",
       "ToolPolicy",
       "ToolPolicyDecision",
+      "ToolRateLimit",
       "ToolResultReady",
       "ToolRun",
       "ToolSelectionContext",
@@ -2273,11 +2303,14 @@
       "end_tool_runs",
       "evaluate_tool_policy",
       "execute_tool",
+      "history_tokens",
+      "message_tokens",
       "policy_guard",
       "reset_current_produce",
       "set_current_produce",
       "tool",
-      "tool_runs"
+      "tool_runs",
+      "truncate_to_tokens"
     ],
     "reactifact.tools.base": [
       "FunctionTool",
@@ -2314,7 +2347,9 @@
       "ReasoningDelta",
       "RoundEnded",
       "RoundStarted",
+      "SummarizeHistory",
       "TextDelta",
+      "TokenBudgetHistoryCompactor",
       "ToolCallDeltaEvent",
       "ToolCallStarted",
       "ToolCallsReady",
@@ -2325,7 +2360,17 @@
       "ToolLoopResult",
       "ToolLoopStopReason",
       "ToolObservation",
-      "ToolResultReady"
+      "ToolResultReady",
+      "history_tokens",
+      "message_tokens",
+      "truncate_to_tokens"
+    ],
+    "reactifact.tools.loop.compaction": [
+      "SummarizeHistory",
+      "TokenBudgetHistoryCompactor",
+      "history_tokens",
+      "message_tokens",
+      "truncate_to_tokens"
     ],
     "reactifact.tools.loop.events": [
       "FinalAnswer",
@@ -2373,6 +2418,11 @@
       "parse_tool_calls",
       "parse_tool_calls_with_textual",
       "tools_payload"
+    ],
+    "reactifact.tools.pacing": [
+      "CircuitBreakerPolicy",
+      "ToolPacing",
+      "ToolRateLimit"
     ],
     "reactifact.tools.policy": [
       "DefaultToolPolicy",
@@ -2470,19 +2520,29 @@
     ],
     "reactifact.tracing.hitl": [
       "HITL_COLUMNS",
+      "HitlQueueQuery",
+      "build_hitl_queue_query",
       "decode_hitl_row",
       "hitl_patch_for_run",
+      "hitl_queue_payload",
       "hitl_row_for_update",
+      "hitl_stats_sql",
       "merge_hitl_row",
       "parse_iso"
     ],
     "reactifact.tracing.quarantine": [
       "QUARANTINE_COLUMNS",
       "QUARANTINE_DISPOSITIONS",
+      "QuarantineQueueQuery",
+      "build_quarantine_queue_query",
       "decode_quarantine_row",
       "merge_quarantine_row",
+      "quarantine_disposition_where",
       "quarantine_patch_for_run",
-      "quarantine_row_for_update"
+      "quarantine_queue_payload",
+      "quarantine_row_for_update",
+      "quarantine_stats_sql",
+      "validate_quarantine_disposition"
     ],
     "reactifact.tracing.retention": [
       "RetentionPolicy"

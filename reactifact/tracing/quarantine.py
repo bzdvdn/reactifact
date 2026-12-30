@@ -11,11 +11,13 @@ dashboard update the review row and never rewrite trace history.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
-from datetime import UTC, datetime
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from ..expectations.quarantine import QuarantineDispositionKind
+from ._shared import like
 from .models import ArtifactRef, RunTrace
 
 #: Shared column order for the quarantine projection table (SQLite/Postgres).
@@ -275,10 +277,186 @@ def decode_quarantine_row(
     }
 
 
+@dataclass(frozen=True)
+class QuarantineQueueQuery:
+    """Shared WHERE/ORDER plan for the quarantine queue (SQLite or Postgres)."""
+
+    where_sql: str
+    args: tuple[Any, ...]
+    sort_col: str
+    direction: str
+
+
+_QUARANTINE_SORT_COLUMNS = {
+    "asked_at": "asked_at",
+    "age_ms": "asked_at",
+    "updated_at": "updated_at",
+    "status": "disposition",
+    "owner": "owner",
+    "expectation_id": "expectation_id",
+    "artifact_id": "artifact_id",
+    "session_id": "session_id",
+    "marker_id": "marker_id",
+}
+
+
+def build_quarantine_queue_query(
+    *,
+    scope: str | None = None,
+    session_id: str | None = None,
+    status: str | None = None,
+    owner: str | None = None,
+    q: str | None = None,
+    min_age_ms: float | None = None,
+    sort: str = "asked_at",
+    order: str = "desc",
+    placeholder: str = "?",
+    now: datetime | None = None,
+) -> QuarantineQueueQuery:
+    """Builds the quarantine queue filter/args/sort for either SQL dialect."""
+    moment = now or datetime.now(UTC)
+    where: list[str] = []
+    args: list[Any] = []
+    p = placeholder
+    if scope is not None:
+        where.append(f"scope = {p}")
+        args.append(scope)
+    if session_id is not None:
+        where.append(f"session_id = {p}")
+        args.append(session_id)
+    if status == "unresolved":
+        where.append("disposition = ''")
+    elif status == "resolved":
+        where.append("disposition != ''")
+    elif status in QUARANTINE_DISPOSITIONS:
+        where.append(f"disposition = {p}")
+        args.append(status)
+    if owner is not None:
+        where.append(f"owner = {p}")
+        args.append(owner)
+    if min_age_ms is not None:
+        cutoff = _iso(moment - timedelta(milliseconds=min_age_ms))
+        where.append(f"asked_at != '' AND asked_at <= {p}")
+        args.append(cutoff)
+    if q:
+        pattern = like(q)
+        where.append(
+            "("
+            f"marker_id LIKE {p} ESCAPE '!' OR expectation_id LIKE {p} ESCAPE '!' OR "
+            f"artifact_id LIKE {p} ESCAPE '!' OR artifact_type LIKE {p} ESCAPE '!' OR "
+            f"reason LIKE {p} ESCAPE '!' OR owner LIKE {p} ESCAPE '!' OR "
+            f"session_id LIKE {p} ESCAPE '!' OR asked_agent LIKE {p} ESCAPE '!' OR "
+            f"asked_in_run_id LIKE {p} ESCAPE '!' OR disposition_actor LIKE {p} ESCAPE '!' OR "
+            f"disposition_reason LIKE {p} ESCAPE '!'"
+            ")"
+        )
+        args.extend([pattern] * 11)
+    where_sql = (" WHERE " + " AND ".join(where)) if where else ""
+    sort_col = _QUARANTINE_SORT_COLUMNS.get(sort, "asked_at")
+    direction = "ASC" if order.lower() == "asc" else "DESC"
+    return QuarantineQueueQuery(where_sql, tuple(args), sort_col, direction)
+
+
+def quarantine_stats_sql(where_sql: str) -> str:
+    """Aggregate counts SQL shared by SQLite and Postgres."""
+    return (
+        "SELECT COUNT(*), "
+        "COALESCE(SUM(CASE WHEN disposition = '' THEN 1 ELSE 0 END), 0), "
+        "COALESCE(SUM(CASE WHEN disposition != '' THEN 1 ELSE 0 END), 0), "
+        "COALESCE(SUM(CASE WHEN disposition = 'acknowledged' THEN 1 ELSE 0 END), 0), "
+        "COALESCE(SUM(CASE WHEN disposition = 'compensated' THEN 1 ELSE 0 END), 0), "
+        "COALESCE(SUM(CASE WHEN disposition = 'released' THEN 1 ELSE 0 END), 0), "
+        "COALESCE(SUM(CASE WHEN disposition = 'expired' THEN 1 ELSE 0 END), 0), "
+        "COUNT(DISTINCT session_id) "
+        f"FROM quarantine_items{where_sql}"
+    )
+
+
+def quarantine_queue_payload(
+    rows: Sequence[Sequence[Any]],
+    stats_row: Sequence[Any],
+    *,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Decodes projected rows + aggregate stats into the queue response."""
+    moment = now or datetime.now(UTC)
+    items = [
+        decode_quarantine_row(
+            dict(zip(QUARANTINE_COLUMNS, row, strict=False)), now=moment
+        )
+        for row in rows
+    ]
+    return {
+        "items": items,
+        "total": int(stats_row[0] or 0),
+        "stats": {
+            "total": int(stats_row[0] or 0),
+            "unresolved": int(stats_row[1] or 0),
+            "resolved": int(stats_row[2] or 0),
+            "acknowledged": int(stats_row[3] or 0),
+            "compensated": int(stats_row[4] or 0),
+            "released": int(stats_row[5] or 0),
+            "expired": int(stats_row[6] or 0),
+            "sessions": int(stats_row[7] or 0),
+        },
+    }
+
+
+def validate_quarantine_disposition(
+    marker_id: str,
+    *,
+    disposition: str,
+    actor: str,
+    reason: str,
+) -> tuple[str, str, str]:
+    """Validates disposition inputs and returns stripped marker/actor/reason."""
+    if disposition not in QUARANTINE_DISPOSITIONS:
+        raise ValueError(
+            "quarantine disposition must be one of: "
+            f"{', '.join(QUARANTINE_DISPOSITIONS)}"
+        )
+    cleaned_marker = str(marker_id or "").strip()
+    if not cleaned_marker:
+        raise ValueError("marker_id must be non-empty")
+    cleaned_actor = str(actor or "").strip()
+    cleaned_reason = str(reason or "").strip()
+    if not cleaned_actor:
+        raise ValueError("quarantine disposition actor must be non-empty")
+    if not cleaned_reason:
+        raise ValueError("quarantine disposition reason must be non-empty")
+    return cleaned_marker, cleaned_actor, cleaned_reason
+
+
+def quarantine_disposition_where(
+    marker_id: str,
+    *,
+    scope: str | None = None,
+    session_id: str | None = None,
+    placeholder: str = "?",
+) -> tuple[str, tuple[Any, ...]]:
+    """Where-clause + args for selecting/updating one marker disposition."""
+    p = placeholder
+    where = [f"marker_id = {p}"]
+    args: list[Any] = [marker_id]
+    if scope is not None:
+        where.append(f"scope = {p}")
+        args.append(scope)
+    if session_id is not None:
+        where.append(f"session_id = {p}")
+        args.append(session_id)
+    return " AND ".join(where), tuple(args)
+
+
 __all__ = [
     "QUARANTINE_COLUMNS",
     "QUARANTINE_DISPOSITIONS",
+    "QuarantineQueueQuery",
+    "build_quarantine_queue_query",
     "decode_quarantine_row",
+    "quarantine_disposition_where",
+    "quarantine_queue_payload",
+    "quarantine_stats_sql",
+    "validate_quarantine_disposition",
     "merge_quarantine_row",
     "quarantine_patch_for_run",
     "quarantine_row_for_update",

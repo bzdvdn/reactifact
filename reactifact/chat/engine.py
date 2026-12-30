@@ -203,6 +203,7 @@ class _ChatEngine:
         if memory is None:
             return []
         from ..flow import Flow
+        from ..recipes.context_budget import add_token_budget_compactor
         from ..recipes.memory import (
             add_rolling_digest_summarizer,
             add_window_pruner,
@@ -218,12 +219,26 @@ class _ChatEngine:
                 raise ValueError(
                     "ChatMemory.summarize needs message_type and summary_type"
                 )
+            flow = Flow("memory")
+            ports = [flow.input(t).subclasses() for t in message_types]
+            if memory.max_tokens is not None:
+                add_token_budget_compactor(
+                    flow,
+                    source=ports,
+                    artifact_type=memory.summary_type,
+                    max_tokens=memory.max_tokens,
+                    keep_recent=memory.keep if memory.keep is not None else 1,
+                    token_counter=memory.token_counter,
+                    summarize=memory.summarize,
+                    build=_digest_build(memory.summary_type, memory.build_summary),
+                    digest_id=memory.digest_id,
+                    name="memory",
+                )
+                return flow.groups
             # `keep` is the raw window the caller wants; the summarizer's
             # default trigger (12) must not undercut a larger window or it
             # rejects the configuration with "trigger must be >= window".
             window = memory.keep if memory.keep is not None else 8
-            flow = Flow("memory")
-            ports = [flow.input(t).subclasses() for t in message_types]
             add_rolling_digest_summarizer(
                 flow,
                 source=ports,

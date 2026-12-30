@@ -27,6 +27,21 @@ entries are marked per the rule above. A few changes worth knowing if you're
 crossing them (see also [migrating.md](migrating.md) for porting from other
 frameworks):
 
+- **0.47.0** — additive operational line: `ToolPolicy` → HITL bridge
+  (`approve` → approval question, `deny` → blocked observation, `allow` →
+  execution, every evaluation traced); contracts schema v2 with `review_view`
+  and historical `as_of`/`review_within` views; explicit quarantine
+  dispositions, owner propagation, bounded retention and the trace-store
+  Quarantine review queue (`/hitl?tab=quarantine`, `/api/quarantine`,
+  `reactifact quarantine`); business-key `EffectLedger`/`PostgresEffectLedger`
+  migrations and `LedgerOutboxDispatcher`; warehouse `TableSnapshot` capture;
+  token-aware context/history compaction (`add_token_budget_compactor`,
+  `TokenBudgetHistoryCompactor`, `ChatMemory(max_tokens=...)`,
+  `ObservationStoreCompactor(max_tokens=...)`); shared `PostgresPool` and
+  real-PG conformance; trace-to-test ergonomics (seed filters/redaction,
+  `written_types`, golden verify, CLI flags); HMAC/HTTP attestation verifiers;
+  `JSONSource`/`SQLiteSource` and live SQLite/PostgreSQL warehouse adapters;
+  `ToolPacing` rate limits/circuit breakers. Additive: no breaking changes.
 - **0.46.0** — provider parity and tooling hardening: Anthropic/Gemini native
   tool calling, reasoning/thinking separated as `LLMResponse.reasoning`/
   `LLMCall.reasoning`, Anthropic forced-tool and Gemini `responseSchema`

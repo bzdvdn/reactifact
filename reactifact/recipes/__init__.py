@@ -114,6 +114,15 @@ from .cleanup import (
     add_prefixed_cleanup,
     add_scoped_cleanup,
 )
+from .context_budget import (
+    HeuristicTokenCounter,
+    TokenBudgetHistoryCompactor,
+    TokenCounter,
+    add_token_budget_compactor,
+    history_tokens,
+    message_tokens,
+    truncate_to_tokens,
+)
 from .conversation import (
     Conversation,
     ConversationMessage,
@@ -265,6 +274,13 @@ __all__ = [
     "TurnContext",
     "add_turn_context",
     "add_rolling_digest_summarizer",
+    "add_token_budget_compactor",
+    "HeuristicTokenCounter",
+    "TokenBudgetHistoryCompactor",
+    "TokenCounter",
+    "history_tokens",
+    "message_tokens",
+    "truncate_to_tokens",
     "add_window_pruner",
     "add_window_summarizer",
     "TurnFacts",

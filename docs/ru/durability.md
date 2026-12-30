@@ -32,7 +32,9 @@ index, а commit-операции `Create`/`Update` ссылаются на те
 `InMemoryKVBackend` сохраняют поведение полного blob'а.
 
 `PostgreSQLKVBackend` пулит соединения на event loop (`max_connections=`, по
-умолчанию 4) и оставляет путь append в **один SQL round trip**: `append_if_room`
+умолчанию 4; передайте общий `PostgresPool` через `pool=`, чтобы делить
+соединения с `PostgresStore`, или используйте его как async context manager) и
+оставляет путь append в **один SQL round trip**: `append_if_room`
 одним запросом проверяет наличие снапшота + порог `compact_every` и вставляет
 запись, а `load_bundle` забирает снапшот и журнал вместе. Для многошаговых ходов
 используйте `session_save_policy="per_turn"` — сохранение раз на ход, а не на

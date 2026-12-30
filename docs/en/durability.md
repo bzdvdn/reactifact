@@ -32,7 +32,9 @@ the new commits plus the current pending-event queue. `FileKVBackend` and
 `InMemoryKVBackend` keep the full-blob behavior.
 
 `PostgreSQLKVBackend` pools connections per event loop (`max_connections=`,
-default 4) and keeps the append path to **one SQL round trip**: `append_if_room`
+default 4; pass a shared `PostgresPool` via `pool=` to reuse connections with
+`PostgresStore`, or use it as an async context manager) and keeps the append
+path to **one SQL round trip**: `append_if_room`
 checks snapshot presence + the `compact_every` threshold and inserts the entry in
 one statement, while `load_bundle` fetches snapshot + append log together.
 Pass `session_save_policy="per_turn"` when a turn spans several generations to

@@ -8,6 +8,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from ..context_builder import TokenCounter
 from ..resources import RuntimeResources
 
 
@@ -66,6 +67,12 @@ class ChatMemory:
     marker base like `ChatMessage` whose concrete types inherit from it. The
     memory agent wakes on every listed type (and, for a marker base, on its
     subclasses), so one window covers the whole thread.
+
+    `max_tokens` switches the summarizer from a fixed message count to the
+    token-budget compactor (`add_token_budget_compactor`): the digest text plus
+    the newest `keep` raw messages (default 1) must fit the estimated budget
+    under `token_counter` (default `HeuristicTokenCounter`). It requires
+    `summarize` + `summary_type`, like message-count summarization.
     """
 
     message_type: type[BaseModel] | Sequence[type[BaseModel]] | None = None
@@ -75,6 +82,8 @@ class ChatMemory:
     summary_type: type[BaseModel] | None = None
     build_summary: Callable[[str], BaseModel] | None = None
     digest_id: str = "digest"
+    max_tokens: int | None = None
+    token_counter: TokenCounter | None = None
     compact_commits: int | None = None
 
     def __post_init__(self) -> None:
@@ -89,6 +98,12 @@ class ChatMemory:
             raise ValueError("ChatMemory.compact_commits must be >= 1")
         if not self.digest_id:
             raise ValueError("ChatMemory.digest_id must be a non-empty string")
+        if self.max_tokens is not None and self.max_tokens < 1:
+            raise ValueError("ChatMemory.max_tokens must be >= 1")
+        if self.token_counter is not None and self.max_tokens is None:
+            raise ValueError("ChatMemory.token_counter requires max_tokens")
+        if self.max_tokens is not None and self.summarize is None:
+            raise ValueError("ChatMemory.max_tokens requires summarize")
         message_types = self.resolved_message_types()
         if self.summarize is not None:
             if self.summary_type is None:

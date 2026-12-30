@@ -35,6 +35,7 @@ from typing import Any, TypeVar
 from pydantic import BaseModel
 
 from reactifact.application import Application
+from reactifact.artifacts import Artifact
 from reactifact.audit import context_hash
 from reactifact.budget import RunStats
 from reactifact.config import RunConfig
@@ -517,17 +518,30 @@ class ScenarioLab:
         *,
         seed: Any | None = None,
         request: Mapping[str, Any] | None = None,
+        include_seed_types: Sequence[str] | None = None,
+        exclude_seed_types: Sequence[str] | None = None,
+        redact_fields: Sequence[str] = (),
+        max_string_chars: int | None = None,
         **kwargs: Any,
     ) -> Any:
         """Builds a `TraceScenario` bound to a new lab for `application`.
 
-        `seed=` overrides seed inference when trace payloads were clipped.
+        `seed=` overrides seed inference when trace payloads were clipped; the
+        seed filtering/redaction options mirror `scenario_from_trace`.
         `kwargs` are forwarded to `ScenarioLab(...)` (mode, faults, on_event,
         recording_path, ...).
         """
         from .trace_scenario import scenario_from_trace
 
-        scenario = scenario_from_trace(trace, seed=seed, request=request)
+        scenario = scenario_from_trace(
+            trace,
+            seed=seed,
+            request=request,
+            include_seed_types=include_seed_types,
+            exclude_seed_types=exclude_seed_types,
+            redact_fields=redact_fields,
+            max_string_chars=max_string_chars,
+        )
         scenario.lab = cls(application, **kwargs)
         return scenario
 
@@ -668,8 +682,11 @@ class ScenarioLab:
         an injected `CurrentRequest`.
         """
         context = Context(resources=self._build_resources())
-        for data in seed:
-            context.create(data)
+        for item in seed:
+            if isinstance(item, Artifact):
+                context.create(item.data, id=item.id)
+            else:
+                context.create(item)
         return await _execute_turn(
             application=self._app,
             agents=self._agents,

@@ -3,14 +3,13 @@
 Полный референс `Source`/`SourceRef` — [из docstring'ов](../reference/sources.md).
 
 **Source** — это способность получать информацию. Векторный поиск — одна из
-стратегий, не единственная: файловая система, CSV и веб (`WebSource`) уже
-такие же первоклассные, а **эмбеддинги не обязательны**. Протокол `Source`
-(`reactifact/sources.py`) специально маленький, чтобы этот список рос
-добавлением реализаций, а не изменением абстракции — прямой API, поиск по
-ключевым словам и SQL-классы `Source` в роадмапе, но ещё не реализованы (см.
-[roadmap](../roadmap.md#next)); не рассчитывайте на них, пока не появятся.
-Протокол захвата warehouse-снимков (`WarehouseSource`/`TableSnapshot`, см.
-ниже) существует для аудита SQL/table-чтений, но это не реализация `Source`.
+стратегий, не единственная: файловая система, CSV, JSON-файлы, таблицы SQLite
+и веб (`WebSource`) уже такие же первоклассные, а **эмбеддинги не обязательны**.
+Протокол `Source` (`reactifact/sources.py`) специально маленький, чтобы этот
+список рос добавлением реализаций, а не изменением абстракции. У протокола
+захвата warehouse-снимков (`WarehouseSource`/`TableSnapshot`, см. ниже) есть
+живые адаптеры `SQLiteWarehouseSource`/`PostgresWarehouseSource` для аудита
+SQL/table-чтений; это протокол захвата, а не query-time `Source`.
 Источники живут в `Context.resources.sources`.
 
 `Source` отвечает на вопрос *как искать во время запроса*. Чтобы построить и
@@ -22,13 +21,27 @@
 
 ```python
 from reactifact import Context, RuntimeResources
-from reactifact.sources import CSVSource, FileSystemSource, WebSource
+from reactifact.sources import (
+    CSVSource,
+    FileSystemSource,
+    JSONSource,
+    SQLiteSource,
+    WebSource,
+)
 
 ctx = Context(
     resources=RuntimeResources(
         sources={
             "docs": FileSystemSource("./docs"),                 # по ключевым словам по умолчанию
             "catalog": CSVSource("data/"),                      # каталог с .csv-файлами
+            "json": JSONSource("data/json/"),                   # JSON + сырые байты
+            "ledger": SQLiteSource(                             # поиск по текстовым колонкам
+                "app.db",
+                table="refunds",
+                locator_column="id",
+                text_columns=("title", "body"),
+                title_column="title",
+            ),
             "web": WebSource(["https://example.com/docs"]),     # страницы тянутся лениво
         }
     )
@@ -58,12 +71,14 @@ class SourceRef(BaseModel):
 (`ref:{stable_id}:{owner_id}` в `add_search_sources`), так что повторные поиски
 идемпотентны.
 
-## Три встроенных источника
+## Встроенные источники
 
 | Источник | Назначение | Примечания |
 | --- | --- | --- |
 | `FileSystemSource` | поиск по ключевым словам по локальным файлам | `scorer` опционален; по умолчанию — пересечение слов |
 | `CSVSource` | запрос к каталогу/таблице, возвращает структурированные строки | детерминированно, без эмбеддингов |
+| `JSONSource` | локальные `.json`-файлы; возвращает разобранный JSON | фиксирует сырые байты + `application/json` |
+| `SQLiteSource` | поиск по ключевым словам в текстовых колонках SQLite | соединение на операцию; `resolve` возвращает dict строки; идентификаторы валидируются, `where` — доверенный SQL |
 | `WebSource` | живой веб: поиск + **ленивое** разрешение страниц | тянет *обещанные* документы по требованию |
 
 ## Ленивая материализация
@@ -140,6 +155,14 @@ check = verify_table_snapshot(
     environment=live_environment,
 )
 ```
+
+`SQLiteWarehouseSource` и `PostgresWarehouseSource` реализуют этот протокол
+из коробки: SQLite выполняет read-only запросы к файлу (и сообщает версию
+движка); PostgreSQL переводит транзакцию в read-only, использует именованные
+плейсхолдеры `%(name)s` и при возможности фиксирует
+`txid_current_snapshot()`/`CURRENT_TIMESTAMP` как временную идентичность. У
+SQLite нет авторитетного snapshot id, поэтому для полного receipt'а
+архивируйте байты результата (`capture_store=`).
 
 `query_sha256` покрывает канонический запрос, привязанные параметры и контракт
 извлечения; `result_sha256` фиксирует точные байты результата;

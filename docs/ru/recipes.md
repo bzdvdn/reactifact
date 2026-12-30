@@ -430,6 +430,50 @@ LLM при `resources.llm is None`, и откатывается на
 `previous + "\n" + history` (обрезанный), если провайдер бросил исключение,
 вернул `None` или пустой текст. `fallback=` переопределяет это поведение.
 
+### Token-aware компакция
+
+Токенные бюджеты дополняют счётные memory-рецепты, когда разговор должен
+влезть в контекстное окно провайдера. `add_token_budget_compactor` измеряет
+предыдущий digest плюс все собранные сообщения через `TokenCounter` (по
+умолчанию `HeuristicTokenCounter`, ~3.5 символа/токен) и сворачивает старые
+сообщения в digest только когда суммарная оценка превышает `max_tokens`;
+последние `keep_recent` сообщений остаются сырыми (минимум одно сохраняется
+всегда — `max_tokens` мягкий предел):
+
+```python
+from reactifact.flow import Flow
+from reactifact.recipes import add_token_budget_compactor
+
+flow = Flow("chat")
+message = flow.input(Msg)
+add_token_budget_compactor(
+    flow,
+    source=message,
+    artifact_type=Digest,
+    max_tokens=2_000,
+    keep_recent=2,
+    summarize=summarize,     # (resources, previous, stale) -> str | None
+    build=Digest,            # или build=lambda text: Digest(text=text)
+    name="memory",
+)
+```
+
+- `ChatMemory(max_tokens=2_000, summarize=..., summary_type=Digest)` включает
+  этот компактор вместо счётного rolling digest; `keep` задаёт минимум
+  последних сырых сообщений (по умолчанию 1); `token_counter=` подключает
+  реальный токенизатор.
+- `TokenBudgetHistoryCompactor(max_tokens=..., token_counter=..., summarize=,
+  keep_recent=1)` — аналог для транскрипта `ToolLoop`: он сохраняет последние
+  группы сообщений (assistant с `tool_calls` остаётся вместе со своими tool-
+  ответами), а старые заменяет одним ограниченным summary-сообщением.
+  Передайте `ToolLoop(history_max_tokens=2_500, history_token_counter=...,
+  history_keep_recent=1, history_summarize=...)`, чтобы подключить его к
+  базовому hook'у `compact_history` без подкласса; оценки помогают проверить
+  `history_tokens`, `message_tokens` и `truncate_to_tokens`.
+- `ObservationStoreCompactor(store, keep_recent=..., max_tokens=...)` добавляет
+  токенный лимит на inline-окно последних tool-наблюдений (самое новое всё
+  равно остаётся inline, более старые сворачиваются в `obs://<id>`).
+
 ## Ветвление через union-возвраты
 
 В typed Flow ветвление задаётся нодой, возвращающей union; каждый вариант
@@ -636,7 +680,15 @@ effects.create(Answer(text=result.text))
   `PendingQuestion(kind=approve)`, а `deny` — заблокированное observation.
 - `compact_history(history, observations, round_no)` вызывается после раунда
   и folding и может переписывать/сжимать историю (token-aware pruning или
-  ссылки на внешний observation store).
+  ссылки на внешний observation store). `history_max_tokens=` (с опциональными
+  `history_token_counter=`, `history_keep_recent=`, `history_summarize=`)
+  включает встроенный `TokenBudgetHistoryCompactor` в базовый hook.
+- `tool_pacing=ToolPacing(max_concurrent=..., rate_limit=ToolRateLimit(...),
+  per_tool_rate_limits={...}, circuit_breaker=CircuitBreakerPolicy(...))`
+  ограничивает параллельные tool-вызовы, рейт-лимитит попытки и открывает
+  per-tool circuit breaker; пока он открыт, вызов возвращает типизированное
+  `CIRCUIT_OPEN`-observation (`ToolError(code="CIRCUIT_OPEN")`) без исполнения,
+  а после `cooldown_seconds` разрешает одну half-open пробу.
 - `on_tool_result(observation)` получает полный санитизированный
   `ToolObservation` (включая `result`/`data`) до усечения для промпта.
 - `on_event(event: ToolLoopEvent)` получает типизированные события:
@@ -798,9 +850,11 @@ loop = StoredLoop(
   или SQL-таблица.
 - `InMemoryObservationStore` — эталонная реализация без настройки (не
   переживает перезапуск).
-- `ObservationStoreCompactor(store, keep_recent=N)` сохраняет наблюдения и
-  сворачивает старые tool-сообщения в `obs://<id> — <summary>`, оставляя
-  последние `N` полными. `save_all=True` (по умолчанию) сохраняет все
+- `ObservationStoreCompactor(store, keep_recent=N, max_tokens=None)` сохраняет
+  наблюдения и сворачивает старые tool-сообщения в `obs://<id> — <summary>`,
+  оставляя последние `N` полными; с `max_tokens=` inline-окно дополнительно
+  ограничивается оценкой токенов (`token_counter=`). Самое новое inline-
+  сообщение остаётся всегда. `save_all=True` (по умолчанию) сохраняет все
   наблюдения заранее; `save_all=False` — только свёрнутые. Сводку меняют
   через `summarize_observation` или `summary=`.
 - `make_observation_read_tool(store)` возвращает постраничный инструмент

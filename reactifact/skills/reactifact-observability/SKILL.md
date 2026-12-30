@@ -72,11 +72,15 @@ digest, source revision, extractor identity/config and retrieval params;
 `AuditReport.captures` surfaces them, `FileCaptureStore`/`InMemoryCaptureStore`
 archive raw bytes, `verify_capture_bytes` checks the digest and
 `verify_extraction` returns `match`/`drift`/`unverifiable`. Attestations are
-optional records checked by a caller-supplied verifier (`output_sha256`
-supports byte-identical collision checks); `duplicate_attestation_keys` and
-`duplicate_attestation_outputs` plus `CaptureReceipt` collision fields flag
-aliasing/identical outputs as signals, not proof of truth or independence —
-the framework does not claim either from inside.
+optional records checked by a verifier; built-ins are `HmacAttestationVerifier`
+(stdlib HMAC-SHA256 `sign`/`verify` with key ids) and
+`HttpAttestationVerifier` (POSTs to an external endpoint expecting
+`{"valid": bool}`, fail-closed); custom `AttestationVerifier` callables still
+work (`output_sha256` supports byte-identical collision checks).
+`duplicate_attestation_keys` and `duplicate_attestation_outputs` plus
+`CaptureReceipt` collision fields flag aliasing/identical outputs as signals,
+not proof of truth or independence — the framework does not claim either from
+inside.
 
 Warehouse/table reads pin a time-slice with `WarehouseSource`/`TableSnapshot`:
 `query_sha256` (canonical query + params + extraction contract)`,
@@ -87,14 +91,21 @@ bytes. `verify_table_snapshot` reports `match`, `drift`, `unverifiable`,
 `same_extraction_newer_engine` or `environment_drift` — matching bytes at a
 different snapshot id/as-of is `drift`, never clean; direct DB/tool reads
 without capture stay partial. `AuditReport.table_snapshots` renders the pinned
-snapshots; this protocol is not a `Source` implementation.
+snapshots; `SQLiteWarehouseSource`/`PostgresWarehouseSource` are live
+`WarehouseSource` adapters (read-only SQL, engine environment metadata,
+Postgres snapshot identity); this protocol is not a `Source` implementation.
 
 PostgreSQL-backed stores (`PostgresStore`, `PostgreSQLKVBackend`,
-`PostgresDocumentArchive`, `PostgresJobLedger`, `PgVectorIndex`) default to the
-`reactifact` schema; pass `schema="public"`/`schema=None` for legacy
-search_path tables or another identifier for a custom namespace. If legacy
-tables exist in the current schema while `reactifact` is empty, initialization
-raises an actionable error instead of silently showing empty data.
+`PostgresDocumentArchive`, `PostgresJobLedger`, `PostgresEffectLedger`,
+`PgVectorIndex`) default to the `reactifact` schema; pass
+`schema="public"`/`schema=None` for legacy search_path tables or another
+identifier for a custom namespace. If legacy tables exist in the current
+schema while `reactifact` is empty, initialization raises an actionable error
+instead of silently showing empty data. `PostgresPool` (`reactifact.postgres`)
+is the shared async pool: pass `pool=` to `PostgresStore` and
+`PostgreSQLKVBackend` to reuse one bounded connection set, check health with
+`pool.ping()`/`store.ping()`, and close only the owner (`aclose()`; borrowing
+stores leave it open).
 
 ## Trace table columns
 

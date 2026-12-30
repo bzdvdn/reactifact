@@ -26,8 +26,11 @@ class MemorySource(Source):
         ...  # materialize one ref
 ```
 
-Built-ins: `FileSystemSource`, `CSVSource`, `WebSource`; the optional knowledge
-layer adds `IndexSource` over a `KnowledgePipeline`.
+Built-ins: `FileSystemSource`, `CSVSource`, `JSONSource`, `SQLiteSource`,
+`WebSource`; the optional knowledge layer adds `IndexSource` over a
+`KnowledgePipeline`. Warehouse/table audit capture has live
+`SQLiteWarehouseSource`/`PostgresWarehouseSource` adapters (see
+`reactifact-observability`), separate from query-time `Source`s.
 
 `SourceRef` fields: `source_id`, `locator`, `fragment`, `metadata`, `score`,
 `title`, `excerpt`, `query_id`. `stable_id()` hashes `source_id:locator` plus

@@ -173,10 +173,15 @@ snapshot; drift падает.
 Превратите завершённый `RunTrace` в переиспользуемый JSON-сценарий через
 `scenario_from_trace(trace)`. Он выводит seed-артефакты из внешних чтений
 (чтений артефакта, который не писался во время запуска) и сохраняет outcome,
-исполнявшиеся агенты, имена инструментов и опциональные поля запроса. Если
-payload seed был обрезан лимитами trace (JSON заканчивается на `…`), извлечение
-бросает `ScenarioError` — передайте `seed=` явно (Pydantic-модель, `Artifact`
-или их последовательность):
+исполнявшиеся агенты, имена инструментов, типы записанных артефактов и
+опциональные поля запроса. Если payload seed был обрезан лимитами trace (JSON
+заканчивается на `…`), извлечение бросает `ScenarioError` — передайте `seed=`
+явно (Pydantic-модель, `Artifact` или их последовательность). Для коммитимого
+fixture'а из production trace фильтруйте seed'ы через
+`include_seed_types=`/`exclude_seed_types=`, убирайте чувствительные ключи
+через `redact_fields=("email", ...)` (рекурсивно заменяются на
+`"[redacted]"`) и ограничивайте длинные строковые листья через
+`max_string_chars=` (добавляет `…[truncated]`):
 
 ```python
 # not-run: illustrative
@@ -195,12 +200,17 @@ bound = ScenarioLab.from_trace(app, result.trace, seed=Question(text="hello"))
 verified = await bound.verify()
 ```
 
-`verify()` перезапускает seed(ы) и бросает `AssertionFailure`, если разошлись
-outcome, выполненные инструменты или набор агентов. Экспорт сценария есть и в
-CLI:
+`verify()` перезапускает seed(ы) — сохраняя записанные id артефактов, чтобы
+`context_hash`/golden snapshot оставались стабильными — и бросает
+`AssertionFailure`, если разошлись outcome, выполненные инструменты, набор
+агентов или `written_types`. Передайте `golden="tests/golden/run.json"` (и
+`update_golden=True` или `REACTIFACT_GOLDEN_UPDATE=1`), чтобы заодно
+проверить/обновить golden snapshot. Экспорт сценария есть и в CLI:
 
 ```bash
-reactifact scenario --from-trace traces.db --run-id <id> --output scenario.json
+reactifact scenario --from-trace traces.db --run-id <id> --output scenario.json \
+  --seed-type Question --redact-field email --max-string-chars 2000 \
+  --request-json '{"tenant": "acme"}'
 # или прочитать trace из Postgres через --dsn postgresql://...
 ```
 

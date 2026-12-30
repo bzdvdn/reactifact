@@ -3,15 +3,14 @@
 The full source and `SourceRef` reference is [rendered from docstrings](../reference/sources.md).
 
 A **Source** is a retrieval capability. Vector search is one strategy, not
-*the* strategy — the filesystem, CSV, and the web (`WebSource`) are equally
-first-class today, and **embeddings are optional**. The `Source` protocol
-(`reactifact/sources.py`) is intentionally small so this list grows by adding
-implementations, not by changing the abstraction — direct API, keyword, and
-SQL `Source` classes are on the roadmap, not yet shipped (see
-[roadmap](../roadmap.md#next)); don't reach for them until they land. The
+*the* strategy — the filesystem, CSV, JSON files, SQLite tables and the web
+(`WebSource`) are equally first-class today, and **embeddings are optional**.
+The `Source` protocol (`reactifact/sources.py`) is intentionally small so this
+list grows by adding implementations, not by changing the abstraction. The
 warehouse snapshot capture protocol (`WarehouseSource`/`TableSnapshot`, see
-below) exists for SQL/table read auditing, but it is not a `Source`
-implementation. Sources live in `Context.resources.sources`.
+below) has live `SQLiteWarehouseSource`/`PostgresWarehouseSource` adapters for
+SQL/table read auditing; it is a capture protocol, not a query-time `Source`.
+Sources live in `Context.resources.sources`.
 
 A `Source` answers *how to retrieve at query time*. To build and incrementally
 update an index from documents, use [`reactifact.knowledge`](knowledge.md) and
@@ -22,13 +21,27 @@ there is no `EmbeddingSource` in the core anymore, only the optional
 
 ```python
 from reactifact import Context, RuntimeResources
-from reactifact.sources import CSVSource, FileSystemSource, WebSource
+from reactifact.sources import (
+    CSVSource,
+    FileSystemSource,
+    JSONSource,
+    SQLiteSource,
+    WebSource,
+)
 
 ctx = Context(
     resources=RuntimeResources(
         sources={
             "docs": FileSystemSource("./docs"),                 # keyword by default
             "catalog": CSVSource("data/"),                      # a directory of .csv files
+            "json": JSONSource("data/json/"),                   # parsed JSON files + raw bytes
+            "ledger": SQLiteSource(                             # keyword over table rows
+                "app.db",
+                table="refunds",
+                locator_column="id",
+                text_columns=("title", "body"),
+                title_column="title",
+            ),
             "web": WebSource(["https://example.com/docs"]),     # pages are fetched lazily
         }
     )
@@ -57,12 +70,14 @@ deterministic artifact ids (`ref:{stable_id}:{owner_id}` in `add_search_sources`
 so repeated searches are
 idempotent.
 
-## The three built-in sources
+## Built-in sources
 
 | Source | Purpose | Notes |
 | --- | --- | --- |
 | `FileSystemSource` | keyword search over local files | `scorer` optional; keyword overlap by default |
 | `CSVSource` | query catalog/price rows, returns structured rows | deterministic, no embeddings |
+| `JSONSource` | local `.json` files; returns parsed JSON | captures original raw bytes + `application/json` |
+| `SQLiteSource` | keyword search over configured SQLite text columns | connection per operation; `resolve` returns a row dict; identifiers validated, `where` is trusted SQL |
 | `WebSource` | live web: search + **lazy** page resolution | fetches the *promised* docs on demand |
 
 ## Lazy materialization
@@ -137,6 +152,14 @@ check = verify_table_snapshot(
     environment=live_environment,
 )
 ```
+
+`SQLiteWarehouseSource` and `PostgresWarehouseSource` implement this protocol
+out of the box: SQLite runs read-only file queries (and reports its engine
+version); PostgreSQL sets the transaction read-only, uses named `%(name)s`
+placeholders and records `txid_current_snapshot()`/`CURRENT_TIMESTAMP` as
+temporal identity when available. SQLite has no source-authoritative snapshot
+id, so archive result bytes (`capture_store=`) when a complete receipt is
+needed.
 
 `query_sha256` covers the canonical query, bound params and extraction
 contract; `result_sha256` pins exact result bytes; `snapshot_id`/`as_of` are

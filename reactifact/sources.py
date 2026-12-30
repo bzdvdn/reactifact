@@ -5,7 +5,9 @@ import csv
 import hashlib
 import html as _html
 import io
+import json
 import re
+import sqlite3
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -349,6 +351,201 @@ class _CachedWebPage:
     raw: bytes = b""
     content_type: str = ""
     source_revision: str = ""
+
+
+class JSONSource(Source):
+    """Local JSON file source; search is keyword scoring over file contents.
+
+    Mirrors `FileSystemSource`/`CSVSource`: `search()` scans JSON files under
+    `root` (fan-out offloaded to a thread by `asearch`), `resolve()` returns
+    the parsed JSON value, and `resolve_captured()` pins the original raw bytes
+    with `application/json` content type.
+    """
+
+    def __init__(
+        self,
+        root: str,
+        source_id: str = "json",
+        extensions: tuple[str, ...] = (".json",),
+        scorer: Callable[[str, str], float] | None = None,
+    ):
+        super().__init__(source_id=source_id)
+        self.root = Path(root)
+        self.extensions = extensions
+        self.scorer = scorer or _token_overlap_score
+
+    @staticmethod
+    def _parse(data: bytes) -> Any:
+        return json.loads(data.decode("utf-8"))
+
+    def search(self, query: str, limit: int = 10) -> list[SourceRef]:
+        if not self.root.exists():
+            return []
+        results: list[SourceRef] = []
+        for path in sorted(self.root.rglob("*")):
+            if not path.is_file() or path.suffix.lower() not in self.extensions:
+                continue
+            try:
+                parsed = self._parse(path.read_bytes())
+            except (OSError, ValueError):
+                continue
+            text = json.dumps(parsed, ensure_ascii=False, default=str)
+            score = self.scorer(text, query)
+            if score <= 0:
+                continue
+            results.append(
+                SourceRef(
+                    source_id=self.source_id,
+                    locator=str(path.relative_to(self.root)),
+                    metadata={"structured": True},
+                    score=round(score, 3),
+                    title=path.name,
+                    excerpt=text[:200],
+                )
+            )
+        results.sort(key=lambda r: r.score or 0.0, reverse=True)
+        return results[:limit]
+
+    async def asearch(self, query: str, limit: int = 10) -> list[SourceRef]:
+        return await asyncio.to_thread(self.search, query, limit)
+
+    async def resolve(self, ref: SourceRef) -> Any:
+        full_path = self.root / ref.locator
+        if not full_path.exists():
+            raise FileNotFoundError(f"JSON file not found: {full_path}")
+        data = await asyncio.to_thread(full_path.read_bytes)
+        return self._parse(data)
+
+    async def resolve_captured(self, ref: SourceRef) -> ResolvedSource:
+        full_path = self.root / ref.locator
+        if not full_path.exists():
+            raise FileNotFoundError(f"JSON file not found: {full_path}")
+        data = await asyncio.to_thread(full_path.read_bytes)
+        return ResolvedSource(
+            content=self._parse(data),
+            raw=data,
+            content_type="application/json",
+            complete=True,
+        )
+
+
+_IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def _sql_identifier(name: str, *, kind: str = "identifier") -> str:
+    if not isinstance(name, str) or not _IDENTIFIER_RE.fullmatch(name):
+        raise ValueError(f"SQLite source {kind} must be a simple identifier: {name!r}")
+    return f'"{name}"'
+
+
+class SQLiteSource(Source):
+    """SQLite table source: keyword search over configured text columns.
+
+    The connection is opened per operation (and search offloaded to a worker
+    thread via `asearch`), so one source can be shared across turns without
+    holding a live connection. `resolve()` returns the matched row as a dict.
+    `where` is trusted developer SQL (not user input); table/column names are
+    validated as simple identifiers.
+    """
+
+    def __init__(
+        self,
+        database: str | Path,
+        *,
+        table: str,
+        source_id: str = "sqlite",
+        locator_column: str = "id",
+        text_columns: tuple[str, ...] = (),
+        title_column: str = "",
+        where: str = "",
+        scorer: Callable[[str, str], float] | None = None,
+    ):
+        super().__init__(source_id=source_id)
+        if not text_columns:
+            raise ValueError("SQLiteSource requires at least one text column")
+        self.database = str(database)
+        self.table = _sql_identifier(table, kind="table")
+        self.locator_column = locator_column
+        self.text_columns = tuple(text_columns)
+        self.title_column = title_column
+        self.where = where
+        self.scorer = scorer or _token_overlap_score
+        self._locator_q = _sql_identifier(locator_column, kind="column")
+        self._text_q = tuple(
+            _sql_identifier(column, kind="column") for column in self.text_columns
+        )
+        self._title_q = (
+            _sql_identifier(title_column, kind="column") if title_column else ""
+        )
+
+    def _connect(self) -> sqlite3.Connection:
+        connection = sqlite3.connect(self.database)
+        connection.row_factory = sqlite3.Row
+        return connection
+
+    def search(self, query: str, limit: int = 10) -> list[SourceRef]:
+        select_columns = [
+            self._locator_q,
+            *([self._title_q] if self._title_q else []),
+            *self._text_q,
+        ]
+        sql = f"SELECT {', '.join(select_columns)} FROM {self.table}"
+        if self.where:
+            sql += f" WHERE {self.where}"
+        connection = self._connect()
+        try:
+            rows = connection.execute(sql).fetchall()
+        except sqlite3.Error:
+            return []
+        finally:
+            connection.close()
+        results: list[SourceRef] = []
+        for row in rows:
+            values = dict(row)
+            locator_value = values.get(self.locator_column)
+            if locator_value is None:
+                continue
+            text = " ".join(
+                str(values.get(column) or "") for column in self.text_columns
+            )
+            score = self.scorer(text, query)
+            if score <= 0:
+                continue
+            title = (
+                str(values.get(self.title_column) or "")
+                if self.title_column
+                else str(locator_value)
+            )
+            results.append(
+                SourceRef(
+                    source_id=self.source_id,
+                    locator=str(locator_value),
+                    metadata={"structured": True},
+                    score=round(score, 3),
+                    title=title,
+                    excerpt=" ".join(text.split())[:200],
+                )
+            )
+        results.sort(key=lambda r: r.score or 0.0, reverse=True)
+        return results[:limit]
+
+    async def asearch(self, query: str, limit: int = 10) -> list[SourceRef]:
+        return await asyncio.to_thread(self.search, query, limit)
+
+    async def resolve(self, ref: SourceRef) -> dict[str, Any]:
+        connection = self._connect()
+        try:
+            row = connection.execute(
+                f"SELECT * FROM {self.table} WHERE {self._locator_q} = ? LIMIT 1",
+                (ref.locator,),
+            ).fetchone()
+        finally:
+            connection.close()
+        if row is None:
+            raise FileNotFoundError(
+                f"SQLite row not found: {ref.locator!r} in {self.table}"
+            )
+        return dict(row)
 
 
 class WebSource(Source):

@@ -119,15 +119,22 @@ LLM-in-the-loop test deterministic in CI.
 Turn a finished `RunTrace` into a reusable `TraceScenario` with
 `scenario_from_trace(trace)` (exported from `reactifact.testing`). It infers
 seed artifacts from external reads (artifacts read but not written during the
-run) and captures outcome, agents, tools and optional request; if a seed was
-clipped in the trace, pass `seed=` explicitly or extraction raises
-`ScenarioError`. `TraceScenario.save()/load()` round-trip JSON, and
-`await scenario.verify(lab)` reruns the seed and fails with `AssertionFailure`
-if outcome, tools or agents drift. `ScenarioLab.from_trace(app, trace)` binds a
-fresh lab directly.
+run) and captures outcome, agents, tools, written artifact types and optional
+request; if a seed was clipped in the trace, pass `seed=` explicitly or
+extraction raises `ScenarioError`. For a committable production fixture filter
+seeds with `include_seed_types=`/`exclude_seed_types=`, redact keys with
+`redact_fields=("email", ...)` (recursive `"[redacted]"`), and cap long
+strings with `max_string_chars=`. `TraceScenario.save()/load()` round-trip
+JSON, and `await scenario.verify(lab)` reruns the seed (preserving recorded
+artifact ids for stable context hashes/goldens) and fails with
+`AssertionFailure` if outcome, tools, agents or `written_types` drift; pass
+`golden="..."`/`update_golden=True` to assert/update a golden snapshot in the
+same call. `ScenarioLab.from_trace(app, trace)` binds a fresh lab directly.
 
 ```bash
-reactifact scenario --from-trace traces.db --run-id <id> --output scenario.json
+reactifact scenario --from-trace traces.db --run-id <id> --output scenario.json \
+  --seed-type Question --redact-field email --max-string-chars 2000 \
+  --request-json '{"tenant": "acme"}'
 # or --dsn postgresql://... to read the trace from PostgresStore
 ```
 

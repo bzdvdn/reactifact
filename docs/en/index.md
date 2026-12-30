@@ -43,6 +43,12 @@ steps, and a turn can pause for a human (`PendingQuestion`). But for “typed ap
 with DI”, it is a much closer mental model than a task queue.
 </details>
 
+**Recent (0.47.0)** — additive operational layer: `ToolPolicy` → HITL,
+quarantine review queue and retention, PostgreSQL effect ledger/outbox,
+token-aware compaction, shared `PostgresPool`, trace-to-test ergonomics,
+attestation/source/warehouse adapters and `ToolPacing`. No breaking changes;
+see the [CHANGELOG](https://github.com/bzdvdn/reactifact/blob/master/CHANGELOG.md).
+
 ## Choose your path
 
 | I want to… | Start with | Then |

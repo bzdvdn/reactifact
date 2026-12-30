@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import copy
-import inspect
 import json
 import os
 import sqlite3
@@ -12,7 +11,7 @@ import urllib.parse
 import uuid
 import weakref
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any, cast
 
@@ -22,6 +21,8 @@ from ._pg_schema import (
     qualify_pg_sql,
     validate_pg_schema,
 )
+from .postgres import PostgresPool
+from .postgres import _safe_close as _safe_close_pg
 
 
 class CheckpointBackend(ABC):
@@ -509,61 +510,6 @@ class SQLiteBackend(CheckpointBackend):
         await self._sql.aclose()
 
 
-class _KVPostgresPool:
-    """Small asyncio semaphore connection pool for the Postgres KV backend."""
-
-    def __init__(self, max_connections: int):
-        self._sem = asyncio.Semaphore(max(1, int(max_connections)))
-        self._idle: list[Any] = []
-        self._closed = False
-
-    async def acquire(self, connect: Callable[[], Awaitable[Any]]) -> Any:
-        await self._sem.acquire()
-        if self._closed:
-            self._sem.release()
-            raise RuntimeError("PostgreSQLKVBackend is closed")
-        while self._idle:
-            conn = self._idle.pop()
-            if not getattr(conn, "closed", False) and not getattr(
-                conn, "broken", False
-            ):
-                return conn
-        try:
-            return await connect()
-        except BaseException:
-            self._sem.release()
-            raise
-
-    async def release(self, conn: Any, *, discard: bool = False) -> None:
-        if (
-            self._closed
-            or discard
-            or getattr(conn, "closed", False)
-            or getattr(conn, "broken", False)
-        ):
-            await _safe_close_pg(conn)
-        else:
-            self._idle.append(conn)
-        self._sem.release()
-
-    async def close(self) -> None:
-        self._closed = True
-        while self._idle:
-            await _safe_close_pg(self._idle.pop())
-
-
-async def _safe_close_pg(conn: Any) -> None:
-    close = getattr(conn, "close", None)
-    if not callable(close):
-        return
-    try:
-        result = close()
-        if inspect.isawaitable(result):
-            await result
-    except Exception:
-        pass
-
-
 class PostgreSQLKVBackend(AppendBackend):
     """PostgreSQL KV backend (`kv_entries(key, data)`) — behind the `pg` extra.
 
@@ -595,6 +541,7 @@ class PostgreSQLKVBackend(AppendBackend):
         *,
         max_connections: int = 4,
         schema: str | None = DEFAULT_PG_SCHEMA,
+        pool: PostgresPool | None = None,
     ):
         from ._extras import require_extra
 
@@ -602,9 +549,8 @@ class PostgreSQLKVBackend(AppendBackend):
         self.dsn = dsn
         self.schema = validate_pg_schema(schema)
         self.max_connections = max(1, int(max_connections))
-        self._pools: weakref.WeakKeyDictionary[Any, _KVPostgresPool] = (
-            weakref.WeakKeyDictionary()
-        )
+        self._owns_pool = pool is None
+        self.pool = pool or PostgresPool(dsn, max_connections=self.max_connections)
         self._schema_locks: weakref.WeakKeyDictionary[Any, asyncio.Lock] = (
             weakref.WeakKeyDictionary()
         )
@@ -620,29 +566,16 @@ class PostgreSQLKVBackend(AppendBackend):
     def _q(self, sql: str) -> str:
         return qualify_pg_sql(sql, self.schema, ("kv_entries", "append_entries"))
 
-    def _pool(self) -> _KVPostgresPool:
-        loop = asyncio.get_running_loop()
-        pool = self._pools.get(loop)
-        if pool is None:
-            pool = _KVPostgresPool(self.max_connections)
-            self._pools[loop] = pool
-        return pool
-
     @contextlib.asynccontextmanager
     async def _lease(self) -> AsyncIterator[Any]:
-        pool = self._pool()
-        conn = await pool.acquire(self._new_connection)
-        self._conn = conn
-        broken = False
-        try:
-            yield conn
-        except BaseException:
-            broken = True
-            raise
-        finally:
-            if broken and self._conn is conn:
-                self._conn = None
-            await pool.release(conn, discard=broken)
+        async with self.pool.connection() as conn:
+            self._conn = conn
+            try:
+                yield conn
+            except BaseException:
+                if self._conn is conn:
+                    self._conn = None
+                raise
 
     async def _ensure_schema(self) -> None:
         if self._schema_ready:
@@ -872,11 +805,17 @@ class PostgreSQLKVBackend(AppendBackend):
         return int(row[0]) if row is not None else 0
 
     async def aclose(self) -> None:
-        pool = self._pools.pop(asyncio.get_running_loop(), None)
-        if pool is not None:
-            await pool.close()
+        """Closes the owned pool for the current loop (shared pools stay open)."""
+        if self._owns_pool:
+            await self.pool.aclose()
         extra = self._extra_conn
         self._extra_conn = None
         if extra is not None and not getattr(extra, "closed", False):
             await _safe_close_pg(extra)
         self._conn = None
+
+    async def __aenter__(self) -> PostgreSQLKVBackend:
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        await self.aclose()

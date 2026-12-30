@@ -290,7 +290,14 @@ print(report_to_json(report))
 ```
 
 When materialization pins its extraction step, the provenance chain also
-contains `SourceCapture` artifacts (`add_materialize_doc(..., capture=True)`,
+contains `HmacAttestationVerifier(keys, key_id=...)` is a built-in standard-library
+HMAC-SHA256 adapter (`sign(...)` produces a keyed `Attestation`; `verify(...)`
+checks subject binding, algorithm, key id and constant-time signature) and
+`HttpAttestationVerifier(url, ...)` POSTs the attestation + subject to an
+external endpoint expecting `{"valid": bool}` (fail-closed on errors;
+`transport=` accepts an `httpx` `MockTransport`). Both satisfy
+`AttestationVerifier`; use them instead of hand-rolling callable verifiers.
+`SourceCapture` artifacts (`add_materialize_doc(..., capture=True)`,
 or a source returning `resolve_captured`). `AuditReport.captures` lists each
 capture's source locator, status, raw-source SHA-256 and size, source revision,
 extractor identity/version/config hash, retrieval parameters and archive flag;
@@ -373,9 +380,12 @@ legacy or schema-incomplete payloads explicitly.
 `TableSnapshot` artifacts (warehouse/table reads with `query_sha256`,
 `result_sha256`, `snapshot_id`/`as_of` and environment metadata kept separate)
 are collected by `AuditReport.table_snapshots` and rendered as a **Table
-snapshots** section in the Markdown receipt. See [Testing](testing.md) for
-`WarehouseSource` capture and the verification verdicts (`match`, `drift`,
-`unverifiable`, `same_extraction_newer_engine`, `environment_drift`).
+snapshots** section in the Markdown receipt. `SQLiteWarehouseSource` and
+`PostgresWarehouseSource` are live `WarehouseSource` adapters (read-only SQL,
+engine/environment metadata, Postgres snapshot identity); see
+[Testing](testing.md) for `WarehouseSource` capture and the verification
+verdicts (`match`, `drift`, `unverifiable`, `same_extraction_newer_engine`,
+`environment_drift`).
 
 ### Retention (disk and audit)
 
@@ -677,8 +687,13 @@ local SQLite file.
 
 For a Postgres store serving many concurrent sessions, connections are pooled
 per event loop (`max_connections=`, default 4), span inserts are batched with
-`executemany`, and automatic retention pruning is amortized. Keep sink I/O off
-the turn's critical path with background export:
+`executemany`, and automatic retention pruning is amortized. `PostgresPool`
+(`reactifact.postgres`) is the shared async pool: pass `pool=` to
+`PostgresStore`/`PostgreSQLKVBackend` so traces, sessions and custom queries
+reuse one bounded connection set; closing a borrowing store leaves the pool
+open (the owner calls `await pool.aclose()`). `pool.ping()`/`store.ping()` is a
+`SELECT 1` health check; pools and lifecycle methods are per event loop. Keep
+sink I/O off the turn's critical path with background export:
 
 ```python
 from reactifact.tracing import PostgresStore, Tracer

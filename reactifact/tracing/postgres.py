@@ -1,4 +1,3 @@
-# mypy: ignore-errors
 """PostgreSQL trace sink: pushes `RunTrace` to PG and can serve it back.
 
 Requires the ``pg`` extra (psycopg async): imported lazily, so the `tracing`
@@ -25,7 +24,7 @@ import inspect
 import json
 import weakref
 from collections.abc import AsyncIterator, Sequence
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 
 from .._pg_schema import (
@@ -34,6 +33,7 @@ from .._pg_schema import (
     qualify_pg_sql,
     validate_pg_schema,
 )
+from ..postgres import PostgresLease, PostgresPool
 from ._shared import (
     SORT_COLUMNS,
     artifact_occurrences,
@@ -57,9 +57,11 @@ from .columns import (
 )
 from .hitl import (
     HITL_COLUMNS,
-    decode_hitl_row,
+    build_hitl_queue_query,
     hitl_patch_for_run,
+    hitl_queue_payload,
     hitl_row_for_update,
+    hitl_stats_sql,
     merge_hitl_row,
 )
 from .models import (
@@ -69,11 +71,15 @@ from .models import (
 )
 from .quarantine import (
     QUARANTINE_COLUMNS,
-    QUARANTINE_DISPOSITIONS,
+    build_quarantine_queue_query,
     decode_quarantine_row,
     merge_quarantine_row,
+    quarantine_disposition_where,
     quarantine_patch_for_run,
+    quarantine_queue_payload,
     quarantine_row_for_update,
+    quarantine_stats_sql,
+    validate_quarantine_disposition,
 )
 from .retention import RetentionPolicy
 
@@ -127,9 +133,9 @@ class _PgCursor:
 class _PgLease:
     """One checked-out pool connection; `close()` returns it to the pool."""
 
-    def __init__(self, raw: Any, pool: _PgPool, schema: str | None = None):
-        self._raw = raw
-        self._pool = pool
+    def __init__(self, lease: PostgresLease, schema: str | None = None):
+        self._lease = lease
+        self._raw = lease.connection
         self._schema = schema
         self._dirty = False
         self._broken = False
@@ -162,55 +168,7 @@ class _PgLease:
                         await result
                 except Exception:
                     self._broken = True
-        await self._pool.release(raw, discard=self._broken)
-
-
-class _PgPool:
-    """Small asyncio semaphore connection pool bound to one event loop."""
-
-    def __init__(self, max_connections: int):
-        self._sem = asyncio.Semaphore(max(1, int(max_connections)))
-        self._idle: list[Any] = []
-        self._closed = False
-
-    async def acquire(self, connect: Any) -> Any:
-        await self._sem.acquire()
-        if self._closed:
-            self._sem.release()
-            raise RuntimeError("PostgresStore is closed")
-        while self._idle:
-            raw = self._idle.pop()
-            if not getattr(raw, "closed", False):
-                return raw
-        try:
-            return await connect()
-        except BaseException:
-            self._sem.release()
-            raise
-
-    async def release(self, raw: Any, *, discard: bool = False) -> None:
-        if self._closed or discard or getattr(raw, "closed", False):
-            await self._safe_close(raw)
-        else:
-            self._idle.append(raw)
-        self._sem.release()
-
-    @staticmethod
-    async def _safe_close(raw: Any) -> None:
-        close = getattr(raw, "close", None)
-        if not callable(close):
-            return
-        try:
-            result = close()
-            if inspect.isawaitable(result):
-                await result
-        except Exception:
-            pass
-
-    async def close(self) -> None:
-        self._closed = True
-        while self._idle:
-            await self._safe_close(self._idle.pop())
+        await self._lease.release(discard=self._broken)
 
 
 class PostgresStore:
@@ -231,10 +189,11 @@ class PostgresStore:
         retention: RetentionPolicy | None = None,
         max_connections: int = 4,
         schema: str | None = DEFAULT_PG_SCHEMA,
+        pool: PostgresPool | None = None,
     ):
         from .._extras import require_extra
 
-        self._psycopg = require_extra("PostgresStore", "psycopg", "pg")
+        require_extra("PostgresStore", "psycopg", "pg")
         self.dsn = dsn
         self.schema = validate_pg_schema(schema)
         self.retention = retention or RetentionPolicy(max_runs=max_runs)
@@ -242,32 +201,23 @@ class PostgresStore:
         self.column_scan_limit = column_scan_limit
         self.max_session_runs = max_session_runs
         self.max_connections = max(1, int(max_connections))
-        self._pools: weakref.WeakKeyDictionary[Any, _PgPool] = (
-            weakref.WeakKeyDictionary()
-        )
+        self._owns_pool = pool is None
+        self.pool = pool or PostgresPool(dsn, max_connections=self.max_connections)
         self._schema_ready = False
         self._prune_exports = 0
 
-    def _pool(self) -> _PgPool:
-        loop = asyncio.get_running_loop()
-        pool = self._pools.get(loop)
-        if pool is None:
-            pool = _PgPool(self.max_connections)
-            self._pools[loop] = pool
-        return pool
-
     async def _connect(self) -> _PgLease:
-        pool = self._pool()
-        raw = await pool.acquire(
-            lambda: self._psycopg.AsyncConnection.connect(self.dsn)
-        )
-        return _PgLease(raw, pool, self.schema)
+        lease = await self.pool.acquire()
+        return _PgLease(lease, self.schema)
+
+    async def ping(self) -> bool:
+        """`SELECT 1` health check over the store's connection pool."""
+        return await self.pool.ping()
 
     async def aclose(self) -> None:
-        """Closes pooled connections for the current event loop."""
-        pool = self._pools.pop(asyncio.get_running_loop(), None)
-        if pool is not None:
-            await pool.close()
+        """Closes the owned pool for the current event loop (shared pools stay open)."""
+        if self._owns_pool:
+            await self.pool.aclose()
 
     async def __aenter__(self) -> PostgresStore:
         return self
@@ -589,7 +539,7 @@ class PostgresStore:
         if not items:
             return
 
-        import psycopg.types.json  # pyright: ignore[reportMissingImports]
+        import psycopg.types.json  # type: ignore[import-not-found]
 
         jsonify = lambda value: psycopg.types.json.Jsonb(value)  # noqa: E731
         await self._ensure_schema()
@@ -1853,111 +1803,40 @@ class PostgresStore:
     ) -> dict[str, Any]:
         await self._ensure_schema()
         now = datetime.now(UTC)
-        now_iso = now.isoformat()
-        where: list[str] = []
-        args: list[Any] = []
-        if scope is not None:
-            where.append("scope = %s")
-            args.append(scope)
-        if session_id is not None:
-            where.append("session_id = %s")
-            args.append(session_id)
-        if status == "answered":
-            where.append("answered = 1")
-        elif status == "waiting":
-            where.append("answered = 0 AND (expires_at = '' OR expires_at > %s)")
-            args.append(now_iso)
-        elif status == "expired":
-            where.append("answered = 0 AND expires_at != '' AND expires_at <= %s")
-            args.append(now_iso)
-        if kind is not None:
-            where.append("kind = %s")
-            args.append(kind)
-        if agent is not None:
-            where.append("asked_agent = %s")
-            args.append(agent)
-        if requested_by is not None:
-            where.append("requested_by = %s")
-            args.append(requested_by)
-        if answered_by is not None:
-            where.append("answered_by = %s")
-            args.append(answered_by)
-        if min_wait_ms is not None:
-            cutoff = (now - timedelta(milliseconds=min_wait_ms)).isoformat()
-            where.append(
-                "((answered = 1 AND COALESCE(wait_ms, 0) >= %s) OR "
-                "(answered = 0 AND asked_at != '' AND asked_at <= %s))"
-            )
-            args.extend([min_wait_ms, cutoff])
-        if q:
-            pattern = like(q)
-            where.append(
-                "("
-                "question LIKE %s ESCAPE '!' OR resolution LIKE %s ESCAPE '!' OR "
-                "question_id LIKE %s ESCAPE '!' OR session_id LIKE %s ESCAPE '!' OR "
-                "kind LIKE %s ESCAPE '!' OR asked_agent LIKE %s ESCAPE '!' OR "
-                "requested_by LIKE %s ESCAPE '!' OR answered_by LIKE %s ESCAPE '!' OR "
-                "asked_in_run_id LIKE %s ESCAPE '!' OR "
-                "answered_in_run_id LIKE %s ESCAPE '!')"
-            )
-            args.extend([pattern] * 10)
-        where_sql = (" WHERE " + " AND ".join(where)) if where else ""
-        sort_map = {
-            "asked_at": "asked_at",
-            "answered_at": "answered_at",
-            "updated_at": "updated_at",
-            "status": "answered",
-            "question": "question",
-            "session_id": "session_id",
-            "kind": "kind",
-            "wait_ms": "wait_ms",
-        }
-        sort_col = sort_map.get(sort, "asked_at")
-        direction = "ASC" if order.lower() == "asc" else "DESC"
+        plan = build_hitl_queue_query(
+            scope=scope,
+            session_id=session_id,
+            status=status,
+            kind=kind,
+            q=q,
+            agent=agent,
+            requested_by=requested_by,
+            answered_by=answered_by,
+            min_wait_ms=min_wait_ms,
+            sort=sort,
+            order=order,
+            placeholder="%s",
+            now=now,
+        )
         conn = await self._connect()
         try:
             async with conn.cursor() as cur:
                 await cur.execute(
-                    "SELECT COUNT(*), "
-                    "COALESCE(SUM(CASE WHEN answered = 0 AND "
-                    "(expires_at = '' OR expires_at > %s) THEN 1 ELSE 0 END), 0), "
-                    "COALESCE(SUM(CASE WHEN answered = 1 THEN 1 ELSE 0 END), 0), "
-                    "COALESCE(SUM(CASE WHEN answered = 0 AND expires_at != '' "
-                    "AND expires_at <= %s THEN 1 ELSE 0 END), 0), "
-                    "COUNT(DISTINCT session_id), "
-                    "AVG(CASE WHEN answered = 1 THEN wait_ms END) "
-                    f"FROM hitl_questions{where_sql}",
-                    (now_iso, now_iso, *args),
+                    hitl_stats_sql(plan.where_sql, placeholder="%s"),
+                    (plan.now_iso, plan.now_iso, *plan.args),
                 )
                 stats_row = await cur.fetchone()
                 await cur.execute(
                     f"SELECT {', '.join(HITL_COLUMNS)} "
-                    f"FROM hitl_questions{where_sql} "
-                    f"ORDER BY {sort_col} {direction}, question_id ASC "
+                    f"FROM hitl_questions{plan.where_sql} "
+                    f"ORDER BY {plan.sort_col} {plan.direction}, question_id ASC "
                     "LIMIT %s OFFSET %s",
-                    (*args, limit, offset),
+                    (*plan.args, limit, offset),
                 )
                 rows = await cur.fetchall()
         finally:
             await conn.close()
-        items = [
-            decode_hitl_row(dict(zip(HITL_COLUMNS, row, strict=False)), now=now)
-            for row in rows
-        ]
-        return {
-            "items": items,
-            "total": int(stats_row[0] or 0),
-            "stats": {
-                "total": int(stats_row[0] or 0),
-                "waiting": int(stats_row[1] or 0),
-                "answered": int(stats_row[2] or 0),
-                "expired": int(stats_row[3] or 0),
-                "sessions": int(stats_row[4] or 0),
-                "avg_wait_ms": (
-                    round(float(stats_row[5]), 1) if stats_row[5] is not None else None
-                ),
-            },
-        }
+        return hitl_queue_payload(rows, stats_row or (0, 0, 0, 0, 0), now=now)
 
     async def quarantine_queue(
         self,
@@ -1975,105 +1854,37 @@ class PostgresStore:
     ) -> dict[str, Any]:
         await self._ensure_schema()
         now = datetime.now(UTC)
-        where: list[str] = []
-        args: list[Any] = []
-        if scope is not None:
-            where.append("scope = %s")
-            args.append(scope)
-        if session_id is not None:
-            where.append("session_id = %s")
-            args.append(session_id)
-        if status == "unresolved":
-            where.append("disposition = ''")
-        elif status == "resolved":
-            where.append("disposition != ''")
-        elif status in QUARANTINE_DISPOSITIONS:
-            where.append("disposition = %s")
-            args.append(status)
-        if owner is not None:
-            where.append("owner = %s")
-            args.append(owner)
-        if min_age_ms is not None:
-            cutoff = (now - timedelta(milliseconds=min_age_ms)).isoformat()
-            where.append("asked_at != '' AND asked_at <= %s")
-            args.append(cutoff)
-        if q:
-            pattern = like(q)
-            where.append(
-                "("
-                "marker_id LIKE %s ESCAPE '!' OR expectation_id LIKE %s ESCAPE '!' OR "
-                "artifact_id LIKE %s ESCAPE '!' OR artifact_type LIKE %s ESCAPE '!' OR "
-                "reason LIKE %s ESCAPE '!' OR owner LIKE %s ESCAPE '!' OR "
-                "session_id LIKE %s ESCAPE '!' OR asked_agent LIKE %s ESCAPE '!' OR "
-                "asked_in_run_id LIKE %s ESCAPE '!' OR "
-                "disposition_actor LIKE %s ESCAPE '!' OR "
-                "disposition_reason LIKE %s ESCAPE '!')"
-            )
-            args.extend([pattern] * 11)
-        where_sql = (" WHERE " + " AND ".join(where)) if where else ""
-        sort_map = {
-            "asked_at": "asked_at",
-            "age_ms": "asked_at",
-            "updated_at": "updated_at",
-            "status": "disposition",
-            "owner": "owner",
-            "expectation_id": "expectation_id",
-            "artifact_id": "artifact_id",
-            "session_id": "session_id",
-            "marker_id": "marker_id",
-        }
-        sort_col = sort_map.get(sort, "asked_at")
-        direction = "ASC" if order.lower() == "asc" else "DESC"
+        plan = build_quarantine_queue_query(
+            scope=scope,
+            session_id=session_id,
+            status=status,
+            owner=owner,
+            q=q,
+            min_age_ms=min_age_ms,
+            sort=sort,
+            order=order,
+            placeholder="%s",
+            now=now,
+        )
         conn = await self._connect()
         try:
             async with conn.cursor() as cur:
                 await cur.execute(
-                    "SELECT COUNT(*), "
-                    "COALESCE(SUM(CASE WHEN disposition = '' THEN 1 ELSE 0 END), 0), "
-                    "COALESCE(SUM(CASE WHEN disposition != '' THEN 1 ELSE 0 END), 0), "
-                    "COALESCE(SUM(CASE WHEN disposition = 'acknowledged' "
-                    "THEN 1 ELSE 0 END), 0), "
-                    "COALESCE(SUM(CASE WHEN disposition = 'compensated' "
-                    "THEN 1 ELSE 0 END), 0), "
-                    "COALESCE(SUM(CASE WHEN disposition = 'released' "
-                    "THEN 1 ELSE 0 END), 0), "
-                    "COALESCE(SUM(CASE WHEN disposition = 'expired' "
-                    "THEN 1 ELSE 0 END), 0), "
-                    "COUNT(DISTINCT session_id) "
-                    f"FROM quarantine_items{where_sql}",
-                    tuple(args),
+                    quarantine_stats_sql(plan.where_sql),
+                    plan.args,
                 )
                 stats_row = await cur.fetchone()
                 await cur.execute(
                     f"SELECT {', '.join(QUARANTINE_COLUMNS)} "
-                    f"FROM quarantine_items{where_sql} "
-                    f"ORDER BY {sort_col} {direction}, marker_id ASC "
+                    f"FROM quarantine_items{plan.where_sql} "
+                    f"ORDER BY {plan.sort_col} {plan.direction}, marker_id ASC "
                     "LIMIT %s OFFSET %s",
-                    (*args, limit, offset),
+                    (*plan.args, limit, offset),
                 )
                 rows = await cur.fetchall()
         finally:
             await conn.close()
-        items = [
-            decode_quarantine_row(
-                dict(zip(QUARANTINE_COLUMNS, row, strict=False)), now=now
-            )
-            for row in rows
-        ]
-        return {
-            "items": items,
-            "total": int(stats_row[0] or 0),
-            "stats": {
-                "total": int(stats_row[0] or 0),
-                "unresolved": int(stats_row[1] or 0),
-                "resolved": int(stats_row[2] or 0),
-                "acknowledged": int(stats_row[3] or 0),
-                "compensated": int(stats_row[4] or 0),
-                "released": int(stats_row[5] or 0),
-                "expired": int(stats_row[6] or 0),
-                "sessions": int(stats_row[7] or 0),
-            },
-        }
+        return quarantine_queue_payload(rows, stats_row or (0,) * 8, now=now)
 
     async def record_quarantine_disposition(
         self,
@@ -2086,30 +1897,20 @@ class PostgresStore:
         scope: str | None = None,
         session_id: str | None = None,
     ) -> dict[str, Any] | None:
-        if disposition not in QUARANTINE_DISPOSITIONS:
-            raise ValueError(
-                "quarantine disposition must be one of: "
-                f"{', '.join(QUARANTINE_DISPOSITIONS)}"
-            )
-        marker_id = str(marker_id or "").strip()
-        if not marker_id:
-            raise ValueError("marker_id must be non-empty")
-        actor = str(actor or "").strip()
-        reason = str(reason or "").strip()
-        if not actor:
-            raise ValueError("quarantine disposition actor must be non-empty")
-        if not reason:
-            raise ValueError("quarantine disposition reason must be non-empty")
+        marker_id, actor, reason = validate_quarantine_disposition(
+            marker_id,
+            disposition=disposition,
+            actor=actor,
+            reason=reason,
+        )
         await self._ensure_schema()
-        where = ["marker_id = %s"]
-        args: list[Any] = [marker_id]
-        if scope is not None:
-            where.append("scope = %s")
-            args.append(scope)
-        if session_id is not None:
-            where.append("session_id = %s")
-            args.append(session_id)
-        where_sql = " AND ".join(where)
+        where_sql, target_args = quarantine_disposition_where(
+            marker_id,
+            scope=scope,
+            session_id=session_id,
+            placeholder="%s",
+        )
+        args = list(target_args)
         now = datetime.now(UTC)
         now_iso = now.isoformat()
         conn = await self._connect()
@@ -2245,7 +2046,7 @@ class PostgresStore:
             await conn.commit()
         finally:
             await conn.close()
-        return count
+        return int(count)
 
     async def rename_tag(self, old: str, new: str) -> None:
         new = new.strip()

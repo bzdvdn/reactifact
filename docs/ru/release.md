@@ -26,6 +26,22 @@ Changelog). При бампе версии:
 выше. Несколько изменений, о которых стоит знать при переходе (см. также
 [migrating.md](migrating.md) для переноса с других фреймворков):
 
+- **0.47.0** — аддитивная операционная линия: мост `ToolPolicy` → HITL
+  (`approve` → approval-вопрос, `deny` → заблокированное observation, `allow` →
+  выполнение, каждая проверка в trace); contracts schema v2 с `review_view` и
+  историческими `as_of`/`review_within`; явные quarantine-dispositions, проброс
+  owner, ограниченный retention и очередь Quarantine в trace-store
+  (`/hitl?tab=quarantine`, `/api/quarantine`, `reactifact quarantine`);
+  бизнес-ключевой `EffectLedger`/`PostgresEffectLedger` с миграциями и
+  `LedgerOutboxDispatcher`; захват warehouse `TableSnapshot`; token-aware
+  компакция контекста/истории (`add_token_budget_compactor`,
+  `TokenBudgetHistoryCompactor`, `ChatMemory(max_tokens=...)`,
+  `ObservationStoreCompactor(max_tokens=...)`); общий `PostgresPool` и
+  real-PG conformance; удобства trace-to-test (фильтры/редакция seed'ов,
+  `written_types`, golden-verify, флаги CLI); HMAC/HTTP-верификаторы
+  аттестаций; `JSONSource`/`SQLiteSource` и живые SQLite/PostgreSQL
+  warehouse-адаптеры; `ToolPacing` с рейт-лимитами/circuit breaker'ами.
+  Аддитивно: без breaking-изменений.
 - **0.46.0** — provider parity и надёжность tooling'а: native tool calling для
   Anthropic/Gemini, reasoning/thinking отдельно в `LLMResponse.reasoning`/
   `LLMCall.reasoning`, structured output через forced-tool Anthropic и

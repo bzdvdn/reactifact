@@ -438,6 +438,49 @@ the LLM when `resources.llm is None`, and falls back to
 `previous + "\n" + history` (truncated) when the provider raises, returns
 `None`, or returns blank text. `fallback=` overrides that policy.
 
+### Token-aware compaction
+
+Token budgets complement the count-based memory recipes when a conversation
+must fit a provider context window. `add_token_budget_compactor` measures the
+previous digest plus all collected messages with a `TokenCounter` (default
+`HeuristicTokenCounter`, ~3.5 chars/token) and folds the oldest messages into
+the digest only once the combined estimate exceeds `max_tokens`; the newest
+`keep_recent` messages stay raw (at least one is always kept — `max_tokens` is
+a soft cap):
+
+```python
+from reactifact.flow import Flow
+from reactifact.recipes import add_token_budget_compactor
+
+flow = Flow("chat")
+message = flow.input(Msg)
+add_token_budget_compactor(
+    flow,
+    source=message,
+    artifact_type=Digest,
+    max_tokens=2_000,
+    keep_recent=2,
+    summarize=summarize,     # (resources, previous, stale) -> str | None
+    build=Digest,            # or build=lambda text: Digest(text=text)
+    name="memory",
+)
+```
+
+- `ChatMemory(max_tokens=2_000, summarize=..., summary_type=Digest)` uses this
+  compactor instead of count-based rolling digests; `keep` becomes the minimum
+  recent raw messages (default 1); `token_counter=` plugs a real tokenizer.
+- `TokenBudgetHistoryCompactor(max_tokens=..., token_counter=..., summarize=,
+  keep_recent=1)` is the `ToolLoop` transcript counterpart: it keeps the newest
+  message groups (an assistant tool-call message stays grouped with its tool
+  responses) and replaces older ones with one bounded summary message. Pass
+  `ToolLoop(history_max_tokens=2_500, history_token_counter=...,
+  history_keep_recent=1, history_summarize=...)` to wire it into the base
+  `compact_history` hook without a subclass; helpers `history_tokens`,
+  `message_tokens` and `truncate_to_tokens` inspect the estimate.
+- `ObservationStoreCompactor(store, keep_recent=..., max_tokens=...)` adds a
+  token cap to the inline recent tool observations (the newest still stays
+  inline; older ones fold to `obs://<id>`).
+
 ## Branching with union returns
 
 The typed Flow branch shape is a node returning a union; each variant becomes a
@@ -642,6 +685,15 @@ local, so one configured loop can be reused or shared across concurrent runs.
 - `compact_history(history, observations, round_no)` runs after each round's
   tool messages/folding and may rewrite or prune the mutable history (for
   token-aware pruning or external observation-store substitutions).
+  `history_max_tokens=` (with optional `history_token_counter=`,
+  `history_keep_recent=`, `history_summarize=`) enables the built-in
+  `TokenBudgetHistoryCompactor` on the base hook.
+- `tool_pacing=ToolPacing(max_concurrent=..., rate_limit=ToolRateLimit(...),
+  per_tool_rate_limits={...}, circuit_breaker=CircuitBreakerPolicy(...))` bounds
+  parallel tool calls, rate-limits attempts and opens a per-tool circuit
+  breaker; while open a call returns a typed `CIRCUIT_OPEN` observation
+  (`ToolError(code="CIRCUIT_OPEN")`) instead of executing, then allows one
+  half-open trial after `cooldown_seconds`.
 - `on_tool_result(observation)` receives the sanitized full `ToolObservation`
   (including `result`/`data`) before prompt truncation.
 - `on_event(event: ToolLoopEvent)` receives typed lifecycle events:
@@ -800,11 +852,13 @@ loop = StoredLoop(
   async, so an in-memory dict, JSON file, Redis or SQL table all fit.
 - `InMemoryObservationStore` is the zero-config reference (not persistent
   across restarts).
-- `ObservationStoreCompactor(store, keep_recent=N)` stores observations and
-  folds older tool messages into `obs://<id> — <summary>` while the latest `N`
-  tool messages stay inline. `save_all=True` (default) stores every
-  observation eagerly; `save_all=False` stores only folded ones. Customize the
-  summary with `summarize_observation` or `summary=`.
+- `ObservationStoreCompactor(store, keep_recent=N, max_tokens=None)` stores
+  observations and folds older tool messages into `obs://<id> — <summary>`
+  while the latest `N` tool messages stay inline; with `max_tokens=` the inline
+  window is additionally capped by estimated tokens (`token_counter=`). The
+  newest inline tool message always stays. `save_all=True` (default) stores
+  every observation eagerly; `save_all=False` stores only folded ones.
+  Customize the summary with `summarize_observation` or `summary=`.
 - `make_observation_read_tool(store)` returns a paged `read_observation` tool
   (`observation_id`, `offset`, `limit`) with `next_offset` pagination metadata
   and a structured `NOT_FOUND` error for unknown ids.

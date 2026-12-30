@@ -15,10 +15,12 @@ read of an older version).
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
-from datetime import UTC, datetime
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from ._shared import like
 from .models import ArtifactRef, RunTrace
 
 #: Shared column order for the HITL ledger table (SQLite/Postgres).
@@ -530,9 +532,153 @@ def hitl_row_for_update(row: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+@dataclass(frozen=True)
+class HitlQueueQuery:
+    """Shared WHERE/ORDER plan for the HITL ledger (SQLite or Postgres)."""
+
+    where_sql: str
+    args: tuple[Any, ...]
+    sort_col: str
+    direction: str
+    now_iso: str
+
+
+_HITL_SORT_COLUMNS = {
+    "asked_at": "asked_at",
+    "answered_at": "answered_at",
+    "updated_at": "updated_at",
+    "status": "answered",
+    "question": "question",
+    "session_id": "session_id",
+    "kind": "kind",
+    "wait_ms": "wait_ms",
+}
+
+
+def build_hitl_queue_query(
+    *,
+    scope: str | None = None,
+    session_id: str | None = None,
+    status: str | None = None,
+    kind: str | None = None,
+    q: str | None = None,
+    agent: str | None = None,
+    requested_by: str | None = None,
+    answered_by: str | None = None,
+    min_wait_ms: float | None = None,
+    sort: str = "asked_at",
+    order: str = "desc",
+    placeholder: str = "?",
+    now: datetime | None = None,
+) -> HitlQueueQuery:
+    """Builds the HITL ledger filter/args/sort for either SQL dialect."""
+    moment = now or datetime.now(UTC)
+    now_iso = _iso(moment)
+    where: list[str] = []
+    args: list[Any] = []
+    p = placeholder
+    if scope is not None:
+        where.append(f"scope = {p}")
+        args.append(scope)
+    if session_id is not None:
+        where.append(f"session_id = {p}")
+        args.append(session_id)
+    if status == "answered":
+        where.append("answered = 1")
+    elif status == "waiting":
+        where.append(f"answered = 0 AND (expires_at = '' OR expires_at > {p})")
+        args.append(now_iso)
+    elif status == "expired":
+        where.append(f"answered = 0 AND expires_at != '' AND expires_at <= {p}")
+        args.append(now_iso)
+    if kind is not None:
+        where.append(f"kind = {p}")
+        args.append(kind)
+    if agent is not None:
+        where.append(f"asked_agent = {p}")
+        args.append(agent)
+    if requested_by is not None:
+        where.append(f"requested_by = {p}")
+        args.append(requested_by)
+    if answered_by is not None:
+        where.append(f"answered_by = {p}")
+        args.append(answered_by)
+    if min_wait_ms is not None:
+        cutoff = _iso(moment - timedelta(milliseconds=min_wait_ms))
+        where.append(
+            f"((answered = 1 AND COALESCE(wait_ms, 0) >= {p}) OR "
+            f"(answered = 0 AND asked_at != '' AND asked_at <= {p}))"
+        )
+        args.extend([min_wait_ms, cutoff])
+    if q:
+        pattern = like(q)
+        where.append(
+            "("
+            f"question LIKE {p} ESCAPE '!' OR resolution LIKE {p} ESCAPE '!' OR "
+            f"question_id LIKE {p} ESCAPE '!' OR session_id LIKE {p} ESCAPE '!' OR "
+            f"kind LIKE {p} ESCAPE '!' OR asked_agent LIKE {p} ESCAPE '!' OR "
+            f"requested_by LIKE {p} ESCAPE '!' OR answered_by LIKE {p} ESCAPE '!' OR "
+            f"asked_in_run_id LIKE {p} ESCAPE '!' OR answered_in_run_id LIKE {p} ESCAPE '!'"
+            ")"
+        )
+        args.extend([pattern] * 10)
+    where_sql = (" WHERE " + " AND ".join(where)) if where else ""
+    sort_col = _HITL_SORT_COLUMNS.get(sort, "asked_at")
+    direction = "ASC" if order.lower() == "asc" else "DESC"
+    return HitlQueueQuery(where_sql, tuple(args), sort_col, direction, now_iso)
+
+
+def hitl_stats_sql(where_sql: str, *, placeholder: str = "?") -> str:
+    """Aggregate counts SQL shared by SQLite and Postgres (two now params)."""
+    p = placeholder
+    return (
+        "SELECT COUNT(*), "
+        "COALESCE(SUM(CASE WHEN answered = 0 AND "
+        f"(expires_at = '' OR expires_at > {p}) THEN 1 ELSE 0 END), 0), "
+        "COALESCE(SUM(CASE WHEN answered = 1 THEN 1 ELSE 0 END), 0), "
+        "COALESCE(SUM(CASE WHEN answered = 0 AND expires_at != '' "
+        f"AND expires_at <= {p} THEN 1 ELSE 0 END), 0), "
+        "COUNT(DISTINCT session_id), "
+        "AVG(CASE WHEN answered = 1 THEN wait_ms END) "
+        f"FROM hitl_questions{where_sql}"
+    )
+
+
+def hitl_queue_payload(
+    rows: Sequence[Sequence[Any]],
+    stats_row: Sequence[Any],
+    *,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Decodes projected rows + aggregate stats into the HITL response."""
+    moment = now or datetime.now(UTC)
+    items = [
+        decode_hitl_row(dict(zip(HITL_COLUMNS, row, strict=False)), now=moment)
+        for row in rows
+    ]
+    return {
+        "items": items,
+        "total": int(stats_row[0] or 0),
+        "stats": {
+            "total": int(stats_row[0] or 0),
+            "waiting": int(stats_row[1] or 0),
+            "answered": int(stats_row[2] or 0),
+            "expired": int(stats_row[3] or 0),
+            "sessions": int(stats_row[4] or 0),
+            "avg_wait_ms": (
+                round(float(stats_row[5]), 1) if stats_row[5] is not None else None
+            ),
+        },
+    }
+
+
 __all__ = [
     "HITL_COLUMNS",
+    "HitlQueueQuery",
+    "build_hitl_queue_query",
     "decode_hitl_row",
+    "hitl_queue_payload",
+    "hitl_stats_sql",
     "hitl_patch_for_run",
     "hitl_row_for_update",
     "merge_hitl_row",

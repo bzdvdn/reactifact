@@ -130,6 +130,8 @@ PAGES = (
             "reactifact.sources.SourceRef",
             "reactifact.sources.FileSystemSource",
             "reactifact.sources.CSVSource",
+            "reactifact.sources.JSONSource",
+            "reactifact.sources.SQLiteSource",
             "reactifact.sources.WebSource",
         ),
     ),

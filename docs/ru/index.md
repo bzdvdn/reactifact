@@ -11,6 +11,12 @@
 > **Это не:** managed-платформа · распределённая очередь задач · готовый
 > маркетплейс агентов/инструментов
 
+**Недавнее (0.47.0)** — аддитивный операционный слой: `ToolPolicy` → HITL,
+очередь quarantine и retention, PostgreSQL effect ledger/outbox, token-aware
+компакция, общий `PostgresPool`, удобства trace-to-test, адаптеры
+аттестаций/источников/warehouse и `ToolPacing`. Без breaking-изменений; см.
+[CHANGELOG](https://github.com/bzdvdn/reactifact/blob/master/CHANGELOG.md).
+
 ## Выберите путь
 
 | Что нужно | Начните с | Дальше |

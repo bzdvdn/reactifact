@@ -175,6 +175,15 @@ flow.output(reply)
   loads schemas on demand, `ToolCatalog` adds selective `load_tools`,
   `search_tools`/`invoke_tool` and per-round `tool_selector`/`ToolFilter`, and
   per-tool `parallel_safe`/`concurrency_key` control scheduling.
+  `ToolLoop(history_max_tokens=N)` (or `TokenBudgetHistoryCompactor`) caps the
+  whole transcript by estimated tokens, folding older message/tool-call groups
+  into a bounded summary while keeping the newest groups intact;
+  `ObservationStoreCompactor(..., max_tokens=N)` adds the same cap to inline
+  observations. `tool_pacing=ToolPacing(max_concurrent=...,
+  rate_limit=ToolRateLimit(...), per_tool_rate_limits=...,
+  circuit_breaker=CircuitBreakerPolicy(...))` bounds concurrent tool calls,
+  rate-limits attempts and returns a typed `CIRCUIT_OPEN` error observation
+  when a tool's breaker is open.
   `tool_policy=` checks a declarative `ToolPolicy` (`DefaultToolPolicy` reads
   `destructive`/`requires_approval`/`mutating` and the `Context` authorizer)
   before `guard_tool`, recording each decision as a `tool_policy` trace
@@ -185,9 +194,12 @@ flow.output(reply)
 - Keep huge tool results out of the prompt with the `ObservationStore` recipe
   (`reactifact.recipes`): `ObservationStore` protocol,
   `InMemoryObservationStore`, `ObservationStoreCompactor` (fold older tool
-  messages to `obs://<id> — summary`, keep last N) and
-  `make_observation_read_tool(store)` for paged reads. Wire the compactor
-  through `compact_history`; nothing is hard-coded in `ToolLoop`.
+  messages to `obs://<id> — summary`, keep last N, optional `max_tokens=`
+  estimated-token cap) and `make_observation_read_tool(store)` for paged reads.
+  Wire the compactor through `compact_history`; nothing is hard-coded in
+  `ToolLoop`. For reactive/chat memory use `add_token_budget_compactor` or
+  `ChatMemory(max_tokens=..., summarize=..., summary_type=...)` from
+  `reactifact.recipes`/`reactifact.chat`.
 - Return `ToolOutput(data=full, llm_text=compact)` (or set
   `@tool(compact_for_model=..., max_observation_chars=...)`) so the model sees a
   compact result while full data stays in observations; `llm_visible=False` /

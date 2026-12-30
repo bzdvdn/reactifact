@@ -130,6 +130,7 @@ class _LoopRunner:
             else set(cfg.mandatory or ())
         )
         self.budget = resources.budget if resources is not None else None
+        self.pacing = cfg.tool_pacing
         if cfg.max_tool_calls is not None:
             self.max_tool_calls: int | None = cfg.max_tool_calls
         else:
@@ -306,6 +307,7 @@ class _LoopRunner:
                 retry_attempts=self.retry_attempts,
                 retry_delay=self.retry_delay,
                 tool_guard=self._tool_guard(),
+                pacing=self.pacing,
             )
             if to_run
             else []

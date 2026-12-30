@@ -137,7 +137,7 @@ Builder'ы монтируются на `Flow` и возвращают типиз
 | --- | --- |
 | LLM / tools | `llm_step`, `create_tool_agent`, `run_tool_loop` (deprecated compat), `ObservationStore`, `InMemoryObservationStore`, `ObservationStoreCompactor`, `make_observation_read_tool`, `parse_textual_tool_calls`, `parse_tool_calls_with_textual`, `looks_like_tool_markup` |
 | Flow / control | `add_router`, `add_approval_gate`, `add_approval_interpreter`, `add_approval_clarifier`, `ApprovalState`, `ApprovalReasonCode`/`APPROVAL_REASON_CODES`, `add_status_transition`, `add_plan_execute`, `add_reflection_loop` |
-| Память / диалог | `add_window_summarizer`, `add_window_pruner`, `add_rolling_digest_summarizer`, `llm_summarizer`, `llm_digest_summarizer`, `add_turn_context`, `Conversation`, `ConversationMessage`, `Transcript`, `MessageSpec`, `TurnContext`, `TurnFacts` |
+| Память / диалог | `add_window_summarizer`, `add_window_pruner`, `add_rolling_digest_summarizer`, `add_token_budget_compactor`, `llm_summarizer`, `llm_digest_summarizer`, `TokenBudgetHistoryCompactor`, `HeuristicTokenCounter`, `TokenCounter`, `history_tokens`/`message_tokens`/`truncate_to_tokens`, `add_turn_context`, `Conversation`, `ConversationMessage`, `Transcript`, `MessageSpec`, `TurnContext`, `TurnFacts` |
 | Retrieval / sources | `add_search_sources`, `search_sources`, `source_ref_id`, `add_materialize_doc` |
 | Cleanup / seed | `add_scoped_cleanup`, `add_keyed_cleanup`, `add_cleanup_plan`, `add_ephemeral_cleanup`, `add_prefixed_cleanup`, `add_seed_request`, `add_seed_identity` |
 | Композиция | `map_reduce`, `MapTask`, `MapResult`, `MapPlan`, `MapReduced`, `MapReduceResult`, `swarm`, `Handoff`, `SwarmResult`, `SwarmError`, `SwarmLimit`, `SwarmCycle` |
@@ -147,13 +147,13 @@ Builder'ы монтируются на `Flow` и возвращают типиз
 
 | Область | Символы |
 | --- | --- |
-| Tools (`reactifact.tools`) | `Tool`, `FunctionTool`, `tool`, `ToolOutput`, `ToolError`, `ToolAnswer`, `Observation`, `ToolUse`, `ToolUseHITL`, `ToolLoop`, `ToolLoopResult`, `ToolLoopEvent` (`RoundStarted`, `RoundEnded`, `ToolCallsReady`, `TextDelta`, `ToolCallDeltaEvent`, `ReasoningDelta`, `ToolCallStarted`, `ToolResultReady`, `ObservationsFolded`, `FinalAnswer`), `ToolPolicy`, `DefaultToolPolicy`, `ToolPolicyDecision`, `evaluate_tool_policy`, `policy_guard`, `ToolObservation`, `execute_tool`, `native_complete`, `native_stream` |
+| Tools (`reactifact.tools`) | `Tool`, `FunctionTool`, `tool`, `ToolOutput`, `ToolError`, `ToolAnswer`, `Observation`, `ToolUse`, `ToolUseHITL`, `ToolLoop` (`history_max_tokens=`, `tool_pacing=`), `ToolLoopResult`, `ToolLoopEvent` (`RoundStarted`, `RoundEnded`, `ToolCallsReady`, `TextDelta`, `ToolCallDeltaEvent`, `ReasoningDelta`, `ToolCallStarted`, `ToolResultReady`, `ObservationsFolded`, `FinalAnswer`), `ToolPolicy`, `DefaultToolPolicy`, `ToolPolicyDecision`, `evaluate_tool_policy`, `policy_guard`, `ToolPacing`, `ToolRateLimit`, `CircuitBreakerPolicy`, `TokenBudgetHistoryCompactor`, `history_tokens`/`message_tokens`/`truncate_to_tokens`, `ToolObservation`, `execute_tool`, `native_complete`, `native_stream` |
 | Providers (`reactifact.providers`) | `LLMProvider`, `EmbeddingProvider`, `LLMRequest`, `LLMResponse`, `LLMResponseChunk`, `ToolCallDelta`, `Message`, `Role`, `LLMSpec`, `EmbeddingSpec`, `OpenAICompatProvider`, `AnthropicProvider`, `GeminiProvider`, vendor factories, `FakeLLM`, `FakeEmbedder`, `ScriptedLLM`/`QueueLLM` |
 | Structured output | `structured_llm`, `json_schema_llm`, `StructuredLLM`, `llm_reply`, `parse_structured` |
 | Prompts (`reactifact.prompts`) | `PromptTemplate`, `MessagesPrompt`, `PromptSequence`, `PromptPair` |
 | Кэш/роутинг | `CachingLLM`, `KVCache`, `RouterLLM`, `retryable_only` |
 | Masking | `MaskingLLM` (`reactifact.masking`) |
-| Sources (`reactifact.sources`) | `Source`, `SourceRef`, `FileSystemSource`, `CSVSource`, `WebSource` |
+| Sources (`reactifact.sources`) | `Source`, `SourceRef`, `FileSystemSource`, `CSVSource`, `JSONSource`, `SQLiteSource`, `WebSource` |
 | MCP (`reactifact.mcp`) | `MCPClient`, `MCPTool`, `MCPRequestInfo`, `MCPTraceConfig`, `MCPTraceContext`, `McpToolCall`, `mcp_columns`, `mcp_stdio_client`, `mcp_http_client`, `mcp_stdio_tools`, `mcp_http_tools`, `mcp_tools`, `create_mcp_server` |
 | A2A (`reactifact.a2a`) | `A2AClient`, `A2AAgentTool`, `a2a_tool`, `remote_agent`, `create_a2a_router` |
 
@@ -161,7 +161,7 @@ Builder'ы монтируются на `Flow` и возвращают типиз
 
 | Область | Символы |
 | --- | --- |
-| Testing (`reactifact.testing`) | `ScenarioLab` (`application`, `from_trace`), `Scenario`, `ScenarioResult`, `ScenarioReport`, `ScenarioEvent`, `TraceScenario`, `scenario_from_trace`, `FixtureAnchor`/`FixtureManifest`/`FixtureCase`, `CalibrationReport`, `calibrate_extractor`, `run_agents`/`arun_agents`, `capture`, `assert_golden`, `replay_resources`, pytest plugin |
+| Testing (`reactifact.testing`) | `ScenarioLab` (`application`, `from_trace`), `Scenario`, `ScenarioResult`, `ScenarioReport`, `ScenarioEvent`, `TraceScenario` (`written_types`, seed filters/redaction/`max_string_chars`, `verify(golden=...)`), `scenario_from_trace`, `FixtureAnchor`/`FixtureManifest`/`FixtureCase`, `CalibrationReport`, `calibrate_extractor`, `run_agents`/`arun_agents`, `capture`, `assert_golden`, `replay_resources`, pytest plugin |
 | Evaluation (`reactifact.eval`) | `Dataset`, `Example`, `evaluate`/`aevaluate`, `Evaluator`, `from_metric`, `answer_present`, `provenance_grounded`, `evidence_quality`, `claim_verification`, `answer_coverage`, `calculation_correctness`, `source_coverage`, `confidence_calibration`, `evaluate_retrieval`, `trajectory_match`, `judge_correctness`/`judge_relevance`/`judge_faithfulness`, `llm_judge`, `OnlineEvaluator`, `OnlineEvalConfig` |
 | Verification (`reactifact.verify`) | `Verify`, `VerificationResult`, `VerificationFailed` |
 | Replay (`reactifact.replay`) | `ReplayLLM`, `RecordingToolRecorder`, `ReplayToolRecorder`, `ReplayMiss`, `verify_run`, `counter_ids`, `replay_context`, `replay_summary` |
@@ -170,7 +170,7 @@ Builder'ы монтируются на `Flow` и возвращают типиз
 
 | Область | Символы |
 | --- | --- |
-| Audit & capture (`reactifact.audit`/`reactifact.capture`) | `build_report`, `AuditReport` (`captures`, `table_snapshots`, `replays`, `expectation_manifests`, `expectation_results`, `hash_canonicalization`, `code_version_dirty`), `ExpectationManifest`, `ExpectationResult`, `ExpectationViolation`, `CaptureReceipt`, `ReplayRecord`, `context_hash`, `data_hash`, `artifact_hash`, `canonical_json`, `register_canonicalizer`, `SourceCapture`, `ExtractorIdentity`, `CaptureStatus`, `ResolvedSource`, `CaptureStore`, `FileCaptureStore`, `InMemoryCaptureStore`, `build_capture`, `verify_capture_bytes`, `verify_extraction`, `Attestation`, `verify_attestation`, `duplicate_attestation_keys`, `duplicate_attestation_outputs`, `capture_from_metadata`, `TableSnapshot`, `TableRead`, `WarehouseSource`, `build_table_snapshot`, `table_query_digest`, `verify_table_snapshot`, `verify_table_snapshot_bytes` |
+| Audit & capture (`reactifact.audit`/`reactifact.capture`) | `build_report`, `AuditReport` (`captures`, `table_snapshots`, `replays`, `expectation_manifests`, `expectation_results`, `hash_canonicalization`, `code_version_dirty`), `ExpectationManifest`, `ExpectationResult`, `ExpectationViolation`, `CaptureReceipt`, `ReplayRecord`, `context_hash`, `data_hash`, `artifact_hash`, `canonical_json`, `register_canonicalizer`, `SourceCapture`, `ExtractorIdentity`, `CaptureStatus`, `ResolvedSource`, `CaptureStore`, `FileCaptureStore`, `InMemoryCaptureStore`, `build_capture`, `verify_capture_bytes`, `verify_extraction`, `Attestation`, `verify_attestation`, `HmacAttestationVerifier`, `HttpAttestationVerifier`, `attestation_signing_payload`, `duplicate_attestation_keys`, `duplicate_attestation_outputs`, `capture_from_metadata`, `TableSnapshot`, `TableRead`, `WarehouseSource`, `SQLiteWarehouseSource`, `PostgresWarehouseSource`, `build_table_snapshot`, `table_query_digest`, `verify_table_snapshot`, `verify_table_snapshot_bytes` |
 | Tracing (`reactifact.tracing`) | `Tracer`, `CompositeTracer`, `TraceStore`, `PostgresStore`, `AgentSpan`, `RunTrace`, `LLMCall` (вкл. `reasoning`), `OperationKind`, `OperationRun`, `ToolRun`, `TraceLimits`, `TraceColumn`, `chat_columns`, `TraceDiff`, `diff_traces`, `Tag`, `OTLPTracer`, `LangfuseTracer`, `create_trace_router` |
 | Metrics (`reactifact.metrics`) | `Metrics`, `MetricsTracer`, `create_metrics_router` |
 | Сессии/чекпоинты | `SessionStore`, `Session`, `SessionView`, `FileKVBackend`, `SQLiteKVBackend`, `PostgreSQLKVBackend`, `CheckpointBackend`, `FileBackend`, `SQLiteBackend` |
@@ -184,7 +184,10 @@ PostgreSQL-хранилища (`PostgresStore`, `PostgreSQLKVBackend`,
 `PostgresDocumentArchive`, `PostgresJobLedger`, `PostgresEffectLedger`,
 `PgVectorIndex`) по умолчанию используют схему `reactifact`; передайте
 `schema="public"` или `schema=None` для legacy-таблиц search_path либо другое
-простое имя для своего namespace.
+простое имя для своего namespace. `PostgresPool` (`reactifact.postgres`;
+аренда соединения `acquire()`/`connection()`, `ping()`, `aclose()`) можно
+передавать через `pool=` в `PostgresStore` и `PostgreSQLKVBackend`; закрытие
+заимствующего store'а пул не закрывает.
 
 ## CLI
 
@@ -198,6 +201,8 @@ reactifact quarantine [TRACES_DB] --status unresolved --fail-on-open
 reactifact quarantine [TRACES_DB] --disposition acknowledged --marker ID --actor ops --reason "reviewed"
 reactifact scenario MODULE --mode replay
 reactifact scenario --from-trace TRACES_DB --run-id ID --output scenario.json
+reactifact scenario --dsn postgresql://... --run-id ID --output scenario.json \
+  --seed-type TYPE --redact-field FIELD --max-string-chars N --request-json JSON
 reactifact scenario --dsn postgresql://... --run-id ID --output scenario.json
 reactifact check MODULE[:factory] --evals evals/qa.json --overall 0.8
 reactifact replay SESSIONS_DB

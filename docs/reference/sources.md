@@ -22,6 +22,14 @@ Query-time sources registered on `RuntimeResources`. The narrative guide is [Sou
 
 ::: reactifact.sources.CSVSource
 
+### `JSONSource`
+
+::: reactifact.sources.JSONSource
+
+### `SQLiteSource`
+
+::: reactifact.sources.SQLiteSource
+
 ### `WebSource`
 
 ::: reactifact.sources.WebSource

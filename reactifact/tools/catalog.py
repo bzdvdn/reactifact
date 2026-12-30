@@ -571,6 +571,9 @@ class ToolCatalog:
             "mutating": bool(getattr(tool, "mutating", False)),
             "requires_approval": bool(getattr(tool, "requires_approval", False)),
             "schema_version": str(getattr(tool, "schema_version", "") or ""),
+            "parallel_safe": bool(getattr(tool, "parallel_safe", True)),
+            "has_concurrency_key": getattr(tool, "concurrency_key", None) is not None,
+            "timeout": getattr(tool, "timeout", None),
         }
         if include_schema:
             item["schema"] = getattr(tool, "schema", {}) or {}

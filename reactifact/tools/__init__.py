@@ -20,7 +20,9 @@ from .loop import (
     ReasoningDelta,
     RoundEnded,
     RoundStarted,
+    SummarizeHistory,
     TextDelta,
+    TokenBudgetHistoryCompactor,
     ToolCallDeltaEvent,
     ToolCallsReady,
     ToolCallStarted,
@@ -32,7 +34,11 @@ from .loop import (
     ToolLoopStopReason,
     ToolObservation,
     ToolResultReady,
+    history_tokens,
+    message_tokens,
+    truncate_to_tokens,
 )
+from .pacing import CircuitBreakerPolicy, ToolPacing, ToolRateLimit
 from .policy import (
     DefaultToolPolicy,
     PolicyAction,
@@ -52,6 +58,14 @@ from .runlog import (
 )
 
 __all__ = [
+    "CircuitBreakerPolicy",
+    "ToolPacing",
+    "ToolRateLimit",
+    "SummarizeHistory",
+    "TokenBudgetHistoryCompactor",
+    "history_tokens",
+    "message_tokens",
+    "truncate_to_tokens",
     "BudgetSource",
     "DefaultToolPolicy",
     "DeferredToolGroup",

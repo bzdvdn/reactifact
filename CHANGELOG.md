@@ -6,7 +6,51 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 
 ## [Unreleased]
 
+## [0.47.0] — 2026-12-30
+
 ### Added
+
+- **Token-aware context budgeting and compaction.** `add_token_budget_compactor`
+  folds reactive/chat messages into a digest only when the estimated token cost
+  of the digest plus raw window exceeds `max_tokens` (soft cap, newest messages
+  kept); `ChatMemory(max_tokens=..., token_counter=...)` selects it.
+  `TokenBudgetHistoryCompactor` + `ToolLoop(history_max_tokens=,
+  history_token_counter=, history_keep_recent=, history_summarize=)` bounds the
+  whole OpenAI-format transcript, folding older message/tool-call groups into
+  one summary while preserving tool-call/tool-response pairs;
+  `ObservationStoreCompactor(..., max_tokens=)` caps inline observations.
+  Exports `TokenCounter`/`HeuristicTokenCounter`, `history_tokens`,
+  `message_tokens`, `truncate_to_tokens`.
+- **Shared PostgreSQL pool, lifecycle and conformance.** Public
+  `PostgresPool` (`reactifact.postgres`) lazily pools async psycopg connections
+  per event loop (`connection()`/`acquire()`, `ping()`, `aclose()`), accepted
+  via `pool=` by `PostgresStore` and `PostgreSQLKVBackend` (borrowed pools stay
+  open; `PostgreSQLKVBackend`/`PgVectorIndex` gain async context managers).
+  HITL/quarantine queue filters, stats and payload decoding are shared between
+  SQLite and Postgres; `tracing/postgres.py` now passes strict mypy without an
+  `ignore-errors` header; real-PG conformance/parity tests run in the Postgres
+  CI job.
+- **Trace-to-test ergonomics.** `scenario_from_trace` gains
+  `include_seed_types`/`exclude_seed_types`, recursive `redact_fields`,
+  `max_string_chars`, and exports `written_types`; `TraceScenario.verify`
+  checks written types, preserves recorded seed artifact ids (stable
+  `context_hash`/goldens), and accepts `golden=`/`update_golden=`.
+  `ScenarioLab.run`/`from_trace` accept `Artifact` seeds and forward scenario
+  options; `reactifact scenario --from-trace` adds `--seed-type`,
+  `--exclude-seed-type`, `--redact-field`, `--max-string-chars` and
+  `--request-json`.
+- **Attestation, source and warehouse adapters.** `HmacAttestationVerifier`
+  (stdlib HMAC-SHA256 `sign`/`verify`, key-id rotation) and
+  `HttpAttestationVerifier` (external endpoint, fail-closed, injectable
+  transport); `JSONSource` (parsed JSON + raw-byte capture) and `SQLiteSource`
+  (keyword search over configured text columns, row-dict resolution); live
+  `SQLiteWarehouseSource` and `PostgresWarehouseSource` implementing
+  `WarehouseSource` with engine/snapshot identity.
+- **Tool pacing and catalog metadata.** `ToolPacing` with global
+  `max_concurrent`, `ToolRateLimit` token buckets, per-tool limits and a
+  per-tool `CircuitBreakerPolicy` (`CIRCUIT_OPEN` typed observations, half-open
+  recovery) is wired into `ToolLoop(tool_pacing=...)`; catalog search records
+  add `parallel_safe`, `has_concurrency_key` and `timeout`.
 
 - **HITL bridge for declarative tool policies.** `ToolUseHITL(..., tool_policy=...)`
   and `create_tool_agent(..., hitl=True, tool_policy=...)` bridge `ToolPolicy`

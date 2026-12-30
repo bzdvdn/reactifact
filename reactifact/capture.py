@@ -12,7 +12,10 @@ deterministic extractors, re-runnable.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
+import hmac
+import sqlite3
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -352,6 +355,149 @@ def verify_attestation(
     return bool(verifier(attestation, subject_sha256))
 
 
+def attestation_signing_payload(attestation: Attestation, subject_sha256: str) -> bytes:
+    """Canonical bytes signed/verified by built-in attestation adapters."""
+    payload = {
+        "attestor_id": attestation.attestor_id,
+        "key_id": attestation.key_id,
+        "nonce": attestation.nonce,
+        "subject_sha256": subject_sha256,
+        "algorithm": attestation.algorithm,
+        "output_sha256": attestation.output_sha256,
+    }
+    return canonical_json(payload).encode("utf-8")
+
+
+class HmacAttestationVerifier:
+    """Standard-library HMAC-SHA256 `AttestationVerifier` adapter.
+
+    Keys are app-owned and keyed by `key_id` so rotation is explicit: pass a
+    mapping of `{key_id: secret}` (or one secret with `key_id=`). `sign()`
+    produces an `Attestation` with a hex HMAC over
+    `attestation_signing_payload`; `verify()` binds the attestation subject to
+    `subject_sha256`, requires `algorithm="hmac-sha256"`, looks up the key and
+    compares signatures in constant time. It verifies key possession/identity
+    only — not external-world truth.
+    """
+
+    algorithm = "hmac-sha256"
+
+    def __init__(
+        self,
+        keys: Mapping[str, str | bytes] | str | bytes,
+        *,
+        key_id: str = "default",
+    ) -> None:
+        if isinstance(keys, (str, bytes)):
+            normalized = {key_id: self._key_bytes(keys)}
+        else:
+            normalized = {
+                str(name): self._key_bytes(secret) for name, secret in keys.items()
+            }
+        if not normalized or any(not secret for secret in normalized.values()):
+            raise ValueError("HmacAttestationVerifier requires non-empty key(s)")
+        self._keys = normalized
+        self.default_key_id = key_id
+
+    @staticmethod
+    def _key_bytes(secret: str | bytes) -> bytes:
+        if isinstance(secret, bytes):
+            return secret
+        return str(secret).encode("utf-8")
+
+    def _signature(
+        self, key: bytes, attestation: Attestation, subject_sha256: str
+    ) -> str:
+        return hmac.new(
+            key,
+            attestation_signing_payload(attestation, subject_sha256),
+            hashlib.sha256,
+        ).hexdigest()
+
+    def sign(
+        self,
+        *,
+        attestor_id: str,
+        subject_sha256: str,
+        key_id: str | None = None,
+        nonce: str = "",
+        output_sha256: str = "",
+    ) -> Attestation:
+        """Build and sign an `Attestation` for `subject_sha256`."""
+        resolved_key_id = key_id or self.default_key_id
+        key = self._keys.get(resolved_key_id)
+        if key is None:
+            raise ValueError(f"unknown attestation key_id: {resolved_key_id!r}")
+        unsigned = Attestation(
+            attestor_id=attestor_id,
+            key_id=resolved_key_id,
+            nonce=nonce,
+            subject_sha256=subject_sha256,
+            algorithm=self.algorithm,
+            output_sha256=output_sha256,
+        )
+        return unsigned.model_copy(
+            update={"signature": self._signature(key, unsigned, subject_sha256)}
+        )
+
+    def verify(self, attestation: Attestation, subject_sha256: str) -> bool:
+        if attestation.algorithm not in ("", self.algorithm):
+            return False
+        if attestation.subject_sha256 and attestation.subject_sha256 != subject_sha256:
+            return False
+        key = self._keys.get(attestation.key_id or self.default_key_id)
+        if key is None or not attestation.signature:
+            return False
+        expected = self._signature(key, attestation, subject_sha256)
+        return hmac.compare_digest(expected, attestation.signature)
+
+
+class HttpAttestationVerifier:
+    """`AttestationVerifier` adapter calling an external verification endpoint.
+
+    POSTs `{"attestation": ..., "subject_sha256": ...}` to `url` and expects a
+    JSON object with a boolean `valid` field. Network/HTTP/parse failures are
+    fail-closed (`False`), never an exception. `transport=` accepts an
+    `httpx` transport (e.g. `MockTransport`) for hermetic tests.
+    """
+
+    def __init__(
+        self,
+        url: str,
+        *,
+        headers: Mapping[str, str] | None = None,
+        timeout: float = 10.0,
+        transport: Any | None = None,
+    ) -> None:
+        if not url:
+            raise ValueError("HttpAttestationVerifier requires a non-empty url")
+        self.url = url
+        self.headers = dict(headers or {})
+        self.timeout = timeout
+        self.transport = transport
+
+    def verify(self, attestation: Attestation, subject_sha256: str) -> bool:
+        import httpx
+
+        payload = {
+            "attestation": attestation.model_dump(mode="json"),
+            "subject_sha256": subject_sha256,
+        }
+        try:
+            with httpx.Client(
+                timeout=self.timeout,
+                headers=self.headers,
+                transport=self.transport,
+            ) as client:
+                response = client.post(self.url, json=payload)
+            if response.status_code != 200:
+                return False
+            body = response.json()
+        except Exception:  # noqa: BLE001 — verifier boundary fails closed
+            return False
+        return bool(body.get("valid")) if isinstance(body, dict) else False
+
+
 def duplicate_attestation_keys(
     attestations: Sequence[Attestation],
 ) -> dict[str, list[Attestation]]:
@@ -611,6 +757,161 @@ class WarehouseSource(ABC):
         )
 
 
+class SQLiteWarehouseSource(WarehouseSource):
+    """Live SQLite warehouse adapter implementing `read_table`.
+
+    Executes the supplied SQL against a SQLite database (read-only URI by
+    default for file paths) and returns rows/columns plus engine environment
+    metadata. SQLite has no source-authoritative snapshot id/as_of, so they
+    stay empty unless you pass your own `TableRead` adapter; archive raw bytes
+    with `capture(..., capture_store=...)` when a complete receipt is needed.
+    """
+
+    def __init__(
+        self,
+        database: str | Path = ":memory:",
+        *,
+        source_id: str = "warehouse:sqlite",
+        warehouse: str = "sqlite",
+        read_only: bool = True,
+    ) -> None:
+        super().__init__(source_id, warehouse=warehouse)
+        self.database = str(database)
+        self.read_only = read_only
+
+    def _connect(self) -> sqlite3.Connection:
+        if self.database == ":memory:":
+            return sqlite3.connect(":memory:")
+        if self.read_only:
+            path = Path(self.database).resolve()
+            connection = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)
+        else:
+            connection = sqlite3.connect(self.database)
+        connection.row_factory = sqlite3.Row
+        return connection
+
+    def read_table(
+        self,
+        *,
+        table: str,
+        query: str,
+        params: Mapping[str, Any],
+        partition: str = "",
+    ) -> TableRead:
+        connection = self._connect()
+        try:
+            cursor = connection.execute(query, dict(params or {}))
+            columns = (
+                [str(description[0]) for description in cursor.description]
+                if cursor.description
+                else []
+            )
+            rows = [dict(row) for row in cursor.fetchall()]
+        finally:
+            connection.close()
+        notes: dict[str, Any] = {"table": table}
+        if partition:
+            notes["partition"] = partition
+        return TableRead(
+            rows=rows,
+            columns=columns,
+            environment={
+                "engine": "sqlite",
+                "engine_version": sqlite3.sqlite_version,
+            },
+            notes=notes,
+        )
+
+
+class PostgresWarehouseSource(WarehouseSource):
+    """Live PostgreSQL warehouse adapter implementing `read_table`.
+
+    Requires the `pg` extra (`psycopg`). Uses named placeholders `%(name)s` in
+    `query` with `params=` and sets the transaction read-only. When available,
+    `txid_current_snapshot()` / `CURRENT_TIMESTAMP` supply source-authoritative
+    temporal identity; otherwise those fields stay blank.
+    """
+
+    def __init__(
+        self,
+        dsn: str,
+        *,
+        source_id: str = "warehouse:postgres",
+        warehouse: str = "postgres",
+    ) -> None:
+        super().__init__(source_id, warehouse=warehouse)
+        if not dsn:
+            raise ValueError("PostgresWarehouseSource requires a dsn")
+        self.dsn = dsn
+
+    def _connect(self) -> Any:
+        from ._extras import require_extra
+
+        psycopg = require_extra("PostgresWarehouseSource", "psycopg", "pg")
+        connection = psycopg.connect(self.dsn)
+        with contextlib.suppress(Exception):
+            connection.read_only = True
+        return connection
+
+    def read_table(
+        self,
+        *,
+        table: str,
+        query: str,
+        params: Mapping[str, Any],
+        partition: str = "",
+    ) -> TableRead:
+        connection = self._connect()
+        try:
+            snapshot_id = ""
+            as_of = ""
+            try:
+                info = connection.execute(
+                    "SELECT txid_current_snapshot()::text, CURRENT_TIMESTAMP::text"
+                )
+                row = info.fetchone()
+                if row is not None:
+                    snapshot_id = str(row[0] or "")
+                    timestamp = row[1]
+                    as_of = (
+                        timestamp.isoformat()
+                        if hasattr(timestamp, "isoformat")
+                        else str(timestamp or "")
+                    )
+            except Exception:
+                pass
+            cursor = connection.execute(query, dict(params or {}))
+            columns = (
+                [str(description.name) for description in cursor.description]
+                if cursor.description
+                else []
+            )
+            rows = [dict(zip(columns, row, strict=False)) for row in cursor.fetchall()]
+            try:
+                version_row = connection.execute(
+                    "SELECT current_setting('server_version')"
+                ).fetchone()
+                engine_version = str(version_row[0]) if version_row else ""
+            except Exception:
+                engine_version = ""
+        finally:
+            connection.close()
+        notes: dict[str, Any] = {"table": table}
+        if partition:
+            notes["partition"] = partition
+        return TableRead(
+            rows=rows,
+            columns=columns,
+            snapshot_id=snapshot_id,
+            as_of=as_of,
+            environment={
+                "engine": "postgres",
+                "engine_version": engine_version,
+            },
+            notes=notes,
+        )
+
+
 class TableSnapshotCheck(BaseModel):
     """Verification verdict for a table snapshot vs a restated live read."""
 
@@ -830,6 +1131,8 @@ def verify_table_snapshot_bytes(snapshot: TableSnapshot, raw: bytes) -> bool:
 __all__ = [
     "Attestation",
     "AttestationVerifier",
+    "HttpAttestationVerifier",
+    "HmacAttestationVerifier",
     "CaptureStatus",
     "CaptureStore",
     "ExtractionCheck",
@@ -839,10 +1142,13 @@ __all__ = [
     "InMemoryCaptureStore",
     "ResolvedSource",
     "SourceCapture",
+    "PostgresWarehouseSource",
+    "SQLiteWarehouseSource",
     "TableRead",
     "TableSnapshot",
     "TableSnapshotCheck",
     "WarehouseSource",
+    "attestation_signing_payload",
     "build_capture",
     "build_table_snapshot",
     "canonical_content_bytes",

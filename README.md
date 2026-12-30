@@ -51,6 +51,15 @@ lifecycle-aware ports, staged execution, a git-like `Context`, queryable
 provenance, built-in contracts/scenarios/evals and a deterministic run
 receipt. See the [comparison](docs/en/comparison.md).
 
+**Recent (0.47.0)** — the production loop hardened without breaking changes:
+`ToolPolicy` → HITL bridge, contracts schema v2 review views, explicit
+quarantine disposition/retention with a `/hitl` review queue, PostgreSQL
+effect ledger + outbox dispatcher, warehouse table-snapshot receipts,
+token-aware context/history compaction, shared `PostgresPool`, trace-to-test
+fixture filters/redaction, HMAC/HTTP attestation verifiers, JSON/SQLite sources
+and live warehouse adapters, and `ToolPacing` rate limits/circuit breakers.
+See [CHANGELOG.md](CHANGELOG.md) and [Roadmap](docs/roadmap.md).
+
 <p align="center">
   <img src="docs/img/reactifact-flow-hero.gif" alt="Reactifact Flow runtime: typed Flow stages and an auditable trace receipt with typed outputs, steps and replay hash" width="1000">
 </p>

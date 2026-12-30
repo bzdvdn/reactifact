@@ -49,6 +49,7 @@ class TraceScenario:
     seeds: list[dict[str, Any]] = field(default_factory=list)
     tools: list[str] = field(default_factory=list)
     agents: list[str] = field(default_factory=list)
+    written_types: list[str] = field(default_factory=list)
     request: dict[str, Any] = field(default_factory=dict)
     #: Optional bound lab (excluded from JSON). `ScenarioLab.from_trace`
     #: attaches one so `await scenario.verify()` works without passing `lab=`.
@@ -62,6 +63,7 @@ class TraceScenario:
             "seeds": [dict(item) for item in self.seeds],
             "tools": list(self.tools),
             "agents": list(self.agents),
+            "written_types": list(self.written_types),
             "request": dict(self.request),
         }
 
@@ -74,6 +76,7 @@ class TraceScenario:
             seeds=[dict(item) for item in data.get("seeds", [])],
             tools=[str(item) for item in data.get("tools", [])],
             agents=[str(item) for item in data.get("agents", [])],
+            written_types=[str(item) for item in data.get("written_types", [])],
             request=dict(data.get("request", {})),
         )
 
@@ -123,20 +126,41 @@ class TraceScenario:
             )
         return models
 
+    def seed_inputs(self, application: Any) -> list[Any]:
+        """Seed models or `Artifact`s, preserving recorded artifact ids.
+
+        Preserving the recorded ids keeps the re-run's `context_hash` stable
+        for golden snapshots; `seed_models` remains the model-only accessor.
+        """
+        models = self.seed_models(application)
+        out: list[Any] = []
+        for model, item in zip(models, self.seeds, strict=False):
+            artifact_id = str(item.get("artifact_id") or "")
+            out.append(Artifact(model, id=artifact_id) if artifact_id else model)
+        return out
+
     async def verify(
         self,
         lab: ScenarioLab | None = None,
         *,
         max_iterations: int = 100,
+        golden: Any | None = None,
+        update_golden: bool | None = None,
     ) -> ScenarioResult:
-        """Runs `lab` from the stored seed and asserts trace outcome/agents/tools."""
+        """Runs `lab` from the stored seed and asserts trace outcome/agents/tools.
+
+        When `written_types` was exported, the run's written artifact types
+        must also match. Pass `golden=` (a `GoldenRun` or path) to run the
+        scenario's golden snapshot assertion against the result; `update_golden`
+        is forwarded to `assert_golden` (`$REACTIFACT_GOLDEN_UPDATE` also works).
+        """
         target = lab if lab is not None else self.lab
         if target is None:
             raise ScenarioError(
                 "TraceScenario.verify() needs a ScenarioLab (pass lab= or build "
                 "it with ScenarioLab.from_trace(...))"
             )
-        seeds = self.seed_models(target.application)
+        seeds = self.seed_inputs(target.application)
         result = await target.run(
             *seeds,
             max_iterations=max_iterations,
@@ -164,6 +188,23 @@ class TraceScenario:
                 "TraceScenario agents drifted: expected "
                 f"{sorted(self.agents)}, got {observed_agents}\n{result.explain()}"
             )
+        if self.written_types:
+            observed_types = sorted(
+                {
+                    ref.data_type
+                    for span in trace.spans
+                    for ref in span.writes
+                    if ref.data_type and ref.op_type != "delete"
+                }
+            )
+            if observed_types != sorted(self.written_types):
+                raise AssertionFailure(
+                    "TraceScenario written artifact types drifted: expected "
+                    f"{sorted(self.written_types)}, got {observed_types}\n"
+                    f"{result.explain()}"
+                )
+        if golden is not None:
+            result.assert_golden(golden, update=update_golden)
         return result
 
 
@@ -245,24 +286,90 @@ def _infer_seed(trace: RunTrace) -> list[dict[str, Any]]:
     return seeds
 
 
+def _sanitize_value(
+    value: Any,
+    redact_fields: frozenset[str],
+    max_string_chars: int | None,
+) -> Any:
+    if isinstance(value, dict):
+        return {
+            str(key): (
+                "[redacted]"
+                if str(key) in redact_fields
+                else _sanitize_value(item, redact_fields, max_string_chars)
+            )
+            for key, item in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [
+            _sanitize_value(item, redact_fields, max_string_chars) for item in value
+        ]
+    if (
+        isinstance(value, str)
+        and max_string_chars is not None
+        and len(value) > max_string_chars
+    ):
+        return value[:max_string_chars] + "…[truncated]"
+    return value
+
+
+def _written_types(trace: RunTrace) -> list[str]:
+    return sorted(
+        {
+            ref.data_type
+            for span in trace.spans
+            for ref in span.writes
+            if ref.data_type and ref.op_type != "delete"
+        }
+    )
+
+
 def scenario_from_trace(
     trace: RunTrace,
     *,
     seed: Any | None = None,
     request: Mapping[str, Any] | None = None,
+    include_seed_types: Sequence[str] | None = None,
+    exclude_seed_types: Sequence[str] | None = None,
+    redact_fields: Sequence[str] = (),
+    max_string_chars: int | None = None,
 ) -> TraceScenario:
     """Builds a `TraceScenario` from a `RunTrace`.
 
     Without `seed=`, external input artifacts are inferred from reads not
     written during the run (and must not be truncated in the trace).
+
+    Ergonomics for turning a production trace into a committable fixture:
+    `include_seed_types`/`exclude_seed_types` keep only selected seed artifact
+    types (by display name, e.g. `"Question"`); `redact_fields` recursively
+    replaces matching mapping keys with `"[redacted]"` (PII/secrets);
+    `max_string_chars` truncates oversized string leaves with an explicit
+    `…[truncated]` marker. Written artifact types are exported in
+    `TraceScenario.written_types` and checked by `verify()`.
     """
+    if max_string_chars is not None and max_string_chars < 0:
+        raise ValueError("max_string_chars must be >= 0 or None")
+    include = {str(item) for item in (include_seed_types or ()) if str(item)}
+    exclude = {str(item) for item in (exclude_seed_types or ()) if str(item)}
+    redact = frozenset(str(item) for item in redact_fields if str(item))
     seeds = _seed_records(seed) if seed is not None else _infer_seed(trace)
+    if include:
+        seeds = [item for item in seeds if str(item.get("data_type")) in include]
+    if exclude:
+        seeds = [item for item in seeds if str(item.get("data_type")) not in exclude]
+    if not seeds:
+        raise ScenarioError(
+            "TraceScenario: no seed artifacts matched the requested type filters"
+        )
+    for item in seeds:
+        item["data"] = _sanitize_value(item.get("data"), redact, max_string_chars)
     return TraceScenario(
         trace_id=trace.id,
         outcome=trace.outcome,
         seeds=seeds,
         tools=[run.tool for span in trace.spans for run in span.tools],
         agents=sorted({span.agent for span in trace.spans}),
+        written_types=_written_types(trace),
         request=dict(request or {}),
     )
 

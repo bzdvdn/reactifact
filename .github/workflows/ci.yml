@@ -85,7 +85,9 @@ jobs:
             tests/test_trace_tags.py \
             tests/knowledge/test_archive.py \
             tests/knowledge/test_ledger_tasks.py \
-            tests/knowledge/test_pgvector.py
+            tests/knowledge/test_pgvector.py \
+            tests/test_effect_ledger_postgres.py \
+            tests/test_postgres_conformance.py
 
   a2a-interop:
     name: a2a interop (official a2a-sdk)

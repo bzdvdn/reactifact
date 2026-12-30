@@ -22,6 +22,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any, Protocol, runtime_checkable
 
+from ..context_builder import HeuristicTokenCounter, TokenCounter
 from ..tools import FunctionTool, Tool, ToolError, ToolOutput
 from ..tools.loop.models import ToolObservation
 
@@ -85,6 +86,10 @@ class ObservationStoreCompactor:
     latest `keep_recent` tool messages stay inline. `save_all=True` also stores
     every observation eagerly (including recent ones) so a read tool can fetch
     them immediately; with `save_all=False` only folded observations are put.
+    With `max_tokens=` set, the inline recent window is additionally capped by
+    an estimated token budget (`token_counter=`, default
+    `HeuristicTokenCounter`); the newest inline tool message is always kept so
+    the model still sees the latest result.
 
     ```python
     store = InMemoryObservationStore()
@@ -104,14 +109,22 @@ class ObservationStoreCompactor:
         prefix: str = "obs://",
         summary: Callable[[ToolObservation], str] | None = None,
         save_all: bool = True,
+        max_tokens: int | None = None,
+        token_counter: TokenCounter | None = None,
     ) -> None:
         if keep_recent < 0:
             raise ValueError("ObservationStoreCompactor: keep_recent must be >= 0")
+        if max_tokens is not None and max_tokens < 1:
+            raise ValueError(
+                "ObservationStoreCompactor: max_tokens must be >= 1 or None"
+            )
         self.store = store
         self.keep_recent = keep_recent
         self.prefix = prefix
         self._summary = summary or _default_summary
         self._save_all = save_all
+        self.max_tokens = max_tokens
+        self.token_counter = token_counter or HeuristicTokenCounter()
         # Hold the observation next to the id so a recycled `id()` after GC
         # can never map a new observation to an old stored id.
         self._ids: dict[int, tuple[ToolObservation, str]] = {}
@@ -135,12 +148,27 @@ class ObservationStoreCompactor:
         if self._save_all:
             for observation in observations:
                 await self._id_for(observation)
-        recent = (
-            {id(obs) for obs in observations[-self.keep_recent :]}
-            if self.keep_recent
-            else set()
-        )
         by_call = {obs.call.id: obs for obs in observations if obs.call.id}
+        tool_messages: dict[str, dict[str, Any]] = {}
+        for message in history:
+            if message.get("role") == "tool":
+                tool_messages[str(message.get("tool_call_id") or "")] = message
+        recent_observations = (
+            list(observations[-self.keep_recent :]) if self.keep_recent else []
+        )
+        if self.max_tokens is not None and recent_observations:
+            kept_recent: list[ToolObservation] = []
+            used = 0
+            for observation in reversed(recent_observations):
+                candidate = tool_messages.get(str(observation.call.id))
+                content = str(candidate.get("content") or "") if candidate else ""
+                cost = self.token_counter.count(content) if content else 0
+                if kept_recent and used + cost > self.max_tokens:
+                    break
+                kept_recent.append(observation)
+                used += cost
+            recent_observations = list(reversed(kept_recent))
+        recent = {id(obs) for obs in recent_observations}
         for message in history:
             if message.get("role") != "tool":
                 continue

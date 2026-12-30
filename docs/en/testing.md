@@ -175,10 +175,14 @@ A missing file or `update=True`/`REACTIFACT_GOLDEN_UPDATE=1` writes the snapshot
 Turn a finished `RunTrace` into a reusable JSON scenario with
 `scenario_from_trace(trace)`. It infers seed artifacts from external reads
 (reads whose artifact was not written during the run) and captures the outcome,
-executed agents, tool names and optional request fields. If a seed payload was
-clipped by trace limits (its JSON ends with `…`), extraction raises
-`ScenarioError` — pass `seed=` explicitly (a Pydantic model, `Artifact`, or a
-sequence of them):
+executed agents, tool names, written artifact types and optional request
+fields. If a seed payload was clipped by trace limits (its JSON ends with `…`),
+extraction raises `ScenarioError` — pass `seed=` explicitly (a Pydantic model,
+`Artifact`, or a sequence of them). For a committable production-trace fixture,
+filter seeds with `include_seed_types=`/`exclude_seed_types=`, strip sensitive
+keys with `redact_fields=("email", ...)` (replaced recursively with
+`"[redacted]"`), and cap oversized string leaves with `max_string_chars=`
+(appends `…[truncated]`):
 
 ```python
 # not-run: illustrative
@@ -197,11 +201,17 @@ bound = ScenarioLab.from_trace(app, result.trace, seed=Question(text="hello"))
 verified = await bound.verify()
 ```
 
-`verify()` reruns the seed(s) and raises `AssertionFailure` if the outcome,
-executed tools or agent set drift. Export a scenario from the CLI too:
+`verify()` reruns the seed(s) — preserving recorded artifact ids so
+`context_hash`/golden snapshots stay stable — and raises `AssertionFailure` if
+the outcome, executed tools, agent set or `written_types` drift. Pass
+`golden="tests/golden/run.json"` (and `update_golden=True` or
+`REACTIFACT_GOLDEN_UPDATE=1`) to assert/update a golden snapshot in the same
+call. Export a scenario from the CLI too:
 
 ```bash
-reactifact scenario --from-trace traces.db --run-id <id> --output scenario.json
+reactifact scenario --from-trace traces.db --run-id <id> --output scenario.json \
+  --seed-type Question --redact-field email --max-string-chars 2000 \
+  --request-json '{"tenant": "acme"}'
 # or read a trace from Postgres with --dsn postgresql://...
 ```
 

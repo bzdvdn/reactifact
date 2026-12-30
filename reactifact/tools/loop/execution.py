@@ -12,6 +12,7 @@ from ...resources import RuntimeResources
 from ..base import Tool
 from ..contracts import ToolError, ToolOutput, model_output_text, truncate_text
 from ..native import ToolCall
+from ..pacing import ToolPacing
 from ..runlog import execute_tool
 from .models import ToolGuard, ToolObservation
 
@@ -62,6 +63,7 @@ async def _execute_one(
     retry_attempts: int = 1,
     retry_delay: float = 0.0,
     tool_guard: ToolGuard | None = None,
+    pacing: ToolPacing | None = None,
 ) -> ToolObservation:
     if call.parse_error:
         message = call.parse_error
@@ -74,6 +76,18 @@ async def _execute_one(
         )
     if tool is None:
         return ToolObservation(call=call, error=f"unknown tool: {call.name!r}")
+    if pacing is not None:
+        blocked_by_circuit = pacing.blocked_reason(tool.name)
+        if blocked_by_circuit:
+            return ToolObservation(
+                call=call,
+                error=blocked_by_circuit,
+                error_info=ToolError(
+                    code="CIRCUIT_OPEN",
+                    message=blocked_by_circuit,
+                    retryable=False,
+                ),
+            )
     if tool_guard is not None:
         blocked = tool_guard(tool, call)
         if inspect.isawaitable(blocked):
@@ -89,8 +103,14 @@ async def _execute_one(
             )
     for attempt in range(1, retry_attempts + 1):
         try:
-            output = await execute_tool(tool, call.args, resources=resources)
+            if pacing is not None:
+                async with pacing.slot(tool.name):
+                    output = await execute_tool(tool, call.args, resources=resources)
+            else:
+                output = await execute_tool(tool, call.args, resources=resources)
         except Exception as exc:  # noqa: BLE001 — a tool failure is an observation
+            if pacing is not None:
+                pacing.record(tool.name, ok=False)
             return ToolObservation(
                 call=call,
                 error=f"{type(exc).__name__}: {exc}",
@@ -100,6 +120,8 @@ async def _execute_one(
         if retryable and attempt < retry_attempts:
             await asyncio.sleep(retry_delay * (2 ** (attempt - 1)))
             continue
+        if pacing is not None:
+            pacing.record(tool.name, ok=output.ok)
         return _observation(call, output, tool=tool, attempts=attempt)
     raise AssertionError("unreachable: the loop always returns")
 
@@ -162,6 +184,7 @@ async def _execute(
     retry_attempts: int = 1,
     retry_delay: float = 0.0,
     tool_guard: ToolGuard | None = None,
+    pacing: ToolPacing | None = None,
 ) -> list[ToolObservation]:
     out: list[ToolObservation] = []
     for batch in _execution_batches(tools, calls, parallel=parallel):
@@ -176,6 +199,7 @@ async def _execute(
                             retry_attempts=retry_attempts,
                             retry_delay=retry_delay,
                             tool_guard=tool_guard,
+                            pacing=pacing,
                         )
                         for c in batch
                     )
@@ -191,6 +215,7 @@ async def _execute(
                     retry_attempts=retry_attempts,
                     retry_delay=retry_delay,
                     tool_guard=tool_guard,
+                    pacing=pacing,
                 )
             )
     return out

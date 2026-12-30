@@ -179,7 +179,12 @@ same `tools=` list.
 `max_observation_chars` truncates what goes back to the model while keeping
 the full text in `result.observations`; `redact_tool_outputs=True` applies the
 resources redactor. `keep_recent_observations=N` folds older tool messages into
-short summaries (`summarize_observation` customizes it); `deferred_tool_groups=`
+short summaries (`summarize_observation` customizes it); `history_max_tokens=`
+(with `history_token_counter=`/`history_keep_recent=`/`history_summarize=`,
+or `TokenBudgetHistoryCompactor` directly) bounds the whole transcript and
+folds older tool-call groups into a summary message; `tool_pacing=ToolPacing`
+bounds concurrency, rate-limits attempts and opens per-tool circuit breakers
+(`CIRCUIT_OPEN` observation, `CircuitBreakerPolicy`). `deferred_tool_groups=`
 adds on-demand `load_tools` (pass `tool_names=[...]` to activate only selected
 tools); `ToolCatalog` adds `search_tools`/`invoke_tool`, lazy `resolver` groups
 and per-round `tool_selector`/`ToolFilter`. `None`/failed provider yields an
@@ -188,8 +193,11 @@ honest empty result, not a crash.
 For large outputs, the `ObservationStore` recipe in `reactifact.recipes`
 (`ObservationStore`, `InMemoryObservationStore`, `ObservationStoreCompactor`,
 `make_observation_read_tool`) stores observations and folds older tool messages
-to `obs://<id> — summary` through `compact_history`; `make_observation_read_tool`
-adds a paged read tool. It is opt-in composition, not core loop behavior.
+to `obs://<id> — summary` through `compact_history`; `max_tokens=` caps the
+inline recent window by estimated tokens (`token_counter=`), and
+`make_observation_read_tool` adds a paged read tool. For reactive memory use
+`add_token_budget_compactor`; `ChatMemory(max_tokens=...)` selects it for chat.
+It is opt-in composition, not core loop behavior.
 
 ## Streaming native tool calls
 
