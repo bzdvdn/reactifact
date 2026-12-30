@@ -178,8 +178,12 @@ ledger is separate from trace retention (and is removed with its session).
 as **`/hitl` (HITL inbox)**: stat tiles, status/search/agent/min-wait filters, a
 table one row per question, and a slide-over detail panel
 with the asked → answered → resolution chain, typed answer, schema, notes, and
-links into the ask/answer runs and session timeline. The common `/traces` table
-keeps its answer-above-ask grouped ladder for run-level debugging.
+links into the ask/answer runs and session timeline. A **Quarantine queue** tab
+(`/hitl?tab=quarantine`, alias `/quarantine`) shows unresolved/resolved
+`QuarantineMarker` rows with owner, age, status and an explicit disposition
+form (`GET /api/quarantine`, `POST /api/quarantine/disposition`). The common
+`/traces` table keeps its answer-above-ask grouped ladder for run-level
+debugging.
 
 Actor/deadline metadata: pass `metadata={"user": ..., "channel": ...}` on turns
 and `metadata={"answered_by": ..., "channel": ...}` on answer turns to populate
@@ -336,7 +340,11 @@ markers still awaiting an explicit `record_quarantine_disposition(...)`
 (`acknowledged`/`compensated`/`released`/`expired`); `prune_quarantine(...)` is
 the explicit admin retention helper returning a dry-run/actual report with
 refusals and digest, erasing aged payloads via `Context.erase` + `Tombstone`
-while keeping markers by default. A `warn_until` expiry promotes
+while keeping markers by default. The trace-store projection adds a
+**Quarantine queue** tab to the `/hitl` inbox (`/api/quarantine`,
+`POST /api/quarantine/disposition`) with owner/status/age filters and disposition
+actions; `QuarantineMarker.owner` comes from `Expectation.owner`, and
+`reactifact quarantine <traces.db>` mirrors the queue for CI (`--fail-on-open`). A `warn_until` expiry promotes
 the gate to `error` and surfaces an `expectation_stage_promoted` validation
 notice (with owner/deadline and any expired/active acknowledgment) even when
 there are no violations; `flow.describe()` shows the effective stage, owner,
@@ -484,6 +492,8 @@ GET    /api/sessions                   # runs grouped by session, with rollups
 GET    /api/sessions/{id}/runs         # chronological runs of one session
 GET    /api/sessions/{id}/timeline     # ?include_artifacts=false&include_spans=false for lighter payloads
 GET    /api/hitl                       # question-centric HITL ledger
+GET    /api/quarantine                 # quarantine review queue (owner/status/age filters)
+POST   /api/quarantine/disposition     # {marker_id, disposition, actor, reason, note, scope, session_id}
 ```
 
 Both backends implement the same annotation API: SQLite keeps `tags`/`run_tags`

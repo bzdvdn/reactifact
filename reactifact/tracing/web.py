@@ -27,7 +27,7 @@ from collections import OrderedDict
 from collections.abc import Awaitable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol, TypeVar, runtime_checkable
+from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar, runtime_checkable
 
 from pydantic import BaseModel, Field
 
@@ -104,6 +104,16 @@ class TagUpsert(BaseModel):
 class TagPatch(BaseModel):
     new_name: str | None = Field(default=None, min_length=1, max_length=64)
     color: str | None = None
+
+
+class QuarantineDispositionRequest(BaseModel):
+    marker_id: str = Field(min_length=1)
+    disposition: Literal["acknowledged", "compensated", "released", "expired"]
+    actor: str = Field(min_length=1)
+    reason: str = Field(min_length=1)
+    note: str = ""
+    scope: str | None = None
+    session_id: str | None = None
 
 
 @runtime_checkable
@@ -513,6 +523,55 @@ def create_trace_router(
             )
         )
 
+    @router.get("/api/quarantine")
+    async def list_quarantine_queue(
+        scope: str | None = Query(default=None),
+        session_id: str | None = Query(default=None),
+        status: str | None = Query(
+            default=None,
+            pattern="^(unresolved|resolved|acknowledged|compensated|released|expired)$",
+        ),
+        owner: str | None = Query(default=None),
+        q: str | None = Query(default=None),
+        min_age_ms: float | None = Query(default=None, ge=0),
+        sort: str = Query(default="asked_at"),
+        order: str = Query(default="desc", pattern="^(asc|desc)$"),
+        limit: int = Query(default=25, ge=1, le=200),
+        offset: int = Query(default=0, ge=0),
+    ) -> dict[str, Any]:
+        return await _read(
+            store.quarantine_queue(
+                scope=_effective_scope(scope),
+                session_id=session_id,
+                status=status,
+                owner=owner,
+                q=q,
+                min_age_ms=min_age_ms,
+                sort=sort,
+                order=order,
+                limit=limit,
+                offset=offset,
+            )
+        )
+
+    @router.post("/api/quarantine/disposition")
+    async def set_quarantine_disposition(
+        payload: QuarantineDispositionRequest,
+    ) -> dict[str, Any]:
+        action_scope = bound_scope if bound_scope is not None else payload.scope
+        updated = await store.record_quarantine_disposition(
+            payload.marker_id,
+            disposition=payload.disposition,
+            actor=payload.actor,
+            reason=payload.reason,
+            note=payload.note,
+            scope=action_scope,
+            session_id=payload.session_id,
+        )
+        if updated is None:
+            raise HTTPException(status_code=404, detail="quarantine marker not found")
+        return updated
+
     @router.get("/api/sessions/{session_id}/runs")
     async def list_session_runs(
         session_id: str,
@@ -805,7 +864,13 @@ def create_trace_router(
 
     @router.get("/hitl", response_class=HTMLResponse)
     async def hitl_inbox_page(request: Request) -> str:
+        if request.query_params.get("tab") == "quarantine":
+            return _render_page(request, "quarantine.html", "/hitl")
         return _render_page(request, "hitl.html", "/hitl")
+
+    @router.get("/quarantine", response_class=HTMLResponse)
+    async def quarantine_page(request: Request) -> str:
+        return _render_page(request, "quarantine.html", "/quarantine")
 
     @router.get("/sessions/{session_id}", response_class=HTMLResponse)
     async def session_page(request: Request, session_id: str) -> str:

@@ -53,6 +53,7 @@ def test_build_parser_registers_every_subcommand():
         "context",
         "trace",
         "traces",
+        "quarantine",
         "replay",
         "branch",
         "scenario",

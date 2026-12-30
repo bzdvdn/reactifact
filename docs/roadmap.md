@@ -132,7 +132,19 @@ _Last reviewed: 2026-12-29 (0.47 follow-up line unreleased; 0.46.0 released)._
     `Context.erase` + `Tombstone`, keeps markers/dispositions by default,
     refuses unresolved/protected/missing entries unless
     `QuarantineRetentionPolicy(unresolved="expire")`, and leaves forks/external
-    copies to the caller.
+    copies to the caller. `QuarantineDispositionKind`/`QuarantineQueueStatus`
+    are `StrEnum`s, `QuarantineMarker.owner` propagates `Expectation.owner`
+    (including propagated/aggregate markers), and `quarantine_queue_entries`
+    returns typed owner/status/age rows.
+  - **Quarantine review surface.** Trace stores project marker/disposition
+    writes into `quarantine_items` (SQLite/Postgres); `/hitl` gains a
+    **Quarantine queue** tab (`/hitl?tab=quarantine`, alias `/quarantine`) with
+    owner/status/age filters and a disposition form backed by
+    `GET /api/quarantine` + `POST /api/quarantine/disposition`, while
+    `reactifact quarantine <traces.db>` mirrors the queue as table/JSON with
+    `--disposition` and `--fail-on-open` CI gate. Dashboard dispositions update
+    the review projection; `record_quarantine_disposition(...)` stays the
+    canonical in-process Context helper.
   - **Provenance relation registry and validation.** `RelationSpec` +
     `register_relation(...)` (description, `include_in_audit`, aliases) with
     `RelationRef` accepted across `Linked`, node provenance, `connect`,

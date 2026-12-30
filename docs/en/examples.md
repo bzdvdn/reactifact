@@ -27,8 +27,8 @@ transport and session persistence come from the framework.
 | `knowledge_base` | connector → chunks → index, incremental state, hybrid query | ingestion/CLI |
 | `knowledge_formats` | XLSX/PPTX/XML extraction, GCS/Azure stores, job ledger, `knowledge sync` / `jobs`, `/knowledge` page | ingestion/CLI + small web |
 | `medic_lab` | competing hypotheses, scoring, HITL steering | domain service |
-| `devops` | HITL tools, authz, per-user memory, traces | closest to production; demo auth |
-| `support` | typed refund flow: fan-out/join, deterministic decision, business-keyed idempotency, decision-bound HITL approval, pre-committed expectations, audit receipt, nested knowledge traces | CLI + small web console |
+| `devops` | HITL tools with declarative `DefaultToolPolicy`, authz, per-user memory, traces | closest to production; demo auth |
+| `support` | typed refund flow: fan-out/join, deterministic decision, business-keyed idempotency (SQLite or opt-in `PostgresEffectLedger`), decision-bound HITL approval, pre-committed expectations, audit receipt, nested knowledge traces, plus a focused quarantine review scenario | CLI + small web console |
 | `workspaces` | two LLM domains, one process, one shared trace store, scoped dashboards + admin | composition reference |
 | `code_review` | deterministic diff rules + optional LLM, linked report | CLI/worker |
 | `repair` | stage-driven replanning, budget, HITL | domain web app |
@@ -36,7 +36,7 @@ transport and session persistence come from the framework.
 | `chat_mcp` | chat flow + MCP server in one FastAPI app: one `TraceStore`, separate `chat`/`mcp` scopes and dashboards, typed `McpToolCall` columns | composition reference |
 | `forklab` | `branch`/`merge`, conflicts and policies | CLI/state exploration |
 | `fintech_audit` | computed, reproducible answer with context hash | CLI/auditable pipeline |
-| `outbox` | committed side effects, retry and replay | worker/daemon pattern |
+| `outbox` | committed side effects, retry and replay; optional `LedgerOutboxDispatcher` + `EffectLedger` business-key demo | worker/daemon pattern |
 | `repo_agent` | destructive tool behind approval | CLI/guardrail |
 | `masking` | prompt masking: placeholders leave, originals come back | CLI demo |
 | `tool_loop_policy` | domain `ToolLoop` subclass: guard, summaries, streamed events | offline CLI |
@@ -178,7 +178,9 @@ uv run python ./examples/devops/catalog.py        # ToolCatalog walkthrough (off
 The k8s destructive `kubectl_restart` approval is a typed
 `RestartApproval` form (`approval_schema=` on `create_tool_agent`): the web UI
 renders its fields from `resolution_schema` and submits the validated object to
-`POST /api/chat/answer` (see [Chat](chat.md#human-in-the-loop-turns)).
+`POST /api/chat/answer` (see [Chat](chat.md#human-in-the-loop-turns)). The
+specialists also pass `tool_policy=DefaultToolPolicy()`, so their HITL gate is
+the declarative `ToolPolicy` bridge shown in [Recipes](recipes.md).
 
 ## `workspaces` — two LLM domains with one trace store
 
@@ -330,7 +332,13 @@ No LLM, no network; the fake dispatcher makes the count visible.
 
 ```bash
 uv run python -m examples.outbox.main
+uv run python -m examples.outbox.ledger   # LedgerOutboxDispatcher + EffectLedger
 ```
+
+`examples/outbox/ledger.py` adds the optional business-key companion:
+`LedgerOutboxDispatcher(ledger, execute)` reserves the intent, records
+attempts, leaves failures pending for retry and skips redelivery after a
+settled ledger intent (`PostgresEffectLedger` is a drop-in).
 
 See [Outbox in production](durability.md#outbox-in-production) for the
 at-least-once contract and the app-owned drain/retry policy.

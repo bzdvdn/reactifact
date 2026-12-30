@@ -259,6 +259,9 @@ def test_destructive_restart_is_approval_gated_and_then_runs():
     ]
     assert len(approvals) == 1
     assert "kubectl_restart" in approvals[0].data.question
+    assert approvals[0].data.notes["policy"] == "default"
+    assert approvals[0].data.notes["policy_action"] == "approve"
+    assert approvals[0].data.notes["policy_code"] == "APPROVAL_REQUIRED"
     assert "kubectl_restart" not in CALLS  # nothing ran before the approval
 
     ctx.resume(approvals[0].id, "yes")

@@ -92,11 +92,33 @@ support/
 ├── pipeline.py     # FLOW, resources, Chat hooks
 ├── receipt.py      # audit receipt: build_report + compact summary
 ├── main.py         # offline CLI walkthrough
+├── quarantine.py   # seed a QUARANTINE scenario for the review queue/UI
 ├── web.py          # FastAPI: chat + traces + contracts
 ├── web/index.html  # small support console
 ├── data/           # orders.json, policy.json, policy.md
 └── bench.py        # runtime overhead (no model calls)
 ```
+
+## 0.47 operator and reliability surfaces
+
+- **Postgres effect ledger (opt-in).** `RefundLedger` selects
+  `PostgresEffectLedger` when `SUPPORT_LEDGER_DSN` is set, otherwise it keeps
+  the offline SQLite `EffectLedger`; install `reactifact[pg]` for the adapter.
+  The same business-key/reserve-intent API is used by a worker fleet:
+  `SUPPORT_LEDGER_DSN=postgresql://... <run command>`.
+- **Quarantine review queue.** `python -m examples.support.quarantine` runs a
+  focused `QUARANTINE` scenario (unsupported currency, `owner="team:payments"`,
+  consumer `quarantine_policy="skip"`) and writes its trace to the support trace
+  store. The support web app already mounts the trace router, so
+  `/hitl?tab=quarantine` (alias `/quarantine`) shows the owner/status/age row
+  and disposition form, while `reactifact quarantine
+  examples/support/.reactifact/traces.db` prints the same queue for CI
+  (`--fail-on-open`) and can record `--disposition`.
+- **Contracts review view.** `/contracts` accepts the schema-v2 `review_view`
+  query parameters (`/contracts?as_of=...&review_within=7d`); the same view is
+  available headless via `reactifact contracts <module> --as-of ... --review-within ...`.
+- The quarantine demo is separate from the five refund scenarios so the main
+  walkthrough stays focused on amounts, approvals and receipts.
 
 ## Design notes
 
@@ -194,6 +216,7 @@ support/
 | Frozen legacy canonicalizer/tag; current scheme tagged | `reactifact/legacy/canonical_json_v1.py`, `steps.py` | `tests/test_legacy_canonical.py`, approval tests above |
 | Receipt states scope/algorithm/canonicalization/versions and policy metadata | `receipt.py`, `reactifact/audit.py` | `test_support_receipt_surfaces_pre_registered_expectations_and_versions`, `test_support_web_receipt_endpoint` |
 | Expectations are pre-registered, checked pre-commit and surfaced in the receipt with canonical model type id | `pipeline.py::SUPPORT_EXPECTATIONS`, `reactifact/expectations/` | `test_support_receipt_surfaces_pre_registered_expectations_and_versions`, `test_support_expectation_blocks_unsupported_currency`, `tests/test_expectations.py` |
+| Refund ledger can opt into `PostgresEffectLedger` via `SUPPORT_LEDGER_DSN`; the quarantine companion seeds an owner-tagged review queue row | `services.py::RefundLedger`, `quarantine.py::seed_quarantine` | `test_support_refund_ledger_can_opt_into_postgres_effect_ledger`, `test_support_quarantine_scenario_seeds_owned_review_queue` |
 
 ## Benchmark
 
@@ -209,6 +232,13 @@ than quoting these numbers.
 - `PolicyBook` → your real `KnowledgePipeline` (Qdrant/PgVector/Chroma + provider
   embeddings); the step interface stays the same.
 - In-memory approval/session store → your `SessionStore` (SQLite/Postgres).
+- `RefundLedger` SQLite file → set `SUPPORT_LEDGER_DSN` to use
+  `PostgresEffectLedger` across workers (apply its schema migrations with
+  `apply_postgres_ledger_migrations` / `POSTGRES_LEDGER_MIGRATIONS`).
+- Refund side-effect dispatch → wrap the external payment call in
+  `LedgerOutboxDispatcher` with `Outbox[RefundRequest]` (see
+  `examples/outbox/ledger.py`); the demo's direct reserve keeps the offline
+  walkthrough short.
 - The optional LLM → your provider; keep `_compose`'s fallback on missing
   order id/amount and test a model that tries to change the amount.
 - Audit receipts → already built in `examples/support/receipt.py`; in production

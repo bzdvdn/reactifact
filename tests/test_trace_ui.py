@@ -440,3 +440,29 @@ def test_hitl_inbox_template_and_navigation():
         ".hitl-detail-chain",
     ):
         assert token in css
+
+
+def test_hitl_inbox_has_quarantine_queue_tab_and_disposition_form():
+    root = Path(reactifact.__file__).parent / "tracing" / "templates"
+    hitl = (root / "hitl.html").read_text()
+    assert "tab=quarantine" in hitl
+    assert "Quarantine queue" in hitl
+    quarantine = (root / "quarantine.html").read_text()
+    for token in (
+        "Quarantine queue",
+        "/api/quarantine?",
+        "/api/quarantine/disposition",
+        "function submitDisposition",
+        'id="disp-kind"',
+        'id="disp-actor"',
+        'id="disp-reason"',
+        'id="disp-submit"',
+        "ownerText",
+        "fmtDur(q.age_ms)",
+        "inbox-tabs",
+        "var d=s?s==='dark':true;",
+    ):
+        assert token in quarantine
+    css = (root / "app.css").read_text()
+    for token in (".inbox-tabs", ".inbox-tab", ".quarantine-form"):
+        assert token in css

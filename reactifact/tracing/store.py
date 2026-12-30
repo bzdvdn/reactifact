@@ -39,6 +39,7 @@ from ._shared import (
 )
 from .columns import (
     ColumnRun,
+    Follow,
     SpanArtifacts,
     TraceColumn,
     extract_columns,
@@ -56,6 +57,14 @@ from .models import (
     ArtifactRef,
     RelationRef,
     RunTrace,
+)
+from .quarantine import (
+    QUARANTINE_COLUMNS,
+    QUARANTINE_DISPOSITIONS,
+    decode_quarantine_row,
+    merge_quarantine_row,
+    quarantine_patch_for_run,
+    quarantine_row_for_update,
 )
 from .retention import RetentionPolicy
 
@@ -135,6 +144,33 @@ class TraceReader(Protocol):
         limit: int = 50,
         offset: int = 0,
     ) -> dict[str, Any]: ...
+
+    async def quarantine_queue(
+        self,
+        *,
+        scope: str | None = None,
+        session_id: str | None = None,
+        status: str | None = None,
+        owner: str | None = None,
+        q: str | None = None,
+        min_age_ms: float | None = None,
+        sort: str = "asked_at",
+        order: str = "desc",
+        limit: int = 50,
+        offset: int = 0,
+    ) -> dict[str, Any]: ...
+
+    async def record_quarantine_disposition(
+        self,
+        marker_id: str,
+        *,
+        disposition: str,
+        actor: str,
+        reason: str,
+        note: str = "",
+        scope: str | None = None,
+        session_id: str | None = None,
+    ) -> dict[str, Any] | None: ...
 
 
 class TraceAnnotator(Protocol):
@@ -312,11 +348,41 @@ class TraceStore:
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL DEFAULT ''
             );
+            CREATE TABLE IF NOT EXISTS quarantine_items (
+                scope TEXT NOT NULL DEFAULT '',
+                session_id TEXT NOT NULL DEFAULT '',
+                marker_id TEXT NOT NULL,
+                expectation_id TEXT NOT NULL DEFAULT '',
+                artifact_id TEXT NOT NULL DEFAULT '',
+                artifact_type TEXT NOT NULL DEFAULT '',
+                artifact_type_id TEXT NOT NULL DEFAULT '',
+                artifact_version INTEGER NOT NULL DEFAULT 0,
+                reason TEXT NOT NULL DEFAULT '',
+                owner TEXT NOT NULL DEFAULT '',
+                manifest_sha256 TEXT NOT NULL DEFAULT '',
+                propagated_from TEXT NOT NULL DEFAULT '',
+                aggregate TEXT NOT NULL DEFAULT '',
+                asked_in_run_id TEXT NOT NULL DEFAULT '',
+                asked_agent TEXT NOT NULL DEFAULT '',
+                asked_at TEXT NOT NULL DEFAULT '',
+                disposition TEXT NOT NULL DEFAULT '',
+                disposition_actor TEXT NOT NULL DEFAULT '',
+                disposition_reason TEXT NOT NULL DEFAULT '',
+                disposition_note TEXT NOT NULL DEFAULT '',
+                disposed_at TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL DEFAULT '',
+                PRIMARY KEY (scope, session_id, marker_id)
+            );
             CREATE INDEX IF NOT EXISTS idx_spans_run ON spans(run_id);
             CREATE INDEX IF NOT EXISTS idx_run_tags_tag ON run_tags(tag);
             CREATE INDEX IF NOT EXISTS idx_run_tags_run ON run_tags(run_id);
             CREATE INDEX IF NOT EXISTS idx_hitl_asked ON hitl_questions(asked_at DESC);
             CREATE INDEX IF NOT EXISTS idx_hitl_session ON hitl_questions(session_id);
+            CREATE INDEX IF NOT EXISTS idx_quarantine_status
+                ON quarantine_items(disposition, asked_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_quarantine_owner ON quarantine_items(owner);
+            CREATE INDEX IF NOT EXISTS idx_quarantine_session
+                ON quarantine_items(session_id);
             """
         )
         self._conn.commit()
@@ -454,10 +520,12 @@ class TraceStore:
         if done is None:
             count = self._conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0]
             if not count:
-                self._conn.execute(
-                    "INSERT INTO trace_meta (key, value) "
-                    "VALUES ('hitl_backfilled', '1') ON CONFLICT(key) DO NOTHING"
-                )
+                for key in ("hitl_backfilled", "quarantine_backfilled"):
+                    self._conn.execute(
+                        "INSERT INTO trace_meta (key, value) "
+                        "VALUES (?, '1') ON CONFLICT(key) DO NOTHING",
+                        (key,),
+                    )
                 self._conn.commit()
 
     # ---- async public API (bridged to the sync core) ----------------------- #
@@ -644,6 +712,58 @@ class TraceStore:
             offset,
         )
 
+    async def quarantine_queue(
+        self,
+        *,
+        scope: str | None = None,
+        session_id: str | None = None,
+        status: str | None = None,
+        owner: str | None = None,
+        q: str | None = None,
+        min_age_ms: float | None = None,
+        sort: str = "asked_at",
+        order: str = "desc",
+        limit: int = 50,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        """Reviewer queue of projected quarantine markers."""
+        return await asyncio.to_thread(
+            self._quarantine_queue_sync,
+            scope,
+            session_id,
+            status,
+            owner,
+            q,
+            min_age_ms,
+            sort,
+            order,
+            limit,
+            offset,
+        )
+
+    async def record_quarantine_disposition(
+        self,
+        marker_id: str,
+        *,
+        disposition: str,
+        actor: str,
+        reason: str,
+        note: str = "",
+        scope: str | None = None,
+        session_id: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Record the dashboard/CLI disposition for one projected marker."""
+        return await asyncio.to_thread(
+            self._record_quarantine_disposition_sync,
+            marker_id,
+            disposition=disposition,
+            actor=actor,
+            reason=reason,
+            note=note,
+            scope=scope,
+            session_id=session_id,
+        )
+
     async def delete_run(self, trace_id: str) -> bool:
         """Deletes one run and its spans/tags; returns whether it existed."""
         return await asyncio.to_thread(self._delete_run_sync, trace_id)
@@ -733,6 +853,7 @@ class TraceStore:
                 ],
             )
         self._update_hitl_sync(trace)
+        self._update_quarantine_sync(trace)
 
     def _backfill_rollups_sync(self) -> None:
         """Populate rollup columns for runs stored before they existed."""
@@ -815,6 +936,258 @@ class TraceStore:
     def _update_hitl_sync(self, trace: RunTrace) -> None:
         for patch in hitl_patch_for_run(trace):
             self._hitl_apply_sync(patch)
+
+    _QUARANTINE_COLUMNS = QUARANTINE_COLUMNS
+
+    def _quarantine_apply_sync(self, patch: dict[str, Any]) -> None:
+        scope = str(patch.get("scope") or "")
+        session_id = str(patch.get("session_id") or "")
+        marker_id = str(patch.get("marker_id") or "")
+        if not marker_id:
+            return
+        existing_row = self._conn.execute(
+            "SELECT "
+            + ", ".join(self._QUARANTINE_COLUMNS)
+            + " FROM quarantine_items WHERE scope = ? AND session_id = ? "
+            "AND marker_id = ?",
+            (scope, session_id, marker_id),
+        ).fetchone()
+        existing = (
+            dict(zip(self._QUARANTINE_COLUMNS, existing_row, strict=False))
+            if existing_row is not None
+            else None
+        )
+        merged = merge_quarantine_row(existing, patch)
+        if merged is None:
+            return
+        values = quarantine_row_for_update(merged)
+        if existing is None:
+            self._conn.execute(
+                f"INSERT INTO quarantine_items ({', '.join(self._QUARANTINE_COLUMNS)}) "
+                f"VALUES ({', '.join('?' for _ in self._QUARANTINE_COLUMNS)})",
+                tuple(values[column] for column in self._QUARANTINE_COLUMNS),
+            )
+        else:
+            updates = [
+                column
+                for column in self._QUARANTINE_COLUMNS
+                if column not in ("scope", "session_id", "marker_id")
+            ]
+            self._conn.execute(
+                "UPDATE quarantine_items SET "
+                + ", ".join(f"{column} = ?" for column in updates)
+                + " WHERE scope = ? AND session_id = ? AND marker_id = ?",
+                (
+                    *(values[column] for column in updates),
+                    scope,
+                    session_id,
+                    marker_id,
+                ),
+            )
+
+    def _update_quarantine_sync(self, trace: RunTrace) -> None:
+        for patch in quarantine_patch_for_run(trace):
+            self._quarantine_apply_sync(patch)
+
+    def _backfill_quarantine_sync(self) -> None:
+        done = self._conn.execute(
+            "SELECT value FROM trace_meta WHERE key = 'quarantine_backfilled'"
+        ).fetchone()
+        if done is not None:
+            return
+        run_ids = [
+            row[0]
+            for row in self._conn.execute(
+                "SELECT id FROM runs ORDER BY started_at ASC, id ASC"
+            ).fetchall()
+        ]
+        for run_id in run_ids:
+            trace = self._get_sync(run_id, span_limit=None)
+            if trace is not None:
+                self._update_quarantine_sync(trace)
+        self._conn.execute(
+            "INSERT INTO trace_meta (key, value) "
+            "VALUES ('quarantine_backfilled', '1') ON CONFLICT(key) DO NOTHING"
+        )
+        self._conn.commit()
+
+    def _quarantine_queue_sync(
+        self,
+        scope: str | None,
+        session_id: str | None,
+        status: str | None,
+        owner: str | None,
+        q: str | None,
+        min_age_ms: float | None,
+        sort: str,
+        order: str,
+        limit: int,
+        offset: int,
+    ) -> dict[str, Any]:
+        self._backfill_quarantine_sync()
+        now = datetime.now(UTC)
+        where: list[str] = []
+        args: list[Any] = []
+        if scope is not None:
+            where.append("scope = ?")
+            args.append(scope)
+        if session_id is not None:
+            where.append("session_id = ?")
+            args.append(session_id)
+        if status == "unresolved":
+            where.append("disposition = ''")
+        elif status == "resolved":
+            where.append("disposition != ''")
+        elif status in QUARANTINE_DISPOSITIONS:
+            where.append("disposition = ?")
+            args.append(status)
+        if owner is not None:
+            where.append("owner = ?")
+            args.append(owner)
+        if min_age_ms is not None:
+            cutoff = iso(now - timedelta(milliseconds=min_age_ms))
+            where.append("asked_at != '' AND asked_at <= ?")
+            args.append(cutoff)
+        if q:
+            pattern = like(q)
+            where.append(
+                "("
+                "marker_id LIKE ? ESCAPE '!' OR expectation_id LIKE ? ESCAPE '!' OR "
+                "artifact_id LIKE ? ESCAPE '!' OR artifact_type LIKE ? ESCAPE '!' OR "
+                "reason LIKE ? ESCAPE '!' OR owner LIKE ? ESCAPE '!' OR "
+                "session_id LIKE ? ESCAPE '!' OR asked_agent LIKE ? ESCAPE '!' OR "
+                "asked_in_run_id LIKE ? ESCAPE '!' OR disposition_actor LIKE ? ESCAPE '!' OR "
+                "disposition_reason LIKE ? ESCAPE '!'"
+                ")"
+            )
+            args.extend([pattern] * 11)
+        where_sql = (" WHERE " + " AND ".join(where)) if where else ""
+        sort_map = {
+            "asked_at": "asked_at",
+            "age_ms": "asked_at",
+            "updated_at": "updated_at",
+            "status": "disposition",
+            "owner": "owner",
+            "expectation_id": "expectation_id",
+            "artifact_id": "artifact_id",
+            "session_id": "session_id",
+            "marker_id": "marker_id",
+        }
+        sort_col = sort_map.get(sort, "asked_at")
+        direction = "ASC" if order.lower() == "asc" else "DESC"
+        stats_row = self._conn.execute(
+            "SELECT COUNT(*), "
+            "COALESCE(SUM(CASE WHEN disposition = '' THEN 1 ELSE 0 END), 0), "
+            "COALESCE(SUM(CASE WHEN disposition != '' THEN 1 ELSE 0 END), 0), "
+            "COALESCE(SUM(CASE WHEN disposition = 'acknowledged' THEN 1 ELSE 0 END), 0), "
+            "COALESCE(SUM(CASE WHEN disposition = 'compensated' THEN 1 ELSE 0 END), 0), "
+            "COALESCE(SUM(CASE WHEN disposition = 'released' THEN 1 ELSE 0 END), 0), "
+            "COALESCE(SUM(CASE WHEN disposition = 'expired' THEN 1 ELSE 0 END), 0), "
+            "COUNT(DISTINCT session_id) "
+            f"FROM quarantine_items{where_sql}",
+            tuple(args),
+        ).fetchone()
+        rows = self._conn.execute(
+            "SELECT "
+            + ", ".join(self._QUARANTINE_COLUMNS)
+            + f" FROM quarantine_items{where_sql} "
+            f"ORDER BY {sort_col} {direction}, marker_id ASC LIMIT ? OFFSET ?",
+            (*args, limit, offset),
+        ).fetchall()
+        items = [
+            decode_quarantine_row(
+                dict(zip(self._QUARANTINE_COLUMNS, row, strict=False)), now=now
+            )
+            for row in rows
+        ]
+        return {
+            "items": items,
+            "total": int(stats_row[0] or 0),
+            "stats": {
+                "total": int(stats_row[0] or 0),
+                "unresolved": int(stats_row[1] or 0),
+                "resolved": int(stats_row[2] or 0),
+                "acknowledged": int(stats_row[3] or 0),
+                "compensated": int(stats_row[4] or 0),
+                "released": int(stats_row[5] or 0),
+                "expired": int(stats_row[6] or 0),
+                "sessions": int(stats_row[7] or 0),
+            },
+        }
+
+    def _record_quarantine_disposition_sync(
+        self,
+        marker_id: str,
+        *,
+        disposition: str,
+        actor: str,
+        reason: str,
+        note: str = "",
+        scope: str | None = None,
+        session_id: str | None = None,
+    ) -> dict[str, Any] | None:
+        if disposition not in QUARANTINE_DISPOSITIONS:
+            raise ValueError(
+                "quarantine disposition must be one of: "
+                f"{', '.join(QUARANTINE_DISPOSITIONS)}"
+            )
+        marker_id = str(marker_id or "").strip()
+        if not marker_id:
+            raise ValueError("marker_id must be non-empty")
+        actor = str(actor or "").strip()
+        reason = str(reason or "").strip()
+        if not actor:
+            raise ValueError("quarantine disposition actor must be non-empty")
+        if not reason:
+            raise ValueError("quarantine disposition reason must be non-empty")
+        self._backfill_quarantine_sync()
+        where = ["marker_id = ?"]
+        args: list[Any] = [marker_id]
+        if scope is not None:
+            where.append("scope = ?")
+            args.append(scope)
+        if session_id is not None:
+            where.append("session_id = ?")
+            args.append(session_id)
+        where_sql = " AND ".join(where)
+        rows = self._conn.execute(
+            "SELECT "
+            + ", ".join(self._QUARANTINE_COLUMNS)
+            + f" FROM quarantine_items WHERE {where_sql} "
+            "ORDER BY scope ASC, session_id ASC",
+            tuple(args),
+        ).fetchall()
+        if not rows:
+            return None
+        now = datetime.now(UTC)
+        now_iso = iso(now)
+        self._conn.execute(
+            "UPDATE quarantine_items SET disposition = ?, disposition_actor = ?, "
+            "disposition_reason = ?, disposition_note = ?, disposed_at = ?, "
+            f"updated_at = ? WHERE {where_sql}",
+            (
+                disposition,
+                actor,
+                reason,
+                str(note or ""),
+                now_iso,
+                now_iso,
+                *args,
+            ),
+        )
+        self._conn.commit()
+        merged = dict(zip(self._QUARANTINE_COLUMNS, rows[0], strict=False))
+        merged.update(
+            {
+                "disposition": disposition,
+                "disposition_actor": actor,
+                "disposition_reason": reason,
+                "disposition_note": str(note or ""),
+                "disposed_at": now_iso,
+                "updated_at": now_iso,
+            }
+        )
+        return decode_quarantine_row(merged, now=now)
 
     def _backfill_hitl_sync(self) -> None:
         done = self._conn.execute(
@@ -1010,6 +1383,9 @@ class TraceStore:
         self._conn.execute(f"DELETE FROM runs WHERE id IN ({placeholders})", tuple(ids))
         self._conn.execute(
             "DELETE FROM hitl_questions WHERE session_id = ?", (session_id,)
+        )
+        self._conn.execute(
+            "DELETE FROM quarantine_items WHERE session_id = ?", (session_id,)
         )
         self._conn.commit()
         return len(ids)
@@ -1551,7 +1927,7 @@ class TraceStore:
             return {}
         spans_by_run = self._run_span_artifacts(run_ids, limit=self.column_scan_limit)
         needs_session = any(column.scope == "session" for column in columns)
-        follows = {
+        follows: set[Follow] = {
             column.effective_follow() or "resumed_question"
             for column in columns
             if column.scope == "related_run"

@@ -9,6 +9,7 @@ from __future__ import annotations
 from reactifact import Flow
 from reactifact.provenance import DERIVED_FROM, SUPPORTED_BY
 from reactifact.recipes import create_tool_agent
+from reactifact.tools import DefaultToolPolicy
 
 from ..models import (
     AnsibleProblem,
@@ -57,6 +58,7 @@ def build_flow() -> Flow:
         tools=[kubectl_get, kubectl_restart],
         finish=build_k8s_report,
         hitl=True,
+        tool_policy=DefaultToolPolicy(),
         name="k8s",
         max_steps=4,
         max_asks=1,
@@ -71,6 +73,7 @@ def build_flow() -> Flow:
         tools=[gitlab_search, gitlab_pipeline],
         finish=build_gitlab_report,
         hitl=True,
+        tool_policy=DefaultToolPolicy(),
         name="gitlab",
         max_steps=4,
         max_asks=1,
@@ -84,6 +87,7 @@ def build_flow() -> Flow:
         tools=[ansible_run],
         finish=build_ansible_report,
         hitl=True,
+        tool_policy=DefaultToolPolicy(),
         name="ansible",
         max_steps=4,
         max_asks=1,

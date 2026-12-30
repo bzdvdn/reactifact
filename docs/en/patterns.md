@@ -187,8 +187,12 @@ the original commit.
 awaiting an explicit disposition; `record_quarantine_disposition(context,
 marker_id, disposition="acknowledged"|"compensated"|"released"|"expired",
 actor=..., reason=...)` appends that resolution (legacy compensation records
-also count as resolved). Quarantine has no automatic TTL: payloads stay as
-ordinary `Context` state until app cleanup or explicit retention:
+also count as resolved). `QuarantineDispositionKind` and `QuarantineQueueStatus`
+are `StrEnum`s; `QuarantineMarker.owner` propagates `Expectation.owner` through
+propagated and aggregate markers, and `quarantine_queue_entries(...)` returns
+typed review rows with `owner`, `status`, `age_ms` and disposition details.
+Quarantine has no automatic TTL: payloads stay as ordinary `Context` state
+until app cleanup or explicit retention:
 
 ```python
 # not-run: illustrative
@@ -212,6 +216,17 @@ never auto-runs in the reactive loop). It erases payloads via
 lets old unclaimed payloads expire and records an `expired` disposition. The
 caller persists the Context; forks/external copies remain the caller's
 responsibility.
+
+Operator surface: trace stores project marker/disposition writes into a
+quarantine review queue. The existing `/hitl` HITL inbox has a **Quarantine
+queue** tab (`/hitl?tab=quarantine`, alias `/quarantine`) with owner, status,
+age and session filters plus an explicit disposition form backed by
+`GET /api/quarantine` and `POST /api/quarantine/disposition`.
+`reactifact quarantine <traces.db>` exposes the same queue as a table/JSON,
+supports `--disposition --marker ... --actor ... --reason ...` and a
+`--fail-on-open` CI gate. Dashboard/CLI dispositions update the trace-store
+review projection; `record_quarantine_disposition(...)` remains the canonical
+in-process Context helper.
 
 ## HITL: humans as first-class participants
 

@@ -67,7 +67,7 @@ app = flow.compile(config=RunConfig(traces=True))
 | `ExpectationWaiver` / `flow.waive_expectation(...)` / `flow.expectation_waivers()` | append-only waivers (`reason`, `actor`, `expires_at` or `indefinite`) visible in `describe()`/validation/trace; expired waivers yield `waiver_expired`; per-expectation `severity`/`warn_until`/`owner` |
 | `ExpectationStageAck` / `flow.acknowledge_stage_promotion(...)` / `flow.expectation_stage_acks()` | scoped acknowledgment of `expectation_stage_promoted` (config digest + `warn_until` bound, reason/actor, expiry or explicit indefinite); suppresses only the notice, not the effective gate; visible in `describe()`/validation |
 | `ExpectationWaiverPolicy` / `WaiverPolicyViolation` / `waiver_renewal_statuses` | per-flow waiver renewal policy (`max_self_renewals`, `require_distinct_after`), `waiver_self_renewal_repeated` warning and `waiver_distinct_approver_required` rejection/error; streaks visible in `describe()`/`/contracts` |
-| `QuarantineMarker` / `quarantine_markers` / `is_quarantined` / `QuarantineDisposition` / `quarantine_queue` / `quarantine_dispositions` / `record_quarantine_disposition` / `record_quarantine_compensation` / `QuarantineRetentionPolicy` / `prune_quarantine` / `QuarantinePruneReport` | explicit quarantine marker for QUARANTINE failures (no retroactive undo), opt-in `quarantine_policy="skip"|"propagate"`, disposition/claim queue (`acknowledged`/`compensated`/`released`/`expired`) and explicit compensation; deterministic admin retention clears aged payloads through `Context.erase` + `Tombstone`, keeping markers by default and refusing unresolved/protected/missing entries unless `unresolved="expire"` |
+| `QuarantineMarker` / `quarantine_markers` / `is_quarantined` / `QuarantineDispositionKind` / `QuarantineDisposition` / `QuarantineQueueStatus` / `quarantine_queue` / `quarantine_queue_entries` / `quarantine_dispositions` / `record_quarantine_disposition` / `record_quarantine_compensation` / `QuarantineRetentionPolicy` / `prune_quarantine` / `QuarantinePruneReport` | explicit quarantine marker for QUARANTINE failures (no retroactive undo; `owner` from `Expectation.owner`), opt-in `quarantine_policy="skip"|"propagate"`, disposition/claim queue (`acknowledged`/`compensated`/`released`/`expired`, StrEnums) and explicit compensation; review rows expose owner/status/age; deterministic admin retention clears aged payloads through `Context.erase` + `Tombstone`, keeping markers by default and refusing unresolved/protected/missing entries unless `unresolved="expire"` |
 | `flow.connect(source, target)` | bind a source port to a node input port |
 | `flow.output(port)` | mark a terminal port |
 | `flow.groups` / `flow.pipeline` | cached compiled native groups / compiled definition snapshot (`turn_schedule` is `StagedSchedule` when stages are declared) |
@@ -195,6 +195,8 @@ reactifact graph MODULE[:factory]
 reactifact contracts MODULE[:factory] --format table --snapshot wiring.json
 reactifact run MODULE[:factory] "seed text"
 reactifact trace [TRACES_DB] [RUN_ID] --why --wiring MODULE[:factory]
+reactifact quarantine [TRACES_DB] --status unresolved --fail-on-open
+reactifact quarantine [TRACES_DB] --disposition acknowledged --marker ID --actor ops --reason "reviewed"
 reactifact scenario MODULE --mode replay
 reactifact scenario --from-trace TRACES_DB --run-id ID --output scenario.json
 reactifact scenario --dsn postgresql://... --run-id ID --output scenario.json

@@ -67,7 +67,7 @@ app = flow.compile(config=RunConfig(traces=True))
 | `ExpectationWaiver` / `flow.waive_expectation(...)` / `flow.expectation_waivers()` | append-only waivers (`reason`, `actor`, `expires_at` или `indefinite`), видимые в `describe()`/validation/trace; истёкшие дают `waiver_expired`; per-expectation `severity`/`warn_until`/`owner` |
 | `ExpectationStageAck` / `flow.acknowledge_stage_promotion(...)` / `flow.expectation_stage_acks()` | scoped-подтверждение `expectation_stage_promoted` (привязано к config digest + `warn_until`, reason/actor, expiry или явный indefinite); подавляет только notice, но не effective gate; видно в `describe()`/validation |
 | `ExpectationWaiverPolicy` / `WaiverPolicyViolation` / `waiver_renewal_statuses` | per-flow политика продления waiver'ов (`max_self_renewals`, `require_distinct_after`), warning `waiver_self_renewal_repeated` и отклонение/ошибка `waiver_distinct_approver_required`; счётчики видны в `describe()`/`/contracts` |
-| `QuarantineMarker` / `quarantine_markers` / `is_quarantined` / `QuarantineDisposition` / `quarantine_queue` / `quarantine_dispositions` / `record_quarantine_disposition` / `record_quarantine_compensation` / `QuarantineRetentionPolicy` / `prune_quarantine` / `QuarantinePruneReport` | явный маркер карантина для `QUARANTINE`-ошибок (без retroactive undo), opt-in `quarantine_policy="skip"|"propagate"`, очередь disposition/claim (`acknowledged`/`compensated`/`released`/`expired`) и явная компенсация; детерминированный admin retention стирает возрастные payload через `Context.erase` + `Tombstone`, сохраняя маркеры по умолчанию и отклоняя unresolved/protected/missing, пока не задан `unresolved="expire"` |
+| `QuarantineMarker` / `quarantine_markers` / `is_quarantined` / `QuarantineDispositionKind` / `QuarantineDisposition` / `QuarantineQueueStatus` / `quarantine_queue` / `quarantine_queue_entries` / `quarantine_dispositions` / `record_quarantine_disposition` / `record_quarantine_compensation` / `QuarantineRetentionPolicy` / `prune_quarantine` / `QuarantinePruneReport` | явный маркер карантина для `QUARANTINE`-ошибок (без retroactive undo; `owner` из `Expectation.owner`), opt-in `quarantine_policy="skip"|"propagate"`, очередь disposition/claim (`acknowledged`/`compensated`/`released`/`expired`, StrEnums) и явная компенсация; строки обзора отдают owner/status/age; детерминированный admin retention стирает возрастные payload через `Context.erase` + `Tombstone`, сохраняя маркеры по умолчанию и отклоняя unresolved/protected/missing, пока не задан `unresolved="expire"` |
 | `flow.connect(source, target)` | привязать source-порт к input-порту ноды |
 | `flow.output(port)` | пометить терминальный порт |
 | `flow.groups` / `flow.pipeline` | кэшированные скомпилированные группы / снимок определения (`turn_schedule` — `StagedSchedule`, если объявлены стадии) |
@@ -194,6 +194,8 @@ reactifact graph MODULE[:factory]
 reactifact contracts MODULE[:factory] --format table --snapshot wiring.json
 reactifact run MODULE[:factory] "seed text"
 reactifact trace [TRACES_DB] [RUN_ID] --why --wiring MODULE[:factory]
+reactifact quarantine [TRACES_DB] --status unresolved --fail-on-open
+reactifact quarantine [TRACES_DB] --disposition acknowledged --marker ID --actor ops --reason "reviewed"
 reactifact scenario MODULE --mode replay
 reactifact scenario --from-trace TRACES_DB --run-id ID --output scenario.json
 reactifact scenario --dsn postgresql://... --run-id ID --output scenario.json

@@ -232,14 +232,15 @@ print(flow.describe().to_dict())
 
 - CLI gates: `validate --strict`/`--max-warnings N`/`--format json`,
   `contracts --snapshot PATH`, `contracts --diff PATH --fail-on-drift`,
-  `trace ... --wiring MODULE`.
+  `trace ... --wiring MODULE`, `quarantine ... --fail-on-open`.
 - A CLI source can be a `Flow`, an `Application`/compiled Flow, a list of
   runtime units, or a zero-argument factory (`module:build_flow`).
 - Expectations/waivers/stage acks and quarantine are inspected by the same
   surfaces: `flow.validate()` reports `unwaived`/`waiver_expired` and
   `expectation_stage_promoted`, `flow.describe()` lists expectation stages,
-  canonical `artifact_type_id`, waivers and acks; see `reactifact-agents` and
-  `docs/en/patterns.md`.
+  canonical `artifact_type_id`, waivers and acks; runtime quarantine markers go
+  to the `/hitl` Quarantine queue tab/API and `reactifact quarantine` CLI; see
+  `reactifact-agents` and `docs/en/patterns.md`.
 
 ## The working loop
 

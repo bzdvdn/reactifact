@@ -283,8 +283,15 @@ typed `QuarantineMarker` and consumers opt in with
 undo; `record_quarantine_compensation` records explicit compensation).
 `quarantine_queue(context, include_propagated=True)` lists markers awaiting an
 explicit disposition; `record_quarantine_disposition(...)` records
-`acknowledged`/`compensated`/`released`/`expired`. Quarantine has no automatic
-TTL: `prune_quarantine(context, policy=QuarantineRetentionPolicy(...), now=...,
+`acknowledged`/`compensated`/`released`/`expired` (`QuarantineDispositionKind` /
+`QuarantineQueueStatus` are `StrEnum`s). `QuarantineMarker.owner` propagates
+`Expectation.owner` through propagated/aggregate markers, and
+`quarantine_queue_entries(...)` returns typed rows with owner/status/age.
+Review operators use the `/hitl` **Quarantine queue** tab
+(`/hitl?tab=quarantine`, `GET /api/quarantine`, `POST /api/quarantine/disposition`)
+or `reactifact quarantine <traces.db>` (`--fail-on-open` CI gate,
+`--disposition` action). Quarantine has no automatic TTL:
+`prune_quarantine(context, policy=QuarantineRetentionPolicy(...), now=...,
 dry_run=True)` is a deterministic admin helper that refuses
 unresolved/protected/missing payloads by default, erases aged payloads via
 `Context.erase` + `Tombstone` while keeping markers, and expires old unclaimed

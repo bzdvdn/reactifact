@@ -181,8 +181,11 @@ ask/answer-run'ы, время ожидания, ответ и типизиров
 минимального ожидания, таблица по одному вопросу на строку и выезжающая панель
 деталей с цепочкой
 asked → answered → resolution, типизированным ответом, схемой, notes и
-ссылками на ask/answer-run'ы и таймлайн сессии. Общая таблица `/traces`
-сохраняет группировку answer-над-ask для отладки на уровне run'ов.
+ссылками на ask/answer-run'ы и таймлайн сессии. Вкладка **Quarantine queue**
+(`/hitl?tab=quarantine`, alias `/quarantine`) показывает unresolved/resolved
+`QuarantineMarker` с owner, age, status и формой disposition
+(`GET /api/quarantine`, `POST /api/quarantine/disposition`). Общая таблица
+`/traces` сохраняет группировку answer-над-ask для отладки на уровне run'ов.
 
 Чтобы заполнять actor-колонки, передавайте `metadata={"user": ..., "channel":
 ...}` на ходах и `metadata={"answered_by": ..., "channel": ...}` на ответных
@@ -332,6 +335,10 @@ waiver'ов. `quarantine_queue(context)` перечисляет маркеры, 
 `expired`); `prune_quarantine(...)` — явный admin-хелпер retention'а,
 возвращающий dry-run/actual отчёт с refusals и digest, стирающий возрастные
 payload через `Context.erase` + `Tombstone` и сохраняющий маркеры по умолчанию.
+Trace-проекция добавляет вкладку **Quarantine queue** в `/hitl` (`/api/quarantine`,
+`POST /api/quarantine/disposition`) с фильтрами owner/status/age и действиями
+disposition; `QuarantineMarker.owner` берётся из `Expectation.owner`, а
+`reactifact quarantine <traces.db>` повторяет очередь для CI (`--fail-on-open`).
 Истечение `warn_until` продвигает gate в `error` и выдаёт
 validation-notice `expectation_stage_promoted` (с owner/deadline и
 активным/истёкшим acknowledgment) даже при отсутствии нарушений;
@@ -484,6 +491,8 @@ GET    /api/sessions                   # запуски по сессиям, с 
 GET    /api/sessions/{id}/runs         # хронологические запуски одной сессии
 GET    /api/sessions/{id}/timeline     # ?include_artifacts=false&include_spans=false для лёгкого ответа
 GET    /api/hitl                       # question-centric HITL-леджер
+GET    /api/quarantine                 # очередь quarantine (owner/status/age-фильтры)
+POST   /api/quarantine/disposition     # {marker_id, disposition, actor, reason, note, scope, session_id}
 ```
 
 Оба бэкенда реализуют один и тот же annotation API: SQLite держит таблицы

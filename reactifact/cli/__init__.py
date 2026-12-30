@@ -13,6 +13,7 @@ Subcommands:
     validate static contract check of a module's agents
     context  live provenance graph from a saved session (KV backend)
     trace    run diagram from a trace store (SQLite)
+    quarantine inspect/resolve the quarantine review queue from traces
     replay   deterministic state replay of a saved session
     branch   persistent forks over a KV backend
     scenario run reactifact.testing scenarios (separate from pytest)
@@ -56,6 +57,7 @@ from . import (
     graph,
     knowledge,
     new,
+    quarantine,
     replay,
     run,
     scenario,
@@ -85,6 +87,7 @@ def build_parser() -> argparse.ArgumentParser:
         contracts,
         context,
         trace,
+        quarantine,
         replay,
         branch,
         scenario,

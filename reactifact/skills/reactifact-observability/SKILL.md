@@ -59,7 +59,13 @@ are listed by `quarantine_queue(context)`; explicit
 `expired` resolutions, and `prune_quarantine(..., policy=QuarantineRetentionPolicy(
 max_age_days=..., unresolved="refuse"|"expire"))` returns a dry-run/actual
 `QuarantinePruneReport` with `as_of`/`cutoff`/refused/selected/digest; payload
-erasure leaves a `Tombstone` while markers stay by default.
+erasure leaves a `Tombstone` while markers stay by default. The trace-store
+projection feeds the `/hitl` **Quarantine queue** tab
+(`/hitl?tab=quarantine`, `GET /api/quarantine`, `POST /api/quarantine/disposition`)
+with owner/status/age filters and disposition actions;
+`QuarantineMarker.owner` comes from `Expectation.owner`, and
+`reactifact quarantine <traces.db>` mirrors the queue for headless CI
+(`--fail-on-open`, `--disposition`).
 `SourceCapture` artifacts (`add_materialize_doc(..., capture=True)`,
 `Source.resolve_captured`, `KnowledgePipeline(capture=True, ...)`) pin raw-source
 digest, source revision, extractor identity/config and retrieval params;

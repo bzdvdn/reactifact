@@ -27,8 +27,8 @@ SSE-транспорт и сохранение сессий берёт из фр
 | `knowledge_base` | connector → chunks → index, инкрементальное состояние, hybrid query | ingestion/CLI |
 | `knowledge_formats` | извлечение XLSX/PPTX/XML, хранилища GCS/Azure, ledger заданий, `knowledge sync` / `jobs`, страница `/knowledge` | ingestion/CLI + небольшой web |
 | `medic_lab` | конкурирующие гипотезы, скоринг, HITL steering | доменный сервис |
-| `devops` | HITL-инструменты, authz, per-user memory, трейсы | ближе всего к production; demo auth |
-| `support` | типизированный refund-флоу: fan-out/join, детерминированное решение, идемпотентность по бизнес-ключу, HITL-одобрение, привязанное к решению, pre-committed expectations, audit receipt, вложенные knowledge-трейсы | CLI + небольшая web-консоль |
+| `devops` | HITL-инструменты с декларативной `DefaultToolPolicy`, authz, per-user memory, трейсы | ближе всего к production; demo auth |
+| `support` | типизированный refund-флоу: fan-out/join, детерминированное решение, идемпотентность по бизнес-ключу (SQLite или opt-in `PostgresEffectLedger`), HITL-одобрение, привязанное к решению, pre-committed expectations, audit receipt, вложенные knowledge-трейсы и отдельный сценарий quarantine | CLI + небольшая web-консоль |
 | `workspaces` | два LLM-домена, один процесс, общий trace store, scoped-дашборды + admin | эталон композиции |
 | `code_review` | детерминированные правила по diff + опциональный LLM, связанный отчёт | CLI/worker |
 | `repair` | stage-driven replanning, бюджет, HITL | доменное web-приложение |
@@ -36,7 +36,7 @@ SSE-транспорт и сохранение сессий берёт из фр
 | `chat_mcp` | чат-флоу + MCP-сервер в одном FastAPI-приложении: один `TraceStore`, раздельные scope `chat`/`mcp` и дашборды, типизированные колонки `McpToolCall` | эталон композиции |
 | `forklab` | `branch`/`merge`, конфликты и политики | CLI/исследование состояния |
 | `fintech_audit` | вычисленный воспроизводимый ответ с context hash | CLI/аудируемый пайплайн |
-| `outbox` | закоммиченные side effects, retry и replay | паттерн worker/daemon |
+| `outbox` | закоммиченные side effects, retry и replay; опциональный `LedgerOutboxDispatcher` + `EffectLedger` demo | паттерн worker/daemon |
 | `repo_agent` | destructive-инструмент за одобрением | CLI/guardrail |
 | `masking` | маскирование промпта: плейсхолдеры уходят, оригиналы возвращаются | CLI demo |
 | `tool_loop_policy` | доменный subclass `ToolLoop`: guard, сводки, streamed-события | офлайн CLI |
@@ -179,7 +179,9 @@ uv run python ./examples/devops/catalog.py       # прогулка по ToolCat
 Деструктивное одобрение `kubectl_restart` в k8s-агенте — типизированная форма
 `RestartApproval` (`approval_schema=` у `create_tool_agent`): веб-UI рисует
 поля из `resolution_schema` и отправляет провалидированный объект в
-`POST /api/chat/answer` (см. [Chat](chat.md)).
+`POST /api/chat/answer` (см. [Chat](chat.md)). Специалисты также передают
+`tool_policy=DefaultToolPolicy()`, так что HITL-гейт работает через
+декларативный `ToolPolicy` bridge из [Recipes](recipes.md).
 
 ## `workspaces` — два LLM-домена с одним trace store
 
@@ -335,6 +337,15 @@ uv run python -m examples.outbox.main
 
 См. [Outbox в production](durability.md#outbox-in-production) —
 at-least-once-контракт и app-owned drain/retry-политика.
+
+```bash
+uv run python -m examples.outbox.ledger   # LedgerOutboxDispatcher + EffectLedger
+```
+
+`examples/outbox/ledger.py` показывает опциональный бизнес-компаньон:
+`LedgerOutboxDispatcher(ledger, execute)` резервирует intent, пишет attempts,
+оставляет failed intent pending для retry и пропускает повторную доставку после
+settled ledger intent (`PostgresEffectLedger` подключается тем же dispatcher).
 
 ## `repo_agent` — destructive-инструмент за одобрением
 

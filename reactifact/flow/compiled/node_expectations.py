@@ -85,6 +85,7 @@ def evaluate_expectations(
                     artifact_type_id=result.artifact_type_id,
                     artifact_version=result.artifact_version,
                     reason=result.message,
+                    owner=expectation.owner,
                     manifest_sha256=result.manifest_sha256,
                 )
                 effects.create_once(
@@ -125,6 +126,7 @@ def propagate_quarantine(
                 artifact_type_id=type_id_of(type(data)),
                 artifact_version=version,
                 reason=f"propagated from quarantined {source.artifact_id}",
+                owner=source.owner,
                 manifest_sha256=source.manifest_sha256,
                 propagated_from=source.artifact_id or marker_artifact.id,
             )
@@ -191,6 +193,7 @@ def evaluate_aggregate_expectations(
                 artifact_type=result.artifact_type,
                 artifact_type_id=result.artifact_type_id,
                 reason=result.message,
+                owner=expectation.owner,
                 manifest_sha256=result.manifest_sha256,
                 aggregate=result.aggregate,
             )

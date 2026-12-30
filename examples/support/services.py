@@ -20,7 +20,12 @@ from reactifact.knowledge import (
     MemoryIndex,
     SectionsChunker,
 )
-from reactifact.recipes import EffectAttempt, EffectIntent, EffectLedger
+from reactifact.recipes import (
+    EffectAttempt,
+    EffectIntent,
+    EffectLedger,
+    PostgresEffectLedger,
+)
 
 from examples.support.models import Decision, Order, Policy
 
@@ -112,16 +117,24 @@ class PolicyBook:
 
 
 class RefundLedger:
-    """Business-keyed refund intent ledger (in-memory SQLite in the demo).
+    """Business-keyed refund intent ledger (SQLite by default, Postgres optional).
 
     The intent row is written before any external refund call, keyed by
     `(order_id, kind)` with the default `refund:{order_id}` identity. Attempts
     and reconciliation stay at the real payment boundary; this service records
     the intent so the example does not stop at merely computing the key.
+    Pass `dsn=` (or set `SUPPORT_LEDGER_DSN`) to swap the SQLite reference for
+    `PostgresEffectLedger` — the same business-key/advisory-lock API shared by
+    a worker fleet.
     """
 
-    def __init__(self, path: str = ":memory:") -> None:
-        self.ledger = EffectLedger(path)
+    def __init__(
+        self, path: str | Path = ":memory:", *, dsn: str | None = None
+    ) -> None:
+        self.dsn = dsn or None
+        self.ledger: EffectLedger | PostgresEffectLedger = (
+            PostgresEffectLedger(self.dsn) if self.dsn else EffectLedger(path)
+        )
 
     def reserve(self, decision: Decision) -> EffectIntent:
         intent, _ = self.ledger.reserve_intent(

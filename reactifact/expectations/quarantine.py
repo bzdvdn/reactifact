@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
+from enum import StrEnum
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -13,14 +14,28 @@ from ..artifacts import Artifact
 from ..context import Context
 from ..hashing import canonical_json
 
-QuarantineDispositionKind = Literal[
-    "compensated", "released", "acknowledged", "expired"
-]
-_QUARANTINE_DISPOSITIONS: tuple[str, ...] = (
-    "compensated",
-    "released",
-    "acknowledged",
-    "expired",
+
+class QuarantineDispositionKind(StrEnum):
+    """Closed vocabulary for explicit quarantine marker resolutions."""
+
+    COMPENSATED = "compensated"
+    RELEASED = "released"
+    ACKNOWLEDGED = "acknowledged"
+    EXPIRED = "expired"
+
+
+class QuarantineQueueStatus(StrEnum):
+    """Review-queue status: unresolved plus the four resolution kinds."""
+
+    UNRESOLVED = "unresolved"
+    COMPENSATED = "compensated"
+    RELEASED = "released"
+    ACKNOWLEDGED = "acknowledged"
+    EXPIRED = "expired"
+
+
+_QUARANTINE_DISPOSITION_VALUES: tuple[str, ...] = tuple(
+    item.value for item in QuarantineDispositionKind
 )
 
 
@@ -43,6 +58,7 @@ class QuarantineMarker(BaseModel):
     artifact_type_id: str = ""
     artifact_version: int = 0
     reason: str = ""
+    owner: str = ""
     manifest_sha256: str = ""
     propagated_from: str = ""
     aggregate: str = ""
@@ -118,6 +134,32 @@ class QuarantineRetentionPolicy(BaseModel):
         if not 0 < value <= 1:
             raise ValueError("max_fraction must be in (0, 1]")
         return value
+
+
+class QuarantineQueueEntry(BaseModel):
+    """One review-queue row with owner, status, resolution and age."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    marker_id: str
+    expectation_id: str
+    artifact_id: str = ""
+    artifact_type: str = ""
+    artifact_type_id: str = ""
+    artifact_version: int = 0
+    reason: str = ""
+    owner: str = ""
+    propagated_from: str = ""
+    aggregate: str = ""
+    manifest_sha256: str = ""
+    created_at: str = ""
+    age_ms: float | None = None
+    status: QuarantineQueueStatus = QuarantineQueueStatus.UNRESOLVED
+    disposition: QuarantineDispositionKind | None = None
+    actor: str = ""
+    disposition_reason: str = ""
+    disposition_note: str = ""
+    disposed_at: str = ""
 
 
 class QuarantinePruneReport(BaseModel):
@@ -203,28 +245,134 @@ def quarantine_queue(
     return queue
 
 
+def _latest_resolution(
+    context: Context, marker_id: str
+) -> tuple[QuarantineDispositionKind, str, str, str, str] | None:
+    events: list[tuple[datetime, int, QuarantineDispositionKind, str, str, str]] = []
+    index = 0
+    for compensation in context.list_artifacts(QuarantineCompensation):
+        if compensation.data.marker_id != marker_id:
+            continue
+        events.append(
+            (
+                _utc(compensation.created_at),
+                index,
+                QuarantineDispositionKind.COMPENSATED,
+                compensation.data.actor,
+                compensation.data.reason,
+                compensation.data.note,
+            )
+        )
+        index += 1
+    for disposition_artifact in context.list_artifacts(QuarantineDisposition):
+        if disposition_artifact.data.marker_id != marker_id:
+            continue
+        events.append(
+            (
+                _utc(disposition_artifact.created_at),
+                index,
+                disposition_artifact.data.disposition,
+                disposition_artifact.data.actor,
+                disposition_artifact.data.reason,
+                disposition_artifact.data.note,
+            )
+        )
+        index += 1
+    if not events:
+        return None
+    occurred, _, disposition, actor, reason, note = max(
+        events, key=lambda item: (item[0], item[1])
+    )
+    return disposition, actor, reason, note, occurred.isoformat()
+
+
+def quarantine_queue_entries(
+    context: Context,
+    *,
+    include_resolved: bool = False,
+    include_propagated: bool = True,
+    now: datetime | None = None,
+) -> list[QuarantineQueueEntry]:
+    """Return review-queue rows with owner, status, resolution and age.
+
+    Uses the marker's owner (propagated from `Expectation.owner` by the flow
+    runtime), computes `age_ms` against explicit `now` (default current UTC),
+    and resolves status from the latest `QuarantineDisposition` or legacy
+    `QuarantineCompensation`. Unresolved rows only by default.
+    """
+    moment = _utc(now) if now is not None else datetime.now(UTC)
+    entries: list[QuarantineQueueEntry] = []
+    for marker in quarantine_markers(context):
+        data = marker.data
+        if not include_propagated and data.propagated_from:
+            continue
+        resolution = _latest_resolution(context, marker.id)
+        if resolution is not None and not include_resolved:
+            continue
+        created = _utc(marker.created_at)
+        age_ms = max(0.0, (moment - created).total_seconds() * 1000.0)
+        status = QuarantineQueueStatus.UNRESOLVED
+        disposition: QuarantineDispositionKind | None = None
+        actor = ""
+        disposition_reason = ""
+        disposition_note = ""
+        disposed_at = ""
+        if resolution is not None:
+            raw_status, actor, disposition_reason, disposition_note, disposed_at = (
+                resolution
+            )
+            status = QuarantineQueueStatus(raw_status.value)
+            disposition = raw_status
+        entries.append(
+            QuarantineQueueEntry(
+                marker_id=marker.id,
+                expectation_id=data.expectation_id,
+                artifact_id=data.artifact_id,
+                artifact_type=data.artifact_type,
+                artifact_type_id=data.artifact_type_id,
+                artifact_version=data.artifact_version,
+                reason=data.reason,
+                owner=data.owner,
+                propagated_from=data.propagated_from,
+                aggregate=data.aggregate,
+                manifest_sha256=data.manifest_sha256,
+                created_at=created.isoformat(),
+                age_ms=round(age_ms, 1),
+                status=status,
+                disposition=disposition,
+                actor=actor,
+                disposition_reason=disposition_reason,
+                disposition_note=disposition_note,
+                disposed_at=disposed_at,
+            )
+        )
+    return entries
+
+
 def record_quarantine_disposition(
     context: Context,
     marker_id: str,
     *,
-    disposition: QuarantineDispositionKind,
+    disposition: QuarantineDispositionKind | str,
     actor: str,
     reason: str,
     note: str = "",
 ) -> Artifact[QuarantineDisposition]:
     """Record an explicit append-only disposition/claim for a marker."""
-    if disposition not in _QUARANTINE_DISPOSITIONS:
+    try:
+        kind = QuarantineDispositionKind(disposition)
+    except ValueError as exc:
         raise ValueError(
             "quarantine disposition must be one of: "
-            f"{', '.join(_QUARANTINE_DISPOSITIONS)}"
-        )
+            f"{', '.join(_QUARANTINE_DISPOSITION_VALUES)}"
+        ) from exc
     marker_ids = {artifact.id for artifact in quarantine_markers(context)}
     if marker_id not in marker_ids:
         raise ValueError(f"unknown quarantine marker {marker_id!r}")
     existing = quarantine_dispositions(context, marker_id)
     data = QuarantineDisposition(
         marker_id=marker_id,
-        disposition=disposition,
+        disposition=kind,
         actor=actor,
         reason=reason,
         note=note,
@@ -424,12 +572,15 @@ __all__ = [
     "QuarantineDispositionKind",
     "QuarantineMarker",
     "QuarantinePruneReport",
+    "QuarantineQueueEntry",
+    "QuarantineQueueStatus",
     "QuarantineRetentionPolicy",
     "is_quarantined",
     "prune_quarantine",
     "quarantine_dispositions",
     "quarantine_markers",
     "quarantine_queue",
+    "quarantine_queue_entries",
     "record_quarantine_compensation",
     "record_quarantine_disposition",
 ]

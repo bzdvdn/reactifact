@@ -152,6 +152,28 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   explicit `unresolved="expire"` expires old unclaimed payloads with an
   `expired` disposition. The caller persists the Context and owns forks/external
   copies.
+- **Quarantine review queue surface.** `QuarantineMarker.owner` propagates
+  `Expectation.owner` (including propagated/aggregate markers);
+  `QuarantineDispositionKind` and `QuarantineQueueStatus` are `StrEnum`s, and
+  `quarantine_queue_entries(...)` returns typed rows with owner/status/age and
+  disposition details. Trace stores project `QuarantineMarker` /
+  `QuarantineDisposition` / `QuarantineCompensation` writes into a SQLite and
+  Postgres `quarantine_items` review ledger; `/hitl` gains a **Quarantine
+  queue** tab (`/hitl?tab=quarantine`, alias `/quarantine`) with owner/status/
+  age/session filters and disposition form, backed by `GET /api/quarantine` and
+  `POST /api/quarantine/disposition`. `reactifact quarantine <traces.db>` prints
+  table/JSON (or `--dsn`), records `--disposition`, and supports
+  `--fail-on-open` as a CI gate; dashboard/CLI dispositions update the review
+  projection while `record_quarantine_disposition(...)` remains the canonical
+  in-process Context helper.
+- **Examples for the 0.47 surfaces.** `examples/devops` passes
+  `DefaultToolPolicy()` to its HITL tool agents (policy metadata on approval
+  questions + `tool_policy` trace decisions); `examples/outbox/ledger.py`
+  demonstrates `LedgerOutboxDispatcher` with `EffectLedger` (happy path,
+  provider failure→retry, settled-intent redelivery); `examples/support`
+  opts into `PostgresEffectLedger` via `SUPPORT_LEDGER_DSN` and adds a focused
+  `quarantine.py` scenario seeding an owner-tagged `/hitl?tab=quarantine`
+  review row; README/docs/port-matrix updated.
 - **Outbox + ledger dispatcher recipe.** `LedgerOutboxDispatcher(ledger,
   execute)` wraps an outbox dispatcher with an `EffectLedger` or
   `PostgresEffectLedger`: it reserves a business-key intent and attempt before

@@ -100,7 +100,13 @@ async def kubectl_restart(
 `create_tool_agent(..., hitl=True)` still offers it to the LLM, but a call pauses with a
 `PendingQuestion(kind="approve")`; nothing is executed until the user answers
 `yes`. Both entry points resume it (the web `create_message` and the CLI loop
-handle `clarify` and `approve` alike). Try:
+handle `clarify` and `approve` alike). The specialists also pass
+`tool_policy=DefaultToolPolicy()`, so the same gate is declarative: the
+destructive/requires-approval tool produces `APPROVAL_REQUIRED` on the question
+notes (`policy`, `policy_action`, `policy_code`, `policy_reason`) and each
+decision is recorded as a `tool_policy` trace decision; a principal denied
+`execute:<tool>` by the authorizer gets a model-facing `FORBIDDEN:` observation
+instead of an approval question. Try:
 
 > restart api in production
 

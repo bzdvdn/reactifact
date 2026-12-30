@@ -187,8 +187,12 @@ flow.waive_expectation(
 ожидающие явного disposition; `record_quarantine_disposition(context,
 marker_id, disposition="acknowledged"|"compensated"|"released"|"expired",
 actor=..., reason=...)` добавляет запись resolution'а (legacy compensation тоже
-считается resolved). Автоматического TTL у quarantine нет: payload остаётся
-обычным состоянием `Context` до app cleanup или явного retention:
+считается resolved). `QuarantineDispositionKind` и `QuarantineQueueStatus` —
+`StrEnum`; `QuarantineMarker.owner` прокидывает `Expectation.owner` в
+propagated/aggregate маркеры, а `quarantine_queue_entries(...)` возвращает
+типизированные строки очереди с `owner`, `status`, `age_ms` и disposition.
+Автоматического TTL у quarantine нет: payload остаётся обычным состоянием
+`Context` до app cleanup или явного retention:
 
 ```python
 # not-run: illustrative
@@ -212,6 +216,16 @@ applied = prune_quarantine(context, policy=policy, now=now, dry_run=False)
 позволяет старым unclaimed payload истечь и пишет disposition `expired`.
 Context сохраняет вызывающий; forks/external copies остаются его
 ответственностью.
+
+Операторская поверхность: trace-хранилища проецируют записи markers/disposition
+в review-очередь quarantine. В существующем `/hitl` (HITL inbox) есть вкладка
+**Quarantine queue** (`/hitl?tab=quarantine`, alias `/quarantine`) с фильтрами
+owner/status/age/session и формой disposition через `GET /api/quarantine` и
+`POST /api/quarantine/disposition`. `reactifact quarantine <traces.db>` отдаёт ту
+же очередь таблицей/JSON, поддерживает `--disposition --marker ... --actor ...
+--reason ...` и CI-гейт `--fail-on-open`. Disposition из dashboard/CLI
+обновляет review-проекцию trace-store; `record_quarantine_disposition(...)`
+остаётся каноническим helper'ом для in-process `Context`.
 
 ## HITL: человек — полноценный участник
 

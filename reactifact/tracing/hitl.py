@@ -22,7 +22,7 @@ from typing import Any
 from .models import ArtifactRef, RunTrace
 
 #: Shared column order for the HITL ledger table (SQLite/Postgres).
-HITL_COLUMNS = (
+HITL_COLUMNS: tuple[str, ...] = (
     "scope",
     "session_id",
     "question_id",

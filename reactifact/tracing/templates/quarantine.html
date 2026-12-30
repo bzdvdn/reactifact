@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>reactifact HITL inbox · Quarantine</title>
+<link rel="icon" type="image/svg+xml" href="__BASE__/traces/assets/favicon.svg"/>
+<link rel="stylesheet" href="__BASE__/traces/assets/app.css"/>
+<script>(function(){try{var s=localStorage.getItem('reactifact-theme');var d=s?s==='dark':true;document.documentElement.classList.toggle('dark',d);}catch(e){document.documentElement.classList.add('dark');}})();</script>
+</head>
+<body>
+<div class="app" id="app">
+  <aside class="sidebar">
+    <a class="brand" href="__BASE__/traces">
+      <svg width="22" height="22" viewBox="0 0 512 512" fill="none" aria-hidden="true"><defs><mask id="brand-r"><g stroke="#fff" stroke-width="38" stroke-linecap="round" stroke-linejoin="round"><line x1="150" y1="100" x2="150" y2="420"/><line x1="150" y1="100" x2="300" y2="100"/><path d="M300 100 C368 100 390 140 390 195 C390 250 368 290 300 290"/><path d="M300 290 C368 290 390 330 390 385 C390 440 368 480 300 480"/></g><path d="M414 455 L375 439 L403 404 Z" fill="#fff"/><circle cx="150" cy="420" r="17" fill="#000"/></mask></defs><rect width="512" height="512" fill="currentColor" mask="url(#brand-r)"/><circle cx="150" cy="420" r="23" stroke="currentColor" stroke-width="8"/></svg>
+      <span class="name">reactifact <em>traces</em></span>
+    </a>
+    <nav class="nav">
+      <a class="nav-item" href="__BASE__/traces">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="2.2"/><circle cx="19" cy="5" r="2.2"/><circle cx="19" cy="19" r="2.2"/><path d="M7.2 11 16.8 6M7.2 13l9.6 5"/></svg>
+        <span class="nav-label">Traces</span>
+      </a>
+      <a class="nav-item" href="__BASE__/sessions">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H8l-4 4z"/></svg>
+        <span class="nav-label">Sessions</span>
+      </a>
+      <a class="nav-item active" href="__BASE__/hitl">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M9.5 9a2.5 2.5 0 1 1 4 2c-.9.6-1.5 1.1-1.5 2.1"/><circle cx="12" cy="15" r=".7" fill="currentColor"/></svg>
+        <span class="nav-label">HITL inbox</span>
+      </a>
+    </nav>
+    <div class="side-spacer"></div>
+    <div class="side-foot">
+      <button class="side-btn" id="theme" title="toggle theme" aria-label="toggle theme">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+        <span class="nav-label" id="theme-label">Theme</span>
+      </button>
+      <button class="side-btn" id="collapse" title="collapse sidebar" aria-label="collapse sidebar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>
+        <span class="nav-label">Collapse</span>
+      </button>
+    </div>
+  </aside>
+  <div class="scrim" id="scrim"></div>
+  <div class="content">
+    <header class="topbar">
+      <button class="icon-btn" id="menu-btn" aria-label="open navigation">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+      </button>
+      <h1>HITL inbox · Quarantine</h1>
+      <span class="count" id="summary">loading…</span>
+      <div class="spacer"></div>
+      <span class="poll" id="poll"></span>
+      <button class="icon-btn on" id="live" title="auto-refresh" aria-label="toggle auto-refresh">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 4v5h-5"/></svg>
+      </button>
+    </header>
+    <main>
+      <div class="inbox-tabs">
+        <a class="inbox-tab" href="__BASE__/hitl">Questions</a>
+        <a class="inbox-tab active" href="__BASE__/hitl?tab=quarantine">Quarantine queue</a>
+      </div>
+      <div class="hitl-inbox-stats" id="stats"></div>
+      <div class="card">
+        <div class="toolbar">
+          <div class="field" style="flex:1;min-width:220px">
+            <label>search</label>
+            <input class="input" id="f-q" type="search" placeholder="marker / expectation / artifact / owner / session…"/>
+          </div>
+          <div class="field">
+            <label>status</label>
+            <div class="pills" id="status-pills">
+              <button class="pill active" data-v="">all</button>
+              <button class="pill" data-v="unresolved">unresolved</button>
+              <button class="pill" data-v="acknowledged">acknowledged</button>
+              <button class="pill" data-v="compensated">compensated</button>
+              <button class="pill" data-v="released">released</button>
+              <button class="pill" data-v="expired">expired</button>
+            </div>
+          </div>
+          <div class="field">
+            <label>owner</label>
+            <input class="input" id="f-owner" type="search" placeholder="team:payments…" style="width:140px"/>
+          </div>
+          <div class="field">
+            <label>min age (h)</label>
+            <input class="input" id="f-minage" type="number" min="0" step="1" placeholder="hours" style="width:90px"/>
+          </div>
+          <div class="field">
+            <label>session</label>
+            <input class="input" id="f-session" type="search" placeholder="exact id…" style="width:140px"/>
+          </div>
+          <div class="field">
+            <label>workspace</label>
+            <input class="input" id="f-scope" type="search" placeholder="exact scope…" style="width:130px"/>
+          </div>
+          <div class="field">
+            <label>sort</label>
+            <div style="display:flex;gap:5px">
+              <select class="select" id="f-sort">
+                <option value="asked_at">created at</option>
+                <option value="age_ms">age</option>
+                <option value="owner">owner</option>
+                <option value="status">status</option>
+                <option value="expectation_id">expectation</option>
+              </select>
+              <button class="btn icon" id="f-order" title="toggle direction" aria-label="toggle sort direction">↓</button>
+            </div>
+          </div>
+          <div class="spacer"></div>
+          <button class="btn" id="reset">clear</button>
+        </div>
+        <div class="filter-chips" id="fchips" style="display:none"></div>
+        <div class="table-wrap" id="rows"><div class="empty">Loading quarantine queue…</div></div>
+        <div class="pager">
+          <button class="btn sm" id="prev" disabled>← prev</button>
+          <span class="pageinfo" id="pageinfo">–</span>
+          <button class="btn sm" id="next" disabled>next →</button>
+          <div class="spacer"></div>
+          <span>per page</span>
+          <select class="select" id="f-limit">
+            <option value="10">10</option><option value="25" selected>25</option>
+            <option value="50">50</option><option value="100">100</option>
+          </select>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<div class="hitl-drawer-bg" id="drawer-bg"></div>
+<aside class="hitl-drawer" id="drawer" aria-hidden="true">
+  <div class="hitl-drawer-head">
+    <div><span class="hitl-badge">QUARANTINE</span> <span id="drawer-status"></span> <code id="drawer-mid"></code></div>
+    <div class="spacer"></div>
+    <button class="btn sm" id="drawer-close">close</button>
+  </div>
+  <div class="hitl-drawer-body" id="drawer-body"></div>
+</aside>
+
+<script>
+const state={scope:'',session:'',status:'',owner:'',q:'',minAgeMs:0,sort:'asked_at',order:'desc',limit:25,offset:0,total:0,items:[],stats:null,byId:{},live:true,openId:''};
+let loading=false,timer=null;
+function applyTheme(dark){document.documentElement.classList.toggle('dark',dark);document.getElementById('theme-label').textContent=dark?'Light mode':'Dark mode';try{localStorage.setItem('reactifact-theme',dark?'dark':'light');}catch(_){}}
+function initTheme(){let s=null;try{s=localStorage.getItem('reactifact-theme');}catch(_){}applyTheme(s?s==='dark':true);}
+document.getElementById('theme').addEventListener('click',()=>applyTheme(!document.documentElement.classList.contains('dark')));
+(function initShell(){
+  const app=document.getElementById('app');
+  let collapsed=false;try{collapsed=localStorage.getItem('reactifact-sidebar')==='collapsed';}catch(_){}
+  app.classList.toggle('collapsed',collapsed);
+  document.getElementById('collapse').addEventListener('click',()=>{collapsed=!collapsed;app.classList.toggle('collapsed',collapsed);try{localStorage.setItem('reactifact-sidebar',collapsed?'collapsed':'expanded');}catch(_){}});
+  document.getElementById('menu-btn').addEventListener('click',()=>app.classList.add('nav-open'));
+  document.getElementById('scrim').addEventListener('click',()=>app.classList.remove('nav-open'));
+})();
+function escapeHtml(s){return String(s??'').replace(/[&<>"']/g,(ch)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
+function shortId(id){const s=String(id||'');return s.length>18?s.slice(0,8)+'…'+s.slice(-6):s;}
+function fmtTime(t){try{const d=new Date(t);return isNaN(d.getTime())?'—':d.toLocaleString();}catch(_){return '—';}}
+function fmtRel(t){try{const d=new Date(t);const s=Math.max(0,(Date.now()-d.getTime())/1000);if(s<45)return 'just now';if(s<5400)return Math.max(1,Math.round(s/60))+'m ago';if(s<86400)return Math.round(s/3600)+'h ago';if(s<604800)return Math.round(s/86400)+'d ago';return d.toLocaleDateString();}catch(_){return '—';}}
+function fmtDur(ms){
+  if(ms===null||ms===undefined||isNaN(Number(ms)))return '—';
+  ms=Math.max(0,Number(ms));
+  if(ms<1000)return Math.round(ms)+' ms';
+  if(ms<60000)return (ms/1000).toFixed(1)+' s';
+  if(ms<3600000){const m=Math.floor(ms/60000),s=Math.round((ms%60000)/1000);return m+'m'+(s?' '+s+'s':'');}
+  const h=Math.floor(ms/3600000),m=Math.round((ms%3600000)/60000);return h+'h'+(m?' '+m+'m':'');
+}
+function pretty(value){try{return JSON.stringify(value,null,2);}catch(_){return String(value??'');}}
+function linkRun(id,label){if(!id)return '<span class="num">—</span>';return '<a class="run-link" href="__BASE__/traces/'+encodeURIComponent(id)+'" title="'+escapeHtml(id)+'">'+escapeHtml(label||('#'+String(id).slice(0,8)))+'</a>';}
+function linkSession(sid){if(!sid)return '<span class="num">—</span>';return '<a class="session-link" href="__BASE__/sessions/'+encodeURIComponent(sid)+'">'+escapeHtml(sid)+'</a>';}
+function qStatusBadge(status){
+  const cls=status==='unresolved'?'amber':(status==='expired'?'err':'ok');
+  return '<span class="badge '+cls+'"><span class="dot"></span>'+escapeHtml(String(status||'unresolved').toUpperCase())+'</span>';
+}
+function ownerText(q){return q.owner?escapeHtml(q.owner):'<span class="muted">unassigned</span>';}
+function readURL(){
+  const p=new URLSearchParams(location.search);
+  state.q=p.get('q')||'';state.status=p.get('status')||'';state.owner=p.get('owner')||'';
+  state.minAgeMs=Number(p.get('min_age_ms'))||0;state.session=p.get('session_id')||'';
+  state.scope=p.get('scope')||'';state.sort=p.get('sort')||'asked_at';state.order=p.get('order')||'desc';
+  state.limit=Number(p.get('limit'))||25;state.offset=Number(p.get('offset'))||0;
+}
+function filters(){
+  const q=new URLSearchParams();
+  if(state.q)q.set('q',state.q);
+  if(state.status)q.set('status',state.status);
+  if(state.owner)q.set('owner',state.owner);
+  if(state.minAgeMs)q.set('min_age_ms',String(state.minAgeMs));
+  if(state.session)q.set('session_id',state.session);
+  if(state.scope)q.set('scope',state.scope);
+  if(state.sort!=='asked_at')q.set('sort',state.sort);
+  if(state.order!=='desc')q.set('order',state.order);
+  return q;
+}
+function syncURL(push){
+  const q=filters();q.set('limit',state.limit);q.set('offset',state.offset);
+  const url=location.pathname+'?'+q;
+  if(push)history.pushState(null,'',url);else history.replaceState(null,'',url);
+}
+function activeFilters(){
+  const out=[];
+  if(state.status)out.push({k:'status',v:state.status});
+  if(state.owner)out.push({k:'owner',v:state.owner});
+  if(state.minAgeMs)out.push({k:'min age',v:(state.minAgeMs/3600000)+'h'});
+  if(state.session)out.push({k:'session',v:state.session});
+  if(state.scope)out.push({k:'workspace',v:state.scope});
+  if(state.q)out.push({k:'search',v:state.q});
+  return out;
+}
+function renderChips(){
+  const el=document.getElementById('fchips');const fs=activeFilters();
+  if(!fs.length){el.style.display='none';el.innerHTML='';return;}
+  el.style.display='flex';
+  el.innerHTML='<span class="lbl">filters</span>'+fs.map((f,i)=>'<span class="fchip"><span class="k">'+f.k+'</span> '+escapeHtml(f.v)+'<button class="x" data-i="'+i+'" title="remove" aria-label="remove filter">×</button></span>').join('')+
+    '<button class="btn sm ghost" id="clear-filters">clear all</button>';
+}
+function syncControls(){
+  document.getElementById('f-q').value=state.q;
+  document.getElementById('f-owner').value=state.owner;
+  document.getElementById('f-minage').value=state.minAgeMs?state.minAgeMs/3600000:'';
+  document.getElementById('f-session').value=state.session;
+  document.getElementById('f-scope').value=state.scope;
+  document.getElementById('f-sort').value=state.sort;
+  document.getElementById('f-order').textContent=state.order==='asc'?'↑':'↓';
+  document.getElementById('f-limit').value=String(state.limit);
+  document.querySelectorAll('#status-pills .pill').forEach(p=>p.classList.toggle('active',p.dataset.v===state.status));
+}
+function renderStats(){
+  const s=state.stats||{};const el=document.getElementById('stats');
+  const tiles=[
+    ['total',s.total||0,'markers'],
+    ['unresolved',s.unresolved||0,'awaiting review'],
+    ['resolved',s.resolved||0,'disposed'],
+    ['sessions',s.sessions||0,'with markers'],
+  ];
+  el.innerHTML=tiles.map(([k,v,sub],i)=>'<div class="hitl-stat '+(i===1&&v?'warn':'')+(i===2&&v?' ok':'')+'"><div class="k">'+escapeHtml(k)+'</div><div class="v">'+escapeHtml(String(v))+'</div><div class="sub">'+escapeHtml(sub)+'</div></div>').join('');
+}
+function render(){
+  const el=document.getElementById('rows');const s=state.stats||{};
+  document.getElementById('summary').textContent=(s.unresolved||0)+' unresolved · '+(s.resolved||0)+' resolved';
+  renderStats();renderChips();
+  if(!state.items.length){
+    el.innerHTML='<div class="empty"><div>No quarantined markers match. Quarantine failures appear here when a flow uses QUARANTINE expectations.</div></div>';
+    updatePager();return;
+  }
+  let html='<table class="hitl-inbox-table"><thead><tr>'+
+    '<th>status</th><th>marker / expectation</th><th>artifact</th><th>owner</th><th>age</th><th>session</th><th>asked</th><th>disposition</th>'+
+    '</tr></thead><tbody>';
+  for(const q of state.items){
+    const rowCls='hitl-inbox-row '+q.status;
+    const disp=q.disposition?(q.disposition_actor?('by '+escapeHtml(q.disposition_actor)+(q.disposition_reason?' · '+escapeHtml(q.disposition_reason):'')):escapeHtml(q.disposition)):'<span class="hitl-waiting-pill">unresolved</span>';
+    html+='<tr class="'+rowCls+'" data-id="'+escapeHtml(q.id)+'">'+
+      '<td>'+qStatusBadge(q.status)+'</td>'+
+      '<td class="hitl-inbox-q"><div class="hitl-q-text" title="'+escapeHtml(q.expectation_id)+'">'+escapeHtml(q.expectation_id||'(expectation id missing)')+'</div>'+
+        '<div class="hitl-q-meta"><code title="'+escapeHtml(q.id)+'">#'+escapeHtml(shortId(q.id))+'</code>'+
+        (q.propagated_from?'<span class="muted">propagated</span>':'')+
+        (q.aggregate?'<span class="hitl-kind">aggregate</span>':'')+'</div></td>'+
+      '<td><div title="'+escapeHtml(q.artifact_id)+'"><code>'+escapeHtml(q.artifact_type||q.artifact_type_id||'artifact')+'</code></div>'+
+        '<div class="hitl-sub" title="'+escapeHtml(q.artifact_id)+'">#'+escapeHtml(shortId(q.artifact_id))+'</div></td>'+
+      '<td>'+ownerText(q)+'</td>'+
+      '<td class="hitl-wait"><span class="'+(q.status==='unresolved'?'waiting':'done')+'">'+fmtDur(q.age_ms)+'</span></td>'+
+      '<td class="col-session">'+linkSession(q.session_id)+'</td>'+
+      '<td><div>'+linkRun(q.asked_in_run_id)+'</div><div class="hitl-sub" title="'+escapeHtml(fmtTime(q.asked_at))+'">'+
+        (q.asked_agent?'<span>'+escapeHtml(q.asked_agent)+' · </span>':'')+fmtRel(q.asked_at)+'</div></td>'+
+      '<td class="hitl-inbox-answer">'+disp+'</td></tr>';
+  }
+  el.innerHTML=html+'</tbody></table>';
+  updatePager();
+}
+function updatePager(){
+  const pages=Math.max(1,Math.ceil(state.total/state.limit));
+  const page=Math.floor(state.offset/state.limit)+1;
+  document.getElementById('prev').disabled=state.offset<=0;
+  document.getElementById('next').disabled=page>=pages;
+  document.getElementById('pageinfo').textContent=`${state.total?Math.min(state.total,state.offset+1):0}–${Math.min(state.total,state.offset+state.limit)} of ${state.total} · page ${page}/${pages}`;
+}
+async function load(){
+  if(loading)return;
+  loading=true;
+  const q=filters();q.set('limit',state.limit);q.set('offset',state.offset);
+  try{
+    const res=await fetch('__BASE__/api/quarantine?'+q);
+    if(!res.ok)throw new Error('HTTP '+res.status);
+    const data=await res.json();
+    state.items=data.items||[];state.total=data.total||0;state.stats=data.stats||null;
+    state.byId={};for(const item of state.items)state.byId[item.id]=item;
+    render();
+    if(state.openId&&state.byId[state.openId])openDrawer(state.openId);
+    document.getElementById('poll').textContent='updated '+new Date().toLocaleTimeString();
+  }catch(err){
+    document.getElementById('poll').textContent='';
+    const el=document.getElementById('rows');
+    el.innerHTML='<div class="empty">Could not load quarantine queue — '+escapeHtml(err&&err.message?err.message:String(err))+'<div style="margin-top:12px"><button class="btn" id="retry">retry</button></div></div>';
+    document.getElementById('retry').addEventListener('click',load);
+  }finally{loading=false;}
+}
+function openDrawer(id){
+  const q=state.byId[id];if(!q)return;
+  state.openId=id;
+  document.getElementById('drawer-status').innerHTML=qStatusBadge(q.status);
+  document.getElementById('drawer-mid').textContent='#'+q.marker_id;
+  const links=[];
+  if(q.asked_in_run_id)links.push('<a class="btn sm" href="__BASE__/traces/'+encodeURIComponent(q.asked_in_run_id)+'">open ask run</a>');
+  if(q.session_id)links.push('<a class="btn sm" href="__BASE__/sessions/'+encodeURIComponent(q.session_id)+'">open session</a>');
+  const fields=[
+    ['Expectation', escapeHtml(q.expectation_id||'—')],
+    ['Marker', '<code id="drawer-mid-inline">'+escapeHtml(q.marker_id)+'</code>'],
+    ['Artifact', escapeHtml((q.artifact_type||q.artifact_type_id||'—')+' · '+(q.artifact_id||'—'))],
+    ['Reason', escapeHtml(q.reason||'—')],
+    ['Owner', ownerText(q)],
+    ['Status', qStatusBadge(q.status)],
+    ['Age', escapeHtml(fmtDur(q.age_ms))],
+    ['Session', linkSession(q.session_id)],
+    ['Workspace', escapeHtml(q.scope||'—')],
+    ['Asked run', linkRun(q.asked_in_run_id)],
+    ['First seen', q.asked_at?escapeHtml(fmtTime(q.asked_at)):'—'],
+    ['Propagated from', escapeHtml(q.propagated_from||'—')],
+    ['Disposed at', q.disposed_at?escapeHtml(fmtTime(q.disposed_at)):'—'],
+  ];
+  const selected=q.disposition||'acknowledged';
+  const options=['acknowledged','compensated','released','expired'].map(v=>'<option value="'+v+'"'+(v===selected?' selected':'')+'>'+v+'</option>').join('');
+  const body='<div class="hitl-detail-question">'+escapeHtml(q.reason||'(no quarantine reason captured)')+'</div>'+
+    '<div class="hitl-detail-badges">'+(q.aggregate?'<span class="hitl-kind">aggregate</span>':'')+(q.propagated_from?'<span class="hitl-kind">propagated</span>':'')+'<code>'+escapeHtml(q.id)+'</code></div>'+
+    '<div class="hitl-detail-grid">'+fields.map(([k,v])=>'<div class="hitl-kv"><div class="k">'+escapeHtml(k)+'</div><div class="v">'+v+'</div></div>').join('')+'</div>'+
+    '<div class="hitl-detail-section"><div class="hitl-detail-h">Disposition / claim</div>'+
+      '<div class="quarantine-form">'+
+        '<div class="field"><label>disposition</label><select class="select" id="disp-kind">'+options+'</select></div>'+
+        '<div class="field"><label>actor</label><input class="input" id="disp-actor" type="text" placeholder="team:ops" value="'+escapeHtml(q.disposition_actor||'')+'"/></div>'+
+        '<div class="field"><label>reason</label><input class="input" id="disp-reason" type="text" placeholder="reviewed / compensated…" value="'+escapeHtml(q.disposition_reason||'')+'"/></div>'+
+        '<div class="field"><label>note</label><textarea class="input" id="disp-note" rows="2" placeholder="optional note">'+escapeHtml(q.disposition_note||'')+'</textarea></div>'+
+        '<div class="hitl-detail-actions"><button class="btn primary" id="disp-submit" type="button">record disposition</button></div>'+
+        '<div class="hitl-sub" id="disp-error"></div>'+
+      '</div>'+
+    '</div>'+
+    '<div class="hitl-detail-actions">'+links.join('')+'</div>';
+  document.getElementById('drawer-body').innerHTML=body;
+  document.getElementById('disp-submit').addEventListener('click',()=>submitDisposition(q));
+  document.getElementById('drawer').classList.add('open');document.getElementById('drawer').setAttribute('aria-hidden','false');
+  document.getElementById('drawer-bg').classList.add('show');
+}
+async function submitDisposition(q){
+  const error=document.getElementById('disp-error');
+  const disposition=document.getElementById('disp-kind').value;
+  const actor=document.getElementById('disp-actor').value.trim();
+  const reason=document.getElementById('disp-reason').value.trim();
+  const note=document.getElementById('disp-note').value.trim();
+  if(!actor||!reason){error.textContent='actor and reason are required';return;}
+  error.textContent='';
+  try{
+    const res=await fetch('__BASE__/api/quarantine/disposition',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({marker_id:q.marker_id,disposition:disposition,actor:actor,reason:reason,note:note,scope:q.scope,session_id:q.session_id})});
+    if(!res.ok)throw new Error('HTTP '+res.status);
+    closeDrawer();await load();
+  }catch(err){error.textContent='could not record disposition — '+(err&&err.message?err.message:String(err));}
+}
+function closeDrawer(){
+  state.openId='';document.getElementById('drawer').classList.remove('open');document.getElementById('drawer').setAttribute('aria-hidden','true');document.getElementById('drawer-bg').classList.remove('show');
+}
+function debounce(fn,ms){let t;return(...a)=>{clearTimeout(t);t=setTimeout(()=>fn(...a),ms||200);};}
+function refresh(){syncControls();load();}
+document.getElementById('status-pills').addEventListener('click',(e)=>{const p=e.target.closest('.pill');if(!p)return;state.status=p.dataset.v;state.offset=0;syncURL(true);refresh();});
+document.getElementById('f-q').addEventListener('input',debounce((e)=>{state.q=e.target.value.trim();state.offset=0;syncURL(false);load();}));
+document.getElementById('f-owner').addEventListener('input',debounce((e)=>{state.owner=e.target.value.trim();state.offset=0;syncURL(false);load();}));
+document.getElementById('f-minage').addEventListener('input',debounce((e)=>{const h=Number(e.target.value)||0;state.minAgeMs=Math.max(0,Math.round(h*3600000));state.offset=0;syncURL(false);load();}));
+document.getElementById('f-session').addEventListener('input',debounce((e)=>{state.session=e.target.value.trim();state.offset=0;syncURL(false);load();}));
+document.getElementById('f-scope').addEventListener('input',debounce((e)=>{state.scope=e.target.value.trim();state.offset=0;syncURL(false);load();}));
+document.getElementById('f-sort').addEventListener('change',(e)=>{state.sort=e.target.value;state.offset=0;syncURL(true);load();});
+document.getElementById('f-order').addEventListener('click',()=>{state.order=state.order==='desc'?'asc':'desc';state.offset=0;syncURL(true);syncControls();load();});
+document.getElementById('f-limit').addEventListener('change',(e)=>{state.limit=Number(e.target.value);state.offset=0;syncURL(false);load();});
+document.getElementById('prev').addEventListener('click',()=>{state.offset=Math.max(0,state.offset-state.limit);syncURL(true);load();});
+document.getElementById('next').addEventListener('click',()=>{state.offset+=state.limit;syncURL(true);load();});
+function clearFilters(){state.q='';state.status='';state.owner='';state.minAgeMs=0;state.session='';state.scope='';state.offset=0;syncURL(false);syncControls();load();}
+document.getElementById('reset').addEventListener('click',clearFilters);
+document.getElementById('fchips').addEventListener('click',(e)=>{
+  if(e.target.id==='clear-filters'){clearFilters();return;}
+  const x=e.target.closest('.x');if(!x)return;
+  const f=activeFilters()[Number(x.dataset.i)];if(!f)return;
+  if(f.k==='status')state.status='';else if(f.k==='owner')state.owner='';else if(f.k==='min age')state.minAgeMs=0;else if(f.k==='session')state.session='';else if(f.k==='workspace')state.scope='';else if(f.k==='search')state.q='';
+  state.offset=0;syncURL(false);syncControls();load();
+});
+document.getElementById('rows').addEventListener('click',(e)=>{
+  if(e.target.closest('a,button'))return;
+  const row=e.target.closest('tr.hitl-inbox-row');if(!row)return;
+  openDrawer(row.dataset.id);
+});
+document.getElementById('drawer-close').addEventListener('click',closeDrawer);
+document.getElementById('drawer-bg').addEventListener('click',closeDrawer);
+document.addEventListener('keydown',(e)=>{if(e.key==='Escape')closeDrawer();});
+document.getElementById('live').addEventListener('click',(e)=>{
+  state.live=!state.live;e.currentTarget.classList.toggle('on',state.live);
+  if(state.live){timer=setInterval(()=>{if(!document.hidden)load();},3000);}else{clearInterval(timer);}
+});
+window.addEventListener('popstate',()=>{readURL();syncControls();load();});
+initTheme();readURL();syncControls();load();
+timer=setInterval(()=>{if(!document.hidden)load();},3000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)load();});
+</script>
+</body>
+</html>

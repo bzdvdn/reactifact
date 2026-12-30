@@ -37,7 +37,8 @@ class _State:
 
 
 _SCHEMA_TABLE_RE = re.compile(
-    r'"[A-Za-z_][A-Za-z0-9_]*"\."(runs|spans|tags|run_tags|hitl_questions)"'
+    r'"[A-Za-z_][A-Za-z0-9_]*"\.'
+    r'"(runs|spans|tags|run_tags|hitl_questions|quarantine_items)"'
 )
 
 
@@ -722,6 +723,123 @@ def test_postgres_hitl_ledger_export_and_query(monkeypatch: Any) -> None:
     assert item["resolution_data"] == {"approved": True}
     assert item["answered_in_run_ids"] == ["answer"]
     assert item["wait_ms"] == 500.0
+
+
+def test_postgres_quarantine_projection_and_disposition(monkeypatch: Any) -> None:
+    state = _State()
+    _install_fake_psycopg(monkeypatch, state)
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    marker_id = "quarantine:pay:positive:pay:1:1"
+    marker = {
+        "expectation_id": "positive",
+        "artifact_id": "pay:1",
+        "artifact_type": "Payment",
+        "artifact_type_id": "Payment",
+        "artifact_version": 1,
+        "reason": "must be positive",
+        "owner": "team:payments",
+        "manifest_sha256": "manifest-1",
+        "propagated_from": "",
+        "aggregate": "",
+    }
+    row = (
+        "ws",
+        "s1",
+        marker_id,
+        "positive",
+        "pay:1",
+        "Payment",
+        "Payment",
+        1,
+        "must be positive",
+        "team:payments",
+        "manifest-1",
+        "",
+        "",
+        "ask",
+        "pay",
+        now.isoformat(),
+        "",
+        "",
+        "",
+        "",
+        "",
+        now.isoformat(),
+    )
+    state.handler = lambda sql, args: [] if ("CREATE" in sql or "ALTER" in sql) else []
+
+    async def scenario() -> None:
+        store = PostgresStore("postgresql://test/db")
+        await store.export(
+            RunTrace(
+                id="ask",
+                session_id="s1",
+                scope="ws",
+                outcome="completed",
+                started_at=now,
+                spans=[
+                    AgentSpan(
+                        agent="pay",
+                        writes=[
+                            ArtifactRef(
+                                artifact_id=marker_id,
+                                data_type="QuarantineMarker",
+                                data=json.dumps(marker),
+                            )
+                        ],
+                    )
+                ],
+            )
+        )
+        assert any("INSERT INTO quarantine_items" in sql for sql, _ in state.executed)
+
+        def query_handler(sql: str, args: tuple[Any, ...]) -> list[tuple[Any, ...]]:
+            if "CREATE" in sql or "ALTER" in sql:
+                return []
+            if sql.startswith(
+                "SELECT COUNT(*), COALESCE(SUM(CASE WHEN disposition = ''"
+            ):
+                return [(1, 1, 0, 0, 0, 0, 0, 1)]
+            if sql.startswith("SELECT scope, session_id, marker_id"):
+                return [row]
+            return []
+
+        state.handler = query_handler
+        result = await store.quarantine_queue(
+            scope="ws", status="unresolved", owner="team:payments", q="positive"
+        )
+        assert result["total"] == 1
+        assert result["stats"]["unresolved"] == 1
+        item = result["items"][0]
+        assert item["id"] == marker_id
+        assert item["owner"] == "team:payments"
+        assert item["status"] == "unresolved"
+        assert item["age_ms"] is not None
+
+        def action_handler(sql: str, args: tuple[Any, ...]) -> list[tuple[Any, ...]]:
+            if sql.startswith("SELECT scope, session_id, marker_id"):
+                return [row]
+            return []
+
+        state.handler = action_handler
+        updated = await store.record_quarantine_disposition(
+            marker_id,
+            disposition="acknowledged",
+            actor="ops",
+            reason="triaged",
+            note="ok",
+            scope="ws",
+            session_id="s1",
+        )
+        assert updated is not None
+        assert updated["status"] == "acknowledged"
+        assert updated["disposition_actor"] == "ops"
+        assert any(
+            "UPDATE quarantine_items SET disposition = %s" in sql
+            for sql, _ in state.executed
+        )
+
+    asyncio.run(scenario())
 
 
 def test_postgres_prune_uses_sql_fast_path(monkeypatch: Any) -> None:

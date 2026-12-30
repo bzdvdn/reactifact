@@ -15,6 +15,24 @@ are the proof.
 .venv/bin/python -m examples.outbox.main
 ```
 
+## Ledger-backed dispatcher (business-key production companion)
+
+The plain demo's `SentLog` is an in-memory fake. `examples/outbox/ledger.py`
+shows the optional production recipe without changing the core outbox:
+
+```bash
+.venv/bin/python -m examples.outbox.ledger
+```
+
+`LedgerOutboxDispatcher(ledger, execute)` wraps the existing dispatcher
+signature with `EffectLedger` (or `PostgresEffectLedger` — same API): it
+reserves the business-key intent by `payload["order_id"]`/action kind, starts
+an attempt before the external call, settles on success, and leaves the intent
+pending when the provider fails so `retry_action + flush` can retry. A
+redelivered action whose ledger intent is already `succeeded` skips the external
+call and lets the runtime mark the `PendingAction` dispatched (crash-after-effect
+window). See [recipes → `LedgerOutboxDispatcher`](../../docs/en/recipes.md).
+
 ```text
 1. commit -> dispatch
    the step wrote a PendingAction; the dispatcher sent after the commit.
@@ -126,6 +144,7 @@ outbox/
 ├── agents/order.py # records the intent via Outbox — never does the I/O
 ├── agents/__init__.py # FLOW + DUPLICATE_FLOW (same-generation duplicate)
 ├── dispatcher.py   # the fake external world: SentLog + idempotent dispatcher
+├── ledger.py       # optional LedgerOutboxDispatcher + EffectLedger demo
 └── main.py         # seven cases
 ```
 

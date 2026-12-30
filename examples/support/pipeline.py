@@ -7,6 +7,7 @@ the FastAPI transport in `web.py`.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -155,7 +156,9 @@ def build_resources(
     resources = RuntimeResources(llm=llm)
     resources.register(OrderRepository, OrderRepository(data / "orders.json"))
     resources.register(PolicyBook, PolicyBook(data))
-    resources.register(RefundLedger, RefundLedger())
+    resources.register(
+        RefundLedger, RefundLedger(dsn=os.environ.get("SUPPORT_LEDGER_DSN"))
+    )
     return resources
 
 
