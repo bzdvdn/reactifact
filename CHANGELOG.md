@@ -135,6 +135,23 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   `postgres_ledger_ddl(schema=...)` returns schema-qualified DDL for external
   migration tools, and `PostgresEffectLedger.apply_migrations()` runs on the
   ledger connection.
+- **Quarantine dispositions, queue and bounded retention.**
+  `QuarantineDisposition` (`acknowledged`/`compensated`/`released`/`expired`),
+  `record_quarantine_disposition(...)`, `quarantine_dispositions(...)` and
+  `quarantine_queue(context, include_propagated=True)` make unclaimed markers
+  visible and give them explicit append-only resolution (legacy
+  `record_quarantine_compensation` also resolves). Quarantine still has no
+  automatic TTL; `QuarantineRetentionPolicy(max_age_days=...,
+  unresolved="refuse"|"expire", keep_markers=True, absolute_limit=...,
+  max_fraction=...)` plus `prune_quarantine(context, policy=..., now=...,
+  dry_run=True, protected_ids=...)` is an explicit deterministic admin helper
+  returning `QuarantinePruneReport` (`as_of`/`cutoff`, selected/refused entries,
+  digest, `erased_count`): default `unresolved="refuse"` protects unresolved,
+  protected, missing-payload and blocked groups; payloads erase via
+  `Context.erase` with a `Tombstone`; markers/dispositions stay by default;
+  explicit `unresolved="expire"` expires old unclaimed payloads with an
+  `expired` disposition. The caller persists the Context and owns forks/external
+  copies.
 - **Outbox + ledger dispatcher recipe.** `LedgerOutboxDispatcher(ledger,
   execute)` wraps an outbox dispatcher with an `EffectLedger` or
   `PostgresEffectLedger`: it reserves a business-key intent and attempt before

@@ -30,10 +30,18 @@ from .models import (
 )
 from .quarantine import (
     QuarantineCompensation,
+    QuarantineDisposition,
+    QuarantineDispositionKind,
     QuarantineMarker,
+    QuarantinePruneReport,
+    QuarantineRetentionPolicy,
     is_quarantined,
+    prune_quarantine,
+    quarantine_dispositions,
     quarantine_markers,
+    quarantine_queue,
     record_quarantine_compensation,
+    record_quarantine_disposition,
 )
 from .stages import ExpectationStageAck, stage_ack_matches
 from .waivers import (
@@ -62,7 +70,11 @@ __all__ = [
     "ExpectationWaiver",
     "ExpectationWaiverPolicy",
     "QuarantineCompensation",
+    "QuarantineDisposition",
+    "QuarantineDispositionKind",
     "QuarantineMarker",
+    "QuarantinePruneReport",
+    "QuarantineRetentionPolicy",
     "WAIVER_DISTINCT_APPROVER_REQUIRED",
     "WAIVER_SELF_RENEWAL_REPEATED",
     "WaiverPolicyViolation",
@@ -72,8 +84,12 @@ __all__ = [
     "evaluate_aggregate_expectation",
     "evaluate_expectation",
     "is_quarantined",
+    "prune_quarantine",
+    "quarantine_dispositions",
     "quarantine_markers",
+    "quarantine_queue",
     "record_quarantine_compensation",
+    "record_quarantine_disposition",
     "stage_ack_matches",
     "waiver_renewal_statuses",
 ]

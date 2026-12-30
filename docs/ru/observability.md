@@ -327,7 +327,12 @@ Markdown-receipt, поэтому аудитор может сравнить за
 добавляют типизированные артефакты `QuarantineMarker`, а явные решения по
 waiver'ам появляются как trace-decisions `expectation_waived` /
 `expectation_waiver_expired`, тогда как `flow.describe()` перечисляет записи
-waiver'ов. Истечение `warn_until` продвигает gate в `error` и выдаёт
+waiver'ов. `quarantine_queue(context)` перечисляет маркеры, ожидающие явного
+`record_quarantine_disposition(...)` (`acknowledged`/`compensated`/`released`/
+`expired`); `prune_quarantine(...)` — явный admin-хелпер retention'а,
+возвращающий dry-run/actual отчёт с refusals и digest, стирающий возрастные
+payload через `Context.erase` + `Tombstone` и сохраняющий маркеры по умолчанию.
+Истечение `warn_until` продвигает gate в `error` и выдаёт
 validation-notice `expectation_stage_promoted` (с owner/deadline и
 активным/истёкшим acknowledgment) даже при отсутствии нарушений;
 `flow.describe()` показывает эффективную стадию, owner, канонический

@@ -119,9 +119,20 @@ _Last reviewed: 2026-12-29 (0.47 follow-up line unreleased; 0.46.0 released)._
     remain readable as `unknown`/legacy via `review_view_from_payload(...)`
     (never implicitly live; strict consumers may reject).
   - **Explicit quarantine/taint.** `ExpectationAction.QUARANTINE` records a
-    `QuarantineMarker` without retroactive undo; consumers opt in with
-    `quarantine_policy="skip"`/`"propagate"`; `record_quarantine_compensation`
-    records compensating actions as new artifacts.
+    `QuarantineMarker` without retroactive undo; `quarantine_policy="skip"`/
+    `"propagate"` controls consumers; `record_quarantine_compensation` records
+    explicit compensating actions as new artifacts.
+  - **Quarantine queue and bounded retention.** `QuarantineDisposition`
+    (`acknowledged`/`compensated`/`released`/`expired`) +
+    `record_quarantine_disposition` record explicit claim/resolution;
+    `quarantine_queue` lists unresolved markers (propagated optional) and legacy
+    compensation records count as resolved. Quarantine has no automatic TTL;
+    `prune_quarantine` is an explicit deterministic admin helper (`now`,
+    dry-run, digest, protected ids) that erases aged payloads through
+    `Context.erase` + `Tombstone`, keeps markers/dispositions by default,
+    refuses unresolved/protected/missing entries unless
+    `QuarantineRetentionPolicy(unresolved="expire")`, and leaves forks/external
+    copies to the caller.
   - **Provenance relation registry and validation.** `RelationSpec` +
     `register_relation(...)` (description, `include_in_audit`, aliases) with
     `RelationRef` accepted across `Linked`, node provenance, `connect`,

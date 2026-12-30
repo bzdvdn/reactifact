@@ -331,7 +331,12 @@ rendered in the Markdown receipt, so an auditor can compare the recorded
 outcome with expectations committed before execution. `QUARANTINE` failures
 also add typed `QuarantineMarker` artifacts, and explicit waiver decisions
 appear as `expectation_waived` / `expectation_waiver_expired` trace decisions
-while `flow.describe()` lists waiver records. A `warn_until` expiry promotes
+while `flow.describe()` lists waiver records. `quarantine_queue(context)` lists
+markers still awaiting an explicit `record_quarantine_disposition(...)`
+(`acknowledged`/`compensated`/`released`/`expired`); `prune_quarantine(...)` is
+the explicit admin retention helper returning a dry-run/actual report with
+refusals and digest, erasing aged payloads via `Context.erase` + `Tombstone`
+while keeping markers by default. A `warn_until` expiry promotes
 the gate to `error` and surfaces an `expectation_stage_promoted` validation
 notice (with owner/deadline and any expired/active acknowledgment) even when
 there are no violations; `flow.describe()` shows the effective stage, owner,

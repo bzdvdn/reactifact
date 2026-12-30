@@ -183,6 +183,36 @@ observation-only behavior. `quarantine_markers(context, artifact_id)` and
 explicit compensating action as a new artifact rather than pretending to undo
 the original commit.
 
+`quarantine_queue(context, include_propagated=True)` returns markers still
+awaiting an explicit disposition; `record_quarantine_disposition(context,
+marker_id, disposition="acknowledged"|"compensated"|"released"|"expired",
+actor=..., reason=...)` appends that resolution (legacy compensation records
+also count as resolved). Quarantine has no automatic TTL: payloads stay as
+ordinary `Context` state until app cleanup or explicit retention:
+
+```python
+# not-run: illustrative
+from reactifact import QuarantineRetentionPolicy, prune_quarantine
+
+policy = QuarantineRetentionPolicy(
+    max_age_days=30,
+    unresolved="refuse",   # default: unclaimed payloads are refused, not erased
+    keep_markers=True,     # keep audit markers after payload erasure
+)
+report = prune_quarantine(context, policy=policy, now=now, dry_run=True)
+applied = prune_quarantine(context, policy=policy, now=now, dry_run=False)
+```
+
+`prune_quarantine` is deterministic/admin-only (explicit `now` and digest;
+never auto-runs in the reactive loop). It erases payloads via
+`Context.erase(..., reason="quarantine-retention")`, leaving content-free
+`Tombstone` artifacts while keeping markers/dispositions by default. Default
+`unresolved="refuse"` records refusals (also for `protected_ids`,
+`missing_payload`, and `blocked_by_unresolved` groups); `unresolved="expire"`
+lets old unclaimed payloads expire and records an `expired` disposition. The
+caller persists the Context; forks/external copies remain the caller's
+responsibility.
+
 ## HITL: humans as first-class participants
 
 A human pause is an artifact (`PendingQuestion`). Return `Human[AnswerModel]`

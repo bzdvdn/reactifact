@@ -281,6 +281,14 @@ matching/digests). `ExpectationOp`/`ExpectationAction` are enums.
 typed `QuarantineMarker` and consumers opt in with
 `quarantine_policy="skip"|"propagate"` (default `"ignore"`; no retroactive
 undo; `record_quarantine_compensation` records explicit compensation).
+`quarantine_queue(context, include_propagated=True)` lists markers awaiting an
+explicit disposition; `record_quarantine_disposition(...)` records
+`acknowledged`/`compensated`/`released`/`expired`. Quarantine has no automatic
+TTL: `prune_quarantine(context, policy=QuarantineRetentionPolicy(...), now=...,
+dry_run=True)` is a deterministic admin helper that refuses
+unresolved/protected/missing payloads by default, erases aged payloads via
+`Context.erase` + `Tombstone` while keeping markers, and expires old unclaimed
+payloads only with `unresolved="expire"`.
 
 `AggregateExpectation`/`AggregateOp` reduce across artifacts of one type
 pre-commit; `ExpectationRegistry` pins versioned `(id, version)` definitions;

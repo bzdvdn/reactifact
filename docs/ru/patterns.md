@@ -183,6 +183,36 @@ flow.waive_expectation(
 `record_quarantine_compensation` записывает явное компенсирующее действие новым
 артефактом, а не притворяется отменой исходного коммита.
 
+`quarantine_queue(context, include_propagated=True)` возвращает маркеры, ещё
+ожидающие явного disposition; `record_quarantine_disposition(context,
+marker_id, disposition="acknowledged"|"compensated"|"released"|"expired",
+actor=..., reason=...)` добавляет запись resolution'а (legacy compensation тоже
+считается resolved). Автоматического TTL у quarantine нет: payload остаётся
+обычным состоянием `Context` до app cleanup или явного retention:
+
+```python
+# not-run: illustrative
+from reactifact import QuarantineRetentionPolicy, prune_quarantine
+
+policy = QuarantineRetentionPolicy(
+    max_age_days=30,
+    unresolved="refuse",   # по умолчанию: unclaimed payload отклоняется, не стирается
+    keep_markers=True,     # маркеры-аудит остаются после стирания payload
+)
+report = prune_quarantine(context, policy=policy, now=now, dry_run=True)
+applied = prune_quarantine(context, policy=policy, now=now, dry_run=False)
+```
+
+`prune_quarantine` — детерминированный admin-хелпер (явный `now` и digest;
+никогда не запускается сам в reactive-цикле). Он стирает payload через
+`Context.erase(..., reason="quarantine-retention")`, оставляя content-free
+`Tombstone`, а маркеры/disposition-записи по умолчанию сохраняются. Дефолт
+`unresolved="refuse"` фиксирует отказы (также `protected_ids`,
+`missing_payload` и группы `blocked_by_unresolved`); `unresolved="expire"`
+позволяет старым unclaimed payload истечь и пишет disposition `expired`.
+Context сохраняет вызывающий; forks/external copies остаются его
+ответственностью.
+
 ## HITL: человек — полноценный участник
 
 Пауза для человека — артефакт (`PendingQuestion`). Верните `Human[AnswerModel]`

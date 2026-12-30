@@ -53,7 +53,13 @@ deviations; `QUARANTINE` failures add `QuarantineMarker` artifacts, waiver
 decisions appear as `expectation_waived` / `expectation_waiver_expired` trace
 decisions, and `flow.describe()` shows expectation stages/owners/acks (an
 expired `warn_until` emits `expectation_stage_promoted` even with zero
-violations while the gate stays `error`).
+violations while the gate stays `error`). Quarantine markers awaiting review
+are listed by `quarantine_queue(context)`; explicit
+`record_quarantine_disposition` writes `acknowledged`/`compensated`/`released`/
+`expired` resolutions, and `prune_quarantine(..., policy=QuarantineRetentionPolicy(
+max_age_days=..., unresolved="refuse"|"expire"))` returns a dry-run/actual
+`QuarantinePruneReport` with `as_of`/`cutoff`/refused/selected/digest; payload
+erasure leaves a `Tombstone` while markers stay by default.
 `SourceCapture` artifacts (`add_materialize_doc(..., capture=True)`,
 `Source.resolve_captured`, `KnowledgePipeline(capture=True, ...)`) pin raw-source
 digest, source revision, extractor identity/config and retrieval params;

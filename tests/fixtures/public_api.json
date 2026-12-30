@@ -76,7 +76,11 @@
       "Progress",
       "ProvenanceLink",
       "QuarantineCompensation",
+      "QuarantineDisposition",
+      "QuarantineDispositionKind",
       "QuarantineMarker",
+      "QuarantinePruneReport",
+      "QuarantineRetentionPolicy",
       "REFUTED_BY",
       "RESOLVED_FROM",
       "Relation",
@@ -135,8 +139,12 @@
       "export_replay_reason_codes",
       "get_logger",
       "is_quarantined",
+      "prune_quarantine",
+      "quarantine_dispositions",
       "quarantine_markers",
+      "quarantine_queue",
       "record_quarantine_compensation",
+      "record_quarantine_disposition",
       "record_replay_provenance",
       "register_relation",
       "register_replay_reason_code",
@@ -786,7 +794,11 @@
       "ExpectationWaiver",
       "ExpectationWaiverPolicy",
       "QuarantineCompensation",
+      "QuarantineDisposition",
+      "QuarantineDispositionKind",
       "QuarantineMarker",
+      "QuarantinePruneReport",
+      "QuarantineRetentionPolicy",
       "WAIVER_DISTINCT_APPROVER_REQUIRED",
       "WAIVER_SELF_RENEWAL_REPEATED",
       "WaiverPolicyViolation",
@@ -796,8 +808,12 @@
       "evaluate_aggregate_expectation",
       "evaluate_expectation",
       "is_quarantined",
+      "prune_quarantine",
+      "quarantine_dispositions",
       "quarantine_markers",
+      "quarantine_queue",
       "record_quarantine_compensation",
+      "record_quarantine_disposition",
       "stage_ack_matches",
       "waiver_renewal_statuses"
     ],
@@ -820,10 +836,18 @@
     ],
     "reactifact.expectations.quarantine": [
       "QuarantineCompensation",
+      "QuarantineDisposition",
+      "QuarantineDispositionKind",
       "QuarantineMarker",
+      "QuarantinePruneReport",
+      "QuarantineRetentionPolicy",
       "is_quarantined",
+      "prune_quarantine",
+      "quarantine_dispositions",
       "quarantine_markers",
-      "record_quarantine_compensation"
+      "quarantine_queue",
+      "record_quarantine_compensation",
+      "record_quarantine_disposition"
     ],
     "reactifact.expectations.stages": [
       "ExpectationStageAck",
@@ -4127,6 +4151,33 @@
         "required": false
       }
     ],
+    "QuarantineDisposition": [
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "marker_id",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "disposition",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "actor",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "reason",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "note",
+        "required": false
+      }
+    ],
     "QuarantineMarker": [
       {
         "kind": "KEYWORD_ONLY",
@@ -4176,6 +4227,90 @@
       {
         "kind": "KEYWORD_ONLY",
         "name": "aggregate",
+        "required": false
+      }
+    ],
+    "QuarantinePruneReport": [
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "dry_run",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "as_of",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "cutoff",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "total_markers",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "candidate_count",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "selected_count",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "erased_count",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "deletion_cap",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "digest",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "refused",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "selected",
+        "required": false
+      }
+    ],
+    "QuarantineRetentionPolicy": [
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "max_age_days",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "unresolved",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "keep_markers",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "absolute_limit",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "max_fraction",
         "required": false
       }
     ],
@@ -5153,6 +5288,45 @@
         "required": true
       }
     ],
+    "prune_quarantine": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "context",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "policy",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "now",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "dry_run",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "protected_ids",
+        "required": false
+      }
+    ],
+    "quarantine_dispositions": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "context",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "marker_id",
+        "required": false
+      }
+    ],
     "quarantine_markers": [
       {
         "kind": "POSITIONAL_OR_KEYWORD",
@@ -5165,6 +5339,18 @@
         "required": false
       }
     ],
+    "quarantine_queue": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "context",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "include_propagated",
+        "required": false
+      }
+    ],
     "record_quarantine_compensation": [
       {
         "kind": "POSITIONAL_OR_KEYWORD",
@@ -5174,6 +5360,38 @@
       {
         "kind": "POSITIONAL_OR_KEYWORD",
         "name": "marker_id",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "actor",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "reason",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "note",
+        "required": false
+      }
+    ],
+    "record_quarantine_disposition": [
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "context",
+        "required": true
+      },
+      {
+        "kind": "POSITIONAL_OR_KEYWORD",
+        "name": "marker_id",
+        "required": true
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "disposition",
         "required": true
       },
       {
