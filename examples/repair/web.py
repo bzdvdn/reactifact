@@ -24,10 +24,8 @@ from fastapi import FastAPI, Response
 from fastapi.staticfiles import StaticFiles
 from reactifact import SessionStore
 from reactifact.checkpoints import SQLiteKVBackend
-from reactifact.contracts.web import create_contracts_router
 from reactifact.tracing import TraceColumn, Tracer, TraceStore
-from reactifact.tracing.web import create_trace_router
-from reactifact.web import create_chat_router
+from reactifact.web import create_chat_router, create_observability_router
 
 load_dotenv()
 
@@ -55,8 +53,8 @@ def create_app(db=None, llm=None, store_dir: str | None = None) -> FastAPI:
 
     app = FastAPI(title="repair-ai (reactifact)")
     app.include_router(
-        create_trace_router(
-            trace_store,
+        create_observability_router(
+            traces=trace_store,
             columns=[
                 TraceColumn(
                     label="Question",
@@ -84,12 +82,11 @@ def create_app(db=None, llm=None, store_dir: str | None = None) -> FastAPI:
                     scope="session",
                 ),
             ],
+            contracts=assistant.pipeline.groups,
+            contracts_title="repair-ai contracts",
         )
     )
     app.include_router(create_chat_router(assistant))
-    app.include_router(
-        create_contracts_router(assistant.pipeline.groups, title="repair-ai contracts")
-    )
 
     @app.get("/api/runs/{session_id}/estimate.csv")
     async def estimate_csv(session_id: str) -> Response:

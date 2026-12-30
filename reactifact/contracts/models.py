@@ -214,6 +214,7 @@ class ContractReport:
         as_of: datetime | None = None,
         review_within: timedelta | int | float | None = None,
         generated_at: datetime | None = None,
+        traces_url: str | None = None,
     ) -> str:
         """A self-contained HTML page (no external CSS/JS, dark-mode aware)."""
         from .html import report_to_html
@@ -224,6 +225,7 @@ class ContractReport:
             as_of=as_of,
             review_within=review_within,
             generated_at=generated_at,
+            traces_url=traces_url,
         )
 
     def to_markdown(

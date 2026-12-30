@@ -13,8 +13,6 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from reactifact.contracts.web import create_contracts_router
-from reactifact.tracing.web import create_trace_router
 
 from app.agent.pipeline import build_flow
 from app.api.routes.chat import router as chat_router
@@ -71,14 +69,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(chat_router, prefix="/api")
     app.include_router(
-        create_trace_router(trace_store),
-        dependencies=[Depends(get_current_user)],
-    )
-    if settings.contracts_enabled:
-        app.include_router(
-            create_contracts_router(flow.describe()),
+        create_observability_router(
+            traces=trace_store,
+            contracts=flow.describe() if settings.contracts_enabled else None,
             dependencies=[Depends(get_current_user)],
         )
+    )
     return app
 
 

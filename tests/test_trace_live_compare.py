@@ -44,6 +44,15 @@ def _trace(
             AgentSpan(
                 agent=agent,
                 latency_ms=duration / 2,
+                reads=[
+                    ArtifactRef(
+                        artifact_id="q1",
+                        version=1,
+                        op_type="read",
+                        data_type="Question",
+                        data=json.dumps({"text": "hello"}),
+                    )
+                ],
                 llm_calls=[
                     LLMCall(
                         agent=agent,
@@ -248,3 +257,72 @@ def test_trace_templates_expose_live_grouping_and_deep_links() -> None:
         assert token in run
     css = (root / "app.css").read_text()
     assert ".group-head" in css
+
+
+def test_trace_scenario_endpoint_exports_filtered_redacted_fixture() -> None:
+    store = TraceStore(":memory:")
+    trace = _trace("r1", response="secret answer")
+    asyncio.run(store.export(trace))
+    client = _client(store)
+    payload = client.get(
+        "/api/traces/r1/scenario",
+        params={
+            "seed_type": "Question",
+            "redact_field": "text",
+            "max_string_chars": 3,
+        },
+    )
+    assert payload.status_code == 200
+    data = payload.json()
+    assert data["trace_id"] == "r1"
+    assert data["seeds"] == [
+        {
+            "data_type": "Question",
+            "artifact_id": "q1",
+            "data": {"text": "[redacted]"},
+        }
+    ]
+    assert data["written_types"] == ["Answer"]
+    # Missing/invalid trace and impossible seed filters are explicit errors.
+    assert client.get("/api/traces/missing/scenario").status_code == 404
+    assert (
+        client.get(
+            "/api/traces/r1/scenario",
+            params={"exclude_seed_type": "Question"},
+        ).status_code
+        == 422
+    )
+
+
+def test_run_detail_has_scenario_export_and_waterfall_controls() -> None:
+    root = Path(__file__).resolve().parents[1] / "reactifact" / "tracing" / "templates"
+    run = (root / "ui_run.html").read_text()
+    for token in (
+        'id="save-scenario"',
+        'id="scenario-modal"',
+        "/scenario?",
+        "scenarioSeedTypes",
+        "fetchScenario",
+        'id="tl-controls"',
+        'data-tl-action="first-error"',
+        'data-tl-action="slowest"',
+        'data-tl-action="critical"',
+        "TL_ZOOM",
+        "TL_HIGHLIGHT",
+        "firstErrorIdx",
+        "criticalIdx",
+        "tl-scroll",
+        'class="btn sm" data-tl-action',
+        "captureUiState",
+        "restoreUiState",
+    ):
+        assert token in run
+    ui = (root / "ui.html").read_text()
+    for token in (
+        'id="live-banner"',
+        "pendingLive",
+        "showLiveBanner",
+        "live-refresh",
+        "savedScroll",
+    ):
+        assert token in ui

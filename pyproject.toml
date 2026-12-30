@@ -308,12 +308,14 @@ source_modules = [
     "reactifact.tools",
 ]
 forbidden_modules = ["reactifact.knowledge"]
-# Two deliberate knowledge adapters live in core packages but only activate
-# when the optional knowledge layer is used: the `reactifact knowledge` CLI and
-# `create_http_app(knowledge=...)`. Everything else stays independent.
+# Deliberate knowledge adapters live in core packages but only activate when the
+# optional knowledge layer is used: the `reactifact knowledge` CLI,
+# `create_http_app(knowledge=...)` and `create_observability_router(knowledge=...)`.
+# Everything else stays independent.
 ignore_imports = [
     "reactifact.cli.knowledge -> reactifact.knowledge.*",
     "reactifact.web.pipeline -> reactifact.knowledge.web",
+    "reactifact.web.observability -> reactifact.knowledge.web",
 ]
 
 [[tool.importlinter.contracts]]

@@ -130,6 +130,8 @@ artifact ids for stable context hashes/goldens) and fails with
 `AssertionFailure` if outcome, tools, agents or `written_types` drift; pass
 `golden="..."`/`update_golden=True` to assert/update a golden snapshot in the
 same call. `ScenarioLab.from_trace(app, trace)` binds a fresh lab directly.
+The trace dashboard's run page also offers **scenario** export via
+`GET /api/traces/{id}/scenario`.
 
 ```bash
 reactifact scenario --from-trace traces.db --run-id <id> --output scenario.json \

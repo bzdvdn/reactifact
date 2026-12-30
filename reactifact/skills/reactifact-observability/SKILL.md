@@ -123,7 +123,21 @@ selected** (2–8 runs) opens `/traces/compare` backed by
 with deltas, agent rollups, pairwise artifact/content and LLM-response diffs,
 baseline selector and a **first divergence** pointer. The run page keeps
 Tree/Waterfall + search/quick-filter in the URL, offers **compare previous run
-in session**, and live-refreshes.
+in session**, **scenario** export (`GET /api/traces/{id}/scenario`), and
+live-refreshes preserving scroll/open details; the list shows a new-updates
+banner instead of jumping when paging/selecting. Waterfall controls jump to
+first error / slowest span / critical path and zoom.
+Contracts `/contracts` persists `?q=`/`?view=` + anchors, has Snapshot /
+Diff snapshot modal (`GET /api/contracts/snapshot`, `POST /api/contracts/diff`),
+Expectations filters/sorting/review controls, and `traces?agent=…` links only
+when cross-links are enabled.
+When mounting several surfaces in a custom FastAPI app, use
+`create_observability_router(traces=..., contracts=..., metrics=...,
+online_eval=..., knowledge=..., prefix=..., dependencies=...)` (or
+`mount_observability(app, ...)`): it enables trace↔contracts links only when
+both are present, shares auth/prefix and avoids hand-wiring routers. Standalone
+`create_trace_router`/`create_contracts_router` emit no cross-links by default
+(opt in via `contracts_url=`/`traces_url=`).
 
 ## Trace table columns
 

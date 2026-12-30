@@ -10,6 +10,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 
 ### Added
 
+- **Trace/contracts P0 polish.** Run detail exports a `TraceScenario` JSON via
+  `GET /api/traces/{id}/scenario` (seed types, redaction, max string chars) and
+  adds Waterfall controls for first error / slowest span / critical path +
+  zoom; traces-list live updates show a pending-updates banner and preserve
+  scroll while run detail preserves open details/scroll. Contracts keeps
+  `?q=`/`?view=` + anchors in the URL, adds Snapshot/Diff snapshot modal
+  (`GET /api/contracts/snapshot`, `POST /api/contracts/diff`), Expectations
+  filters/sorting/review controls, and `traces?agent=…` cross-links.
+- **Composable observability surfaces.** `reactifact.web` exports
+  `create_observability_router` / `mount_observability` to mount traces,
+  contracts, metrics, online eval and knowledge under one shared prefix/auth
+  with automatic trace↔contracts links only when both surfaces are present;
+  standalone trace/contracts routers omit cross-links by default
+  (`contracts_url=`/`traces_url=` opt in). Examples and the FastAPI template
+  use the helper; contracts gain snapshot/diff endpoints and expectation
+  filters/review controls.
 - **Provider-aware token counters.** `reactifact.token_counters` adds
   `CachingTokenCounter` (LRU memoization by sha256), `TiktokenTokenCounter`
   (optional `tiktoken`, lazy encoder), `AnthropicTokenCounter`

@@ -485,3 +485,122 @@ def test_staged_flow_contracts_show_typed_ports_stages_and_parity():
     assert html.count("<code>answer</code>") == 1
     assert "lookup_policy" in html
     assert "created|updated" not in html
+
+
+def test_contracts_snapshot_diff_api_and_ui():
+    app = FastAPI()
+    app.include_router(create_contracts_router(GROUPS))
+    client = TestClient(app)
+
+    snapshot = client.get("/api/contracts/snapshot")
+    assert snapshot.status_code == 200
+    snap = snapshot.json()
+    assert "steps" in snap and "artifacts" in snap
+
+    # Current matches snapshot -> empty diff.
+    same = client.post("/api/contracts/diff", json={"snapshot": snap})
+    assert same.status_code == 200
+    assert same.json() == {"changes": [], "empty": True}
+
+    # Removing a step from the saved snapshot means the live page adds it back.
+    smaller = {**snap, "steps": snap["steps"][:-1]}
+    diff = client.post("/api/contracts/diff", json={"snapshot": smaller})
+    assert diff.status_code == 200
+    body = diff.json()
+    assert body["empty"] is False
+    assert any(
+        item["action"] == "added" and item["target"] == "step"
+        for item in body["changes"]
+    )
+    legacy = client.post("/api/contracts/diff", json={"snapshot": {"steps": []}})
+    assert legacy.status_code == 200 and legacy.json()["empty"] is False
+    assert (
+        client.post(
+            "/api/contracts/diff", json={"snapshot": {"schema_version": 99}}
+        ).status_code
+        == 422
+    )
+
+    page = client.get("/contracts").text
+    for token in (
+        'id="copy-link"',
+        'id="download-snapshot"',
+        'id="diff-snapshot"',
+        'id="snapshot-modal"',
+        "api/contracts/snapshot",
+        "api/contracts/diff",
+        "syncContractsURL",
+        "snapshot-compare",
+        "data-graph-view",
+    ):
+        assert token in page
+    # Standalone contracts router has no traces endpoint promise.
+    assert "runs ↗" not in page
+    assert "traces?agent=" not in page
+
+
+def test_contracts_expectations_toolbar_filters_and_review_controls():
+    import json
+    from datetime import UTC, datetime, timedelta
+
+    from reactifact import Expectation, ExpectationAction, ExpectationOp
+
+    past = datetime.now(UTC) - timedelta(minutes=1)
+    future = datetime.now(UTC) + timedelta(days=1)
+    flow = Flow("expectations-ui")
+    question = flow.input(Question)
+    answered = flow.node(
+        answer,
+        inputs={"question": question},
+        name="answer",
+        expectations=[
+            Expectation(
+                id="non-empty-answer",
+                artifact_type=Answer,
+                field="text",
+                op=ExpectationOp.MATCHES,
+                value=r"\S",
+                warn_until=past,
+                owner="team:quality",
+            )
+        ],
+        on_expectation_violation=ExpectationAction.FLAG,
+    )
+    flow.output(answered)
+    flow.waive_expectation(
+        "non-empty-answer",
+        "answer",
+        reason="temporary waiver",
+        actor="alice",
+        expires_at=future,
+    )
+    flow.acknowledge_stage_promotion(
+        "non-empty-answer",
+        actor="alice",
+        reason="reviewed",
+        expires_at=future,
+    )
+    app = FastAPI()
+    app.include_router(create_contracts_router(flow.describe()))
+    client = TestClient(app)
+    page = client.get("/contracts").text
+    for token in (
+        'id="exp-toolbar"',
+        'data-exp-filter="attention"',
+        'data-exp-filter="errors"',
+        'data-exp-filter="promoted"',
+        'data-exp-filter="expiring"',
+        'id="exp-owner"',
+        'id="exp-sort"',
+        'data-exp-id="non-empty-answer"',
+        'data-exp-attention="1"',
+        'data-exp-owner="team:quality"',
+        'id="review-as-of"',
+        'id="review-within"',
+        'id="review-apply"',
+        'id="review-live"',
+        "applyExpFilters",
+    ):
+        assert token in page
+    payload = client.get("/api/contracts").json()
+    assert json.dumps(payload["expectations"])

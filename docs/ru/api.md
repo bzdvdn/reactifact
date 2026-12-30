@@ -178,7 +178,7 @@ Builder'ы монтируются на `Flow` и возвращают типиз
 | Ветвление | `Context.branch`, `Context.merge`, `MergeConflict`, `MergePolicy`, `BranchStore` |
 | Trust & safety | `GuardrailPolicy`, `ExpectationGuardrail`, `PIIGuardrail`, `InjectionGuardrail`, `DenyListGuardrail`, `PatternGuardrail`, `SizeGuardrail`, `GuardrailViolation`, `Principal`, `PermissionPolicy`, `Access`, `AuthorizationError`, `ToolPolicy`/`DefaultToolPolicy`/`ToolPolicyDecision`, `evaluate_tool_policy`/`policy_guard`, `Quota`, `QuotaTracker`, `QuotaLLM`, `QuotaExceeded` |
 | Knowledge (`reactifact.knowledge`) | `KnowledgePipeline`, `IndexSource`, connectors, extractors, stores, jobs ledger, `/knowledge` router |
-| Web (`reactifact.web`) | `create_http_app`, `create_chat_app`, `create_chat_router`, `create_pipeline_router`, `create_workspace_app`, `ChatRoutes`, `PipelineRoutes`, `SSEEvent`, `sse`, `sse_stream`, `create_sse_response` |
+| Web (`reactifact.web`) | `create_http_app`, `create_chat_app`, `create_chat_router`, `create_pipeline_router`, `create_workspace_app`, `create_observability_router`, `mount_observability`, `ChatRoutes`, `PipelineRoutes`, `SSEEvent`, `sse`, `sse_stream`, `create_sse_response` |
 | Visualization (`reactifact.viz`) | `blueprint`, `context_to_mermaid`, `trace_to_mermaid`, `trace_provenance_to_mermaid` |
 
 PostgreSQL-хранилища (`PostgresStore`, `PostgreSQLKVBackend`,

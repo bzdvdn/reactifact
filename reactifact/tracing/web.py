@@ -63,6 +63,16 @@ def _mount_base(request: Request, logical_path: str) -> str:
     return root_path + (request.url.path[:index] if index > 0 else "")
 
 
+def _link_target(request: Request, target: str | None, logical_path: str) -> str:
+    """Resolve an optional sibling-surface link relative to the router mount."""
+    if not target:
+        return ""
+    if target.startswith(("http://", "https://", "//", "/")):
+        return target
+    base = _mount_base(request, logical_path).rstrip("/")
+    return f"{base}/{target.lstrip('/')}"
+
+
 def _render_page(
     request: Request, filename: str, logical_path: str, **replacements: str
 ) -> str:
@@ -218,6 +228,7 @@ def create_trace_router(
     dashboard_id: str | None = None,
     username: str | None = None,
     password: str | None = None,
+    contracts_url: str | None = None,
     export_limit: int = 500,
     max_detail_spans: int = 500,
     max_mermaid_spans: int = 200,
@@ -765,6 +776,31 @@ def create_trace_router(
             data["fields"] = await _read(store.field_values(trace_id, columns))
         return data
 
+    @router.get("/api/traces/{trace_id}/scenario")
+    async def trace_scenario(
+        trace_id: str,
+        seed_type: list[str] | None = Query(default=None),  # noqa: B008
+        exclude_seed_type: list[str] | None = Query(default=None),  # noqa: B008
+        redact_field: list[str] | None = Query(default=None),  # noqa: B008
+        max_string_chars: int | None = Query(default=None, ge=0),
+    ) -> dict[str, Any]:
+        """Export a `TraceScenario` fixture for this run (UI/CLI parity)."""
+        from ..testing.exceptions import ScenarioError
+        from ..testing.trace_scenario import scenario_from_trace
+
+        trace = await _scoped_trace(trace_id, span_limit=None)
+        try:
+            scenario = scenario_from_trace(
+                trace,
+                include_seed_types=seed_type,
+                exclude_seed_types=exclude_seed_type,
+                redact_fields=redact_field or (),
+                max_string_chars=max_string_chars,
+            )
+        except (ScenarioError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return scenario.to_dict()
+
     @router.get("/api/artifacts/{artifact_id}/runs")
     async def artifact_runs(
         artifact_id: str,
@@ -1046,6 +1082,9 @@ def create_trace_router(
             "ui_run.html",
             "/traces/{trace_id}",
             __RUN_ID__=json.dumps(trace_id),
+            __CONTRACTS_URL__=json.dumps(
+                _link_target(request, contracts_url, "/traces")
+            ),
         )
 
     return router

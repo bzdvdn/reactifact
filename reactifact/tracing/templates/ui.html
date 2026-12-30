@@ -149,6 +149,10 @@
             manage tags
           </button>
         </div>
+        <div class="live-banner" id="live-banner" style="display:none">
+          <span id="live-banner-text">New trace activity</span>
+          <button class="btn sm" id="live-refresh">refresh</button>
+        </div>
         <div class="table-wrap" id="runs"><div class="empty">Loading traces…</div></div>
         <div class="pager">
           <button class="btn sm" id="prev" disabled>← prev</button>
@@ -209,11 +213,13 @@
 const state = {
   outcome:'', session:'', scope:'', q:'', errors:false, tags:[], tagMode:'any',
   sort:'started_at', order:'desc', limit:25, offset:0, total:0,
-  runs:[], facets:[], selected:new Set(), live:true, stats:null, columns:[], group:'hitl'
+  runs:[], facets:[], selected:new Set(), live:true, stats:null, columns:[], group:'hitl',
+  pendingLive:0
 };
 let timer=null;
 let loading=false;
 let liveConn=null;
+let liveDebounce=null;
 const DASHBOARD_ID=__DASHBOARD_ID__;
 const VIEWS_KEY=DASHBOARD_ID?'reactifact-views:'+DASHBOARD_ID:'reactifact-views';
 const COLS_KEY=DASHBOARD_ID?'reactifact-columns:'+DASHBOARD_ID:'reactifact-columns';
@@ -354,6 +360,8 @@ function renderFacets(){
 async function load(){
   if(loading)return;
   loading=true;
+  const runsEl=document.getElementById('runs');
+  const savedScroll=runsEl?runsEl.scrollTop:0;
   const q=filters();q.set('limit',state.limit);q.set('offset',state.offset);
   try{
     const res=await fetch('__BASE__/api/traces?'+q);
@@ -362,6 +370,7 @@ async function load(){
     state.runs=data.items||[];state.total=data.total||0;state.stats=data.stats||null;
     for(const id of Array.from(state.selected)){if(!state.runs.some(r=>r.id===id))state.selected.delete(id);}
     render();
+    if(runsEl)runsEl.scrollTop=savedScroll;
     document.getElementById('poll').textContent='updated '+new Date().toLocaleTimeString();
   }catch(err){
     document.getElementById('poll').textContent='';
@@ -631,6 +640,8 @@ document.getElementById('view-del').addEventListener('click',()=>{
 });
 document.getElementById('export').addEventListener('click',()=>{const q=filters();q.set('limit',500);window.location.href='__BASE__/api/traces/export?'+q;});
 function stopLive(){if(liveConn){liveConn.close();liveConn=null;}if(timer){clearInterval(timer);timer=null;}}
+function showLiveBanner(){const el=document.getElementById('live-banner');if(!el)return;el.style.display='flex';document.getElementById('live-banner-text').textContent=state.pendingLive+' new trace update'+(state.pendingLive===1?'':'s')+' — refresh to load';}
+function hideLiveBanner(){state.pendingLive=0;const el=document.getElementById('live-banner');if(el)el.style.display='none';}
 function setupLive(){
   stopLive();
   if(!state.live){document.getElementById('poll').textContent='paused';return;}
@@ -638,7 +649,17 @@ function setupLive(){
     liveConn=ReactifactLive.connect({
       url:'__BASE__/api/events',
       onStatus:(status)=>{const p=document.getElementById('poll');if(p)p.textContent=status==='live'?'live':(status==='polling'?'polling':'—');},
-      onChange:(()=>{let t=null;return (ev)=>{if(document.hidden)return;if(ev&&ev.kind==='poll'){load();return;}if(t)return;t=setTimeout(()=>{t=null;refresh();},350);};})()
+      onChange:(ev)=>{
+        if(document.hidden)return;
+        if(ev&&ev.kind==='poll'){load();return;}
+        const quiet=state.offset===0&&state.selected.size===0;
+        if(quiet){
+          if(liveDebounce)return;
+          liveDebounce=setTimeout(()=>{liveDebounce=null;refresh();},400);
+          return;
+        }
+        state.pendingLive+=1;showLiveBanner();
+      }
     });
   }else{
     timer=setInterval(()=>{if(!document.hidden)load();},3000);
@@ -648,6 +669,7 @@ document.getElementById('live').addEventListener('click',(e)=>{
   state.live=!state.live;e.currentTarget.classList.toggle('on',state.live);
   setupLive();
 });
+document.getElementById('live-refresh').addEventListener('click',()=>{hideLiveBanner();refresh();});
 document.getElementById('runs').addEventListener('click',(e)=>{
   if(e.target.closest('.rowcheck'))return;
   const row=e.target.closest('tr.row');if(!row)return;

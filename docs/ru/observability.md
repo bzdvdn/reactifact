@@ -372,7 +372,14 @@ Contracts payload'ы используют schema version 2 (`CONTRACT_REPORT_SCH
 все time-derived поля используют один и тот же `as_of`. Старые payload без
 `review_view` читаются через `review_view_from_payload(...)` как
 `mode="unknown"`/`legacy=True`, никогда не implicit live; `strict=True` явно
-отклоняет legacy или неполные payload'ы.
+отклоняет legacy или неполные payload'ы. UI `/contracts` сохраняет поиск,
+view графа (`?q=`, `?view=`) и якоря в URL, даёт **Copy link**, **Snapshot**
+(`GET /api/contracts/snapshot`) и **Diff snapshot** (`POST /api/contracts/diff`)
+для ревью added/removed/changed wiring, фильтрует/сортирует таблицу
+Expectations (`needs attention`, error stage, promoted, expiring soon, owner,
+severity/deadline/owner/id), показывает контролы review `as_of`/`review_within`
+и ссылку с каждой ноды на `traces?agent=<name>` при включённых cross-links
+(standalone contracts router не даёт битых ссылок на traces).
 
 Артефакты `TableSnapshot` (чтения warehouse/table с раздельными `query_sha256`,
 `result_sha256`, `snapshot_id`/`as_of` и метаданными окружения) собираются в
@@ -382,6 +389,33 @@ Markdown-receipt. `SQLiteWarehouseSource` и `PostgresWarehouseSource` — жи�
 snapshot-идентичность Postgres). См. [Testing](testing.md) про `WarehouseSource` capture и
 вердикты проверки (`match`, `drift`, `unverifiable`,
 `same_extraction_newer_engine`, `environment_drift`).
+
+## Композиция observability-поверхностей
+
+Для кастомных FastAPI-приложений traces, contracts, metrics, online evaluation
+и knowledge можно смонтировать одним helper'ом вместо ручной сборки роутеров:
+
+```python
+from reactifact.web import create_observability_router
+
+app.include_router(
+    create_observability_router(
+        traces=trace_store,                 # TraceStore/PostgresStore/path
+        contracts=pipeline_or_chat,         # Flow/Application/Chat/ContractReport/groups
+        metrics=metrics,                    # опционально
+        online_eval=evaluator,              # опционально
+        knowledge=(docstore, index, ledger),# опционально
+        prefix="/ops",                      # общий префикс
+        dependencies=[Depends(auth)],       # общие guards
+    )
+)
+```
+
+`mount_observability(app, ...)` — сокращение для `app.include_router(...)`.
+Cross-links traces ↔ contracts включаются автоматически только когда обе
+поверхности присутствуют; standalone `create_trace_router`/
+`create_contracts_router` по умолчанию ссылок не добавляют (`contracts_url=`/
+`traces_url=` включают явно).
 
 ### Retention (диск и аудит)
 
@@ -451,7 +485,9 @@ runtime — это аннотации, привязанные к `run_id` *по�
   (`GET /api/events`, JSON-события `run`/`delete`/`tag`/`quarantine` с
   монотонным `cursor` и фильтрами `scope`/`session_id`) с `EventSource` и
   автоматическим fallback на polling; фильтры, скролл и открытые drawer'ы
-  сохраняются вместо полной перерисовки.
+  сохраняются вместо полной перерисовки; при пагинации или выделенных строках
+  показывается баннер **N new trace updates** с явным refresh вместо скачка
+  таблицы.
 - **Group by** переключает `HITL ladder` (по умолчанию), `flat`, `session`
   (сворачиваемые заголовки групп с агрегатами runs/errors/tokens/duration)
   или `branch tree` (вложенность по `parent_run_id`). Выбор хранится в URL.
@@ -473,8 +509,13 @@ runtime — это аннотации, привязанные к `run_id` *по�
 - **Tree ↔ Waterfall**: работа запуска показывается либо по агентам, либо
   иерархическим Gantt-waterfall (`span → step → LLM/tool`) со смещением старта
   и шириной по задержке — сразу видно параллелизм и узкое место по латентности.
-  Клик по событию causal-chain переходит к соответствующему span'у в активном
-  Tree/Waterfall и подсвечивает его.
+  Контролы Waterfall добавляют переходы/подсветку **first error**, **slowest
+  span**, **critical path** и zoom (50–300%). Клик по событию causal-chain
+  переходит к соответствующему span'у в активном Tree/Waterfall и подсвечивает
+  его. На странице запуска также есть **scenario** (экспорт JSON-fixture
+  `TraceScenario` с выбором seed-типов, `redact_field` и `max_string_chars`
+  через `GET /api/traces/{id}/scenario`) и live-обновления с сохранением
+  открытых details/скролла.
 - Поиск по трейсу фильтрует спаны/агентов/текст LLM; **copy link**, **copy JSON**
   и raw-**JSON** — в один клик.
 - Таблица трейсов остаётся компактной: пустые колонки `workspace`/`tags`
@@ -511,6 +552,7 @@ DELETE /api/tags/{name}
 GET    /api/events                    # SSE live-изменения (?scope=&session_id=)
 GET    /api/traces/export              # по фильтру или ?ids=...; format=json|jsonl
 GET    /api/traces/compare?ids=a&ids=b&baseline=a  # multi-run compare (2–8)
+GET    /api/traces/{id}/scenario     # TraceScenario JSON (seed_type/redact_field/max_string_chars)
 GET    /api/traces/{id}/compare?with={other}
 GET    /api/artifacts/{id}/runs        # запуски и вхождения одного артефакта
 GET    /api/sessions                   # запуски по сессиям, с агрегатами

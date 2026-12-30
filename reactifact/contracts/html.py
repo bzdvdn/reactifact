@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from ..expectations.stages import stage_ack_review_view
 from ..expectations.waivers import waiver_renewal_statuses
@@ -199,7 +200,23 @@ def _step_html(step: StepContract, group_id: str = "group") -> str:
     )
 
 
-def _group_html(group: AgentContract, *, in_stage: bool = False) -> str:
+def _trace_link(name: str, traces_url: str | None) -> str:
+    if not traces_url:
+        return ""
+    href = f"{traces_url.rstrip('/')}?agent={quote(name, safe='')}"
+    return (
+        f'<a class="trace-link" href="{_html.escape(href, quote=True)}" '
+        'onclick="event.stopPropagation()" '
+        'title="View runs for this node in traces">runs ↗</a>'
+    )
+
+
+def _group_html(
+    group: AgentContract,
+    *,
+    in_stage: bool = False,
+    traces_url: str | None = None,
+) -> str:
     group_id = f"group-{_slug(group.name)}"
     single = len(group.steps) == 1 and group.steps[0].name == group.name
     stage_badge = (
@@ -222,6 +239,7 @@ def _group_html(group: AgentContract, *, in_stage: bool = False) -> str:
             f'<span class="tree-name"><code>{_html.escape(group.name)}</code></span>'
             f'<a class="anchor" href="#{group_id}" onclick="event.stopPropagation()" '
             'title="link to node">#</a>'
+            f"{_trace_link(group.name, traces_url)}"
             f"{stage_badge}{tools_badge}"
             '<span class="spacer"></span>'
             "</summary>"
@@ -239,6 +257,7 @@ def _group_html(group: AgentContract, *, in_stage: bool = False) -> str:
         f'<span class="tree-name"><code>{_html.escape(group.name)}</code></span>'
         f'<a class="anchor" href="#{group_id}" onclick="event.stopPropagation()" '
         'title="link to node">#</a>'
+        f"{_trace_link(group.name, traces_url)}"
         f'<span class="badge accent">{_html.escape(group.kind)}</span>'
         f"{stage_badge}"
         '<span class="spacer"></span>'
@@ -249,9 +268,16 @@ def _group_html(group: AgentContract, *, in_stage: bool = False) -> str:
     )
 
 
-def _groups_tree_html(report: ContractReport, stages: Sequence[StageContract]) -> str:
+def _groups_tree_html(
+    report: ContractReport,
+    stages: Sequence[StageContract],
+    *,
+    traces_url: str | None = None,
+) -> str:
     if not stages:
-        return "".join(_group_html(group) for group in report.agents)
+        return "".join(
+            _group_html(group, traces_url=traces_url) for group in report.agents
+        )
     by_stage: dict[str, list[AgentContract]] = {stage.name: [] for stage in stages}
     unstaged: list[AgentContract] = []
     for group in report.agents:
@@ -270,7 +296,10 @@ def _groups_tree_html(report: ContractReport, stages: Sequence[StageContract]) -
             "reopen" if stage.reopen else "",
             *(group.name for group in members),
         )
-        children = "".join(_group_html(group, in_stage=True) for group in members)
+        children = "".join(
+            _group_html(group, in_stage=True, traces_url=traces_url)
+            for group in members
+        )
         if not children:
             children = '<p class="empty">No nodes.</p>'
         wake = f"wake {stage.wake}"
@@ -293,7 +322,9 @@ def _groups_tree_html(report: ContractReport, stages: Sequence[StageContract]) -
             "</details>"
         )
     if unstaged:
-        parts.append("".join(_group_html(group) for group in unstaged))
+        parts.append(
+            "".join(_group_html(group, traces_url=traces_url) for group in unstaged)
+        )
     return "".join(parts)
 
 
@@ -532,6 +563,57 @@ def _expectation_acks_html(
     return "".join(rows) if rows else '<span class="muted">—</span>'
 
 
+def _expectation_row_attrs(
+    item: ExpectationContract,
+    *,
+    report: ContractReport,
+    now: datetime,
+    expiring_ids: set[str],
+    waiver_statuses: dict[str, Any],
+) -> str:
+    severity = item.effective_severity
+    rank = "2" if severity == "error" else ("1" if severity == "warning" else "0")
+    row_waivers = [
+        waiver
+        for waiver in report.expectation_waivers
+        if waiver.expectation_id == item.id
+    ]
+    waiver_attention = any(
+        waiver.status(now=now) != "active"
+        or waiver_statuses[waiver.id].policy_violation
+        or waiver_statuses[waiver.id].requires_distinct_approver
+        for waiver in row_waivers
+    )
+    expiring = any(
+        ack.id in expiring_ids
+        for ack in report.expectation_stage_acks
+        if ack.expectation_id == item.id
+    )
+    attention = severity == "error" or item.promoted or waiver_attention or expiring
+    search = _search_attr(
+        item.id,
+        item.kind,
+        item.aggregate,
+        item.artifact_type,
+        item.artifact_type_id,
+        item.owner,
+        item.warn_until,
+        severity,
+        "attention" if attention else "",
+    )
+    return (
+        f'data-exp-id="{_html.escape(item.id, quote=True)}" '
+        f'data-exp-severity="{_html.escape(severity, quote=True)}" '
+        f'data-exp-rank="{rank}" '
+        f'data-exp-promoted="{1 if item.promoted else 0}" '
+        f'data-exp-expiring="{1 if expiring else 0}" '
+        f'data-exp-attention="{1 if attention else 0}" '
+        f'data-exp-owner="{_html.escape(item.owner or "", quote=True)}" '
+        f'data-exp-deadline="{_html.escape(item.warn_until or "", quote=True)}" '
+        f'data-search="{search}"'
+    )
+
+
 def _expectations_html(report: ContractReport, review: dict[str, Any]) -> str:
     review_view = review["review_view"]
     now = datetime.fromisoformat(str(review_view["as_of"]))
@@ -551,6 +633,12 @@ def _expectations_html(report: ContractReport, review: dict[str, Any]) -> str:
     waivers_expired = len(report.expectation_waivers) - waivers_active
     ack_summary = review["summary"]
     expiring_ids = set((review.get("expiring_soon") or {}).get("ack_ids", []))
+    waiver_statuses = {
+        status.waiver_id: status
+        for status in waiver_renewal_statuses(
+            report.expectation_waivers, report.waiver_policy
+        )
+    }
     stats = [
         f"<span><b>{len(report.expectations)}</b> expectations</span>",
         f'<span><b class="{"err" if errors else "ok"}">{errors}</b> error stage</span>',
@@ -602,8 +690,15 @@ def _expectations_html(report: ContractReport, review: dict[str, Any]) -> str:
         deadline = (
             f"<code>{_html.escape(item.warn_until)}</code>" if item.warn_until else "—"
         )
+        attrs = _expectation_row_attrs(
+            item,
+            report=report,
+            now=now,
+            expiring_ids=expiring_ids,
+            waiver_statuses=waiver_statuses,
+        )
         rows.append(
-            "<tr>"
+            f"<tr {attrs}>"
             f"<td><code>{_html.escape(item.id)}</code>"
             f'<div class="muted">{_html.escape(kind)}</div></td>'
             f"<td>{type_label}</td>"
@@ -619,8 +714,13 @@ def _expectations_html(report: ContractReport, review: dict[str, Any]) -> str:
         if waiver.expectation_id not in seen_expectations
     ]
     for expectation_id in sorted({w.expectation_id for w in orphan_waivers}):
+        orphan_search = _search_attr(expectation_id, "waiver orphan")
         rows.append(
-            "<tr>"
+            f'<tr data-exp-id="{_html.escape(expectation_id, quote=True)}" '
+            'data-exp-severity="warning" data-exp-rank="1" '
+            'data-exp-promoted="0" data-exp-expiring="0" '
+            'data-exp-attention="1" data-exp-owner="" data-exp-deadline="" '
+            f'data-search="{orphan_search}">'
             f"<td><code>{_html.escape(expectation_id)}</code>"
             '<div class="muted">waiver without declared expectation</div></td>'
             "<td>—</td><td>—</td><td>—</td>"
@@ -639,7 +739,31 @@ def _expectations_html(report: ContractReport, review: dict[str, Any]) -> str:
         "</div>"
         f'<div class="stats exp-stats">{"".join(stats)}</div>'
         + (f'<div class="exp-meta-line">{" · ".join(meta)}</div>' if meta else "")
-        + '<div class="wiring-view"><div class="wiring-scroll">'
+        + '<div class="exp-toolbar" id="exp-toolbar">'
+        '<div class="pills" id="exp-filters">'
+        '<button class="pill active" type="button" data-exp-filter="all">all</button>'
+        '<button class="pill" type="button" data-exp-filter="attention">needs attention</button>'
+        '<button class="pill" type="button" data-exp-filter="errors">error stage</button>'
+        '<button class="pill" type="button" data-exp-filter="promoted">promoted</button>'
+        '<button class="pill" type="button" data-exp-filter="expiring">expiring soon</button>'
+        "</div>"
+        '<input class="exp-input" id="exp-owner" placeholder="owner filter…"/>'
+        '<select class="exp-input" id="exp-sort">'
+        '<option value="severity">sort: severity</option>'
+        '<option value="deadline">sort: deadline</option>'
+        '<option value="owner">sort: owner</option>'
+        '<option value="id">sort: id</option>'
+        "</select>"
+        '<span id="exp-count" class="muted"></span>'
+        '<span class="spacer"></span>'
+        '<span class="review-controls">'
+        '<input class="exp-input" id="review-as-of" placeholder="as_of ISO"/>'
+        '<input class="exp-input" id="review-within" placeholder="review 7d"/>'
+        '<button class="icon-btn" id="review-apply" type="button">Apply</button>'
+        '<a class="icon-btn" id="review-live" href="?">Live</a>'
+        "</span>"
+        "</div>"
+        '<div class="wiring-view"><div class="wiring-scroll">'
         '<table class="wiring-table expectations-table"><thead><tr>'
         "<th>Expectation</th><th>Artifact type</th><th>Stage</th>"
         "<th>Owner / deadline</th><th>Waivers</th><th>Acknowledgments</th>"
@@ -656,6 +780,7 @@ def report_to_html(
     as_of: datetime | None = None,
     review_within: timedelta | int | float | None = None,
     generated_at: datetime | None = None,
+    traces_url: str | None = None,
 ) -> str:
     """A report-contained HTML page (no external CSS/JS, dark-mode aware)."""
     review = stage_ack_review_view(
@@ -665,7 +790,7 @@ def report_to_html(
         review_within=review_within,
     )
     stages = _report_stages(report)
-    groups = _groups_tree_html(report, stages)
+    groups = _groups_tree_html(report, stages, traces_url=traces_url)
     if not groups:
         groups = '<p class="empty">No nodes.</p>'
     template_dir = Path(__file__).resolve().parent / "templates"

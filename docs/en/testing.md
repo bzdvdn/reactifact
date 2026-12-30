@@ -206,7 +206,9 @@ verified = await bound.verify()
 the outcome, executed tools, agent set or `written_types` drift. Pass
 `golden="tests/golden/run.json"` (and `update_golden=True` or
 `REACTIFACT_GOLDEN_UPDATE=1`) to assert/update a golden snapshot in the same
-call. Export a scenario from the CLI too:
+call. Run detail in the trace dashboard exposes the same flow as a **scenario**
+button (seed type checkboxes, redaction fields, max string chars) backed by
+`GET /api/traces/{id}/scenario`. Export a scenario from the CLI too:
 
 ```bash
 reactifact scenario --from-trace traces.db --run-id <id> --output scenario.json \

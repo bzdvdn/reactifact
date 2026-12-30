@@ -29,6 +29,7 @@ from .common import (
     sse,
     sse_stream,
 )
+from .observability import create_observability_router, mount_observability
 from .pipeline import create_http_app, create_pipeline_router
 from .workspace import AdminRoutes, Workspace, create_workspace_app
 
@@ -43,6 +44,8 @@ __all__ = [
     "create_chat_app",
     "create_chat_router",
     "create_http_app",
+    "create_observability_router",
+    "mount_observability",
     "create_pipeline_router",
     "create_sse_response",
     "create_workspace_app",

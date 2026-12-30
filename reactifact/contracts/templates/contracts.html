@@ -97,6 +97,21 @@ html.dark .wiring-table .warn{color:#f5b84d}
 .exp-person:last-child{padding-bottom:0}
 .exp-meta{font-size:11.5px;margin-top:2px}
 .exp-reason{font-size:12px;margin-top:2px}
+.trace-link{font-size:11.5px;color:var(--muted);text-decoration:none;border:1px solid var(--border);border-radius:999px;padding:1px 7px;white-space:nowrap}.trace-link:hover{color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
+.exp-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 16px 0}
+.exp-toolbar .pills{display:flex;gap:4px;flex-wrap:wrap}
+.pill.active{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
+.exp-input{height:30px;border:1px solid var(--border);border-radius:7px;background:var(--panel);color:var(--text);padding:0 8px;font:12px var(--sans);min-width:120px}
+.review-controls{display:inline-flex;gap:5px;align-items:center;flex-wrap:wrap}
+.modal-bg{position:fixed;inset:0;background:rgba(8,8,16,.55);display:none;align-items:flex-start;justify-content:center;padding:48px 16px;z-index:80;overflow:auto}
+.modal-bg.show{display:flex}
+.modal{width:min(760px,100%);background:var(--panel);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow);overflow:hidden}
+.modal-head{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--border)}
+.modal-head h2{font-size:15px;margin:0}
+.modal-body{padding:14px 16px;max-height:70vh;overflow:auto}
+.modal-body textarea{width:100%;min-height:170px;border:1px solid var(--border);border-radius:8px;background:var(--bg-2);color:var(--text);font:12px var(--mono);padding:9px;resize:vertical}
+.diff-change{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px dashed var(--border);font-size:12.5px}.diff-change:first-child{border-top:0}
+.diff-change code{font-family:var(--mono)}
 @media (max-width:900px){.wiring-table{table-layout:auto;font-size:11.5px}.wiring-table th,.wiring-table td{padding:6px}}
 @media (max-width:720px){.topbar{flex-wrap:wrap;gap:8px}.stats{margin-left:0;order:3;width:100%}.topbar .toplink{padding:4px 6px}.group-head{align-items:flex-start}.io{grid-template-columns:1fr}main{padding:14px 12px 48px}}
 </style>
@@ -119,6 +134,9 @@ html.dark .wiring-table .warn{color:#f5b84d}
     <label class="search"><span class="muted">⌕</span><input id="contract-search" type="search" placeholder="Filter nodes, stages, tools, artifact types…" autocomplete="off"/></label>
     <span id="filter-count"></span>
     <span class="spacer"></span>
+    <button class="icon-btn" id="copy-link" type="button">Copy link</button>
+    <button class="icon-btn" id="download-snapshot" type="button" title="Download current wiring snapshot JSON">Snapshot</button>
+    <button class="icon-btn" id="diff-snapshot" type="button" title="Diff a saved wiring snapshot against this page">Diff snapshot</button>
     <button class="icon-btn" id="collapse-all" type="button">Collapse all</button>
     <button class="icon-btn" id="copy-json" type="button">Copy JSON</button>
   </div>
@@ -155,8 +173,29 @@ html.dark .wiring-table .warn{color:#f5b84d}
     <div class="tree" id="contracts-groups">__GROUPS__</div>
   </section>
 </main>
+<div class="modal-bg" id="snapshot-modal">
+  <div class="modal">
+    <div class="modal-head"><h2>Diff wiring snapshot</h2><div class="spacer"></div><button class="icon-btn" id="snapshot-close" type="button">close</button></div>
+    <div class="modal-body">
+      <p class="hint" style="margin:0 0 10px">Load a snapshot JSON (<code>reactifact contracts --snapshot</code> or <strong>Snapshot</strong> above) to see added / removed / changed steps and artifacts against this page.</p>
+      <input type="file" id="snapshot-file" accept=".json,application/json"/>
+      <p class="hint">…or paste snapshot JSON:</p>
+      <textarea id="snapshot-json" placeholder='{"schema_version": 1, "steps": [...], "artifacts": [...]}'></textarea>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:10px">
+        <button class="icon-btn" id="snapshot-compare" type="button">Compare</button>
+        <span id="snapshot-status" class="hint"></span>
+      </div>
+      <div id="snapshot-diff-result" style="margin-top:12px"></div>
+    </div>
+  </div>
+</div>
 <script type="module">
 const mermaidSources = __MERMAID_SOURCES__;
+const initialQuery = new URLSearchParams(location.search);
+const initialView = initialQuery.get('view') === 'artifacts' ? 'artifacts' : 'flow';
+document.querySelectorAll('[data-graph-view]').forEach((btn) => {
+  btn.classList.toggle('active', btn.dataset.graphView === initialView);
+});
 const themeButton = document.getElementById('contracts-theme');
 let mermaidApi = null;
 async function loadMermaid(){
@@ -224,6 +263,7 @@ function setupGraph({sourceId, stageId, viewportId, zoomId, svgId, rootId}){
   root.querySelectorAll('[data-graph-view]').forEach((btn) => {
     btn.addEventListener('click', () => {
       root.querySelectorAll('[data-graph-view]').forEach((item) => item.classList.toggle('active', item === btn));
+      syncContractsURL();
       render();
     });
   });
@@ -322,6 +362,16 @@ copyJson.addEventListener('click', async () => {
     window.location.href = 'api/contracts';
   }
 });
+function syncContractsURL(){
+  const u = new URL(location.href);
+  const p = u.searchParams;
+  const qv = search.value.trim();
+  if (qv) p.set('q', qv); else p.delete('q');
+  const active = document.querySelector('[data-graph-view].active');
+  const view = active ? active.dataset.graphView : 'flow';
+  if (view === 'artifacts') p.set('view', 'artifacts'); else p.delete('view');
+  history.replaceState(null, '', u.toString());
+}
 function filterContracts(){
   const q = search.value.trim().toLowerCase();
   let nodesShown = 0;
@@ -334,17 +384,181 @@ function filterContracts(){
     const visible = !q || !!stage.querySelector('.contract-node:not(.hidden)');
     stage.classList.toggle('hidden', !visible);
   });
-  document.querySelectorAll('.wiring-table tbody tr').forEach((row) => {
+  document.querySelectorAll('.wiring-table tbody tr:not([data-exp-id])').forEach((row) => {
     const match = !q || (row.dataset.search || '').toLowerCase().includes(q);
     row.classList.toggle('hidden', !match);
   });
   count.textContent = q ? nodesShown + ' node(s)' : '';
+  if (typeof applyExpFilters === 'function') applyExpFilters();
+  syncContractsURL();
 }
 function setContractFilter(value){
   search.value = value;
   filterContracts();
 }
 search.addEventListener('input', filterContracts);
+// ---- copy link / snapshot download / snapshot diff modal ----
+const copyLink = document.getElementById('copy-link');
+copyLink.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(location.href);
+    copyLink.textContent = 'Copied';
+    setTimeout(() => { copyLink.textContent = 'Copy link'; }, 1200);
+  } catch (_) {}
+});
+const downloadSnapshot = document.getElementById('download-snapshot');
+downloadSnapshot.addEventListener('click', async () => {
+  try {
+    const res = await fetch('api/contracts/snapshot');
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const text = await res.text();
+    const blob = new Blob([text + '\n'], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'wiring-snapshot.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    downloadSnapshot.textContent = 'Saved';
+    setTimeout(() => { downloadSnapshot.textContent = 'Snapshot'; }, 1200);
+  } catch (_) { downloadSnapshot.textContent = 'Snapshot failed'; }
+});
+const snapshotModal = document.getElementById('snapshot-modal');
+const snapshotInput = document.getElementById('snapshot-json');
+const snapshotFile = document.getElementById('snapshot-file');
+const snapshotResult = document.getElementById('snapshot-diff-result');
+const snapshotStatus = document.getElementById('snapshot-status');
+function openSnapshotModal(){
+  snapshotStatus.textContent = '';
+  snapshotResult.innerHTML = '';
+  snapshotModal.classList.add('show');
+}
+function closeSnapshotModal(){ snapshotModal.classList.remove('show'); }
+document.getElementById('diff-snapshot').addEventListener('click', openSnapshotModal);
+document.getElementById('snapshot-close').addEventListener('click', closeSnapshotModal);
+snapshotModal.addEventListener('click', (e) => { if (e.target === snapshotModal) closeSnapshotModal(); });
+snapshotFile.addEventListener('change', async (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  snapshotInput.value = await file.text();
+  snapshotStatus.textContent = 'loaded ' + file.name;
+});
+function renderSnapshotDiff(data){
+  const changes = data.changes || [];
+  if (data.empty || !changes.length) {
+    snapshotResult.innerHTML = '<div class="empty">No wiring changes — snapshot matches this page.</div>';
+    return;
+  }
+  const rows = changes.map((c) => {
+    const tone = c.action === 'added' ? 'ok' : (c.action === 'removed' ? 'danger' : 'warn');
+    const marker = c.action === 'added' ? '+' : (c.action === 'removed' ? '−' : '~');
+    const fields = (c.fields || []).length ? ' <span class="muted">(' + escapeContract(c.fields.join(', ')) + ')</span>' : '';
+    return '<div class="diff-change"><span class="badge ' + tone + '">' + marker + ' ' + escapeContract(c.action) + '</span>' +
+      '<span class="muted">' + escapeContract(c.target) + '</span> <code>' + escapeContract(c.name) + '</code>' + fields + '</div>';
+  }).join('');
+  snapshotResult.innerHTML = '<div class="diff-summary"><b>' + changes.length + '</b> change(s)</div>' + rows;
+}
+function escapeContract(s){return String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+document.getElementById('snapshot-compare').addEventListener('click', async () => {
+  snapshotStatus.textContent = 'comparing…';
+  snapshotResult.innerHTML = '';
+  let payload;
+  try {
+    payload = JSON.parse(snapshotInput.value);
+  } catch (err) {
+    snapshotStatus.textContent = 'invalid JSON — ' + (err && err.message ? err.message : String(err));
+    return;
+  }
+  try {
+    const res = await fetch('api/contracts/diff', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ snapshot: payload }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || ('HTTP ' + res.status));
+    snapshotStatus.textContent = 'compared';
+    renderSnapshotDiff(data);
+  } catch (err) {
+    snapshotStatus.textContent = 'diff failed — ' + (err && err.message ? err.message : String(err));
+  }
+});
+
+// ---- expectations filters / sorting / review view controls ----
+const expToolbar = document.getElementById('exp-toolbar');
+let applyExpFilters = () => {};
+if (expToolbar) {
+  let expFilter = 'all';
+  const ownerInput = document.getElementById('exp-owner');
+  const sortSelect = document.getElementById('exp-sort');
+  const countEl = document.getElementById('exp-count');
+  applyExpFilters = () => {
+    const tbody = document.querySelector('#expectations tbody');
+    if (!tbody) return;
+    const q = (search.value || '').trim().toLowerCase();
+    const owner = (ownerInput.value || '').trim().toLowerCase();
+    const rows = Array.from(tbody.querySelectorAll('tr[data-exp-id]'));
+    const matches = (r) => {
+      if (q && !(r.dataset.search || '').toLowerCase().includes(q)) return false;
+      if (owner && !(r.dataset.expOwner || '').toLowerCase().includes(owner)) return false;
+      if (expFilter === 'attention' && r.dataset.expAttention !== '1') return false;
+      if (expFilter === 'errors' && r.dataset.expSeverity !== 'error') return false;
+      if (expFilter === 'promoted' && r.dataset.expPromoted !== '1') return false;
+      if (expFilter === 'expiring' && r.dataset.expExpiring !== '1') return false;
+      return true;
+    };
+    const visible = rows.filter(matches);
+    const sort = sortSelect ? sortSelect.value : 'severity';
+    visible.sort((a, b) => {
+      if (sort === 'deadline') {
+        const da = a.dataset.expDeadline || '9999';
+        const db = b.dataset.expDeadline || '9999';
+        return da.localeCompare(db) || (b.dataset.expRank || '0').localeCompare(a.dataset.expRank || '0');
+      }
+      if (sort === 'owner') return (a.dataset.expOwner || '').localeCompare(b.dataset.expOwner || '') || (b.dataset.expRank || '0').localeCompare(a.dataset.expRank || '0');
+      if (sort === 'id') return (a.dataset.expId || '').localeCompare(b.dataset.expId || '');
+      return (b.dataset.expRank || '0').localeCompare(a.dataset.expRank || '0') || (a.dataset.expId || '').localeCompare(b.dataset.expId || '');
+    });
+    const visibleSet = new Set(visible);
+    rows.forEach((r) => { r.classList.toggle('hidden', !visibleSet.has(r)); });
+    visible.forEach((r) => tbody.appendChild(r));
+    if (countEl) countEl.textContent = visible.length + ' / ' + rows.length + ' expectations';
+  };
+  expToolbar.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-exp-filter]');
+    if (!btn) return;
+    expFilter = btn.dataset.expFilter;
+    expToolbar.querySelectorAll('[data-exp-filter]').forEach((b) => b.classList.toggle('active', b === btn));
+    applyExpFilters();
+  });
+  if (ownerInput) ownerInput.addEventListener('input', applyExpFilters);
+  if (sortSelect) sortSelect.addEventListener('change', applyExpFilters);
+
+  const asOfInput = document.getElementById('review-as-of');
+  const reviewInput = document.getElementById('review-within');
+  const reviewApply = document.getElementById('review-apply');
+  const reviewLive = document.getElementById('review-live');
+  if (asOfInput) asOfInput.value = initialQuery.get('as_of') || '';
+  if (reviewInput) reviewInput.value = initialQuery.get('review_within') || '';
+  if (reviewApply) reviewApply.addEventListener('click', () => {
+    const u = new URL(location.href);
+    const av = asOfInput ? asOfInput.value.trim() : '';
+    const rv = reviewInput ? reviewInput.value.trim() : '';
+    if (av) u.searchParams.set('as_of', av); else u.searchParams.delete('as_of');
+    if (rv) u.searchParams.set('review_within', rv); else u.searchParams.delete('review_within');
+    location.href = u.toString();
+  });
+  if (reviewLive) reviewLive.addEventListener('click', (e) => {
+    e.preventDefault();
+    const u = new URL(location.href);
+    u.searchParams.delete('as_of');
+    u.searchParams.delete('review_within');
+    location.href = u.toString();
+  });
+}
+
+// restore search from URL and apply both filters on load
+if (initialQuery.get('q')) search.value = initialQuery.get('q');
+filterContracts();
 </script>
 </body>
 </html>

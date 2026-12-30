@@ -15,10 +15,8 @@ from typing import Any
 from urllib.parse import quote
 
 from .audit import context_hash
-from .contracts.web import create_contracts_router
 from .demo import QUESTION, Answer, Spend, Variance, build_app, run_demo
 from .tracing import Tracer, TraceStore
-from .tracing.web import create_trace_router
 from .viz import context_to_mermaid
 from .web.common import install_error_handlers, install_request_id
 
@@ -184,8 +182,11 @@ def build_demo_app() -> Any:
     )
     install_request_id(app)
     install_error_handlers(app)
-    app.include_router(create_contracts_router(build_app().describe()))
-    app.include_router(create_trace_router(store))
+    from .web import create_observability_router
+
+    app.include_router(
+        create_observability_router(traces=store, contracts=build_app().describe())
+    )
 
     @app.get("/", response_class=HTMLResponse)
     async def index() -> str:

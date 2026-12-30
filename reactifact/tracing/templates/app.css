@@ -805,3 +805,14 @@ details.hitl-detail-section>summary.hitl-detail-h{cursor:pointer;margin:0;}
 /* ---------- grouped trace rows ---------- */
 .group-head td{background:var(--surface-2, rgba(127,127,127,.08));font-size:12.5px;padding:6px 10px;border-top:1px solid var(--border, rgba(127,127,127,.2));}
 .group-head td b{font-weight:600;}
+
+/* ---------- timeline controls / critical path ---------- */
+.tl-controls{display:flex;align-items:center;gap:6px;margin:6px 0 8px;flex-wrap:wrap}
+.tl-zoom{font:12px var(--mono,monospace);color:var(--muted,#6b6b7a);min-width:42px;text-align:center}
+.tl-scroll{overflow-x:auto;padding-bottom:4px}
+.tl-row.critical .tl-label{font-weight:700}
+.tl-row.critical .tl-bar{box-shadow:0 0 0 2px #f59e0b;outline:2px solid #f59e0b;outline-offset:1px}
+
+/* ---------- live updates banner ---------- */
+.live-banner{display:flex;align-items:center;gap:8px;padding:8px 12px;margin:8px 14px 0;border:1px solid var(--accent,#4f46e5);border-radius:9px;background:var(--accent-soft,rgba(79,70,229,.12));font-size:12.5px}
+.live-banner .btn{margin-left:auto}

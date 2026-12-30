@@ -290,14 +290,7 @@ print(report_to_json(report))
 ```
 
 When materialization pins its extraction step, the provenance chain also
-contains `HmacAttestationVerifier(keys, key_id=...)` is a built-in standard-library
-HMAC-SHA256 adapter (`sign(...)` produces a keyed `Attestation`; `verify(...)`
-checks subject binding, algorithm, key id and constant-time signature) and
-`HttpAttestationVerifier(url, ...)` POSTs the attestation + subject to an
-external endpoint expecting `{"valid": bool}` (fail-closed on errors;
-`transport=` accepts an `httpx` `MockTransport`). Both satisfy
-`AttestationVerifier`; use them instead of hand-rolling callable verifiers.
-`SourceCapture` artifacts (`add_materialize_doc(..., capture=True)`,
+contains `SourceCapture` artifacts (`add_materialize_doc(..., capture=True)`,
 or a source returning `resolve_captured`). `AuditReport.captures` lists each
 capture's source locator, status, raw-source SHA-256 and size, source revision,
 extractor identity/version/config hash, retrieval parameters and archive flag;
@@ -309,7 +302,14 @@ honestly unverifiable, never `verified`). `InMemoryCaptureStore` and
 `FileCaptureStore` (`root/<sha[:2]>/<sha>`) archive raw bytes outside the
 Context when `capture_store=` is passed. Optional `Attestation` records carry
 `attestor_id`/`key_id`/`nonce`/`subject_sha256`/`output_sha256`/signature and
-are checked by a caller-supplied verifier; `duplicate_attestation_keys` flags
+are checked by a verifier. Built-ins are `HmacAttestationVerifier(keys,
+key_id=...)` — a standard-library HMAC-SHA256 adapter (`sign(...)` produces a
+keyed `Attestation`; `verify(...)` checks subject binding, algorithm, key id
+and constant-time signature) — and `HttpAttestationVerifier(url, ...)`, which
+POSTs the attestation + subject to an external endpoint expecting
+`{"valid": bool}` (fail-closed on errors; `transport=` accepts an `httpx`
+`MockTransport`). Both satisfy `AttestationVerifier`; custom callables still
+work. `duplicate_attestation_keys` flags
 attestations that share a key/identity and `duplicate_attestation_outputs`
 flags byte-identical outputs under distinct principals. `CaptureReceipt`
 surfaces `attestation_key_collisions` and `attestation_output_collisions`
@@ -371,7 +371,15 @@ and require a `review_view` object (`mode`: `live` or `as_of`; echoed `clock`,
 `historical`, `as_of`, `generated_at`, optional `review_within_seconds`).
 Passing `?as_of=...&review_within=7d` to `/contracts`, `/api/contracts` or
 `/contracts.md` (or `reactifact contracts --as-of ... --review-within ...`)
-renders an opt-in read-only historical view with expiring-soon ack IDs/count;
+renders an opt-in read-only historical view with expiring-soon ack IDs/count.
+The contracts UI keeps search, graph view (`?q=`, `?view=`) and anchors in the
+URL, offers **Copy link**, **Snapshot** (`GET /api/contracts/snapshot`) and
+**Diff snapshot** (`POST /api/contracts/diff`) to review added/removed/changed
+wiring, filters/sorts the Expectations table (`needs attention`, error stage,
+promoted, expiring soon, owner, severity/deadline/owner/id), exposes review
+`as_of`/`review_within` controls, and links each node to
+`traces?agent=<name>` when cross-links are enabled (standalone contracts
+routers emit no dangling traces link).
 all time-derived fields in that view use the same `as_of`. Legacy payloads
 without `review_view` stay readable via `review_view_from_payload(...)` as
 `mode="unknown"`/`legacy=True`, never implicitly live; `strict=True` rejects
@@ -386,6 +394,33 @@ engine/environment metadata, Postgres snapshot identity); see
 [Testing](testing.md) for `WarehouseSource` capture and the verification
 verdicts (`match`, `drift`, `unverifiable`, `same_extraction_newer_engine`,
 `environment_drift`).
+
+## Composing observability surfaces
+
+For custom FastAPI apps, mount traces, contracts, metrics, online evaluation
+and knowledge together with one helper instead of wiring each router by hand:
+
+```python
+from reactifact.web import create_observability_router
+
+app.include_router(
+    create_observability_router(
+        traces=trace_store,                 # TraceStore/PostgresStore/path
+        contracts=pipeline_or_chat,         # Flow/Application/Chat/ContractReport/groups
+        metrics=metrics,                    # optional
+        online_eval=evaluator,              # optional
+        knowledge=(docstore, index, ledger),# optional
+        prefix="/ops",                      # optional shared prefix
+        dependencies=[Depends(auth)],       # optional shared guards
+    )
+)
+```
+
+`mount_observability(app, ...)` is the `app.include_router(...)` shorthand.
+Cross-links between traces and contracts are enabled automatically only when
+both surfaces are present; standalone `create_trace_router`/
+`create_contracts_router` stay link-free by default (`contracts_url=`/
+`traces_url=` opt in explicitly).
 
 ### Retention (disk and audit)
 
@@ -455,7 +490,9 @@ fact, so the immutable trace the runtime produced is never rewritten.
   `kind` `run`/`delete`/`tag`/`quarantine`, monotonic `cursor` and optional
   `scope`/`session_id` filters) with a client `EventSource` and automatic
   polling fallback when SSE is unavailable. Updates preserve filters, scroll
-  and open drawers instead of reloading the page.
+  and open drawers instead of reloading the page; when the user is paging or
+  has selected rows, a **N new trace updates** banner offers an explicit
+  refresh instead of jumping the table.
 - **Group by** selects `HITL ladder` (default), `flat`, `session` (collapsible
   aggregate headers with run/error/token/duration totals) or `branch tree`
   (`parent_run_id` nesting). The choice is stored in the URL.
@@ -475,8 +512,13 @@ fact, so the immutable trace the runtime produced is never rewritten.
 - **Tree ↔ Waterfall**: the run's work is shown either grouped by agent, or as a
   hierarchical Gantt waterfall (`span → step → LLM/tool`) with start offset and
   width by latency, making parallelism and the latency bottleneck obvious.
-  Clicking a causal-chain event jumps to and outlines its span in the active
-  Tree/Waterfall view.
+  Waterfall controls add **first error**, **slowest span** and **critical
+  path** jumps/highlighting plus zoom (50–300%). Clicking a causal-chain event
+  jumps to and outlines its span in the active Tree/Waterfall view. The run page
+  also has **scenario** (export a `TraceScenario` JSON fixture with seed-type
+  selection, `redact_field` and `max_string_chars` via
+  `GET /api/traces/{id}/scenario`) and keeps live updates preserving open
+  details/scroll.
 - In-trace search filters spans/agents/LLM text; **copy link**, **copy JSON**
   and a raw **JSON** view are one click away.
 - The traces table stays responsive: empty `workspace`/`tags` columns are
@@ -513,6 +555,7 @@ DELETE /api/tags/{name}
 GET    /api/events                    # SSE live changes (?scope=&session_id=)
 GET    /api/traces/export              # full traces for the current filter or ?ids=...; format=json|jsonl
 GET    /api/traces/compare?ids=a&ids=b&baseline=a  # multi-run compare (2–8 runs)
+GET    /api/traces/{id}/scenario     # TraceScenario JSON (seed_type/redact_field/max_string_chars)
 GET    /api/traces/{id}/compare?with={other}
 GET    /api/artifacts/{id}/runs        # runs and occurrences for one artifact
 GET    /api/sessions                   # runs grouped by session, with rollups

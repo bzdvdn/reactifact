@@ -52,6 +52,8 @@
       <span class="poll" id="live-status"></span>
       <button class="btn sm" id="copy-link"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.1 0l3-3a5 5 0 0 0-7.1-7.1L11 4.9"/><path d="M14 11a5 5 0 0 0-7.1 0l-3 3A5 5 0 0 0 11 21.1l1.9-1.9"/></svg><span data-label>link</span></button>
       <button class="btn sm" id="copy-json"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span data-label>json</span></button>
+      <a class="btn sm" id="contracts-link" href="#" style="display:none">contracts page ↗</a>
+      <button class="btn sm" id="save-scenario">scenario</button>
       <button class="btn sm" id="compare-run">compare</button>
       <button class="btn sm" id="open-contracts">contracts</button>
       <button class="btn sm danger" id="delete-run">delete</button>
@@ -89,7 +91,18 @@
             <button class="seg-btn" data-view="timeline">Waterfall</button>
           </div>
         </div>
-        <div class="card-body"><div class="quick-filters" id="quick-filters"></div><div class="hint" id="work-note"></div><div class="agents" id="agents"></div></div>
+        <div class="card-body"><div class="quick-filters" id="quick-filters"></div><div class="hint" id="work-note"></div>
+          <div class="tl-controls" id="tl-controls" style="display:none">
+            <button class="btn sm" data-tl-action="first-error">first error</button>
+            <button class="btn sm" data-tl-action="slowest">slowest span</button>
+            <button class="btn sm" data-tl-action="critical">critical path</button>
+            <span class="spacer"></span>
+            <button class="btn sm icon" data-tl-zoom="-1" title="zoom out" aria-label="zoom out">−</button>
+            <span class="tl-zoom" id="tl-zoom">100%</span>
+            <button class="btn sm icon" data-tl-zoom="1" title="zoom in" aria-label="zoom in">+</button>
+          </div>
+          <div class="agents" id="agents"></div>
+        </div>
       </div>
       <details class="card" id="decisions-card" style="display:none">
         <summary class="card-head"><span class="caret">▸</span><h2>Decisions</h2><span class="hint">why a step ran, was skipped, or no agent matched an event</span></summary>
@@ -130,9 +143,23 @@
   </div>
 </div>
 
+<div class="modal-bg" id="scenario-modal">
+  <div class="modal wide">
+    <div class="modal-head"><h2>Save regression scenario</h2><div class="spacer"></div><button class="btn sm" id="scenario-close">close</button></div>
+    <div class="modal-body">
+      <p class="faint" style="margin:0 0 10px">Export this run as a <code>TraceScenario</code> JSON fixture for local tests / CI replay.</p>
+      <div class="field"><label>seed artifact types</label><div id="scenario-seed-types" class="chips"></div></div>
+      <div class="field"><label>redact fields (comma separated)</label><input class="input" id="scenario-redact" placeholder="email, token"/></div>
+      <div class="field"><label>max string chars (optional)</label><input class="input" id="scenario-max-chars" type="number" min="0" placeholder="e.g. 2000"/></div>
+      <div class="field"><label>status</label><div id="scenario-status" class="muted"></div></div>
+      <div style="display:flex;gap:8px;margin-top:12px"><button class="btn primary" id="scenario-download">download JSON</button><button class="btn" id="scenario-copy">copy JSON</button></div>
+    </div>
+  </div>
+</div>
 <script src="__BASE__/traces/assets/live.js"></script>
 <script>
 const RUN_ID=__RUN_ID__;
+const CONTRACTS_URL=__CONTRACTS_URL__;
 let MERMAID_SRC='';
 let MERMAID_GRAPH_SRC='';
 const SPAN_PAGE=200;
@@ -151,13 +178,31 @@ document.getElementById('theme').addEventListener('click',()=>applyTheme(!docume
 let toastTimer=null;
 function toast(msg){let t=document.getElementById('toast');if(!t){t=document.createElement('div');t.id='toast';t.className='toast';document.body.appendChild(t);}t.textContent=msg;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),1600);}
 
-async function load(){
+function captureUiState(){
+  const open=[];
+  document.querySelectorAll('#agents details[open]').forEach(d=>{
+    const key=d.dataset.span!==undefined?('span:'+d.dataset.span):('summary:'+((d.querySelector('summary')||{}).textContent||'').trim());
+    open.push(key);
+  });
+  return {scrollY:window.scrollY,open:open};
+}
+function restoreUiState(state){
+  if(!state)return;
+  document.querySelectorAll('#agents details').forEach(d=>{
+    const key=d.dataset.span!==undefined?('span:'+d.dataset.span):('summary:'+((d.querySelector('summary')||{}).textContent||'').trim());
+    if(state.open.includes(key))d.open=true;
+  });
+  if(typeof state.scrollY==='number')requestAnimationFrame(()=>window.scrollTo(0,state.scrollY));
+}
+async function load(opts){
+  const saved=opts&&opts.preserve?captureUiState():null;
   try{
     const res=await fetch('__BASE__/api/traces/'+RUN_ID+'?span_limit='+SPAN_PAGE+'&span_offset=0');
     if(res.status===404){document.getElementById('cid').textContent='#'+RUN_ID+' — not found';return;}
     if(!res.ok)throw new Error('HTTP '+res.status);
     const trace=await res.json();
     render(trace);
+    restoreUiState(saved);
     await loadTree();
     await loadSessionInfo(trace);
   }catch(err){
@@ -296,6 +341,7 @@ function artsBlock(arts){
 }
 
 let TRACE=null,VIEW='tree',FILTER='',CHIP_FILTER=null,QUICK_FILTER='';const SLOW_MS=1000;
+let TL_ZOOM=1,TL_HIGHLIGHT=null;
 (function initWorkFromURL(){
   const p=new URLSearchParams(location.search);
   if(p.get('view')==='timeline')VIEW='timeline';
@@ -938,7 +984,62 @@ function renderWork(){
   if(cf)cf.innerHTML=CHIP_FILTER
     ? 'filter: '+escapeHtml(CHIP_FILTER.kind)+' '+escapeHtml(CHIP_FILTER.value)+' <button class="btn sm" data-clear-filter>clear</button>'
     : '';
+  const tlc=document.getElementById('tl-controls');
+  if(tlc){
+    tlc.style.display=VIEW==='timeline'?'flex':'none';
+    const zl=document.getElementById('tl-zoom');if(zl)zl.textContent=Math.round(TL_ZOOM*100)+'%';
+    tlc.querySelectorAll('[data-tl-action]').forEach(b=>b.classList.toggle('active',b.dataset.tlAction==='critical'&&TL_HIGHLIGHT!==null));
+  }
   if(VIEW==='timeline')renderTimeline(filtered);else renderTree(filtered);
+}
+function firstErrorIdx(spans){
+  for(const s of spans){
+    if(s.error||(s.llm_calls||[]).some(c=>c.error)||(s.tools||[]).some(t=>t.ok===false||t.error)||(s.operations||[]).some(o=>o.ok===false||o.error))return s._idx;
+  }
+  return null;
+}
+function slowestIdx(spans){
+  let best=null,score=-1;
+  for(const s of spans){const v=Number(s.latency_ms)||0;if(v>score){score=v;best=s._idx;}}
+  return best;
+}
+function criticalIdx(spans){
+  let best=null,score=-1;
+  for(const s of spans){
+    let child=0;
+    for(const p of (s.produces||[]))child=Math.max(child,Number(p.latency_ms)||0);
+    for(const c of (s.llm_calls||[]))child=Math.max(child,Number(c.latency_ms)||0);
+    for(const t of (s.tools||[]))child=Math.max(child,Number(t.latency_ms)||0);
+    for(const o of (s.operations||[]))child=Math.max(child,Number(o.latency_ms)||0);
+    const v=(Number(s.latency_ms)||0)+child;
+    if(v>score){score=v;best=s._idx;}
+  }
+  return best;
+}
+function handleTimelineAction(action){
+  const spans=(TRACE&&TRACE.spans)||[];
+  let idx=null;
+  if(action==='first-error')idx=firstErrorIdx(spans);
+  else if(action==='slowest')idx=slowestIdx(spans);
+  else if(action==='critical')idx=criticalIdx(spans);
+  if(idx===null||idx===undefined){toast(action==='first-error'?'No errors in this run':'No spans to focus');return;}
+  if(action==='critical'){
+    if(TL_HIGHLIGHT===idx){TL_HIGHLIGHT=null;renderWork();return;}
+    TL_HIGHLIGHT=idx;
+    if(VIEW!=='timeline'){
+      VIEW='timeline';
+      document.querySelectorAll('#view-seg .seg-btn').forEach(x=>x.classList.toggle('active',x.dataset.view==='timeline'));
+      syncWorkURL();
+    }
+    renderWork();
+    setTimeout(()=>focusSpan(idx),60);
+    return;
+  }
+  focusSpan(idx);
+}
+function adjustTimelineZoom(delta){
+  TL_ZOOM=Math.max(0.5,Math.min(3,+(TL_ZOOM+delta).toFixed(2)));
+  renderWork();
 }
 function renderTree(spans){
   const el=document.getElementById('agents');const byAgent={};
@@ -1046,7 +1147,7 @@ function tlStart(node,origin,fallback){
 function tlRow(e,total){
   const left=(e.start/total)*100;const width=Math.max(0.6,(e.dur/total)*100);
   const pad=e.level===2?' lvl2':(e.level===1?' lvl1':'');
-  const cls=(e.level?'tl-row child':'tl-row')+(pad?' '+pad:'');
+  const cls=(e.level?'tl-row child':'tl-row')+(pad?' '+pad:'')+(e.critical?' critical':'');
   return '<div class="'+cls+'" data-span="'+(e.idx??'')+'"><div class="tl-label" title="'+e.title+'">'+e.label+'</div>'+
     '<div class="tl-track-wrap"><div class="tl-track"><div class="tl-bar '+e.cls+'" style="left:'+left+'%;width:'+width+'%" title="'+e.title+'"><span class="lbl">'+e.dur.toFixed(0)+' ms</span></div></div></div></div>';
 }
@@ -1108,7 +1209,8 @@ function renderTimeline(spans){
   for(const it of items)total=Math.max(total,it.start+it.dur);total=Math.max(total,1);
   const ticks=[0,0.25,0.5,0.75,1].map(p=>'<span class="tl-tick" style="left:'+(p*100)+'%">'+Math.round(total*p)+' ms</span>').join('');
   const legend='<div class="tl-legend"><span><i class="sw-span"></i>span</span><span><i class="sw-step"></i>step</span><span><i class="sw-llm"></i>llm</span><span><i class="sw-tool"></i>tool</span><span><i class="sw-rag"></i>rag</span><span><i class="sw-embedding"></i>embedding</span><span><i class="sw-index"></i>index</span></div>';
-  el.innerHTML='<div class="timeline">'+legend+'<div class="tl-axis">'+ticks+'</div>'+items.map(e=>tlRow(e,total)).join('')+'</div>';
+  const marked=items.map(e=>Object.assign({},e,{critical:TL_HIGHLIGHT!==null&&e.idx===TL_HIGHLIGHT}));
+  el.innerHTML='<div class="tl-scroll"><div class="timeline" style="min-width:'+Math.round(TL_ZOOM*100)+'%">'+legend+'<div class="tl-axis">'+ticks+'</div>'+marked.map(e=>tlRow(e,total)).join('')+'</div></div>';
 }
 function agentHtml(agent,list){
   const contract=contractOf(agent,list);AGENT_CONTRACTS[agent]=contract;
@@ -1465,6 +1567,53 @@ document.getElementById('view-seg').addEventListener('click',(e)=>{
   VIEW=b.dataset.view;syncWorkURL();renderWork();
 });
 document.getElementById('trace-search').addEventListener('input',debounce((e)=>{FILTER=e.target.value;syncWorkURL();renderWork();}));
+const tlControls=document.getElementById('tl-controls');
+if(tlControls)tlControls.addEventListener('click',(e)=>{
+  const act=e.target.closest('[data-tl-action]');if(act){handleTimelineAction(act.dataset.tlAction);return;}
+  const zoom=e.target.closest('[data-tl-zoom]');if(zoom){adjustTimelineZoom(Number(zoom.dataset.tlZoom)>0?0.25:-0.25);}
+});
+function scenarioSeedTypes(){
+  const written=new Set();
+  for(const s of (TRACE&&TRACE.spans)||[])for(const w of (s.writes||[]))if(w.artifact_id)written.add(w.artifact_id);
+  const types=[];
+  for(const s of (TRACE&&TRACE.spans)||[])for(const r of (s.reads||[]))if(r.artifact_id&&!written.has(r.artifact_id)&&r.data_type&&!types.includes(r.data_type))types.push(r.data_type);
+  return types;
+}
+function openScenarioModal(){
+  const types=scenarioSeedTypes();
+  const el=document.getElementById('scenario-seed-types');
+  el.innerHTML=types.length?types.map(t=>'<label class="chip" style="display:inline-flex;gap:4px;align-items:center"><input type="checkbox" checked data-seed-type="'+escapeHtml(t)+'"/> '+escapeHtml(t)+'</label>').join(''):'<span class="muted">no inferred seed types — export will rely on trace inference</span>';
+  document.getElementById('scenario-status').textContent='';
+  document.getElementById('scenario-modal').classList.add('show');
+}
+function closeScenarioModal(){document.getElementById('scenario-modal').classList.remove('show');}
+function scenarioParams(){
+  const q=new URLSearchParams();
+  document.querySelectorAll('#scenario-seed-types input[data-seed-type]:checked').forEach(c=>q.append('seed_type',c.dataset.seedType));
+  const redact=document.getElementById('scenario-redact').value.split(',').map(x=>x.trim()).filter(Boolean);
+  for(const f of redact)q.append('redact_field',f);
+  const max=document.getElementById('scenario-max-chars').value.trim();
+  if(max)q.set('max_string_chars',max);
+  return q;
+}
+async function fetchScenario(){
+  const status=document.getElementById('scenario-status');status.textContent='building scenario…';
+  const res=await fetch('__BASE__/api/traces/'+encodeURIComponent(RUN_ID)+'/scenario?'+scenarioParams().toString());
+  const data=await res.json().catch(()=>({}));
+  if(!res.ok){const msg=data.detail||('HTTP '+res.status);status.textContent='could not build scenario — '+msg;throw new Error(msg);}
+  status.textContent='ready · '+(data.seeds||[]).length+' seed(s) · '+((data.tools||[]).length)+' tool call(s)';
+  return data;
+}
+document.getElementById('save-scenario').addEventListener('click',openScenarioModal);
+document.getElementById('scenario-close').addEventListener('click',closeScenarioModal);
+document.getElementById('scenario-modal').addEventListener('click',(e)=>{if(e.target.id==='scenario-modal')closeScenarioModal();});
+document.getElementById('scenario-download').addEventListener('click',async()=>{
+  try{const data=await fetchScenario();const blob=new Blob([JSON.stringify(data,null,2)+'\n'],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='scenario-'+String(RUN_ID).slice(0,8)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}catch(_){}
+});
+document.getElementById('scenario-copy').addEventListener('click',async()=>{
+  try{const data=await fetchScenario();await navigator.clipboard.writeText(JSON.stringify(data,null,2)+'\n');document.getElementById('scenario-status').textContent='copied JSON';}catch(_){}
+});
+document.addEventListener('keydown',(e)=>{if(e.key==='Escape')closeScenarioModal();});
 function copyTo(btnId,text,label){
   const btn=document.getElementById(btnId);const el=btn.querySelector('[data-label]')||btn;
   const done=()=>{el.textContent='copied';setTimeout(()=>{el.textContent=label;},900);};
@@ -1543,11 +1692,15 @@ function setupRunLive(){
       if(!match)return;
       if(ev.run_id&&ev.run_id!==RUN_ID&&!(ids.includes(RUN_ID)))return;
       if(reloadTimer)return;
-      reloadTimer=setTimeout(()=>{reloadTimer=null;load();},350);
+      reloadTimer=setTimeout(()=>{reloadTimer=null;load({preserve:true});},350);
     }
   });
   window.addEventListener('beforeunload',()=>{if(liveConn)liveConn.close();});
 }
+(function initSurfaceLinks(){
+  const link=document.getElementById('contracts-link');
+  if(link&&CONTRACTS_URL){link.href=CONTRACTS_URL;link.style.display='';}
+})();
 initTheme();initWorkControls();load();loadVocab();setupDiagram();initCopy();setupRunLive();
 </script>
 </body>

@@ -205,7 +205,9 @@ verified = await bound.verify()
 `AssertionFailure`, если разошлись outcome, выполненные инструменты, набор
 агентов или `written_types`. Передайте `golden="tests/golden/run.json"` (и
 `update_golden=True` или `REACTIFACT_GOLDEN_UPDATE=1`), чтобы заодно
-проверить/обновить golden snapshot. Экспорт сценария есть и в CLI:
+проверить/обновить golden snapshot. Run detail в trace-дашборде даёт тот же
+flow кнопкой **scenario** (чекбоксы seed-типов, redaction-поля, max string
+chars) через `GET /api/traces/{id}/scenario`. Экспорт сценария есть и в CLI:
 
 ```bash
 reactifact scenario --from-trace traces.db --run-id <id> --output scenario.json \

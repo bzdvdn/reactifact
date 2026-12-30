@@ -23,10 +23,8 @@ from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from reactifact import SessionStore
 from reactifact.checkpoints import SQLiteKVBackend
-from reactifact.contracts.web import create_contracts_router
 from reactifact.tracing import TraceColumn, TraceStore
-from reactifact.tracing.web import create_trace_router
-from reactifact.web import create_chat_router
+from reactifact.web import create_chat_router, create_observability_router
 
 from examples.support.models import Decision, Order, Question, Reply
 from examples.support.pipeline import FLOW, build_chat, build_llm
@@ -76,8 +74,8 @@ def create_app(
         return receipt_payload(report)
 
     app.include_router(
-        create_trace_router(
-            trace_store,
+        create_observability_router(
+            traces=trace_store,
             columns=[
                 TraceColumn(
                     label="Question",
@@ -113,16 +111,11 @@ def create_app(
                     scope="session",
                 ),
             ],
+            contracts=FLOW.groups,
+            contracts_title="Northstar Support — contracts",
         )
     )
     app.include_router(create_chat_router(chat))
-    app.include_router(
-        create_contracts_router(
-            FLOW.groups,
-            title="Northstar Support — contracts",
-        )
-    )
-
     web_dir = ROOT / "web"
     if web_dir.exists():
         app.mount("/", StaticFiles(directory=str(web_dir), html=True), name="web")

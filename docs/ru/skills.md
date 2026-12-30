@@ -48,7 +48,7 @@ OpenCode; Claude Code читает ещё и `.claude/skills/`, а проект�
 | `reactifact-knowledge` | Ингестия и операции: `KnowledgePipeline`, коннекторы (S3/GCS/Azure/GitLab/Confluence/InMemory), экстракторы (PDF/DOCX/XLSX/PPTX/XML), chunking, эмбеддеры, индексы, инкрементальный `DocStore`, полнотекстовый архив, offload, ACL/hybrid retrieval, `run_specs_sync`/ledger/CLI и страница `/knowledge`. |
 | `reactifact-testing` | Детерминированные тесты через `ScenarioLab`: ассерты, инъекция сбоев, record/replay, golden-снимки, trace-to-test `TraceScenario` (фильтры/редакция seed'ов/`written_types`), pytest-плагин и CLI `scenario`. |
 | `reactifact-eval` | Оценка качества по датасету: многоуровневые метрики, сопоставление типизированных траекторий, LLM-as-judge и CI-гейт. |
-| `reactifact-observability` | Трейсы и `TraceStore`/`PostgresStore` (общий `PostgresPool`), live SSE-обновления, multi-run compare/группировка, адаптеры аттестаций/warehouse, метрики Prometheus, сессии/устойчивость, детерминированный replay и ветвление, CLI graph/trace (`--wiring`, `--dsn`, `--scope`) и wiring-overlay. |
+| `reactifact-observability` | Трейсы и `TraceStore`/`PostgresStore` (общий `PostgresPool`), live SSE-обновления, multi-run compare/группировка, композиция через `create_observability_router`, адаптеры аттестаций/warehouse, метрики Prometheus, сессии/устойчивость, детерминированный replay и ветвление, CLI graph/trace (`--wiring`, `--dsn`, `--scope`) и wiring-overlay. |
 | `reactifact-from-langchain` | Порт кода LangChain/LangGraph: карта понятий и пошаговый рецепт миграции. |
 | `reactifact-from-crewai` | Порт CrewAI-команд/flow или сосуществование через MCP: карта понятий, рецепт миграции и запускаемый пример. |
 

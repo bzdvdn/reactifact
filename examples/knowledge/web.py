@@ -35,11 +35,8 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from reactifact import SessionStore
 from reactifact.checkpoints import FileKVBackend
-from reactifact.contracts.web import create_contracts_router
-from reactifact.knowledge.web import create_knowledge_router
 from reactifact.tracing import TraceColumn, TraceStore
-from reactifact.tracing.web import create_trace_router
-from reactifact.web import create_chat_router
+from reactifact.web import create_chat_router, create_observability_router
 
 ROOT = Path(__file__).resolve().parent
 load_dotenv(ROOT / ".env")
@@ -76,8 +73,8 @@ def create_app(
         trace_store=trace_store,
     )
     app.include_router(
-        create_trace_router(
-            trace_store,
+        create_observability_router(
+            traces=trace_store,
             columns=[
                 TraceColumn(
                     label="Question",
@@ -99,22 +96,12 @@ def create_app(
                     scope="session",
                 ),
             ],
+            contracts=assistant.pipeline.groups,
+            contracts_title="knowledge-ai contracts",
+            knowledge=(backend.docstore, backend.pipeline.index),
         )
-    )
-    app.include_router(
-        create_knowledge_router(
-            backend.docstore,
-            index=backend.pipeline.index,
-        ),
-        prefix="/knowledge",
     )
     app.include_router(create_chat_router(assistant))
-    app.include_router(
-        create_contracts_router(
-            assistant.pipeline.groups, title="knowledge-ai contracts"
-        )
-    )
-
     web_dir = ROOT / "web"
     if web_dir.exists():
         app.mount("/", StaticFiles(directory=str(web_dir), html=True), name="web")

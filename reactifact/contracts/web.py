@@ -6,12 +6,18 @@ import secrets
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
+from pydantic import BaseModel
+
 from .._extras import require_extra
 from .report import ContractReport, describe_contracts
 from .serialize import parse_as_of, parse_review_within
 
 if TYPE_CHECKING:
     from fastapi import APIRouter
+
+
+class ContractSnapshotDiffRequest(BaseModel):
+    snapshot: dict[str, Any]
 
 
 def create_contracts_router(
@@ -23,6 +29,7 @@ def create_contracts_router(
     title: str = "reactifact contracts",
     username: str | None = None,
     password: str | None = None,
+    traces_url: str | None = None,
 ) -> APIRouter:
     """Serve the static agent contracts as a FastAPI page + JSON + Markdown.
 
@@ -95,13 +102,46 @@ def create_contracts_router(
     async def contracts_page(
         as_of: str | None = None, review_within: str | None = None
     ) -> str:
-        return _report().to_html(title=title, **_view_kwargs(as_of, review_within))
+        return _report().to_html(
+            title=title,
+            traces_url=traces_url,
+            **_view_kwargs(as_of, review_within),
+        )
 
     @router.get("/api/contracts")
     async def contracts_json(
         as_of: str | None = None, review_within: str | None = None
     ) -> JSONResponse:
         return JSONResponse(_report().to_dict(**_view_kwargs(as_of, review_within)))
+
+    @router.get("/api/contracts/snapshot")
+    async def contracts_snapshot() -> JSONResponse:
+        """Current wiring snapshot JSON (for download and later diffing)."""
+        wiring = _report().wiring
+        if wiring is None:
+            raise HTTPException(
+                status_code=404, detail="this contract report has no wiring snapshot"
+            )
+        return JSONResponse(wiring.to_dict())
+
+    @router.post("/api/contracts/diff")
+    async def contracts_diff(payload: ContractSnapshotDiffRequest) -> JSONResponse:
+        """Diff a saved wiring snapshot against the current contracts."""
+        from .wiring import WiringReport
+
+        wiring = _report().wiring
+        if wiring is None:
+            raise HTTPException(
+                status_code=404, detail="this contract report has no wiring snapshot"
+            )
+        try:
+            previous = WiringReport.from_dict(payload.snapshot)
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        diff = previous.diff(wiring)
+        result = diff.to_dict()
+        result["empty"] = diff.empty
+        return JSONResponse(result)
 
     @router.get("/contracts.md")
     async def contracts_markdown(

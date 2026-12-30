@@ -2614,13 +2614,19 @@
       "create_chat_app",
       "create_chat_router",
       "create_http_app",
+      "create_observability_router",
       "create_pipeline_router",
       "create_sse_response",
       "create_workspace_app",
       "install_error_handlers",
       "install_request_id",
+      "mount_observability",
       "sse",
       "sse_stream"
+    ],
+    "reactifact.web.observability": [
+      "create_observability_router",
+      "mount_observability"
     ],
     "reactifact.web.workspace": [
       "AdminRoutes",
