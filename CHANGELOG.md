@@ -10,6 +10,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 
 ### Added
 
+- **Provider-aware token counters.** `reactifact.token_counters` adds
+  `CachingTokenCounter` (LRU memoization by sha256), `TiktokenTokenCounter`
+  (optional `tiktoken`, lazy encoder), `AnthropicTokenCounter`
+  (`/v1/messages/count_tokens`), `GeminiTokenCounter`
+  (`models/{model}:countTokens`), generic `HttpTokenCounter`, and
+  `TokenCountError`. Endpoint adapters cache counts, accept `transport=` for
+  hermetic tests and can fall back to an explicit `fallback=` counter.
+- **Live trace UX and multi-run compare.** Trace stores publish change events
+  (`TraceEvent`/`TraceEventBus`, `subscribe()`), `GET /api/events` streams them
+  as SSE with cursors/scope/session/Last-Event-ID filtering, and dashboards
+  switch to live updates with polling fallback. The traces list gains a
+  `Group by` selector (`HITL ladder`/`flat`/`session`/`branch tree` with
+  aggregate group headers) and **Compare selected** (2–8 runs) opening
+  `/traces/compare` backed by `GET /api/traces/compare?ids=…&baseline=…`
+  (`diff_traces_many`: metrics/agents/pairwise artifact content and LLM diffs,
+  first divergence). Run detail persists Tree/Waterfall + search/quick-filter
+  in the URL, offers compare-previous-run-in-session, and live-refreshes.
+
 - **Token-aware context budgeting and compaction.** `add_token_budget_compactor`
   folds reactive/chat messages into a digest only when the estimated token cost
   of the digest plus raw window exceeds `max_tokens` (soft cap, newest messages

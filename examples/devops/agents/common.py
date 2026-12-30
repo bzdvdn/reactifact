@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 
 from pydantic import BaseModel
@@ -47,6 +48,38 @@ HELP_TEXT = (
 )
 
 
+_EXPLICIT_LATIN = {
+    "k8s": re.compile(r"\b(?:k8s|kubernetes|kube)\b", re.IGNORECASE),
+    "gitlab": re.compile(r"\bgitlab\b", re.IGNORECASE),
+    "ansible": re.compile(r"\bansible\b", re.IGNORECASE),
+}
+_EXPLICIT_CYRILLIC = {
+    "k8s": ("кубернетес", "кубер", "к8с"),
+    "gitlab": ("гитлаб",),
+    "ansible": ("ансибл",),
+}
+
+
+def explicit_target(text: str) -> str | None:
+    """A system named explicitly in the question (only when unambiguous).
+
+    Explicit named systems are an authoritative routing signal and must not be
+    overridden by unrelated recalled report memory or a noisy LLM decision.
+    If several systems are named, returns None and lets the LLM judge the
+    subject of the question.
+    """
+    low = text.casefold()
+    found: list[str] = []
+    for target, pattern in _EXPLICIT_LATIN.items():
+        if pattern.search(text):
+            found.append(target)
+    for target, hints in _EXPLICIT_CYRILLIC.items():
+        if any(hint in low for hint in hints):
+            found.append(target)
+    unique = list(dict.fromkeys(found))
+    return unique[0] if len(unique) == 1 else None
+
+
 class RouteDecision(BaseModel):
     """Router decision: which system the question belongs to."""
 
@@ -73,8 +106,19 @@ async def route_target(llm: LLMProvider | None, text: str, *, memory: str = "") 
     `memory` is optional recalled context; it is shown to the LLM but never
     used by the deterministic fallback (keywords come from the question).
     """
-    user = text if not memory.strip() else f"{text}\n\nKnown context:\n{memory}"
+    explicit = explicit_target(text)
+    user = (
+        f"Question:\n{text}"
+        if not memory.strip()
+        else (
+            f"Question:\n{text}\n\n"
+            "Known context (historical notes only — the question above decides "
+            f"the system):\n{memory}"
+        )
+    )
     decision = await _route_prompt.call(llm, user=user)
+    if explicit is not None:
+        return explicit
     if decision is not None and decision.target in ("k8s", "gitlab", "ansible"):
         return decision.target
     return keyword_target(text)

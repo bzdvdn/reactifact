@@ -63,9 +63,11 @@
     </main>
   </div>
 </div>
+<script src="__BASE__/traces/assets/live.js"></script>
 <script>
 const SESSION_ID=__SESSION_ID__;
 let loading=false;
+let liveConn=null;
 function applyTheme(dark){document.documentElement.classList.toggle('dark',dark);const l=document.getElementById('theme-label');if(l)l.textContent=dark?'Light mode':'Dark mode';try{localStorage.setItem('reactifact-theme',dark?'dark':'light');}catch(_){}}
 function initTheme(){let s=null;try{s=localStorage.getItem('reactifact-theme');}catch(_){}applyTheme(s?s==='dark':true);}
 document.getElementById('theme').addEventListener('click',()=>applyTheme(!document.documentElement.classList.contains('dark')));
@@ -278,6 +280,13 @@ async function load(){
   }finally{loading=false;}
 }
 initTheme();bindHitlInteractions();load();
+if(window.ReactifactLive){
+  liveConn=ReactifactLive.connect({
+    url:'__BASE__/api/events?session_id='+encodeURIComponent(SESSION_ID),
+    onChange:(()=>{let t=null;return (ev)=>{if(document.hidden)return;if(ev&&ev.kind==='poll'){load();return;}if(t)return;t=setTimeout(()=>{t=null;load();},350);};})()
+  });
+  window.addEventListener('beforeunload',()=>{if(liveConn)liveConn.close();});
+}
 </script>
 </body>
 </html>

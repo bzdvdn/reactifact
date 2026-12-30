@@ -107,6 +107,24 @@ is the shared async pool: pass `pool=` to `PostgresStore` and
 `pool.ping()`/`store.ping()`, and close only the owner (`aclose()`; borrowing
 stores leave it open).
 
+## Live updates, compare and grouping
+
+`GET /api/events` is a Server-Sent Events stream of trace-store changes
+(`run`/`delete`/`tag`/`quarantine`, monotonic `cursor`, optional
+`?scope=&session_id=` filters, `Last-Event-ID` resume); `TraceStore` and
+`PostgresStore` expose `subscribe()`/`TraceEventBus` for it. The dashboard
+templates subscribe through `assets/live.js` with automatic polling fallback
+and patch filters/scroll/drawers instead of reloading.
+
+The traces list has a **Group by** selector (`HITL ladder`/`flat`/`session`/
+`branch tree`, URL-stored) with aggregate group headers, and **Compare
+selected** (2–8 runs) opens `/traces/compare` backed by
+`GET /api/traces/compare?ids=…&baseline=…` (`diff_traces_many`): metrics matrix
+with deltas, agent rollups, pairwise artifact/content and LLM-response diffs,
+baseline selector and a **first divergence** pointer. The run page keeps
+Tree/Waterfall + search/quick-filter in the URL, offers **compare previous run
+in session**, and live-refreshes.
+
 ## Trace table columns
 
 `create_trace_router(store, columns=[...])` adds artifact/timeline-derived columns

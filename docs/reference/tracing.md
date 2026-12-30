@@ -104,6 +104,10 @@ Traces, spans and stores. The narrative guide is [Observability](../en/observabi
 
 ::: reactifact.tracing.diff_traces
 
+### `diff_traces_many`
+
+::: reactifact.tracing.diff_traces_many
+
 ## Constants and aliases
 
 ### `Decision`
@@ -165,6 +169,16 @@ Traces, spans and stores. The narrative guide is [Observability](../en/observabi
 ### `keep_trace`
 
 ::: reactifact.tracing.keep_trace
+
+## Events
+
+### `TraceEvent`
+
+::: reactifact.tracing.TraceEvent
+
+### `TraceEventBus`
+
+::: reactifact.tracing.TraceEventBus
 
 ## Timeline
 

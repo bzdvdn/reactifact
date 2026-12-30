@@ -41,7 +41,9 @@ frameworks):
   real-PG conformance; trace-to-test ergonomics (seed filters/redaction,
   `written_types`, golden verify, CLI flags); HMAC/HTTP attestation verifiers;
   `JSONSource`/`SQLiteSource` and live SQLite/PostgreSQL warehouse adapters;
-  `ToolPacing` rate limits/circuit breakers. Additive: no breaking changes.
+  `ToolPacing` rate limits/circuit breakers; provider-aware token counters
+  (`reactifact.token_counters`); live SSE trace updates, multi-run compare and
+  list grouping. Additive: no breaking changes.
 - **0.46.0** — provider parity and tooling hardening: Anthropic/Gemini native
   tool calling, reasoning/thinking separated as `LLMResponse.reasoning`/
   `LLMCall.reasoning`, Anthropic forced-tool and Gemini `responseSchema`

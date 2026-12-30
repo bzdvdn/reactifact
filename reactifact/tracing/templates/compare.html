@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>reactifact compare traces</title>
+<link rel="icon" type="image/svg+xml" href="__BASE__/traces/assets/favicon.svg"/>
+<link rel="stylesheet" href="__BASE__/traces/assets/app.css"/>
+<script>(function(){try{var s=localStorage.getItem('reactifact-theme');var d=s?s==='dark':true;document.documentElement.classList.toggle('dark',d);}catch(e){document.documentElement.classList.add('dark');}})();</script>
+</head>
+<body>
+<div class="app" id="app">
+  <aside class="sidebar">
+    <a class="brand" href="__BASE__/traces"><span class="name">reactifact <em>traces</em></span></a>
+    <nav class="nav">
+      <a class="nav-item active" href="__BASE__/traces"><span class="nav-label">Traces</span></a>
+      <a class="nav-item" href="__BASE__/sessions"><span class="nav-label">Sessions</span></a>
+      <a class="nav-item" href="__BASE__/hitl"><span class="nav-label">HITL inbox</span></a>
+    </nav>
+    <div class="side-spacer"></div>
+    <div class="side-foot">
+      <button class="side-btn" id="theme" title="toggle theme"><span class="nav-label" id="theme-label">Theme</span></button>
+    </div>
+  </aside>
+  <div class="content">
+    <header class="topbar">
+      <div class="crumb"><a href="__BASE__/traces">traces</a><span class="sep">/</span><b>compare</b></div>
+      <div class="spacer"></div>
+      <span class="poll" id="live-status"></span>
+      <button class="btn sm" id="copy-link">copy link</button>
+    </header>
+    <main id="compare-page">
+      <div class="card" id="compare-head"><div class="card-body"><div class="empty">Loading comparison…</div></div></div>
+      <div class="card" id="divergence-card" style="display:none"><div class="card-head"><h2>First divergence</h2></div><div class="card-body" id="divergence"></div></div>
+      <div class="card"><div class="card-head"><h2>Metrics</h2><span class="hint">baseline vs selected runs</span></div><div class="card-body" id="metrics"></div></div>
+      <div class="card"><div class="card-head"><h2>Agents &amp; steps</h2></div><div class="card-body" id="agents"></div></div>
+      <div class="card"><div class="card-head"><h2>Artifacts &amp; LLM changes</h2></div><div class="card-body" id="artifact-diffs"></div></div>
+    </main>
+  </div>
+</div>
+<script src="__BASE__/traces/assets/live.js"></script>
+<script>
+function escapeHtml(s){return String(s??'').replace(/[&<>"']/g,(ch)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
+function shortId(id){const s=String(id||'');return s.length>18?s.slice(0,8)+'…'+s.slice(-6):s;}
+function applyTheme(dark){document.documentElement.classList.toggle('dark',dark);const l=document.getElementById('theme-label');if(l)l.textContent=dark?'Light mode':'Dark mode';try{localStorage.setItem('reactifact-theme',dark?'dark':'light');}catch(_){}}
+function initTheme(){let s=null;try{s=localStorage.getItem('reactifact-theme');}catch(_){}applyTheme(s?s==='dark':true);}
+document.getElementById('theme').addEventListener('click',()=>applyTheme(!document.documentElement.classList.contains('dark')));
+function params(){const p=new URLSearchParams(location.search);let ids=p.getAll('ids');if(ids.length===1&&ids[0].includes(','))ids=ids[0].split(',').filter(Boolean);const baseline=p.get('baseline')||'';return {ids:ids,baseline:baseline};}
+function compareUrl(ids,baseline){const q=new URLSearchParams();for(const id of ids)q.append('ids',id);if(baseline)q.set('baseline',baseline);return '__BASE__/api/traces/compare?'+q.toString();}
+async function load(){
+  const {ids,baseline}=params();
+  const head=document.getElementById('compare-head');
+  if(ids.length<2){head.innerHTML='<div class="empty">Select at least two runs from the traces list to compare.</div>';return;}
+  try{
+    const res=await fetch(compareUrl(ids,baseline));
+    if(!res.ok)throw new Error('HTTP '+res.status);
+    render(await res.json());
+  }catch(err){
+    head.innerHTML='<div class="empty">Could not compare — '+escapeHtml(err&&err.message?err.message:String(err))+'</div>';
+  }
+}
+function render(d){
+  const runs=d.runs||[];const baseline=d.baseline;
+  const options=runs.map(r=>'<option value="'+escapeHtml(r.id)+'"'+(r.id===baseline?' selected':'')+'>#'+escapeHtml(shortId(r.id))+'</option>').join('');
+  document.getElementById('compare-head').innerHTML='<div class="card-head"><h2>Compare '+runs.length+' runs</h2><div class="spacer"></div>'+
+    '<label class="hint">baseline <select class="select" id="baseline-sel">'+options+'</select></label></div><div class="card-body"><div class="field-list">'+
+    runs.map(r=>'<div class="hitl-kv"><div class="k">'+(r.is_baseline?'baseline':'run')+'</div><div class="v"><a href="__BASE__/traces/'+encodeURIComponent(r.id)+'">#'+escapeHtml(shortId(r.id))+'</a> · '+escapeHtml(r.outcome)+' · '+Number(r.duration_ms).toFixed(1)+' ms'+(r.session_id?' · session '+escapeHtml(r.session_id):'')+'</div></div>').join('')+
+    '</div></div>';
+  const sel=document.getElementById('baseline-sel');
+  if(sel)sel.addEventListener('change',()=>{const p=params();const q=new URLSearchParams(location.search);q.set('baseline',sel.value);history.replaceState(null,'',location.pathname+'?'+q.toString());load();});
+  const div=d.first_divergence;
+  const dc=document.getElementById('divergence-card');
+  if(div){dc.style.display='block';document.getElementById('divergence').innerHTML='<span class="badge amber">'+escapeHtml(div.kind)+'</span> vs <a href="__BASE__/traces/'+encodeURIComponent(div.run_id)+'">#'+escapeHtml(shortId(div.run_id))+'</a> — '+escapeHtml(div.message);}
+  else dc.style.display='none';
+  const metricRows=Object.keys(d.metrics||{}).map(k=>{
+    const rows=d.metrics[k];
+    return '<tr><td><b>'+escapeHtml(k)+'</b></td>'+rows.map(r=>'<td class="num" style="text-align:right">'+escapeHtml(String(r.value))+(r.delta?((r.delta>0?' <span class="badge amber">+':' <span class="badge ok">')+escapeHtml(String(r.delta))+'</span>'):'')+'</td>').join('')+'</tr>';
+  }).join('');
+  document.getElementById('metrics').innerHTML='<div class="table-wrap"><table><thead><tr><th>metric</th>'+runs.map(r=>'<th class="num" style="text-align:right"><a href="__BASE__/traces/'+encodeURIComponent(r.id)+'">#'+escapeHtml(shortId(r.id))+'</a></th>').join('')+'</tr></thead><tbody>'+metricRows+'</tbody></table></div>';
+  const agentRows=(d.agents||[]).map(a=>{
+    const changed=runs.some(r=>r.id!==baseline&&((a.counts||{})[r.id]||0)!==((a.counts||{})[baseline]||0));
+    return '<tr><td><b>'+escapeHtml(a.agent)+'</b>'+(changed?' <span class="badge amber">changed</span>':'')+'</td>'+runs.map(r=>{const it=((a.runs||{})[r.id])||{};return '<td class="num" style="text-align:right">'+(it.count||0)+' runs'+(it.errors?' · '+(it.errors)+' err':'')+(it.latency_ms!=null?' · '+Number(it.latency_ms).toFixed(1)+' ms':'')+'</td>';}).join('')+'</tr>';
+  }).join('');
+  document.getElementById('agents').innerHTML=agentRows?'<div class="table-wrap"><table><thead><tr><th>agent</th>'+runs.map(r=>'<th class="num" style="text-align:right">#'+escapeHtml(shortId(r.id))+'</th>').join('')+'</tr></thead><tbody>'+agentRows+'</tbody></table></div>':'<div class="empty">No spans recorded.</div>';
+  const pair=(d.pairwise||[]).map(p=>{
+    const df=p.diff||{};const art=df.artifacts||{};const llm=df.llm_calls||{};
+    const artList=(title,items,kind)=>items&&items.length?'<div><b>'+title+'</b><ul>'+items.map(it=>'<li><code>'+escapeHtml(shortId(it.artifact_id))+'</code> '+escapeHtml(it.data_type||'')+' v'+escapeHtml(String(it[kind]??it.version??'')) + (it.left_data!==undefined?'<details><summary>diff</summary><pre class="json-pre">'+escapeHtml(JSON.stringify({left:it.left_data,right:it.right_data},null,2))+'</pre></details>':'')+'</li>').join('')+'</ul></div>':'';
+    const changes=(llm.response_changes||[]).map(c=>'<tr><td>'+escapeHtml(String(c.index))+'</td><td>'+escapeHtml(c.left_model||'')+' → '+escapeHtml(c.right_model||'')+'</td><td><pre class="json-pre">'+escapeHtml(c.left_response||'')+'</pre></td><td><pre class="json-pre">'+escapeHtml(c.right_response||'')+'</pre></td></tr>').join('');
+    return '<div class="card"><div class="card-head"><h3>baseline → <a href="__BASE__/traces/'+encodeURIComponent(p.run_id)+'">#'+escapeHtml(shortId(p.run_id))+'</a></h3></div><div class="card-body">'+
+      (artList('Added artifacts',art.added,'version')+artList('Removed artifacts',art.removed,'version')+artList('Changed artifacts',art.changed,'right_version')||'<div class="muted">Artifacts match the baseline.</div>')+
+      (changes?'<div class="table-wrap"><table><thead><tr><th>#</th><th>model</th><th>baseline response</th><th>candidate response</th></tr></thead><tbody>'+changes+'</tbody></table></div>':'<div class="muted" style="margin-top:8px">LLM responses match the baseline.</div>')+
+      '</div></div>';
+  }).join('');
+  document.getElementById('artifact-diffs').innerHTML=pair||'<div class="empty">No non-baseline runs.</div>';
+}
+document.getElementById('copy-link').addEventListener('click',()=>{if(navigator.clipboard)navigator.clipboard.writeText(location.href);});
+initTheme();load();
+if(window.ReactifactLive){
+  const live=ReactifactLive.connect({
+    url:'__BASE__/api/events',
+    onStatus:(s)=>{document.getElementById('live-status').textContent=s;},
+    onChange:(()=>{let t;return()=>{clearTimeout(t);t=setTimeout(load,400);};})()
+  });
+  window.addEventListener('beforeunload',()=>live.close());
+}
+</script>
+</body>
+</html>

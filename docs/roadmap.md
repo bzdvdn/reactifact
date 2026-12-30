@@ -229,6 +229,19 @@ _Last reviewed: 2026-12-30 (0.47.0 released)._
     `CircuitBreakerPolicy` returning typed `CIRCUIT_OPEN` observations) wired
     into `ToolLoop(tool_pacing=...)`; catalog search records include
     `parallel_safe`, `has_concurrency_key` and `timeout`.
+  - **Provider token-counter adapters.** `reactifact.token_counters` adds
+    `CachingTokenCounter`, `TiktokenTokenCounter` (optional `tiktoken` lazy
+    encoder), `AnthropicTokenCounter`, `GeminiTokenCounter`, generic
+    `HttpTokenCounter` and unified `TokenCountError`; all plug into existing
+    `TokenCounter` seams with caching/fallback controls.
+  - **Live trace UX and multi-run compare.** `TraceEvent`/`TraceEventBus` +
+    store `subscribe()` + SSE `GET /api/events` drive live dashboard updates
+    with polling fallback; traces list has `Group by`
+    (`HITL`/`flat`/`session`/`branch tree`) with aggregate headers and
+    **Compare selected** for 2–8 runs (`/traces/compare`, `GET
+    /api/traces/compare`, `diff_traces_many`, first divergence); run detail
+    keeps view/search/quick-filter in the URL and compares with the previous
+    run in the session.
 - **Remaining 0.47+ additive line.** Still open: further trace UX polish,
   broader connector breadth for niche systems, and the 1.0 API freeze. Durable
   execution and a distributed runner stay deferred (post-1.0 or a separate

@@ -473,6 +473,14 @@ add_token_budget_compactor(
 - `ObservationStoreCompactor(store, keep_recent=..., max_tokens=...)` добавляет
   токенный лимит на inline-окно последних tool-наблюдений (самое новое всё
   равно остаётся inline, более старые сворачиваются в `obs://<id>`).
+- `reactifact.token_counters` даёт provider-aware реализации `TokenCounter`
+  для `token_counter=`: `TiktokenTokenCounter` (опциональный
+  `pip install tiktoken`; ленивый encoder + кэш), `AnthropicTokenCounter`
+  (`/v1/messages/count_tokens`), `GeminiTokenCounter`
+  (`models/{model}:countTokens`), общий `HttpTokenCounter` и
+  `CachingTokenCounter` для мемоизации любого счётчика по sha256. Endpoint-
+  адаптеры синхронные, по умолчанию кэшируют (`cache_entries=`) и бросают
+  `TokenCountError`, если явно не передан `fallback=` счётчик.
 
 ## Ветвление через union-возвраты
 

@@ -24,7 +24,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections import OrderedDict
-from collections.abc import Awaitable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar, runtime_checkable
@@ -32,7 +32,8 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar, runtime_check
 from pydantic import BaseModel, Field
 
 from .columns import TraceColumn
-from .diff import diff_traces
+from .diff import diff_traces, diff_traces_many
+from .events import TraceEvent
 from .models import RunTrace
 from .store import TraceStoreProtocol
 from .timeline import build_session_timeline
@@ -154,6 +155,61 @@ class _SupportsDeleteSession(Protocol):
     async def delete_session(self, session_id: str) -> int: ...
 
 
+async def _sse_event_stream(
+    store: Any,
+    *,
+    scope: str | None = None,
+    session_id: str | None = None,
+    last_event_id: int | None = None,
+    is_disconnected: Callable[[], bool | Awaitable[bool]] | None = None,
+    heartbeat: float = 15.0,
+) -> AsyncIterator[str]:
+    """SSE frames for store change events (also usable without FastAPI)."""
+    import inspect
+
+    async def closed() -> bool:
+        if is_disconnected is None:
+            return False
+        result = is_disconnected()
+        if inspect.isawaitable(result):
+            return bool(await result)
+        return bool(result)
+
+    yield ": connected\n\n"
+    subscribe = getattr(store, "subscribe", None)
+    if not callable(subscribe):
+        while not await closed():
+            await asyncio.sleep(heartbeat)
+            yield ": ping\n\n"
+        return
+    iterator = subscribe()
+    try:
+        while not await closed():
+            try:
+                event = await asyncio.wait_for(iterator.__anext__(), timeout=heartbeat)
+            except TimeoutError:
+                yield ": ping\n\n"
+                continue
+            except StopAsyncIteration:
+                break
+            if not isinstance(event, TraceEvent):
+                continue
+            if scope and event.scope and event.scope != scope:
+                continue
+            if session_id and event.session_id and event.session_id != session_id:
+                continue
+            if last_event_id is not None and event.cursor <= last_event_id:
+                continue
+            yield (
+                f"id: {event.cursor}\n"
+                f"data: {json.dumps(event.to_payload(), ensure_ascii=False)}\n\n"
+            )
+    finally:
+        aclose = getattr(iterator, "aclose", None)
+        if callable(aclose):
+            await aclose()
+
+
 def create_trace_router(
     store: TraceStoreProtocol,
     *,
@@ -201,7 +257,12 @@ def create_trace_router(
     require_extra("tracing.web.create_trace_router", "fastapi", "web")
 
     from fastapi import APIRouter, Depends, HTTPException, Query, Request
-    from fastapi.responses import HTMLResponse, JSONResponse, Response
+    from fastapi.responses import (
+        HTMLResponse,
+        JSONResponse,
+        Response,
+        StreamingResponse,
+    )
 
     # `from __future__ import annotations` keeps every hint a string, resolved
     # against this module's globals at decoration time; fastapi is imported
@@ -377,6 +438,42 @@ def create_trace_router(
                 limit=limit,
                 offset=offset,
             )
+        )
+
+    @router.get("/api/events", response_model=None)
+    async def trace_events(
+        request: Request,
+        scope: str | None = Query(default=None),
+        session_id: str | None = Query(default=None),
+    ) -> Any:
+        """Server-Sent Events stream of trace-store changes (live dashboards)."""
+        effective_scope = _effective_scope(scope)
+        raw_last = request.headers.get("last-event-id") or request.query_params.get(
+            "last_event_id"
+        )
+        try:
+            last_event_id = int(raw_last) if raw_last else None
+        except ValueError:
+            last_event_id = None
+
+        async def stream() -> AsyncIterator[str]:
+            async for frame in _sse_event_stream(
+                store,
+                scope=effective_scope,
+                session_id=session_id,
+                last_event_id=last_event_id,
+                is_disconnected=request.is_disconnected,
+            ):
+                yield frame
+
+        return StreamingResponse(
+            stream(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
         )
 
     # ``response_model=None`` is required: the module uses ``from __future__
@@ -608,6 +705,51 @@ def create_trace_router(
     async def list_columns() -> dict[str, Any]:
         items = [{"label": column.label} for column in (columns or [])]
         return {"items": items, "total": len(items)}
+
+    @router.get("/api/traces/compare")
+    async def compare_traces(
+        ids: list[str] = Query(min_length=2, max_length=8),  # noqa: B008
+        baseline: str | None = Query(default=None),
+    ) -> dict[str, Any]:
+        """Compare 2–8 runs against a baseline (defaults to the first id)."""
+        unique_ids = list(dict.fromkeys(ids))
+        if len(unique_ids) < 2:
+            raise HTTPException(
+                status_code=422, detail="compare requires at least two distinct ids"
+            )
+        baseline_id = baseline or unique_ids[0]
+        if baseline_id not in unique_ids:
+            raise HTTPException(
+                status_code=422, detail="baseline must be one of the compared ids"
+            )
+        traces = await _read_many(unique_ids, span_limit=max_detail_spans)
+        by_id = {trace.id: trace for trace in traces}
+        missing = [trace_id for trace_id in unique_ids if trace_id not in by_id]
+        if missing:
+            raise HTTPException(
+                status_code=404, detail=f"trace not found: {missing[0]}"
+            )
+        ordered = [by_id[trace_id] for trace_id in unique_ids]
+        data = diff_traces_many(ordered, baseline=baseline_id)
+        if columns:
+            fields_by_run: dict[str, dict[str, str]] = {}
+            for trace_id in unique_ids:
+                fields_by_run[trace_id] = await _read(
+                    store.field_values(trace_id, columns)
+                )
+            data["fields"] = fields_by_run
+            data["fields_diff"] = {
+                field: {
+                    trace_id: fields_by_run[trace_id].get(field)
+                    for trace_id in unique_ids
+                }
+                for field in sorted(
+                    {field for fields in fields_by_run.values() for field in fields}
+                )
+                if len({fields_by_run[trace_id].get(field) for trace_id in unique_ids})
+                > 1
+            }
+        return data
 
     @router.get("/api/traces/{trace_id}")
     async def get_trace(
@@ -849,6 +991,13 @@ def create_trace_router(
             media_type="image/svg+xml",
         )
 
+    @router.get("/traces/assets/live.js", include_in_schema=False)
+    async def live_js() -> Response:
+        return Response(
+            (_TEMPLATES / "live.js").read_text(encoding="utf-8"),
+            media_type="application/javascript",
+        )
+
     @router.get("/traces", response_class=HTMLResponse)
     async def traces_list_page(request: Request) -> str:
         return _render_page(
@@ -881,6 +1030,10 @@ def create_trace_router(
             "/sessions/{session_id}",
             __SESSION_ID__=json.dumps(session_id),
         )
+
+    @router.get("/traces/compare", response_class=HTMLResponse)
+    async def traces_compare_page(request: Request) -> str:
+        return _render_page(request, "compare.html", "/traces/compare")
 
     @router.get("/traces/{trace_id}", response_class=HTMLResponse)
     async def traces_run_page(request: Request, trace_id: str) -> str:

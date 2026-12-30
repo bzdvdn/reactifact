@@ -20,7 +20,7 @@ import asyncio
 import json
 import sqlite3
 import time
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
@@ -46,6 +46,7 @@ from .columns import (
     related_spans_for_run,
     timeline_values_by_run,
 )
+from .events import TraceEvent, TraceEventBus
 from .hitl import (
     HITL_COLUMNS,
     build_hitl_queue_query,
@@ -237,6 +238,7 @@ class TraceStore:
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._closed = False
         self._prune_exports = 0
+        self._events = TraceEventBus()
         self._create_schema()
         self._migrate()
 
@@ -258,6 +260,10 @@ class TraceStore:
 
     async def __aexit__(self, *exc: object) -> None:
         self.close()
+
+    def subscribe(self) -> AsyncIterator[TraceEvent]:
+        """Subscribe to store change events (used by the SSE `/api/events`)."""
+        return self._events.subscribe()
 
     def _create_schema(self) -> None:
         self._conn.executescript(
@@ -538,6 +544,12 @@ class TraceStore:
 
     async def export(self, trace: RunTrace) -> None:
         await asyncio.to_thread(self._export_sync, trace)
+        self._events.publish(
+            "run",
+            scope=trace.scope,
+            session_id=trace.session_id,
+            run_id=trace.id,
+        )
 
     async def export_many(self, traces: Sequence[RunTrace]) -> None:
         """Commit a batch of finished traces in one SQLite transaction."""
@@ -545,6 +557,13 @@ class TraceStore:
         if not items:
             return
         await asyncio.to_thread(self._export_many_sync, items)
+        for trace in items:
+            self._events.publish(
+                "run",
+                scope=trace.scope,
+                session_id=trace.session_id,
+                run_id=trace.id,
+            )
 
     async def prune(
         self,
@@ -759,7 +778,7 @@ class TraceStore:
         session_id: str | None = None,
     ) -> dict[str, Any] | None:
         """Record the dashboard/CLI disposition for one projected marker."""
-        return await asyncio.to_thread(
+        updated = await asyncio.to_thread(
             self._record_quarantine_disposition_sync,
             marker_id,
             disposition=disposition,
@@ -769,18 +788,35 @@ class TraceStore:
             scope=scope,
             session_id=session_id,
         )
+        if updated is not None:
+            self._events.publish(
+                "quarantine",
+                scope=str(updated.get("scope") or scope or ""),
+                session_id=str(updated.get("session_id") or session_id or ""),
+                marker_id=marker_id,
+            )
+        return updated
 
     async def delete_run(self, trace_id: str) -> bool:
         """Deletes one run and its spans/tags; returns whether it existed."""
-        return await asyncio.to_thread(self._delete_run_sync, trace_id)
+        removed = await asyncio.to_thread(self._delete_run_sync, trace_id)
+        if removed:
+            self._events.publish("delete", run_id=trace_id)
+        return removed
 
     async def delete_runs(self, run_ids: list[str]) -> int:
         """Deletes a batch of runs (and their spans/tags); returns removed."""
-        return await asyncio.to_thread(self._delete_runs_sync, run_ids)
+        count = await asyncio.to_thread(self._delete_runs_sync, run_ids)
+        if count:
+            self._events.publish("delete", run_ids=tuple(run_ids))
+        return count
 
     async def delete_session(self, session_id: str) -> int:
         """Deletes every run of a session; returns the number removed."""
-        return await asyncio.to_thread(self._delete_session_sync, session_id)
+        count = await asyncio.to_thread(self._delete_session_sync, session_id)
+        if count:
+            self._events.publish("delete", session_id=session_id)
+        return count
 
     async def list_tags(self) -> list[dict[str, Any]]:
         return await asyncio.to_thread(self._list_tags_sync)
@@ -793,19 +829,28 @@ class TraceStore:
         note: str = "",
         color: str = "",
     ) -> int:
-        return await asyncio.to_thread(self._tag_runs_sync, run_ids, tag, note, color)
+        count = await asyncio.to_thread(self._tag_runs_sync, run_ids, tag, note, color)
+        if count:
+            self._events.publish("tag", tag=tag, run_ids=tuple(run_ids))
+        return count
 
     async def untag_runs(self, run_ids: list[str], tag: str) -> int:
-        return await asyncio.to_thread(self._untag_runs_sync, run_ids, tag)
+        count = await asyncio.to_thread(self._untag_runs_sync, run_ids, tag)
+        if count:
+            self._events.publish("tag", tag=tag, run_ids=tuple(run_ids))
+        return count
 
     async def rename_tag(self, old: str, new: str) -> None:
         await asyncio.to_thread(self._rename_tag_sync, old, new)
+        self._events.publish("tag", tag=new)
 
     async def set_tag_color(self, name: str, color: str) -> None:
         await asyncio.to_thread(self._set_tag_color_sync, name, color)
+        self._events.publish("tag", tag=name)
 
     async def delete_tag(self, name: str) -> None:
         await asyncio.to_thread(self._delete_tag_sync, name)
+        self._events.publish("tag", tag=name)
 
     # ---- sync core --------------------------------------------------------- #
 

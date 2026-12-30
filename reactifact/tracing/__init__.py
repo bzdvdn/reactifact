@@ -9,7 +9,8 @@ from ..decisions import Decision
 from ..observe import instrument_embedder, instrument_indexer
 from ..tools import ToolRun
 from .columns import TraceColumn, chat_columns
-from .diff import TraceDiff, diff_traces
+from .diff import TraceDiff, diff_traces, diff_traces_many
+from .events import TraceEvent, TraceEventBus
 from .langfuse import LangfuseTracer
 from .models import (
     AgentContract,
@@ -69,6 +70,9 @@ __all__ = [
     "TraceSink",
     "TraceStore",
     "diff_traces",
+    "diff_traces_many",
+    "TraceEvent",
+    "TraceEventBus",
     "instrument_embedder",
     "instrument_indexer",
     "keep_trace",

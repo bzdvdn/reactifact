@@ -49,6 +49,7 @@
       </button>
       <div class="crumb"><a href="__BASE__/traces">traces</a><span class="sep">/</span><b id="cid">#…</b><span id="head"></span></div>
       <div class="spacer"></div>
+      <span class="poll" id="live-status"></span>
       <button class="btn sm" id="copy-link"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.1 0l3-3a5 5 0 0 0-7.1-7.1L11 4.9"/><path d="M14 11a5 5 0 0 0-7.1 0l-3 3A5 5 0 0 0 11 21.1l1.9-1.9"/></svg><span data-label>link</span></button>
       <button class="btn sm" id="copy-json"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span data-label>json</span></button>
       <button class="btn sm" id="compare-run">compare</button>
@@ -129,6 +130,7 @@
   </div>
 </div>
 
+<script src="__BASE__/traces/assets/live.js"></script>
 <script>
 const RUN_ID=__RUN_ID__;
 let MERMAID_SRC='';
@@ -294,6 +296,24 @@ function artsBlock(arts){
 }
 
 let TRACE=null,VIEW='tree',FILTER='',CHIP_FILTER=null,QUICK_FILTER='';const SLOW_MS=1000;
+(function initWorkFromURL(){
+  const p=new URLSearchParams(location.search);
+  if(p.get('view')==='timeline')VIEW='timeline';
+  if(p.get('search'))FILTER=p.get('search');
+  if(p.get('quick'))QUICK_FILTER=p.get('quick');
+})();
+function syncWorkURL(){
+  const u=new URL(location.href);const p=u.searchParams;
+  if(VIEW==='timeline')p.set('view','timeline');else p.delete('view');
+  if(FILTER)p.set('search',FILTER);else p.delete('search');
+  if(QUICK_FILTER)p.set('quick',QUICK_FILTER);else p.delete('quick');
+  history.replaceState(null,'',u.toString());
+}
+function initWorkControls(){
+  const search=document.getElementById('trace-search');if(search)search.value=FILTER;
+  document.querySelectorAll('#view-seg .seg-btn').forEach(x=>x.classList.toggle('active',x.dataset.view===VIEW));
+  syncWorkURL();
+}
 const AGENT_CONTRACTS={};
 let SESSION_TIMELINE=null;
 function parseArtData(s){try{const d=JSON.parse(s||'null');return d&&typeof d==='object'&&!Array.isArray(d)?d:{};}catch(_){return {};}}
@@ -530,8 +550,14 @@ async function loadSessionInfo(trace){
   }catch(_){SESSION_TIMELINE=null;}
   renderHitl(trace,SESSION_TIMELINE?SESSION_TIMELINE.questions:[]);
   const nav=document.getElementById('run-nav');if(!nav)return;
+  const runs=(SESSION_TIMELINE&&SESSION_TIMELINE.runs)||[];
+  const idx=runs.findIndex(r=>r.id===trace.id);
+  const prev=idx>0?runs[idx-1]:null;
   nav.innerHTML='<a class="btn sm" href="__BASE__/sessions/'+encodeURIComponent(trace.session_id)+'#run-'+encodeURIComponent(trace.id)+'">session timeline</a>'+
-    '<a class="btn sm" href="__BASE__/sessions/'+encodeURIComponent(trace.session_id)+'">all runs in this session</a>';
+    '<a class="btn sm" href="__BASE__/sessions/'+encodeURIComponent(trace.session_id)+'">all runs in this session</a>'+
+    (prev?'<button class="btn sm" id="compare-prev" data-run="'+escapeHtml(prev.id)+'">compare previous run</button>':'');
+  const prevBtn=document.getElementById('compare-prev');
+  if(prevBtn)prevBtn.addEventListener('click',()=>loadCompare(prevBtn.dataset.run));
 }
 let RUN_ARTIFACTS={};
 function collectRunArtifacts(t){
@@ -1436,9 +1462,9 @@ function initCopy(){
 document.getElementById('view-seg').addEventListener('click',(e)=>{
   const b=e.target.closest('.seg-btn');if(!b)return;
   document.querySelectorAll('#view-seg .seg-btn').forEach(x=>x.classList.toggle('active',x===b));
-  VIEW=b.dataset.view;renderWork();
+  VIEW=b.dataset.view;syncWorkURL();renderWork();
 });
-document.getElementById('trace-search').addEventListener('input',debounce((e)=>{FILTER=e.target.value;renderWork();}));
+document.getElementById('trace-search').addEventListener('input',debounce((e)=>{FILTER=e.target.value;syncWorkURL();renderWork();}));
 function copyTo(btnId,text,label){
   const btn=document.getElementById(btnId);const el=btn.querySelector('[data-label]')||btn;
   const done=()=>{el.textContent='copied';setTimeout(()=>{el.textContent=label;},900);};
@@ -1472,12 +1498,12 @@ document.addEventListener('click',(e)=>{
   const quick=e.target.closest('[data-quick-filter]');
   if(quick){
     const k=quick.getAttribute('data-quick-filter');
-    QUICK_FILTER=QUICK_FILTER===k?'':k;renderWork();return;
+    QUICK_FILTER=QUICK_FILTER===k?'':k;syncWorkURL();renderWork();return;
   }
   if(e.target.closest('[data-clear-filters]')){
     CHIP_FILTER=null;QUICK_FILTER='';FILTER='';
     const search=document.getElementById('trace-search');if(search)search.value='';
-    renderWork();return;
+    syncWorkURL();renderWork();return;
   }
   if(e.target.closest('[data-clear-filter]')){CHIP_FILTER=null;renderWork();}
 });
@@ -1503,7 +1529,26 @@ if(artifactsEl)artifactsEl.addEventListener('click',(e)=>{
   const b=e.target.closest('[data-art-history]');if(!b)return;
   openArtifactHistory(b.dataset.artHistory);
 });
-initTheme();load();loadVocab();setupDiagram();initCopy();
+let liveConn=null,reloadTimer=null;
+function setupRunLive(){
+  if(!window.ReactifactLive)return;
+  liveConn=ReactifactLive.connect({
+    url:'__BASE__/api/events',
+    onStatus:(s)=>{const el=document.getElementById('live-status');if(el)el.textContent=s;},
+    onChange:(ev)=>{
+      if(document.hidden)return;
+      const kind=ev&&ev.kind;
+      const ids=(ev&&ev.run_ids)||[];
+      const match=!ev||kind==='poll'||kind==='tag'||kind==='delete'||ev.run_id===RUN_ID||ids.includes(RUN_ID)||(ev&&ev.kind==='run'&&!ev.run_id);
+      if(!match)return;
+      if(ev.run_id&&ev.run_id!==RUN_ID&&!(ids.includes(RUN_ID)))return;
+      if(reloadTimer)return;
+      reloadTimer=setTimeout(()=>{reloadTimer=null;load();},350);
+    }
+  });
+  window.addEventListener('beforeunload',()=>{if(liveConn)liveConn.close();});
+}
+initTheme();initWorkControls();load();loadVocab();setupDiagram();initCopy();setupRunLive();
 </script>
 </body>
 </html>

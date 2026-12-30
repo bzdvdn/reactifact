@@ -480,6 +480,14 @@ add_token_budget_compactor(
 - `ObservationStoreCompactor(store, keep_recent=..., max_tokens=...)` adds a
   token cap to the inline recent tool observations (the newest still stays
   inline; older ones fold to `obs://<id>`).
+- `reactifact.token_counters` provides provider-aware `TokenCounter`
+  implementations for `token_counter=`: `TiktokenTokenCounter` (optional
+  `pip install tiktoken`; lazy encoder + cache), `AnthropicTokenCounter`
+  (`/v1/messages/count_tokens`), `GeminiTokenCounter`
+  (`models/{model}:countTokens`), generic `HttpTokenCounter`, and
+  `CachingTokenCounter` to memoize any counter by sha256. Endpoint adapters are
+  synchronous, cached by default (`cache_entries=`) and raise `TokenCountError`
+  unless an explicit `fallback=` counter is supplied.
 
 ## Branching with union returns
 

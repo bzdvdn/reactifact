@@ -217,7 +217,14 @@ flow.output(reply)
 
 Structured decision loops use JSON by default. Provider-native `tool_calls`
 (and DSML/textual markup) are parsed by `ToolLoop` by default, and
-`ToolLoop` honours `context.resources.redactor`.
+`ToolLoop` honours `context.resources.redactor`. For exact token estimates
+pass any `TokenCounter`; `reactifact.token_counters` ships
+`TiktokenTokenCounter`, `AnthropicTokenCounter`
+(`/v1/messages/count_tokens`), `GeminiTokenCounter`
+(`models/{model}:countTokens`), generic `HttpTokenCounter` and
+`CachingTokenCounter` (all usable as `token_counter=` on
+`ChatMemory`/`add_token_budget_compactor`/`TokenBudgetHistoryCompactor`/
+`TokenBudgetContextBuilder`).
 
 Give tools a localized progress template; the loop formats it with the args and
 passes it through the redactor:

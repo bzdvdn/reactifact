@@ -451,6 +451,14 @@ fact, so the immutable trace the runtime produced is never rewritten.
   (click a header), token and latency rollups, a live toggle and a JSON export
   of the current filter. Every filter/tag/sort/page lives in the URL, so a view
   is a **shareable link**; name one and it is kept as a **saved view**.
+  **Live updates** use Server-Sent Events (`GET /api/events`, JSON events with
+  `kind` `run`/`delete`/`tag`/`quarantine`, monotonic `cursor` and optional
+  `scope`/`session_id` filters) with a client `EventSource` and automatic
+  polling fallback when SSE is unavailable. Updates preserve filters, scroll
+  and open drawers instead of reloading the page.
+- **Group by** selects `HITL ladder` (default), `flat`, `session` (collapsible
+  aggregate headers with run/error/token/duration totals) or `branch tree`
+  (`parent_run_id` nesting). The choice is stored in the URL.
 - Runs with HITL are grouped in the common traces table as an outlined group
   (`tbody.hitl-group`): with the default newest-first sort the resolving
   answer run is shown first (green `HITL answer` badge, `resolves #ask` link)
@@ -482,7 +490,14 @@ fact, so the immutable trace the runtime produced is never rewritten.
 - The run page has a collapsed **Artifacts** card with per-artifact history
   opened in a wide modal (`/api/artifacts/{id}/runs`) and a **Compare** action
   (`/api/traces/{id}/compare?with=…`) showing metric/agent/artifact/LLM/field
-  diffs against another run.
+  diffs against another run; the same page offers **compare previous run in
+  session**, persists the active Tree/Waterfall view + search/quick filter in
+  the URL, and live-refreshes on store events.
+- **Compare selected** on the traces list (2–8 runs) opens `/traces/compare`
+  backed by `GET /api/traces/compare?ids=…&baseline=…`: metrics matrix with
+  deltas, per-run agent rollups, pairwise artifact/content and LLM-response
+  diffs, a shareable baseline selector and a pointer to the **first
+  divergence** (outcome → metrics → agents → artifacts → LLM calls).
 - `manage tags` renames, recolours or deletes a tag across every run.
 
 ```text
@@ -495,7 +510,9 @@ POST   /api/traces/tags/remove         # bulk: {run_ids, tag}
 POST   /api/traces/delete              # bulk: {run_ids}
 PATCH  /api/tags/{name}                # {new_name, color}
 DELETE /api/tags/{name}
+GET    /api/events                    # SSE live changes (?scope=&session_id=)
 GET    /api/traces/export              # full traces for the current filter or ?ids=...; format=json|jsonl
+GET    /api/traces/compare?ids=a&ids=b&baseline=a  # multi-run compare (2–8 runs)
 GET    /api/traces/{id}/compare?with={other}
 GET    /api/artifacts/{id}/runs        # runs and occurrences for one artifact
 GET    /api/sessions                   # runs grouped by session, with rollups

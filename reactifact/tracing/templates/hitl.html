@@ -141,9 +141,10 @@
   <div class="hitl-drawer-body" id="drawer-body"></div>
 </aside>
 
+<script src="__BASE__/traces/assets/live.js"></script>
 <script>
 const state={scope:'',session:'',status:'',kind:'',q:'',agent:'',minWaitMs:0,sort:'asked_at',order:'desc',limit:25,offset:0,total:0,items:[],stats:null,byId:{},live:true,openId:''};
-let loading=false,timer=null;
+let loading=false,timer=null,liveConn=null;
 function applyTheme(dark){document.documentElement.classList.toggle('dark',dark);document.getElementById('theme-label').textContent=dark?'Light mode':'Dark mode';try{localStorage.setItem('reactifact-theme',dark?'dark':'light');}catch(_){}}
 function initTheme(){let s=null;try{s=localStorage.getItem('reactifact-theme');}catch(_){}applyTheme(s?s==='dark':true);}
 document.getElementById('theme').addEventListener('click',()=>applyTheme(!document.documentElement.classList.contains('dark')));
@@ -383,14 +384,26 @@ document.getElementById('rows').addEventListener('click',(e)=>{
 document.getElementById('drawer-close').addEventListener('click',closeDrawer);
 document.getElementById('drawer-bg').addEventListener('click',closeDrawer);
 document.addEventListener('keydown',(e)=>{if(e.key==='Escape')closeDrawer();});
+function stopLive(){if(liveConn){liveConn.close();liveConn=null;}if(timer){clearInterval(timer);timer=null;}}
+function setupLive(){
+  stopLive();
+  if(!state.live){document.getElementById('poll').textContent='paused';return;}
+  if(window.ReactifactLive){
+    liveConn=ReactifactLive.connect({
+      url:'__BASE__/api/events',
+      onStatus:(st)=>{const p=document.getElementById('poll');if(p)p.textContent=st;},
+      onChange:((t)=>{return (ev)=>{if(document.hidden)return;if(ev&&ev.kind==='poll'){load();return;}if(t)return;t=setTimeout(()=>{t=null;load();},350);};})()
+    });
+  }else timer=setInterval(()=>{if(!document.hidden)load();},3000);
+}
 document.getElementById('live').addEventListener('click',(e)=>{
   state.live=!state.live;e.currentTarget.classList.toggle('on',state.live);
-  if(state.live){timer=setInterval(()=>{if(!document.hidden)load();},3000);}else{clearInterval(timer);}
+  setupLive();
 });
 window.addEventListener('popstate',()=>{readURL();syncControls();load();});
-initTheme();readURL();syncControls();load();
-timer=setInterval(()=>{if(!document.hidden)load();},3000);
+initTheme();readURL();syncControls();load();setupLive();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)load();});
+window.addEventListener('beforeunload',stopLive);
 </script>
 </body>
 </html>

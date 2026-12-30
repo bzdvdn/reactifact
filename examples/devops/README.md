@@ -299,7 +299,11 @@ A failed turn therefore cannot leave a dangling memory entry. The report (and
 the session/checkpoint) stay the source of truth. On a later question the
 router searches report summaries and passes the hits to the routing prompt as
 "Known context" — so a new session can recall "worker-2f1 OOMKilled in
-production" without replaying the transcript. Because the namespace is
+production" without replaying the transcript. Memory hits are filtered to the
+system named explicitly in the question (e.g. `GitLab ...` recalls only
+`system=gitlab` reports), and an unambiguous system name in the question wins
+over a noisy LLM/memory decision so stale reports cannot misroute a later
+question. Because the namespace is
 `user:<name>`, `admin2` never sees `admin1`'s memory, and
 `forget_source(session_id)` can erase one session's derived entries
 (GDPR-style).

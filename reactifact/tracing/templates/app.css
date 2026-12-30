@@ -801,3 +801,7 @@ details.hitl-detail-section>summary.hitl-detail-h{cursor:pointer;margin:0;}
 .quarantine-form .field{display:flex;flex-direction:column;gap:4px;}
 .quarantine-form label{font-size:10px;font-weight:650;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);}
 .quarantine-form .input,.quarantine-form .select{width:100%;box-sizing:border-box;}
+
+/* ---------- grouped trace rows ---------- */
+.group-head td{background:var(--surface-2, rgba(127,127,127,.08));font-size:12.5px;padding:6px 10px;border-top:1px solid var(--border, rgba(127,127,127,.2));}
+.group-head td b{font-weight:600;}

@@ -325,4 +325,158 @@ def diff_traces(left: RunTrace, right: RunTrace) -> TraceDiff:
     return TraceDiff(left, right)
 
 
-__all__ = ["TraceDiff", "diff_traces"]
+def _first_divergence(
+    baseline: RunTrace,
+    others: list[tuple[RunTrace, dict[str, Any]]],
+) -> dict[str, Any] | None:
+    for trace, data in others:
+        if trace.outcome != baseline.outcome:
+            return {
+                "run_id": trace.id,
+                "kind": "outcome",
+                "message": (
+                    f"outcome differs: {baseline.outcome!r} -> {trace.outcome!r}"
+                ),
+            }
+        changed_metrics = [
+            key
+            for key, value in data.get("summary", {}).items()
+            if value.get("delta") not in (None, 0, 0.0)
+        ]
+        if changed_metrics:
+            return {
+                "run_id": trace.id,
+                "kind": "metrics",
+                "message": "metrics differ: " + ", ".join(changed_metrics),
+            }
+        changed_agents = [
+            item["agent"]
+            for item in data.get("agents", [])
+            if item.get("status") not in ("same", None)
+        ]
+        if changed_agents:
+            return {
+                "run_id": trace.id,
+                "kind": "agent",
+                "message": "agent work differs: " + ", ".join(changed_agents),
+            }
+        artifacts = data.get("artifacts", {})
+        if (
+            artifacts.get("added")
+            or artifacts.get("removed")
+            or artifacts.get("changed")
+        ):
+            return {
+                "run_id": trace.id,
+                "kind": "artifact",
+                "message": (
+                    f"artifacts differ: +{len(artifacts.get('added', []))} "
+                    f"-{len(artifacts.get('removed', []))} "
+                    f"~{len(artifacts.get('changed', []))}"
+                ),
+            }
+        changes = data.get("llm_calls", {}).get("response_changes", [])
+        if changes:
+            return {
+                "run_id": trace.id,
+                "kind": "llm_call",
+                "message": (
+                    f"LLM calls {changes[0].get('index')} response/prompt differs"
+                ),
+            }
+    return None
+
+
+def diff_traces_many(
+    traces: list[RunTrace],
+    *,
+    baseline: str | None = None,
+) -> dict[str, Any]:
+    """Compare two or more runs against one baseline (default first id).
+
+    Reuses `TraceDiff` per non-baseline run and adds a compact metrics matrix,
+    per-run agent rollups and a pointer to the first divergence (outcome →
+    metrics → agents → artifacts → LLM calls).
+    """
+    if len(traces) < 2:
+        raise ValueError("diff_traces_many requires at least two traces")
+    baseline_id = baseline or traces[0].id
+    base_trace = next((t for t in traces if t.id == baseline_id), None)
+    if base_trace is None:
+        raise ValueError(f"baseline {baseline_id!r} is not in traces")
+    others = [
+        (trace, diff_traces(base_trace, trace).to_dict())
+        for trace in traces
+        if trace.id != baseline_id
+    ]
+    baseline_summary = _summary(base_trace)
+    runs = []
+    for trace in traces:
+        summary = _summary(trace)
+        runs.append(
+            {
+                "id": trace.id,
+                "session_id": trace.session_id,
+                "scope": trace.scope,
+                "outcome": trace.outcome,
+                "duration_ms": round(trace.duration_ms, 1),
+                "is_baseline": trace.id == baseline_id,
+                "summary": summary,
+            }
+        )
+    metrics: dict[str, list[dict[str, Any]]] = {}
+    for key, base_value in baseline_summary.items():
+        rows = []
+        for trace in traces:
+            value = _summary(trace)[key]
+            rows.append(
+                {
+                    "run_id": trace.id,
+                    "value": value,
+                    "baseline": base_value,
+                    "delta": (
+                        round(value - base_value, 1)
+                        if isinstance(value, (int, float))
+                        and not isinstance(value, bool)
+                        else None
+                    ),
+                }
+            )
+        metrics[key] = rows
+    agent_names = sorted({span.agent for trace in traces for span in trace.spans})
+    agents = []
+    for name in agent_names:
+        rollups = {trace.id: _agent_rollup(trace).get(name, {}) for trace in traces}
+        base_item = rollups[baseline_id]
+        agents.append(
+            {
+                "agent": name,
+                "runs": rollups,
+                "counts": {
+                    run_id: item.get("count", 0) for run_id, item in rollups.items()
+                },
+                "errors": {
+                    run_id: item.get("errors", 0) for run_id, item in rollups.items()
+                },
+                "delta_ms": {
+                    run_id: round(
+                        item.get("latency_ms", 0.0) - base_item.get("latency_ms", 0.0),
+                        1,
+                    )
+                    for run_id, item in rollups.items()
+                },
+            }
+        )
+    first = _first_divergence(base_trace, others)
+    return {
+        "ids": [trace.id for trace in traces],
+        "baseline": baseline_id,
+        "runs": runs,
+        "metrics": metrics,
+        "agents": agents,
+        "pairwise": [{"run_id": trace.id, "diff": data} for trace, data in others],
+        "first_divergence": first,
+    }
+
+
+__all__ = ["TraceDiff", "diff_traces", "diff_traces_many"]

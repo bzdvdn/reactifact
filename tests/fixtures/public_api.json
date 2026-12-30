@@ -2258,6 +2258,14 @@
       "TraceScenario",
       "scenario_from_trace"
     ],
+    "reactifact.token_counters": [
+      "AnthropicTokenCounter",
+      "CachingTokenCounter",
+      "GeminiTokenCounter",
+      "HttpTokenCounter",
+      "TiktokenTokenCounter",
+      "TokenCountError"
+    ],
     "reactifact.tools": [
       "BudgetSource",
       "CircuitBreakerPolicy",
@@ -2488,6 +2496,8 @@
       "TraceAnnotator",
       "TraceColumn",
       "TraceDiff",
+      "TraceEvent",
+      "TraceEventBus",
       "TraceLimits",
       "TraceReader",
       "TraceSink",
@@ -2497,6 +2507,7 @@
       "build_session_timeline",
       "chat_columns",
       "diff_traces",
+      "diff_traces_many",
       "instrument_embedder",
       "instrument_indexer",
       "keep_trace"
@@ -2516,7 +2527,12 @@
     ],
     "reactifact.tracing.diff": [
       "TraceDiff",
-      "diff_traces"
+      "diff_traces",
+      "diff_traces_many"
+    ],
+    "reactifact.tracing.events": [
+      "TraceEvent",
+      "TraceEventBus"
     ],
     "reactifact.tracing.hitl": [
       "HITL_COLUMNS",

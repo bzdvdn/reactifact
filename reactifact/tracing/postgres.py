@@ -55,6 +55,7 @@ from .columns import (
     related_spans_for_run,
     timeline_values_by_run,
 )
+from .events import TraceEvent, TraceEventBus
 from .hitl import (
     HITL_COLUMNS,
     build_hitl_queue_query,
@@ -205,6 +206,7 @@ class PostgresStore:
         self.pool = pool or PostgresPool(dsn, max_connections=self.max_connections)
         self._schema_ready = False
         self._prune_exports = 0
+        self._events = TraceEventBus()
 
     async def _connect(self) -> _PgLease:
         lease = await self.pool.acquire()
@@ -224,6 +226,10 @@ class PostgresStore:
 
     async def __aexit__(self, *exc: object) -> None:
         await self.aclose()
+
+    def subscribe(self) -> AsyncIterator[TraceEvent]:
+        """Subscribe to store change events (used by the SSE `/api/events`)."""
+        return self._events.subscribe()
 
     async def _ensure_schema(self) -> None:
         if self._schema_ready:
@@ -600,6 +606,13 @@ class PostgresStore:
             await conn.commit()
         finally:
             await conn.close()
+        for trace in items:
+            self._events.publish(
+                "run",
+                scope=trace.scope,
+                session_id=trace.session_id,
+                run_id=trace.id,
+            )
 
     @staticmethod
     async def _execute_many_cur(
@@ -918,6 +931,7 @@ class PostgresStore:
             await conn.commit()
         finally:
             await conn.close()
+        self._events.publish("delete", run_id=trace_id)
         return True
 
     async def delete_runs(self, run_ids: list[str]) -> int:
@@ -942,6 +956,7 @@ class PostgresStore:
             await conn.commit()
         finally:
             await conn.close()
+        self._events.publish("delete", run_ids=tuple(ids))
         return len(existing)
 
     async def delete_session(self, session_id: str) -> int:
@@ -976,6 +991,7 @@ class PostgresStore:
             await conn.commit()
         finally:
             await conn.close()
+        self._events.publish("delete", session_id=session_id)
         return len(ids)
 
     def _where(
@@ -1954,7 +1970,14 @@ class PostgresStore:
                 "updated_at": now_iso,
             }
         )
-        return decode_quarantine_row(merged, now=now)
+        result = decode_quarantine_row(merged, now=now)
+        self._events.publish(
+            "quarantine",
+            scope=str(result.get("scope") or scope or ""),
+            session_id=str(result.get("session_id") or session_id or ""),
+            marker_id=marker_id,
+        )
+        return result
 
     async def list_tags(self) -> list[dict[str, Any]]:
         await self._ensure_schema()
@@ -2027,6 +2050,8 @@ class PostgresStore:
             await conn.commit()
         finally:
             await conn.close()
+        if count:
+            self._events.publish("tag", tag=tag, run_ids=tuple(run_ids))
         return count
 
     async def untag_runs(self, run_ids: list[str], tag: str) -> int:
@@ -2046,6 +2071,8 @@ class PostgresStore:
             await conn.commit()
         finally:
             await conn.close()
+        if count:
+            self._events.publish("tag", tag=tag, run_ids=tuple(run_ids))
         return int(count)
 
     async def rename_tag(self, old: str, new: str) -> None:
@@ -2076,6 +2103,7 @@ class PostgresStore:
             await conn.commit()
         finally:
             await conn.close()
+        self._events.publish("tag", tag=new)
 
     async def set_tag_color(self, name: str, color: str) -> None:
         await self._ensure_schema()
@@ -2091,6 +2119,7 @@ class PostgresStore:
             await conn.commit()
         finally:
             await conn.close()
+        self._events.publish("tag", tag=name)
 
     async def delete_tag(self, name: str) -> None:
         await self._ensure_schema()
@@ -2101,3 +2130,4 @@ class PostgresStore:
             await conn.commit()
         finally:
             await conn.close()
+        self._events.publish("tag", tag=name)

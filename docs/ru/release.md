@@ -40,8 +40,10 @@ Changelog). При бампе версии:
   real-PG conformance; удобства trace-to-test (фильтры/редакция seed'ов,
   `written_types`, golden-verify, флаги CLI); HMAC/HTTP-верификаторы
   аттестаций; `JSONSource`/`SQLiteSource` и живые SQLite/PostgreSQL
-  warehouse-адаптеры; `ToolPacing` с рейт-лимитами/circuit breaker'ами.
-  Аддитивно: без breaking-изменений.
+  warehouse-адаптеры; `ToolPacing` с рейт-лимитами/circuit breaker'ами;
+  provider-aware token-счётчики (`reactifact.token_counters`); live
+  SSE-обновления трейсов, multi-run compare и группировка списка. Аддитивно:
+  без breaking-изменений.
 - **0.46.0** — provider parity и надёжность tooling'а: native tool calling для
   Anthropic/Gemini, reasoning/thinking отдельно в `LLMResponse.reasoning`/
   `LLMCall.reasoning`, structured output через forced-tool Anthropic и

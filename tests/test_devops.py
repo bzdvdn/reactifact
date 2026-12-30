@@ -2,6 +2,7 @@ import asyncio
 
 import pytest
 from examples.devops.agents import FLOW
+from examples.devops.agents.common import explicit_target, route_target
 from examples.devops.guardrails import (
     ProductionChangeGuardrail,
     SecretRedactionGuardrail,
@@ -15,10 +16,13 @@ from examples.devops.models import (
     K8sReport,
     UserMsg,
 )
+from examples.devops.resources import build_resources
 from examples.devops.tools import CALLS, register_clients
 from reactifact import Budget, Context, PendingQuestion, RuntimeResources
+from reactifact.checkpoints import FileKVBackend
 from reactifact.guardrails import GuardrailViolation
 from reactifact.providers import LLMProvider, LLMRequest, LLMResponse
+from reactifact.recipes import MemoryStore
 from reactifact.runtime import Runtime
 
 
@@ -27,8 +31,10 @@ class ScriptedLLM(LLMProvider):
 
     def __init__(self, responses):
         self.responses = list(responses)
+        self.requests = []
 
     async def complete(self, request: LLMRequest) -> LLMResponse:
+        self.requests.append(request)
         text = self.responses.pop(0) if self.responses else "{}"
         return LLMResponse(text=text)
 
@@ -57,6 +63,77 @@ def build_runtime(llm):
 
 def replies_for(ctx, query_id):
     return [r for r in ctx.list_artifacts(ChatReply) if r.data.query_id == query_id]
+
+
+def test_explicit_system_name_overrides_memory_biased_llm_route():
+    assert explicit_target("GitLab pipeline status") == "gitlab"
+    assert explicit_target("почему падает под в кластере?") is None
+    assert explicit_target("k8s or gitlab?") is None
+
+    llm = ScriptedLLM(['{"target":"k8s"}'])
+    assert asyncio.run(route_target(llm, "GitLab pipeline status")) == "gitlab"
+    llm2 = ScriptedLLM(['{"target":"gitlab"}'])
+    assert asyncio.run(route_target(llm2, "статус gitlab и пайплайна")) == "gitlab"
+
+
+def test_gitlab_question_not_misrouted_by_k8s_memory_or_llm_noise():
+    CALLS.clear()
+    llm = ScriptedLLM(
+        [
+            '{"target":"k8s"}',  # noisy model decision despite the named system
+            '{"type":"tool_call","tool":"gitlab_pipeline","args":{"project":"payments"}}',
+            '{"type":"answer","text":"GitLab pipeline #4821 failed at deploy."}',
+        ]
+    )
+    ctx, runtime = build_runtime(llm)
+    msg = ctx.create(UserMsg(text="GitLab pipeline status"))
+    asyncio.run(runtime.arun())
+    assert ctx.list_artifacts(K8sProblem) == []
+    replies = replies_for(ctx, msg.id)
+    assert len(replies) == 1
+    assert "4821" in replies[0].data.text
+    assert CALLS["gitlab_pipeline"] == 1
+
+
+def test_router_filters_memory_to_explicit_system_and_ignores_poison(tmp_path):
+    memory = MemoryStore(
+        FileKVBackend(str(tmp_path / "memory")), namespace="user:admin1"
+    )
+    asyncio.run(
+        memory.put(
+            "report:k8s-stale",
+            text="STALE_K8S_REPORT GitLab pipeline status was checked as pods",
+            tags={"kind": "report", "system": "k8s"},
+        )
+    )
+    asyncio.run(
+        memory.put(
+            "report:gitlab-ok",
+            text="GITLAB_REPORT pipeline failed at deploy",
+            tags={"kind": "report", "system": "gitlab"},
+        )
+    )
+    llm = ScriptedLLM(
+        [
+            '{"target":"k8s"}',  # memory-biased/noisy model answer
+            '{"type":"tool_call","tool":"gitlab_pipeline","args":{"project":"payments"}}',
+            '{"type":"answer","text":"GitLab pipeline #1 failed."}',
+        ]
+    )
+    resources = build_resources(llm, "admin1", tmp_path / "memory")
+    ctx = Context(resources=resources)
+    runtime = Runtime(
+        ctx,
+        groups=[group for group in FLOW.groups if group.name != "memory"],
+        budget=Budget(max_runs=200, max_tool_calls=12),
+    )
+    msg = ctx.create(UserMsg(text="GitLab pipeline status", session_id="admin1:s1"))
+    asyncio.run(runtime.arun())
+    assert ctx.list_artifacts(K8sProblem) == []
+    assert len(replies_for(ctx, msg.id)) == 1
+    routing_prompt = llm.requests[0].messages[-1].content
+    assert "GITLAB_REPORT" in routing_prompt
+    assert "STALE_K8S_REPORT" not in routing_prompt
 
 
 def test_k8s_flow_uses_tool_and_replies():

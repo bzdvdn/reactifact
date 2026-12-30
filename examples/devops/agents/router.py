@@ -20,7 +20,7 @@ from ..models import (
     K8sProblem,
     UserMsg,
 )
-from .common import HELP_TEXT, route_target
+from .common import HELP_TEXT, explicit_target, route_target
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +35,7 @@ async def route_problem(
     """Base chat: question → the matching specialist's problem artifact."""
     progress("Parsing the question…")
 
+    explicit = explicit_target(msg.data.text)
     memory_text = ""
     if memory is not None:
         try:
@@ -44,7 +45,16 @@ async def route_problem(
             # must not take the whole routing turn down with it.
             logger.warning("devops memory recall failed; routing without it")
         else:
-            memory_text = "\n".join(hit.record.text for hit in hits if hit.score > 0)
+            relevant = [
+                hit
+                for hit in hits
+                if hit.score > 0
+                and (explicit is None or hit.record.tags.get("system", "") == explicit)
+            ]
+            memory_text = "\n".join(
+                f"[{hit.record.tags.get('system', 'report')}] {hit.record.text}"
+                for hit in relevant
+            )
 
     target = await route_target(llm, msg.data.text, memory=memory_text)
     if target != "none" and not access.can("run", target):

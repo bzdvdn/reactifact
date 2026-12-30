@@ -447,7 +447,14 @@ runtime — это аннотации, привязанные к `run_id` *по�
   сортируемые колонки (клик по заголовку), роллапы токенов и задержек,
   live-переключатель и экспорт JSON по текущему фильтру. Любой фильтр/тег/
   сортировка/страница живут в URL — вид становится **ссылкой**; дайте ему имя, и
-  он сохранится как **saved view**.
+  он сохранится как **saved view**. **Live-обновления** идут через SSE
+  (`GET /api/events`, JSON-события `run`/`delete`/`tag`/`quarantine` с
+  монотонным `cursor` и фильтрами `scope`/`session_id`) с `EventSource` и
+  автоматическим fallback на polling; фильтры, скролл и открытые drawer'ы
+  сохраняются вместо полной перерисовки.
+- **Group by** переключает `HITL ladder` (по умолчанию), `flat`, `session`
+  (сворачиваемые заголовки групп с агрегатами runs/errors/tokens/duration)
+  или `branch tree` (вложенность по `parent_run_id`). Выбор хранится в URL.
 - Запуски с HITL группируются в общей таблице трейсов в отдельную обведённую
   группу (`tbody.hitl-group`): при обычной сортировке «новые сверху» первым
   показывается answer-run с зелёным бейджем `HITL answer` и ссылкой
@@ -481,7 +488,14 @@ runtime — это аннотации, привязанные к `run_id` *по�
 - На странице запуска есть свёрнутая по умолчанию карточка **Artifacts** с
   историей артефакта в широком модальном окне (`/api/artifacts/{id}/runs`) и
   действие **Compare** (`/api/traces/{id}/compare?with=…`) с diff
-  метрик/агентов/артефактов/LLM/полей.
+  метрик/агентов/артефактов/LLM/полей; там же есть **compare previous run in
+  session**, активный Tree/Waterfall и поиск/quick-filter сохраняются в URL, а
+  страница live-обновляется по событиям store.
+- Кнопка **Compare selected** в списке (2–8 запусков) открывает `/traces/compare`
+  на `GET /api/traces/compare?ids=…&baseline=…`: матрица метрик с delta,
+  rollup'ы агентов, попарные diff артефактов/контента и LLM-ответов, выбор
+  baseline в URL и указатель на **first divergence** (outcome → metrics →
+  agents → artifacts → LLM calls).
 - `manage tags` переименовывает, перекрашивает или удаляет тег во всех запусках.
 
 ```text
@@ -494,7 +508,9 @@ POST   /api/traces/tags/remove         # пакетно: {run_ids, tag}
 POST   /api/traces/delete              # пакетно: {run_ids}
 PATCH  /api/tags/{name}                # {new_name, color}
 DELETE /api/tags/{name}
+GET    /api/events                    # SSE live-изменения (?scope=&session_id=)
 GET    /api/traces/export              # по фильтру или ?ids=...; format=json|jsonl
+GET    /api/traces/compare?ids=a&ids=b&baseline=a  # multi-run compare (2–8)
 GET    /api/traces/{id}/compare?with={other}
 GET    /api/artifacts/{id}/runs        # запуски и вхождения одного артефакта
 GET    /api/sessions                   # запуски по сессиям, с агрегатами
