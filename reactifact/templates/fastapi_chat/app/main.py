@@ -23,6 +23,7 @@ from app.bootstrap import (
 )
 from app.config import Settings, get_settings
 from app.security import get_current_user
+from reactifact.web import create_observability_router
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:

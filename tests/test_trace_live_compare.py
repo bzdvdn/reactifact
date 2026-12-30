@@ -259,6 +259,25 @@ def test_trace_templates_expose_live_grouping_and_deep_links() -> None:
     assert ".group-head" in css
 
 
+def test_tracing_template_assets_are_declared_in_package_data() -> None:
+    import fnmatch
+    import tomllib
+
+    repo = Path(__file__).resolve().parents[1]
+    data = tomllib.loads((repo / "pyproject.toml").read_text())
+    patterns = data["tool"]["setuptools"]["package-data"]["reactifact.tracing"]
+    root = repo / "reactifact" / "tracing" / "templates"
+    missing = [
+        f"templates/{path.name}"
+        for path in root.iterdir()
+        if path.is_file()
+        and not any(
+            fnmatch.fnmatch(f"templates/{path.name}", pattern) for pattern in patterns
+        )
+    ]
+    assert missing == []
+
+
 def test_trace_scenario_endpoint_exports_filtered_redacted_fixture() -> None:
     store = TraceStore(":memory:")
     trace = _trace("r1", response="secret answer")

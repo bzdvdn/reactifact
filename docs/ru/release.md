@@ -316,7 +316,8 @@ uv publish --publish-url https://upload.pypi.org/legacy/ dist/reactifact-$VERSIO
 
 Wheel пакует только пакет `reactifact` (setuptools `packages.find` исключает
 `examples`/`tests`) плюс шаблоны трейс-дашборда
-(`reactifact/tracing/templates/*.html`). Sdist дополнительно несёт тесты для
+(`reactifact/tracing/templates/*.html`, `*.css`, `*.svg` и `*.js`). Sdist
+дополнительно несёт тесты для
 упаковщиков; примеры и docs остаются в репозитории и служат
 документацией-примером.
 

@@ -348,7 +348,8 @@ uv publish --publish-url https://upload.pypi.org/legacy/ dist/reactifact-$VERSIO
 
 The wheel packages only the `reactifact` package (setuptools `packages.find`
 excludes `examples`/`tests`) plus the trace dashboard assets
-(`reactifact/tracing/templates/*.html` and `*.css`). The sdist also carries the
+(`reactifact/tracing/templates/*.html`, `*.css`, `*.svg` and `*.js`). The sdist
+also carries the
 test suite for downstream packagers; examples and docs stay in the repository
 and are the documentation-by-example.
 

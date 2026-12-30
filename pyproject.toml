@@ -155,7 +155,7 @@ reactifact = ["py.typed", "skills/*/SKILL.md", "skills/*/references/*.md"]
     "agent/main.py",
     "agent/.gitignore",
 ]
-"reactifact.tracing" = ["templates/*.html", "templates/*.css", "templates/*.svg"]
+"reactifact.tracing" = ["templates/*.html", "templates/*.css", "templates/*.svg", "templates/*.js"]
 "reactifact.contracts" = ["templates/*.html", "templates/*.svg"]
 "reactifact.knowledge" = ["templates/*.html"]
 

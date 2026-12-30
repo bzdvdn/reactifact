@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import tomllib
+from pathlib import Path
+
+import reactifact
 from reactifact.cli import main
 
 
@@ -15,6 +19,9 @@ def test_new_app_creates_a_runnable_project(tmp_path):
     assert (destination / ".env.example").is_file()
     assert (destination / "tests" / "conftest.py").is_file()
     assert (destination / "app" / "config.py").read_text().find("budget_max_runs") != -1
+    main_source = (destination / "app" / "main.py").read_text()
+    assert "from reactifact.web import create_observability_router" in main_source
+    assert "create_observability_router(" in main_source
 
 
 def test_new_app_refuses_a_non_empty_destination(tmp_path):
@@ -92,3 +99,17 @@ def test_new_skips_cache_and_generated_directories(tmp_path):
     }
     found = {path.name for path in destination.rglob("*")} & unwanted
     assert not found
+
+
+def test_bundled_templates_pin_current_reactifact_version() -> None:
+    root = Path(__file__).resolve().parents[1] / "reactifact" / "templates"
+    expected = f">={reactifact.__version__}"
+    for rel in (
+        "agent/pyproject.toml",
+        "daemon/pyproject.toml",
+        "fastapi_chat/pyproject.toml",
+    ):
+        project = tomllib.loads((root / rel).read_text())["project"]
+        pins = [dep for dep in project["dependencies"] if dep.startswith("reactifact")]
+        assert pins, rel
+        assert all(expected in pin for pin in pins), (rel, pins, expected)
