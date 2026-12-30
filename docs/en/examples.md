@@ -392,7 +392,7 @@ without keys or network; MCP tools from `reactifact.mcp` plug into the same
 uv run python -m examples.tool_loop_policy
 ```
 
-## `tour` — the framework primitives in nineteen small scenes
+## `tour` — the framework primitives in twenty-two small scenes
 
 **What it shows:** the parts that are easy to miss when reading a full app:
 typed artifacts with `version_history` / `diff` / `compact`; typed inputs with
@@ -409,8 +409,11 @@ record/replay via `Runtime.replay_run`, an A/B experiment with a winner,
 long-term memory, an offline knowledge pipeline with hybrid retrieval and
 metrics, and a tool-catalog scene (metadata, lazy groups, selective
 `load_tools`, `search_tools`/`invoke_tool`, per-round `tool_selector` and
-target-named trace observations). Every scene is offline by
-default, and the `model` scene runs with a provider only when `--llm` is passed.
+target-named trace observations), plus `flow_wiring` (`flow.chain`,
+`flow.fanout`, `flow.join`), `quarantine` (explicit marker/queue/disposition)
+and `scenario` (`scenario_from_trace` redaction, written types and `verify`).
+Every scene is offline by default, and the `model` scene runs with a provider
+only when `--llm` is passed.
 
 ```bash
 uv run python -m examples.tour.main                 # all scenes, offline
@@ -431,6 +434,9 @@ uv run python -m examples.tour.main --scene experiment
 uv run python -m examples.tour.main --scene validate
 uv run python -m examples.tour.main --scene memory
 uv run python -m examples.tour.main --scene catalog
+uv run python -m examples.tour.main --scene flow_wiring
+uv run python -m examples.tour.main --scene quarantine
+uv run python -m examples.tour.main --scene scenario
 uv run python -m examples.tour.main --llm --scene model
 ```
 

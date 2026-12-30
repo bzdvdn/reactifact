@@ -38,7 +38,13 @@ reactifact code look like LangChain wearing a costume.
    `Outbox[T]`, or a list/tuple of them. Never assign to the context or mutate
    `artifact.data`. The runtime commits the change set as one atomic patch.
 2. **Ports declare wiring and lifecycle; node parameters are typed reads.**
-   `flow.node(fn, inputs={...})` connects typed ports. A port is a wake
+   `flow.node(fn, inputs={...})` connects typed ports. For a plain linear
+   A -> B -> C sequence, `flow.chain(source, fn1, fn2, ...)` mounts the steps
+   and auto-binds each step's single compatible unbound parameter to the
+   previous output (pre-mount a `flow.node(...)` handle to attach extra inputs
+   or options); `flow.fanout(source, fn1, fn2, ...)` does the same for several
+   independent branches and returns ordered handles; ambiguous matches raise
+   `TypeError`. A port is a wake
    contract: `.created` / `.updated` / `.changed` / `.deleted`, `.where(pred)`,
    `.debounce()`, `.readonly()`, `.subclasses()`. `flow.join(a, b, key=...)`
    wakes only when every joined type exists for a key; `flow.any_of(...)` wakes
@@ -151,6 +157,8 @@ returns an `Application` with `.run_context(ctx)` / `.arun_context(ctx)` and
 | one run of a flow (script, job, service) | `flow.compile(config=RunConfig(...))` or `flow.run(seed)` | `Flow` owns structure; `RunConfig` owns resources/budget/tracing |
 | a persisted multi-turn chat | `flow.compile(...).chat(...)` | sessions, `invoke/stream/history/answer`, test client, shared config |
 | union branch | `route = flow.node(fn, ...)`, then `route.case(ModelA)` / `.case(ModelB)` | each case is a typed port |
+| linear typed chain | `flow.chain(q, f1, f2, ...)` or `stage.chain(...)` | auto-binds previous output to each step's compatible unbound input; returns last node |
+| parallel branches from one source | `flow.fanout(q, f1, f2, ...)` or `stage.fanout(...)` | auto-binds one source to each branch; returns ordered handles |
 | several alternatives / all-of barrier | `flow.any_of(a, b)`, `flow.join(a, b, key=...)` | explicit fan-in semantics |
 | custom `Context`/`Session`/scheduler | `app.runtime(ctx, session=..., scheduler=...)` | full control without importing internal classes |
 | inspect/gate the contract | `flow.wiring()`, `flow.describe()`, `flow.mermaid()`, `flow.validate()` | declared graph, no run, no LLM |

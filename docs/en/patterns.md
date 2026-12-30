@@ -52,6 +52,12 @@ result = app.run(Question(text="hello"))
 ```
 
 - A Flow node is a typed callable; its return annotation is its output contract.
+- For a plain linear chain use `flow.chain(source, f1, f2, ...)`; each step's
+  compatible unbound input is wired to the previous output (pre-mount a
+  `flow.node(..., inputs={...})` handle for extra inputs/options).
+- For several independent consumers of one source use
+  `flow.fanout(source, f1, f2, ...)`; it binds each branch and returns handles
+  in order, ready to feed `flow.join(...)`/`flow.any_of(...)`.
 - A port decides *when* the node wakes (`.created`/`.updated`/`.changed`/
   `.deleted`, `.where`, `.debounce`, `.readonly`, `.subclasses`).
 - A node parameter decides *what* it reads (`T`, `Artifact[T]`, `list[T]`,

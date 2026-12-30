@@ -43,7 +43,10 @@ frameworks):
   `JSONSource`/`SQLiteSource` and live SQLite/PostgreSQL warehouse adapters;
   `ToolPacing` rate limits/circuit breakers; provider-aware token counters
   (`reactifact.token_counters`); live SSE trace updates, multi-run compare and
-  list grouping. Additive: no breaking changes.
+  list grouping; `flow.chain`/`flow.fanout` (`FlowStage.chain`/`fanout`)
+  typed wiring sugar;
+  trace/contracts P0 polish and `create_observability_router` composition.
+  Additive: no breaking changes.
 - **0.46.0** — provider parity and tooling hardening: Anthropic/Gemini native
   tool calling, reasoning/thinking separated as `LLMResponse.reasoning`/
   `LLMCall.reasoning`, Anthropic forced-tool and Gemini `responseSchema`

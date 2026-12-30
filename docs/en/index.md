@@ -46,8 +46,9 @@ with DI”, it is a much closer mental model than a task queue.
 **Recent (0.47.0)** — additive operational layer: `ToolPolicy` → HITL,
 quarantine review queue and retention, PostgreSQL effect ledger/outbox,
 token-aware compaction, shared `PostgresPool`, trace-to-test ergonomics,
-attestation/source/warehouse adapters and `ToolPacing`. No breaking changes;
-see the [CHANGELOG](https://github.com/bzdvdn/reactifact/blob/master/CHANGELOG.md).
+attestation/source/warehouse adapters, `ToolPacing`, and `flow.chain`/`flow.fanout`
+typed wiring sugar. No breaking changes; see the
+[CHANGELOG](https://github.com/bzdvdn/reactifact/blob/master/CHANGELOG.md).
 
 ## Choose your path
 

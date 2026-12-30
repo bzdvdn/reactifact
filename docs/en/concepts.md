@@ -124,6 +124,15 @@ flow.output(plan)
   `.deleted`, plus `.where(pred)`, `.debounce()`, `.readonly()`,
   `.subclasses()`.
 - `node.case(Model)` selects one variant of a union result.
+- `flow.chain(source, f1, f2, ...)` is linear wiring sugar: each step's single
+  compatible unbound parameter is bound to the previous output; pass a
+  pre-mounted `flow.node(..., inputs={...})` handle as a step to keep extra
+  inputs or options. Ambiguous or missing parameter matches raise `TypeError`,
+  and links still use the normal reactive `created` port semantics.
+- `flow.fanout(source, f1, f2, ...)` mounts independent consumers of one source
+  (returning handles in order); a pre-mounted `flow.node(...)` handle can carry
+  extra inputs/options, and matches are auto-bound per branch. `stage.fanout`
+  does the same inside a stage.
 - `flow.any_of(a, b)` wakes on alternatives; `flow.join(a, b, key=...)` wakes
   once when every joined type exists for a key. A join lists each artifact type
   once; if two same-type artifacts with distinct ids share a key at runtime the
@@ -223,6 +232,8 @@ A ladder: start at the top, descend only when needed.
 | Need | Use |
 | --- | --- |
 | One typed transformation | `flow.node(fn, inputs={"x": port})` returning a model/`Artifact`/`Linked` |
+| Linear A -> B -> C chain | `flow.chain(source, f1, f2, ...)` (auto-binds each step's compatible unbound input; `stage.chain(...)` inside a stage) |
+| Parallel branches from one source | `flow.fanout(source, f1, f2, ...)` / `stage.fanout(...)` (ordered handles, auto-bound; combine with `join`/`any_of`) |
 | Route a union result | `node.case(Model)` |
 | Any-of / all-of fan-in | `flow.any_of(...)` / `flow.join(..., key=...)` |
 | Lifecycle/filter/debounce/read-only/subclasses | port `.changed` / `.where` / `.debounce` / `.readonly` / `.subclasses` |

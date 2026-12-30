@@ -1,6 +1,6 @@
 """tour — a compact feature tour of reactifact.
 
-Nineteen independent scenes, all runnable offline:
+Twenty-two independent scenes, all runnable offline:
 
 - `state`      — typed artifacts, version history, diff, compaction;
 - `reactive`   — typed inputs, `Latest`, read-only typed inputs, debounced fan-out;
@@ -22,7 +22,10 @@ Nineteen independent scenes, all runnable offline:
 - `validate`   — static reads/produces contract check;
 - `memory`     — namespaced long-term memory with search/TTL;
 - `catalog`    — tool metadata, lazy groups, selective load, search/invoke,
-                 per-round tool selector and target-named trace observations.
+                 per-round tool selector and target-named trace observations;
+- `flow_wiring` — `flow.chain`, `flow.fanout` and `flow.join` typed wiring;
+- `quarantine` — explicit quarantine marker, owner queue and disposition;
+- `scenario`   — trace-to-scenario extraction, redaction and verification.
 
 Run:  .venv/bin/python -m examples.tour.main
       .venv/bin/python -m examples.tour.main --scene state
@@ -47,15 +50,18 @@ from .scenes import (
     run_durable,
     run_events,
     run_experiment_scene,
+    run_flow_wiring,
     run_hitl,
     run_keyed_resources,
     run_knowledge_scene,
     run_map_reduce_scene,
     run_memory_scene,
     run_model,
+    run_quarantine_scene,
     run_reactive,
     run_replay_scene,
     run_resilience,
+    run_scenario_scene,
     run_state,
     run_subflow_scene,
     run_swarm_scene,
@@ -87,6 +93,9 @@ SCENES = (
     "validate",
     "memory",
     "catalog",
+    "flow_wiring",
+    "quarantine",
+    "scenario",
 )
 
 
@@ -265,6 +274,34 @@ def _print_catalog(report: dict[str, Any]) -> None:
     )
 
 
+def _print_flow_wiring(report: dict[str, Any]) -> None:
+    print("flow_wiring — flow.chain, flow.fanout and flow.join")
+    print(f"  chain / fanout:       {report['chain']} / {report['fanout']}")
+    print(f"  groups:               {', '.join(report['groups'])}")
+    print(f"  reviewed / allowed:   {report['reviewed']} / {report['allowed']}")
+    print(f"  answer:               {report['answer']}")
+
+
+def _print_quarantine(report: dict[str, Any]) -> None:
+    print("quarantine — explicit marker, owner queue and disposition")
+    print(f"  markers / receipts:   {report['marker_count']} / {report['receipts']}")
+    print(f"  owner:                {report['owner']}")
+    print(
+        f"  status before/after:  {report['status_before']} -> {report['status_after']}"
+    )
+    print(f"  disposition actor:    {report['actor']} ({report['reason']})")
+    print(f"  open after:           {report['open_after']}")
+
+
+def _print_scenario(report: dict[str, Any]) -> None:
+    print("scenario — trace-to-scenario extraction and verification")
+    print(f"  trace / outcome:      {report['trace_id']} / {report['outcome']}")
+    print(f"  redacted token:       {report['redacted_token']}")
+    print(f"  written types:        {', '.join(report['written_types'])}")
+    print(f"  verified answer:      {report['verified_text']}")
+    print(f"  verified:             {report['verified']}")
+
+
 async def _run(args: argparse.Namespace) -> int:
     provider = from_env() if args.llm else None
     if args.llm and provider is None:
@@ -310,6 +347,12 @@ async def _run(args: argparse.Namespace) -> int:
             _print_memory(await run_memory_scene())
         if args.scene in ("all", "catalog"):
             _print_catalog(await run_catalog_scene())
+        if args.scene in ("all", "flow_wiring"):
+            _print_flow_wiring(await run_flow_wiring())
+        if args.scene in ("all", "quarantine"):
+            _print_quarantine(await run_quarantine_scene())
+        if args.scene in ("all", "scenario"):
+            _print_scenario(await run_scenario_scene())
     finally:
         aclose = getattr(provider, "aclose", None)
         if aclose is not None:

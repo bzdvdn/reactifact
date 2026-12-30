@@ -58,8 +58,9 @@ effect ledger + outbox dispatcher, warehouse table-snapshot receipts,
 token-aware context/history compaction, shared `PostgresPool`, trace-to-test
 fixture filters/redaction, HMAC/HTTP attestation verifiers, JSON/SQLite sources
 and live warehouse adapters, `ToolPacing` rate limits/circuit breakers,
-provider token counters, and live SSE trace updates with multi-run compare and
-grouping. See [CHANGELOG.md](CHANGELOG.md) and [Roadmap](docs/roadmap.md).
+provider token counters, live SSE trace updates with multi-run compare and
+grouping, and `flow.chain`/`flow.fanout` typed wiring sugar. See
+[CHANGELOG.md](CHANGELOG.md) and [Roadmap](docs/roadmap.md).
 
 <p align="center">
   <img src="docs/img/reactifact-flow-hero.gif" alt="Reactifact Flow runtime: typed Flow stages and an auditable trace receipt with typed outputs, steps and replay hash" width="1000">

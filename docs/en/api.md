@@ -57,6 +57,8 @@ app = flow.compile(config=RunConfig(traces=True))
 | `flow.input(Model)` | declare an external typed input port |
 | `flow.watch(Model)` | observe-only typed port |
 | `flow.node(fn, *, name=, inputs=, provenance=, scope=, priority=, concurrency_limit=, capabilities=, retry=, timeout=, expectations=, aggregate_expectations=, on_expectation_violation=, quarantine_policy=)` | mount a sync/async typed callable; returns `NodeHandle` |
+| `flow.chain(source, *steps)` / `stage.chain(source, *steps)` | linear typed wiring sugar: mounts callable steps (or uses pre-mounted `NodeHandle`s), binds each step's single compatible unbound parameter to the previous output, returns the last `NodeHandle`; ambiguous/missing matches raise `TypeError`; still normal reactive `created` wiring |
+| `flow.fanout(source, *steps)` / `stage.fanout(source, *steps)` | mount several independent consumers of one source (callables or pre-mounted `NodeHandle`s), auto-binding each branch's single compatible unbound parameter; returns ordered `tuple[NodeHandle, ...]`; ambiguous/missing matches raise `TypeError` with rollback; normal reactive wiring |
 | `NodeHandle` | `.created` / `.updated` / `.changed` / `.deleted` typed ports; `.case(Model)` for union results; `.in_(Model)` for `connect` |
 | `Port[T]` | `.created`, `.updated`, `.changed`, `.deleted`; `.where(pred)`, `.debounce()`, `.readonly()`, `.subclasses()`, `.trigger` |
 | `flow.any_of(*ports)` / `flow.join(*ports, key=..., debounce=..., on_duplicate=...)` | alternative fan-in / correlated all-of barrier; duplicate type rejected, ambiguous runtime matches raise `AmbiguousJoinError` unless `LatestBy(...)`/selector is explicit |

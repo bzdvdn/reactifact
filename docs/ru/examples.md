@@ -397,7 +397,7 @@ uv run python -m examples.masking --live   # OPENROUTER_API_KEY / OPENAI_BASE_UR
 uv run python -m examples.tool_loop_policy
 ```
 
-## `tour` — примитивы фреймворка в девятнадцати маленьких сценах
+## `tour` — примитивы фреймворка в двадцати двух маленьких сценах
 
 **Что показывает:** то, что легко пропустить в большом приложении:
 типизированные артефакты с `version_history` / `diff` / `compact`;
@@ -411,11 +411,13 @@ Context с trace-ссылкой на родительский run; MapReduce fan
 peer-to-peer swarm handoff, tool record/replay через `Runtime.replay_run`, A/B
 эксперимент с выбором победителя, typed DI через `ResourceKey` (`Annotated[T, KEY]`),
 статическую проверку контрактов, namespaced long-term memory, офлайн
-knowledge-пайплайн с hybrid-retrieval и метриками и сцену каталога
+knowledge-пайплайн с hybrid-retrieval и метриками, сцену каталога
 инструментов (metadata, ленивые группы, выборочный `load_tools`,
 `search_tools`/`invoke_tool`, per-round `tool_selector` и trace с реальным
-именем target-инструмента). Все сцены по умолчанию офлайн, а `model` идёт через
-провайдера только с `--llm`.
+именем target-инструмента), а также `flow_wiring` (`flow.chain`, `flow.fanout`,
+`flow.join`), `quarantine` (явный marker/queue/disposition) и `scenario`
+(`scenario_from_trace` с редакцией, written types и `verify`). Все сцены по
+умолчанию офлайн, а `model` идёт через провайдера только с `--llm`.
 
 ```bash
 uv run python -m examples.tour.main                 # все сцены, офлайн
@@ -436,6 +438,9 @@ uv run python -m examples.tour.main --scene experiment
 uv run python -m examples.tour.main --scene validate
 uv run python -m examples.tour.main --scene memory
 uv run python -m examples.tour.main --scene catalog
+uv run python -m examples.tour.main --scene flow_wiring
+uv run python -m examples.tour.main --scene quarantine
+uv run python -m examples.tour.main --scene scenario
 uv run python -m examples.tour.main --llm --scene model
 ```
 

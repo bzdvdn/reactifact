@@ -9,15 +9,18 @@ from examples.tour.scenes import (
     run_durable,
     run_events,
     run_experiment_scene,
+    run_flow_wiring,
     run_hitl,
     run_keyed_resources,
     run_knowledge_scene,
     run_map_reduce_scene,
     run_memory_scene,
     run_model,
+    run_quarantine_scene,
     run_reactive,
     run_replay_scene,
     run_resilience,
+    run_scenario_scene,
     run_state,
     run_subflow_scene,
     run_swarm_scene,
@@ -256,3 +259,46 @@ def test_keyed_resources_scene_uses_keyed_di() -> None:
     assert "runbook:restart the worker" in report["text"]
     assert "postmortem:OOMKilled" in report["text"]
     assert report["text"].endswith("[archive:2/50]")
+
+
+def test_flow_wiring_scene_uses_chain_fanout_and_join() -> None:
+    report = asyncio.run(run_flow_wiring())
+
+    assert report["chain"] == ["draft", "review"]
+    assert report["fanout"] == ["check_policy", "measure"]
+    assert report["groups"] == [
+        "draft",
+        "review",
+        "check_policy",
+        "measure",
+        "compose",
+    ]
+    assert report["reviewed"] == "REFUND 42"
+    assert report["allowed"] is True
+    assert report["length"] == 9
+    assert report["answer"] == "REFUND 42|allowed=True|len=9"
+
+
+def test_quarantine_scene_marks_and_disposes() -> None:
+    report = asyncio.run(run_quarantine_scene())
+
+    assert report["marker_count"] == 1
+    assert report["receipts"] == 0
+    assert report["owner"] == "team:payments"
+    assert report["status_before"] == "unresolved"
+    assert report["status_after"] == "acknowledged"
+    assert report["actor"] == "ops"
+    assert report["reason"] == "reviewed"
+    assert report["open_after"] == 0
+
+
+def test_scenario_scene_redacts_and_verifies() -> None:
+    report = asyncio.run(run_scenario_scene())
+
+    assert report["trace_id"]
+    assert report["outcome"] == "completed"
+    assert report["redacted_token"] == "[redacted]"
+    assert report["written_types"] == ["Answer"]
+    assert report["agents"] == ["answer"]
+    assert report["verified_text"] == "HELLO"
+    assert report["verified"] is True

@@ -116,6 +116,24 @@ class FlowStage:
             stage=self._spec,
         )
 
+    def chain(
+        self,
+        source: Any,
+        *steps: Callable[..., object] | NodeHandle[Any],
+    ) -> NodeHandle[Any]:
+        """Mount a linear chain of nodes inside this stage; return the last."""
+        self._require_open()
+        return self._flow._chain(source, *steps, stage=self._spec)
+
+    def fanout(
+        self,
+        source: Any,
+        *steps: Callable[..., object] | NodeHandle[Any],
+    ) -> tuple[NodeHandle[Any], ...]:
+        """Mount independent consumers of one source inside this stage."""
+        self._require_open()
+        return self._flow._fanout(source, *steps, stage=self._spec)
+
     def input(self, model: type[U], *, name: str | None = None) -> Port[U]:
         self._require_open()
         return self._flow.input(model, name=name)

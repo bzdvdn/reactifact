@@ -242,6 +242,15 @@ _Last reviewed: 2026-12-30 (0.47.0 released)._
     /api/traces/compare`, `diff_traces_many`, first divergence); run detail
     keeps view/search/quick-filter in the URL and compares with the previous
     run in the session.
+  - **Flow wiring sugar.** `flow.chain(source, *steps)` and
+    `flow.fanout(source, *steps)` (plus stage variants) auto-wire a linear typed
+    sequence or independent branches from callables or pre-mounted
+    `NodeHandle`s (extra inputs/options stay on the handle); ambiguous/missing
+    matches raise `TypeError` with authoring rollback, while links remain
+    reactive `created` wiring. Trace/contracts P0 polish adds scenario export,
+    waterfall controls, contracts snapshot/diff and live-update banners;
+    composable observability surfaces ship via
+    `create_observability_router`/`mount_observability`.
 - **Remaining 0.47+ additive line.** Still open: further trace UX polish,
   broader connector breadth for niche systems, and the 1.0 API freeze. Durable
   execution and a distributed runner stay deferred (post-1.0 or a separate

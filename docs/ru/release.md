@@ -42,8 +42,11 @@ Changelog). При бампе версии:
   аттестаций; `JSONSource`/`SQLiteSource` и живые SQLite/PostgreSQL
   warehouse-адаптеры; `ToolPacing` с рейт-лимитами/circuit breaker'ами;
   provider-aware token-счётчики (`reactifact.token_counters`); live
-  SSE-обновления трейсов, multi-run compare и группировка списка. Аддитивно:
-  без breaking-изменений.
+  SSE-обновления трейсов, multi-run compare и группировка списка; sugar
+  `flow.chain`/`flow.fanout` (`FlowStage.chain`/`fanout`) для типизированной
+  проводки;
+  trace/contracts P0 polish и композиция `create_observability_router`.
+  Аддитивно: без breaking-изменений.
 - **0.46.0** — provider parity и надёжность tooling'а: native tool calling для
   Anthropic/Gemini, reasoning/thinking отдельно в `LLMResponse.reasoning`/
   `LLMCall.reasoning`, structured output через forced-tool Anthropic и

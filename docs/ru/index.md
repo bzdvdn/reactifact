@@ -14,7 +14,8 @@
 **Недавнее (0.47.0)** — аддитивный операционный слой: `ToolPolicy` → HITL,
 очередь quarantine и retention, PostgreSQL effect ledger/outbox, token-aware
 компакция, общий `PostgresPool`, удобства trace-to-test, адаптеры
-аттестаций/источников/warehouse и `ToolPacing`. Без breaking-изменений; см.
+аттестаций/источников/warehouse, `ToolPacing` и `flow.chain`/`flow.fanout` —
+sugar для типизированной проводки. Без breaking-изменений; см.
 [CHANGELOG](https://github.com/bzdvdn/reactifact/blob/master/CHANGELOG.md).
 
 ## Выберите путь

@@ -397,6 +397,171 @@ class Flow:
             stage=None,
         )
 
+    def chain(
+        self,
+        source: PortLike,
+        *steps: Callable[..., object] | NodeHandle[Any],
+    ) -> NodeHandle[Any]:
+        """Mount a linear chain starting from ``source``; return the last node.
+
+        A step is a sync/async typed callable or an already mounted
+        ``NodeHandle``. Each step's single compatible unbound input parameter is
+        bound to the previous output port (the same type inference as
+        ``flow.connect``), so a plain A -> B -> C sequence needs no explicit
+        ``inputs=`` mapping. Pre-mount a node with ``flow.node(fn, inputs={...})``
+        to attach extra inputs or options, then pass that handle as a step.
+
+        This is wiring sugar only: every link wakes on the previous node's
+        default ``created`` port, preserving normal reactive scheduling and
+        provenance. Ambiguous or missing compatible parameters raise ``TypeError``
+        rather than guessing.
+        """
+        if self._stages:
+            raise ValueError(
+                f"Flow {self.name!r} declares stages; add nodes with "
+                "stage.node(...), stage.chain(...) or stage.fanout(...)"
+            )
+        return self._chain(source, *steps, stage=None)
+
+    def fanout(
+        self,
+        source: PortLike,
+        *steps: Callable[..., object] | NodeHandle[Any],
+    ) -> tuple[NodeHandle[Any], ...]:
+        """Mount independent consumers of one source; return handles in order.
+
+        Each step is a sync/async typed callable or a pre-mounted
+        ``NodeHandle``; its single compatible unbound input parameter is bound
+        to ``source`` (the same type inference as ``flow.connect``), so one
+        artifact can feed several branches without repeating ``inputs=``. A
+        pre-mounted handle can carry extra inputs or options.
+
+        This is wiring sugar only: all branches keep normal reactive
+        scheduling/provenance on the source port. Ambiguous or missing matches
+        raise ``TypeError`` and roll back nodes mounted in this call.
+        """
+        if self._stages:
+            raise ValueError(
+                f"Flow {self.name!r} declares stages; add nodes with "
+                "stage.node(...), stage.chain(...) or stage.fanout(...)"
+            )
+        return self._fanout(source, *steps, stage=None)
+
+    def _chain(
+        self,
+        source: PortLike,
+        *steps: Callable[..., object] | NodeHandle[Any],
+        stage: _StageSpec | None,
+    ) -> NodeHandle[Any]:
+        if not steps:
+            raise ValueError(f"Flow {self.name!r}: Flow.chain needs at least one step")
+        self._validate_auto_source(source, "chain")
+        previous: PortLike = source
+        last: NodeHandle[Any] | None = None
+        nodes_before = len(self._nodes)
+        stage_before = len(stage.nodes) if stage is not None else 0
+        try:
+            for step in steps:
+                node = self._mount_auto_step(step, stage=stage, helper="chain")
+                self._bind_auto_input(node.spec, previous, helper="chain")
+                previous = node
+                last = node
+        except Exception:
+            self._rollback_auto_nodes(nodes_before, stage, stage_before)
+            raise
+        assert last is not None
+        return last
+
+    def _fanout(
+        self,
+        source: PortLike,
+        *steps: Callable[..., object] | NodeHandle[Any],
+        stage: _StageSpec | None,
+    ) -> tuple[NodeHandle[Any], ...]:
+        if not steps:
+            raise ValueError(f"Flow {self.name!r}: Flow.fanout needs at least one step")
+        self._validate_auto_source(source, "fanout")
+        nodes_before = len(self._nodes)
+        stage_before = len(stage.nodes) if stage is not None else 0
+        handles: list[NodeHandle[Any]] = []
+        try:
+            for step in steps:
+                node = self._mount_auto_step(step, stage=stage, helper="fanout")
+                self._bind_auto_input(node.spec, source, helper="fanout")
+                handles.append(node)
+        except Exception:
+            self._rollback_auto_nodes(nodes_before, stage, stage_before)
+            raise
+        return tuple(handles)
+
+    def _validate_auto_source(self, source: PortLike, helper: str) -> None:
+        if not isinstance(source, (Port, NodeHandle, AnyOfPort)):
+            raise TypeError(
+                f"Flow {self.name!r}: Flow.{helper} source must be a port or NodeHandle"
+            )
+        if source.flow is not self:
+            raise TypeError(
+                f"Flow {self.name!r}: Flow.{helper} source belongs to another flow"
+            )
+
+    def _mount_auto_step(
+        self,
+        step: Callable[..., object] | NodeHandle[Any],
+        *,
+        stage: _StageSpec | None,
+        helper: str,
+    ) -> NodeHandle[Any]:
+        if isinstance(step, NodeHandle):
+            if step.flow is not self:
+                raise TypeError(
+                    f"Flow {self.name!r}: {helper} step {step.name!r} belongs to "
+                    "another flow"
+                )
+            return step
+        if callable(step):
+            return self._add_node(step, stage=stage)
+        raise TypeError(
+            f"Flow {self.name!r}: {helper} steps must be callables or NodeHandles"
+        )
+
+    def _rollback_auto_nodes(
+        self,
+        nodes_before: int,
+        stage: _StageSpec | None,
+        stage_before: int,
+    ) -> None:
+        if len(self._nodes) > nodes_before:
+            del self._nodes[nodes_before:]
+            if stage is not None:
+                del stage.nodes[stage_before:]
+            self._touch()
+
+    def _bind_auto_input(
+        self,
+        spec: _NodeSpec,
+        source: PortLike,
+        *,
+        helper: str,
+    ) -> None:
+        matches: list[str] = []
+        for param, annotation in spec.hints.items():
+            if param in spec.bindings or param not in spec.signature.parameters:
+                continue
+            try:
+                _validate_binding(self.name, spec.name, param, annotation, source)
+            except TypeError:
+                continue
+            matches.append(param)
+        if len(matches) == 1:
+            self._bind_input(spec, matches[0], source)
+            return
+        names = ", ".join(matches) or "none"
+        raise TypeError(
+            f"Flow {self.name!r}: cannot auto-bind {helper} input to node "
+            f"{spec.name!r}; matching unbound parameters: {names}; pre-mount a "
+            "node with flow.node(..., inputs=...) or bind it with flow.connect(...)"
+        )
+
     def _add_node(
         self,
         fn: Callable[..., object],

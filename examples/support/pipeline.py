@@ -78,16 +78,17 @@ FLOW = Flow(
 _question = FLOW.input(Question)
 _order_node = FLOW.node(
     lookup_order,
-    inputs={"question": _question},
     name="lookup-order",
     provenance=None,
 )
 _policy_node = FLOW.node(
     retrieve_policy,
-    inputs={"question": _question},
     name="retrieve-policy",
     provenance=None,
 )
+# One question fans out to two independent branches; `flow.join` below waits
+# for both before `decide`.
+_order_node, _policy_node = FLOW.fanout(_question, _order_node, _policy_node)
 _order = _order_node.case(Order)
 _reply_direct = _order_node.case(Reply)
 _policy = _policy_node.case(Policy)

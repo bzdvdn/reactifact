@@ -10,6 +10,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 
 ### Added
 
+- **Flow wiring sugar.** `flow.chain(source, *steps)` /
+  `FlowStage.chain(source, *steps)` mount a linear typed sequence, returning the
+  last `NodeHandle`; `flow.fanout(source, *steps)` /
+  `FlowStage.fanout(source, *steps)` mount independent consumers of one source
+  and return ordered handles. Both accept callables or pre-mounted
+  `NodeHandle`s (for extra inputs/options), auto-bind each step's single
+  compatible unbound parameter, raise `TypeError` with authoring rollback on
+  ambiguous/missing matches, and keep normal reactive `created` semantics.
 - **Trace/contracts P0 polish.** Run detail exports a `TraceScenario` JSON via
   `GET /api/traces/{id}/scenario` (seed types, redaction, max string chars) and
   adds Waterfall controls for first error / slowest span / critical path +

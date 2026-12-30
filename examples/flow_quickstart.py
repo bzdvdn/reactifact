@@ -49,13 +49,14 @@ def draft_reply(
 
 flow = Flow(name="support")
 ticket = flow.input(Ticket)
-check = flow.node(check_policy, inputs={"ticket": ticket}, name="check_policy")
-decision = flow.node(decide, inputs={"check": check}, name="decide")
-reply = flow.node(
+draft_node = flow.node(
     draft_reply,
-    inputs={"decision": decision, "ticket": ticket.readonly()},
+    inputs={"ticket": ticket.readonly()},
     name="draft_reply",
 )
+# `flow.chain` auto-binds each step's typed input to the previous output;
+# the pre-mounted reply node keeps its extra read-only `ticket` input.
+reply = flow.chain(ticket, check_policy, decide, draft_node)
 flow.output(reply)
 
 

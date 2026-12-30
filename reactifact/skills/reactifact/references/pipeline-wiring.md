@@ -33,6 +33,20 @@ flow.output(answer)
 - `flow.watch(Model)` declares an extra observe-only type; pass
   `allow_cycles=True` or a list of expected cycle types to suppress warnings.
 
+`flow.chain(source, f1, f2, ...)` is linear wiring sugar for a plain
+A -> B -> C sequence: it mounts callable steps (or uses pre-mounted
+`NodeHandle`s), binds each step's single compatible unbound input parameter to
+the previous output, and returns the last node. Use a pre-mounted
+`flow.node(fn, inputs={...})` handle as a step when it needs extra inputs or
+options; ambiguous/missing compatible parameters raise `TypeError`. Links still
+wake on the normal `created` port, so scheduling remains reactive.
+
+`flow.fanout(source, f1, f2, ...)` is the parallel counterpart: it mounts
+several independent consumers of one source (callables or pre-mounted
+`NodeHandle`s), auto-binds each branch, and returns handles in order; feed them
+to `flow.join(...)`/`flow.any_of(...)` or connect downstream. `stage.fanout(...)`
+works inside a stage; ambiguous/missing matches raise `TypeError` with rollback.
+
 `flow.validate()` returns a report; `flow.compile()` validates by default.
 `validate=False` is for a deliberately partial/dynamic graph; `strict=True`
 also rejects warnings.
@@ -144,6 +158,8 @@ schemas; `flow.mermaid()` renders the declared topology.
 | Need | Use |
 | --- | --- |
 | one typed transformation | `flow.node(fn, inputs={...})` |
+| linear A -> B -> C chain | `flow.chain(source, f1, f2, ...)` / `stage.chain(...)` |
+| parallel branches from one source | `flow.fanout(source, f1, f2, ...)` / `stage.fanout(...)` |
 | multiple outputs from a node | return a tuple/list of models or `Artifact`s |
 | route a union result | `node.case(Model)` |
 | one of several runtime type variants | `flow.any_of(...)` |
