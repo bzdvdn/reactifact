@@ -2697,13 +2697,7 @@
         "required": false
       }
     ],
-    "AggregateOp": [
-      {
-        "kind": "VAR_POSITIONAL",
-        "name": "values",
-        "required": true
-      }
-    ],
+    "AggregateOp": "enum:COUNT,SUM,MIN,MAX,MEAN,ALL,ANY,DISTINCT_COUNT",
     "AmbiguousJoinError": [
       {
         "kind": "POSITIONAL_OR_KEYWORD",
@@ -3294,13 +3288,7 @@
         "required": true
       }
     ],
-    "EventType": [
-      {
-        "kind": "VAR_POSITIONAL",
-        "name": "values",
-        "required": true
-      }
-    ],
+    "EventType": "enum:ARTIFACT_CREATED,ARTIFACT_UPDATED,ARTIFACT_DELETED,ARTIFACT_STALE",
     "Expectation": [
       {
         "kind": "KEYWORD_ONLY",
@@ -3358,13 +3346,7 @@
         "required": false
       }
     ],
-    "ExpectationAction": [
-      {
-        "kind": "VAR_POSITIONAL",
-        "name": "values",
-        "required": true
-      }
-    ],
+    "ExpectationAction": "enum:BLOCK,FLAG,QUARANTINE",
     "ExpectationManifest": [
       {
         "kind": "KEYWORD_ONLY",
@@ -3382,13 +3364,7 @@
         "required": false
       }
     ],
-    "ExpectationOp": [
-      {
-        "kind": "VAR_POSITIONAL",
-        "name": "values",
-        "required": true
-      }
-    ],
+    "ExpectationOp": "enum:EQ,NE,IN,NOT_IN,EXISTS,NOT_EXISTS,GT,GE,LT,LE,CONTAINS,MATCHES",
     "ExpectationRegistry": [],
     "ExpectationResult": [
       {
@@ -4277,13 +4253,7 @@
         "required": false
       }
     ],
-    "QuarantineDispositionKind": [
-      {
-        "kind": "VAR_POSITIONAL",
-        "name": "values",
-        "required": true
-      }
-    ],
+    "QuarantineDispositionKind": "enum:COMPENSATED,RELEASED,ACKNOWLEDGED,EXPIRED",
     "QuarantineMarker": [
       {
         "kind": "KEYWORD_ONLY",
@@ -4495,13 +4465,7 @@
         "required": false
       }
     ],
-    "QuarantineQueueStatus": [
-      {
-        "kind": "VAR_POSITIONAL",
-        "name": "values",
-        "required": true
-      }
-    ],
+    "QuarantineQueueStatus": "enum:UNRESOLVED,COMPENSATED,RELEASED,ACKNOWLEDGED,EXPIRED",
     "QuarantineRetentionPolicy": [
       {
         "kind": "KEYWORD_ONLY",
@@ -4546,13 +4510,7 @@
         "required": true
       }
     ],
-    "RelationName": [
-      {
-        "kind": "VAR_POSITIONAL",
-        "name": "values",
-        "required": true
-      }
-    ],
+    "RelationName": "enum:SUPPORTED_BY,DERIVED_FROM,EXTRACTED_FROM,MATERIALIZED_FROM,RESOLVED_FROM,CALCULATED_FROM,REFUTED_BY,CONTRADICTED_BY",
     "RelationSpec": [
       {
         "kind": "POSITIONAL_OR_KEYWORD",
@@ -4798,13 +4756,7 @@
         "required": false
       }
     ],
-    "RunOutcome": [
-      {
-        "kind": "VAR_POSITIONAL",
-        "name": "values",
-        "required": true
-      }
-    ],
+    "RunOutcome": "enum:COMPLETED,ITERATIONS_EXHAUSTED,BUDGET_RUNS_EXCEEDED,BUDGET_TIME_EXCEEDED,BUDGET_TOKENS_EXCEEDED,BUDGET_COST_EXCEEDED,QUOTA_EXCEEDED,STOPPED",
     "RunResult": [
       {
         "kind": "POSITIONAL_OR_KEYWORD",

@@ -18,6 +18,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   `NodeHandle`s (for extra inputs/options), auto-bind each step's single
   compatible unbound parameter, raise `TypeError` with authoring rollback on
   ambiguous/missing matches, and keep normal reactive `created` semantics.
+- **CI hardening.** The PostgreSQL legacy-table guard now applies only when
+  targeting the default `reactifact` schema, so explicit custom schemas are not
+  blocked by tables in the connection's current schema. The public API snapshot
+  pins enum classes by member names instead of interpreter-dependent
+  `inspect.signature` output (fixing Python 3.11 vs 3.12+).
 - **Trace/contracts P0 polish.** Run detail exports a `TraceScenario` JSON via
   `GET /api/traces/{id}/scenario` (seed types, redaction, max string chars) and
   adds Waterfall controls for first error / slowest span / critical path +

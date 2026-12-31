@@ -190,6 +190,38 @@ def test_prepare_rejects_legacy_tables_in_current_schema() -> None:
         )
 
 
+def test_prepare_custom_schema_ignores_legacy_tables_in_default_schema() -> None:
+    cursor = _Cursor(
+        {
+            "SELECT c.relname": [],
+            "SELECT 1 FROM pg_namespace": [],
+        }
+    )
+    original_execute = cursor.execute
+
+    async def execute(sql: str, args: tuple[Any, ...] = ()) -> None:
+        await original_execute(sql, args)
+        if sql == "SELECT current_schema()":
+            cursor._rows = [("reactifact",)]
+        elif sql.startswith("SELECT c.relname") and args and args[0] == "reactifact":
+            cursor._rows = [("runs",), ("spans",)]
+
+    cursor.execute = execute  # type: ignore[method-assign]
+    asyncio.run(
+        prepare_pg_schema_async(
+            cursor,
+            schema="tenant_analytics",
+            tables=("runs", "spans"),
+            legacy_tables=("runs", "spans"),
+        )
+    )
+    assert not any(sql == "SELECT current_schema()" for sql, _ in cursor.executed)
+    assert any(
+        sql == 'CREATE SCHEMA IF NOT EXISTS "tenant_analytics"'
+        for sql, _ in cursor.executed
+    )
+
+
 def test_prepare_schema_permission_error_is_actionable() -> None:
     cursor = _Cursor(
         {

@@ -5,10 +5,10 @@ their tables (``runs``, ``spans``, ``kv_entries``, ...) do not land in a shared
 application's ``public`` schema by accident. Set ``schema=None`` to keep the old
 unqualified/search_path behaviour, or pass ``schema="public"`` explicitly.
 
-Before an empty target schema is populated, the guard checks the connection's
-legacy ``current_schema()`` for the old tables and refuses to silently hide
-existing data. The error tells the caller to select the legacy schema or move
-the tables.
+Before an empty default ``reactifact`` schema is populated, the guard checks
+the connection's legacy ``current_schema()`` for the old tables and refuses to
+silently hide existing data. The error tells the caller to select the legacy
+schema or move the tables.
 """
 
 from __future__ import annotations
@@ -132,7 +132,7 @@ async def prepare_pg_schema_async(
     if schema is None:
         return
     existing = await _async_tables(cur, schema, tables)
-    if not existing and legacy_tables:
+    if not existing and legacy_tables and schema == DEFAULT_PG_SCHEMA:
         await cur.execute("SELECT current_schema()")
         row = await cur.fetchone()
         legacy_schema = str(row[0]) if row and row[0] else ""
@@ -160,7 +160,7 @@ def prepare_pg_schema(
     if schema is None:
         return
     existing = _sync_tables(cursor, schema, tables)
-    if not existing and legacy_tables:
+    if not existing and legacy_tables and schema == DEFAULT_PG_SCHEMA:
         cursor.execute("SELECT current_schema()")
         row = cursor.fetchone()
         legacy_schema = str(row[0]) if row and row[0] else ""
@@ -196,7 +196,7 @@ async def prepare_pg_schema_connection_async(
         return [str(row[0]) for row in rows]
 
     existing = await fetch_rows(schema, tables)
-    if not existing and legacy_tables:
+    if not existing and legacy_tables and schema == DEFAULT_PG_SCHEMA:
         cursor = await connection.execute("SELECT current_schema()")
         row = await cursor.fetchone()
         legacy_schema = str(row[0]) if row and row[0] else ""

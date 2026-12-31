@@ -21,6 +21,7 @@ and a CHANGELOG entry (see `docs/en/api-stability.md`).
 from __future__ import annotations
 
 import ast
+import enum
 import inspect
 import json
 import os
@@ -161,6 +162,10 @@ def _collect_modules() -> dict[str, list[str]]:
 
 
 def _signature_shape(obj: Any) -> list[dict[str, Any]] | str:
+    # `inspect.signature(SomeEnum)` differs across Python versions (EnumMeta
+    # changed); pin member names instead so the snapshot is interpreter-stable.
+    if inspect.isclass(obj) and issubclass(obj, enum.Enum):
+        return "enum:" + ",".join(member.name for member in obj)
     try:
         signature = inspect.signature(obj)
     except (TypeError, ValueError) as exc:  # pragma: no cover - defensive
@@ -274,3 +279,9 @@ if __name__ == "__main__":
         raise SystemExit(2)
     _write_snapshot()
     print(f"wrote {SNAPSHOT}")
+
+
+def test_enum_signatures_are_member_names() -> None:
+    actual = _collect()
+    for name in ("AggregateOp", "EventType", "ExpectationAction", "RunOutcome"):
+        assert actual["signatures"][name].startswith("enum:")
