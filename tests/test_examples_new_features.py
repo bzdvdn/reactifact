@@ -133,6 +133,21 @@ def test_support_quarantine_scenario_seeds_owned_review_queue(
     assert item["age_ms"] is not None
 
 
+def test_article_047_example_runs_offline() -> None:
+    from examples.article_047 import chain_and_fanout_demo, quarantine_demo
+
+    assert chain_and_fanout_demo() == "REFUND 42|allowed=True|len=9"
+    report = quarantine_demo()
+    assert report == {
+        "markers": 1,
+        "receipts": 0,
+        "owner": "team:payments",
+        "status_before": "unresolved",
+        "status_after": "acknowledged",
+        "actor": "ops",
+    }
+
+
 def test_support_refund_ledger_can_opt_into_postgres_effect_ledger(
     monkeypatch: Any,
     tmp_path: Path,

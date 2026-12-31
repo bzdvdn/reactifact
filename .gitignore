@@ -28,3 +28,4 @@ htmlcov/
 *.db
 *.jsonl
 .scratch
+.media/
