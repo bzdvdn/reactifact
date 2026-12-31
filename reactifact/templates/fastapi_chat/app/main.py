@@ -13,6 +13,7 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
+from reactifact.web import create_observability_router
 
 from app.agent.pipeline import build_flow
 from app.api.routes.chat import router as chat_router
@@ -23,7 +24,6 @@ from app.bootstrap import (
 )
 from app.config import Settings, get_settings
 from app.security import get_current_user
-from reactifact.web import create_observability_router
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
