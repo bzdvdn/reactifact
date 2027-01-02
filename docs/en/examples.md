@@ -1,6 +1,6 @@
 # Examples
 
-Twenty-two runnable examples ship in `examples/` (in-repo, not packaged). Most
+Twenty-three runnable examples ship in `examples/` (in-repo, not packaged). Most
 are full applications; `tour` isolates the primitives. They are the reference
 implementations for the [recipes](recipes.md),
 [patterns](patterns.md) and the [port matrix](port-matrix.md) — canonical
@@ -43,6 +43,7 @@ transport and session persistence come from the framework.
 | `tour` | framework primitives in small scenes | learning |
 | `article_047` | 0.47 article companion: `flow.chain` / `flow.fanout` / `flow.join` and quarantine queue/disposition | offline CLI |
 | `reliability_proof` | offline proofs: provenance + deterministic replay, outbox redelivery skips a settled effect, trace → redacted regression scenario | offline CLI |
+| `fork_and_diff` | checkpoint → two forks with different style → structural diff; shared draft prefix is not re-run | offline CLI |
 
 Use this table to pick the example closest to your problem. If you read only
 three, start with `starter_app` (smallest web), `devops` (tools/authz/memory)

@@ -94,6 +94,7 @@ nav:
       - Home: en/index.md
       - Quickstart: en/quickstart.md
       - Concepts: en/concepts.md
+      - Control flow (Command/Send): en/control-flow.md
       - Multi-turn & chat: en/chat.md
       - Agent skills: en/skills.md
   - Build:

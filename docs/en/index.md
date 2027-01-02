@@ -58,6 +58,7 @@ typed wiring sugar. No breaking changes; see the
 | Verify the reliability claims | `uv run python -m examples.reliability_proof` | [Replay](replay.md), [Durability](durability.md), [Claims](claims.md) |
 | Build a knowledge assistant | [Knowledge base](knowledge.md) + recipes `add_search_sources`/`add_materialize_doc` / `examples/knowledge_formats` | [Sources](sources.md), [Examples](examples.md) |
 | Run experiments with agents | [Branching](branching.md) + `forklab` example | [Eval](eval.md), [Replay](replay.md) |
+| Fork a checkpoint and diff alternatives | `uv run python -m examples.fork_and_diff` | [Branching](branching.md), [Replay](replay.md) |
 | Build a web app | `reactifact new app my-app` + [Quickstart](quickstart.md) | [Chat](chat.md), [FastAPI template](https://github.com/bzdvdn/reactifact/tree/master/reactifact/templates/fastapi_chat) |
 | Use it in existing code | [Quickstart](quickstart.md) + `recipes.llm_step` | [Concepts](concepts.md), [Effects](effects.md) |
 | Understand the model | [Why reactifact](why-reactifact.md) | [Concepts](concepts.md), [Comparison](comparison.md) |

@@ -158,6 +158,27 @@ def test_reliability_proof_example_runs_offline() -> None:
     }
 
 
+def test_fork_and_diff_example_runs_offline() -> None:
+    from examples.fork_and_diff import run_fork_and_diff
+
+    report = asyncio.run(run_fork_and_diff())
+    assert report["checkpoint_author"] == "draft"
+    assert report["checkpoint_version"] == 1
+    assert len(report["base_calls"]) == 2
+    assert {tone: len(calls) for tone, calls in report["fork_calls"].items()} == {
+        "concise": 1,
+        "bold": 1,
+    }
+    assert report["total_calls"] == 4
+    assert report["draft_calls"] == 1
+    assert report["draft_unchanged"] is True
+    assert report["reviews"] == {
+        "concise": "CONCISE: DRAFT(distributed tracing)",
+        "bold": "BOLD: DRAFT(distributed tracing)",
+    }
+    assert set(report["diff"]["changed"]) == {"style:1", "review:1"}
+
+
 def test_article_047_example_runs_offline() -> None:
     from examples.article_047 import chain_and_fanout_demo, quarantine_demo
 

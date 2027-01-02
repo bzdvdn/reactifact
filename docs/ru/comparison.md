@@ -1,4 +1,4 @@
-# reactifact vs. LangGraph / CrewAI / обычные вызовы функций
+# reactifact vs. LangGraph / CrewAI / ActiveGraph / обычные вызовы функций
 
 Это сравнение, а не питч. reactifact ещё до 1.0 (`0.47.0`), у него один
 мейнтейнер, и нет ни хостинг-платформы, ни SaaS для трейсинга, ни маркетплейса
@@ -46,6 +46,36 @@
 - **Команда уже глубоко инвестировала в LangGraph.** Переписывать рабочую
   систему ради архитектурной чистоты почти никогда не окупается. reactifact
   лучше подходит для *нового* агента, а не как цель миграции старого.
+
+## ActiveGraph: ближайший event-sourced сосед
+
+[ActiveGraph](https://github.com/yoheinakajima/activegraph) — ещё один проект в
+той же широкой области, который стоит оценивать на своих условиях:
+event-sourced graph runtime, где объекты и типизированные связи реагируют на
+append-only event log, behavior'ы первоклассны, патчи используют optimistic
+concurrency, а запуски можно replay'ить, ветвить и структурно diff'ить.
+Apache-2.0, есть документация, packs и research-статьи; fork-and-diff — их
+самая заметная отличительная возможность.
+
+Разница в основном в том, какую модель вы хотите положить в основу:
+
+| Измерение | ActiveGraph | reactifact |
+| --- | --- | --- |
+| Состояние | append-only event log + проекция графа; типы объектов/связей — строки, Pydantic-валидация опциональна через packs | типизированные Pydantic-артефакты в версионируемом `Context`; коммиты + провенанс |
+| Статические контракты | динамические подписки на события, predicates и язык паттернов графа (Cypher subset); relation behaviors | типизированные порты + lifecycle, `flow.validate()` / `describe()` до запуска |
+| Управление потоком | подписки на события, паттерны графа, relation behaviors | union + `node.case`, `.where`, `join`/`any_of`, stages с `reopen` |
+| Аудируемость | event log = trace; replay, fork-and-diff | граф провенанса, `context_sha256`, `AuditReport`, replay, `ScenarioLab`/evals/contracts |
+| Экосистема | docs-сайт, packs, demo-приложения, статьи, сообщество | local-first ядро из 3 зависимостей; typed HITL, expectations/quarantine, evals и contracts в одном рантайме |
+| Лучше подходит | event-shaped графовые workflows, динамические связи, fork/diff-эксперименты | типизированные dataflow, где схема, контракты и receipts — суть продукта |
+
+Ни одна модель не является надмножеством другой. ActiveGraph сильнее там, где
+нужен динамический граф объектов/связей, подписки на паттерны событий и
+research-driven pack-экосистема; reactifact сильнее там, где Pydantic-типы
+должны быть контрактом графа, нужны статическая валидация, провенанс-receipts,
+воспроизводимые сценарии и typed HITL без большого стека. У нас также есть
+небольшой offline-пример
+[`fork_and_diff.py`](https://github.com/bzdvdn/reactifact/blob/master/examples/fork_and_diff.py): checkpoint → форки →
+структурный diff без повторных вызовов для общего префикса.
 
 ## Где разница реально важна
 

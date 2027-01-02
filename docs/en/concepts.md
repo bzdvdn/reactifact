@@ -133,6 +133,8 @@ flow.output(plan)
   (returning handles in order); a pre-mounted `flow.node(...)` handle can carry
   extra inputs/options, and matches are auto-bound per branch. `stage.fanout`
   does the same inside a stage.
+  See [Control flow: Command, Send and loops](control-flow.md) for the
+  LangGraph-to-Flow equivalents (`Command(goto)` / `Send` / back-edges).
 - `flow.any_of(a, b)` wakes on alternatives; `flow.join(a, b, key=...)` wakes
   once when every joined type exists for a key. A join lists each artifact type
   once; if two same-type artifacts with distinct ids share a key at runtime the

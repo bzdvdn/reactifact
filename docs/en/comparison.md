@@ -1,4 +1,4 @@
-# reactifact vs. LangGraph / CrewAI / plain function calls
+# reactifact vs. LangGraph / CrewAI / ActiveGraph / plain function calls
 
 This page is a comparison, not a pitch. reactifact is pre-1.0 (`0.47.0`), the
 ecosystem is one maintainer, and there is no hosted platform, no managed
@@ -46,6 +46,35 @@ Being upfront about this matters more than the feature table:
 - **Your team already has deep LangGraph investment.** Rewriting a working
   system for architectural purity is rarely worth it. reactifact is a better fit
   for a *new* agent, not necessarily a migration target for an old one.
+
+## ActiveGraph: the closest event-sourced neighbour
+
+[ActiveGraph](https://github.com/yoheinakajima/activegraph) is another project
+in the same broad space and worth evaluating on its own terms: an event-sourced
+graph runtime where objects and typed relations react to an append-only event
+log, behaviors are first-class, patches use optimistic concurrency, and runs can
+be replayed, forked and structurally diffed. It is Apache-2.0, ships docs, packs
+and research papers, and makes fork-and-diff its most differentiated feature.
+
+The difference is mostly which model you want as the foundation:
+
+| Dimension | ActiveGraph | reactifact |
+| --- | --- | --- |
+| State | append-only event log + graph projection; object/relation types are strings, with optional Pydantic validation via packs | typed Pydantic artifacts in a versioned `Context`; commits + provenance |
+| Static contracts | dynamic event subscriptions, predicates and a graph-pattern (Cypher subset) language; relation behaviors | typed ports + lifecycle, `flow.validate()` / `describe()` before a run |
+| Control flow | event subscriptions, graph patterns, relation behaviors | typed union + `node.case`, `.where`, `join`/`any_of`, stages with `reopen` |
+| Auditability | the event log is the trace; replay, fork-and-diff | provenance graph, `context_sha256`, `AuditReport`, replay, `ScenarioLab`/evals/contracts |
+| Ecosystem | docs site, packs, demo apps, papers, community | local-first 3-dependency core; typed HITL, expectations/quarantine, evals and contracts in one runtime |
+| Best fit | event-shaped graph workflows, dynamic relations, fork/diff experiments | typed dataflows where schemas, contracts and receipts are the product |
+
+Neither model is a superset of the other. ActiveGraph is stronger where you want
+a dynamic graph of objects/relations, event-pattern subscriptions and a
+research-driven pack ecosystem; reactifact is stronger where you want Pydantic
+types to be the graph contract, compile-time validation, provenance receipts,
+replayable scenarios and typed HITL without pulling a larger stack. We also
+ship a small offline [`fork_and_diff.py`](https://github.com/bzdvdn/reactifact/blob/master/examples/fork_and_diff.py) example
+showing checkpoint → forks → structural diff with no duplicate calls for the
+shared prefix.
 
 ## Where the difference actually matters
 

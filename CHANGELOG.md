@@ -13,6 +13,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   redelivery skipping a settled ledger effect, trace → redacted regression
   scenario); README now leads with the failure/receipt story, a capability
   table and runnable proof commands.
+- **Fork-and-diff example and docs.** `examples/fork_and_diff.py` forks a
+  checkpoint, changes a style artifact, and structurally diffs the two forks
+  without re-running the shared prefix; docs add the control-flow guide
+  (`Command`/`Send`/stage re-entry equivalents) and an ActiveGraph comparison.
 
 ## [0.47.0] — 2026-12-30
 

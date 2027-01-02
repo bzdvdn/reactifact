@@ -69,6 +69,7 @@ uv run python -m examples.reliability_proof
 | a rerun is deterministic | `reactifact demo`; `examples/reliability_proof.py` prints the same `context_sha256` |
 | a redelivered side effect is not repeated | `examples/reliability_proof.py`; [`examples/outbox`](examples/outbox) (`EffectLedger` + `LedgerOutboxDispatcher`) |
 | a production trace becomes a regression test | `examples/reliability_proof.py`; `reactifact scenario --from-trace ...` |
+| fork a checkpoint and structurally diff alternatives | `examples/fork_and_diff.py` (`checkpoint -> forks -> diff`, no shared-prefix re-run) |
 | contracts fail before a run | `reactifact check app.flow:build_flow` |
 | tests run without an API key | `FakeLLM`, `ReplayLLM`, `ScenarioLab` |
 | traces and replay stay local | `reactifact trace`, `reactifact replay` |
