@@ -1,0 +1,43 @@
+# Reactifact
+
+> Typed Flow graph runtime for auditable Python agents: typed Pydantic artifacts, provenance, deterministic replay, contracts, traces and evals built in. Local-first, three core dependencies, no API key.
+
+## Start
+
+- [Home](https://bzdvdn.github.io/reactifact/en/): product landing and quick start
+- [Quickstart](https://bzdvdn.github.io/reactifact/en/quickstart/): install, first Flow, LLM step, tools + HITL, RAG, chat
+- [Concepts](https://bzdvdn.github.io/reactifact/en/concepts/): Context, Artifact, Patch, Flow, ports, provenance
+- [Control flow](https://bzdvdn.github.io/reactifact/en/control-flow/): Command/Send/stage-reopen equivalents, loops
+- [Cookbook](https://bzdvdn.github.io/reactifact/en/cookbook/): task-first recipes
+- [Why reactifact](https://bzdvdn.github.io/reactifact/en/why-reactifact/): design argument
+- [Comparison](https://bzdvdn.github.io/reactifact/en/comparison/): vs LangGraph, CrewAI, ActiveGraph
+
+## Guides
+
+- [Patterns](https://bzdvdn.github.io/reactifact/en/patterns/): HITL, outbox, tool agents, status machines
+- [Recipes](https://bzdvdn.github.io/reactifact/en/recipes/): builders, router, approval, reflection, map_reduce
+- [Testing](https://bzdvdn.github.io/reactifact/en/testing/): ScenarioLab, goldens, faults
+- [Evaluation](https://bzdvdn.github.io/reactifact/en/eval/): datasets, metrics, judges
+- [Observability](https://bzdvdn.github.io/reactifact/en/observability/): trace store, dashboard, SSE, replay
+- [Durability & resume](https://bzdvdn.github.io/reactifact/en/durability/): sessions, checkpoints, outbox
+- [Replay](https://bzdvdn.github.io/reactifact/en/replay/): ReplayLLM, replay verification
+- [Branching & merge](https://bzdvdn.github.io/reactifact/en/branching/): branch, merge, conflicts
+- [MCP](https://bzdvdn.github.io/reactifact/en/mcp/) and [A2A](https://bzdvdn.github.io/reactifact/en/a2a/)
+- [Trust & safety](https://bzdvdn.github.io/reactifact/en/safety/)
+
+## Examples and API
+
+- [Examples](https://bzdvdn.github.io/reactifact/en/examples/): 23 runnable examples
+- [Reliability proof example](https://github.com/bzdvdn/reactifact/blob/master/examples/reliability_proof.py)
+- [Fork and diff](https://github.com/bzdvdn/reactifact/blob/master/examples/fork_and_diff.py)
+- [API reference](https://bzdvdn.github.io/reactifact/en/api/)
+- [Claims and proof](https://bzdvdn.github.io/reactifact/en/claims/)
+- [Changelog](https://github.com/bzdvdn/reactifact/blob/master/CHANGELOG.md)
+
+## For coding agents
+
+- `pip install reactifact`
+- `reactifact skills install` installs the bundled skills into a project
+- `reactifact skills list`
+- `reactifact demo` — offline demo, no API key
+- Version: 0.47.0, Python 3.11+

@@ -40,6 +40,15 @@ theme:
   logo: img/reactifact-mark-header.svg
   favicon: img/reactifact-favicon.svg
 
+extra:
+  alternate:
+    - name: English
+      link: https://bzdvdn.github.io/reactifact/en/
+      lang: en
+    - name: Русский
+      link: https://bzdvdn.github.io/reactifact/ru/
+      lang: ru
+
 markdown_extensions:
   - admonition
   - attr_list
@@ -95,6 +104,10 @@ nav:
       - Quickstart: en/quickstart.md
       - Concepts: en/concepts.md
       - Control flow (Command/Send): en/control-flow.md
+      - Cookbook: en/cookbook.md
+      - Why reactifact: en/why-reactifact.md
+      - Comparison: en/comparison.md
+      - Use docs with coding agents: en/ai-docs.md
       - Multi-turn & chat: en/chat.md
       - Agent skills: en/skills.md
   - Build:
@@ -132,8 +145,6 @@ nav:
       - Migrating to 0.24.0: en/migration-0.24.md
       - Migrating to 0.23.0: en/migration-0.23.md
       - Migrating from 0.1.x: en/migration-0.20.md
-      - Why reactifact: en/why-reactifact.md
-      - Comparison: en/comparison.md
       - Port matrix: en/port-matrix.md
   - Reference:
       - API: en/api.md
@@ -168,3 +179,15 @@ nav:
           - Flow results and effects: decisions/0009-flow-results-and-effects.md
       - Constitution: constitution.md
       - Release process: en/release.md
+  - Русский:
+      - Главная: ru/index.md
+      - Быстрый старт: ru/quickstart.md
+      - Концепции: ru/concepts.md
+      - Управление потоком (Command/Send): ru/control-flow.md
+      - Cookbook: ru/cookbook.md
+      - Почему reactifact: ru/why-reactifact.md
+      - Сравнение: ru/comparison.md
+      - Docs для coding-агентов: ru/ai-docs.md
+      - Тестирование: ru/testing.md
+      - Observability: ru/observability.md
+      - API: ru/api.md

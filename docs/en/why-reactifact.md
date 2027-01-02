@@ -1,26 +1,46 @@
-# Why reactifact — one model from a script to an agent app
+# Why reactifact
 
-This is the design argument, not a feature list. reactifact gives you a small
-Python surface — typed models, a `Flow` of typed ports and nodes, injected
-collaborators — and one runtime that scales from a single script to a multi-agent
-service with sessions, human pauses and observability.
+This is the design argument behind the API: why a typed reactive runtime instead
+of an imperative graph, a shared mutable state object, or a pile of logs around
+an LLM call.
 
-No imperative `Command`. No single all-purpose `TypedDict` state. Your `Flow`
-is a graph — but its vertices are typed Python nodes and its edges are typed
-artifact ports and stages, so the runtime derives dispatch from state instead of
-from hand-written edges.
+> **In one paragraph.** Reactifact starts from typed artifacts and the nodes
+> that transform them. The runtime derives the next step from which artifacts
+> exist, commits one atomic patch per node, keeps a queryable provenance chain
+> and records a reproducible `context_sha256`. The same `Flow` runs as a script,
+> an HTTP service, a chat session or a daemon — without changing the model or
+> maintaining a second graph definition.
 
-## The whole app is a `Flow` + `Application`
+## Three problems it responds to
 
-Start with typed artifacts, a Flow and one node. That is already a complete
-executable program:
+1. **The graph becomes a second implementation.** A fixed `fetch -> verify ->
+   answer` shape is fine as a diagram, but real support, ops and finance
+   questions take different paths for different inputs. Hand-maintained edges
+   turn into a second copy of the business logic.
+2. **One mutable state object hides the contract.** A shared `TypedDict` is
+   convenient for three nodes. Then every node can read or write everything,
+   the shape is a runtime fact rather than a checked contract, and “who changed
+   this field?” becomes log archaeology.
+3. **A trace is not a receipt.** A transcript of messages does not explain why a
+   calculated number appeared or let CI re-run the exact state later.
+
+## The bet: types are the graph
+
+A `Flow` declares typed inputs and mounts typed Python nodes. A node's parameters
+are reads; its return annotation is its output contract. The runtime wakes
+dependent nodes from **artifact existence and lifecycle events**, not from a
+`Command(goto="node")` instruction.
 
 ```python
 from pydantic import BaseModel
-from reactifact import Flow, LLMProvider, RunConfig, RuntimeResources
+from reactifact import Flow
 
 
 class Question(BaseModel):
+    text: str
+
+
+class Draft(BaseModel):
     text: str
 
 
@@ -28,220 +48,166 @@ class Answer(BaseModel):
     text: str
 
 
-async def answer(question: Question, llm: LLMProvider) -> Answer:
-    text = await llm.reply(user=question.text)
-    return Answer(text=text or "")
+def draft(question: Question) -> Draft:
+    return Draft(text=question.text.strip())
+
+
+def finish(draft: Draft) -> Answer:
+    return Answer(text=draft.text.upper())
 
 
 flow = Flow("qa")
 question = flow.input(Question)
-out = flow.node(answer, inputs={"question": question}, name="answer")
-flow.output(out)
+answer = flow.chain(question, draft, finish)
+flow.output(answer)
 
-app = flow.compile(
-    config=RunConfig(resources=RuntimeResources.from_env(), traces=True)
-)
-result = app.run(Question(text="why did costs grow in Q2?"))
+result = flow.run(Question(text="hello"))
+print(result.latest(Answer).data.text)  # HELLO
 ```
 
-`Flow` owns the definition: typed inputs/outputs, ports, nodes, stages and
-recipes. `flow.stage(...)` groups nodes into ordered execution phases with
-quiescence barriers and optional re-entry; `flow.compile()` validates that
-definition and freezes it; the `Application`
-runs it and stays available for introspection. The same app can be driven in
-several ways:
+Nodes only know the artifacts they consume and produce. They do not import each
+other by name, so adding a branch or a new source later does not require editing
+existing node wiring. Read [Quickstart](quickstart.md) for the full `Flow` +
+`Application` surface and [Cookbook](cookbook.md) for task-first recipes.
 
-```python
-# not-run: illustrative — app is from the snippet above
-app.run(seed)                 # one request, one RunResult
-await app.arun(seed)          # async form
-app.http()                    # FastAPI: /run, /stream, /docs, /contracts
-chat = app.chat(store="sessions.db")
-await chat.invoke("and next month?", session_id="u1")
-```
+## What follows from that bet
 
-There is no separate “framework app” to adopt, and no rewrite when a script
-becomes an HTTP service or a conversation.
+### Control flow is data, not string targets
 
-## Types are the contract
+There is no `Command(goto=...)` — a union return plus `node.case(Model)` or a
+port `.where(...)` selects the branch. Static branches are `flow.fanout(...)` /
+`flow.any_of(...)` / `flow.join(...)`; dynamic batches are a node returning
+`list[Artifact[T]]` or the `map_reduce` recipe. A late stage can return to an
+earlier one with `flow.stage(..., reopen=True)` plus a feedback artifact.
 
-A node declares typed inputs and a return annotation; both are ordinary
-Python/Pydantic models:
+The full mapping — including `Send`, interrupts and loops — is in
+[Control flow](control-flow.md).
 
-```python
-from reactifact import Artifact, Flow, Linked, SUPPORTED_BY
-from reactifact.recipes import add_materialize_doc
+### No single `TypedDict` state
 
+`Context` holds typed, versioned artifacts instead of one shared dictionary:
 
-def answer(
-    question: Question,
-    table: Artifact[Table],
-    policy: Artifact[Policy],
-) -> Linked[Artifact[Answer]]:
-    ...
-```
-
-The runtime validates the result against the return annotation, commits it as a
-typed artifact, and wakes downstream ports. `flow.validate()` checks that every
-required output/input is reachable before anything runs, and mypy sees the same
-models.
-
-That is the practical difference from stringly-typed agent state: there are no
-`state["some_key"]` lookups and no hidden runtime-only shape. Wiring is explicit
-too: `.changed` / `.where(...)` / `.debounce()` on ports, `node.case(Model)` for
-union results, `flow.join(..., key=...)` for correlated all-of wakeups.
-
-## Injection, not globals
-
-Nodes and tools receive collaborators by type: the configured provider, a
-catalog, a client. Register them once on `RuntimeResources`; tests replace them
-without monkeypatching:
-
-```python
-# not-run: illustrative — Catalog is your app type
-from reactifact import RuntimeResources
-
-
-@tool
-async def price(item: str, catalog: Catalog) -> str:
-    return str(catalog.price(item))
-
-
-resources = RuntimeResources.from_env()
-resources.register(Catalog, Catalog("prices.csv"))
-app = flow.compile(config=RunConfig(resources=resources))
-app.override(LLMProvider, FakeLLM())
-```
-
-`Injected[T]` marks an ambiguous collaborator; `ResourceKey` in
-`Annotated[T, KEY]` handles duplicate instances, lists, callables or scalars. A
-missing required service fails with `MissingResourceError`; `T | None` is an
-explicit optional dependency.
-
-## No `Command`
-
-Path decisions are data:
-
-- a node wakes on its ports; branch a union result with `node.case(Model)`;
-- `flow.any_of(...)` / `flow.join(...)` express alternatives and barriers;
-- `add_router(...)` adds a classifier with deterministic fallback;
-- a human pause is a `PendingQuestion` artifact — `Human[T]` inside a node for
-  a typed answer via `ctx.resume(question_id, value)`, or `PendingQuestion` +
-  `add_approval_interpreter` for free-text chat with `resume_pending=True`;
-- a loop is an artifact cycle bounded by `Budget` and declared with
-  `allow_cycles` when expected.
-
-There is no imperative “go to node X” instruction to keep in sync with state.
-
-## No single `TypedDict` state
-
-reactifact keeps a `Context` of **typed artifacts** instead of one shared state
-object:
-
-| LangGraph-shaped state | reactifact |
+| LangGraph-style state | reactifact |
 | --- | --- |
 | one shared object, often `TypedDict` | many typed artifacts, each with id/version |
-| a node reads/mutates keys | a node declares typed inputs (`Artifact[T]`, `list[Artifact[T]]`) |
-| shape checked by convention/tests | Pydantic validation at commit + Flow validation |
-| “who changed this?” via logs | provenance relations built into commits |
-| every node sees the whole state | each node sees typed ports/resources it declares |
-| parallel writes need reducers | multiple producers of one type are normal; one atomic patch per node |
+| nodes read/mutate keys | nodes declare typed inputs (`T`, `Artifact[T]`, `list[Artifact[T]]`) |
+| shape checked by convention | Pydantic validation at commit + `flow.validate()` before a run |
+| “who changed this?” via logs | provenance relations recorded with commits |
+| parallel writes need reducers | multiple producers are normal; one atomic patch per node |
 
-If your domain really is one document, model it as one artifact — the runtime
-does not force every node to carry the whole world. Branch/merge and replay work
-on artifacts rather than on an opaque dictionary.
+If the domain really is one document, model it as one artifact — the runtime does
+not force every node to carry the whole world.
 
-## Returned changes, not mutation
+### Returned changes, one atomic patch
 
-A node does not mutate shared state in place. It returns a typed result:
-`Artifact`, `Linked`, `Updated`, `Deleted`, `Human`, `Outbox`, or a model. The
-runtime compiles the whole set into one atomic patch — all of it lands, or none
-does.
+A node never mutates `artifact.data` or builds a `Patch` by hand. It returns a
+typed result: a Pydantic model, `Artifact`, `Linked`, `Updated`, `Deleted`,
+`Human`, `Outbox`, or a list/tuple of them. The runtime compiles the whole
+returned set into one atomic patch — all of it lands, or none does.
 
 ```python
 # not-run: illustrative
 from reactifact import Artifact, Linked, SUPPORTED_BY
 
 
-def answer(question: Question, evidence: Evidence) -> Linked[Artifact[Answer]]:
+def answer(question: Artifact[Question], evidence: Evidence) -> Linked[Artifact[Answer]]:
     return Linked(
-        Artifact(Answer(text=question.text), id=f"answer:{question.id}"),
+        Artifact(Answer(text=question.data.text), id=f"answer:{question.id}"),
         links=((SUPPORTED_BY, evidence),),
     )
 ```
 
-Because the patch is committed with reads/writes/relations, replay and
-provenance do not depend on a separate logging layer. Low-level `Effects` remains
-available inside a node for batched/conditional writes.
+`Effects` remains a low-level escape hatch for batched/conditional writes inside
+a node body; ordinary code returns values.
 
-## One model, any size
+### Provenance and replay are part of the runtime
+
+Because the same patch records reads, writes and explicit links, “why did it say
+that?” is a query:
+
+```python
+# not-run: illustrative — answer is the returned artifact
+context.sources(answer)
+context.related(answer.id, "supported_by")
+```
+
+Every run also has a canonical state hash (`context_sha256`) and can be verified
+with `reactifact replay --verify`; a production trace turns into a regression
+scenario through `TraceScenario` / `ScenarioLab`. See [Replay](replay.md),
+[Testing](testing.md) and the offline [`reliability_proof.py`](https://github.com/bzdvdn/reactifact/blob/master/examples/reliability_proof.py)
+example.
+
+## One model at every size
 
 | Need | Same building blocks |
 | --- | --- |
 | a script or job | `Flow` + `flow.run()` or `flow.compile(...).run()` |
-| an HTTP service | the same app + `app.http()` / `app.router()` |
+| an HTTP service | the same app + `app.http()` |
 | a conversation | the same app + `app.chat(store=...)` |
-| several outputs / branches | `node.case(Model)`, `flow.any_of`, `flow.join` |
-| a known pattern | `reactifact.recipes` builder (`llm_step`, `add_router`, `add_plan_execute`, …) |
-| RAG / tools | `@tool`, `add_search_sources` / `add_materialize_doc`, `create_tool_agent` |
-| human approval | `Human[T]` / approval recipes |
-| long-lived sessions | `SessionStore` + replay |
-| evaluation / operations | `ScenarioLab`, traces, metrics, online eval |
+| a daemon or MCP server | `app.daemon(...)`, `create_mcp_server(...)` |
+| branches / joins / dynamic work | `node.case`, `where`, `flow.fanout` / `join`, `list[Artifact[T]]`, `map_reduce` |
+| a known pattern | `reactifact.recipes` (`llm_step`, `add_router`, `add_plan_execute`, `add_reflection_loop`, …) |
+| RAG / tools | `reactifact.knowledge`, `@tool`, `create_tool_agent`, `ToolLoop` |
+| human approval | `Human[T]` / `PendingQuestion` / approval recipes |
+| testing & evaluation | `ScenarioLab`, `Dataset`, deterministic metrics, LLM judges, `reactifact check` |
+| operations | trace store/dashboard, contracts page, online eval, metrics, replay |
 
-There is no “simple mode” that later has to be replaced by an “advanced mode”. A
+There is no “simple mode” that has to be replaced by an “advanced mode”. A
 one-node Flow is still a Flow; adding a branch, a tool loop or a session does not
 change the model.
 
-## Everything in one place
+## What 0.47 added to the same model
 
-| Layer | What is in the box |
-| --- | --- |
-| **Flow & recipes** | `Flow`, typed ports/nodes, `node.case`, `flow.join`, recipe builders |
-| **Tools & interop** | `@tool`, `create_tool_agent`, `ToolLoop` (typed events), `ObservationStore`, `ToolPolicy`, MCP client/server, A2A |
-| **Sessions & chat** | `SessionStore`, `Chat`, streaming/history, HITL turns |
-| **Traces & metrics** | `Tracer`/`TraceStore`, spans, LLM/tool calls, dashboards, OTLP/Langfuse, metrics |
-| **Evaluation** | `ScenarioLab`, `Dataset` + deterministic metrics + LLM judges, online eval, `reactifact check` |
-| **Knowledge** | optional `reactifact.knowledge`: connectors → chunks → hybrid retrieval → indexes, `IndexSource` |
-| **Durability & replay** | commits, checkpoints, `SessionStore`, `replay`, `branch`/`merge`, deterministic `context_hash` |
-| **Safety & control** | budgets, retries, guardrails, authz, quotas, `ToolPolicy`, HITL |
-| **Transports** | CLI, FastAPI, daemon, MCP, A2A; `app.http()`, `app.chat()` |
+The core did not change; the operational loop around it matured:
 
-Optional pieces (FastAPI, Postgres, Qdrant, MCP, A2A) are extras imported lazily,
-so the core stays dependency-light. Turning a Flow into a chat app or scheduled
-job is a method call, not a rewrite.
+- `flow.chain(...)` / `flow.fanout(...)` typed wiring sugar;
+- `ToolPolicy` → HITL bridge, approval schemas and typed `Chat.respond`;
+- contracts schema v2 with historical `as_of` / `review_within` views,
+  Expectations dashboard, snapshot/diff;
+- explicit quarantine markers, owner propagation, review queue and bounded
+  retention;
+- `create_observability_router` / `mount_observability` for traces, contracts,
+  metrics, online eval and knowledge under one prefix/auth;
+- live SSE trace updates, multi-run compare, trace-to-scenario redaction;
+- shared `PostgresPool` and real-PostgreSQL conformance, business-key effect
+  ledger + outbox dispatcher, provider token counters, token-aware compaction,
+  warehouse table snapshots and attestation verifiers.
 
-## What you get
-
-| Property | In practice |
-| --- | --- |
-| **Typed state** | `Claim`, `Evidence`, `Answer`, `Calculation` — schemas, not strings |
-| **Provenance** | every derived artifact links to inputs; answers are auditable without the prompt |
-| **Versioned history** | every run is a commit: `diff`, `at`/`checkout`, `branch`, three-way `merge`, deterministic replay |
-| **Reactive scheduling** | the next node follows from typed ports/artifacts that exist |
-| **Determinism where it matters** | calculations stay in Python; the LLM reasons and writes |
-| **Production controls** | budgets, retries, guardrails, authorization, approval, quotas |
-| **Observability** | traces, spans, tool calls, token/cost stats, metrics, online evaluation |
-| **Testability** | `ScenarioLab`, `FakeLLM`, record/replay, `test_client()` |
-| **Thin app layer** | `Flow`, `Application`, `Chat`, `@tool`; no framework app |
-| **No lock-in** | dependency-light core; FastAPI/Postgres/MCP/vector stores are optional extras |
+See [Changelog](https://github.com/bzdvdn/reactifact/blob/master/CHANGELOG.md)
+and [Claims & proof](claims.md).
 
 ## The graph still exists — you just do not draw it
 
 There is always a dependency graph underneath: typed ports and artifacts are
 edges, and the runtime walks it. The difference is **authorship**. You declare
-typed ports and nodes; the graph cannot drift from code.
+typed ports and nodes; the graph cannot drift from code, and every execution
+produces the evidence that the state and its path matched those declarations.
 
 ## When reactifact is not the answer
 
 - **A truly fixed script.** If the sequence never depends on data, plain Python
-  is simpler.
-- **A managed platform today.** reactifact is a library: no hosted execution, no
-  admin UI, no enterprise support contract.
-- **A large pre-built ecosystem.** LangGraph and CrewAI have more integrations;
-  reactifact is deliberately small and code-first.
+  is simpler and shorter.
+- **A managed platform today.** reactifact is a library: no hosted execution,
+  admin UI or enterprise support contract.
+- **Deep existing LangGraph investment.** Rewriting a working graph for
+  architectural purity rarely pays; reactifact is best for a new agent or an
+  incremental migration. See [Control flow](control-flow.md) for the bridge.
+- **A large pre-built connector/vector-store ecosystem.** LangChain/LlamaIndex
+  are broader; reactifact is deliberately small, code-first and has three core
+  dependencies.
+- **You want an event-sourced object graph with dynamic relation behaviors and
+  fork-and-diff as the primary model.** [ActiveGraph](https://github.com/yoheinakajima/activegraph)
+  is a closer fit; see the honest comparison in [Comparison](comparison.md).
 - **No interest in determinism, provenance or audit.** If “the model figured it
   out” is enough, this ceremony is not buying anything.
 
-Everything else — assistants that gather evidence, verify claims, calculate,
-respect budgets, ask humans and can be audited later — is the case reactifact is
-built for.
+Everything else — assistants that gather evidence, verify claims, calculate in
+Python, respect budgets, ask humans and can be audited later — is the case
+reactifact is built for.
+
+## Proof and next steps
+
+- Run the offline proof: `uv run python -m examples.reliability_proof`
+- Fork a checkpoint and diff alternatives: `uv run python -m examples.fork_and_diff`
+- Read the task-first recipes in the [Cookbook](cookbook.md)
+- See [Comparison](comparison.md) for LangGraph, CrewAI and ActiveGraph

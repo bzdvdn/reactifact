@@ -78,3 +78,16 @@ def test_docs_python_blocks_parse() -> None:
             except SyntaxError as exc:
                 problems.append(f"{path}: python block {index}: {exc}")
     assert not problems, "\n".join(problems)
+
+
+def test_llms_txt_links_core_docs() -> None:
+    path = ROOT / "docs" / "llms.txt"
+    assert path.is_file()
+    text = path.read_text(encoding="utf-8")
+    for needle in (
+        "control-flow",
+        "cookbook",
+        "examples/reliability_proof.py",
+        "reactifact skills install",
+    ):
+        assert needle in text
