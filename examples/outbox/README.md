@@ -27,11 +27,13 @@ shows the optional production recipe without changing the core outbox:
 `LedgerOutboxDispatcher(ledger, execute)` wraps the existing dispatcher
 signature with `EffectLedger` (or `PostgresEffectLedger` — same API): it
 reserves the business-key intent by `payload["order_id"]`/action kind, starts
-an attempt before the external call, settles on success, and leaves the intent
-pending when the provider fails so `retry_action + flush` can retry. A
-redelivered action whose ledger intent is already `succeeded` skips the external
-call and lets the runtime mark the `PendingAction` dispatched (crash-after-effect
-window). See [recipes → `LedgerOutboxDispatcher`](../../docs/en/recipes.md).
+an attempt before the external call, settles on success with an optional
+receipt, records a proven `failed` attempt or an `unknown` attempt on an
+unclassified exception, and leaves the intent pending for `retry_action`/
+`resolve_action` or `reconcile_pending`. A redelivered action whose ledger
+intent is already `succeeded` skips the external call and lets the runtime mark
+the `PendingAction` dispatched (crash-after-effect window). See
+[recipes → `LedgerOutboxDispatcher`](../../docs/en/recipes.md).
 
 ```text
 1. commit -> dispatch
@@ -129,11 +131,19 @@ passes `idempotency_key` to the fake external system, which keeps its own
 `SentLog` guard — the same contract a real email/webhook API must honor. The
 framework cannot make the *I/O* exactly-once; it makes the *intent* replay-safe.
 
+Outcomes are explicit: the fake dispatcher returns `DispatchOutcome.failed(...)`
+for case 6 (a proven non-effect), while any unclassified exception or
+`DispatchOutcome.unknown(...)` records `unknown` with an optional receipt and is
+never retried automatically — reconcile it and call
+`context.resolve_action(...)`. The original `idempotency_key` is retained in
+every state.
+
 Two things stay with the application (the runtime deliberately does not own
 them): a **periodic drain** (`flush_pending_actions()` on startup and on a timer,
 so an action committed just before a crash is not stranded) and the **retry
 policy** — case 7 wraps the dispatcher with `with_retries(...)`;
-`on_dispatch_error` and `retry_action(id)` are the runtime-level hooks. See
+`on_dispatch_error`, `retry_action(id)` and `resolve_action(...)` are the
+runtime-level hooks. See
 [durability → Outbox in production](../../docs/en/durability.md#outbox-in-production).
 
 ## Structure

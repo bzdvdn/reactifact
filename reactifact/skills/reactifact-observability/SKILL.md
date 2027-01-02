@@ -369,7 +369,8 @@ branching and time travel.
 - `python -m reactifact replay <sessions.sqlite3>` does a deterministic state
   replay of a saved session. It never re-runs the runtime, so recorded outbound
   side effects (`PendingAction`, dispatched by `Runtime(dispatcher=...)`) are
-  read back — never re-sent; the summary prints `dispatched / pending / failed`
+  read back — never re-sent; the summary prints
+  `dispatched / pending / failed / unknown`
   action counts.
 - Branching forks a session's state (`BranchStore` over a KV backend);
   `python -m reactifact branch <path> <session> <action>` manages forks.

@@ -280,7 +280,14 @@ idempotency_key=...)`; runtime коммитит `PendingAction`, а настро
 
 ```python
 from pydantic import BaseModel
-from reactifact import Artifact, Context, Flow, Outbox, PendingAction
+from reactifact import (
+    Artifact,
+    Context,
+    DispatchOutcome,
+    Flow,
+    Outbox,
+    PendingAction,
+)
 
 
 class Order(BaseModel):
@@ -308,9 +315,20 @@ def notify(order: Artifact[Order]) -> tuple[Artifact[Receipt], Outbox[Notify]]:
     )
 
 
-async def dispatch(context, action: Artifact[PendingAction]) -> None:
+async def dispatch(
+    context: Context, action: Artifact[PendingAction]
+) -> DispatchOutcome | None:
     if action.data.kind == "notify":
-        await send_email(action.data.payload, key=action.data.idempotency_key)
+        try:
+            receipt = await send_email(
+                action.data.payload, key=action.data.idempotency_key
+            )
+        except ProviderRejected as exc:  # доказано: эффект не применён
+            return DispatchOutcome.failed(str(exc))
+        except TimeoutError as exc:  # неизвестно: могли применить
+            return DispatchOutcome.unknown(str(exc))
+        return DispatchOutcome.delivered(receipt=receipt)
+    return None
 
 
 flow = Flow("notify")
@@ -321,16 +339,22 @@ runtime = flow.compile(validate=False).runtime(ctx, dispatcher=dispatch)
 ```
 
 Replay читает записанные actions без повторной отправки; retry/merge
-дедуплицируют по `idempotency_key`; сбой dispatcher помечает `failed` и
-пробрасывает ошибку. Merge — чистое состояние; вызывайте
-`flush_pending_actions()` после merge при необходимости.
+дедуплицируют по `idempotency_key`. Dispatcher возвращает
+`None`/`DispatchOutcome.delivered(...)`, `DispatchOutcome.failed(...)` для
+доказанного отсутствия эффекта или `DispatchOutcome.unknown(...)`, когда
+внешний исход неопределён; неклассифицированное исключение трактуется как
+`unknown`. `unknown`-действия не дренируются и не ретраятся автоматически и
+требуют `context.resolve_action(...)`, а доказанно `failed` действие можно
+вернуть через `context.retry_action(id)`. Оба сохраняют исходный ключ и
+`receipt`. Merge — чистое состояние; вызывайте `flush_pending_actions()` после
+merge при необходимости.
 
 Для бизнес-критичных внешних эффектов оберните dispatcher в
 `reactifact.recipes.LedgerOutboxDispatcher(ledger, dispatch)` — важный, но
-опциональный компаньон, который записывает бизнес-ключевой intent, attempts и
-settlement в `EffectLedger`/`PostgresEffectLedger` и пропускает повторно
-доставленные действия, чей ledger-intent уже succeeded. Core-outbox его не
-требует; см. [Рецепты](recipes.md).
+опциональный компаньон, который записывает бизнес-ключевой intent, attempts
+(включая `unknown`) и receipts в `EffectLedger`/`PostgresEffectLedger` и
+пропускает повторно доставленные действия, чей ledger-intent уже succeeded.
+Core-outbox его не требует; см. [Рецепты](recipes.md).
 
 ## Агенты с инструментами
 

@@ -375,6 +375,7 @@ def replay_summary(context: Context) -> dict[str, Any]:
         "pending_actions": action_status.get("pending", 0),
         "dispatched_actions": action_status.get("dispatched", 0),
         "failed_actions": action_status.get("failed", 0),
+        "unknown_actions": action_status.get("unknown", 0),
     }
 
 

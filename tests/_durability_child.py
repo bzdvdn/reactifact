@@ -11,6 +11,7 @@ from reactifact import (
     Artifact,
     Budget,
     Context,
+    DispatchOutcome,
     PendingAction,
     RuntimeResources,
 )
@@ -71,12 +72,15 @@ async def open_session(db: str, sid: str):
 
 
 def _outbox_dispatcher(log: Path, fail_key: str = ""):
-    async def dispatcher(_context: Context, action: Artifact[PendingAction]) -> None:
+    async def dispatcher(
+        _context: Context, action: Artifact[PendingAction]
+    ) -> DispatchOutcome | None:
         key = action.data.idempotency_key
         with log.open("a", encoding="utf-8") as handle:
             handle.write(key + "\n")
         if fail_key and key == fail_key:
-            raise RuntimeError(f"send failed for {key}")
+            return DispatchOutcome.failed(f"send failed for {key}")
+        return None
 
     return dispatcher
 

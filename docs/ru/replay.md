@@ -127,9 +127,10 @@ python -m reactifact replay sessions.sqlite3 --session demo --diagram
 ```
 
 Печатает сводку воспроизведённого состояния (`version · artifacts · relations ·
-pending questions`, разбивка по типам артефактов; строка `dispatched / pending /
-failed`, если запуск использовал outbox, §42) и, с `--diagram`, граф провенанса в
-Mermaid. `--version` отматывает на конкретный коммит.
+pending questions`, разбивка по типам артефактов; строка
+`dispatched / pending / failed / unknown`, если запуск использовал outbox,
+§42) и, с `--diagram`, граф провенанса в Mermaid. `--version` отматывает на
+конкретный коммит.
 
 Replay — это **реконструкция состояния, а не повторное исполнение**: он никогда
 не запускает runtime, поэтому записанный `PendingAction` (письмо, webhook)

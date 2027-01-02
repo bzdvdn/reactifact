@@ -96,8 +96,9 @@ class EffectAttempt(BaseModel):
     order_id: str
     kind: str = "refund"
     idempotency_key: str = ""
-    status: Literal["pending", "succeeded", "failed"] = "pending"
+    status: Literal["pending", "succeeded", "failed", "unknown"] = "pending"
     error: str = ""
+    receipt: dict[str, Any] | None = None
     created_at: str = ""
     updated_at: str = ""
 
@@ -142,6 +143,7 @@ CREATE TABLE IF NOT EXISTS effect_attempts (
     idempotency_key TEXT NOT NULL,
     status          TEXT NOT NULL DEFAULT 'pending',
     error           TEXT NOT NULL DEFAULT '',
+    receipt_json    JSONB,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     FOREIGN KEY (order_id, kind) REFERENCES effect_intents (order_id, kind)
@@ -170,6 +172,10 @@ POSTGRES_LEDGER_MIGRATIONS: tuple[LedgerMigration, ...] = (
         "0001_initial",
         (_INTENT_TABLE_DDL, _REFUND_INDEX_DDL, _ATTEMPT_TABLE_DDL),
     ),
+    LedgerMigration(
+        "0002_attempt_outcomes",
+        ("ALTER TABLE effect_attempts ADD COLUMN IF NOT EXISTS receipt_json JSONB",),
+    ),
 )
 
 POSTGRES_LEDGER_DDL = (
@@ -189,7 +195,8 @@ _INTENT_COLUMNS = (
     "order_id, kind, idempotency_key, status, payload_json, created_at, updated_at"
 )
 _ATTEMPT_COLUMNS = (
-    "attempt_id, order_id, kind, idempotency_key, status, error, created_at, updated_at"
+    "attempt_id, order_id, kind, idempotency_key, status, error, receipt_json, "
+    "created_at, updated_at"
 )
 _POSTGRES_MIGRATIONS_DDL = (
     "CREATE TABLE IF NOT EXISTS effect_ledger_migrations ("
@@ -250,6 +257,22 @@ def apply_postgres_ledger_migrations(
 
 def _json(value: Mapping[str, Any]) -> str:
     return json.dumps(dict(value), sort_keys=True, ensure_ascii=False, default=str)
+
+
+def _json_optional(value: Mapping[str, Any] | None) -> str | None:
+    return None if value is None else _json(value)
+
+
+def _parse_receipt(value: Any) -> dict[str, Any] | None:
+    if value is None:
+        return None
+    if isinstance(value, Mapping):
+        return dict(value)
+    if isinstance(value, str) and value.strip():
+        parsed = json.loads(value)
+        if isinstance(parsed, dict):
+            return parsed
+    return None
 
 
 def _prune_digest(
@@ -335,6 +358,7 @@ class EffectLedger:
                     idempotency_key TEXT NOT NULL,
                     status          TEXT NOT NULL DEFAULT 'pending',
                     error           TEXT NOT NULL DEFAULT '',
+                    receipt_json    TEXT,
                     created_at      TEXT NOT NULL,
                     updated_at      TEXT NOT NULL,
                     FOREIGN KEY (order_id, kind)
@@ -342,6 +366,15 @@ class EffectLedger:
                 );
                 """
             )
+            columns = {
+                str(row["name"])
+                for row in self._conn.execute("PRAGMA table_info(effect_attempts)")
+            }
+            if "receipt_json" not in columns:
+                # Adopt ledgers created before attempt receipts were added.
+                self._conn.execute(
+                    "ALTER TABLE effect_attempts ADD COLUMN receipt_json TEXT"
+                )
 
     def _begin(self, lock_timeout: float) -> None:
         # SQLite's busy timeout is a retry budget; BEGIN IMMEDIATE acquires the
@@ -385,6 +418,7 @@ class EffectLedger:
             idempotency_key=row["idempotency_key"],
             status=row["status"],
             error=row["error"],
+            receipt=_parse_receipt(row["receipt_json"]),
             created_at=row["created_at"],
             updated_at=row["updated_at"],
         )
@@ -499,20 +533,24 @@ class EffectLedger:
         self,
         attempt_id: int,
         *,
-        status: Literal["succeeded", "failed"],
+        status: Literal["succeeded", "failed", "unknown"],
         error: str = "",
+        receipt: Mapping[str, Any] | None = None,
         lock_timeout: float = 3.0,
     ) -> EffectAttempt:
-        if status not in ("succeeded", "failed"):
-            raise ValueError("finish_attempt status must be 'succeeded' or 'failed'")
+        if status not in ("succeeded", "failed", "unknown"):
+            raise ValueError(
+                "finish_attempt status must be 'succeeded', 'failed' or 'unknown'"
+            )
         with self._lock:
             self._begin(lock_timeout)
             try:
                 now = self._db_now()
                 cursor = self._conn.execute(
-                    "UPDATE effect_attempts SET status = ?, error = ?, updated_at = ? "
+                    "UPDATE effect_attempts SET status = ?, error = ?, "
+                    "receipt_json = ?, updated_at = ? "
                     "WHERE attempt_id = ? AND status = 'pending'",
-                    (status, error, now, attempt_id),
+                    (status, error, _json_optional(receipt), now, attempt_id),
                 )
                 if cursor.rowcount == 0:
                     raise ValueError(
@@ -889,8 +927,9 @@ class PostgresEffectLedger:
             idempotency_key=str(row[3]),
             status=row[4],
             error=str(row[5] or ""),
-            created_at=_pg_timestamp(row[6]),
-            updated_at=_pg_timestamp(row[7]),
+            receipt=_parse_receipt(row[6]),
+            created_at=_pg_timestamp(row[7]),
+            updated_at=_pg_timestamp(row[8]),
         )
 
     def reserve_intent(
@@ -1000,21 +1039,31 @@ class PostgresEffectLedger:
         self,
         attempt_id: int,
         *,
-        status: Literal["succeeded", "failed"],
+        status: Literal["succeeded", "failed", "unknown"],
         error: str = "",
+        receipt: Mapping[str, Any] | None = None,
         lock_timeout: float = 3.0,
     ) -> EffectAttempt:
-        if status not in ("succeeded", "failed"):
-            raise ValueError("finish_attempt status must be 'succeeded' or 'failed'")
+        if status not in ("succeeded", "failed", "unknown"):
+            raise ValueError(
+                "finish_attempt status must be 'succeeded', 'failed' or 'unknown'"
+            )
         with self._transaction(lock_timeout) as cur:
             now = self._now(cur)
             cur.execute(
                 self._q(
                     "UPDATE effect_attempts SET status = %s, error = %s, "
-                    "updated_at = %s WHERE attempt_id = %s AND status = 'pending' "
+                    "receipt_json = %s::jsonb, updated_at = %s "
+                    "WHERE attempt_id = %s AND status = 'pending' "
                     f"RETURNING {_ATTEMPT_COLUMNS}"
                 ),
-                (status, error, now, attempt_id),
+                (
+                    status,
+                    error,
+                    _json_optional(receipt),
+                    now,
+                    attempt_id,
+                ),
             )
             row = cur.fetchone()
             if row is None:

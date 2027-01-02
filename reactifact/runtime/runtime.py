@@ -218,9 +218,10 @@ class Runtime:
         # runtime, so it never re-dispatches; retries/merges reuse a stable id
         # and produce no new intent. None (default) = no outbox.
         self.dispatcher = dispatcher
-        #: Called when the dispatcher raises (the action is marked `failed` and
-        #: the exception still propagates — fail-loud, §69). A place to alert or
-        #: re-arm; retry policy/backoff is the application's.
+        #: Called when the dispatcher raises or reports a failed/unknown
+        #: outcome (the action is already marked `failed` or `unknown` and the
+        #: exception still propagates — fail-loud, §69). A place to alert or
+        #: reconcile; retry policy/backoff is the application's.
         self.on_dispatch_error = on_dispatch_error
         self._outbox = Outbox(context, dispatcher, on_dispatch_error)
         self._patches = PatchApplicator(context)
@@ -624,10 +625,11 @@ class Runtime:
         try:
             await self._outbox.drain_actions()
         except Exception:
-            # The dispatcher failure marked the action `failed`; persist that
-            # status (plus any earlier dispatched actions and the consumed
-            # trigger batch) before propagating so a restart sees the failed
-            # intent and can retry_action() it instead of reverting to pending.
+            # The dispatcher outcome marked the action `failed` or `unknown`;
+            # persist that status (plus any earlier dispatched actions and the
+            # consumed trigger batch) before propagating so a restart sees it
+            # and can retry_action()/resolve_action() instead of reverting to
+            # pending.
             if self.session is not None and self.session_save_policy == "per_commit":
                 await asyncio.shield(self.session.save())
             raise
@@ -917,9 +919,9 @@ class Runtime:
                 try:
                     await self._outbox.drain_actions()
                 finally:
-                    # Persist both success (`dispatched`) and a failed dispatch
-                    # (`failed` + any earlier dispatched actions) even though
-                    # drain_actions() re-raises the dispatcher exception.
+                    # Persist success (`dispatched`), a proven failure (`failed`)
+                    # or an uncertain outcome (`unknown`) plus any earlier
+                    # dispatched actions even though drain_actions() re-raises.
                     if self.session is not None:
                         await self.session.save()
             return pending

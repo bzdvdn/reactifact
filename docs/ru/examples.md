@@ -346,9 +346,10 @@ uv run python -m examples.outbox.ledger   # LedgerOutboxDispatcher + EffectLedge
 ```
 
 `examples/outbox/ledger.py` показывает опциональный бизнес-компаньон:
-`LedgerOutboxDispatcher(ledger, execute)` резервирует intent, пишет attempts,
-оставляет failed intent pending для retry и пропускает повторную доставку после
-settled ledger intent (`PostgresEffectLedger` подключается тем же dispatcher).
+`LedgerOutboxDispatcher(ledger, execute)` резервирует intent, пишет attempts
+(включая `unknown` и receipts), оставляет ошибки pending для retry или явного
+reconciliation и пропускает повторную доставку после settled ledger intent
+(`PostgresEffectLedger` подключается тем же dispatcher).
 
 ## `repo_agent` — destructive-инструмент за одобрением
 

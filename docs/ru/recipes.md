@@ -1163,8 +1163,12 @@ with EffectLedger("effects.db") as ledger:
   возвращают существующую строку.
 - Блокируйте бизнес-ключ до чтения/завершения (`BEGIN IMMEDIATE` здесь;
   `pg_advisory_xact_lock` в DDL) с коротким retryable timeout блокировки.
+- `finish_attempt(attempt_id, status="succeeded" | "failed" | "unknown",
+  error=..., receipt=...)` записывает исход попытки и сохраняет опциональный
+  receipt провайдера. `unknown` attempt оставляет intent `pending` для явного
+  retry или `reconcile_pending`; исходный `idempotency_key` не переписывается.
 - `reconcile_pending(resolver)` детерминированно завершает pending-строки по
-  бизнес-id; неразрешённые строки остаются pending.
+  бизнес-id; неразрешённые строки (`"keep"`) остаются pending.
 - `prune(max_age_days=..., dry_run=True, protected_keys=...)` использует время БД
   и независим от retention трейсов: pending/open-строки и защищённые ключи
   отклоняются, каждый запуск ограничен `min(absolute_limit, fraction * total)`,
@@ -1193,8 +1197,9 @@ with PostgresEffectLedger("postgresql://app@db/reactifact") as ledger:
 `LedgerMigration(version, statements)`;
 `apply_postgres_ledger_migrations(cursor, schema="reactifact")` проверяет/создаёт
 схему, идемпотентно подхватывает pre-release таблицы из `POSTGRES_LEDGER_DDL`,
-применяет недостающие миграции и записывает их версии в
-`effect_ledger_migrations` (commit делает вызывающий).
+применяет недостающие миграции (включая `0002_attempt_outcomes` для
+`receipt_json`) и записывает их версии в `effect_ledger_migrations` (commit
+делает вызывающий).
 `PostgresEffectLedger.apply_migrations()` запускает это на соединении ledger'а.
 `postgres_ledger_ddl(schema="reactifact")` возвращает DDL, отквалифицированный
 для схемы (или исходный `POSTGRES_LEDGER_DDL` при `schema=None`) для внешних
@@ -1238,15 +1243,22 @@ with EffectLedger("effects.db") as ledger:
   payload. Outbox-овый `idempotency_key` сохраняется в ledger-intent и
   передаётся во внешний вызов без изменений. `execute` может быть sync или
   async.
-- Успешный возврат из `execute` завершает intent как `succeeded`; исключение
-  записывает failed attempt и **оставляет intent pending** для повторной
-  попытки или `reconcile_pending`, после чего пробрасывается дальше, чтобы
-  runtime пометил `PendingAction` как `failed` (retry/backoff остаётся у
-  приложения).
+- Обычный возврат или `DispatchOutcome.delivered(receipt=...)` завершает intent
+  как `succeeded` и сохраняет receipt в attempt. `DispatchOutcome.failed(...)`
+  записывает `failed` attempt, возвращает failed-исход в runtime (он помечает
+  `PendingAction` как `failed`) и **оставляет intent pending** для явного
+  `retry_action` или `reconcile_pending`.
+- `DispatchOutcome.unknown(...)` записывает `unknown` attempt с receipt и
+  оставляет intent `pending`; неклассифицированное исключение тоже пишется как
+  `unknown` attempt и пробрасывается дальше (runtime помечает `PendingAction`
+  как `unknown`). Core не ретраит `unknown` автоматически; приложение
+  reconcile'ит его и вызывает `context.resolve_action(...)`. Retry/backoff
+  остаётся у приложения.
 - Повторно доставленное действие, чей ledger-intent уже `succeeded` или
   `compensated`, пропускает внешний вызов — runtime помечает outbox-действие
   `dispatched` (закрывает окно краха после эффекта). Терминальный `failed`
-  intent бросает ошибку вместо повторной отправки.
+  intent возвращает failed `DispatchOutcome` (runtime поднимает
+  `DispatchFailedError`) вместо повторной отправки.
 - Сам outbox остаётся опциональной core-фичей; используйте этот рецепт, только
   когда нужны разделяемая бизнес-идентичность, отдельный журнал attempts,
   блокировки и reconciliation из ledger'а. `PostgresEffectLedger` подключается

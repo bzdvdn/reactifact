@@ -24,7 +24,9 @@ reactifact — pre-1.0 (`0.x`) и часто выпускает аддитивн
 - `Source`, `Tool`, `FunctionTool`, `ToolOutput`, `Injected`, `Unscoped`,
   `Depends`
 - связи провенанса и `AuditReport`/`build_report`/`context_hash`
-- HITL/outbox: `Human`, `PendingQuestion`, `PendingAction`, `Outbox`
+- HITL/outbox: `Human`, `PendingQuestion`, `PendingAction` (включая исходы
+  `pending`/`dispatched`/`failed`/`unknown` и `receipt`), `Outbox`,
+  `DispatchOutcome`, `DispatchFailedError`, `DispatchUnknownError`
 - `register_type`, `validate_contracts`, validation reports
 
 Изменения здесь ограничены:

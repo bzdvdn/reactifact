@@ -117,6 +117,9 @@ from .flow import (
 from .interaction import Progress
 from .interrupt import (
     AnswerValidationError,
+    DispatchFailedError,
+    DispatchOutcome,
+    DispatchUnknownError,
     PendingAction,
     PendingQuestion,
     validate_answer,
@@ -280,6 +283,9 @@ __all__ = [
     "Outbox",
     "RunConfig",
     "AnswerValidationError",
+    "DispatchFailedError",
+    "DispatchOutcome",
+    "DispatchUnknownError",
     "PendingAction",
     "PendingQuestion",
     "Progress",

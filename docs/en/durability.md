@@ -114,18 +114,24 @@ def summarize(doc: Artifact[Msg]) -> Artifact[Summary]:
   cannot make the I/O *itself* exactly-once — the dispatcher must be idempotent
   on `idempotency_key` (passed through in `action.data`), which closes the
   residual at-least-once window. (`inv.request` is available for a correlation
-  id; see `reactifact.request`.)
+  id; see `reactifact.request`.) A dispatcher that cannot prove the remote did
+  not apply the effect records `unknown` and leaves reconciliation to the app
+  instead of retrying blindly.
 - **No background relay.** The framework never runs a process that keeps
   retrying the outbox on its own: the next `arun()` drains committed actions,
   and `flush_pending_actions()` drains them without a generation — call it on
   startup and periodically (in your app's own timer) so an action committed
-  just before a crash is not stranded. Retry policy is the application's: a
-  failing dispatcher marks the action `failed` (bumping `attempts`), fires
-  `Runtime(on_dispatch_error=...)` if set, and re-raises; on a session-backed
-  `per_commit` turn (and for `flush_pending_actions()`) the `failed` status and
-  any earlier dispatched actions are saved before the exception propagates, so
-  `context.retry_action(id)` after a restart re-arms the same intent. The
-  in-flight turn itself is rolled back only under `per_turn`.
+  just before a crash is not stranded. Retry policy is the application's:
+  delivered actions record `dispatched`, proven failures record `failed`
+  (bumping `attempts`) and raise `DispatchFailedError`, and an unclassified
+  exception or `DispatchOutcome.unknown(...)` records `unknown` (bumping
+  `attempts`) and raises `DispatchUnknownError`. `Runtime(on_dispatch_error=...)`
+  fires for failed/unknown outcomes. On a session-backed `per_commit` turn (and
+  for `flush_pending_actions()`) the outcome status and any earlier dispatched
+  actions are saved before the exception propagates. After a restart,
+  `context.retry_action(id)` re-arms a proven `failed` action, while `unknown`
+  requires reconciliation through `context.resolve_action(...)`. The in-flight
+  turn itself is rolled back only under `per_turn`.
 - **In-flight work.** A step that was mid-flight at the crash is simply
   re-run; only committed generations are durable.
 - **Budgets reset per run.** `Budget` counters (`max_runs`, `max_seconds`) are
@@ -142,20 +148,28 @@ The outbox primitive is safe by construction, but it is a **library feature,
 not a delivery service**: it runs no relay and invents no retry policy. To ship
 outbound effects (email, webhooks, payments) in production you own four things:
 
-1. **An idempotent dispatcher.** Pass `action.data.idempotency_key` to the
-   external system so the at-least-once window (a crash between the send and the
-   `dispatched` commit) is closed on the far side. Never mint a new key on a
-   retry.
+1. **An idempotent dispatcher that classifies outcomes.** Pass
+   `action.data.idempotency_key` to the external system so the at-least-once
+   window (a crash between the send and the `dispatched` commit) is closed on
+   the far side. Never mint a new key on a retry. Return `None` or
+   `DispatchOutcome.delivered(receipt=...)` on success,
+   `DispatchOutcome.failed(...)` when the effect is known **not** to have been
+   applied, and `DispatchOutcome.unknown(...)` when the outcome is uncertain.
+   An unclassified exception is treated as `unknown`.
 2. **A drain.** Call `flush_pending_actions()` on startup and periodically from
    your own timer, so an action committed just before a crash is not stranded.
    The next `arun()` drains too — but only if a turn actually runs.
-3. **A retry policy.** A failing dispatcher marks the action `failed` (bumping
-   `attempts`) and re-raises; wrap your dispatcher with your own retry/backoff,
-   and/or hook `Runtime(on_dispatch_error=...)` to alert and
-   `context.retry_action(id)` to re-arm. Backoff is deliberately not in the
-   runtime.
+3. **A retry and reconciliation policy.** A proven failure marks `failed`
+   (bumping `attempts`) and raises `DispatchFailedError`; wrap your dispatcher
+   with your own retry/backoff, and/or hook `Runtime(on_dispatch_error=...)`,
+   then `context.retry_action(id)` to re-arm. An `unknown` action is **not**
+   drained or retried automatically: inspect the remote system and call
+   `context.resolve_action(id, status="dispatched" | "failed" | "pending",
+   receipt=...)`. The original `idempotency_key` and any receipt stay on the
+   action. Backoff and reconciliation are deliberately not in the runtime.
 4. **Observability.** Query `context.list_artifacts(PendingAction)` (or the
-   `replay` CLI) for `failed` and long-pending actions and alert on them.
+   `replay` CLI) for `failed`, `unknown` and long-pending actions and alert on
+   them.
 
 With those four in place it is production-ready; if you want the framework
 itself to keep retrying with no app timer, that is a broker/relay — out of scope
@@ -164,8 +178,10 @@ by design (§75). Implement the dispatcher-level retry wrapper in the app.
 For business-critical effects that need a shared business-key record, attempt
 log and reconciliation across workers, wrap the dispatcher with
 `reactifact.recipes.LedgerOutboxDispatcher(ledger, dispatch)` over an
-`EffectLedger`/`PostgresEffectLedger`. It is an optional companion, not a
-requirement of the core outbox.
+`EffectLedger`/`PostgresEffectLedger`. Attempts mirror `succeeded` / `failed` /
+`unknown` and retain receipts; the intent stays `pending` until success or
+explicit reconciliation. It is an optional companion, not a requirement of the
+core outbox.
 
 ## Schema evolution
 

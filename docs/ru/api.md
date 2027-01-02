@@ -101,7 +101,7 @@ Callable ноды принимает типизированные артефак
 
 | Символ | Роль |
 | --- | --- |
-| `Context` | версионируемое состояние артефактов, граф провенанса, ресурсы; `get`, `latest`, `list_artifacts`, `related`, `why`, `sources`, `pending_questions`, `resume`, `announce`, `diff`, `checkout`, `branch`, `merge` |
+| `Context` | версионируемое состояние артефактов, граф провенанса, ресурсы; `get`, `latest`, `list_artifacts`, `related`, `why`, `sources`, `pending_questions`, `resume`, `pending_actions`, `mark_dispatched`, `mark_failed`, `mark_unknown`, `retry_action`, `resolve_action`, `announce`, `diff`, `checkout`, `branch`, `merge` |
 | `RuntimeResources` | провайдеры, источники, клиенты, authz, метрики, бюджеты; `register(Type, instance, owned=False)`, `get/require/has`, `from_env()`, `aclose()` |
 | `ResourceContext` / `ResourcesFactory` / `ResourcesSpec` | типы для `RunConfig.resources` |
 | `ResourceKey[T]` | типизированный ключ для дублирующихся ресурсов; `Annotated[T, KEY]` |
@@ -113,7 +113,8 @@ Callable ноды принимает типизированные артефак
 | `Effects` / `Handle` | низкоуровневый слот пакетных/условных записей в ноде |
 | `Deleted` / `Updated` / `Human` / `Outbox` / `Deletion` | типизированные результаты ноды (также top-level) |
 | `Progress` / `ProgressEvent` | эфемерный UI-статус через `context.announce` |
-| `PendingQuestion` / `PendingAction` / `QuestionKind` | артефакты HITL и outbox |
+| `PendingQuestion` / `PendingAction` / `QuestionKind` | артефакты HITL и outbox; `PendingAction.status` — `pending`/`dispatched`/`failed`/`unknown`, `PendingAction.receipt` хранит опциональный receipt провайдера |
+| `DispatchOutcome` / `DispatchFailedError` / `DispatchUnknownError` | контракт исхода dispatcher'а: верните `None` или `DispatchOutcome.delivered(...)`, `DispatchOutcome.failed(...)` для доказанного отсутствия эффекта, `DispatchOutcome.unknown(...)` для неопределённого внешнего исхода; неклассифицированное исключение становится `unknown`; reconciliation — через `Context.resolve_action(...)` |
 | `validate_answer` / `AnswerValidationError` | валидация HITL-ответа по `resolution_schema` (`errors`) до resume |
 | `Budget` / `RunOutcome` / `RunStats` / `RetryPolicy` | лимиты запуска, исходы, ретраи |
 
@@ -144,7 +145,7 @@ Builder'ы монтируются на `Flow` и возвращают типиз
 | Retrieval / sources | `add_search_sources`, `search_sources`, `source_ref_id`, `add_materialize_doc` |
 | Cleanup / seed | `add_scoped_cleanup`, `add_keyed_cleanup`, `add_cleanup_plan`, `add_ephemeral_cleanup`, `add_prefixed_cleanup`, `add_seed_request`, `add_seed_identity` |
 | Композиция | `map_reduce`, `MapTask`, `MapResult`, `MapPlan`, `MapReduced`, `MapReduceResult`, `swarm`, `Handoff`, `SwarmResult`, `SwarmError`, `SwarmLimit`, `SwarmCycle` |
-| Хелперы | `find`, `find_all`, `correlation_id_of`, `keyword_score`, `stem`, `stem_words`, `EN_STOPWORDS`, `changed_fields`, `earliest_stage`, `downstream_fields`, `MemoryStore`, `MemoryRecord`, `MemoryHit`, `record_hash`, `Skill`, `load_skills`, `match_skills`, `EffectLedger`, `EffectIntent`, `EffectAttempt`, `IntentStatus`, `EffectLockTimeout`, `EffectOperationLocked`, `PruneReport`, `POSTGRES_LEDGER_DDL`, `PostgresEffectLedger`, `LedgerMigration`, `POSTGRES_LEDGER_MIGRATIONS`, `apply_postgres_ledger_migrations`, `postgres_ledger_ddl`, `LedgerOutboxDispatcher` |
+| Хелперы | `find`, `find_all`, `correlation_id_of`, `keyword_score`, `stem`, `stem_words`, `EN_STOPWORDS`, `changed_fields`, `earliest_stage`, `downstream_fields`, `MemoryStore`, `MemoryRecord`, `MemoryHit`, `record_hash`, `Skill`, `load_skills`, `match_skills`, `EffectLedger`, `EffectIntent`, `EffectAttempt` (статусы attempts включая `unknown` + `receipt`), `IntentStatus`, `EffectLockTimeout`, `EffectOperationLocked`, `PruneReport`, `POSTGRES_LEDGER_DDL`, `PostgresEffectLedger`, `LedgerMigration`, `POSTGRES_LEDGER_MIGRATIONS`, `apply_postgres_ledger_migrations`, `postgres_ledger_ddl`, `LedgerOutboxDispatcher` |
 
 ## Tools, providers и prompts
 

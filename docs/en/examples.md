@@ -339,9 +339,10 @@ uv run python -m examples.outbox.ledger   # LedgerOutboxDispatcher + EffectLedge
 ```
 
 `examples/outbox/ledger.py` adds the optional business-key companion:
-`LedgerOutboxDispatcher(ledger, execute)` reserves the intent, records
-attempts, leaves failures pending for retry and skips redelivery after a
-settled ledger intent (`PostgresEffectLedger` is a drop-in).
+`LedgerOutboxDispatcher(ledger, execute)` reserves the intent, records attempts
+(including `unknown` and receipts), leaves failures pending for retry or
+explicit reconciliation and skips redelivery after a settled ledger intent
+(`PostgresEffectLedger` is a drop-in).
 
 See [Outbox in production](durability.md#outbox-in-production) for the
 at-least-once contract and the app-owned drain/retry policy.

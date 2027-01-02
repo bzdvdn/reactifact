@@ -7,7 +7,16 @@ from pathlib import Path
 
 import pytest
 from pydantic import BaseModel
-from reactifact import Artifact, Context, Flow, Outbox, PendingAction, RuntimeResources
+from reactifact import (
+    Artifact,
+    Context,
+    DispatchOutcome,
+    DispatchUnknownError,
+    Flow,
+    Outbox,
+    PendingAction,
+    RuntimeResources,
+)
 from reactifact.recipes import (
     EffectLedger,
     IntentStatus,
@@ -93,11 +102,14 @@ def test_ledger_outbox_dispatcher_failure_then_retry(tmp_path: Path) -> None:
     calls: list[str] = []
     attempts_left = {"fail": 1}
 
-    async def execute(context: Context, action: Artifact[PendingAction]) -> None:
+    async def execute(
+        context: Context, action: Artifact[PendingAction]
+    ) -> DispatchOutcome | None:
         calls.append(action.data.idempotency_key)
         if attempts_left["fail"]:
             attempts_left["fail"] = 0
-            raise RuntimeError("provider temporarily unavailable")
+            return DispatchOutcome.failed("provider temporarily unavailable")
+        return None
 
     async def scenario() -> None:
         with EffectLedger(tmp_path / "ledger.db") as ledger:
@@ -225,5 +237,109 @@ def test_ledger_outbox_dispatcher_custom_mapping_and_validation(
                 LedgerOutboxDispatcher(ledger, None)  # type: ignore[arg-type]
             with pytest.raises(ValueError, match="lock_timeout must be > 0"):
                 LedgerOutboxDispatcher(ledger, execute, lock_timeout=0)
+
+    asyncio.run(scenario())
+
+
+def test_ledger_outbox_dispatcher_unknown_outcome_receipt_and_reconcile(
+    tmp_path: Path,
+) -> None:
+    calls: list[str] = []
+    mode = {"unknown": True}
+
+    async def execute(
+        context: Context, action: Artifact[PendingAction]
+    ) -> DispatchOutcome:
+        calls.append(action.data.idempotency_key)
+        if mode["unknown"]:
+            mode["unknown"] = False
+            return DispatchOutcome.unknown(
+                "timeout after send",
+                receipt={"provider_request_id": "req-1"},
+            )
+        return DispatchOutcome.delivered(receipt={"provider_refund_id": "re-ORD-9"})
+
+    async def scenario() -> None:
+        with EffectLedger(tmp_path / "ledger.db") as ledger:
+            context = _context("ORD-9")
+            dispatcher = LedgerOutboxDispatcher(ledger, execute)
+            runtime = (
+                _flow().compile(validate=False).runtime(context, dispatcher=dispatcher)
+            )
+            with pytest.raises(DispatchUnknownError, match="timeout after send"):
+                await runtime.arun()
+
+            action = context.get("action:refund:ORD-9")
+            assert action is not None
+            assert action.data.status == "unknown"
+            assert action.data.attempts == 1
+            assert action.data.idempotency_key == "refund:ORD-9"
+            assert action.data.receipt == {"provider_request_id": "req-1"}
+            assert context.pending_actions() == []
+            assert ledger.get_intent("ORD-9").status is IntentStatus.PENDING
+            attempts = ledger.attempts("ORD-9")
+            assert [attempt.status for attempt in attempts] == ["unknown"]
+            assert attempts[0].receipt == {"provider_request_id": "req-1"}
+            assert attempts[0].idempotency_key == "refund:ORD-9"
+            assert calls == ["refund:ORD-9"]
+
+            # Unknown outcomes are not auto-drained or blindly retried.
+            assert await runtime.flush_pending_actions() == 0
+            assert calls == ["refund:ORD-9"]
+            with pytest.raises(ValueError, match="resolve_action"):
+                context.retry_action(action.id)
+
+            # The app reconciled with the provider: the effect was not applied,
+            # so it explicitly re-arms the same intent key.
+            resolved = context.resolve_action(action.id, status="pending")
+            assert resolved is not None
+            assert resolved.data.status == "pending"
+            assert resolved.data.idempotency_key == "refund:ORD-9"
+            assert resolved.data.receipt == {"provider_request_id": "req-1"}
+            await runtime.flush_pending_actions()
+            action = context.get("action:refund:ORD-9")
+            assert action is not None
+            assert action.data.status == "dispatched"
+            assert action.data.receipt == {"provider_refund_id": "re-ORD-9"}
+            assert ledger.get_intent("ORD-9").status is IntentStatus.SUCCEEDED
+            assert [attempt.status for attempt in ledger.attempts("ORD-9")] == [
+                "unknown",
+                "succeeded",
+            ]
+            assert calls == ["refund:ORD-9", "refund:ORD-9"]
+
+    asyncio.run(scenario())
+
+
+def test_ledger_outbox_dispatcher_exception_is_unknown_without_receipt(
+    tmp_path: Path,
+) -> None:
+    calls: list[str] = []
+
+    async def execute(
+        context: Context, action: Artifact[PendingAction]
+    ) -> DispatchOutcome | None:
+        calls.append(action.data.idempotency_key)
+        raise RuntimeError("connection reset after request")
+
+    async def scenario() -> None:
+        with EffectLedger(tmp_path / "ledger.db") as ledger:
+            context = _context("ORD-10")
+            dispatcher = LedgerOutboxDispatcher(ledger, execute)
+            runtime = (
+                _flow().compile(validate=False).runtime(context, dispatcher=dispatcher)
+            )
+            with pytest.raises(RuntimeError, match="connection reset"):
+                await runtime.arun()
+            action = context.get("action:refund:ORD-10")
+            assert action is not None
+            assert action.data.status == "unknown"
+            assert action.data.idempotency_key == "refund:ORD-10"
+            assert action.data.receipt is None
+            assert ledger.get_intent("ORD-10").status is IntentStatus.PENDING
+            attempts = ledger.attempts("ORD-10")
+            assert [attempt.status for attempt in attempts] == ["unknown"]
+            assert "connection reset" in attempts[0].error
+            assert calls == ["refund:ORD-10"]
 
     asyncio.run(scenario())

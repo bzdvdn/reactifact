@@ -133,6 +133,7 @@ nav:
       - Troubleshooting: en/troubleshooting.md
   - Migrate & compare:
       - Migrating: en/migrating.md
+      - Migrating to 0.48.0: en/migration-0.48.md
       - Migrating to 0.46.0: en/migration-0.46.md
       - Migrating to 0.40.0: en/migration-0.40.md
       - Migrating to 0.38.0: en/migration-0.38.md
@@ -177,6 +178,7 @@ nav:
           - Typed Flow graph: decisions/0007-typed-flow-graph.md
           - Flow nodes, ports and stages: decisions/0008-flow-nodes-ports-and-stages.md
           - Flow results and effects: decisions/0009-flow-results-and-effects.md
+          - Outbox outcomes: decisions/0010-outbox-outcomes.md
       - Constitution: constitution.md
       - Release process: en/release.md
   - Русский:

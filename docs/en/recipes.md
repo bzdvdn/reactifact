@@ -1160,8 +1160,13 @@ with EffectLedger("effects.db") as ledger:
   and never define identity. Duplicate reservations return the existing row.
 - Lock the business key before reading/settling (`BEGIN IMMEDIATE` here;
   `pg_advisory_xact_lock` in the DDL) with a short retryable lock timeout.
+- `finish_attempt(attempt_id, status="succeeded" | "failed" | "unknown",
+  error=..., receipt=...)` records the attempt outcome and retains an optional
+  provider receipt. An `unknown` attempt leaves the intent `pending` for an
+  explicit retry or `reconcile_pending`; the original `idempotency_key` is
+  never rewritten.
 - `reconcile_pending(resolver)` settles pending rows deterministically by
-  business id; unresolved rows stay pending.
+  business id; unresolved rows (`"keep"`) stay pending.
 - `prune(max_age_days=..., dry_run=True, protected_keys=...)` uses DB time and
   is independent of trace retention: pending/open rows and protected keys are
   refused, each run is capped by `min(absolute_limit, fraction * total)`, and
@@ -1190,7 +1195,8 @@ Migration helpers: `POSTGRES_LEDGER_MIGRATIONS` is an ordered tuple of
 `LedgerMigration(version, statements)`;
 `apply_postgres_ledger_migrations(cursor, schema="reactifact")` guards/creates
 the schema, adopts pre-release tables created from `POSTGRES_LEDGER_DDL`
-idempotently, applies missing migrations and records them in
+idempotently, applies missing migrations (including
+`0002_attempt_outcomes` for `receipt_json`) and records them in
 `effect_ledger_migrations` (the caller commits).
 `PostgresEffectLedger.apply_migrations()` runs it on the ledger connection.
 `postgres_ledger_ddl(schema="reactifact")` returns the DDL qualified for a
@@ -1234,14 +1240,22 @@ with EffectLedger("effects.db") as ledger:
   `action.data.kind`; pass `order_id_of=` / `kind_of=` to map another payload.
   The outbox `idempotency_key` is stored on the ledger intent and passed to the
   external call unchanged. `execute` may be sync or async.
-- Returning from `execute` settles the intent `succeeded`; raising records a
-  failed attempt and **leaves the intent pending** for a later retry or
-  `reconcile_pending`, then re-raises so the runtime marks `PendingAction`
-  `failed` (retry/backoff stays app-owned).
+- Returning normally or `DispatchOutcome.delivered(receipt=...)` settles the
+  intent `succeeded` and stores the receipt on the attempt. Returning
+  `DispatchOutcome.failed(...)` records a `failed` attempt, returns the failed
+  outcome to the runtime (which marks `PendingAction` `failed`) and leaves the
+  intent `pending` for an explicit `retry_action` or `reconcile_pending`.
+- Returning `DispatchOutcome.unknown(...)` records an `unknown` attempt with any
+  receipt and leaves the intent `pending`; an unclassified exception is also
+  recorded as an `unknown` attempt and re-raised (the runtime marks the
+  `PendingAction` `unknown`). Core does not auto-retry `unknown`; the app
+  reconciles it and calls `context.resolve_action(...)`. Retry/backoff stays
+  app-owned.
 - A redelivered action whose ledger intent is already `succeeded` or
   `compensated` skips the external call, letting the runtime mark the outbox
   action `dispatched` (closes the crash-after-effect window). A terminal
-  `failed` intent raises instead of re-sending.
+  `failed` intent returns a failed `DispatchOutcome` (the runtime raises
+  `DispatchFailedError`) instead of re-sending.
 - The outbox itself stays optional core: use this recipe only when you need the
   shared business-key identity, separate attempt log, locking and reconciliation
   the ledger provides. `PostgresEffectLedger` plugs in the same way.

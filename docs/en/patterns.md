@@ -281,7 +281,14 @@ dispatcher sends it once after commit.
 
 ```python
 from pydantic import BaseModel
-from reactifact import Artifact, Context, Flow, Outbox, PendingAction
+from reactifact import (
+    Artifact,
+    Context,
+    DispatchOutcome,
+    Flow,
+    Outbox,
+    PendingAction,
+)
 
 
 class Order(BaseModel):
@@ -309,9 +316,20 @@ def notify(order: Artifact[Order]) -> tuple[Artifact[Receipt], Outbox[Notify]]:
     )
 
 
-async def dispatch(context, action: Artifact[PendingAction]) -> None:
+async def dispatch(
+    context: Context, action: Artifact[PendingAction]
+) -> DispatchOutcome | None:
     if action.data.kind == "notify":
-        await send_email(action.data.payload, key=action.data.idempotency_key)
+        try:
+            receipt = await send_email(
+                action.data.payload, key=action.data.idempotency_key
+            )
+        except ProviderRejected as exc:  # proven: not applied
+            return DispatchOutcome.failed(str(exc))
+        except TimeoutError as exc:  # unknown: may have been applied
+            return DispatchOutcome.unknown(str(exc))
+        return DispatchOutcome.delivered(receipt=receipt)
+    return None
 
 
 flow = Flow("notify")
@@ -324,15 +342,21 @@ runtime = flow.compile(validate=False).runtime(
 ```
 
 Replay reads recorded actions without re-sending; retries/merges dedupe by
-`idempotency_key`; a failing dispatcher marks `failed` and re-raises. Merge is
-pure state — call `flush_pending_actions()` after merge if needed.
+`idempotency_key`. Dispatchers return `None`/`DispatchOutcome.delivered(...)`,
+`DispatchOutcome.failed(...)` for a proven non-effect, or
+`DispatchOutcome.unknown(...)` when the external outcome is uncertain; an
+unclassified exception is treated as `unknown`. `unknown` actions are not
+drained or retried automatically and require `context.resolve_action(...)`,
+while a proven `failed` action can be re-armed with `context.retry_action(id)`.
+Both retain the original key and any `receipt`. Merge is pure state — call
+`flush_pending_actions()` after merge if needed.
 
 For business-critical external effects, wrap the dispatcher with
 `reactifact.recipes.LedgerOutboxDispatcher(ledger, dispatch)` — an important but
-optional companion that records the business-key intent, attempts and
-settlement in `EffectLedger`/`PostgresEffectLedger` and skips redelivered
-actions whose ledger intent already succeeded. Core outbox does not require it;
-see [Recipes](recipes.md).
+optional companion that records the business-key intent, attempts (including
+`unknown`) and receipts in `EffectLedger`/`PostgresEffectLedger` and skips
+redelivered actions whose ledger intent already succeeded. Core outbox does not
+require it; see [Recipes](recipes.md).
 
 ## Tool agents: LLM + tools
 

@@ -26,11 +26,11 @@ from __future__ import annotations
 import asyncio
 import inspect
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Literal
 
 from ..artifacts import Artifact
 from ..context import Context
-from ..interrupt import PendingAction
+from ..interrupt import DispatchOutcome, PendingAction, coerce_dispatch_outcome
 from ..logging import get_logger
 from .effect_ledger import (
     EffectLedger,
@@ -57,13 +57,17 @@ class LedgerOutboxDispatcher:
     stored on the ledger intent and passed to ``execute`` unchanged.
 
     ``execute(context, action)`` performs the real external call; it may be
-    sync or async. Returning normally marks the ledger attempt and intent
-    ``succeeded``; raising records a failed attempt, leaves the intent
-    ``pending`` for a retry or `reconcile_pending`, and re-raises so the
-    runtime marks the `PendingAction` failed. A redelivered action whose ledger
-    intent is already ``succeeded``/``compensated`` is skipped (the runtime
-    marks it dispatched); a terminal ``failed`` intent raises instead of
-    silently re-sending.
+    sync or async. Returning normally (or `DispatchOutcome.delivered(...)`)
+    marks the ledger attempt and intent ``succeeded`` and retains an optional
+    receipt. Returning `DispatchOutcome.failed(...)` records a ``failed``
+    attempt and returns that outcome to the runtime while the intent stays
+    ``pending`` for an explicit retry/reconcile. Returning
+    `DispatchOutcome.unknown(...)` records an ``unknown`` attempt (with any
+    receipt) and leaves the intent ``pending``; an unclassified exception is
+    recorded as an ``unknown`` attempt and re-raised. A redelivered action
+    whose ledger intent is already ``succeeded``/``compensated`` is skipped
+    (the runtime marks it dispatched); a terminal ``failed`` intent returns a
+    failed outcome instead of silently re-sending.
     """
 
     def __init__(
@@ -108,7 +112,7 @@ class LedgerOutboxDispatcher:
         self,
         context: Context,
         action: Artifact[PendingAction],
-    ) -> None:
+    ) -> DispatchOutcome:
         data = action.data
         raw_order_id = self.order_id_of(action)
         raw_kind = self.kind_of(action)
@@ -130,9 +134,9 @@ class LedgerOutboxDispatcher:
         )
         if not created:
             if intent.status in (IntentStatus.SUCCEEDED, IntentStatus.COMPENSATED):
-                return
+                return DispatchOutcome.delivered()
             if intent.status is IntentStatus.FAILED:
-                raise RuntimeError(
+                return DispatchOutcome.failed(
                     f"effect intent {order_id!r} ({kind}) is failed in the ledger; "
                     "reconcile or compensate it explicitly instead of re-sending"
                 )
@@ -155,26 +159,27 @@ class LedgerOutboxDispatcher:
                 IntentStatus.SUCCEEDED,
                 IntentStatus.COMPENSATED,
             ):
-                return
+                return DispatchOutcome.delivered()
             raise
 
         try:
             result = self.execute(context, action)
             if inspect.isawaitable(result):
-                await result
+                result = await result
+            outcome = coerce_dispatch_outcome(result)
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
             try:
                 await asyncio.to_thread(
                     self.ledger.finish_attempt,
                     attempt.attempt_id,
-                    status="failed",
+                    status="unknown",
                     error=error,
                     lock_timeout=self.lock_timeout,
                 )
             except Exception as record_exc:  # noqa: BLE001 — preserve the real error
                 logger.warning(
-                    "failed to record failed effect attempt",
+                    "failed to record unknown effect attempt",
                     extra={
                         "order_id": order_id,
                         "kind": kind,
@@ -184,26 +189,42 @@ class LedgerOutboxDispatcher:
                 )
             raise
 
+        if outcome.status == "dispatched":
+            await asyncio.to_thread(
+                self.ledger.finish_attempt,
+                attempt.attempt_id,
+                status="succeeded",
+                receipt=outcome.receipt,
+                lock_timeout=self.lock_timeout,
+            )
+            await asyncio.to_thread(
+                self.ledger.settle_intent,
+                order_id,
+                kind=kind,
+                status="succeeded",
+                lock_timeout=self.lock_timeout,
+            )
+            return outcome
+
+        attempt_status: Literal["failed", "unknown"] = (
+            "failed" if outcome.status == "failed" else "unknown"
+        )
         await asyncio.to_thread(
             self.ledger.finish_attempt,
             attempt.attempt_id,
-            status="succeeded",
+            status=attempt_status,
+            error=outcome.error or "",
+            receipt=outcome.receipt,
             lock_timeout=self.lock_timeout,
         )
-        await asyncio.to_thread(
-            self.ledger.settle_intent,
-            order_id,
-            kind=kind,
-            status="succeeded",
-            lock_timeout=self.lock_timeout,
-        )
+        return outcome
 
     async def __call__(
         self,
         context: Context,
         action: Artifact[PendingAction],
-    ) -> None:
-        await self.dispatch(context, action)
+    ) -> DispatchOutcome:
+        return await self.dispatch(context, action)
 
 
 __all__ = ["LedgerOutboxDispatcher"]

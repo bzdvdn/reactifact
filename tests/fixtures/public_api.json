@@ -28,6 +28,9 @@
       "Deletion",
       "DeletionEvent",
       "Depends",
+      "DispatchFailedError",
+      "DispatchOutcome",
+      "DispatchUnknownError",
       "EXTRACTED_FROM",
       "Effects",
       "EmbeddingProvider",
@@ -486,8 +489,10 @@
       "latest_pending_question",
       "mark_dispatched",
       "mark_failed",
+      "mark_unknown",
       "pending_actions",
       "pending_questions",
+      "resolve_action",
       "resume",
       "retry_action"
     ],
@@ -3263,6 +3268,25 @@
       }
     ],
     "Depends": [],
+    "DispatchFailedError": "<unavailable: ValueError>",
+    "DispatchOutcome": [
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "status",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "error",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "receipt",
+        "required": false
+      }
+    ],
+    "DispatchUnknownError": "<unavailable: ValueError>",
     "Effects": [
       {
         "kind": "POSITIONAL_OR_KEYWORD",
@@ -4073,6 +4097,11 @@
       {
         "kind": "KEYWORD_ONLY",
         "name": "error",
+        "required": false
+      },
+      {
+        "kind": "KEYWORD_ONLY",
+        "name": "receipt",
         "required": false
       }
     ],

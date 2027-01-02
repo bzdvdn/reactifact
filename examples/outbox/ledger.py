@@ -23,6 +23,7 @@ from pydantic import BaseModel
 from reactifact import (
     Artifact,
     Context,
+    DispatchOutcome,
     Flow,
     Outbox,
     RuntimeResources,
@@ -73,12 +74,14 @@ class FakeProvider:
         order_id: str,
         amount: float,
         idempotency_key: str,
-    ) -> None:
+    ) -> DispatchOutcome:
         self.calls.append((order_id, idempotency_key))
         if self.fail_times > 0:
             self.fail_times -= 1
-            raise RuntimeError("refund provider temporarily unavailable")
-        return None
+            return DispatchOutcome.failed("refund provider temporarily unavailable")
+        return DispatchOutcome.delivered(
+            receipt={"provider_refund_id": f"re_{order_id}"}
+        )
 
 
 def _make_order(order_id: str, total: float = 89.0) -> Order:
@@ -92,8 +95,8 @@ async def happy_path() -> dict[str, Any]:
         context = Context(resources=RuntimeResources())
         context.create(_make_order("ORD-7001"), id="order:ORD-7001")
 
-        async def execute(ctx: Context, action: Artifact[Any]) -> None:
-            await provider.refund(
+        async def execute(ctx: Context, action: Artifact[Any]) -> DispatchOutcome:
+            return await provider.refund(
                 order_id=str(action.data.payload["order_id"]),
                 amount=float(action.data.payload["amount"]),
                 idempotency_key=action.data.idempotency_key,
@@ -121,8 +124,8 @@ async def failure_then_retry() -> dict[str, Any]:
         context = Context(resources=RuntimeResources())
         context.create(_make_order("ORD-7002"), id="order:ORD-7002")
 
-        async def execute(ctx: Context, action: Artifact[Any]) -> None:
-            await provider.refund(
+        async def execute(ctx: Context, action: Artifact[Any]) -> DispatchOutcome:
+            return await provider.refund(
                 order_id=str(action.data.payload["order_id"]),
                 amount=float(action.data.payload["amount"]),
                 idempotency_key=action.data.idempotency_key,
@@ -177,8 +180,8 @@ async def settled_redelivery() -> dict[str, Any]:
         context = Context(resources=RuntimeResources())
         context.create(_make_order("ORD-7003"), id="order:ORD-7003")
 
-        async def execute(ctx: Context, action: Artifact[Any]) -> None:
-            await provider.refund(
+        async def execute(ctx: Context, action: Artifact[Any]) -> DispatchOutcome:
+            return await provider.refund(
                 order_id=str(action.data.payload["order_id"]),
                 amount=float(action.data.payload["amount"]),
                 idempotency_key=action.data.idempotency_key,

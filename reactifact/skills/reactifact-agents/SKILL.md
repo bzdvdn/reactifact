@@ -232,8 +232,12 @@ default `reactifact`, advisory-key locks and migration helpers. Look rows up by
 `order_id`, not key string, and record the intent before the external call.
 For outbox-driven effects, `LedgerOutboxDispatcher(ledger, execute)` is the
 optional production companion to core `Outbox`: it records the intent/attempt,
-settles on success, leaves failed attempts pending for retry/`reconcile_pending`
-and skips redelivered actions whose ledger intent already succeeded.
+settles on success, leaves failed attempts pending for retry/`reconcile_pending`,
+records uncertain outcomes and receipts and skips redelivered actions whose
+ledger intent already succeeded. Core dispatchers classify outcomes with
+`DispatchOutcome.delivered(...)`, `.failed(...)` or `.unknown(...)`; an
+unclassified exception becomes `unknown` and requires explicit
+`context.resolve_action(...)`.
 
 ## HITL: asking a human
 

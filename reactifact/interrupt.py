@@ -6,7 +6,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any, ClassVar, Literal, cast
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class QuestionKind(StrEnum):
@@ -167,6 +167,70 @@ class PendingQuestion(BaseModel):
         )
 
 
+class DispatchOutcome(BaseModel):
+    """The result of one outbox dispatch attempt.
+
+    Dispatchers return this (or `None`, meaning delivered) to distinguish a
+    proven failure from an unknown external outcome. An unclassified exception
+    is treated conservatively as `unknown`: the remote may have applied the
+    effect even though the response was lost.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    status: Literal["dispatched", "failed", "unknown"] = "dispatched"
+    error: str | None = None
+    receipt: dict[str, Any] | None = None
+
+    @classmethod
+    def delivered(cls, *, receipt: dict[str, Any] | None = None) -> DispatchOutcome:
+        """The external effect was applied (optionally with a provider receipt)."""
+        return cls(status="dispatched", receipt=receipt)
+
+    @classmethod
+    def failed(
+        cls,
+        error: str,
+        *,
+        receipt: dict[str, Any] | None = None,
+    ) -> DispatchOutcome:
+        """The external effect is known **not** to have been applied."""
+        return cls(status="failed", error=error, receipt=receipt)
+
+    @classmethod
+    def unknown(
+        cls,
+        error: str | None = None,
+        *,
+        receipt: dict[str, Any] | None = None,
+    ) -> DispatchOutcome:
+        """The external outcome is uncertain and must be reconciled by the app."""
+        return cls(status="unknown", error=error, receipt=receipt)
+
+
+class DispatchFailedError(RuntimeError):
+    """Raised by the runtime after a dispatcher reports a proven failure."""
+
+
+class DispatchUnknownError(RuntimeError):
+    """Raised by the runtime after a dispatch ends with an unknown outcome.
+
+    The `PendingAction` is marked `unknown` and is not retried automatically;
+    reconcile the external state and use `Context.resolve_action(...)`.
+    """
+
+
+def coerce_dispatch_outcome(result: Any) -> DispatchOutcome:
+    """Normalize a dispatcher return value (`None` means delivered)."""
+    if result is None:
+        return DispatchOutcome.delivered()
+    if isinstance(result, DispatchOutcome):
+        return result
+    raise TypeError(
+        f"dispatcher must return None or DispatchOutcome, got {type(result).__name__}"
+    )
+
+
 class PendingAction(BaseModel):
     """An outbound side effect awaiting dispatch (outbox, §42/§55/§59).
 
@@ -186,20 +250,28 @@ class PendingAction(BaseModel):
     `idempotency_key` is passed to the external system so the at-least-once
     window (crash after the I/O, before the `dispatched` commit) is closed on
     the far side; `kind` routes the dispatcher to the right handler.
+
+    `status` distinguishes a proven failure (`failed`) from an uncertain
+    external outcome (`unknown`). An `unknown` action is not drained again
+    automatically; the application reconciles it and calls
+    `Context.resolve_action(...)`. `receipt` optionally retains a provider
+    reference (e.g. a confirmation id) from the dispatch attempt.
     """
 
     kind: str
     idempotency_key: str
     payload: dict[str, Any] = Field(default_factory=dict)
-    status: Literal["pending", "dispatched", "failed"] = "pending"
-    #: How many dispatch attempts have failed so far (visibility only — retry
-    #: policy/backoff belongs to the application or the dispatcher, not core).
+    status: Literal["pending", "dispatched", "failed", "unknown"] = "pending"
+    #: How many dispatch attempts ended failed or unknown so far (visibility
+    #: only — retry policy/backoff belongs to the application or dispatcher).
     attempts: int = 0
     dispatched_at: datetime | None = None
     error: str | None = None
+    #: Optional provider receipt retained from the dispatch attempt.
+    receipt: dict[str, Any] | None = None
 
     #: Wall-clock field excluded from `context_hash` (transactional envelope,
     #: not state): the *fact* that the action dispatched (`status`/`error`/
-    #: `attempts`) is hashed, the moment it happened is not — so an outbox run
-    #: stays run-to-run reproducible.
+    #: `attempts`/`receipt`) is hashed, the moment it happened is not — so an
+    #: outbox run stays run-to-run reproducible.
     transient_fields: ClassVar[frozenset[str]] = frozenset({"dispatched_at"})

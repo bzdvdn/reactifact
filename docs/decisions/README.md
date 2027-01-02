@@ -4,7 +4,7 @@ Short records for the choices that shape reactifact's public model. They explain
 **why** the framework looks the way it does; the API reference explains **what**
 to call.
 
-_Last reviewed: 2026-12-18._
+_Last reviewed: 2027-01-02._
 
 | ADR | Status | Decision |
 | --- | --- | --- |
@@ -17,6 +17,7 @@ _Last reviewed: 2026-12-18._
 | [0007](0007-typed-flow-graph.md) | Accepted | `Flow` is the typed graph surface; runtime derives dispatch from artifact state |
 | [0008](0008-flow-nodes-ports-and-stages.md) | Accepted | Nodes own typed ports and wake contracts; `FlowStage` groups nodes into execution stages |
 | [0009](0009-flow-results-and-effects.md) | Accepted | Flow nodes return typed results by default; `Effects` remains the low-level escape hatch |
+| [0010](0010-outbox-outcomes.md) | Accepted | Outbox outcomes distinguish delivered, proven failure and unknown external effects; unknown is reconciled explicitly |
 
 ## Format
 

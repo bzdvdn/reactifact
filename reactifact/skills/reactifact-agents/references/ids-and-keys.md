@@ -123,10 +123,14 @@ with EffectLedger("effects.db") as ledger:
 - Compose with the core outbox via `LedgerOutboxDispatcher(ledger, execute)`
   (`dispatcher=dispatcher` or `.dispatch`): defaults `order_id` to
   `payload["order_id"]` and ledger kind to `action.data.kind` (override with
-  `order_id_of=`/`kind_of=`). Success settles the intent; a failed external call
-  records a failed attempt, leaves the intent pending for retry/reconcile and
-  re-raises; redelivery of an already succeeded/compensated intent skips the
-  call, while a terminal failed intent raises. Core outbox works without it.
+  `order_id_of=`/`kind_of=`). Success settles the intent with an optional
+  receipt; `DispatchOutcome.failed(...)` records a failed attempt; an exception
+  or `DispatchOutcome.unknown(...)` records an unknown attempt with any
+  receipt — both leave the intent pending for retry/reconcile. Redelivery of an
+  already succeeded/compensated intent skips the call, while a terminal failed
+  intent returns a failed outcome without re-sending. Core outbox works without
+  it and classifies outcomes with `DispatchOutcome`; unclassified exceptions
+  become `unknown` until the app calls `context.resolve_action(...)`.
 
 ## When not to use it
 

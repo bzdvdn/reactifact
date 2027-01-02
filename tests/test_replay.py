@@ -202,6 +202,7 @@ def test_replay_context_and_summary(tmp_path: Path) -> None:
         assert summary["pending_actions"] == 1
         assert summary["dispatched_actions"] == 0
         assert summary["failed_actions"] == 0
+        assert summary["unknown_actions"] == 0
 
     asyncio.run(scenario())
 

@@ -45,11 +45,13 @@ async def _cmd_replay(args: argparse.Namespace) -> int:
         summary["dispatched_actions"]
         or summary["pending_actions"]
         or summary["failed_actions"]
+        or summary["unknown_actions"]
     ):
         print(
             f"actions: {summary['dispatched_actions']} dispatched · "
             f"{summary['pending_actions']} pending · "
-            f"{summary['failed_actions']} failed"
+            f"{summary['failed_actions']} failed · "
+            f"{summary['unknown_actions']} unknown"
         )
     for tname, count in sorted(summary["by_type"].items()):
         print(f"  {tname}: {count}")

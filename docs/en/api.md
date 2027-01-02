@@ -101,7 +101,7 @@ a list/tuple of them, or `None`.
 
 | Symbol | Role |
 | --- | --- |
-| `Context` | versioned artifact state, provenance graph, resources; `get`, `latest`, `list_artifacts`, `related`, `why`, `sources`, `pending_questions`, `resume`, `announce`, `diff`, `checkout`, `branch`, `merge` |
+| `Context` | versioned artifact state, provenance graph, resources; `get`, `latest`, `list_artifacts`, `related`, `why`, `sources`, `pending_questions`, `resume`, `pending_actions`, `mark_dispatched`, `mark_failed`, `mark_unknown`, `retry_action`, `resolve_action`, `announce`, `diff`, `checkout`, `branch`, `merge` |
 | `RuntimeResources` | providers, sources, clients, authz, metrics, budgets; `register(Type, instance, owned=False)`, `get/require/has`, `from_env()`, `aclose()` |
 | `ResourceContext` / `ResourcesFactory` / `ResourcesSpec` | types for `RunConfig.resources` values |
 | `ResourceKey[T]` | typed key for duplicate resources; `Annotated[T, KEY]` |
@@ -113,7 +113,8 @@ a list/tuple of them, or `None`.
 | `Effects` / `Handle` | low-level batched/conditional write slot inside a node |
 | `Deleted` / `Updated` / `Human` / `Outbox` / `Deletion` | typed node results (also top-level exports) |
 | `Progress` / `ProgressEvent` | ephemeral UI status via `context.announce` |
-| `PendingQuestion` / `PendingAction` / `QuestionKind` | HITL and outbox artifacts |
+| `PendingQuestion` / `PendingAction` / `QuestionKind` | HITL and outbox artifacts; `PendingAction.status` is `pending`/`dispatched`/`failed`/`unknown` and `PendingAction.receipt` retains an optional provider receipt |
+| `DispatchOutcome` / `DispatchFailedError` / `DispatchUnknownError` | dispatcher outcome contract: return `None` or `DispatchOutcome.delivered(...)`, `DispatchOutcome.failed(...)` for a proven non-effect, `DispatchOutcome.unknown(...)` for an uncertain external outcome; unclassified exceptions become `unknown`; reconcile with `Context.resolve_action(...)` |
 | `validate_answer` / `AnswerValidationError` | validate a HITL answer against `resolution_schema` (`errors`) before resume |
 | `Budget` / `RunOutcome` / `RunStats` / `RetryPolicy` | run limits, outcomes, retries |
 
@@ -145,7 +146,7 @@ for every option.
 | Retrieval / sources | `add_search_sources`, `search_sources`, `source_ref_id`, `add_materialize_doc` |
 | Cleanup / seed | `add_scoped_cleanup`, `add_keyed_cleanup`, `add_cleanup_plan`, `add_ephemeral_cleanup`, `add_prefixed_cleanup`, `add_seed_request`, `add_seed_identity` |
 | Composition | `map_reduce`, `MapTask`, `MapResult`, `MapPlan`, `MapReduced`, `MapReduceResult`, `swarm`, `Handoff`, `SwarmResult`, `SwarmError`, `SwarmLimit`, `SwarmCycle` |
-| Helpers | `find`, `find_all`, `correlation_id_of`, `keyword_score`, `stem`, `stem_words`, `EN_STOPWORDS`, `changed_fields`, `earliest_stage`, `downstream_fields`, `MemoryStore`, `MemoryRecord`, `MemoryHit`, `record_hash`, `Skill`, `load_skills`, `match_skills`, `EffectLedger`, `EffectIntent`, `EffectAttempt`, `IntentStatus`, `EffectLockTimeout`, `EffectOperationLocked`, `PruneReport`, `POSTGRES_LEDGER_DDL`, `PostgresEffectLedger`, `LedgerMigration`, `POSTGRES_LEDGER_MIGRATIONS`, `apply_postgres_ledger_migrations`, `postgres_ledger_ddl`, `LedgerOutboxDispatcher` |
+| Helpers | `find`, `find_all`, `correlation_id_of`, `keyword_score`, `stem`, `stem_words`, `EN_STOPWORDS`, `changed_fields`, `earliest_stage`, `downstream_fields`, `MemoryStore`, `MemoryRecord`, `MemoryHit`, `record_hash`, `Skill`, `load_skills`, `match_skills`, `EffectLedger`, `EffectIntent`, `EffectAttempt` (attempt statuses incl. `unknown` + `receipt`), `IntentStatus`, `EffectLockTimeout`, `EffectOperationLocked`, `PruneReport`, `POSTGRES_LEDGER_DDL`, `PostgresEffectLedger`, `LedgerMigration`, `POSTGRES_LEDGER_MIGRATIONS`, `apply_postgres_ledger_migrations`, `postgres_ledger_ddl`, `LedgerOutboxDispatcher` |
 
 ## Tools, providers and prompts
 

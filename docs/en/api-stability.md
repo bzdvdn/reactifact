@@ -24,7 +24,9 @@ The typed graph runtime and its state model:
 - `Source`, `Tool`, `FunctionTool`, `ToolOutput`, `Injected`, `Unscoped`,
   `Depends`
 - provenance relations and `AuditReport`/`build_report`/`context_hash`
-- HITL/outbox: `Human`, `PendingQuestion`, `PendingAction`, `Outbox`
+- HITL/outbox: `Human`, `PendingQuestion`, `PendingAction` (including outcome
+  states `pending`/`dispatched`/`failed`/`unknown` and `receipt`), `Outbox`,
+  `DispatchOutcome`, `DispatchFailedError`, `DispatchUnknownError`
 - `register_type`, `validate_contracts`, validation reports
 
 Changes here are limited to:

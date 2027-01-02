@@ -78,6 +78,7 @@ class _PgState:
             attempt["idempotency_key"],
             attempt["status"],
             attempt["error"],
+            attempt["receipt_json"],
             attempt["created_at"],
             attempt["updated_at"],
         )
@@ -94,7 +95,11 @@ class _PgState:
         if sql.startswith("INSERT INTO effect_ledger_migrations"):
             self.migrations.add(str(args[0]))
             return []
-        if sql.startswith("CREATE TABLE") or sql.startswith("CREATE UNIQUE INDEX"):
+        if (
+            sql.startswith("CREATE TABLE")
+            or sql.startswith("CREATE UNIQUE INDEX")
+            or sql.startswith("ALTER TABLE")
+        ):
             return []
         if sql.startswith("SELECT set_config('lock_timeout'"):
             return []
@@ -159,24 +164,26 @@ class _PgState:
                 "idempotency_key": str(key),
                 "status": "pending",
                 "error": "",
+                "receipt_json": None,
                 "created_at": _as_dt(created),
                 "updated_at": _as_dt(updated),
             }
             self.attempts[attempt_id] = attempt
             return [self.attempt_row(attempt)]
         if sql.startswith("UPDATE effect_attempts SET status"):
-            status, error, updated, attempt_id = args
+            status, error, receipt_json, updated, attempt_id = args
             attempt = self.attempts.get(int(attempt_id))
             if attempt is None or attempt["status"] != "pending":
                 return []
             attempt["status"] = str(status)
             attempt["error"] = str(error)
+            attempt["receipt_json"] = receipt_json
             attempt["updated_at"] = _as_dt(updated)
             return [self.attempt_row(attempt)]
         if sql.startswith(
             "SELECT attempt_id, order_id, kind, idempotency_key, status, error, "
-            "created_at, updated_at FROM effect_attempts WHERE order_id = %s "
-            "AND kind = %s ORDER BY attempt_id"
+            "receipt_json, created_at, updated_at FROM effect_attempts "
+            "WHERE order_id = %s AND kind = %s ORDER BY attempt_id"
         ):
             rows = [
                 self.attempt_row(attempt)
@@ -296,8 +303,11 @@ def test_postgres_ledger_lifecycle_uses_schema_and_advisory_locks(
         assert attempt.attempt_id == 1
         assert attempt.status == "pending"
         assert ledger.attempts("ORD-1042") == [attempt]
-        finished = ledger.finish_attempt(attempt.attempt_id, status="succeeded")
+        finished = ledger.finish_attempt(
+            attempt.attempt_id, status="succeeded", receipt={"id": "re-1"}
+        )
         assert finished.status == "succeeded"
+        assert finished.receipt == {"id": "re-1"}
         assert ledger.get_intent("ORD-1042").status is IntentStatus.PENDING
         settled = ledger.settle_intent("ORD-1042", status="succeeded")
         assert settled.status is IntentStatus.SUCCEEDED
@@ -473,8 +483,11 @@ def test_postgres_ledger_migrations_helpers_and_pre_release_adoption() -> None:
     state = _PgState()
     cursor = MigrationCursor(state)
     applied = apply_postgres_ledger_migrations(cursor, schema="reactifact")
-    assert applied == ["0001_initial"]
-    assert state.migrations == {"0001_initial"}
+    assert applied == ["0001_initial", "0002_attempt_outcomes"]
+    assert state.migrations == {"0001_initial", "0002_attempt_outcomes"}
+    assert any(
+        "ADD COLUMN IF NOT EXISTS receipt_json" in sql for sql, _ in cursor.executed
+    )
     assert any(
         'CREATE TABLE IF NOT EXISTS "reactifact"."effect_intents"' in sql
         for sql, _ in cursor.executed

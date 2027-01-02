@@ -6,9 +6,11 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from reactifact import Artifact, Context, PendingAction
+from reactifact import Artifact, Context, DispatchOutcome, PendingAction
 
-Dispatcher = Callable[[Context, Artifact[PendingAction]], Awaitable[None]]
+Dispatcher = Callable[
+    [Context, Artifact[PendingAction]], Awaitable[DispatchOutcome | None]
+]
 
 
 class SentLog:
@@ -29,14 +31,17 @@ def make_dispatcher(
 ) -> tuple[Dispatcher, dict[str, Any]]:
     state: dict[str, Any] = {"fail_next": fail_first}
 
-    async def dispatch(context: Context, action: Artifact[PendingAction]) -> None:
+    async def dispatch(
+        context: Context, action: Artifact[PendingAction]
+    ) -> DispatchOutcome | None:
         if state["fail_next"]:
             state["fail_next"] = False
-            raise RuntimeError("smtp temporarily unavailable")
+            return DispatchOutcome.failed("smtp temporarily unavailable")
         key = action.data.idempotency_key
         if key in log.sent:
-            return
+            return None
         log.sent.append(key)
+        return None
 
     return dispatch, state
 
@@ -44,11 +49,13 @@ def make_dispatcher(
 def make_flaky(inner: Dispatcher, *, fail_times: int) -> Dispatcher:
     state = {"remaining": fail_times}
 
-    async def dispatch(context: Context, action: Artifact[PendingAction]) -> None:
+    async def dispatch(
+        context: Context, action: Artifact[PendingAction]
+    ) -> DispatchOutcome | None:
         if state["remaining"] > 0:
             state["remaining"] -= 1
             raise RuntimeError("smtp temporarily unavailable")
-        await inner(context, action)
+        return await inner(context, action)
 
     return dispatch
 
@@ -60,12 +67,13 @@ def with_retries(
     delay: float = 0.0,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> Dispatcher:
-    async def dispatch(context: Context, action: Artifact[PendingAction]) -> None:
+    async def dispatch(
+        context: Context, action: Artifact[PendingAction]
+    ) -> DispatchOutcome | None:
         last: Exception | None = None
         for attempt in range(1, attempts + 1):
             try:
-                await inner(context, action)
-                return
+                return await inner(context, action)
             except Exception as exc:  # noqa: BLE001 — retried, then re-raised
                 last = exc
                 if attempt < attempts:

@@ -4,7 +4,7 @@ import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, TypeVar, cast, overload
+from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast, overload
 
 from pydantic import BaseModel
 
@@ -691,22 +691,60 @@ class Context:
 
         return pending_actions(self)
 
-    def mark_dispatched(self, action_id: str) -> Artifact[PendingAction] | None:
+    def mark_dispatched(
+        self,
+        action_id: str,
+        *,
+        receipt: dict[str, Any] | None = None,
+    ) -> Artifact[PendingAction] | None:
         from .pending import mark_dispatched
 
-        return mark_dispatched(self, action_id)
+        return mark_dispatched(self, action_id, receipt=receipt)
 
     def mark_failed(
-        self, action_id: str, error: str | None = None
+        self,
+        action_id: str,
+        error: str | None = None,
+        *,
+        receipt: dict[str, Any] | None = None,
     ) -> Artifact[PendingAction] | None:
         from .pending import mark_failed
 
-        return mark_failed(self, action_id, error)
+        return mark_failed(self, action_id, error, receipt=receipt)
+
+    def mark_unknown(
+        self,
+        action_id: str,
+        error: str | None = None,
+        *,
+        receipt: dict[str, Any] | None = None,
+    ) -> Artifact[PendingAction] | None:
+        from .pending import mark_unknown
+
+        return mark_unknown(self, action_id, error, receipt=receipt)
 
     def retry_action(self, action_id: str) -> Artifact[PendingAction] | None:
         from .pending import retry_action
 
         return retry_action(self, action_id)
+
+    def resolve_action(
+        self,
+        action_id: str,
+        *,
+        status: Literal["dispatched", "failed", "pending"],
+        receipt: dict[str, Any] | None = None,
+        error: str | None = None,
+    ) -> Artifact[PendingAction] | None:
+        from .pending import resolve_action
+
+        return resolve_action(
+            self,
+            action_id,
+            status=status,
+            receipt=receipt,
+            error=error,
+        )
 
     def drain_events(self) -> list[Event]:
         """Drains and clears the event queue."""

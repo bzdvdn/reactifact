@@ -4,7 +4,7 @@ reactifact is pre-1.0 with one maintainer. This page is the honest current state
 of “what’s next” — not a wishlist. Released changes live in
 [CHANGELOG.md](https://github.com/bzdvdn/reactifact/blob/master/CHANGELOG.md).
 
-_Last reviewed: 2026-12-30 (0.47.0 released)._
+_Last reviewed: 2027-01-02 (0.47.0 released; 0.48 changes in progress)._
 
 ## Now
 
@@ -172,8 +172,9 @@ _Last reviewed: 2026-12-30 (0.47.0 released)._
     `PendingAction`s to ledger intents by `order_id`/kind, records attempts,
     settles succeeded effects, leaves failed attempts pending for retry or
     reconciliation and skips redelivered actions whose ledger intent already
-    succeeded; terminal failed intents raise instead of re-sending. Outbox
-    itself remains dependency-free and usable without the ledger.
+    succeeded; terminal failed intents are not re-sent (extended with unknown
+    outcomes/receipts in 0.48 below). Outbox itself remains dependency-free
+    and usable without the ledger.
   - **Warehouse/table snapshot capture.** `TableSnapshot`, `WarehouseSource`,
     `TableRead`, `build_table_snapshot` and `verify_table_snapshot` keep
     semantic (`query_sha256`), content (`result_sha256`), temporal
@@ -251,12 +252,23 @@ _Last reviewed: 2026-12-30 (0.47.0 released)._
     waterfall controls, contracts snapshot/diff and live-update banners;
     composable observability surfaces ship via
     `create_observability_router`/`mount_observability`.
+- **0.48 — outbox outcome contract (in progress, breaking before 1.0).**
+  Core outbox distinguishes delivered, proven `failed` and `unknown` external
+  outcomes via `DispatchOutcome` / `DispatchFailedError` /
+  `DispatchUnknownError`; unclassified exceptions become `unknown`. `unknown`
+  actions are never auto-drained or retried and require explicit
+  `Context.resolve_action(...)`; `retry_action` remains for proven failures.
+  `PendingAction.receipt` retains an optional provider receipt with the
+  original `idempotency_key`. `EffectAttempt`/`LedgerOutboxDispatcher` mirror
+  the outcome states and receipts (`0002_attempt_outcomes` migration for
+  PostgreSQL; SQLite adopts the column). See
+  [migration 0.48](en/migration-0.48.md) and ADR 0010.
 - **Remaining 0.47+ additive line.** Still open: further trace UX polish,
   broader connector breadth for niche systems, and the 1.0 API freeze. Durable
   execution and a distributed runner stay deferred (post-1.0 or a separate
-  optional package). After 0.46's two documented breaking changes, the aim is
-  additive work before 1.0; any unavoidable breaking change gets a migration
-  guide and CHANGELOG entry.
+  optional package). Any unavoidable breaking change gets a migration guide and
+  CHANGELOG entry (0.48 outbox outcomes is one); otherwise the aim is additive
+  work before 1.0.
 - **Source/connector breadth.** JSON files, keyword search over SQLite tables
   and live SQLite/PostgreSQL warehouse capture adapters shipped; additional
   direct-API/connector implementations can still be added without changing the
@@ -265,8 +277,9 @@ _Last reviewed: 2026-12-30 (0.47.0 released)._
   - **Core** (frozen hardest): `Context`, `Artifact`, `Flow`, `FlowStage`,
     `Stage`, `NodeHandle`, `Port`, `Effects`, `Patch`, `Application`,
     `RuntimeResources`, `Source`, `Tool`, `Injected`/`Unscoped`, `Patch`
-    operations, provenance, HITL/outbox, `RunConfig`/`Budget`. Config surface
-    on core objects (`context_builder`, `verification_threshold`) is core too.
+    operations, provenance, HITL/outbox (including `PendingAction` outcomes
+    and `DispatchOutcome`/errors), `RunConfig`/`Budget`. Config surface on core
+    objects (`context_builder`, `verification_threshold`) is core too.
   - **In the box** (stable, evolves faster): `ScenarioLab`/golden/pytest
     plugin, `Tracer`/`TraceStore`/dashboard/exporters, providers, recipes,
     eval/datasets/judges, knowledge ingestion/retrieval, masking, guardrails,

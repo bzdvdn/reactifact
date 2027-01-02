@@ -17,6 +17,35 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
   checkpoint, changes a style artifact, and structurally diffs the two forks
   without re-running the shared prefix; docs add the control-flow guide
   (`Command`/`Send`/stage re-entry equivalents) and an ActiveGraph comparison.
+- **Outbox outcome contract.** Core outbox distinguishes delivered, proven
+  failed and unknown external outcomes: `DispatchOutcome` with
+  `delivered`/`failed`/`unknown`, `DispatchFailedError`,
+  `DispatchUnknownError`, `PendingAction.status == "unknown"`, and
+  `PendingAction.receipt`. `Context` adds `mark_unknown` and
+  `resolve_action`; `retry_action` refuses unknown actions. `replay_summary`
+  adds `unknown_actions`. `EffectAttempt` records `unknown` attempts and
+  receipts, PostgreSQL ledger migration `0002_attempt_outcomes` adds
+  `receipt_json` (SQLite adopts the column), and `LedgerOutboxDispatcher`
+  mirrors the outcome vocabulary. Docs: ADR-0010, migration 0.48, durability,
+  patterns, recipes, API and claims.
+
+### Changed
+
+- Unclassified dispatcher exceptions are recorded as `unknown` (with the
+  original exception still propagated) instead of `failed`; `unknown` actions
+  are not auto-drained or retried and must be reconciled with
+  `Context.resolve_action(...)`. Return `DispatchOutcome.failed(...)` for a
+  proven non-effect and `DispatchOutcome.delivered(receipt=...)` for success.
+- `LedgerOutboxDispatcher` records proven failures as failed attempts, unknown
+  outcomes/exceptions as unknown attempts (intent stays `pending`), retains
+  receipts, and returns a failed `DispatchOutcome` for a terminal failed intent
+  instead of raising a bare `RuntimeError`.
+
+### Breaking
+
+- Dispatchers that raise on expected local failures now produce an `unknown`
+  action instead of `failed`, and `retry_action()` raises on `unknown`. See
+  [migration 0.48](docs/en/migration-0.48.md).
 
 ## [0.47.0] — 2026-12-30
 

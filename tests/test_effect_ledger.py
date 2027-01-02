@@ -45,6 +45,7 @@ def test_intent_is_business_keyed_immutable_and_attempts_are_separate(
 
         finished = ledger.finish_attempt(attempt.attempt_id, status="succeeded")
         assert finished.status == "succeeded"
+        assert finished.receipt is None
         assert ledger.get_intent("ORD-1042").status is IntentStatus.PENDING
         settled = ledger.settle_intent("ORD-1042", status="succeeded")
         assert settled.status is IntentStatus.SUCCEEDED
@@ -215,3 +216,73 @@ def test_ledger_lock_timeout_is_retryable(tmp_path: Path) -> None:
     finally:
         first.close()
         second.close()
+
+
+def test_attempt_records_unknown_outcome_and_receipt(tmp_path: Path) -> None:
+    with EffectLedger(tmp_path / "ledger.db") as ledger:
+        intent, _ = ledger.reserve_intent("ORD-unknown")
+        attempt = ledger.start_attempt("ORD-unknown")
+        finished = ledger.finish_attempt(
+            attempt.attempt_id,
+            status="unknown",
+            error="timeout after send",
+            receipt={"provider_request_id": "req-42"},
+        )
+        assert finished.status == "unknown"
+        assert finished.error == "timeout after send"
+        assert finished.receipt == {"provider_request_id": "req-42"}
+        assert finished.idempotency_key == intent.idempotency_key
+        assert ledger.get_intent("ORD-unknown").status is IntentStatus.PENDING
+        fetched = ledger.attempts("ORD-unknown")[0]
+        assert fetched.receipt == {"provider_request_id": "req-42"}
+
+
+def test_sqlite_ledger_adopts_pre_receipt_schema(tmp_path: Path) -> None:
+    import sqlite3
+
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    conn.executescript(
+        """
+        CREATE TABLE effect_intents (
+            order_id TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            idempotency_key TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            payload_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (order_id, kind)
+        );
+        CREATE TABLE effect_attempts (
+            attempt_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            order_id TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            idempotency_key TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            error TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (order_id, kind)
+                REFERENCES effect_intents (order_id, kind)
+        );
+        INSERT INTO effect_intents
+            (order_id, kind, idempotency_key, status, payload_json, created_at, updated_at)
+            VALUES ('ORD-old', 'refund', 'refund:ORD-old', 'pending', '{}',
+                    '2026-01-01 00:00:00', '2026-01-01 00:00:00');
+        INSERT INTO effect_attempts
+            (order_id, kind, idempotency_key, status, error, created_at, updated_at)
+            VALUES ('ORD-old', 'refund', 'refund:ORD-old', 'failed', 'boom',
+                    '2026-01-01 00:00:00', '2026-01-01 00:00:00');
+        """
+    )
+    conn.close()
+    with EffectLedger(path) as ledger:
+        attempt = ledger.attempts("ORD-old")[0]
+        assert attempt.status == "failed"
+        assert attempt.receipt is None
+        new = ledger.start_attempt("ORD-old")
+        finished = ledger.finish_attempt(
+            new.attempt_id, status="unknown", receipt={"id": "r1"}
+        )
+        assert finished.receipt == {"id": "r1"}
