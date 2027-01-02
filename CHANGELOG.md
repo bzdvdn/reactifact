@@ -6,6 +6,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is
 
 ## [Unreleased]
 
+### Added
+
+- **Reliability proof example and README refresh.** `examples/reliability_proof.py`
+  runs three offline proofs (provenance + deterministic replay, outbox
+  redelivery skipping a settled ledger effect, trace → redacted regression
+  scenario); README now leads with the failure/receipt story, a capability
+  table and runnable proof commands.
+
 ## [0.47.0] — 2026-12-30
 
 ### Added

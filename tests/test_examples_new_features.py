@@ -133,6 +133,31 @@ def test_support_quarantine_scenario_seeds_owned_review_queue(
     assert item["age_ms"] is not None
 
 
+def test_reliability_proof_example_runs_offline() -> None:
+    from examples.reliability_proof import run_reliability_proof
+
+    report = asyncio.run(run_reliability_proof())
+    provenance = report["provenance"]
+    assert provenance["answer"] == "approve ORD-1042"
+    assert provenance["why"] == "Answer -> supported_by -> approve"
+    assert provenance["reproducible"] is True
+    assert provenance["report_matches"] is True
+    redelivery = report["redelivery"]
+    assert redelivery == {
+        "action_status": "dispatched",
+        "intent_status": "succeeded",
+        "external_calls": 0,
+        "ledger_attempts": 1,
+    }
+    scenario = report["scenario"]
+    assert scenario == {
+        "redacted_token": "[redacted]",
+        "written_types": ["PromptOutput"],
+        "verified_answer": "HELLO",
+        "verified": True,
+    }
+
+
 def test_article_047_example_runs_offline() -> None:
     from examples.article_047 import chain_and_fanout_demo, quarantine_demo
 

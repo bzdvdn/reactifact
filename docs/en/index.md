@@ -55,6 +55,7 @@ typed wiring sugar. No breaking changes; see the
 | I want to… | Start with | Then |
 | --- | --- | --- |
 | See it run (no API key) | `reactifact demo` | [Quickstart](quickstart.md) |
+| Verify the reliability claims | `uv run python -m examples.reliability_proof` | [Replay](replay.md), [Durability](durability.md), [Claims](claims.md) |
 | Build a knowledge assistant | [Knowledge base](knowledge.md) + recipes `add_search_sources`/`add_materialize_doc` / `examples/knowledge_formats` | [Sources](sources.md), [Examples](examples.md) |
 | Run experiments with agents | [Branching](branching.md) + `forklab` example | [Eval](eval.md), [Replay](replay.md) |
 | Build a web app | `reactifact new app my-app` + [Quickstart](quickstart.md) | [Chat](chat.md), [FastAPI template](https://github.com/bzdvdn/reactifact/tree/master/reactifact/templates/fastapi_chat) |
@@ -77,6 +78,11 @@ re-running the pipeline hashes identically — or verify a saved run:
 ```
 
 ![fintech_audit demo: the variance, the answer, and the reproducible context hash — a second run prints the same hash.](../img/fintech-audit-short.gif)
+
+For a single offline proof of provenance + deterministic replay, outbox
+redelivery, and trace → redacted regression scenario, run
+`uv run python -m examples.reliability_proof` (source:
+[`examples/reliability_proof.py`](https://github.com/bzdvdn/reactifact/blob/master/examples/reliability_proof.py)).
 
 ## How it works
 

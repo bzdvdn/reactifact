@@ -1,6 +1,6 @@
 # Примеры
 
-В `examples/` живёт двадцать один запускаемый пример (в репозитории, не в пайплайне
+В `examples/` живёт двадцать два запускаемых примера (в репозитории, не в пайплайне
 сборки). Большинство — полноценные приложения; `tour` изолирует примитивы. Это
 эталонные реализации
 [рецептов](recipes.md), [паттернов](patterns.md) и
@@ -42,6 +42,7 @@ SSE-транспорт и сохранение сессий берёт из фр
 | `tool_loop_policy` | доменный subclass `ToolLoop`: guard, сводки, streamed-события | офлайн CLI |
 | `tour` | примитивы фреймворка в маленьких сценах | обучение |
 | `article_047` | companion статьи 0.47: `flow.chain` / `flow.fanout` / `flow.join` и quarantine queue/disposition | офлайн CLI |
+| `reliability_proof` | офлайн-доказательства: provenance + детерминированный replay, outbox redelivery пропускает settled effect, trace → отредактированный regression-сценарий | офлайн CLI |
 
 Выбирайте пример, ближайший к вашей задаче. Если читать только три — начните
 со `starter_app` (минимальный web), `devops` (tools/authz/memory) и

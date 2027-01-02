@@ -23,6 +23,7 @@ sugar для типизированной проводки. Без breaking-из
 | Что нужно | Начните с | Дальше |
 | --- | --- | --- |
 | Увидеть в деле (без API-ключа) | `reactifact demo` | [Quickstart](quickstart.md) |
+| Проверить заявления о надёжности | `uv run python -m examples.reliability_proof` | [Replay](replay.md), [Durability](durability.md), [Claims](claims.md) |
 | Собрать knowledge-ассистента | [База знаний](knowledge.md) + рецепты `add_search_sources`/`add_materialize_doc` / `examples/knowledge_formats` | [Sources](sources.md), [Примеры](examples.md) |
 | Ставить эксперименты с агентами | [Ветвление](branching.md) + пример `forklab` | [Eval](eval.md), [Replay](replay.md) |
 | Собрать web-приложение | `reactifact new app my-app` + [Quickstart](quickstart.md) | [Chat](chat.md), [FastAPI-шаблон](https://github.com/bzdvdn/reactifact/tree/master/reactifact/templates/fastapi_chat) |
@@ -79,6 +80,11 @@ answer sha256 5461290d…  ·  context sha256 24449f6f…
 ```
 
 ![fintech_audit demo: вариация, ответ и воспроизводимый context hash — повторный прогон печатает тот же хеш.](../img/fintech-audit-short.gif)
+
+Одно offline-доказательство для provenance + детерминированного replay,
+outbox redelivery и trace → отредактированного regression-сценария:
+`uv run python -m examples.reliability_proof` (исходник:
+[`examples/reliability_proof.py`](https://github.com/bzdvdn/reactifact/blob/master/examples/reliability_proof.py)).
 
 ## Как это работает
 

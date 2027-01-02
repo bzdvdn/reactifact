@@ -8,12 +8,17 @@
 
 <p align="center"><strong>Typed Flow graphs for auditable Python agents</strong></p>
 
-Reactifact is a Python runtime for **typed, reactive agent graphs**. A `Flow`
-is a graph — but instead of hand-wiring imperative edges and mutating one shared
-state dict, you declare typed Python nodes, typed artifacts and optional stages.
-The runtime derives execution from artifact state and gives the same graph
-contracts, scenarios, evals, traces, provenance and deterministic replay —
-local-first, with three core dependencies and no API key.
+Reactifact is a Python runtime for **auditable agent graphs**. A `Flow` is a
+graph — but instead of hand-wiring imperative edges and mutating one shared
+state dict, you declare typed Python nodes, typed Pydantic artifacts and
+optional stages. The runtime derives execution from artifact state, commits one
+atomic patch per node, links every answer to its inputs, and records a
+`context_sha256` you can replay deterministically.
+
+When an agent gives a wrong answer or a retried job fires twice, “trust the
+logs” is not enough. Reactifact makes every run a receipt: typed artifacts,
+queryable provenance, deterministic replay, and regression scenarios from real
+traces — local-first, with three core dependencies and no API key.
 
 [![CI](https://github.com/bzdvdn/reactifact/actions/workflows/ci.yml/badge.svg)](https://github.com/bzdvdn/reactifact/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/bzdvdn/reactifact/graph/badge.svg)](https://codecov.io/gh/bzdvdn/reactifact)
@@ -24,11 +29,69 @@ local-first, with three core dependencies and no API key.
 [![Docs](https://img.shields.io/badge/docs-bzdvdn.github.io%2Freactifact-blue)](https://bzdvdn.github.io/reactifact/)
 
 **[Docs](https://bzdvdn.github.io/reactifact/)** · **[Quickstart](docs/en/quickstart.md)** ·
-**[Examples](#examples-in-repo-not-shipped)** · **[Comparison](docs/en/comparison.md)** ·
-**[Changelog](CHANGELOG.md)**
+**[Examples](#examples-in-repo-not-shipped)** · **[Reliability proof](#proof-you-can-run)** ·
+**[Comparison](docs/en/comparison.md)** · **[Changelog](CHANGELOG.md)**
 
 > **Is:** a Python library (3 core deps) · single-process · typed, versioned artifacts with provenance · deterministic replay · scenarios + evals + traces in the box · optional code-first knowledge base · runs offline, no API key
 > **Isn't:** a managed platform · a distributed task queue · a pre-built agent/tool marketplace
+
+## Proof you can run
+
+No API key, no network. The repo ships a single offline proof script for the
+three claims that matter most:
+
+```bash
+pip install reactifact
+reactifact demo                      # computed answer + provenance + same hash on rerun
+
+# from a repo checkout:
+uv run python -m examples.reliability_proof
+```
+
+```text
+1. provenance + deterministic replay
+   answer:         approve ORD-1042
+   why:            Answer -> supported_by -> approve
+   context sha256: 9df6690f...  second run: same hash (True)
+
+2. crash after an effect -> redelivery
+   action=dispatched intent=succeeded external_calls=0 ledger_attempts=1
+
+3. trace -> redacted regression scenario
+   redacted token: [redacted]
+   written types:  PromptOutput
+   verified run:   HELLO (True)
+```
+
+| Guarantee | Verify it |
+| --- | --- |
+| every answer links to its inputs | `examples/reliability_proof.py`; `context.related(answer.id, "supported_by")` |
+| a rerun is deterministic | `reactifact demo`; `examples/reliability_proof.py` prints the same `context_sha256` |
+| a redelivered side effect is not repeated | `examples/reliability_proof.py`; [`examples/outbox`](examples/outbox) (`EffectLedger` + `LedgerOutboxDispatcher`) |
+| a production trace becomes a regression test | `examples/reliability_proof.py`; `reactifact scenario --from-trace ...` |
+| contracts fail before a run | `reactifact check app.flow:build_flow` |
+| tests run without an API key | `FakeLLM`, `ReplayLLM`, `ScenarioLab` |
+| traces and replay stay local | `reactifact trace`, `reactifact replay` |
+
+Read the details behind these claims: [Replay](docs/en/replay.md),
+[Durability & crash recovery](docs/en/durability.md),
+[Observability](docs/en/observability.md), and the
+[claim-to-test map](docs/en/claims.md).
+
+## What's inside
+
+| Task | What Reactifact gives you |
+| --- | --- |
+| typed orchestration | `Flow`, `flow.node`, `flow.chain`, `flow.fanout`, `flow.join`, stages |
+| human approval / HITL | `PendingQuestion`, `Human[T]`, `Chat.respond`, typed answers over `/api/chat/answer` |
+| tool policies & safety | `ToolPolicy`, `ToolUseHITL`, `ToolPacing`, guardrails, expectations, waivers, quarantine |
+| durable runs & side effects | sessions, checkpoints, outbox, `EffectLedger` / `PostgresEffectLedger`, `LedgerOutboxDispatcher` |
+| audit & provenance | `context_sha256`, `build_report`, `context.why/sources/related`, signed/attested captures |
+| deterministic replay | replay verification, `verify_replay_state`, `TraceScenario`, golden scenarios |
+| evals & testing | `ScenarioLab`, dataset evals, metrics, LLM judge, `reactifact check` |
+| observability | trace store (SQLite/PostgreSQL), `/traces` dashboard, SSE live updates, contracts page, snapshot/diff, compare runs |
+| integrations | MCP client/server, A2A, FastAPI, PostgreSQL, SQLite, knowledge/RAG |
+| deployment | CLI, `reactifact new app/daemon`, chat, HTTP, daemon, MCP and A2A adapters |
 
 ## The three things that matter
 
@@ -131,10 +194,10 @@ uv run python -m examples.support.web   # chat UI + /traces + /contracts
 
 Full walkthrough: [`examples/support/README.md`](examples/support/README.md).
 
-## One pipeline, four surfaces
+## One Flow, four surfaces
 
-The same typed pipeline runs as a library, CLI, HTTP service, daemon or MCP
-tool. Web and MCP are adapters, not the core.
+The same typed `Flow` runs as a library, CLI, HTTP service, daemon or MCP tool.
+Web and MCP are adapters, not the core.
 
 ```python
 from reactifact import Flow, RunConfig
@@ -151,8 +214,9 @@ app.run(seed)                            # library
 http = app.http()                        # /run, /stream, /docs, /contracts, /traces
 ```
 
-`flow.compile()` validates the wiring and freezes it; `app.pipeline`
-remains the inspectable definition (`validate()`, `describe()`, `mermaid()`).
+`flow.compile()` validates the wiring and freezes it; `app.pipeline` remains
+the inspectable compiled `Flow` definition (`validate()`, `describe()`,
+`mermaid()`).
 Nodes are typed callables wired with explicit ports; `.where(...)` adds a
 condition, `.changed`/`.updated` selects a lifecycle event, `flow.join(...)`
 waits for correlated artifact types, and `flow.branch(...)` routes variants.
@@ -365,26 +429,6 @@ async def compose(decision: Decision, llm: LLMProvider) -> Reply:
     )
 ```
 
-## Proof you can run
-
-The demo is not a mock. `reactifact demo` computes the figure in plain Python,
-links the answer to the source rows and the policy, and asserts that a second
-run produces the same `context_hash`. The output above is generated by
-[`reactifact/demo.py`](reactifact/demo.py) and checked by the test suite.
-
-```bash
-reactifact demo
-reactifact demo --web   # same run + provenance, contracts and traces
-```
-
-| Guarantee | Verify it |
-| --- | --- |
-| every answer links to its inputs | `context.related(answer.id, "supported_by")` |
-| a rerun is deterministic | `reactifact demo` prints the same `context_hash` |
-| contracts fail before a run | `reactifact check app.flow:build_flow` |
-| tests run without an API key | `FakeLLM`, `ReplayLLM`, `ScenarioLab` |
-| traces and replay are local | `reactifact trace`, `reactifact replay` |
-
 ## The loop is built in
 
 Start with a contract, test the agent, gate a dataset, then inspect the run that
@@ -428,7 +472,7 @@ when any stage fails. The same loop is available as code (`flow.validate()`,
 | Contracts / scenarios / evals are another stack | **Flow contracts, `ScenarioLab`, dataset evals and CI gates** built in |
 | Tracing needs a SaaS add-on | **Native trace stores** (SQLite/Postgres + `/traces` dashboard), audit steps, reads/writes, operations, usage/error rollups, artifact history and run comparison |
 | Replay is ad hoc | **Deterministic `context_hash` + `replay --verify`** |
-| A web framework is the app | **One pipeline**, then CLI / HTTP / daemon / MCP adapters |
+| A web framework is the app | **One `Flow`**, then CLI / HTTP / daemon / MCP adapters |
 | Pulls in a framework's dependency tree | **3 core deps**: `pydantic`, `httpx`, `python-dotenv` |
 
 Full breakdown, including where Reactifact is *not* the right choice:
@@ -448,7 +492,7 @@ Full breakdown, including where Reactifact is *not* the right choice:
   dataset evals, provenance and deterministic replay are first-class, not a
   bolt-on.
 
-**Not for a fixed A → B → C pipeline.** There a plain function or LangGraph is
+**Not for a fixed A → B → C script.** There a plain function or LangGraph is
 shorter and just as correct.
 
 **Not a connector library or a managed platform.** If you need dozens of
